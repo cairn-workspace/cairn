@@ -621,10 +621,11 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     }
     if (
       rec.kind === "lifecycle" &&
-      underway &&
       ["abort_requested", "turn_aborted", "cancelled", "stopped"].includes(str(p.event))
-    )
-      underway.state = "stopped";
+    ) {
+      if (underway) underway.state = "stopped";
+      if (prev?.kind === "assistant") prev.state = "stopped";
+    }
     if (rec.kind === "usage") {
       const u = obj(p.usage ?? p.tokenUsage ?? p);
       const input = Number(u.input ?? u.inputTokens ?? 0) || 0;

@@ -1,4 +1,5 @@
 import { clearHighlightedMessage, clearMessageJump, highlightedMessageId, pendingMessageJump } from "../lib/message-jump";
+import { resolveRunningArrival } from "../lib/running-arrival";
 import { isPhone, dockFoot} from "../lib/phone";
 import {
   cleanup,
@@ -943,8 +944,9 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     if (lastVoice) learnCorrections(lastVoice, words);
     const replyState = consumeDirtyReplyContext(currentDraftScope());
     const body = withOptionalQuote(quote?.text, words);
-    const defaultArrival: MessageArrival = activeView().kind === "worker" ? "steer" : "interrupt";
-    const arrival: MessageArrival | undefined = isRunningNow() ? (mode ?? defaultArrival) : undefined;
+    const arrival: MessageArrival | undefined = isRunningNow()
+      ? resolveRunningArrival({ streamingProse: liveStreamText().length > 0, explicitMode: mode })
+      : undefined;
     scrollCtrl.onSend();
     if (quote) quotedSnippet.set(null);
     if (starting()) animateLayout("dock");

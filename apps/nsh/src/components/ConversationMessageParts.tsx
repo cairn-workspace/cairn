@@ -255,15 +255,19 @@ export function AssistantReply(props: {
   leadsOn?: boolean;
   awaited?: boolean;
   streaming?: boolean;
+  interrupted?: boolean;
   tokenUsage?: StepTokenUsage;
   drawnPages?: ReadonlySet<string>;
   reports?: readonly ThreadReportItem[];
   todos?: readonly CairnTodo[];
 }) {
   return (
-    <View testID="assistant-bubble" class="group w-full pr-6 gap-3">
+    <View
+      testID="assistant-bubble"
+      class={`group w-full pr-6 gap-3 ${props.interrupted ? "border-l-2 border-foreground/[0.1] pl-3" : ""}`}
+    >
       <ReplyBody text={props.text} msgId={props.msgId} streaming={props.streaming} awaited={props.awaited} drawnPages={props.drawnPages} reports={props.reports} todos={props.todos} />
-      <If when={!props.leadsOn && !props.streaming}>
+      <If when={!props.leadsOn && !props.streaming && !props.interrupted}>
         <MessageActions
           testID="copy-reply"
           text={() => renderAttachmentTokensToLabels(readableReply(props.text))}
@@ -328,7 +332,7 @@ export function OarRecordRow(props: {
       </If>
 
       <If when={it().kind === "assistant"}>
-        <AssistantReply text={it().text} msgId={it().key} at={it().at} streaming={it().streaming} tokenUsage={props.tokenUsage} drawnPages={props.drawnPages} />
+        <AssistantReply text={it().text} msgId={it().key} at={it().at} streaming={it().streaming} interrupted={it().state === "stopped"} tokenUsage={props.tokenUsage} drawnPages={props.drawnPages} />
       </If>
 
       <If when={it().kind === "error"}>

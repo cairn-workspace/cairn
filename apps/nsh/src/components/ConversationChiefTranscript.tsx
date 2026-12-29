@@ -304,6 +304,7 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
                         at={msg().createdAt}
                         leadsOn={props.leadsOn(msg().id)}
                         awaited={msg().id === props.awaitedReply()}
+                        interrupted={props.chiefWorkState(msg().id, workTrace().steps) === "stopped"}
                         tokenUsage={msg().tokenUsage ?? undefined}
                         reports={props.reportedTasks().forReply.get(msg().id)}
                       />
