@@ -360,9 +360,8 @@ export async function createSelfEvolutionRealCliSession(
   const retryBackoffMs = opts.retryBackoffMs ?? DEFAULT_TRANSIENT_RETRY_BACKOFF_MS;
   const modelId = normalizeDoubaoModelId(model);
   const startDriver = opts.startDriver ?? (() => startCairnCliDriver());
-  const acpRuntime = opts.acpRuntime ?? createDefaultEvalAcpRuntime();
-
   const driver = await startDriver();
+  const acpRuntime = opts.acpRuntime ?? createDefaultEvalAcpRuntime({ acpHomeDir: driver.homeDir });
   const runnerAbort = new AbortController();
   let runnerHandle: OarMachineRunnerHandle | undefined;
   let closed = false;

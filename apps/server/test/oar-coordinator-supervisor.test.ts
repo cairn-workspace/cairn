@@ -55,7 +55,10 @@ import {
   sendChiefMessage,
   sendChiefMessageFromComposer,
 } from '../src/services/coordinator/service.js';
-import { readTurnOutcomeKind } from '../src/services/coordinator/turn-outcome.js';
+import {
+  FAILURE_WAKE_FALLBACK_NOTICE,
+  readTurnOutcomeKind,
+} from '../src/services/coordinator/turn-outcome.js';
 import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
 import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
@@ -2418,6 +2421,205 @@ describe('OAR Coordinator Supervisor', () => {
         .where(eq(chiefMessage.id, `notice-result-${targetTurnId}`))
         .get(),
     ).toBeUndefined();
+  });
+
+  test('failure wake without closing disposition surfaces exactly one fallback notice while no_action stays silent (B-02)', async () => {
+    {
+      const s = bootServer({ authToken: OWNER_TOKEN });
+      disposables.push(() => {
+        s.dispose();
+      });
+      const threadId = seedChiefThread(s, 'chief-b02-silent-fail-wake');
+      seedInServerCoordinatorProvider(s, 'b02-silent-fail-provider');
+      const queuedId = enqueueChiefStep(s.svc, threadId, {
+        trigger: 'failed',
+        provenance: 'watch:todo-b02-silent',
+        prompt: 'Task failed once.',
+        ownerMessageIds: [],
+      });
+      const fake = createFakeOarRuntime({
+        onPrompt: async (_input, emit, { sessionId, seq }) => {
+          const silentTool = buildCoordinatorMcpTools({
+            db: s.db,
+            teamId: s.team.id,
+            user: s.user,
+            hub: s.hub,
+            convHub: s.convHub,
+            machineHub: s.machineHub,
+            secretBox: s.secretBox,
+            store: oarWorkerDispatchOf(s.ctx).store,
+            sessionId: 'b02-silent-tool-session',
+            threadId,
+            turnId: () => queuedId,
+            dataDir: s.dataDir,
+            attachmentsDir: s.dataDir,
+          }).find((tool) => tool.name === 'no_action_needed');
+          await silentTool?.invoke({ reason: 'already_reported' });
+          emit({
+            kind: 'frame',
+            seq: seq(),
+            receivedAt: Date.now(),
+            sessionId,
+            agentPath: [],
+            body: {
+              type: 'assistant',
+              events: [
+                { kind: 'text_delta', text: 'leftover silent prose' },
+                { kind: 'turn_ended', outcome: { kind: 'completed' } },
+              ],
+            },
+          } as unknown as RawEvent);
+          return { kind: 'accepted' } as unknown as ControlOutcome;
+        },
+      });
+      const coordinator = startInServerCoordinator(s, fake);
+      disposables.push(async () => {
+        await coordinator.close();
+      });
+      coordinator.tick();
+      await coordinator.idle();
+
+      expect(readTurnOutcomeKind(s.db, queuedId)).toBe('no_action');
+      const msgs = s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.threadId, threadId))
+        .all();
+      expect(msgs.some((m) => m.id === `chief-msg-${queuedId}`)).toBe(false);
+      expect(msgs.some((m) => m.id === `notice-result-${queuedId}`)).toBe(false);
+      expect(msgs.filter((m) => extractText(m.content) === 'leftover silent prose')).toHaveLength(
+        0,
+      );
+    }
+
+    {
+      const s = bootServer({ authToken: OWNER_TOKEN });
+      disposables.push(() => {
+        s.dispose();
+      });
+      const threadId = seedChiefThread(s, 'chief-b02-none-fail-wake');
+      seedInServerCoordinatorProvider(s, 'b02-none-fail-provider');
+      const queuedId = enqueueChiefStep(s.svc, threadId, {
+        trigger: 'failed',
+        provenance: 'watch:todo-b02-none',
+        prompt: 'Task failed without handler disposition.',
+        ownerMessageIds: [],
+      });
+      const fake = createFakeOarRuntime({
+        onPrompt: (_input, emit, { sessionId, seq }) => {
+          emit({
+            kind: 'frame',
+            seq: seq(),
+            receivedAt: Date.now(),
+            sessionId,
+            agentPath: [],
+            body: {
+              type: 'assistant',
+              events: [{ kind: 'turn_ended', outcome: { kind: 'completed' } }],
+            },
+          } as unknown as RawEvent);
+          return { kind: 'accepted' } as unknown as ControlOutcome;
+        },
+      });
+      const coordinator = startInServerCoordinator(s, fake);
+      disposables.push(async () => {
+        await coordinator.close();
+      });
+      coordinator.tick();
+      await coordinator.idle();
+
+      expect(readTurnOutcomeKind(s.db, queuedId)).toBe('none');
+      const fallbackRow = s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `chief-msg-${queuedId}`))
+        .get();
+      expect(extractText(fallbackRow?.content)).toBe(FAILURE_WAKE_FALLBACK_NOTICE);
+      expect(
+        s.db
+          .select()
+          .from(chiefMessage)
+          .where(eq(chiefMessage.id, `notice-result-${queuedId}`))
+          .get(),
+      ).toBeUndefined();
+      const noticeCount = s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.threadId, threadId))
+        .all()
+        .filter((m) => extractText(m.content) === FAILURE_WAKE_FALLBACK_NOTICE);
+      expect(noticeCount).toHaveLength(1);
+    }
+  });
+
+  test('reply_to_owner text is delivered instead of raw trailing assistant prose (#7972)', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => {
+      s.dispose();
+    });
+    const threadId = seedChiefThread(s, 'chief-reply-tool-e2e');
+    queueInServerUserTurn(s, threadId, '请告诉我结论');
+    const inputRows = s.db
+      .select()
+      .from(coordinatorInput)
+      .where(eq(coordinatorInput.threadId, threadId))
+      .all();
+    const turnId = inputRows[inputRows.length - 1]?.stepId ?? '';
+    expect(turnId).not.toBe('');
+    const fake = createFakeOarRuntime({
+      onPrompt: async (_input, emit, { sessionId, seq }) => {
+        const replyTool = buildCoordinatorMcpTools({
+          db: s.db,
+          teamId: s.team.id,
+          user: s.user,
+          hub: s.hub,
+          convHub: s.convHub,
+          machineHub: s.machineHub,
+          secretBox: s.secretBox,
+          store: oarWorkerDispatchOf(s.ctx).store,
+          sessionId: 'reply-tool-e2e-session',
+          threadId,
+          turnId: () => turnId,
+          dataDir: s.dataDir,
+          attachmentsDir: s.dataDir,
+        }).find((tool) => tool.name === 'reply_to_owner');
+        await replyTool?.invoke({ text: '结构化回复：已完成三项检查，支付回调正常。' });
+        emit({
+          kind: 'frame',
+          seq: seq(),
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: {
+            type: 'assistant',
+            events: [
+              { kind: 'text_delta', text: 'RAW_PROSE_SHOULD_NOT_BE_DELIVERED' },
+              { kind: 'turn_ended', outcome: { kind: 'completed' } },
+            ],
+          },
+        } as unknown as RawEvent);
+        return { kind: 'accepted' } as unknown as ControlOutcome;
+      },
+    });
+    const coordinator = startInServerCoordinator(s, fake);
+    disposables.push(async () => {
+      await coordinator.close();
+    });
+    await coordinator.idle();
+
+    const delivered = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `chief-msg-${turnId}`))
+      .get();
+    expect(extractText(delivered?.content)).toBe('结构化回复：已完成三项检查，支付回调正常。');
+    const rawDelivered = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, threadId))
+      .all()
+      .filter((m) => extractText(m.content) === 'RAW_PROSE_SHOULD_NOT_BE_DELIVERED');
+    expect(rawDelivered).toHaveLength(0);
   });
 
   test('a recurring schedule starts the next wake after the prior coordinator turn finishes', async () => {

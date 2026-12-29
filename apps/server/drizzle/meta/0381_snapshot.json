@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "692538cb-4582-45c3-9460-109c5a883585",
+  "id": "d2551ba7-7a11-4f95-8561-737a36ec5cb3",
   "prevId": "3c68f425-4a4c-40f5-91d9-2e97f163e183",
   "tables": {
     "step": {
@@ -2920,6 +2920,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "dedupeKey": {
+          "name": "dedupeKey",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "createdAt": {
           "name": "createdAt",
           "type": "integer",
@@ -2936,6 +2943,15 @@
             "createdAt"
           ],
           "isUnique": false
+        },
+        "coordinator_turn_outcome_dedupe_idx": {
+          "name": "coordinator_turn_outcome_dedupe_idx",
+          "columns": [
+            "threadId",
+            "dedupeKey"
+          ],
+          "isUnique": true,
+          "where": "\"coordinator_turn_outcome\".\"dedupeKey\" is not null"
         }
       },
       "foreignKeys": {},

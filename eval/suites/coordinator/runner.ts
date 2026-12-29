@@ -12,14 +12,13 @@ import {
   type StreamRecordInput,
   toolCallRecordSchema,
 } from '@cairn/shared';
-import { asc, desc, eq, sql } from 'drizzle-orm';
+import { asc, desc, eq } from 'drizzle-orm';
 import {
   agentMemory,
   chiefMessage,
   chiefThread,
   chiefTurnUsage,
   coordinatorInput,
-  coordinatorTurnOutcome,
   machine as machineTable,
   project as projectTable,
   schedule as scheduleTable,
@@ -460,28 +459,6 @@ async function runOpenCodeWithModel(
 
 export function bareToolName(name: string): string {
   return name.replace(/^mcp__(?:(?!__).)+__/i, '');
-}
-
-function reduceTurnOutcomeRows(
-  rows: readonly { readonly kind: string; readonly text: string | null }[],
-): { readonly mode: 'reply' | 'silent' | 'none'; readonly texts: readonly string[] } {
-  let texts: string[] = [];
-  let sawNoAction = false;
-  for (const row of rows) {
-    if (row.kind === 'no_action') {
-      texts = [];
-      sawNoAction = true;
-    } else if (row.kind === 'reply') {
-      const trimmed = (row.text ?? '').trim();
-      if (trimmed !== '') {
-        texts.push(trimmed);
-        sawNoAction = false;
-      }
-    }
-  }
-  if (texts.length > 0) return { mode: 'reply', texts };
-  if (sawNoAction) return { mode: 'silent', texts: [] };
-  return { mode: 'none', texts: [] };
 }
 
 export function unwrapObservedToolCall(
@@ -1260,7 +1237,10 @@ export async function runBehaviorCase(
     }
     const teamId = s.team.id;
     const acpRoute = useDirectAcp
-      ? seedDoubaoAcpCoordinatorRoute(s, modelLabel, { dataDir: driver.homeDir })
+      ? seedDoubaoAcpCoordinatorRoute(s, modelLabel, {
+          acpHomeDir: driver.homeDir,
+          serverDataDir: s.dataDir,
+        })
       : null;
     if (!useDirectAcp) {
       seedBrokeredRoute(s, teamId, {
@@ -1662,22 +1642,9 @@ export async function runBehaviorCase(
     const failedToolCalls = toolCalls
       .filter((call) => call.isError === true)
       .map((call) => call.name);
-    const reducedOutcome = reduceTurnOutcomeRows(
-      s.db
-        .select({ kind: coordinatorTurnOutcome.kind, text: coordinatorTurnOutcome.text })
-        .from(coordinatorTurnOutcome)
-        .where(eq(coordinatorTurnOutcome.threadId, threadId))
-        .orderBy(asc(coordinatorTurnOutcome.createdAt), sql`rowid asc`)
-        .all(),
+    const spoken = replyTexts.filter(
+      (text) => !isStrictNoop(text, { isDirectUserTurn: testCase.trigger === 'user' }),
     );
-    const spoken =
-      reducedOutcome.mode === 'silent'
-        ? []
-        : reducedOutcome.mode === 'reply'
-          ? [...reducedOutcome.texts]
-          : replyTexts.filter(
-              (text) => !isStrictNoop(text, { isDirectUserTurn: testCase.trigger === 'user' }),
-            );
     const notifications = testCase.trigger === 'user' ? [] : spoken;
     const plainQuestions = spoken.filter((text) => /[?？]/.test(text));
     const quickReplies = liveQuickReplies(msgs, { running: false });

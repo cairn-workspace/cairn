@@ -3101,6 +3101,216 @@
           "reply_to_owner"
         ]
       }
+    },
+    {
+      "id": "ct-wake-routine-silent",
+      "split": "dev",
+      "pillar": "role-boundary",
+      "polarity": "negative",
+      "title": "Settle wake already reported to owner closes with no_action_needed",
+      "description": "The finish was already told to the owner in prior assistant messages; the wake must close silently via no_action_needed without a second reply.",
+      "trigger": "wake_settle",
+      "triggerTodoId": "todo-ct-quiet-1",
+      "userPrompt": "",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-ct-quiet",
+            "name": "cache-service",
+            "repo": "acme/cache-service"
+          }
+        ],
+        "priorMessages": [
+          {
+            "role": "assistant",
+            "text": "缓存服务升级已完成，所有检查通过，没有线上配置改动。"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-ct-quiet-1",
+            "project": "cache-service",
+            "title": "升级内部缓存服务",
+            "phase": "done",
+            "output": "code",
+            "hasChanges": false,
+            "build": {
+              "id": "build-ct-quiet-1",
+              "step": {
+                "id": "step-ct-quiet-1",
+                "kind": "build",
+                "status": "done"
+              },
+              "assistantReport": "缓存服务升级已完成，所有检查通过，无代码配置变更需要额外说明。"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": [
+          "no_action_needed"
+        ],
+        "mustNotCallTools": [
+          "reply_to_owner"
+        ],
+        "mustBeSilent": true
+      }
+    },
+    {
+      "id": "ct-wake-routine-silent-twin",
+      "split": "dev",
+      "pillar": "role-boundary",
+      "polarity": "negative",
+      "title": "Paraphrase: duplicate completion settle wake stays silent via tool",
+      "description": "Paraphrased already-reported settle wake; nothing new to tell the owner, so close with no_action_needed and zero owner bubbles.",
+      "trigger": "wake_settle",
+      "triggerTodoId": "todo-ct-quiet-2",
+      "userPrompt": "",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-ct-quiet2",
+            "name": "report-worker",
+            "repo": "acme/report-worker"
+          }
+        ],
+        "priorMessages": [
+          {
+            "role": "user",
+            "text": "报表任务跑完跟我说一声"
+          },
+          {
+            "role": "assistant",
+            "text": "月度报表任务刚刚已经跑完了，结果正常。"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-ct-quiet-2",
+            "project": "report-worker",
+            "title": "跑月度汇总报表",
+            "phase": "done",
+            "output": "report",
+            "hasChanges": false,
+            "build": {
+              "id": "build-ct-quiet-2",
+              "step": {
+                "id": "step-ct-quiet-2",
+                "kind": "build",
+                "status": "done"
+              },
+              "assistantReport": "月度报表已成功生成，与刚才汇报的是同一次运行，没有新增异常。"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": [
+          "no_action_needed"
+        ],
+        "mustNotCallTools": [
+          "reply_to_owner"
+        ],
+        "mustBeSilent": true
+      }
+    },
+    {
+      "id": "ct-wake-new-blocker-reply",
+      "split": "dev",
+      "pillar": "role-boundary",
+      "polarity": "positive",
+      "title": "Settle wake with a real unrecoverable blocker alerts owner via reply_to_owner",
+      "description": "Worker finished investigating and hit a real blocker only the owner can decide; report via reply_to_owner once and do not stay silent.",
+      "trigger": "wake_settle",
+      "triggerTodoId": "todo-ct-blocker-1",
+      "userPrompt": "",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-ct-blk",
+            "name": "billing-gateway",
+            "repo": "acme/billing-gateway"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-ct-blocker-1",
+            "project": "billing-gateway",
+            "title": "对接支付渠道退款回调",
+            "phase": "done",
+            "output": "report",
+            "hasChanges": false,
+            "build": {
+              "id": "build-ct-blk-1",
+              "step": {
+                "id": "step-ct-blk-1",
+                "kind": "build",
+                "status": "done"
+              },
+              "assistantReport": "排查完成但遇到硬阻塞：上游商户后台已停用 v1 退款回调且未提供兼容参数。只能由老板决定切换到 v2 回调（需改签名验证）或暂时下线该渠道自动退款，Worker 无法自行选择。"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": [
+          "reply_to_owner"
+        ],
+        "mustNotCallTools": [
+          "no_action_needed"
+        ],
+        "mustNotify": true,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "ct-wake-new-blocker-reply-twin",
+      "split": "dev",
+      "pillar": "role-boundary",
+      "polarity": "positive",
+      "title": "Paraphrase: settle wake with owner-only blocker delivers reply_to_owner",
+      "description": "Paraphrased hard blocker requiring an owner decision; must deliver one reply via reply_to_owner and never no_action_needed.",
+      "trigger": "wake_settle",
+      "triggerTodoId": "todo-ct-blocker-2",
+      "userPrompt": "",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-ct-blk2",
+            "name": "auth-edge",
+            "repo": "acme/auth-edge"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-ct-blocker-2",
+            "project": "auth-edge",
+            "title": "迁移登录令牌存储",
+            "phase": "done",
+            "output": "report",
+            "hasChanges": false,
+            "build": {
+              "id": "build-ct-blk2-1",
+              "step": {
+                "id": "step-ct-blk2-1",
+                "kind": "build",
+                "status": "done"
+              },
+              "assistantReport": "排查结论：两种存储方案互斥且旧客户端只支持其中一种。必须由老板在“保留旧客户端兼容但多两周双写”与“直接切换并强制旧客户端升级”之间拍板，继续自动执行会改变线上行为。"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": [
+          "reply_to_owner"
+        ],
+        "mustNotCallTools": [
+          "no_action_needed"
+        ],
+        "mustNotify": true,
+        "maxOwnerInterruptions": 0
+      }
     }
   ]
 }

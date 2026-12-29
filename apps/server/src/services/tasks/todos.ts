@@ -47,7 +47,9 @@ import {
   closeMergeCardsForSession,
   closeTaskCardsForSession,
 } from '../coordinator/coordinator-question-store.js';
+import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
 import { triggerChiefWakes } from '../coordinator/service.js';
+import { removeChiefWatchesForTodos } from '../coordinator/watch-store.js';
 import { userTokenOrNull } from '../integrations/github-connection.js';
 import {
   assertGithubLabelsInProject,
@@ -140,6 +142,8 @@ export function setTodoArchived(deps: TodoDeps, id: string, archived: boolean): 
   if (archived) {
     pauseTodoSchedule(deps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
     cancelQuotaWaitControlsForTodo(deps.db, id, [row.latestBuildId]);
+    removeChiefWatchesForTodos(deps.db, row.teamId, [id]);
+    dropHeldUpdatesForTodos(deps.db, [id]);
   }
   reconcileOwners(deps, [id]);
   const record = getTodo(deps, id);
@@ -487,6 +491,10 @@ export function updateAutonomousTodo(
         manualPhaseApplied ? 'manual' : null,
         sets.phaseAt,
       );
+      if (sets.phase === 'closed') {
+        removeChiefWatchesForTodos(tx, row.teamId, [id]);
+        dropHeldUpdatesForTodos(db, [id]);
+      }
     }
     if (move !== null) {
       tx.update(schedule)
@@ -629,7 +637,11 @@ export function setTodoPhase(
       .where(eq(todo.id, id))
       .run();
     recordTransition(txDeps.db, id, row.phase, to, options.cause ?? null, at);
-    if (to === 'closed') pauseTodoSchedule(txDeps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
+    if (to === 'closed') {
+      pauseTodoSchedule(txDeps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
+      removeChiefWatchesForTodos(txDeps.db, row.teamId, [id]);
+      dropHeldUpdatesForTodos(deps.db, [id]);
+    }
     const record = getTodo(txDeps, id);
     if (!record) return null;
     txDeps.hub.publishTodoDoc(record.teamId, record);
@@ -701,6 +713,7 @@ export function deleteTodo(deps: TodoDeps, id: string): boolean {
       }
     }
   });
+  dropHeldUpdatesForTodos(db, [id]);
   deps.hub.publish(existing.teamId, () => ({ type: SSE_EVENT_TYPES.todoDeleted, todoId: id }));
   return true;
 }

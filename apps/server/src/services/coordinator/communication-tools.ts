@@ -15,6 +15,7 @@ export interface RecordCommunicationInput {
   readonly text?: string | undefined;
   readonly reason?: NoActionReason | undefined;
   readonly evidence?: readonly string[] | undefined;
+  readonly dedupeKey?: string | undefined;
 }
 
 export interface CommunicationToolDeps {
@@ -28,6 +29,14 @@ const EVIDENCE_SCHEMA = {
   description:
     'Optional command outputs, exit codes, or artifact links backing verification claims (guidance only; missing evidence never rejects the call).',
 } as const;
+
+function parseDedupeKey(raw: unknown): string | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'string' || raw.trim() === '') {
+    throw new HttpError(400, 'dedupeKey must be a non-empty string');
+  }
+  return raw.trim();
+}
 
 function parseEvidence(raw: unknown): readonly string[] | undefined {
   if (raw === undefined) return undefined;
@@ -48,7 +57,8 @@ export function createReplyToOwnerTool(
     description:
       `Deliver your message to ${audience} explicitly through a tool and close this turn's reply. ` +
       'Use this for answers to questions, research summaries, and actionable alerts on wake turns. ' +
-      'Call at most one closing tool per turn; do not also call no_action_needed.',
+      'Call at most one closing tool per turn; do not also call no_action_needed. ' +
+      'When sending a retryable alert, pass a stable dedupeKey so repeating the same event after a restart never delivers it twice.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -58,6 +68,13 @@ export function createReplyToOwnerTool(
           type: 'string',
           minLength: 1,
           description: `The complete message to deliver to ${audience}, in ${audience}'s language.`,
+        },
+        dedupeKey: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 200,
+          description:
+            'Stable event identifier for this alert (for example taskId + revision). Replays with an already-delivered dedupeKey are ignored without a second delivery.',
         },
         evidence: EVIDENCE_SCHEMA,
       },
@@ -72,12 +89,14 @@ export function createReplyToOwnerTool(
         throw new HttpError(400, 'reply_to_owner requires non-empty text');
       }
       const evidence = parseEvidence(args.evidence);
+      const dedupeKey = parseDedupeKey(args.dedupeKey);
       return deps.record({
         turnId: ctx.turnId,
         threadId: ctx.threadId,
         kind: 'reply',
         text,
         ...(evidence !== undefined ? { evidence } : {}),
+        ...(dedupeKey !== undefined ? { dedupeKey } : {}),
       });
     },
   };

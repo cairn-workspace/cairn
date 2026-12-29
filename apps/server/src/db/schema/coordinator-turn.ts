@@ -1,4 +1,5 @@
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 export const COORDINATOR_TURN_OUTCOME_KINDS = ['reply', 'no_action', 'ask', 'none'] as const;
 export type CoordinatorTurnOutcomeKind = (typeof COORDINATOR_TURN_OUTCOME_KINDS)[number];
@@ -24,7 +25,13 @@ export const coordinatorTurnOutcome = sqliteTable(
     reason: text('reason').$type<NoActionReason>(),
     evidence: text('evidence', { mode: 'json' }).$type<string[]>(),
     verificationState: text('verificationState').$type<TurnVerificationState>(),
+    dedupeKey: text('dedupeKey'),
     createdAt: integer('createdAt').notNull(),
   },
-  (t) => [index('coordinator_turn_outcome_thread_idx').on(t.threadId, t.createdAt)],
+  (t) => [
+    index('coordinator_turn_outcome_thread_idx').on(t.threadId, t.createdAt),
+    uniqueIndex('coordinator_turn_outcome_dedupe_idx')
+      .on(t.threadId, t.dedupeKey)
+      .where(sql`${t.dedupeKey} is not null`),
+  ],
 );

@@ -24,6 +24,7 @@ import {
   askModelWithFallback,
   askOpenAiCompatible,
   DEFAULT_FALLBACK_MODEL,
+  executeMemoryCase,
   parseMemoryRunnerArgs,
   resolveEvalHttpTarget,
   resolveEvalHttpTargets,
@@ -658,5 +659,80 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
       relMap,
     );
     expect(extracted.retrievedIds).toEqual(['a', 'target', 'b', 'c']);
+  });
+
+  test('executeMemoryCase routes write-curation and compaction-retention through OAR/ACP scratch sessions (#7672)', async () => {
+    const writeCase = loadMemoryCases({ dimension: 'write-curation' })[0];
+    const compactCase = loadMemoryCases({ dimension: 'compaction-retention' })[0];
+    expect(writeCase && compactCase).toBeTruthy();
+    if (!writeCase || !compactCase) return;
+    const seenModels: string[] = [];
+    const makeRuntime = (replyText: string) => ({
+      openSession: async (openOpts: {
+        agentId: string;
+        model?: string;
+        events: {
+          onRecord: (part: {
+            at: number;
+            kind: 'assistant';
+            payload: Record<string, unknown>;
+          }) => void;
+        };
+      }) => {
+        seenModels.push(openOpts.model ?? '');
+        return {
+          agentId: openOpts.agentId,
+          sessionId: 'mem-acp-1',
+          agentPid: undefined,
+          capabilities: { images: false },
+          prompt: async () => {
+            openOpts.events.onRecord({
+              at: Date.now(),
+              kind: 'assistant',
+              payload: { source: 'acp', event: 'text_delta', text: replyText },
+            });
+            return { status: 'completed' as const, stopReason: 'end_turn' };
+          },
+          setModel: async () => ({ ok: true as const }),
+          setEffort: async () => ({ ok: true as const }),
+          abort: async () => {},
+          dispose: async () => {},
+        };
+      },
+    });
+
+    const writeRes = await executeMemoryCase({
+      testCase: writeCase,
+      mode: 'real',
+      explicitModel: DEFAULT_FALLBACK_MODEL,
+      fallbackModel: null,
+      retryDelayMs: 0,
+      acpRuntime: makeRuntime(JSON.stringify(['durable policy fact'])),
+    });
+    expect(writeRes.provider).toBe('oar-acp');
+    expect(writeRes.model).toBe(DEFAULT_FALLBACK_MODEL);
+    expect(writeRes.grade.verdict).not.toBe('INFRA_ERROR');
+
+    const compactRes = await executeMemoryCase({
+      testCase: compactCase,
+      mode: 'real',
+      explicitModel: DEFAULT_FALLBACK_MODEL,
+      fallbackModel: null,
+      retryDelayMs: 0,
+      acpRuntime: makeRuntime(
+        JSON.stringify({
+          lead: 'Kept summary',
+          decisions: ['d1'],
+          tasks: [],
+          pending: [],
+          narrative: [],
+          clues: [],
+        }),
+      ),
+    });
+    expect(compactRes.provider).toBe('oar-acp');
+    expect(compactRes.model).toBe(DEFAULT_FALLBACK_MODEL);
+    expect(compactRes.grade.verdict).not.toBe('INFRA_ERROR');
+    expect(seenModels).toHaveLength(2);
   });
 });

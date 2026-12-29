@@ -1,6 +1,11 @@
-import { eq } from 'drizzle-orm';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { openDbWithHandle } from '../src/db/client.js';
 import { coordinatorTurnOutcome } from '../src/db/schema.js';
+import { HttpError } from '../src/lib/errors.js';
 import { isStrictNoop } from '../src/lib/noop.js';
 import { formatWakeFactText } from '../src/prompts/coordinator-wakes.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
@@ -10,8 +15,13 @@ import {
 } from '../src/services/coordinator/communication-tools.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import {
+  FAILURE_WAKE_FALLBACK_NOTICE,
   NO_ACTION_REASONS,
+  planOwnerTurnDelivery,
+  readTurnOutcome,
   readTurnOutcomeKind,
+  recordAbsentTurnOutcome,
+  recordTurnOutcome,
 } from '../src/services/coordinator/turn-outcome.js';
 import { formatCoordinatorWakeSnapshot } from '../src/services/schedules/wake-state-snapshot.js';
 import { bootServer } from './helpers.js';
@@ -206,5 +216,227 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
     expect(isStrictNoop('<noop/>', { isDirectUserTurn: false })).toBe(true);
     expect(isStrictNoop('<noop/>', { isDirectUserTurn: true })).toBe(false);
     expect(isStrictNoop('正常回复', { isDirectUserTurn: false })).toBe(false);
+  });
+  test('T1-E1: dedupeKey survives a fresh SQLite connection reopen and suppresses repeat delivery', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 't1-dedupe-restart-'));
+    const file = join(dir, 'restart.db');
+    try {
+      const h1 = openDbWithHandle(file);
+      const firstTool = createReplyToOwnerTool({
+        resolveTurn: () => ({ turnId: 'inst1-turn-1', threadId: 'thread-dedupe-restart' }),
+        record: (input) => recordTurnOutcome({ db: h1.db, ...input }),
+      });
+      const r1 = (await firstTool.invoke({
+        text: '构建任务第三次失败，需要老板介入',
+        dedupeKey: 'wake:todo-build-a:rev-3',
+      })) as { recorded: boolean; duplicate: boolean };
+      expect(r1).toMatchObject({ recorded: true, duplicate: false });
+      h1.close();
+
+      // Fresh connection on the same SQLite file simulates restart on disk state only.
+      const h2 = openDbWithHandle(file);
+      try {
+        const secondTool = createReplyToOwnerTool({
+          resolveTurn: () => ({ turnId: 'inst2-turn-1', threadId: 'thread-dedupe-restart' }),
+          record: (input) => recordTurnOutcome({ db: h2.db, ...input }),
+        });
+        const r2 = (await secondTool.invoke({
+          text: '构建任务第三次失败，需要老板介入',
+          dedupeKey: 'wake:todo-build-a:rev-3',
+        })) as { recorded: boolean; duplicate: boolean; deduplicatedBy?: string };
+        expect(r2).toMatchObject({
+          recorded: false,
+          duplicate: true,
+          deduplicatedBy: 'dedupeKey',
+        });
+        expect(readTurnOutcomeKind(h2.db, 'inst2-turn-1')).toBe('no_action');
+        const replyRows = h2.db
+          .select()
+          .from(coordinatorTurnOutcome)
+          .where(eq(coordinatorTurnOutcome.kind, 'reply'))
+          .all();
+        expect(replyRows).toHaveLength(1);
+
+        // Settlement plan for the second turn delivers zero bubbles even if model emits prose.
+        const plan2 = planOwnerTurnDelivery({
+          outcomeKind: 'no_action',
+          outcomeText: null,
+          resultStatus: 'completed',
+          assistantText: '再汇报一次这个告警',
+          settledDirectUserTurn: false,
+          explicitNotifyOnly: true,
+          failureWake: false,
+          hasOwnerQuestion: false,
+        });
+        expect(plan2.deliver).toBe(false);
+        expect(plan2.historyText).toBe('');
+      } finally {
+        h2.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('T1-E4: sibling keys stay independent and concurrent same-key calls claim at most once', async () => {
+    const s = boot();
+    const toolFor = (turnId: string, threadId = 'thread-sibling') =>
+      createReplyToOwnerTool({
+        resolveTurn: () => ({ turnId, threadId }),
+        record: (input) => recordTurnOutcome({ db: s.db, ...input }),
+      });
+
+    const a1 = await toolFor('turn-sib-a1').invoke({ text: '任务 A 告警', dedupeKey: 'K' });
+    expect(a1).toMatchObject({ recorded: true });
+    const b1 = await toolFor('turn-sib-b1').invoke({ text: '任务 B 告警', dedupeKey: 'K2' });
+    expect(b1).toMatchObject({ recorded: true });
+    const otherThread = await toolFor('turn-sib-other', 'thread-other').invoke({
+      text: '另一线程独立告警',
+      dedupeKey: 'K',
+    });
+    expect(otherThread).toMatchObject({ recorded: true });
+
+    const repeatA = (await toolFor('turn-sib-a2').invoke({
+      text: '任务 A 重复告警',
+      dedupeKey: 'K',
+    })) as { recorded: boolean; duplicate: boolean };
+    expect(repeatA).toMatchObject({ recorded: false, duplicate: true });
+    // Silence on turn-sib-a2 must not suppress a later new key K3 on todo-A.
+    const nextKey = await toolFor('turn-sib-a3').invoke({
+      text: '任务 A 新一轮告警',
+      dedupeKey: 'K3',
+    });
+    expect(nextKey).toMatchObject({ recorded: true });
+
+    const raceResults = (await Promise.all([
+      toolFor('turn-race-1').invoke({ text: '并发告警正文', dedupeKey: 'K-RACE' }),
+      toolFor('turn-race-2').invoke({ text: '并发告警正文', dedupeKey: 'K-RACE' }),
+    ])) as Array<{ recorded: boolean; duplicate: boolean }>;
+    expect(raceResults.filter((r) => r.recorded)).toHaveLength(1);
+    expect(raceResults.filter((r) => r.duplicate)).toHaveLength(1);
+    const raceReplies = s.db
+      .select()
+      .from(coordinatorTurnOutcome)
+      .where(
+        and(
+          eq(coordinatorTurnOutcome.dedupeKey, 'K-RACE'),
+          eq(coordinatorTurnOutcome.kind, 'reply'),
+        ),
+      )
+      .all();
+    expect(raceReplies).toHaveLength(1);
+  });
+
+  test('dedupeKey and delivery planning enforce validation, B-02 fail-closed and direct-user safety', () => {
+    expect(() =>
+      recordTurnOutcome({
+        db: undefined as never,
+        turnId: 'turn-x',
+        threadId: 'thread-x',
+        kind: 'reply',
+        text: 'hi',
+        dedupeKey: 'x'.repeat(201),
+      }),
+    ).toThrow(HttpError);
+
+    const base = {
+      outcomeKind: null,
+      outcomeText: null,
+      resultStatus: 'completed',
+      assistantText: '',
+      settledDirectUserTurn: false,
+      explicitNotifyOnly: false,
+      failureWake: true,
+      hasOwnerQuestion: false,
+    };
+    // B-02: crashed/silent completion on failure wake surfaces exactly one fallback notice.
+    const nonePlan = planOwnerTurnDelivery(base);
+    expect(nonePlan).toMatchObject({
+      deliver: true,
+      fallbackFailClosed: true,
+      recordAbsentNone: true,
+      text: FAILURE_WAKE_FALLBACK_NOTICE,
+    });
+    // Plain failure explanation without tool still delivers that explanation verbatim.
+    const explainedPlan = planOwnerTurnDelivery({
+      ...base,
+      assistantText: '任务 #1 失败了：boom。',
+    });
+    expect(explainedPlan).toMatchObject({ deliver: true, text: '任务 #1 失败了：boom。' });
+    // Same failure wake closed explicitly via no_action_needed emits zero notices.
+    const silentPlan = planOwnerTurnDelivery({
+      ...base,
+      outcomeKind: 'no_action',
+      assistantText: 'trailing silent prose',
+    });
+    expect(silentPlan.deliver).toBe(false);
+    expect(silentPlan.historyText).toBe('');
+    // Runtime-level turn failure already emits CHIEF_TURN_ERROR card; never double-notify.
+    const runtimeFailPlan = planOwnerTurnDelivery({ ...base, resultStatus: 'failed' });
+    expect(runtimeFailPlan.deliver).toBe(false);
+    // Routine non-failure wake with no disposition stays silent (0 bubbles).
+    const routinePlan = planOwnerTurnDelivery({ ...base, failureWake: false });
+    expect(routinePlan).toMatchObject({ deliver: false, recordAbsentNone: true });
+    // ask_user card counts as explicit non-silent delivery (no 'none' row, no fallback notice).
+    const askedPlan = planOwnerTurnDelivery({ ...base, hasOwnerQuestion: true });
+    expect(askedPlan).toMatchObject({ deliver: false, recordAbsentNone: false });
+    // Mistaken no_action on a direct user turn never silences an answer to the owner.
+    const userFallback = planOwnerTurnDelivery({
+      ...base,
+      outcomeKind: 'no_action',
+      failureWake: false,
+      settledDirectUserTurn: true,
+      assistantText: '直接回答老板的问题',
+    });
+    expect(userFallback).toMatchObject({ deliver: true, text: '直接回答老板的问题' });
+  });
+
+  test('recordAbsentTurnOutcome persists kind=none idempotently and 6000-char CJK/emoji text roundtrips', () => {
+    const s = boot();
+    recordAbsentTurnOutcome({ db: s.db, turnId: 'turn-none-idem', threadId: 'thread-none' });
+    recordAbsentTurnOutcome({ db: s.db, turnId: 'turn-none-idem', threadId: 'thread-none' });
+    expect(
+      s.db
+        .select()
+        .from(coordinatorTurnOutcome)
+        .where(eq(coordinatorTurnOutcome.turnId, 'turn-none-idem'))
+        .all(),
+    ).toHaveLength(1);
+    expect(readTurnOutcomeKind(s.db, 'turn-none-idem')).toBe('none');
+
+    const longText = '中文摘要 🚀 日本語の要約テスト 😀 '.repeat(350).slice(0, 6000);
+    expect(longText.length).toBe(6000);
+    const out = recordTurnOutcome({
+      db: s.db,
+      turnId: 'turn-long-cjk',
+      threadId: 'thread-none',
+      kind: 'reply',
+      text: longText,
+    });
+    expect(out.recorded).toBe(true);
+    expect(readTurnOutcome(s.db, 'turn-long-cjk')?.text).toBe(longText);
+    const plan = planOwnerTurnDelivery({
+      outcomeKind: 'reply',
+      outcomeText: longText,
+      resultStatus: 'completed',
+      assistantText: '',
+      settledDirectUserTurn: false,
+      explicitNotifyOnly: false,
+      failureWake: false,
+      hasOwnerQuestion: false,
+    });
+    expect(plan.deliver).toBe(true);
+    expect(plan.text).toBe(longText);
+
+    // Input length and evidence rules guard malformed input at the boundary.
+    expect(() =>
+      recordTurnOutcome({
+        db: s.db,
+        turnId: 'turn-none-idem',
+        threadId: 'thread-none',
+        kind: 'reply',
+        text: '不同内容',
+      }),
+    ).toThrow(HttpError);
   });
 });

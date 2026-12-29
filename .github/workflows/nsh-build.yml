@@ -497,7 +497,6 @@ jobs:
   screenshots-windows:
     needs: [decide]
     if: needs.decide.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == false)
-    continue-on-error: true
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:
@@ -581,6 +580,20 @@ jobs:
         with:
           name: cairn-nsh-${{ inputs.channel || 'stable' }}-windows-x86_64
           path: dist/candidate-windows
+
+      - name: Run Windows Inno install, graceful-exit and uninstall acceptance
+        shell: bash
+        env:
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          SETUPS=(dist/candidate-windows/Cairn-"$BUILD_VERSION"-windows-*-setup.exe)
+          test "${#SETUPS[@]}" -ge 1 || { echo "::error::candidate Windows setup.exe not found"; exit 1; }
+          node scripts/release/verify-windows-installer-acceptance.mjs \
+            --setup-exe "${SETUPS[0]}" \
+            --work-dir "$RUNNER_TEMP/win-inno-acceptance" \
+            --expect-version "$BUILD_VERSION"
 
       - name: Fetch published previous Windows archive (or record explicit skip reason)
         id: previous
@@ -671,6 +684,28 @@ jobs:
               --synthetic-previous \
               --skip-reason "$SKIP_REASON"
           fi
+          BUSY_WORK="$RUNNER_TEMP/win-upgrade-smoke-busy-host"
+          if [ -n "$PREVIOUS_ZIP" ]; then
+            node scripts/release/verify-windows-update-smoke.mjs \
+              --candidate-zip "$CANDIDATE_ZIP" \
+              --previous-zip "$PREVIOUS_ZIP" \
+              --previous-version "$PREVIOUS_VERSION" \
+              --require-previous-floor "$WINDOWS_SELF_UPDATE_FLOOR" \
+              --key-file "$KEY_FILE" \
+              --entry apps/nsh \
+              --work-dir "$BUSY_WORK" \
+              --mode busy-host
+          else
+            test -n "$SKIP_REASON"
+            node scripts/release/verify-windows-update-smoke.mjs \
+              --candidate-zip "$CANDIDATE_ZIP" \
+              --key-file "$KEY_FILE" \
+              --entry apps/nsh \
+              --work-dir "$BUSY_WORK" \
+              --mode busy-host \
+              --synthetic-previous \
+              --skip-reason "$SKIP_REASON"
+          fi
 
       - name: Upload Windows upgrade smoke diagnostics on failure
         if: failure()
@@ -680,10 +715,14 @@ jobs:
           path: |
             ${{ runner.temp }}/win-upgrade-smoke/summary.json
             ${{ runner.temp }}/win-upgrade-smoke/**/*.log
+            ${{ runner.temp }}/win-inno-acceptance/summary.json
+            ${{ runner.temp }}/win-inno-acceptance/logs/*.log
+            ${{ runner.temp }}/win-upgrade-smoke-busy-host/summary.json
+            ${{ runner.temp }}/win-upgrade-smoke-busy-host/**/*.log
           if-no-files-found: ignore
 
   release:
-    needs: [decide, build-macos, build-windows, build-linux, verify-windows-upgrade]
+    needs: [decide, build-macos, build-windows, build-linux, verify-windows-upgrade, screenshots-windows]
     environment: desktop-release
     runs-on: ubuntu-latest
     timeout-minutes: 20

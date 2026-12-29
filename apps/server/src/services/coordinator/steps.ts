@@ -225,7 +225,7 @@ export function promoteSilentResultReply(
   },
 ): void {
   if (parseChiefTrigger(stepRow.prompt) !== 'settle') return;
-  if (readTurnOutcomeKind(deps.db, stepRow.id) === 'no_action') return;
+  if (readTurnOutcomeKind(deps.db, stepRow.id) !== null) return;
   const since = stepRow.claimedAt ?? stepRow.createdAt;
   const rows = deps.db
     .select()
