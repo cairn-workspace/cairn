@@ -18,6 +18,10 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chief, chiefMessage, chiefThread, notification, session, todo } from '../../db/schema.js';
+import {
+  type NotificationDeps,
+  notifyTodo,
+} from '../../integrations/notifications/notifications.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import * as workerPrompts from '../../prompts/worker.js';
@@ -37,7 +41,6 @@ import {
   validateAnswers,
 } from '../coordinator/coordinator-questions.js';
 import { coordinatorThreadRow, ensureChief } from '../coordinator/coordinator-store.js';
-import { type NotificationDeps, notifyTodo } from '../notifications/notifications.js';
 import { projectTurnContextTraced } from '../projects/project-instructions.js';
 import { formatTopModelsPromptSection } from '../providers/top-models.js';
 import type { TeamStreamHub } from '../system/events.js';

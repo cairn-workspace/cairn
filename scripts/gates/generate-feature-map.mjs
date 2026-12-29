@@ -619,7 +619,7 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
     'apps/server/src/services/tasks/todo-read.ts',
   ],
   'push-notifications': [
-    'apps/server/src/services/notifications/push.ts',
+    'apps/server/src/integrations/notifications/push.ts',
     'apps/server/src/routes/push.ts',
   ],
   'quota-wait': [

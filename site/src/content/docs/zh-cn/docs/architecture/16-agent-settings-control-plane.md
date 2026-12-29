@@ -56,7 +56,7 @@ agentPolicy: {
 | 风险等级 | 典型操作 | 工具注册 | 服务端校验 |
 | --- | --- | --- | --- |
 | `low` | 读取脱敏设置/额度、可逆切换模型或账号 | 分组开启时暴露 | 分组开启时直接执行；关闭返回 `403` |
-| `confirm` | 敏感工作区变更、外部副作用 | 分组开启时以审批提案形式暴露 | 走 `apps/server/src/services/actions/action-proposals.ts` 审批卡，经主人批准后执行 |
+| `confirm` | 敏感工作区变更、外部副作用 | 分组开启时以审批提案形式暴露 | 走 `apps/server/src/runtime/actions/action-proposals.ts` 审批卡，经主人批准后执行 |
 | `forbid` | 读取明文密钥、删除账号、计费与 extra-usage 变更 | 从 Coordinator 工具注册中物理移除 | 服务端始终返回 HTTP `403` |
 
 ## 原生客户端交互兼容

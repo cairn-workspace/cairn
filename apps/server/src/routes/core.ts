@@ -36,6 +36,15 @@ import { getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { team, user } from '../db/schema.js';
 import { toTeamRecord } from '../db/seed.js';
+import {
+  handleDeliveryFailed,
+  setNotificationVapidKeys,
+} from '../integrations/notifications/notification-router.js';
+import {
+  listUnreadEntityIds,
+  markNotificationRead,
+  markNotificationUnread,
+} from '../integrations/notifications/notifications.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError, parseWith } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
@@ -79,15 +88,6 @@ import {
   pairedDeviceIdOfToken,
   revokePairedDevice,
 } from '../services/machines/paired-devices.js';
-import {
-  handleDeliveryFailed,
-  setNotificationVapidKeys,
-} from '../services/notifications/notification-router.js';
-import {
-  listUnreadEntityIds,
-  markNotificationRead,
-  markNotificationUnread,
-} from '../services/notifications/notifications.js';
 import { noteAutomaticAccountSwitchingChanged } from '../services/providers/automatic-account-switch.js';
 import { getModelRouting } from '../services/providers/model-routing.js';
 import { upsertRoutingRule, upsertWorkPolicy } from '../services/providers/routing-rules.js';

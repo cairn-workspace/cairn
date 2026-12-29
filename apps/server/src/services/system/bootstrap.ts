@@ -28,6 +28,7 @@ import {
   todo,
 } from '../../db/schema.js';
 import { toTeamRecord } from '../../db/seed.js';
+import { listUnreadEntityIds } from '../../integrations/notifications/notifications.js';
 import { nowMs } from '../../lib/ids.js';
 import { svcOf } from '../../routes/helpers.js';
 import type { AppContext } from '../../system/context.js';
@@ -41,7 +42,6 @@ import { scanTeamSkillsWithMeta } from '../integrations/skills.js';
 import { getTeamDesiredHarnessVersions } from '../machines/desired-harness-versions.js';
 import { selectActiveTeamMachines } from '../machines/machine-display.js';
 import { machineRunningCounts, toMachineRecord } from '../machines/machines.js';
-import { listUnreadEntityIds } from '../notifications/notifications.js';
 import { toProjectRecord } from '../projects/git.js';
 import { listedProjects } from '../projects/project-scope.js';
 import { getModelRouting } from '../providers/model-routing.js';

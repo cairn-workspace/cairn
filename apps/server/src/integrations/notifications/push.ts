@@ -27,8 +27,8 @@ import {
   recordEffect,
   retryEffect,
   runEffectRow,
-} from '../actions/external-effects.js';
-import { isViewingThread } from '../tasks/thread-presence.js';
+} from '../../runtime/actions/external-effects.js';
+import { isViewingThread } from '../../services/tasks/thread-presence.js';
 import {
   type ApnsConfig,
   type ApnsTransport,

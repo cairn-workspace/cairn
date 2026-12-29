@@ -15,7 +15,7 @@ import { z } from 'zod';
 import { chiefMessage, oarSessionFollowup, session, todo } from '../../db/schema.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
-import { proposalCardId } from '../../services/actions/action-proposals.js';
+import { proposalCardId } from '../../runtime/actions/action-proposals.js';
 import { resolveQuestionAttachments } from '../../services/conversations/question-attachments.js';
 import {
   chiefQuestionWakeups,

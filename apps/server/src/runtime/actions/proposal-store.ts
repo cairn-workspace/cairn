@@ -25,9 +25,9 @@ import {
   ACTION_PROPOSAL_CARD_MARKER,
   APPROVAL_CARD_ID_PREFIX,
   askQuestionContentOf,
-} from '../coordinator/coordinator-question-store.js';
-import type { ProjectTx } from '../projects/projects.js';
-import { localeOfTeam } from '../system/user-locale.js';
+} from '../../services/coordinator/coordinator-question-store.js';
+import type { ProjectTx } from '../../services/projects/projects.js';
+import { localeOfTeam } from '../../services/system/user-locale.js';
 
 export type Decision = ApprovalDecision;
 

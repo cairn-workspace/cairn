@@ -10,7 +10,7 @@ import {
   coordinatorInput,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { executeAction } from '../src/services/actions/action-registry.js';
+import { executeAction } from '../src/runtime/actions/action-registry.js';
 import { compactionStateBlock } from '../src/services/conversations/compaction-state.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { steerChiefMessage } from '../src/services/coordinator/coordinator-turns.js';

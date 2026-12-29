@@ -26,21 +26,27 @@ import { actionJournal, actionProposal, project, session, todo } from '../../db/
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { safeParseJson } from '../../lib/safe-json.js';
-import { type MachineWakePort, stopProjectChiefTurns } from '../coordinator/coordinator-turns.js';
-import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
-import { isPersonDecider } from '../coordinator/person-decider.js';
-import { removeChiefWatchesForProject } from '../coordinator/watch-store.js';
+import {
+  type MachineWakePort,
+  stopProjectChiefTurns,
+} from '../../services/coordinator/coordinator-turns.js';
+import { dropHeldUpdatesForTodos } from '../../services/coordinator/holding-updates.js';
+import { isPersonDecider } from '../../services/coordinator/person-decider.js';
+import { removeChiefWatchesForProject } from '../../services/coordinator/watch-store.js';
 import {
   type MeteredDispatchPlan,
   meteredDispatchPlanSchema,
   OAR_METERED_DISPATCH_ACTION,
-} from '../oar/oar-worker-dispatch.js';
-import { isPersonalSpace } from '../projects/project-scope.js';
-import { deleteProject } from '../projects/projects.js';
-import { cancelQuotaWaitControl } from '../providers/quota-classifier.js';
-import type { ConversationStreamHub } from '../system/events.js';
-import { localeOfTeam } from '../system/user-locale.js';
-import { type ProjectWorkerMachineHub, stopProjectWorkerSessions } from '../tasks/build-stop.js';
+} from '../../services/oar/oar-worker-dispatch.js';
+import { isPersonalSpace } from '../../services/projects/project-scope.js';
+import { deleteProject } from '../../services/projects/projects.js';
+import { cancelQuotaWaitControl } from '../../services/providers/quota-classifier.js';
+import type { ConversationStreamHub } from '../../services/system/events.js';
+import { localeOfTeam } from '../../services/system/user-locale.js';
+import {
+  type ProjectWorkerMachineHub,
+  stopProjectWorkerSessions,
+} from '../../services/tasks/build-stop.js';
 import { proposeAction, settlePendingProposal } from './proposal-store.js';
 
 export interface ExecuteActionDeps {

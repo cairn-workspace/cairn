@@ -9,8 +9,8 @@ import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import type { CommitEffects } from '../../db/commit-effects.js';
 import { chief, type schedule } from '../../db/schema.js';
+import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { HttpError } from '../../lib/errors.js';
-import type { VapidKeys } from '../notifications/push.js';
 import type { TeamStreamHub } from '../system/events.js';
 
 export interface ScheduleDeps extends CommitEffects {

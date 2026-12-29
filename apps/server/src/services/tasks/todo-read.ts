@@ -40,13 +40,13 @@ import {
   todoRun,
   tokenUsage,
 } from '../../db/schema.js';
+import type { VapidKeys } from '../../integrations/notifications/push.js';
 import type { FetchLike } from '../../lib/github.js';
 import type { GithubWriteToken } from '../../lib/github-token.js';
 import { nowMs } from '../../lib/ids.js';
 import type { OAuthClientConfig } from '../../lib/oauth-client.js';
 import { machineRowDisplayName } from '../machines/machine-display.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
-import type { VapidKeys } from '../notifications/push.js';
 import { readCachedOarSessionMetaExecution } from '../oar/oar-session-meta-cache.js';
 import {
   type OarStreamTailSummary,

@@ -21,7 +21,7 @@ import {
   dispatchActionWakes,
   type ProposalStatus,
   proposalCardId,
-} from '../actions/action-proposals.js';
+} from '../../runtime/actions/action-proposals.js';
 import {
   QUESTION_ANSWER_FOLLOWUP_PREFIX,
   QUESTION_CANCEL_FOLLOWUP_PREFIX,

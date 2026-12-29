@@ -20,10 +20,10 @@ import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import type { CommitEffects } from '../../db/commit-effects.js';
 import { chief, chiefMessage, chiefThread, todo } from '../../db/schema.js';
+import { notifyChiefMessage } from '../../integrations/notifications/notifications.js';
+import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
-import { notifyChiefMessage } from '../notifications/notifications.js';
-import type { VapidKeys } from '../notifications/push.js';
 import { coordinatorProfile } from '../providers/routing-rules.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import {

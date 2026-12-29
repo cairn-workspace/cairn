@@ -16,6 +16,8 @@ import {
   secret,
   todo,
 } from '../../db/schema.js';
+import { retireEntityNotifications } from '../../integrations/notifications/notifications.js';
+import { retireTodoPushState } from '../../integrations/notifications/push.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { CairnSourceRoots } from '../../lib/local-source.js';
@@ -23,8 +25,6 @@ import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
 import { removeChiefWatchesForProject } from '../coordinator/watch-store.js';
 import type { GithubConnectionPin, GithubTokenDeps } from '../integrations/github-connection.js';
 import { retireTodoDeliverables } from '../machines/machine-deliverables.js';
-import { retireEntityNotifications } from '../notifications/notifications.js';
-import { retireTodoPushState } from '../notifications/push.js';
 import { deleteTodosByIds } from '../tasks/todo-writers.js';
 import { isGithubRepoRef, type RepoCtx } from './git.js';
 import { dispatchHostedCleanup, enqueueHostedCleanup } from './hosted-cleanup.js';
