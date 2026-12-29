@@ -791,6 +791,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       <NativeTooltip
                         text={tr("taskThread.actionsLabel")}
                         testID="tooltip-task-thread-menu"
+                        class="shrink-0"
                       >
                         <MenuButton
                           testID="task-thread-menu-btn"
