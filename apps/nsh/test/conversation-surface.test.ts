@@ -60,7 +60,7 @@ test("projectWorkTrace normalizes placed, oar, and message work trace sources th
     content: [
       { type: "tool_use", id: "t1", name: "Read", input: { file_path: "README.md" } },
       { type: "tool_result", tool_use_id: "t1", content: "ok" },
-    ] as unknown as string,
+    ],
     createdAt: 1_700_000_000_000,
   };
   const fromMsg = projectWorkTrace({ kind: "message", msg, state: "stopped" });
