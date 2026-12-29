@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TASK_SHIP_STATES, taskShipSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { session, todo } from '../src/db/schema.js';
@@ -46,7 +47,6 @@ describe('decoupled landing authorization and retired Cairn merge-queue (#8100)'
     const second = await t.pressMerge('note');
     expect(second.status).toBe(202);
     expect(t.task('note').ship).toMatchObject({ state: 'shipping', target: 'main' });
-    expect(t.task('note').ship?.ahead).toBeUndefined();
 
     await t.answerTestMerge(CLEAN_A, from, 'box');
     await t.answerTestMerge(CLEAN_A, from, 'note');
@@ -76,15 +76,10 @@ describe('decoupled landing authorization and retired Cairn merge-queue (#8100)'
     }
   });
 
-  test('advanceMergeQueues idempotently clears legacy queued rows and dead shipping rows on restart recovery', async () => {
+  test('advanceMergeQueues idempotently settles dead shipping rows on restart recovery', async () => {
     const t = await board();
     await t.seedTask('note', 2);
 
-    t.srv.db
-      .update(session)
-      .set({ ship: { state: 'queued', target: 'main', at: nowMs() } })
-      .where(eq(session.id, 'sess_box'))
-      .run();
     t.srv.db
       .update(session)
       .set({ status: 'interrupted', ship: { state: 'shipping', target: 'main', at: nowMs() } })
@@ -93,7 +88,15 @@ describe('decoupled landing authorization and retired Cairn merge-queue (#8100)'
     t.srv.db.update(todo).set({ phase: 'stopped' }).where(eq(todo.id, 'todo_note')).run();
 
     advanceMergeQueues(oarWorkerDispatchOf(t.srv.ctx));
-    expect(t.sessionRow('box')?.ship).toBeNull();
     expect(t.sessionRow('note')?.ship?.state).toBe('failed');
+  });
+
+  test('retires queued ship state and ahead queue count from TASK_SHIP_STATES and taskShipSchema', () => {
+    expect(TASK_SHIP_STATES).toEqual(['shipping', 'shipped', 'failed']);
+    expect(taskShipSchema.safeParse({ state: 'queued', target: 'main', at: 1 }).success).toBe(
+      false,
+    );
+    const parsed = taskShipSchema.parse({ state: 'shipping', target: 'main', at: 1, ahead: 2 });
+    expect('ahead' in parsed).toBe(false);
   });
 });

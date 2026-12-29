@@ -124,12 +124,6 @@ export function deliveryFact(input: DeliveryFactInput): DeliveryFact {
   if (settled?.state === 'shipping') {
     return { landed: false, text: `merging into ${settled.target ?? base}, not finished yet` };
   }
-  if (settled?.state === 'queued') {
-    return {
-      landed: false,
-      text: `queued to merge into ${settled.target ?? base}, not started yet`,
-    };
-  }
   if (settled?.state === 'failed') {
     const tail = input.hasChanges ? `; ${unmergedTail}` : '';
     return { landed: false, text: `merge failed${reason}${tail}` };

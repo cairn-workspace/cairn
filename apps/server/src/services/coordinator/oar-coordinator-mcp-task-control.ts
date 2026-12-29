@@ -313,7 +313,7 @@ export async function handleShipTask(
     'The merge has already started.',
     'task_ended',
   );
-  if (!result.queued) reopenSteeredTodo(targetSessionId);
+  reopenSteeredTodo(targetSessionId);
   restoreChiefWatchForWorkerSession(
     { db: deps.db },
     { teamId: deps.teamId, sessionId: targetSessionId, threadId: deps.threadId },
@@ -324,13 +324,8 @@ export async function handleShipTask(
     ok: true,
     shipId: result.shipId,
     sessionId: targetSessionId,
-    queued: result.queued,
     ...(linkedTask ?? {}),
-    summary: result.queued
-      ? result.ahead > 0
-        ? `Queued ${taskRef} to merge after ${result.ahead} task(s) of the same project ahead of it; its merge turn starts by itself when they finish. End your turn to wait.`
-        : `Queued ${taskRef} to merge; its merge turn starts by itself when its runner is back online. End your turn to wait.`
-      : `Started ship/merge turn (${result.shipId}) for ${taskRef}; end your turn to wait for completion.`,
+    summary: `Started ship/merge turn (${result.shipId}) for ${taskRef}; end your turn to wait for completion.`,
   };
 }
 export async function handleStopTask(
