@@ -56,7 +56,6 @@
     ],
     "apps/server/src/services/oar/worker-dispatch-runner-selection.ts": [
       "providerQuotaCooldownUntil"
-    ],
-    "apps/server/src/services/oar/worker-questions.ts": ["askWorkerQuestion"]
+    ]
   }
 }

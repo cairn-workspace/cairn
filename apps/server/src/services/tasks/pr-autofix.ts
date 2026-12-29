@@ -19,13 +19,13 @@ import { parseGithubPrUrl } from '../../lib/github-pr-url.js';
 import type { AppToken, UserToken } from '../../lib/github-token.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { safeParseJson } from '../../lib/safe-json.js';
+import { hasPendingTaskCard } from '../coordinator/coordinator-question-store.js';
 import { shipLandedOnBase } from '../coordinator/delivery-fact.js';
 import { githubReadToken } from '../integrations/github-autonomous-token.js';
 import {
   archiveCleanWorktreesForBuild,
   readTeamGitSettings,
 } from '../machines/machine-worktrees.js';
-import { pendingWorkerQuestions } from '../oar/worker-question-store.js';
 import { githubRepoOfProject } from '../projects/git.js';
 import { settleLandedWaitingMergeTodo } from '../projects/main-catch-up.js';
 import type { BuildDeps } from './build-core.js';
@@ -564,7 +564,7 @@ export function createPrAutoFixWatcher(
       tally.wakesSkipped += 1;
       return;
     }
-    if (pendingWorkerQuestions(deps.db, prRow.buildId).length > 0) {
+    if (hasPendingTaskCard(deps.db, prRow.buildId)) {
       tally.wakesSkipped += 1;
       return;
     }

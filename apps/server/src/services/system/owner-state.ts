@@ -1,5 +1,4 @@
 import {
-  ASK_USER_QUESTION_KIND,
   isEndedPhase,
   type NeedsYouReason,
   orchestratedTodoIdOf,
@@ -9,10 +8,26 @@ import {
 } from '@cairn/shared';
 import { and, eq, inArray, isNull, like, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { build, chiefThread, coordinatorInput, message, session, todo } from '../../db/schema.js';
+import {
+  build,
+  chiefMessage,
+  chiefThread,
+  coordinatorInput,
+  session,
+  todo,
+} from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { liveCoordinatorInputs } from '../coordinator/coordinator-inputs.js';
+import {
+  pendingChiefQuestionSql,
+  pendingTaskCardIds,
+  pendingTaskCardIdsBySession,
+} from '../coordinator/coordinator-question-store.js';
 import { parseChiefTrigger } from '../coordinator/coordinator-store.js';
+import {
+  OAR_APPROVAL_SESSION_PREFIX,
+  OAR_QUESTION_SESSION_PREFIX,
+} from '../oar/oar-card-markers.js';
 import { automaticRetryOwed } from '../tasks/retry-policy.js';
 
 type TodoRow = typeof todo.$inferSelect;
@@ -45,9 +60,7 @@ function isEndedStepStatus(status: string): boolean {
   return status === 'done' || status === 'failed' || status === 'stopped';
 }
 
-const PENDING_QUESTION: SQL = sql`json_extract(${message.content}, '$.kind') = ${ASK_USER_QUESTION_KIND} and json_extract(${message.content}, '$.status') = 'pending'`;
-
-export const HAS_PENDING_QUESTION: SQL = sql`exists (select 1 from ${message} where ${message.conversationId} = ${todo.latestBuildId} and ${PENDING_QUESTION})`;
+export const HAS_PENDING_QUESTION: SQL = sql`exists (select 1 from ${chiefMessage} where ${chiefMessage.role} = 'assistant' and ${pendingChiefQuestionSql()} and (instr(${chiefMessage.content}, ${OAR_QUESTION_SESSION_PREFIX} || ${todo.latestBuildId}) > 0 or instr(${chiefMessage.content}, ${OAR_APPROVAL_SESSION_PREFIX} || ${todo.latestBuildId}) > 0))`;
 
 export const OWNED_CANDIDATE: SQL = and(
   isNull(todo.archivedAt),
@@ -66,33 +79,11 @@ interface OwnershipPrefetch {
 }
 
 function pendingQuestionIds(db: Db, buildId: string): string[] {
-  return db
-    .select({ id: message.id })
-    .from(message)
-    .where(and(eq(message.conversationId, buildId), PENDING_QUESTION))
-    .all()
-    .map((row) => row.id)
-    .sort();
+  return pendingTaskCardIds(db, buildId);
 }
 
 function pendingQuestionIdsByBuild(db: Db, buildIds: readonly string[]): Map<string, string[]> {
-  const unique = [...new Set(buildIds)];
-  const grouped = new Map<string, string[]>();
-  for (let offset = 0; offset < unique.length; offset += OWNERSHIP_QUERY_CHUNK) {
-    const chunk = unique.slice(offset, offset + OWNERSHIP_QUERY_CHUNK);
-    const rows = db
-      .select({ conversationId: message.conversationId, id: message.id })
-      .from(message)
-      .where(and(inArray(message.conversationId, chunk), PENDING_QUESTION))
-      .all();
-    for (const row of rows) {
-      const list = grouped.get(row.conversationId);
-      if (list === undefined) grouped.set(row.conversationId, [row.id]);
-      else list.push(row.id);
-    }
-  }
-  for (const list of grouped.values()) list.sort();
-  return grouped;
+  return pendingTaskCardIdsBySession(db, buildIds);
 }
 
 function phaseWork(row: TodoRow): string {

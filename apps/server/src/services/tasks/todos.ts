@@ -59,7 +59,6 @@ import { retireTodoDeliverables } from '../machines/machine-deliverables.js';
 import { assertCorrectionDone } from '../memory/correction.js';
 import { notifyTodo, retireEntityNotifications } from '../notifications/notifications.js';
 import { retireTodoPushState } from '../notifications/push.js';
-import { cancelPendingWorkerQuestions } from '../oar/worker-question-store.js';
 import { projectOfTodo } from '../projects/git.js';
 import { isPersonalSpace } from '../projects/project-scope.js';
 import { assertProjectWritable } from '../projects/project-writable.js';
@@ -650,12 +649,6 @@ export function setTodoPhase(
       cancelQuotaWaitControlsForTodo(txDeps.db, id, [row.latestBuildId, extra.latestBuildId], at);
     }
     if (abandonsQuestions(to) && row.latestBuildId !== null) {
-      cancelPendingWorkerQuestions(
-        txDeps,
-        row.latestBuildId,
-        'The thread moved on before an answer.',
-        'task_ended',
-      );
       closeTaskCardsForSession(txDeps, row.latestBuildId, OAR_TASK_ENDED_REASON, {
         includeParked: true,
         cancelKind: 'task_ended',

@@ -11,6 +11,7 @@ import { isStrictNoop } from '../../lib/noop.js';
 import type { KeySecretBox } from '../../lib/secret-box.js';
 import { readQuestion } from '../coordinator/coordinator-question-store.js';
 import type { ChiefDeps } from '../coordinator/service.js';
+import type { OarApprovalSettlement } from '../oar/oar-control-plane-hooks.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
 import { createImCardHandler } from './cards.js';
 import { createImConnectionManager } from './connections.js';
@@ -25,6 +26,7 @@ import type { ImAdapter, ImCardMessageRef, ImEnv, ImLiveSession } from './types.
 
 export interface ImServiceDeps extends ChiefDeps {
   oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
+  syncOarApproval?: ((settled: OarApprovalSettlement) => Promise<void> | void) | undefined;
   box: Pick<KeySecretBox, 'seal' | 'open'>;
   env: ImEnv;
   adapters: Partial<Record<ImPlatform, ImAdapter>>;

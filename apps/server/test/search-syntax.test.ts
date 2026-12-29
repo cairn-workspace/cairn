@@ -1,7 +1,12 @@
 import { ASK_USER_QUESTION_KIND, type SearchResponse, searchResponseSchema } from '@cairn/shared';
 import type Database from 'better-sqlite3';
 import { describe, expect, test, vi } from 'vitest';
-import { build, message, project, team, todo, tokenUsage, user } from '../src/db/schema.js';
+import { build, chiefMessage, project, team, todo, tokenUsage, user } from '../src/db/schema.js';
+import {
+  coordinatorThreadRow,
+  ensureChief,
+} from '../src/services/coordinator/coordinator-store.js';
+import { OAR_QUESTION_SESSION_PREFIX } from '../src/services/oar/oar-card-markers.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const NOW = Date.now();
@@ -110,67 +115,39 @@ describe('search filters: is:', () => {
 
   test('is:waiting includes a building thread with a pending ask_user_question and excludes answered/ended ones', async () => {
     const { s, web } = corpus();
+    const threadId = coordinatorThreadRow(s.svc, ensureChief(s.svc, s.team.id)).id;
+    const seedQuestionCard = (id: string, buildId: string, status: 'pending' | 'answered') => {
+      s.db
+        .insert(chiefMessage)
+        .values({
+          id,
+          threadId,
+          role: 'assistant',
+          content: JSON.stringify({
+            kind: ASK_USER_QUESTION_KIND,
+            status,
+            questions: [{ header: 'Confirm', question: 'go?', options: [] }],
+            askedFor: [`${OAR_QUESTION_SESSION_PREFIX}${buildId}`],
+          }),
+          createdAt: NOW,
+        })
+        .run();
+    };
     const asking = addThread(s, web, 'web asking', {
       phase: 'building',
       latestBuildId: 'b-asking',
     });
-    s.db
-      .insert(message)
-      .values({
-        id: 'm-asking',
-        conversationId: 'b-asking',
-        role: 'assistant',
-        content: { kind: ASK_USER_QUESTION_KIND, status: 'pending', question: 'go?' },
-        createdAt: NOW,
-      })
-      .run();
-
-    addThread(s, web, 'web answered', {
-      phase: 'building',
-      latestBuildId: 'b-answered',
-    });
-    s.db
-      .insert(message)
-      .values({
-        id: 'm-answered',
-        conversationId: 'b-answered',
-        role: 'assistant',
-        content: { kind: ASK_USER_QUESTION_KIND, status: 'answered', question: 'go?' },
-        createdAt: NOW,
-      })
-      .run();
-
-    addThread(s, web, 'web done stale question', {
-      phase: 'done',
-      latestBuildId: 'b-done-q',
-    });
-    s.db
-      .insert(message)
-      .values({
-        id: 'm-done-q',
-        conversationId: 'b-done-q',
-        role: 'assistant',
-        content: { kind: ASK_USER_QUESTION_KIND, status: 'pending', question: 'old?' },
-        createdAt: NOW,
-      })
-      .run();
-
+    seedQuestionCard('m-asking', 'b-asking', 'pending');
+    addThread(s, web, 'web answered', { phase: 'building', latestBuildId: 'b-answered' });
+    seedQuestionCard('m-answered', 'b-answered', 'answered');
+    addThread(s, web, 'web done stale question', { phase: 'done', latestBuildId: 'b-done-q' });
+    seedQuestionCard('m-done-q', 'b-done-q', 'pending');
     addThread(s, web, 'web superseded question', {
       phase: 'building',
       latestBuildId: 'b-superseded-q',
       supersededBy: asking,
     });
-    s.db
-      .insert(message)
-      .values({
-        id: 'm-superseded-q',
-        conversationId: 'b-superseded-q',
-        role: 'assistant',
-        content: { kind: ASK_USER_QUESTION_KIND, status: 'pending', question: 'old?' },
-        createdAt: NOW,
-      })
-      .run();
-
+    seedQuestionCard('m-superseded-q', 'b-superseded-q', 'pending');
     expect(titles(await run(s, 'is:waiting'))).toEqual([
       'web confirm',
       'web needs_input',

@@ -9,7 +9,6 @@ import { settleChiefActiveRun } from '../coordinator/coordinator-turns.js';
 import { enqueueOwnershipWake } from '../coordinator/service.js';
 import { notifyOwnership } from '../notifications/notifications.js';
 import type { VapidKeys } from '../notifications/push.js';
-import { forwardWorkerQuestions } from '../oar/worker-question-forward.js';
 import { getTodo } from '../tasks/todo-read.js';
 import {
   adoptWakeStepId,
@@ -124,7 +123,6 @@ function reconcileRow(
   const workKey = ownership?.workKey ?? '';
   const checkpointMatch = row.lastNotifiedOwner === owner && row.lastNotifiedWork === workKey;
   if (checkpointMatch && ownership?.reason === 'question') {
-    forwardWorkerQuestions(deps, row);
     return;
   }
   if (checkpointMatch && (owner !== 'coordinator' || wakeTurnIntact(deps.db, row, workKey))) return;
@@ -172,7 +170,6 @@ function reconcileRow(
     if (row.coordinatorTurn?.workKey.startsWith('question:') === true) {
       cancelUnstartedWake(deps, row);
     }
-    forwardWorkerQuestions(deps, row);
     return;
   }
   notifyOwner(deps, row, ownership.reason);
