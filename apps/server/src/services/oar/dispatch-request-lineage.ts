@@ -80,6 +80,7 @@ export function inheritTodoRequestState(
     rawPrompt?: string | undefined;
     rawBriefing?: string | undefined;
     turnOrigin: DispatchOrigin;
+    scopedTurnSegment?: TaskSegment | undefined;
   },
 ): ResolvedDispatchRequest {
   const priorSessionMeta =
@@ -141,15 +142,23 @@ export function inheritTodoRequestState(
 
   const seenKeys = new Set(baseSegments.map((seg) => segmentKey(seg.source)));
   const seenTexts = new Set(baseSegments.map((seg) => seg.text.normalize('NFC').trim()));
-  const extraTurnSegments = (opts.turnOrigin.request?.segments ?? []).filter((seg) => {
-    if (!hasSubstantiveSegmentContent(seg, deps.teamId)) return false;
-    const key = segmentKey(seg.source);
-    const norm = seg.text.normalize('NFC').trim();
-    if (seenKeys.has(key) || seenTexts.has(norm)) return false;
-    seenKeys.add(key);
-    seenTexts.add(norm);
-    return true;
-  });
+  const extraTurnSegments =
+    opts.scopedTurnSegment !== undefined
+      ? [opts.scopedTurnSegment].filter((seg) => {
+          const norm = seg.text.normalize('NFC').trim();
+          if (seenTexts.has(norm)) return false;
+          seenTexts.add(norm);
+          return true;
+        })
+      : (opts.turnOrigin.request?.segments ?? []).filter((seg) => {
+          if (!hasSubstantiveSegmentContent(seg, deps.teamId)) return false;
+          const key = segmentKey(seg.source);
+          const norm = seg.text.normalize('NFC').trim();
+          if (seenKeys.has(key) || seenTexts.has(norm)) return false;
+          seenKeys.add(key);
+          seenTexts.add(norm);
+          return true;
+        });
 
   const segments = [...baseSegments, ...extraTurnSegments];
   if (segments.length === 0) {

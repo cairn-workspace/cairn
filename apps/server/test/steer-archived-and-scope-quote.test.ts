@@ -68,8 +68,8 @@ function seedSessionAndTodo(
     sessionId: string;
     title: string;
     archived: boolean;
-    phase: string;
-    sessionStatus: string;
+    phase: (typeof todoTable.$inferInsert)['phase'];
+    sessionStatus: (typeof sessionTable.$inferInsert)['status'];
   },
 ) {
   const now = nowMs();
@@ -358,5 +358,28 @@ describe('dispatch_task scopeQuote verbatim intent scoping', () => {
     ).rejects.toThrow(/scopeQuote/);
 
     void buildCoordinatorMcpTools;
+  });
+
+  test('dispatchOncePerTurn dedup key distinguishes different scopeQuote values on same-turn same-title calls', async () => {
+    const { s } = createRig();
+    const threadId = 'chief-scope-dedup-key';
+    seedOwnerTurn(s, threadId, 'msg-scope-dedup', USER_TEXT);
+    const tools = buildCoordinatorMcpTools({
+      ...depsOf(s, threadId, ['msg-scope-dedup'], 'turn-dedup-same'),
+      sessionId: 'coord-session-dedup-key',
+    });
+    const tool = tools.find((t) => t.name === 'dispatch_task')!;
+    const r1 = (await tool.invoke({
+      title: '同名任务',
+      scopeQuote: '把订单导出加上 xlsx 格式支持',
+    })) as Record<string, unknown>;
+    const r2 = (await tool.invoke({
+      title: '同名任务',
+      scopeQuote: '另外单独写一个浏览器书签整理小工具页',
+    })) as Record<string, unknown>;
+    expect(r1.todoId).toBeTruthy();
+    expect(r2.todoId).toBeTruthy();
+    expect(r1.todoId).not.toBe(r2.todoId);
+    expect(r2.deduplicated).not.toBe(true);
   });
 });
