@@ -557,3 +557,22 @@ function wakeTodoProjectId(db: Db, teamId: string, todoId: unknown): string | nu
       .get()?.projectId ?? null
   );
 }
+
+export function wakeWatchingThreadsForWorkerCompletion(
+  deps: ChiefDeps,
+  todoRecord: TodoRecord,
+  primaryThreadId: string,
+): void {
+  const chiefs = deps.db.select().from(chief).where(eq(chief.teamId, todoRecord.teamId)).all();
+  if (!isWatched(chiefs, todoRecord.id)) return;
+  for (const threadId of watchedThreadIds(chiefs, deps, todoRecord.id)) {
+    if (threadId === primaryThreadId) continue;
+    enqueueCoalescedWorkerWake(deps, threadId, {
+      todoId: todoRecord.id,
+      sessionId: todoRecord.latestBuildId ?? '',
+      status: 'completed',
+      body: settleWakePrompt(deps.db, todoRecord),
+      scopeProjectId: todoRecord.projectId,
+    });
+  }
+}

@@ -107,6 +107,7 @@ describe('OAR follow-up and question answer todo status sync', () => {
     const task = await dispatchTask(s, machineId, 'Needs answer thread');
     expect((await setStatus(s, token, task.workerSessionId, 'active', 1)).status).toBe(200);
     expect((await setStatus(s, token, task.workerSessionId, 'completed', 1)).status).toBe(200);
+    s.db.update(todoTable).set({ phase: 'done' }).where(eq(todoTable.id, task.id)).run();
     expect((await setStatus(s, token, task.workerSessionId, 'warm_idle', 1)).status).toBe(200);
 
     expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
@@ -163,6 +164,7 @@ describe('OAR follow-up and question answer todo status sync', () => {
     const task = await dispatchTask(s, machineId, 'Cold resume task');
     expect((await setStatus(s, token, task.workerSessionId, 'active', 1)).status).toBe(200);
     expect((await setStatus(s, token, task.workerSessionId, 'completed', 1)).status).toBe(200);
+    s.db.update(todoTable).set({ phase: 'done' }).where(eq(todoTable.id, task.id)).run();
     expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
       'done',
     );
@@ -202,6 +204,7 @@ describe('OAR follow-up and question answer todo status sync', () => {
     expect((await setStatus(s, token, task.workerSessionId, 'active', 1)).status).toBe(200);
     expect((await setStatus(s, token, task.workerSessionId, 'completed', 1)).status).toBe(200);
 
+    s.db.update(todoTable).set({ phase: 'done' }).where(eq(todoTable.id, task.id)).run();
     s.db
       .update(sessionTable)
       .set({ status: 'active', closedAt: null })
@@ -561,7 +564,7 @@ describe('OAR follow-up and question answer todo status sync', () => {
     expect(stoppingRes.status).toBe(200);
     expect(
       s.db.select().from(todoTable).where(eq(todoTable.id, stoppingTask.id)).get()?.phase,
-    ).toBe('done');
+    ).toBe('building');
 
     const offlineTask = await dispatchTask(s, machineId, 'Offline guard');
     expect((await setStatus(s, token, offlineTask.workerSessionId, 'active', 1)).status).toBe(200);
@@ -580,7 +583,7 @@ describe('OAR follow-up and question answer todo status sync', () => {
     );
     expect(offlineRes.status).toBe(200);
     expect(s.db.select().from(todoTable).where(eq(todoTable.id, offlineTask.id)).get()?.phase).toBe(
-      'done',
+      'building',
     );
   });
 });

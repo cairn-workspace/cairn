@@ -262,7 +262,7 @@ describe('oar follow-up resume lifecycle', () => {
       await setStatus(s, sessionId, token, 'completed', 2);
 
       const doneTodo = s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get();
-      expect(doneTodo?.phase).toBe('done');
+      expect(doneTodo?.phase).toBe('building');
 
       const wakesAfter = s.db.select().from(coordinatorInputTable).all();
       expect(wakesAfter.length).toBeGreaterThan(wakesBefore);

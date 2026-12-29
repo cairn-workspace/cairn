@@ -10699,6 +10699,14 @@ exports[`body/envelope schema snapshots > createTodoBody > createTodoBody.json 1
       "minLength": 1,
       "type": "string",
     },
+    "mode": {
+      "enum": [
+        "plan",
+        "execute",
+        "lookup",
+      ],
+      "type": "string",
+    },
     "model": {
       "maxLength": 200,
       "minLength": 1,
@@ -12767,6 +12775,15 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 "null",
               ],
             },
+            "mode": {
+              "default": "execute",
+              "enum": [
+                "plan",
+                "execute",
+                "lookup",
+              ],
+              "type": "string",
+            },
             "oarSessionId": {
               "type": [
                 "string",
@@ -13791,6 +13808,7 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
             "sourceKind",
             "sourceRef",
             "output",
+            "mode",
             "owner",
           ],
           "type": "object",
@@ -30798,6 +30816,15 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         "null",
       ],
     },
+    "mode": {
+      "default": "execute",
+      "enum": [
+        "plan",
+        "execute",
+        "lookup",
+      ],
+      "type": "string",
+    },
     "oarSessionId": {
       "type": [
         "string",
@@ -31822,6 +31849,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
     "sourceKind",
     "sourceRef",
     "output",
+    "mode",
     "owner",
   ],
   "type": "object",

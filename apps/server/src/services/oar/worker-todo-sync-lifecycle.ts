@@ -20,6 +20,7 @@ import {
   hasPendingParkedOarQuestion,
 } from '../coordinator/coordinator-question-store.js';
 import { baseBranchOf } from '../coordinator/delivery-fact.js';
+import { wakeWatchingThreadsForWorkerCompletion } from '../coordinator/wakes.js';
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
 import {
   type ReconcileStaleMemoryHintsResult,
@@ -337,14 +338,20 @@ async function syncOarWorkerTodoStatusInner(
         phase: 'failed',
       });
     }
-    const completedPhase: 'needs_input' | 'waiting_merge' | 'confirm' | null =
+    const completedPhase: 'needs_input' | 'waiting_merge' | 'confirm' | 'done' | 'building' | null =
       parseWorkerNeedsOwner(result) !== null
         ? 'needs_input'
         : unmerged
           ? 'waiting_merge'
-          : currentRecord.mode === 'plan'
-            ? 'confirm'
-            : null;
+          : settledShip?.state === 'shipped' ||
+              latestRecord.hasChanges ||
+              currentRecord.phase === 'waiting_merge'
+            ? 'done'
+            : currentRecord.mode === 'plan' || deps.quietWakes === true
+              ? 'confirm'
+              : currentRecord.phase === 'needs_input'
+                ? 'building'
+                : null;
     let effectiveResult = result;
     let effectiveSurfaced = surfaced;
     let effectiveInspected = inspectedDeliverables;
@@ -465,6 +472,9 @@ async function syncOarWorkerTodoStatusInner(
       ),
       scopeProjectId: record.projectId,
     });
+    if (completedPhase === null && deps.quietWakes !== true) {
+      wakeWatchingThreadsForWorkerCompletion(deps, currentRecord, threadId);
+    }
     return getTodo(deps, record.id);
   }
 
