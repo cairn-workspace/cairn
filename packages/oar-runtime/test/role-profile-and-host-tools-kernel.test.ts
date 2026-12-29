@@ -1,0 +1,122 @@
+import { describe, expect, test } from 'vitest';
+import { createHostToolsKernel } from '../src/host-tools-kernel.js';
+import {
+  AGENT_ROLES,
+  getRoleProfile,
+  ROLE_PROFILES,
+  resolveRuntimeToolPolicy,
+} from '../src/role-profile.js';
+
+describe('issue #8184: unified RoleProfile and HostToolsKernel', () => {
+  test('declares all 5 canonical roles with uniform token usage tracking and runtime tool policy', () => {
+    expect([...AGENT_ROLES]).toEqual(['coordinator', 'worker', 'helper', 'side_chat', 'oneshot']);
+    for (const role of AGENT_ROLES) {
+      const profile = getRoleProfile(role);
+      expect(profile).toBe(ROLE_PROFILES[role]);
+      expect(profile.tracksTokenUsage).toBe(true);
+      expect(profile.streamsToStore).toBe(true);
+    }
+
+    const coordPolicy = resolveRuntimeToolPolicy('claude', getRoleProfile('coordinator'), [
+      'custom_blocked',
+    ]);
+    expect(coordPolicy.disallowedTools).toContain('custom_blocked');
+    expect(coordPolicy.disallowedTools).toContain('CronCreate');
+
+    const helperPolicy = resolveRuntimeToolPolicy('claude', getRoleProfile('helper'));
+    expect(helperPolicy.disallowedTools).toContain('CronCreate');
+    expect(helperPolicy.role).toBe('helper');
+  });
+
+  test('HostToolsKernel provides uniform tools, resources, allowlist filtering, and resetOpenReadiness across Unix and HTTP', async () => {
+    let calls = 0;
+    const kernel = createHostToolsKernel({
+      roleProfile: getRoleProfile('helper'),
+      tools: [
+        {
+          name: 'read_context',
+          description: 'Read context',
+          inputSchema: { type: 'object', properties: {} },
+          handler: async () => {
+            calls += 1;
+            return { content: [{ type: 'text', text: 'ok' }] };
+          },
+        },
+        {
+          name: 'disallowed_admin',
+          description: 'Admin only',
+          inputSchema: { type: 'object', properties: {} },
+          handler: async () => ({ content: [{ type: 'text', text: 'never' }] }),
+        },
+      ],
+      toolAllowlist: ['read_context'],
+      resources: [
+        {
+          uri: 'cairn://skills/index',
+          name: 'Skills Index',
+          mimeType: 'text/markdown',
+          read: async () => '# Skills',
+        },
+      ],
+    });
+
+    expect(kernel.isOpenReady()).toBe(false);
+
+    const listUnix = await kernel.handleRequest({
+      transport: 'unix',
+      id: 1,
+      method: 'tools/list',
+    });
+    const listHttp = await kernel.handleRequest({
+      transport: 'http',
+      id: 2,
+      method: 'tools/list',
+    });
+    expect(kernel.isOpenReady()).toBe(true);
+    expect(
+      (listUnix.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name),
+    ).toEqual(['read_context']);
+    expect(
+      (listHttp.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name),
+    ).toEqual(['read_context']);
+
+    const resListHttp = await kernel.handleRequest({
+      transport: 'http',
+      id: 3,
+      method: 'resources/list',
+    });
+    expect(
+      (resListHttp.result as { resources: Array<{ uri: string }> }).resources.map((r) => r.uri),
+    ).toEqual(['cairn://skills/index']);
+
+    const resReadHttp = await kernel.handleRequest({
+      transport: 'http',
+      id: 4,
+      method: 'resources/read',
+      params: { uri: 'cairn://skills/index' },
+    });
+    expect((resReadHttp.result as { contents: Array<{ text: string }> }).contents[0]?.text).toBe(
+      '# Skills',
+    );
+
+    const denied = await kernel.handleRequest({
+      transport: 'http',
+      id: 5,
+      method: 'tools/call',
+      params: { name: 'disallowed_admin', arguments: {} },
+    });
+    expect(denied.error?.code).toBe(-32601);
+
+    const okCall = await kernel.handleRequest({
+      transport: 'unix',
+      id: 6,
+      method: 'tools/call',
+      params: { name: 'read_context', arguments: {} },
+    });
+    expect(okCall.error).toBeUndefined();
+    expect(calls).toBe(1);
+
+    kernel.resetOpenReadiness();
+    expect(kernel.isOpenReady()).toBe(false);
+  });
+});
