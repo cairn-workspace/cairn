@@ -36,7 +36,8 @@ export type WindowKeyOutcome =
   | "question-answered"
   | "question-dismissed"
   | "question-moved"
-  | "question-picked";
+  | "question-picked"
+  | "shortcut-handled";
 
 export interface WindowKeyDeps {
   platformOs: string;
@@ -96,6 +97,63 @@ export function resolveActiveShortcutTarget(): WindowShortcutTarget | null {
 
 const isPrimaryMod = (os: string, mods: KeyEvent["modifiers"]): boolean =>
   os === "macos" ? Boolean(mods.platform && !mods.control) : Boolean(mods.control && !mods.platform);
+
+const PUNCTUATION_KEY_MAP: Record<string, string> = {
+  ",": ",",
+  "，": ",",
+  comma: ",",
+  ".": ".",
+  "。": ".",
+  period: ".",
+  "/": "/",
+  "？": "/",
+  "／": "/",
+  slash: "/",
+  "\\": "\\",
+  "、": "\\",
+  "＼": "\\",
+  backslash: "\\",
+  "[": "[",
+  "【": "[",
+  "「": "[",
+  bracketleft: "[",
+  "]": "]",
+  "】": "]",
+  "」": "]",
+  bracketright: "]",
+};
+
+const modShortcutFallbackScopes = new Set<Record<string, () => void>>();
+
+export function normalizePrimaryModPunctuationKey(key: string): string | null {
+  if (!key) return null;
+  return PUNCTUATION_KEY_MAP[key] ?? PUNCTUATION_KEY_MAP[key.toLowerCase()] ?? null;
+}
+
+export function registerWindowModShortcutFallbacks(bindings: Record<string, () => void>): () => void {
+  modShortcutFallbackScopes.add(bindings);
+  return () => {
+    modShortcutFallbackScopes.delete(bindings);
+  };
+}
+
+export function dispatchPrimaryModShortcut(
+  event: Pick<KeyEvent, "key" | "modifiers" | "defaultPrevented"> & { preventDefault?: () => void },
+  platformOs: string,
+  bindings: Record<string, () => void>,
+): boolean {
+  if (event.defaultPrevented) return false;
+  const mods = event.modifiers;
+  if (!isPrimaryMod(platformOs, mods) || mods.alt) return false;
+  const normalized = normalizePrimaryModPunctuationKey(event.key);
+  if (!normalized) return false;
+  const combo = `${mods.shift ? "mod+shift+" : "mod+"}${normalized}`;
+  const handler = bindings[combo];
+  if (!handler) return false;
+  event.preventDefault?.();
+  handler();
+  return true;
+}
 
 export function dispatchWindowKey(
   event: Pick<KeyEvent, "key" | "modifiers" | "isComposing" | "defaultPrevented">,
@@ -251,6 +309,9 @@ export async function pasteToActiveShortcutTarget(
 }
 
 export function handleWindowKeyDown(event: KeyEvent): WindowKeyOutcome {
+  for (const scope of modShortcutFallbackScopes) {
+    if (dispatchPrimaryModShortcut(event, platform.os, scope)) return "shortcut-handled";
+  }
   const target = resolveActiveShortcutTarget();
   if (!target) return "ignored";
   return dispatchWindowKey(event, {
