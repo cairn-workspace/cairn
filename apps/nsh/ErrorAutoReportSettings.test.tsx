@@ -114,7 +114,10 @@ test("error report status slot and surrounding settings rows have zero layout sh
 
   await app.press("ctl-er-step");
   await app.wait(100);
-  const cachedSnap = captureLayoutSnapshot(app, { siblingTestIds: siblings });
+  const cachedSnap = captureLayoutSnapshot(app, {
+    siblingTestIds: siblings,
+    actionButtonTestIds: ["error-auto-report-retry"],
+  });
   assertZeroLayoutShift(failedSnap, cachedSnap, 1);
   expect(app.shows(t("settings.errorReport.cached"))).toBe(true);
 
