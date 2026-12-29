@@ -27,6 +27,7 @@ import { activeView } from "../store/app-store";
 import { type TaskOrigin } from "../lib/task-origin";
 import { readableReply } from "../lib/reply-ui/readable";
 import { type PlacedWork, type StepTokenUsage, type TraceItem, usageText } from "../lib/work-trace";
+import { projectWorkTrace } from "../lib/work-trace";
 import { approvalCard } from "../lib/approval";
 import { settledCard } from "../lib/pending-question";
 import {
@@ -165,12 +166,13 @@ function ReplyPartView(props: {
 }
 
 export function CoordinatorWork(props: { work: PlacedWork }) {
+  const trace = () => projectWorkTrace({ kind: "placed", work: props.work });
   return (
     <WorkTraceDisclosure
       testID="coordinator-work"
-      steps={props.work.steps}
-      state={props.work.state}
-      durationMs={props.work.durationMs}
+      steps={trace().steps}
+      state={trace().state}
+      durationMs={trace().durationMs}
     />
   );
 }
@@ -311,13 +313,18 @@ export function OarRecordRow(props: {
       </If>
 
       <If when={it().kind === "work"}>
-        <WorkTraceDisclosure
-          testID="oar-work-group"
-          steps={it().steps ?? []}
-          durationMs={it().durationMs}
-          dedupImageNames={props.dedupImageNames}
-          state={it().state}
-        />
+        {() => {
+          const trace = () => projectWorkTrace({ kind: "oar", item: it() });
+          return (
+            <WorkTraceDisclosure
+              testID="oar-work-group"
+              steps={trace().steps}
+              durationMs={trace().durationMs}
+              dedupImageNames={props.dedupImageNames}
+              state={trace().state}
+            />
+          );
+        }}
       </If>
 
       <If when={it().kind === "assistant"}>
