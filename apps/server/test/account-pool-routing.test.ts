@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { openDb } from '../src/db/client.js';
 import { machine, session, team } from '../src/db/schema.js';
 import {
+  pacedRemainingEffectiveCapacity,
   pruneAccountRoutingCursors,
   WORKER_RESERVE_THRESHOLD_PERCENT,
 } from '../src/services/machines/account-pool-routing.js';
@@ -483,5 +484,220 @@ describe('anti-ping-pong, 30s vendor circuit breaker, CAS validation, and remova
       ),
       { seed: 7676, numRuns: 100 },
     );
+  });
+});
+
+describe('pacedRemainingEffectiveCapacity', () => {
+  const HOUR = 60 * 60 * 1000;
+  const DAY = 24 * HOUR;
+
+  test('classifies weekly windows by durationMs >= 24h, window id/name pattern, or unknown duration > 12h', () => {
+    const byDuration = pacedRemainingEffectiveCapacity(
+      makeAccount('w-dur', {
+        usage: {
+          updatedAt: NOW,
+          windows: [
+            {
+              id: 'primary',
+              name: 'Primary',
+              usedPercent: 40,
+              durationMs: 7 * DAY,
+              resetsAt: new Date(NOW + 2 * HOUR).toISOString(),
+            },
+          ],
+        },
+      }),
+      NOW,
+    );
+    const byShortDuration = pacedRemainingEffectiveCapacity(
+      makeAccount('s-dur', {
+        usage: {
+          updatedAt: NOW,
+          windows: [
+            {
+              id: 'primary',
+              name: 'Primary',
+              usedPercent: 40,
+              durationMs: 5 * HOUR,
+              resetsAt: new Date(NOW + 2 * HOUR).toISOString(),
+            },
+          ],
+        },
+      }),
+      NOW,
+    );
+    expect(byDuration).toBeGreaterThan(byShortDuration);
+
+    const byId = pacedRemainingEffectiveCapacity(
+      makeAccount('w-id', {
+        usage: {
+          updatedAt: NOW,
+          windows: [
+            {
+              id: 'weekly_quota',
+              name: 'Quota',
+              usedPercent: 40,
+              resetsAt: new Date(NOW + 2 * HOUR).toISOString(),
+            },
+          ],
+        },
+      }),
+      NOW,
+    );
+    expect(byId).toBeCloseTo(byDuration, 6);
+
+    const byLongRemaining = pacedRemainingEffectiveCapacity(
+      makeAccount('w-rem', {
+        usage: {
+          updatedAt: NOW,
+          windows: [
+            {
+              id: 'primary',
+              name: 'Quota',
+              usedPercent: 40,
+              resetsAt: new Date(NOW + 4 * DAY).toISOString(),
+            },
+          ],
+        },
+      }),
+      NOW,
+    );
+    const explicitShortWithLongReset = pacedRemainingEffectiveCapacity(
+      makeAccount('s-explicit', {
+        usage: {
+          updatedAt: NOW,
+          windows: [
+            {
+              id: 'primary',
+              name: 'Quota',
+              usedPercent: 40,
+              durationMs: 5 * HOUR,
+              resetsAt: new Date(NOW + 4 * DAY).toISOString(),
+            },
+          ],
+        },
+      }),
+      NOW,
+    );
+    expect(byLongRemaining).not.toBeCloseTo(explicitShortWithLongReset, 3);
+  });
+
+  test('skips expired windows, retains undated windows, and aggregates multiple weekly and short windows', () => {
+    const expiredSkipped = pacedRemainingEffectiveCapacity(
+      makeAccount('exp', {
+        usage: {
+          updatedAt: NOW,
+          windows: [
+            {
+              id: 'weekly',
+              name: 'Weekly',
+              usedPercent: 95,
+              durationMs: 7 * DAY,
+              resetsAt: new Date(NOW - 1000).toISOString(),
+            },
+          ],
+        },
+      }),
+      NOW,
+    );
+    const baseline = pacedRemainingEffectiveCapacity(makeAccount('base'), NOW);
+    expect(expiredSkipped).toBe(baseline);
+
+    const undatedRetained = pacedRemainingEffectiveCapacity(
+      makeAccount('undated', {
+        usage: {
+          updatedAt: NOW,
+          windows: [{ id: 'weekly', name: 'Weekly', usedPercent: 50 }],
+        },
+      }),
+      NOW,
+    );
+    expect(undatedRetained).toBeLessThan(baseline);
+
+    const multiWeekly = pacedRemainingEffectiveCapacity(
+      makeAccount('multi-w', {
+        usage: {
+          updatedAt: NOW,
+          windows: [
+            {
+              id: 'w1',
+              name: 'Weekly A',
+              usedPercent: 20,
+              durationMs: 7 * DAY,
+              resetsAt: new Date(NOW + 6 * DAY).toISOString(),
+            },
+            {
+              id: 'w2',
+              name: 'Weekly B',
+              usedPercent: 60,
+              durationMs: 7 * DAY,
+              resetsAt: new Date(NOW + 1 * DAY).toISOString(),
+            },
+          ],
+        },
+      }),
+      NOW,
+    );
+    const worstWeeklyOnly = pacedRemainingEffectiveCapacity(
+      makeAccount('worst-w', {
+        usage: {
+          updatedAt: NOW,
+          windows: [
+            {
+              id: 'w2',
+              name: 'Weekly B',
+              usedPercent: 60,
+              durationMs: 7 * DAY,
+              resetsAt: new Date(NOW + 1 * DAY).toISOString(),
+            },
+          ],
+        },
+      }),
+      NOW,
+    );
+    expect(multiWeekly).toBeCloseTo(worstWeeklyOnly, 6);
+
+    const multiShort = pacedRemainingEffectiveCapacity(
+      makeAccount('multi-s', {
+        usage: {
+          updatedAt: NOW,
+          windows: [
+            {
+              id: 's1',
+              name: '5h A',
+              usedPercent: 30,
+              durationMs: 5 * HOUR,
+              resetsAt: new Date(NOW + 4 * HOUR).toISOString(),
+            },
+            {
+              id: 's2',
+              name: '5h B',
+              usedPercent: 70,
+              durationMs: 5 * HOUR,
+              resetsAt: new Date(NOW + 1 * HOUR).toISOString(),
+            },
+          ],
+        },
+      }),
+      NOW,
+    );
+    const worstShortOnly = pacedRemainingEffectiveCapacity(
+      makeAccount('worst-s', {
+        usage: {
+          updatedAt: NOW,
+          windows: [
+            {
+              id: 's2',
+              name: '5h B',
+              usedPercent: 70,
+              durationMs: 5 * HOUR,
+              resetsAt: new Date(NOW + 1 * HOUR).toISOString(),
+            },
+          ],
+        },
+      }),
+      NOW,
+    );
+    expect(multiShort).toBeCloseTo(worstShortOnly, 6);
   });
 });
