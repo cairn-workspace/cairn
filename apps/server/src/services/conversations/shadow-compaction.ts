@@ -1,6 +1,5 @@
 import { type CompactionSummary, redactSecrets } from '@cairn/shared';
 
-export const SHADOW_COMPACTION_CONTEXT_RATIO = 0.68;
 export const DEFAULT_SHADOW_COMPACTION_TIMEOUT_MS = 300_000;
 
 const MAX_INCREMENTAL_TURN_CHARS = 1_200;
@@ -47,12 +46,48 @@ export interface ShadowCompactionInspection {
   readonly processingQueue: boolean;
 }
 
-export function shadowCompactionThreshold(contextWindow: number, backgroundAt: number): number {
-  if (!Number.isFinite(contextWindow) || contextWindow <= 0) {
-    return backgroundAt;
+function textOfStreamPayload(payload: unknown): string {
+  if (typeof payload !== 'object' || payload === null) return '';
+  const entry = payload as Record<string, unknown>;
+  for (const key of ['text', 'input', 'content']) {
+    const value = entry[key];
+    if (typeof value === 'string' && value.trim() !== '') return value.trim();
   }
-  const shadowTarget = Math.floor(contextWindow * SHADOW_COMPACTION_CONTEXT_RATIO);
-  return Math.min(backgroundAt, shadowTarget);
+  return '';
+}
+
+/**
+ * Incremental user/assistant turns that completed after a shadow summary boundary
+ * so summary preparation never drops work done while it ran.
+ */
+export function collectIncrementalTurnsSince(
+  records: readonly {
+    readonly kind: string;
+    readonly at?: number | undefined;
+    readonly payload?: unknown;
+  }[],
+  boundaryAtMs: number,
+  maxTurns = 40,
+): ShadowIncrementalTurn[] {
+  const turns: ShadowIncrementalTurn[] = [];
+  for (const record of records) {
+    const at = typeof record.at === 'number' && Number.isFinite(record.at) ? record.at : 0;
+    if (at <= boundaryAtMs) continue;
+    if (record.kind === 'user') {
+      const prompt = textOfStreamPayload(record.payload);
+      if (prompt !== '') turns.push({ prompt, assistantText: '', completedAt: at });
+    } else if (record.kind === 'assistant') {
+      const text = textOfStreamPayload(record.payload);
+      if (text === '') continue;
+      const last = turns.at(-1);
+      if (last !== undefined && last.assistantText === '') {
+        turns[turns.length - 1] = { ...last, assistantText: text, completedAt: at };
+      } else {
+        turns.push({ prompt: '', assistantText: text, completedAt: at });
+      }
+    }
+  }
+  return turns.length <= maxTurns ? turns : turns.slice(turns.length - maxTurns);
 }
 
 function capRedactedText(raw: string): string {

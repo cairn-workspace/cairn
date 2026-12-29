@@ -1,7 +1,8 @@
 import {
-  RESUMED_HANDOFF_CONTINUE_PROMPT,
+  isQuotaContinueOrigin,
   redactSecrets,
   type StreamRecordInput,
+  SYSTEM_QUOTA_CONTINUE_PROMPT,
 } from '@cairn/shared';
 import { runBestEffort, runBestEffortSync } from './adapter-cleanup.js';
 import {
@@ -449,12 +450,10 @@ export async function runOarWorkerSession(
               ...(promptImages !== undefined ? { images: promptImages } : {}),
               ...(input.promptOrigin !== undefined ? { origin: input.promptOrigin } : {}),
             };
-      const nativeSwitchResume =
-        bound.resumeDisposition === 'direct-resumed' &&
-        input.promptOrigin?.kind === 'automation' &&
-        input.promptOrigin.source === 'quota-switched';
-      const firstTurnPrompt = nativeSwitchResume
-        ? RESUMED_HANDOFF_CONTINUE_PROMPT
+      const nativeQuotaContinue =
+        bound.resumeDisposition === 'direct-resumed' && isQuotaContinueOrigin(input.promptOrigin);
+      const firstTurnPrompt = nativeQuotaContinue
+        ? SYSTEM_QUOTA_CONTINUE_PROMPT
         : ownedFirstTurnPromptGuidanceForRuntime(
             runtime,
             input.prompt,

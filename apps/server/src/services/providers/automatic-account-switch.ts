@@ -582,16 +582,12 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
         store: input.store,
         teamId,
         logger: ctx.logger,
-        ...(targetRow.runtime === 'antigravity'
-          ? {
-              summarize:
-                ctx.oarHandoffSummarize ??
-                coordinatorHandoffSummarizer({
-                  db: ctx.db,
-                  box: input.dispatchDeps.secretBox,
-                }),
-            }
-          : {}),
+        summarize:
+          ctx.oarHandoffSummarize ??
+          coordinatorHandoffSummarizer({
+            db: ctx.db,
+            box: input.dispatchDeps.secretBox,
+          }),
       },
       {
         sessionId: targetRow.id,
