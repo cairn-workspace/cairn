@@ -10,7 +10,7 @@ import type { placeReportedTasks } from "../lib/reported-tasks";
 import { secretCardOf } from "../lib/secret-card";
 import type { placeStartedTasks } from "../lib/started-tasks";
 import { takeoverCardOf } from "../lib/takeover-card";
-import { extractMessageWorkSteps, messageDuration, type placeCoordinatorWork, type TraceItem, visibleReply, type WorkStep } from "../lib/work-trace";
+import { projectWorkTrace, type placeCoordinatorWork, type TraceItem, visibleReply, type WorkStep } from "../lib/work-trace";
 import { createSelectionHandlers } from "../lib/transcript-pane";
 import { connectionState, liveActivity, liveStreamText, loadCurrentMessages, messages, messagesError, messagesLoading, type modelSwitchMarks, openNativeMenu, type outboxForConversation, quotedSnippet, retryOfflineMessage, sendingMessage, sendQueuedChiefMessage, settledQuestions, submitMessage, withdrawOfflineMessage, withdrawQueuedChiefMessage } from "../store/app-store";
 import { ShimmerText, SkeletonMessages } from "../ui/loading";
@@ -117,7 +117,7 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
           {(msg, idx) => {
             const isUser = () => msg().role === "user";
             const text = computed(() => extractMessageText(isUser() ? msg().content : visibleReply(msg().content)));
-            const workSteps = computed(() => extractMessageWorkSteps(msg()));
+            const workTrace = computed(() => projectWorkTrace({ kind: "message", msg: msg() }));
             const qBlock = computed(() => {
               const card = questionCardOf(msg().content);
               return card && settledCard(card, settledQuestions().get(card.requestId));
@@ -238,12 +238,12 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
                       onWithdraw={() => void withdrawQueuedChiefMessage(msg().id)}
                     />
                   </If>
-                  <If when={!isUser() && workSteps().length > 0}>
+                  <If when={!isUser() && workTrace().steps.length > 0}>
                     <WorkTraceDisclosure
                       testID="chief-work-group"
-                      steps={workSteps()}
-                      state={props.chiefWorkState(msg().id, workSteps())}
-                      durationMs={messageDuration(msg().content)}
+                      steps={workTrace().steps}
+                      state={props.chiefWorkState(msg().id, workTrace().steps)}
+                      durationMs={workTrace().durationMs}
                     />
                   </If>
                   <If when={qBlock()}>

@@ -994,3 +994,36 @@ export type ChildSession = {
 export function childrenOf(parent: string, sessions: ChildSession[]) {
   return sessions.filter((s) => s.kind === "helper" && s.parentSessionId === parent);
 }
+
+export type WorkTraceSource =
+  | { kind: "placed"; work: PlacedWork }
+  | { kind: "oar"; item: TraceItem }
+  | { kind: "message"; msg: CairnMessage; state?: TraceItem["state"] };
+
+export interface WorkTraceProjection {
+  steps: WorkStep[];
+  durationMs?: number;
+  state?: TraceItem["state"];
+}
+
+export function projectWorkTrace(source: WorkTraceSource): WorkTraceProjection {
+  if (source.kind === "placed") {
+    return {
+      steps: source.work.steps,
+      durationMs: source.work.durationMs,
+      state: source.work.state,
+    };
+  }
+  if (source.kind === "oar") {
+    return {
+      steps: source.item.steps ?? [],
+      durationMs: source.item.durationMs,
+      state: source.item.state,
+    };
+  }
+  return {
+    steps: extractMessageWorkSteps(source.msg),
+    durationMs: messageDuration(source.msg.content),
+    state: source.state,
+  };
+}

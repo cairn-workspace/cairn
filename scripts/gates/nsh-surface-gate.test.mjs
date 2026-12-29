@@ -123,8 +123,14 @@ test('every page scrolls under one shared top bar, whose fade lives in one file'
     own.map((path) => relative(APP, path)),
     [],
   );
-  for (const page of ['ConversationPane', 'Sidebar', 'SettingsWindow', 'RightPanel']) {
+  for (const page of ['TranscriptList', 'Sidebar', 'SettingsWindow', 'RightPanel']) {
     assert.match(readFileSync(join(APP, `src/components/${page}.tsx`), 'utf8'), /<TopBarScroll/);
+  }
+  for (const surface of ['ConversationPane', 'TaskThreadTab', 'SideChatTab']) {
+    assert.match(
+      readFileSync(join(APP, `src/components/${surface}.tsx`), 'utf8'),
+      /<TranscriptList/,
+    );
   }
 });
 
