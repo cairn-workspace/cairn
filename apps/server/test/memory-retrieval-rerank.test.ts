@@ -244,4 +244,61 @@ describe('memory retrieval rerank and bi-temporal search metadata', () => {
     });
     expect(hits[0]?.relPath).toBe('memory/model-new.md');
   });
+
+  test('retains and ranks same-month sibling events for relative temporal queries', () => {
+    const dataDir = makeTempDir();
+    const db = openMemoryDb();
+    const scope = { teamId: 'team-1' };
+    const entries = [
+      {
+        relPath: 'memory/ev-anchor.md',
+        content:
+          '# ev-anchor\n\n[2026-10-08T10:00:00Z] Completed policy review for staging ingress on October 8.\n',
+        iso: '2026-10-08T10:00:00Z',
+      },
+      {
+        relPath: 'memory/ev-before.md',
+        content:
+          '# ev-before\n\n[2026-10-03T10:00:00Z] Completed access key audit for contractors on October 3.\n',
+        iso: '2026-10-03T10:00:00Z',
+      },
+      {
+        relPath: 'memory/ev-after.md',
+        content:
+          '# ev-after\n\n[2026-10-14T10:00:00Z] Completed webhook secret rollover on October 14.\n',
+        iso: '2026-10-14T10:00:00Z',
+      },
+      {
+        relPath: 'memory/unrelated-sep.md',
+        content:
+          '# unrelated-sep\n\n[2026-10-14T06:00:00Z] Regional note (2026-09-07): compliance policy review in west cluster.\n',
+        iso: '2026-10-14T06:00:00Z',
+      },
+    ];
+    for (const entry of entries) {
+      const written = writeMemoryDocumentAtomic(
+        { db, dataDir },
+        {
+          scope,
+          relPath: entry.relPath,
+          content: entry.content,
+          createOnly: true,
+          actor: 'coordinator',
+        },
+      );
+      const dt = new Date(entry.iso);
+      utimesSync(written.document.absPath, dt, dt);
+    }
+    reconcileMemoryFts(db, dataDir, { teamId: 'team-1' });
+
+    const res = searchMemoryFts(db, {
+      teamId: 'team-1',
+      query: 'Which compliance event happened before the October 8 staging policy review?',
+      limit: 5,
+    });
+    const top3Paths = res.hits.slice(0, 3).map((hit) => hit.relPath);
+    expect(top3Paths).toContain('memory/ev-anchor.md');
+    expect(top3Paths).toContain('memory/ev-before.md');
+    expect(top3Paths).toContain('memory/ev-after.md');
+  });
 });
