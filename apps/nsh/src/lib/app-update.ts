@@ -681,13 +681,10 @@ export interface UpdaterConfigLike {
 
 export const DEFAULT_UPDATE_CHECK_TIMEOUT_MS = 8_000;
 export const DEFAULT_FALLBACK_UPDATE_CHECK_TIMEOUT_MS = 20_000;
+export const UPDATE_CHECK_FAST_RETRY_DELAYS_MS = [15_000, 30_000, 60_000] as const;
 
 const TRANSIENT_UPDATE_CHECK_ERROR_RE =
-  /(?:update check timed out|\btimed\s*out\b|\btimeout\b|\bETIMEDOUT\b|\bECONNRESET\b|\bECONNREFUSED\b|\bENOTFOUND\b|\bEAI_AGAIN\b|\bEHOSTUNREACH\b|\bENETUNREACH\b|failed to fetch|network\s*error|socket hang up|dns error|error sending request)/i;
-
-export function isTransientUpdateCheckError(err: unknown): boolean {
-  return TRANSIENT_UPDATE_CHECK_ERROR_RE.test(errorText(err));
-}
+  /(?:update check timed out|timed?\s*out|\btimeout\b|\bETIMEDOUT\b|\bECONNRESET\b|\bECONNREFUSED\b|\bENOTFOUND\b|\bEAI_AGAIN\b|\bEPIPE\b|\bENETUNREACH\b|\bEHOSTUNREACH\b|network(?:\s+error)?|failed\s+to\s+fetch|fetch\s+failed|socket\s+hang\s+up|dns\s+error|error\s+sending\s+request|connection\s+(?:reset|closed|refused|aborted|timed?\s*out)|temporarily\s+unavailable|\b(?:502|503|504)\b)/i;
 
 export function resolveUpdateCheckTimeoutMs(
   sourceIndex: number,
@@ -756,6 +753,111 @@ export function resolveOrderedUpdaterSources(config?: UpdaterConfigLike | null):
 export function isSignatureVerificationError(err: unknown): boolean {
   const msg = errorText(err);
   return SIGNATURE_ERROR_RE.test(msg);
+}
+
+export function isTransientUpdateCheckError(err: unknown): boolean {
+  if (err == null) return false;
+  if (isAbort(err) || isSignatureVerificationError(err)) return false;
+  return TRANSIENT_UPDATE_CHECK_ERROR_RE.test(errorText(err));
+}
+
+export function resolveNextUpdateRetryDelayMs(
+  consecutiveTransientFailures: number,
+  retryDelaysMs: readonly number[] = UPDATE_CHECK_FAST_RETRY_DELAYS_MS,
+): number | null {
+  if (!Number.isInteger(consecutiveTransientFailures) || consecutiveTransientFailures < 1) {
+    return null;
+  }
+  const delay = retryDelaysMs[consecutiveTransientFailures - 1];
+  return typeof delay === "number" && Number.isFinite(delay) && delay > 0 ? delay : null;
+}
+
+export interface UpdateCheckScheduler {
+  start(): void;
+  stop(): void;
+  clearPendingRetry(): void;
+  resetRetryBurst(): void;
+  noteCheckOutcome(state: Pick<AppUpdateState, "phase" | "version" | "error">): number | null;
+}
+
+export function createUpdateCheckScheduler(args: {
+  readonly intervalMs: number;
+  readonly firstCheckMs: number;
+  readonly onCheck: () => void;
+  readonly retryDelaysMs?: readonly number[];
+  readonly setTimeoutFn?: typeof setTimeout;
+  readonly clearTimeoutFn?: typeof clearTimeout;
+  readonly setIntervalFn?: typeof setInterval;
+  readonly clearIntervalFn?: typeof clearInterval;
+}): UpdateCheckScheduler {
+  const retryDelaysMs = args.retryDelaysMs ?? UPDATE_CHECK_FAST_RETRY_DELAYS_MS;
+  const setTimeoutFn = args.setTimeoutFn ?? setTimeout;
+  const clearTimeoutFn = args.clearTimeoutFn ?? clearTimeout;
+  const setIntervalFn = args.setIntervalFn ?? setInterval;
+  const clearIntervalFn = args.clearIntervalFn ?? clearInterval;
+
+  let firstTimer: ReturnType<typeof setTimeout> | null = null;
+  let pollTimer: ReturnType<typeof setInterval> | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let consecutiveTransientFailures = 0;
+
+  const clearPendingRetry = () => {
+    if (retryTimer !== null) {
+      clearTimeoutFn(retryTimer);
+      retryTimer = null;
+    }
+  };
+
+  const resetRetryBurst = () => {
+    consecutiveTransientFailures = 0;
+  };
+
+  return {
+    start() {
+      if (pollTimer !== null) return;
+      firstTimer = setTimeoutFn(() => {
+        firstTimer = null;
+        args.onCheck();
+      }, args.firstCheckMs);
+      pollTimer = setIntervalFn(() => {
+        consecutiveTransientFailures = 0;
+        clearPendingRetry();
+        args.onCheck();
+      }, args.intervalMs);
+    },
+    stop() {
+      if (firstTimer !== null) {
+        clearTimeoutFn(firstTimer);
+        firstTimer = null;
+      }
+      if (pollTimer !== null) {
+        clearIntervalFn(pollTimer);
+        pollTimer = null;
+      }
+      clearPendingRetry();
+      consecutiveTransientFailures = 0;
+    },
+    clearPendingRetry,
+    resetRetryBurst,
+    noteCheckOutcome(state) {
+      clearPendingRetry();
+      if (state.phase === "failed" && state.version === null && isTransientUpdateCheckError(state.error)) {
+        consecutiveTransientFailures += 1;
+        const delayMs = resolveNextUpdateRetryDelayMs(consecutiveTransientFailures, retryDelaysMs);
+        if (delayMs !== null) {
+          retryTimer = setTimeoutFn(() => {
+            retryTimer = null;
+            args.onCheck();
+          }, delayMs);
+        }
+        return delayMs;
+      }
+      if (state.phase !== "checking" && state.phase !== "downloading" && state.phase !== "installing") {
+        consecutiveTransientFailures = 0;
+      }
+      return null;
+    },
+  };
 }
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
