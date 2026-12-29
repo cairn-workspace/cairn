@@ -147,3 +147,17 @@ export function resolveRuntimeToolPolicy(
       useBuiltInRuntime && !hasExplicitCustomExtra && effective !== undefined,
   };
 }
+
+export function foldsStreamTokenUsageForRole(role: AgentRole): boolean {
+  const profile = getRoleProfile(role);
+  return profile.tracksTokenUsage && profile.toolTier !== 'control';
+}
+
+export function streamViewKindForRole(role: AgentRole): 'coordinator' | 'worker' {
+  return getRoleProfile(role).toolTier === 'control' ? 'coordinator' : 'worker';
+}
+
+export function isNonSubagentWorkspaceRole(role: AgentRole): boolean {
+  const profile = getRoleProfile(role);
+  return profile.toolTier === 'workspace' && !profile.supportsSubagents;
+}
