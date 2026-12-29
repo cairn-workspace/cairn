@@ -28,6 +28,7 @@ import {
 import type { StatePaths } from '../state.js';
 import { DAEMON_VERSION } from '../version.js';
 import { measureDiskCleanupGroups } from '../workspace/disk-cleanup.js';
+import { WorktreeSizeCache } from '../workspace/worktree-catalog.js';
 import type { WorkspaceManager } from '../workspace.js';
 import type { WorkspaceDiskGuard } from '../workspace-disk.js';
 import {
@@ -51,6 +52,7 @@ export type { PresenceController } from './types.js';
 
 const DEFAULT_PRESENCE_INTERVAL_MS = 30_000;
 const DEFAULT_PRESENCE_TIMEOUT_MS = 20_000;
+export const DEFAULT_CLEANUP_PROBE_TTL_MS = 10 * 60 * 1000;
 
 export function createPresenceController(options: {
   readonly paths: StatePaths;
@@ -74,12 +76,16 @@ export function createPresenceController(options: {
   readonly mcpChecker?: StdioMcpChecker | undefined;
   readonly presenceIntervalMs?: number | undefined;
   readonly presenceTimeoutMs?: number | undefined;
+  readonly cleanupProbeTtlMs?: number | undefined;
+  readonly now?: (() => number) | undefined;
 }): PresenceController {
   const host = probeHostIdentity(options.paths.home);
   const hostKey = host?.hostKey;
   const legacyHostKeys = collectLegacyHostKeys(hostKey, host?.legacyHostKeys ?? []);
   const presenceIntervalMs = options.presenceIntervalMs ?? DEFAULT_PRESENCE_INTERVAL_MS;
   const presenceTimeoutMs = options.presenceTimeoutMs ?? DEFAULT_PRESENCE_TIMEOUT_MS;
+  const cleanupProbeTtlMs = options.cleanupProbeTtlMs ?? DEFAULT_CLEANUP_PROBE_TTL_MS;
+  const now = options.now ?? Date.now;
   const bootId = randomUUID();
   const computerName = probeComputerName();
   const osDistribution = probeOsDistribution();
@@ -95,6 +101,9 @@ export function createPresenceController(options: {
   let cachedCleanup: MachineCapabilities['cleanup'] | undefined;
   let cachedCleanupKey: string | undefined;
   let cleanupRefreshInFlight = false;
+  let cleanupRefreshGeneration = 0;
+  let lastCleanupRefreshAt: number | undefined;
+  const cleanupSizeCache = new WorktreeSizeCache(cleanupProbeTtlMs);
   let pendingSyncHealthKey: string | undefined;
   let activeConnectionId: string | undefined;
   let presenceTimer: ReturnType<typeof setInterval> | undefined;
@@ -234,6 +243,14 @@ export function createPresenceController(options: {
       const refreshCleanupInBackground = (): void => {
         const workspaces = options.workspaces;
         if (workspaces === undefined || cleanupRefreshInFlight) return;
+        const startedAt = now();
+        if (
+          lastCleanupRefreshAt !== undefined &&
+          startedAt - lastCleanupRefreshAt < cleanupProbeTtlMs
+        ) {
+          return;
+        }
+        const generation = cleanupRefreshGeneration;
         cleanupRefreshInFlight = true;
         void (async () => {
           try {
@@ -251,6 +268,8 @@ export function createPresenceController(options: {
               paths: options.paths,
               reclaimableConversationIds,
               activeSessionIds: options.activeSessionIds ?? new Set<string>(),
+              sizeCache: cleanupSizeCache,
+              now: startedAt,
               signal: options.signal,
             });
             const nextKey = JSON.stringify(next);
@@ -264,6 +283,9 @@ export function createPresenceController(options: {
           } catch (error) {
             options.logger.machine(`disk cleanup probe failed: ${messageOf(error)}`);
           } finally {
+            if (generation === cleanupRefreshGeneration) {
+              lastCleanupRefreshAt = now();
+            }
             cleanupRefreshInFlight = false;
           }
         })();
@@ -487,6 +509,12 @@ export function createPresenceController(options: {
     if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
   };
 
+  const invalidateCleanupCache = (): void => {
+    cleanupRefreshGeneration += 1;
+    lastCleanupRefreshAt = undefined;
+    cleanupSizeCache.prune(new Set());
+  };
+
   const flushPresence = async (): Promise<void> => {
     while (!options.signal.aborted && !serverShutdown && activeConnectionId !== undefined) {
       if (inFlightPresence !== undefined) {
@@ -531,6 +559,7 @@ export function createPresenceController(options: {
   return {
     sendPresence,
     triggerPresenceIfConnected,
+    invalidateCleanupCache,
     flushPresence,
     stopPresenceTimer,
     abortInFlightPresence,

@@ -1,7 +1,7 @@
 import { canonicalHarnessWireModel } from '@cairn/shared';
 import { summarizeUpToNow } from '../../conversations/compaction-summary.js';
+import type { WrittenSummary } from '../../conversations/shadow-compaction.js';
 import { coordinatorHarnessKey, hasWarmLeftSession } from '../left-harness-sessions.js';
-import type { WrittenSummary } from '../shadow-compaction.js';
 import { recordCompactionAndSchedule } from './compaction.js';
 import { handoffIsCut } from './prompts.js';
 import { openScratchSession } from './scratch-session.js';

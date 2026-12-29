@@ -12,6 +12,7 @@ import {
   ensureStandardCliPathsInEnv,
   type ObservedAccountQuota,
   type OpencodeAuthProbeResult,
+  probeAntigravityLocalPlan,
   probeOpencodeProviderAuth,
   singleFlightRuntimeProbe,
 } from '@cairn/oar-runtime';
@@ -375,6 +376,15 @@ export class RunnerAccountsManager {
         if (key.startsWith(prefix)) this.antigravityPlanCache.delete(key);
       }
       clearAntigravityModelProbeCache(this.antigravityModelProbeCache, accountId);
+      const meta = this.vendors.antigravity.accounts[accountId];
+      if (meta !== undefined && meta.lastPlan !== undefined) {
+        const { lastPlan: _stalePlan, ...withoutPlan } = meta;
+        this.vendors.antigravity = {
+          ...this.vendors.antigravity,
+          accounts: { ...this.vendors.antigravity.accounts, [accountId]: withoutPlan },
+        };
+        this.saveState();
+      }
     }
   }
 
@@ -773,6 +783,16 @@ export class RunnerAccountsManager {
       cancelLogin: (id) => this.cancelLogin(id),
       saveState: () => this.saveState(),
       notifyChange: () => this.notifyChange(),
+      onAccountSignedIn: (vendor, accountId) => {
+        if (vendor !== 'antigravity') return;
+        queueMicrotask(() => {
+          this.ensureFreshQuota({
+            vendor: 'antigravity',
+            accountIds: [accountId],
+            trigger: 'manual_refresh',
+          });
+        });
+      },
       signedInTwinOf: (v, freshId, result, inst, prefetchedProbe) =>
         findSignedInTwin(this.loginContext(), v, freshId, result, inst, prefetchedProbe),
     };
@@ -1012,9 +1032,67 @@ export class RunnerAccountsManager {
           return entry?.state;
         },
         notifyObserved: () => this.notifyObserved(),
+        resolveFreshPlan: (accountId, usagePlan) =>
+          this.resolveEventQuotaFreshPlan(accountId, usagePlan),
+        confirmPlan: (vendor, accountId, plan) =>
+          this.confirmEventQuotaPlan(vendor, accountId, plan),
       });
     }
     return this.eventQuotaRefresher;
+  }
+
+  private async resolveEventQuotaFreshPlan(
+    accountId: string,
+    usagePlan: string | undefined,
+  ): Promise<string | undefined> {
+    const now = this.now();
+    for (const [key, cached] of this.antigravityPlanCache) {
+      if (key.startsWith(`${accountId}:`) && cached.expiresAt > now) return cached.plan;
+    }
+    const runtime = this.runtimes.antigravity;
+    if (runtime !== undefined && typeof runtime.installation === 'function') {
+      const installationFn = runtime.installation;
+      const inst = await singleFlightRuntimeProbe(
+        runtime,
+        'installation',
+        () => installationFn.call(runtime, { timeoutMs: this.probeTimeoutMs }),
+        { maxInFlightMs: this.probeTimeoutMs },
+      ).catch(() => null);
+      const command =
+        inst !== null && typeof (inst as { command?: unknown }).command === 'string'
+          ? (inst as { command: string }).command
+          : undefined;
+      if (command !== undefined) {
+        const probed = await probeAntigravityLocalPlan(
+          command,
+          this.accountCliEnv('antigravity', accountId),
+          { timeoutMs: 12_000 },
+        );
+        if (probed !== undefined) {
+          const identity = this.vendors.antigravity?.accounts[accountId]?.lastIdentity ?? '';
+          this.antigravityPlanCache.set(`${accountId}:${identity}`, {
+            plan: probed,
+            expiresAt: now + 5 * 60_000,
+          });
+          return probed;
+        }
+      }
+    }
+    return usagePlan;
+  }
+
+  private confirmEventQuotaPlan(
+    vendor: RunnerAccountVendor,
+    accountId: string,
+    plan: string,
+  ): void {
+    const meta = this.vendors[vendor]?.accounts[accountId];
+    if (meta === undefined || meta.lastPlan === plan) return;
+    this.vendors[vendor] = {
+      ...this.vendors[vendor],
+      accounts: { ...this.vendors[vendor].accounts, [accountId]: { ...meta, lastPlan: plan } },
+    };
+    this.saveState();
   }
 
   ensureFreshQuota(request: EventQuotaEnsureRequest): EventQuotaEnsureResult {
@@ -1026,10 +1104,21 @@ export class RunnerAccountsManager {
   }
 
   private withActiveAccounts(snapshot: MachineAccountsCapabilities): MachineAccountsCapabilities {
+    const refresher = this.ensureEventQuota();
     return Object.fromEntries(
       Object.entries(snapshot).map(([vendor, slot]) => [
         vendor,
-        { ...slot, activeAccountId: this.vendors[vendor as RunnerAccountVendor].activeAccountId },
+        {
+          ...slot,
+          activeAccountId: this.vendors[vendor as RunnerAccountVendor].activeAccountId,
+          accounts:
+            vendor === 'antigravity'
+              ? slot.accounts.map((entry) => ({
+                  ...entry,
+                  quotaSync: refresher.getQuotaSync('antigravity', entry.id),
+                }))
+              : slot.accounts,
+        },
       ]),
     ) as MachineAccountsCapabilities;
   }
