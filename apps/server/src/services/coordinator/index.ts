@@ -59,6 +59,7 @@ import { DEFAULT_COORDINATOR_IDLE_CLOSE_MS } from './oar-coordinator-supervisor/
 import { OarCoordinatorSupervisor } from './oar-coordinator-supervisor.js';
 import { restrictedTurnKind } from './report-turn.js';
 import { planOwnerTurnDelivery, readTurnOutcome, recordAbsentTurnOutcome } from './turn-outcome.js';
+import { renderUserTurnRoutingContext } from './user-turn-routing.js';
 import { buildSettleFallbackNotice, renderWakeState } from './wake-state.js';
 
 const COORDINATOR_SHUTDOWN_GRACE_MS = 5_000;
@@ -263,11 +264,19 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         threadId: row.buildId,
         stepId: row.id,
       });
+      const renderedTurnPrompt =
+        kind === 'user'
+          ? renderUserTurnRoutingContext(db, renderedWakePrompt, {
+              teamId,
+              threadId: row.buildId,
+              projectId: turnProjectId,
+            })
+          : renderedWakePrompt;
       const result: Awaited<ReturnType<typeof supervisor.runTurn>> = await supervisor.runTurn({
         teamId,
         threadId: row.buildId,
         kind,
-        prompt: renderedWakePrompt,
+        prompt: renderedTurnPrompt,
         ...(row.ownerMessageIds !== undefined && row.ownerMessageIds !== null
           ? { ownerMessageIds: row.ownerMessageIds }
           : {}),
