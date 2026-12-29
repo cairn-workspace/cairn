@@ -12,7 +12,7 @@ import { nowMs } from '../../lib/ids.js';
 import type { DispatchOrigin } from '../oar/dispatch-request-lineage.js';
 import { TeamStreamHub } from '../system/events.js';
 import { getTodo } from '../tasks/todo-read.js';
-import { createAutonomousTodo } from '../tasks/todos.js';
+import { archiveSupersededTodo, createAutonomousTodo } from '../tasks/todos.js';
 import {
   type CoordinatorMcpDeps,
   findTeamProjectByIdOrName,
@@ -26,7 +26,8 @@ function normalizeRetryTitle(title: string): string {
 }
 
 export function supersedePriorFailedTodos(
-  deps: Pick<CoordinatorMcpDeps, 'db' | 'teamId' | 'hub' | 'user'>,
+  deps: Pick<CoordinatorMcpDeps, 'db' | 'teamId' | 'hub' | 'user'> &
+    Partial<Pick<CoordinatorMcpDeps, 'convHub'>>,
   args: {
     readonly newTodoId: string;
     readonly projectId: string | null;
@@ -82,17 +83,17 @@ export function supersedePriorFailedTodos(
   const resolvedUser = resolveCoordinatorUser(deps as CoordinatorMcpDeps);
   const supersededIds: string[] = [];
   for (const prior of matched) {
-    deps.db
-      .update(todo)
-      .set({
-        supersededBy: args.newTodoId,
-        v: prior.v + 1,
-      })
-      .where(eq(todo.id, prior.id))
-      .run();
-    supersededIds.push(prior.id);
-    const updatedPrior = getTodo({ db: deps.db, user: resolvedUser }, prior.id);
-    if (updatedPrior) deps.hub?.publishTodoDoc(deps.teamId, updatedPrior);
+    const archived = archiveSupersededTodo(
+      {
+        db: deps.db,
+        user: resolvedUser,
+        ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+        ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+      },
+      prior.id,
+      args.newTodoId,
+    );
+    if (archived !== null) supersededIds.push(prior.id);
   }
   return supersededIds;
 }

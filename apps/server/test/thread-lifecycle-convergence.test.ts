@@ -16,10 +16,16 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { readQuestion, writeQuestion } from '../src/services/coordinator/coordinator-question-store.js';
+import {
+  readQuestion,
+  writeQuestion,
+} from '../src/services/coordinator/coordinator-question-store.js';
 import { createCoordinatorStepHelpers } from '../src/services/coordinator/coordinator-step-helpers.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import { clearSmartPresenceAndHolding, getThreadHoldingUpdates } from '../src/services/coordinator/holding-updates.js';
+import {
+  clearSmartPresenceAndHolding,
+  getThreadHoldingUpdates,
+} from '../src/services/coordinator/holding-updates.js';
 import { classifyBatchItemsFromDb } from '../src/services/coordinator/holding-updates-summary.js';
 import { supersedePriorFailedTodos } from '../src/services/coordinator/oar-coordinator-mcp-todo-link.js';
 import { getChiefEnvelope } from '../src/services/coordinator/status.js';
@@ -632,22 +638,31 @@ describe('thread lifecycle convergence (#8107)', () => {
       .where(eq(todo.id, tArchive.id))
       .run();
     const { questionReqId, mergeReqId } = seedOpenCards(srv, threadId, 'sess-arch-cards');
-    appendChiefWatch({ db: srv.db }, srv.db.select().from(chief).where(eq(chief.id, chiefId)).get()!, {
-      todo: {
-        id: tArchive.id,
-        projectId,
-        seqNum: 1,
-        title: tArchive.title,
-        phase: 'waiting_merge',
+    appendChiefWatch(
+      { db: srv.db },
+      srv.db.select().from(chief).where(eq(chief.id, chiefId)).get()!,
+      {
+        todo: {
+          id: tArchive.id,
+          projectId,
+          seqNum: 1,
+          title: tArchive.title,
+          phase: 'waiting_merge',
+        },
+        projectName: 'ArchiveBatch',
+        threadId,
       },
-      projectName: 'ArchiveBatch',
-      threadId,
-    });
+    );
 
     setTodoArchived(srv.svc, tArchive.id, true);
 
     expect(
-      srv.db.select().from(chief).where(eq(chief.id, chiefId)).get()?.watches.map((w) => w.todoId),
+      srv.db
+        .select()
+        .from(chief)
+        .where(eq(chief.id, chiefId))
+        .get()
+        ?.watches.map((w) => w.todoId),
     ).toEqual([]);
     expect(readQuestion(srv.db, threadId, questionReqId)?.status).toBe('cancelled');
     expect(readQuestion(srv.db, threadId, questionReqId)?.cancelKind).toBe('task_ended');
@@ -669,11 +684,7 @@ describe('thread lifecycle convergence (#8107)', () => {
         createdBy: srv.user.id,
         ownerId: srv.user.id,
       });
-      srv.db
-        .update(todo)
-        .set({ phase: 'waiting_merge' })
-        .where(eq(todo.id, created.id))
-        .run();
+      srv.db.update(todo).set({ phase: 'waiting_merge' }).where(eq(todo.id, created.id)).run();
       appendChiefWatch(
         { db: srv.db },
         srv.db.select().from(chief).where(eq(chief.id, chiefId)).get()!,
