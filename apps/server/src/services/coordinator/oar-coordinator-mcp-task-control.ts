@@ -285,12 +285,13 @@ export async function handleShipTask(
   args: Record<string, unknown>,
 ) {
   const { dispatchDeps, reopenSteeredTodo } = runtime;
-  const targetSessionId = str(args, 'sessionId');
-  if (!targetSessionId) throw new HttpError(400, 'ship_task requires sessionId');
-  const ownerMessageId = mergeAuthority(deps, args, targetSessionId);
-  if (ownerMessageId === null) {
+  const target = sessionOrTodo(args);
+  if (!target.sessionId && !target.todoId) throw new HttpError(400, 'ship_task requires sessionId');
+  const targetSessionId = resolveTaskSessionId(deps.db, deps.teamId, target, 'ship_task');
+  const headSha = str(args, 'headSha');
+  const askMergeCard = async () => {
     const locale = resolveCoordinatorUser(deps).locale ?? 'zh';
-    const card = await handleAskUser(
+    return handleAskUser(
       deps,
       { dispatchDeps },
       {
@@ -304,9 +305,35 @@ export async function handleShipTask(
         ],
       },
     );
-    return { confirmationRequired: true, ...card };
+  };
+  const ownerMessageId = mergeAuthority(deps, args, targetSessionId);
+  if (ownerMessageId === null) {
+    return { confirmationRequired: true, ...(await askMergeCard()) };
   }
-  const result = startOarSessionShip(dispatchDeps, targetSessionId, { ownerMessageId });
+  let result: { shipId: string };
+  try {
+    result = startOarSessionShip(dispatchDeps, targetSessionId, {
+      ownerMessageId,
+      ...(headSha !== undefined ? { headSha } : {}),
+    });
+  } catch (error) {
+    if (error instanceof HttpError && error.reason === 'head-moved') {
+      const locale = resolveCoordinatorUser(deps).locale ?? 'zh';
+      closeMergeCardsForSession(
+        { db: deps.db, ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}) },
+        targetSessionId,
+        serverText(locale, 'merge_card_head_moved'),
+        'replaced',
+      );
+      return {
+        confirmationRequired: true,
+        headMoved: true,
+        conflictReason: 'head-moved',
+        ...(await askMergeCard()),
+      };
+    }
+    throw error;
+  }
   closeMergeCardsForSession(
     { db: deps.db, ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}) },
     targetSessionId,

@@ -61,6 +61,7 @@ import { jsonBody, svcOf } from '../helpers.js';
 import { answerOarSessionApproval } from './approval-bridge.js';
 import {
   oarSessionModelBodySchema,
+  oarSessionShipBodySchema,
   oarSideQuestionBodySchema,
   oarWorkerDispatchBodySchema,
 } from './schemas.js';
@@ -133,7 +134,13 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
 
     .post('/api/oar/sessions/:id/ship', async (c) => {
       const sessionId = c.req.param('id');
-      const result = startOarSessionShip(oarWorkerDispatchOf(ctx), sessionId);
+      const raw = await jsonBody(c);
+      const body = raw === null ? null : parseWith(oarSessionShipBodySchema, raw, 'body');
+      const result = startOarSessionShip(
+        oarWorkerDispatchOf(ctx),
+        sessionId,
+        body?.headSha !== undefined ? { headSha: body.headSha } : undefined,
+      );
       return c.json(result, 202);
     })
 

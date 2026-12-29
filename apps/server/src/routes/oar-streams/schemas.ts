@@ -81,3 +81,7 @@ export const oarHostToolConnectorCallBodySchema = z.object({
   toolName: z.string().min(1).max(256),
   arguments: z.record(z.string(), z.unknown()).default({}),
 });
+
+export const oarSessionShipBodySchema = z.object({
+  headSha: z.string().trim().min(1).max(64).optional(),
+});
