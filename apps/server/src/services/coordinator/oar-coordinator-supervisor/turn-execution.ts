@@ -38,6 +38,7 @@ import {
 import { restrictedTurnKind } from '../report-turn.js';
 import { noteHandoffOwed, threadAccountId } from '../thread-account.js';
 import { classifyTtftBucket } from '../ttft-metrics.js';
+import { readTurnOutcome } from '../turn-outcome.js';
 import {
   applyReadyShadowSwap,
   compactAfterOverflow,
@@ -880,6 +881,29 @@ export async function executeTurn(
           handoff: { since: null },
           includeMemoryTail: false,
         }).text;
+        continue;
+      }
+      const hasPersistedOutcome =
+        input.messageId !== undefined &&
+        readTurnOutcome(state.deps.db, input.messageId) !== undefined;
+      if (
+        attempt === 0 &&
+        (terminalStatus ?? 'completed') === 'completed' &&
+        !hasTurnProgress() &&
+        !hasPersistedOutcome &&
+        !turnAbortController.signal.aborted &&
+        input.prompt !== COORDINATOR_MEMORY_FLUSH_PROMPT
+      ) {
+        state.deps.logger?.warn?.(
+          {
+            event: 'oar_coordinator_empty_turn_retry',
+            sessionId: managed.sessionId,
+            threadId: managed.threadId,
+            kind: input.kind,
+          },
+          'Coordinator turn completed silently with zero text and zero tool calls; retrying once',
+        );
+        resetTurn();
         continue;
       }
       break;
