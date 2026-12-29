@@ -7,7 +7,7 @@ export const PHASE_TRANSITIONS: Readonly<Record<Phase, readonly Phase[]>> = {
   confirm: ['building', 'planning', 'failed', 'queued', 'closed'],
   building: ['needs_input', 'waiting_merge', 'failed', 'done', 'closed'],
   needs_input: ['building', 'planning', 'queued', 'waiting_merge', 'failed', 'done', 'closed'],
-  waiting_merge: ['building', 'queued', 'failed', 'done', 'closed'],
+  waiting_merge: ['building', 'needs_input', 'queued', 'failed', 'done', 'closed'],
   done: ['queued', 'waiting_merge', 'closed', 'failed'],
   failed: ['queued', 'waiting_merge', 'closed', 'done'],
   stopped: ['queued', 'waiting_merge', 'done', 'closed'],
