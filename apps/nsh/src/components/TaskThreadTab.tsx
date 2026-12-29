@@ -186,8 +186,9 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   let prevHelperId: string | undefined;
   let replyAnchorTimer: ReturnType<typeof setTimeout> | undefined;
   let followTimer: ReturnType<typeof setTimeout> | undefined;
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
   const assistantViews = new Map<string, ViewRef>();
-  const scrollCtrl = createTranscriptScrollState("top-of-reply");
+  const scrollCtrl = createTranscriptScrollState("bottom");
 
   const scope = `todo:${props.todoId}`;
   let sendingWords: string | null = null;
@@ -344,6 +345,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     scrollCtrl.onTraceHold();
     clearTimeout(replyAnchorTimer);
     clearTimeout(followTimer);
+    clearTimeout(settleTimer);
   };
   cleanup(registerTraceScrollHold(holdStill));
 
@@ -372,6 +374,10 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
 
   effect(() => {
     const view = helper();
+    const nextMode = view ? "top-of-reply" : "bottom";
+    if (scrollCtrl.mode() !== nextMode) {
+      scrollCtrl.setMode(nextMode);
+    }
     if (view?.session.id !== prevHelperId) {
       prevHelperId = view?.session.id;
       assistantViews.clear();
@@ -400,7 +406,10 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     if (shouldAnchorReplyTop && latestAssistantKey) {
       clearTimeout(replyAnchorTimer);
       replyAnchorTimer = setTimeout(() => void scroller.anchorReplyTop(latestAssistantKey!), 60);
-    } else if (!latestAssistantKey && hasItems && scrollCtrl.snapshot().pinned && !scrollCtrl.snapshot().held) {
+    } else if ((scrollCtrl.mode() === "bottom" || !latestAssistantKey) && hasItems && scrollCtrl.snapshot().pinned && !scrollCtrl.snapshot().held) {
+      scrollCtrl.beginSettling();
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => scrollCtrl.clearSettling(), 700);
       clearTimeout(followTimer);
       followTimer = setTimeout(() => {
         const snap = scrollCtrl.snapshot();
@@ -412,6 +421,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   cleanup(() => {
     clearTimeout(replyAnchorTimer);
     clearTimeout(followTimer);
+    clearTimeout(settleTimer);
   });
 
   const taskChoice = () => taskModelChoiceOf(props.todoId);

@@ -38,6 +38,7 @@ export const enUSUi: Record<keyof typeof zhCNUi, string> = {
   "ui.taskMenu.enableAutoResume": "Auto-resume when ready",
   "ui.taskMenu.stopAndDone": "Stop & finish",
   "ui.taskMenu.archive": "Archive task",
+  "ui.taskMenu.restore": "Restore task",
   "ui.taskMenu.copyLink": "Copy link",
   "ui.taskMenu.copyTitle": "Copy task title",
   "ui.taskMenu.copyId": "Copy task ID",

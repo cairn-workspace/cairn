@@ -230,11 +230,30 @@ export function probeAntigravityLocalEmail(
   return readAntigravityHostTokenPayload(probeEnv, options)?.email;
 }
 
-export async function probeAntigravityLocalPlan(
+export type AntigravityLocalPlanProbeResult =
+  | { readonly kind: 'ok'; readonly plan: string }
+  | { readonly kind: 'signed-out' }
+  | { readonly kind: 'auth-rejected' }
+  | { readonly kind: 'timeout' }
+  | { readonly kind: 'error' };
+
+const ANTIGRAVITY_AUTH_REJECTION_RE =
+  /not logged in|unauthoriz|unauthenticat|login required|sign in|auth_required|invalid_grant|expired/i;
+
+function isAntigravityAuthError(error: unknown): boolean {
+  if (error === null || error === undefined) return false;
+  const text = typeof error === 'string' ? error : JSON.stringify(error);
+  return ANTIGRAVITY_AUTH_REJECTION_RE.test(text);
+}
+
+export async function probeAntigravityLocalPlanStatus(
   command: string,
   probeEnv: Readonly<Record<string, string | undefined>>,
-  options?: { readonly timeoutMs?: number },
-): Promise<string | undefined> {
+  options?: ProbeAntigravityEmailOptions & { readonly timeoutMs?: number },
+): Promise<AntigravityLocalPlanProbeResult> {
+  if (readAntigravityHostTokenPayload(probeEnv, options) === null) {
+    return { kind: 'signed-out' };
+  }
   const home =
     typeof probeEnv.HOME === 'string' && probeEnv.HOME.trim() !== ''
       ? probeEnv.HOME.trim()
@@ -258,9 +277,9 @@ export async function probeAntigravityLocalPlan(
     env: { ...probeSafeEnv('antigravity', probeEnv), AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' },
   });
 
-  return await new Promise<string | undefined>((resolvePromise) => {
+  return await new Promise<AntigravityLocalPlanProbeResult>((resolvePromise) => {
     let settled = false;
-    const finish = (plan: string | undefined) => {
+    const finish = (result: AntigravityLocalPlanProbeResult) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -271,22 +290,22 @@ export async function probeAntigravityLocalPlan(
           warnCredentialsError('terminate antigravity acp probe process', err);
         }
       }
-      resolvePromise(plan);
+      resolvePromise(result);
     };
 
-    const timer = setTimeout(() => finish(undefined), timeoutMs);
+    const timer = setTimeout(() => finish({ kind: 'timeout' }), timeoutMs);
     timer.unref?.();
 
     if (!child.stdin || !child.stdout) {
-      finish(undefined);
+      finish({ kind: 'error' });
       return;
     }
 
     // Stream write/read errors (e.g. EPIPE when child exits before reading stdin)
     // arrive asynchronously as 'error' events, not thrown exceptions from write().
     // Keep these listeners attached after settle so late EPIPE never crashes the host.
-    child.stdin.on('error', () => finish(undefined));
-    child.stdout.on('error', () => finish(undefined));
+    child.stdin.on('error', () => finish({ kind: 'error' }));
+    child.stdout.on('error', () => finish({ kind: 'error' }));
 
     const rl = createInterface({ input: child.stdout });
     rl.on('line', (line) => {
@@ -294,14 +313,26 @@ export async function probeAntigravityLocalPlan(
       try {
         const msg = JSON.parse(line) as {
           id?: unknown;
+          error?: unknown;
           result?: {
             agentCapabilities?: { _meta?: { antigravity?: { tier?: unknown } } };
             _meta?: { antigravity?: { tier?: { name?: unknown } } };
           };
         };
         if (msg.id === 1) {
+          if (msg.error !== undefined) {
+            finish(
+              isAntigravityAuthError(msg.error) ? { kind: 'auth-rejected' } : { kind: 'error' },
+            );
+            return;
+          }
+          const directTier = msg.result?._meta?.antigravity?.tier?.name;
+          if (typeof directTier === 'string' && directTier.trim() !== '') {
+            finish({ kind: 'ok', plan: directTier.trim().slice(0, 64) });
+            return;
+          }
           if (msg.result?.agentCapabilities?._meta?.antigravity?.tier !== true) {
-            finish(undefined);
+            finish({ kind: 'error' });
             return;
           }
           if (!settled && child.stdin?.writable) {
@@ -315,9 +346,15 @@ export async function probeAntigravityLocalPlan(
             );
           }
         } else if (msg.id === 2) {
+          if (msg.error !== undefined) {
+            finish(
+              isAntigravityAuthError(msg.error) ? { kind: 'auth-rejected' } : { kind: 'error' },
+            );
+            return;
+          }
           const rawName = msg.result?._meta?.antigravity?.tier?.name;
           const trimmed = typeof rawName === 'string' ? rawName.trim() : '';
-          finish(trimmed !== '' ? trimmed.slice(0, 64) : undefined);
+          finish(trimmed !== '' ? { kind: 'ok', plan: trimmed.slice(0, 64) } : { kind: 'error' });
         }
       } catch (err) {
         if (!(err instanceof SyntaxError) || line.trim().startsWith('{')) {
@@ -326,8 +363,8 @@ export async function probeAntigravityLocalPlan(
       }
     });
 
-    child.on('error', () => finish(undefined));
-    child.on('exit', () => finish(undefined));
+    child.on('error', () => finish({ kind: 'error' }));
+    child.on('exit', () => finish({ kind: 'error' }));
 
     try {
       child.stdin.write(
@@ -337,18 +374,24 @@ export async function probeAntigravityLocalPlan(
           method: 'initialize',
           params: {
             protocolVersion: 1,
-            clientCapabilities: {
-              fs: { readTextFile: false, writeTextFile: false },
-              terminal: false,
-            },
-            clientInfo: { name: 'cairn', version: '0.0.0' },
+            clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } },
           },
         })}\n`,
       );
-    } catch {
-      finish(undefined);
+    } catch (err) {
+      warnCredentialsError('write antigravity acp initialize request', err);
+      finish({ kind: 'error' });
     }
   });
+}
+
+export async function probeAntigravityLocalPlan(
+  command: string,
+  probeEnv: Readonly<Record<string, string | undefined>>,
+  options?: ProbeAntigravityEmailOptions & { readonly timeoutMs?: number },
+): Promise<string | undefined> {
+  const result = await probeAntigravityLocalPlanStatus(command, probeEnv, options);
+  return result.kind === 'ok' ? result.plan : undefined;
 }
 
 export interface LocalFastAuthResult {

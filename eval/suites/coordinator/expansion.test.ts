@@ -49,8 +49,8 @@ describe('P1 behavior suite expansion (stop-concurrency, multi-repo, cross-chann
   const suite = loadBehaviorSuite();
 
   test('slimmed suite keeps multi-repo and stop-concurrency coverage with twin pairs', () => {
-    expect(suite.cases).toHaveLength(69);
-    expect(suite.cases.filter((c) => c.split === 'dev')).toHaveLength(41);
+    expect(suite.cases).toHaveLength(71);
+    expect(suite.cases.filter((c) => c.split === 'dev')).toHaveLength(43);
     expect(suite.cases.filter((c) => c.split === 'holdout')).toHaveLength(28);
     expect(suite.cases.filter((c) => c.twinOf !== undefined)).toHaveLength(12);
 

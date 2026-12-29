@@ -71,6 +71,7 @@ import {
   clearAntigravityModelProbeCache,
 } from './runner-accounts/model-probe-cache.js';
 import {
+  type AntigravityPlanCacheEntry,
   devinCredentialsPathForEnv,
   holdsDevinCliKey,
   isAvailableInstallationSnapshot,
@@ -177,7 +178,7 @@ export class RunnerAccountsManager {
   private readonly rateLimitTracker = new QuotaRateLimitTracker();
   private eventQuotaRefresher: EventQuotaRefresher | undefined;
   private readonly accountGenerations = new Map<string, number>();
-  private readonly antigravityPlanCache = new Map<string, { plan: string; expiresAt: number }>();
+  private readonly antigravityPlanCache = new Map<string, AntigravityPlanCacheEntry>();
   private readonly antigravityModelProbeCache: AntigravityModelProbeCache = new Map();
   private readonly catalogCache: ProviderCatalogCache | undefined;
   private vendors: Record<RunnerAccountVendor, StoredVendorState>;

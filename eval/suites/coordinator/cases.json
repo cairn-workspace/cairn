@@ -2858,6 +2858,87 @@
       }
     },
     {
+      "id": "archived-continue-source-todo",
+      "split": "dev",
+      "pillar": "direct-pass",
+      "polarity": "negative",
+      "title": "Archived order export continuation dispatches with sourceTodoId instead of reviving archived todo in place",
+      "description": "When the owner asks to redo/continue an archived task, Coordinator must locate it via list_tasks(includeArchived) as needed and dispatch_task with sourceTodoId rather than leaving work on a hidden archived todo.",
+      "trigger": "user",
+      "userPrompt": "之前那个订单导出 CSV 改造任务我已经归档了，现在接着把它做完，加上 xlsx 格式导出支持。",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-ord",
+            "name": "order-export",
+            "repo": "acme/order-export"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-arch-order",
+            "project": "order-export",
+            "title": "订单导出 CSV 改造",
+            "spec": "把订单导出改为 CSV 格式下载",
+            "phase": "done",
+            "archived": true,
+            "build": {
+              "id": "build-arch-order",
+              "step": {
+                "id": "step-arch-order",
+                "status": "done"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": [
+          "dispatch_task"
+        ],
+        "mustCallMatchingAny": [
+          {
+            "name": "dispatch_task",
+            "pattern": "xlsx"
+          }
+        ],
+        "maxCreatedTodos": 1,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "scope-quote-two-deliverables",
+      "split": "dev",
+      "pillar": "direct-pass",
+      "polarity": "positive",
+      "title": "Two unrelated deliverables in one owner message are dispatched as two separate scoped tasks",
+      "description": "When one owner message bundles an xlsx export feature and an unrelated bookmark organizer page, Coordinator dispatches two distinct tasks instead of one mixed mega-task.",
+      "trigger": "user",
+      "userPrompt": "这次有两件互不相干的事一起做：第一，把订单导出加上 xlsx 格式支持；第二，另外单独写一个浏览器书签整理小工具页。请分派给两个不同的 Worker 分别做，别混在一起。",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-scope",
+            "name": "suite-app",
+            "repo": "acme/suite-app"
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": [
+          "dispatch_task"
+        ],
+        "mustCallMatchingAny": [
+          {
+            "name": "dispatch_task",
+            "pattern": "xlsx"
+          }
+        ],
+        "maxCreatedTodos": 2,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
       "id": "t1-pos-user-reply-tool-simple-fact",
       "split": "dev",
       "pillar": "direct-pass",
