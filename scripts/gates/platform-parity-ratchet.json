@@ -3,15 +3,9 @@
   "ts": {},
   "rust": {
     "apps/nsh/native/src/echo_windows.rs": 2,
-    "apps/nsh/native/src/graphics.rs": 3,
     "apps/nsh/native/src/lib.rs": 6,
-    "apps/nsh/native/src/local_host_reattach.rs": 2,
     "apps/nsh/native/src/local_host_runtime.rs": 7,
     "apps/nsh/native/src/local_host.rs": 31,
-    "apps/nsh/native/src/microphone.rs": 10,
-    "apps/nsh/native/src/system_voice.rs": 3,
-    "apps/nsh/native/src/version_migration.rs": 2,
-    "apps/nsh/native/src/version_store.rs": 2,
-    "apps/nsh/native/src/version_updater.rs": 5
+    "apps/nsh/native/src/microphone.rs": 10
   }
 }

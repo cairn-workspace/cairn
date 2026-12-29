@@ -64,7 +64,7 @@ where
     F: FnMut() -> io::Result<T>,
 {
     retry_on_transient_lock_with(
-        cfg!(windows),
+        crate::platform::current_bridge().uses_windows_lock_retry(),
         WINDOWS_LOCK_RETRY_ATTEMPTS,
         Duration::from_millis(WINDOWS_LOCK_RETRY_BASE_MS),
         Duration::from_millis(WINDOWS_LOCK_RETRY_MAX_MS),
@@ -871,7 +871,6 @@ mod tests {
         assert!(generation_dir(root, &g1).unwrap().exists());
     }
 
-    #[cfg(windows)]
     mod windows_lock_tests {
         use super::*;
         use std::process::{Child, Command, Stdio};
@@ -888,6 +887,9 @@ mod tests {
 
         #[test]
         fn pointer_switch_and_publish_succeed_while_child_cwd_locks_old_generation() {
+            if !crate::platform::current_bridge().uses_windows_lock_retry() {
+                return;
+            }
             let tmp = TempRoot::new("win-lock");
             let root = tmp.path();
             let g_old = make_published_gen(root, "0.1.10", "aaaaaaaaaaaa", "old-bytes");

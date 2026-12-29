@@ -28,4 +28,20 @@ impl PlatformBridge for WindowsBridge {
     fn supports_window_vibrancy(&self) -> bool {
         false
     }
+
+    fn uses_windows_lock_retry(&self) -> bool {
+        true
+    }
+
+    fn uses_windows_update_handoff(&self) -> bool {
+        true
+    }
+
+    fn update_install_root(&self, _exe: &Path, fallback_root: &Path) -> PathBuf {
+        fallback_root.to_path_buf()
+    }
+
+    fn update_install_exe(&self, _exe: &Path, dir_root: &Path) -> PathBuf {
+        dir_root.join("Cairn.exe")
+    }
 }

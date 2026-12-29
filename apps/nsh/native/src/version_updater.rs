@@ -692,7 +692,8 @@ impl VersionUpdater {
         let updates_dir = nsh_core::data_dir().map(|d| d.join("updates"));
         let work: Result<(), String> = blocking(move || {
             let root = resolve_root_or_current(&install_root).map_err(|e| e.to_string())?;
-            if cfg!(windows) {
+            let bridge = crate::platform::current_bridge();
+            if bridge.uses_windows_update_handoff() {
                 let spawn_result = if is_versioned_outer_installed(&root) {
                     let outer_exe = root.join("Cairn.exe");
                     retry_on_windows_lock(|| Command::new(&outer_exe).current_dir(&root).spawn())
@@ -727,20 +728,8 @@ impl VersionUpdater {
                 return Err("no archive available for non-Windows update".to_string());
             };
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            let dir_root = if cfg!(target_os = "macos") {
-                exe.parent()
-                    .and_then(Path::parent)
-                    .and_then(Path::parent)
-                    .map(Path::to_path_buf)
-                    .unwrap_or_else(|| root.clone())
-            } else {
-                root.clone()
-            };
-            let exe_for_inst = if cfg!(target_os = "macos") && exe.starts_with(&dir_root) {
-                exe.clone()
-            } else {
-                dir_root.join("Cairn.exe")
-            };
+            let dir_root = bridge.update_install_root(&exe, &root);
+            let exe_for_inst = bridge.update_install_exe(&exe, &dir_root);
             let inst = Installation::directory(&dir_root, &exe_for_inst)
                 .ok_or_else(|| "executable is not inside app root".to_string())?;
             let _ = generation;
@@ -760,7 +749,7 @@ impl VersionUpdater {
     /// For flat installs with a staged generation (outer not yet promoted), schedules the
     /// out-of-process `--handoff` promoter after normal app quit without relaunching.
     pub async fn schedule_quit_handoff(install_root: String) -> Result<(), JsError> {
-        if !cfg!(windows) {
+        if !crate::platform::current_bridge().uses_windows_update_handoff() {
             return Ok(());
         }
         let work: io::Result<()> = (move || {
@@ -1252,9 +1241,11 @@ mod tests {
         ));
     }
 
-    #[cfg(windows)]
     #[test]
     fn windows_outer_launcher_restores_pointer_and_relaunches_good_generation_on_early_exit() {
+        if !crate::platform::current_bridge().uses_windows_update_handoff() {
+            return;
+        }
         let root = temp_dir("outer-e2e");
         let good_gen = "0.1.1-goodgen001";
         let bad_gen = "0.1.2-badgen002";
