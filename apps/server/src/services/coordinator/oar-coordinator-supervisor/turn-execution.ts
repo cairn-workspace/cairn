@@ -27,6 +27,7 @@ import {
   inputRequestId,
 } from '../coordinator-inputs.js';
 import { buildMessageTokenUsage } from '../coordinator-rows.js';
+import { upsertChiefMessage } from '../coordinator-store.js';
 import { normalizeTeamCoordinatorTaskLinks } from '../coordinator-task-links.js';
 import { coordinatorHarnessKey } from '../left-harness-sessions.js';
 import {
@@ -44,6 +45,7 @@ import {
   schedulePreTtlIdleCompaction,
 } from './compaction.js';
 import { useModelChangeSummary } from './model-change-summary.js';
+import { buildNativeToolAuditCard, isNativeNonMcpToolCall } from './native-tool-audit.js';
 import { promptWaitingForRuntimeIdle } from './prompt-busy-retry.js';
 import {
   composeTurnPrompt,
@@ -152,6 +154,43 @@ export async function executeTurn(
     input.kind !== 'user' &&
     (!/[\p{L}\p{N}]/u.test(trimmed) ||
       classifyQuietNoop({ text: trimmed, isDirectUserTurn: false }).suppress);
+  const syncNativeToolAudit = (entry: {
+    id: string;
+    name: string;
+    arguments: unknown;
+    inputText: string;
+    result: unknown;
+    isError: boolean;
+    startAt: number;
+    endAt: number;
+  }): void => {
+    if (
+      !isNativeNonMcpToolCall({
+        callId: entry.id,
+        toolName: entry.name,
+        isInlineQuestionTool: isHarnessInlineQuestionTool,
+      })
+    ) {
+      return;
+    }
+    try {
+      const card = buildNativeToolAuditCard(entry);
+      const stored = upsertChiefMessage(state.deps.db, {
+        id: card.messageId,
+        threadId: managed.threadId,
+        role: 'assistant',
+        content: card.content,
+        createdAt: card.createdAt,
+        projectId: input.projectId ?? null,
+      });
+      state.deps.convHub?.publishMessage(managed.threadId, stored);
+    } catch (err) {
+      state.deps.logger?.warn?.(
+        { threadId: managed.threadId, toolName: entry.name, err },
+        'failed to persist native ACP tool audit card',
+      );
+    }
+  };
   const sealInterimText = (createdAt: number, idSuffix: string): boolean => {
     if (suppressTextStream) return false;
     const trimmed = assistantText.trim();
@@ -343,6 +382,8 @@ export async function executeTurn(
             });
             toolOrder.push(event.callId);
           }
+          const startedEntry = toolCalls.get(event.callId);
+          if (startedEntry !== undefined) syncNativeToolAudit(startedEntry);
         } else if (event.kind === 'tool_call_input_delta') {
           const entry = toolCalls.get(event.callId);
           if (entry !== undefined && typeof event.delta === 'string') {
@@ -374,6 +415,7 @@ export async function executeTurn(
             entry.isError =
               event.result === 'failed' ||
               ('exitCode' in event && typeof event.exitCode === 'number' && event.exitCode !== 0);
+            syncNativeToolAudit(entry);
           }
           const remainingTool = [...activeTools.values()].at(-1);
           if (remainingTool !== undefined) {

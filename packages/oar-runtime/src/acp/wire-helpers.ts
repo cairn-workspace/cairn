@@ -40,6 +40,7 @@ export const ACP_METHOD = {
   sessionCancel: 'session/cancel',
   sessionSetModel: 'session/set_model',
   sessionSetConfigOption: 'session/set_config_option',
+  sessionSetMode: 'session/set_mode',
   requestPermission: 'session/request_permission',
 } as const;
 
@@ -73,6 +74,55 @@ const RESERVED_MCP_NAMES = new Set([
   'toString',
   'valueOf',
 ]);
+export interface AcpToolPermissionPolicy {
+  readonly kind: 'mcp-server-allowlist';
+  readonly allowedServerNames: readonly string[];
+}
+
+const ACP_TOOL_PERMISSION_POLICY_KEY = '__cairnAcpToolPermissionPolicy';
+
+export function withAcpToolPermissionPolicy<T extends object>(
+  options: T,
+  policy: AcpToolPermissionPolicy,
+): T {
+  return { ...options, [ACP_TOOL_PERMISSION_POLICY_KEY]: policy };
+}
+
+export function readAcpToolPermissionPolicy(value: unknown): AcpToolPermissionPolicy | undefined {
+  if (value === null || typeof value !== 'object') return undefined;
+  const raw = (value as Record<string, unknown>)[ACP_TOOL_PERMISSION_POLICY_KEY];
+  if (raw === null || typeof raw !== 'object') return undefined;
+  const rec = raw as Record<string, unknown>;
+  if (rec.kind !== 'mcp-server-allowlist' || !Array.isArray(rec.allowedServerNames)) {
+    return undefined;
+  }
+  const names = rec.allowedServerNames
+    .filter((name): name is string => typeof name === 'string' && name.trim() !== '')
+    .map((name) => name.trim());
+  return { kind: 'mcp-server-allowlist', allowedServerNames: names };
+}
+
+/**
+ * ACP agents (verified on Doubao ACP) label MCP tool permission requests as
+ * `"<serverName> / <toolName>"`. Match the exact server prefix with a single-segment
+ * tool token so lookalike prefixes or trailing natural language never pass.
+ */
+export function isAllowedAcpMcpToolTitle(
+  title: string | null,
+  allowedServerNames: readonly string[],
+): boolean {
+  if (title === null || allowedServerNames.length === 0) return false;
+  for (const serverName of allowedServerNames) {
+    const prefix = `${serverName} / `;
+    if (!title.startsWith(prefix)) continue;
+    const toolPart = title.slice(prefix.length);
+    if (toolPart.length > 0 && !/\s/.test(toolPart) && !toolPart.includes('/')) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export interface AcpPromptImageInput {
   readonly path: string;
   readonly mediaType?: string;
@@ -158,6 +208,7 @@ export function acpClientRequestHandler(args: {
   readonly cwd?: string;
   readonly runtimeSessionId: () => string | undefined;
   readonly onRecord: (part: AcpStreamRecordPart) => void;
+  readonly toolPermissionPolicy?: AcpToolPermissionPolicy;
 }): (request: AcpIncomingRequest) => Promise<unknown> | unknown {
   return (request) => {
     const { method, params } = request;
@@ -166,6 +217,34 @@ export function acpClientRequestHandler(args: {
       const view = acpPermissionRequestView(params);
       const root = isLooseRecord(params) ? params : {};
       const toolCall = isLooseRecord(root.toolCall) ? root.toolCall : {};
+      if (args.toolPermissionPolicy !== undefined) {
+        const allowed = isAllowedAcpMcpToolTitle(
+          view.toolTitle,
+          args.toolPermissionPolicy.allowedServerNames,
+        );
+        const choice = allowed
+          ? selectAcpPermissionOption(view.options, 'allow_once')
+          : selectAcpRejectOption(view.options);
+        args.onRecord(
+          mapAcpPermissionAnswer({
+            params,
+            choice,
+            policy: args.policy,
+            agentId: args.agentId,
+            runtimeSessionId,
+            ...(!allowed
+              ? {
+                  safetyBlocked: true,
+                  safetyRisk: 'mcp_server_allowlist',
+                  safetyReason:
+                    'Coordinator ACP policy only permits mounted MCP server tools; native host tools are denied',
+                }
+              : {}),
+          }),
+        );
+        if (choice === undefined) return { outcome: { outcome: 'cancelled' } };
+        return { outcome: { outcome: 'selected', optionId: choice.optionId } };
+      }
       const verdict = evaluateWorkerActionSafety({
         toolTitle: view.toolTitle,
         toolKind: view.toolKind,
