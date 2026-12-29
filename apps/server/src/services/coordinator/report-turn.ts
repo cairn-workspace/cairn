@@ -7,7 +7,7 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { actionProposal } from '../../db/schema.js';
+import { actionProposal, coordinatorInput } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { safeParseJsonObject } from '../../lib/safe-json.js';
 import { memoryEditIdOfPrompt } from '../memory/memory-edit-turns.js';
@@ -66,6 +66,15 @@ export function restrictedTurnKind(db: Db, prompt: string | null): RestrictedTur
   if (turnForcesOutboundApproval(db, prompt)) return 'mail';
   if (memoryEditIdOfPrompt(prompt) !== null) return 'memory-edit';
   return null;
+}
+
+export function isRestrictedCoordinatorStep(db: Db, stepId: string): boolean {
+  const row = db
+    .select({ content: coordinatorInput.content })
+    .from(coordinatorInput)
+    .where(eq(coordinatorInput.id, stepId))
+    .get();
+  return row !== undefined && restrictedTurnKind(db, row.content) !== null;
 }
 
 export function refuseRestrictedTurnTool(
