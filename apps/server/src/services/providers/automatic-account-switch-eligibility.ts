@@ -63,10 +63,12 @@ const NON_SUBSCRIPTION_PLAN_RE = /^(?:api[_-]?key|metered|payg)$/i;
 export function withOarSessionAccount<T extends { id: string; runtime: HarnessRuntime }>(
   store: Pick<OarStreamStore, 'readSessionMetadata'>,
   row: T,
+  preloadedMeta?: OarSessionStreamMetadata | null,
 ): T & { account?: OarSessionAccount | null } {
   const vendor = accountVendorOfHarnessRuntime(row.runtime);
   if (vendor === null) return row;
-  const accountId = store.readSessionMetadata(row.id)?.accountId?.trim();
+  const meta = preloadedMeta !== undefined ? preloadedMeta : store.readSessionMetadata(row.id);
+  const accountId = meta?.accountId?.trim();
   if (!accountId) return row;
   return {
     ...row,

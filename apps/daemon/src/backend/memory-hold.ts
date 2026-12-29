@@ -1,6 +1,9 @@
-import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { freemem, totalmem } from 'node:os';
+import {
+  parseDarwinAvailableMemoryBytes,
+  parseLinuxAvailableMemoryBytes,
+  probeAvailableMemoryBytes,
+} from '../memory-probe.js';
 
 const MIB = 1024 * 1024;
 const DEFAULT_POLL_MS = 15_000;
@@ -27,59 +30,58 @@ export interface MemoryHoldCheckOutcome {
 export interface MemoryProbeDeps {
   platform?: NodeJS.Platform;
   runVmStat?: () => { status: number | null; stdout: string; error?: unknown };
+  runMemoryPressureLevel?: () => string;
   readMeminfo?: () => string;
   freemem?: () => number;
+  totalmem?: () => number;
 }
 
 export function parseMacVmStat(stdout: string): number | null {
-  const pageMatch = stdout.match(/page size of (\d+) bytes/i);
-  if (!pageMatch) return null;
-  const pageSize = Number.parseInt(pageMatch[1] ?? '', 10);
-  if (!Number.isFinite(pageSize) || pageSize <= 0) return null;
-  const parsePages = (label: string): number | null => {
-    const match = stdout.match(new RegExp(`^Pages\\s+${label}:\\s+(\\d+)\\.?`, 'im'));
-    if (!match) return null;
-    const count = Number.parseInt(match[1] ?? '', 10);
-    return Number.isFinite(count) && count >= 0 ? count : null;
-  };
-  const freePages = parsePages('free');
-  if (freePages === null) return null;
-  const inactivePages = parsePages('inactive') ?? 0;
-  const speculativePages = parsePages('speculative') ?? 0;
-  const purgeablePages = parsePages('purgeable') ?? 0;
-  return (freePages + inactivePages + speculativePages + purgeablePages) * pageSize;
+  return parseDarwinAvailableMemoryBytes(stdout);
 }
 
 export function parseLinuxMemAvailable(meminfo: string): number | null {
-  const match = meminfo.match(/^MemAvailable:\s+(\d+)\s+kB$/im);
-  if (!match) return null;
-  const kb = Number.parseInt(match[1] ?? '', 10);
-  if (!Number.isFinite(kb) || kb < 0) return null;
-  return kb * 1024;
+  return parseLinuxAvailableMemoryBytes(meminfo);
 }
 
 export function readAvailableMemoryBytes(deps: MemoryProbeDeps = {}): number {
   const platform = deps.platform ?? process.platform;
-  if (platform === 'darwin') {
-    const result = deps.runVmStat
-      ? deps.runVmStat()
-      : spawnSync('vm_stat', [], { encoding: 'utf8', timeout: 2_000 });
+  if (platform === 'darwin' && deps.runVmStat !== undefined) {
+    const result = deps.runVmStat();
     if (result.error == null && result.status === 0 && typeof result.stdout === 'string') {
-      const parsed = parseMacVmStat(result.stdout);
+      const parsed =
+        deps.runMemoryPressureLevel !== undefined
+          ? probeAvailableMemoryBytes({
+              platform: 'darwin',
+              runVmStat: () => result.stdout,
+              runMemoryPressureLevel: deps.runMemoryPressureLevel,
+              freememBytes: deps.freemem ?? freemem,
+              ...(deps.totalmem !== undefined ? { totalmemBytes: deps.totalmem } : {}),
+            })
+          : parseMacVmStat(result.stdout);
       if (parsed !== null) return parsed;
     }
-  } else if (platform === 'linux') {
+    return (deps.freemem ?? freemem)();
+  }
+  if (platform === 'linux' && deps.readMeminfo !== undefined) {
     try {
-      const content = deps.readMeminfo ? deps.readMeminfo() : readFileSync('/proc/meminfo', 'utf8');
-      const parsed = parseLinuxMemAvailable(content);
+      const parsed = parseLinuxMemAvailable(deps.readMeminfo());
       if (parsed !== null) return parsed;
     } catch (err) {
       console.warn('[memory-hold] failed to read Linux /proc/meminfo; falling back to freemem', {
         err: err instanceof Error ? err.message : String(err),
       });
     }
+    return (deps.freemem ?? freemem)();
   }
-  return (deps.freemem ?? freemem)();
+  return probeAvailableMemoryBytes({
+    platform,
+    ...(deps.runMemoryPressureLevel !== undefined
+      ? { runMemoryPressureLevel: deps.runMemoryPressureLevel }
+      : {}),
+    freememBytes: deps.freemem ?? freemem,
+    ...(deps.totalmem !== undefined ? { totalmemBytes: deps.totalmem } : {}),
+  });
 }
 
 export function resolveMemoryHoldThresholds(

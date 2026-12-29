@@ -679,11 +679,40 @@ export interface UpdaterConfigLike {
   readonly channels?: Readonly<Record<string, string>> | null;
 }
 
-export const DEFAULT_UPDATE_CHECK_TIMEOUT_MS = 15_000;
+export const DEFAULT_UPDATE_CHECK_TIMEOUT_MS = 8_000;
+export const DEFAULT_FALLBACK_UPDATE_CHECK_TIMEOUT_MS = 20_000;
 export const UPDATE_CHECK_FAST_RETRY_DELAYS_MS = [15_000, 30_000, 60_000] as const;
 
 const TRANSIENT_UPDATE_CHECK_ERROR_RE =
-  /(?:timed?\s*out|\bETIMEDOUT\b|\bECONNRESET\b|\bECONNREFUSED\b|\bENOTFOUND\b|\bEAI_AGAIN\b|\bEPIPE\b|\bENETUNREACH\b|\bEHOSTUNREACH\b|network(?:\s+error)?|failed\s+to\s+fetch|fetch\s+failed|socket\s+hang\s+up|connection\s+(?:reset|closed|refused|aborted|timed?\s*out)|temporarily\s+unavailable|\b(?:502|503|504)\b)/i;
+  /(?:update check timed out|timed?\s*out|\btimeout\b|\bETIMEDOUT\b|\bECONNRESET\b|\bECONNREFUSED\b|\bENOTFOUND\b|\bEAI_AGAIN\b|\bEPIPE\b|\bENETUNREACH\b|\bEHOSTUNREACH\b|network(?:\s+error)?|failed\s+to\s+fetch|fetch\s+failed|socket\s+hang\s+up|dns\s+error|error\s+sending\s+request|connection\s+(?:reset|closed|refused|aborted|timed?\s*out)|temporarily\s+unavailable|\b(?:502|503|504)\b)/i;
+
+export function resolveUpdateCheckTimeoutMs(
+  sourceIndex: number,
+  totalSources: number,
+  explicitTimeoutMs?: number,
+): number {
+  if (explicitTimeoutMs !== undefined) return explicitTimeoutMs;
+  if (totalSources <= 1 || sourceIndex >= totalSources - 1) {
+    return DEFAULT_FALLBACK_UPDATE_CHECK_TIMEOUT_MS;
+  }
+  return DEFAULT_UPDATE_CHECK_TIMEOUT_MS;
+}
+
+export function shouldReportAppUpdateFailure(input: {
+  readonly phase: AppUpdatePhase;
+  readonly prevPhase: AppUpdatePhase;
+  readonly version: string | null;
+  readonly error: string | null;
+  readonly manual: boolean;
+}): boolean {
+  if (input.phase !== "failed" || input.prevPhase === "failed") return false;
+  const detail = input.error ?? "unknown update error";
+  if (/abort|cancelled by user/i.test(detail)) return false;
+  if (!input.manual && input.version === null && isTransientUpdateCheckError(detail)) {
+    return false;
+  }
+  return true;
+}
 
 const SIGNATURE_ERROR_RE =
   /\b(?:ed25519|signature|public\s*key|sha-?256|checksum|digest|tamper(?:ed)?|untrusted|invalid\s+manifest|verification\s+failed)\b/i;
@@ -856,14 +885,17 @@ export async function checkUpdateWithFallback(
     timeoutMs?: number;
   },
 ): Promise<{ update: AppUpdateFound | null; source: UpdaterSourceSpec }> {
-  const timeoutMs = options.timeoutMs ?? DEFAULT_UPDATE_CHECK_TIMEOUT_MS;
   const sources = options.sources;
   if (sources.length === 0) {
+    const timeoutMs = resolveUpdateCheckTimeoutMs(0, 0, options.timeoutMs);
     const update = await withTimeout(checkSource(), timeoutMs, "default");
     return { update, source: { id: "default", label: "default", url: "" } };
   }
   let lastError: unknown;
-  for (const source of sources) {
+  for (let i = 0; i < sources.length; i += 1) {
+    const source = sources[i];
+    if (!source) continue;
+    const timeoutMs = resolveUpdateCheckTimeoutMs(i, sources.length, options.timeoutMs);
     try {
       const call = source.channel ? checkSource({ channel: source.channel }) : checkSource();
       const update = await withTimeout(call, timeoutMs, source.label);

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   closeSync,
   existsSync,
@@ -392,6 +393,77 @@ export async function runForeground(opts: StartOptions, deps?: ForegroundRunDeps
 
 const RUNNER_LOCK_WAIT_MS = 45_000;
 const SHUTDOWN_FORCE_EXIT_MS = 10_000;
+const DESKTOP_HOST_SHUTDOWN_FORCE_EXIT_MS = 10_000;
+
+export function desktopHostRuntimeVersion(
+  baseVersion: string,
+  entryPath: string,
+  serverEntryPath?: string,
+): string {
+  const trimmedEntry = entryPath.trim();
+  if (trimmedEntry === '') return baseVersion;
+  let runnerBytes: Buffer;
+  try {
+    runnerBytes = readFileSync(trimmedEntry);
+  } catch {
+    return baseVersion;
+  }
+  const hash = createHash('sha256');
+  hash.update('runner\0');
+  hash.update(runnerBytes);
+  const trimmedServer = serverEntryPath?.trim() ?? '';
+  if (trimmedServer !== '') {
+    try {
+      const serverBytes = readFileSync(trimmedServer);
+      hash.update('\0server\0');
+      hash.update(serverBytes);
+    } catch {
+      // Optional server entry may not exist in runner-only invocations.
+    }
+  }
+  return `${baseVersion}+${hash.digest('hex').slice(0, 16)}`;
+}
+
+export function createDesktopHostShutdown(options: {
+  readonly close: () => Promise<void> | undefined;
+  readonly shutdownTimeoutMs?: number;
+  readonly exitProcess?: (code: number) => void;
+}): () => Promise<void> {
+  const timeoutMs = Math.max(
+    1,
+    Math.floor(options.shutdownTimeoutMs ?? DESKTOP_HOST_SHUTDOWN_FORCE_EXIT_MS),
+  );
+  const exitProcess = options.exitProcess ?? process.exit;
+  let shutdownPromise: Promise<void> | null = null;
+  return (): Promise<void> => {
+    if (shutdownPromise !== null) return shutdownPromise;
+    shutdownPromise = (async () => {
+      let timedOut = false;
+      let failed = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          Promise.resolve()
+            .then(() => options.close())
+            .catch(() => {
+              failed = true;
+            }),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(() => {
+              timedOut = true;
+              resolve();
+            }, timeoutMs);
+            timer.unref?.();
+          }),
+        ]);
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
+      exitProcess(timedOut || failed ? 1 : 0);
+    })();
+    return shutdownPromise;
+  };
+}
 
 export function buildProgram(): Command {
   const program = new Command();
@@ -805,22 +877,22 @@ export function buildProgram(): Command {
     .option('--local', "Run this computer's own server and runner, whichever host is active")
     .action(async (opts: { boot?: boolean; local?: boolean }) => {
       const parentPid = parentPidFromEnv(process.env);
-      let shutdownPromise: Promise<void> | null = null;
+      const entryPath = process.argv[1] ?? '';
+      const runtimeVersion = desktopHostRuntimeVersion(
+        DAEMON_VERSION,
+        entryPath,
+        process.env.CAIRN_LOCAL_SERVER_ENTRY,
+      );
       let handleRef: Awaited<ReturnType<typeof startDesktopHostServer>> | null = null;
-      const shutdown = (): Promise<void> => {
-        if (shutdownPromise !== null) return shutdownPromise;
-        shutdownPromise = (async () => {
-          await handleRef?.close();
-          process.exit(0);
-        })();
-        return shutdownPromise;
-      };
+      const shutdown = createDesktopHostShutdown({
+        close: () => handleRef?.close(),
+      });
       const handle = await startDesktopHostServer({
         autoBoot: opts.boot !== false,
         localOnly: opts.local === true,
         parentPid,
-        runtimeVersion: DAEMON_VERSION,
-        entryPath: process.argv[1] ?? '',
+        runtimeVersion,
+        entryPath,
         onLifecycleShutdown: () => void shutdown(),
       });
       handleRef = handle;

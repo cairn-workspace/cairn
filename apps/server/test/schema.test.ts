@@ -50,6 +50,7 @@ const SCHEMA_TABLES = [
   'account_sync',
   'automation_delivery_log',
   'automation_run',
+  'coordinator_turn_outcome',
   'memory_fts_meta',
   'oar_session_followup',
   'outside_usage',

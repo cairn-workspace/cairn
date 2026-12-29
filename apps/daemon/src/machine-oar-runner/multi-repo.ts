@@ -105,58 +105,79 @@ export async function prepareAdditionalWorkspaces(input: {
   primaryGitCred: OarSessionGitCredential | null;
   additionalGitCreds: readonly BoundGitCredentials[];
   onPreparingStep: (step: OarPreparingStep) => void;
+  signal?: AbortSignal;
 }): Promise<{
   landings: RepoLandingTarget[];
   notes: string[];
 }> {
   const landings: RepoLandingTarget[] = [];
   const notes: string[] = [];
-  for (const extra of input.extras) {
-    const isLocal = extra.repoKind === 'local';
-    const branch = extra.branch ?? `${input.primaryBranch}-${extra.slug}`;
-    const credentials = isLocal
-      ? null
-      : (matchAdditionalCredential(input.additionalGitCreds, extra) ??
-        input.primaryGitCred?.current() ??
-        null);
-    const cacheProjectId = secondaryRepoCacheId(extra.projectId, extra.repoKey);
-    const convName = secondaryWorktreeName(input.sessionId, extra.slug);
-    const prepared = await input.workspaces.prepare({
-      projectId: cacheProjectId,
-      conversationId: convName,
-      cloneUrl: isLocal ? extra.localPath : extra.cloneUrl,
-      repoKind: extra.repoKind,
-      workspacesRoot: input.workspacesRoot,
-      credentials,
-      ...(isLocal ? {} : { machineCredentialFallback: credentials === null }),
-      baseBranch: extra.baseBranch ?? null,
-      branch,
-      onPreparingStep: input.onPreparingStep,
-    });
-    const repoLabel =
-      extra.repoKind === 'local'
-        ? extra.localPath
-        : (() => {
-            const ref = parseGithubRepoInput(extra.cloneUrl);
-            return ref ? `${ref.owner}/${ref.repo}` : extra.cloneUrl;
-          })();
-    landings.push({
-      repoLabel,
-      repoKey: extra.repoKey,
-      cwd: prepared.cwd,
-      branch: prepared.branch,
-      baseBranch: prepared.defaultBranch,
-      projectId: cacheProjectId,
-      ...(isLocal ? { localPath: extra.localPath } : {}),
-      landingMode: isLocal ? (extra.landingMode ?? 'branch') : 'branch',
-      prompt: input.prompt,
-      ...(input.taskTitle !== undefined ? { taskTitle: input.taskTitle } : {}),
-      commitIdentity: input.commitIdentity,
-      credentials,
-    });
-    notes.push(`- ${repoLabel}: ${prepared.cwd} (branch ${prepared.branch})`);
+  const freshlyCreatedDirs: string[] = [];
+  try {
+    for (const extra of input.extras) {
+      if (input.signal?.aborted) {
+        const reason = input.signal.reason;
+        throw reason instanceof Error
+          ? Object.assign(new Error(reason.message, { cause: reason }), { name: 'AbortError' })
+          : Object.assign(new Error('additional workspace preparation aborted'), {
+              name: 'AbortError',
+            });
+      }
+      const isLocal = extra.repoKind === 'local';
+      const branch = extra.branch ?? `${input.primaryBranch}-${extra.slug}`;
+      const credentials = isLocal
+        ? null
+        : (matchAdditionalCredential(input.additionalGitCreds, extra) ??
+          input.primaryGitCred?.current() ??
+          null);
+      const cacheProjectId = secondaryRepoCacheId(extra.projectId, extra.repoKey);
+      const convName = secondaryWorktreeName(input.sessionId, extra.slug);
+      const prepared = await input.workspaces.prepare({
+        projectId: cacheProjectId,
+        conversationId: convName,
+        cloneUrl: isLocal ? extra.localPath : extra.cloneUrl,
+        repoKind: extra.repoKind,
+        workspacesRoot: input.workspacesRoot,
+        credentials,
+        ...(isLocal ? {} : { machineCredentialFallback: credentials === null }),
+        baseBranch: extra.baseBranch ?? null,
+        branch,
+        onPreparingStep: input.onPreparingStep,
+        ...(input.signal !== undefined ? { signal: input.signal } : {}),
+      });
+      if (!prepared.reused) freshlyCreatedDirs.push(prepared.cwd);
+      const repoLabel =
+        extra.repoKind === 'local'
+          ? extra.localPath
+          : (() => {
+              const ref = parseGithubRepoInput(extra.cloneUrl);
+              return ref ? `${ref.owner}/${ref.repo}` : extra.cloneUrl;
+            })();
+      landings.push({
+        repoLabel,
+        repoKey: extra.repoKey,
+        cwd: prepared.cwd,
+        branch: prepared.branch,
+        baseBranch: prepared.defaultBranch,
+        projectId: cacheProjectId,
+        ...(isLocal ? { localPath: extra.localPath } : {}),
+        landingMode: isLocal ? (extra.landingMode ?? 'branch') : 'branch',
+        prompt: input.prompt,
+        ...(input.taskTitle !== undefined ? { taskTitle: input.taskTitle } : {}),
+        commitIdentity: input.commitIdentity,
+        credentials,
+      });
+      notes.push(`- ${repoLabel}: ${prepared.cwd} (branch ${prepared.branch})`);
+    }
+    return { landings, notes };
+  } catch (error) {
+    if (input.signal?.aborted) {
+      for (const dir of freshlyCreatedDirs) {
+        await input.workspaces.removeStale(dir).catch(() => {});
+      }
+    }
+    throw error;
   }
-  return { landings, notes };
 }
 
 export async function buildCombinedGitReceipt(input: {

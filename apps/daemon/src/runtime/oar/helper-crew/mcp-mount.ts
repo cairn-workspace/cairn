@@ -27,6 +27,8 @@ const CLAUDE_CODE_CLIENT_NAME = 'claude-code';
 export const HELPER_EXCLUDED_TOOL_NAMES: ReadonlySet<string> = new Set([
   'ask_user',
   'request_approval',
+  'reply_to_owner',
+  'no_action_needed',
   TOOL_NAMES.offerApp,
   'list_helper_options',
   'call_helper',

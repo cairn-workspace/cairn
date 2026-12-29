@@ -403,6 +403,59 @@ describe('remote ship receipts via workspaceGitReceipt', () => {
     expect(receipt.ship?.state).toBe('failed');
   });
 
+  test('reports shipped when targetBranch absorbs the task via squash merge', async () => {
+    const { remoteBare, cwd, beforeRefs } = await prepareRemoteShipFixture();
+    await commitFile(cwd, 'squash-work.txt', 'squash change\n');
+
+    const merger = join(root, 'squash-merger');
+    await runGitOk(['clone', remoteBare, merger], { cwd: root });
+    await runGitOk(['checkout', 'main'], { cwd: merger });
+    await runGitOk(['fetch', cwd, 'HEAD'], { cwd: merger });
+    await runGitOk(['merge', '--squash', 'FETCH_HEAD'], { cwd: merger });
+    await runGitOk(['commit', '-m', 'squash: squash-work'], {
+      cwd: merger,
+      env: commitEnv(IDENTITY),
+    });
+    const squashSha = (await runGitOk(['rev-parse', 'HEAD'], { cwd: merger })).trim();
+    await runGitOk(['push', 'origin', 'HEAD:refs/heads/main'], { cwd: merger });
+
+    const receipt = await workspaceGitReceipt({
+      ...receiptInput(cwd, manager),
+      ship: {
+        spec: { shipId: 's-squash', targetBranch: 'main', customInstruction: false },
+        beforeRefs,
+        startedAt: Date.now(),
+      },
+    });
+
+    expect(receipt).toMatchObject({
+      branch: 'main',
+      pushed: true,
+      ship: { state: 'shipped', target: 'main', headSha: squashSha },
+    });
+  });
+
+  test('reports failed when only an empty commit exists on task branch and main moves with unrelated commit', async () => {
+    const { seedDir, cwd, beforeRefs } = await prepareRemoteShipFixture();
+    await runGitOk(['commit', '--allow-empty', '-m', 'empty noop'], {
+      cwd,
+      env: commitEnv(IDENTITY),
+    });
+    await commitFile(seedDir, 'other.txt', 'other\n');
+    await runGitOk(['push', 'origin', 'HEAD:refs/heads/main'], { cwd: seedDir });
+
+    const receipt = await workspaceGitReceipt({
+      ...receiptInput(cwd, manager),
+      ship: {
+        spec: { shipId: 's-empty-move', targetBranch: 'main', customInstruction: false },
+        beforeRefs,
+        startedAt: Date.now(),
+      },
+    });
+
+    expect(receipt.ship?.state).toBe('failed');
+  });
+
   test('reports shipped when custom instruction lands on non-target branch shipped/custom', async () => {
     const { cwd, beforeRefs } = await prepareRemoteShipFixture();
     const headSha = await commitFile(cwd, 'custom.txt', 'custom\n');
