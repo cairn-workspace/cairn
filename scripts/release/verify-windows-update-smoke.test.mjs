@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
 import {
+  assertBusyHostHelperBudgetSufficient,
   buildBusyHostWorkerSpec,
   buildGracefulCloseAttempts,
   buildIsolatedChildEnv,
@@ -1228,7 +1229,7 @@ test('busy-host pure helpers build pinned Windows commands and evaluate evidence
 
   const lock = buildLeftoverLockSpec({ lockDir: 'D:\\app\\.nsh-updater-staged-x', env });
   assert.match(lock.command, /PING\.EXE$/i);
-  assert.deepEqual(lock.args, ['-n', '160', '127.0.0.1']);
+  assert.deepEqual(lock.args, ['-n', '1800', '127.0.0.1']);
 
   assert.equal(countNonEmptyLines('a\n\nb\r\n  \n'), 2);
   const good = evaluateBusyHostEvidence({
@@ -1453,4 +1454,28 @@ test('executeSmoke busy-host fails closed when candidate positive control also f
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('busy-host helper lifetimes never expire inside a worst-case upgrade window', () => {
+  // Worst-case quit-to-install budget from DEFAULT_TIMEOUTS: stage + quitExit + relaunch + healthy.
+  const maxScenarioBudgetMs = 180_000 + 180_000 + 180_000 + 15_000 + 60_000;
+  const defaultWorker = buildBusyHostWorkerSpec({
+    runtimeDir: 'D:\\rt',
+    heartbeatFile: 'D:\\rt\\hb.log',
+  });
+  // Parse iterations count from loop condition `for ($i = 0; $i -lt N; $i++)`.
+  const m = defaultWorker.args.join(' ').match(/\$i -lt (\d+)/);
+  assert.ok(m, 'worker script has numeric loop bound');
+  const iterations = Number(m[1]);
+  const check = assertBusyHostHelperBudgetSufficient({
+    workerIterations: iterations,
+    pingCount: 1800,
+    minBudgetMs: maxScenarioBudgetMs,
+  });
+  assert.equal(check.ok, true, JSON.stringify(check));
+  assert.equal(
+    assertBusyHostHelperBudgetSufficient({ workerIterations: 160, pingCount: 160 }).ok,
+    false,
+    'short 160-iteration budgets (which expired mid-smoke) must be rejected',
+  );
 });

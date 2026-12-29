@@ -1096,7 +1096,7 @@ export const BUSY_HOST_SCENARIO_LABEL = 'quit-with-busy-host';
 export function buildBusyHostWorkerSpec({
   runtimeDir,
   heartbeatFile,
-  iterations = 160,
+  iterations = 1800,
   env = process.env,
 }) {
   const systemRoot = env.SystemRoot || 'C:\\Windows';
@@ -1119,7 +1119,8 @@ export function buildLeftoverLockSpec({ lockDir, env = process.env }) {
   const systemRoot = env.SystemRoot || 'C:\\Windows';
   return {
     command: path.join(systemRoot, 'System32', 'PING.EXE'),
-    args: ['-n', '160', '127.0.0.1'],
+    // ~30 minute ceiling; process is terminated in runOneInstallPath finally.
+    args: ['-n', '1800', '127.0.0.1'],
     cwd: lockDir,
   };
 }
@@ -1167,6 +1168,23 @@ export function evaluateBusyHostEvidence({
     reason: ok
       ? null
       : 'External busy host was killed or stalled, or leftover lock was released during update',
+  };
+}
+
+export const BUSY_HOST_HELPER_MIN_BUDGET_MS = 15 * 60 * 1000;
+
+export function assertBusyHostHelperBudgetSufficient({
+  workerIterations,
+  pingCount,
+  minBudgetMs = BUSY_HOST_HELPER_MIN_BUDGET_MS,
+}) {
+  const workerBudgetMs = workerIterations * 700;
+  const pingBudgetMs = Math.max(0, pingCount - 1) * 1000;
+  return {
+    ok: workerBudgetMs >= minBudgetMs && pingBudgetMs >= minBudgetMs,
+    workerBudgetMs,
+    pingBudgetMs,
+    minBudgetMs,
   };
 }
 
