@@ -23,6 +23,7 @@ import {
 import { z } from 'zod';
 import type { session } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import type { ProviderFailureFoldState } from './oar-stream-provider-failure.js';
 
 export type SessionRow = typeof session.$inferSelect;
 
@@ -49,6 +50,7 @@ export interface StreamPosition {
   fileFingerprint: StreamFileFingerprint | null;
   workerUsage: WorkerUsageFoldState;
   viewFold: StreamViewCheckpointAccumulator;
+  providerFailure: ProviderFailureFoldState;
 }
 
 export interface StreamFileFingerprint {

@@ -57,6 +57,10 @@ import {
   redactStreamRecordPayload,
 } from './oar-stream-file-io.js';
 import {
+  foldProviderFailureRecord,
+  resolveProviderFailurePayload,
+} from './oar-stream-provider-failure.js';
+import {
   admitOarSessionWrite,
   type CreateOarSessionIfAbsentInput,
   type CreateOarSessionInput,
@@ -526,6 +530,7 @@ export class OarStreamStore implements RecordStream {
       let autoCheckpointState: StreamViewCheckpointState | null = null;
       const autoViewKind = streamViewKindForRole(row.kind);
       for (const record of accepted) {
+        foldProviderFailureRecord(position.providerFailure, record);
         foldStreamViewCheckpointRecord(position.viewFold, record);
         if (shouldCheckpoint && record.globalSeq === checkpointTargetSeq) {
           try {
@@ -708,6 +713,16 @@ export class OarStreamStore implements RecordStream {
   summarize(sessionId: string): StreamSummary {
     this.requireSession(sessionId);
     return foldStreamSummary(EMPTY_STREAM_SUMMARY, this.cache.readFileRecords(sessionId));
+  }
+
+  readProviderFailurePayload(sessionId: string): Record<string, unknown> | null {
+    const row = this.requireSession(sessionId);
+    return resolveProviderFailurePayload(this.cache.positionFor(row).providerFailure);
+  }
+
+  readLatestErrorPayload(sessionId: string): Record<string, unknown> {
+    const row = this.requireSession(sessionId);
+    return this.cache.positionFor(row).providerFailure.latestErrorPayload ?? {};
   }
 
   /** Synchronous full read for trace/list projections; reads never rewrite the file. */
