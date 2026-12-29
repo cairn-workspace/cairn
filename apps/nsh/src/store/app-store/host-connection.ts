@@ -17,7 +17,7 @@ import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError,
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeWorkerStream, closeHelper, refreshCurrentOarSession, closeCoordinatorStream } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
-import { refreshPendingMachineEnrollments } from "./machines";
+import { refreshPendingMachineEnrollments, resolveDefaultMachineId } from "./machines";
 import { disposeAllTaskThreads } from "./task-threads";
 import { openOnboarding, readOnboardingDue } from "./ui-state";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
@@ -380,8 +380,8 @@ async function hydrateCachedWorkspace(found: SavedHostEntry) {
   const { cached, nextView } = snap;
   batch(() => {
     applyCachedSnapshot(cached, nextView);
-    const firstMachine = !selectedMachineId() ? (cached.machines.find((m) => m.online) ?? cached.machines[0]) : null;
-    if (firstMachine) selectedMachineId.set(firstMachine.id);
+    const resolvedMachine = resolveDefaultMachineId(cached, selectedMachineId());
+    if (resolvedMachine !== selectedMachineId()) selectedMachineId.set(resolvedMachine);
     if (Object.keys(foldedProjects()).length === 0) {
       foldedProjects.set(Object.fromEntries(cached.projects.slice(1).map((p) => [p.id, true])));
     }
@@ -455,10 +455,8 @@ export async function connect(chosen?: SavedHostEntry) {
       needsPairing.set(false);
       connectionState.set("connected");
       connectionError.set(null);
-      if (!selectedMachineId()) {
-        const firstOnline = data.machines.find((m) => m.online) ?? data.machines[0];
-        if (firstOnline) selectedMachineId.set(firstOnline.id);
-      }
+      const resolvedMachine = resolveDefaultMachineId(data, selectedMachineId());
+      if (resolvedMachine !== selectedMachineId()) selectedMachineId.set(resolvedMachine);
       if (Object.keys(foldedProjects()).length === 0) {
         const initial: Record<string, boolean> = {};
         data.projects.forEach((p, idx) => {

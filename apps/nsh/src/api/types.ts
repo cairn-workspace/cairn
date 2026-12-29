@@ -416,6 +416,7 @@ export interface CairnBootstrap {
   prs?: CairnThreadPr[];
   archivedTodos?: CairnTodo[];
   machines: CairnMachine[];
+  defaultMachineId?: string | null;
   chiefThreads: CairnChiefThread[];
   coordinatorChief?: {
     threadId: string;

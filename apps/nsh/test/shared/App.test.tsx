@@ -1386,6 +1386,7 @@ test("machine popover drills in without switching default machine and keeps unma
       "GET *api/bootstrap": { status: 200, body: twoMachines },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
       "GET *api/teams/*/memories": { status: 200, body: [] },
+      "PATCH *api/machines/*": { status: 200, body: { ok: true } },
     },
   });
   await app.waitFor("place-menu-trigger");

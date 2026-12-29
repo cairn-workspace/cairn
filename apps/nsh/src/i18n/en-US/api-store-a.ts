@@ -89,6 +89,8 @@ export const enUSApiStoreA: Record<keyof typeof zhCNApiStoreA, string> = {
   "storeMachines.submitCodeFailed": "Failed to submit code",
   "storeMachines.cancelLoginFailed": "Failed to cancel sign-in",
   "storeMachines.toggleDispatchFailed": "Failed to toggle auto-dispatch",
+  "storeMachines.setDefaultDone": "Default runner set to {name}",
+  "storeMachines.setDefaultFailed": "Failed to set default runner",
   "storeMachines.enrollmentExpired": "This join request expired; please retry from that computer",
   "storeMachines.enrollmentApproved": "Join request approved",
   "storeMachines.enrollmentDenied": "Join request denied",
