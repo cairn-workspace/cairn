@@ -298,3 +298,29 @@ test('tiered layout invariant: cross-os and windows checks fold into ci.yml and 
     /case "\$CROSS_OS_RESULT\/\$CROSS_OS_ENABLED" in success\/true \| skipped\/false\) ;; \*\) exit 1 ;; esac/,
   );
 });
+
+test('efficiency invariant: cross-os nsh-native, merge_group fail-fast, nsh-cache PR skip', () => {
+  const ci = read('.github/workflows/ci.yml');
+  const crossOsBlock = ci.split('\n  cross-os:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(
+    crossOsBlock,
+    /Verify nsh check across desktop OSes\n\s+if: needs\.changes\.outputs\.nsh-native == 'true'/,
+  );
+  assert.match(
+    crossOsBlock,
+    /Native client Rust unit tests on Windows\n\s+if: matrix\.os == 'windows-latest' && needs\.changes\.outputs\.nsh-native == 'true'/,
+  );
+  for (const jobName of ['vitest-light', 'vitest-integration', 'native-client', 'cross-os']) {
+    const block = ci.split(`\n  ${jobName}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+    assert.match(
+      block,
+      /fail-fast:\s*\$\{\{\s*github\.event_name == 'merge_group'\s*\}\}/,
+      jobName,
+    );
+  }
+  const verifyCoreBlock = ci.split('\n  verify-core:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(verifyCoreBlock, /if: failure\(\) && github\.event_name == 'merge_group'/);
+  assert.match(verifyCoreBlock, /PREPUSH_BASE_SHA: \$\{\{ needs\.changes\.outputs\.base-sha \}\}/);
+  const nshCache = read('.github/workflows/nsh-cache.yml');
+  assert.doesNotMatch(nshCache, /^ {2}pull_request:/m);
+});
