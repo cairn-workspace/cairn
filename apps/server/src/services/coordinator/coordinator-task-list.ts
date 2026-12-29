@@ -5,11 +5,11 @@ import {
   TODO_PHASE_CONTRACT,
   type TodoContractSection,
 } from '@cairn/shared';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { build, machine, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
-import { coordinatorMachineNames } from '../machines/machine-display.js';
+import { coordinatorMachineNames, selectActiveTeamMachines } from '../machines/machine-display.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
 import { safeTaskLink } from './helpers.js';
 
@@ -246,21 +246,9 @@ function machinesLine(machines: readonly TaskListMachine[]): string {
   return ` Computers: ${shown}${more}.`;
 }
 
-export function listTeamMachines(db: Db, teamId: string): TaskListMachine[] {
+export function listCoordinatorTaskMachines(db: Db, teamId: string): TaskListMachine[] {
   const names = coordinatorMachineNames(db, teamId);
-  return db
-    .select({
-      id: machine.id,
-      name: machine.name,
-      capabilities: machine.capabilities,
-      online: machine.online,
-      offlineReason: machine.offlineReason,
-      kind: machine.kind,
-      lastSeenAt: machine.lastSeenAt,
-    })
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-    .all()
+  return selectActiveTeamMachines(db, teamId)
     .filter((row) => isRegisteredMachine(row) && names.has(row.id))
     .map((row) => ({
       name: names.get(row.id) ?? row.name,
@@ -530,7 +518,7 @@ export async function listCoordinatorTasks(
     });
   }
   const nextOffset = offset + page.length;
-  const machines = listTeamMachines(deps.db, input.teamId);
+  const machines = listCoordinatorTaskMachines(deps.db, input.teamId);
   const totalCount = matched.length + omittedOlderResolved;
   const window: TaskListWindow = {
     kind:

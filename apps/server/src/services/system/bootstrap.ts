@@ -39,6 +39,7 @@ import { skillLifecycles } from '../integrations/skill-lifecycle.js';
 import { readAllSkillSources, type SkillSourceRecord } from '../integrations/skill-source-store.js';
 import { scanTeamSkillsWithMeta } from '../integrations/skills.js';
 import { getTeamDesiredHarnessVersions } from '../machines/desired-harness-versions.js';
+import { selectActiveTeamMachines } from '../machines/machine-display.js';
 import { machineRunningCounts, toMachineRecord } from '../machines/machines.js';
 import { listUnreadEntityIds } from '../notifications/notifications.js';
 import { toProjectRecord } from '../projects/git.js';
@@ -135,13 +136,7 @@ export function listTeamMachines(
   teamId: string,
   preloadedMachines?: readonly (typeof machine.$inferSelect)[],
 ) {
-  const rows =
-    preloadedMachines ??
-    ctx.db
-      .select()
-      .from(machine)
-      .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-      .all();
+  const rows = preloadedMachines ?? selectActiveTeamMachines(ctx.db, teamId);
   const running = runningThreadsByMachine(ctx.db, teamId);
   const runningCounts = machineRunningCounts(
     ctx.db,

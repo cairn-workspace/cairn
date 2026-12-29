@@ -44,7 +44,6 @@ import { setTodoArchived, setTodoPhase } from '../tasks/todos.js';
 import { resolveCoordinatorRuntimeInfo } from './agent-settings-control-plane.js';
 import { searchCairnDocs } from './cairn-docs-search.js';
 import { postCodeCard } from './code-cards.js';
-import { searchCoordinatorHistory } from './coordinator-history-search.js';
 import { ASK_PARKED_REASON } from './coordinator-question-store.js';
 import {
   ASK_PARK_MS,
@@ -82,6 +81,7 @@ import {
 import { postProjectCreateCard } from './project-create-cards.js';
 import { postSecretCard } from './secret-cards.js';
 import { safeTaskLink } from './service.js';
+import { searchCoordinatorHistory } from './thread-search-index.js';
 
 function defaultMemorySearch(deps: CoordinatorMcpDeps): MemorySearchHandler {
   return (input) => {
