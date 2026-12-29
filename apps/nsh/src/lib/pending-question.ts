@@ -268,11 +268,12 @@ export function chiefThreadIdForTodo(
   bootstrap: CairnBootstrap | null,
 ): string | null {
   if (!bootstrap) return null;
+  const chiefThreads = Array.isArray(bootstrap.chiefThreads) ? bootstrap.chiefThreads : [];
   if (todo.projectId) {
-    const projectThread = bootstrap.chiefThreads.find((t) => t.projectId === todo.projectId)?.id;
+    const projectThread = chiefThreads.find((t) => t.projectId === todo.projectId)?.id;
     if (projectThread) return projectThread;
   }
-  return bootstrap.coordinatorChief?.threadId ?? bootstrap.chiefThreads[0]?.id ?? null;
+  return bootstrap.coordinatorChief?.threadId ?? chiefThreads[0]?.id ?? null;
 }
 
 export type SettledQuestion = { answers: readonly QuestionAnswer[] } | "dismissed";

@@ -34,7 +34,11 @@ import {
   steerQueuedCoordinatorTurns,
 } from './coordinator-inputs.js';
 import { pendingQuestionInThread } from './coordinator-question-store.js';
-import { storeQuickReplies } from './coordinator-quick-replies.js';
+import {
+  recordQuickRepliesOmitted,
+  recordQuickRepliesTailDrop,
+  storeQuickReplies,
+} from './coordinator-quick-replies.js';
 import { coordinatorRouteVerdict } from './coordinator-route.js';
 import { CHIEF_MSG_ID_PREFIX, chiefTurnTokenUsageByStep } from './coordinator-rows.js';
 import { normalizeTeamCoordinatorTaskLinks } from './coordinator-task-links.js';
@@ -379,16 +383,14 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
                 { minCreatedAt: replyCreatedAt },
               );
             } else if ((result.droppedSuggestedRepliesCount ?? 0) > 0) {
-              logger.warn(
-                {
-                  threadId: row.buildId,
-                  stepId: row.id,
-                  rawCount: result.droppedSuggestedRepliesCount,
-                  afterLanguageCount: 0,
-                  reason: 'sanitized_in_tail_parser',
-                },
-                'coordinator suggested replies dropped after filtering',
+              recordQuickRepliesTailDrop(
+                logger,
+                row.buildId,
+                row.id,
+                result.droppedSuggestedRepliesCount ?? 0,
               );
+            } else if (result.status === 'completed' && answerText.trim().length > 0) {
+              recordQuickRepliesOmitted(logger, row.buildId, row.id, answerText.trim().length);
             }
           }
         }

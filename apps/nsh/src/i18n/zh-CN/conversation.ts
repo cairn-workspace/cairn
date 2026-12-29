@@ -215,6 +215,7 @@ export const zhCNConversation = {
   "attachments.sending": "发送中…",
   "attachments.sendFailedOffline": "发送失败",
   "attachments.retry": "重试",
+  "attachments.coordinatorBriefing": "总管附注",
   "attachments.remove": "移除",
   "attachments.cannotPlay": "无法播放 {label}",
   "attachments.previous": "上一个",

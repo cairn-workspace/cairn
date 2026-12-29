@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { setLocale } from "./src/i18n";
+import { getLocale, setLocale } from "./src/i18n";
 import {
   appUpdateSettingsSummary,
   appUpdateTooltip,
@@ -133,9 +133,27 @@ test("checking for updates by hand always answers", async () => {
   await app.waitUntil(() => app.texts().join(" ").includes("已是最新版本"));
 });
 
+function generationBridgeMocks(overrides: Record<string, unknown> = {}) {
+  return {
+    "VersionUpdater.currentInstallRoot": () => "/tmp/cairn-test-install",
+    "VersionUpdater.stageAndActivate": async (_root: string, version: string) => ({
+      generation: `${version}-gen`,
+      root: "/tmp/cairn-test-install",
+      outer: "/tmp/cairn-test-install/Cairn.exe",
+      inner: `/tmp/cairn-test-install/versions/${version}-gen/Cairn.exe`,
+    }),
+    "VersionUpdater.launchStaged": async () => {},
+    "VersionUpdater.scheduleQuitHandoff": async () => {},
+    "VersionUpdater.markBootHealthy": async () => false,
+    "VersionUpdater.lastUpdateResultJson": () => "",
+    "VersionUpdater.shouldBackOff": () => false,
+    ...overrides,
+  };
+}
+
 for (const platform of ["macos", "windows"] as const) {
-  test(`a published version is fetched and set to install at quit on its own (${platform})`, async () => {
-    const calls = { downloads: 0, installs: 0 };
+  test(`a published version is fetched and staged without touching the running app (${platform})`, async () => {
+    const calls = { downloads: 0, stages: 0 };
     const app = await open("./App.tsx", {
       platform,
       width: 1280,
@@ -144,13 +162,21 @@ for (const platform of ["macos", "windows"] as const) {
       storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1", [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "k" }) },
       modules: {
         os: { homedir: () => "/nobody" },
+        "cairn/native": generationBridgeMocks({
+          "VersionUpdater.stageAndActivate": async (_root: string, version: string) => {
+            calls.stages += 1;
+            return {
+              generation: `${version}-gen`,
+              root: "/tmp/cairn-test-install",
+              outer: "/tmp/cairn-test-install/Cairn.exe",
+              inner: `/tmp/cairn-test-install/versions/${version}-gen/Cairn.exe`,
+            };
+          },
+        }),
         "nsh/updater": {
           checkForUpdate: async () => ({ version: "9.9.9", canInstall: true }),
           downloadUpdate: async () => {
             calls.downloads += 1;
-          },
-          installOnQuit: async () => {
-            calls.installs += 1;
           },
         },
       },
@@ -163,10 +189,10 @@ for (const platform of ["macos", "windows"] as const) {
         "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
       },
     });
-    await app.wait(6000);
-    await app.waitUntil(() => calls.installs > 0);
+    await app.wait(5500);
+    await app.waitUntil(() => app.shows("sidebar-update-btn"), { timeout: 12_000 });
     expect(calls.downloads).toBe(1);
-    expect(calls.installs).toBe(1);
+    if (platform === "windows") expect(calls.stages).toBe(1);
   });
 }
 
@@ -191,6 +217,7 @@ test("downloading, ready, and installing update states stay visible in sidebar a
   let duringDownload: { sidebar: boolean; text: string } | undefined;
   let duringInstall: { sidebar: boolean; text: string } | undefined;
   let restarted = 0;
+  let quitCalls = 0;
 
   const app = await openApp("./App.tsx", {
     platform: "macos",
@@ -199,21 +226,23 @@ test("downloading, ready, and installing update states stay visible in sidebar a
     storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     modules: {
       os: { homedir: () => "/nobody" },
+      "nsh/desktop": { "Application.quit": () => { quitCalls += 1; } },
+      "cairn/native": generationBridgeMocks({
+        "VersionUpdater.launchStaged": async () => {
+          restarted += 1;
+          await app.waitFor("sidebar-update-installing");
+          duringInstall = {
+            sidebar: app.shows("sidebar-update-installing"),
+            text: app.texts().join(" "),
+          };
+        },
+      }),
       "nsh/updater": {
         checkForUpdate: async () => ({ version: "9.9.9", canInstall: true }),
         downloadUpdate: async () => {
           await app.waitFor("sidebar-update-downloading");
           duringDownload = {
             sidebar: app.shows("sidebar-update-downloading"),
-            text: app.texts().join(" "),
-          };
-        },
-        installOnQuit: async () => {},
-        installAndRestart: async () => {
-          restarted += 1;
-          await app.waitFor("sidebar-update-installing");
-          duringInstall = {
-            sidebar: app.shows("sidebar-update-installing"),
             text: app.texts().join(" "),
           };
         },
@@ -242,11 +271,14 @@ test("downloading, ready, and installing update states stay visible in sidebar a
   await app.waitUntil(() => restarted === 1 && duringInstall !== undefined);
   expect(duringInstall?.sidebar).toBe(true);
   expect(duringInstall?.text).toContain("更新中…");
+  await app.waitUntil(() => quitCalls === 1, { timeout: 3000 });
+  expect(quitCalls).toBe(1);
 });
 
 test("failed update surfaces retry control in sidebar and settings and recovers on retry", async () => {
   let attempt = 0;
   let restarted = 0;
+  let quitCalls = 0;
 
   const app = await openApp("./App.tsx", {
     platform: "macos",
@@ -255,15 +287,17 @@ test("failed update surfaces retry control in sidebar and settings and recovers 
     storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     modules: {
       os: { homedir: () => "/nobody" },
+      "nsh/desktop": { "Application.quit": () => { quitCalls += 1; } },
+      "cairn/native": generationBridgeMocks({
+        "VersionUpdater.launchStaged": async () => {
+          restarted += 1;
+        },
+      }),
       "nsh/updater": {
         checkForUpdate: async () => ({ version: "9.9.9", canInstall: true }),
         downloadUpdate: async () => {
           attempt += 1;
           if (attempt === 1) throw new Error("network timeout");
-        },
-        installOnQuit: async () => {},
-        installAndRestart: async () => {
-          restarted += 1;
         },
       },
     },
@@ -293,6 +327,8 @@ test("failed update surfaces retry control in sidebar and settings and recovers 
   await app.press("settings-update-action");
   await app.waitUntil(() => restarted === 1);
   expect(restarted).toBe(1);
+  await app.waitUntil(() => quitCalls === 1, { timeout: 3000 });
+  expect(quitCalls).toBe(1);
 });
 
 test("update controller and presenters track clamped download percentages and all phases", async () => {
@@ -305,8 +341,9 @@ test("update controller and presenters track clamped download percentages and al
         onProgress({ received: 64, total: 100 });
         onProgress({ received: 120, total: 100 });
       },
-      installOnQuit: async () => {},
-      installAndRestart: async () => {},
+      prepareGeneration: async (version: string) => ({ generation: `gen-${version}` }),
+      launchStaged: async () => {},
+      quitApp: () => {},
     },
     (next) => seen.push(next),
   );
@@ -496,6 +533,12 @@ test("pressing sidebar update button once upgrades directly to a newer published
     storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     modules: {
       os: { homedir: () => "/nobody" },
+      "nsh/desktop": { "Application.quit": () => {} },
+      "cairn/native": generationBridgeMocks({
+        "VersionUpdater.launchStaged": async (_root: unknown, generation: string) => {
+          installed.push(generation);
+        },
+      }),
       "nsh/updater": {
         checkForUpdate: async () => {
           checked = remote;
@@ -503,10 +546,6 @@ test("pressing sidebar update button once upgrades directly to a newer published
         },
         downloadUpdate: async () => {
           downloaded.push(checked);
-        },
-        installOnQuit: async () => {},
-        installAndRestart: async () => {
-          installed.push(checked);
         },
       },
     },
@@ -583,11 +622,10 @@ test("downloading an update persists notesZh from updater manifest into UPDATED_
     storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     modules: {
       os: { homedir: () => "/nobody" },
+      "cairn/native": generationBridgeMocks(),
       "nsh/updater": {
         checkForUpdate: async () => ({ version: "0.1.9670", notes: BILINGUAL_EN_NOTES, canInstall: true }),
         downloadUpdate: async () => {},
-        installOnQuit: async () => {},
-        installAndRestart: async () => {},
       },
     },
     network: {
@@ -618,4 +656,48 @@ test("downloading an update persists notesZh from updater manifest into UPDATED_
   const persisted = JSON.parse(app.storage()[STORAGE_KEYS.UPDATED_META] ?? "{}");
   expect(persisted.version).toBe("0.1.9670");
   expect(persisted.notesZh).toContain("新增自动生成的双语更新日志");
+});
+
+test("rolled-back update outcome is shown directly on the Settings update row with retry copy", async () => {
+  const previousLocale = getLocale();
+  try {
+    setLocale("zh-CN");
+    const record = JSON.stringify({
+      outcome: "rolled-back",
+      generation: "0.1.99-badgen",
+      phase: "boot-health",
+      reason: "candidate-exited-before-healthy",
+      osErrorCode: null,
+      archivePath: "C:\\cache\\download-candidate",
+      recordedAtUnixMs: 1_700_000_000_000,
+    });
+    const app = await openApp("./App.tsx", {
+      platform: "windows",
+      width: 1280,
+      height: 820,
+      storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
+      modules: {
+        os: { homedir: () => "/nobody" },
+        "cairn/native": generationBridgeMocks({
+          "VersionUpdater.lastUpdateResultJson": () => record,
+        }),
+        "nsh/updater": {
+          checkForUpdate: async () => null,
+          downloadUpdate: async () => {},
+        },
+      },
+      network: UPDATE_NETWORK,
+    });
+    await app.waitFor("sidebar");
+    await app.keyboard.press("mod+,");
+    await app.waitFor("settings-nav-general");
+    await app.press("settings-nav-general");
+    await app.waitFor("check-update-btn");
+    await app.waitUntil(() => app.texts().join(" ").includes("已自动回滚到上一可用版本"), { timeout: 5000 });
+    const text = app.texts().join(" ");
+    expect(text).toContain("candidate-exited-before-healthy");
+    expect(text).toContain("点击重试");
+  } finally {
+    setLocale(previousLocale);
+  }
 });

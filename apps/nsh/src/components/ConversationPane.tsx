@@ -719,7 +719,12 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const findBlocks = (): FindBlock[] => {
     if (isOarView()) {
       return groupedOar().flatMap((item) => {
-        if (item.kind === "user") return [userFindBlock(item.key, item.text)];
+        if (item.kind === "user") {
+          return [
+            userFindBlock(item.key, item.text),
+            ...(item.briefing ? [userFindBlock(`${item.key}:briefing`, item.briefing)] : []),
+          ];
+        }
         return item.kind === "assistant" ? replyFindBlocks(item.key, item.text) : [];
       });
     }
@@ -745,7 +750,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   readLines = () =>
     isOarView()
       ? groupedOar().flatMap((item): ThreadLine[] => {
-          if (item.kind === "user") return [{ from: "owner", text: mentionsAsText(item.text) }];
+          if (item.kind === "user") {
+            const body = mentionsAsText(item.text);
+            return [{ from: "owner", text: item.briefing ? `${body}\n\n${item.briefing}`.trim() : body }];
+          }
           return item.kind === "assistant" ? [{ from: "agent", text: readableReply(item.text) }] : [];
         })
       : visibleMessages().flatMap((m): ThreadLine[] => {

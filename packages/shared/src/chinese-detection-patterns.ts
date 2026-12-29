@@ -14,7 +14,7 @@ export const NEGATED_ACTION_ZH =
   /(?:不|不要|别|先别|暂不|暂缓|无需|不用|不必|不会|取消(?!订阅)|拒绝|跳过)[^，。；,.!?()（）并然后再且但]*/g;
 
 export const IRREVERSIBLE_ACTION =
-  /删除|删掉|删了|合并|关闭|归档|撤销|回滚|丢弃|覆盖(?!率|面|范围|场景|边界|测试|用例|情况|所有|全部|更多|到|以下|上述)|清空|重置|卸载|退订|取消订阅|\b(?:delete|remove|merge|close|archive|revert|discard|overwrite|reset|uninstall|unsubscribe)\b/i;
+  /删除|删掉|删了|合并|关闭|撤销|回滚|丢弃|覆盖(?!率|面|范围|场景|边界|测试|用例|情况|所有|全部|更多|到|以下|上述)|清空|重置|卸载|退订|取消订阅|\b(?:delete|remove|merge|close|revert|discard|overwrite|reset|uninstall|unsubscribe)\b/i;
 
 export const NEGATED_ACTION_EN =
   /\b(?:do\s+not|don['’]t|never|cancel|decline|refuse|reject|skip|abort|stop|without|no|avoid|not)\b(?:(?!\b(?:and|then|but)\b)[^,.;!?()])*/gi;
