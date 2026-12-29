@@ -19,7 +19,6 @@ import {
   ANTIGRAVITY_CLIENT_NAME,
   buildEconomyToolsList,
   CLAUDE_CODE_CLIENT_NAME,
-  DEFAULT_LAZY_LIST_SAFETY_CEILING,
   MCP_CALL_TOOL_NAME,
   MCP_SEARCH_TOOLS_NAME,
   type ToolEconomyCandidate,
@@ -103,28 +102,26 @@ describe('Harness-aware 3-tier buildEconomyToolsList', () => {
     expect(listed.some((t) => t.name === MCP_SEARCH_TOOLS_NAME)).toBe(false);
   });
 
-  test('Type B (native_lazy_list) returns flat list up to safety ceiling then falls back', () => {
-    const tools = [
+  test('Type B (native_lazy_list) returns flat list within direct budget then falls back to lazy search', () => {
+    const smallTools = [
       makeCandidate('builtin_a', true),
-      ...Array.from({ length: 30 }, (_, i) => makeCandidate(`connector_linear__t_${i}`, false)),
+      ...Array.from({ length: 10 }, (_, i) => makeCandidate(`connector_linear__t_${i}`, false)),
     ];
     const flat = buildEconomyToolsList({
-      permittedTools: tools,
+      permittedTools: smallTools,
       clientName: ANTIGRAVITY_CLIENT_NAME,
       mcpLoadingTier: 'native_lazy_list',
       economy: undefined,
       queryResultTool: QUERY_RESULT_TOOL_DESCRIPTOR,
       hasStoredResults: false,
     });
-    expect(flat.length).toBe(32);
+    expect(flat.length).toBe(12);
     expect(flat.some((t) => t.name === MCP_SEARCH_TOOLS_NAME)).toBe(false);
     expect(flat.every((t) => t._meta === undefined)).toBe(true);
 
     const overflow = [
       makeCandidate('builtin_a', true),
-      ...Array.from({ length: DEFAULT_LAZY_LIST_SAFETY_CEILING + 5 }, (_, i) =>
-        makeCandidate(`connector_big__t_${i}`, false),
-      ),
+      ...Array.from({ length: 30 }, (_, i) => makeCandidate(`connector_big__t_${i}`, false)),
     ];
     const capped = buildEconomyToolsList({
       permittedTools: overflow,

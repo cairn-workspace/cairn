@@ -11,6 +11,15 @@
   #define OutputBaseFilename "Cairn-" + AppVersion + "-windows-x86_64-setup"
 #endif
 
+; #7934 C2: stage immutable generation directory plus tiny outer launcher before compiling setup.exe.
+#ifndef VersionedStageDir
+  #define VersionedStageDir AddBackslash(GetEnv("TEMP")) + "cairn-inno-versioned-layout"
+#endif
+#define PrepareLayoutScript AddBackslash(SourcePath) + "prepare-windows-versioned-layout.mjs"
+#if Exec("node.exe", '"' + PrepareLayoutScript + '" --app-dir "' + SourceDir + '" --stage-dir "' + VersionedStageDir + '" --version "' + AppVersion + '"', "", 1) != 0
+  #error Versioned Windows layout staging failed; see Node output above
+#endif
+
 [Setup]
 AppId={{A7C1D4E2-8B3F-4E9A-9D2C-5F6B1E3A8C4D}
 AppName=Cairn
@@ -48,7 +57,7 @@ Name: "chinesesimplified"; MessagesFile: "compiler:Languages\Unofficial\ChineseS
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "{#AddBackslash(SourceDir)}*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#AddBackslash(VersionedStageDir)}*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\Cairn"; Filename: "{app}\Cairn.exe"

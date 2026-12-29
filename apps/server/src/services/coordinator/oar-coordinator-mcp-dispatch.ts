@@ -4,6 +4,7 @@ import {
   renderForwardedWorkerPrompt,
   renderTaskText,
   type TaskDecision,
+  type TaskSegment,
   TOOL_NAMES,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
@@ -45,6 +46,7 @@ import {
 } from './oar-coordinator-mcp-validation.js';
 import { modelNamedByOwner } from './owner-named-model.js';
 import { safeTaskLink } from './service.js';
+import { planTaskTitle, scheduleAsyncTaskTitleRefine } from './task-title.js';
 
 export {
   type CoordinatorDispatchRuntime,
@@ -97,6 +99,19 @@ async function dispatchTask(
   const targetTodoId = str(args, 'todoId');
   const sourceTodoId = str(args, 'sourceTodoId');
   const supersedesTodoId = str(args, 'supersedesTodoId');
+  const rawScopeQuote = str(args, 'scopeQuote');
+  if (args.scopeQuote !== undefined && rawScopeQuote === undefined) {
+    throw new HttpError(
+      400,
+      'scopeQuote must be a non-empty verbatim substring of the owner message',
+    );
+  }
+  if (args.start === false && rawScopeQuote !== undefined) {
+    throw new HttpError(
+      400,
+      'scopeQuote scopes a Worker dispatch now; omit start: false (or use prompt/briefing to record a task)',
+    );
+  }
   if (
     targetTodoId !== undefined &&
     (sourceTodoId !== undefined || supersedesTodoId !== undefined)
@@ -182,25 +197,44 @@ async function dispatchTask(
               request: { ...substantiveTurnRequest, briefing: rawBriefing },
             }
           : turnOrigin;
-      return recordTodoWithoutStarting(deps, {
+      const renderedPrompt = renderTaskText(mergedOrigin.request ?? substantiveTurnRequest);
+      const titlePlan = planTaskTitle(title, renderedPrompt);
+      const saved = recordTodoWithoutStarting(deps, {
         model: ownerModel,
-        prompt: renderTaskText(mergedOrigin.request ?? substantiveTurnRequest),
-        title,
+        prompt: renderedPrompt,
+        title: titlePlan.title,
         projectId: str(args, 'projectId'),
         origin: mergedOrigin,
       });
+      if (titlePlan.needsModelRefine) {
+        scheduleAsyncTaskTitleRefine(deps, {
+          todoId: saved.todoId,
+          initialTitle: saved.title,
+          sourceText: renderedPrompt,
+        });
+      }
+      return saved;
     }
     const recordPrompt = rawPrompt ?? rawBriefing;
     if (recordPrompt === undefined) {
       throw new HttpError(400, 'start: false needs a prompt or briefing to record.');
     }
-    return recordTodoWithoutStarting(deps, {
+    const titlePlan = planTaskTitle(title, recordPrompt);
+    const saved = recordTodoWithoutStarting(deps, {
       model: ownerModel,
       prompt: recordPrompt,
-      title,
+      title: titlePlan.title,
       projectId: str(args, 'projectId'),
       origin: { turnOrigin: turnOrigin.turnOrigin },
     });
+    if (titlePlan.needsModelRefine) {
+      scheduleAsyncTaskTitleRefine(deps, {
+        todoId: saved.todoId,
+        initialTitle: saved.title,
+        sourceText: recordPrompt,
+      });
+    }
+    return saved;
   }
   const rawProjectId =
     str(args, 'projectId') ??
@@ -306,11 +340,40 @@ async function dispatchTask(
   )
     ? turnRequest
     : undefined;
+
+  let scopedTurnSegment: TaskSegment | undefined;
+  if (rawScopeQuote !== undefined) {
+    const quote = rawScopeQuote.trim();
+    const ownerSegments = (turnRequest?.segments ?? []).filter(
+      (seg) => seg.author === 'owner' && seg.text.includes(quote),
+    );
+    const matched = substantiveTurnRequest !== undefined ? ownerSegments[0] : undefined;
+    if (matched === undefined) {
+      throw new HttpError(
+        400,
+        substantiveTurnRequest === undefined
+          ? 'scopeQuote requires a current owner chat message; on automation/wake turns pass prompt instead'
+          : 'scopeQuote must be copied verbatim (exact substring) from the current owner message',
+      );
+    }
+    scopedTurnSegment = {
+      ...matched,
+      text: quote,
+      source:
+        matched.source.kind === 'chat' ? { ...matched.source, span: 'quote' } : matched.source,
+    };
+  }
+
   if (originTodoRow !== null) {
     const resolved = inheritTodoRequestState(
       { db: deps.db, store: deps.store, teamId: deps.teamId },
       originTodoRow,
-      { rawPrompt, rawBriefing, turnOrigin },
+      {
+        rawPrompt,
+        rawBriefing,
+        turnOrigin,
+        ...(scopedTurnSegment !== undefined ? { scopedTurnSegment } : {}),
+      },
     );
     finalOrigin = resolved.origin;
     workerPrompt = resolved.workerPrompt;
@@ -320,10 +383,14 @@ async function dispatchTask(
     inheritedDecisions = resolved.inheritedDecisions;
     inheritedUserSpecAttachmentIds = resolved.inheritedUserSpecAttachmentIds;
   } else if (substantiveTurnRequest !== undefined) {
+    const baseTurnRequest =
+      scopedTurnSegment !== undefined
+        ? { ...substantiveTurnRequest, segments: [scopedTurnSegment] }
+        : substantiveTurnRequest;
     finalOrigin =
       rawBriefing !== undefined
-        ? { ...turnOrigin, request: { ...substantiveTurnRequest, briefing: rawBriefing } }
-        : turnOrigin;
+        ? { ...turnOrigin, request: { ...baseTurnRequest, briefing: rawBriefing } }
+        : { ...turnOrigin, request: baseTurnRequest };
     const request = finalOrigin.request ?? substantiveTurnRequest;
     workerPrompt = renderForwardedWorkerPrompt(request);
     storedPrompt = renderTaskText(request);
@@ -360,6 +427,21 @@ async function dispatchTask(
     ownerAttachmentTexts = [];
   }
 
+  const inheritedTitle = title === undefined ? originTodoRow?.title : undefined;
+  const titleSourceText =
+    originTodoRow !== null
+      ? (rawPrompt ?? rawBriefing ?? storedPrompt)
+      : scopedTurnSegment !== undefined
+        ? scopedTurnSegment.text
+        : substantiveTurnRequest !== undefined
+          ? renderTaskText(substantiveTurnRequest)
+          : (rawPrompt ?? rawBriefing ?? storedPrompt);
+  const titlePlan =
+    inheritedTitle !== undefined
+      ? { title: inheritedTitle, needsModelRefine: false }
+      : planTaskTitle(title, titleSourceText);
+  const resolvedTitle = titlePlan.title;
+
   const grantAttachmentIds = [
     ...new Set([
       ...threadAuthorizedAttachmentIdsInText(deps, workerPrompt),
@@ -370,7 +452,7 @@ async function dispatchTask(
   const dispatched = await dispatchOarWorker(dispatchDeps, {
     prompt: workerPrompt,
     parentChiefThreadId: deps.threadId ?? null,
-    ...(effectiveTitle !== undefined ? { title: effectiveTitle } : {}),
+    title: resolvedTitle,
     ...(projectId !== undefined ? { projectId } : {}),
     ...(machineId !== undefined ? { machineId } : {}),
     ...(accountId !== undefined ? { accountId } : {}),
@@ -406,7 +488,7 @@ async function dispatchTask(
   const linkedTodo = linkWorkerTodoAndWatch(deps, {
     workerSessionId: dispatched.workerSessionId,
     prompt: storedPrompt,
-    title: effectiveTitle,
+    title: resolvedTitle,
     projectId,
     parked: dispatched.status === 'parked_offline' || dispatched.status === 'rate_limited',
     origin: finalOrigin,
@@ -430,6 +512,7 @@ async function dispatchTask(
         }
       : {};
   const deduplicated = dispatched.deduplicated === true;
+  let dispatchCallMessageId: string | undefined;
   if (!deduplicated && linkedTodo !== null && deps.threadId?.startsWith('chief-')) {
     const threadRow = deps.db
       .select({ id: chiefThread.id })
@@ -437,8 +520,9 @@ async function dispatchTask(
       .where(and(eq(chiefThread.id, deps.threadId), eq(chiefThread.teamId, deps.teamId)))
       .get();
     if (threadRow) {
+      dispatchCallMessageId = `dispatch-call-${dispatched.workerSessionId}`;
       const storedCall = upsertChiefMessage(deps.db, {
-        id: `dispatch-call-${dispatched.workerSessionId}`,
+        id: dispatchCallMessageId,
         threadId: deps.threadId,
         projectId: linkedTodo.projectId,
         role: 'assistant',
@@ -468,6 +552,14 @@ async function dispatchTask(
       });
       deps.convHub?.publishMessage(deps.threadId, storedCall);
     }
+  }
+  if (titlePlan.needsModelRefine && !deduplicated && linkedTodo !== null) {
+    scheduleAsyncTaskTitleRefine(deps, {
+      todoId: linkedTodo.id,
+      initialTitle: linkedTodo.title,
+      sourceText: titleSourceText,
+      ...(dispatchCallMessageId !== undefined ? { dispatchMessageId: dispatchCallMessageId } : {}),
+    });
   }
   const resolvedMachineName =
     explicitMachineId === undefined

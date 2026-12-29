@@ -116,7 +116,7 @@ import { TaskBeforeLogSection, coordinatorOriginProps } from "./TaskOriginLink";
 import { WorkTraceDisclosure } from "./WorkTrace";
 
 export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
-  const todo = () => allTodos().find((t) => t.id === props.todoId);
+  const todo = computed(() => allTodos().find((t) => t.id === props.todoId));
   effect(() => {
     const id = props.todoId;
     const sessionId = todo()?.oarSessionId ?? null;
@@ -132,18 +132,20 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const isOar = () => Boolean(todo()?.oarSessionId);
   const running = () => Boolean(todo()?.oarSessionId) && phaseTone(todo()?.phase) === "running";
   const groupedOar = computed(() => groupOarRecords(thread().records, running()));
-  const checkoutBranch = () => taskCheckoutBranch(thread().records);
-  const taskOrigin = () => taskOriginConversation(todo(), bootstrapData(), traceLocale());
-  const unechoedInputs = () =>
-    thread().pendingInputs.filter((p) => p.sessionId === todo()?.oarSessionId);
-  const offlineWorkerMessages = () => outboxForWorker(hostConfig(), props.todoId);
-  const queuedOarInputs = () => {
+  const checkoutBranch = computed(() => taskCheckoutBranch(thread().records));
+  const taskOrigin = computed(() => taskOriginConversation(todo(), bootstrapData(), traceLocale()));
+  const unechoedInputs = computed(() =>
+    thread().pendingInputs.filter((p) => p.sessionId === todo()?.oarSessionId),
+  );
+  const offlineWorkerMessages = computed(() => outboxForWorker(hostConfig(), props.todoId));
+  const queuedOarInputs = computed(() => {
     const sid = todo()?.oarSessionId;
     const session = thread().session;
     return sid && session?.id === sid ? (session.queuedInputs ?? []) : [];
-  };
-  const hasEarlier = () => (thread().records[0]?.globalSeq ?? 1) > 1;
+  });
+  const hasEarlier = computed(() => (thread().records[0]?.globalSeq ?? 1) > 1);
   const visibleMessages = computed(() => thread().messages.filter((m) => !isPureSystemNoise(m)));
+  const firstUserIdx = computed(() => visibleMessages().findIndex((m) => m.role === "user"));
   const taskReplies = computed(() =>
     isOar()
       ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : []))
@@ -186,8 +188,9 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   let prevHelperId: string | undefined;
   let replyAnchorTimer: ReturnType<typeof setTimeout> | undefined;
   let followTimer: ReturnType<typeof setTimeout> | undefined;
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
   const assistantViews = new Map<string, ViewRef>();
-  const scrollCtrl = createTranscriptScrollState("top-of-reply");
+  const scrollCtrl = createTranscriptScrollState("bottom");
 
   const scope = `todo:${props.todoId}`;
   let sendingWords: string | null = null;
@@ -228,6 +231,10 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       if (option) await answerTaskApproval(ask.sessionId, ask.requestId, option.optionId, answers);
     });
   });
+  const activeTaskQuestion = () => {
+    const session = taskQuestion();
+    return session && !session.collapsed() ? session : null;
+  };
   const answerTaskQuestion = (session: QuestionSession) => {
     if (session.submit(untracked(composer.text))) {
       composer.setText("");
@@ -236,7 +243,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   };
 
   const sendDraft = async (mode?: MessageArrival) => {
-    const waiting = untracked(taskQuestion);
+    const waiting = untracked(activeTaskQuestion);
     if (waiting) {
       answerTaskQuestion(waiting);
       return;
@@ -340,6 +347,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     scrollCtrl.onTraceHold();
     clearTimeout(replyAnchorTimer);
     clearTimeout(followTimer);
+    clearTimeout(settleTimer);
   };
   cleanup(registerTraceScrollHold(holdStill));
 
@@ -368,6 +376,10 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
 
   effect(() => {
     const view = helper();
+    const nextMode = view ? "top-of-reply" : "bottom";
+    if (scrollCtrl.mode() !== nextMode) {
+      scrollCtrl.setMode(nextMode);
+    }
     if (view?.session.id !== prevHelperId) {
       prevHelperId = view?.session.id;
       assistantViews.clear();
@@ -396,7 +408,10 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     if (shouldAnchorReplyTop && latestAssistantKey) {
       clearTimeout(replyAnchorTimer);
       replyAnchorTimer = setTimeout(() => void scroller.anchorReplyTop(latestAssistantKey!), 60);
-    } else if (!latestAssistantKey && hasItems && scrollCtrl.snapshot().pinned && !scrollCtrl.snapshot().held) {
+    } else if ((scrollCtrl.mode() === "bottom" || !latestAssistantKey) && hasItems && scrollCtrl.snapshot().pinned && !scrollCtrl.snapshot().held) {
+      scrollCtrl.beginSettling();
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => scrollCtrl.clearSettling(), 700);
       clearTimeout(followTimer);
       followTimer = setTimeout(() => {
         const snap = scrollCtrl.snapshot();
@@ -408,6 +423,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   cleanup(() => {
     clearTimeout(replyAnchorTimer);
     clearTimeout(followTimer);
+    clearTimeout(settleTimer);
   });
 
   const taskChoice = () => taskModelChoiceOf(props.todoId);
@@ -415,7 +431,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const taskPlaceholder = () =>
     voice.active()
       ? tr("convPane.placeholderListening")
-      : taskQuestion()
+      : activeTaskQuestion()
         ? tr("approval.placeholder")
         : tr("taskThread.placeholder");
   const composerSingleRow = () =>
@@ -426,7 +442,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       controlsWidth: composerBottomControlsWidth({
         hasContextRing: false,
         hasVoiceButton: voice.available(),
-        question: taskQuestion(),
+        question: activeTaskQuestion(),
         modelLabel: taskChoice()?.label || tr("composer.selectModel"),
         hasModelChoice: Boolean(taskChoice()),
         thinkingLevel:
@@ -472,7 +488,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       focusComposer: focusTaskComposer,
       appendText: appendTaskComposer,
       activeQuestion: () => {
-        const session = taskQuestion();
+        const session = activeTaskQuestion();
         if (!session) return null;
         const prompt = session.card.questions[session.step()]!;
         const typed = composer.text();
@@ -611,7 +627,6 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     <Each of={visibleMessages()} key={(m) => m.id}>
                       {(msg, idx) => {
                         const isUser = () => msg().role === "user";
-                        const firstUserIdx = () => visibleMessages().findIndex((m) => m.role === "user");
                         const isCoordMsg = () => {
                           if (!isUser()) return false;
                           const origin = msg().origin;
@@ -621,8 +636,8 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                           if (origin === "user") return false;
                           return idx() === firstUserIdx() && taskOrigin() !== null;
                         };
-                        const text = () => extractMessageText(isUser() ? msg().content : visibleReply(msg().content));
-                        const workSteps = () => extractMessageWorkSteps(msg());
+                        const text = computed(() => extractMessageText(isUser() ? msg().content : visibleReply(msg().content)));
+                        const workSteps = computed(() => extractMessageWorkSteps(msg()));
                         const prevMsg = () => visibleMessages()[idx() - 1];
                         const nextMsg = () => visibleMessages()[idx() + 1];
                         const showDivider = () => {
@@ -726,7 +741,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                             session={session()}
                             typing={composer.text().trim().length > 0}
                             composerFocused={composer.editor.isFocused}
-                            live={props.active !== false}
+                            live={props.active !== false && activeTaskQuestion() !== null}
                             onAnswer={() => answerTaskQuestion(session())}
                             onReturnToOptions={() => composer.editor.blur()}
                           />
@@ -747,7 +762,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     busy={thread().sending}
                     running={running()}
                     singleRow={composerSingleRow()}
-                    hideSend={taskQuestion() !== null}
+                    hideSend={activeTaskQuestion() !== null}
                     stopLabel={tr("taskThread.stopLabel")}
                     onSend={() => void sendDraft()}
                     onStop={() => void stopTaskThreadRun(props.todoId)}
@@ -755,7 +770,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       <ComposerQuoteChip quote={quoted} onClear={() => quoted.set(null)} />
                     }
                     controls={
-                      <If when={!taskQuestion()}>
+                      <If when={!activeTaskQuestion()}>
                         <TaskModelPicker
                           todoId={props.todoId}
                           notice={() => limitSignIn(taskAccount())}
@@ -763,7 +778,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       </If>
                     }
                     trailing={
-                      <If when={taskQuestion()}>
+                      <If when={activeTaskQuestion()}>
                         {(session) => (
                           <QuestionActions
                             session={session()}
@@ -776,6 +791,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       <NativeTooltip
                         text={tr("taskThread.actionsLabel")}
                         testID="tooltip-task-thread-menu"
+                        class="shrink-0"
                       >
                         <MenuButton
                           testID="task-thread-menu-btn"

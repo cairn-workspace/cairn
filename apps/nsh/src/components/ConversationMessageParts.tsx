@@ -289,6 +289,7 @@ export function OarRecordRow(props: {
       <If when={it().kind === "user"}>
         <UserBubble
           text={it().text}
+          briefing={it().briefing}
           at={it().at}
           findKey={it().key}
           origin={coordOrigin()}

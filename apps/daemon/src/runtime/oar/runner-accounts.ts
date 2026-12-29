@@ -12,6 +12,7 @@ import {
   ensureStandardCliPathsInEnv,
   type ObservedAccountQuota,
   type OpencodeAuthProbeResult,
+  probeAntigravityLocalPlan,
   probeOpencodeProviderAuth,
   singleFlightRuntimeProbe,
 } from '@cairn/oar-runtime';
@@ -70,6 +71,7 @@ import {
   clearAntigravityModelProbeCache,
 } from './runner-accounts/model-probe-cache.js';
 import {
+  type AntigravityPlanCacheEntry,
   devinCredentialsPathForEnv,
   holdsDevinCliKey,
   isAvailableInstallationSnapshot,
@@ -98,6 +100,7 @@ import {
 } from './runner-accounts/storage.js';
 import {
   ACCOUNT_LOGOUT_TIMEOUT_MS,
+  type AccountChangeEvent,
   type AccountSnapshotOptions,
   AccountStillSignedInError,
   type ActiveLoginEntry,
@@ -122,6 +125,7 @@ import {
 } from './runner-accounts/usage-record.js';
 
 export {
+  type AccountChangeEvent,
   type AccountSnapshotOptions,
   AccountStillSignedInError,
   CLAUDE_STRIPPED_ENV_KEYS,
@@ -152,7 +156,7 @@ export class RunnerAccountsManager {
   private readonly probeTimeoutMs: number;
   private readonly usageProbeTimeoutMs: number;
   private readonly now: () => number;
-  private readonly changeListeners = new Set<() => void>();
+  private readonly changeListeners = new Set<(change?: AccountChangeEvent) => void>();
   private readonly observedListeners = new Set<() => void>();
   private readonly hostLogins = new Map<RunnerAccountVendor, { identity?: string }>();
   private readonly hostLoginRetries = new Set<RunnerAccountVendor>();
@@ -167,7 +171,9 @@ export class RunnerAccountsManager {
   private readonly activeLogins = new Map<string, ActiveLoginEntry>();
   private readonly pendingSignOuts = new Map<RunnerAccountVendor, Promise<unknown>>();
   private readonly hostMigrated = new Set<RunnerAccountVendor>();
-  private readonly progressive = new ProgressiveVendorCache(() => this.notifyChange());
+  private readonly progressive = new ProgressiveVendorCache(() =>
+    this.notifyChange({ kind: 'progressive' }),
+  );
   private readonly lastProbedStates = new Map<string, AccountState>();
   private readonly lastLoggedStates = new Map<string, string>();
   private readonly log: ((line: string) => void) | undefined;
@@ -176,7 +182,7 @@ export class RunnerAccountsManager {
   private readonly rateLimitTracker = new QuotaRateLimitTracker();
   private eventQuotaRefresher: EventQuotaRefresher | undefined;
   private readonly accountGenerations = new Map<string, number>();
-  private readonly antigravityPlanCache = new Map<string, { plan: string; expiresAt: number }>();
+  private readonly antigravityPlanCache = new Map<string, AntigravityPlanCacheEntry>();
   private readonly antigravityModelProbeCache: AntigravityModelProbeCache = new Map();
   private readonly catalogCache: ProviderCatalogCache | undefined;
   private vendors: Record<RunnerAccountVendor, StoredVendorState>;
@@ -216,7 +222,7 @@ export class RunnerAccountsManager {
     savePersistedVendors(this.statePath, this.vendors);
   }
 
-  watch(listener: () => void): () => void {
+  watch(listener: (change?: AccountChangeEvent) => void): () => void {
     this.changeListeners.add(listener);
     return () => {
       this.changeListeners.delete(listener);
@@ -234,8 +240,8 @@ export class RunnerAccountsManager {
     };
   }
 
-  private notifyChange(): void {
-    for (const listener of this.changeListeners) listener();
+  private notifyChange(change?: AccountChangeEvent): void {
+    for (const listener of this.changeListeners) listener(change);
   }
 
   private notifyObserved(): void {
@@ -285,7 +291,7 @@ export class RunnerAccountsManager {
       accounts: { ...cur.accounts, [accountId]: meta },
     };
     this.saveState();
-    this.notifyChange();
+    this.notifyChange({ kind: 'mutation', vendor });
     return meta;
   }
 
@@ -303,7 +309,7 @@ export class RunnerAccountsManager {
     if (updated.activeAccountId === accountId) return true;
     this.vendors[vendor] = { ...updated, activeAccountId: accountId };
     this.saveState();
-    this.notifyChange();
+    this.notifyChange({ kind: 'mutation', vendor });
     return true;
   }
 
@@ -345,7 +351,7 @@ export class RunnerAccountsManager {
       accounts: { ...cur.accounts, [accountId]: next },
     };
     this.saveState();
-    this.notifyChange();
+    this.notifyChange({ kind: 'mutation', vendor });
     if (patch.suspended !== undefined && existing.suspended === undefined) {
       this.log?.(`[accounts] ${vendor} ${accountId} disabled by its provider`);
     }
@@ -357,7 +363,7 @@ export class RunnerAccountsManager {
     const nextOrder = mergeAccountOrder(cur.accounts, cur.order, accountIds);
     this.vendors[vendor] = { ...cur, order: nextOrder };
     this.saveState();
-    this.notifyChange();
+    this.notifyChange({ kind: 'mutation', vendor });
     return nextOrder;
   }
 
@@ -375,6 +381,15 @@ export class RunnerAccountsManager {
         if (key.startsWith(prefix)) this.antigravityPlanCache.delete(key);
       }
       clearAntigravityModelProbeCache(this.antigravityModelProbeCache, accountId);
+      const meta = this.vendors.antigravity.accounts[accountId];
+      if (meta !== undefined && meta.lastPlan !== undefined) {
+        const { lastPlan: _stalePlan, ...withoutPlan } = meta;
+        this.vendors.antigravity = {
+          ...this.vendors.antigravity,
+          accounts: { ...this.vendors.antigravity.accounts, [accountId]: withoutPlan },
+        };
+        this.saveState();
+      }
     }
   }
 
@@ -402,7 +417,7 @@ export class RunnerAccountsManager {
       accounts: restAccounts,
     };
     this.saveState();
-    this.notifyChange();
+    this.notifyChange({ kind: 'mutation', vendor });
 
     const signingOut = signsOut
       ? this.signOutAccount(vendor, cliEnv)
@@ -425,7 +440,7 @@ export class RunnerAccountsManager {
         accounts: { ...latest.accounts, [accountId]: meta },
       };
       this.saveState();
-      this.notifyChange();
+      this.notifyChange({ kind: 'mutation', vendor });
       throw new AccountStillSignedInError(
         `${ACCOUNT_VENDOR_NAMES[vendor]} is still signed in on this runner, so the account stays: ${signOut.detail}`,
       );
@@ -679,7 +694,7 @@ export class RunnerAccountsManager {
       if (fresh) this.forgetSyncedAccount(vendor, accountId);
       throw error instanceof AccountSyncError ? error : new AccountSyncError('check-failed');
     }
-    this.notifyChange();
+    this.notifyChange({ kind: 'mutation', vendor });
   }
 
   private async writeSyncMaterial(
@@ -773,6 +788,16 @@ export class RunnerAccountsManager {
       cancelLogin: (id) => this.cancelLogin(id),
       saveState: () => this.saveState(),
       notifyChange: () => this.notifyChange(),
+      onAccountSignedIn: (vendor, accountId) => {
+        if (vendor !== 'antigravity') return;
+        queueMicrotask(() => {
+          this.ensureFreshQuota({
+            vendor: 'antigravity',
+            accountIds: [accountId],
+            trigger: 'manual_refresh',
+          });
+        });
+      },
       signedInTwinOf: (v, freshId, result, inst, prefetchedProbe) =>
         findSignedInTwin(this.loginContext(), v, freshId, result, inst, prefetchedProbe),
     };
@@ -813,8 +838,9 @@ export class RunnerAccountsManager {
       detectHostLogin: (v, i) => detectVendorHostLogin(ctx, v, i),
       hostLoginOf: (v, host) => resolveVendorHostLogin(ctx, v, host),
       saveState: () => this.saveState(),
-      notifyChange: () => this.notifyChange(),
+      notifyChange: (change) => this.notifyChange(change),
       onVendorSnapshot: (v, d) => this.progressive.record(v, d),
+      cachedVendorSnapshot: (v) => this.progressive.snapshot()[v],
     };
     return ctx;
   }
@@ -1012,9 +1038,67 @@ export class RunnerAccountsManager {
           return entry?.state;
         },
         notifyObserved: () => this.notifyObserved(),
+        resolveFreshPlan: (accountId, usagePlan) =>
+          this.resolveEventQuotaFreshPlan(accountId, usagePlan),
+        confirmPlan: (vendor, accountId, plan) =>
+          this.confirmEventQuotaPlan(vendor, accountId, plan),
       });
     }
     return this.eventQuotaRefresher;
+  }
+
+  private async resolveEventQuotaFreshPlan(
+    accountId: string,
+    usagePlan: string | undefined,
+  ): Promise<string | undefined> {
+    const now = this.now();
+    for (const [key, cached] of this.antigravityPlanCache) {
+      if (key.startsWith(`${accountId}:`) && cached.expiresAt > now) return cached.plan;
+    }
+    const runtime = this.runtimes.antigravity;
+    if (runtime !== undefined && typeof runtime.installation === 'function') {
+      const installationFn = runtime.installation;
+      const inst = await singleFlightRuntimeProbe(
+        runtime,
+        'installation',
+        () => installationFn.call(runtime, { timeoutMs: this.probeTimeoutMs }),
+        { maxInFlightMs: this.probeTimeoutMs },
+      ).catch(() => null);
+      const command =
+        inst !== null && typeof (inst as { command?: unknown }).command === 'string'
+          ? (inst as { command: string }).command
+          : undefined;
+      if (command !== undefined) {
+        const probed = await probeAntigravityLocalPlan(
+          command,
+          this.accountCliEnv('antigravity', accountId),
+          { timeoutMs: 12_000 },
+        );
+        if (probed !== undefined) {
+          const identity = this.vendors.antigravity?.accounts[accountId]?.lastIdentity ?? '';
+          this.antigravityPlanCache.set(`${accountId}:${identity}`, {
+            plan: probed,
+            expiresAt: now + 5 * 60_000,
+          });
+          return probed;
+        }
+      }
+    }
+    return usagePlan;
+  }
+
+  private confirmEventQuotaPlan(
+    vendor: RunnerAccountVendor,
+    accountId: string,
+    plan: string,
+  ): void {
+    const meta = this.vendors[vendor]?.accounts[accountId];
+    if (meta === undefined || meta.lastPlan === plan) return;
+    this.vendors[vendor] = {
+      ...this.vendors[vendor],
+      accounts: { ...this.vendors[vendor].accounts, [accountId]: { ...meta, lastPlan: plan } },
+    };
+    this.saveState();
   }
 
   ensureFreshQuota(request: EventQuotaEnsureRequest): EventQuotaEnsureResult {
@@ -1026,10 +1110,21 @@ export class RunnerAccountsManager {
   }
 
   private withActiveAccounts(snapshot: MachineAccountsCapabilities): MachineAccountsCapabilities {
+    const refresher = this.ensureEventQuota();
     return Object.fromEntries(
       Object.entries(snapshot).map(([vendor, slot]) => [
         vendor,
-        { ...slot, activeAccountId: this.vendors[vendor as RunnerAccountVendor].activeAccountId },
+        {
+          ...slot,
+          activeAccountId: this.vendors[vendor as RunnerAccountVendor].activeAccountId,
+          accounts:
+            vendor === 'antigravity'
+              ? slot.accounts.map((entry) => ({
+                  ...entry,
+                  quotaSync: refresher.getQuotaSync('antigravity', entry.id),
+                }))
+              : slot.accounts,
+        },
       ]),
     ) as MachineAccountsCapabilities;
   }

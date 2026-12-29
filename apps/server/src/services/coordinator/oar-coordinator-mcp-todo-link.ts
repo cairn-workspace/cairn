@@ -1,5 +1,4 @@
 import {
-  derivePlaceholderTitle,
   PLACEHOLDER_TITLE_FALLBACK,
   type RouteOverride,
   type TaskDecision,
@@ -12,7 +11,7 @@ import { nowMs } from '../../lib/ids.js';
 import type { DispatchOrigin } from '../oar/dispatch-request-lineage.js';
 import { TeamStreamHub } from '../system/events.js';
 import { getTodo } from '../tasks/todo-read.js';
-import { createAutonomousTodo } from '../tasks/todos.js';
+import { archiveSupersededTodo, createAutonomousTodo } from '../tasks/todos.js';
 import {
   type CoordinatorMcpDeps,
   findTeamProjectByIdOrName,
@@ -20,13 +19,15 @@ import {
   resolveDispatchTodoOrigin,
 } from './oar-coordinator-mcp-validation.js';
 import { addChiefWatch, safeTaskLink } from './service.js';
+import { distillConciseTaskTitle } from './task-title.js';
 
 function normalizeRetryTitle(title: string): string {
   return title.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
 export function supersedePriorFailedTodos(
-  deps: Pick<CoordinatorMcpDeps, 'db' | 'teamId' | 'hub' | 'user'>,
+  deps: Pick<CoordinatorMcpDeps, 'db' | 'teamId' | 'hub' | 'user'> &
+    Partial<Pick<CoordinatorMcpDeps, 'convHub'>>,
   args: {
     readonly newTodoId: string;
     readonly projectId: string | null;
@@ -82,17 +83,17 @@ export function supersedePriorFailedTodos(
   const resolvedUser = resolveCoordinatorUser(deps as CoordinatorMcpDeps);
   const supersededIds: string[] = [];
   for (const prior of matched) {
-    deps.db
-      .update(todo)
-      .set({
-        supersededBy: args.newTodoId,
-        v: prior.v + 1,
-      })
-      .where(eq(todo.id, prior.id))
-      .run();
-    supersededIds.push(prior.id);
-    const updatedPrior = getTodo({ db: deps.db, user: resolvedUser }, prior.id);
-    if (updatedPrior) deps.hub?.publishTodoDoc(deps.teamId, updatedPrior);
+    const archived = archiveSupersededTodo(
+      {
+        db: deps.db,
+        user: resolvedUser,
+        ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+        ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+      },
+      prior.id,
+      args.newTodoId,
+    );
+    if (archived !== null) supersededIds.push(prior.id);
   }
   return supersededIds;
 }
@@ -179,7 +180,7 @@ export function linkWorkerTodoAndWatch(
   const resolvedProjectId = projectRow?.id ?? null;
 
   const hub = deps.hub ?? new TeamStreamHub();
-  const title = args.title ?? (derivePlaceholderTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
+  const title = args.title ?? (distillConciseTaskTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
   const origin = args.origin ?? resolveDispatchTodoOrigin(deps, args.prompt);
   const created = createAutonomousTodo(
     { db: deps.db, hub, user: resolvedUser },
@@ -286,7 +287,7 @@ export function recordTodoWithoutStarting(
   const resolvedUser = resolveCoordinatorUser(deps);
   const hub = deps.hub ?? new TeamStreamHub();
   const origin = args.origin ?? resolveDispatchTodoOrigin(deps, args.prompt);
-  const title = args.title ?? (derivePlaceholderTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
+  const title = args.title ?? (distillConciseTaskTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
   const created = createAutonomousTodo(
     { db: deps.db, hub, user: resolvedUser },
     {

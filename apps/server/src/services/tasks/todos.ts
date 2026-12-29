@@ -30,7 +30,6 @@ import type { Db } from '../../db/client.js';
 import { withCommitEffects } from '../../db/commit-effects.js';
 import {
   build,
-  chief,
   machine,
   memoryCorrection,
   message,
@@ -47,7 +46,9 @@ import {
   closeMergeCardsForSession,
   closeTaskCardsForSession,
 } from '../coordinator/coordinator-question-store.js';
+import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
 import { triggerChiefWakes } from '../coordinator/service.js';
+import { removeChiefWatchesForTodos } from '../coordinator/watch-store.js';
 import { userTokenOrNull } from '../integrations/github-connection.js';
 import {
   assertGithubLabelsInProject,
@@ -68,9 +69,11 @@ import {
   TERMINAL_QUOTA_PHASES,
 } from '../providers/quota-classifier.js';
 import { ARCHIVED_SCHEDULE_PAUSE_REASON, pauseTodoSchedule } from '../schedules/schedules.js';
+import { TeamStreamHub } from '../system/events.js';
 import { reconcileOwners } from '../system/owner.js';
 import { includingArchived } from './active-records.js';
 import { assertPhaseTransition, canManualMovePhase, canTransitionPhase } from './phase.js';
+import { applyTodoArchiveCleanupInTx } from './todo-archive-cleanup.js';
 import {
   abandonsQuestions,
   childrenOfTodo,
@@ -132,18 +135,54 @@ export function setTodoArchived(deps: TodoDeps, id: string, archived: boolean): 
   if (row.projectId !== null) assertProjectWritable(deps.db, row.teamId, row.projectId);
   if (!archived && row.phase === 'closed') return setTodoPhase(deps, id, 'todo');
   if ((row.archivedAt !== null) === archived) return getTodo(deps, id);
-  deps.db
-    .update(todo)
-    .set({ archivedAt: archived ? nowMs() : null, v: row.v + 1 })
-    .where(eq(todo.id, id))
-    .run();
-  if (archived) {
-    pauseTodoSchedule(deps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
-    cancelQuotaWaitControlsForTodo(deps.db, id, [row.latestBuildId]);
-  }
-  reconcileOwners(deps, [id]);
-  const record = getTodo(deps, id);
+  const record = withCommitEffects(deps, (txDeps) => {
+    const at = nowMs();
+    txDeps.db
+      .update(todo)
+      .set({ archivedAt: archived ? at : null, v: row.v + 1 })
+      .where(eq(todo.id, id))
+      .run();
+    if (archived) {
+      applyTodoArchiveCleanupInTx(txDeps, row, at);
+    }
+    reconcileOwners(txDeps, [id]);
+    return getTodo(txDeps, id);
+  });
+  if (archived) dropHeldUpdatesForTodos(deps.db, [id]);
   if (record) deps.hub.publishTodoDoc(record.teamId, record);
+  return record;
+}
+
+export function archiveSupersededTodo(
+  deps: Pick<TodoDeps, 'db' | 'user' | 'convHub'> & { hub?: TodoDeps['hub'] | undefined },
+  id: string,
+  supersededById: string,
+): TodoRecord | null {
+  const row = getRow(deps, id);
+  if (!row || row.archivedAt !== null || row.supersededBy !== null) return null;
+  const txInput: TodoDeps = {
+    ...deps,
+    hub: deps.hub ?? new TeamStreamHub(),
+  };
+  const record = withCommitEffects(txInput, (txDeps) => {
+    const at = nowMs();
+    const res = txDeps.db
+      .update(todo)
+      .set({
+        supersededBy: supersededById,
+        archivedAt: at,
+        v: row.v + 1,
+      })
+      .where(and(eq(todo.id, id), isNull(todo.archivedAt), isNull(todo.supersededBy)))
+      .run();
+    if (res.changes === 0) return null;
+    applyTodoArchiveCleanupInTx(txDeps, row, at);
+    reconcileOwners(txDeps, [id]);
+    return getTodo(txDeps, id);
+  });
+  if (!record) return null;
+  dropHeldUpdatesForTodos(deps.db, [id]);
+  deps.hub?.publishTodoDoc(record.teamId, record);
   return record;
 }
 
@@ -487,6 +526,12 @@ export function updateAutonomousTodo(
         manualPhaseApplied ? 'manual' : null,
         sets.phaseAt,
       );
+      if (sets.phase === 'closed') {
+        removeChiefWatchesForTodos(tx, row.teamId, [id]);
+        dropHeldUpdatesForTodos(db, [id]);
+      } else if (sets.phase === 'stopped') {
+        removeChiefWatchesForTodos(tx, row.teamId, [id]);
+      }
     }
     if (move !== null) {
       tx.update(schedule)
@@ -629,7 +674,13 @@ export function setTodoPhase(
       .where(eq(todo.id, id))
       .run();
     recordTransition(txDeps.db, id, row.phase, to, options.cause ?? null, at);
-    if (to === 'closed') pauseTodoSchedule(txDeps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
+    if (to === 'closed') {
+      pauseTodoSchedule(txDeps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
+      removeChiefWatchesForTodos(txDeps.db, row.teamId, [id]);
+      dropHeldUpdatesForTodos(deps.db, [id]);
+    } else if (to === 'stopped') {
+      removeChiefWatchesForTodos(txDeps.db, row.teamId, [id]);
+    }
     const record = getTodo(txDeps, id);
     if (!record) return null;
     txDeps.hub.publishTodoDoc(record.teamId, record);
@@ -694,13 +745,9 @@ export function deleteTodo(deps: TodoDeps, id: string): boolean {
     retireTodoPushState(db, existing.teamId, [id]);
     retireEntityNotifications(db, existing.teamId, [id]);
     db.delete(todo).where(eq(todo.id, id)).run();
-    for (const chiefRow of db.select().from(chief).where(eq(chief.teamId, existing.teamId)).all()) {
-      const next = chiefRow.watches.filter((w) => w.todoId !== id);
-      if (next.length !== chiefRow.watches.length) {
-        db.update(chief).set({ watches: next }).where(eq(chief.id, chiefRow.id)).run();
-      }
-    }
+    removeChiefWatchesForTodos(db, existing.teamId, [id]);
   });
+  dropHeldUpdatesForTodos(db, [id]);
   deps.hub.publish(existing.teamId, () => ({ type: SSE_EVENT_TYPES.todoDeleted, todoId: id }));
   return true;
 }

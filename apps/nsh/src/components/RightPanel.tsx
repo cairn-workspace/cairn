@@ -1,10 +1,11 @@
 import { isKeepAliveTabKind, reconcileKeepAliveTabIds } from "../lib/right-tab-keepalive";
+import { outputsGridColumns } from "../lib/window-layout";
 import { MenuButton } from "../ui/menu-button";
 import { MemoryPanel } from "./Memories";
 import { homedir } from "os";
 import process, { spawn, type ChildProcess } from "process";
 import { cleanup, colorScheme, computed, effect, lifecycle, platform, signal, Text, View } from "nsh";
-import { resolveLocalShellLaunch, TERMINAL_SCROLLBACK, terminalFontFamily, terminalPalette } from "../lib/terminal-config";
+import { createTerminalDa1Fallback, resolveLocalShellLaunch, TERMINAL_SCROLLBACK, terminalFontFamily, terminalPalette } from "../lib/terminal-config";
 import { Button, Terminal, type TerminalRef } from "nsh/base";
 import { type MenuItem } from "nsh/desktop";
 import iphoneUseIcon from "../../assets/iphone-use.png";
@@ -70,11 +71,13 @@ import {
   rightExpanded,
   rightOpen,
   rightTabs,
+  rightWidth,
   selectView,
   selfMachineId,
   settingsCache,
   runTodoAction,
   setRightTab,
+  sidebarOpen,
   tasksBySection,
   toggleRightExpanded,
   toggleRightPanel,
@@ -215,7 +218,7 @@ function NewTabMenu() {
   );
 }
 
-export const foldedTaskSections = signal<Record<string, boolean>>({ archived: true });
+export const foldedTaskSections = signal<Record<string, boolean>>({ resolved: true, archived: true });
 
 function TasksTab() {
   const sections = () => tasksBySection();
@@ -243,12 +246,14 @@ function TasksTab() {
                 class={`h-8 self-start flex-row items-center gap-2 rounded-[10px] px-2 ${FILL.idle}`}
               >
                 <FoldChevron open={!isFolded()} />
-                <If when={sec().id === "archived"}>
+                <If when={sec().id === "resolved" || sec().id === "archived"}>
                   <Text class="text-[13px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-                    {t("rightPanel.archivedCount", { count: sec().items.length })}
+                    {sec().id === "resolved"
+                      ? t("rightPanel.completedCount", { count: sec().items.length })
+                      : t("rightPanel.archivedCount", { count: sec().items.length })}
                   </Text>
                 </If>
-                <If when={sec().id !== "archived"}>
+                <If when={sec().id !== "resolved" && sec().id !== "archived"}>
                   <Text class="text-[13px] text-muted-foreground">{sec().label}</Text>
                   <View class="h-[17px] min-w-[17px] items-center justify-center rounded-full bg-foreground/[0.08] px-1.5">
                     <Text class="font-mono text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{sec().items.length}</Text>
@@ -291,7 +296,7 @@ function OutputsTab() {
       .map((type) => ({ type, items: outputs().filter((o) => o.type === type) }))
       .filter((section) => section.items.length > 0);
   const thumbnails = () => new Set(outputs().filter((o) => o.type === "page").slice(0, THUMBNAIL_LIMIT).map((o) => o.key));
-  const columns = () => Math.min(OUTPUT_GRID.most, Math.max(2, Math.floor((width() + OUTPUT_GRID.gap) / (OUTPUT_GRID.tile + OUTPUT_GRID.gap))));
+  const columns = () => outputsGridColumns(width(), { gap: OUTPUT_GRID.gap, tile: OUTPUT_GRID.tile, max: OUTPUT_GRID.most });
   const tile = (type: OutputType, count: number) =>
     count === 1 && type !== "image" ? Math.min(width(), OUTPUT_GRID.single) : Math.floor((width() - OUTPUT_GRID.gap * (columns() - 1)) / columns()) - 1;
   const empty = () => outputs().length === 0;
@@ -648,6 +653,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
   let term: TerminalRef | undefined;
   let child: ChildProcess | null = null;
   let remote: RemotePty | null = null;
+  let da1Fallback: ReturnType<typeof createTerminalDa1Fallback> | null = null;
   let attempt = 0;
   let size = { cols: 80, rows: 24 };
   const state = signal<"starting" | "live" | "ended" | "failed">("starting");
@@ -655,6 +661,8 @@ function TerminalTab(props: { tab: RightPanelTab }) {
 
   const teardown = () => {
     attempt += 1;
+    da1Fallback?.dispose();
+    da1Fallback = null;
     child?.kill();
     child = null;
     remote?.close();
@@ -670,10 +678,19 @@ function TerminalTab(props: { tab: RightPanelTab }) {
     if (!launch) throw new Error(t("rightPanel.terminalExited"));
     const proc = spawn(launch.command, launch.args, { cwd: homedir(), stdin: "pipe" });
     child = proc;
-    proc.on("stdout", (chunk) => ref.write(chunk));
+    const fallback = createTerminalDa1Fallback((reply) => {
+      if (mine === attempt && child === proc) void proc.write(reply);
+    });
+    da1Fallback = fallback;
+    proc.on("stdout", (chunk) => {
+      fallback.onOutput(chunk);
+      ref.write(chunk);
+    });
     proc.on("stderr", (chunk) => ref.write(chunk));
     proc.on("exit", () => {
       if (mine !== attempt) return;
+      fallback.dispose();
+      if (da1Fallback === fallback) da1Fallback = null;
       child = null;
       ended(t("rightPanel.terminalExited"));
     });
@@ -685,16 +702,28 @@ function TerminalTab(props: { tab: RightPanelTab }) {
     if (!host) throw new Error(t("rightPanel.notConnected"));
     const info = await openMachinePtyToken(host, machineId, { sessionKey: `nsh-${props.tab.id}`, cwd: startingFolder(machineId), ...size });
     if (mine !== attempt) return;
+    const fallback = createTerminalDa1Fallback((reply) => {
+      if (mine === attempt && remote) remote.write(reply);
+    });
+    da1Fallback = fallback;
     const conn = await connectMachinePty(host, info, {
       onReady: () => mine === attempt && state.set("live"),
-      onData: (chunk) => ref.write(chunk),
+      onData: (chunk) => {
+        fallback.onOutput(chunk);
+        ref.write(chunk);
+      },
       onClose: () => {
         if (mine !== attempt) return;
+        fallback.dispose();
+        if (da1Fallback === fallback) da1Fallback = null;
         remote = null;
         ended(t("rightPanel.connectionLost"));
       },
     });
-    if (mine !== attempt) return conn.close();
+    if (mine !== attempt) {
+      fallback.dispose();
+      return conn.close();
+    }
     remote = conn;
     conn.resize(size.cols, size.rows);
   };
@@ -746,6 +775,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
         cursorClass="bg-foreground"
         cursorBlink
         onData={({ data }) => {
+          da1Fallback?.onInput(data);
           if (remote) remote.write(data);
           else if (child) void child.write(data);
         }}
@@ -806,7 +836,7 @@ function tabDragOf(value: unknown): TabDrag | null {
   return v?.kind === "right-tab" && typeof v.id === "string" ? (v as TabDrag) : null;
 }
 
-function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: boolean; divider: boolean; nextId: string | null }) {
+function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: boolean; compact?: boolean; divider: boolean; nextId: string | null }) {
   const dropEdge = signal<"before" | "after" | null>(null);
   const taskTodo = () =>
     props.tab.kind === "task-thread" && props.tab.todoId
@@ -831,7 +861,9 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
             { label: t("rightPanel.rename"), symbol: "pencil", onSelect: () => renamingTask.set(todo) },
             ...quotaResumeMenuItems(todo),
             { label: t("rightPanel.stopAndDone"), symbol: "checkmark.circle", onSelect: () => void runTodoAction(todo.id, "stop-and-done") },
-            { label: t("rightPanel.archiveTask"), symbol: "archivebox", onSelect: () => void runTodoAction(todo.id, "archive") },
+            todo.archivedAt != null
+              ? { label: t("rightPanel.restoreTask"), symbol: "arrow.uturn.backward", onSelect: () => void runTodoAction(todo.id, "unarchive") }
+              : { label: t("rightPanel.archiveTask"), symbol: "archivebox", onSelect: () => void runTodoAction(todo.id, "archive") },
             { label: t("rightPanel.copyLink"), symbol: "link", onSelect: () => copyThreadLink({ kind: "worker", todoId: todo.id }) },
           ]
         : []),
@@ -878,7 +910,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
         onPress={() => activateRightTab(props.tab.id)}
         style={{ cursor: "default" }}
         class={`h-7 min-w-0 flex-1 flex-row items-center justify-center ${
-          props.iconOnly ? "px-0" : "gap-1 px-6"
+          props.iconOnly ? "px-0" : props.compact ? "gap-1 pl-5 pr-3" : "gap-1 px-6"
         } ${dimmedBehind()}`}
       >
         <If when={hasEngineMark(taskRuntime())}>
@@ -922,9 +954,69 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
   );
 }
 
-export function RightToolbar(props: { width: number; slideWidth?: number }) {
+export function RightToolbar() {
   const windowRightInset = () => hostWindow().titleBar().right;
-  const tabSpace = () => props.width - 20 - windowRightInset() - toolbarWidth() - TRACK_CHROME_PX;
+  return (
+    <View testID="right-toolbar" style={{ position: "absolute", top: 8, right: 10 + windowRightInset(), zIndex: 2 }}>
+      <GlassPillGroup>
+        <If when={annotatable()}>
+          {(id) => (
+            <GlassIconButton
+              testID="right-annotate-btn"
+              icon="message"
+              active={annotating() === id()}
+              disabled={!readySurfaces().includes(id())}
+              accessibilityLabel={annotating() === id() ? t("annotate.stop") : t("annotate.start")}
+              tooltip={annotating() === id() ? t("annotate.stop") : t("annotate.start")}
+              tooltipPlacement="bottom"
+              tooltipTestID="tooltip-right-annotate"
+              onPress={() => annotating.set(annotating() === id() ? null : id())}
+            />
+          )}
+        </If>
+        <If when={runningApp()}>
+          {(id) => <GlassIconButton testID="right-app-menu" icon="ellipsis-vertical" accessibilityLabel={t("taskApp.more")} tooltip={t("taskApp.more")} tooltipPlacement="bottom" tooltipTestID="tooltip-right-app-menu" menu={() => appMenu(id())} />}
+        </If>
+        <If when={rightOpen()}>
+          <GlassIconButton
+            testID="right-expand-btn"
+            icon={rightExpanded() ? "minimize" : "maximize"}
+            accessibilityLabel={rightExpanded() ? t("rightPanel.restorePanel") : t("rightPanel.expandPanel")}
+            tooltip={rightExpanded() ? t("rightPanel.restorePanel") : t("rightPanel.expandPanel")}
+            tooltipKeys={SHORTCUTS.toggleRightExpand.keys}
+            tooltipPlacement="bottom"
+            tooltipTestID="tooltip-right-expand"
+            onPress={() => toggleRightExpanded()}
+          />
+        </If>
+        <PanelToggleButton
+          side="right"
+          shown={rightSlide.shown}
+          testID={rightOpen() ? "right-close-btn" : "right-toggle-btn"}
+          accessibilityLabel={rightOpen() ? t("rightPanel.collapsePanel") : t("rightPanel.openPanel")}
+          tooltip={rightOpen() ? t("rightPanel.collapsePanel") : t("rightPanel.openPanel")}
+          tooltipKeys={SHORTCUTS.toggleRightPanel.keys}
+          tooltipPlacement="bottom"
+          tooltipTestID="tooltip-right-toggle"
+          onPress={toggleRightPanel}
+        />
+      </GlassPillGroup>
+    </View>
+  );
+}
+
+function RightTabTrack(props: { collapsedLeftReserve?: number }) {
+  const windowRightInset = () => hostWindow().titleBar().right;
+  const leftInset = () => (rightExpanded() && !sidebarOpen() ? (props.collapsedLeftReserve ?? 10) : 10);
+  const rightInset = () => 10 + windowRightInset() + toolbarWidth();
+  const measuredTrackWidth = signal(0);
+  const trackWidth = () => {
+    const measured = measuredTrackWidth();
+    if (measured > 0) return measured;
+    return Math.max(0, rightWidth() - leftInset() - rightInset());
+  };
+  const tabSpace = () => Math.max(0, trackWidth() - TRACK_CHROME_PX);
+  const isCompactPill = () => tabSpace() < 116;
   const compact = () => rightTabs().length * TAB_LABEL_MIN_PX > tabSpace();
   const overflow = () =>
     rightTabs().length > 1 && (rightTabs().length - 1) * TAB_ICON_ONLY_PX + TAB_LABEL_MIN_PX > tabSpace();
@@ -944,104 +1036,59 @@ export function RightToolbar(props: { width: number; slideWidth?: number }) {
   };
 
   return (
-    <>
-      <If when={rightSlide.mounted()}>
-        <View
-          testID="right-tab-track"
-          style={{
-            pointerEvents: rightOpen() ? "auto" : "none",
-            ...SURFACE_PRESETS.track,
-            position: "absolute",
-            top: 8,
-            right: 10 + windowRightInset() + toolbarWidth(),
-            width: Math.max(0, props.width - 20 - windowRightInset() - toolbarWidth()),
-            opacity: rightSlide.fade(),
-            ...rightSlide.panel(props.slideWidth ?? props.width),
-          }}
-          class={`h-9 flex-row items-center gap-0.5 px-1 ${surfaceShellClass("track")}`}
-        >
-          <View class="min-w-0 flex-1 flex-row items-center gap-0.5">
-            <Each of={visibleTabs()} key={(t) => t.id}>
-              {(tab, index) => {
-                const isActive = () => activeRightTabId() === tab().id;
-                const following = () => visibleTabs()[index() + 1];
-                return (
-                  <RightTabPill
-                    tab={tab()}
-                    active={isActive()}
-                    iconOnly={compact() && !isActive()}
-                    divider={!isActive() && Boolean(following()) && following()?.id !== activeRightTabId()}
-                    nextId={nextIdOf(tab().id)}
-                  />
-                );
-              }}
-            </Each>
-          </View>
-          <If when={overflow()}>
-            <MenuButton
-              testID="right-tab-list"
-              accessibilityLabel={t("rightPanel.allTabs")}
-              items={() => rightTabs().map((t) => ({
-                label: t.title,
-                checked: t.id === activeRightTabId(),
-                onSelect: () => activateRightTab(t.id),
-              }))}
-              class="h-7 w-7 shrink-0 items-center justify-center rounded-full"
-            >
-              <Icon name="chevron-down" size={16} tone="fg" />
-            </MenuButton>
-          </If>
-          <View class={dimmedBehind()}>
-            <NewTabMenu />
-          </View>
-        </View>
-      </If>
-      <View testID="right-toolbar" style={{ position: "absolute", top: 8, right: 10 + windowRightInset() }}>
-        <GlassPillGroup>
-          <If when={annotatable()}>
-            {(id) => (
-              <GlassIconButton
-                testID="right-annotate-btn"
-                icon="message"
-                active={annotating() === id()}
-                disabled={!readySurfaces().includes(id())}
-                accessibilityLabel={annotating() === id() ? t("annotate.stop") : t("annotate.start")}
-                tooltip={annotating() === id() ? t("annotate.stop") : t("annotate.start")}
-                tooltipPlacement="bottom"
-                tooltipTestID="tooltip-right-annotate"
-                onPress={() => annotating.set(annotating() === id() ? null : id())}
+    <View
+      testID="right-tab-track"
+      onLayout={(e) => {
+        const next = Math.round(e.bounds.size.width);
+        if (next > 0 && Math.abs(next - measuredTrackWidth()) >= 1) measuredTrackWidth.set(next);
+      }}
+      style={{
+        pointerEvents: rightOpen() ? "auto" : "none",
+        ...SURFACE_PRESETS.track,
+        position: "absolute",
+        top: 8,
+        left: leftInset(),
+        right: rightInset(),
+        zIndex: 2,
+      }}
+      class={`h-9 flex-row items-center gap-0.5 px-1 ${surfaceShellClass("track")}`}
+    >
+      <View class="min-w-0 flex-1 flex-row items-center gap-0.5">
+        <Each of={visibleTabs()} key={(t) => t.id}>
+          {(tab, index) => {
+            const isActive = () => activeRightTabId() === tab().id;
+            const following = () => visibleTabs()[index() + 1];
+            return (
+              <RightTabPill
+                tab={tab()}
+                active={isActive()}
+                iconOnly={compact() && !isActive()}
+                compact={isCompactPill()}
+                divider={!isActive() && Boolean(following()) && following()?.id !== activeRightTabId()}
+                nextId={nextIdOf(tab().id)}
               />
-            )}
-          </If>
-          <If when={runningApp()}>
-            {(id) => <GlassIconButton testID="right-app-menu" icon="ellipsis-vertical" accessibilityLabel={t("taskApp.more")} tooltip={t("taskApp.more")} tooltipPlacement="bottom" tooltipTestID="tooltip-right-app-menu" menu={() => appMenu(id())} />}
-          </If>
-          <If when={rightOpen()}>
-            <GlassIconButton
-              testID="right-expand-btn"
-              icon={rightExpanded() ? "minimize" : "maximize"}
-              accessibilityLabel={rightExpanded() ? t("rightPanel.restorePanel") : t("rightPanel.expandPanel")}
-              tooltip={rightExpanded() ? t("rightPanel.restorePanel") : t("rightPanel.expandPanel")}
-              tooltipKeys={SHORTCUTS.toggleRightExpand.keys}
-              tooltipPlacement="bottom"
-              tooltipTestID="tooltip-right-expand"
-              onPress={() => toggleRightExpanded()}
-            />
-          </If>
-          <PanelToggleButton
-            side="right"
-            shown={rightSlide.shown}
-            testID={rightOpen() ? "right-close-btn" : "right-toggle-btn"}
-            accessibilityLabel={rightOpen() ? t("rightPanel.collapsePanel") : t("rightPanel.openPanel")}
-            tooltip={rightOpen() ? t("rightPanel.collapsePanel") : t("rightPanel.openPanel")}
-            tooltipKeys={SHORTCUTS.toggleRightPanel.keys}
-            tooltipPlacement="bottom"
-            tooltipTestID="tooltip-right-toggle"
-            onPress={toggleRightPanel}
-          />
-        </GlassPillGroup>
+            );
+          }}
+        </Each>
       </View>
-    </>
+      <If when={overflow()}>
+        <MenuButton
+          testID="right-tab-list"
+          accessibilityLabel={t("rightPanel.allTabs")}
+          items={() => rightTabs().map((t) => ({
+            label: t.title,
+            checked: t.id === activeRightTabId(),
+            onSelect: () => activateRightTab(t.id),
+          }))}
+          class="h-7 w-7 shrink-0 items-center justify-center rounded-full"
+        >
+          <Icon name="chevron-down" size={16} tone="fg" />
+        </MenuButton>
+      </If>
+      <View class={dimmedBehind()}>
+        <NewTabMenu />
+      </View>
+    </View>
   );
 }
 
@@ -1062,7 +1109,7 @@ export function RightTabBody(props: { tab: RightPanelTab; active?: boolean }) {
   return props.tab.todoId ? <TaskThreadTab todoId={props.tab.todoId} active={props.active} /> : null;
 }
 
-export function RightPanel() {
+export function RightPanel(props?: { collapsedLeftReserve?: number }) {
   const activeId = () => activeRightTabObj()?.id ?? "";
   let keepAliveOrder: string[] = [];
   const mountedTabs = computed(() => {
@@ -1095,6 +1142,7 @@ export function RightPanel() {
           }}
         </Each>
       </View>
+      <RightTabTrack collapsedLeftReserve={props?.collapsedLeftReserve} />
     </View>
   );
 }

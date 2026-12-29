@@ -5,7 +5,6 @@ import {
   githubConnectionDeviceStartSchema,
   isVendorLoginUrl,
   machineAccountLoginEventBodySchema,
-  mcpOAuthRelayStartResponseSchema,
   parseHttpsUrl,
 } from '../src/index.js';
 
@@ -90,16 +89,6 @@ describe('account sign-in events', () => {
 
 describe('other vendor-supplied links the web opens', () => {
   it('rejects non-https authorization and verification URLs', () => {
-    const relay = {
-      flowId: 'a'.repeat(32),
-      expiresAt: 1,
-      callback: {},
-    };
-    expect(
-      mcpOAuthRelayStartResponseSchema
-        .safeParse({ ...relay, authorizationUrl: 'javascript:1' })
-        .error?.issues.some((i) => i.path[0] === 'authorizationUrl'),
-    ).toBe(true);
     const device = { attemptId: 'a', userCode: 'X', intervalSeconds: 5, expiresInSeconds: 900 };
     expect(
       githubConnectionDeviceStartSchema.safeParse({

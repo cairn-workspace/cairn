@@ -45,13 +45,15 @@ export const gitWorktreePrim = {
     url: string,
     dir: string,
     cred: BoundGitCredentials | null,
-    options: { bare?: boolean; partial?: boolean } = {},
+    options: { bare?: boolean; partial?: boolean; signal?: AbortSignal } = {},
   ): Promise<void> {
     const env = cred ? gitCredentialEnv(cred) : machineGitEnv();
+    const signalOpt = options.signal !== undefined ? { signal: options.signal } : {};
     if (!options.bare) {
       await runGitOk(['clone', '--end-of-options', url, dir], {
         env,
         timeoutMs: NET_TIMEOUT_MS,
+        ...signalOpt,
       });
       return;
     }
@@ -59,12 +61,13 @@ export const gitWorktreePrim = {
     if (usePartial) {
       const partialRes = await runGit(
         ['clone', '--bare', '--filter=blob:none', '--end-of-options', url, dir],
-        { env, timeoutMs: NET_TIMEOUT_MS },
+        { env, timeoutMs: NET_TIMEOUT_MS, ...signalOpt },
       );
       if (partialRes.code === 0) {
         await runGit(['config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*'], {
           cwd: dir,
           timeoutMs: META_TIMEOUT_MS,
+          ...signalOpt,
         });
         return;
       }
@@ -73,10 +76,12 @@ export const gitWorktreePrim = {
     await runGitOk(['clone', '--bare', '--end-of-options', url, dir], {
       env,
       timeoutMs: NET_TIMEOUT_MS,
+      ...signalOpt,
     });
     await runGit(['config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*'], {
       cwd: dir,
       timeoutMs: META_TIMEOUT_MS,
+      ...signalOpt,
     });
   },
 
@@ -84,7 +89,7 @@ export const gitWorktreePrim = {
     url: string,
     dir: string,
     cred: BoundGitCredentials | null,
-    options: { partial?: boolean } = {},
+    options: { partial?: boolean; signal?: AbortSignal } = {},
   ): Promise<void> {
     await (worktreeDispatch ?? gitWorktreePrim).clone(url, dir, cred, { bare: true, ...options });
   },
@@ -92,8 +97,9 @@ export const gitWorktreePrim = {
   async fetch(
     repoDir: string,
     cred: BoundGitCredentials | null,
-    options: { origin?: string; timeoutMs?: number } = {},
+    options: { origin?: string; timeoutMs?: number; signal?: AbortSignal } = {},
   ): Promise<void> {
+    const signalOpt = options.signal !== undefined ? { signal: options.signal } : {};
     const origin =
       options.origin ?? (await (worktreeDispatch ?? gitInspectPrim).originConfigUrl(repoDir));
     if (origin === null) throw new Error('repository has no origin for verified cache fetch');
@@ -113,16 +119,17 @@ export const gitWorktreePrim = {
         cwd: repoDir,
         env: cred ? gitCredentialEnv(cred) : machineGitEnv(),
         timeoutMs: options.timeoutMs ?? NET_TIMEOUT_MS,
+        ...signalOpt,
       },
     );
     if ((await (worktreeDispatch ?? gitInspectPrim).remoteHeadRef(repoDir)) !== null) return;
     const fetched = await runGit(
       ['for-each-ref', '--count=1', '--format=%(refname)', 'refs/remotes/origin/'],
-      { cwd: repoDir, timeoutMs: META_TIMEOUT_MS },
+      { cwd: repoDir, timeoutMs: META_TIMEOUT_MS, ...signalOpt },
     );
     if (fetched.code !== 0 || fetched.stdout.trim() === '') return;
     if ((await (worktreeDispatch ?? gitInspectPrim).originConfigUrl(repoDir)) !== origin) return;
-    await (worktreeDispatch ?? gitWorktreePrim).remoteSetHeadAuto(repoDir, cred);
+    await (worktreeDispatch ?? gitWorktreePrim).remoteSetHeadAuto(repoDir, cred, options.signal);
     if ((await (worktreeDispatch ?? gitInspectPrim).remoteHeadRef(repoDir)) === null) {
       throw new Error(`git fetch left ${origin} without a resolvable default branch`);
     }
@@ -135,11 +142,16 @@ export const gitWorktreePrim = {
     });
   },
 
-  async remoteSetHeadAuto(repoDir: string, cred: BoundGitCredentials | null): Promise<void> {
+  async remoteSetHeadAuto(
+    repoDir: string,
+    cred: BoundGitCredentials | null,
+    signal?: AbortSignal,
+  ): Promise<void> {
     await runGitOk(['remote', 'set-head', 'origin', '--auto'], {
       cwd: repoDir,
       env: cred ? gitCredentialEnv(cred) : machineGitEnv(),
       timeoutMs: NET_TIMEOUT_MS,
+      ...(signal !== undefined ? { signal } : {}),
     });
   },
 
@@ -165,12 +177,17 @@ export const gitWorktreePrim = {
     branch: string,
     dir: string,
     base: string | null,
+    signal?: AbortSignal,
   ): Promise<void> {
     const args =
       base !== null
         ? [...worktreeAddBranchArgs(branch, dir, base)]
         : ['worktree', 'add', dir, branch];
-    await runGitOk(args, { cwd: repoDir, timeoutMs: CHECKOUT_TIMEOUT_MS });
+    await runGitOk(args, {
+      cwd: repoDir,
+      timeoutMs: CHECKOUT_TIMEOUT_MS,
+      ...(signal !== undefined ? { signal } : {}),
+    });
   },
 
   async worktreeAddDetached(repoDir: string, dir: string, ref: string): Promise<void> {
@@ -195,19 +212,22 @@ export const gitWorktreePrim = {
     return r.code === 0;
   },
 
-  async exportTree(repoDir: string, ref: string, dir: string): Promise<void> {
+  async exportTree(repoDir: string, ref: string, dir: string, signal?: AbortSignal): Promise<void> {
     const indexFile = join(dir, '.cairn-export-index');
     const env = { GIT_INDEX_FILE: indexFile };
+    const signalOpt = signal !== undefined ? { signal } : {};
     try {
       await runGitOk(['read-tree', '--end-of-options', ref], {
         cwd: repoDir,
         env,
         timeoutMs: META_TIMEOUT_MS,
+        ...signalOpt,
       });
       await runGitOk(['--work-tree', dir, 'checkout-index', '--all', '--force'], {
         cwd: repoDir,
         env,
         timeoutMs: CHECKOUT_TIMEOUT_MS,
+        ...signalOpt,
       });
     } finally {
       rmSync(indexFile, { force: true });

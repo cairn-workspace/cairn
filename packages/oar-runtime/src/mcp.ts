@@ -121,6 +121,8 @@ export interface HostToolsBridge {
     | readonly HostResourceDefinition[]
     | (() => readonly HostResourceDefinition[] | Promise<readonly HostResourceDefinition[]>);
   setTools(nextTools: readonly HostToolDefinition[]): Promise<void>;
+  resetOpenReadiness?(): void;
+  lastToolsListCompletedAt?(): number | null;
   close(): Promise<void>;
 }
 
@@ -151,6 +153,7 @@ export interface StartHostToolsBridgeOptions {
   readonly codeMode?: CodeModeOptions;
   readonly signal?: AbortSignal;
   readonly toolCallBudgetMs?: number | null;
+  readonly toolsListDelayMs?: number;
 }
 
 export interface HostToolsBridgeMcpServerOptions {
@@ -236,6 +239,8 @@ function createSessionMcpServer(
   resultGate: McpResultGate,
   toolCallBudgetMs?: number | null,
   mcpLoadingTier?: HarnessMcpLoadingTier,
+  onToolsListCompleted?: (at: number) => void,
+  toolsListDelayMs?: number,
 ): Server {
   const permittedOf = () => getTools().filter((tool) => isToolPermitted(tool, acl));
   const codeModeEnabled = codeMode?.enabled !== false;
@@ -295,8 +300,18 @@ function createSessionMcpServer(
     });
   }
 
-  server.setRequestHandler('tools/list', async () => ({
-    tools: buildEconomyToolsList({
+  server.setRequestHandler('tools/list', async () => {
+    const envDelay = Number(process.env.CAIRN_TEST_HOST_TOOLS_LIST_DELAY_MS ?? '0');
+    const delayMs =
+      toolsListDelayMs !== undefined && toolsListDelayMs > 0
+        ? toolsListDelayMs
+        : Number.isFinite(envDelay) && envDelay > 0
+          ? envDelay
+          : 0;
+    if (delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+    const tools = buildEconomyToolsList({
       permittedTools: permittedOf(),
       clientName: server.getClientVersion()?.name,
       ...(mcpLoadingTier !== undefined ? { mcpLoadingTier } : {}),
@@ -304,8 +319,10 @@ function createSessionMcpServer(
       queryResultTool: QUERY_RESULT_TOOL_DESCRIPTOR,
       hasStoredResults: resultGate.size > 0,
       ...(codeModeEnabled ? { codeModeTool: MCP_EXECUTE_JS_DESCRIPTOR } : {}),
-    }),
-  }));
+    });
+    onToolsListCompleted?.(Date.now());
+    return { tools };
+  });
 
   const executeHostTool = async (
     name: string,
@@ -553,6 +570,7 @@ export async function startHostToolsBridge(
   const activeServers = new Set<Server>();
   const connections = new Set<Socket>();
   const resultGate = new McpResultGate();
+  let toolsListCompletedAt: number | null = null;
   const server: NetServer = createServer((socket) => {
     connections.add(socket);
     const transport = new UnixSocketServerTransport(socket);
@@ -567,6 +585,10 @@ export async function startHostToolsBridge(
       resultGate,
       options.toolCallBudgetMs,
       options.mcpLoadingTier,
+      (at) => {
+        toolsListCompletedAt = at;
+      },
+      options.toolsListDelayMs,
     );
     activeServers.add(mcpServer);
     socket.on('close', () => {
@@ -648,6 +670,12 @@ export async function startHostToolsBridge(
       currentTools = [...nextTools];
       if (closed) return;
       await Promise.allSettled([...activeServers].map((srv) => srv.sendToolListChanged()));
+    },
+    resetOpenReadiness(): void {
+      toolsListCompletedAt = null;
+    },
+    lastToolsListCompletedAt(): number | null {
+      return toolsListCompletedAt;
     },
     async close(): Promise<void> {
       if (closed) return;

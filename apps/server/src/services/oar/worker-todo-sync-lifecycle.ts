@@ -8,10 +8,12 @@ import {
   type RunVerificationSummary,
   SSE_EVENT_TYPES,
   type TodoRecord,
+  taskShipSchema,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { session, todo } from '../../db/schema.js';
+import { findMatchingGithubPrUrl } from '../../lib/github-pr-url.js';
 import { nowMs } from '../../lib/ids.js';
 import { hasPendingParkedOarQuestion } from '../coordinator/coordinator-question-store.js';
 import { baseBranchOf } from '../coordinator/delivery-fact.js';
@@ -21,6 +23,7 @@ import {
   reconcileWorkerStaleMemoryHints,
 } from '../memory/memory-conflict.js';
 import { appendWorkerCloseJournal } from '../memory/memory-journal.js';
+import { githubRepoOfProject, projectOfTodo } from '../projects/git.js';
 import {
   clearMainCatchUp,
   isCatchUpTurn,
@@ -42,7 +45,9 @@ import {
 } from './oar-worker-dispatch.js';
 import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';
 import { extractVerificationEvidence } from './verification-evidence.js';
+import { enrichDeliverablesWithVisualInspection } from './worker-artifact-check.js';
 import { parseWorkerNeedsOwner } from './worker-hand-back.js';
+import { ingestNeedsOwnerWorkspaceAttachments } from './worker-needs-owner-attachments.js';
 import { clearPendingScopeWait, resumeScopeUnblockedWorkers } from './worker-scope-dispatch.js';
 import { releaseWorkerScopeLease } from './worker-scope-leases.js';
 import {
@@ -261,6 +266,10 @@ async function syncOarWorkerTodoStatusInner(
           record: currentRecord,
           threadId,
         });
+  const inspectedDeliverables = enrichDeliverablesWithVisualInspection(
+    deps.attachmentsDir,
+    surfaced,
+  );
   const announce = () => announceDeliverables(deps.store, sessionRow.id, surfaced);
   const epochRecords = recordsForEpoch(records, targetEpoch);
   const verification = extractVerificationEvidence(epochRecords) ?? null;
@@ -320,13 +329,88 @@ async function syncOarWorkerTodoStatusInner(
         gitReceipt,
         ownerFollowup,
         deliverables: announce(),
-        allDeliverables: surfaced,
+        allDeliverables: inspectedDeliverables,
         verification,
         phase: 'failed',
       });
     }
     const completedPhase: 'needs_input' | 'waiting_merge' | 'done' =
       parseWorkerNeedsOwner(result) !== null ? 'needs_input' : unmerged ? 'waiting_merge' : 'done';
+    let effectiveResult = result;
+    let effectiveSurfaced = surfaced;
+    let effectiveInspected = inspectedDeliverables;
+    if (
+      completedPhase === 'needs_input' &&
+      effectiveResult !== null &&
+      deps.attachmentsDir !== undefined
+    ) {
+      const workspaceMeta = deps.store.readSessionMetadata(sessionRow.id)?.workspace;
+      const workspaceDir = workspaceMeta?.repoKind === 'local' ? workspaceMeta.localPath : null;
+      const ingested = ingestNeedsOwnerWorkspaceAttachments(
+        {
+          db: deps.db,
+          attachmentsDir: deps.attachmentsDir,
+          ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+        },
+        {
+          sessionId: sessionRow.id,
+          todoId: currentRecord.id,
+          threadId,
+          workspaceDir,
+          text: effectiveResult,
+        },
+      );
+      effectiveResult = ingested.text;
+      if (ingested.attachedIds.length > 0 && deps.quietWakes !== true) {
+        effectiveSurfaced = surfaceWorkerDeliverables(deps, {
+          sessionId: sessionRow.id,
+          record: currentRecord,
+          threadId,
+        });
+        effectiveInspected = enrichDeliverablesWithVisualInspection(
+          deps.attachmentsDir,
+          effectiveSurfaced,
+        );
+      }
+    }
+    if (
+      unmerged &&
+      currentRecord.projectId !== null &&
+      gitReceipt?.headSha != null &&
+      gitReceipt.branch !== '' &&
+      gitReceipt.branch !== baseBranchOf(deps.db, currentRecord.projectId) &&
+      (settledShip === null ||
+        settledShip.prUrl === undefined ||
+        (settledShip.headSha !== undefined && settledShip.headSha !== gitReceipt.headSha))
+    ) {
+      const repoRef = githubRepoOfProject(
+        projectOfTodo(deps.db, {
+          projectId: currentRecord.projectId,
+          teamId: currentRecord.teamId,
+        }),
+      );
+      const prMatch = repoRef !== null ? findMatchingGithubPrUrl(result, repoRef) : null;
+      if (prMatch !== null) {
+        const at = nowMs();
+        deps.db
+          .update(session)
+          .set({
+            ship: taskShipSchema.parse({
+              state: 'shipped',
+              target: gitReceipt.branch,
+              headSha: gitReceipt.headSha,
+              prUrl: prMatch.url,
+              ...(settledShip?.ownerMessageId !== undefined
+                ? { ownerMessageId: settledShip.ownerMessageId }
+                : {}),
+              at,
+            }),
+            updatedAt: at,
+          })
+          .where(eq(session.id, sessionRow.id))
+          .run();
+      }
+    }
     if (currentRecord.phase !== completedPhase) {
       if (canTransitionPhase(currentRecord.phase, completedPhase)) {
         setTodoPhase(
@@ -361,9 +445,9 @@ async function syncOarWorkerTodoStatusInner(
       status: 'completed',
       body: completedWakePrompt(
         currentRecord,
-        result,
-        announce(),
-        surfaced,
+        effectiveResult,
+        announceDeliverables(deps.store, sessionRow.id, effectiveSurfaced),
+        effectiveInspected,
         sessionRow.id,
         gitReceipt,
         ownerFollowup,
@@ -420,7 +504,7 @@ async function syncOarWorkerTodoStatusInner(
     gitReceipt,
     ownerFollowup,
     deliverables: announce(),
-    allDeliverables: surfaced,
+    allDeliverables: inspectedDeliverables,
     verification,
     phase: settledShip?.state === 'failed' && currentRecord.hasChanges ? 'waiting_merge' : 'failed',
   });

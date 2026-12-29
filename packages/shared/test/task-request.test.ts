@@ -13,6 +13,7 @@ import {
   parseAttachmentTokenLines,
   quoteSegments,
   RequestQuoteError,
+  renderForwardedSteerText,
   renderForwardedWorkerPrompt,
   renderTaskText,
   SHARED_HELPER_CONSTRAINT_OPEN,
@@ -402,6 +403,23 @@ describe('extractCoordinatorBriefing', () => {
     const empty =
       '[Briefing from the Coordinator: factual clues]\n   \n[End of Coordinator briefing]';
     expect(extractCoordinatorBriefing(empty)).toBeUndefined();
+  });
+
+  it('round-trips renderForwardedSteerText into separate owner words and coordinator briefing', () => {
+    const ownerOnly = renderForwardedSteerText({
+      ownerMessages: ['请先修侧边栏折叠状态'],
+    });
+    expect(ownerWordsOfWorkerPrompt(ownerOnly)).toBe('请先修侧边栏折叠状态');
+    expect(extractCoordinatorBriefing(ownerOnly)).toBeUndefined();
+
+    const withNote = renderForwardedSteerText({
+      ownerMessages: ['顺便把历史归档分组也分开'],
+      coordinatorNote: 'Check RightPanel.tsx and keep both sections collapsed by default.',
+    });
+    expect(ownerWordsOfWorkerPrompt(withNote)).toBe('顺便把历史归档分组也分开');
+    expect(extractCoordinatorBriefing(withNote)).toBe(
+      'Check RightPanel.tsx and keep both sections collapsed by default.',
+    );
   });
 });
 

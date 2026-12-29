@@ -1,7 +1,8 @@
 import {
-  RESUMED_HANDOFF_CONTINUE_PROMPT,
+  isQuotaContinueOrigin,
   redactSecrets,
   type StreamRecordInput,
+  SYSTEM_QUOTA_CONTINUE_PROMPT,
 } from '@cairn/shared';
 import { runBestEffort, runBestEffortSync } from './adapter-cleanup.js';
 import {
@@ -26,6 +27,7 @@ import {
   unavailableInstallationMessage,
 } from './adapter-helpers.js';
 import { setupAdapterHostBridge } from './adapter-host-bridge.js';
+import { HostToolsUnavailableError } from './adapter-host-tools-readiness.js';
 import { openAndBindAdapterLifecycle } from './adapter-lifecycle-open.js';
 import { attachSessionStreamObserver } from './adapter-stream-observer.js';
 import type { OarWorkerLifecycle } from './lifecycle.js';
@@ -363,6 +365,17 @@ export async function runOarWorkerSession(
     stdioMcpServers.push(...bridgeSetup.stdioMcpServers);
     hostToolsCleanups.push(...bridgeSetup.hostToolsCleanups);
 
+    const readinessBridge =
+      options.createClient === undefined &&
+      hostToolsBridge !== undefined &&
+      'resetOpenReadiness' in hostToolsBridge &&
+      hostToolsBridge.resetOpenReadiness !== undefined &&
+      hostToolsBridge.lastToolsListCompletedAt !== undefined
+        ? {
+            resetOpenReadiness: hostToolsBridge.resetOpenReadiness,
+            lastToolsListCompletedAt: hostToolsBridge.lastToolsListCompletedAt,
+          }
+        : undefined;
     const bound = await openAndBindAdapterLifecycle({
       runtime,
       client,
@@ -372,6 +385,7 @@ export async function runOarWorkerSession(
       options,
       mcpServers: bridgeSetup.mcpServers,
       hasDeferredMcpTools: bridgeSetup.hasDeferredMcpTools,
+      ...(readinessBridge !== undefined ? { hostToolsReadiness: readinessBridge } : {}),
       openDropParts,
       onWarmDisposed: () => resolveWarmExpired(),
       onOpenedSession: (s) => {
@@ -449,12 +463,10 @@ export async function runOarWorkerSession(
               ...(promptImages !== undefined ? { images: promptImages } : {}),
               ...(input.promptOrigin !== undefined ? { origin: input.promptOrigin } : {}),
             };
-      const nativeSwitchResume =
-        bound.resumeDisposition === 'direct-resumed' &&
-        input.promptOrigin?.kind === 'automation' &&
-        input.promptOrigin.source === 'quota-switched';
-      const firstTurnPrompt = nativeSwitchResume
-        ? RESUMED_HANDOFF_CONTINUE_PROMPT
+      const nativeQuotaContinue =
+        bound.resumeDisposition === 'direct-resumed' && isQuotaContinueOrigin(input.promptOrigin);
+      const firstTurnPrompt = nativeQuotaContinue
+        ? SYSTEM_QUOTA_CONTINUE_PROMPT
         : ownedFirstTurnPromptGuidanceForRuntime(
             runtime,
             input.prompt,
@@ -615,8 +627,11 @@ export async function runOarWorkerSession(
         at: Date.now(),
         kind: 'error' as const,
         payload: {
-          code: 'runtime_exit',
-          failure: classifyOarFailureClass({ code: 'runtime_exit', reason: redacted }),
+          code: error instanceof HostToolsUnavailableError ? error.code : 'runtime_exit',
+          failure: classifyOarFailureClass({
+            code: error instanceof HostToolsUnavailableError ? error.code : 'runtime_exit',
+            reason: redacted,
+          }),
           ...(input.model ? { model: input.model } : {}),
           reason: redacted,
         },

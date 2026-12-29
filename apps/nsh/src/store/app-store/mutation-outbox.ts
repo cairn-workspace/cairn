@@ -70,13 +70,26 @@ export function applyOptimisticTodoPatch(op: MutationOp): void {
       });
       return { ...boot, projects };
     }
-    const todos = boot.todos.map((todo) => {
-      if (todo.id !== op.todoId) return todo;
-      if (op.kind === "rename-todo") return { ...todo, title: op.title };
-      if (op.kind === "archive-todo") return { ...todo, archivedAt: Date.now() };
-      return { ...todo, archivedAt: null };
-    });
-    return { ...boot, todos };
+    const archived = boot.archivedTodos ?? [];
+    if (op.kind === "rename-todo") {
+      const todos = boot.todos.map((todo) => (todo.id === op.todoId ? { ...todo, title: op.title } : todo));
+      const archivedTodos = archived.map((todo) => (todo.id === op.todoId ? { ...todo, title: op.title } : todo));
+      return { ...boot, todos, archivedTodos };
+    }
+    if (op.kind === "archive-todo") {
+      const target = boot.todos.find((todo) => todo.id === op.todoId) ?? archived.find((todo) => todo.id === op.todoId);
+      if (!target) return boot;
+      const updated = { ...target, archivedAt: Date.now() };
+      const todos = boot.todos.filter((todo) => todo.id !== op.todoId);
+      const archivedTodos = [updated, ...archived.filter((todo) => todo.id !== op.todoId)];
+      return { ...boot, todos, archivedTodos };
+    }
+    const target = archived.find((todo) => todo.id === op.todoId) ?? boot.todos.find((todo) => todo.id === op.todoId);
+    if (!target) return boot;
+    const restored = { ...target, archivedAt: null };
+    const archivedTodos = archived.filter((todo) => todo.id !== op.todoId);
+    const todos = [restored, ...boot.todos.filter((todo) => todo.id !== op.todoId)];
+    return { ...boot, todos, archivedTodos };
   });
 }
 

@@ -1,21 +1,26 @@
-import { ACP_AUTO_DETECT_PRESETS, DOUBAO_ACP_AGENT_ID } from '@cairn/shared';
+import { DOUBAO_ACP_AGENT_ID } from '@cairn/shared';
 import {
   buildWorkerHelperInstructions,
   WORKER_HAND_BACK_INSTRUCTIONS,
 } from '../../../apps/server/src/prompts/worker.js';
-import {
-  type AcpRuntimeSession,
-  type AcpSessionOpenOptions,
-  AcpSessionRuntime,
-  type AcpStreamRecordPart,
+import type {
+  AcpRuntimeSession,
+  AcpSessionOpenOptions,
+  AcpStreamRecordPart,
+  HomeAcpRuntime,
 } from '../../../packages/oar-runtime/src/acp/index.js';
+import {
+  buildEvalDoubaoAcpAgentConfig,
+  createEvalAcpRuntime,
+  type EvalAcpRuntime,
+} from '../../harness/acp-coordinator.js';
 import { resolveDoubaoBin } from '../../harness/cli-model.js';
 import type { WorkerToolCallRecord, WorkerToolName } from './schema.js';
 
 const EXIT_CODE_RE = /exited with code (\d+)/i;
 const WRAPPED_EXIT_CODE_RE = /\bEXIT_CODE=(\d+)\b/;
 
-export type EvalAcpRuntime = Pick<AcpSessionRuntime, 'openSession'>;
+export type { EvalAcpRuntime };
 
 export interface ParsedAcpTrialStream {
   finalResponse: string;
@@ -84,20 +89,14 @@ export function buildEvalWorkerPrompt(input: {
 }
 
 export function buildDefaultEvalAcpAgentConfig(bin = resolveDoubaoBin()) {
-  const preset = ACP_AUTO_DETECT_PRESETS.find((entry) => entry.id === DOUBAO_ACP_AGENT_ID);
-  return {
-    id: DOUBAO_ACP_AGENT_ID,
-    name: preset?.name ?? 'Doubao',
-    command: bin,
-    args: [...(preset?.args ?? ['acp', 'serve'])],
-  };
+  return buildEvalDoubaoAcpAgentConfig(bin);
 }
 
-export function createDefaultEvalAcpRuntime(bin = resolveDoubaoBin()): AcpSessionRuntime {
-  return new AcpSessionRuntime({
-    agents: [buildDefaultEvalAcpAgentConfig(bin)],
-    permissionPolicy: 'allow_once',
-  });
+export function createDefaultEvalAcpRuntime(
+  opts?: string | { readonly acpHomeDir?: string; readonly bin?: string },
+): HomeAcpRuntime {
+  if (typeof opts === 'string') return createEvalAcpRuntime({ bin: opts });
+  return createEvalAcpRuntime(opts);
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

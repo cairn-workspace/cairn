@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
+import '../ops/verify/macmini-nsh-verify.test.mjs';
 import {
   evaluateVisualEvidence,
   findEvidenceUrls,
@@ -308,6 +309,7 @@ test('CLI enforces video evidence for interactive UI diffs and prints doc pointe
   assert.equal(pngOnlyFailRun.status, 1);
   assert.match(pngOnlyFailRun.stderr, /docs\/ops\/verification-3-layer\.md/);
   assert.match(pngOnlyFailRun.stderr, /apps\/nsh\/AGENTS\.md/);
+  assert.match(pngOnlyFailRun.stderr, /scripts\/ops\/verify\/macmini-nsh-verify\.mjs/);
   assert.match(pngOnlyFailRun.stderr, /macmini-nsh-record\.sh/);
   assert.match(pngOnlyFailRun.stderr, /ios-nsh-record\.sh/);
 

@@ -95,26 +95,26 @@ function closingInstruction(
   existingMergeCardId: string | null = null,
 ): string {
   const warnPrefix = artifactWarn
-    ? `The ${WORKER_ARTIFACT_CHECK_HEADER} above found a wrong or mismatched file. If it is already shown in the conversation, first tell the user in plain words what was attached, how it differs from what the task asked for, and whether the right file has been sent or is being made again. Use steer_task if the right file is still missing. `
+    ? `The ${WORKER_ARTIFACT_CHECK_HEADER} above found a wrong or mismatched file (or missing verification evidence). If it is already shown in the conversation, first tell the user in plain words what was attached, how it differs from what the task asked for, and whether the right file has been sent or is being made again. Use steer_task if the right file is still missing. `
     : '';
   if (phase === 'done' && landed) {
     if (artifactWarn) {
       return `${warnPrefix}The merge succeeded. After the note about the file, confirm it in one short sentence with the branch and commit, or the PR link.`;
     }
-    return 'The merge succeeded. Confirm it in one short sentence with the branch and commit, or the PR link; the user has already read what changed. If the Worker reported a CI or go-live result, add it as reported, including a failure or a result it could not get.';
+    return 'The merge succeeded. Confirm it in one short sentence via reply_to_owner with the branch and commit, or the PR link; the user has already read what changed. If the Worker reported a CI or go-live result, add it as reported, including a failure or a result it could not get.';
   }
   if (phase === 'waiting_merge') {
     if (mergeRequest === null && existingMergeCardId !== null) {
-      return `${warnPrefix}A merge confirmation card (${existingMergeCardId}) for this task version (sessionId=${sessionId}) is already open for the user in this conversation. Do NOT call ask_user again. If you have already reported this task to the user, reply with exact \`<noop/>\`.`;
+      return `${warnPrefix}A merge confirmation card (${existingMergeCardId}) for this task version (sessionId=${sessionId}) is already open for the user in this conversation. Do NOT call ask_user again. If you have already reported this task to the user, call no_action_needed with reason "already_reported".`;
     }
-    const report = `${warnPrefix}Check the work for the user first: the ${WORKER_ARTIFACT_CHECK_HEADER} result above, whether the files are the kind the task asked for, the evidence that it works, and leftover temporary files (such as summary.json). If evidence is missing or temporary files are left, call steer_task to have this session add or clean them and end the turn with \`<noop/>\`. Once the work holds up, tell the user in 1–2 plain sentences what changed and the main check result. ${TASK_LINK_FIRST} If the Worker attached a report, point to it; a change of a few lines has none. Name the risk when the change touches data migration, sign-in, permissions or deletion. `;
+    const report = `${warnPrefix}Check the work for the user first: the ${WORKER_ARTIFACT_CHECK_HEADER} result above, whether the files are the kind the task asked for, the evidence that it works, and leftover temporary files (such as summary.json). If evidence is missing or temporary files are left, call steer_task to have this session add or clean them and call no_action_needed with reason "internal_only". Once the work holds up, call reply_to_owner with 1–2 plain sentences in text to tell the user what changed and the main check result. ${TASK_LINK_FIRST} If the Worker attached a report, point to it; a change of a few lines has none. Name the risk when the change touches data migration, sign-in, permissions or deletion. `;
     if (mergeRequest !== null) {
       return `${report}Then call ship_task (sessionId=${sessionId}): the user already asked for the merge (their words: ${JSON.stringify(mergeRequest.slice(0, MERGE_REQUEST_EXCERPT))}). The merge starts with that call, so describe it as started. If your check found a problem, or the user has since asked to wait, tell the user that instead of calling ship_task.`;
     }
     return `${report}Then call ask_user to ask whether to merge: mergeSessionId=${sessionId}, one short plain-text question, options as an empty array. Cairn writes the choices, target branch and version into the card, and starts the merge itself when the user agrees. Until then the change is waiting to be merged; describe it that way.`;
   }
   if (phase === 'done') {
-    return `${warnPrefix}${OWNER_SHAPED_DELIVERABLE_RULE}Check the work for the user first: the ${WORKER_ARTIFACT_CHECK_HEADER} result above, whether the files are the kind the task asked for, the evidence that it works, and leftover temporary files (such as summary.json). If the task should have produced a file or evidence (slides, a spreadsheet, a document, a UI change, code that ran) and it is missing, wrong or left temporary files, call steer_task to have this session fix it and end the turn with \`<noop/>\`. Once the work holds up, tell the user in 1–3 plain sentences the result and the choices that matter to them. ${TASK_LINK_FIRST} Take the delivery state from the merge result above; where it is unknown, say so.`;
+    return `${warnPrefix}${OWNER_SHAPED_DELIVERABLE_RULE}Check the work for the user first: the ${WORKER_ARTIFACT_CHECK_HEADER} result above, whether the files are the kind the task asked for, the evidence that it works, and leftover temporary files (such as summary.json). If the task should have produced a file or evidence (slides, a spreadsheet, a document, a UI change, code that ran) and it is missing, wrong or left temporary files, call steer_task to have this session fix it and call no_action_needed with reason "internal_only". Once the work holds up, call reply_to_owner with 1–3 plain sentences in text to tell the user the result and the choices that matter to them. ${TASK_LINK_FIRST} Take the delivery state from the merge result above; where it is unknown, say so.`;
   }
   if (phase === 'needs_input') {
     return `${warnPrefix}The Worker is waiting for the user's decision. Pass on its question and options as they are, in 1–2 plain sentences, and ask the user to answer here or in the task. ${TASK_LINK_FIRST}`;
@@ -169,14 +169,15 @@ export function renderWakeState(
             todoId: row.id,
           });
           const artifactWarn =
-            deliverables.length > 0 &&
-            evaluateWorkerArtifactCheck({
-              title: row.title,
-              requestText: requestTextOfTodo(row),
-              spec: row.spec,
-              deliverables,
-              hasChanges: row.hasChanges,
-            }).status === 'warn';
+            content.includes(`${WORKER_ARTIFACT_CHECK_HEADER} status=warn`) ||
+            (deliverables.length > 0 &&
+              evaluateWorkerArtifactCheck({
+                title: row.title,
+                requestText: requestTextOfTodo(row),
+                spec: row.spec,
+                deliverables,
+                hasChanges: row.hasChanges,
+              }).status === 'warn');
           const mergeRequest = recordedMergeRequest(db, meta?.threadId, row.mergeRequestMessageId);
           const existingMergeCardId =
             row.phase === 'waiting_merge'

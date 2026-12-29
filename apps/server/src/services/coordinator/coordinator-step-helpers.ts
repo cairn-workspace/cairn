@@ -13,6 +13,7 @@ import { settleCoordinatorTurn } from '../oar/agent-turn-kernel.js';
 import { resolveHarnessEffort } from '../oar/oar-worker-dispatch.js';
 import { readDeployLease } from '../system/deploy-lease.js';
 import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
+import { reconcileSupersededFailedTodosOnStartup } from '../tasks/todo-archive-cleanup.js';
 import {
   coordinatorTurnRow,
   promoteOrphanedPendingSteers,
@@ -35,6 +36,7 @@ import { installMissingCoordinatorRuntime, runtimeBlockMessage } from './host-ru
 import { createCoordinatorLifecycleStore } from './oar-coordinator-runtime.js';
 import type { OarCoordinatorSupervisor } from './oar-coordinator-supervisor.js';
 import { requeueParkedTurnsAhead } from './retry.js';
+import { pruneStaleChiefWatches } from './watch-store.js';
 
 export interface CoordinatorLoggerLike {
   info(obj: object, message: string): void;
@@ -312,6 +314,8 @@ export function createCoordinatorStepHelpers(h: CoordinatorStepHelpersDeps) {
         lifecycleStore.save({ ...persisted, phase: 'disposed' });
       }
     }
+    reconcileSupersededFailedTodosOnStartup(db, now);
+    pruneStaleChiefWatches(db);
     for (const threadId of liveThreads()) {
       promoteOrphanedPendingSteers(db, threadId);
       settleStaleActiveRunIfIdle(threadId);

@@ -12,6 +12,25 @@ export interface AppUpdateProgress {
   total?: number | null;
 }
 
+export interface AppUpdateStageResult {
+  generation: string;
+}
+
+export interface AppUpdateLaunchInput {
+  generation: string;
+  version: string;
+}
+
+export interface AppUpdateOutcomeSnapshot {
+  outcome: "checking" | "downloaded" | "activated" | "rolled-back" | "failed" | "ok";
+  generation: string;
+  phase: string;
+  reason: string | null;
+  osErrorCode: number | null;
+  archivePath: string;
+  recordedAtUnixMs: number;
+}
+
 export interface AppUpdateApi {
   check(): Promise<AppUpdateFound | null>;
   /**
@@ -20,8 +39,22 @@ export interface AppUpdateApi {
    */
   peekLatestVersion?(signal: AbortSignal): Promise<string | null>;
   download(onProgress: (progress: AppUpdateProgress) => void, signal: AbortSignal): Promise<void>;
-  installAndRestart(): Promise<void>;
-  installOnQuit(): Promise<void>;
+  /**
+   * Unpacks the verified download into an immutable generation and switches
+   * `state/current.json` atomically. Never renames over running executables.
+   */
+  prepareGeneration(version: string): Promise<AppUpdateStageResult>;
+  /**
+   * Starts the outer launcher / handoff bootstrap (or non-Windows installed binary)
+   * for the staged generation. Returns once the launcher is spawned; caller calls
+   * `quitApp()` to end the current process cleanly.
+   */
+  launchStaged(input: AppUpdateLaunchInput): Promise<void>;
+  quitApp(): void;
+  scheduleQuitHandoff?(): Promise<void>;
+  markBootHealthy?(): Promise<boolean>;
+  readLastUpdateResult?(): Promise<AppUpdateOutcomeSnapshot | null>;
+  shouldBackOff?(version: string, cooldownMs: number): Promise<boolean>;
 }
 
 export interface AppUpdateState {
@@ -72,7 +105,7 @@ import { t } from "../i18n";
 
 export const DEFAULT_RELAUNCH_RECHECK_TIMEOUT_MS = 3_000;
 export const DEFAULT_RELAUNCH_WATCHDOG_MS = 15_000;
-export const DEFAULT_PREPARE_INSTALL_TIMEOUT_MS = 5_000;
+export const DEFAULT_UPDATE_RETRY_COOLDOWN_MS = 15 * 60 * 1000;
 export const CANARY_UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000;
 export const DEFAULT_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -370,24 +403,77 @@ function isAbort(err: unknown): boolean {
   return err instanceof Error && err.name === "AbortError";
 }
 
+const UPDATE_OUTCOME_VALUES = new Set<AppUpdateOutcomeSnapshot["outcome"]>([
+  "checking",
+  "downloaded",
+  "activated",
+  "rolled-back",
+  "failed",
+  "ok",
+]);
+
+export function parseAppUpdateOutcome(raw: string): AppUpdateOutcomeSnapshot | null {
+  if (!raw || !raw.trim()) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  if (typeof record.outcome !== "string" || !UPDATE_OUTCOME_VALUES.has(record.outcome as AppUpdateOutcomeSnapshot["outcome"])) {
+    return null;
+  }
+  if (typeof record.generation !== "string" || record.generation.length === 0) return null;
+  if (typeof record.phase !== "string" || record.phase.length === 0) return null;
+  if (typeof record.archivePath !== "string" || record.archivePath.length === 0) return null;
+  if (typeof record.recordedAtUnixMs !== "number" || !Number.isFinite(record.recordedAtUnixMs)) return null;
+  if (record.reason !== null && typeof record.reason !== "string") return null;
+  if (record.osErrorCode !== null && (typeof record.osErrorCode !== "number" || !Number.isFinite(record.osErrorCode))) {
+    return null;
+  }
+  return {
+    outcome: record.outcome as AppUpdateOutcomeSnapshot["outcome"],
+    generation: record.generation,
+    phase: record.phase,
+    reason: (record.reason as string | null) ?? null,
+    osErrorCode: (record.osErrorCode as number | null) ?? null,
+    archivePath: record.archivePath,
+    recordedAtUnixMs: record.recordedAtUnixMs,
+  };
+}
+
+export function appUpdateOutcomeStatusText(outcome: AppUpdateOutcomeSnapshot | null): string | null {
+  if (!outcome) return null;
+  if (outcome.outcome !== "rolled-back" && outcome.outcome !== "failed") return null;
+  const baseReason = (outcome.reason && outcome.reason.trim()) || outcome.phase;
+  const reason = outcome.osErrorCode !== null ? `${baseReason} (code ${outcome.osErrorCode})` : baseReason;
+  return outcome.outcome === "rolled-back"
+    ? t("appUpdate.rolledBackStatus", { reason })
+    : t("appUpdate.lastFailedStatus", { reason });
+}
+
 export function createAppUpdateController(
   api: AppUpdateApi,
   publish: (state: AppUpdateState) => void,
   options?: {
     relaunchRecheckTimeoutMs?: number;
     relaunchWatchdogMs?: number;
-    stageRetryMaxAttempts?: number;
-    stageRetryDelayMs?: number;
+    autoRetryCooldownMs?: number;
+    nowMs?: () => number;
   },
 ) {
   const relaunchRecheckTimeoutMs = options?.relaunchRecheckTimeoutMs ?? DEFAULT_RELAUNCH_RECHECK_TIMEOUT_MS;
   const relaunchWatchdogMs = options?.relaunchWatchdogMs ?? 0;
-  const stageRetryMaxAttempts = options?.stageRetryMaxAttempts ?? 3;
-  const stageRetryDelayMs = options?.stageRetryDelayMs ?? 300;
+  const autoRetryCooldownMs = options?.autoRetryCooldownMs ?? DEFAULT_UPDATE_RETRY_COOLDOWN_MS;
+  const nowMs = options?.nowMs ?? Date.now;
   let state = IDLE_APP_UPDATE;
   let busy = false;
   let download: AbortController | null = null;
   let relaunchWatchdog: ReturnType<typeof setTimeout> | null = null;
+  let staged: AppUpdateLaunchInput | null = null;
+  let lastFailure: { version: string; atMs: number } | null = null;
 
   const clearRelaunchWatchdog = () => {
     if (relaunchWatchdog !== null) {
@@ -402,8 +488,10 @@ export function createAppUpdateController(
     publish(state);
   };
 
-  const clear = () =>
+  const clear = () => {
+    staged = null;
     set({ phase: "idle", version: null, notes: null, notesZh: null, progress: null, error: null });
+  };
 
   async function downloadAndStage(found: AppUpdateFound): Promise<boolean> {
     set({
@@ -431,12 +519,15 @@ export function createAppUpdateController(
     } finally {
       download = null;
     }
-    await runInstallOnQuitWithRetry({
-      installOnQuit: () => api.installOnQuit(),
-      maxAttempts: stageRetryMaxAttempts,
-      retryDelayMs: stageRetryDelayMs,
-    });
+    const prepared = await api.prepareGeneration(found.version);
+    if (!prepared || !prepared.generation) {
+      throw new Error(`prepare-generation returned an empty generation for ${found.version}`);
+    }
+    staged = { generation: prepared.generation, version: found.version };
     set({ phase: "ready", progress: 1, error: null });
+    if (api.scheduleQuitHandoff) {
+      void api.scheduleQuitHandoff().catch(() => {});
+    }
     return true;
   }
 
@@ -462,9 +553,26 @@ export function createAppUpdateController(
     }
   }
 
-  async function check(): Promise<void> {
+  async function shouldSkipAutoRetry(version: string): Promise<boolean> {
+    if (autoRetryCooldownMs > 0 && lastFailure) {
+      if (lastFailure.version === version && nowMs() - lastFailure.atMs < autoRetryCooldownMs) {
+        return true;
+      }
+    }
+    if (api.shouldBackOff) {
+      try {
+        if (await api.shouldBackOff(version, autoRetryCooldownMs)) return true;
+      } catch {
+      }
+    }
+    return false;
+  }
+
+  async function check(options?: { manual?: boolean }): Promise<void> {
     if (busy) return;
     busy = true;
+    const manual = options?.manual === true;
+    if (manual) lastFailure = null;
     const waiting = state.phase === "ready" ? state.version : null;
     if (!waiting) set({ phase: "checking", error: null, progress: null });
     try {
@@ -474,8 +582,14 @@ export function createAppUpdateController(
         return;
       }
       if (waiting !== null && compareUpdateVersions(found.version, waiting) <= 0) return;
+      if (!manual && (await shouldSkipAutoRetry(found.version))) {
+        if (!waiting) clear();
+        return;
+      }
       await downloadAndStage(found);
+      lastFailure = null;
     } catch (err) {
+      lastFailure = { version: state.version ?? "", atMs: nowMs() };
       if (!waiting || state.phase !== "ready") set({ phase: "failed", error: errorText(err) });
     } finally {
       busy = false;
@@ -510,8 +624,8 @@ export function createAppUpdateController(
               return;
             }
             if (compareUpdateVersions(found.version, readyVersion) > 0) {
-              const staged = await downloadAndStage(found);
-              if (!staged) {
+              const stagedOk = await downloadAndStage(found);
+              if (!stagedOk) {
                 busy = false;
                 return;
               }
@@ -520,7 +634,12 @@ export function createAppUpdateController(
           }
         }
       }
-      await api.installAndRestart();
+      const launchTarget: AppUpdateLaunchInput =
+        staged && staged.generation
+          ? staged
+          : { generation: readyVersion ?? state.version ?? "", version: readyVersion ?? state.version ?? "" };
+      await api.launchStaged(launchTarget);
+      api.quitApp();
       if (Number.isFinite(relaunchWatchdogMs) && relaunchWatchdogMs > 0) {
         clearRelaunchWatchdog();
         relaunchWatchdog = setTimeout(() => {
@@ -534,6 +653,7 @@ export function createAppUpdateController(
         }, relaunchWatchdogMs);
       }
     } catch (err) {
+      lastFailure = { version: state.version ?? "", atMs: nowMs() };
       busy = false;
       set({ phase: "failed", error: errorText(err) });
     }
@@ -560,6 +680,42 @@ export interface UpdaterConfigLike {
 }
 
 export const DEFAULT_UPDATE_CHECK_TIMEOUT_MS = 8_000;
+export const DEFAULT_FALLBACK_UPDATE_CHECK_TIMEOUT_MS = 20_000;
+
+const TRANSIENT_UPDATE_CHECK_ERROR_RE =
+  /(?:update check timed out|\btimed\s*out\b|\btimeout\b|\bETIMEDOUT\b|\bECONNRESET\b|\bECONNREFUSED\b|\bENOTFOUND\b|\bEAI_AGAIN\b|\bEHOSTUNREACH\b|\bENETUNREACH\b|failed to fetch|network\s*error|socket hang up|dns error|error sending request)/i;
+
+export function isTransientUpdateCheckError(err: unknown): boolean {
+  return TRANSIENT_UPDATE_CHECK_ERROR_RE.test(errorText(err));
+}
+
+export function resolveUpdateCheckTimeoutMs(
+  sourceIndex: number,
+  totalSources: number,
+  explicitTimeoutMs?: number,
+): number {
+  if (explicitTimeoutMs !== undefined) return explicitTimeoutMs;
+  if (totalSources <= 1 || sourceIndex >= totalSources - 1) {
+    return DEFAULT_FALLBACK_UPDATE_CHECK_TIMEOUT_MS;
+  }
+  return DEFAULT_UPDATE_CHECK_TIMEOUT_MS;
+}
+
+export function shouldReportAppUpdateFailure(input: {
+  readonly phase: AppUpdatePhase;
+  readonly prevPhase: AppUpdatePhase;
+  readonly version: string | null;
+  readonly error: string | null;
+  readonly manual: boolean;
+}): boolean {
+  if (input.phase !== "failed" || input.prevPhase === "failed") return false;
+  const detail = input.error ?? "unknown update error";
+  if (/abort|cancelled by user/i.test(detail)) return false;
+  if (!input.manual && input.version === null && isTransientUpdateCheckError(detail)) {
+    return false;
+  }
+  return true;
+}
 
 const SIGNATURE_ERROR_RE =
   /\b(?:ed25519|signature|public\s*key|sha-?256|checksum|digest|tamper(?:ed)?|untrusted|invalid\s+manifest|verification\s+failed)\b/i;
@@ -597,74 +753,6 @@ export function resolveOrderedUpdaterSources(config?: UpdaterConfigLike | null):
 }
 
 
-const WINDOWS_FILE_LOCK_RE =
-  /(?:\bEBUSY\b|\bEACCES\b|\bEPERM\b|os error (?:5|32)\b|sharing violation|being used by another process|access is denied|file is locked)/i;
-
-export function isWindowsFileLockError(err: unknown): boolean {
-  return WINDOWS_FILE_LOCK_RE.test(errorText(err));
-}
-
-export async function runInstallAndRestartWithRetry(args: {
-  readonly prepareInstall?: () => Promise<void>;
-  readonly installAndRestart: () => Promise<void>;
-  readonly prepareTimeoutMs?: number;
-  readonly maxAttempts?: number;
-  readonly retryDelayMs?: number;
-}): Promise<void> {
-  const maxAttempts = Math.max(1, args.maxAttempts ?? 3);
-  const retryDelayMs = Math.max(0, args.retryDelayMs ?? 300);
-  const prepareTimeoutMs = args.prepareTimeoutMs ?? DEFAULT_PREPARE_INSTALL_TIMEOUT_MS;
-
-  const runPrepare = async () => {
-    if (!args.prepareInstall) return;
-    try {
-      await withTimeout(args.prepareInstall(), prepareTimeoutMs, "prepare-install");
-    } catch {
-    }
-  };
-
-  await withWindowsFileLockRetry(
-    async () => {
-      await runPrepare();
-      await args.installAndRestart();
-    },
-    maxAttempts,
-    retryDelayMs,
-  );
-}
-
-async function withWindowsFileLockRetry(
-  run: () => Promise<void>,
-  maxAttempts: number,
-  retryDelayMs: number,
-): Promise<void> {
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      await run();
-      return;
-    } catch (err) {
-      if (attempt >= maxAttempts || !isWindowsFileLockError(err)) {
-        throw err;
-      }
-      if (retryDelayMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, retryDelayMs * attempt));
-      }
-    }
-  }
-}
-
-export async function runInstallOnQuitWithRetry(args: {
-  readonly installOnQuit: () => Promise<void>;
-  readonly maxAttempts?: number;
-  readonly retryDelayMs?: number;
-}): Promise<void> {
-  await withWindowsFileLockRetry(
-    args.installOnQuit,
-    Math.max(1, args.maxAttempts ?? 3),
-    Math.max(0, args.retryDelayMs ?? 300),
-  );
-}
-
 export function isSignatureVerificationError(err: unknown): boolean {
   const msg = errorText(err);
   return SIGNATURE_ERROR_RE.test(msg);
@@ -694,14 +782,17 @@ export async function checkUpdateWithFallback(
     timeoutMs?: number;
   },
 ): Promise<{ update: AppUpdateFound | null; source: UpdaterSourceSpec }> {
-  const timeoutMs = options.timeoutMs ?? DEFAULT_UPDATE_CHECK_TIMEOUT_MS;
   const sources = options.sources;
   if (sources.length === 0) {
+    const timeoutMs = resolveUpdateCheckTimeoutMs(0, 0, options.timeoutMs);
     const update = await withTimeout(checkSource(), timeoutMs, "default");
     return { update, source: { id: "default", label: "default", url: "" } };
   }
   let lastError: unknown;
-  for (const source of sources) {
+  for (let i = 0; i < sources.length; i += 1) {
+    const source = sources[i];
+    if (!source) continue;
+    const timeoutMs = resolveUpdateCheckTimeoutMs(i, sources.length, options.timeoutMs);
     try {
       const call = source.channel ? checkSource({ channel: source.channel }) : checkSource();
       const update = await withTimeout(call, timeoutMs, source.label);

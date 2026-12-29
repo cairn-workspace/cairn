@@ -378,8 +378,15 @@ export function buildEconomyToolsList(input: BuildToolsListInput): McpToolDescri
     .filter((tool) => tool.alwaysLoad === true)
     .map((tool) => formatToolDescriptor(tool, false));
 
+  const serializedBytes = Buffer.byteLength(JSON.stringify(directTools), 'utf8');
+
   if (tier === 'native_lazy_list') {
-    if (deferredTools.length > 0 && input.permittedTools.length > maxLazyListTools) {
+    if (
+      deferredTools.length > 0 &&
+      (input.permittedTools.length > maxDirectTools ||
+        serializedBytes >= maxDirectSchemaBytes ||
+        input.permittedTools.length > maxLazyListTools)
+    ) {
       return [
         ...alwaysLoadTools,
         buildSearchToolsDescriptor(deferredTools),
@@ -394,8 +401,6 @@ export function buildEconomyToolsList(input: BuildToolsListInput): McpToolDescri
       queryResultForGeneric,
     ];
   }
-
-  const serializedBytes = Buffer.byteLength(JSON.stringify(directTools), 'utf8');
   if (
     deferredTools.length > 0 &&
     (alwaysLoadTools.length > 0 ||

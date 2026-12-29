@@ -138,6 +138,7 @@ export function createSubTranscriptScroller(opts: {
       earlierError: meta.earlierError,
       running: meta.running,
     });
+    if (res.grewWhilePinnedBottom) opts.getScrollRef()?.scrollToEnd({ animated: false });
     if (res.triggerAutoLoad) opts.onAutoLoad?.();
   };
   const onSpacerLayout = (approxContentHeight: number) => {
@@ -146,8 +147,21 @@ export function createSubTranscriptScroller(opts: {
       opts.getScrollRef()?.scrollTo({ y: compensated, animated: false });
       return;
     }
+    const prevMeasured = opts.ctrl.snapshot().measuredContentHeight;
     const { pendingReplyKey } = opts.ctrl.noteContentHeight(approxContentHeight);
-    if (pendingReplyKey) void anchorReplyTop(pendingReplyKey);
+    if (pendingReplyKey) {
+      void anchorReplyTop(pendingReplyKey);
+      return;
+    }
+    const snap = opts.ctrl.snapshot();
+    if (
+      snap.mode === "bottom" &&
+      snap.pinned &&
+      !snap.held &&
+      approxContentHeight > prevMeasured
+    ) {
+      opts.getScrollRef()?.scrollToEnd({ animated: false });
+    }
   };
   const jumpToLatest = () => {
     opts.ctrl.onJumpToLatest();

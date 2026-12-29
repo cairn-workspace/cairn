@@ -1,9 +1,14 @@
-import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CredentialStore } from '@botiverse/oar';
 import { OAR_MANAGED_HARNESSES, type OarManagedHarnessRuntime } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
+import {
+  cleanupNewEmptyAntigravityBrainDirs,
+  snapshotAntigravityBrainDirs,
+} from './acp/antigravity-brain-cleanup.js';
 import { readCodebuddyAccountUsage } from './codebuddy-usage.js';
 import {
   antigravityRuntime,
@@ -58,9 +63,115 @@ function withCredentialStorePatch(id: StaticHarnessRuntime, runtime: Runtime): R
   };
 }
 
-const antigravityPerAccountRuntime: Runtime = withCredentialStorePatch(
-  'antigravity',
-  antigravityRuntime,
+/**
+ * `agy` non-ACP queries (`models`, `/usage`) resolve token storage relative to `HOME`, not
+ * `GEMINI_HOME`. Only an explicit isolated `HOME` gets file-token enforcement; a host `HOME`
+ * query keeps its native keychain behavior so Terminal keychain logins stay readable.
+ */
+function antigravityIsolatedHome(
+  env: Readonly<Record<string, unknown>> | undefined,
+): string | undefined {
+  if (env === undefined) return undefined;
+  const key = process.platform === 'win32' ? 'USERPROFILE' : 'HOME';
+  const raw = env[key];
+  if (typeof raw !== 'string' || raw.trim() === '') return undefined;
+  const candidate = resolve(raw.trim());
+  const hostHome = resolve(homedir());
+  if (process.platform === 'win32') {
+    return candidate.toLowerCase() === hostHome.toLowerCase() ? undefined : candidate;
+  }
+  return candidate === hostHome ? undefined : candidate;
+}
+
+/**
+ * Checks only `<HOME>/.gemini/antigravity-cli/antigravity-oauth-token` with a non-empty
+ * `token.refresh_token` — the exact file `agy` reads under `force=1` (not `-unified`, and not
+ * `expiry`, since an expired access token still refreshes from `refresh_token`). Missing or
+ * invalid local tokens otherwise send `agy -p /usage` into a 60s interactive OAuth wait.
+ */
+function antigravityLocalRefreshTokenExists(home: string): boolean {
+  const tokenPath = join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token');
+  let raw: string;
+  try {
+    raw = readFileSync(tokenPath, 'utf8');
+  } catch {
+    return false;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed === null || typeof parsed !== 'object' || !('token' in parsed)) return false;
+    const token: unknown = parsed.token;
+    if (token === null || typeof token !== 'object' || !('refresh_token' in token)) return false;
+    const refreshToken: unknown = token.refresh_token;
+    return typeof refreshToken === 'string' && refreshToken.trim() !== '';
+  } catch {
+    return false;
+  }
+}
+
+function withAntigravityFileTokenQueries(runtime: Runtime): Runtime {
+  const baseAccountUsage = runtime.accountUsage;
+  const baseAuthStatus = runtime.authStatus;
+  const baseListModels = runtime.listModels;
+
+  const accountUsage: Runtime['accountUsage'] = baseAccountUsage
+    ? async (installation, options) => {
+        const home = antigravityIsolatedHome(options?.env);
+        if (home === undefined) return baseAccountUsage(installation, options);
+        const env = { ...options?.env, AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' };
+        if (!antigravityLocalRefreshTokenExists(home)) {
+          return { kind: 'reauth_required', reason: 'not_authenticated' };
+        }
+        return baseAccountUsage(installation, { ...options, env });
+      }
+    : undefined;
+
+  const wrappedAuthStatus: Runtime['authStatus'] = baseAuthStatus
+    ? async (installation, options) => {
+        const home = antigravityIsolatedHome(options?.env);
+        if (home === undefined) return baseAuthStatus(installation, options);
+        if (!antigravityLocalRefreshTokenExists(home)) {
+          return { kind: 'logged_out', source: 'local-token-file' };
+        }
+        const env = { ...options?.env, AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' };
+        return baseAuthStatus(installation, { ...options, env });
+      }
+    : undefined;
+  const authStatus =
+    baseAuthStatus !== undefined && wrappedAuthStatus !== undefined
+      ? Object.assign(wrappedAuthStatus, baseAuthStatus)
+      : undefined;
+
+  const listModels: Runtime['listModels'] = baseListModels
+    ? async (installation, options) => {
+        const home = antigravityIsolatedHome(options?.env);
+        const env =
+          home !== undefined
+            ? { ...options?.env, AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' }
+            : options?.env;
+        const brainEnv = env as Readonly<Record<string, string | undefined>> | undefined;
+        const brainBefore = snapshotAntigravityBrainDirs(brainEnv);
+        try {
+          return await baseListModels(
+            installation,
+            env !== undefined ? { ...options, env } : options,
+          );
+        } finally {
+          cleanupNewEmptyAntigravityBrainDirs(brainEnv, brainBefore);
+        }
+      }
+    : undefined;
+
+  return {
+    ...runtime,
+    ...(accountUsage !== undefined ? { accountUsage } : {}),
+    ...(authStatus !== undefined ? { authStatus } : {}),
+    ...(listModels !== undefined ? { listModels } : {}),
+  };
+}
+
+const antigravityPerAccountRuntime: Runtime = withAntigravityFileTokenQueries(
+  withCredentialStorePatch('antigravity', antigravityRuntime),
 );
 
 const codebuddyWithUsageRuntime: Runtime = {

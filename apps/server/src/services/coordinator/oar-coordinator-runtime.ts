@@ -45,6 +45,7 @@ import {
   UnsupportedOptionError,
   type UserQuestionAnswer,
   type WorkerPersistedState,
+  withAcpToolPermissionPolicy,
 } from '@cairn/oar-runtime';
 import {
   asRecord,
@@ -647,7 +648,7 @@ async function prepareCoordinatorNativeOpen(opts: CoordinatorNativeOpenOptions):
     opts.mcpServers,
   );
   const turnLockFile = opts.env?.[CAIRN_TURN_LOCK_ENV];
-  const baseOptions: SessionOptions = {
+  const base: SessionOptions = {
     ...sanitized,
     ...(opts.runtime === 'claude' ? { userConfiguration: { exclude: ['mcp'] } } : {}),
     ...(typeof turnLockFile === 'string' ||
@@ -661,6 +662,13 @@ async function prepareCoordinatorNativeOpen(opts: CoordinatorNativeOpenOptions):
         }
       : {}),
   };
+  const baseOptions: SessionOptions =
+    opts.runtime === 'acp'
+      ? withAcpToolPermissionPolicy(base, {
+          kind: 'mcp-server-allowlist',
+          allowedServerNames: (opts.mcpServers ?? []).map((server) => server.name),
+        })
+      : base;
   return { runtimeImpl, client, installation: installationSnapshot, baseOptions };
 }
 

@@ -4,12 +4,13 @@ import type { RawEvent } from '@cairn/oar-runtime';
 import {
   type AccountVendor,
   canonicalHarnessWireModel,
+  compactionThresholdsForRole,
   type MachineAccountEntry,
 } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { chiefTurnUsage, session } from '../../../db/schema.js';
 import { nowMs } from '../../../lib/ids.js';
-import { compactionWindow } from '../../conversations/compaction-window.js';
+import { abortShadowCompactionSlot } from '../../conversations/shadow-compaction.js';
 import { connectorToolDefsForTeam } from '../../integrations/connector-broker.js';
 import { activeServerPiProviders } from '../../machines/server-host-accounts.js';
 import { clearSessionMemoryPrefix } from '../../memory/memory-prefix-cache.js';
@@ -47,7 +48,6 @@ import {
   type LiveCoordinatorSession,
   openCoordinatorOarSession,
 } from '../oar-coordinator-runtime.js';
-import { abortShadowCompactionSlot, shadowCompactionThreshold } from '../shadow-compaction.js';
 import {
   bindThreadAccount,
   boundThreadAccount,
@@ -65,6 +65,7 @@ import {
   toolSnapshotPath,
   writeToolSnapshot,
 } from './prompts.js';
+import { runManagedTitleRefine } from './title-oneshot.js';
 import type {
   CoordinatorSessionInput,
   CoordinatorTurnInput,
@@ -106,6 +107,8 @@ export function mountMcpServers(
     | 'turnAbortSignal'
   > & { readonly projectId: string | null; readonly socketDirectory: string },
 ): Promise<CoordinatorMcpMount> {
+  const threadIdForTitle =
+    typeof input.threadId === 'string' && input.threadId !== '' ? input.threadId : null;
   return mountCoordinatorMcpServers({
     db: state.deps.db,
     store: state.deps.store,
@@ -129,6 +132,15 @@ export function mountMcpServers(
       ? { connectorBroker: state.deps.connectorBroker }
       : {}),
     ...(state.deps.onMcpToolCall !== undefined ? { onMcpToolCall: state.deps.onMcpToolCall } : {}),
+    ...(threadIdForTitle !== null
+      ? {
+          refineTaskTitle: async (requestText, options) => {
+            const managed = state.threads.get(threadIdForTitle);
+            if (managed === undefined || state.disposingAll) return null;
+            return runManagedTitleRefine(state, managed, requestText, options);
+          },
+        }
+      : {}),
     ...input,
   });
 }
@@ -948,12 +960,12 @@ export function recordCoordinatorUsage(
     managed.lastTurnCacheWrite = deltaCw;
     managed.lastTurnCacheWrite1h = deltaCw1h;
   }
-  const compactAt =
-    ctxWindow !== null && ctxWindow > 0 ? compactionWindow(ctxWindow, model).backgroundAt : null;
-  const shadowAt =
-    ctxWindow !== null && ctxWindow > 0 && compactAt !== null
-      ? shadowCompactionThreshold(ctxWindow, compactAt)
-      : compactAt;
+  const roleThresholds =
+    ctxWindow !== null && ctxWindow > 0
+      ? compactionThresholdsForRole('coordinator', ctxWindow, { modelId: model })
+      : null;
+  const compactAt = roleThresholds !== null ? roleThresholds.backgroundAt : null;
+  const shadowAt = roleThresholds !== null ? roleThresholds.shadowAt : null;
   if (ctxTokens !== undefined && compactAt !== null && ctxTokens >= compactAt) {
     managed.compactDue = true;
   } else if (ctxTokens !== undefined && shadowAt !== null && ctxTokens >= shadowAt) {

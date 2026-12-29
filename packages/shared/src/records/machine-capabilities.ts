@@ -432,6 +432,15 @@ export const machineAccountUsageSchema = z.object({
 });
 export type MachineAccountUsage = z.infer<typeof machineAccountUsageSchema>;
 
+export const machineAccountQuotaSyncSchema = z.object({
+  refreshing: z.boolean(),
+  lastAttemptAt: z.number().int().nonnegative().optional(),
+  nextRetryAt: z.number().int().nonnegative().optional(),
+  lastError: z.enum(['timeout', 'rate_limited', 'unsupported', 'auth', 'failed']).optional(),
+  partial: z.boolean().optional(),
+});
+export type MachineAccountQuotaSync = z.infer<typeof machineAccountQuotaSyncSchema>;
+
 export const QUOTA_GROUPS = ['gemini', '3p', 'free'] as const;
 export type QuotaGroup = (typeof QUOTA_GROUPS)[number];
 export const quotaGroupSchema = z.enum(QUOTA_GROUPS);
@@ -446,6 +455,7 @@ export const machineAccountEntrySchema = z.object({
   plan: z.string().min(1).max(64).optional(),
   weight: accountWeightSchema.optional(),
   usage: machineAccountUsageSchema.optional(),
+  quotaSync: machineAccountQuotaSyncSchema.optional(),
   models: z.array(oarRuntimeModelSchema).max(500).optional(),
   limitResets: machineAccountLimitResetsSchema.optional(),
   paused: z.boolean(),

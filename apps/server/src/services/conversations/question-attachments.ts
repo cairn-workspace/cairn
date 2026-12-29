@@ -2,16 +2,24 @@ import {
   ASK_USER_CARD_MAX_ATTACHMENTS,
   type AskUserAttachment,
   type AskUserQuestion,
+  type AskUserQuestionContent,
   extractInlineAttachmentRefs,
   isImageAttachmentExt,
   redactSecrets,
   sanitizeAskUserQuestions,
   stripUnsafeRecommendations,
 } from '@cairn/shared';
-import { and, desc, eq, inArray, or } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { attachment, designVersion } from '../../db/schema.js';
+import { attachment, chiefMessage, designVersion } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import { nowMs } from '../../lib/ids.js';
+import {
+  publishQuestion,
+  readQuestion,
+  type StoreDeps,
+  writeQuestion,
+} from '../coordinator/coordinator-question-store.js';
 import { listSessionDeliverables } from '../oar/worker-artifact-check.js';
 
 interface CandidateRow {
@@ -32,6 +40,7 @@ export interface ResolveQuestionAttachmentsInput {
   sessionId?: string | null;
   todoId?: string | null;
   includeSessionDeliverables?: boolean;
+  deliverablesSince?: number;
   stripUnsafe?: boolean;
 }
 
@@ -187,11 +196,14 @@ export function resolveQuestionAttachments(
   }
 
   const autoRows: CandidateRow[] = [];
-  if (input.includeSessionDeliverables === true && (input.sessionId || input.todoId)) {
+  const shouldIncludeDeliverables =
+    input.deliverablesSince !== undefined || input.includeSessionDeliverables === true;
+  if (shouldIncludeDeliverables && (input.sessionId || input.todoId)) {
     const deliverableIds = listSessionDeliverables(db, {
       teamId,
       sessionId: input.sessionId ?? null,
       todoId: input.todoId ?? null,
+      ...(input.deliverablesSince !== undefined ? { sinceMs: input.deliverablesSince } : {}),
     }).map((d) => d.id);
     if (deliverableIds.length > 0) {
       autoRows.push(
@@ -203,6 +215,9 @@ export function resolveQuestionAttachments(
               eq(attachment.teamId, teamId),
               eq(attachment.status, 'ready'),
               inArray(attachment.id, deliverableIds),
+              ...(input.deliverablesSince !== undefined
+                ? [gte(attachment.createdAt, input.deliverablesSince)]
+                : []),
             ),
           )
           .all(),
@@ -290,4 +305,39 @@ export function mergeQuestionAttachments(
     }
   }
   return merged;
+}
+
+export function bindWorkerQuestionAttachments(
+  deps: StoreDeps,
+  input: {
+    threadId: string;
+    requestId: string;
+    resolved: ResolvedQuestionAttachments;
+    createdAt: number;
+  },
+): AskUserQuestionContent | null {
+  const current = readQuestion(deps.db, input.threadId, input.requestId);
+  if (current === null) return null;
+  const { attachments: _prevAttachments, ...baseContent } = current;
+  const nextAttachments = input.resolved.attachments.slice(0, ASK_USER_CARD_MAX_ATTACHMENTS);
+  const nextContent: AskUserQuestionContent = {
+    ...baseContent,
+    questions: input.resolved.questions,
+    ...(nextAttachments.length > 0 ? { attachments: nextAttachments } : {}),
+  };
+  const row = deps.db
+    .select({ projectId: chiefMessage.projectId })
+    .from(chiefMessage)
+    .where(and(eq(chiefMessage.id, input.requestId), eq(chiefMessage.threadId, input.threadId)))
+    .get();
+  writeQuestion(
+    deps.db,
+    input.threadId,
+    input.requestId,
+    nextContent,
+    input.createdAt || nowMs(),
+    row?.projectId ?? null,
+  );
+  publishQuestion(deps, input.threadId, input.requestId);
+  return nextContent;
 }

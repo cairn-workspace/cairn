@@ -473,3 +473,72 @@ test("seeded randomized interleaving preserves scroll invariants with two isolat
     expect(ctrlB.snapshot().held).toBe(false);
   }
 });
+
+test("bottom follow mode never anchors reply top during streaming growth and preserves user upward scroll hold", () => {
+  const ctrl = createTranscriptScrollState("bottom");
+
+  expect(ctrl.onReplyKey("reply-1")).toEqual({ shouldAnchorReplyTop: false });
+  expect(ctrl.noteContentHeight(600)).toEqual({ pendingReplyKey: null });
+  expect(ctrl.snapshot().pinned).toBe(true);
+  expect(ctrl.snapshot().held).toBe(false);
+
+  const r1 = ctrl.onScroll({
+    offsetY: 200,
+    viewportHeight: 400,
+    contentHeight: 600,
+    farFromLatest: false,
+    hasEarlier: false,
+    earlierLoading: false,
+    earlierError: false,
+    running: true,
+  });
+  expect(r1.grewWhilePinnedBottom).toBe(false);
+
+  expect(ctrl.onReplyKey("reply-2")).toEqual({ shouldAnchorReplyTop: false });
+  expect(ctrl.noteContentHeight(1100)).toEqual({ pendingReplyKey: null });
+
+  const r2 = ctrl.onScroll({
+    offsetY: 200,
+    viewportHeight: 400,
+    contentHeight: 1100,
+    farFromLatest: true,
+    hasEarlier: false,
+    earlierLoading: false,
+    earlierError: false,
+    running: true,
+  });
+  expect(r2.grewWhilePinnedBottom).toBe(true);
+  expect(ctrl.snapshot().pinned).toBe(true);
+  expect(ctrl.snapshot().held).toBe(false);
+
+  const rUp = ctrl.onScroll({
+    offsetY: 120,
+    viewportHeight: 400,
+    contentHeight: 1100,
+    farFromLatest: true,
+    hasEarlier: false,
+    earlierLoading: false,
+    earlierError: false,
+    running: true,
+  });
+  expect(rUp.grewWhilePinnedBottom).toBe(false);
+  expect(ctrl.snapshot().pinned).toBe(false);
+  expect(ctrl.snapshot().held).toBe(false);
+
+  const rAfterUnpin = ctrl.onScroll({
+    offsetY: 120,
+    viewportHeight: 400,
+    contentHeight: 1600,
+    farFromLatest: true,
+    hasEarlier: false,
+    earlierLoading: false,
+    earlierError: false,
+    running: true,
+  });
+  expect(rAfterUnpin.grewWhilePinnedBottom).toBe(false);
+  expect(ctrl.snapshot().pinned).toBe(false);
+
+  ctrl.onJumpToLatest();
+  expect(ctrl.snapshot().pinned).toBe(true);
+  expect(ctrl.snapshot().held).toBe(false);
+});

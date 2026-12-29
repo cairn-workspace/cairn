@@ -273,7 +273,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const draft = composer.text;
   const suggestions = createComposerSuggestions(composer.editor, {
     running: () => isRunningNow(),
-    quiet: () => question() !== null,
+    quiet: () => activeQuestion() !== null,
     pickModel: () => modelPickerOpen.set(true),
   });
   const composerWidth = signal(720);
@@ -318,15 +318,15 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       return talk.phase() === "listening" && voice.active() ? t("convPane.placeholderListening") : "";
     }
     if (voice.active()) return t("convPane.placeholderListening");
-    if (question()) {
-      return question()!.card.questions[question()!.step()]!.options.length > 0
+    if (activeQuestion()) {
+      return activeQuestion()!.card.questions[activeQuestion()!.step()]!.options.length > 0
         ? t("convPane.placeholderQuestionOptions")
         : t("convPane.placeholderQuestion");
     }
     return narrow() ? t("convPane.placeholderCompact") : t("convPane.placeholderDefault");
   };
 
-  const canTalk = () => !question() && !isRunningNow() && !canSend() && voice.available();
+  const canTalk = () => !activeQuestion() && !isRunningNow() && !canSend() && voice.available();
   const leaveVoice = () =>
     talk.active() ? { id: "talk-end", label: t("voiceControls.talkEnd"), onPress: talk.end } : null;
 
@@ -339,7 +339,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       controlsWidth: composerBottomControlsWidth({
         hasContextRing: Boolean(conversationContext()),
         hasVoiceButton: voice.available(),
-        question: question(),
+        question: activeQuestion(),
         modelLabel: selectedModelLabel() || t("modelPicker.emptyDefault"),
         hasModelChoice: Boolean(selectedModelChoice()),
         thinkingLevel: selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null,
@@ -407,31 +407,43 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     });
   };
 
-  const workerRunning = () =>
-    activeView().kind === "worker" &&
-    Boolean(currentTodo()?.oarSessionId) &&
-    phaseTone(currentTodo()?.phase) === "running";
-  const unechoedInputs = () =>
-    pendingInputs().filter((p) => p.sessionId === currentTodo()?.oarSessionId);
-  const offlineWorkerMessages = () => outboxForWorker(hostConfig(), currentTodo()?.id ?? null);
-  const offlineConversationMessages = () => {
+  const setsEqual = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
+    a.size === b.size && [...a].every((id) => b.has(id));
+  const workerRunning = computed(
+    () =>
+      activeView().kind === "worker" &&
+      Boolean(currentTodo()?.oarSessionId) &&
+      phaseTone(currentTodo()?.phase) === "running",
+  );
+  const unechoedInputs = computed(() =>
+    pendingInputs().filter((p) => p.sessionId === currentTodo()?.oarSessionId),
+  );
+  const offlineWorkerMessages = computed(() => outboxForWorker(hostConfig(), currentTodo()?.id ?? null));
+  const offlineConversationMessages = computed(() => {
     const view = activeView();
     if (view.kind === "worker") return [];
     const teamId = bootstrapData()?.teamId ?? null;
     const projectId = view.kind === "project" ? view.projectId : null;
     return outboxForConversation(hostConfig(), currentConversationId() ?? null, projectId, teamId);
-  };
-  const queuedOarInputs = () => {
+  });
+  const queuedOarInputs = computed(() => {
     const sid = currentTodo()?.oarSessionId;
     const session = currentOarSession();
     return sid && session?.id === sid ? (session.queuedInputs ?? []) : [];
-  };
-  const queuedChiefIds = () => {
-    const convId = currentConversationId();
-    if (!convId) return new Set<string>();
-    const thread = bootstrapData()?.chiefThreads.find((t) => t.id === convId);
-    return new Set((thread?.pending ?? []).filter((p) => p.state === "queued" || p.state === "held").map((p) => p.messageId));
-  };
+  });
+  const queuedChiefIds = computed(
+    () => {
+      const convId = currentConversationId();
+      if (!convId) return new Set<string>();
+      const thread = bootstrapData()?.chiefThreads.find((t) => t.id === convId);
+      return new Set((thread?.pending ?? []).filter((p) => p.state === "queued" || p.state === "held").map((p) => p.messageId));
+    },
+    { equals: setsEqual },
+  );
+  const groupedHelperOar = computed(() => {
+    const view = helperView();
+    return view ? groupOarRecords(view.records, view.session.status === "active") : [];
+  });
   const isRunningNow = () =>
     workerRunning() || Boolean(activeRun() && (activeRun() as { phase?: string }).phase !== "holding_updates") || liveStreamText().length > 0 || liveStreamThinking();
 
@@ -549,7 +561,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       if (untracked(farFromLatest)) queueMicrotask(() => farFromLatest.set(false));
     }
     if (nextMode === "top-of-reply") {
-      const items = view ? groupOarRecords(view.records, view.session.status === "active") : groupedOar();
+      const items = view ? groupedHelperOar() : groupedOar();
       const latestKey = latestTurnReplyKey(items, !view && unechoedInputs().length > 0);
       const { shouldAnchorReplyTop } = scrollCtrl.onReplyKey(latestKey);
       if (shouldAnchorReplyTop && latestKey) {
@@ -599,8 +611,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     return currentTodo()?.title ?? "Worker";
   };
 
-  const setsEqual = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
-    a.size === b.size && [...a].every((id) => b.has(id));
   const placedWorkEqual = (
     a: ReturnType<typeof placeCoordinatorWork>["before"] extends Map<string, infer V> ? V : never,
     b: ReturnType<typeof placeCoordinatorWork>["before"] extends Map<string, infer V> ? V : never,
@@ -707,13 +717,20 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     return undefined;
   };
   const groupedOar = computed(() => groupOarRecords(oarRecords(), workerRunning()));
-  const checkoutBranch = () => taskCheckoutBranch(oarRecords());
-  const taskOrigin = () => (activeView().kind === "worker" ? taskOriginConversation(currentTodo(), bootstrapData(), traceLocale()) : null);
+  const checkoutBranch = computed(() => taskCheckoutBranch(oarRecords()));
+  const taskOrigin = computed(() =>
+    activeView().kind === "worker" ? taskOriginConversation(currentTodo(), bootstrapData(), traceLocale()) : null,
+  );
 
   const findBlocks = (): FindBlock[] => {
     if (isOarView()) {
       return groupedOar().flatMap((item) => {
-        if (item.kind === "user") return [userFindBlock(item.key, item.text)];
+        if (item.kind === "user") {
+          return [
+            userFindBlock(item.key, item.text),
+            ...(item.briefing ? [userFindBlock(`${item.key}:briefing`, item.briefing)] : []),
+          ];
+        }
         return item.kind === "assistant" ? replyFindBlocks(item.key, item.text) : [];
       });
     }
@@ -739,7 +756,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   readLines = () =>
     isOarView()
       ? groupedOar().flatMap((item): ThreadLine[] => {
-          if (item.kind === "user") return [{ from: "owner", text: mentionsAsText(item.text) }];
+          if (item.kind === "user") {
+            const body = mentionsAsText(item.text);
+            return [{ from: "owner", text: item.briefing ? `${body}\n\n${item.briefing}`.trim() : body }];
+          }
           return item.kind === "assistant" ? [{ from: "agent", text: readableReply(item.text) }] : [];
         })
       : visibleMessages().flatMap((m): ThreadLine[] => {
@@ -762,8 +782,11 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
 
   const taskReplies = computed(() => (isOarView() ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : [])) : []));
   effect(() => {
-    const said = (readLines?.() ?? []).flatMap((line) => (line.from === "agent" ? [line.text] : []));
-    const next = drawnPagesOf(isOarView() ? taskReplies() : said);
+    const next = drawnPagesOf(
+      isOarView()
+        ? taskReplies()
+        : (readLines?.() ?? []).flatMap((line) => (line.from === "agent" ? [line.text] : [])),
+    );
     const prev = untracked(drawnPages);
     if (prev.size === next.size && [...next].every((id) => prev.has(id))) return;
     queueMicrotask(() => drawnPages.set(next));
@@ -781,12 +804,18 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     draft().trim().length > 0 ||
     pendingAttachments().some((a) => !a.uploading && !a.error && Boolean(a.token));
 
-  const pendingCard = computed(() => (isOarView() ? null : firstPendingQuestion(messages(), settledQuestions())), {
-    equals: (a, b) => a?.requestId === b?.requestId,
-  });
+  const rawPendingCard = computed(() => (isOarView() ? null : firstPendingQuestion(messages(), settledQuestions())));
+  const pendingCardId = computed(() => rawPendingCard()?.requestId ?? null);
   const asked = computed(() => {
-    const card = pendingCard();
-    return card ? { session: createQuestionSession(card), quick: quickAnswersOf(card) !== null } : null;
+    const id = pendingCardId();
+    if (!id) return null;
+    const initial = untracked(rawPendingCard);
+    if (!initial) return null;
+    const readCard = () => {
+      const current = rawPendingCard();
+      return current && current.requestId === id ? current : initial;
+    };
+    return { session: createQuestionSession(readCard), quick: quickAnswersOf(initial) !== null };
   });
   const secretWanted = computed(() => (isOarView() ? null : waitingSecret(messages())), {
     equals: (a, b) => a?.requestId === b?.requestId,
@@ -850,6 +879,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   });
   const thinkingAloud = () => liveStreamThinking() && !asked();
   const question = () => (asked()?.quick ? null : (asked()?.session ?? null));
+  const activeQuestion = () => {
+    const session = question();
+    return session && !session.collapsed() ? session : null;
+  };
   const cardShown = signal<QuestionSession | null>(null);
   const starting = () =>
     !messagesLoading() && (!messagesError() || messagesKept()) && visibleMessages().length === 0 && (connectionState() === "connected" || bootstrapData() !== null) && activeView().kind !== "worker";
@@ -886,7 +919,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
 
   const sendDraft = async (mode?: MessageArrival) => {
     const waiting = asked();
-    if (waiting && (!waiting.quick || canSend())) {
+    if (waiting && !waiting.session.collapsed() && (!waiting.quick || canSend())) {
       answerWithDraft(waiting.session);
       return;
     }
@@ -924,7 +957,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         onboardingOpen() ||
         helperView(),
     );
-  const overlayOpen = () => Boolean(blockingOverlayOpen() || question() !== null);
+  const overlayOpen = () => Boolean(blockingOverlayOpen() || activeQuestion() !== null);
 
   const handleQuoteSnippet = (snippet: { msgId: string; text: string }) => {
     quotedSnippet.set(snippet);
@@ -943,7 +976,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       appendText: appendToComposer,
       pasteFiles: (paste) => uploadPastedFiles(paste),
       activeQuestion: () => {
-        const session = question();
+        const session = activeQuestion();
         if (!session) return null;
         const prompt = session.card.questions[session.step()]!;
         const typed = draft();
@@ -1185,7 +1218,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
               {(session) => (
                 <Reveal open={question() !== null} onClosed={() => cardShown.set(null)}>
                   <View class="pb-2">
-                    <QuestionPanel session={session()} typing={draft().trim().length > 0} composerFocused={composer.editor.isFocused} live={question() !== null} onAnswer={() => answerWithDraft(session())} onReturnToOptions={() => composer.editor.blur()} />
+                    <QuestionPanel session={session()} typing={draft().trim().length > 0} composerFocused={composer.editor.isFocused} live={activeQuestion() !== null} onAnswer={() => answerWithDraft(session())} onReturnToOptions={() => composer.editor.blur()} />
                   </View>
                 </Reveal>
               )}
@@ -1207,17 +1240,17 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                     running={isRunningNow()}
                     attachmentsCount={pendingAttachments().length}
                     hasQuote={Boolean(quotedSnippet())}
-                    hasQuestion={question() !== null}
+                    hasQuestion={activeQuestion() !== null}
                     commandActive={suggestions.activeKey() === "command"}
-                    hideSend={question() !== null}
+                    hideSend={activeQuestion() !== null}
                     stopLabel={t("convPane.stopRun")}
                     onSend={() => void sendDraft()}
                     onStop={() => void stopActiveRun()}
                     header={<><ComposerQuoteChip /><If when={pendingAttachments().length > 0}><PendingAttachments files={pendingAttachments()} /></If></>}
-                    leading={<ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
-                    collapsedControls={<If when={!question()}><ModelPickerPopover iconOnly notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /></If>}
-                    expandedControls={<If when={!question()}><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If></If>}
-                    trailing={<If when={question()}>{(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}</If>}
+                    leading={<ComposerPlusMenu quiet={activeQuestion() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
+                    collapsedControls={<If when={!activeQuestion()}><ModelPickerPopover iconOnly notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /></If>}
+                    expandedControls={<If when={!activeQuestion()}><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If></If>}
+                    trailing={<If when={activeQuestion()}>{(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}</If>}
                   />
                 ) : (
                   <SharedComposerShell
@@ -1238,14 +1271,14 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                     busy={sendingMessage()}
                     running={isRunningNow()}
                     singleRow={composerSingleRow()}
-                    hideSend={question() !== null}
+                    hideSend={activeQuestion() !== null}
                     stopLabel={t("convPane.stopRun")}
                     onSend={() => void sendDraft()}
                     onStop={() => void stopActiveRun()}
                     header={<><ComposerQuoteChip /><If when={pendingAttachments().length > 0}><PendingAttachments files={pendingAttachments()} /></If></>}
-                    leading={<ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
-                    controls={<If when={!question()}><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If></If>}
-                    trailing={<If when={question()}>{(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}</If>}
+                    leading={<ComposerPlusMenu quiet={activeQuestion() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
+                    controls={<If when={!activeQuestion()}><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If></If>}
+                    trailing={<If when={activeQuestion()}>{(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}</If>}
                   />
                 )
               }

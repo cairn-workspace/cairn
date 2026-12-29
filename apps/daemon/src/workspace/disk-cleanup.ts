@@ -7,7 +7,7 @@ import type { StatePaths } from '../state.js';
 import type { WorkspaceManager } from '../workspace.js';
 import { projectDepsTemplateDir } from '../workspace-deps-template.js';
 import { CONV_DIR_PATTERN, isScratchDir, isWorktreeDir } from './paths.js';
-import { measureDirectoryBytesLowPriority } from './worktree-catalog.js';
+import { measureDirectoryBytesLowPriority, type WorktreeSizeCache } from './worktree-catalog.js';
 
 const BYTES_PER_MB = 1024 * 1024;
 
@@ -142,12 +142,25 @@ function listLogTargets(paths: StatePaths): {
   return { truncateFiles, removeFiles };
 }
 
-async function measureDirsBytes(dirs: readonly string[], signal?: AbortSignal): Promise<number> {
+async function measureDirsBytes(
+  dirs: readonly string[],
+  opts: {
+    readonly signal?: AbortSignal;
+    readonly sizeCache?: WorktreeSizeCache;
+    readonly now?: number;
+  } = {},
+): Promise<number> {
   let total = 0;
   for (const dir of dirs) {
-    if (signal?.aborted) break;
+    if (opts.signal?.aborted) break;
     if (!existsSync(dir)) continue;
-    const measured = await measureDirectoryBytesLowPriority(dir, signal);
+    const measured =
+      opts.sizeCache !== undefined
+        ? await opts.sizeCache.getOrMeasure(dir, {
+            ...(opts.now !== undefined ? { now: opts.now } : {}),
+            ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+          })
+        : await measureDirectoryBytesLowPriority(dir, opts.signal);
     if (measured !== null) total += measured;
   }
   return total;
@@ -174,6 +187,8 @@ export async function measureDiskCleanupGroups(input: {
   readonly paths: StatePaths;
   readonly reclaimableConversationIds: readonly string[];
   readonly activeSessionIds: ReadonlySet<string>;
+  readonly sizeCache?: WorktreeSizeCache;
+  readonly now?: number;
   readonly signal?: AbortSignal;
 }): Promise<MachineCleanupGroup[]> {
   const cleanWorktreeIds = await findCleanEndedWorktreeIds({
@@ -183,13 +198,17 @@ export async function measureDiskCleanupGroups(input: {
     ...(input.signal !== undefined ? { signal: input.signal } : {}),
   });
   const worktreeDirs = cleanWorktreeIds.map((id) => join(input.paths.workspacesDir, id));
-  const worktreeBytes = await measureDirsBytes(worktreeDirs, input.signal);
+  const measureOpts = {
+    ...(input.signal !== undefined ? { signal: input.signal } : {}),
+    ...(input.sizeCache !== undefined ? { sizeCache: input.sizeCache } : {}),
+    ...(input.now !== undefined ? { now: input.now } : {}),
+  };
+  const worktreeBytes = await measureDirsBytes(worktreeDirs, measureOpts);
 
   const caches = listCacheTargets(input.paths);
-  const cacheBytes = await measureDirsBytes(
-    [...caches.removeDirs, ...caches.emptyDirs],
-    input.signal,
-  );
+  const cacheDirs = [...caches.removeDirs, ...caches.emptyDirs];
+  const cacheBytes = await measureDirsBytes(cacheDirs, measureOpts);
+  input.sizeCache?.prune(new Set([...worktreeDirs, ...cacheDirs]));
 
   const logs = listLogTargets(input.paths);
   const logBytes = measureFilesBytes([...logs.truncateFiles, ...logs.removeFiles]);
@@ -229,9 +248,17 @@ export async function runDiskCleanup(input: {
     : { truncateFiles: [] as string[], removeFiles: [] as string[] };
 
   const beforeBytes =
-    (wanted.has('worktrees') ? await measureDirsBytes(worktreeDirs, input.signal) : 0) +
+    (wanted.has('worktrees')
+      ? await measureDirsBytes(
+          worktreeDirs,
+          input.signal !== undefined ? { signal: input.signal } : {},
+        )
+      : 0) +
     (wanted.has('caches')
-      ? await measureDirsBytes([...caches.removeDirs, ...caches.emptyDirs], input.signal)
+      ? await measureDirsBytes(
+          [...caches.removeDirs, ...caches.emptyDirs],
+          input.signal !== undefined ? { signal: input.signal } : {},
+        )
       : 0) +
     (wanted.has('logs') ? measureFilesBytes([...logs.truncateFiles, ...logs.removeFiles]) : 0);
 
@@ -284,9 +311,17 @@ export async function runDiskCleanup(input: {
   }
 
   const afterBytes =
-    (wanted.has('worktrees') ? await measureDirsBytes(worktreeDirs, input.signal) : 0) +
+    (wanted.has('worktrees')
+      ? await measureDirsBytes(
+          worktreeDirs,
+          input.signal !== undefined ? { signal: input.signal } : {},
+        )
+      : 0) +
     (wanted.has('caches')
-      ? await measureDirsBytes([...caches.removeDirs, ...caches.emptyDirs], input.signal)
+      ? await measureDirsBytes(
+          [...caches.removeDirs, ...caches.emptyDirs],
+          input.signal !== undefined ? { signal: input.signal } : {},
+        )
       : 0) +
     (wanted.has('logs') ? measureFilesBytes([...logs.truncateFiles, ...logs.removeFiles]) : 0);
 

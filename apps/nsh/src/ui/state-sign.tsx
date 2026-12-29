@@ -124,6 +124,9 @@ export function StateSign(props: { state: SignState; tone: BrandToneKey }) {
 }
 
 export function signOf(todo: CairnTodo): { state: SignState; tone: BrandToneKey } {
+  if (todo.archivedAt != null || todo.section === "archived" || todo.section === "closed") {
+    return { state: "minus-circle", tone: "muted" };
+  }
   const tone = taskTone(todo);
   if (todo.waitingOn || todo.quotaWait || mergeState(todo) === "queued") return { state: "still", tone: "muted" };
   if (tone === "running" || mergeState(todo) === "shipping") return { state: "turning", tone: "muted" };

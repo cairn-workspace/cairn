@@ -25,9 +25,9 @@ import {
   buildAgentSettingsControlPlaneTools,
   FORBIDDEN_COORDINATOR_TOOL_NAMES,
 } from './agent-settings-control-plane.js';
+import { buildCoordinatorCommunicationTools } from './communication-tools.js';
 import { coordinatorAttachmentTool } from './coordinator-attachment-tool.js';
 import { TASK_LIST_MAX_LIMIT, TASK_LIST_SECTIONS } from './coordinator-task-list.js';
-import { notifyOwnerTool } from './notify-owner.js';
 import { coordinatorCardTools } from './oar-coordinator-card-tools.js';
 import {
   createCoordinatorDispatchRuntime,
@@ -141,14 +141,14 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.dispatchTask,
       description:
-        'Delegate a repository, coding, prototyping, or verification deliverable asynchronously to a fresh isolated Worker on an online Runner. Bare dispatch (without todoId or sourceTodoId) is only for genuinely independent new deliverables: before dispatching follow-up or related work, call list_tasks (pass includeArchived: true to find archived or older resolved tasks) and reuse it — steer_task on an unarchived task that has a Worker session (running or finished, resumes the same session), dispatch_task with todoId on a never-started task, or dispatch_task with sourceTodoId for a lineage handoff (allowed from archived sources). For parallel independent deliverables give each a distinct title. In a multi-project team when this thread has no project scope and the owner did not name a specific project/repo, ask which project to target via ask_user instead of guessing. Returns immediately once dispatched; end your turn so Cairn can wake you when the Worker completes. An app the owner named with @, `[name](app:<slug>)`, reaches the Worker with the message; for a question that only needs reading, use its `connector_<slug>__*` tools yourself.',
+        'Delegate a repository, coding, prototyping, or verification deliverable asynchronously to a fresh isolated Worker on an online Runner; returns at once, so end your turn for Cairn to wake you on completion. Route each task (find prior ones via list_tasks, includeArchived: true for archived): unarchived with a Worker session (running or finished) -> steer_task; never started -> dispatch_task with todoId; archived -> dispatch_task with sourceTodoId (inherits its requirement and decisions into a linked new task); bare dispatch_task is only for genuinely independent new deliverables (distinct title per parallel task). If a multi-project thread and the owner name no project, ask via ask_user rather than guessing. An @-named app (`[name](app:<slug>)`) reaches the Worker; for read-only questions use its connector_<slug>__* tools yourself.',
       inputSchema: {
         type: 'object',
         properties: {
           title: {
             type: 'string',
             description:
-              'Short specific task title naming the concrete issue or work (never a generic verb like "排查并修复").',
+              'Concise specific task title (<=20 Chinese chars or <=6 English words, in the owner’s language) naming the concrete work—never a generic verb like "排查并修复" and never the owner’s raw message truncated. Omit only when continuing via todoId, sourceTodoId, or supersedesTodoId.',
           },
           briefing: {
             type: 'string',
@@ -159,6 +159,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             type: 'string',
             description:
               'Task goal (ONLY used outside a substantive user chat turn, e.g. automation wake). During a user chat turn, ALWAYS omit prompt — the server forwards the owner’s verbatim message and attachments directly with a quote marker. When continuing, retrying, or splitting an existing task, pass sourceTodoId, supersedesTodoId, or todoId instead of rewriting the original requirement.',
+          },
+          scopeQuote: {
+            type: 'string',
+            description:
+              'Optional exact substring copied verbatim from the current owner message to scope THIS dispatch to that part only, when one owner message asks for multiple independent deliverables. Server rejects non-verbatim text; not valid on wake/automation turns.',
           },
           projectId: {
             type: 'string',
@@ -189,12 +194,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           todoId: {
             type: 'string',
             description:
-              'Optional existing unarchived todo ID to start or update in place (including a never-started up_next task; pass todoId when starting a recorded task so its todo row is reused). Reuses that todo instead of creating a duplicate, and automatically inherits its original requirement, prior briefing, owner decisions, attachments, projectId, and pinned machineId/model unless explicitly overridden. Mutually exclusive with sourceTodoId.',
+              'Existing unarchived todo ID to start or update in place; reuses that todo row and inherits its requirement, briefing, decisions, attachments, projectId and machine/model unless overridden. Mutually exclusive with sourceTodoId.',
           },
           sourceTodoId: {
             type: 'string',
             description:
-              'Optional prior todo ID that this new task hands off from, continues, or splits (works for finished or archived source tasks — use when continuing an archived task or a linked follow-up deliverable that needs lineage inheritance). The server creates a linked new todo and automatically inherits that task’s full original requirement, prior briefing, owner decisions, attachments, and project — never re-type them in briefing. Mutually exclusive with todoId.',
+              'Prior todo ID (finished or archived) that this new linked task hands off from or continues; the new todo inherits its requirement, briefing, decisions, attachments and project. Mutually exclusive with todoId.',
           },
           supersedesTodoId: {
             type: 'string',
@@ -218,7 +223,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.steerTask,
       description:
-        'Steer an in-flight OAR Worker (mid-run adjustments or added constraints), request pre-landing verification rework on a just-finished task, or continue a task the owner explicitly named (preferred over creating a new todo via dispatch_task whenever the owner adds requirements, corrects direction, or follows up on an existing unarchived task that has a Worker session: running, done, failed, stopped, needs_input, or waiting_merge tasks resume in the same session via followup_resume). Never steer unrelated work into an in-flight task. Do not steer tasks that never started (use dispatch_task with todoId) or archived tasks (find via list_tasks with includeArchived: true, then dispatch_task with sourceTodoId); use bare dispatch_task only for genuinely independent new deliverables.',
+        'Steer an in-flight OAR Worker (mid-run adjustments or added constraints, pre-landing verification rework on a just-finished task, or continue a task the owner explicitly named): unarchived tasks with a session (running, done, failed, stopped, needs_input, or waiting_merge) resume in place via followup_resume. Never steer unrelated work into an in-flight task, never-started tasks, or archived tasks.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -296,7 +301,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.listTasks,
       description:
-        'Read-only list of this team\'s tasks with their todoId, sessionId, link ([title](todo:<id>) for citing the task in replies), status group, computer (online or offline), archived flag and last activity, newest first. Use it to find the task the owner refers to ("that login task"), to review what is failing or waiting, and before dispatching work that may already exist. It also lists the team\'s computers and which are online now, so call it before a machine_* tool or when the owner asks what is running. Without filters it returns non-archived open tasks plus non-archived tasks resolved in the last 24 hours (items have archived: false). Pass includeArchived: true to include archived tasks (returned with archived: true) and lift the 24h resolved cutoff, or pass a non-empty query to search older non-archived resolved tasks. It returns no logs: call inspect_task with the todoId or sessionId for details.',
+        'Read-only list of team tasks (todoId, sessionId, link [title](todo:<id>) for citations, status group, machine online state, archived flag, last activity, newest first) plus online computers; call before machine_* tools, when the owner refers to a task, or before dispatching. By default returns non-archived open tasks plus non-archived tasks resolved in the last 24 hours; includeArchived: true includes archived tasks (archived: true) and lifts that cutoff; non-empty query searches non-archived resolved tasks of any age. Logs: inspect_task.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -308,8 +313,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           },
           query: {
             type: 'string',
-            description:
-              'Words from the task title or request, in any language. A non-empty query searches matching non-archived resolved tasks of any age, not only the last 24 hours.',
+            description: 'Words from the task title or request, in any language.',
           },
           sinceHours: {
             type: 'number',
@@ -327,7 +331,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           includeArchived: {
             type: 'boolean',
             description:
-              'Default false. Set true to include archived tasks (each with archived: true) and include resolved tasks older than 24h — use this to find an archived task before handing off with dispatch_task({ sourceTodoId }).',
+              'Default false. Set true to include archived tasks (each with archived: true).',
           },
         },
         additionalProperties: false,
@@ -583,9 +587,19 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     cairnDocsSearchTool(),
     findThreadTool(deps),
     readThreadTool(deps),
-    notifyOwnerTool(deps),
+    ...buildCoordinatorCommunicationTools(deps),
     ...buildAgentSettingsControlPlaneTools(deps),
-  ].map((tool) => ({ ...tool, alwaysLoad: true }));
+  ].map((tool) => {
+    const cleanDesc = tool.description?.replace(
+      'Quiet automation results end with exactly <noop/>.',
+      'For quiet automation checks with nothing worth telling the owner, close with no_action_needed.',
+    );
+    return {
+      ...tool,
+      ...(cleanDesc !== undefined ? { description: cleanDesc } : {}),
+      alwaysLoad: true,
+    };
+  });
   return [...builtInTools, ...connectorTools]
     .filter((tool) => !FORBIDDEN_COORDINATOR_TOOL_NAMES.has(tool.name))
     .map((tool) =>

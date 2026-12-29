@@ -304,6 +304,7 @@ export async function sendAcpSessionOpenWithDoubaoFallback(args: {
   readonly params: Readonly<Record<string, unknown>>;
   readonly acpMcpServers: readonly unknown[];
   readonly formatFailure: (error: unknown) => string;
+  readonly forbidMcpFallback?: boolean;
 }): Promise<{ readonly response: unknown; readonly mcpFallback?: DoubaoMcpFallbackInfo }> {
   try {
     const response = await args.proc.sendRequest(args.method, {
@@ -322,6 +323,12 @@ export async function sendAcpSessionOpenWithDoubaoFallback(args: {
       command: args.command,
       env: acpChildEnv(mergeAgentEnv(args.agentEnv, args.sessionEnv)),
     });
+    if (args.forbidMcpFallback === true) {
+      throw new AcpOpenError(
+        `${args.formatFailure(error)} [Coordinator MCP policy forbids opening a session without mounted MCP servers; ${diag.summary}]`,
+        args.proc.stderrTailForDiagnostics(),
+      );
+    }
     if (args.acpMcpServers.length === 0) {
       throw new AcpOpenError(
         `${args.formatFailure(error)} [${diag.summary}]`,

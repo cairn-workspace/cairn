@@ -583,6 +583,7 @@ export const userWords = (text: string) => wordsOf(splitQuote(splitMessageAttach
 
 export function UserBubble(props: {
   text: string;
+  briefing?: string;
   at?: string | number | null;
   findKey?: string;
   origin?: { label: string; testID?: string; onPress?: () => void } | null;
@@ -624,7 +625,7 @@ export function UserBubble(props: {
       <If when={parts().attachments.length > 1}>
         <AttachmentStack items={parts().attachments} />
       </If>
-      <If when={parts().text.length > 0 || notes().length > 0 || parts().attachments.length === 0}>
+      <If when={parts().text.length > 0 || notes().length > 0 || Boolean(props.briefing) || parts().attachments.length === 0}>
         <View
           testID="user-bubble"
           class={`max-w-full min-w-0 gap-2 ${cornerClass()} bg-bubble-user px-3 py-1.5 ${props.queued || props.offlineStatus ? "opacity-50" : ""}`}
@@ -634,8 +635,28 @@ export function UserBubble(props: {
           <If when={notes().length > 0}>
             <SentNotes notes={notes()} onOpen={(note) => void openAttachment(note)} />
           </If>
-          <If when={quoted().body.length > 0 || (!quoted().quote && notes().length === 0)}>
+          <If when={quoted().body.length > 0 || (!quoted().quote && notes().length === 0 && !props.briefing)}>
             <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class={`${READING} ${TEXT_SELECTION_CLASS} text-bubble-user-foreground/85`} />
+          </If>
+          <If when={props.briefing}>
+            {(briefing) => (
+              <View
+                testID="coordinator-briefing-block"
+                class={`min-w-0 max-w-full gap-1 ${quoted().body.length > 0 || quoted().quote || notes().length > 0 ? "border-t border-foreground/[0.08] pt-1.5" : ""}`}
+              >
+                <View class="flex-row items-center gap-1">
+                  <Icon name="message" size={12} tone="muted" />
+                  <Text class="text-[11px] font-medium text-muted-foreground" style={{ numberOfLines: 1 }}>
+                    {t("attachments.coordinatorBriefing")}
+                  </Text>
+                </View>
+                <FindableText
+                  findKey={props.findKey ? `${props.findKey}:briefing` : undefined}
+                  plain={wordsOf(briefing())}
+                  class={`min-w-0 shrink text-[13px] leading-[20px] ${TEXT_SELECTION_CLASS} text-muted-foreground`}
+                />
+              </View>
+            )}
           </If>
         </View>
       </If>
@@ -654,10 +675,10 @@ export function UserBubble(props: {
       <If when={!props.hideFooter && !props.queued && !props.offlineStatus ? props.origin : null}>
         {(origin) => (
           <View class="h-6 flex-row items-center gap-1 -mb-2 pr-1">
-            <If when={parts().text.length > 0}>
+            <If when={parts().text.length > 0 || Boolean(props.briefing)}>
               <CopyButton
                 testID="copy-message"
-                text={() => mentionsAsText(parts().text)}
+                text={() => [mentionsAsText(parts().text), props.briefing ?? ""].filter(Boolean).join("\n\n")}
                 label={traceText().copyMessage}
                 copiedLabel={traceText().copied}
                 revealOnHover
