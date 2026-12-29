@@ -25,6 +25,7 @@ async function openHarness(
   colorScheme: "light" | "dark" = "light",
 ) {
   const app = await open("./test/client-error-report-entry.tsx", {
+    platform: "macos",
     colorScheme,
     width: 1180,
     height: 780,
