@@ -44,4 +44,16 @@ impl PlatformBridge for OtherBridge {
     fn update_install_exe(&self, _exe: &Path, dir_root: &Path) -> PathBuf {
         dir_root.join("Cairn.exe")
     }
+
+    fn prefers_macos_helper_executable(&self) -> bool {
+        false
+    }
+
+    fn windows_branded_host_exe(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn sets_local_host_current_dir(&self) -> bool {
+        false
+    }
 }

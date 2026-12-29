@@ -735,7 +735,7 @@ test('AppSheet routes Escape through JS keymap and macOS SheetAnchor::leaving sk
   assert.equal(sheet.includes('keymap.bind'), true);
   assert.equal(sheet.includes('escape:'), true);
 
-  const macos = readFileSync(join(APP, 'native/src/macos.rs'), 'utf8');
+  const macos = readFileSync(join(APP, 'native/src/platform/macos_components.rs'), 'utf8');
   const leavingIdx = macos.indexOf('fn leaving(');
   assert.ok(leavingIdx >= 0, 'SheetAnchor::leaving missing');
   assert.equal(macos.slice(leavingIdx, leavingIdx + 500).includes('if !sheet.isVisible()'), true);
