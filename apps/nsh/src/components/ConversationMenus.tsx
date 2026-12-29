@@ -82,8 +82,17 @@ export function ComposerPlusMenu(props: {
   popupWidth: number;
   composer: () => ViewRef | undefined;
   leave?: RoundLeave | null;
+  open?: () => boolean;
+  onOpenChange?: (open: boolean) => void;
+  popoverTestID?: string;
+  triggerTestID?: string;
 }) {
-  const open = signal(false);
+  const internalOpen = signal(false);
+  const open = () => (props.open ? props.open() : internalOpen());
+  const setOpen = (next: boolean) => {
+    if (props.onOpenChange) props.onOpenChange(next);
+    else internalOpen.set(next);
+  };
   const query = signal("");
   const highlighted = signal(0);
   const glyph = createMotion();
@@ -132,19 +141,19 @@ export function ComposerPlusMenu(props: {
   };
 
   const run = (a: ComposerAction) => {
-    open.set(false);
+    setOpen(false);
     query.set("");
     a.run();
   };
 
   return (
     <NativePopover
-      testID="composer-plus-popover"
+      testID={props.popoverTestID ?? "composer-plus-popover"}
       zoom={appZoom()}
       placeAgainst={props.composer}
       open={open()}
       onOpenChange={(next) => {
-        open.set(next);
+        setOpen(next);
         if (!next) query.set("");
       }}
       width={props.popupWidth}
@@ -159,7 +168,7 @@ export function ComposerPlusMenu(props: {
           testID="tooltip-composer-plus"
         >
           <NativePressButton
-            testID={props.leave ? props.leave.id : "composer-plus-btn"}
+            testID={props.leave ? props.leave.id : (props.triggerTestID ?? "composer-plus-btn")}
             active={open()}
             onHover={warmAnchor}
             onPressDown={() => {

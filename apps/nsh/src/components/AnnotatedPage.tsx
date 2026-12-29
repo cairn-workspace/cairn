@@ -16,6 +16,7 @@ import {
   reduceAnnotationSurface,
 } from "../lib/annotate-surface";
 import { roleWords } from "../lib/note-phrase";
+import { stagePortalActive } from "../lib/stage-portal";
 import { addNote, annotating, changeNote, findNoteTarget, markSurface, nextNoteNumber, notesOn, noteTargetOf, noteToOpen, removeNote } from "../store/app-store";
 import { createComposerEditor } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
@@ -208,7 +209,7 @@ export function AnnotatedPage(props: { testID: string; attachmentId: string; act
           props.onLoad?.();
         }}
       />
-      <If when={on() && !editing()}>
+      <If when={on() && !editing() && !stagePortalActive()}>
         <View style={{ position: "absolute", left: 0, right: 0, bottom: 14, pointerEvents: "box-none" }} class="items-center">
           <FloatingSurface preset="pill" testID="annotate-hint" style={glassOverPage()} class="h-9 flex-row items-center gap-2.5 pl-3.5 pr-1">
             <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
