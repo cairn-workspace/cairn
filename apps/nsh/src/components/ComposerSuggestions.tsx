@@ -14,9 +14,9 @@ import {
   appTrouble,
   bootstrapData,
   connectedApps,
+  favoriteModelRows,
   loadSettingsSection,
   loginApp,
-  modelCatalog,
   openSettings,
   pickableModelGroups,
   pickAndUploadFiles,
@@ -74,8 +74,12 @@ const skillRows = (): Row[] =>
 const modelRows = (searching: boolean): Row[] => {
   const pickable = pickableModelGroups().flatMap((group) => group.models.map((model) => ({ ...model, from: group.label })));
   const same = (a: { provider: string; modelId: string }, b: { provider: string; modelId: string }) => modelMentionId(a) === modelMentionId(b);
-  const favorites = modelCatalog().find((group) => group.key === "favorites")?.models ?? [];
-  const usual = favorites.map((kept) => pickable.find((model) => same(model, kept)) ?? { ...kept, from: "" });
+  const usual = favoriteModelRows().map((fav) => ({
+    provider: fav.provider,
+    modelId: fav.modelId,
+    label: fav.label,
+    from: fav.available ? fav.providerLabel : "",
+  }));
   const rest = pickable.filter((model) => !usual.some((kept) => same(model, kept)));
   const listed = searching ? [...usual, ...rest] : usual.length > 0 ? usual : pickable.slice(0, STARTING_MODELS);
   return listed.map((model) => ({

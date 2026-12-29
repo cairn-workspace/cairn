@@ -14,7 +14,14 @@ import {
   isUnconnectedVendorSource,
 } from "../../lib/accounts";
 import { defaultEffortFor, phaseTone, providerName } from "../../lib/format";
-import { toggleFavoriteModelList, updateFavoriteModelMeta } from "../../lib/model-settings";
+import {
+  reorderFavoriteModelList,
+  resolveFavoriteModels,
+  toggleFavoriteModelList,
+  updateFavoriteModelMeta,
+  type ResolvedFavoriteModel,
+} from "../../lib/model-settings";
+import type { DropEdge } from "../../ui/drag-reorder";
 import { sortByProviderOrder } from "../../lib/provider-order";
 import { cairnFetch, batchImportCairnProviders, createCairnProvider, updateCairnProvider, patchProject, putTopModels, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
 import { batch, computed, signal } from "nsh";
@@ -109,9 +116,19 @@ export function toggleFavoriteModel(provider: string, modelId: string, thinkingL
 export function updateFavoriteModelRole(
   provider: string,
   modelId: string,
-  patch: { roleNote: string | null; tags: readonly string[] },
+  patch: { roleNote: string | null },
 ): Promise<FavoriteRoleSaveResult> {
   const saved = favoriteSaves.then(() => saveFavoriteRole(provider, modelId, patch));
+  favoriteSaves = saved;
+  return saved;
+}
+
+export function reorderFavoriteModels(
+  draggedKey: string,
+  targetKey: string,
+  edge: DropEdge,
+): Promise<boolean> {
+  const saved = favoriteSaves.then(() => saveFavoriteReorder(draggedKey, targetKey, edge));
   favoriteSaves = saved;
   return saved;
 }
@@ -119,7 +136,7 @@ export function updateFavoriteModelRole(
 async function saveFavoriteRole(
   provider: string,
   modelId: string,
-  patch: { roleNote: string | null; tags: readonly string[] },
+  patch: { roleNote: string | null },
 ): Promise<FavoriteRoleSaveResult> {
   const host = hostConfig();
   const data = bootstrapData();
@@ -172,6 +189,49 @@ async function saveFavoriteToggle(provider: string, modelId: string, thinkingLev
   const previous = data.topModels ?? null;
   const previousUpdatedAt = previous?.updatedAt ?? null;
   const nextModels = toggleFavoriteModelList(previous?.models, { provider, modelId, thinkingLevel });
+  bootstrapData.update((cur) =>
+    cur
+      ? {
+          ...cur,
+          topModels: {
+            models: nextModels,
+            updatedAt: previousUpdatedAt,
+          },
+        }
+      : cur,
+  );
+  try {
+    const saved = await putTopModels(host, teamId, nextModels, previousUpdatedAt);
+    if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
+      bootstrapData.update((cur) => (cur ? { ...cur, topModels: saved } : cur));
+    }
+    return true;
+  } catch (err) {
+    if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
+      bootstrapData.update((cur) => (cur ? { ...cur, topModels: previous } : cur));
+    }
+    const moved = isConflict(err);
+    if (moved) await sessionBridge.refreshBootstrapQuiet();
+    showToast(moved ? t("storeModels.favConflict") : t("storeModels.favNotSaved"));
+    return false;
+  }
+}
+
+async function saveFavoriteReorder(
+  draggedKey: string,
+  targetKey: string,
+  edge: DropEdge,
+): Promise<boolean> {
+  const host = hostConfig();
+  const data = bootstrapData();
+  const teamId = data?.teamId;
+  if (!host || !teamId) {
+    showToast(t("storeModels.connectFirst"));
+    return false;
+  }
+  const previous = data.topModels ?? null;
+  const previousUpdatedAt = previous?.updatedAt ?? null;
+  const nextModels = reorderFavoriteModelList(previous?.models, draggedKey, targetKey, edge);
   bootstrapData.update((cur) =>
     cur
       ? {
@@ -726,6 +786,15 @@ export function pickableModelGroups(): ProviderModelGroup[] {
     .filter((g) => !isUnconnectedVendorSource(g.key, configuredKeys, hosts))
     .map((g) => ({ ...g, models: g.models.filter((m) => m.runnable !== false) }))
     .filter((g) => g.models.length > 0);
+}
+
+export function favoriteModelRows(): ResolvedFavoriteModel[] {
+  return resolveFavoriteModels(
+    bootstrapData()?.topModels?.models,
+    modelCatalog(),
+    pickableModelGroups(),
+    catalogLabel,
+  );
 }
 
 export interface ModelSwitchMark {
