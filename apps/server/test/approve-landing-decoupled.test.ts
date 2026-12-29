@@ -176,18 +176,25 @@ describe('decoupled landing authorization and retired Cairn merge-queue (#8100)'
     });
     expect(t.sessionRow('box')?.ship).toBeNull();
 
+    const parseAskCard = (content: unknown): Partial<AskUserQuestionContent> | null => {
+      if (typeof content !== 'string') {
+        return content !== null && typeof content === 'object'
+          ? (content as Partial<AskUserQuestionContent>)
+          : null;
+      }
+      try {
+        return JSON.parse(content) as Partial<AskUserQuestionContent>;
+      } catch {
+        return null;
+      }
+    };
+
     const cardsBefore = t.srv.db
       .select()
       .from(chiefMessage)
       .where(eq(chiefMessage.threadId, threadId))
       .all()
-      .map((r) => {
-        try {
-          return JSON.parse(r.content) as Partial<AskUserQuestionContent>;
-        } catch {
-          return null;
-        }
-      })
+      .map((r) => parseAskCard(r.content))
       .filter((c): c is Partial<AskUserQuestionContent> => c?.kind === 'ask_user_question');
     expect(cardsBefore.some((c) => c.status === 'pending' && c.merge?.headSha === HEAD)).toBe(true);
 
@@ -202,13 +209,7 @@ describe('decoupled landing authorization and retired Cairn merge-queue (#8100)'
       .from(chiefMessage)
       .where(eq(chiefMessage.threadId, threadId))
       .all()
-      .map((r) => {
-        try {
-          return JSON.parse(r.content) as Partial<AskUserQuestionContent>;
-        } catch {
-          return null;
-        }
-      })
+      .map((r) => parseAskCard(r.content))
       .filter((c): c is Partial<AskUserQuestionContent> => c?.kind === 'ask_user_question');
     expect(
       cardsAfter.filter((c) => c.status === 'cancelled' && c.cancelKind === 'replaced'),
