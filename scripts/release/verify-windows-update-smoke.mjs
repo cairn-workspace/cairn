@@ -539,6 +539,149 @@ export function compareInstallToExpected(installDir, expectedMap) {
   return compareHashMaps(actual, expectedMap);
 }
 
+export function readActiveGenerationInfo(installDir) {
+  const pointerPath = path.join(installDir, 'state', 'current.json');
+  if (!fs.existsSync(pointerPath)) {
+    return {
+      versioned: false,
+      ok: false,
+      generation: null,
+      generationDir: null,
+      pointer: null,
+      error: null,
+    };
+  }
+  let pointer = null;
+  try {
+    pointer = JSON.parse(fs.readFileSync(pointerPath, 'utf8'));
+  } catch (err) {
+    return {
+      versioned: true,
+      ok: false,
+      generation: null,
+      generationDir: null,
+      pointer: null,
+      error: `invalid current.json: ${err.message}`,
+    };
+  }
+  const generation = typeof pointer?.generation === 'string' ? pointer.generation : '';
+  if (
+    !generation ||
+    generation.trim() !== generation ||
+    generation.includes('/') ||
+    generation.includes('\\') ||
+    generation.includes('..') ||
+    generation.includes('\0') ||
+    path.basename(generation) !== generation
+  ) {
+    return {
+      versioned: true,
+      ok: false,
+      generation: generation || null,
+      generationDir: null,
+      pointer,
+      error: `unsafe or empty generation id: ${JSON.stringify(pointer?.generation)}`,
+    };
+  }
+  const versionsRoot = path.resolve(installDir, 'versions');
+  const generationDir = path.resolve(versionsRoot, generation);
+  if (!isInsideDir(versionsRoot, generationDir)) {
+    return {
+      versioned: true,
+      ok: false,
+      generation,
+      generationDir: null,
+      pointer,
+      error: `generation path escapes versions directory: ${generation}`,
+    };
+  }
+  if (!fs.existsSync(path.join(generationDir, 'Cairn.exe'))) {
+    return {
+      versioned: true,
+      ok: false,
+      generation,
+      generationDir: null,
+      pointer,
+      error: `active generation missing Cairn.exe: ${generation}`,
+    };
+  }
+  return {
+    versioned: true,
+    ok: true,
+    generation,
+    generationDir,
+    pointer,
+    error: null,
+  };
+}
+
+export function checkActiveInstallPayload(installDir, expectedMap) {
+  const info = readActiveGenerationInfo(installDir);
+  if (!info.versioned) {
+    return {
+      ...compareInstallToExpected(installDir, expectedMap),
+      mode: 'legacy',
+      generation: null,
+      payloadDir: installDir,
+    };
+  }
+  if (!info.ok) {
+    return {
+      ok: false,
+      mode: 'versioned',
+      generation: info.generation,
+      payloadDir: null,
+      missing: Object.keys(expectedMap).sort(),
+      mismatched: [],
+      pointerError: info.error,
+    };
+  }
+  return {
+    ...compareInstallToExpected(info.generationDir, expectedMap),
+    mode: 'versioned',
+    generation: info.generation,
+    payloadDir: info.generationDir,
+  };
+}
+
+export function readBootHealthState(installDir) {
+  const pendingBootExists = fs.existsSync(path.join(installDir, 'state', 'pending-boot.json'));
+  const resultPath = path.join(installDir, 'state', 'update-result.json');
+  let updateResult = null;
+  if (fs.existsSync(resultPath)) {
+    try {
+      updateResult = JSON.parse(fs.readFileSync(resultPath, 'utf8'));
+    } catch {
+      updateResult = null;
+    }
+  }
+  const outcome = typeof updateResult?.outcome === 'string' ? updateResult.outcome : null;
+  const generation = typeof updateResult?.generation === 'string' ? updateResult.generation : null;
+  return {
+    pendingBootExists,
+    updateResult,
+    outcome,
+    generation,
+    healthy: !pendingBootExists && outcome === 'ok',
+  };
+}
+
+function collectClosePids(installDir, primaryPid, procsUnder) {
+  const pids = [];
+  if (Number.isInteger(primaryPid) && primaryPid > 0 && primaryPid !== process.pid) {
+    pids.push(primaryPid);
+  }
+  try {
+    for (const item of procsUnder(installDir)) {
+      const pid = Number(item?.pid);
+      if (Number.isInteger(pid) && pid > 0 && pid !== process.pid && !pids.includes(pid)) {
+        pids.push(pid);
+      }
+    }
+  } catch {}
+  return pids;
+}
+
 export function findStagedDirsNear(installDir) {
   const parents = [...new Set([path.dirname(path.resolve(installDir)), os.tmpdir()])];
   const found = [];
@@ -823,9 +966,22 @@ export function prepareSyntheticPreviousAppRoot(candidateAppRoot, targetRoot, ve
       recursive: true,
     });
   }
-  const configPath = findUpdaterConfigPath(targetRoot);
-  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-  fs.writeFileSync(configPath, `${JSON.stringify({ ...config, version }, null, 2)}\n`, 'utf8');
+  findUpdaterConfigPath(targetRoot);
+  const manifestPaths = [
+    path.join(targetRoot, 'nsh', 'assets', 'nsh-updater.json'),
+    path.join(targetRoot, 'assets', 'nsh-updater.json'),
+    path.join(targetRoot, 'nsh', 'nsh-updater.json'),
+    path.join(targetRoot, 'nsh-updater.json'),
+    path.join(targetRoot, 'nsh', 'app.json'),
+    path.join(targetRoot, 'nsh', 'nsh.json'),
+    path.join(targetRoot, 'app.json'),
+    path.join(targetRoot, 'nsh.json'),
+  ];
+  for (const manifestPath of manifestPaths) {
+    if (!fs.existsSync(manifestPath)) continue;
+    const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    fs.writeFileSync(manifestPath, `${JSON.stringify({ ...parsed, version }, null, 2)}\n`, 'utf8');
+  }
   return targetRoot;
 }
 
@@ -1413,26 +1569,43 @@ export async function runOneInstallPath({
         };
       }
     }
+    let stageInfo = null;
     try {
-      const stageInfo = await waitFor(
+      stageInfo = await waitFor(
         () => {
           if (!server.archiveServedFully()) return null;
+          const genInfo = readActiveGenerationInfo(installDir);
+          if (genInfo.versioned) {
+            if (!genInfo.ok) return null;
+            const payloadCheck = checkActiveInstallPayload(installDir, expectedHashes);
+            if (!payloadCheck.ok) return null;
+            return {
+              mode: 'versioned',
+              generation: genInfo.generation,
+              staged: [genInfo.generationDir],
+            };
+          }
+          if (syntheticAppRoot) return null;
           const allStaged = stagedDirsNear(installDir);
           const staged = busyCtx
             ? allStaged.filter((dir) => !busyCtx.staleDirs.includes(dir))
             : allStaged;
           if (staged.length === 0) return null;
-          return { staged };
+          return { mode: 'legacy', generation: null, staged };
         },
         {
           timeoutMs: opts.stageTimeoutMs ?? timeouts.stageMs,
           intervalMs: 2000,
-          description: `${label}: archive fully downloaded from loopback and staged directory present`,
+          description: syntheticAppRoot
+            ? `${label}: archive fully downloaded from loopback and versioned generation staged`
+            : `${label}: archive fully downloaded from loopback and staged directory or generation present`,
         },
       );
       checks.push({
         name: 'candidate-downloaded-and-staged',
         ok: true,
+        stagingMode: stageInfo.mode,
+        generation: stageInfo.generation,
         stagedCount: stageInfo.staged.length,
       });
     } catch (err) {
@@ -1454,7 +1627,11 @@ export async function runOneInstallPath({
       } catch {
         relatedProcessesBeforeClose = [];
       }
-      const closeResult = await closeProcs([started.pid], { timeoutMs: timeouts.quitExitMs });
+      const initialClosePids =
+        stageInfo.mode === 'versioned'
+          ? collectClosePids(installDir, started.pid, procsUnder)
+          : [started.pid];
+      const closeResult = await closeProcs(initialClosePids, { timeoutMs: timeouts.quitExitMs });
       checks.push({
         name: 'graceful-quit-exited-without-force',
         ...closeResult,
@@ -1470,7 +1647,7 @@ export async function runOneInstallPath({
           ...collectDiagnostics(),
         };
       }
-      const afterQuit = compareInstallToExpected(installDir, expectedHashes);
+      const afterQuit = checkActiveInstallPayload(installDir, expectedHashes);
       checks.push({
         name: 'on-disk-files-match-candidate-after-quit',
         ...afterQuit,
@@ -1500,16 +1677,35 @@ export async function runOneInstallPath({
         pid: relaunched.pid,
         healthyMs: timeouts.healthyRunMs,
       });
-      const closeRelaunched = await closeProcs(
-        procsUnder(installDir).map((item) => item.pid),
-        { timeoutMs: timeouts.quitExitMs },
-      );
+      if (afterQuit.mode === 'versioned') {
+        const bootHealth = readBootHealthState(installDir);
+        const activeAfter = readActiveGenerationInfo(installDir);
+        const bootCommitted =
+          bootHealth.healthy &&
+          activeAfter.ok &&
+          (!bootHealth.generation || bootHealth.generation === activeAfter.generation);
+        checks.push({
+          name: 'versioned-boot-health-committed',
+          ok: bootCommitted,
+          outcome: bootHealth.outcome,
+          pendingBootExists: bootHealth.pendingBootExists,
+          generation: bootHealth.generation,
+          activeGeneration: activeAfter.generation,
+        });
+      }
+      const relaunchClosePids =
+        afterQuit.mode === 'versioned'
+          ? collectClosePids(installDir, relaunched.pid, procsUnder)
+          : procsUnder(installDir).map((item) => item.pid);
+      const closeRelaunched = await closeProcs(relaunchClosePids, {
+        timeoutMs: timeouts.quitExitMs,
+      });
       checks.push({
         name: 'relaunched-app-closes-gracefully',
         ...closeRelaunched,
         ok: closeRelaunched.allExited,
       });
-      const stillExpected = compareInstallToExpected(installDir, expectedHashes);
+      const stillExpected = checkActiveInstallPayload(installDir, expectedHashes);
       checks.push({ name: 'files-still-candidate-after-relaunch', ...stillExpected });
       if (busyCtx) {
         const evidence = evaluateBusyHostEvidence({
@@ -1558,7 +1754,7 @@ export async function runOneInstallPath({
     try {
       await waitFor(
         () => {
-          const comparison = compareInstallToExpected(installDir, expectedHashes);
+          const comparison = checkActiveInstallPayload(installDir, expectedHashes);
           const running = procsUnder(installDir);
           return comparison.ok && running.length >= 1 ? { running } : null;
         },
@@ -1570,7 +1766,7 @@ export async function runOneInstallPath({
       );
       checks.push({ name: 'manual-install-swapped-and-relaunched', ok: true });
     } catch (err) {
-      const comparison = compareInstallToExpected(installDir, expectedHashes);
+      const comparison = checkActiveInstallPayload(installDir, expectedHashes);
       checks.push({
         name: 'manual-install-swapped-and-relaunched',
         ok: false,
@@ -1581,7 +1777,21 @@ export async function runOneInstallPath({
 
     await sleepFn(timeouts.healthyRunMs);
     const stillRunning = procsUnder(installDir);
-    const stillExpected = compareInstallToExpected(installDir, expectedHashes);
+    const stillExpected = checkActiveInstallPayload(installDir, expectedHashes);
+    if (stillExpected.mode === 'versioned') {
+      const bootHealth = readBootHealthState(installDir);
+      const bootCommitted =
+        bootHealth.healthy &&
+        (!bootHealth.generation || bootHealth.generation === stillExpected.generation);
+      checks.push({
+        name: 'versioned-boot-health-committed',
+        ok: bootCommitted,
+        outcome: bootHealth.outcome,
+        pendingBootExists: bootHealth.pendingBootExists,
+        generation: bootHealth.generation,
+        activeGeneration: stillExpected.generation,
+      });
+    }
     checks.push({
       name: 'manual-updated-version-healthy',
       ok: stillRunning.length >= 1 && stillExpected.ok,
@@ -1589,10 +1799,9 @@ export async function runOneInstallPath({
       missingCount: stillExpected.missing.length,
       mismatchedCount: stillExpected.mismatched.length,
     });
-    const closeResult = await closeProcs(
-      stillRunning.map((item) => item.pid),
-      { timeoutMs: timeouts.quitExitMs },
-    );
+    const closeResult = await closeProcs([...new Set(stillRunning.map((item) => item.pid))], {
+      timeoutMs: timeouts.quitExitMs,
+    });
     checks.push({ name: 'manual-updated-app-closes-gracefully', ok: closeResult.allExited });
     const passed = checks.every((c) => c.ok);
     return {

@@ -24,6 +24,7 @@ import {
   buildLeftoverLockSpec,
   buildTeardownTaskkillArgs,
   buildUiInvokePowerShell,
+  checkActiveInstallPayload,
   classifyUpgradeGateOutcome,
   compareInstallToExpected,
   compareSemver,
@@ -45,6 +46,8 @@ import {
   parseWindowsProcessJson,
   prepareStampedManifestEntry,
   prepareSyntheticPreviousAppRoot,
+  readActiveGenerationInfo,
+  readBootHealthState,
   readLogTailSafe,
   resolveTarBinary,
   rewriteUpdaterConfigForLocalManifest,
@@ -534,6 +537,7 @@ test('runOneInstallPath supports syntheticAppRoot and preserves checks + diagnos
   h.deps.launchApp = (exe, { logPath }) => {
     mkdirSync(path.dirname(logPath), { recursive: true });
     writeFileSync(logPath, 'log-line\ncannot install version as app quits: os error 5\n');
+    seedVersionedStage(path.dirname(exe), h.oldSrc, h.newSrc, '0.2.0-uia');
     return { pid: 4242, exePath: exe };
   };
   h.deps.runUiAutomationInvoke = () => {
@@ -1500,4 +1504,251 @@ test('launchApp seeds close-on-quit storage.json into isolated profile before sp
     await new Promise((resolve) => setTimeout(resolve, 500));
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+function seedVersionedStage(installDir, oldSrc, newSrc, generation) {
+  const stateDir = path.join(installDir, 'state');
+  mkdirSync(stateDir, { recursive: true });
+  copyDirContents(oldSrc, path.join(installDir, 'versions', 'flat-base'));
+  copyDirContents(newSrc, path.join(installDir, 'versions', generation));
+  writeFileSync(
+    path.join(stateDir, 'current.json'),
+    JSON.stringify({ generation, previous: 'flat-base' }),
+  );
+  writeFileSync(
+    path.join(stateDir, 'pending-boot.json'),
+    JSON.stringify({ candidate: generation, rollbackTo: 'flat-base' }),
+  );
+  writeFileSync(
+    path.join(stateDir, 'update-result.json'),
+    JSON.stringify({ outcome: 'activated', generation }),
+  );
+  writeFileSync(path.join(installDir, 'Cairn.exe'), 'outer-launcher-binary');
+}
+
+test('prepareSyntheticPreviousAppRoot stamps version into all packaged app and updater manifests without mutating candidate', (t) => {
+  const dir = makeTempDir(t);
+  const candidate = path.join(dir, 'candidate');
+  mkdirSync(path.join(candidate, 'nsh', 'assets'), { recursive: true });
+  writeFileSync(path.join(candidate, 'Cairn.exe'), 'exe-candidate');
+  writeFileSync(
+    path.join(candidate, 'nsh', 'app.json'),
+    JSON.stringify({ id: 'dev.cairn.nsh', name: 'Cairn', version: '0.1.10111' }),
+  );
+  writeFileSync(
+    path.join(candidate, 'nsh', 'nsh.json'),
+    JSON.stringify({ id: 'dev.cairn.nsh', version: '0.1.10111' }),
+  );
+  writeFileSync(
+    path.join(candidate, 'app.json'),
+    JSON.stringify({ id: 'dev.cairn.nsh', version: '0.1.10111' }),
+  );
+  writeFileSync(
+    path.join(candidate, 'nsh', 'assets', 'nsh-updater.json'),
+    JSON.stringify({
+      version: '0.1.10111',
+      url: 'https://example.invalid/latest.json',
+      channels: { stable: 'https://example.invalid/stable.json' },
+      publicKey: 'PUBKEY-123',
+    }),
+  );
+  const target = path.join(dir, 'synthetic');
+  prepareSyntheticPreviousAppRoot(candidate, target, '0.0.1');
+
+  assert.equal(
+    JSON.parse(readFileSync(path.join(target, 'nsh', 'app.json'), 'utf8')).version,
+    '0.0.1',
+  );
+  assert.equal(
+    JSON.parse(readFileSync(path.join(target, 'nsh', 'app.json'), 'utf8')).id,
+    'dev.cairn.nsh',
+  );
+  assert.equal(
+    JSON.parse(readFileSync(path.join(target, 'nsh', 'nsh.json'), 'utf8')).version,
+    '0.0.1',
+  );
+  assert.equal(JSON.parse(readFileSync(path.join(target, 'app.json'), 'utf8')).version, '0.0.1');
+  const synUpdater = JSON.parse(
+    readFileSync(path.join(target, 'nsh', 'assets', 'nsh-updater.json'), 'utf8'),
+  );
+  assert.equal(synUpdater.version, '0.0.1');
+  assert.equal(synUpdater.url, 'https://example.invalid/latest.json');
+  assert.deepEqual(synUpdater.channels, { stable: 'https://example.invalid/stable.json' });
+  assert.equal(synUpdater.publicKey, 'PUBKEY-123');
+  assert.equal(
+    JSON.parse(readFileSync(path.join(candidate, 'nsh', 'app.json'), 'utf8')).version,
+    '0.1.10111',
+  );
+});
+
+test('readActiveGenerationInfo and checkActiveInstallPayload enforce C3 pointer safety, generation hashing, and rollback rejection', (t) => {
+  const dir = makeTempDir(t);
+  const oldSrc = path.join(dir, 'old');
+  const newSrc = path.join(dir, 'new');
+  writeAppFixture(oldSrc, 'old');
+  writeAppFixture(newSrc, 'new');
+  const expectedHashes = computeRelativeSha256Map(newSrc);
+
+  const legacyDir = path.join(dir, 'legacy-install');
+  copyDirContents(newSrc, legacyDir);
+  assert.equal(readActiveGenerationInfo(legacyDir).versioned, false);
+  const legacyRes = checkActiveInstallPayload(legacyDir, expectedHashes);
+  assert.equal(legacyRes.ok, true);
+  assert.equal(legacyRes.mode, 'legacy');
+
+  const versionedDir = path.join(dir, 'versioned-install');
+  seedVersionedStage(versionedDir, oldSrc, newSrc, '0.2.0-abc123');
+  writeFileSync(
+    path.join(versionedDir, 'state', 'current.json'),
+    JSON.stringify({ generation: '../escape' }),
+  );
+  assert.equal(readActiveGenerationInfo(versionedDir).ok, false);
+  assert.equal(checkActiveInstallPayload(versionedDir, expectedHashes).ok, false);
+
+  writeFileSync(
+    path.join(versionedDir, 'state', 'current.json'),
+    JSON.stringify({ generation: '0.2.0-abc123', previous: 'flat-base' }),
+  );
+  const activePayload = checkActiveInstallPayload(versionedDir, expectedHashes);
+  assert.equal(activePayload.ok, true);
+  assert.equal(activePayload.mode, 'versioned');
+  assert.equal(activePayload.generation, '0.2.0-abc123');
+
+  writeFileSync(
+    path.join(versionedDir, 'state', 'current.json'),
+    JSON.stringify({ generation: 'flat-base' }),
+  );
+  const rolledBack = checkActiveInstallPayload(versionedDir, expectedHashes);
+  assert.equal(rolledBack.ok, false);
+  assert.ok(rolledBack.mismatched.length > 0);
+});
+
+test('runOneInstallPath versioned quit path verifies generation payload, boot health commit, and outer+inner close', async (t) => {
+  const h = makeRunOnePathHarness(t);
+  const syn = path.join(h.dir, 'syn-root');
+  prepareSyntheticPreviousAppRoot(h.oldSrc, syn, '0.0.1');
+  let launchCount = 0;
+  h.deps.findStagedDirsNear = () => [];
+  h.deps.launchApp = (exe) => {
+    launchCount += 1;
+    const installDir = path.dirname(exe);
+    if (launchCount === 1) {
+      seedVersionedStage(installDir, h.oldSrc, h.newSrc, '0.2.0-gen1');
+      return { pid: 5001, exePath: exe };
+    }
+    rmSync(path.join(installDir, 'state', 'pending-boot.json'), { force: true });
+    writeFileSync(
+      path.join(installDir, 'state', 'update-result.json'),
+      JSON.stringify({ outcome: 'ok', generation: '0.2.0-gen1' }),
+    );
+    return { pid: 6001, exePath: exe };
+  };
+  h.deps.findProcessesUnder = () =>
+    launchCount === 1
+      ? [
+          { pid: 5001, exePath: 'Cairn.exe' },
+          { pid: 5002, exePath: 'versions\\0.2.0-gen1\\Cairn.exe' },
+        ]
+      : [
+          { pid: 6001, exePath: 'Cairn.exe' },
+          { pid: 6002, exePath: 'versions\\0.2.0-gen1\\Cairn.exe' },
+        ];
+  const result = await runOneInstallPath({
+    label: 'quit-to-install',
+    action: 'quit',
+    opts: {
+      workDir: path.join(h.dir, 'work-ver-quit'),
+      timeouts: { quitExitMs: 10_000, healthyRunMs: 10, stageMs: 5_000 },
+    },
+    server: { baseUrl: 'http://127.0.0.1:50001', archiveServedFully: () => true },
+    expectedHashes: h.expectedHashes,
+    syntheticAppRoot: syn,
+    deps: h.deps,
+  });
+  assert.equal(result.passed, true, JSON.stringify(result));
+  assert.deepEqual(h.gracefulCalls[0].pids, [5001, 5002]);
+  assert.deepEqual(h.gracefulCalls[1].pids, [6001, 6002]);
+  assert.ok(result.checks.some((c) => c.name === 'versioned-boot-health-committed' && c.ok));
+  assert.equal(readBootHealthState(result.installDir).healthy, true);
+});
+
+test('runOneInstallPath versioned quit path fails when relaunch rolls back pointer to base snapshot', async (t) => {
+  const h = makeRunOnePathHarness(t);
+  const syn = path.join(h.dir, 'syn-root');
+  prepareSyntheticPreviousAppRoot(h.oldSrc, syn, '0.0.1');
+  let launchCount = 0;
+  h.deps.findStagedDirsNear = () => [];
+  h.deps.launchApp = (exe) => {
+    launchCount += 1;
+    const installDir = path.dirname(exe);
+    if (launchCount === 1) {
+      seedVersionedStage(installDir, h.oldSrc, h.newSrc, '0.2.0-gen1');
+      return { pid: 5101, exePath: exe };
+    }
+    writeFileSync(
+      path.join(installDir, 'state', 'current.json'),
+      JSON.stringify({ generation: 'flat-base' }),
+    );
+    rmSync(path.join(installDir, 'state', 'pending-boot.json'), { force: true });
+    writeFileSync(
+      path.join(installDir, 'state', 'update-result.json'),
+      JSON.stringify({ outcome: 'rolled-back', generation: '0.2.0-gen1' }),
+    );
+    return { pid: 6101, exePath: exe };
+  };
+  const result = await runOneInstallPath({
+    label: 'quit-to-install',
+    action: 'quit',
+    opts: {
+      workDir: path.join(h.dir, 'work-ver-rb'),
+      timeouts: { quitExitMs: 10_000, healthyRunMs: 10, stageMs: 5_000 },
+    },
+    server: { baseUrl: 'http://127.0.0.1:50001', archiveServedFully: () => true },
+    expectedHashes: h.expectedHashes,
+    syntheticAppRoot: syn,
+    deps: h.deps,
+  });
+  assert.equal(result.passed, false);
+  assert.ok(result.checks.some((c) => c.name === 'versioned-boot-health-committed' && !c.ok));
+  assert.ok(result.checks.some((c) => c.name === 'files-still-candidate-after-relaunch' && !c.ok));
+});
+
+test('runOneInstallPath versioned manual path verifies generation payload, boot health commit, and outer+inner close', async (t) => {
+  const h = makeRunOnePathHarness(t);
+  const syn = path.join(h.dir, 'syn-root');
+  prepareSyntheticPreviousAppRoot(h.oldSrc, syn, '0.0.1');
+  let activeInstallDir = null;
+  h.deps.findStagedDirsNear = () => [];
+  h.deps.launchApp = (exe) => {
+    activeInstallDir = path.dirname(exe);
+    seedVersionedStage(activeInstallDir, h.oldSrc, h.newSrc, '0.2.0-gen2');
+    return { pid: 7001, exePath: exe };
+  };
+  h.deps.runUiAutomationInvoke = () => {
+    rmSync(path.join(activeInstallDir, 'state', 'pending-boot.json'), { force: true });
+    writeFileSync(
+      path.join(activeInstallDir, 'state', 'update-result.json'),
+      JSON.stringify({ outcome: 'ok', generation: '0.2.0-gen2' }),
+    );
+    return 'INVOKED|sidebar-update-btn|Restart';
+  };
+  h.deps.findProcessesUnder = () => [
+    { pid: 7101, exePath: 'Cairn.exe' },
+    { pid: 7102, exePath: 'versions\\0.2.0-gen2\\Cairn.exe' },
+  ];
+  const result = await runOneInstallPath({
+    label: 'manual-restart',
+    action: 'manual',
+    opts: {
+      workDir: path.join(h.dir, 'work-ver-manual'),
+      timeouts: { quitExitMs: 10_000, healthyRunMs: 10, stageMs: 5_000, relaunchMs: 5_000 },
+    },
+    server: { baseUrl: 'http://127.0.0.1:50001', archiveServedFully: () => true },
+    expectedHashes: h.expectedHashes,
+    syntheticAppRoot: syn,
+    deps: h.deps,
+  });
+  assert.equal(result.passed, true, JSON.stringify(result));
+  assert.deepEqual(h.gracefulCalls[0].pids, [7101, 7102]);
+  assert.ok(result.checks.some((c) => c.name === 'versioned-boot-health-committed' && c.ok));
 });
