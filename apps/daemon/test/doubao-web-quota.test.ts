@@ -582,4 +582,92 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
     await new Promise((resolve) => setTimeout(resolve, 20));
     assertDiskInvariants();
   });
+
+  it('records rate_limited with Retry-After backoff on Doubao HTTP 429 and failed on network error instead of 30m unsupported', async () => {
+    const customFetch: typeof fetch = async (_input, init) => {
+      const headers = new Headers(init?.headers as ConstructorParameters<typeof Headers>[0]);
+      const cookie = headers.get('cookie') ?? '';
+      if (cookie.includes('rl-1')) {
+        return new Response(JSON.stringify({ code: 429, msg: 'too many requests' }), {
+          status: 429,
+          headers: { 'retry-after': '480' },
+        });
+      }
+      throw new Error('fetch failed: ECONNRESET');
+    };
+    const home = mkdtempSync(join(tmpdir(), 'cairn-doubao-429-'));
+    tempDirs.push(home);
+    const baseNow = 1_800_000_000_000;
+    const manager = new RunnerAccountsManager({
+      home,
+      disableHostProbes: false,
+      now: () => baseNow,
+      doubaoUsageDeps: { fetchImpl: customFetch },
+      doubaoWebPollIntervalMs: 5,
+      runtimes: {
+        doubao: {
+          ...defaultRunnerAccountRuntime('doubao'),
+          installation: async () => ({
+            kind: 'available',
+            via: 'executable',
+            command: '/usr/local/bin/doubao',
+          }),
+          authStatus: async (_inst, opts) => ({
+            kind: 'logged_in',
+            account: {
+              displayName: String(
+                (opts as { env?: Record<string, string> } | undefined)?.env
+                  ?.DOUBAO_WEB_SESSION_FILE ?? 'Doubao User',
+              ),
+            },
+          }),
+          accountUsage: (inst, opts) =>
+            readDoubaoAccountUsage(
+              inst as AvailableInstallation,
+              opts as AccountUsageReadOptions | undefined,
+              { fetchImpl: customFetch },
+            ),
+        },
+      },
+    });
+    managers.push(manager);
+    const a1 = manager.ensureAccount('doubao', 'acct_rl', 'RateLimited Doubao');
+    const a2 = manager.ensureAccount('doubao', 'acct_net', 'NetworkErr Doubao');
+    await manager.snapshot({ forceRefresh: false });
+
+    const s1Path = join(accountDirFor(home, 'doubao', a1.id), 'web-session.json');
+    const s2Path = join(accountDirFor(home, 'doubao', a2.id), 'web-session.json');
+    writeDoubaoWebSession(
+      { cookie: 'sessionid=rl-1', updatedAt: new Date(baseNow).toISOString() },
+      s1Path,
+    );
+    writeDoubaoWebSession(
+      { cookie: 'sessionid=net-2', updatedAt: new Date(baseNow).toISOString() },
+      s2Path,
+    );
+
+    manager.ensureFreshQuota({
+      vendor: 'doubao',
+      accountIds: [a1.id, a2.id],
+      trigger: 'manual_refresh',
+    });
+    await vi.waitFor(
+      () => {
+        const accounts = manager.cachedSnapshot().doubao?.accounts ?? [];
+        const e1 = accounts.find((a) => a.id === a1.id);
+        const e2 = accounts.find((a) => a.id === a2.id);
+        expect(e1?.quotaSync?.refreshing).toBe(false);
+        expect(e1?.quotaSync?.lastError).toBe('rate_limited');
+        expect(e2?.quotaSync?.refreshing).toBe(false);
+        expect(e2?.quotaSync?.lastError).toBe('failed');
+      },
+      { timeout: 4_000, interval: 20 },
+    );
+
+    const accounts = manager.cachedSnapshot().doubao?.accounts ?? [];
+    const rlSync = accounts.find((a) => a.id === a1.id)?.quotaSync;
+    const netSync = accounts.find((a) => a.id === a2.id)?.quotaSync;
+    expect(rlSync?.nextRetryAt).toBeGreaterThanOrEqual(baseNow + 480_000);
+    expect(netSync?.nextRetryAt).toBe(baseNow + 60_000);
+  });
 });
