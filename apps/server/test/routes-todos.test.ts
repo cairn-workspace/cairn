@@ -56,7 +56,11 @@ describe('todo writes on archived and closed tasks', () => {
     try {
       const res = await req(s.app, 'DELETE', `/api/todos/${created.id}`);
       expect(res.status).toBe(204);
-      expect(frames).toContainEqual({ type: 'todo.deleted', todoId: created.id });
+      expect(frames).toContainEqual({
+        type: 'todo.deleted',
+        todoId: created.id,
+        teamSeq: expect.any(Number),
+      });
     } finally {
       unsub();
     }

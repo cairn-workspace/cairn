@@ -444,7 +444,7 @@ describe('coordinator live activity, mid-turn steer ordering, and turn settlemen
 
     const { steered } = await supervisor.deliverPendingSteers(threadId, stepId);
     expect(steered).toBe(true);
-    expect(teamEvents).toContainEqual({ type: 'chief.updated' });
+    expect(teamEvents).toContainEqual({ type: 'chief.updated', teamSeq: expect.any(Number) });
 
     const rowsAfterSteer = s.db
       .select()
@@ -556,7 +556,7 @@ describe('coordinator live activity, mid-turn steer ordering, and turn settlemen
     );
 
     expect(convEvents.some((ev) => ev.type === 'step' && ev.step?.status === 'done')).toBe(true);
-    expect(teamEvents).toContainEqual({ type: 'chief.updated' });
+    expect(teamEvents).toContainEqual({ type: 'chief.updated', teamSeq: expect.any(Number) });
     expect(s.convHub.getLastActivity(threadId)).toBeNull();
   });
 

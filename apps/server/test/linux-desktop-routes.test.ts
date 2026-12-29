@@ -111,6 +111,7 @@ describe('POST /api/machines/:id/desktop/install', () => {
         machineId,
         online: true,
         facets: ['desktop'],
+        teamSeq: expect.any(Number),
       });
     } finally {
       unsubMachine();
@@ -199,6 +200,7 @@ describe('POST /api/machines/:id/desktop/install', () => {
         machineId,
         online: true,
         facets: ['desktop'],
+        teamSeq: expect.any(Number),
       });
       const row = s.db.select().from(machineTable).where(eq(machineTable.id, machineId)).get();
       expect(row?.capabilities?.desktop).toEqual({ ready: true });
