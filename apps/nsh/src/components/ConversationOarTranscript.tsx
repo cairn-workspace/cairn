@@ -5,25 +5,13 @@ import { imageFileNameOf, LOCAL_IMAGE, readReply } from "../lib/message-attachme
 import { oarEntryGroupState } from "../lib/message-grouping";
 import type { resolveTaskAccountState } from "../lib/task-account";
 import type { taskOriginConversation } from "../lib/task-origin";
-import { preparingLabel } from "../lib/task-standing";
 import type { groupOarRecords } from "../lib/work-trace";
 import {
-  activeView,
-  artifacts,
-  currentConversationId,
   type currentOarSession,
-  currentTodo,
-  earlierError,
-  earlierLoading,
-  helperView,
-  oarError,
-  oarLoading,
   type outboxForWorker,
   type pendingInputs,
   retryOfflineMessage,
-  sendQueuedOarInput,
   withdrawOfflineMessage,
-  withdrawQueuedOarInput,
 } from "../store/app-store";
 import { createSelectionHandlers } from "../lib/transcript-pane";
 import { InlineError } from "../ui/feedback";
@@ -31,13 +19,11 @@ import { LoadingLine, SkeletonMessages } from "../ui/loading";
 import { NoticeCard } from "../ui/notice-card";
 import { TEXT_SELECTION_CLASS } from "../ui/surface-tokens";
 import { TimeDivider } from "../ui/time-divider";
-import { HelperTrace } from "./ConversationMenus";
 import { OarRecordRow } from "./ConversationMessageParts";
-import { MachineHandoffBanner } from "./MachineHandoffBanner";
 import { OfflineOutboxList } from "./OfflineOutboxList";
 import { TaskAppCards } from "./TaskApp";
 import { TaskLimitNotice } from "./TaskLimitNotice";
-import { QueuedOarInputsList, TaskBeforeLogSection, TaskBranchAndPending, TaskFirstRequestMeta } from "./TaskOriginLink";
+import { QueuedOarInputsList, TaskBranchAndPending, TaskFirstRequestMeta } from "./TaskOriginLink";
 import { extractChangedFiles, extractTurnOutputs } from "../lib/turn-summary";
 import { FilesChangedCard, TurnOutputsCard } from "../features/conversation/TurnSummaryCards";
 import { anchorTaskArtifacts } from "../lib/task-artifact-anchors";
@@ -70,8 +56,8 @@ export interface OarTranscriptProps {
   onSelectionRefresh?: () => void;
   onAssistantView?: (key: string, view: ViewRef | null) => void;
   helperShown: () => boolean;
-  helperNode?: JSX.Element;
-  handoffNode?: JSX.Element;
+  helperNode?: () => JSX.Element;
+  handoffNode?: () => JSX.Element;
   onSendQueued: (item: QueuedInputItem) => void;
   onWithdrawQueued: (clientMessageId: string) => void;
 }
@@ -228,90 +214,13 @@ export function OarTranscript(props: OarTranscriptProps) {
             <TaskAppCards todoIds={[props.todo()!.id]} />
           </If>
           <View class="w-full gap-1.5">
-            {props.handoffNode}
+            {props.handoffNode?.()}
             <TaskLimitNotice todo={props.todo} state={props.taskAccount} />
           </View>
         </If>
-        {props.helperNode}
+        {props.helperNode?.()}
       </View>
     </>
   );
 }
 
-interface ConversationOarTranscriptProps {
-  isOarView: () => boolean;
-  groupedOar: () => ReturnType<typeof groupOarRecords>;
-  taskOrigin: () => ReturnType<typeof taskOriginConversation>;
-  checkoutBranch: () => string | null;
-  unechoedInputs: () => ReturnType<typeof pendingInputs>;
-  queuedOarInputs: () => QueuedInputItem[];
-  offlineWorkerMessages: () => ReturnType<typeof outboxForWorker>;
-  taskReplies: () => string[];
-  drawnPages?: () => ReadonlySet<string>;
-  taskAccount: () => ReturnType<typeof resolveTaskAccountState>;
-  taskRequest: () => string;
-  onQuoteSelection: (text: string) => void;
-  onRetryEarlier: () => void;
-  onAssistantView?: (key: string, view: ViewRef | null) => void;
-}
-
-export function ConversationOarTranscript(props: ConversationOarTranscriptProps) {
-  const showBeforeLog = () =>
-    Boolean(
-      activeView().kind === "worker" &&
-        currentTodo() &&
-        ((!currentTodo()?.oarSessionId && !currentConversationId()) ||
-          (props.isOarView() &&
-            !helperView() &&
-            !oarLoading() &&
-            !oarError() &&
-            props.groupedOar().length === 0 &&
-            props.unechoedInputs().length === 0 &&
-            Boolean(preparingLabel(currentTodo()?.execution?.preparing)))),
-    );
-  return (
-    <>
-      <If when={props.isOarView()}>
-        <OarTranscript
-          todo={currentTodo}
-          groupedOar={props.groupedOar}
-          taskOrigin={props.taskOrigin}
-          checkoutBranch={props.checkoutBranch}
-          unechoedInputs={props.unechoedInputs}
-          queuedOarInputs={props.queuedOarInputs}
-          offlineWorkerMessages={props.offlineWorkerMessages}
-          artifacts={artifacts}
-          taskReplies={props.taskReplies}
-          drawnPages={props.drawnPages}
-          taskAccount={props.taskAccount}
-          taskRequest={props.taskRequest}
-          recordsLoading={oarLoading}
-          recordsError={oarError}
-          earlierLoading={earlierLoading}
-          earlierError={earlierError}
-          onRetryEarlier={props.onRetryEarlier}
-          selectionSource="main"
-          onQuoteSelection={props.onQuoteSelection}
-          onAssistantView={props.onAssistantView}
-          helperShown={() => Boolean(helperView())}
-          helperNode={<HelperTrace onAssistantView={props.onAssistantView} />}
-          handoffNode={<MachineHandoffBanner />}
-          onSendQueued={(q) => {
-            const sid = currentTodo()?.oarSessionId;
-            if (sid) void sendQueuedOarInput(sid, q);
-          }}
-          onWithdrawQueued={(id) => {
-            const sid = currentTodo()?.oarSessionId;
-            if (sid) void withdrawQueuedOarInput(sid, id);
-          }}
-        />
-      </If>
-      <TaskBeforeLogSection
-        show={showBeforeLog}
-        request={props.taskRequest}
-        origin={props.taskOrigin}
-        todo={currentTodo}
-      />
-    </>
-  );
-}
