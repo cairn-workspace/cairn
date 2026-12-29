@@ -17,16 +17,20 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
 import {
+  buildBusyHostWorkerSpec,
   buildGracefulCloseAttempts,
   buildIsolatedChildEnv,
   buildTeardownTaskkillArgs,
+  buildLeftoverLockSpec,
   buildUiInvokePowerShell,
   classifyUpgradeGateOutcome,
   compareInstallToExpected,
   compareSemver,
   computeRelativeSha256Map,
+  countNonEmptyLines,
   createLocalUpdateServer,
   detectCandidateVersion,
+  evaluateBusyHostEvidence,
   executeSmoke,
   extractVersionFromZipName,
   extractZip,
@@ -38,6 +42,7 @@ import {
   parseSmokeArgs,
   parseWindowsProcessJson,
   prepareStampedManifestEntry,
+  setupBusyHostScenario,
   prepareSyntheticPreviousAppRoot,
   readLogTailSafe,
   resolveTarBinary,
@@ -1190,4 +1195,244 @@ test('executeSmoke signs with stamped candidate-version entry and rejects manife
     driftSummary.failureReason,
     /latest\.json version 0\.1\.0 does not match candidate version 0\.2\.0/,
   );
+});
+
+
+test('parseSmokeArgs accepts --mode busy-host and still rejects unknown modes', () => {
+  const base = [
+    '--candidate-zip', '/tmp/candidate.zip',
+    '--previous-zip', '/tmp/previous.zip',
+    '--key-file', '/tmp/key',
+    '--work-dir', '/tmp/w-busy',
+  ];
+  const parsed = parseSmokeArgs([...base, '--mode', 'busy-host']);
+  assert.equal(parsed.mode, 'busy-host');
+  assert.throws(
+    () => parseSmokeArgs([...base, '--mode', 'busy']),
+    /Invalid --mode/,
+  );
+});
+
+test('busy-host pure helpers build pinned Windows commands and evaluate evidence strictly', () => {
+  const env = { SystemRoot: 'C:\\Windows' };
+  const w = buildBusyHostWorkerSpec({
+    runtimeDir: 'D:\\work\\external-runtime',
+    heartbeatFile: "D:\\work\\beat's.log",
+    iterations: 20,
+    env,
+  });
+  assert.match(w.command, /powershell\.exe$/i);
+  assert.equal(w.cwd, 'D:\\work\\external-runtime');
+  assert.ok(w.args.join(' ').includes("beat''s.log"));
+  assert.equal(w.args.includes('-NonInteractive'), true);
+
+  const lock = buildLeftoverLockSpec({ lockDir: 'D:\\app\\.nsh-updater-staged-x', env });
+  assert.match(lock.command, /PING\.EXE$/i);
+  assert.deepEqual(lock.args, ['-n', '160', '127.0.0.1']);
+
+  assert.equal(countNonEmptyLines('a\n\nb\r\n  \n'), 2);
+  const good = evaluateBusyHostEvidence({
+    beatsBeforeQuit: 3,
+    beatsAfterSwap: 8,
+    workerAliveAfter: true,
+    lockHolderAliveDuringSwap: true,
+  });
+  assert.equal(good.ok, true);
+  assert.equal(good.checks.length, 3);
+
+  const killed = evaluateBusyHostEvidence({
+    beatsBeforeQuit: 3,
+    beatsAfterSwap: 8,
+    workerAliveAfter: false,
+    lockHolderAliveDuringSwap: true,
+  });
+  assert.equal(killed.ok, false);
+
+  const stalled = evaluateBusyHostEvidence({
+    beatsBeforeQuit: 3,
+    beatsAfterSwap: 3,
+    workerAliveAfter: true,
+    lockHolderAliveDuringSwap: true,
+  });
+  assert.equal(stalled.ok, false);
+
+  const lockReleased = evaluateBusyHostEvidence({
+    beatsBeforeQuit: 3,
+    beatsAfterSwap: 8,
+    workerAliveAfter: true,
+    lockHolderAliveDuringSwap: false,
+  });
+  assert.equal(lockReleased.ok, false);
+});
+
+test('setupBusyHostScenario places workers outside install and seeds leftover staging dirs', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'busy-setup-'));
+  try {
+    const installDir = path.join(dir, 'app');
+    const baseDir = path.join(dir, 'scenario-base');
+    mkdirSync(installDir, { recursive: true });
+    const spawned = [];
+    const fakeSpawn = (command, args, options) => {
+      const child = {
+        pid: 5000 + spawned.length,
+        command,
+        args,
+        options,
+        killed: false,
+        on() {},
+        kill() { this.killed = true; },
+      };
+      spawned.push(child);
+      return child;
+    };
+    const ctx = setupBusyHostScenario({ baseDir, installDir, spawnImpl: fakeSpawn, env: {} });
+    assert.equal(ctx.staleDirs.length, 2);
+    for (const stale of ctx.staleDirs) {
+      assert.ok(stale.startsWith(path.dirname(installDir) + path.sep));
+      assert.ok(existsSync(path.join(stale, 'stale-payload.bin')));
+    }
+    assert.ok(!ctx.externalRuntimeDir.startsWith(installDir + path.sep));
+    assert.equal(spawned.length, 2);
+    assert.equal(spawned[0].options.cwd, ctx.externalRuntimeDir);
+    assert.equal(spawned[1].options.cwd, ctx.staleDirs[0]);
+    assert.throws(
+      () =>
+        setupBusyHostScenario({
+          baseDir: path.join(installDir, 'inside'),
+          installDir,
+          spawnImpl: fakeSpawn,
+          env: {},
+        }),
+      /must live outside <install>/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('executeSmoke busy-host mode dispatches single busy scenario and passes', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'smoke-busy-pass-'));
+  try {
+    const candidateZip = path.join(dir, 'Cairn-0.2.0-windows-x86_64.zip');
+    const previousZip = path.join(dir, 'previous.zip');
+    writeFileSync(candidateZip, 'zip');
+    writeFileSync(previousZip, 'zip-prev');
+    writeFileSync(path.join(dir, 'key'), 'secret');
+    const calls = [];
+    const summary = await executeSmoke(
+      [
+        '--candidate-zip', candidateZip,
+        '--previous-zip', previousZip,
+        '--key-file', path.join(dir, 'key'),
+        '--work-dir', path.join(dir, 'work'),
+        '--mode', 'busy-host',
+      ],
+      {
+        extractZip: (_zip, destDir) => writeAppFixture(path.join(destDir, 'app'), 'new'),
+        buildUpdateManifest: ({ manifestDir }) => {
+          writeFileSync(path.join(manifestDir, 'latest.json'), '{"version":"0.2.0"}');
+          writeFileSync(path.join(manifestDir, 'latest.json.sig'), 'sig');
+        },
+        cleanupProcesses: async () => {},
+        runOneInstallPath: async (args) => {
+          calls.push({ label: args.label, action: args.action, busyHost: args.busyHost });
+          return { label: args.label, passed: true, checks: [], failureReason: null };
+        },
+      },
+    );
+    assert.equal(summary.passed, true, JSON.stringify(summary));
+    assert.equal(summary.results.length, 1);
+    assert.deepEqual(calls, [
+      { label: 'quit-with-busy-host', action: 'quit', busyHost: true },
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('executeSmoke busy-host pre-floor failure runs same-scenario positive control and warns', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'smoke-busy-floor-'));
+  try {
+    const candidateZip = path.join(dir, 'Cairn-0.2.0-windows-x86_64.zip');
+    const previousZip = path.join(dir, 'Cairn-0.1.9803-windows-x.zip');
+    writeFileSync(candidateZip, 'zip');
+    writeFileSync(previousZip, 'zip-prev');
+    writeFileSync(path.join(dir, 'key'), 'secret');
+    const calls = [];
+    const summary = await executeSmoke(
+      [
+        '--candidate-zip', candidateZip,
+        '--previous-zip', previousZip,
+        '--key-file', path.join(dir, 'key'),
+        '--work-dir', path.join(dir, 'work'),
+        '--mode', 'busy-host',
+        '--require-previous-floor', '0.1.9999',
+      ],
+      {
+        extractZip: (_zip, destDir) => writeAppFixture(path.join(destDir, 'app'), 'new'),
+        buildUpdateManifest: ({ manifestDir }) => {
+          writeFileSync(path.join(manifestDir, 'latest.json'), '{"version":"0.2.0"}');
+          writeFileSync(path.join(manifestDir, 'latest.json.sig'), 'sig');
+        },
+        cleanupProcesses: async () => {},
+        runOneInstallPath: async (args) => {
+          calls.push(args);
+          const isSynthetic = Boolean(args.syntheticAppRoot) || args.opts.workDir.includes('positive-control');
+          return {
+            label: args.label,
+            passed: isSynthetic,
+            checks: [],
+            failureReason: isSynthetic ? null : 'legacy install lock under load',
+          };
+        },
+      },
+    );
+    assert.equal(summary.passed, true, JSON.stringify(summary));
+    assert.equal(summary.policy.code, 'known-pre-floor-previous');
+    assert.equal(summary.positiveControl.passed, true);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].busyHost, true);
+    assert.equal(calls[1].busyHost, true, 'positive control must exercise busy-host scenario too');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('executeSmoke busy-host fails closed when candidate positive control also fails', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'smoke-busy-fail-'));
+  try {
+    const candidateZip = path.join(dir, 'Cairn-0.2.0-windows-x86_64.zip');
+    const previousZip = path.join(dir, 'previous.zip');
+    writeFileSync(candidateZip, 'zip');
+    writeFileSync(previousZip, 'zip-prev');
+    writeFileSync(path.join(dir, 'key'), 'secret');
+    const summary = await executeSmoke(
+      [
+        '--candidate-zip', candidateZip,
+        '--previous-zip', previousZip,
+        '--key-file', path.join(dir, 'key'),
+        '--work-dir', path.join(dir, 'work'),
+        '--mode', 'busy-host',
+        '--require-previous-floor', '0.1.9999',
+      ],
+      {
+        extractZip: (_zip, destDir) => writeAppFixture(path.join(destDir, 'app'), 'new'),
+        buildUpdateManifest: ({ manifestDir }) => {
+          writeFileSync(path.join(manifestDir, 'latest.json'), '{"version":"0.2.0"}');
+          writeFileSync(path.join(manifestDir, 'latest.json.sig'), 'sig');
+        },
+        cleanupProcesses: async () => {},
+        runOneInstallPath: async (args) => ({
+          label: args.label,
+          passed: false,
+          checks: [],
+          failureReason: 'busy external host killed during update',
+        }),
+      },
+    );
+    assert.equal(summary.passed, false);
+    assert.equal(summary.policy.code, 'candidate-self-update-failed');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

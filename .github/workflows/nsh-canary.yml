@@ -695,6 +695,28 @@ jobs:
               --synthetic-previous \
               --skip-reason "$SKIP_REASON"
           fi
+          BUSY_WORK="$RUNNER_TEMP/win-upgrade-smoke-busy-host"
+          if [ -n "$PREVIOUS_ZIP" ]; then
+            node scripts/release/verify-windows-update-smoke.mjs \
+              --candidate-zip "$CANDIDATE_ZIP" \
+              --previous-zip "$PREVIOUS_ZIP" \
+              --previous-version "$PREVIOUS_VERSION" \
+              --require-previous-floor "$WINDOWS_SELF_UPDATE_FLOOR" \
+              --key-file "$KEY_FILE" \
+              --entry apps/nsh \
+              --work-dir "$BUSY_WORK" \
+              --mode busy-host
+          else
+            test -n "$SKIP_REASON"
+            node scripts/release/verify-windows-update-smoke.mjs \
+              --candidate-zip "$CANDIDATE_ZIP" \
+              --key-file "$KEY_FILE" \
+              --entry apps/nsh \
+              --work-dir "$BUSY_WORK" \
+              --mode busy-host \
+              --synthetic-previous \
+              --skip-reason "$SKIP_REASON"
+          fi
 
       - name: Upload Windows upgrade smoke diagnostics on failure
         if: failure()
@@ -704,6 +726,8 @@ jobs:
           path: |
             ${{ runner.temp }}/win-upgrade-smoke/summary.json
             ${{ runner.temp }}/win-upgrade-smoke/**/*.log
+            ${{ runner.temp }}/win-upgrade-smoke-busy-host/summary.json
+            ${{ runner.temp }}/win-upgrade-smoke-busy-host/**/*.log
           if-no-files-found: ignore
 
   release:
