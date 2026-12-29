@@ -123,6 +123,45 @@ async function prefetchRemoteBranches(
   );
 }
 
+async function treeShaInRepo(cwd: string, ref: string): Promise<string | null> {
+  const result = await runGit(['rev-parse', '--verify', `${ref}^{tree}`], {
+    cwd,
+    timeoutMs: META_TIMEOUT_MS,
+  });
+  const sha = result.stdout.trim();
+  return result.code === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+}
+
+async function isTreeContainedInRepo(
+  cwd: string,
+  headSha: string,
+  baseSha: string,
+): Promise<boolean> {
+  const merged = await runGit(['merge-tree', '--write-tree', '--no-messages', baseSha, headSha], {
+    cwd,
+    timeoutMs: META_TIMEOUT_MS,
+  });
+  if (merged.code !== 0) return false;
+  const mergedTree = merged.stdout.split('\n')[0]?.trim() ?? '';
+  if (!/^[0-9a-f]{40}$/.test(mergedTree)) return false;
+  const baseTree = await treeShaInRepo(cwd, baseSha);
+  if (baseTree === null || mergedTree !== baseTree) return false;
+  const mergeBase = (
+    await runGit(['merge-base', baseSha, headSha], { cwd, timeoutMs: META_TIMEOUT_MS })
+  ).stdout.trim();
+  if (!/^[0-9a-f]{40}$/.test(mergeBase)) return false;
+  const [headTree, mergeBaseTree] = await Promise.all([
+    treeShaInRepo(cwd, headSha),
+    treeShaInRepo(cwd, mergeBase),
+  ]);
+  return headTree !== null && mergeBaseTree !== null && headTree !== mergeBaseTree;
+}
+
+async function isLandedInRepo(cwd: string, headSha: string, baseSha: string): Promise<boolean> {
+  if (await isAncestorInRepo(cwd, headSha, baseSha)) return true;
+  return isTreeContainedInRepo(cwd, headSha, baseSha);
+}
+
 async function resolveLandedTipForBranch(
   cwd: string,
   input: {
@@ -152,8 +191,8 @@ async function resolveLandedTipForBranch(
     if (fetchedTip === null) return null;
     candidateTip = (await hasLocalCommit(cwd, afterSha)) ? afterSha : fetchedTip;
   }
-  if (!(await isAncestorInRepo(cwd, headSha, candidateTip))) return null;
-  if (beforeSha !== undefined && (await isAncestorInRepo(cwd, headSha, beforeSha))) {
+  if (!(await isLandedInRepo(cwd, headSha, candidateTip))) return null;
+  if (beforeSha !== undefined && (await isLandedInRepo(cwd, headSha, beforeSha))) {
     return null;
   }
   return candidateTip;

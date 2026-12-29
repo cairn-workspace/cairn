@@ -17,6 +17,34 @@ function lines(text: string, limit: number): string[] {
     .slice(0, limit);
 }
 
+async function treeShaOf(root: string, ref: string): Promise<string | null> {
+  const result = await runGit(['rev-parse', '--verify', `${ref}^{tree}`], {
+    cwd: root,
+    timeoutMs: READ_TIMEOUT_MS,
+  });
+  const sha = result.stdout.trim();
+  return result.code === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+}
+
+async function isTreeContained(
+  root: string,
+  baseSha: string,
+  mergedTreeSha: string,
+): Promise<boolean> {
+  if (!/^[0-9a-f]{40}$/.test(mergedTreeSha)) return false;
+  const baseTree = await treeShaOf(root, baseSha);
+  if (baseTree === null || mergedTreeSha !== baseTree) return false;
+  const mergeBase = (
+    await runGit(['merge-base', baseSha, 'HEAD'], { cwd: root, timeoutMs: READ_TIMEOUT_MS })
+  ).stdout.trim();
+  if (!/^[0-9a-f]{40}$/.test(mergeBase)) return false;
+  const [headTree, mergeBaseTree] = await Promise.all([
+    treeShaOf(root, 'HEAD'),
+    treeShaOf(root, mergeBase),
+  ]);
+  return headTree !== null && mergeBaseTree !== null && headTree !== mergeBaseTree;
+}
+
 export async function testMergeWorkspace(
   root: string,
   baseBranch: string,
@@ -50,7 +78,13 @@ export async function testMergeWorkspace(
     ['merge-tree', '--write-tree', '--name-only', '--no-messages', baseSha, 'HEAD'],
     { cwd: root, timeoutMs: READ_TIMEOUT_MS },
   );
-  if (merged.code === 0) return { status: 'clean', baseSha };
+  if (merged.code === 0) {
+    const mergedTree = merged.stdout.split('\n')[0]?.trim() ?? '';
+    if (await isTreeContained(root, baseSha, mergedTree)) {
+      return { status: 'contained', baseSha };
+    }
+    return { status: 'clean', baseSha };
+  }
   if (merged.code !== 1) {
     return {
       status: 'unavailable',

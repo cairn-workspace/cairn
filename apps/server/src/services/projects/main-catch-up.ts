@@ -5,7 +5,7 @@ import {
   resolveDefaultBranch,
   type WorkspaceTestMergeSource,
 } from '@cairn/shared';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
   chiefMessage,
@@ -17,10 +17,16 @@ import {
 } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import {
+  closeMergeCardsForSession,
+  hasPendingParkedOarQuestion,
+  type StoreDeps,
+} from '../coordinator/coordinator-question-store.js';
+import {
   type ChiefDeps,
   coordinatorThreadRow,
   ensureChief,
 } from '../coordinator/coordinator-store.js';
+import { removeChiefWatchesForTodos } from '../coordinator/watch-store.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
 import {
   type OarWorkerDispatchDeps,
@@ -28,11 +34,30 @@ import {
   reopenTodoForFollowup,
 } from '../oar/oar-worker-dispatch.js';
 import type { TestMergeHub } from '../oar/oar-worker-dispatch-deps.js';
+import { pendingWorkerQuestions } from '../oar/worker-question-store.js';
 import type { TeamStreamHub } from '../system/events.js';
 import { getTodo } from '../tasks/todo-read.js';
 import { requestWorkspaceTestMerge } from '../tasks/workspace-test-merge.js';
 
-type PublishDeps = { db: Db; hub?: Pick<TeamStreamHub, 'publishTodoDoc'> | undefined };
+type PublishDeps = {
+  db: Db;
+  hub?: Pick<TeamStreamHub, 'publishTodoDoc'> | undefined;
+  convHub?: StoreDeps['convHub'] | undefined;
+};
+
+function canSettleNeedsInputSession(
+  db: Db,
+  sessionId: string,
+  hasChanges: boolean,
+  shipState: string | undefined,
+): boolean {
+  return (
+    hasChanges &&
+    shipState !== 'landed' &&
+    !hasPendingParkedOarQuestion(db, sessionId) &&
+    pendingWorkerQuestions(db, sessionId).length === 0
+  );
+}
 export type TestMergeDeps = PublishDeps & {
   store: OarStreamStore;
   testMergeHub?: TestMergeHub | undefined;
@@ -76,6 +101,8 @@ export function mergeTargetOf(deps: TestMergeDeps, sessionId: string): MergeTarg
       repoKind: project.repoKind,
       localPath: project.localPath,
       baseBranch: project.baseBranch,
+      phase: todo.phase,
+      hasChanges: todo.hasChanges,
     })
     .from(session)
     .innerJoin(todo, eq(todo.latestBuildId, session.id))
@@ -84,12 +111,18 @@ export function mergeTargetOf(deps: TestMergeDeps, sessionId: string): MergeTarg
       and(
         eq(session.id, sessionId),
         eq(session.kind, 'worker'),
-        eq(todo.phase, 'waiting_merge'),
+        inArray(todo.phase, ['waiting_merge', 'needs_input']),
         isNull(todo.archivedAt),
       ),
     )
     .get();
   if (row === undefined || row.machineId === null) return null;
+  if (
+    row.phase === 'needs_input' &&
+    !canSettleNeedsInputSession(deps.db, sessionId, row.hasChanges, row.ship?.state)
+  ) {
+    return null;
+  }
   const workspace = deps.store.readSessionMetadata(sessionId)?.workspaceFileInstance;
   if (workspace === undefined) return null;
   const source: WorkspaceTestMergeSource | null =
@@ -247,11 +280,19 @@ export function settleLandedWaitingMergeTodo(
   const linked = deps.db
     .select()
     .from(todo)
-    .where(and(eq(todo.latestBuildId, sessionId), eq(todo.phase, 'waiting_merge')))
+    .where(
+      and(eq(todo.latestBuildId, sessionId), inArray(todo.phase, ['waiting_merge', 'needs_input'])),
+    )
     .get();
   if (linked === undefined || linked.archivedAt !== null || !linked.hasChanges) return false;
+  if (
+    linked.phase === 'needs_input' &&
+    !canSettleNeedsInputSession(deps.db, sessionId, linked.hasChanges, shipState)
+  ) {
+    return false;
+  }
   const at = nowMs();
-  deps.db
+  const changed = deps.db
     .update(todo)
     .set({
       phase: 'done',
@@ -260,8 +301,15 @@ export function settleLandedWaitingMergeTodo(
       ...(options?.clearHasChanges === true ? { hasChanges: false } : {}),
       v: linked.v + 1,
     })
-    .where(and(eq(todo.id, linked.id), eq(todo.phase, 'waiting_merge')))
+    .where(and(eq(todo.id, linked.id), eq(todo.phase, linked.phase)))
     .run();
+  if (changed.changes === 0) return false;
+  closeMergeCardsForSession(
+    deps,
+    sessionId,
+    'Task changes are already landed on the target branch.',
+  );
+  removeChiefWatchesForTodos(deps.db, linked.teamId, [linked.id]);
   const updated = getTodo(deps, linked.id);
   if (updated !== null) deps.hub?.publishTodoDoc(updated.teamId, updated);
   return true;
@@ -269,18 +317,28 @@ export function settleLandedWaitingMergeTodo(
 
 function waitingWorkerSessions(db: Db, projectId?: string): string[] {
   return db
-    .select({ sessionId: session.id })
+    .select({
+      sessionId: session.id,
+      phase: todo.phase,
+      hasChanges: todo.hasChanges,
+      ship: session.ship,
+    })
     .from(todo)
     .innerJoin(session, eq(session.id, todo.latestBuildId))
     .where(
       and(
-        eq(todo.phase, 'waiting_merge'),
+        inArray(todo.phase, ['waiting_merge', 'needs_input']),
         isNull(todo.archivedAt),
         eq(session.kind, 'worker'),
         ...(projectId !== undefined ? [eq(todo.projectId, projectId)] : []),
       ),
     )
     .all()
+    .filter(
+      (row) =>
+        row.phase === 'waiting_merge' ||
+        canSettleNeedsInputSession(db, row.sessionId, row.hasChanges, row.ship?.state),
+    )
     .map((row) => row.sessionId);
 }
 

@@ -47,7 +47,7 @@ sequenceDiagram
 
 - **Base branch moved**: `main-catch-up.ts` runs `testMerge` and hands a conflict summary back to the worker when rebase or conflict resolution is required.
 - **Unreachable runner**: Merge instructions fail gracefully without dropping the task from `waiting_merge` until resolved or stopped.
-- **Contained branches**: When a waiting-merge branch is already contained in the target branch, reconciliation settles the task cleanly to `done`.
+- **Contained branches & OAR PR merges**: Both ancestor checks (`merge-base --is-ancestor`) and squash/merge-queue tree-equivalence checks (`merge-tree --write-tree` with a non-empty branch change guard `headTree != mergeBaseTree`) detect landed work in `workspace-test-merge.ts` and `remote-landing.ts`. `pr-autofix.ts` also watches OAR worker `session.ship.prUrl` pull requests and settles `waiting_merge` and eligible `needs_input` tasks (those with `hasChanges`, not already landed on base, and no pending parked question) to `done`, closing stale merge cards and clearing chief watches while ignoring closed unmerged PRs (modeled in `docs/tla/runtime/SquashAndPrMergeSettle.tla`).
 
 ## Related Decisions
 

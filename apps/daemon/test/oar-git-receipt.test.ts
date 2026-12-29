@@ -464,4 +464,55 @@ describe('remote ship receipts via workspaceGitReceipt', () => {
     expect(changedReceipt.reason).toBeNull();
     expect(changedReceipt.pushed).toBe(true);
   });
+
+  test('reports shipped when targetBranch receives a squash-merged commit with equivalent tree', async () => {
+    const { seedDir, cwd, beforeRefs } = await prepareRemoteShipFixture();
+    await commitFile(cwd, 'squash-a.txt', 'part a\n');
+    await commitFile(cwd, 'squash-b.txt', 'part b\n');
+    writeFileSync(join(seedDir, 'squash-a.txt'), 'part a\n');
+    writeFileSync(join(seedDir, 'squash-b.txt'), 'part b\n');
+    await runGitOk(['add', 'squash-a.txt', 'squash-b.txt'], { cwd: seedDir });
+    await runGitOk(['commit', '-m', 'squash PR (#8086)'], {
+      cwd: seedDir,
+      env: commitEnv(IDENTITY),
+    });
+    const squashSha = (await runGitOk(['rev-parse', 'HEAD'], { cwd: seedDir })).trim();
+    await runGitOk(['push', 'origin', 'HEAD:refs/heads/main'], { cwd: seedDir });
+
+    const receipt = await workspaceGitReceipt({
+      ...receiptInput(cwd, manager),
+      ship: {
+        spec: { shipId: 's-squash', targetBranch: 'main', customInstruction: true },
+        beforeRefs,
+        startedAt: Date.now(),
+      },
+    });
+
+    expect(receipt).toMatchObject({
+      branch: 'main',
+      pushed: true,
+      ship: { state: 'shipped', target: 'main', headSha: squashSha },
+    });
+  });
+
+  test('reports failed when branch only has an empty commit and targetBranch moves with unrelated commit', async () => {
+    const { seedDir, cwd, beforeRefs } = await prepareRemoteShipFixture();
+    await runGitOk(['commit', '--allow-empty', '-m', 'empty branch commit'], {
+      cwd,
+      env: commitEnv(IDENTITY),
+    });
+    await commitFile(seedDir, 'unrelated-after-empty.txt', 'other\n');
+    await runGitOk(['push', 'origin', 'HEAD:refs/heads/main'], { cwd: seedDir });
+
+    const receipt = await workspaceGitReceipt({
+      ...receiptInput(cwd, manager),
+      ship: {
+        spec: { shipId: 's-empty-guard', targetBranch: 'main', customInstruction: true },
+        beforeRefs,
+        startedAt: Date.now(),
+      },
+    });
+
+    expect(receipt.ship?.state).toBe('failed');
+  });
 });

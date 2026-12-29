@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { neutralizeIssueAttachmentTokens, type PrPanelState } from '@cairn/shared';
-import { and, eq, isNotNull, isNull, ne, or } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
-import { build, message, project, team, threadPr, todo } from '../../db/schema.js';
+import { build, message, project, session, team, threadPr, todo } from '../../db/schema.js';
 import {
   type FetchLike,
   type GithubCheckRun,
@@ -20,6 +20,7 @@ import {
 } from '../machines/machine-worktrees.js';
 import { pendingWorkerQuestions } from '../oar/worker-question-store.js';
 import { githubRepoOfProject } from '../projects/git.js';
+import { settleLandedWaitingMergeTodo } from '../projects/main-catch-up.js';
 import type { BuildDeps } from './build-core.js';
 import { sendBuildSteer } from './build-steer.js';
 import { canTransitionPhase } from './phase.js';
@@ -82,6 +83,17 @@ interface WatchTarget {
   owner: string;
   repo: string;
   fullName: string;
+  oarSession?: boolean;
+}
+
+function parseGithubPrUrl(url: string): { owner: string; repo: string; prNumber: number } | null {
+  const match = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)(?:\/.*)?$/i.exec(url.trim());
+  if (match === null) return null;
+  const owner = match[1];
+  const repo = match[2];
+  const prNumber = Number(match[3]);
+  if (!owner || !repo || !Number.isInteger(prNumber) || prNumber <= 0) return null;
+  return { owner, repo, prNumber };
 }
 
 const autoFixLedgerSchema = z.object({
@@ -295,6 +307,37 @@ export function createPrAutoFixWatcher(
       });
     }
 
+    const oarSessionRows = deps.db
+      .select({ session, todo })
+      .from(session)
+      .innerJoin(todo, eq(todo.latestBuildId, session.id))
+      .where(
+        and(
+          eq(todo.teamId, teamId),
+          eq(session.kind, 'worker'),
+          isNull(todo.archivedAt),
+          inArray(todo.phase, ['waiting_merge', 'needs_input']),
+        ),
+      )
+      .all();
+    for (const row of oarSessionRows) {
+      if (byBuildId.has(row.session.id)) continue;
+      const prUrl = row.session.ship?.prUrl;
+      if (typeof prUrl !== 'string' || prUrl.trim() === '') continue;
+      const parsed = parseGithubPrUrl(prUrl);
+      if (parsed === null) continue;
+      byBuildId.set(row.session.id, {
+        teamId,
+        threadId: row.todo.id,
+        buildId: row.session.id,
+        prNumber: parsed.prNumber,
+        owner: parsed.owner,
+        repo: parsed.repo,
+        fullName: `${parsed.owner}/${parsed.repo}`.toLowerCase(),
+        oarSession: true,
+      });
+    }
+
     return [...byBuildId.values()];
   }
 
@@ -501,6 +544,40 @@ export function createPrAutoFixWatcher(
     tally: PrAutoFixSweepTally,
   ): Promise<void> {
     const key = `${target.teamId}:${target.fullName}#${target.prNumber}`;
+    if (target.oarSession === true) {
+      tally.watched += 1;
+      const cachedPull = pulls.get(key);
+      const page = await githubPullPanel(
+        fetchImpl,
+        token,
+        target.owner,
+        target.repo,
+        target.prNumber,
+        { etag: cachedPull?.etag ?? null },
+      );
+      if (page === null) {
+        tally.unreadable += 1;
+        return;
+      }
+      let pull = page.pull;
+      if (page.notModified) {
+        tally.notModified += 1;
+        pull = cachedPull?.pull ?? null;
+      } else if (pull !== null) {
+        pulls.set(key, { etag: page.etag, pull });
+      }
+      if (pull === null) {
+        tally.unreadable += 1;
+        return;
+      }
+      tally.read += 1;
+      if (pull.merged) {
+        if (settleLandedWaitingMergeTodo(deps, target.buildId)) {
+          void archiveCleanWorktreesForBuild(deps, target.teamId, target.buildId).catch(() => {});
+        }
+      }
+      return;
+    }
     const existing = deps.db
       .select()
       .from(threadPr)

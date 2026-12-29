@@ -87,4 +87,28 @@ describe('testing a task branch against the latest main', () => {
       baseSha,
     });
   });
+
+  test('a branch whose changes were squash-merged into main is reported as contained', async () => {
+    const { main, task, git } = await fixture();
+    writeFileSync(join(main, 'page.tsx'), 'header\nbody with a count box\nfooter\n');
+    await git(main, ['commit', '-am', 'squash: add the count box (#8086)']);
+    writeFileSync(join(main, 'notes.md'), 'later main commit\n');
+    await git(main, ['commit', '-am', 'later unrelated commit']);
+    const baseSha = await git(main, ['rev-parse', 'HEAD']);
+    expect(await testMergeWorkspace(task, 'main', { kind: 'origin' })).toEqual({
+      status: 'contained',
+      baseSha,
+    });
+  });
+
+  test('a branch with only an empty commit is clean, not falsely contained when main moves', async () => {
+    const { task, git, advanceMain } = await fixture();
+    await git(task, ['checkout', '-B', 'cairn/empty-task', 'origin/main']);
+    await git(task, ['commit', '--allow-empty', '-m', 'empty checkpoint']);
+    const baseSha = await advanceMain('header\nbody\nfooter\n', 'update notes only');
+    expect(await testMergeWorkspace(task, 'main', { kind: 'origin' })).toEqual({
+      status: 'clean',
+      baseSha,
+    });
+  });
 });

@@ -1,7 +1,10 @@
+import { ASK_USER_QUESTION_KIND } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
   build,
+  chief,
+  chiefMessage,
   message,
   oarSessionFollowup,
   project,
@@ -11,6 +14,10 @@ import {
 } from '../src/db/schema.js';
 import type { FetchLike } from '../src/lib/github.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import {
+  coordinatorThreadRow,
+  ensureChief,
+} from '../src/services/coordinator/coordinator-store.js';
 import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
 import {
   createPrAutoFixWatcher,
@@ -316,5 +323,177 @@ describe('server PR AutoFix watcher (#6068)', () => {
     await watcher.sweep(1_700_000_180_000);
     const updatedTodo = s.db.select().from(todo).where(eq(todo.id, todoId)).get();
     expect(updatedTodo?.phase).toBe('done');
+  });
+
+  test('settles OAR worker waiting_merge and needs_input todos when session.ship.prUrl merges without inserting thread_pr, and ignores closed unmerged PRs', async () => {
+    const s = await bootServer();
+    const now = nowMs();
+    const machineId = insertMachine(s, { name: 'oar-pr-runner' });
+    const projectId = newRecordId();
+    s.db
+      .insert(project)
+      .values({
+        id: projectId,
+        teamId: s.team.id,
+        name: 'OAR PR Repo',
+        repoKind: 'github',
+        githubRepo: 'acme/cairn-demo',
+        baseBranch: 'main',
+      })
+      .run();
+
+    const seedOarPrTask = (prNumber: number, phase: 'waiting_merge' | 'needs_input') => {
+      const todoId = newRecordId();
+      const sessionId = newRecordId();
+      s.db
+        .insert(sessionTable)
+        .values({
+          id: sessionId,
+          teamId: s.team.id,
+          kind: 'worker',
+          runtime: 'claude',
+          machineId,
+          projectId,
+          status: 'warm_idle',
+          runEpoch: 1,
+          nextGlobalSeq: 1,
+          epochCursors: {},
+          checkpointEveryRecords: 1000,
+          ship: {
+            state: 'shipped',
+            prUrl: `https://github.com/acme/cairn-demo/pull/${prNumber}`,
+            target: 'main',
+            at: now,
+          },
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      s.db
+        .insert(todo)
+        .values({
+          id: todoId,
+          teamId: s.team.id,
+          projectId,
+          seqNum: prNumber,
+          title: `OAR PR #${prNumber}`,
+          spec: 'Ship via PR',
+          phase,
+          phaseAt: now,
+          hasChanges: true,
+          latestBuildId: sessionId,
+          createdBy: s.user.id,
+          ownerId: s.user.id,
+          v: 1,
+        })
+        .run();
+      return { todoId, sessionId };
+    };
+
+    const waiting = seedOarPrTask(303, 'waiting_merge');
+    const needsInput = seedOarPrTask(304, 'needs_input');
+    const chiefRow = ensureChief({ db: s.db, user: s.user, hub: s.hub }, s.team.id);
+    const thread = coordinatorThreadRow({ db: s.db, user: s.user, hub: s.hub }, chiefRow);
+    s.db
+      .update(chief)
+      .set({
+        watches: [
+          {
+            todoId: waiting.todoId,
+            projectId,
+            seqNum: 303,
+            title: 'OAR PR #303',
+            projectName: 'OAR PR Repo',
+            phase: 'waiting_merge',
+            reason: 'dispatch',
+            createdAt: now,
+            threadId: thread.id,
+            threadTitle: thread.title,
+          },
+        ],
+      })
+      .where(eq(chief.id, chiefRow.id))
+      .run();
+    const mergeCardId = newRecordId();
+    s.db
+      .insert(chiefMessage)
+      .values({
+        id: mergeCardId,
+        threadId: thread.id,
+        role: 'assistant',
+        projectId,
+        createdAt: now,
+        content: JSON.stringify({
+          kind: ASK_USER_QUESTION_KIND,
+          requestId: 'req-merge-303',
+          questions: [
+            {
+              id: 'q1',
+              header: 'Merge',
+              question: 'Merge PR #303?',
+              options: [{ label: 'Merge', description: 'Merge now' }],
+            },
+          ],
+          status: 'pending',
+          answers: null,
+          merge: { sessionId: waiting.sessionId, headSha: 'a'.repeat(40), option: 'Merge' },
+        }),
+      })
+      .run();
+
+    let pr303: { state: 'open' | 'closed'; merged: boolean } = { state: 'closed', merged: false };
+    let pr304: { state: 'open' | 'closed'; merged: boolean } = { state: 'open', merged: false };
+    const githubFetch: FetchLike = async (input) => {
+      const url = typeof input === 'string' ? input : String(input);
+      const pr = url.includes('/pulls/303')
+        ? { num: 303, ...pr303, sha: 'b'.repeat(40) }
+        : url.includes('/pulls/304')
+          ? { num: 304, ...pr304, sha: 'c'.repeat(40) }
+          : null;
+      if (pr !== null) {
+        return jsonResponse({
+          state: pr.state,
+          merged: pr.merged,
+          draft: false,
+          title: `OAR PR #${pr.num}`,
+          body: '',
+          html_url: `https://github.com/acme/cairn-demo/pull/${pr.num}`,
+          mergeable_state: 'clean',
+          additions: 5,
+          deletions: 1,
+          head: { sha: pr.sha, ref: `cairn/task-${pr.num}` },
+          base: { sha: '0'.repeat(40), ref: 'main' },
+        });
+      }
+      return jsonResponse({ message: 'not found' }, 404);
+    };
+
+    const watcher = createPrAutoFixWatcher(buildDepsFor(s, githubFetch), { githubFetch });
+    await watcher.sweep(1_700_000_000_000);
+    expect(s.db.select().from(todo).where(eq(todo.id, waiting.todoId)).get()?.phase).toBe(
+      'waiting_merge',
+    );
+    expect(s.db.select().from(todo).where(eq(todo.id, needsInput.todoId)).get()?.phase).toBe(
+      'needs_input',
+    );
+    expect(s.db.select().from(threadPr).all()).toHaveLength(0);
+
+    pr303 = { state: 'closed', merged: true };
+    pr304 = { state: 'closed', merged: true };
+    await watcher.sweep(1_700_000_060_000);
+    expect(s.db.select().from(todo).where(eq(todo.id, waiting.todoId)).get()?.phase).toBe('done');
+    expect(s.db.select().from(todo).where(eq(todo.id, needsInput.todoId)).get()?.phase).toBe(
+      'done',
+    );
+    expect(s.db.select().from(threadPr).all()).toHaveLength(0);
+    expect(
+      JSON.parse(
+        String(
+          s.db.select().from(chiefMessage).where(eq(chiefMessage.id, mergeCardId)).get()?.content ??
+            '{}',
+        ),
+      ).status,
+    ).toBe('cancelled');
+    expect(s.db.select().from(chief).where(eq(chief.id, chiefRow.id)).get()?.watches).toEqual([]);
   });
 });

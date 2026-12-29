@@ -1,9 +1,21 @@
+import { ASK_USER_QUESTION_KIND } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { todo } from '../src/db/schema.js';
+import { chief, chiefMessage, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { sweepWaitingTaskTests } from '../src/services/projects/main-catch-up.js';
+import {
+  coordinatorThreadRow,
+  ensureChief,
+} from '../src/services/coordinator/coordinator-store.js';
+import {
+  OAR_QUESTION_SESSION_PREFIX,
+  oarSessionMarkers,
+} from '../src/services/oar/oar-card-markers.js';
+import {
+  settleLandedWaitingMergeTodo,
+  sweepWaitingTaskTests,
+} from '../src/services/projects/main-catch-up.js';
 import { advanceMergeQueues } from '../src/services/tasks/task-ship.js';
 import {
   board,
@@ -232,5 +244,127 @@ describe('pressing 合并 tests against main at that moment', () => {
     const request = await t.answerTestMerge(CONFLICT_A, from);
     expect(request.source).toEqual({ kind: 'local', path: LOCAL_PATH });
     await expect.poll(() => t.catchUps()[0]?.text).toContain(`git fetch "${LOCAL_PATH}" main`);
+  });
+
+  test('settles waiting_merge and needs_input without pending questions, closes merge cards and chief watches, and blocks needs_input with a parked question', async () => {
+    const t = await board();
+    const now = nowMs();
+    const chiefRow = ensureChief({ db: t.srv.db, user: t.srv.user, hub: t.srv.hub }, t.srv.team.id);
+    const thread = coordinatorThreadRow(
+      { db: t.srv.db, user: t.srv.user, hub: t.srv.hub },
+      chiefRow,
+    );
+    t.srv.db
+      .update(chief)
+      .set({
+        watches: [
+          {
+            todoId: 'todo_box',
+            projectId: t.task().projectId ?? null,
+            seqNum: 1,
+            title: 'box',
+            projectName: 'Board',
+            phase: 'waiting_merge',
+            reason: 'dispatch',
+            createdAt: now,
+            threadId: thread.id,
+            threadTitle: thread.title,
+          },
+        ],
+      })
+      .where(eq(chief.id, chiefRow.id))
+      .run();
+    t.srv.db
+      .insert(chiefMessage)
+      .values({
+        id: 'card-merge-box',
+        threadId: thread.id,
+        role: 'assistant',
+        projectId: t.task().projectId ?? null,
+        createdAt: now,
+        content: JSON.stringify({
+          kind: ASK_USER_QUESTION_KIND,
+          requestId: 'req-merge-box',
+          questions: [
+            {
+              id: 'q1',
+              header: 'Merge',
+              question: 'Merge box?',
+              options: [{ label: 'Merge', description: 'Merge now' }],
+            },
+          ],
+          status: 'pending',
+          answers: null,
+          merge: { sessionId: 'sess_box', headSha: 'a'.repeat(40), option: 'Merge' },
+        }),
+      })
+      .run();
+
+    const from = t.sent.length;
+    sweepWaitingTaskTests(oarWorkerDispatchOf(t.srv.ctx), now);
+    await t.answerTestMerge({ status: 'contained', baseSha: MAIN_A }, from);
+    await expect.poll(() => t.task().phase).toBe('done');
+    expect(
+      JSON.parse(
+        String(
+          t.srv.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'card-merge-box')).get()
+            ?.content ?? '{}',
+        ),
+      ).status,
+    ).toBe('cancelled');
+    expect(t.srv.db.select().from(chief).where(eq(chief.id, chiefRow.id)).get()?.watches).toEqual(
+      [],
+    );
+
+    await t.seedTask('ni_ok', 2);
+    t.srv.db
+      .update(todo)
+      .set({ phase: 'needs_input', hasChanges: true })
+      .where(eq(todo.id, 'todo_ni_ok'))
+      .run();
+    const fromNi = t.sent.length;
+    sweepWaitingTaskTests(oarWorkerDispatchOf(t.srv.ctx), now + 6 * 60_000);
+    await t.answerTestMerge({ status: 'contained', baseSha: MAIN_A }, fromNi);
+    await expect.poll(() => t.task('ni_ok').phase).toBe('done');
+
+    await t.seedTask('ni_parked', 3);
+    t.srv.db
+      .update(todo)
+      .set({ phase: 'needs_input', hasChanges: true })
+      .where(eq(todo.id, 'todo_ni_parked'))
+      .run();
+    t.srv.db
+      .insert(chiefMessage)
+      .values({
+        id: 'card-parked-ni',
+        threadId: thread.id,
+        role: 'assistant',
+        projectId: t.task().projectId ?? null,
+        createdAt: now,
+        content: JSON.stringify({
+          kind: ASK_USER_QUESTION_KIND,
+          requestId: 'req-parked-ni',
+          questions: [
+            {
+              id: 'q1',
+              header: 'Decision',
+              question: 'Need your decision',
+              options: [{ label: 'Yes', description: 'Proceed' }],
+            },
+          ],
+          status: 'pending',
+          answers: null,
+          parkedAt: now,
+          askedFor: [
+            ...oarSessionMarkers('sess_ni_parked'),
+            `${OAR_QUESTION_SESSION_PREFIX}sess_ni_parked`,
+          ],
+        }),
+      })
+      .run();
+    expect(settleLandedWaitingMergeTodo(oarWorkerDispatchOf(t.srv.ctx), 'sess_ni_parked')).toBe(
+      false,
+    );
+    expect(t.task('ni_parked').phase).toBe('needs_input');
   });
 });
