@@ -3,6 +3,23 @@ name: runner-release
 on:
   push:
     branches: [main]
+    paths:
+      - 'apps/daemon/**'
+      - 'packages/shared/**'
+      - 'packages/oar-runtime/**'
+      - 'scripts/ops/release/stage-runner.mjs'
+      - 'scripts/ops/release/check-runner-runtime.mjs'
+      - 'scripts/ops/release/prune-staged-runner.mjs'
+      - 'scripts/ops/release/check-virtual-store.mjs'
+      - 'apps/server/build-info-resolve.mjs'
+      - 'apps/server/pi-rpc-build.mjs'
+      - 'scripts/release/esbuild-bundle-guard.mjs'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/runner-release.yml'
+      - 'scripts/ops/release/runner-release-decide.mjs'
+      - '!apps/*/test/**'
+      - '!packages/*/test/**'
+      - '!**/*.md'
   workflow_dispatch:
     inputs:
       sha:

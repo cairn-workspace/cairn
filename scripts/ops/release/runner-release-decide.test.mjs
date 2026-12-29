@@ -175,9 +175,10 @@ test('runner-release.yml pins actions, keeps read-only top permissions, uses dis
   const raw = readFileSync(workflowPath, 'utf8');
   const wf = parse(raw);
 
-  assert.deepEqual(wf.on.push, {
-    branches: ['main'],
-  });
+  assert.deepEqual(wf.on.push.branches, ['main']);
+  assert.ok(Array.isArray(wf.on.push.paths) && wf.on.push.paths.length > 0);
+  assert.ok(wf.on.push.paths.includes('apps/daemon/**'));
+  assert.ok(wf.on.push.paths.includes('.github/workflows/runner-release.yml'));
   assert.ok('workflow_dispatch' in wf.on);
   assert.deepEqual(wf.permissions, { contents: 'read' });
   assert.deepEqual(wf.concurrency, {
