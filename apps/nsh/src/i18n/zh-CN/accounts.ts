@@ -74,7 +74,7 @@ export const zhCNAccounts = {
   "models.moreActions": "{name} 的更多操作",
   "models.actionRename": "重命名…",
   "models.actionRelogin": "重新登录…",
-  "models.actionWebQuotaSync": "扫码同步网页额度…",
+  "models.actionWebQuotaSync": "扫码同步网页额度",
   "models.doubaoModelsNeedQuota": "登录并扫码同步豆包网页额度后，可用模型会显示在这里",
   "models.actionRemove": "移除…",
   "models.autoSwitchLabel": "额度用完自动切换",

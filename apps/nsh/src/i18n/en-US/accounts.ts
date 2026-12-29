@@ -76,7 +76,7 @@ export const enUSAccounts: Record<keyof typeof zhCNAccounts, string> = {
   "models.moreActions": "More actions for {name}",
   "models.actionRename": "Rename…",
   "models.actionRelogin": "Sign in again…",
-  "models.actionWebQuotaSync": "Sync web quota via QR…",
+  "models.actionWebQuotaSync": "Sync web quota via QR",
   "models.doubaoModelsNeedQuota": "Sign in and scan to sync Doubao web quota to see available models here",
   "models.actionRemove": "Remove…",
   "models.autoSwitchLabel": "Auto-switch when quota runs out",
