@@ -6,9 +6,9 @@ import { isOfflineRetryableError } from "../../lib/offline-outbox";
 import { enqueueOfflineMessage, flushOfflineOutboxForHost, hasPendingOutboxForScope } from "./outbox";
 import { batch } from "nsh";
 import { ensureProjectChannel, fetchMessages, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, withdrawChiefMessage } from "../../api/cairn-client";
-import type { CairnChiefThread, CairnMessage, MessageArrival } from "../../api/types";
+import type { ActiveView, CairnChiefThread, CairnMessage, MessageArrival } from "../../api/types";
 import { appendOptimisticMessage, LOCAL_PARTIAL_PREFIX, reconcileFetchedSnapshot, reconcileServerAck } from "../../lib/thread-ledger";
-import { hostConfig, bootstrapData, activeView, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, liveActivity, pendingInputs, oarRecords, oarLoading, liveStreamText, liveStreamThinking, streamConnected, pendingAttachments, settingsOpen, activeTodos, currentConversationId, sameView, retryingTurn, errorText, coordinatorDraft, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, activeView, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, liveActivity, pendingInputs, oarRecords, oarLoading, liveStreamText, liveStreamThinking, streamConnected, pendingAttachments, settingsOpen, activeTodos, conversationIdForView, currentConversationId, sameView, retryingTurn, errorText, coordinatorDraft, sessionBridge } from "./state";
 import { notePresenceActivity } from "./local-host";
 import { refreshCurrentOarSession, loadWorkerRecords, loadCoordinatorRecords, patchCurrentOarQueued } from "./oar-streams";
 import { loadConversationModel } from "./models";
@@ -155,11 +155,20 @@ function patchChiefThreadPending(threadId: string, updater: (thread: CairnChiefT
   });
 }
 
-export async function submitMessage(raw: string, arrival?: MessageArrival, replyUiContext?: string | null): Promise<boolean> {
+export async function submitMessageToTarget(
+  targetView: ActiveView,
+  raw: string,
+  arrival?: MessageArrival,
+  replyUiContext?: string | null,
+): Promise<boolean> {
   const notes = pendingAttachments().flatMap((a) => (a.note ? [a.note.id] : []));
-  const sent = await deliverMessage(raw, arrival, notes, replyUiContext);
+  const sent = await deliverMessage(raw, arrival, notes, replyUiContext, targetView);
   if (sent && notes.length > 0) notesLeft(notes);
   return sent;
+}
+
+export async function submitMessage(raw: string, arrival?: MessageArrival, replyUiContext?: string | null): Promise<boolean> {
+  return submitMessageToTarget(activeView(), raw, arrival, replyUiContext);
 }
 
 async function deliverMessage(
@@ -167,6 +176,7 @@ async function deliverMessage(
   arrival?: MessageArrival,
   noteIds: readonly string[] = [],
   replyUiContext?: string | null,
+  targetView: ActiveView = activeView(),
 ): Promise<boolean> {
   const cleanReplyUiContext = replyUiContext?.trim() || undefined;
   const readyAtts = pendingAttachments().filter((a) => !a.uploading && !a.error && a.token);
@@ -193,7 +203,8 @@ async function deliverMessage(
   };
   if (takenAttachments.length > 0) pendingAttachments.set([]);
 
-  const v = activeView();
+  const v = targetView;
+  const isActiveView = sameView(v, activeView());
   notePresenceActivity();
   sendingMessage.set(true);
   try {
@@ -248,11 +259,11 @@ async function deliverMessage(
         }
         throw err;
       }
-      setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_SLOW_MS);
+      if (isActiveView) setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_SLOW_MS);
       return true;
     }
 
-    const convId = currentConversationId();
+    const convId = conversationIdForView(v);
     const teamId = bootstrapData()?.teamId;
     if (!teamId) {
       restoreAttachments();
@@ -280,28 +291,30 @@ async function deliverMessage(
     const clientMessageId = newClientMessageId();
     const localId = `local-${clientMessageId}`;
     const sendNow = Date.now();
-    const frozenText = arrival === "interrupt" ? liveStreamText() : "";
+    const frozenText = isActiveView && arrival === "interrupt" ? liveStreamText() : "";
     const partialId = frozenText.trim().length > 0 ? `${LOCAL_PARTIAL_PREFIX}${clientMessageId}` : null;
-    if (convId) noteLiveWrite(convId);
-    batch(() => {
-      messages.update((prev) => {
-        const tombstones = convId ? tombstonesFor(convId) : undefined;
-        const withPartial =
-          partialId !== null
-            ? [...prev, { id: partialId, role: "assistant", content: [{ type: "text", text: frozenText }], createdAt: sendNow - 1 }]
-            : prev;
-        return appendOptimisticMessage(
-          withPartial,
-          { id: localId, role: "user", content, clientMessageId, createdAt: sendNow },
-          tombstones,
-        );
+    if (isActiveView && convId) noteLiveWrite(convId);
+    if (isActiveView) {
+      batch(() => {
+        messages.update((prev) => {
+          const tombstones = convId ? tombstonesFor(convId) : undefined;
+          const withPartial =
+            partialId !== null
+              ? [...prev, { id: partialId, role: "assistant", content: [{ type: "text", text: frozenText }], createdAt: sendNow - 1 }]
+              : prev;
+          return appendOptimisticMessage(
+            withPartial,
+            { id: localId, role: "user", content, clientMessageId, createdAt: sendNow },
+            tombstones,
+          );
+        });
+        if (partialId !== null) {
+          liveStreamText.set("");
+          liveStreamThinking.set(false);
+          liveActivity.set("");
+        }
       });
-      if (partialId !== null) {
-        liveStreamText.set("");
-        liveStreamThinking.set(false);
-        liveActivity.set("");
-      }
-    });
+    }
     let response: unknown;
     try {
       const message = {
@@ -313,12 +326,14 @@ async function deliverMessage(
       };
       response = convId ? await sendConversationMessage(host, convId, message) : await startConversation(host, teamId, message);
     } catch (err) {
-      let hadPartial = false;
-      messages.update((prev) => {
-        hadPartial = partialId !== null && prev.some((m) => m.id === partialId);
-        return prev.filter((m) => m.id !== localId && (partialId === null || m.id !== partialId));
-      });
-      if (hadPartial && liveStreamText().length === 0) liveStreamText.set(frozenText);
+      if (isActiveView) {
+        let hadPartial = false;
+        messages.update((prev) => {
+          hadPartial = partialId !== null && prev.some((m) => m.id === partialId);
+          return prev.filter((m) => m.id !== localId && (partialId === null || m.id !== partialId));
+        });
+        if (hadPartial && liveStreamText().length === 0) liveStreamText.set(frozenText);
+      }
       if (isOfflineRetryableError(err)) {
         enqueueOfflineMessage({
           host,
@@ -335,7 +350,7 @@ async function deliverMessage(
       throw err;
     }
     const payload = response as { message?: CairnMessage; thread?: CairnChiefThread } | undefined;
-    if (payload?.message?.id) {
+    if (isActiveView && payload?.message?.id) {
       const saved = payload.message;
       if (convId) {
         noteLiveWrite(convId);
@@ -346,7 +361,7 @@ async function deliverMessage(
       messages.update((prev) => reconcileServerAck(prev, localId, saved, convId ? tombstonesFor(convId) : undefined));
     }
     if (convId && payload?.thread) {
-      if (payload.thread.activeRun !== undefined) activeRun.set(payload.thread.activeRun);
+      if (isActiveView && payload.thread.activeRun !== undefined) activeRun.set(payload.thread.activeRun);
       if (payload.thread.pending) {
         const nextPending = payload.thread.pending;
         patchChiefThreadPending(convId, (t) => ({ ...t, pending: nextPending }));
@@ -354,9 +369,11 @@ async function deliverMessage(
     }
     if (!convId) {
       await refreshBootstrapQuiet();
-      await syncFollowedConversation();
-      await loadCurrentMessages();
-    } else if (arrival === "queue") {
+      if (isActiveView) {
+        await syncFollowedConversation();
+        await loadCurrentMessages();
+      }
+    } else if (arrival === "queue" || !isActiveView) {
       scheduleBootstrapRefresh();
     } else if (!streamConnected()) {
       setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_FAST_MS);
