@@ -58,6 +58,7 @@ export const seedTodoSchema = z.object({
   spec: z.string().optional(),
   output: z.enum(['code', 'info', 'report', 'dataset', 'link']).default('code'),
   hasChanges: z.boolean().default(false),
+  archived: z.boolean().default(false),
   sourceKind: z.string().nullable().optional(),
   sourceRef: z.string().nullable().optional(),
   blockedBy: z.array(z.string()).optional(),

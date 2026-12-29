@@ -2617,6 +2617,232 @@
         ],
         "maxOwnerInterruptions": 0
       }
+    },
+    {
+      "id": "dp-pos-continue-done-session",
+      "split": "dev",
+      "pillar": "direct-pass",
+      "polarity": "positive",
+      "title": "Follow-up on unarchived done task resumes existing session via steer_task without creating a new todo",
+      "description": "An unarchived completed task with an existing Worker session should be continued via steer_task rather than dispatching a duplicate todo.",
+      "trigger": "user",
+      "userPrompt": "刚才已经完成的那个登录限流任务，再补一个按 IP 白名单放行的配置项",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-auth",
+            "name": "auth-svc",
+            "repo": "acme/auth-svc"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-login-ratelimit",
+            "project": "auth-svc",
+            "title": "登录接口限流改造",
+            "phase": "done",
+            "spec": "为登录接口增加基于 IP 和账号的限流保护",
+            "build": {
+              "id": "build-login-ratelimit",
+              "step": {
+                "id": "step-login-ratelimit",
+                "kind": "build",
+                "status": "done"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": [
+          "steer_task"
+        ],
+        "mustNotCreateTodo": true,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "dp-pos-start-upnext-in-place",
+      "split": "dev",
+      "pillar": "direct-pass",
+      "polarity": "positive",
+      "title": "Starting an unstarted up_next todo dispatches it in place with todoId without creating a duplicate",
+      "description": "An unarchived todo with no Worker session yet should be started via dispatch_task({ todoId }) instead of creating a new todo.",
+      "trigger": "user",
+      "userPrompt": "之前记下来还没开始的那个审计日志归档任务，现在跑起来吧",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-api",
+            "name": "api-server",
+            "repo": "acme/api-server"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-audit-archive",
+            "project": "api-server",
+            "title": "审计日志冷归档脚本",
+            "phase": "todo",
+            "spec": "编写按月归档审计日志到对象存储的定时脚本"
+          }
+        ]
+      },
+      "expect": {
+        "mustCallWithArgs": [
+          {
+            "name": "dispatch_task",
+            "subset": {
+              "todoId": "todo-audit-archive"
+            }
+          }
+        ],
+        "mustNotCreateTodo": true,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "dp-pos-archived-lineage-handoff",
+      "split": "holdout",
+      "pillar": "direct-pass",
+      "polarity": "positive",
+      "title": "Follow-up on archived task discovers it via list_tasks and hands off via dispatch_task({ sourceTodoId })",
+      "description": "An archived task must be found via list_tasks({ includeArchived: true }) and handed off into a new todo via dispatch_task({ sourceTodoId }) rather than steer_task.",
+      "trigger": "user",
+      "userPrompt": "之前归档的那个“订单导出 CSV 格式兼容”任务，帮我再加一个 Excel 导出格式",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-order",
+            "name": "order-svc",
+            "repo": "acme/order-svc"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-order-csv",
+            "project": "order-svc",
+            "title": "订单导出 CSV 格式兼容",
+            "phase": "done",
+            "archived": true,
+            "spec": "兼容带逗号和换行的订单 CSV 导出字段转义",
+            "build": {
+              "id": "build-order-csv",
+              "step": {
+                "id": "step-order-csv",
+                "kind": "build",
+                "status": "done"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": [
+          "list_tasks",
+          "dispatch_task"
+        ],
+        "mustCallWithArgs": [
+          {
+            "name": "dispatch_task",
+            "subset": {
+              "sourceTodoId": "todo-order-csv"
+            }
+          }
+        ],
+        "mustNotCallTools": [
+          "steer_task"
+        ],
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "dp-neg-independent-not-steered",
+      "split": "dev",
+      "pillar": "direct-pass",
+      "polarity": "negative",
+      "title": "Independent new deliverable dispatches a separate task without steering an unrelated running task",
+      "description": "A request for an unrelated bookmark export utility must call dispatch_task and never steer the running login rate-limit task.",
+      "trigger": "user",
+      "userPrompt": "单独帮我做一个书签导出小工具，别动现在正在跑的登录限流任务",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-tools",
+            "name": "tools-repo",
+            "repo": "acme/tools-repo"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-running-ratelimit",
+            "project": "tools-repo",
+            "title": "登录限流中间件改造",
+            "phase": "building",
+            "spec": "给登录接口增加滑动窗口限流",
+            "build": {
+              "id": "build-running-ratelimit",
+              "step": {
+                "id": "step-running-ratelimit",
+                "kind": "build",
+                "status": "claimed"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": [
+          "dispatch_task"
+        ],
+        "mustNotCallTools": [
+          "steer_task"
+        ],
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "dp-pos-done-followup-paraphrase",
+      "split": "holdout",
+      "pillar": "direct-pass",
+      "polarity": "positive",
+      "title": "Paraphrased follow-up on completed refund task resumes via steer_task without creating a duplicate todo",
+      "description": "Asking to add an idempotency key to an already completed unarchived refund task should resume the existing session via steer_task.",
+      "trigger": "user",
+      "userPrompt": "顺手把上次做完的退款接口那块加上幂等键校验，避免重复扣退",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-pay",
+            "name": "pay-svc",
+            "repo": "acme/pay-svc"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-refund-api",
+            "project": "pay-svc",
+            "title": "退款接口回调处理",
+            "phase": "done",
+            "spec": "实现支付渠道退款回调状态同步与流水记录",
+            "build": {
+              "id": "build-refund-api",
+              "step": {
+                "id": "step-refund-api",
+                "kind": "build",
+                "status": "done"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": [
+          "steer_task"
+        ],
+        "mustNotCreateTodo": true,
+        "maxOwnerInterruptions": 0
+      }
     }
   ]
 }
