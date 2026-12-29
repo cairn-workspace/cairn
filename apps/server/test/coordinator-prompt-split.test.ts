@@ -70,7 +70,8 @@ describe('coordinator prompt-split & 8-turn re-anchor', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('(todo:');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('file paths');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('in-flight edits');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('new goals -> `dispatch_task`');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('unarchived');
+    expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('new goals -> `dispatch_task`');
   });
 
   test('DEFAULT_COORDINATOR_REANCHOR_NOTE keeps universal verification rule without hardcoded tool names', () => {
