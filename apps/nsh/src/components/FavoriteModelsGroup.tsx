@@ -89,6 +89,7 @@ function FavoriteModelRow(props: {
         <FavoriteStar
           testID={`favorite-group-star-${props.entry.modelId}`}
           model={{ provider: props.entry.provider, modelId: props.entry.modelId, label: props.entry.label }}
+          alwaysVisible
           onToggle={props.onStar}
         />
         <View class={unavailable() ? "opacity-50" : ""}>
