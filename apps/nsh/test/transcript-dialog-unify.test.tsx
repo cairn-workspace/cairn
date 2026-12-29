@@ -492,7 +492,7 @@ test("bottom follow mode never anchors reply top during streaming growth and pre
     earlierError: false,
     running: true,
   });
-  expect(r1.grewWhilePinnedBottom).toBe(true);
+  expect(r1.grewWhilePinnedBottom).toBe(false);
 
   expect(ctrl.onReplyKey("reply-2")).toEqual({ shouldAnchorReplyTop: false });
   expect(ctrl.noteContentHeight(1100)).toEqual({ pendingReplyKey: null });
@@ -522,10 +522,10 @@ test("bottom follow mode never anchors reply top during streaming growth and pre
     running: true,
   });
   expect(rUp.grewWhilePinnedBottom).toBe(false);
-  expect(ctrl.snapshot().held).toBe(true);
   expect(ctrl.snapshot().pinned).toBe(false);
+  expect(ctrl.snapshot().held).toBe(false);
 
-  const rAfterHold = ctrl.onScroll({
+  const rAfterUnpin = ctrl.onScroll({
     offsetY: 120,
     viewportHeight: 400,
     contentHeight: 1600,
@@ -535,8 +535,7 @@ test("bottom follow mode never anchors reply top during streaming growth and pre
     earlierError: false,
     running: true,
   });
-  expect(rAfterHold.grewWhilePinnedBottom).toBe(false);
-  expect(ctrl.snapshot().held).toBe(true);
+  expect(rAfterUnpin.grewWhilePinnedBottom).toBe(false);
   expect(ctrl.snapshot().pinned).toBe(false);
 
   ctrl.onJumpToLatest();

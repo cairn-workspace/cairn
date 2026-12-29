@@ -245,13 +245,19 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
         viewport: event.viewportHeight,
         content: event.contentHeight,
       });
+      const suppressBottomPinnedAutoLoad =
+        mode === "bottom" &&
+        pinned &&
+        !held &&
+        moved >= 0 &&
+        event.contentHeight > event.viewportHeight;
       const triggerAutoLoad = shouldAutoLoadEarlier({
         hasEarlier: event.hasEarlier,
         loading: event.earlierLoading,
         hasError: event.earlierError,
         offsetY: event.offsetY,
         moved,
-        settling,
+        settling: settling || suppressBottomPinnedAutoLoad,
         contentHeight: event.contentHeight,
         viewportHeight: event.viewportHeight,
       });
