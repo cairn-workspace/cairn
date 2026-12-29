@@ -652,18 +652,25 @@ test('workflow and CI wiring includes pre-publish verify-windows-upgrade, cargo 
   const ciText = readFileSync(path.join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
   const crossOs = extractJobBlock(ciText, 'cross-os');
   assert.match(crossOs, /cargo test --manifest-path apps\/nsh\/native\/Cargo\.toml --lib/);
-  assert.match(crossOs, /nsh test test\/app-update\.test\.ts[^\n]*< \/dev\/null/);
+  assert.doesNotMatch(
+    crossOs,
+    /nsh test test\/app-update\.test\.ts/,
+    'pure-TS updater tests belong on Ubuntu native-client, not cold-compiling nsh test on scarce Windows runners',
+  );
+
+  const nativeClient = extractJobBlock(ciText, 'native-client');
+  assert.match(nativeClient, /runs-on: ubuntu-24\.04/);
+  assert.match(nativeClient, /nsh test --jobs 4 < \/dev\/null/);
 
   const changes = extractJobBlock(ciText, 'changes');
-  const updaterMatch =
-    /updater_files=false[\s\S]*?grep -qE '([^']+)'[\s\S]*?updater_files=true/.exec(changes);
-  assert.ok(updaterMatch, 'changes classifier should compute updater_files from a grep -E pattern');
-  const pattern = new RegExp(updaterMatch[1]);
-  assert.equal(pattern.test('apps/nsh/src/lib/app-update.ts'), true);
-  assert.equal(pattern.test('apps/nsh/src/store/app-store/ui-state.ts'), true);
-  assert.equal(pattern.test('apps/nsh/test/app-update.test.ts'), true);
-  assert.equal(pattern.test('apps/nsh/src/components/Sidebar.tsx'), false);
-  assert.match(changes, /\[ "\$updater_files" = true \]/);
+  assert.doesNotMatch(changes, /updater_files/);
+  const nativeMatch =
+    /native_client=false[\s\S]*?grep -qE '([^']+)'[\s\S]*?native_client=true/.exec(changes);
+  assert.ok(nativeMatch, 'changes classifier should compute native_client from a grep -E pattern');
+  const nativePattern = new RegExp(nativeMatch[1]);
+  assert.equal(nativePattern.test('apps/nsh/src/lib/app-update.ts'), true);
+  assert.equal(nativePattern.test('apps/nsh/src/store/app-store/ui-state.ts'), true);
+  assert.equal(nativePattern.test('apps/nsh/test/app-update.test.ts'), true);
 
   const verifyCore = extractJobBlock(ciText, 'verify-core');
   assert.ok(verifyCore.includes('scripts/release/verify-windows-update-smoke.test.mjs'));

@@ -136,13 +136,8 @@ jobs:
             windows_daemon=true
           fi
 
-          updater_files=false
-          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/nsh/src/lib/app-update\.ts|apps/nsh/src/store/app-store/ui-state\.ts|apps/nsh/test/app-update\.test\.ts)$'; then
-            updater_files=true
-          fi
-
           cross_os=false
-          if [ "$macos_cross_os" = true ] || [ "$windows_daemon" = true ] || [ "$updater_files" = true ]; then
+          if [ "$macos_cross_os" = true ] || [ "$windows_daemon" = true ]; then
             cross_os=true
           fi
 
@@ -672,12 +667,6 @@ jobs:
       - name: Native client Rust unit tests on Windows
         if: matrix.os == 'windows-latest'
         run: cargo test --manifest-path apps/nsh/native/Cargo.toml --lib
-      - name: Updater unit tests on real Windows
-        if: matrix.os == 'windows-latest'
-        shell: bash
-        working-directory: apps/nsh
-        timeout-minutes: 5
-        run: nsh test test/app-update.test.ts --jobs 1 < /dev/null
       - name: Windows workspace-hooks test
         if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
         run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/workspace-hooks.test.ts
