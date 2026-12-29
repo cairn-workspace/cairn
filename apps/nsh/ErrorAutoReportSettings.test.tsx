@@ -1,7 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { t } from "./src/i18n";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
-import { hasNativeControls } from "./src/ui/native-controls";
 import { assertZeroLayoutShift, captureLayoutSnapshot } from "./test/assert-layout-stability";
 
 async function setSwitchState(
@@ -14,9 +13,9 @@ async function setSwitchState(
   currentlyChecked: boolean,
 ) {
   if (currentlyChecked === checked) return;
-  if (hasNativeControls) {
+  try {
     await app.nativeEvent(testID, "change", { checked });
-  } else {
+  } catch {
     await app.press(testID);
   }
 }

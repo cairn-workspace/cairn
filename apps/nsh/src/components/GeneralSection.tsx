@@ -674,9 +674,9 @@ function ErrorAutoReportStatusContent() {
     <View
       testID="error-auto-report-status-slot"
       class="overflow-hidden flex-row items-center justify-end gap-2"
-      style={{ height: 28 }}
+      style={{ height: 28, width: 320 }}
     >
-      <Text style={{ numberOfLines: 1 }} class={`text-[12px] ${status().kind === "failed" ? "text-status-error" : "text-muted-foreground"}`}>
+      <Text style={{ numberOfLines: 1, flexShrink: 1 }} class={`text-[12px] ${status().kind === "failed" ? "text-status-error" : "text-muted-foreground"}`}>
         {text()}
       </Text>
       <If when={showAction()}>
