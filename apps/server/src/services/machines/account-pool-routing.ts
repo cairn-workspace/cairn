@@ -3,8 +3,10 @@ import {
   COORDINATOR_RESERVE_CAPACITY_FLOOR,
   effectiveAccountPlanWeight,
   effectiveCapacityScore,
+  effectivePacedRemainingCapacity,
   effectiveRemainingCapacity,
   type MachineAccountEntry,
+  type MachineAccountUsageWindow,
   quotaGroupOfModel,
   quotaWindowMetersModel,
 } from '@cairn/shared';
@@ -21,6 +23,68 @@ export interface AccountRoutingScope {
 
 const swrrCursors = new Map<string, Map<string, number>>();
 const CAPACITY_EPSILON = 1e-9;
+const WEEKLY_DURATION_THRESHOLD_MS = 24 * 60 * 60 * 1000;
+const WEEKLY_REMAINING_THRESHOLD_MS = 12 * 60 * 60 * 1000;
+const WEEKLY_WINDOW_NAME_PATTERN = /weekly|7d|week/i;
+
+function isWeeklyQuotaWindow(window: MachineAccountUsageWindow, remainingMs: number): boolean {
+  if (window.durationMs !== undefined && window.durationMs >= WEEKLY_DURATION_THRESHOLD_MS) {
+    return true;
+  }
+  if (
+    (window.id !== undefined && WEEKLY_WINDOW_NAME_PATTERN.test(window.id)) ||
+    WEEKLY_WINDOW_NAME_PATTERN.test(window.name)
+  ) {
+    return true;
+  }
+  return (
+    window.durationMs === undefined &&
+    Number.isFinite(remainingMs) &&
+    remainingMs > WEEKLY_REMAINING_THRESHOLD_MS
+  );
+}
+
+export function pacedRemainingEffectiveCapacity(
+  entry: MachineAccountEntry,
+  now: number,
+  scope?: AccountRoutingScope,
+): number {
+  const planWeight = effectiveAccountPlanWeight(entry);
+  const windows = entry.usage?.windows;
+  if (windows === undefined || windows.length === 0) {
+    return effectiveRemainingCapacity(planWeight, null);
+  }
+  let shortUsed: number | null = null;
+  let weeklyUsed: number | null = null;
+  let weeklyRemainingMs: number | null = null;
+  for (const w of windows) {
+    if (scope !== undefined && !quotaWindowMetersModel(scope.vendor, w, scope.model)) {
+      continue;
+    }
+    const resetMs = w.resetsAt !== undefined ? Date.parse(w.resetsAt) : Number.NaN;
+    const remainingMs = Number.isFinite(resetMs) ? resetMs - now : Number.NaN;
+    if (Number.isFinite(remainingMs) && remainingMs <= 0) continue;
+    if (isWeeklyQuotaWindow(w, remainingMs)) {
+      if (weeklyUsed === null || w.usedPercent > weeklyUsed) {
+        weeklyUsed = w.usedPercent;
+      }
+      if (
+        Number.isFinite(remainingMs) &&
+        (weeklyRemainingMs === null || remainingMs < weeklyRemainingMs)
+      ) {
+        weeklyRemainingMs = remainingMs;
+      }
+    } else if (shortUsed === null || w.usedPercent > shortUsed) {
+      shortUsed = w.usedPercent;
+    }
+  }
+  return effectivePacedRemainingCapacity({
+    planWeight,
+    shortUsedPercent: shortUsed,
+    weeklyUsedPercent: weeklyUsed,
+    weeklyRemainingMs,
+  });
+}
 
 export function resolveRoutingQuotaGroup(vendor: AccountVendor, model: string | undefined): string {
   return quotaGroupOfModel(vendor, model) ?? 'default';
@@ -106,7 +170,7 @@ export function selectBalancedAccount(
   let best: MachineAccountEntry | null = null;
   let bestScore = Number.NEGATIVE_INFINITY;
   for (const candidate of candidates) {
-    const cap = remainingEffectiveCapacity(candidate, options.now, options.scope);
+    const cap = pacedRemainingEffectiveCapacity(candidate, options.now, options.scope);
     const inFlight = options.inFlightByAccountId?.get(candidate.id) ?? 0;
     const score = effectiveCapacityScore(cap, inFlight);
     if (score > bestScore + CAPACITY_EPSILON) {

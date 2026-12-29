@@ -64,6 +64,47 @@ export function effectiveRemainingCapacity(
   return planWeight * remainingFraction;
 }
 
+export const WEEKLY_QUOTA_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+export const MIN_WEEKLY_PACING_REMAINING_MS = 6 * 60 * 60 * 1000;
+
+export function weeklyTimePacingMultiplier(remainingMs: number | null | undefined): number {
+  if (remainingMs === null || remainingMs === undefined || !Number.isFinite(remainingMs)) {
+    return 1;
+  }
+  const clamped = Math.max(
+    MIN_WEEKLY_PACING_REMAINING_MS,
+    Math.min(WEEKLY_QUOTA_WINDOW_MS, remainingMs),
+  );
+  return WEEKLY_QUOTA_WINDOW_MS / clamped;
+}
+
+export function effectivePacedRemainingCapacity(params: {
+  readonly planWeight: number;
+  readonly shortUsedPercent: number | null | undefined;
+  readonly weeklyUsedPercent: number | null | undefined;
+  readonly weeklyRemainingMs: number | null | undefined;
+}): number {
+  if (
+    params.weeklyUsedPercent === null ||
+    params.weeklyUsedPercent === undefined ||
+    !Number.isFinite(params.weeklyUsedPercent)
+  ) {
+    return effectiveRemainingCapacity(params.planWeight, params.shortUsedPercent);
+  }
+  const weeklyCap =
+    effectiveRemainingCapacity(params.planWeight, params.weeklyUsedPercent) *
+    weeklyTimePacingMultiplier(params.weeklyRemainingMs);
+  if (
+    params.shortUsedPercent === null ||
+    params.shortUsedPercent === undefined ||
+    !Number.isFinite(params.shortUsedPercent)
+  ) {
+    return weeklyCap;
+  }
+  const shortRemainingFraction = Math.max(0, Math.min(1, (100 - params.shortUsedPercent) / 100));
+  return weeklyCap * (0.5 + 0.5 * shortRemainingFraction);
+}
+
 export function effectiveCapacityScore(
   remainingCapacity: number,
   inFlightWorkersOnAccount: number,
