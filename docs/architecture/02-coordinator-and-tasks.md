@@ -20,8 +20,16 @@ sequenceDiagram
   H-->>R: Result returned within worker runEpoch
   R-->>D: Stream events, deliverables, and git receipt
   D->>C: Coalesced wake event (oar-worker-wake-coalesce)
-  C-->>O: Concise report or ask_user decision card
+  C-->>O: reply_to_owner message, owner card, or silent no_action_needed outcome
 ```
+
+### Event-Turn Owner Delivery
+
+On OAR Coordinator event turns (`worker_completion`, failed wakes, hand-back wakes, and automation wakes), owner-visible delivery is an explicit persisted tool outcome rather than assistant text filtered for `<noop/>`:
+
+- `reply_to_owner({ text, dedupeKey? })` delivers one owner-visible message and claims `dedupeKey` in SQLite (`coordinator_turn_outcome`) so retries, concurrent calls, and server restarts never deliver the same alert twice. Explicit owner decision cards (`ask_user`, approval proposals) also count as owner delivery.
+- `no_action_needed({ reason })` records a typed reason (`nothing_new`, `already_reported`, `silent_steer`, `duplicate_wake`, `routine_noise`) and suppresses owner delivery for that turn without writing sentinel strings into conversation history or search indexes. A turn that crashes or aborts before choosing either tool has outcome `kind = 'none'` and follows fail-closed wake handling, never `<noop/>` text matching.
+- Legacy `notify_owner` is retired from the Coordinator MCP surface and its callers use `reply_to_owner`. Non-OAR IM channels and non-OAR schedule classifiers keep `isStrictNoop` handling until they have their own structured dispositions. Helper ACLs never expose either Coordinator delivery tool.
 
 ## Task Lifecycle (`Todo.phase`)
 
