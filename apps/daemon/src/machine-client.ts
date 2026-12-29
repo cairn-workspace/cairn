@@ -9,6 +9,7 @@ import {
   type MachineAntigravityUsageProbeResult,
   type MachineAntigravityVerifyBody,
   type MachineAppOutputReply,
+  type MachineBrowserEnsureReply,
   type MachineBrowserSecretsResponse,
   type MachineComputerFramesBody,
   type MachineComputerFramesResponse,
@@ -212,6 +213,11 @@ export interface MachineApi {
   machineToolResult(
     requestId: string,
     body: MachineToolResultBody,
+    signal?: AbortSignal,
+  ): Promise<unknown>;
+  browserEnsureResult?(
+    requestId: string,
+    body: MachineBrowserEnsureReply,
     signal?: AbortSignal,
   ): Promise<unknown>;
   reportOarWorkerControlResult(
@@ -510,6 +516,18 @@ export class MachineClient implements MachineApi {
     signal?: AbortSignal,
   ): Promise<unknown> {
     return this.request('POST', machineApiPath.tool(requestId), {
+      body,
+      retryTransient: true,
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  async browserEnsureResult(
+    requestId: string,
+    body: MachineBrowserEnsureReply,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request('POST', `/api/machine/browser/ensure/${encodeURIComponent(requestId)}`, {
       body,
       retryTransient: true,
       ...(signal ? { signal } : {}),

@@ -44,7 +44,26 @@ const OFFLINE = {
   capabilities: { osPlatform: "darwin" },
 };
 
-async function openPanel(opts: { width?: number; height?: number; withBrowser?: boolean; screen?: () => { status: number; body: unknown } | null } = {}) {
+async function maybeShoot(target: { screenshot: (path?: string | null) => Promise<Uint8Array> }, name: string) {
+  try {
+    const picture = await target.screenshot(`dist/nsh-screenshots/${name}.png`);
+    expect(picture.byteLength).toBeGreaterThan(1024);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes("real platform") && !msg.includes("headless") && !msg.includes("draws nothing") && !msg.includes("unsupported")) {
+      throw err;
+    }
+  }
+}
+
+async function openPanel(opts: {
+  width?: number;
+  height?: number;
+  withBrowser?: boolean;
+  screen?: () => { status: number; body: unknown } | null;
+  ensureBrowser?: () => { status: number; body: unknown };
+} = {}) {
+  let ensureCalls = 0;
   let acquired = 0;
   let released = 0;
   const computers: Record<string, unknown>[] = [
@@ -123,6 +142,24 @@ async function openPanel(opts: { width?: number; height?: number; withBrowser?: 
       },
       "GET http://127.0.0.1:4199/host/events": { status: 200, body: "" },
       "GET *api/computers*": { status: 200, body: { computers } },
+      "POST *api/teams/team-demo/machines/*/browser/ensure": () => {
+        ensureCalls += 1;
+        if (opts.ensureBrowser) return opts.ensureBrowser();
+        return {
+          status: 201,
+          body: {
+            created: true,
+            computer: {
+              id: "b-auto",
+              kind: "browser",
+              scopeKey: "browser:machine-m-self",
+              state: "running",
+              machine: { id: "m-self", name: "Mac mini", online: true },
+              activity: null,
+            },
+          },
+        };
+      },
       "POST *api/teams/team-demo/computers/*/screen": () =>
         opts.screen?.() ?? { status: 200, body: { path: "/ws/screen/mock", wsProtocols: [] } },
       "POST *api/teams/team-demo/computers/*/control": () => {
@@ -136,7 +173,7 @@ async function openPanel(opts: { width?: number; height?: number; withBrowser?: 
     },
   });
   await app.waitFor("project-open-p1");
-  return { app, stats: () => ({ acquired, released }) };
+  return { app, stats: () => ({ acquired, released, ensureCalls }) };
 }
 
 test("ComputersTab shows one clean row per machine with self and headless desktop gated", async () => {
@@ -147,26 +184,56 @@ test("ComputersTab shows one clean row per machine with self and headless deskto
   expect(app.shows("computers-app-browsers")).toBe(false);
   expect(app.shows("screen-d-self")).toBe(false);
   expect(app.shows("screen-d-linux")).toBe(false);
+  expect(app.shows("machine-browser-m-self")).toBe(true);
+  expect(app.shows("machine-browser-m-gui")).toBe(true);
+  expect(app.shows("machine-browser-m-linux")).toBe(true);
   expect(app.shows("machine-terminal-m-self")).toBe(true);
   expect(app.shows("machine-terminal-m-gui")).toBe(true);
   expect(app.shows("machine-terminal-m-linux")).toBe(true);
+  await maybeShoot(app, "devices-browser-surfaces");
   expect(app.shows("computers-offline-toggle")).toBe(true);
   expect(app.shows("computer-machine-m-old")).toBe(false);
   await app.press("computers-offline-toggle");
   await app.waitFor("computer-machine-m-old");
 });
 
-test("browser is a first-class right tab showing empty state or live Dot takeover view", async () => {
-  const empty = await openPanel({ withBrowser: false });
-  await empty.app.keyboard.press("mod+t");
-  await empty.app.waitFor("new-tab-option-browser");
-  await empty.app.press("new-tab-option-browser");
-  await empty.app.waitFor("browser-tab-empty");
-  expect(empty.app.texts().join(" ")).toContain("当前没有正在运行的应用浏览器");
+test("browser is a first-class right tab that auto-launches with retry and reuses live view", async () => {
+  let attempt = 0;
+  const auto = await openPanel({
+    withBrowser: false,
+    ensureBrowser: () => {
+      attempt += 1;
+      if (attempt === 1) return { status: 502, body: { error: "chrome launch failed" } };
+      return {
+        status: 201,
+        body: {
+          created: true,
+          computer: {
+            id: "b-auto",
+            kind: "browser",
+            scopeKey: "browser:machine-m-self",
+            state: "running",
+            machine: { id: "m-self", name: "Mac mini", online: true },
+            activity: null,
+          },
+        },
+      };
+    },
+  });
+  await auto.app.keyboard.press("mod+t");
+  await auto.app.waitFor("new-tab-option-browser");
+  await auto.app.press("new-tab-option-browser");
+  await auto.app.waitFor("browser-tab-error");
+  await maybeShoot(auto.app, "browser-tab-error");
+  await auto.app.press("browser-tab-retry");
+  await auto.app.waitFor("computer-live-switch");
+  await maybeShoot(auto.app, "browser-tab-live");
+  expect(auto.stats().ensureCalls).toBe(2);
 
   const live = await openPanel({ withBrowser: true });
   await live.app.keyboard.press("alt+shift+mod+b");
   await live.app.waitFor("computer-live-switch");
+  expect(live.stats().ensureCalls).toBe(0);
   expect(live.app.texts().join(" ")).toContain("要自己操作，点「你」或直接点画面");
 });
 

@@ -525,6 +525,18 @@ export const browserActionSchema = z.object({
 });
 export type BrowserActionBody = z.infer<typeof browserActionSchema>;
 
+export const machineBrowserEnsureResultSchema = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), session: z.string().min(1).max(128) }),
+  z.object({ ok: z.literal(false), error: z.string().min(1).max(1000) }),
+]);
+export type MachineBrowserEnsureResult = z.infer<typeof machineBrowserEnsureResultSchema>;
+
+export const machineBrowserEnsureReplySchema = z.object({
+  connectionId: z.string().min(1),
+  result: machineBrowserEnsureResultSchema,
+});
+export type MachineBrowserEnsureReply = z.infer<typeof machineBrowserEnsureReplySchema>;
+
 export const computerClipboardBodySchema = z.object({
   leaseId: z.string().min(1).max(200),
   text: z.string().max(MAX_CLIPBOARD_TEXT_BYTES),
@@ -614,6 +626,11 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     requestId: z.string().uuid(),
     scopeKey: z.string().min(1).max(256),
     action: browserActionSchema,
+  }),
+  z.object({
+    type: z.literal('browser.ensure'),
+    requestId: z.string().min(1).max(128),
+    scopeKey: z.string().min(1).max(256),
   }),
   z.object({
     type: z.literal('browser.filechooser.respond'),

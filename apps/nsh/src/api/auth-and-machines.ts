@@ -3,7 +3,7 @@ import { isMacDesktop } from "../lib/platform-guards";
 import { run } from "process";
 import { connect as wsConnect } from "websocket";
 import { CAIRN_HEADERS } from "../../../../packages/shared/src/protocol/headers";
-import { machineDesktopInstallPath } from "../../../../packages/shared/src/client-api/index";
+import { machineBrowserEnsurePath, machineDesktopInstallPath } from "../../../../packages/shared/src/client-api/index";
 import type {
   PendingMachineEnrollment,
   CairnMachine,
@@ -277,6 +277,18 @@ export async function fetchComputers(host: HostConfig): Promise<ComputerRecord[]
   );
   if (Array.isArray(data)) return data;
   return Array.isArray(data?.computers) ? data.computers : [];
+}
+
+export function ensureMachineBrowser(
+  host: HostConfig,
+  teamId: string,
+  machineId: string,
+): Promise<{ computer: ComputerRecord; created: boolean }> {
+  return cairnFetch<{ computer: ComputerRecord; created: boolean }>(
+    host,
+    machineBrowserEnsurePath(teamId, machineId),
+    { method: "POST", body: {} },
+  );
 }
 
 export function openComputerScreen(

@@ -16,6 +16,7 @@ import {
 import { agentBrowserSessionName } from '@cairn/shared/agent-browser-session';
 import { childEnv } from '../child-env.js';
 import { actOfPageAction, type LiveActKind, showLiveAct } from '../live-acts.js';
+import { openAgentBrowserSessions } from './agent-browser-stream.js';
 import {
   type BrowserTransferPathsOptions,
   resolveDownloadTarget,
@@ -597,6 +598,44 @@ async function withScreenshot(
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+export async function ensureAgentBrowserSession(
+  options: Pick<AgentBrowserRunOptions, 'session' | 'install' | 'signal' | 'exec'> & {
+    socketDir?: string;
+  },
+): Promise<{ ok: true; session: string } | { ok: false; error: string }> {
+  const next = async (): Promise<{ ok: true; session: string } | { ok: false; error: string }> => {
+    options.signal.throwIfAborted();
+    const session = agentBrowserSessionName(options.session);
+    openedSessions.set(session, options.install);
+    const open = await openAgentBrowserSessions(options.socketDir);
+    if (open.includes(session)) return { ok: true, session };
+    const exec = options.exec ?? execAgentBrowser;
+    const res = await exec(
+      options.install,
+      [
+        '--session',
+        session,
+        '--profile',
+        join(options.install.profilesRoot, session),
+        '--json',
+        'open',
+        'about:blank',
+      ],
+      { timeoutMs: 25_000, signal: options.signal },
+    );
+    return res.exitCode === 0
+      ? { ok: true, session }
+      : { ok: false, error: res.stderr.trim() || 'failed to start app browser' };
+  };
+  const mine = (turns.get(options.session) ?? Promise.resolve()).then(next, next);
+  turns.set(options.session, mine);
+  const leave = () => {
+    if (turns.get(options.session) === mine) turns.delete(options.session);
+  };
+  mine.then(leave, leave);
+  return mine;
 }
 
 export async function runAgentBrowserAction(

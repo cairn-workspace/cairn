@@ -593,3 +593,5 @@ export { ensureTodoDetail } from "./app-store/todo-details";
 
 export { offlineOutbox, outboxForConversation, outboxForWorker, retryOfflineMessage, withdrawOfflineMessage } from "./app-store/outbox";
 export { keepOpenTask } from "./app-store/open-task";
+
+export { browserLaunchingMachineIds, ensureBrowserForMachine, openMachineBrowser } from "./app-store/browser-ensure";

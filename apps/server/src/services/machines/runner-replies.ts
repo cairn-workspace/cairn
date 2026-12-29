@@ -13,7 +13,12 @@ type RunnerRequest<Event = MachineStreamEvent> = Event extends unknown
     : never
   : never;
 type ReplyKind =
-  'account-change' | 'model-check' | 'worktrees-remove' | 'disk-cleanup' | 'app-output';
+  | 'account-change'
+  | 'model-check'
+  | 'worktrees-remove'
+  | 'disk-cleanup'
+  | 'app-output'
+  | 'browser-ensure';
 
 interface PendingReply {
   kind: ReplyKind;
