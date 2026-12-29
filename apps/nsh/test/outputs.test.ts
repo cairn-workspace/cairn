@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { collectOutputs, dispatchOpenOutput, replyTexts, type Output } from "../src/lib/outputs";
+import { buildMakeItems, collectOutputs, dispatchOpenOutput, isExternalLinkArtifact, replyTexts, type Output } from "../src/lib/outputs";
 
 const file = (label: string, id: string) => `![${label}](attachment:t/${id}.${label.split(".").pop()})`;
 
@@ -53,4 +53,27 @@ test("dispatchOpenOutput routes todo apps, artifacts, non-artifact reply files, 
   expect(dispatchOpenOutput(fileOut, handlers)).toBe("reply-file");
   expect(dispatchOpenOutput(imgOut, handlers)).toBe("attachment");
   expect(calls).toEqual(["app:todo-9", "artifact:art-1", "file:att-2", "attachment:att-3"]);
+});
+
+test("external-link captured artifacts are flagged as public links in outputs metadata", () => {
+  expect(isExternalLinkArtifact("external-link-a1b2c3d4e5.html")).toBe(true);
+  expect(isExternalLinkArtifact("report.html")).toBe(false);
+  const items = buildMakeItems([
+    {
+      key: "ext-1",
+      type: "page",
+      name: "external-link-a1b2c3d4e5.html",
+      attachmentId: "att-ext-1",
+      artifact: { id: "v-ext-1", attachmentId: "att-ext-1", fileName: "external-link-a1b2c3d4e5.html", seq: 1 },
+    },
+    {
+      key: "page-1",
+      type: "page",
+      name: "report.html",
+      attachmentId: "att-page-1",
+      artifact: { id: "v-page-1", attachmentId: "att-page-1", fileName: "report.html", seq: 1 },
+    },
+  ]);
+  expect(items[0]?.badge).not.toBe(items[1]?.badge);
+  expect(items[0]?.meta).not.toBe(items[1]?.meta);
 });
