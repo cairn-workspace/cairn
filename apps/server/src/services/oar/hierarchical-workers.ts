@@ -5,8 +5,10 @@ import type {
   HelperReportDeliveryState,
   HelperReportOutcome,
   HelperWorkspaceMode,
+  MachineCapabilities,
 } from '@cairn/shared';
 import {
+  accountVendorOfHarnessRuntime,
   CLIENT_ERROR_CODES,
   DEFAULT_CHECKPOINT_EVERY_RECORDS,
   ENDED_OAR_SESSION_STATUSES,
@@ -24,6 +26,10 @@ import {
   session,
 } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import {
+  chooseRunnerVendorAccount,
+  isRunnerVendorAccountUsable,
+} from '../machines/runner-account-eligibility.js';
 
 export const DEFAULT_MAX_RUNNING_HELPERS = 4;
 const ACTIVE_HELPER_SLOT_STATUSES = [...TURN_RUNNING_OAR_SESSION_STATUSES, 'stopping'] as const;
@@ -541,4 +547,43 @@ export function resolveEffectiveHelperPolicy(input: {
   if (input.teamHelpersEnabled === false) return 'disabled';
   const taskPolicy = input.taskHelperPolicy ?? DEFAULT_HELPER_POLICY;
   return taskPolicy === 'none' ? 'disabled' : 'enabled';
+}
+
+export function resolveHelperInheritedAccountId(input: {
+  readonly runnerId: string;
+  readonly capabilities: MachineCapabilities | null | undefined;
+  readonly parentRuntime: HarnessRuntime;
+  readonly parentAccountId: string | undefined;
+  readonly helperRuntime: HarnessRuntime;
+  readonly switchesAccounts: boolean;
+  readonly now?: number | undefined;
+}): string | undefined {
+  const helperVendor = accountVendorOfHarnessRuntime(input.helperRuntime);
+  if (helperVendor === null) return undefined;
+  const vendorState = input.capabilities?.accounts?.[helperVendor];
+  if (vendorState === undefined || vendorState.accounts.length === 0) return undefined;
+
+  const now = input.now ?? Date.now();
+  const scope = { vendor: helperVendor };
+  const parentVendor = accountVendorOfHarnessRuntime(input.parentRuntime);
+  const trimmedParentAccountId = input.parentAccountId?.trim() || undefined;
+  if (parentVendor === helperVendor && trimmedParentAccountId !== undefined) {
+    const parentEntry = vendorState.accounts.find((entry) => entry.id === trimmedParentAccountId);
+    if (
+      parentEntry !== undefined &&
+      !parentEntry.paused &&
+      isRunnerVendorAccountUsable(parentEntry, now, scope)
+    ) {
+      return parentEntry.id;
+    }
+  }
+
+  const chosen = chooseRunnerVendorAccount(vendorState, {
+    now,
+    scope,
+    role: 'worker',
+    machineId: input.runnerId,
+    ...(input.switchesAccounts ? {} : { selectionMode: 'manual' as const }),
+  });
+  return chosen?.id ?? vendorState.activeAccountId ?? undefined;
 }

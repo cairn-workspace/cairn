@@ -885,8 +885,20 @@ export function handleRequestCode(deps: CoordinatorMcpDeps, args: Record<string,
   return { requestId: card.requestId, status: card.status, note: CODE_REQUEST_POSTED };
 }
 
-export async function handleGetRuntimeInfo(deps: Pick<CoordinatorMcpDeps, 'db' | 'teamId'>) {
-  return resolveCoordinatorRuntimeInfo(deps.db, deps.teamId);
+export async function handleGetRuntimeInfo(
+  deps: Pick<CoordinatorMcpDeps, 'db' | 'teamId'> &
+    Partial<Pick<CoordinatorMcpDeps, 'store' | 'sessionId' | 'threadId' | 'runtimeBinding'>>,
+) {
+  const live = deps.runtimeBinding?.();
+  return resolveCoordinatorRuntimeInfo(deps.db, deps.teamId, {
+    ...(deps.store !== undefined ? { store: deps.store } : {}),
+    ...(deps.sessionId !== undefined ? { sessionId: deps.sessionId } : {}),
+    ...(deps.threadId !== undefined ? { threadId: deps.threadId } : {}),
+    ...(live?.runtime !== undefined ? { runtime: live.runtime } : {}),
+    ...(live?.model !== undefined ? { model: live.model } : {}),
+    ...(live?.accountId !== undefined ? { accountId: live.accountId } : {}),
+    ...(live?.machineId !== undefined ? { machineId: live.machineId } : {}),
+  });
 }
 
 export async function handleListMachines(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {

@@ -135,6 +135,12 @@ export interface CoordinatorMcpDeps {
     requestText: string,
     options?: { readonly timeoutMs?: number; readonly signal?: AbortSignal },
   ) => Promise<string | null>;
+  readonly runtimeBinding?: () => {
+    readonly runtime?: string | undefined;
+    readonly model?: string | undefined;
+    readonly accountId?: string | undefined;
+    readonly machineId?: string | undefined;
+  };
   readonly askUserParkMs?: number;
   readonly vapidKeys?: VapidKeys | null;
   readonly onMcpToolCall?: (event: CoordinatorMcpToolEvent) => void;

@@ -2,6 +2,7 @@ import path from 'node:path';
 import { createSubagents } from '@botiverse/oar/agents';
 import { createOarHarnessRegistry, type HostToolDefinition } from '@cairn/oar-runtime';
 import { WORKSPACE_MARKERS } from '@cairn/shared';
+import { resolveHelperRuntimeEnv } from './helper-crew/account-inheritance.js';
 import { defaultGitExec, SharedBaselineTracker } from './helper-crew/git-workspace.js';
 import { buildHelperHostTools as buildHelperHostToolsFromTarget } from './helper-crew/host-tools.js';
 import { callHelperImpl } from './helper-crew/launch.js';
@@ -99,6 +100,18 @@ export class HelperCrewManager {
     if (options.listOptions !== undefined) this.listOptionsCallback = options.listOptions;
 
     const helperMcpCleanups: Array<() => Promise<void> | void> = [];
+    const accounts = options.accounts;
+    const effectiveEnvForRuntime =
+      options.envForRuntime ??
+      (accounts !== undefined
+        ? (runtimeId: string) =>
+            resolveHelperRuntimeEnv({
+              accounts,
+              helperRuntime: runtimeId,
+              parentRuntime: options.parentRuntime,
+              parentAccountId: options.parentAccountId,
+            })?.env
+        : undefined);
     const subagents: HelperSubagents = options.createSubagents
       ? options.createSubagents()
       : createSubagents({
@@ -107,7 +120,7 @@ export class HelperCrewManager {
           ...options.subagentsOptions,
           runtimes: wrapRuntimesForReadOnlyHelpers(
             options.subagentsOptions?.runtimes ?? createOarHarnessRegistry(),
-            options.envForRuntime,
+            effectiveEnvForRuntime,
             this.depth < this.maxDepth ? options.helperMcp : undefined,
             (cleanup) => {
               helperMcpCleanups.push(cleanup);

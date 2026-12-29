@@ -31,6 +31,10 @@ import type {
   OarWorkerSessionHub as SessionHub,
 } from './oar-worker-dispatch-deps.js';
 import { isSupersededWorkerSession } from './superseded-session.js';
+import {
+  isBoundAccountReusableOnRunner,
+  shouldResetWarmIdleForBoundAccount,
+} from './worker-account-recheck.js';
 
 import {
   buildOarWorkerEventPlan,
@@ -240,11 +244,14 @@ function followupStartEventPlan(
   const priorAccountEligible =
     priorAccountId !== undefined &&
     input.targetRunner.capabilities !== undefined &&
-    runnerDispatchAccountEligibility(deps, input.targetRunner as FullMachineRow, {
-      runtime: effectiveRuntime,
-      model: effectiveModel,
-      explicitAccountId: priorAccountId,
-    }).kind === 'eligible';
+    isBoundAccountReusableOnRunner(
+      deps,
+      input.targetRunner as FullMachineRow,
+      effectiveRuntime,
+      effectiveModel,
+      priorAccountId,
+      nowMs(),
+    ).reusable;
   const effectiveAccountId =
     runnerChanged || runtimeChanged || priorAccountId === undefined || !priorAccountEligible
       ? input.targetRunner.capabilities !== undefined
@@ -495,9 +502,22 @@ async function relayFollowupToLiveSession(
     followup.clientMessageId === shipClientMessageId(meta.pendingShip.shipId);
   const needsWarmIdleAccountSwitch =
     row.status === 'warm_idle' && meta?.pendingAccountSwitchEpoch === row.runEpoch;
+  const needsWarmIdleLiveAccountRecheck =
+    row.status === 'warm_idle' &&
+    !isShipFollowup &&
+    !needsWarmIdleAccountSwitch &&
+    meta?.pendingModelSwitchEpoch !== row.runEpoch &&
+    shouldResetWarmIdleForBoundAccount(deps, {
+      machineId,
+      runtime: row.runtime,
+      model: meta?.model,
+      boundAccountId: meta?.accountId,
+    });
   const needsWarmIdleReset =
     row.status === 'warm_idle' &&
-    (meta?.pendingModelSwitchEpoch === row.runEpoch || needsWarmIdleAccountSwitch);
+    (meta?.pendingModelSwitchEpoch === row.runEpoch ||
+      needsWarmIdleAccountSwitch ||
+      needsWarmIdleLiveAccountRecheck);
   if (isShipFollowup || needsWarmIdleReset) {
     if (needsWarmIdleAccountSwitch && meta !== null) {
       deps.store.writeSessionMetadata(row.id, {
