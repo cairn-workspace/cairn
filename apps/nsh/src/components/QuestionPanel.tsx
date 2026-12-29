@@ -511,7 +511,7 @@ export function SettledQuestionReceiptRow(props: { receipt: SettledQuestionRecei
       style={{ borderCurve: "continuous" }}
       class="w-full flex-row items-center gap-2 rounded-[10px] border border-foreground/[0.08] bg-foreground/[0.03] px-3 py-2"
     >
-      <Icon name={props.receipt.dismissed ? "help" : "check"} size={14} tone={props.receipt.dismissed ? "muted" : "fg"} />
+      <Icon name={props.receipt.dismissed ? "help" : "check"} size={16} tone={props.receipt.dismissed ? "muted" : "fg"} />
       <Text
         testID={`settled-receipt-title-${props.receipt.requestId}`}
         class="min-w-0 flex-1 text-[13px] leading-[19px] text-foreground"
@@ -550,7 +550,7 @@ export function SettledQuestionReceiptRow(props: { receipt: SettledQuestionRecei
               });
             }
           }}
-          class="shrink-0 flex-row items-center gap-0.5 rounded-[7px] px-1.5 py-0.5 hover:bg-foreground/[0.08] active:bg-foreground/[0.12]"
+          class={`shrink-0 flex-row items-center gap-0.5 rounded-[7px] px-1.5 py-0.5 ${FILL.idle} active:bg-foreground/[0.12]`}
         >
           <Text class="text-[12px] font-medium text-foreground">{t("question.receiptOpenTask")}</Text>
           <Icon name="chevron-right" size={12} tone="muted" />

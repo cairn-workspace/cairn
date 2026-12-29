@@ -103,7 +103,7 @@ function applyOptimisticTodoSettlement(todoId: string, merging: boolean) {
       return {
         ...item,
         section: "in_progress",
-        ship: { ...(item.ship ?? {}), state: "shipping" },
+        ship: { ...(item.ship ?? { at: Date.now() }), state: "shipping" as const, at: Date.now() },
       };
     }
     if (item.section === "needs_input" || item.phase === "waiting_input") {
