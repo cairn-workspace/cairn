@@ -8,8 +8,9 @@ import type {
 
 export type AntigravityQuotaGroup = QuotaGroup;
 
-const GEMINI_MODEL_ID = /^(?:google\/)?(?:gemini|gemma)-|^tab_/i;
-const THIRD_PARTY_MODEL_ID = /^(?:anthropic\/|openai\/)?(?:claude-|gpt-|o[134](?:-|$))/i;
+const GEMINI_MODEL_ID = /^(?:(?:antigravity|google)\/)?(?:gemini|gemma)-|^tab_/i;
+const THIRD_PARTY_MODEL_ID =
+  /^(?:(?:antigravity|anthropic|openai)\/)?(?:claude-|gpt-|o[134](?:-|$))/i;
 
 export function antigravityQuotaGroupOfModel(
   model: string | undefined,
