@@ -9,32 +9,8 @@ const TEMPORAL_RELATION_EN_RE =
   /\b(before|after|prior|preceding|following|earlier|later|between|since|until|preceded|followed)\b/i;
 const TEMPORAL_RELATION_CJK_RE = /(之前|以前|之后|以后|早于|晚于|先后|期间)/;
 
-const MONTH_TOKENS = new Set([
-  'january',
-  'february',
-  'march',
-  'april',
-  'may',
-  'june',
-  'july',
-  'august',
-  'september',
-  'october',
-  'november',
-  'december',
-  'jan',
-  'feb',
-  'mar',
-  'apr',
-  'jun',
-  'jul',
-  'aug',
-  'sep',
-  'sept',
-  'oct',
-  'nov',
-  'dec',
-]);
+const MONTH_TOKEN_RE =
+  /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/;
 
 const YEAR_TOKEN_RE = /\b(19\d{2}|20\d{2})\b/g;
 const CJK_MONTH_RE = /\d{1,2}月/g;
@@ -48,7 +24,7 @@ export function extractTemporalPeriodTokens(query: string): ReadonlySet<string> 
   const tokens = new Set<string>();
   for (const match of query.matchAll(ASCII_WORD_RE)) {
     const word = match[0].toLowerCase();
-    if (MONTH_TOKENS.has(word)) tokens.add(word);
+    if (MONTH_TOKEN_RE.test(word)) tokens.add(word);
   }
   for (const match of query.matchAll(YEAR_TOKEN_RE)) {
     tokens.add(match[0]);
