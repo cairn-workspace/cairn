@@ -268,6 +268,83 @@ export function estimateSessionContextWithCache(
   return { contextTokens: null, contextWindow: null, cacheRead: null, model: null };
 }
 
+/**
+ * Computes the most recent turn's per-turn cache read/write tokens (deltas on
+ * cumulative OAR `payload.tokens`, matching Coordinator `session-lifecycle.ts`)
+ * alongside latest context occupancy and model. Used by Worker pre-TTL idle
+ * compaction so TTL and warm-cache checks match Coordinator exactly.
+ */
+export function estimateLastTurnCacheUsage(
+  store: Pick<OarStreamStore, 'readAll'>,
+  sessionId: string,
+): {
+  readonly contextTokens: number | null;
+  readonly contextWindow: number | null;
+  readonly cacheRead: number | null;
+  readonly cacheWrite: number;
+  readonly cacheWrite1h: number;
+  readonly model: string | null;
+} {
+  let contextTokens: number | null = null;
+  let contextWindow: number | null = null;
+  let model: string | null = null;
+  let prevCr = 0;
+  let prevCw = 0;
+  let prevCw1h = 0;
+  let lastTurn: { cacheRead: number | null; cacheWrite: number; cacheWrite1h: number } | null =
+    null;
+
+  const records = store.readAll(sessionId);
+  for (const record of records) {
+    const usage = extractRecordUsage(record);
+    if (usage.contextTokens !== null && Number.isFinite(usage.contextTokens)) {
+      contextTokens = usage.contextTokens;
+      contextWindow =
+        usage.contextWindow !== null && usage.contextWindow > 0 ? usage.contextWindow : null;
+    }
+    if (usage.model !== null) model = usage.model;
+
+    const rawPayload =
+      typeof record.payload === 'object' && record.payload !== null
+        ? (record.payload as Record<string, unknown>)
+        : null;
+    const rawTokens =
+      rawPayload !== null &&
+      typeof rawPayload.tokens === 'object' &&
+      rawPayload.tokens !== null &&
+      !Array.isArray(rawPayload.tokens)
+        ? (rawPayload.tokens as Record<string, unknown>)
+        : null;
+    if (rawTokens !== null) {
+      const totCr = typeof rawTokens.cacheRead === 'number' ? rawTokens.cacheRead : 0;
+      const totCw = typeof rawTokens.cacheWrite === 'number' ? rawTokens.cacheWrite : 0;
+      const totCw1h = typeof rawTokens.cacheWrite1h === 'number' ? rawTokens.cacheWrite1h : 0;
+      const deltaCr = totCr >= prevCr ? totCr - prevCr : totCr;
+      const deltaCw = totCw >= prevCw ? totCw - prevCw : totCw;
+      const deltaCw1h = totCw1h >= prevCw1h ? totCw1h - prevCw1h : totCw1h;
+      prevCr = totCr;
+      prevCw = totCw;
+      prevCw1h = totCw1h;
+      lastTurn = { cacheRead: deltaCr, cacheWrite: deltaCw, cacheWrite1h: deltaCw1h };
+    } else if (usage.perCall !== null) {
+      lastTurn = {
+        cacheRead: usage.perCall.cacheRead ?? null,
+        cacheWrite: usage.perCall.cacheWrite ?? 0,
+        cacheWrite1h: usage.perCall.cacheWrite1h ?? 0,
+      };
+    }
+  }
+
+  return {
+    contextTokens,
+    contextWindow,
+    cacheRead: lastTurn?.cacheRead ?? null,
+    cacheWrite: lastTurn?.cacheWrite ?? 0,
+    cacheWrite1h: lastTurn?.cacheWrite1h ?? 0,
+    model,
+  };
+}
+
 export function estimateSessionContextForHandoff(
   store: Pick<OarStreamStore, 'readAll'>,
   sessionId: string,

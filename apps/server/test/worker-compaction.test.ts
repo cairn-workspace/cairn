@@ -4,11 +4,13 @@ import {
   armRoleIdlePreTtlCompaction,
   compactionWindow,
   evaluatePreTtlIdleCompaction,
+  modelCacheTtlMs,
 } from '../src/services/conversations/compaction-window.js';
 import {
   composeRoleHandoffBrief,
   decideRoleCompactionRoute,
 } from '../src/services/conversations/role-compaction.js';
+import { estimateLastTurnCacheUsage } from '../src/services/oar/oar-handoff-facts.js';
 import { WorkerCompactionEngine } from '../src/services/oar/worker-compaction.js';
 
 const cleanups: Array<() => void> = [];
@@ -155,7 +157,6 @@ describe('WorkerCompactionEngine (shadow 70%, incremental turns, idle_pre_ttl)',
         diffStat: '(diff unavailable)',
         rateLimitLine: 'context threshold',
         fallbackBrief: 'DETERMINISTIC-BRIEF',
-        boundaryAtMs: Date.now(),
       }),
       summarize: summarizeSpy,
       readIncrementalTurns: () => [
@@ -244,7 +245,6 @@ describe('WorkerCompactionEngine (shadow 70%, incremental turns, idle_pre_ttl)',
         diffStat: 'clean',
         rateLimitLine: 'idle pre-ttl',
         fallbackBrief: 'IDLE-FALLBACK',
-        boundaryAtMs: Date.now(),
       }),
       readIncrementalTurns: () => [],
       isIdleForEpoch: (_id, runEpoch) => runEpoch === 1,
@@ -292,7 +292,6 @@ describe('WorkerCompactionEngine (shadow 70%, incremental turns, idle_pre_ttl)',
         diffStat: 'd',
         rateLimitLine: 'r',
         fallbackBrief: 'F',
-        boundaryAtMs: Date.now(),
       }),
       summarize: async () => {
         await summaryGate;
@@ -311,5 +310,118 @@ describe('WorkerCompactionEngine (shadow 70%, incremental turns, idle_pre_ttl)',
     await new Promise((r) => setTimeout(r, 40));
     expect(engine.inspect('s-abort').state).toBe('idle');
     expect(applied).not.toHaveBeenCalled();
+  });
+});
+
+describe('Pre-merge audit regressions (TTL parity, late turns, boundary ordering)', () => {
+  test('modelCacheTtlMs and estimateLastTurnCacheUsage compute per-turn cache deltas so 1h-tier idle_pre_ttl actually arms', () => {
+    const records = [
+      {
+        id: 'u1',
+        kind: 'assistant',
+        at: 1_700_000_000_000,
+        payload: {
+          tokens: { input: 100, output: 20, cacheRead: 100, cacheWrite: 500, cacheWrite1h: 400 },
+          context: { tokens: 80_000, contextWindow: 200_000 },
+          model: 'claude-code/sonnet',
+        },
+      },
+      {
+        id: 'u2',
+        kind: 'assistant',
+        at: 1_700_000_100_000,
+        payload: {
+          tokens: { input: 200, output: 40, cacheRead: 150, cacheWrite: 700, cacheWrite1h: 650 },
+          context: { tokens: 90_000, contextWindow: 200_000 },
+          model: 'claude-code/sonnet',
+        },
+      },
+    ];
+    const store = { readAll: () => records as never };
+    const snap = estimateLastTurnCacheUsage(store as never, 's-cache');
+    expect(snap.cacheRead).toBe(50);
+    expect(snap.cacheWrite).toBe(200);
+    expect(snap.cacheWrite1h).toBe(250);
+    expect(snap.contextTokens).toBe(90_000);
+
+    const ttl = modelCacheTtlMs({
+      model: snap.model,
+      cacheWrite: snap.cacheWrite,
+      cacheWrite1h: snap.cacheWrite1h,
+    });
+    expect(ttl).toBe(3_600_000);
+    expect(
+      evaluatePreTtlIdleCompaction({
+        role: 'worker',
+        ttlMs: ttl,
+        contextTokens: snap.contextTokens,
+        cacheRead: snap.cacheRead,
+      }).eligible,
+    ).toBe(true);
+
+    const coldRecords = [
+      ...records,
+      {
+        id: 'u3',
+        kind: 'assistant',
+        at: 1_700_000_200_000,
+        payload: {
+          tokens: { input: 50, output: 10, cacheRead: 150, cacheWrite: 700, cacheWrite1h: 650 },
+          context: { tokens: 95_000, contextWindow: 200_000 },
+          model: 'claude-code/sonnet',
+        },
+      },
+    ];
+    const coldSnap = estimateLastTurnCacheUsage(
+      { readAll: () => coldRecords as never } as never,
+      's-cold',
+    );
+    expect(coldSnap.cacheRead).toBe(0);
+  });
+
+  test('includes turns that arrive after initial preparation while waiting in ready', async () => {
+    let sweepCount = 0;
+    const appliedBriefs: string[] = [];
+    const engine = new WorkerCompactionEngine({
+      readContext: () => ({
+        contextTokens: 360_000,
+        contextWindow: 500_000,
+        cacheRead: null,
+        ttlMs: null,
+        model: null,
+      }),
+      buildHandoffInput: async (_id, boundaryAtMs) => {
+        expect(typeof boundaryAtMs).toBe('number');
+        return {
+          goal: 'goal',
+          tail: 'tail',
+          diffStat: 'd',
+          rateLimitLine: 'r',
+          fallbackBrief: 'F',
+        };
+      },
+      readIncrementalTurns: () => {
+        sweepCount += 1;
+        if (sweepCount === 1) return [];
+        return [
+          {
+            prompt: 'LATE-TURN-ARRIVED-WHILE-READY',
+            assistantText: 'applied late detail',
+            completedAt: Date.now(),
+          },
+        ];
+      },
+      isIdleForEpoch: () => true,
+      applyHandoff: async (input) => {
+        appliedBriefs.push(input.brief);
+        return true;
+      },
+    });
+    cleanups.push(() => engine.dispose());
+
+    engine.onStatus('s-late', 'warm_idle', 1);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(appliedBriefs).toHaveLength(1);
+    expect(appliedBriefs[0]).toContain('LATE-TURN-ARRIVED-WHILE-READY');
   });
 });

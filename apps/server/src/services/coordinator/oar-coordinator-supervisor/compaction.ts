@@ -1,9 +1,4 @@
-import {
-  accountVendorOfHarnessRuntime,
-  cacheTtlMsFor,
-  parseStoredCapabilities,
-  resolveCacheRetentionTier,
-} from '@cairn/shared';
+import { accountVendorOfHarnessRuntime, parseStoredCapabilities } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { chiefThread } from '../../../db/schema.js';
 import { HttpError, notFound } from '../../../lib/errors.js';
@@ -14,7 +9,10 @@ import {
   scheduleCompactionSummary,
   summarizeUpToNow,
 } from '../../conversations/compaction-summary.js';
-import { armRoleIdlePreTtlCompaction } from '../../conversations/compaction-window.js';
+import {
+  armRoleIdlePreTtlCompaction,
+  modelCacheTtlMs,
+} from '../../conversations/compaction-window.js';
 import { decideRoleCompactionRoute } from '../../conversations/role-compaction.js';
 import type {
   ShadowCompactionSlot,
@@ -88,14 +86,12 @@ export function resolveModelCacheTtlMs(
   state: SupervisorState,
   managed: ManagedThreadSession,
 ): number | null {
-  const model = managed.model ?? managed.runtime;
-  const slash = model.indexOf('/');
-  const providerId = slash > 0 ? model.slice(0, slash) : '';
-  const api = providerId.startsWith('anthropic') ? 'anthropic-messages' : undefined;
-  return cacheTtlMsFor(resolveCacheRetentionTier(state.deps.env), model, {
-    total: managed.lastTurnCacheWrite ?? 0,
-    oneHour: managed.lastTurnCacheWrite1h ?? 0,
-    ...(api !== undefined ? { api } : {}),
+  return modelCacheTtlMs({
+    model: managed.model,
+    fallbackModel: managed.runtime,
+    cacheWrite: managed.lastTurnCacheWrite,
+    cacheWrite1h: managed.lastTurnCacheWrite1h,
+    env: state.deps.env,
   });
 }
 

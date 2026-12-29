@@ -1,27 +1,26 @@
-import {
-  type CompactionRoleThresholdOverrides,
-  cacheTtlMsFor,
-  compactionThresholdsForRole,
-  resolveCacheRetentionTier,
-} from '@cairn/shared';
+import { type CompactionRoleThresholdOverrides, compactionThresholdsForRole } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { session, todo } from '../../db/schema.js';
-import { armRoleIdlePreTtlCompaction } from '../conversations/compaction-window.js';
-import { composeRoleHandoffBrief } from '../conversations/role-compaction.js';
+import {
+  armRoleIdlePreTtlCompaction,
+  modelCacheTtlMs,
+} from '../conversations/compaction-window.js';
+import {
+  appendIncrementalTurnsToBrief,
+  composeRoleHandoffBrief,
+} from '../conversations/role-compaction.js';
 import {
   collectIncrementalTurnsSince,
   DEFAULT_SHADOW_COMPACTION_TIMEOUT_MS,
-  formatShadowIncrementalTurns,
   type PreparedShadowSession,
   runWithShadowTimeout,
   type ShadowCompactionInspection,
   type ShadowCompactionSlot,
-  type ShadowIncrementalTurn,
 } from '../conversations/shadow-compaction.js';
 import {
   collectHandoffFacts,
   deterministicHandoffBrief,
-  estimateSessionContextWithCache,
+  estimateLastTurnCacheUsage,
   HANDOFF_BRIEF_MAX_CHARS,
 } from './oar-handoff-facts.js';
 import { applyWorkerShadowHandoff, type OarSessionHandoffDeps } from './oar-session-handoff.js';
@@ -44,13 +43,15 @@ export interface WorkerCompactionEngineDeps {
     readonly ttlMs: number | null;
     readonly model: string | null;
   };
-  readonly buildHandoffInput: (sessionId: string) => Promise<{
+  readonly buildHandoffInput: (
+    sessionId: string,
+    boundaryAtMs: number,
+  ) => Promise<{
     readonly goal: string;
     readonly tail: string;
     readonly diffStat: string;
     readonly rateLimitLine: string;
     readonly fallbackBrief: string;
-    readonly boundaryAtMs: number;
   }>;
   readonly summarize?: (input: {
     readonly sessionId: string;
@@ -88,6 +89,7 @@ export interface WorkerCompactionEngineDeps {
 export class WorkerCompactionEngine {
   private readonly slots = new Map<string, ShadowCompactionSlot<WorkerPreparedBrief>>();
   private readonly slotEpochs = new Map<string, number>();
+  private readonly slotBoundaries = new Map<string, number>();
   private readonly idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly lastAppliedAt = new Map<string, number>();
   private readonly applying = new Set<string>();
@@ -190,14 +192,16 @@ export class WorkerCompactionEngine {
       promise: Promise.resolve(),
       prepared: null,
     };
+    const boundaryAtMs = this.now();
     this.slots.set(sessionId, slot);
     this.slotEpochs.set(sessionId, runEpoch);
+    this.slotBoundaries.set(sessionId, boundaryAtMs);
 
     const run = async (): Promise<void> => {
       const timeoutMs = this.deps.shadowCompactionTimeoutMs ?? DEFAULT_SHADOW_COMPACTION_TIMEOUT_MS;
       try {
         const preparedBrief = await runWithShadowTimeout(
-          this.prepareBrief(sessionId, slot),
+          this.prepareBrief(sessionId, slot, boundaryAtMs),
           timeoutMs,
           slot.abortController.signal,
         );
@@ -222,6 +226,7 @@ export class WorkerCompactionEngine {
         if (slot.state !== 'ready' && this.slots.get(sessionId) === slot) {
           this.slots.delete(sessionId);
           this.slotEpochs.delete(sessionId);
+          this.slotBoundaries.delete(sessionId);
         }
       }
     };
@@ -232,8 +237,9 @@ export class WorkerCompactionEngine {
   private async prepareBrief(
     sessionId: string,
     slot: ShadowCompactionSlot<WorkerPreparedBrief>,
+    boundaryAtMs: number,
   ): Promise<WorkerPreparedBrief> {
-    const input = await this.deps.buildHandoffInput(sessionId);
+    const input = await this.deps.buildHandoffInput(sessionId, boundaryAtMs);
     let rawSummaryText: string | null = null;
     if (this.deps.summarize !== undefined) {
       try {
@@ -251,14 +257,14 @@ export class WorkerCompactionEngine {
     if (slot.abortController.signal.aborted) {
       throw new Error('worker shadow compaction aborted');
     }
-    const turns = this.deps.readIncrementalTurns(sessionId, input.boundaryAtMs);
-    for (const turn of turns) slot.incrementalTurns.push(turn);
-    const incrementalTurnsText = formatShadowIncrementalTurns(slot.incrementalTurns);
+    for (const turn of this.deps.readIncrementalTurns(sessionId, boundaryAtMs)) {
+      slot.incrementalTurns.push(turn);
+    }
     return composeRoleHandoffBrief({
       goal: input.goal,
       rawSummaryText,
       fallbackBrief: input.fallbackBrief,
-      incrementalTurnsText,
+      incrementalTurnsText: '',
       maxChars: HANDOFF_BRIEF_MAX_CHARS,
     });
   }
@@ -280,16 +286,26 @@ export class WorkerCompactionEngine {
     const prepared = slot.prepared;
     this.applying.add(sessionId);
     try {
+      const boundaryAtMs = this.slotBoundaries.get(sessionId);
+      const finalTurns =
+        boundaryAtMs !== undefined ? this.deps.readIncrementalTurns(sessionId, boundaryAtMs) : [];
+      const finalBrief = appendIncrementalTurnsToBrief(
+        prepared.live.brief,
+        finalTurns,
+        HANDOFF_BRIEF_MAX_CHARS,
+      );
       const ok = await this.deps.applyHandoff({
         sessionId,
         baseRunEpoch,
-        brief: prepared.live.brief,
+        brief: finalBrief,
         trigger: slot.trigger,
       });
       if (this.slots.get(sessionId) === slot) {
         this.slots.delete(sessionId);
         this.slotEpochs.delete(sessionId);
+        this.slotBoundaries.delete(sessionId);
       }
+      this.pruneAppliedCooldowns();
       if (ok) {
         this.lastAppliedAt.set(sessionId, this.now());
       }
@@ -315,16 +331,25 @@ export class WorkerCompactionEngine {
     if (slot === undefined) return;
     this.slots.delete(sessionId);
     this.slotEpochs.delete(sessionId);
+    this.slotBoundaries.delete(sessionId);
     slot.abortController.abort();
     const prepared: PreparedShadowSession<WorkerPreparedBrief> | null = slot.prepared;
     slot.prepared = null;
     prepared?.onDiscard?.();
   }
 
+  private pruneAppliedCooldowns(): void {
+    const cutoff = this.now() - APPLIED_COMPACTION_COOLDOWN_MS;
+    for (const [id, ts] of this.lastAppliedAt) {
+      if (ts < cutoff) this.lastAppliedAt.delete(id);
+    }
+  }
+
   dispose(): void {
     this.disposed = true;
     for (const key of [...this.idleTimers.keys()]) this.clearIdleTimer(key);
     for (const key of [...this.slots.keys()]) this.abortSlot(key);
+    this.lastAppliedAt.clear();
   }
 }
 
@@ -344,25 +369,22 @@ export function notifyWorkerRoleCompaction(
   if (engine === undefined) {
     engine = new WorkerCompactionEngine({
       readContext: (sessionId) => {
-        const est = estimateSessionContextWithCache(deps.store, sessionId);
+        const est = estimateLastTurnCacheUsage(deps.store, sessionId);
         const meta = deps.store.readSessionMetadata(sessionId);
         const model = (typeof meta?.model === 'string' ? meta.model : null) ?? est.model;
-        let ttlMs: number | null = null;
-        if (model !== null) {
-          const slash = model.indexOf('/');
-          const providerId = slash > 0 ? model.slice(0, slash) : '';
-          const api = providerId.startsWith('anthropic') ? 'anthropic-messages' : undefined;
-          ttlMs = cacheTtlMsFor(resolveCacheRetentionTier(process.env), model, {
-            total: 0,
-            oneHour: 0,
-            ...(api !== undefined ? { api } : {}),
-          });
-        }
         return {
           contextTokens: est.contextTokens,
           contextWindow: est.contextWindow,
           cacheRead: est.cacheRead,
-          ttlMs,
+          ttlMs:
+            model !== null
+              ? modelCacheTtlMs({
+                  model,
+                  cacheWrite: est.cacheWrite,
+                  cacheWrite1h: est.cacheWrite1h,
+                  env: process.env,
+                })
+              : null,
           model,
         };
       },
@@ -382,7 +404,6 @@ export function notifyWorkerRoleCompaction(
           diffStat: facts.diffStat,
           rateLimitLine: facts.rateLimitLine,
           fallbackBrief: deterministicHandoffBrief(facts),
-          boundaryAtMs: Date.now(),
         };
       },
       ...(summarizeFn !== undefined

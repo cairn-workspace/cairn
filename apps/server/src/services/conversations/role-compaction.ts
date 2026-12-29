@@ -1,5 +1,6 @@
 import { type CompactionRole, redactSecrets } from '@cairn/shared';
 import { historyExcerpt } from '../coordinator/handoff-text.js';
+import { formatShadowIncrementalTurns, type ShadowIncrementalTurn } from './shadow-compaction.js';
 
 /**
  * Role-neutral compaction decisions shared by Coordinator and Worker.
@@ -79,4 +80,23 @@ export function composeRoleHandoffBrief(input: {
   const cleaned = historyExcerpt(raw, summaryBudget, 'summary clipped');
   const base = `${header}${goalBlock}${divider}${cleaned}`;
   return { brief: appendIncremental(base), summaryKind: 'native' };
+}
+
+/**
+ * Appends incremental turns at apply time (after preparation completes) so turns
+ * that finish while a slot waits in `ready` are never lost. Preserves the
+ * `Original task request:` head of the brief when trimming overflow.
+ */
+export function appendIncrementalTurnsToBrief(
+  baseBrief: string,
+  turns: readonly ShadowIncrementalTurn[],
+  maxChars: number,
+): string {
+  const block = formatShadowIncrementalTurns(turns);
+  if (block.trim() === '') return baseBrief;
+  const combined = `${baseBrief}\n\n${block}`;
+  if (combined.length <= maxChars) return combined;
+  const budget = Math.max(0, maxChars - baseBrief.length - 2);
+  const tail = block.slice(Math.max(0, block.length - budget));
+  return `${baseBrief}\n\n${tail}`;
 }

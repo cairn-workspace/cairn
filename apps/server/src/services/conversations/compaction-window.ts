@@ -2,11 +2,13 @@ import {
   COMPACTION_RESERVE_TOKENS,
   type CompactionRole,
   type CompactionRoleThresholdOverrides,
+  cacheTtlMsFor,
   compactionThresholdsForRole,
   MIN_COMPACTION_MARGIN_TOKENS,
   PRE_TTL_IDLE_COMPACT_LEAD_MS,
   PRE_TTL_IDLE_COMPACT_MIN_CONTEXT_TOKENS,
   PRE_TTL_IDLE_COMPACT_MIN_TTL_MS,
+  resolveCacheRetentionTier,
 } from '@cairn/shared';
 
 export {
@@ -106,4 +108,27 @@ export function armRoleIdlePreTtlCompaction(input: {
   }, delayMs);
   timer.unref?.();
   return { timer, decision };
+}
+
+/**
+ * Single cache-TTL resolution shared by Coordinator and Worker pre-TTL idle
+ * compaction. Pass the turn's cache-write tokens (per-turn deltas, never raw
+ * cumulative totals) so providers with 5m vs 1h cache tiers resolve identically.
+ */
+export function modelCacheTtlMs(input: {
+  readonly model: string | null | undefined;
+  readonly fallbackModel?: string | null | undefined;
+  readonly cacheWrite?: number | null;
+  readonly cacheWrite1h?: number | null;
+  readonly env?: Record<string, string | undefined>;
+}): number | null {
+  const model = input.model ?? input.fallbackModel ?? '';
+  const slash = model.indexOf('/');
+  const providerId = slash > 0 ? model.slice(0, slash) : '';
+  const api = providerId.startsWith('anthropic') ? 'anthropic-messages' : undefined;
+  return cacheTtlMsFor(resolveCacheRetentionTier(input.env), model, {
+    total: input.cacheWrite ?? 0,
+    oneHour: input.cacheWrite1h ?? 0,
+    ...(api !== undefined ? { api } : {}),
+  });
 }
