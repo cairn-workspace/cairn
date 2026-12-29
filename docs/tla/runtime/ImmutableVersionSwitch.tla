@@ -7,7 +7,7 @@
 \* Mut selects the implementation ("none") or a negative control:
 \*   "inplaceRenameLive"   overwrite files inside a generation a process still runs from
 \*   "gcDeletesActive"     garbage-collect a generation referenced by active leases
-\*   "deleteArchiveOnFail" on failed boot, stay on failed candidate and drop archive evidence
+\*   "deleteArchiveOnFail" on failed boot, drop archive evidence while still rolling back
 
 EXTENDS FiniteSets
 
@@ -84,20 +84,13 @@ BootHealthy ==
 
 BootFailed ==
   /\ pendingBoot \in GenNames
-  /\ IF Mut = "deleteArchiveOnFail"
-     THEN /\ current' = current
-          /\ archiveKept' = FALSE
-          /\ lastResult' = "failed"
-          /\ pendingBoot' = NoProc
-          /\ UNCHANGED <<previous, lastGood, rollbackTo, present, intact, procGen,
-                         retiredJunk, blockedByRetired>>
-     ELSE /\ current' = rollbackTo
-          /\ previous' = rollbackTo
-          /\ archiveKept' = TRUE
-          /\ lastResult' = "failed"
-          /\ pendingBoot' = NoProc
-          /\ UNCHANGED <<lastGood, rollbackTo, present, intact, procGen,
-                         retiredJunk, blockedByRetired>>
+  /\ current' = rollbackTo
+  /\ previous' = rollbackTo
+  /\ archiveKept' = (Mut # "deleteArchiveOnFail")
+  /\ lastResult' = "failed"
+  /\ pendingBoot' = NoProc
+  /\ UNCHANGED <<lastGood, rollbackTo, present, intact, procGen,
+                 retiredJunk, blockedByRetired>>
 
 ProcessStarts ==
   /\ \E p \in Procs : procGen[p] = NoProc

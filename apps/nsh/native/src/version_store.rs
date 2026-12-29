@@ -929,16 +929,16 @@ mod tests {
             let _ = child_guard.0.kill();
             let _ = child_guard.0.wait();
             let deadline = Instant::now() + Duration::from_secs(10);
-            let mut last_err = None;
             loop {
                 match move_to_retired(root, &g_old, 3_000) {
                     Ok(_) => break,
-                    Err(err) => last_err = Some(err),
+                    Err(err) => {
+                        assert!(
+                            Instant::now() < deadline,
+                            "old dir should be movable after CWD holder exit: {err}"
+                        );
+                    }
                 }
-                assert!(
-                    Instant::now() < deadline,
-                    "old dir should be movable after CWD holder exit: {last_err:?}"
-                );
                 thread::sleep(Duration::from_millis(100));
             }
         }
