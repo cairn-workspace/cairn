@@ -48,20 +48,23 @@ export interface ConversationSurfaceProps {
 }
 
 export function ConversationSurface(props: ConversationSurfaceProps) {
+  const worker = props.worker;
+  const chief = props.chief;
+  const beforeLog = props.beforeLog;
   return (
     <View testID={props.surface === "main" ? "conversation-surface-main" : "conversation-surface-drawer"} class="w-full gap-4">
-      <If when={props.mode() === "worker" && Boolean(props.worker)}>
-        {props.worker ? <OarTranscript {...props.worker} /> : null}
+      <If when={props.mode() === "worker" && Boolean(worker)}>
+        <OarTranscript {...worker!} />
       </If>
-      <If when={props.mode() === "chief" && Boolean(props.chief)}>
-        {props.chief ? <ConversationChiefTranscript {...props.chief} /> : null}
+      <If when={props.mode() === "chief" && Boolean(chief)}>
+        <ConversationChiefTranscript {...chief!} />
       </If>
-      {props.beforeLog ? (
+      {beforeLog ? (
         <TaskBeforeLogSection
-          show={props.beforeLog.show}
-          request={props.beforeLog.request}
-          origin={props.beforeLog.origin}
-          todo={props.beforeLog.todo}
+          show={beforeLog.show}
+          request={beforeLog.request}
+          origin={beforeLog.origin}
+          todo={beforeLog.todo}
         />
       ) : null}
       {props.legacySlot}
@@ -129,8 +132,8 @@ export function MainConversationSurface(props: MainConversationSurfaceProps) {
         onQuoteSelection: props.onQuoteSelection,
         onAssistantView: props.onAssistantView,
         helperShown: () => Boolean(helperView()),
-        helperNode: <HelperTrace onAssistantView={props.onAssistantView} />,
-        handoffNode: <MachineHandoffBanner />,
+        helperNode: () => <HelperTrace onAssistantView={props.onAssistantView} />,
+        handoffNode: () => <MachineHandoffBanner />,
         onSendQueued: (q) => {
           const sid = currentTodo()?.oarSessionId;
           if (sid) void sendQueuedOarInput(sid, q);

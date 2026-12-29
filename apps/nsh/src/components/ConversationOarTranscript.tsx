@@ -56,8 +56,8 @@ export interface OarTranscriptProps {
   onSelectionRefresh?: () => void;
   onAssistantView?: (key: string, view: ViewRef | null) => void;
   helperShown: () => boolean;
-  helperNode?: JSX.Element;
-  handoffNode?: JSX.Element;
+  helperNode?: () => JSX.Element;
+  handoffNode?: () => JSX.Element;
   onSendQueued: (item: QueuedInputItem) => void;
   onWithdrawQueued: (clientMessageId: string) => void;
 }
@@ -214,11 +214,11 @@ export function OarTranscript(props: OarTranscriptProps) {
             <TaskAppCards todoIds={[props.todo()!.id]} />
           </If>
           <View class="w-full gap-1.5">
-            {props.handoffNode}
+            {props.handoffNode?.()}
             <TaskLimitNotice todo={props.todo} state={props.taskAccount} />
           </View>
         </If>
-        {props.helperNode}
+        {props.helperNode?.()}
       </View>
     </>
   );

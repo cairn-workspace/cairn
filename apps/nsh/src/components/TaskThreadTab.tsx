@@ -655,7 +655,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       else assistantViews.delete(key);
                     },
                     helperShown: () => Boolean(helper()),
-                    helperNode: (
+                    helperNode: () => (
                       <TaskThreadHelperTrace
                         todoId={props.todoId}
                         onAssistantView={(key, view) => {
@@ -664,7 +664,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                         }}
                       />
                     ),
-                    handoffNode: <TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />,
+                    handoffNode: () => <TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />,
                     onSendQueued: (q) => void sendQueuedTaskThreadInput(props.todoId, q),
                     onWithdrawQueued: (id) => void withdrawQueuedTaskThreadInput(props.todoId, id),
                   }}
