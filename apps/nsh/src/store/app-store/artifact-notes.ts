@@ -10,6 +10,7 @@ import { type PersistedArtifactNoteDraft, readPersistedArtifactNoteDrafts, write
 import { draftScopeForView } from "../../lib/composer-drafts";
 import { hostCacheKey } from "../../lib/offline-cache";
 import { notePhrase } from "../../lib/note-phrase";
+import { resolveFollowPageAction } from "../../lib/output-preview-controls";
 import { showToast } from "../../lib/toast";
 import { dataUrlToPngBytes } from "../../lib/usage-share-card";
 import { offlineOutbox, setOutboxWithdrawnCallback } from "./outbox";
@@ -34,6 +35,7 @@ export const annotating = signal<string | null>(null);
 export const noteToOpen = signal<string | null>(null);
 export const artifactNotes = signal<readonly Drafted[]>([]);
 export const readySurfaces = signal<readonly string[]>([]);
+export const latestVersionBump = signal<Record<string, number>>({});
 const targets = signal<Record<string, NoteTarget | null>>({});
 const left = signal<readonly string[]>([]);
 const SAVING = "saving:";
@@ -105,6 +107,27 @@ const isAbout = (note: Pick<ArtifactNoteRecord, "scopeKey" | "fileName">, target
 
 export const markSurface = (attachmentId: string, ready: boolean) =>
   readySurfaces.update((all) => (ready ? [...new Set([...all, attachmentId])] : all.filter((id) => id !== attachmentId)));
+
+export const versionBumpKey = (scopeKey: string, fileName: string): string => `${scopeKey}\n${fileName}`;
+
+export function rememberNoteTarget(attachmentId: string, target: NoteTarget) {
+  if (!attachmentId) return;
+  const prev = untracked(targets)[attachmentId];
+  if (
+    !prev ||
+    prev.scopeKey !== target.scopeKey ||
+    prev.fileName !== target.fileName ||
+    prev.seq !== target.seq ||
+    prev.latest !== target.latest
+  ) {
+    targets.update((all) => ({ ...all, [attachmentId]: target }));
+  }
+  const key = versionBumpKey(target.scopeKey, target.fileName);
+  const known = untracked(latestVersionBump)[key] ?? 0;
+  if (target.latest > known) {
+    latestVersionBump.update((all) => ({ ...all, [key]: target.latest }));
+  }
+}
 
 const targetFrom = (found: ArtifactOfAttachment): NoteTarget => ({
   scopeKey: artifactScopeOf(found),
@@ -199,9 +222,19 @@ async function followPages(host: HostConfig) {
   });
   for (const scopeKey of new Set(open.map((entry) => entry.target.scopeKey))) {
     const pages = await filesOf(host, scopeKey);
-    for (const { tab, target } of open.filter((entry) => entry.target.scopeKey === scopeKey)) {
+    for (const { tab, artifact, target } of open.filter((entry) => entry.target.scopeKey === scopeKey)) {
       const page = pages.find((candidate) => candidate.fileName === target.fileName);
-      if (page && page.seq > target.latest) await showVersion(host, tab.id, page, scopeKey);
+      if (!page) continue;
+      const action = resolveFollowPageAction({
+        viewingSeq: target.seq,
+        latestKnownSeq: target.latest,
+        incomingSeq: page.seq,
+      });
+      if (action === "auto-advance") {
+        await showVersion(host, tab.id, page, scopeKey);
+      } else if (action === "notify-latest") {
+        rememberNoteTarget(artifact.attachmentId, { ...target, latest: page.seq });
+      }
     }
   }
 }
@@ -212,10 +245,7 @@ async function showVersion(host: HostConfig, tabId: string, page: CairnArtifact,
   if (html === null || !tab?.outputItem || hostConfig() !== host) return;
   const before = tab.outputItem.artifact.attachmentId;
   batch(() => {
-    targets.update((all) => ({
-      ...all,
-      [page.attachmentId]: { scopeKey, fileName: page.fileName, seq: page.seq, latest: page.seq },
-    }));
+    rememberNoteTarget(page.attachmentId, { scopeKey, fileName: page.fileName, seq: page.seq, latest: page.seq });
     if (annotating() === before) annotating.set(page.attachmentId);
     replaceOutputPreview(tabId, { artifact: page, id: page.id, title: page.fileName, subtitle: artifactSubtitle(page), html });
   });
@@ -249,6 +279,7 @@ export function followArtifactNotes() {
       batch(() => {
         artifactNotes.set([]);
         targets.set({});
+        latestVersionBump.set({});
         left.set([]);
         annotating.set(null);
       });

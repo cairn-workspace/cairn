@@ -195,6 +195,20 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
         call<T>('artifacts.editNote', { teamId, noteId, body }),
       removeNote: <T = unknown>(teamId: string, noteId: string) =>
         call<T>('artifacts.removeNote', { teamId, noteId }),
+      todoVersions: <T = unknown>(todoId: string, fileName: string) =>
+        call<T>('artifacts.todoVersions', { todoId, fileName }),
+      threadVersions: <T = unknown>(threadId: string, fileName: string) =>
+        call<T>('artifacts.threadVersions', { threadId, fileName }),
+      restoreTodoVersion: <T = unknown>(
+        todoId: string,
+        fileName: string,
+        restoredFromVersionId: string,
+      ) => call<T>('artifacts.restoreTodoVersion', { todoId, fileName, restoredFromVersionId }),
+      restoreThreadVersion: <T = unknown>(
+        threadId: string,
+        fileName: string,
+        restoredFromVersionId: string,
+      ) => call<T>('artifacts.restoreThreadVersion', { threadId, fileName, restoredFromVersionId }),
     },
     uploads: {
       grant: <T = unknown>(body: unknown) => call<T>('uploads.grant', { body }),
