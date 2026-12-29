@@ -111,3 +111,143 @@ export function effectiveCapacityScore(
 ): number {
   return remainingCapacity / (1 + Math.max(0, inFlightWorkersOnAccount));
 }
+
+const SHORT_WINDOW_DEFAULT_DURATION_MS = 5 * 3_600_000;
+const WEEKLY_WINDOW_DEFAULT_DURATION_MS = 7 * 24 * 3_600_000;
+const SHORT_CAPACITY_EXPONENT = 0.35;
+const WEEKLY_CAPACITY_EXPONENT = 0.65;
+const WEEKLY_URGENCY_MAX_BONUS = 3.0;
+const WEEKLY_URGENCY_SCALE = 0.55;
+const WEEKLY_URGENCY_SOFTENING = 0.12;
+const SHORT_URGENCY_MAX_BONUS = 1.0;
+const SHORT_URGENCY_SCALE = 0.35;
+const SHORT_URGENCY_SOFTENING = 0.15;
+const COMBINED_SECONDARY_URGENCY_WEIGHT = 0.15;
+
+export interface SeparatedQuotaWindowInput {
+  readonly usedPercent: number;
+  readonly resetsAtMs?: number | null | undefined;
+  readonly durationMs?: number | undefined;
+}
+
+export interface SeparatedQuotaWindows {
+  readonly short?: SeparatedQuotaWindowInput | undefined;
+  readonly weekly?: SeparatedQuotaWindowInput | undefined;
+}
+
+function clampFraction(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1, value));
+}
+
+function remainingFractionOf(usedPercent: number): number {
+  return Number.isFinite(usedPercent) ? clampFraction((100 - usedPercent) / 100) : 1;
+}
+
+function windowResetUrgencyMultiplier(input: {
+  readonly remainingFraction: number;
+  readonly remainingMs: number | null;
+  readonly durationMs: number;
+  readonly kind: 'short' | 'weekly';
+}): number {
+  const { remainingFraction, remainingMs, durationMs, kind } = input;
+  if (
+    remainingFraction <= 0 ||
+    remainingMs === null ||
+    !Number.isFinite(remainingMs) ||
+    remainingMs <= 0 ||
+    !Number.isFinite(durationMs) ||
+    durationMs <= 0
+  ) {
+    return 1;
+  }
+  const timeRemainingFraction = clampFraction(remainingMs / durationMs);
+  const expiringSurplus = Math.max(0, remainingFraction - timeRemainingFraction);
+  if (expiringSurplus <= 0) return 1;
+  if (kind === 'weekly') {
+    const bonus = Math.min(
+      WEEKLY_URGENCY_MAX_BONUS,
+      (WEEKLY_URGENCY_SCALE * expiringSurplus) / (timeRemainingFraction + WEEKLY_URGENCY_SOFTENING),
+    );
+    return 1 + bonus;
+  }
+  const bonus = Math.min(
+    SHORT_URGENCY_MAX_BONUS,
+    (SHORT_URGENCY_SCALE * expiringSurplus) / (timeRemainingFraction + SHORT_URGENCY_SOFTENING),
+  );
+  return 1 + bonus;
+}
+
+function resolveWindowDurationMs(durationMs: number | undefined, fallbackMs: number): number {
+  return typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs > 0
+    ? durationMs
+    : fallbackMs;
+}
+
+function resolveRemainingMs(resetsAtMs: number | null | undefined, now: number): number | null {
+  if (typeof resetsAtMs !== 'number' || !Number.isFinite(resetsAtMs)) return null;
+  const remaining = resetsAtMs - now;
+  return remaining > 0 ? remaining : null;
+}
+
+/**
+ * Compute balanced routing capacity with separated short-term (5h) and long-term (weekly)
+ * quota windows and bounded imminent-reset urgency weighting (use-it-or-lose-it surplus).
+ */
+export function separatedEffectiveCapacity(
+  planWeight: number,
+  windows: SeparatedQuotaWindows | null | undefined,
+  now: number,
+): number {
+  const shortWin = windows?.short;
+  const weeklyWin = windows?.weekly;
+  if (shortWin === undefined && weeklyWin === undefined) {
+    return planWeight;
+  }
+
+  const shortRemaining = shortWin !== undefined ? remainingFractionOf(shortWin.usedPercent) : null;
+  const weeklyRemaining =
+    weeklyWin !== undefined ? remainingFractionOf(weeklyWin.usedPercent) : null;
+
+  const shortUrgency =
+    shortWin !== undefined && shortRemaining !== null
+      ? windowResetUrgencyMultiplier({
+          remainingFraction: shortRemaining,
+          remainingMs: resolveRemainingMs(shortWin.resetsAtMs, now),
+          durationMs: resolveWindowDurationMs(
+            shortWin.durationMs,
+            SHORT_WINDOW_DEFAULT_DURATION_MS,
+          ),
+          kind: 'short',
+        })
+      : 1;
+  const weeklyUrgency =
+    weeklyWin !== undefined && weeklyRemaining !== null
+      ? windowResetUrgencyMultiplier({
+          remainingFraction: weeklyRemaining,
+          remainingMs: resolveRemainingMs(weeklyWin.resetsAtMs, now),
+          durationMs: resolveWindowDurationMs(
+            weeklyWin.durationMs,
+            WEEKLY_WINDOW_DEFAULT_DURATION_MS,
+          ),
+          kind: 'weekly',
+        })
+      : 1;
+
+  if (shortRemaining !== null && weeklyRemaining !== null) {
+    if (shortRemaining <= 0 || weeklyRemaining <= 0) return 0;
+    const baseRemaining =
+      shortRemaining ** SHORT_CAPACITY_EXPONENT * weeklyRemaining ** WEEKLY_CAPACITY_EXPONENT;
+    const primaryUrgency = Math.max(weeklyUrgency, shortUrgency);
+    const secondaryBonus = Math.min(weeklyUrgency - 1, shortUrgency - 1);
+    return (
+      planWeight *
+      baseRemaining *
+      (primaryUrgency + COMBINED_SECONDARY_URGENCY_WEIGHT * secondaryBonus)
+    );
+  }
+  if (weeklyRemaining !== null) {
+    return planWeight * weeklyRemaining * weeklyUrgency;
+  }
+  return planWeight * (shortRemaining ?? 1) * shortUrgency;
+}

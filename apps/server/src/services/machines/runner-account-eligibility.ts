@@ -300,6 +300,7 @@ export function chooseRunnerVendorAccount(
     const bound = list.find((entry) => entry.id === options.boundAccountId);
     if (
       bound !== undefined &&
+      (!bound.paused || unpausedUsable.length === 0) &&
       !isModelBlocked(bound) &&
       usable(bound, options.now, options.scope)
     ) {

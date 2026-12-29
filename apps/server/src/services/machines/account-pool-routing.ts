@@ -9,6 +9,8 @@ import {
   type MachineAccountUsageWindow,
   quotaGroupOfModel,
   quotaWindowMetersModel,
+  type SeparatedQuotaWindowInput,
+  separatedEffectiveCapacity,
 } from '@cairn/shared';
 
 export const WORKER_RESERVE_THRESHOLD_PERCENT = 85;
@@ -54,7 +56,7 @@ export function pacedRemainingEffectiveCapacity(
   if (windows === undefined || windows.length === 0) {
     return effectiveRemainingCapacity(planWeight, null);
   }
-  let shortUsed: number | null = null;
+  let shortWin: SeparatedQuotaWindowInput | undefined;
   let weeklyUsed: number | null = null;
   let weeklyRemainingMs: number | null = null;
   for (const w of windows) {
@@ -74,13 +76,35 @@ export function pacedRemainingEffectiveCapacity(
       ) {
         weeklyRemainingMs = remainingMs;
       }
-    } else if (shortUsed === null || w.usedPercent > shortUsed) {
-      shortUsed = w.usedPercent;
+    } else {
+      const candidate: SeparatedQuotaWindowInput = {
+        usedPercent: w.usedPercent,
+        resetsAtMs: Number.isFinite(resetMs) ? resetMs : null,
+        ...(typeof w.durationMs === 'number' && Number.isFinite(w.durationMs) && w.durationMs > 0
+          ? { durationMs: w.durationMs }
+          : {}),
+      };
+      if (
+        shortWin === undefined ||
+        candidate.usedPercent > shortWin.usedPercent + CAPACITY_EPSILON ||
+        (Math.abs(candidate.usedPercent - shortWin.usedPercent) <= CAPACITY_EPSILON &&
+          (candidate.resetsAtMs ?? Number.POSITIVE_INFINITY) <
+            (shortWin.resetsAtMs ?? Number.POSITIVE_INFINITY))
+      ) {
+        shortWin = candidate;
+      }
     }
+  }
+  if (weeklyUsed === null) {
+    return separatedEffectiveCapacity(
+      planWeight,
+      shortWin !== undefined ? { short: shortWin } : null,
+      now,
+    );
   }
   return effectivePacedRemainingCapacity({
     planWeight,
-    shortUsedPercent: shortUsed,
+    shortUsedPercent: shortWin?.usedPercent ?? null,
     weeklyUsedPercent: weeklyUsed,
     weeklyRemainingMs,
   });

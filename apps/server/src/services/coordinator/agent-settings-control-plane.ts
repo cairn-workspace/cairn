@@ -2,7 +2,11 @@ import type { HostToolDefinition } from '@cairn/oar-runtime';
 import {
   type AccountVendor,
   accountVendorOfHarnessRuntime,
+  canonicalHarnessWireModel,
   type HarnessRuntime,
+  isAccountVendor,
+  isAcpProviderId,
+  parseAcpWireModel,
   parseStoredCapabilities,
 } from '@cairn/shared';
 import {
@@ -20,7 +24,7 @@ import {
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
-import { machine, provider, team } from '../../db/schema.js';
+import { machine, provider, session, team } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { proposeAction } from '../actions/proposal-store.js';
 import { coordinatorProfile } from '../providers/routing-rules.js';
@@ -347,29 +351,143 @@ export function formatRuntimeIdentityLine(input: {
   return `Current runtime: harness=${harness} machine=${machineName} activeAccount=${account}`;
 }
 
-interface CoordinatorRuntimeInfo {
+export interface CoordinatorRuntimeInfo {
+  readonly runtime: string;
   readonly harness: string;
   readonly vendor: AccountVendor | null;
+  readonly model: string | null;
   readonly machine: string;
+  readonly accountId: string | null;
   readonly activeAccount: string;
+}
+
+export interface CoordinatorRuntimeMetadataStore {
+  readonly readSessionMetadata: (sessionId: string) => {
+    readonly model?: string | undefined;
+    readonly accountId?: string | undefined;
+    readonly nativeSessionAccountId?: string | undefined;
+  } | null;
+}
+
+export interface ResolveCoordinatorRuntimeInfoOptions {
+  readonly runtime?: string | null | undefined;
+  readonly model?: string | null | undefined;
+  readonly accountId?: string | null | undefined;
+  readonly machineId?: string | null | undefined;
+  readonly sessionId?: string | null | undefined;
+  readonly threadId?: string | null | undefined;
+  readonly store?: CoordinatorRuntimeMetadataStore | undefined;
+}
+
+function nonEmptyTrimmed(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+function resolveRuntimeVendor(
+  rawHarness: string | null,
+  resolvedModel: string | null,
+  profileProvider: string | null | undefined,
+): AccountVendor | null {
+  if (rawHarness !== null) {
+    const direct = accountVendorOfHarnessRuntime(rawHarness as HarnessRuntime);
+    if (direct !== null) return direct;
+  }
+  if (rawHarness === 'acp' || isAcpProviderId(profileProvider)) {
+    const acpAgentId =
+      parseAcpWireModel(resolvedModel)?.agentId ??
+      (isAcpProviderId(profileProvider)
+        ? parseAcpWireModel(profileProvider)?.agentId
+        : undefined) ??
+      null;
+    if (acpAgentId !== null) {
+      if (isAccountVendor(acpAgentId)) return acpAgentId;
+      if (acpAgentId.endsWith('-acp')) {
+        const stripped = acpAgentId.slice(0, -'-acp'.length);
+        const mapped = accountVendorOfHarnessRuntime(stripped);
+        if (mapped !== null) return mapped;
+      }
+    }
+  }
+  return null;
 }
 
 export function resolveCoordinatorRuntimeInfo(
   db: Pick<Db, 'select'>,
   teamId: string,
-  opts: { readonly runtime?: string | null } = {},
+  opts: ResolveCoordinatorRuntimeInfoOptions = {},
 ): CoordinatorRuntimeInfo {
+  const sessionId = nonEmptyTrimmed(opts.sessionId);
+  const threadId = nonEmptyTrimmed(opts.threadId);
+  const activeSession =
+    sessionId !== null
+      ? db
+          .select({
+            id: session.id,
+            runtime: session.runtime,
+            machineId: session.machineId,
+          })
+          .from(session)
+          .where(and(eq(session.id, sessionId), eq(session.teamId, teamId)))
+          .get()
+      : threadId !== null
+        ? db
+            .select({
+              id: session.id,
+              runtime: session.runtime,
+              machineId: session.machineId,
+            })
+            .from(session)
+            .where(
+              and(
+                eq(session.teamId, teamId),
+                eq(session.kind, 'coordinator'),
+                eq(session.dispatchClientMessageId, threadId),
+              ),
+            )
+            .get()
+        : undefined;
+  const sessionMeta =
+    activeSession !== undefined && opts.store !== undefined
+      ? opts.store.readSessionMetadata(activeSession.id)
+      : null;
+
   const profile = coordinatorProfile(db, teamId);
   const rawHarness =
-    opts.runtime ??
+    nonEmptyTrimmed(opts.runtime) ??
+    nonEmptyTrimmed(activeSession?.runtime) ??
     (profile?.provider != null
       ? (harnessRuntimeForTeamProvider(db, teamId, profile.provider) ?? null)
       : null);
   const harness = sanitizeIdentityToken(rawHarness, 'unknown');
-  const vendor =
-    rawHarness !== null && rawHarness !== undefined
-      ? accountVendorOfHarnessRuntime(rawHarness as HarnessRuntime)
+  const explicitOrSessionModel = nonEmptyTrimmed(opts.model) ?? nonEmptyTrimmed(sessionMeta?.model);
+  const profileModel =
+    profile?.modelId != null
+      ? rawHarness === 'acp' && isAcpProviderId(profile.provider)
+        ? canonicalHarnessWireModel('acp', profile.modelId, profile.provider)
+        : nonEmptyTrimmed(profile.modelId)
       : null;
+  const hasExplicitOrActiveRuntime =
+    nonEmptyTrimmed(opts.runtime) !== null || activeSession !== undefined;
+  const profileMatchesActiveRuntime =
+    profile?.provider != null &&
+    rawHarness !== null &&
+    harnessRuntimeForTeamProvider(db, teamId, profile.provider) === rawHarness;
+  const model =
+    explicitOrSessionModel ??
+    (!hasExplicitOrActiveRuntime || profileMatchesActiveRuntime ? profileModel : null);
+
+  const vendor = resolveRuntimeVendor(
+    rawHarness,
+    model,
+    !hasExplicitOrActiveRuntime || profileMatchesActiveRuntime ? profile?.provider : null,
+  );
+
+  const boundAccountId =
+    nonEmptyTrimmed(opts.accountId) ??
+    nonEmptyTrimmed(sessionMeta?.nativeSessionAccountId) ??
+    nonEmptyTrimmed(sessionMeta?.accountId);
 
   const machines = db
     .select({
@@ -383,26 +501,68 @@ export function resolveCoordinatorRuntimeInfo(
     .orderBy(asc(machine.name))
     .all();
 
+  const requestedMachineId =
+    nonEmptyTrimmed(opts.machineId) ??
+    nonEmptyTrimmed(activeSession?.machineId) ??
+    nonEmptyTrimmed(profile?.machineId);
   const preferredMachine =
-    (profile?.machineId ? machines.find((m) => m.id === profile.machineId) : undefined) ??
+    (requestedMachineId !== null ? machines.find((m) => m.id === requestedMachineId) : undefined) ??
+    (vendor !== null
+      ? machines.find(
+          (m) =>
+            m.kind === 'local' &&
+            (parseStoredCapabilities(m.capabilities)?.accounts?.[vendor]?.accounts.length ?? 0) > 0,
+        )
+      : undefined) ??
     machines.find((m) => m.kind === 'local') ??
     machines[0];
 
+  const orderedMachines =
+    preferredMachine !== undefined
+      ? [preferredMachine, ...machines.filter((m) => m.id !== preferredMachine.id)]
+      : machines;
+
+  let resolvedMachine = preferredMachine;
+  let resolvedAccountId: string | null = boundAccountId;
   let activeLabel: string | null = null;
-  if (preferredMachine !== undefined && vendor !== null) {
-    const pool = parseStoredCapabilities(preferredMachine.capabilities)?.accounts?.[vendor];
-    if (pool?.activeAccountId) {
+
+  if (boundAccountId !== null && vendor !== null) {
+    for (const candidateMachine of orderedMachines) {
+      const pool = parseStoredCapabilities(candidateMachine.capabilities)?.accounts?.[vendor];
+      const found = pool?.accounts.find((entry) => entry.id === boundAccountId);
+      if (found !== undefined) {
+        resolvedMachine = candidateMachine;
+        resolvedAccountId = found.id;
+        activeLabel = sanitizeIdentityToken(accountDisplayLabel(found), found.id);
+        break;
+      }
+    }
+    if (activeLabel === null) {
+      activeLabel = sanitizeIdentityToken(boundAccountId, 'none');
+    }
+  } else if (boundAccountId !== null) {
+    activeLabel = sanitizeIdentityToken(boundAccountId, 'none');
+  } else if (vendor !== null) {
+    for (const candidateMachine of orderedMachines) {
+      const pool = parseStoredCapabilities(candidateMachine.capabilities)?.accounts?.[vendor];
+      if (!pool?.activeAccountId) continue;
       const found = pool.accounts.find((entry) => entry.id === pool.activeAccountId);
-      if (found) {
-        activeLabel = sanitizeIdentityToken(accountDisplayLabel(found), 'none');
+      if (found !== undefined) {
+        resolvedMachine = candidateMachine;
+        resolvedAccountId = found.id;
+        activeLabel = sanitizeIdentityToken(accountDisplayLabel(found), found.id);
+        break;
       }
     }
   }
 
   return {
+    runtime: harness,
     harness,
     vendor,
-    machine: sanitizeIdentityToken(preferredMachine?.name ?? preferredMachine?.id, 'local'),
+    model,
+    machine: sanitizeIdentityToken(resolvedMachine?.name ?? resolvedMachine?.id, 'local'),
+    accountId: resolvedAccountId,
     activeAccount: activeLabel ?? 'none',
   };
 }
