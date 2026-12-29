@@ -16,6 +16,7 @@ import type { Db } from '../../db/client.js';
 import { feedbackReport, type StoredFeedbackPayload } from '../../db/schema/feedback.js';
 
 const MAX_DIAGNOSTICS_CHARS = 12_000;
+const MAX_CLIENT_LOGS_CHARS = 16_000;
 const PER_FILE_TAIL_CHARS = 4_000;
 const MAX_LOG_FILES = 6;
 const MAX_DIR_ENTRIES = 300;
@@ -373,6 +374,27 @@ function submitResultFromRow(row: FeedbackRow): SubmitFeedbackResult {
   };
 }
 
+function buildClientFeedbackLogs(
+  clientContext: NonNullable<FeedbackSubmitBody['clientContext']>,
+  clientLogs: string | undefined,
+  extraSecrets: readonly string[],
+): string {
+  const envParts: string[] = [];
+  if (clientContext.osVersion) {
+    envParts.push(`os=${sanitizeFeedbackText(clientContext.osVersion, extraSecrets)}`);
+  }
+  if (clientContext.channel) {
+    envParts.push(`channel=${sanitizeFeedbackText(clientContext.channel, extraSecrets)}`);
+  }
+  const envHeader = envParts.length > 0 ? `Client environment: ${envParts.join(', ')}` : '';
+  const sanitizedLogs =
+    clientLogs !== undefined ? sanitizeFeedbackText(clientLogs, extraSecrets).trim() : '';
+  if (envHeader !== '' && sanitizedLogs !== '') {
+    return `${envHeader}\n\n${sanitizedLogs}`.slice(0, MAX_CLIENT_LOGS_CHARS);
+  }
+  return (envHeader || sanitizedLogs).slice(0, MAX_CLIENT_LOGS_CHARS);
+}
+
 function resolveEndpoint(explicit?: string | null): string | null {
   if (explicit !== undefined) return explicit && explicit.trim() !== '' ? explicit : null;
   const fromEnv = process.env.CAIRN_FEEDBACK_ENDPOINT;
@@ -403,14 +425,21 @@ export async function submitFeedbackReport(input: {
     input.body.errorSummary !== undefined
       ? sanitizeFeedbackText(input.body.errorSummary, extraSecrets)
       : null;
-  const logs = includeLogs
-    ? collectSanitizedDiagnostics({
-        homeDir: input.homeDir,
-        dataDir: input.dataDir,
-        localAppDataDir: input.localAppDataDir ?? null,
-        ...(input.extraSecrets !== undefined ? { extraSecrets: input.extraSecrets } : {}),
-      })
-    : '';
+  const clientContext = input.body.clientContext;
+  const logs = !includeLogs
+    ? ''
+    : clientContext !== undefined
+      ? buildClientFeedbackLogs(clientContext, input.body.clientLogs, extraSecrets)
+      : input.body.clientLogs !== undefined
+        ? sanitizeFeedbackText(input.body.clientLogs, extraSecrets)
+            .trim()
+            .slice(0, MAX_CLIENT_LOGS_CHARS)
+        : collectSanitizedDiagnostics({
+            homeDir: input.homeDir,
+            dataDir: input.dataDir,
+            localAppDataDir: input.localAppDataDir ?? null,
+            ...(input.extraSecrets !== undefined ? { extraSecrets: input.extraSecrets } : {}),
+          });
   const fingerprint = await computeFeedbackFingerprint({ message, errorSummary });
 
   const candidateId =
@@ -450,11 +479,20 @@ export async function submitFeedbackReport(input: {
     message,
     route,
     errorSummary,
-    context: {
-      platform: process.platform,
-      arch: process.arch,
-      node: process.version,
-    },
+    context: clientContext
+      ? {
+          platform: clientContext.platform,
+          arch: clientContext.arch,
+          node: process.version,
+          ...(clientContext.appVersion
+            ? { appVersion: sanitizeFeedbackText(clientContext.appVersion, extraSecrets) }
+            : {}),
+        }
+      : {
+          platform: process.platform,
+          arch: process.arch,
+          node: process.version,
+        },
     ...(logs !== '' ? { logs } : {}),
   };
 

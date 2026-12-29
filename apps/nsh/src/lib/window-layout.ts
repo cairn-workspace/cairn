@@ -1,5 +1,6 @@
 export const MAIN_WINDOW_MIN_SIZE = { width: 640, height: 480 } as const;
 export const SETTINGS_WINDOW_MIN_SIZE = { width: 520, height: 400 } as const;
+export const SETTINGS_WINDOW_DEFAULT_SIZE = { width: 960, height: 720 } as const;
 
 export interface ZoomSurfaceStyle {
   readonly position: "absolute";
@@ -171,4 +172,40 @@ export function rightPanelTargetGeometry(
     input.rightExpanded && !input.sidebarOpen ? Math.max(0, input.collapsedActionsReserve) : 0;
   const toolbarWidth = Math.max(0, panelWidth - reserve);
   return { panelWidth, toolbarWidth };
+}
+
+export function effectiveZoomedSize(
+  viewport: { readonly width: number; readonly height: number },
+  zoom: number,
+): { readonly width: number; readonly height: number } {
+  const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  const width =
+    Number.isFinite(viewport.width) && viewport.width > 0
+      ? Math.round(viewport.width / safeZoom)
+      : 0;
+  const height =
+    Number.isFinite(viewport.height) && viewport.height > 0
+      ? Math.round(viewport.height / safeZoom)
+      : 0;
+  return { width, height };
+}
+
+export function seedSettingsWidth(
+  viewportWidth: number,
+  zoom: number,
+  defaultWidth: number = SETTINGS_WINDOW_DEFAULT_SIZE.width,
+): number {
+  const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  const base =
+    Number.isFinite(viewportWidth) && viewportWidth > 0
+      ? Math.min(viewportWidth, defaultWidth)
+      : defaultWidth;
+  return Math.round(base / safeZoom);
+}
+
+export function estimateModelsSplitWidth(settingsContainerWidth: number): number {
+  if (!Number.isFinite(settingsContainerWidth) || settingsContainerWidth <= 0) return 0;
+  const metrics = settingsLayoutMetrics(settingsContainerWidth);
+  const horizontalPadding = metrics.compact ? 28 : settingsContainerWidth < 760 ? 40 : 48;
+  return Math.max(0, Math.round(settingsContainerWidth - metrics.sidebarWidth - horizontalPadding));
 }

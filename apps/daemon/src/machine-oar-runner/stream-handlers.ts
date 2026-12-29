@@ -75,7 +75,6 @@ export interface RunnerStreamHandlers {
     | 'onMachineTool'
     | 'onWorkspaceFileRead'
     | 'onWorkspaceTestMerge'
-    | 'onWorkspaceFileRaw'
     | 'onAccountLoginStart'
     | 'onAccountLoginCode'
     | 'onAccountLoginCancel'
@@ -377,45 +376,6 @@ export function createRunnerStreamHandlers(options: {
         { connectionId, result },
         options.signal,
       );
-    },
-    onWorkspaceFileRaw: async (event) => {
-      const connectionId = options.presence.getActiveConnectionId();
-      if (connectionId === undefined) return;
-      const opened = await workspaceFiles.openRaw(
-        event.workspace,
-        event.path,
-        {
-          ...(event.rangeStart !== undefined ? { rangeStart: event.rangeStart } : {}),
-          ...(event.rangeEnd !== undefined ? { rangeEnd: event.rangeEnd } : {}),
-          ...(event.rangeSuffix !== undefined ? { rangeSuffix: event.rangeSuffix } : {}),
-        },
-        options.signal,
-      );
-      if (opened.status !== 'ok') {
-        await options.client.workspaceFileRawError(
-          event.requestId,
-          { connectionId, result: opened },
-          options.signal,
-        );
-        return;
-      }
-      try {
-        await options.client.workspaceFileRawStream(
-          event.requestId,
-          {
-            connectionId,
-            totalSize: opened.totalSize,
-            start: opened.start,
-            end: opened.end,
-            partial: opened.partial,
-          },
-          opened.stream,
-          options.signal,
-        );
-      } catch (error) {
-        await opened.stream.cancel().catch(() => {});
-        throw error;
-      }
     },
     onAccountLoginStart: async (event) => {
       if (!isRunnerAccountVendor(event.vendor)) {

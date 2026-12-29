@@ -141,7 +141,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.dispatchTask,
       description:
-        'Delegate a repository, coding, prototyping, or verification deliverable asynchronously to a fresh isolated Worker on an online Runner (default for every new or post-completion deliverable, even in an area a recent task touched). In a multi-project team when this thread has no project scope and the owner did not name a specific project/repo, ask which project to target via ask_user instead of guessing. Before dispatching work that may duplicate an active or queued task, check list_tasks and use steer_task if an active task already covers it. Returns immediately once dispatched; end your turn so Cairn can wake you when the Worker completes. An app the owner named with @, `[name](app:<slug>)`, reaches the Worker with the message; for a question that only needs reading, use its `connector_<slug>__*` tools yourself.',
+        'Delegate a repository, coding, prototyping, or verification deliverable asynchronously to a fresh isolated Worker on an online Runner. Bare dispatch (without todoId or sourceTodoId) is only for genuinely independent new deliverables: before dispatching follow-up or related work, call list_tasks (pass includeArchived: true to find archived or older resolved tasks) and reuse it — steer_task on an unarchived task that has a Worker session (running or finished, resumes the same session), dispatch_task with todoId on a never-started task, or dispatch_task with sourceTodoId for a lineage handoff (allowed from archived sources). For parallel independent deliverables give each a distinct title. In a multi-project team when this thread has no project scope and the owner did not name a specific project/repo, ask which project to target via ask_user instead of guessing. Returns immediately once dispatched; end your turn so Cairn can wake you when the Worker completes. An app the owner named with @, `[name](app:<slug>)`, reaches the Worker with the message; for a question that only needs reading, use its `connector_<slug>__*` tools yourself.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -189,12 +189,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           todoId: {
             type: 'string',
             description:
-              'Optional existing todo ID to dispatch in place (e.g. from an orchestration request `todo:<id>`). Reuses that todo instead of creating a duplicate, and automatically inherits its original requirement, prior briefing, owner decisions, attachments, projectId, and pinned machineId/model unless explicitly overridden.',
+              'Optional existing unarchived todo ID to start or update in place (including a never-started up_next task; pass todoId when starting a recorded task so its todo row is reused). Reuses that todo instead of creating a duplicate, and automatically inherits its original requirement, prior briefing, owner decisions, attachments, projectId, and pinned machineId/model unless explicitly overridden. Mutually exclusive with sourceTodoId.',
           },
           sourceTodoId: {
             type: 'string',
             description:
-              'Optional prior todo ID that this new task hands off from, continues, or splits. The server automatically inherits that task’s full original requirement, prior briefing, owner decisions, attachments, and project — never re-type them in briefing.',
+              'Optional prior todo ID that this new task hands off from, continues, or splits (works for finished or archived source tasks — use when continuing an archived task or a linked follow-up deliverable that needs lineage inheritance). The server creates a linked new todo and automatically inherits that task’s full original requirement, prior briefing, owner decisions, attachments, and project — never re-type them in briefing. Mutually exclusive with todoId.',
           },
           supersedesTodoId: {
             type: 'string',
@@ -218,7 +218,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.steerTask,
       description:
-        'Steer an in-flight OAR Worker (mid-run adjustments or added constraints), request pre-landing verification rework on a just-finished task, or continue a task the owner explicitly named (preferred over dispatch_task whenever the owner adds requirements, corrects direction, or follows up on that already active/in-flight task). Open separate or post-landing deliverables via `dispatch_task` instead.',
+        'Steer an in-flight OAR Worker (mid-run adjustments or added constraints), request pre-landing verification rework on a just-finished task, or continue a task the owner explicitly named (preferred over creating a new todo via dispatch_task whenever the owner adds requirements, corrects direction, or follows up on an existing unarchived task that has a Worker session: running, done, failed, stopped, needs_input, or waiting_merge tasks resume in the same session via followup_resume). Never steer unrelated work into an in-flight task. Do not steer tasks that never started (use dispatch_task with todoId) or archived tasks (find via list_tasks with includeArchived: true, then dispatch_task with sourceTodoId); use bare dispatch_task only for genuinely independent new deliverables.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -296,7 +296,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.listTasks,
       description:
-        'Read-only list of this team\'s tasks with their todoId, sessionId, link ([title](todo:<id>) for citing the task in replies), status group, computer (online or offline) and last activity, newest first. Use it to find the task the owner refers to ("that login task"), to review what is failing or waiting, and before dispatching work that may already exist. It also lists the team\'s computers and which are online now, so call it before a machine_* tool or when the owner asks what is running. Without filters it returns open tasks plus tasks resolved in the last 24 hours. It returns no logs: call inspect_task with the todoId or sessionId for details.',
+        'Read-only list of this team\'s tasks with their todoId, sessionId, link ([title](todo:<id>) for citing the task in replies), status group, computer (online or offline), archived flag and last activity, newest first. Use it to find the task the owner refers to ("that login task"), to review what is failing or waiting, and before dispatching work that may already exist. It also lists the team\'s computers and which are online now, so call it before a machine_* tool or when the owner asks what is running. Without filters it returns non-archived open tasks plus non-archived tasks resolved in the last 24 hours (items have archived: false). Pass includeArchived: true to include archived tasks (returned with archived: true) and lift the 24h resolved cutoff, or pass a non-empty query to search older non-archived resolved tasks. It returns no logs: call inspect_task with the todoId or sessionId for details.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -308,7 +308,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           },
           query: {
             type: 'string',
-            description: 'Words from the task title or request, in any language.',
+            description:
+              'Words from the task title or request, in any language. A non-empty query searches matching non-archived resolved tasks of any age, not only the last 24 hours.',
           },
           sinceHours: {
             type: 'number',
@@ -322,6 +323,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           cursor: {
             type: 'string',
             description: 'The nextCursor value from the previous call, to read the next page.',
+          },
+          includeArchived: {
+            type: 'boolean',
+            description:
+              'Default false. Set true to include archived tasks (each with archived: true) and include resolved tasks older than 24h — use this to find an archived task before handing off with dispatch_task({ sourceTodoId }).',
           },
         },
         additionalProperties: false,

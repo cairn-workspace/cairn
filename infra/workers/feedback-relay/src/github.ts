@@ -4,6 +4,7 @@ export interface GitHubIssue {
   number: number;
   html_url: string;
   state: string;
+  state_reason?: string | null;
   body: string | null;
   labels: string[];
 }
@@ -32,11 +33,22 @@ function normalizeLabels(raw: unknown): string[] {
 }
 
 function parseIssue(raw: unknown): GitHubIssue {
-  const obj = raw as { number?: unknown; html_url?: unknown; state?: unknown; body?: unknown; labels?: unknown };
+  const obj = raw as {
+    number?: unknown;
+    html_url?: unknown;
+    state?: unknown;
+    state_reason?: unknown;
+    stateReason?: unknown;
+    body?: unknown;
+    labels?: unknown;
+  };
+  const rawReason = obj?.state_reason !== undefined ? obj.state_reason : obj?.stateReason;
+  const stateReason = typeof rawReason === 'string' ? rawReason : rawReason === null ? null : undefined;
   return {
     number: typeof obj?.number === 'number' ? obj.number : 0,
     html_url: typeof obj?.html_url === 'string' ? obj.html_url : '',
     state: typeof obj?.state === 'string' ? obj.state : 'open',
+    ...(stateReason !== undefined ? { state_reason: stateReason } : {}),
     body: typeof obj?.body === 'string' ? obj.body : null,
     labels: normalizeLabels(obj?.labels),
   };

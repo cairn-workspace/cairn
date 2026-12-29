@@ -158,14 +158,6 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
       return c.json(oarHandoffTargetsResponseSchema.parse({ targets }));
     })
 
-    .get('/api/oar/sessions/:id/context-breakdown', async (c) => {
-      const sessionId = c.req.param('id');
-      const res = await dispatchOarWorkerControlWithResult(ctx, sessionId, {
-        action: 'contextBreakdown',
-      });
-      return c.json({ breakdown: res.ok ? (res.result ?? null) : null, error: res.error });
-    })
-
     .get('/api/oar/sessions/:id/model', (c) => {
       const sessionId = c.req.param('id');
       return c.json(workerSessionModel(ctx.db, ctx.team.id, sessionId, oarStreamStoreOf(ctx)));
@@ -273,7 +265,7 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
     });
 }
 
-export async function stopOarSessionByOwner(
+async function stopOarSessionByOwner(
   ctx: AppContext,
   sessionId: string,
   options: { allowHelper?: boolean } = {},

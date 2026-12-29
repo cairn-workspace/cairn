@@ -215,11 +215,11 @@ export const importingAccounts = signal(false);
 export async function importDetectedAccounts(
   targets: readonly { hostId: string; hostName: string; vendor: string }[],
   window: LoginSheetWindow,
-): Promise<{ imported: string[]; interactive: boolean }> {
+): Promise<{ imported: string[]; interactive: boolean; failed: number; lastError: string }> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   if (!host || !teamId || targets.length === 0 || importingAccounts()) {
-    return { imported: [], interactive: false };
+    return { imported: [], interactive: false, failed: 0, lastError: "" };
   }
   importingAccounts.set(true);
   const imported: string[] = [];
@@ -278,16 +278,14 @@ export async function importDetectedAccounts(
     if (imported.length > 0) {
       await sessionBridge.refreshBootstrapQuiet();
     }
-    if (!interactive) {
-      if (imported.length > 0 && failed === 0) {
-        showToast(t("addProvider.toastImported", { count: imported.length }));
-      } else if (imported.length > 0 && failed > 0) {
-        showToast(t("addProvider.toastImportedPartial", { ok: imported.length, failed }));
-      } else if (failed > 0) {
-        showToast(t("addProvider.toastImportFailed", { message: lastError || "unknown" }));
-      }
+    if (imported.length > 0 && failed === 0) {
+      showToast(t("addProvider.toastImported", { count: imported.length }), { tone: "ok" });
+    } else if (imported.length > 0 && failed > 0) {
+      showToast(t("addProvider.toastImportedPartial", { ok: imported.length, failed }), { tone: "warn" });
+    } else if (!interactive && failed > 0) {
+      showToast(t("addProvider.toastImportFailed", { message: lastError || "unknown" }), { tone: "error" });
     }
-    return { imported, interactive };
+    return { imported, interactive, failed, lastError };
   } finally {
     importingAccounts.set(false);
   }

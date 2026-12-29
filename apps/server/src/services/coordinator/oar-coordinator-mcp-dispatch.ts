@@ -370,6 +370,7 @@ async function dispatchTask(
   const dispatched = await dispatchOarWorker(dispatchDeps, {
     prompt: workerPrompt,
     parentChiefThreadId: deps.threadId ?? null,
+    ...(effectiveTitle !== undefined ? { title: effectiveTitle } : {}),
     ...(projectId !== undefined ? { projectId } : {}),
     ...(machineId !== undefined ? { machineId } : {}),
     ...(accountId !== undefined ? { accountId } : {}),
@@ -428,7 +429,8 @@ async function dispatchTask(
           record: { projectId: linkedTodo.projectId },
         }
       : {};
-  if (linkedTodo !== null && deps.threadId?.startsWith('chief-')) {
+  const deduplicated = dispatched.deduplicated === true;
+  if (!deduplicated && linkedTodo !== null && deps.threadId?.startsWith('chief-')) {
     const threadRow = deps.db
       .select({ id: chiefThread.id })
       .from(chiefThread)
@@ -486,13 +488,18 @@ async function dispatchTask(
     offlineReason: targetOfflineReason,
     ...(dispatched.modelFallback !== undefined ? { modelFallback: dispatched.modelFallback } : {}),
   });
+  const dedupSummary = linkedTodo
+    ? `Reused existing in-flight task "${linkedTodo.title}" (${linkedTodo.id}) instead of starting a duplicate; an identical dispatch (same title and prompt in this coordinator thread) is still active within the 2-minute dedup window.`
+    : 'Reused an existing in-flight worker session instead of starting a duplicate worker (2-minute active dedup window).';
+  const dedupNote =
+    'No new worker was started for this call (deduplicated: true); the returned workerSessionId and todoId belong to that existing task, not a newly created one. To add or change work on that existing task, use steer_task with its task/todoId. To intentionally start a separate task in the same turn, call dispatch_task with a distinct title or an explicit clientMessageId.';
   return {
     ...dispatched,
     ...todoResult,
     ...(resolvedMachineName !== null ? { machineName: resolvedMachineName } : {}),
     ...(parsedModel !== null ? { model: `${parsedModel.provider}/${parsedModel.modelId}` } : {}),
     asyncDispatch: true,
-    summary: plain.summary,
-    note: plain.note,
+    summary: deduplicated ? dedupSummary : plain.summary,
+    note: deduplicated ? dedupNote : plain.note,
   };
 }

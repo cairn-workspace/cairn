@@ -5,6 +5,7 @@ import {
   signal,
   Text,
   View,
+  windowSize,
 } from "nsh";
 import { Button } from "nsh/base";
 import { Window } from "nsh/desktop";
@@ -26,7 +27,7 @@ import {
 import { Icon } from "../ui/icons";
 import { SearchField } from "../ui/search-field";
 import { TooltipZoom } from "../ui/native-tooltip";
-import { SETTINGS_WINDOW_MIN_SIZE, settingsLayoutMetrics, zoomSurfaceStyle } from "../lib/window-layout";
+import { seedSettingsWidth, SETTINGS_WINDOW_DEFAULT_SIZE, SETTINGS_WINDOW_MIN_SIZE, settingsLayoutMetrics, zoomSurfaceStyle } from "../lib/window-layout";
 import { GlassCircleButton, NavHistoryPill, SettingsIconBadge } from "../ui/primitives";
 import {
   ADVANCED_NAV_ITEM,
@@ -283,7 +284,11 @@ export function SettingsWindow() {
     scroll?.scrollTo({ y: 0, animated: false });
   };
 
-  const settingsWidth = signal(0);
+  const measuredSettingsWidth = signal(0);
+  const settingsWidth = () =>
+    measuredSettingsWidth() > 0
+      ? measuredSettingsWidth()
+      : seedSettingsWidth(windowSize().width, appZoom());
   const layout = () => settingsLayoutMetrics(settingsWidth());
 
   return (
@@ -293,13 +298,13 @@ export function SettingsWindow() {
       onOpenChange={(e) => settingsOpen.set(e.open)}
       onClosePress={() => settingsOpen.set(false)}
       title={t("settings.windowTitle")}
-      defaultSize={{ width: 960, height: 720 }}
+      defaultSize={SETTINGS_WINDOW_DEFAULT_SIZE}
       minSize={SETTINGS_WINDOW_MIN_SIZE}
       backdrop={WINDOW_BACKDROP}
       titleBar={desktopWindowTitleBar(platform.os)}
     >
       <TooltipZoom.Provider value={appZoom}>
-        <View testID="settings-zoom-surface" class="flex-1" onLayout={(e) => settingsWidth.set(e.bounds.size.width)} style={zoomSurfaceStyle(appZoom())}>
+        <View testID="settings-zoom-surface" class="flex-1" onLayout={(e) => measuredSettingsWidth.set(e.bounds.size.width)} style={zoomSurfaceStyle(appZoom())}>
         <PopoverRoot>
         <View testID="settings-window" class="flex-1 flex-row bg-background">
           <View

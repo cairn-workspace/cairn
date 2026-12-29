@@ -12,8 +12,10 @@ import {
   batchStatusLabelKey,
   summarizeBatchPreview,
 } from "../lib/api-key-batch-preview";
-import { batchImportProvidersFromOnboarding, providerSaving } from "../store/app-store";
+import { batchImportProvidersFromOnboarding } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
+import { type FallibleOutcome, useFallibleAction } from "../ui/fallible-action";
+import { InlineActionFeedback } from "../ui/feedback";
 import { SHEET_TEXTAREA } from "../ui/fields";
 import { SourceMark } from "../ui/icons";
 import { LITERAL_TEXT } from "../ui/literal-text";
@@ -33,6 +35,10 @@ export interface BatchImportState {
   setRawText: (value: string) => void;
   validate: () => boolean;
   setValidate: (value: boolean) => void;
+  pending: () => boolean;
+  error: () => string | null;
+  retry: () => void;
+  dismissError: () => void;
   result: () => BatchImportApiKeysResponse | null;
   reset: () => void;
   footer: () => { hint: string; primary: BatchFooterAction };
@@ -40,28 +46,39 @@ export interface BatchImportState {
 
 export function createBatchImportState(options: {
   onDone: (providerId?: string) => void;
-  onImport?: (input: BatchImportApiKeysRequest) => Promise<BatchImportApiKeysResponse | null>;
+  onImport?: (input: BatchImportApiKeysRequest) => Promise<FallibleOutcome<BatchImportApiKeysResponse>>;
 }): BatchImportState {
   const rawText = signal("");
   const validate = signal(true);
   const result = signal<BatchImportApiKeysResponse | null>(null);
+  const action = useFallibleAction();
   const importer = options.onImport ?? batchImportProvidersFromOnboarding;
 
   const setRawText = (value: string) => {
     rawText.set(value);
     if (result() !== null) result.set(null);
+    if (action.error() !== null) action.clearError();
   };
 
   const reset = () => {
     rawText.set("");
     result.set(null);
+    action.clearError();
+    action.clearSuccess();
   };
 
   const submit = async () => {
     const text = rawText();
     if (text.trim().length === 0) return;
-    const response = await importer({ rawText: text, validate: validate() });
-    if (response) result.set(response);
+    await action.run(
+      async () => {
+        const outcome = await importer({ rawText: text, validate: validate() });
+        if (!outcome.ok) return outcome;
+        if (outcome.value) result.set(outcome.value);
+        return outcome;
+      },
+      { fallbackError: t("storeModels.saveFailed", { message: "" }) },
+    );
   };
 
   const finish = () => {
@@ -96,8 +113,8 @@ export function createBatchImportState(options: {
           preview.ready > 0
             ? t("providerChoices.batch.submitCount", { count: preview.ready })
             : t("providerChoices.batch.submit"),
-        busy: providerSaving(),
-        disabled: rawText().trim().length === 0,
+        busy: action.pending(),
+        disabled: action.pending() || rawText().trim().length === 0,
         onPress: () => void submit(),
       },
     };
@@ -107,7 +124,13 @@ export function createBatchImportState(options: {
     rawText: () => rawText(),
     setRawText,
     validate: () => validate(),
-    setValidate: (value: boolean) => validate.set(value),
+    setValidate: (value: boolean) => {
+      if (!action.pending()) validate.set(value);
+    },
+    pending: action.pending,
+    error: action.error,
+    retry: () => void submit(),
+    dismissError: action.clearError,
     result: () => result(),
     reset,
     footer,
@@ -161,6 +184,7 @@ export function BatchImportApiKeysBody(props: { state: BatchImportState }) {
             {...LITERAL_TEXT}
             testID="provider-batch-input"
             multiline
+            disabled={props.state.pending()}
             value={props.state.rawText()}
             onChange={(e) => props.state.setRawText(e.value)}
             placeholder={t("providerChoices.batch.placeholder")}
@@ -173,9 +197,18 @@ export function BatchImportApiKeysBody(props: { state: BatchImportState }) {
               testID="provider-batch-validate"
               accessibilityLabel={t("providerChoices.batch.validateLabel")}
               checked={props.state.validate()}
+              disabled={props.state.pending()}
               onChange={props.state.setValidate}
             />
           </View>
+          <InlineActionFeedback
+            testID="provider-batch-feedback"
+            pending={props.state.pending()}
+            error={props.state.error()}
+            onRetry={props.state.retry}
+            onDismiss={props.state.dismissError}
+            compact
+          />
         </View>
       </If>
       <If when={props.state.result()}>

@@ -115,6 +115,17 @@ export type RemoteRoute = z.infer<typeof remoteRouteSchema>;
 const feedbackReportStatusSchema = z.enum(['sent', 'queued', 'rejected']);
 export type FeedbackReportStatus = z.infer<typeof feedbackReportStatusSchema>;
 
+export const feedbackClientContextSchema = z
+  .object({
+    platform: z.enum(['win32', 'darwin', 'linux']),
+    arch: z.string().trim().min(1).max(32),
+    osVersion: z.string().trim().max(64).optional(),
+    appVersion: z.string().trim().max(64).optional(),
+    channel: z.string().trim().max(32).optional(),
+  })
+  .strict();
+export type FeedbackClientContext = z.infer<typeof feedbackClientContextSchema>;
+
 export const feedbackSubmitBodySchema = z
   .object({
     message: z.string().trim().min(1).max(4000),
@@ -126,6 +137,8 @@ export const feedbackSubmitBodySchema = z
       .trim()
       .regex(/^[A-Za-z0-9_.:-]{6,80}$/)
       .optional(),
+    clientContext: feedbackClientContextSchema.optional(),
+    clientLogs: z.string().max(16_000).optional(),
   })
   .strict();
 export type FeedbackSubmitBody = z.infer<typeof feedbackSubmitBodySchema>;

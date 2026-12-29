@@ -20,16 +20,19 @@ sequenceDiagram
   H-->>R: Result returned within worker runEpoch
   R-->>D: Stream events, deliverables, and git receipt
   D->>C: Coalesced wake event (oar-worker-wake-coalesce)
-  C-->>O: reply_to_owner message, owner card, or silent no_action_needed outcome
+  C-->>O: Concise report or ask_user decision card
 ```
 
-### Event-Turn Owner Delivery
+**Task reuse and handoff routing (`DEFAULT_COORDINATOR_REANCHOR_NOTE`, `dispatch_task` / `steer_task` tool descriptions, `apps/server/src/services/coordinator/oar-coordinator-mcp-dispatch.ts`):** Reuse an existing task before opening a new todo; bare `dispatch_task` (without `todoId` or `sourceTodoId`) is reserved for genuinely independent deliverables, never as the default for post-completion follow-ups or unrelated work steered into a busy Worker.
 
-On OAR Coordinator event turns (`worker_completion`, failed wakes, hand-back wakes, and automation wakes), owner-visible delivery is an explicit persisted tool outcome rather than assistant text filtered for `<noop/>`:
+| Target task state | Reuse / handoff call | Server semantics |
+|---|---|---|
+| Unarchived with a Worker session (`latestBuildId` set; running or finished `done`/`failed`/`stopped`/`needs_input`/`waiting_merge`) | `steer_task` | Running sessions steer live (`live_steer`); settled non-archived sessions reopen via `reopenSteeredTodo` (`followup_resume`, same `sessionId`, `runEpoch` incremented, no new Todo) |
+| Unarchived, never started (`phase = todo`, `latestBuildId = null`) | `dispatch_task({ todoId })` | Starts/updates that exact todo in place (rejects with 409 on `steer_task` because no session exists yet; no new Todo created) |
+| Archived (`archivedAt` set) | `list_tasks({ includeArchived: true })` then `dispatch_task({ sourceTodoId })` | Archived targets reject `steer_task` and `dispatch_task({ todoId })`; `sourceTodoId` accepts an archived source and creates a **new linked Todo** inheriting spec segments, briefing, decisions, and attachments (`todoId` and `sourceTodoId`/`supersedesTodoId` are mutually exclusive — passing both returns 400) |
+| Genuinely independent new deliverable | Bare `dispatch_task` (distinct `title` per parallel independent deliverable) | Creates a new isolated Todo/Worker; distinct titles avoid 2-minute active-dedup window collisions |
 
-- `reply_to_owner({ text, dedupeKey? })` delivers one owner-visible message and claims `dedupeKey` in SQLite (`coordinator_turn_outcome`) so retries, concurrent calls, and server restarts never deliver the same alert twice. Explicit owner decision cards (`ask_user`, approval proposals) also count as owner delivery.
-- `no_action_needed({ reason })` records a typed reason (`nothing_new`, `already_reported`, `silent_steer`, `duplicate_wake`, `routine_noise`) and suppresses owner delivery for that turn without writing sentinel strings into conversation history or search indexes. A turn that crashes or aborts before choosing either tool has outcome `kind = 'none'` and follows fail-closed wake handling, never `<noop/>` text matching.
-- Legacy `notify_owner` is retired from the Coordinator MCP surface and its callers use `reply_to_owner`. Non-OAR IM channels and non-OAR schedule classifiers keep `isStrictNoop` handling until they have their own structured dispositions. Helper ACLs never expose either Coordinator delivery tool.
+**`list_tasks` visibility contract (`coordinator-task-list.ts`, `oar-coordinator-mcp-query.ts`):** By default `list_tasks` returns non-archived `working` / `needs_input` / `failed` / `up_next` items plus `resolved` items active within 24h (`RECENTLY_RESOLVED_MS`), with `archived: false` on every item. Two explicit caller signals widen history without changing default dashboard size: (1) a non-empty `query` searches non-archived `resolved` items of any age (the 24h cutoff is skipped when `tokens.length > 0`); (2) `includeArchived: true` removes the SQL `isNull(todo.archivedAt)` filter, includes archived rows with `archived: true`, and also lifts the 24h `resolved` cutoff (archived items are typically old completions). Explicit `status` filters still apply on top of these scopes.
 
 ## Task Lifecycle (`Todo.phase`)
 
@@ -90,6 +93,12 @@ stateDiagram-v2
 - **Offline runners**: Disconnected runners park active sessions as `parked_offline` and recover in place without incrementing `runEpoch` via `reconcileOarWorkerPresence`.
 - **Stranded todos**: `repairStrandedWorkerTodos` reconciles lost status syncs when the underlying OAR session has already settled.
 - **Deterministic deletion/archiving**: Archiving or closing a task stops active work, follow-ups, wait timers, and queued merges via `apps/server/src/services/tasks/build-stop.ts`.
+
+## Dispatch Idempotency and Active-Dedup Boundary
+
+- Three distinct mechanisms govern duplicate worker dispatches in `worker-dispatch-core.ts` and never share keys: explicit `clientMessageId` coalescing (`coalesceClientMessage` plus `dispatchClientMessageId` persistence) returns the original session for retries of the same request; the deterministic failure circuit breaker hashes `[teamId, parentChiefThreadId, projectId, runtime, model, normalizedPrompt]` without task title; and the 2-minute active-session dedup index (`parentChiefThreadId` set, no `clientMessageId`) hashes that prompt tuple **plus normalized `title`**.
+- Because Coordinator `dispatch_task` on an owner chat turn forwards the owner's verbatim request (`workerPrompt`), two sibling `dispatch_task` calls in the same turn share `prompt` even when targeting different deliverables; including normalized `title` in `activeDispatchDedupFingerprint` ensures differently titled tasks each spawn their own Worker session and Todo instead of silently coalescing into the first task.
+- `oarWorkerDispatchResponseSchema` exposes optional `deduplicated` (`true` when an existing session was returned rather than a new session created). When `dispatch_task` receives `deduplicated: true`, it still links/returns the existing Todo via `linkWorkerTodoAndWatch` but does **not** overwrite the existing chief tool-call message (`dispatch-call-<workerSessionId>`), and returns an explicit reuse `summary`/`note` (telling the model no new worker started, to use `steer_task` for additions, or pass a distinct `title`/`clientMessageId` for a genuinely separate task) instead of the generic "Started on ..." message.
 
 ## Related Decisions
 

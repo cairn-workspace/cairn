@@ -34,9 +34,14 @@ describe('Coordinator dispatch/briefing & steer boundary', () => {
 
       expect(dispatchTool?.description).toContain('fresh isolated Worker');
       expect(dispatchTool?.description).toContain(
+        'only for genuinely independent new deliverables',
+      );
+      expect(dispatchTool?.description).toContain(
+        'dispatch_task with sourceTodoId for a lineage handoff',
+      );
+      expect(dispatchTool?.description).not.toContain(
         'default for every new or post-completion deliverable',
       );
-      expect(dispatchTool?.description).toContain('even in an area a recent task touched');
 
       const props = (
         dispatchTool?.inputSchema as {
@@ -55,9 +60,17 @@ describe('Coordinator dispatch/briefing & steer boundary', () => {
       expect(steerTool?.description).toContain('mid-run adjustments or added constraints');
       expect(steerTool?.description).toContain('pre-landing verification rework');
       expect(steerTool?.description).toContain('continue a task the owner explicitly named');
-      expect(steerTool?.description).toContain(
+      expect(steerTool?.description).toContain('followup_resume');
+      expect(steerTool?.description).toContain('Never steer unrelated work into an in-flight task');
+      expect(steerTool?.description).not.toContain(
         'Open separate or post-landing deliverables via `dispatch_task` instead.',
       );
+
+      const listTool = tools.find((tool) => tool.name === 'list_tasks');
+      const listProps = (listTool?.inputSchema as { properties?: Record<string, unknown> })
+        ?.properties;
+      expect(listProps).toBeDefined();
+      expect(Object.keys(listProps ?? {})).toContain('includeArchived');
     } finally {
       s.dispose();
     }

@@ -67,14 +67,6 @@ function budgetOf(c: Context): number {
 }
 
 export const limitApiRequestBody: MiddlewareHandler = (c, next) => {
-  // Raw workspace file streams pass through up to WORKSPACE_FILE_RAW_LIMIT (200 MiB)
-  // without buffering the body ahead of the route handler; size is enforced inline.
-  if (
-    routePath(c, -1) === MACHINE_API_ROUTES.workspaceFileRaw &&
-    !(c.req.header('content-type') ?? '').includes('application/json')
-  ) {
-    return next();
-  }
   return bodyLimit({
     maxSize: budgetOf(c),
     onError: (c) =>
