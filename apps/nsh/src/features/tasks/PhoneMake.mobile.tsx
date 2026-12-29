@@ -1,14 +1,14 @@
 import { Clipboard, colorScheme, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
-import { shareViaNativeBridge } from "./phone-bridge";
-import { focusComposer } from "../components/ConversationComposer";
-import { openOutput } from "../components/MessageAttachments";
-import { t } from "../i18n";
-import { buildMakeItems, filterMakeItems, type MakeArtifactItem, type MakeCategory, type Output } from "../lib/outputs";
-import { footRoom } from "../lib/phone";
-import { phoneMenu } from "../lib/popup-menu";
-import { withLatinSpaces } from "../lib/task-standing";
-import { showToast } from "../lib/toast";
+import { shareViaNativeBridge } from "../../lib/phone-bridge";
+import { focusComposer } from "../../components/ConversationComposer";
+import { openOutput } from "../../components/MessageAttachments";
+import { t } from "../../i18n";
+import { buildMakeItems, filterMakeItems, type MakeArtifactItem, type MakeCategory, type Output } from "../../lib/outputs";
+import { footRoom } from "../../lib/phone";
+import { phoneMenu } from "../../lib/popup-menu";
+import { withLatinSpaces } from "../../lib/task-standing";
+import { showToast } from "../../lib/toast";
 import {
   artifactStatus,
   hostConfig,
@@ -17,12 +17,12 @@ import {
   outputs,
   selectView,
   tasksBySection,
-} from "../store/app-store";
-import { Icon } from "../ui/icons";
-import { LITERAL_TEXT } from "../ui/literal-text";
-import { SkeletonRows } from "../ui/loading";
-import { TopBar, TopBarScroll } from "../ui/top-bar";
-import { goBack, phoneNav, selectPhoneRootTab } from "./phone-nav";
+} from "../../store/app-store";
+import { Icon } from "../../ui/icons";
+import { LITERAL_TEXT } from "../../ui/literal-text";
+import { SkeletonRows } from "../../ui/loading";
+import { TopBar, TopBarScroll } from "../../ui/top-bar";
+import { goBack, phoneNav, selectPhoneRootTab } from "../../lib/phone-nav";
 
 const TOUCH_PX = 44;
 

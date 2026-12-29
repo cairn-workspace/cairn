@@ -1,11 +1,11 @@
 import { signal, untracked, View } from "nsh";
-import { ConversationPane } from "../components/ConversationPane";
-import { footRoom } from "../lib/phone";
-import { phoneRootTab } from "../store/app-store";
-import { phoneCanvasStyle } from "../ui/surface-tokens";
-import { PHONE_DOCK_GAP_PX, PHONE_DOCK_PX } from "./PhoneTabDock";
-import { PhoneTabs } from "./PhoneTabs";
-import { PhoneTasks } from "./PhoneTasks";
+import { ConversationPane } from "../../components/ConversationPane";
+import { footRoom } from "../../lib/phone";
+import { phoneRootTab } from "../../store/app-store";
+import { phoneCanvasStyle } from "../../ui/surface-tokens";
+import { PHONE_DOCK_GAP_PX, PHONE_DOCK_PX } from "./PhoneTabDock.mobile";
+import { PhoneTabs } from "./PhoneTabs.mobile";
+import { PhoneTasks } from "../tasks/PhoneTasks.mobile";
 
 export function PhoneHome() {
   const tab = () => phoneRootTab();

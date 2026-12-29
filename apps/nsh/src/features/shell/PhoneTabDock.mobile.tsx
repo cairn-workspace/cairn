@@ -1,12 +1,12 @@
 import { keyboardFrame, View } from "nsh";
 import { Button } from "nsh/base";
-import { t } from "../i18n";
-import { footRoom } from "../lib/phone";
-import { bootstrapData, type PhoneRootTab, phoneRootTab, sessionsSheetOpen } from "../store/app-store";
-import { GlassFill } from "../ui/glass-fill";
-import { Icon, MachineMark, machineIconName } from "../ui/icons";
-import { FILL, glassOverPage, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
-import { selectPhoneRootTab } from "./phone-nav";
+import { t } from "../../i18n";
+import { footRoom } from "../../lib/phone";
+import { bootstrapData, type PhoneRootTab, phoneRootTab, sessionsSheetOpen } from "../../store/app-store";
+import { GlassFill } from "../../ui/glass-fill";
+import { Icon, MachineMark, machineIconName } from "../../ui/icons";
+import { FILL, glassOverPage, SURFACE_PRESETS, surfaceShellClass } from "../../ui/surface-tokens";
+import { selectPhoneRootTab } from "../../lib/phone-nav";
 
 export const PHONE_DOCK_PX = 54;
 export const PHONE_DOCK_GAP_PX = 12;

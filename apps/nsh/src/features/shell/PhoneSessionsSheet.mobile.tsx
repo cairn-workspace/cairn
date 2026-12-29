@@ -1,12 +1,12 @@
 import { colorScheme, type JSX, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
-import type { CairnMachine, CairnTodo } from "../api/types";
-import { t } from "../i18n";
-import { deviceName, machineActivity } from "../lib/format";
-import { machineOfflineCheckHint } from "../lib/machine-offline";
-import { normalizeGithubRepoInput } from "../lib/git-settings";
-import { sortTodosByRecencyDesc } from "../lib/recency-order";
-import { withLatinSpaces } from "../lib/task-standing";
+import type { CairnMachine, CairnTodo } from "../../api/types";
+import { t } from "../../i18n";
+import { deviceName, machineActivity } from "../../lib/format";
+import { machineOfflineCheckHint } from "../../lib/machine-offline";
+import { normalizeGithubRepoInput } from "../../lib/git-settings";
+import { sortTodosByRecencyDesc } from "../../lib/recency-order";
+import { withLatinSpaces } from "../../lib/task-standing";
 import {
   activeTodos,
   bootstrapData,
@@ -15,14 +15,14 @@ import {
   selectView,
   sessionsSheetOpen,
   updateProjectGitSettings,
-} from "../store/app-store";
-import { executionEngineKey } from "../lib/brand-identity";
-import { EngineMark, hasEngineMark, Icon, MachineMark, SourceMark } from "../ui/icons";
-import { LITERAL_TEXT } from "../ui/literal-text";
-import { Spinner } from "../ui/loading";
-import { PhoneSheet } from "../ui/phone-sheet";
-import { StatusDot } from "../ui/primitives";
-import { openTask } from "../ui/task-menu";
+} from "../../store/app-store";
+import { executionEngineKey } from "../../lib/brand-identity";
+import { EngineMark, hasEngineMark, Icon, MachineMark, SourceMark } from "../../ui/icons";
+import { LITERAL_TEXT } from "../../ui/literal-text";
+import { Spinner } from "../../ui/loading";
+import { PhoneSheet } from "../../ui/phone-sheet";
+import { StatusDot } from "../../ui/primitives";
+import { openTask } from "../../ui/task-menu";
 
 type SheetMode = "list" | "folder" | "repo";
 

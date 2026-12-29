@@ -1,5 +1,5 @@
 import { type LayoutAnimationConfig, platform } from "nsh";
-import { animateLayout } from "../lib/animate-layout";
+import { animateLayout } from "./animate-layout";
 import { Microphone } from "cairn/native";
 
 export const IOS_KEYBOARD_SPRING_MS = 250;

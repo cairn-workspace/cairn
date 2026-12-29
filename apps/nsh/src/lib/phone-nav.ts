@@ -1,7 +1,7 @@
 import { batch, cleanup, effect, untracked } from "nsh";
 import { createNavStack } from "nsh/base";
 import type { RightPanelTabKind, SettingsSectionId } from "../api/types";
-import { isAdvancedSettingsSection } from "../lib/settings-nav";
+import { isAdvancedSettingsSection } from "./settings-nav";
 import { activeRightTabId, activateRightTab, activeView, closeRightTab, needsPairing, phoneDrawerOpen, type PhoneRootTab, phoneRootTab, rightOpen, rightTabs, selectView, setPhoneRootTab, settingsOpen, settingsRequest, viewRequest } from "../store/app-store";
 
 export type PhoneRoute =

@@ -122,7 +122,7 @@ describe('sidebar-task-tree', () => {
     for (const rel of [
       'apps/nsh/src/components/Sidebar.tsx',
       'apps/nsh/src/components/SidebarProjectsSection.tsx',
-      'apps/nsh/src/mobile/PhoneDrawer.tsx',
+      'apps/nsh/src/features/shell/PhoneDrawer.mobile.tsx',
     ]) {
       const src = readFileSync(resolve(root, rel), 'utf8');
       expect(src, `${rel} must use shared SidebarTaskTree`).toContain('SidebarTaskTree');

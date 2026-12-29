@@ -1,10 +1,10 @@
 import { effect, signal, Text, untracked, View } from "nsh";
-import { t } from "../i18n";
+import { t } from "../../i18n";
 import { Button } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
-import { phoneMenu, type PopupItems } from "../lib/popup-menu";
-import { Icon } from "../ui/icons";
-import { PhoneSheet } from "../ui/phone-sheet";
+import { phoneMenu, type PopupItems } from "../../lib/popup-menu";
+import { Icon } from "../../ui/icons";
+import { PhoneSheet } from "../../ui/phone-sheet";
 
 type Line = Exclude<MenuItem, { type: "separator" }>;
 
