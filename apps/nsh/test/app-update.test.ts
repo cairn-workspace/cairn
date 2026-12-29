@@ -21,6 +21,7 @@ import {
   formatReleaseNoteItemMarkdown,
   IDLE_APP_UPDATE,
   parseAppUpdateOutcome,
+  shouldShowAppUpdateOutcomeProblem,
   parseReleaseMeta,
   parseReleaseNotesLines,
   parseStructuredReleaseNotes,
@@ -1282,4 +1283,55 @@ test("shouldReportAppUpdateFailure suppresses silent background transient check 
       manual: true,
     }),
   ).toBe(false);
+});
+
+test("shouldShowAppUpdateOutcomeProblem shows stale failure only when idle", () => {
+  expect(shouldShowAppUpdateOutcomeProblem("idle")).toBe(true);
+  expect(shouldShowAppUpdateOutcomeProblem("checking")).toBe(false);
+  expect(shouldShowAppUpdateOutcomeProblem("downloading")).toBe(false);
+  expect(shouldShowAppUpdateOutcomeProblem("ready")).toBe(false);
+  expect(shouldShowAppUpdateOutcomeProblem("installing")).toBe(false);
+  expect(shouldShowAppUpdateOutcomeProblem("failed")).toBe(false);
+});
+
+test("prepareGeneration rejection fails before ready and relaunch failure clears stale staged state", async () => {
+  const phases: AppUpdateState["phase"][] = [];
+  let launchCalls = 0;
+  let failPrepare = true;
+  const controller = createAppUpdateController(
+    {
+      check: async () => ({ version: "0.1.10168", canInstall: true }),
+      download: async () => {},
+      prepareGeneration: async (version) => {
+        if (failPrepare) {
+          throw new Error("no complete downloaded update archive");
+        }
+        return { generation: `${version}-gen` };
+      },
+      launchStaged: async (input) => {
+        launchCalls += 1;
+        if (launchCalls === 1) {
+          throw new Error("no complete downloaded update archive");
+        }
+        expect(input.generation).toBe("0.1.10168");
+      },
+      quitApp: () => {},
+      shouldBackOff: async () => false,
+    },
+    (next) => phases.push(next.phase),
+    { autoRetryCooldownMs: 0 },
+  );
+
+  await controller.check({ manual: true });
+  expect(phases.includes("ready")).toBe(false);
+  expect(controller.state().phase).toBe("failed");
+  expect(controller.state().error).toContain("no complete downloaded update archive");
+
+  failPrepare = false;
+  await controller.check({ manual: true });
+  expect(controller.state().phase).toBe("ready");
+
+  await controller.relaunch();
+  expect(controller.state().phase).toBe("failed");
+  expect(controller.state().error).toContain("no complete downloaded update archive");
 });
