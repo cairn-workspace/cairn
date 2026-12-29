@@ -19,6 +19,7 @@ import { projectOfTodo } from '../projects/git.js';
 import { BuildContinuationPhaseError, type BuildDeps, sendBuildSteer } from '../tasks/builds.js';
 import { PhaseTransitionError } from '../tasks/phase.js';
 import { writeTodoPhase } from '../tasks/todo-writers.js';
+import { resolveAutomationModelChoice } from './automation-conversation.js';
 import {
   admitAutomationTrigger,
   latestAutomationRun,
@@ -351,6 +352,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
       notifyScheduleClock(deps.db);
       return;
     }
+    const resolvedModel = resolveAutomationModelChoice(deps.db, row.teamId, row.modelChoice);
     if (row.chiefThreadId !== null) {
       const formattedChief = formatScheduleWakePrompt(row, triggerKind, row.prompt);
       const chiefTurnPrompt = injectCoordinatorWakeSnapshot(
@@ -377,6 +379,9 @@ export function createScheduleRunner(deps: SchedulerDeps): {
         finalizePrSubscriptionAfterFire(deps, row, formattedChief.prBatch);
         const stepped = deps.db.select().from(schedule).where(eq(schedule.id, row.id)).get();
         markAutomationRunStarted(deps.db, admission.run.id, stepped?.lastRunStepId ?? null, now);
+        if (resolvedModel.fallbackNotice !== null) {
+          notifyScheduleTarget(deps, row, null, resolvedModel.fallbackNotice);
+        }
       } else {
         markAutomationRunWakeFailed(
           deps.db,
@@ -517,7 +522,8 @@ export function createScheduleRunner(deps: SchedulerDeps): {
         clientMessageId: `schedule-${row.id}-${now}`,
         projectId: row.projectId,
         grantAttachmentTexts: [todoRow.spec],
-        routeOverrideModel: todoRow.routeOverride?.model ?? null,
+        routeOverrideModel:
+          resolvedModel.effectiveModelChoice ?? todoRow.routeOverride?.model ?? null,
       });
       deps.db.transaction(() => {
         writeTodoPhase(deps.db, {
@@ -542,6 +548,9 @@ export function createScheduleRunner(deps: SchedulerDeps): {
         }
       });
       markAutomationRunStarted(deps.db, admission.run.id, dispatched.workerSessionId, now);
+      if (resolvedModel.fallbackNotice !== null) {
+        notifyScheduleTarget(deps, row, null, resolvedModel.fallbackNotice);
+      }
       buildId = dispatched.workerSessionId;
     } else if (buildId !== null && !freshAtConfirm) {
       await sendBuildSteer(

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { topModelSchema } from '../models/top-models.js';
 import { automationFilterSchema, automationWaitSpecSchema } from './automations.js';
 import { dateRangeEpochMs, epochMs, nonBlankText, phaseSchema, recordId } from './common.js';
 import {
@@ -117,6 +118,8 @@ const scheduleInputSchema = z.object({
   chiefThreadId: nonBlankText.optional(),
   projectId: nonBlankText.nullable().optional(),
   machineId: nonBlankText.nullable().optional(),
+  modelChoice: topModelSchema.nullable().optional(),
+  reportThreadId: nonBlankText.nullable().optional(),
   tz: nonBlankText.optional(),
   prompt: z.string().optional(),
   enabled: z.boolean().optional(),
@@ -257,6 +260,8 @@ export const scheduleRecordSchema = z.object({
   todoId: recordId.nullable(),
   chiefThreadId: recordId.nullable(),
   machineId: recordId.nullable().optional(),
+  modelChoice: topModelSchema.nullable().optional(),
+  reportThreadId: recordId.nullable().optional(),
   kind: scheduleKindSchema,
   cron: z.string().nullable(),
   prompt: z.string(),
