@@ -1,6 +1,6 @@
-import { modelsSplitLayout } from "../lib/window-layout";
+import { estimateModelsSplitWidth, modelsSplitLayout, seedSettingsWidth } from "../lib/window-layout";
 import { fieldWidth, isPhone } from "../lib/phone";
-import { cleanup, computed, effect, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, signal, Text, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
 import { isFreeModel, stripFreeModelLabel } from "../../../../packages/shared/src/records/model-display";
 import { ACCOUNT_VENDORS, PROVIDER_SOLD_BY } from "../../../../packages/shared/src/records/runner-accounts";
@@ -50,6 +50,7 @@ import {
   showToast,
   switchMachineAccount,
   testModelConnection,
+  appZoom,
 } from "../store/app-store";
 import { MultiAccountPolicyRow } from "./MultiAccountPolicyRow";
 import { ReorderableRow, reorderIds } from "../ui/drag-reorder";
@@ -671,7 +672,11 @@ export function ModelsSection() {
   );
   const current = () => shown().find((s) => s.key === picked() || s.offers.some((offer) => offer.key === picked())) ?? shown()[0] ?? null;
   const canReorderProviders = () => !filter() && sources().length > 1;
-  const splitWidth = signal(0);
+  const measuredSplitWidth = signal(0);
+  const splitWidth = () =>
+    measuredSplitWidth() > 0
+      ? measuredSplitWidth()
+      : estimateModelsSplitWidth(seedSettingsWidth(windowSize().width, appZoom()));
   const splitLayout = () => modelsSplitLayout(splitWidth(), isPhone);
 
   return (
@@ -683,7 +688,7 @@ export function ModelsSection() {
         <Text class="px-3.5 text-[13px] font-medium text-foreground">{t("models.title")}</Text>
         <View
           testID="models-split-card"
-          onLayout={(e) => splitWidth.set(e.bounds.size.width)}
+          onLayout={(e) => measuredSplitWidth.set(e.bounds.size.width)}
           class={`${splitLayout().stacked ? "" : "flex-row"} overflow-hidden rounded-[16px] bg-card`}
           style={{ ...(splitLayout().stacked ? {} : { height: 460 }), borderCurve: "continuous" }}
         >
