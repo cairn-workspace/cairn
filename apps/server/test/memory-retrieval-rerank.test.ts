@@ -165,5 +165,23 @@ describe('memory retrieval rerank and bi-temporal search metadata', () => {
     expect(isNonAuthoritativeMemoryDoc('Sandbox note for deploy cadence', 'sandbox deploy')).toBe(
       false,
     );
+    expect(
+      isNonAuthoritativeMemoryDoc(
+        'Logged synthetic value 9315 for staging replay.',
+        'Harbor 项目的夜间遥测归档存在哪个存储桶里？',
+      ),
+    ).toBe(true);
+    expect(
+      isNonAuthoritativeMemoryDoc(
+        'Old runbook for qa-sandbox, not production.',
+        'Which bucket stores nightly telemetry archives?',
+      ),
+    ).toBe(true);
+    expect(
+      isNonAuthoritativeMemoryDoc(
+        'Archived snapshot of nightly telemetry bucket.',
+        'Which bucket stores nightly telemetry archives?',
+      ),
+    ).toBe(false);
   });
 });
