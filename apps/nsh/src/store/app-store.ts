@@ -387,6 +387,7 @@ export {
   updateProjectBaseBranch,
   openProjectSettings,
   updateProjectGitSettings,
+  updateProjectGitSettingsResult,
   groupedProjects,
   coordinatorTodos,
   sidebarTodosForProject,

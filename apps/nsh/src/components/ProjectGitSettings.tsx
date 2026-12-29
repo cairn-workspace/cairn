@@ -4,7 +4,8 @@ import { Input } from "nsh/base";
 import type { CairnProject } from "../api/types";
 import { t } from "../i18n";
 import { LANDING_MODE_OPTIONS, normalizeGithubRepoInput, presentLandingMode } from "../lib/git-settings";
-import { bootstrapData, updateProjectGitSettings } from "../store/app-store";
+import { bootstrapData, updateProjectGitSettingsResult } from "../store/app-store";
+import { InlineError } from "../ui/feedback";
 import { SHEET_INPUT, SHEET_TEXTAREA } from "../ui/fields";
 import { MacButton, NativePopover, PopUpButton, SettingsGroup, SettingsRow } from "../ui/primitives";
 import { ProjectBaseBranchPicker } from "./ProjectBaseBranchPicker";
@@ -14,8 +15,11 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
   const repoOpen = signal(false);
   const repoDraft = signal(props.project.githubRepo ?? "");
   const repoError = signal("");
+  const repoCanRetry = signal(false);
   const shipOpen = signal(false);
   const shipDraft = signal(props.project.shipInstruction ?? "");
+  const shipError = signal("");
+  const patchError = signal<{ message: string; patch: Parameters<typeof updateProjectGitSettingsResult>[1] } | null>(null);
   const busy = signal(false);
 
   const machines = () => bootstrapData()?.machines ?? [];
@@ -26,13 +30,47 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
     return found?.name || found?.hostname || id;
   };
 
-  const applyPatch = async (patch: Parameters<typeof updateProjectGitSettings>[1]) => {
+  const applyPatch = async (patch: Parameters<typeof updateProjectGitSettingsResult>[1]) => {
+    if (busy()) return null;
     busy.set(true);
     try {
-      return await updateProjectGitSettings(props.project.id, patch);
+      return await updateProjectGitSettingsResult(props.project.id, patch);
     } finally {
       busy.set(false);
     }
+  };
+
+  const applyInlinePatch = async (patch: Parameters<typeof updateProjectGitSettingsResult>[1]) => {
+    patchError.set(null);
+    const res = await applyPatch(patch);
+    if (res && !res.ok) patchError.set({ message: res.error, patch });
+  };
+
+  const submitRepo = async () => {
+    const normalized = normalizeGithubRepoInput(repoDraft());
+    if (!normalized) {
+      repoError.set(t("projectGit.repoFormatError"));
+      repoCanRetry.set(false);
+      return;
+    }
+    repoError.set("");
+    repoCanRetry.set(false);
+    const res = await applyPatch({ githubRepo: normalized });
+    if (!res) return;
+    if (res.ok) repoOpen.set(false);
+    else {
+      repoError.set(res.error);
+      repoCanRetry.set(true);
+    }
+  };
+
+  const submitShip = async () => {
+    shipError.set("");
+    const clean = shipDraft().trim();
+    const res = await applyPatch({ shipInstruction: clean ? clean : null });
+    if (!res) return;
+    if (res.ok) shipOpen.set(false);
+    else shipError.set(res.error);
   };
 
   return (
@@ -60,14 +98,14 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
                 label: t("projectGit.autoSelect"),
                 checked: !props.project.localMachineId,
                 onSelect: () => {
-                  void applyPatch({ localMachineId: null });
+                  void applyInlinePatch({ localMachineId: null });
                 },
               },
               ...machines().map((m) => ({
                 label: m.name || m.hostname || m.id,
                 checked: props.project.localMachineId === m.id,
                 onSelect: () => {
-                  void applyPatch({ localMachineId: m.id });
+                  void applyInlinePatch({ localMachineId: m.id });
                 },
               })),
             ]}
@@ -85,6 +123,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
               if (next) {
                 repoDraft.set(props.project.githubRepo ?? "");
                 repoError.set("");
+                repoCanRetry.set(false);
               }
             }}
             zoom={1}
@@ -113,12 +152,22 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
                 onChange={(e) => {
                   repoDraft.set(e.value);
                   repoError.set("");
+                  repoCanRetry.set(false);
                 }}
                 placeholder="owner/repo"
                 class={`${SHEET_INPUT} font-mono`}
               />
               <If when={repoError()}>
-                <Text class="text-[11px] text-status-error">{repoError()}</Text>
+                <InlineError
+                  testID={`git-repo-error-${props.project.id}`}
+                  compact
+                  message={repoError()}
+                  onRetry={repoCanRetry() ? () => void submitRepo() : undefined}
+                  onDismiss={() => {
+                    repoError.set("");
+                    repoCanRetry.set(false);
+                  }}
+                />
               </If>
               <View class="flex-row justify-end gap-2">
                 <MacButton label={t("projectDetails.cancel")} onPress={() => repoOpen.set(false)} />
@@ -127,16 +176,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
                   variant="primary"
                   label={t("projectDetails.save")}
                   busy={busy()}
-                  onPress={() => {
-                    const normalized = normalizeGithubRepoInput(repoDraft());
-                    if (!normalized) {
-                      repoError.set(t("projectGit.repoFormatError"));
-                      return;
-                    }
-                    void applyPatch({ githubRepo: normalized }).then((ok) => {
-                      if (ok) repoOpen.set(false);
-                    });
-                  }}
+                  onPress={() => void submitRepo()}
                 />
               </View>
             </View>
@@ -157,7 +197,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
               label: opt.label,
               checked: (props.project.landingMode ?? "branch") === opt.id,
               onSelect: () => {
-                void applyPatch({ landingMode: opt.id });
+                void applyInlinePatch({ landingMode: opt.id });
               },
             }))
           }
@@ -174,7 +214,10 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
             open={shipOpen()}
             onOpenChange={(next) => {
               shipOpen.set(next);
-              if (next) shipDraft.set(props.project.shipInstruction ?? "");
+              if (next) {
+                shipDraft.set(props.project.shipInstruction ?? "");
+                shipError.set("");
+              }
             }}
             zoom={1}
             width={400}
@@ -205,11 +248,23 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
                 autoFocus
                 multiline
                 value={shipDraft()}
-                onChange={(e) => shipDraft.set(e.value)}
+                onChange={(e) => {
+                  shipDraft.set(e.value);
+                  shipError.set("");
+                }}
                 placeholder={t("projectGit.mergeInstructionsPlaceholder")}
                 style={{ borderCurve: "continuous" }}
                 class={`min-h-[96px] max-h-[220px] ${SHEET_TEXTAREA}`}
               />
+              <If when={shipError()}>
+                <InlineError
+                  testID={`git-ship-error-${props.project.id}`}
+                  compact
+                  message={shipError()}
+                  onRetry={() => void submitShip()}
+                  onDismiss={() => shipError.set("")}
+                />
+              </If>
               <View class="flex-row justify-end gap-2">
                 <MacButton label={t("projectDetails.cancel")} onPress={() => shipOpen.set(false)} />
                 <MacButton
@@ -217,17 +272,24 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
                   variant="primary"
                   label={t("projectDetails.save")}
                   busy={busy()}
-                  onPress={() => {
-                    const clean = shipDraft().trim();
-                    void applyPatch({ shipInstruction: clean ? clean : null }).then((ok) => {
-                      if (ok) shipOpen.set(false);
-                    });
-                  }}
+                  onPress={() => void submitShip()}
                 />
               </View>
             </View>
           </NativePopover>
         </SettingsRow>
+      </If>
+      <If when={patchError()}>
+        {(err) => (
+          <InlineError
+            testID={`git-settings-error-${props.project.id}`}
+            compact
+            class="mb-2"
+            message={err().message}
+            onRetry={() => void applyInlinePatch(err().patch)}
+            onDismiss={() => patchError.set(null)}
+          />
+        )}
       </If>
       </SettingsGroup>
     </View>
