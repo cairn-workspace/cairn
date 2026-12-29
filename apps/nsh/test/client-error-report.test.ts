@@ -528,3 +528,50 @@ test("concurrent sibling flush + new 422 reject never resurrects a removed repor
   await fastSibling.flushPending();
   expect(attempts.length).toBe(2);
 });
+test("malformed persisted state degrades safely to bounded unique entries and default-enabled consent", async () => {
+  // 1) Unparseable JSON string falls back to defaults and still reports cleanly.
+  const broken = makeHarness();
+  broken.kv.map.set(KEY, "{not-valid-json");
+  await broken.reporter.reportFailure(
+    { source: "update", errorSummary: "Update failed EPERM after corrupt local state" },
+    { appVersion: "0.1.9803", channel: "Stable" },
+  );
+  expect(broken.sent.length).toBe(1);
+  expect(readPersisted(broken.kv.map).spool.length).toBe(0);
+
+  // 2) Structurally dirty entries (bad shapes, duplicate reportIds, oversized list) sanitize to <=20 unique valid items.
+  const dirty = makeHarness();
+  const validItem = (n: number) => ({
+    reportId: `err_seed_${String(n).padStart(4, "0")}`,
+    dedupKey: `dk-${n}`,
+    message: "Update failed",
+    errorSummary: `EPERM os error 5 code ${n}`,
+    clientLogs: "line",
+    createdAt: Date.UTC(2026, 11, 29, 11, 0, 0),
+  });
+  const rawSpool: unknown[] = [];
+  for (let i = 1; i <= 30; i += 1) rawSpool.push(validItem(i));
+  rawSpool.push(validItem(1)); // duplicate reportId
+  rawSpool.push({ reportId: "bad id with spaces", dedupKey: "x", message: "x" }); // invalid fields
+  rawSpool.push(null);
+  dirty.kv.map.set(
+    KEY,
+    JSON.stringify({
+      enabled: "corrupt",
+      spool: rawSpool,
+      recent: { good: 1000, bad: "not-a-number" },
+      lastFailed: { broken: true },
+    }),
+  );
+  await dirty.reporter.reportFailure(
+    { source: "update", errorSummary: "Another failure after dirty storage" },
+    { appVersion: "0.1.9803", channel: "Stable" },
+  );
+  const after = readPersisted(dirty.kv.map);
+  expect(after.spool.length).toBeLessThanOrEqual(ERROR_REPORT_SPOOL_MAX);
+  expect(new Set(after.spool.map((s) => s.reportId)).size).toBe(after.spool.length);
+  expect(after.lastFailed).toBeNull();
+  for (const id of dirty.sent.map((s) => s.reportId)) {
+    expect(typeof id).toBe("string");
+  }
+});
