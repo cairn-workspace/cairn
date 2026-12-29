@@ -9,7 +9,7 @@ import {
   RETRY_LESSON_TRUNCATED,
   RETRY_LESSONS_SHAPE,
 } from '../prompts/task.js';
-import { MAIL_WAKE_PROVENANCE_RE } from '../protocol/prompt-protocol-markers.js';
+import { MAIL_WAKE_PROVENANCE_RE } from '../protocol/markers.js';
 import { findHistoryMarker } from './history-marker.js';
 import {
   fenceIssueText,

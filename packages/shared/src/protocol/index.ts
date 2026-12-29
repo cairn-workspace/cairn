@@ -26,7 +26,7 @@ export * from './model-check-wire.js';
 export * from './own-browser.js';
 export * from './own-computer.js';
 export * from './project-create-request.js';
-export * from './prompt-protocol-markers.js';
+export { NEEDS_OWNER_LABEL, RUNNER_OFFLINE_NOTICE_PREFIX } from './prompt-protocol-markers.js';
 export * from './replies-tail.js';
 export * from './rest.js';
 export * from './search.js';

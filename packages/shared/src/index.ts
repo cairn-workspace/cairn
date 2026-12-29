@@ -60,6 +60,7 @@ export * from './mdns.js';
 export * from './media-types.js';
 export * from './mentions.js';
 export * from './model-routing.js';
+export * from './models/catalog.js';
 export * from './noop.js';
 export * from './notification-text.js';
 export * from './oar-approvals.js';

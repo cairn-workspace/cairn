@@ -1,6 +1,5 @@
-import { PICKED_PROJECT_OPEN } from '@cairn/shared';
+import { canonicalModelId, PICKED_PROJECT_OPEN } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { canonicalModelId } from '../src/services/merge-gate/model-identity.js';
 import { pickedProjectIdOf } from '../src/services/projects/picked-project.js';
 import { hasCheckPointerText } from './memory-corrections-harness.js';
 
