@@ -40,7 +40,7 @@ const openSuggestedReplyApp = async () => {
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
       "GET *api/conversations/*": { status: 200, body: { messages: INITIAL_MESSAGES } },
-      "POST *api/conversations/*/messages": (req: { body?: string }) => {
+      "POST *api/conversations/*/messages": (req: { body?: string | null }) => {
         const parsed = typeof req.body === "string" ? (JSON.parse(req.body) as { content?: string }) : {};
         sentBodies.push(parsed);
         return { status: 201, body: { id: `m-${sentBodies.length + 10}` } };

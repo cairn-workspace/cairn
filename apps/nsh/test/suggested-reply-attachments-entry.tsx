@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { ConversationPane } from "../src/components/ConversationPane";
 import { connectAndBootstrap, pendingAttachments, submitMessage } from "../src/store/app-store";
 
-void connectAndBootstrap({ url: "https://cairn.test", token: "t", name: "test" });
+void connectAndBootstrap({ id: "https://cairn.test", url: "https://cairn.test", token: "t", name: "test", source: "paired" });
 
 function Entry() {
   return (
