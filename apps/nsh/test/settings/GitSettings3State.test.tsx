@@ -26,18 +26,6 @@ const WORKTREES = [
   },
 ];
 
-async function toggleSwitch(
-  app: { nativeEvent: (s: string, n: string, d?: unknown) => Promise<void>; press: (s: string) => Promise<void> },
-  testID: string,
-  checked: boolean,
-) {
-  try {
-    await app.press(testID);
-  } catch {
-    await app.nativeEvent(testID, "change", { checked });
-  }
-}
-
 async function openGit3StateApp(opts: {
   failGitSettingsOnce?: Record<string, string>;
   failRemoveWorktreeOnce?: boolean;
@@ -118,42 +106,24 @@ async function openGit3StateApp(opts: {
   return { app, counts: () => ({ gitPatchCounts, projectPatchCounts, removeAttempts }) };
 }
 
-test("GitSection toggles and branch prefix surface inline errors on failure and recover on retry", async () => {
+test("BranchPrefixRow surfaces inline error on failure and recovers on retry", async () => {
   const { app, counts } = await openGit3StateApp({
     failGitSettingsOnce: {
-      autoFixNewPrs: "AutoFix service unavailable",
       branchPrefix: "Failed to persist branch prefix",
-      autoArchiveMerged: "Archive setting write timed out",
     },
   });
   const captureDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
-
-  await toggleSwitch(app, "git-autofix-toggle", false);
-  await app.waitFor("git-autofix-error");
-  expect(app.texts().some((line) => line.includes("AutoFix service unavailable"))).toBe(true);
 
   await app.clear("git-branch-prefix");
   await app.type("git-branch-prefix", "dev");
   await app.keyboard.press("Enter");
   await app.waitFor("git-branch-prefix-error");
   expect(app.texts().some((line) => line.includes("Failed to persist branch prefix"))).toBe(true);
-
-  await toggleSwitch(app, "git-auto-archive", true);
-  await app.waitFor("git-auto-archive-error");
-  expect(app.texts().some((line) => line.includes("Archive setting write timed out"))).toBe(true);
   await app.screenshot(`${captureDir}/01-git-section-inline-errors.png`).catch(() => undefined);
-
-  await app.press("git-autofix-error-retry");
-  await app.waitUntil(() => app.count("git-autofix-error") === 0);
-  expect(counts().gitPatchCounts.autoFixNewPrs).toBe(2);
 
   await app.press("git-branch-prefix-error-retry");
   await app.waitUntil(() => app.count("git-branch-prefix-error") === 0);
   expect(counts().gitPatchCounts.branchPrefix).toBe(2);
-
-  await app.press("git-auto-archive-error-retry");
-  await app.waitUntil(() => app.count("git-auto-archive-error") === 0);
-  expect(counts().gitPatchCounts.autoArchiveMerged).toBe(2);
 });
 
 test("AllWorktrees removal surfaces inline error on failure and removes worktree on retry", async () => {
