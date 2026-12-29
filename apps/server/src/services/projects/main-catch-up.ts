@@ -38,6 +38,7 @@ import {
 import type { TestMergeHub } from '../oar/oar-worker-dispatch-deps.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { getTodo } from '../tasks/todo-read.js';
+import { writeTodoPhase } from '../tasks/todos.js';
 import { requestWorkspaceTestMerge } from '../tasks/workspace-test-merge.js';
 
 type PublishDeps = {
@@ -310,18 +311,15 @@ export function settleLandedWaitingMergeTodo(
     }
   }
   const at = nowMs();
-  const res = deps.db
-    .update(todo)
-    .set({
-      phase: 'done',
-      phaseAt: at,
-      lastRunAt: at,
-      ...(options?.clearHasChanges === true ? { hasChanges: false } : {}),
-      v: linked.v + 1,
-    })
-    .where(and(eq(todo.id, linked.id), inArray(todo.phase, allowedPhases)))
-    .run();
-  if (res.changes === 0) return false;
+  const changes = writeTodoPhase(deps.db, {
+    target: { todoId: linked.id, allowedFromPhases: allowedPhases },
+    phase: 'done',
+    phaseAt: at,
+    lastRunAt: at,
+    ...(options?.clearHasChanges === true ? { hasChanges: false } : {}),
+    nextVersion: linked.v + 1,
+  });
+  if (changes === 0) return false;
   deps.db.update(session).set({ mergeConflict: null }).where(eq(session.id, sessionId)).run();
   if (
     options?.baseBranch !== undefined &&

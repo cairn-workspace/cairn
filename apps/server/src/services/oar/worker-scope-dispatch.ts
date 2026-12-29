@@ -7,6 +7,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import { machine, project, session, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
+import { writeTodoPhase } from '../tasks/todos.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
 import { buildOarWorkerEvent, workspaceOnRunner } from './worker-dispatch-event-plan.js';
 import {
@@ -248,11 +249,13 @@ export function claimAndSendParkedWorker(
       .run();
     return 'unsent';
   }
-  deps.db
-    .update(todo)
-    .set({ phase: 'building', phaseAt: now, lastRunAt: now })
-    .where(and(eq(todo.latestBuildId, row.id), eq(todo.phase, 'queued')))
-    .run();
+  writeTodoPhase(deps.db, {
+    target: { latestBuildId: row.id, allowedFromPhases: ['queued'] },
+    phase: 'building',
+    phaseAt: now,
+    lastRunAt: now,
+    incrementVersion: false,
+  });
   return 'sent';
 }
 

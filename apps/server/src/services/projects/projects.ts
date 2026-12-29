@@ -25,6 +25,7 @@ import type { GithubConnectionPin, GithubTokenDeps } from '../integrations/githu
 import { retireTodoDeliverables } from '../machines/machine-deliverables.js';
 import { retireEntityNotifications } from '../notifications/notifications.js';
 import { retireTodoPushState } from '../notifications/push.js';
+import { deleteTodosByIds } from '../tasks/todos.js';
 import { isGithubRepoRef, type RepoCtx } from './git.js';
 import { dispatchHostedCleanup, enqueueHostedCleanup } from './hosted-cleanup.js';
 import {
@@ -198,7 +199,7 @@ export function deleteProjectInTx(
   tx.delete(schedule).where(eq(schedule.projectId, id)).run();
   tx.delete(secret).where(eq(secret.projectId, id)).run();
   removeChiefWatchesForProject(tx, row.teamId, id);
-  if (todoIds.length > 0) tx.delete(todo).where(inArray(todo.id, todoIds)).run();
+  deleteTodosByIds(tx, todoIds);
   for (const chiefRow of tx.select().from(chief).where(eq(chief.teamId, row.teamId)).all()) {
     const next = chiefRow.watches.filter((w) => !todoIds.includes(w.todoId));
     if (next.length !== chiefRow.watches.length) {

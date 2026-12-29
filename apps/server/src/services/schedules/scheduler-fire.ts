@@ -18,6 +18,7 @@ import { dispatchOarWorker } from '../oar/oar-worker-dispatch.js';
 import { projectOfTodo } from '../projects/git.js';
 import { BuildContinuationPhaseError, type BuildDeps, sendBuildSteer } from '../tasks/builds.js';
 import { PhaseTransitionError } from '../tasks/phase.js';
+import { writeTodoPhase } from '../tasks/todos.js';
 import {
   admitAutomationTrigger,
   latestAutomationRun,
@@ -519,17 +520,14 @@ export function createScheduleRunner(deps: SchedulerDeps): {
         routeOverrideModel: todoRow.routeOverride?.model ?? null,
       });
       deps.db.transaction(() => {
-        deps.db
-          .update(todo)
-          .set({
-            latestBuildId: dispatched.workerSessionId,
-            phase: 'building',
-            phaseAt: now,
-            lastRunAt: now,
-            v: todoRow.v + 1,
-          })
-          .where(eq(todo.id, todoRow.id))
-          .run();
+        writeTodoPhase(deps.db, {
+          target: { todoId: todoRow.id },
+          phase: 'building',
+          phaseAt: now,
+          lastRunAt: now,
+          latestBuildId: dispatched.workerSessionId,
+          nextVersion: todoRow.v + 1,
+        });
         recordDispatchedScheduleRun(deps.db, row.id, row.nextRunAt, {
           lastRunAt: now,
           lastRunStepId: dispatched.workerSessionId,
