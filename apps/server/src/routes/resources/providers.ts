@@ -256,27 +256,6 @@ export function createProviderResourceRoutes(ctx: AppContext) {
       return c.json({ desiredHarnessVersions, pushedMachines });
     })
 
-    .post('/api/teams/:id/machines/:machineId/align', (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const machineId = c.req.param('machineId');
-      const target = ctx.db
-        .select({ id: machine.id, online: machine.online })
-        .from(machine)
-        .where(
-          and(eq(machine.id, machineId), eq(machine.teamId, teamId), isNull(machine.retiredAt)),
-        )
-        .get();
-      if (!target) throw notFound(`machine ${machineId}`);
-      const desiredHarnessVersions = getTeamDesiredHarnessVersions(ctx.db, teamId);
-      if (
-        !target.online ||
-        !ctx.machineHub.pushRuntimeReconcile(target.id, desiredHarnessVersions)
-      ) {
-        throw new HttpError(409, 'machine is offline');
-      }
-      return c.json({ ok: true as const, machineId: target.id, desiredHarnessVersions });
-    })
-
     .post('/api/teams/:id/providers', zodJson(createProviderBodySchema), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');

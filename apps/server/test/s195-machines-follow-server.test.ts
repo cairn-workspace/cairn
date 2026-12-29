@@ -83,31 +83,11 @@ describe('s195: server desired harness versions, drift detection, and dispatch g
     );
   });
 
-  test('exposes GET/PUT /api/teams/:id/harness-versions and POST /machines/:id/align', async () => {
+  test('exposes GET/PUT /api/teams/:id/harness-versions and pushes runtime.reconcile to online machines', async () => {
     const s = await bootServer();
     const get0 = await s.app.request(`/api/teams/${s.team.id}/harness-versions`);
     expect(get0.status).toBe(200);
     expect(await get0.json()).toEqual({ desiredHarnessVersions: {} });
-
-    const put = await s.app.request(`/api/teams/${s.team.id}/harness-versions`, {
-      method: 'PUT',
-      headers: { ...PAGE, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        antigravity: { version: '1.5.30', checksum: GOOD_SHA },
-      }),
-    });
-    expect(put.status).toBe(200);
-    const putJson = (await put.json()) as {
-      desiredHarnessVersions: Record<string, { version: string; checksum?: string }>;
-    };
-    expect(putJson.desiredHarnessVersions.antigravity?.version).toBe('1.5.30');
-
-    const get1 = await s.app.request(`/api/teams/${s.team.id}/harness-versions`);
-    expect(get1.status).toBe(200);
-    const get1Json = (await get1.json()) as {
-      desiredHarnessVersions: Record<string, { version: string; checksum?: string }>;
-    };
-    expect(get1Json.desiredHarnessVersions.antigravity?.checksum).toBe(GOOD_SHA);
 
     const received: unknown[] = [];
     s.ctx.db
@@ -125,16 +105,30 @@ describe('s195: server desired harness versions, drift detection, and dispatch g
       received.push(ev);
     });
     try {
-      const alignRes = await s.app.request(`/api/teams/${s.team.id}/machines/m-align/align`, {
-        method: 'POST',
-        headers: PAGE,
+      const put = await s.app.request(`/api/teams/${s.team.id}/harness-versions`, {
+        method: 'PUT',
+        headers: { ...PAGE, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          antigravity: { version: '1.5.30', checksum: GOOD_SHA },
+        }),
       });
-      expect(alignRes.status).toBe(200);
+      expect(put.status).toBe(200);
+      const putJson = (await put.json()) as {
+        desiredHarnessVersions: Record<string, { version: string; checksum?: string }>;
+      };
+      expect(putJson.desiredHarnessVersions.antigravity?.version).toBe('1.5.30');
       expect(received.some((ev) => (ev as { type?: string }).type === 'runtime.reconcile')).toBe(
         true,
       );
     } finally {
       unsub();
     }
+
+    const get1 = await s.app.request(`/api/teams/${s.team.id}/harness-versions`);
+    expect(get1.status).toBe(200);
+    const get1Json = (await get1.json()) as {
+      desiredHarnessVersions: Record<string, { version: string; checksum?: string }>;
+    };
+    expect(get1Json.desiredHarnessVersions.antigravity?.checksum).toBe(GOOD_SHA);
   });
 });
