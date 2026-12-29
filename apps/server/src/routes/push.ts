@@ -1,7 +1,6 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
 import { chiefThread, pushDelivery, pushSubscription, todo } from '../db/schema.js';
 import { notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
@@ -14,6 +13,7 @@ import { reconcilePendingAwayNotifications } from '../services/notifications/not
 import { CAIRN_NATIVE_HOME_LINK } from '../services/notifications/push.js';
 import { pushAlertWakeups, sendMustReachAlert } from '../services/notifications/push-alerts.js';
 import { clearClientPresence, recordClientPresence } from '../services/tasks/thread-presence.js';
+import type { AppContext } from '../system/context.js';
 import { requireTeam, svcOf, zodJson } from './helpers.js';
 
 const clientPresenceBodySchema = z

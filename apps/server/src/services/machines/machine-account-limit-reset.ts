@@ -1,6 +1,6 @@
 import { ACCOUNT_CHANGE_ERRORS, type AccountVendor } from '@cairn/shared';
-import type { AppContext } from '../../context.js';
 import { HttpError } from '../../lib/errors.js';
+import type { AppContext } from '../../system/context.js';
 import {
   requestRunnerAccountChange,
   requireAccountChangeRunner,

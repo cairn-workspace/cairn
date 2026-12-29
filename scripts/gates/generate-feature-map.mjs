@@ -635,7 +635,7 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
     'apps/server/src/services/memory/memory-index.ts',
     'packages/oar-runtime/src/mcp-tool-economy.ts',
   ],
-  'server-status': ['apps/server/src/app.ts'],
+  'server-status': ['apps/server/src/system/app.ts'],
   'steer-queue-stop': [
     'apps/server/src/services/oar/oar-worker-dispatch.ts',
     'apps/server/src/routes/oar-streams.ts',

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'vitest';
-import type { AppContext } from '../src/context.js';
+import type { AppContext } from '../src/system/context.js';
 import {
   bootServer,
   insertMachine,

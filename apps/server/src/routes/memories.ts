@@ -5,7 +5,6 @@ import {
 } from '@cairn/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import {
@@ -31,6 +30,7 @@ import {
   memoryFileRecord,
 } from '../services/memory/memory-route-projection.js';
 import { assertProjectWritable } from '../services/projects/project-writable.js';
+import type { AppContext } from '../system/context.js';
 import { requireTeam, svcOf, zodJson, zodQuery } from './helpers.js';
 
 const memoriesQuerySchema = z.object({ includeInvalid: z.string().optional() });

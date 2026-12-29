@@ -2,9 +2,9 @@ import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { BRAND, ENV_VARS, PAIRING_CODE_TTL_MS } from '@cairn/shared';
-import { openDbWithHandle } from './db/client.js';
-import { environmentIdPathOf, loadOrCreateEnvironmentId } from './lib/environment-id.js';
-import { issuePairingGrant } from './services/machines/paired-devices.js';
+import { openDbWithHandle } from '../db/client.js';
+import { environmentIdPathOf, loadOrCreateEnvironmentId } from '../lib/environment-id.js';
+import { issuePairingGrant } from '../services/machines/paired-devices.js';
 
 export interface PairCommandIo {
   env: NodeJS.ProcessEnv;

@@ -3,28 +3,28 @@ import { Hono } from 'hono';
 import { compress } from 'hono/compress';
 import { HTTPException } from 'hono/http-exception';
 import type { Logger } from 'pino';
-import type { AppContext } from './context.js';
-import { createErrorDiagnosticsRing, type ErrorDiagnosticsRing } from './lib/error-diagnostics.js';
-import { HttpError } from './lib/errors.js';
-import { diagnosticsOfLogger } from './lib/logger.js';
-import { limitApiRequestBody } from './lib/request-body-limit.js';
-import { runWithLocale } from './lib/request-locale.js';
-import { registerTokenAuth } from './lib/token-auth.js';
-import { createDiagnosticsRoutes, DIAGNOSTICS_ERRORS_PATH } from './routes/diagnostics.js';
-import { createRoutes } from './routes/index.js';
-import { createMachineRoutes, registerMachineAuth } from './routes/machine.js';
-import { createMobileRoutes } from './routes/mobile.js';
-import { createRemoteRoutes } from './routes/remote.js';
-import { createRunnerInstallRoutes } from './routes/runner-install.js';
-import { resolveBrowserSession } from './services/machines/browser-session.js';
+import { createErrorDiagnosticsRing, type ErrorDiagnosticsRing } from '../lib/error-diagnostics.js';
+import { HttpError } from '../lib/errors.js';
+import { diagnosticsOfLogger } from '../lib/logger.js';
+import { limitApiRequestBody } from '../lib/request-body-limit.js';
+import { runWithLocale } from '../lib/request-locale.js';
+import { registerTokenAuth } from '../lib/token-auth.js';
+import { createDiagnosticsRoutes, DIAGNOSTICS_ERRORS_PATH } from '../routes/diagnostics.js';
+import { createRoutes } from '../routes/index.js';
+import { createMachineRoutes, registerMachineAuth } from '../routes/machine.js';
+import { createMobileRoutes } from '../routes/mobile.js';
+import { createRemoteRoutes } from '../routes/remote.js';
+import { createRunnerInstallRoutes } from '../routes/runner-install.js';
+import { resolveBrowserSession } from '../services/machines/browser-session.js';
 import {
   deviceStreamsOf,
   pairedDeviceExists,
   pairedDeviceIdOfToken,
   touchPairedDevice,
-} from './services/machines/paired-devices.js';
-import { NotFoundError } from './services/tasks/builds.js';
-import { PhaseTransitionError } from './services/tasks/phase.js';
+} from '../services/machines/paired-devices.js';
+import { NotFoundError } from '../services/tasks/builds.js';
+import { PhaseTransitionError } from '../services/tasks/phase.js';
+import type { AppContext } from './context.js';
 
 export function createApiRoutes(ctx: AppContext, diagnostics?: ErrorDiagnosticsRing) {
   const ring =

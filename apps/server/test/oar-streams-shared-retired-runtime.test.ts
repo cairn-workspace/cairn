@@ -1,9 +1,9 @@
 import { describe, expect, test, vi } from 'vitest';
-import type { AppContext } from '../src/context.js';
 import {
   dispatchOarWorkerControlWithResult,
   resolvePendingWorkerControl,
 } from '../src/routes/oar-streams/shared.js';
+import type { AppContext } from '../src/system/context.js';
 
 function makeCtx(runtime: string | null) {
   const sendToMachine = vi.fn((_machineId: string, event: { requestId: string }) => {

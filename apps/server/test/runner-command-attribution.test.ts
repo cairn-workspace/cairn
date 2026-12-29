@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { ACCESS_TOKEN_FILE_NAME, ENV_VARS, formatAccessTokenFile } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { runServerCommand } from '../src/server-command.js';
-import { startupMessage } from '../src/startup-log.js';
+import { runServerCommand } from '../src/system/server-command.js';
+import { startupMessage } from '../src/system/startup-log.js';
 
 function capture(args: string[], env: NodeJS.ProcessEnv = {}) {
   let out = '';

@@ -2,9 +2,9 @@ import { MACHINE_API_ROUTES, redactText } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
 import { machine } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
+import type { AppContext } from '../system/context.js';
 import { zodJson } from './helpers.js';
 
 type SessionlessOperation =
@@ -48,7 +48,7 @@ interface AgySessionlessReport {
   readonly inventory: AgySessionlessInventory;
 }
 
-declare module '../context.js' {
+declare module '../system/context.js' {
   interface AppContext {
     agySessionlessReports?: Map<string, AgySessionlessReport>;
   }

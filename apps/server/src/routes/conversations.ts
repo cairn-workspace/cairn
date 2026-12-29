@@ -6,7 +6,6 @@ import {
 } from '@cairn/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
 import { chiefMessage, message } from '../db/schema.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { notFound, parseWith } from '../lib/errors.js';
@@ -26,6 +25,7 @@ import { workspaceFileLinksOf } from '../services/projects/file-source.js';
 import { createSerialConnection } from '../services/system/events.js';
 import { readQueuedMessages } from '../services/tasks/task-message-queue.js';
 import { requireTeamConversation } from '../services/tasks/tool-guards.js';
+import type { AppContext } from '../system/context.js';
 import { svcOf, zodQuery } from './helpers.js';
 
 function chiefPageContent(content: unknown): unknown {
