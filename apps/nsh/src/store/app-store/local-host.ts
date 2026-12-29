@@ -27,6 +27,7 @@ import {
 import { flushHoldingUpdates, postClientPresence } from "../../api/projects-and-conversations";
 import { t } from "../../i18n";
 import { applyKeepAwakeSnapshot, configureKeepAwakeBridge } from "../../lib/keep-awake";
+import { notifyClientTechnicalFailure } from "../../lib/client-error-report";
 import { showToast } from "../../lib/toast";
 import {
   activeView,
@@ -212,6 +213,13 @@ export async function toggleLocalRunner(enabled?: boolean): Promise<boolean> {
     hostTrayState.set(prev);
     const msg = errorText(err);
     localRunnerError.set(msg);
+    if (target) {
+      void notifyClientTechnicalFailure({
+        source: "local-host",
+        errorSummary: `Local host runner failed to start: ${msg}`,
+        technicalDetail: msg,
+      });
+    }
     showToast(t("localHost.toast.toggleRunnerFailed", { message: msg }), { tone: "error" });
     return false;
   } finally {

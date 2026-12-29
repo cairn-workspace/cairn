@@ -1,12 +1,13 @@
 import { expect, test } from "nsh/test";
 import {
+  favoriteModelKey,
   isFavoriteModel,
   isModelUnavailable,
+  mergeKeptFavoriteRows,
   pickFallbackAvailableModel,
   projectsWithModelOverride,
-  formatRoleTagsInput,
-  parseRoleTagsInput,
-  splitVisibleFavoriteTags,
+  reorderFavoriteModelList,
+  resolveFavoriteModels,
   toggleFavoriteModelList,
   updateFavoriteModelMeta,
 } from "../src/lib/model-settings";
@@ -134,7 +135,7 @@ test("detects unavailable or deprecated models and picks best runnable fallback"
   expect(sameProviderFallback?.modelId).toBe("claude-sonnet-4-6");
 });
 
-test("toggling another favorite preserves existing models roleNote, tags, and serviceTier", () => {
+test("toggling another favorite preserves existing models roleNote and serviceTier without tags", () => {
   const initial = [
     {
       provider: "anthropic",
@@ -158,7 +159,6 @@ test("toggling another favorite preserves existing models roleNote, tags, and se
       thinkingLevel: "high",
       serviceTier: "fast",
       roleNote: "Complex architecture & planning",
-      tags: ["planning", "coding"],
     },
     { provider: "openai", modelId: "gpt-5.4", thinkingLevel: null },
   ]);
@@ -174,33 +174,30 @@ test("toggling another favorite preserves existing models roleNote, tags, and se
       thinkingLevel: "high",
       serviceTier: "fast",
       roleNote: "Complex architecture & planning",
-      tags: ["planning", "coding"],
     },
   ]);
 });
 
-test("updates favorite model roleNote and tags and parses tag inputs cleanly", () => {
+test("updates favorite model roleNote without altering sibling entries", () => {
   const initial = [
     {
       provider: "anthropic",
       modelId: "claude-sonnet-4-6",
       thinkingLevel: "medium",
       roleNote: "Initial note",
-      tags: ["coding"],
     },
     {
       provider: "openai",
       modelId: "gpt-5.4",
       thinkingLevel: null,
       roleNote: "Keep untouched",
-      tags: ["fast"],
     },
   ];
 
   const updated = updateFavoriteModelMeta(
     initial,
     { provider: "anthropic", modelId: "claude-sonnet-4-6" },
-    { roleNote: "  Deep review & debugging  ", tags: parseRoleTagsInput("review, Coding，REVIEW; fast") },
+    { roleNote: "  Deep review & debugging  " },
   );
   expect(updated).toEqual([
     {
@@ -208,36 +205,131 @@ test("updates favorite model roleNote and tags and parses tag inputs cleanly", (
       modelId: "claude-sonnet-4-6",
       thinkingLevel: "medium",
       roleNote: "Deep review & debugging",
-      tags: ["review", "Coding", "fast"],
     },
     {
       provider: "openai",
       modelId: "gpt-5.4",
       thinkingLevel: null,
       roleNote: "Keep untouched",
-      tags: ["fast"],
     },
   ]);
-  expect(formatRoleTagsInput(updated[0]?.tags)).toBe("review, Coding, fast");
 
   const cleared = updateFavoriteModelMeta(
     updated,
     { provider: "anthropic", modelId: "claude-sonnet-4-6" },
-    { roleNote: "   ", tags: [] },
+    { roleNote: "   " },
   );
   expect(cleared[0]).toEqual({
     provider: "anthropic",
     modelId: "claude-sonnet-4-6",
     thinkingLevel: "medium",
   });
+  expect(cleared[1]?.roleNote).toBe("Keep untouched");
 });
 
-test("splitVisibleFavoriteTags caps inline chips at 2 and reports overflow count", () => {
-  expect(splitVisibleFavoriteTags(undefined)).toEqual({ visible: [], overflowCount: 0 });
-  expect(splitVisibleFavoriteTags(["planning"])).toEqual({ visible: ["planning"], overflowCount: 0 });
-  expect(splitVisibleFavoriteTags(["planning", "coding"])).toEqual({ visible: ["planning", "coding"], overflowCount: 0 });
-  expect(splitVisibleFavoriteTags(["planning", "coding", "fast", "review"])).toEqual({
-    visible: ["planning", "coding"],
-    overflowCount: 2,
-  });
+test("resolveFavoriteModels keeps all favorites in order and marks non-pickable entries unavailable", () => {
+  const topModels = [
+    { provider: "acp:doubao", modelId: "person-kimi-k3-2-flash", thinkingLevel: null, roleNote: "Fast daily edits" },
+    { provider: "antigravity", modelId: "gemini-pro-orchestrator-neon", thinkingLevel: "high", roleNote: "Architecture" },
+  ];
+  const catalog = [
+    {
+      key: "acp:doubao",
+      label: "豆包",
+      vendor: "acp:doubao",
+      runnable: false,
+      models: [
+        {
+          id: "acp:doubao:person-kimi-k3-2-flash",
+          provider: "acp:doubao",
+          modelId: "person-kimi-k3-2-flash",
+          label: "Kimi K3.2 Flash",
+          runnable: false,
+        },
+      ],
+    },
+    {
+      key: "antigravity",
+      label: "Antigravity",
+      vendor: "antigravity",
+      runnable: true,
+      models: [
+        {
+          id: "antigravity:gemini-pro-orchestrator-neon",
+          provider: "antigravity",
+          modelId: "gemini-pro-orchestrator-neon",
+          label: "Orchestrator (Neon)",
+          runnable: true,
+          thinkingLevels: ["low", "medium", "high"],
+        },
+      ],
+    },
+  ];
+  const pickable = catalog.filter((g) => g.runnable);
+
+  const resolved = resolveFavoriteModels(topModels, catalog, pickable, (_p, id) => id);
+  expect(resolved.map((m) => ({ key: m.key, label: m.label, available: m.available, roleNote: m.roleNote }))).toEqual([
+    { key: "acp:doubao:person-kimi-k3-2-flash", label: "Kimi K3.2 Flash", available: false, roleNote: "Fast daily edits" },
+    { key: "antigravity:gemini-pro-orchestrator-neon", label: "Orchestrator (Neon)", available: true, roleNote: "Architecture" },
+  ]);
+});
+
+test("reorderFavoriteModelList moves entry and preserves metadata across siblings", () => {
+  const initial = [
+    { provider: "acp:doubao", modelId: "kimi", thinkingLevel: null, roleNote: "First" },
+    { provider: "antigravity", modelId: "neon", thinkingLevel: "high", roleNote: "Second" },
+    { provider: "anthropic", modelId: "sonnet", thinkingLevel: "medium", roleNote: "Third" },
+  ];
+
+  const reordered = reorderFavoriteModelList(
+    initial,
+    favoriteModelKey({ provider: "anthropic", modelId: "sonnet" }),
+    favoriteModelKey({ provider: "acp:doubao", modelId: "kimi" }),
+    "before",
+  );
+  expect(reordered.map((m) => m.modelId)).toEqual(["sonnet", "kimi", "neon"]);
+  expect(reordered.map((m) => m.roleNote)).toEqual(["Third", "First", "Second"]);
+});
+
+test("mergeKeptFavoriteRows preserves unstarred row in place and appends newly starred models", () => {
+  const rowA = {
+    id: "fav:a:1",
+    key: "a:1",
+    provider: "a",
+    modelId: "1",
+    label: "A1",
+    providerLabel: "A",
+    thinkingLevel: null,
+    roleNote: "Note A",
+    available: true,
+  };
+  const rowB = {
+    id: "fav:b:2",
+    key: "b:2",
+    provider: "b",
+    modelId: "2",
+    label: "B2",
+    providerLabel: "B",
+    thinkingLevel: null,
+    roleNote: null,
+    available: false,
+  };
+  const rowC = {
+    id: "fav:c:3",
+    key: "c:3",
+    provider: "c",
+    modelId: "3",
+    label: "C3",
+    providerLabel: "C",
+    thinkingLevel: null,
+    roleNote: null,
+    available: true,
+  };
+
+  const merged = mergeKeptFavoriteRows([rowA, rowB], [rowB, rowC]);
+  expect(merged.map((m) => ({ key: m.key, starred: m.starred }))).toEqual([
+    { key: "a:1", starred: false },
+    { key: "b:2", starred: true },
+    { key: "c:3", starred: true },
+  ]);
 });

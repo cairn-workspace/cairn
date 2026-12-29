@@ -8,6 +8,12 @@ import { canUseThisComputer, type LocalAwakeMode } from "../api/this-computer";
 import { openCairnDocs } from "../lib/docs-links";
 import { keepAwakeActive, keepAwakeError, keepAwakeMode, setKeepAwakeMode } from "../lib/keep-awake";
 import { closeBehavior, setCloseBehavior, type CloseBehavior } from "../lib/close-behavior";
+import {
+  errorAutoReportEnabled,
+  errorReportStatus,
+  retryClientErrorReportNow,
+  setClientErrorAutoReportEnabled,
+} from "../lib/client-error-report";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
 import { shortcutText } from "../ui/key-cap";
 import { THEME_PREVIEW_LOOKS, THEME_PREVIEW_SHADOW, TRAFFIC_LIGHT_DOTS } from "../ui/surface-tokens";
@@ -594,6 +600,21 @@ export function GeneralSection() {
         </If>
         <If when={!isPhone}><GeneralUpdateRow /></If>
         <If when={!isPhone}>
+          <SettingsRow label={t("settings.errorReport.label")} description={t("settings.errorReport.desc")}>
+            <ToggleSwitch
+              testID="error-auto-report-toggle"
+              accessibilityLabel={t("settings.errorReport.a11y")}
+              checked={errorAutoReportEnabled()}
+              onChange={(on) => setClientErrorAutoReportEnabled(on)}
+            />
+          </SettingsRow>
+        </If>
+        <If when={!isPhone && errorAutoReportEnabled()}>
+          <SettingsRow label={t("settings.errorReport.statusLabel")}>
+            <ErrorAutoReportStatusContent />
+          </SettingsRow>
+        </If>
+        <If when={!isPhone}>
           <SettingsRow
             label={t("settings.app.closeBehavior")}
             description={t("settings.app.closeBehaviorDesc")}
@@ -635,6 +656,44 @@ export function GeneralSection() {
 
 function closeBehaviorLabel(mode: CloseBehavior): string {
   return mode === "quit" ? t("settings.app.closeToQuit") : t("settings.app.closeToTray");
+}
+
+function ErrorAutoReportStatusContent() {
+  const status = () => errorReportStatus();
+  const showAction = () => {
+    const s = status();
+    return s.kind === "pending" || s.kind === "failed";
+  };
+  const text = (): string => {
+    const s = status();
+    if (s.kind === "idle") return t("settings.errorReport.idle");
+    if (s.kind === "pending") return s.mode === "sending" ? t("settings.errorReport.sending") : t("settings.errorReport.cached");
+    if (s.kind === "failed") return t("settings.errorReport.rejected");
+    if (s.issueNumber !== null) return t("settings.errorReport.sentIssue", { issue: s.issueNumber });
+    return s.onServer === "queued" ? t("settings.errorReport.queuedServer") : t("settings.errorReport.sent");
+  };
+  return (
+    <View
+      testID="error-auto-report-status-slot"
+      class="overflow-hidden flex-row items-center justify-end gap-2"
+      style={{ height: 28, width: 320 }}
+    >
+      <Text style={{ numberOfLines: 1, flexShrink: 1 }} class={`text-[12px] ${status().kind === "failed" ? "text-status-error" : "text-muted-foreground"}`}>
+        {text()}
+      </Text>
+      <If when={showAction()}>
+        <MacButton
+          testID="error-auto-report-retry"
+          label={t("settings.errorReport.retry")}
+          variant="default"
+          busy={status().kind === "pending"}
+          onPress={() => {
+            if (errorReportStatus().kind === "failed") retryClientErrorReportNow();
+          }}
+        />
+      </If>
+    </View>
+  );
 }
 
 function GeneralUpdateRow() {

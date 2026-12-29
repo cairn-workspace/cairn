@@ -112,3 +112,10 @@ export {
   selectAcpPermissionOption,
   stringAt,
 } from './translate.js';
+export {
+  type AcpToolPermissionPolicy,
+  buildAcpWriteDenySandboxProfile,
+  isAllowedAcpMcpToolTitle,
+  readAcpToolPermissionPolicy,
+  withAcpToolPermissionPolicy,
+} from './wire-helpers.js';

@@ -31,6 +31,8 @@ export interface QuestionSession {
   card: QuestionCard;
   step: () => number;
   busy: () => boolean;
+  collapsed: () => boolean;
+  setCollapsed: (next: boolean) => void;
   highlighted: () => number;
   checked: () => readonly string[];
   goTo: (step: number) => void;
@@ -42,22 +44,30 @@ export interface QuestionSession {
 }
 
 export function createQuestionSession(
-  card: QuestionCard,
-  deliver: (answers: readonly QuestionAnswer[]) => Promise<unknown> = (answers) => answerQuestion(card.requestId, answers),
+  cardSource: QuestionCard | (() => QuestionCard),
+  deliver?: (answers: readonly QuestionAnswer[]) => Promise<unknown>,
 ): QuestionSession {
+  const readCard = typeof cardSource === "function" ? cardSource : () => cardSource;
+  const initial = readCard();
+  const sendAnswers = deliver ?? ((answers: readonly QuestionAnswer[]) => answerQuestion(readCard().requestId, answers));
   const step = signal(0);
   const busy = signal(false);
+  const collapsed = signal(false);
   const highlighted = signal(0);
   const checked = signal<readonly string[]>([]);
-  const answers: (QuestionAnswer | undefined)[] = card.questions.map(() => undefined);
-  const prompt = () => card.questions[step()]!;
+  const answers: (QuestionAnswer | undefined)[] = initial.questions.map(() => undefined);
+  const prompt = () => {
+    const questions = readCard().questions;
+    return questions[Math.min(step(), Math.max(0, questions.length - 1))]!;
+  };
   const canDismiss = () => !needsListedChoice(prompt());
   const goTo = (next: number) => {
-    const to = Math.max(0, Math.min(card.questions.length - 1, next));
+    const questions = readCard().questions;
+    const to = Math.max(0, Math.min(questions.length - 1, next));
     const earlier = answers[to]?.choices ?? [];
-    const options = card.questions[to]!.options;
+    const options = questions[to]!.options;
     step.set(to);
-    checked.set(card.questions[to]!.multiSelect ? earlier : []);
+    checked.set(questions[to]!.multiSelect ? earlier : []);
     highlighted.set(Math.max(0, options.findIndex((o) => earlier.includes(o.label))));
   };
   const submit = (typed: string): boolean => {
@@ -74,13 +84,17 @@ export function createQuestionSession(
       return true;
     }
     busy.set(true);
-    void deliver(answers as QuestionAnswer[]).then(() => busy.set(false));
+    void sendAnswers(answers as QuestionAnswer[]).then(() => busy.set(false));
     return true;
   };
   return {
-    card,
+    get card() {
+      return readCard();
+    },
     step,
     busy,
+    collapsed,
+    setCollapsed: (next) => collapsed.set(next),
     highlighted,
     checked,
     goTo,
@@ -103,7 +117,7 @@ export function createQuestionSession(
     dismiss: () => {
       if (busy() || !canDismiss()) return;
       busy.set(true);
-      void dismissQuestion(card.requestId).then(() => busy.set(false));
+      void dismissQuestion(readCard().requestId).then(() => busy.set(false));
     },
   };
 }
@@ -229,7 +243,7 @@ function PagerButton(props: { testID: string; icon: string; label: string; disab
 }
 
 export function QuestionPanel(props: { session: QuestionSession; typing: boolean; live: boolean; composerFocused?: boolean; onAnswer?: () => void; onReturnToOptions?: () => void }) {
-  const open = signal(true);
+  const open = () => !props.session.collapsed();
   const card = () => props.session.card;
   const total = () => card().questions.length;
   const prompt = () => card().questions[props.session.step()]!;
@@ -241,7 +255,7 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
   };
   return (
     <FloatingSurface preset="question" testID="question-panel" class="w-full px-2 pb-2 pt-2.5">
-      <If when={props.live}>
+      <If when={props.live && open()}>
         <PanelKeys session={props.session} typing={props.typing} onAnswer={props.onAnswer} onReturnToOptions={props.onReturnToOptions} />
       </If>
       <View class="h-8 flex-row items-center gap-2 px-2">
@@ -268,7 +282,7 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
           </Text>
           <PagerButton testID="question-next" icon="chevron-right" label={t("question.next")} disabled={props.session.step() === total() - 1} onPress={() => props.session.goTo(props.session.step() + 1)} />
         </If>
-        <PagerButton testID="question-collapse" icon={open() ? "chevron-down" : "chevron-up"} label={open() ? t("question.collapse") : t("question.expand")} disabled={false} onPress={() => open.set(!open())} />
+        <PagerButton testID="question-collapse" icon={open() ? "chevron-down" : "chevron-up"} label={open() ? t("question.collapse") : t("question.expand")} disabled={false} onPress={() => props.session.setCollapsed(open())} />
       </View>
       <Reveal open={open()}>
         <View testID="question-text" class="px-2 pb-2.5 pt-2">
@@ -414,6 +428,8 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
       });
     });
   });
+  const uncitedAttachments = () =>
+    questionAttachmentsUncited(props.card, props.card.questions.map((q) => q.question).join("\n"));
   return (
     <View testID={settled() ? `question-receipt-${props.card.requestId}` : undefined} class="w-full gap-2">
       <Each of={props.card.questions} key={(q) => q.question}>
@@ -426,13 +442,10 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
               outcome={settled() ? outcomeOf(props.card, index()) : null}
               answered={props.card.status === "answered"}
             />
-            <QuestionAttachmentStrip
-              items={questionAttachmentsUncited(props.card, question().question)}
-              all={props.card.attachments}
-            />
           </View>
         )}
       </Each>
+      <QuestionAttachmentStrip items={uncitedAttachments()} all={props.card.attachments} />
       <If when={asking()}>
         <View class={settled() ? "absolute left-0 top-[31px]" : ""} style={{ opacity: buttons.opacity, pointerEvents: settled() ? "none" : "auto" }}>
           <SuggestedAnswers card={props.card} session={props.session} typing={props.typing} />

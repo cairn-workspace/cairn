@@ -41,6 +41,7 @@ interface AcpHeldInput extends HeldInput {
 }
 
 import { ACP_REFUSED_SESSION_OPTIONS } from '../session-options.js';
+import { readAcpToolPermissionPolicy } from './wire-helpers.js';
 
 export { ACP_REFUSED_SESSION_OPTIONS };
 
@@ -434,6 +435,7 @@ async function openKernelAcpSession(
   }
   const buffered: AcpStreamRecordPart[] = [];
   let sink: ((part: AcpStreamRecordPart) => void) | undefined;
+  const toolPermissionPolicy = readAcpToolPermissionPolicy(options);
   const acp = await runtime.openSession({
     agentId,
     cwd: options.cwd,
@@ -442,6 +444,7 @@ async function openKernelAcpSession(
     ...(options.mcpServers !== undefined ? { mcpServers: options.mcpServers } : {}),
     ...(options.resume !== undefined ? { resume: options.resume } : {}),
     ...(options.env !== undefined ? { env: options.env } : {}),
+    ...(toolPermissionPolicy !== undefined ? { toolPermissionPolicy } : {}),
     events: {
       onRecord: (part) => {
         if (sink !== undefined) sink(part);

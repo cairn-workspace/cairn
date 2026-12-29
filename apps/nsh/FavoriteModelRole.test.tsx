@@ -8,9 +8,9 @@ function favoriteRoleBootstrap(options: {
     modelId: string;
     thinkingLevel: string | null;
     roleNote?: string | null;
-    tags?: string[];
   }>;
   topModelsUpdatedAt?: number | null;
+  extraSources?: Array<Record<string, unknown>>;
 } = {}) {
   return {
     teamId: "team-demo",
@@ -26,7 +26,6 @@ function favoriteRoleBootstrap(options: {
           modelId: "claude-sonnet-4-6",
           thinkingLevel: "high",
           roleNote: "Complex architecture & planning",
-          tags: ["planning", "coding", "review"],
         },
       ],
       updatedAt: options.topModelsUpdatedAt ?? 100,
@@ -62,6 +61,7 @@ function favoriteRoleBootstrap(options: {
             { id: "gpt-5.4", name: "GPT-5.4", thinkingLevels: ["low", "medium", "high"] },
           ],
         },
+        ...(options.extraSources ?? []),
       ],
     },
   };
@@ -91,7 +91,7 @@ async function openSettingsModels(
   return app;
 }
 
-test("starring another model preserves existing favorite roleNote and tags in PUT /top-models", async () => {
+test("starring another model preserves existing favorite roleNote without tags in PUT /top-models", async () => {
   const app = await openSettingsModels(favoriteRoleBootstrap(), {
     "PUT *api/teams/team-demo/top-models": {
       status: 200,
@@ -102,7 +102,6 @@ test("starring another model preserves existing favorite roleNote and tags in PU
             modelId: "claude-sonnet-4-6",
             thinkingLevel: "high",
             roleNote: "Complex architecture & planning",
-            tags: ["planning", "coding", "review"],
           },
           {
             provider: "openai",
@@ -132,7 +131,6 @@ test("starring another model preserves existing favorite roleNote and tags in PU
         modelId: "claude-sonnet-4-6",
         thinkingLevel: "high",
         roleNote: "Complex architecture & planning",
-        tags: ["planning", "coding", "review"],
       },
       {
         provider: "openai",
@@ -144,7 +142,7 @@ test("starring another model preserves existing favorite roleNote and tags in PU
   });
 });
 
-test("edits favorite model roleNote and tags inline and captures screenshots", async () => {
+test("edits favorite model single-line roleNote inline without tags UI", async () => {
   const app = await openSettingsModels(
     favoriteRoleBootstrap({
       topModels: [
@@ -153,7 +151,6 @@ test("edits favorite model roleNote and tags inline and captures screenshots", a
           modelId: "claude-sonnet-4-6",
           thinkingLevel: "high",
           roleNote: "Complex architecture & planning",
-          tags: ["planning", "coding", "review"],
         },
         {
           provider: "openai",
@@ -172,14 +169,12 @@ test("edits favorite model roleNote and tags inline and captures screenshots", a
               modelId: "claude-sonnet-4-6",
               thinkingLevel: "high",
               roleNote: "Complex architecture & planning",
-              tags: ["planning", "coding", "review"],
             },
             {
               provider: "openai",
               modelId: "gpt-5.4",
               thinkingLevel: null,
               roleNote: "Fast lightweight edits",
-              tags: ["fast", "edits"],
             },
           ],
           updatedAt: 101,
@@ -188,22 +183,15 @@ test("edits favorite model roleNote and tags inline and captures screenshots", a
     },
   );
 
-  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
   await app.waitFor("favorite-model-row-gpt-5.4");
-  await app.waitFor("favorite-model-tag-claude-sonnet-4-6-planning");
-  await app.waitFor("favorite-model-tag-claude-sonnet-4-6-coding");
-  await app.waitFor("favorite-model-tags-more-claude-sonnet-4-6");
-  await app.window("settings").screenshot("dist/nsh-screenshots/pr-7903-01-strip.png").catch(() => undefined);
-  await pause(900);
+  await app.waitFor("favorite-primary-badge-claude-sonnet-4-6");
+  expect(app.shows("favorite-model-edit-gpt-5.4")).toBe(false);
 
-  await app.press("favorite-model-edit-gpt-5.4");
+  await app.press("favorite-model-note-gpt-5.4");
   await app.waitFor("favorite-role-editor-gpt-5.4");
-  await app.window("settings").screenshot("dist/nsh-screenshots/pr-7903-02-popover.png").catch(() => undefined);
-  await pause(900);
+  expect(app.shows("favorite-role-tags-input-gpt-5.4")).toBe(false);
 
-  await app.type("favorite-role-tags-input-gpt-5.4", "fast, edits");
   await app.type("favorite-role-note-input-gpt-5.4", "Fast lightweight edits");
-  await pause(500);
   await app.keyboard.press("enter");
 
   await app.waitFor("favorite-role-saved-gpt-5.4");
@@ -217,27 +205,140 @@ test("edits favorite model roleNote and tags inline and captures screenshots", a
         modelId: "claude-sonnet-4-6",
         thinkingLevel: "high",
         roleNote: "Complex architecture & planning",
-        tags: ["planning", "coding", "review"],
       },
       {
         provider: "openai",
         modelId: "gpt-5.4",
         thinkingLevel: null,
         roleNote: "Fast lightweight edits",
-        tags: ["fast", "edits"],
       },
     ],
     updatedAt: 100,
   });
-  await app.waitFor("favorite-model-tag-gpt-5.4-fast");
-  await app.waitFor("favorite-model-tag-gpt-5.4-edits");
-  await app.window("settings").screenshot("dist/nsh-screenshots/pr-7903-03-saved.png").catch(() => undefined);
-  await pause(900);
+});
 
-  await app.press("favorite-model-tag-gpt-5.4-fast");
-  await app.waitFor("favorite-role-editor-gpt-5.4");
-  await pause(500);
-  await app.press("favorite-role-cancel-gpt-5.4");
+test("unifies unavailable favorites across Settings and ModelPicker and keeps unstarred row in Settings", async () => {
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const bootstrap = favoriteRoleBootstrap({
+    topModels: [
+      {
+        provider: "acp:doubao",
+        modelId: "person-kimi-k3-2-flash",
+        thinkingLevel: null,
+        roleNote: "日常快速修改与默认主力",
+      },
+      {
+        provider: "antigravity",
+        modelId: "gemini-pro-orchestrator-neon",
+        thinkingLevel: "high",
+        roleNote: "复杂架构设计与重度排查",
+      },
+      {
+        provider: "anthropic",
+        modelId: "claude-sonnet-4-6",
+        thinkingLevel: "high",
+        roleNote: "精细编码与审查",
+      },
+    ],
+    extraSources: [
+      {
+        provider: "antigravity",
+        providerLabel: "Antigravity",
+        runnable: true,
+        models: [
+          {
+            id: "gemini-pro-orchestrator-neon",
+            name: "Orchestrator (Neon)",
+            thinkingLevels: ["low", "medium", "high"],
+          },
+        ],
+      },
+      {
+        provider: "acp:doubao",
+        providerLabel: "豆包",
+        runnable: false,
+        models: [{ id: "person-kimi-k3-2-flash", name: "Kimi K3.2 Flash" }],
+      },
+    ],
+  });
+  bootstrap.machines = [
+    {
+      id: "m-mac",
+      name: "Mac Studio",
+      online: true,
+      capabilities: {
+        accounts: {
+          antigravity: {
+            activeAccountId: "ag-1",
+            accounts: [{ id: "ag-1", label: "demo@example.com", state: "signed-in", plan: "Pro" }],
+          },
+          doubao: {
+            activeAccountId: "db-1",
+            accounts: [{ id: "db-1", label: "doubao-user", state: "expired" }],
+          },
+        },
+      },
+    },
+  ] as never[];
+
+  const app = await openSettingsModels(bootstrap, {
+    "PUT *api/teams/team-demo/top-models": {
+      status: 200,
+      body: {
+        models: [
+          {
+            provider: "acp:doubao",
+            modelId: "person-kimi-k3-2-flash",
+            thinkingLevel: null,
+            roleNote: "日常快速修改与默认主力",
+          },
+          {
+            provider: "antigravity",
+            modelId: "gemini-pro-orchestrator-neon",
+            thinkingLevel: "high",
+            roleNote: "复杂架构设计与重度排查",
+          },
+        ],
+        updatedAt: 101,
+      },
+    },
+  });
+
+  await app.waitFor("favorite-model-row-person-kimi-k3-2-flash");
+  await app.waitFor("favorite-model-unavailable-person-kimi-k3-2-flash");
+  await app.waitFor("favorite-model-row-claude-sonnet-4-6");
+  await pause(700);
+  await app.window("settings").screenshot("dist/nsh-screenshots/pr-8019-01-settings-favorites.png").catch(() => undefined);
+
+  await app.press("favorite-model-note-claude-sonnet-4-6");
+  await app.waitFor("favorite-role-editor-claude-sonnet-4-6");
+  await pause(600);
+  await app.window("settings").screenshot("dist/nsh-screenshots/pr-8019-02-inline-edit.png").catch(() => undefined);
+  await app.press("favorite-role-cancel-claude-sonnet-4-6");
+
+  await app.press("route-model");
+  await app.waitFor("default-model-picker");
+  await app.waitFor("provider-tab-favorites");
+  await app.press("provider-tab-favorites");
+  await app.waitFor("model-option-person-kimi-k3-2-flash");
+  await app.waitFor("model-unavailable-badge-person-kimi-k3-2-flash");
+  await app.waitFor("model-option-claude-sonnet-4-6");
+  await pause(800);
+  await app.window("settings").screenshot("dist/nsh-screenshots/pr-8019-03-picker-unified.png").catch(() => undefined);
+
+  await app.press("model-option-person-kimi-k3-2-flash");
+  expect(app.shows("default-model-picker")).toBe(true);
+
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("default-model-picker"));
+
+  await app.press("favorite-group-star-claude-sonnet-4-6");
+  await app.waitUntil(() =>
+    app.requests().some((r) => r.method === "PUT" && r.url.includes("/api/teams/team-demo/top-models")),
+  );
+  await pause(700);
+  expect(app.shows("favorite-model-row-claude-sonnet-4-6")).toBe(true);
+  await app.window("settings").screenshot("dist/nsh-screenshots/pr-8019-04-unstar-kept.png").catch(() => undefined);
 });
 
 test("rolls back optimistic roleNote edit and shows inline error on 409 conflict", async () => {
@@ -248,12 +349,12 @@ test("rolls back optimistic roleNote edit and shows inline error on 409 conflict
     },
   });
 
-  await app.press("favorite-model-tag-claude-sonnet-4-6-planning");
+  await app.press("favorite-model-note-claude-sonnet-4-6");
   await app.waitFor("favorite-role-editor-claude-sonnet-4-6");
   await app.type("favorite-role-note-input-claude-sonnet-4-6", " conflicting");
   await app.press("favorite-role-save-claude-sonnet-4-6");
 
   await app.waitFor("favorite-role-error-claude-sonnet-4-6");
   await app.press("favorite-role-cancel-claude-sonnet-4-6");
-  await app.waitFor("favorite-model-tag-claude-sonnet-4-6-planning");
+  await app.waitFor("favorite-model-note-claude-sonnet-4-6");
 });

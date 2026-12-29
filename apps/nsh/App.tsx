@@ -122,6 +122,7 @@ import {
   keepOpenTask,
   pickAndUploadFiles,
 } from "./src/store/app-store";
+import { flushClientErrorReportSpool, startClientErrorAutoReport } from "./src/lib/client-error-report";
 
 import { PhoneMenu } from "./src/mobile/PhoneMenu";
 import { PhoneShell } from "./src/mobile/PhoneShell";
@@ -178,6 +179,7 @@ function Workspace() {
   void loadServerAccounts();
   void noteAppVersion();
   startAppUpdateChecks();
+  cleanup(startClientErrorAutoReport());
   startHostEventStream();
   effect(() => {
     if (connectionState() === "connected") {
@@ -185,6 +187,11 @@ function Workspace() {
       cleanup(stopPresenceHeartbeat);
     } else {
       stopPresenceHeartbeat();
+    }
+  });
+  effect(() => {
+    if (connectionState() === "connected") {
+      untracked(() => void flushClientErrorReportSpool());
     }
   });
   effect(() => {

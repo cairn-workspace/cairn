@@ -22,6 +22,7 @@ import {
   earlierSummariesBlock,
   summarizedUntil,
 } from '../../conversations/compaction-state.js';
+import { formatShadowIncrementalTurns } from '../../conversations/shadow-compaction.js';
 import { scanLocalSkills } from '../../integrations/skills.js';
 import { formatMachinesRoutingPromptSection } from '../../machines/machine-health.js';
 import { memoryScopeRoot, readMemoryDocument } from '../../memory/memory-files.js';
@@ -39,7 +40,6 @@ import { formatTopModelsPromptSection } from '../../providers/top-models.js';
 import { buildCoordinatorShipPromptSection } from '../../tasks/task-ship.js';
 import type { LiveCoordinatorSession } from '../oar-coordinator-runtime.js';
 import { assertCoordinatorStablePrefix } from '../prompt-split.js';
-import { formatShadowIncrementalTurns } from '../shadow-compaction.js';
 import type {
   AppendSystemPromptLoader,
   CoordinatorTurnInput,

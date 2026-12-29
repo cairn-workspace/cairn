@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, type Stats } from 'node:fs';
+import { createReadStream, existsSync, readdirSync, realpathSync, type Stats } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -154,4 +154,96 @@ export interface OutsideUsageScan {
   readonly since: number;
   /** Daemon-private SQLite file; omitted (or ':memory:') keeps the parse state in memory. */
   readonly cachePath?: string;
+}
+
+const nonEmptyEnv = (value: string | undefined): string | undefined => {
+  const trimmed = value?.trim() ?? '';
+  return trimmed === '' ? undefined : trimmed;
+};
+
+/** Existing paths deduped by realpath (returns canonical real paths). */
+export function uniqueExistingPaths(paths: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const path of paths) {
+    if (!existsSync(path)) continue;
+    let real = path;
+    try {
+      real = realpathSync(path);
+    } catch {}
+    if (seen.has(real)) continue;
+    seen.add(real);
+    out.push(real);
+  }
+  return out;
+}
+
+export function claudeProjectsDirs(
+  userHome: string,
+  env: Readonly<NodeJS.ProcessEnv> = process.env,
+): string[] {
+  const extra = nonEmptyEnv(env.CLAUDE_CONFIG_DIR);
+  return uniqueExistingPaths([
+    join(userHome, '.claude', 'projects'),
+    ...(extra !== undefined ? [join(extra, 'projects')] : []),
+  ]);
+}
+
+export function codexSessionDirs(
+  userHome: string,
+  env: Readonly<NodeJS.ProcessEnv> = process.env,
+): string[] {
+  const extra = nonEmptyEnv(env.CODEX_HOME);
+  const bases = [join(userHome, '.codex'), ...(extra !== undefined ? [extra] : [])];
+  return uniqueExistingPaths(
+    bases.flatMap((base) => [join(base, 'sessions'), join(base, 'archived_sessions')]),
+  );
+}
+
+export function piSessionDirs(
+  userHome: string,
+  env: Readonly<NodeJS.ProcessEnv> = process.env,
+): string[] {
+  const extra = nonEmptyEnv(env.PI_CODING_AGENT_DIR);
+  return uniqueExistingPaths([
+    join(userHome, '.pi', 'agent', 'sessions'),
+    ...(extra !== undefined ? [join(extra, 'sessions')] : []),
+  ]);
+}
+
+export function devinDbFiles(
+  userHome: string,
+  env: Readonly<NodeJS.ProcessEnv> = process.env,
+): string[] {
+  const xdg = nonEmptyEnv(env.XDG_DATA_HOME);
+  return uniqueExistingPaths([
+    join(userHome, '.local', 'share', 'devin', 'cli', 'sessions.db'),
+    ...(xdg !== undefined ? [join(xdg, 'devin', 'cli', 'sessions.db')] : []),
+  ]);
+}
+
+/** OpenCode XDG/global-roots data dir is XDG_DATA_HOME/opencode or ~/.local/share/opencode on every OS. */
+export function openCodeDbPaths(
+  userHome: string,
+  env: Readonly<NodeJS.ProcessEnv> = process.env,
+): string[] {
+  const defaultShare = join(userHome, '.local', 'share');
+  const xdg = nonEmptyEnv(env.XDG_DATA_HOME);
+  const shareDirs = [...(xdg !== undefined ? [xdg] : []), defaultShare];
+  const candidates: string[] = [];
+  for (const shareDir of shareDirs) {
+    candidates.push(join(shareDir, 'opencode', 'opencode.db'));
+    let subdirs: string[] = [];
+    try {
+      subdirs = readdirSync(shareDir);
+    } catch {}
+    for (const name of subdirs) {
+      if (name === 'opencode' || !name.startsWith('opencode')) continue;
+      candidates.push(
+        join(shareDir, name, 'opencode', 'opencode.db'),
+        join(shareDir, name, 'opencode.db'),
+      );
+    }
+  }
+  return uniqueExistingPaths(candidates);
 }

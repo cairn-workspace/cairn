@@ -18293,6 +18293,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
+                          },
                           "state": {
                             "enum": [
                               "signed-in",
@@ -18763,6 +18798,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 64,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
                           },
                           "state": {
                             "enum": [
@@ -19235,6 +19305,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
+                          },
                           "state": {
                             "enum": [
                               "signed-in",
@@ -19705,6 +19810,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 64,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
                           },
                           "state": {
                             "enum": [
@@ -20177,6 +20317,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
+                          },
                           "state": {
                             "enum": [
                               "signed-in",
@@ -20647,6 +20822,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 64,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
                           },
                           "state": {
                             "enum": [
@@ -21119,6 +21329,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
+                          },
                           "state": {
                             "enum": [
                               "signed-in",
@@ -21589,6 +21834,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 64,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
                           },
                           "state": {
                             "enum": [
@@ -22061,6 +22341,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
+                          },
                           "state": {
                             "enum": [
                               "signed-in",
@@ -22531,6 +22846,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 64,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
                           },
                           "state": {
                             "enum": [
@@ -23003,6 +23353,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
+                          },
                           "state": {
                             "enum": [
                               "signed-in",
@@ -23473,6 +23858,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 64,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
                           },
                           "state": {
                             "enum": [
@@ -23945,6 +24365,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
+                          },
                           "state": {
                             "enum": [
                               "signed-in",
@@ -24415,6 +24870,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 64,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
                           },
                           "state": {
                             "enum": [
@@ -24887,6 +25377,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
+                          },
                           "state": {
                             "enum": [
                               "signed-in",
@@ -25358,6 +25883,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
+                          },
                           "state": {
                             "enum": [
                               "signed-in",
@@ -25828,6 +26388,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 64,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
                           },
                           "state": {
                             "enum": [

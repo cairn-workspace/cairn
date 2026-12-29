@@ -332,6 +332,15 @@ export function AccountQuotaBodyContent(props: {
     const m = model();
     return m.kind === "rows" ? m.slots.length : m.slotCount;
   };
+  const noticeText = () => {
+    const m = model();
+    if (m.kind !== "notice") return "";
+    if (m.noticeKind === "cooldown") {
+      return t("accountParts.quotaCooldown", { seconds: m.retryAfterSec ?? 0 });
+    }
+    if (m.noticeKind === "failed") return t("accountParts.quotaSyncFailed");
+    return t("accountParts.quotaIdle");
+  };
   const tooltipText = () => {
     const m = model();
     if (m.kind !== "rows") return "";
@@ -376,6 +385,22 @@ export function AccountQuotaBodyContent(props: {
             gapClass={props.gapClass}
             rows={slotCount()}
           />
+        </If>
+        <If when={kind() === "notice"}>
+          <View class={`flex-col ${props.gapClass ?? ""}`}>
+            <View class="flex-row shrink-0 items-center" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
+              <Text
+                testID={`account-quota-notice-${props.accountId}`}
+                class="text-[11px] text-muted-foreground"
+                style={{ numberOfLines: 1 }}
+              >
+                {noticeText()}
+              </Text>
+            </View>
+            <Each of={extraRowIndices(Math.max(0, slotCount() - 1))} key={(i) => i}>
+              {() => <View class="shrink-0" style={{ height: QUOTA_ROW_HEIGHT_PX }} />}
+            </Each>
+          </View>
         </If>
         <If when={kind() === "auth"}>
           <View class={`flex-col ${props.gapClass ?? ""}`}>

@@ -73,6 +73,7 @@ export interface LoginFlowContext {
   cancelLogin(loginId: string): boolean;
   saveState(): void;
   notifyChange(): void;
+  onAccountSignedIn?(vendor: RunnerAccountVendor, accountId: string): void;
   signedInTwinOf(
     vendor: RunnerAccountVendor,
     freshId: string,
@@ -126,6 +127,7 @@ export async function startRunnerLogin(
       } else {
         ctx.adoptAccountAsSystemLogin(vendor, existingId);
       }
+      ctx.onAccountSignedIn?.(vendor, existingId);
       await emit({ loginId, vendor, state: 'completed', accountId: existingId });
       return;
     }
@@ -133,6 +135,7 @@ export async function startRunnerLogin(
 
   if (isFresh && opts.mode === 'import') {
     const imported = await ctx.importHostLogin(vendor);
+    if (imported !== null) ctx.onAccountSignedIn?.(vendor, imported);
     await emit(
       imported === null
         ? {
@@ -370,6 +373,7 @@ export async function startRunnerLogin(
         : null;
       if (twinId !== null) {
         cleanupFreshDir();
+        ctx.onAccountSignedIn?.(vendor, twinId);
         await emit({ loginId, vendor, state: 'completed', accountId: twinId, ...named });
         return;
       }
@@ -400,6 +404,7 @@ export async function startRunnerLogin(
         }
         ctx.notifyChange();
       }
+      ctx.onAccountSignedIn?.(vendor, targetAccountId);
       await emit({
         loginId,
         vendor,
