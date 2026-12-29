@@ -81,6 +81,7 @@ test.each(['fresh', 'upgrade'])(
           machineId: null,
           modelChoice: null,
           reportThreadId: null,
+          maxRunMs: null,
           missedRunWindowMs: null,
           createdAt: null,
           lastRunAt: null,

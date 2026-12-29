@@ -24,6 +24,7 @@ import { retireSupersededWorkerSessions } from '../tasks/build-stop.js';
 import { sweepFailedRetries } from '../tasks/needs-you.js';
 import { repairStrandedWorkerTodos } from '../tasks/stranded-todo-repair.js';
 import { advanceMergeQueues } from '../tasks/task-ship.js';
+import { sweepOverlongAutomationRuns } from './automation-run-limit.js';
 import type { DueClock } from './due-events.js';
 import type { DueScheduleRow, SchedulerDeps } from './scheduler-fire.js';
 import { dueSchedules } from './schedules.js';
@@ -130,6 +131,7 @@ export function createTickRunner(
     sweepCoordinatorQuotaRetries(deps, now);
     if (!hostSettling) sweepStaleMachines(deps);
     sweepOverlongChiefTurns(deps, now, sleptSince);
+    sweepOverlongAutomationRuns(deps, now, sleptSince);
     if (!hostSettling) {
       sweepAbandonedChiefSteps(deps, now);
     }

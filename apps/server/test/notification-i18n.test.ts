@@ -95,6 +95,7 @@ describe('server notice localization', () => {
       title: 'Checkout flow',
       option: 'Send',
       target: 'phone',
+      limit: '5m',
     };
     for (const reason of SERVER_NOTICE_REASONS) {
       const notice: ServerNotice = serverNotice(reason, vars);
