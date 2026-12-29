@@ -1,21 +1,6 @@
 {
   "schemaVersion": 1,
-  "ts": {
-    "apps/nsh/src/components/GeneralSection.tsx": 3,
-    "apps/nsh/src/components/RightPanel.tsx": 2,
-    "apps/nsh/src/components/SettingsWindow.tsx": 1,
-    "apps/nsh/src/components/Sidebar.tsx": 1,
-    "apps/nsh/src/components/SignInForm.tsx": 3,
-    "apps/nsh/src/components/UpdatedNotice.tsx": 2,
-    "apps/nsh/src/ui/anchored-popover.tsx": 1,
-    "apps/nsh/src/ui/cua-permissions-card.tsx": 1,
-    "apps/nsh/src/ui/glass-fill.tsx": 1,
-    "apps/nsh/src/ui/key-cap.tsx": 1,
-    "apps/nsh/src/ui/loading.tsx": 1,
-    "apps/nsh/src/ui/native-controls.tsx": 1,
-    "apps/nsh/src/ui/primitives.tsx": 1,
-    "apps/nsh/src/ui/surface-tokens.ts": 4
-  },
+  "ts": {},
   "rust": {
     "apps/nsh/native/src/echo_windows.rs": 2,
     "apps/nsh/native/src/graphics.rs": 3,

@@ -1,4 +1,5 @@
-import { effect, platform, signal, Text, untracked, View } from "nsh";
+import { effect, signal, Text, untracked, View } from "nsh";
+import { currentPlatformOs, usesMacWindowChrome } from "../lib/platform/index";
 import { MarkdownBody } from "../ui/markdown";
 import { Window } from "nsh/desktop";
 import { TYPE } from "../ui/typography-tokens";
@@ -266,8 +267,8 @@ export function ChangelogWindow() {
       title={t("updatedNotice.changelogTitle")}
       defaultSize={{ width: 620, height: 680 }}
       minSize={{ width: 460, height: 400 }}
-      backdrop={platform.os === "macos" ? "sidebar" : "none"}
-      titleBar={desktopWindowTitleBar(platform.os)}
+      backdrop={usesMacWindowChrome() ? "sidebar" : "none"}
+      titleBar={desktopWindowTitleBar(currentPlatformOs())}
     >
       <TooltipZoom.Provider value={() => 1}>
         <View testID="changelog-window" class="flex-1 bg-background">

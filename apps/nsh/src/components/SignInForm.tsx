@@ -1,5 +1,6 @@
 import { LITERAL_TEXT } from "../ui/literal-text";
-import { effect, type InputRef, type JSX, platform, signal, Text, untracked, View } from "nsh";
+import { defaultDeviceName } from "../lib/platform/index";
+import { effect, type InputRef, type JSX, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 import { t, type I18nKey } from "../i18n";
 import { connectionError, pairingBusy, type SignIn } from "../store/app-store";
@@ -9,7 +10,7 @@ import { MacButton, SegmentedControl } from "../ui/primitives";
 import { SheetCard, SheetFooter, SheetRow } from "../ui/settings-parts";
 
 const ROW_INPUT_WIDTH = 260;
-const DEFAULT_DEVICE_NAME = platform.os === "macos" ? "Cairn macOS" : platform.os === "windows" ? "Cairn Windows" : platform.os === "ios" ? "Cairn iOS" : "Cairn";
+const DEFAULT_DEVICE_NAME = defaultDeviceName();
 
 interface WayCopy {
   id: SignInWay;

@@ -111,3 +111,8 @@ test('non-UI api/, lib/, and store/ modules have zero forbidden TS OS checks out
   );
   assert.deepEqual(offenders, []);
 });
+
+test('all apps/nsh/src modules have zero forbidden TS OS checks outside lib/platform/', () => {
+  const { ts } = scanPlatformChecks();
+  assert.deepEqual(Object.keys(ts), []);
+});

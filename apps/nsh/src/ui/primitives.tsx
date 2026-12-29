@@ -1,5 +1,6 @@
 import type { AnimatedValue, ContextMenuEvent, JSX, ViewRef, ViewStyle } from "nsh";
-import { Canvas, type CanvasRenderingContext2D, Image, platform, signal, Text, token, View } from "nsh";
+import { usesMacWindowChrome } from "../lib/platform/index";
+import { Canvas, type CanvasRenderingContext2D, Image, signal, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
 import type { CairnContextUsage, CairnTodo } from "../api/types";
 import { t } from "../i18n";
@@ -27,7 +28,7 @@ export { NativePopover, NativePressButton, type PopoverTrigger, SegmentedControl
 
 export type Tone = "neutral" | "accent" | "running" | "waiting" | "done" | "error";
 
-const isMac = platform.os === "macos";
+const isMac = usesMacWindowChrome();
 
 export const glassCapsuleStyle: ViewStyle = SURFACE_PRESETS.capsule;
 

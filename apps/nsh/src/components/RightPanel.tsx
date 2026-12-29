@@ -1,11 +1,12 @@
 import { isKeepAliveTabKind, reconcileKeepAliveTabIds } from "../lib/right-tab-keepalive";
+import { currentPlatformOs } from "../lib/platform/index";
 import { outputsGridColumns } from "../lib/window-layout";
 import { MenuButton } from "../ui/menu-button";
 import { BrowserTab } from "./BrowserTab";
 import { MemoryPanel } from "./Memories";
 import { homedir } from "os";
 import process, { spawn, type ChildProcess } from "process";
-import { cleanup, colorScheme, computed, effect, type LayoutAnimationAnimation, lifecycle, platform, reduceMotion, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { cleanup, colorScheme, computed, effect, type LayoutAnimationAnimation, lifecycle, reduceMotion, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { createTerminalDa1Fallback, resolveLocalShellLaunch, TERMINAL_SCROLLBACK, terminalFontFamily, terminalPalette } from "../lib/terminal-config";
 import { Button, Terminal, type TerminalRef } from "nsh/base";
 import { type MenuItem } from "nsh/desktop";
@@ -638,7 +639,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
   };
 
   const startLocal = (ref: TerminalRef, mine: number) => {
-    const launch = resolveLocalShellLaunch({ os: platform.os, envShell: process.env?.SHELL, cols: size.cols, rows: size.rows });
+    const launch = resolveLocalShellLaunch({ os: currentPlatformOs(), envShell: process.env?.SHELL, cols: size.cols, rows: size.rows });
     if (!launch) throw new Error(t("rightPanel.terminalExited"));
     const proc = spawn(launch.command, launch.args, { cwd: homedir(), stdin: "pipe" });
     child = proc;
@@ -734,7 +735,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
         }}
         accessibilityLabel={t("rightPanel.terminal")}
         palette={terminalPalette(colorScheme() === "dark" ? "dark" : "light")}
-        fontFamily={terminalFontFamily(platform.os)}
+        fontFamily={terminalFontFamily(currentPlatformOs())}
         scrollback={TERMINAL_SCROLLBACK}
         cursorClass="bg-foreground"
         cursorBlink
