@@ -15,6 +15,7 @@ export interface EnsureFreshAntigravityQuotaInput {
   readonly teamId: string;
   readonly machineIds?: readonly string[] | undefined;
   readonly accountIds?: readonly string[] | undefined;
+  readonly vendor?: 'antigravity' | 'doubao' | undefined;
   readonly trigger?: EnsureFreshQuotaTrigger | undefined;
 }
 
@@ -29,17 +30,30 @@ const MAX_ACCOUNT_IDS_PER_FRAME = 64;
 const PRE_PARK_PROBE_MIN_INTERVAL_MS = 60_000;
 const preParkProbeLastAtByKey = new Map<string, number>();
 
-function hasAntigravityAccounts(
+function hasVendorAccounts(
   capabilities: Parameters<typeof parseStoredCapabilities>[0],
+  vendor: 'antigravity' | 'doubao',
 ): boolean {
-  const accounts = parseStoredCapabilities(capabilities)?.accounts?.antigravity?.accounts;
+  const accounts = parseStoredCapabilities(capabilities)?.accounts?.[vendor]?.accounts;
   return Array.isArray(accounts) && accounts.length > 0;
 }
 
+function hasTargetVendorAccounts(
+  capabilities: Parameters<typeof parseStoredCapabilities>[0],
+  vendor: 'antigravity' | 'doubao' | undefined,
+): boolean {
+  if (vendor !== undefined) return hasVendorAccounts(capabilities, vendor);
+  return (
+    hasVendorAccounts(capabilities, 'antigravity') || hasVendorAccounts(capabilities, 'doubao')
+  );
+}
+
 /**
- * Fire-and-forget fan-out to connected runners asking them to refresh Antigravity usage via the
- * runner's gated EventQuotaRefresher. Never waits for a probe and never forces periodic polling:
+ * Fire-and-forget fan-out to connected runners asking them to refresh Antigravity or Doubao usage via
+ * the runner's gated EventQuotaRefresher. Never waits for a probe and never forces periodic polling:
  * offline, retired and server-host machines are skipped, and cached rows keep rendering immediately.
+ * An omitted `vendor` omits `vendor` on the wire frame so the runner fans out to both vendors; pre-park
+ * callers pass `vendor: 'antigravity'` explicitly to stay Antigravity-only.
  */
 /**
  * Narrow injected ports for quota ensure fan-out. Declared locally instead of referencing
@@ -89,7 +103,10 @@ export function ensureFreshAntigravityQuota(
     if (candidates.length >= MAX_ENSURE_FRESH_TARGETS) break;
     if (isServerHostMachineId(row.id)) continue;
     if (!ctx.machineHub.isConnected(row.id)) continue;
-    if (input.machineIds === undefined && !hasAntigravityAccounts(row.capabilities)) {
+    if (
+      input.machineIds === undefined &&
+      !hasTargetVendorAccounts(row.capabilities, input.vendor)
+    ) {
       continue;
     }
     candidates.push(row.id);
@@ -99,7 +116,7 @@ export function ensureFreshAntigravityQuota(
   const machineIds = candidates.filter((machineId) =>
     ctx.machineHub.sendToMachine(machineId, {
       type: 'machine.account.ensure_quota_fresh',
-      vendor: 'antigravity',
+      ...(input.vendor !== undefined ? { vendor: input.vendor } : {}),
       trigger,
       ...(accountIds !== undefined ? { accountIds } : {}),
     }),
@@ -196,6 +213,7 @@ export function schedulePreParkAntigravityQuotaProbe(
     teamId: input.teamId,
     machineIds: [best.machineId],
     accountIds: [best.accountId],
+    vendor: 'antigravity',
     trigger: 'manual_refresh',
   });
   return sent.dispatched > 0

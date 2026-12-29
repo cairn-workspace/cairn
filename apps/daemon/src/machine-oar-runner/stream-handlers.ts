@@ -760,7 +760,7 @@ export function createRunnerStreamHandlers(options: {
     onAccountsRefresh: presentFreshAccounts,
     onAccountEnsureQuotaFresh: (event) => {
       options.accounts.ensureFreshQuota({
-        vendor: event.vendor ?? 'antigravity',
+        ...(event.vendor !== undefined ? { vendor: event.vendor } : {}),
         trigger: event.trigger ?? 'panel_open',
         ...(event.accountIds !== undefined ? { accountIds: event.accountIds } : {}),
       });
