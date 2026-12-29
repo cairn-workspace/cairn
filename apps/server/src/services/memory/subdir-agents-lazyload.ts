@@ -165,21 +165,6 @@ export function createSubdirAgentsLazyLoader(opts: {
   return { onFileAccess, loadedPathsFor, clearSession };
 }
 
-export function withSubdirAgentsLazyLoad<TArgs>(
-  loader: SubdirAgentsLazyLoader,
-  extractTarget: (args: TArgs) => { sessionKey: string; filePath: string } | null,
-  execute: (args: TArgs) => Promise<string>,
-): (args: TArgs) => Promise<string> {
-  return async (args: TArgs): Promise<string> => {
-    const output = await execute(args);
-    const target = extractTarget(args);
-    if (target === null) return output;
-    const { tailDelta } = loader.onFileAccess(target.sessionKey, target.filePath);
-    if (tailDelta === null) return output;
-    return `${output}\n\n${tailDelta}`;
-  };
-}
-
 const FILE_ACCESS_TOOLS: readonly string[] = [
   'read',
   'read_file',

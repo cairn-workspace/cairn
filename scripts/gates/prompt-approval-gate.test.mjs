@@ -320,3 +320,17 @@ test('isSafeCiTuningOnlyDiff allows strictly shard/cache key edits and rejects l
 
   assert.equal(isSafeCiTuningOnlyDiff(''), false);
 });
+
+test('protects apps/nsh/src/lib/platform/capabilities.ts via owner approved label', () => {
+  assert.equal(isPromptApprovalPath('apps/nsh/src/lib/platform/capabilities.ts'), true);
+  const blocked = evaluatePromptApproval({
+    changedFiles: ['apps/nsh/src/lib/platform/capabilities.ts'],
+    labels: [],
+  });
+  assert.equal(blocked.ok, false);
+  const allowed = evaluatePromptApproval({
+    changedFiles: ['apps/nsh/src/lib/platform/capabilities.ts'],
+    labels: [APPROVAL_LABEL],
+  });
+  assert.equal(allowed.ok, true);
+});

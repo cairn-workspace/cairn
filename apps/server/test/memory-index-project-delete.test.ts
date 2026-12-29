@@ -1,9 +1,10 @@
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
-import { listMemoryEntries, saveMemoryEntry } from '../src/services/memory/memory.js';
+import { saveMemoryEntry } from '../src/services/memory/memory.js';
 import { deleteProject } from '../src/services/projects/projects.js';
 import { AGENT_ID, H, registerChiefHarness } from './chief-harness.js';
+import { listStoredMemoryEntries } from './memory-corrections-harness.js';
 
 registerChiefHarness();
 
@@ -36,6 +37,8 @@ test('deleting a project removes project-scoped legacy agent_memory rows without
     .all();
   expect(remainingProjectRows).toHaveLength(0);
   expect(
-    listMemoryEntries(H.s.db, { agentId: AGENT_ID, teamId: H.teamId }).map((row) => row.content),
+    listStoredMemoryEntries(H.s.db, { agentId: AGENT_ID, teamId: H.teamId }).map(
+      (row) => row.content,
+    ),
   ).toEqual(['- 团队：一条']);
 });

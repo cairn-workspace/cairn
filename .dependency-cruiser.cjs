@@ -36,6 +36,14 @@ module.exports = {
       },
     },
     {
+      name: 'no-nsh-platform-depends-on-ui',
+      comment:
+        'apps/nsh/src/lib/platform/ is a leaf OS adapter boundary and must not import UI, components, store, api, or mobile modules.',
+      severity: 'error',
+      from: { path: '^apps/nsh/src/lib/platform/' },
+      to: { path: '^apps/nsh/src/(?:components|ui|store|api|mobile)/' },
+    },
+    {
       name: 'no-external-state-internal-imports',
       severity: 'error',
       from: { path: '^apps/server/src/(?!state/)' },

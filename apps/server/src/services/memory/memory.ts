@@ -8,7 +8,7 @@ import {
   memoryRecordSchema,
   TOOL_NAMES,
 } from '@cairn/shared';
-import { and, asc, eq, inArray, isNull, ne, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { agentMemory } from '../../db/schema.js';
 import type { Db } from '../../db/types.js';
@@ -57,31 +57,6 @@ function layerWhere(scope: { layer?: MemoryLayer; threadId?: string | null }) {
       ? isNull(agentMemory.threadId)
       : eq(agentMemory.threadId, scope.threadId),
   );
-}
-
-function scratchpadVisible(threadId?: string) {
-  return threadId === undefined
-    ? ne(agentMemory.layer, 'scratchpad')
-    : or(ne(agentMemory.layer, 'scratchpad'), eq(agentMemory.threadId, threadId));
-}
-
-export function listStoredMemoryEntries(
-  db: Db | MemoryTx,
-  scope: { agentId: string; teamId: string; threadId?: string; teamScoped?: boolean },
-  includeInvalid = false,
-) {
-  return db
-    .select()
-    .from(agentMemory)
-    .where(
-      and(
-        ownerWhere(scope),
-        includeInvalid ? undefined : stillValid,
-        scratchpadVisible(scope.threadId),
-      ),
-    )
-    .orderBy(asc(agentMemory.createdAt), sql`${agentMemory}.rowid`)
-    .all();
 }
 
 export interface InjectedMemory {
@@ -374,11 +349,6 @@ function factRows(db: Db | MemoryTx, rows: MemoryRow[]): MemoryRow[] {
     .flatMap((row) => indexFacts(db, row));
   const activeIds = new Set(expanded.filter((row) => row.invalidAt === null).map((row) => row.id));
   return expanded.filter((row) => row.invalidAt === null || !activeIds.has(row.id));
-}
-
-export function listMemoryEntries(...args: Parameters<typeof listStoredMemoryEntries>) {
-  const rows = listStoredMemoryEntries(...args);
-  return factRows(args[0], rows);
 }
 
 function fileEntry(tx: MemoryTx, row: MemoryRow): IndexFact {

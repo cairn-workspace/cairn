@@ -1,315 +1,141 @@
 ---
+import { controlSymbols, searchMasks } from '../lib/site-icons.mjs';
+import config from 'virtual:starlight/user-config';
+import Search from 'virtual:starlight/components/Search';
+import '../styles/site-header.css';
 import Mark from './Mark.astro';
-import { copy, links, type Lang } from './copy';
+import siteConfig from '../../../packages/shared/src/data/site-config.json' with { type: 'json' };
 
 interface Props {
-  lang: Lang;
+  zh: boolean;
+  home?: boolean;
 }
+const { zh, home = false } = Astro.props;
+const pathname = Astro.url.pathname;
+const shouldRenderSearch =
+  config.pagefind || config.components.Search !== '@astrojs/starlight/components/Search.astro';
 
-const { lang } = Astro.props;
-const t = copy[lang];
+const homeHref = zh ? '/zh-cn/' : '/';
+const docsHref = zh ? '/zh-cn/docs/intro/' : '/docs/intro/';
+
+const logHref = zh ? '/zh-cn/changelog/' : '/changelog/';
+const isLog = pathname === logHref;
+const isDocs = pathname.includes('/docs/') || pathname.includes('/guides/');
+const altLang = zh ? 'en' : 'zh';
+const altLabel = zh ? 'EN' : '中文';
+const route = pathname.slice(homeHref.length);
+const altHref = (zh ? '/' : '/zh-cn/') + (route.startsWith('guides/') ? 'guides/' : route);
 ---
 
-<header class="site-nav">
-  <div class="nav-inner wrap">
-    <a class="brand" href={t.home}>
-      <Mark size={22} />
-      <span>Cairn</span>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs set:html={controlSymbols(home)} /></svg>
+<div class="site-bar" style={searchMasks()} data-home={home ? "yes" : "no"} data-log={isLog ? "yes" : "no"}>
+  <a class="brand" href={home ? '#top' : homeHref} aria-label="Cairn">
+    <span class="mark"><Mark size={31} /></span>
+    <span class="word" translate="no">Cairn</span>
+  </a>
+  <button id="menu" aria-expanded="false" aria-controls="nav" aria-label={zh ? "网站导航" : "Site navigation"}><svg class="i menu" aria-hidden="true" viewBox="0 0 16 16"><use href="#ui-chevron-down"/></svg></button>
+  <nav id="nav" aria-label={zh ? '网站导航' : 'Site navigation'}>
+    <a href={docsHref} aria-current={isDocs ? 'location' : undefined}>{zh ? '文档' : 'Docs'}</a>
+    <a href={logHref} aria-current={isLog ? 'page' : undefined}>{zh ? '更新日志' : 'Changelog'}</a>
+  </nav>
+  <a class="nav-download" href={(home ? '' : homeHref) + '#download'} aria-label={zh?'下载 Cairn':'Download Cairn'}>
+    <span>{zh?'下载':'Download'}</span><svg class="i" aria-hidden="true" viewBox="0 0 16 16"><use href="#ui-download"/></svg>
+  </a>
+  {shouldRenderSearch && <Search />}
+  <div class="tools">
+    <a class="hdr-link" aria-label="GitHub" href={siteConfig.githubRepoUrl}>
+      <svg class="i" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M9 22v-4c-3.5 1-4-.7-5-2m11 6v-3.5c0-1-.2-1.7-.9-2.3C19 15.6 21 13.4 21 10c0-1.5-.5-2.8-1.5-3.8.3-1.2.3-2.5-.2-3.7-1.4 0-2.7.5-4 1.5a14 14 0 0 0-6.6 0c-1.3-1-2.6-1.5-4-1.5-.5 1.2-.5 2.5-.2 3.7C3.5 7.2 3 8.5 3 10c0 3.4 2 5.6 6.9 6.2-.7.6-.9 1.3-.9 2.3" />
+      </svg>
+      <span class="gh-label">GitHub</span>
     </a>
-    <nav class="nav-links" aria-label={t.navLabel}>
-      <a href={`${t.home}#workbench`} class="anchor">{t.nav.how}</a>
-      <a href={`${t.home}#why`} class="anchor">{t.nav.why}</a>
-      <a href={`${t.home}#start`} class="anchor">{t.nav.install}</a>
-      <a href={t.docs}>{t.nav.docs}</a>
-      <a href={links.repo} class="gh">{t.nav.github}</a>
-      <a
-        href={t.other.href}
-        class="lang"
-        data-lang={lang === 'zh' ? 'en' : 'zh'}
-        hreflang={lang === 'zh' ? 'en' : 'zh-CN'}
-        title={t.other.name}
-        data-home={t.home}
-      >{t.other.label}</a>
-      <button
-        type="button"
-        class="icon-btn"
-        id="theme-toggle"
-        aria-label={t.nav.theme}
-        title={t.nav.theme}
-        data-to-dark={t.nav.themeToDark}
-        data-to-light={t.nav.themeToLight}
-      >
-        <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"
-          ><circle cx="12" cy="12" r="4"></circle><path
-            d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"
-          ></path></svg
-        >
-        <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"
-          ><path
-            d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"
-          ></path></svg
-        >
-      </button>
-      <a class="cta" href={links.releases}>
-        {t.nav.cta}
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"></path></svg>
-      </a>
-    </nav>
+    <a
+      id="lang"
+      class="hdr-btn"
+      href={altHref}
+      data-lang={altLang}
+      hreflang={zh ? 'en' : 'zh-CN'}
+      title={zh ? 'Switch to English' : '切换到中文'}
+    >
+      <svg class="i" aria-hidden="true" viewBox="0 0 16 16"><use href="#ui-globe"/></svg>
+      <span>{altLabel}</span>
+    </a>
+    <button
+      id="theme"
+      type="button"
+      class="hdr-btn icon-only"
+      aria-label={zh ? '切换明暗主题' : 'Switch theme'}
+      title={zh ? '切换明暗主题' : 'Switch theme'}
+    >
+      <svg class="i moon" aria-hidden="true" viewBox="0 0 16 16"><use href="#ui-moon"/></svg>
+      <svg class="i sun" aria-hidden="true" viewBox="0 0 16 16"><use href="#ui-sun"/></svg>
+    </button>
   </div>
-</header>
+</div>
 
-<script is:inline>
-  (() => {
-    const root = document.documentElement;
-    const header = document.querySelector('header.site-nav');
-    const syncScroll = () => {
-      header?.classList.toggle('is-scrolled', window.scrollY > 12);
-    };
-    syncScroll();
-    window.addEventListener('scroll', syncScroll, { passive: true });
-
-    const themeToggle = document.getElementById('theme-toggle');
-    const syncThemeLabel = () => {
-      if (!themeToggle) return;
-      const nextLabel =
-        root.dataset.theme === 'dark' ? themeToggle.dataset.toLight : themeToggle.dataset.toDark;
-      if (nextLabel) {
-        themeToggle.setAttribute('aria-label', nextLabel);
-        themeToggle.setAttribute('title', nextLabel);
-      }
-    };
-    syncThemeLabel();
-    themeToggle?.addEventListener('click', () => {
+<script>
+  const bar = document.querySelector<HTMLElement>('.site-bar')!;
+  const root = document.documentElement;
+  const home = bar.dataset.home === 'yes';
+  const search = bar.querySelector<HTMLButtonElement>('button[data-open-modal]');
+  if (search) {
+    const icon = search.querySelector('svg');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', '#ui-search');
+    icon?.setAttribute('viewBox', '0 0 16 16');
+    icon?.replaceChildren(use);
+    const keys = search.getAttribute('aria-keyshortcuts') === 'Meta+K' ? '⌘K' : 'Ctrl+K';
+    search.title = `${search.getAttribute('aria-label')} (${keys})`;
+  }
+  const menu = bar.querySelector<HTMLButtonElement>('#menu')!;
+  function setMenu(open: boolean) {
+    menu.setAttribute('aria-expanded', String(open));
+    bar.classList.toggle('open', open);
+  }
+  menu.addEventListener('click', () => setMenu(!bar.classList.contains('open')));
+  document.addEventListener('click', (e) => {
+    if (!menu.contains(e.target as Node)) setMenu(false);
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && bar.classList.contains('open')) {
+      setMenu(false);
+      menu.focus();
+    }
+  });
+  bar.addEventListener('focusout', (e) => {
+    if (!bar.contains(e.relatedTarget as Node | null)) setMenu(false);
+  });
+  const lang = bar.querySelector<HTMLAnchorElement>('#lang')!;
+  lang.addEventListener('click', () => {
+    const next = lang.dataset.lang!;
+    try {
+      localStorage.setItem('cairn-lang', next);
+    } catch {}
+    if (home) {
+      const url = new URL(lang.href);
+      url.search = location.search;
+      url.searchParams.set('lang', next);
+      url.hash = location.hash;
+      lang.href = url.href;
+    }
+  });
+  bar.querySelector('#theme')!.addEventListener('click', () => {
+    const update = () => {
       const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
       root.dataset.theme = next;
-      syncThemeLabel();
       try {
         localStorage.setItem('starlight-theme', next);
       } catch {}
-    });
-    document.querySelectorAll('a.lang').forEach((link) => {
-      link.addEventListener('click', () => {
-        try {
-          localStorage.setItem('cairn-lang', link.dataset.lang ?? '');
-        } catch {}
-      });
-    });
-  })();
+      if (home) {
+        root.classList.toggle('light', next === 'light');
+        const url = new URL(location.href);
+        url.searchParams.set('theme', next);
+        history.replaceState(history.state, '', url);
+      }
+    };
+    if (document.startViewTransition && !root.classList.contains('paused') &&
+        !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.startViewTransition(update);
+    } else update();
+  });
 </script>
-
-<style>
-  .site-nav {
-    position: sticky;
-    top: 0;
-    z-index: 40;
-    background-color: color-mix(in srgb, var(--sheet) 82%, transparent);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    border-bottom: 1px solid var(--line);
-    box-shadow: 0 1px 0 transparent;
-    transition:
-      box-shadow 150ms ease-out,
-      border-color 150ms ease-out,
-      background-color 150ms ease-out;
-  }
-  .site-nav.is-scrolled {
-    background-color: color-mix(in srgb, var(--sheet) 92%, transparent);
-    border-bottom-color: var(--line-strong);
-    box-shadow:
-      0 4px 16px rgb(24 24 24 / 0.06),
-      0 1px 2px rgb(24 24 24 / 0.04);
-  }
-  :global(html[data-theme="dark"]) .site-nav.is-scrolled {
-    box-shadow:
-      0 6px 20px rgb(0 0 0 / 0.36),
-      0 1px 2px rgb(0 0 0 / 0.24);
-  }
-  .nav-inner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    height: 56px;
-  }
-  .brand {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
-    min-height: 36px;
-    padding: 4px 0;
-    text-decoration: none;
-    color: var(--ink);
-    font-family: var(--font-serif);
-    font-size: 18px;
-    font-weight: 500;
-    line-height: 1;
-    white-space: nowrap;
-  }
-  .nav-links {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    min-width: 0;
-  }
-  .nav-links a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 34px;
-    padding: 6px 11px;
-    border-radius: var(--radius-control);
-    color: var(--ink-2);
-    font-size: 14px;
-    text-decoration: none;
-    white-space: nowrap;
-    transition:
-      background-color 150ms ease-out,
-      color 150ms ease-out;
-  }
-  .nav-links a:hover,
-  .icon-btn:hover {
-    background: var(--hover);
-    color: var(--ink);
-  }
-  .nav-links .cta {
-    gap: 6px;
-    flex-shrink: 0;
-    margin-left: 8px;
-    padding: 6px 14px;
-    border-radius: 999px;
-    background: var(--primary);
-    color: var(--on-primary);
-    font-weight: 500;
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.22),
-      0 1px 2px rgb(0 0 0 / 0.14);
-    transition:
-      opacity 150ms ease-out,
-      box-shadow 150ms ease-out,
-      transform 120ms ease-out;
-  }
-  .nav-links .cta:hover {
-    background: var(--primary);
-    color: var(--on-primary);
-    opacity: 0.92;
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.28),
-      0 2px 6px rgb(0 0 0 / 0.18);
-  }
-  .nav-links .cta:active {
-    transform: scale(0.98);
-  }
-  .nav-links .cta svg {
-    width: 14px;
-    height: 14px;
-    flex: none;
-    transition: transform 150ms ease-out;
-  }
-  .nav-links .cta:hover svg {
-    transform: translateX(2px);
-  }
-  .icon-btn {
-    display: inline-grid;
-    place-items: center;
-    flex-shrink: 0;
-    width: 36px;
-    height: 36px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-control);
-    background: none;
-    color: var(--ink-2);
-    cursor: pointer;
-    position: relative;
-    transition:
-      background-color 150ms ease-out,
-      color 150ms ease-out;
-  }
-  .icon-btn svg {
-    position: absolute;
-    inset: 0;
-    margin: auto;
-    width: 20px;
-    height: 20px;
-    transition:
-      opacity 150ms ease-out,
-      filter 150ms ease-out,
-      scale 150ms ease-out;
-  }
-  @media (max-width: 640px) {
-    .nav-inner {
-      gap: 8px;
-    }
-    .brand {
-      gap: 6px;
-      font-size: 17px;
-    }
-    .nav-links .gh,
-    .nav-links .anchor {
-      display: none;
-    }
-    .nav-links a {
-      min-width: 38px;
-      min-height: 38px;
-      padding: 6px 8px;
-      font-size: 13.5px;
-      justify-content: center;
-    }
-    .nav-links .cta {
-      min-width: 0;
-      min-height: 36px;
-      margin-left: 4px;
-      padding: 6px 12px;
-      gap: 5px;
-      font-size: 13.5px;
-    }
-    .icon-btn {
-      width: 38px;
-      height: 38px;
-    }
-  }
-  @media (pointer: coarse) {
-    .brand {
-      min-width: 44px;
-      min-height: 44px;
-    }
-    .nav-links a {
-      min-width: 44px;
-      min-height: 44px;
-      justify-content: center;
-    }
-    .nav-links .cta {
-      min-height: 44px;
-      padding: 6px 12px;
-    }
-    .icon-btn {
-      width: 44px;
-      height: 44px;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .site-nav,
-    .nav-links a,
-    .nav-links .cta,
-    .nav-links .cta svg,
-    .icon-btn {
-      transition: none;
-    }
-    .nav-links .cta:active,
-    .nav-links .cta:hover svg {
-      transform: none;
-    }
-    .icon-btn svg {
-      transition: opacity 150ms ease-out;
-    }
-  }
-</style>
-
-<style is:global>
-  html[data-theme="dark"] .icon-btn .moon,
-  html:not([data-theme="dark"]) .icon-btn .sun {
-    opacity: 0;
-    filter: blur(4px);
-    scale: 0.6;
-  }
-</style>

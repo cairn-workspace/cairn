@@ -443,54 +443,6 @@ export function emitSummaryCallSpan(
   ]);
 }
 
-export function emitCompactionSpan(
-  failure: {
-    stage: string;
-    startAt?: number | undefined;
-    errorClass?: string;
-    message?: string;
-    count?: number;
-    threadId?: string | undefined;
-    stepId?: string | undefined;
-  },
-  env: NodeJS.ProcessEnv = process.env,
-): void {
-  const target = runtimeTarget(env);
-  if (target === null) return;
-  const environment = otelEnvironment(otelConfigEnv(env));
-  const now = Date.now();
-  const inTurn = failure.threadId !== undefined && failure.stepId !== undefined;
-  const traceId = inTurn
-    ? otlpTraceIdOfStep({
-        kind: 'chief',
-        buildId: failure.threadId ?? '',
-        stepId: failure.stepId ?? '',
-      })
-    : otlpTraceIdOfBuild(failure.threadId ?? 'coordinator');
-  const span: CairnSpan = {
-    ...(inTurn
-      ? {
-          parent: {
-            traceId,
-            spanId: otlpStepSpanIdOfBuild(failure.threadId ?? '', failure.stepId ?? ''),
-          },
-        }
-      : { traceId }),
-    name: `compaction ${failure.stage}`,
-    kind: 'internal',
-    startMs: failure.startAt ?? now,
-    endMs: now,
-    attributes: {
-      'cairn.compaction.stage': failure.stage,
-      'cairn.compaction.failure_count': failure.count,
-      'error.type': failure.errorClass,
-      ...langfuseEnvironmentAttributes(environment),
-    },
-    ...(failure.message === undefined ? {} : { error: failure.message }),
-  };
-  push(target, env, [span]);
-}
-
 export interface OarWorkerSessionSpanInput {
   readonly sessionId: string;
   readonly teamId: string;

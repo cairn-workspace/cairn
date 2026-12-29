@@ -5,7 +5,6 @@ import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { secret } from '../src/db/schema.js';
 import {
-  emitCompactionSpan,
   emitLangfuseScore,
   emitSummaryCallSpan,
   flushRuntimeOtel,
@@ -43,7 +42,13 @@ const langfuse = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 const emit = async () => {
-  emitCompactionSpan({ stage: 'test' });
+  emitSummaryCallSpan({
+    stage: 'test',
+    provider: 'test',
+    model: 'test',
+    startMs: Date.now(),
+    endMs: Date.now(),
+  });
   await flushRuntimeOtel();
 };
 

@@ -21,6 +21,7 @@ const PROTECTED_FILES = [
   'apps/nsh/src/components/InlineComposer.tsx',
   'apps/nsh/src/ui/composer-editor.tsx',
   'apps/nsh/src/lib/composer-layout.ts',
+  'apps/nsh/src/lib/platform/capabilities.ts',
   'apps/server/src/services/coordinator/oar-coordinator-supervisor/prompts.ts',
   'apps/server/src/services/coordinator/coordinator-inputs.ts',
   'apps/server/src/services/oar/oar-control-plane-hooks.ts',

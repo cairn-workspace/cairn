@@ -23,8 +23,8 @@ const day = new Intl.DateTimeFormat(Astro.locals.starlightRoute.lang, {
   .release {
     display: grid;
     grid-template-columns: 11rem minmax(0, 1fr);
-    gap: 1rem 2rem;
-    padding-block: 2.75rem;
+    gap: .75rem 2rem;
+    padding-block: clamp(2.5rem, 4vw, 4rem);
     border-top: 1px solid var(--line);
   }
   .release + .release {
@@ -40,6 +40,17 @@ const day = new Intl.DateTimeFormat(Astro.locals.starlightRoute.lang, {
     color: var(--ink-3);
     font-size: var(--sl-text-sm);
     line-height: 1.75rem;
+    padding-block-start: .25rem;
+  }
+  .when time::before {
+    display: inline-block;
+    width: 1.3rem;
+    height: 3px;
+    vertical-align: .28em;
+    margin-inline-end: .7rem;
+    content: "";
+    background: var(--pen);
+    clip-path: polygon(0 48%,40% 10%,100% 0,95% 75%,0 100%);
   }
   .what {
     margin: 0;
@@ -56,7 +67,7 @@ const day = new Intl.DateTimeFormat(Astro.locals.starlightRoute.lang, {
   @media (max-width: 49.99rem) {
     .release {
       grid-template-columns: minmax(0, 1fr);
-      padding-block: 2rem;
+      padding-block: 1.8rem;
     }
     .when {
       position: static;
