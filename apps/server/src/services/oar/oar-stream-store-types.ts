@@ -1,3 +1,4 @@
+import { isNonSubagentWorkspaceRole } from '@cairn/oar-runtime';
 import {
   CLIENT_ERROR_CODES,
   helperPolicySchema,
@@ -211,14 +212,14 @@ export function admitOarSessionWrite(
   options: { allowStopping?: boolean; reportedStatus?: OarSessionStatus; backfill?: boolean } = {},
 ): void {
   const completedToWarmIdle = row.status === 'completed' && options.reportedStatus === 'warm_idle';
-  const helperBackfill = options.backfill === true && row.kind === 'helper';
+  const helperBackfill = options.backfill === true && isNonSubagentWorkspaceRole(row.kind);
   if (
     !completedToWarmIdle &&
     !helperBackfill &&
     (row.status === 'completed' ||
       row.status === 'failed' ||
       row.status === 'disposed' ||
-      (row.kind === 'helper' && row.status === 'interrupted') ||
+      (isNonSubagentWorkspaceRole(row.kind) && row.status === 'interrupted') ||
       (row.status === 'stopping' && options.allowStopping !== true))
   ) {
     throw new HttpError(409, `OAR session is ${row.status}`, undefined, {

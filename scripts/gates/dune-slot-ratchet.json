@@ -1,5 +1,5 @@
 {
-  "maxExceptions": 17,
+  "maxExceptions": 14,
   "exceptions": [
     {
       "rule": "role-bypass",
@@ -11,27 +11,6 @@
     {
       "rule": "role-bypass",
       "filePath": "apps/server/src/services/oar/oar-session-handoff.ts",
-      "approvedRef": "baseline#8181",
-      "expiresAt": "2027-06-30",
-      "reason": "pre-existing legacy path frozen by monotonic ratchet"
-    },
-    {
-      "rule": "role-bypass",
-      "filePath": "apps/server/src/services/oar/oar-stream-cache.ts",
-      "approvedRef": "baseline#8181",
-      "expiresAt": "2027-06-30",
-      "reason": "pre-existing legacy path frozen by monotonic ratchet"
-    },
-    {
-      "rule": "role-bypass",
-      "filePath": "apps/server/src/services/oar/oar-stream-store-types.ts",
-      "approvedRef": "baseline#8181",
-      "expiresAt": "2027-06-30",
-      "reason": "pre-existing legacy path frozen by monotonic ratchet"
-    },
-    {
-      "rule": "role-bypass",
-      "filePath": "apps/server/src/services/oar/oar-stream-store.ts",
       "approvedRef": "baseline#8181",
       "expiresAt": "2027-06-30",
       "reason": "pre-existing legacy path frozen by monotonic ratchet"

@@ -9,6 +9,11 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import {
+  foldsStreamTokenUsageForRole,
+  isNonSubagentWorkspaceRole,
+  streamViewKindForRole,
+} from '@cairn/oar-runtime';
+import {
   CLIENT_ERROR_CODES,
   DEFAULT_CHECKPOINT_EVERY_RECORDS,
   EMPTY_STREAM_SUMMARY,
@@ -340,7 +345,7 @@ export class OarStreamStore implements RecordStream {
       nextStatus === 'completed' ||
       nextStatus === 'failed' ||
       nextStatus === 'disposed' ||
-      (row.kind === 'helper' && nextStatus === 'interrupted');
+      (isNonSubagentWorkspaceRole(row.kind) && nextStatus === 'interrupted');
     const settledTurn = nextStatus === 'warm_idle' || nextStatus === 'completed';
     this.deps.db
       .update(session)
@@ -499,7 +504,7 @@ export class OarStreamStore implements RecordStream {
       const prevMaxGlobalSeq = position.maxGlobalSeq;
       position.maxGlobalSeq = accepted[accepted.length - 1]?.globalSeq ?? position.maxGlobalSeq;
       position.syncedGlobalSeq = position.maxGlobalSeq;
-      if (row.kind === 'worker') {
+      if (foldsStreamTokenUsageForRole(row.kind)) {
         for (const record of accepted) {
           const folded = consumeWorkerUsageRecord(position.workerUsage, record);
           if (folded === null) continue;
@@ -519,7 +524,7 @@ export class OarStreamStore implements RecordStream {
           : 0;
       const shouldCheckpoint = checkpointTargetSeq > prevMaxGlobalSeq;
       let autoCheckpointState: StreamViewCheckpointState | null = null;
-      const autoViewKind = row.kind === 'coordinator' ? 'coordinator' : 'worker';
+      const autoViewKind = streamViewKindForRole(row.kind);
       for (const record of accepted) {
         foldStreamViewCheckpointRecord(position.viewFold, record);
         if (shouldCheckpoint && record.globalSeq === checkpointTargetSeq) {
