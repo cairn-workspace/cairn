@@ -1,0 +1,2528 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Cairn · Stage Coordinator Portal — 放大阅读直发总管架构与交互原型</title>
+<style>
+  /* =====================================================================
+     Cairn apps/nsh Official Design Tokens (sourced from apps/nsh/tokens.json
+     & apps/nsh/src/ui/surface-tokens.ts on origin/main)
+     ===================================================================== */
+  :root, [data-theme="light"] {
+    --bg: #ffffff;
+    --fg: #161618;
+    --card: #f9f9f9;
+    --popover: #ffffff;
+    --primary: #18181b;
+    --primary-fg: #fafafa;
+    --secondary: #f0f0ef;
+    --muted: #eeeeed;
+    --muted-fg: #6b6b6b;
+    --border: #e2e2e1;
+    --hairline: #ededec;
+    --sidebar: #f3f2f1;
+    --viewer: #1a1a1cf2;
+    --toolbar-track: rgba(0, 0, 0, 0.08);
+    --toolbar-tab: #ffffff;
+    --glass-fill: rgba(255, 255, 255, 0.78);
+    --glass-over-page: rgba(255, 255, 255, 0.76);
+    --glass-border: rgba(0, 0, 0, 0.12);
+    --glass-inner-rim: rgba(255, 255, 255, 0.72);
+    --fill-idle-hover: rgba(22, 22, 24, 0.055);
+    --fill-selected: rgba(22, 22, 24, 0.10);
+    --bubble-user: #f1f1f0;
+    --bubble-user-fg: #161618;
+    --bubble-assistant: #ffffff;
+    --status-running: #16a34a;
+    --status-running-soft: #eaf8ee;
+    --status-waiting: #d97706;
+    --status-waiting-soft: #fef5e6;
+    --status-done: #6b7280;
+    --status-error: #dc2626;
+    --pen: #e8437f;
+    --marker: rgba(255, 207, 224, 0.72);
+    --accent-blue: #0a7cff;
+    --selection: rgba(24, 24, 27, 0.14);
+    --composer-shadow: 0 1px 8px -4px rgba(0,0,0,0.12), 0 6px 20px rgba(0,0,0,0.08), 0 -4px 40px 4px rgba(0,0,0,0.05);
+    --floating-shadow: 0 1px 2px rgba(0,0,0,0.06), 0 10px 36px -8px rgba(0,0,0,0.14), 0 0 0 0.5px rgba(0,0,0,0.09);
+    --stage-chrome: #f4f4f3;
+    --page-bg: #fafaf9;
+    --page-card: #ffffff;
+    --kbd-bg: rgba(22, 22, 24, 0.06);
+    --kbd-border: rgba(22, 22, 24, 0.12);
+  }
+
+  [data-theme="dark"] {
+    --bg: #111113;
+    --fg: #f0f0f3;
+    --card: #1c1c1e;
+    --popover: #252527;
+    --primary: #f5f5f7;
+    --primary-fg: #111113;
+    --secondary: #1d1d22;
+    --muted: #262628;
+    --muted-fg: #9898a3;
+    --border: rgba(255, 255, 255, 0.12);
+    --hairline: rgba(255, 255, 255, 0.08);
+    --sidebar: #1a1a1b;
+    --viewer: #0b0b0df5;
+    --toolbar-track: rgba(255, 255, 255, 0.10);
+    --toolbar-tab: #34343a;
+    --glass-fill: rgba(34, 34, 37, 0.80);
+    --glass-over-page: rgba(28, 28, 30, 0.84);
+    --glass-border: rgba(255, 255, 255, 0.16);
+    --glass-inner-rim: rgba(255, 255, 255, 0.10);
+    --fill-idle-hover: rgba(240, 240, 243, 0.075);
+    --fill-selected: rgba(240, 240, 243, 0.14);
+    --bubble-user: #2c2c30;
+    --bubble-user-fg: #f5f5f7;
+    --bubble-assistant: #1b1b20;
+    --status-running: #4ade80;
+    --status-running-soft: #13261a;
+    --status-waiting: #fbbf24;
+    --status-waiting-soft: #2c2210;
+    --status-done: #9ca3af;
+    --status-error: #f87171;
+    --pen: #ff6fa3;
+    --marker: rgba(255, 111, 163, 0.30);
+    --accent-blue: #0a84ff;
+    --selection: rgba(245, 245, 247, 0.18);
+    --composer-shadow: 0 2px 10px rgba(0,0,0,0.42), 0 10px 30px rgba(0,0,0,0.48), 0 0 0 0.5px rgba(255,255,255,0.14);
+    --floating-shadow: 0 2px 6px rgba(0,0,0,0.36), 0 16px 48px -8px rgba(0,0,0,0.62), 0 0 0 0.5px rgba(255,255,255,0.14);
+    --stage-chrome: #161618;
+    --page-bg: #141416;
+    --page-card: #1c1c1f;
+    --kbd-bg: rgba(255, 255, 255, 0.08);
+    --kbd-border: rgba(255, 255, 255, 0.14);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+    background: var(--stage-chrome);
+    color: var(--fg);
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  /* =====================================================================
+     Outer Prototype Control Bar (with >= 64px top-right clearance for
+     Cairn's own floating expand control)
+     ===================================================================== */
+  .proto-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    width: 100%;
+  }
+
+  .proto-bar {
+    height: 46px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 68px 0 14px; /* 68px right clearance for Cairn's floating expand button */
+    background: var(--sidebar);
+    border-bottom: 0.5px solid var(--border);
+    user-select: none;
+  }
+
+  .proto-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    font-size: 13px;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  .proto-brand-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--primary);
+  }
+  .proto-sep {
+    width: 1px; height: 16px; background: var(--border); flex-shrink: 0;
+  }
+
+  .seg-group {
+    display: inline-flex;
+    align-items: center;
+    background: var(--toolbar-track);
+    padding: 2px;
+    border-radius: 999px;
+    gap: 2px;
+  }
+  .seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted-fg);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .seg-btn:hover { color: var(--fg); }
+  .seg-btn.active {
+    background: var(--toolbar-tab);
+    color: var(--fg);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.10);
+  }
+  .seg-badge {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: var(--status-running-soft);
+    color: var(--status-running);
+  }
+
+  .proto-spacer { flex: 1; min-width: 8px; }
+
+  .proto-icon-btn {
+    border: 0.5px solid var(--border);
+    background: var(--bg);
+    color: var(--fg);
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+  .proto-icon-btn:hover { background: var(--fill-idle-hover); }
+
+  /* =====================================================================
+     Main Workspace Canvas: Interactive Sim View vs Architecture Blueprint
+     ===================================================================== */
+  .proto-main {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+  .view-panel {
+    display: none;
+    flex: 1;
+    min-height: 0;
+    position: relative;
+  }
+  .view-panel.active { display: flex; flex-direction: column; }
+
+  /* =====================================================================
+     Interactive Cairn nsh Window Simulation (Stage Mode)
+     ===================================================================== */
+  .nsh-stage-wrap {
+    flex: 1;
+    min-height: 0;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .scenario-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 0 2px;
+    flex-wrap: wrap;
+  }
+  .scenario-left {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .scenario-label {
+    font-size: 11px; color: var(--muted-fg); font-weight: 500;
+  }
+  .pill-chip {
+    border: 0.5px solid var(--border);
+    background: var(--bg);
+    color: var(--muted-fg);
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 3px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .pill-chip:hover { color: var(--fg); background: var(--fill-idle-hover); }
+  .pill-chip.active {
+    background: var(--primary);
+    color: var(--primary-fg);
+    border-color: var(--primary);
+  }
+  .hint-inline {
+    font-size: 11.5px;
+    color: var(--muted-fg);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  kbd {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", monospace;
+    font-size: 11px;
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: var(--kbd-bg);
+    border: 0.5px solid var(--kbd-border);
+    color: var(--fg);
+  }
+
+  /* Simulated Native macOS Cairn Window */
+  .nsh-window {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--bg);
+    border: 0.5px solid var(--border);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.10);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Top Chrome Bar (macOS traffic lights + RightTabTrack + GlassPillGroup) */
+  .nsh-topbar {
+    height: 46px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    padding: 0 12px 0 14px;
+    gap: 10px;
+    background: var(--bg);
+    border-bottom: 0.5px solid var(--hairline);
+    position: relative;
+    z-index: 25;
+  }
+  .traffic-lights {
+    display: flex; align-items: center; gap: 7px; margin-right: 4px;
+  }
+  .tl { width: 11px; height: 11px; border-radius: 50%; }
+  .tl.r { background: #ff5f57; }
+  .tl.y { background: #febc2e; }
+  .tl.g { background: #28c840; }
+
+  .stage-mode-pill {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--muted-fg);
+    background: var(--secondary);
+    padding: 3px 9px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+
+  /* Authentic Cairn RightTabTrack */
+  .right-tab-track {
+    height: 32px;
+    flex: 1;
+    min-width: 0;
+    background: var(--toolbar-track);
+    border-radius: 999px;
+    padding: 2px;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    overflow: hidden;
+  }
+  .right-tab-pill {
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    color: var(--muted-fg);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    font-family: inherit;
+  }
+  .right-tab-pill:hover { color: var(--fg); }
+  .right-tab-pill.active {
+    background: var(--toolbar-tab);
+    color: var(--fg);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+  }
+  .ver-badge {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: var(--fill-selected);
+    color: var(--fg);
+    font-variant-numeric: tabular-nums;
+  }
+  .ver-badge.fresh {
+    background: var(--status-running-soft);
+    color: var(--status-running);
+  }
+
+  /* Authentic Cairn GlassPillGroup (Annotate / Expand-Minimize / Close) */
+  .glass-pill-group {
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 999px;
+    background: var(--glass-fill);
+    backdrop-filter: blur(20px) saturate(1.8);
+    -webkit-backdrop-filter: blur(20px) saturate(1.8);
+    border: 0.5px solid var(--glass-border);
+    box-shadow: 0 1px 6px rgba(0,0,0,0.06);
+  }
+  .glass-icon-btn {
+    height: 27px;
+    min-width: 28px;
+    padding: 0 7px;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    color: var(--fg);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 500;
+    font-family: inherit;
+    transition: background 120ms ease;
+    position: relative;
+  }
+  .glass-icon-btn:hover { background: var(--fill-idle-hover); }
+  .glass-icon-btn.active {
+    background: var(--primary);
+    color: var(--primary-fg);
+  }
+  .glass-icon-btn.annotate-on {
+    background: var(--pen);
+    color: #ffffff;
+  }
+  .status-dot {
+    width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
+  }
+  .status-dot.idle { background: var(--status-running); }
+  .status-dot.running {
+    background: var(--status-running);
+    box-shadow: 0 0 0 3px var(--status-running-soft);
+    animation: pulse-dot 1.4s ease-in-out infinite;
+  }
+  .status-dot.waiting {
+    background: var(--status-waiting);
+    box-shadow: 0 0 0 3px var(--status-waiting-soft);
+  }
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.55; transform: scale(0.86); }
+  }
+
+  /* =====================================================================
+     Stage Body: Split View vs Focused Expanded Surfaces
+     ===================================================================== */
+  .nsh-body {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    overflow: hidden;
+    background: var(--page-bg);
+  }
+
+  /* Split-view ConversationPane (visible only when user exits expand!) */
+  .split-conv-pane {
+    width: 0;
+    overflow: hidden;
+    border-right: 0 solid var(--border);
+    background: var(--bg);
+    transition: width 260ms cubic-bezier(0.16, 1, 0.3, 1);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+  }
+  .nsh-window.split-mode .split-conv-pane {
+    width: 340px;
+    border-right-width: 0.5px;
+  }
+  .split-conv-head {
+    padding: 10px 14px;
+    border-bottom: 0.5px solid var(--hairline);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .split-conv-msgs {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .split-conv-foot {
+    padding: 10px 12px 12px;
+    border-top: 0.5px solid var(--hairline);
+  }
+
+  /* RightPanel / Stage Viewport */
+  .stage-viewport {
+    flex: 1;
+    min-width: 0;
+    position: relative;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  /* Version Hot-Reload Banner */
+  .hot-reload-banner {
+    position: sticky;
+    top: 10px;
+    z-index: 22;
+    margin: 0 auto;
+    width: fit-content;
+    display: none;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px 6px 14px;
+    border-radius: 999px;
+    background: var(--glass-over-page);
+    backdrop-filter: blur(24px) saturate(1.8);
+    -webkit-backdrop-filter: blur(24px) saturate(1.8);
+    border: 0.5px solid var(--glass-border);
+    box-shadow: var(--floating-shadow);
+    font-size: 12.5px;
+    animation: slideDown 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .hot-reload-banner.show { display: flex; }
+  @keyframes slideDown {
+    from { opacity: 0; transform: translateY(-10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .btn-primary-xs {
+    border: none;
+    background: var(--primary);
+    color: var(--primary-fg);
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 4px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .btn-ghost-xs {
+    border: none;
+    background: transparent;
+    color: var(--muted-fg);
+    font-size: 11.5px;
+    padding: 4px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .btn-ghost-xs:hover { background: var(--fill-idle-hover); color: var(--fg); }
+
+  /* Realistic Embedded HTML Document being read by Owner */
+  .sample-html {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 26px 32px 136px; /* bottom room so user can scroll past floating dock */
+  }
+  .sample-kicker {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted-fg);
+    margin-bottom: 6px;
+  }
+  .sample-h1 {
+    font-size: 24px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    line-height: 1.25;
+    margin-bottom: 8px;
+  }
+  .sample-lead {
+    font-size: 14px;
+    color: var(--muted-fg);
+    line-height: 1.6;
+    margin-bottom: 20px;
+  }
+  .sample-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .sample-card {
+    background: var(--page-card);
+    border: 0.5px solid var(--border);
+    border-radius: 14px;
+    padding: 15px 16px;
+    position: relative;
+    transition: box-shadow 140ms ease, border-color 140ms ease;
+  }
+  .sample-card-title { font-size: 12px; color: var(--muted-fg); margin-bottom: 4px; }
+  .sample-card-val { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .sample-card-sub { font-size: 11.5px; color: var(--status-running); margin-top: 3px; }
+
+  .sample-section {
+    background: var(--page-card);
+    border: 0.5px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 20px;
+    margin-bottom: 14px;
+    position: relative;
+    transition: box-shadow 140ms ease, border-color 140ms ease;
+  }
+  .sample-section h3 {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sample-section p {
+    font-size: 13.5px;
+    color: var(--muted-fg);
+    line-height: 1.65;
+  }
+  .quote-quick-btn {
+    border: 0.5px solid var(--border);
+    background: var(--bg);
+    color: var(--muted-fg);
+    font-size: 11px;
+    font-weight: 500;
+    padding: 3px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 120ms ease, color 120ms ease;
+    font-family: inherit;
+  }
+  .sample-section:hover .quote-quick-btn,
+  .sample-card:hover .quote-quick-btn { opacity: 1; }
+  .quote-quick-btn:hover { color: var(--fg); background: var(--fill-idle-hover); }
+
+  /* Annotatable highlight when Annotate mode is ON */
+  .annotating-active [data-annotatable] {
+    cursor: crosshair;
+  }
+  .annotating-active [data-annotatable]:hover {
+    box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--pen);
+    border-color: var(--pen);
+  }
+  .pin-badge {
+    position: absolute;
+    top: -9px;
+    right: 12px;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--pen);
+    color: #fff;
+    font-size: 11.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 8px rgba(232, 67, 127, 0.36), 0 0 0 2px var(--bg);
+    font-variant-numeric: tabular-nums;
+    z-index: 5;
+  }
+  .pin-badge.sent {
+    background: var(--status-done);
+    box-shadow: 0 1px 4px rgba(0,0,0,0.2), 0 0 0 2px var(--bg);
+  }
+
+  /* Inline Note Popover (Authentic AnnotatedPage + InlineComposer) */
+  .inline-note-popover {
+    position: fixed;
+    z-index: 90;
+    width: 340px;
+    padding: 6px 6px 6px 12px;
+    border-radius: 999px;
+    background: var(--glass-over-page);
+    backdrop-filter: blur(24px) saturate(1.8);
+    -webkit-backdrop-filter: blur(24px) saturate(1.8);
+    border: 0.5px solid var(--glass-border);
+    box-shadow: var(--composer-shadow);
+    display: none;
+    align-items: center;
+    gap: 8px;
+  }
+  .inline-note-popover.show { display: flex; }
+  .inline-note-popover input {
+    flex: 1;
+    border: none;
+    background: transparent;
+    color: var(--fg);
+    font-size: 13px;
+    outline: none;
+    font-family: inherit;
+  }
+
+  /* MediaViewer Surface Demo */
+  .media-surface {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: var(--viewer);
+    align-items: center;
+    justify-content: center;
+    padding: 36px 40px 124px;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .media-surface.active { display: flex; }
+  .media-frame {
+    width: min(740px, 90%);
+    height: min(390px, 72%);
+    border-radius: 14px;
+    background: linear-gradient(135deg, #1f2430 0%, #14171f 55%, #1d2635 100%);
+    border: 0.5px solid rgba(255,255,255,0.16);
+    box-shadow: 0 24px 64px rgba(0,0,0,0.45);
+    padding: 22px;
+    color: #f0f0f3;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .media-meta-bar {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(255,255,255,0.12);
+    backdrop-filter: blur(18px);
+    color: #fff;
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 5px 14px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* TaskApp Surface Demo */
+  .taskapp-surface {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: var(--page-bg);
+    overflow-y: auto;
+    padding: 20px 28px 132px;
+  }
+  .taskapp-surface.active { display: block; }
+  .localhost-bar {
+    max-width: 820px;
+    margin: 0 auto 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 12px;
+    border-radius: 10px;
+    background: var(--page-card);
+    border: 0.5px solid var(--border);
+    font-size: 12px;
+    color: var(--muted-fg);
+  }
+  .localhost-url {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--fg);
+    flex: 1;
+  }
+
+  /* =====================================================================
+     STAGE COORDINATOR PORTAL (THE CORE DESIGN)
+     Mode A: Bottom Floating Liquid Glass Capsule + Rising Peek Sheet
+     Mode B: Slide-Over Coordinator Sheet (Right Edge Overlay)
+     Mode C: Hybrid (Bottom Capsule + Pin-to-Side Toggle)
+     ===================================================================== */
+
+  /* --- Shared Liquid Glass Surface --- */
+  .liquid-glass {
+    background: var(--glass-over-page);
+    backdrop-filter: blur(24px) saturate(1.8);
+    -webkit-backdrop-filter: blur(24px) saturate(1.8);
+    border: 0.5px solid var(--glass-border);
+    box-shadow: var(--composer-shadow), inset 0 0.5px 0 var(--glass-inner-rim);
+  }
+
+  /* --- Portal Container for Mode A & C (Bottom-Centered Floating Dock) --- */
+  .portal-bottom-layer {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 14px;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+    padding: 0 16px;
+    transition: opacity 180ms ease;
+  }
+  .portal-bottom-layer > * { pointer-events: auto; }
+  .nsh-window.split-mode .portal-bottom-layer,
+  .nsh-window.split-mode .portal-side-trigger,
+  .nsh-window.split-mode .portal-side-drawer {
+    display: none !important;
+  }
+
+  /* Mode A/C State 0: Idle Ambient Capsule (exact h-[38px] single-row SharedComposerShell geometry) */
+  .portal-idle-pill {
+    height: 38px;
+    border-radius: 999px;
+    padding: 0 6px 0 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms ease;
+    max-width: min(640px, 100%);
+  }
+  .portal-idle-pill:hover {
+    transform: translateY(-1px);
+  }
+  .portal-idle-text {
+    font-size: 13px;
+    color: var(--muted-fg);
+    white-space: nowrap;
+  }
+  .portal-idle-status {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--fg);
+    white-space: nowrap;
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .portal-count-pill {
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 999px;
+    background: var(--pen);
+    color: #fff;
+    font-size: 11.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  .portal-annotate-inline {
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: none;
+    background: var(--fill-selected);
+    color: var(--fg);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .portal-annotate-inline:hover { background: var(--primary); color: var(--primary-fg); }
+
+  /* Live Status Toast Strip above Composer (shown when Coordinator is working & Peek is closed) */
+  .live-reply-pill {
+    max-width: min(660px, 100%);
+    width: 100%;
+    border-radius: 14px;
+    padding: 8px 10px 8px 13px;
+    display: none;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    animation: riseUp 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .live-reply-pill.show { display: flex; }
+  .live-reply-preview {
+    flex: 1;
+    min-width: 0;
+    font-size: 12.5px;
+    color: var(--fg);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .live-reply-preview span { color: var(--muted-fg); margin-right: 6px; font-weight: 500; }
+
+  /* Rising Peek Sheet (Mode A & unpinned Mode C) */
+  .peek-sheet {
+    width: min(660px, 100%);
+    max-height: 330px;
+    border-radius: 20px;
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+    animation: riseUp 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .peek-sheet.open { display: flex; }
+  @keyframes riseUp {
+    from { opacity: 0; transform: translateY(10px) scale(0.985); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .peek-head {
+    height: 40px;
+    flex-shrink: 0;
+    padding: 0 10px 0 14px;
+    border-bottom: 0.5px solid var(--hairline);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .peek-title { font-size: 12.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .peek-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  /* Message Bubbles inside Peek / Drawer / Split */
+  .msg-row { display: flex; flex-direction: column; gap: 4px; }
+  .msg-row.user { align-items: flex-end; }
+  .msg-row.assistant { align-items: flex-start; }
+  .msg-bubble-user {
+    max-width: 84%;
+    background: var(--bubble-user);
+    color: var(--bubble-user-fg);
+    padding: 8px 12px;
+    border-radius: 15px 15px 4px 15px;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .msg-ctx-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    color: var(--muted-fg);
+    background: var(--fill-idle-hover);
+    padding: 2px 7px;
+    border-radius: 999px;
+    margin-bottom: 5px;
+  }
+  .msg-bubble-assistant {
+    max-width: 92%;
+    font-size: 13.5px;
+    line-height: 1.6;
+    color: var(--fg);
+  }
+  .msg-role-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-fg);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .needs-you-card {
+    margin-top: 6px;
+    padding: 10px 12px;
+    border-radius: 13px;
+    background: var(--card);
+    border: 0.5px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .needs-you-title {
+    font-size: 12px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--status-waiting);
+  }
+  .needs-you-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+  /* Authentic SharedComposerShell (Exact borderRadius 18 / 999, Liquid Glass) */
+  .shared-composer {
+    width: min(660px, 100%);
+    border-radius: 18px;
+    padding: 8px 8px 7px 10px;
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+    animation: riseUp 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .shared-composer.open { display: flex; }
+
+  .composer-header-strip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 0 2px;
+  }
+  .ctx-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 6px 0 9px;
+    border-radius: 999px;
+    background: var(--fill-idle-hover);
+    border: 0.5px solid var(--hairline);
+    font-size: 11.5px;
+    color: var(--fg);
+    max-width: 100%;
+  }
+  .ctx-chip-x {
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: var(--muted-fg);
+    cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 12px;
+  }
+  .ctx-chip-x:hover { background: var(--fill-selected); color: var(--fg); }
+
+  /* NoteTile Strip (Authentic NoteParts.tsx) */
+  .note-tile-strip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 2px 2px 0;
+  }
+  .note-tile {
+    height: 44px;
+    flex-shrink: 0;
+    max-width: 210px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px 4px 5px;
+    border-radius: 11px;
+    background: var(--card);
+    border: 0.5px solid var(--border);
+  }
+  .note-crop {
+    width: 34px; height: 34px;
+    border-radius: 7px;
+    background: linear-gradient(135deg, var(--marker), var(--secondary));
+    position: relative;
+    flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10px; color: var(--muted-fg);
+  }
+  .note-crop-n {
+    position: absolute;
+    right: -2px; bottom: -2px;
+    min-width: 15px; height: 15px;
+    border-radius: 999px;
+    background: var(--fg);
+    color: var(--bg);
+    font-size: 10px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 0 0 1.5px var(--card);
+  }
+  .note-tile-text { min-width: 0; flex: 1; }
+  .note-tile-body {
+    font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .note-tile-place {
+    font-size: 10.5px; color: var(--muted-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  .composer-input-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+    padding: 0 2px;
+  }
+  .composer-textarea {
+    flex: 1;
+    border: none;
+    background: transparent;
+    color: var(--fg);
+    font-size: 14px;
+    line-height: 21px;
+    resize: none;
+    outline: none;
+    min-height: 24px;
+    max-height: 108px;
+    font-family: inherit;
+    padding: 2px 4px;
+  }
+  .composer-textarea::placeholder { color: var(--muted-fg); }
+
+  .composer-controls-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-top: 2px;
+  }
+  .composer-left-controls, .composer-right-controls {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .target-toggle {
+    display: inline-flex;
+    align-items: center;
+    background: var(--toolbar-track);
+    padding: 2px;
+    border-radius: 999px;
+  }
+  .target-opt {
+    border: none;
+    background: transparent;
+    color: var(--muted-fg);
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 3px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .target-opt.active {
+    background: var(--toolbar-tab);
+    color: var(--fg);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+  }
+  .composer-mini-btn {
+    height: 28px;
+    padding: 0 8px;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    color: var(--muted-fg);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-family: inherit;
+  }
+  .composer-mini-btn:hover { background: var(--fill-idle-hover); color: var(--fg); }
+  .composer-mini-btn.active { background: var(--fill-selected); color: var(--fg); }
+
+  .send-circle-btn {
+    width: 28px; height: 28px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(22, 22, 24, 0.11);
+    color: var(--muted-fg);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 120ms ease, color 120ms ease, transform 120ms ease;
+    flex-shrink: 0;
+  }
+  [data-theme="dark"] .send-circle-btn { background: rgba(255,255,255,0.12); }
+  .send-circle-btn.ready {
+    background: var(--primary);
+    color: var(--primary-fg);
+  }
+  .send-circle-btn.ready:active { transform: scale(0.94); }
+
+  /* --- Mode B & Pinned Mode C: Slide-Over Coordinator Sheet (Right Edge Overlay) --- */
+  .portal-side-trigger {
+    position: absolute;
+    right: 16px;
+    bottom: 18px;
+    z-index: 40;
+    height: 38px;
+    padding: 0 12px;
+    border-radius: 999px;
+    display: none;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--fg);
+  }
+  .portal-side-trigger.show { display: inline-flex; }
+
+  .portal-side-drawer {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    bottom: 10px;
+    width: min(392px, calc(100% - 20px));
+    border-radius: 18px;
+    z-index: 45;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    transform: translateX(calc(100% + 20px));
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms ease;
+  }
+  .portal-side-drawer.open {
+    transform: translateX(0);
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .drawer-composer-foot {
+    padding: 8px;
+    border-top: 0.5px solid var(--hairline);
+  }
+  .drawer-composer-foot .shared-composer {
+    display: flex;
+    width: 100%;
+    box-shadow: none;
+    background: var(--bg);
+  }
+
+  /* =====================================================================
+     Architecture Blueprint View (Tab 2)
+     ===================================================================== */
+  .arch-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 24px 30px 64px;
+    background: var(--bg);
+  }
+  .arch-inner {
+    max-width: 960px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .arch-h1 {
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    margin-bottom: 4px;
+  }
+  .arch-sub { font-size: 13.5px; color: var(--muted-fg); }
+  .arch-card {
+    background: var(--card);
+    border: 0.5px solid var(--border);
+    border-radius: 16px;
+    padding: 18px 20px;
+  }
+  .arch-card h2 {
+    font-size: 15px;
+    font-weight: 600;
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .arch-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  .arch-table th, .arch-table td {
+    text-align: left;
+    padding: 9px 10px;
+    border-bottom: 0.5px solid var(--hairline);
+    vertical-align: top;
+  }
+  .arch-table th { color: var(--muted-fg); font-weight: 500; font-size: 11.5px; }
+  .arch-table tr.highlight td { background: var(--fill-idle-hover); font-weight: 500; }
+
+  .fsm-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+  .fsm-box {
+    background: var(--bg);
+    border: 0.5px solid var(--border);
+    border-radius: 12px;
+    padding: 13px 14px;
+  }
+  .fsm-box h3 { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .fsm-box ul { padding-left: 16px; font-size: 12.5px; color: var(--muted-fg); display: flex; flex-direction: column; gap: 4px; }
+  .fsm-box code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    color: var(--fg);
+    background: var(--fill-idle-hover);
+    padding: 1px 4px;
+    border-radius: 4px;
+  }
+
+  /* Toast */
+  .nsh-toast {
+    position: absolute;
+    top: 56px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-8px);
+    z-index: 80;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 500;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 160ms ease, transform 160ms ease;
+  }
+  .nsh-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  @media (max-width: 820px) {
+    .sample-grid { grid-template-columns: 1fr; }
+    .fsm-grid { grid-template-columns: 1fr; }
+    .proto-bar { padding-right: 58px; overflow-x: auto; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="proto-shell">
+  <!-- Top Prototype Switcher Bar (>=68px top-right clearance for Cairn expand button) -->
+  <header class="proto-bar">
+    <div class="proto-brand">
+      <span class="proto-brand-dot"></span>
+      <span>Stage Coordinator Portal</span>
+    </div>
+    <div class="proto-sep"></div>
+
+    <!-- Top-level View Switch -->
+    <div class="seg-group" role="tablist" aria-label="视图切换">
+      <button class="seg-btn active" data-view="demo">可交互原型</button>
+      <button class="seg-btn" data-view="arch">架构与先例对比</button>
+    </div>
+
+    <div class="proto-sep" id="variant-sep"></div>
+
+    <!-- 3 Candidate UI Variants -->
+    <div class="seg-group" id="variant-switcher" role="tablist" aria-label="方案切换">
+      <button class="seg-btn active" data-variant="A">方案 A · 底部灵动舱 <span class="seg-badge">推荐</span></button>
+      <button class="seg-btn" data-variant="B">方案 B · 右侧滑出抽屉</button>
+      <button class="seg-btn" data-variant="C">方案 C · 底部+可钉侧窗</button>
+    </div>
+
+    <div class="proto-spacer"></div>
+
+    <button class="proto-icon-btn" id="theme-toggle" title="切换明暗主题">
+      <span id="theme-label">暗色</span>
+    </button>
+  </header>
+
+  <main class="proto-main">
+    <!-- ===============================================================
+         TAB 1: INTERACTIVE CAIRN NSH PROTOTYPE
+         =============================================================== -->
+    <section class="view-panel active" id="view-demo">
+      <div class="nsh-stage-wrap">
+        <!-- Surface & Quick Action Strip -->
+        <div class="scenario-strip">
+          <div class="scenario-left">
+            <span class="scenario-label">测试放大场景：</span>
+            <button class="pill-chip active" data-surface="html">HTML 原型 (output-preview)</button>
+            <button class="pill-chip" data-surface="media">全屏看图 (MediaViewer)</button>
+            <button class="pill-chip" data-surface="app">实时应用 (TaskApp)</button>
+          </div>
+          <div class="hint-inline">
+            <span><kbd>⌘L</kbd> 唤起</span>
+            <span>·</span>
+            <span><kbd>⇧⌘L</kbd> 窥视</span>
+            <span>·</span>
+            <span><kbd>Esc</kbd> 逐层收起</span>
+          </div>
+        </div>
+
+        <!-- Simulated Native macOS Cairn apps/nsh Window -->
+        <div class="nsh-window" id="nsh-window">
+          <!-- Window Top Bar -->
+          <div class="nsh-topbar">
+            <div class="traffic-lights">
+              <span class="tl r"></span><span class="tl y"></span><span class="tl g"></span>
+            </div>
+            <span class="stage-mode-pill" id="stage-mode-badge">
+              <span class="status-dot idle"></span>
+              <span id="stage-mode-text">放大阅读态 (rightExpanded)</span>
+            </span>
+
+            <!-- RightPanel Tab Track -->
+            <div class="right-tab-track">
+              <button class="right-tab-pill" data-surface-tab="tasks">任务</button>
+              <button class="right-tab-pill active" data-surface-tab="html" id="tab-html-pill">
+                <span>billing-export-design.html</span>
+                <span class="ver-badge" id="html-ver-badge">v2</span>
+              </button>
+              <button class="right-tab-pill" data-surface-tab="app" id="tab-app-pill">账单导出页 · localhost</button>
+            </div>
+
+            <!-- RightToolbar GlassPillGroup (Authentic RightPanel.tsx) -->
+            <div class="glass-pill-group">
+              <button class="glass-icon-btn" id="btn-annotate" title="批注当前页面">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                <span>批注</span>
+              </button>
+              <button class="glass-icon-btn" id="btn-toggle-expand" title="退出放大 / 回到分栏 (⇧⌘.)">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                <span id="expand-btn-label">还原分栏</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Toast -->
+          <div class="nsh-toast liquid-glass" id="nsh-toast"></div>
+
+          <!-- Window Body -->
+          <div class="nsh-body" id="nsh-body">
+            <!-- Split-View ConversationPane (shown when user restores split view to prove draft continuity!) -->
+            <aside class="split-conv-pane" id="split-conv-pane">
+              <div class="split-conv-head">
+                <span style="display:flex;align-items:center;gap:6px;"><span class="status-dot idle"></span> 总管 (Coordinator)</span>
+                <span style="font-size:11px;color:var(--muted-fg);font-weight:400;">同一草稿源</span>
+              </div>
+              <div class="split-conv-msgs" id="split-msgs"></div>
+              <div class="split-conv-foot">
+                <div style="font-size:11.5px;color:var(--muted-fg);margin-bottom:6px;">
+                  草稿无缝同步：<span id="split-draft-mirror" style="color:var(--fg);font-weight:500;">（空）</span>
+                </div>
+                <button class="btn-primary-xs" id="btn-re-expand" style="width:100%;height:30px;">再次放大 HTML 查看悬浮入口 (⇧⌘.)</button>
+              </div>
+            </aside>
+
+            <!-- Expanded Stage Viewport -->
+            <div class="stage-viewport" id="stage-viewport">
+              <!-- Hot-Reload Version Banner -->
+              <div class="hot-reload-banner" id="hot-reload-banner">
+                <span class="status-dot idle"></span>
+                <span>总管已交付 <strong>billing-export-design.html · v3</strong>（已应用你的修改意见）</span>
+                <button class="btn-primary-xs" id="btn-apply-v3">原地切换到 v3</button>
+                <button class="btn-ghost-xs" id="btn-dismiss-v3">忽略</button>
+              </div>
+
+              <!-- Surface 1: HTML Artifact Preview -->
+              <article class="sample-html" id="surface-html">
+                <div class="sample-kicker" id="html-kicker">CAIRN 产物预览 · billing-export-design.html · v2</div>
+                <h1 class="sample-h1" id="html-title">月度账单导出与对账工作台（改版草案 v2）</h1>
+                <p class="sample-lead" id="html-lead">
+                  这是模拟你在 Cairn 中点「放大」后正在全屏精读的 HTML 设计稿。开启右上角「批注」点击下方任意卡片打点，或直接按 <kbd>⌘L</kbd> / 点击底部灵动舱给总管发消息，体验零跳出闭环。
+                </p>
+
+                <div class="sample-grid">
+                  <div class="sample-card" data-annotatable="kpi-latency" data-place="顶部 KPI 卡片 · 导出耗时">
+                    <div class="sample-card-title">平均导出耗时</div>
+                    <div class="sample-card-val" id="kpi-val-1">1.8s</div>
+                    <div class="sample-card-sub">较 v1 缩短 42%</div>
+                  </div>
+                  <div class="sample-card" data-annotatable="kpi-accuracy" data-place="顶部 KPI 卡片 · 税率核验">
+                    <div class="sample-card-title">自动税率核验率</div>
+                    <div class="sample-card-val" id="kpi-val-2">99.94%</div>
+                    <div class="sample-card-sub">支持多币种分摊</div>
+                  </div>
+                  <div class="sample-card" data-annotatable="kpi-batch" data-place="顶部 KPI 卡片 · 批量任务">
+                    <div class="sample-card-title">并发队列上限</div>
+                    <div class="sample-card-val" id="kpi-val-3">25 组</div>
+                    <div class="sample-card-sub" id="kpi-sub-3">超限时排队等待</div>
+                  </div>
+                </div>
+
+                <div class="sample-section" data-annotatable="sec-filter" data-place="筛选器与时间区间区">
+                  <h3>
+                    <span>1. 时间区间与币种筛选条</span>
+                    <button class="quote-quick-btn" data-quote="时间区间默认展示最近 30 天，但跨年结账时需要一键切换到自然季">引用此段问总管</button>
+                  </h3>
+                  <p id="sec-filter-body">
+                    时间区间默认展示最近 30 天，支持按结算主体、币种（USD / CNY / EUR）与发票状态多维过滤。跨年结账场景下目前需要手动点选起止日期，尚未提供「自然季 / 上一财年」快捷胶囊。
+                  </p>
+                </div>
+
+                <div class="sample-section" data-annotatable="sec-export" data-place="导出格式与失败重试区">
+                  <h3>
+                    <span>2. 异步导出队列与失败重试策略</span>
+                    <button class="quote-quick-btn" data-quote="大文件 CSV/PDF 生成走后台 Worker，失败后应展示具体缺字段行号而非通用报错">引用此段问总管</button>
+                  </h3>
+                  <p id="sec-export-body">
+                    超过 5,000 行明细的账单自动切换异步生成，并在右上角通知栏提示下载链接。当前设计里失败重试按钮直接全量重跑，缺少断点续传和具体异常行号预览。
+                  </p>
+                </div>
+
+                <div class="sample-section" data-annotatable="sec-audit" data-place="操作审计与权限区">
+                  <h3>
+                    <span>3. 财务审计日志与下载水印</span>
+                    <button class="quote-quick-btn" data-quote="每次导出记录操作人、过滤条件与哈希摘要，PDF 自动加盖只读水印">引用此段问总管</button>
+                  </h3>
+                  <p>
+                    每次导出均写入不可篡改审计表，记录操作人、筛选快照与 SHA-256 摘要；对外分享的 PDF 版本默认附加操作者邮箱与时间戳斜向水印。
+                  </p>
+                </div>
+              </article>
+
+              <!-- Surface 2: Fullscreen MediaViewer -->
+              <div class="media-surface" id="surface-media">
+                <div class="media-meta-bar">
+                  <span>ios-checkout-dark.png</span>
+                  <span style="opacity:0.65;">2 / 5</span>
+                </div>
+                <div class="media-frame" data-annotatable="media-hero" data-place="截图 · 底部支付按钮区">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span style="font-size:12px;opacity:0.7;">Mac mini 真机截图 · iOS Dark Mode</span>
+                    <span style="font-size:11px;padding:3px 8px;border-radius:999px;background:rgba(255,255,255,0.12);">390 × 844 @3x</span>
+                  </div>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0;">
+                    <div style="background:rgba(255,255,255,0.07);border-radius:12px;padding:14px;">
+                      <div style="font-size:11px;opacity:0.65;">待支付金额</div>
+                      <div style="font-size:24px;font-weight:600;margin-top:4px;">¥ 1,280.00</div>
+                    </div>
+                    <div style="background:rgba(255,255,255,0.07);border-radius:12px;padding:14px;">
+                      <div style="font-size:11px;opacity:0.65;">对比度问题示意</div>
+                      <div style="font-size:13px;color:#fbbf24;margin-top:6px;">副标题灰度偏暗，开启「批注」可点这里直接标给总管</div>
+                    </div>
+                  </div>
+                  <div style="height:40px;border-radius:999px;background:#f5f5f7;color:#111113;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:13.5px;">
+                    确认付款并开票
+                  </div>
+                </div>
+                <div style="color:rgba(255,255,255,0.62);font-size:12px;">
+                  同一套 Stage Coordinator Portal 直接覆盖 MediaViewer 全屏看图，无需另写第二套输入框
+                </div>
+              </div>
+
+              <!-- Surface 3: Live TaskApp -->
+              <div class="taskapp-surface" id="surface-app">
+                <div class="localhost-bar">
+                  <span class="status-dot idle"></span>
+                  <span class="localhost-url">http://localhost:10051/billing/export</span>
+                  <span style="font-size:11px;padding:2px 8px;border-radius:999px;background:var(--status-running-soft);color:var(--status-running);">Worker #412 运行中</span>
+                </div>
+                <div style="max-width:820px;margin:0 auto;display:grid;gap:12px;">
+                  <div class="sample-section" data-annotatable="app-toolbar" data-place="实时应用 · 顶部导出工具栏">
+                    <h3><span>实时运行的任务应用（TaskApp）</span></h3>
+                    <p>
+                      当你在全屏查看某个子任务（Worker #412）拉起的本地 Web 应用时，打开底部或右侧的总管入口，输入框会自动出现 <strong>「发给 总管（默认） / 发给 当前任务 #412」</strong> 切换胶囊——让你既能直接叫总管统筹改方案，也能按需直达当前 Worker，绝不误发。
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- =========================================================
+                 PORTAL MODE A & C (Bottom-Centered Floating Glass Dock)
+                 ========================================================= -->
+            <div class="portal-bottom-layer" id="portal-bottom">
+              <!-- Rising Peek Conversation Sheet -->
+              <div class="peek-sheet liquid-glass" id="peek-sheet">
+                <div class="peek-head">
+                  <div class="peek-title">
+                    <span class="status-dot idle" id="peek-dot"></span>
+                    <span id="peek-heading">总管 (Coordinator)</span>
+                    <span style="font-size:11px;color:var(--muted-fg);font-weight:400;" id="peek-sub">最近会话 · 实时同步</span>
+                  </div>
+                  <div style="flex:1;"></div>
+                  <button class="btn-ghost-xs" id="btn-pin-side" style="display:none;" title="固定到右侧浮窗以便多轮长对话">钉到右侧</button>
+                  <button class="btn-ghost-xs" id="btn-peek-split" title="退出全屏回到分栏">回到分栏</button>
+                  <button class="btn-ghost-xs" id="btn-peek-close" title="收起窥视 (Esc)">收起</button>
+                </div>
+                <div class="peek-body" id="peek-msgs"></div>
+              </div>
+
+              <!-- Compact Live Coordinator Status / Reply Strip (when Peek is closed) -->
+              <div class="live-reply-pill liquid-glass" id="live-reply-pill" title="点击展开总管完整回复 (⇧⌘L)">
+                <span class="status-dot idle" id="live-reply-dot"></span>
+                <div class="live-reply-preview" id="live-reply-text"></div>
+                <button class="btn-ghost-xs" id="btn-open-peek-from-pill">查看回复</button>
+              </div>
+
+              <!-- State 0: Idle Ambient Liquid Glass Pill (h=38px, zero obstruction) -->
+              <div class="portal-idle-pill liquid-glass" id="portal-idle-pill" role="button" tabindex="0">
+                <span class="status-dot idle" id="idle-dot"></span>
+                <span class="portal-idle-status" id="idle-status-label" style="display:none;"></span>
+                <span class="portal-idle-text" id="idle-placeholder">给总管发消息…</span>
+                <span class="portal-count-pill" id="idle-note-badge" style="display:none;">0 条批注</span>
+                <button class="portal-annotate-inline" id="idle-annotate-done" style="display:none;">完成批注</button>
+                <kbd>⌘L</kbd>
+              </div>
+
+              <!-- State 1: Expanded Approved SharedComposerShell (overPage) -->
+              <div class="shared-composer liquid-glass" id="bottom-composer">
+                <!-- Context Chip + Dismiss -->
+                <div class="composer-header-strip" id="bottom-ctx-strip"></div>
+                <!-- Live-Synced Artifact Note Tiles -->
+                <div class="note-tile-strip" id="bottom-notes-strip" style="display:none;"></div>
+                <!-- Editor -->
+                <div class="composer-input-row">
+                  <textarea class="composer-textarea" id="bottom-input" rows="1" placeholder="告诉总管你要怎么改，或按 ↵ 连同批注一起发给总管…"></textarea>
+                </div>
+                <!-- Controls Footer -->
+                <div class="composer-controls-row">
+                  <div class="composer-left-controls">
+                    <div class="target-toggle" id="bottom-target-toggle">
+                      <button class="target-opt active" data-target="coordinator">总管</button>
+                      <button class="target-opt" data-target="worker" id="bottom-worker-opt" style="display:none;">当前任务 #412</button>
+                    </div>
+                    <button class="composer-mini-btn" id="btn-bottom-peek" title="展开/收起总管对话流 (⇧⌘L)">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                      <span id="bottom-peek-btn-label">窥视会话</span>
+                    </button>
+                    <button class="composer-mini-btn" id="btn-bottom-collapse" title="收起为胶囊 (Esc)">收起</button>
+                  </div>
+                  <div class="composer-right-controls">
+                    <span style="font-size:11.5px;color:var(--muted-fg);padding:0 4px;">Neon</span>
+                    <button class="composer-mini-btn" id="btn-bottom-voice" title="语音输入 (⇧⌘D)">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
+                    </button>
+                    <button class="send-circle-btn" id="btn-bottom-send" title="发送给总管 (↵)">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- =========================================================
+                 PORTAL MODE B & PINNED MODE C (Slide-Over Coordinator Sheet)
+                 ========================================================= -->
+            <button class="portal-side-trigger liquid-glass" id="portal-side-trigger">
+              <span class="status-dot idle" id="side-trigger-dot"></span>
+              <span>总管会话</span>
+              <span class="portal-count-pill" id="side-note-badge" style="display:none;">0</span>
+              <kbd>⌘L</kbd>
+            </button>
+
+            <aside class="portal-side-drawer liquid-glass" id="portal-side-drawer">
+              <div class="peek-head">
+                <div class="peek-title">
+                  <span class="status-dot idle" id="drawer-dot"></span>
+                  <span>总管 (Coordinator)</span>
+                </div>
+                <div style="flex:1;"></div>
+                <button class="btn-ghost-xs" id="btn-unpin-bottom" style="display:none;">回到底部胶囊</button>
+                <button class="btn-ghost-xs" id="btn-drawer-split">回到分栏</button>
+                <button class="btn-ghost-xs" id="btn-drawer-close">收起</button>
+              </div>
+              <div class="peek-body" id="drawer-msgs"></div>
+              <div class="drawer-composer-foot">
+                <div class="shared-composer">
+                  <div class="composer-header-strip" id="drawer-ctx-strip"></div>
+                  <div class="note-tile-strip" id="drawer-notes-strip" style="display:none;"></div>
+                  <div class="composer-input-row">
+                    <textarea class="composer-textarea" id="drawer-input" rows="2" placeholder="在侧窗直接和总管多轮对话…"></textarea>
+                  </div>
+                  <div class="composer-controls-row">
+                    <div class="composer-left-controls">
+                      <div class="target-toggle" id="drawer-target-toggle">
+                        <button class="target-opt active" data-target="coordinator">总管</button>
+                        <button class="target-opt" data-target="worker" id="drawer-worker-opt" style="display:none;">当前任务 #412</button>
+                      </div>
+                    </div>
+                    <div class="composer-right-controls">
+                      <span style="font-size:11.5px;color:var(--muted-fg);padding:0 4px;">Neon</span>
+                      <button class="send-circle-btn" id="btn-drawer-send" title="发送 (↵)">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </div>
+
+      <!-- Inline Annotation Popover -->
+      <div class="inline-note-popover" id="inline-note-popover">
+        <span style="width:18px;height:18px;border-radius:50%;background:var(--pen);color:#fff;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;" id="inline-note-n">1</span>
+        <input type="text" id="inline-note-input" placeholder="写下批注，回车存入草稿并同步给总管…" />
+        <button class="btn-primary-xs" id="inline-note-save">存入</button>
+      </div>
+    </section>
+
+    <!-- ===============================================================
+         TAB 2: ARCHITECTURE BLUEPRINT & INDUSTRY PRIOR ART
+         =============================================================== -->
+    <section class="view-panel" id="view-arch">
+      <div class="arch-scroll">
+        <div class="arch-inner">
+          <div>
+            <h1 class="arch-h1">Stage Coordinator Portal — 统一系统架构（绝不给预览页打补丁）</h1>
+            <p class="arch-sub">
+              基于 origin/main 实测重构：解除「放大右侧面板 = 隐藏总管」的结构耦合，把「全屏阅读舞台」与「总管可达性」拆成两个正交层。
+            </p>
+          </div>
+
+          <!-- SVG Architecture Comparison -->
+          <div class="arch-card">
+            <h2>1. 现状结构缺陷 vs 新架构（Single Path）</h2>
+            <svg viewBox="0 0 900 246" width="100%" style="display:block;max-height:246px;">
+              <!-- Left: Old -->
+              <rect x="6" y="8" width="424" height="230" rx="14" fill="var(--bg)" stroke="var(--border)" stroke-width="1"/>
+              <text x="24" y="34" fill="var(--status-error)" font-size="12.5" font-weight="600">现状（origin/main）：耦合导致放大即失联</text>
+              <rect x="24" y="50" width="168" height="76" rx="10" fill="var(--secondary)" stroke="var(--border)" stroke-dasharray="4 3"/>
+              <text x="38" y="74" fill="var(--muted-fg)" font-size="12" font-weight="600">ConversationPane</text>
+              <text x="38" y="93" fill="var(--muted-fg)" font-size="11">visible={!rightExpanded()}</text>
+              <text x="38" y="110" fill="var(--status-error)" font-size="11">放大后整块隐藏！</text>
+
+              <rect x="210" y="50" width="202" height="122" rx="10" fill="var(--card)" stroke="var(--border)"/>
+              <text x="224" y="74" fill="var(--fg)" font-size="12" font-weight="600">RightPanel / MediaViewer</text>
+              <text x="224" y="94" fill="var(--muted-fg)" font-size="11">• HTML OutputPreviewTab</text>
+              <text x="224" y="112" fill="var(--muted-fg)" font-size="11">• AnnotatedPage 只能存草稿</text>
+              <text x="224" y="130" fill="var(--muted-fg)" font-size="11">• TaskApp / Browser / 实机</text>
+              <text x="224" y="148" fill="var(--muted-fg)" font-size="11">• MediaViewer 全屏看图</text>
+
+              <path d="M 210 112 L 194 112" stroke="var(--status-error)" stroke-width="1.5"/>
+              <text x="24" y="198" fill="var(--muted-fg)" font-size="11.5">痛点：批注草稿落在隐藏面板里；无法直发总管；</text>
+              <text x="24" y="216" fill="var(--muted-fg)" font-size="11.5">若在 OutputPreviewTab 硬塞输入框会破坏 composer-lock 且碎片化。</text>
+
+              <!-- Right: New -->
+              <rect x="454" y="8" width="440" height="230" rx="14" fill="var(--bg)" stroke="var(--primary)" stroke-width="1.2"/>
+              <text x="472" y="34" fill="var(--status-running)" font-size="12.5" font-weight="600">新架构：Workspace Stage + CoordinatorPortal 正交分层</text>
+
+              <!-- Stage Layer -->
+              <rect x="472" y="48" width="404" height="62" rx="10" fill="var(--card)" stroke="var(--border)"/>
+              <text x="486" y="70" fill="var(--fg)" font-size="12" font-weight="600">Layer 1 · Workspace Stage（全屏阅读舞台）</text>
+              <text x="486" y="90" fill="var(--muted-fg)" font-size="11">HTML / Widget / TaskApp / MediaViewer / 实机 → 统一派生只读 StageContext</text>
+
+              <!-- Portal Layer -->
+              <rect x="472" y="122" width="404" height="58" rx="10" fill="var(--fill-idle-hover)" stroke="var(--primary)" stroke-width="1"/>
+              <text x="486" y="144" fill="var(--fg)" font-size="12" font-weight="600">Layer 2 · CoordinatorPortal（窗口级唯一挂载，stageMode !== split）</text>
+              <text x="486" y="164" fill="var(--muted-fg)" font-size="11">复用 SharedComposerShell + 同一 chief 草稿 + artifactNotes + Peek 实时流</text>
+
+              <!-- Store Layer -->
+              <rect x="472" y="192" width="404" height="34" rx="8" fill="var(--secondary)"/>
+              <text x="486" y="213" fill="var(--fg)" font-size="11.5" font-weight="500">单路径发送管线：deliverMessageToTarget(coordinator | worker, notes, stageCtx)</text>
+            </svg>
+          </div>
+
+          <!-- Industry Prior Art Table -->
+          <div class="arch-card">
+            <h2>2. 业界同类方案对比（Prior Art）</h2>
+            <table class="arch-table">
+              <thead>
+                <tr>
+                  <th style="width:18%;">产品 / 范式</th>
+                  <th style="width:26%;">放大阅读时的会话形态</th>
+                  <th style="width:28%;">可借鉴亮点</th>
+                  <th style="width:28%;">对 Cairn 的不适配 / 规避点</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Claude Artifacts</strong></td>
+                  <td>默认左右分栏；点全屏后对话完全消失</td>
+                  <td>分栏与全屏状态清晰、视野纯净</td>
+                  <td>正是 Cairn 现状痛点：全屏下批注与追问必须退回分栏</td>
+                </tr>
+                <tr>
+                  <td><strong>ChatGPT / Gemini Canvas</strong></td>
+                  <td>常驻窄左聊 + 宽右画布 + 正文划词浮窗</td>
+                  <td>所见即所问、实时流式回写</td>
+                  <td>常驻左栏吃掉 30% 宽度，看 1000px HTML 原型/验收报告过挤</td>
+                </tr>
+                <tr>
+                  <td><strong>Figma / Vercel Toolbar</strong></td>
+                  <td>画布 100% 全宽 + 底部居中极简悬浮胶囊 + Pin 批注</td>
+                  <td>零横向挤压、批注与操作同屏</td>
+                  <td>缺「持续总管流 + 任务派发 + Needs You 决策」承载</td>
+                </tr>
+                <tr>
+                  <td><strong>Cursor / v0 Design Mode</strong></td>
+                  <td><code>⌘I / ⌘K</code> 悬浮 Composer + 点选元素自动挂 Context Chip</td>
+                  <td>零翻译成本、发完原地热刷新预览</td>
+                  <td>需要克制视觉重量，避免多套输入框破坏设计一致性</td>
+                </tr>
+                <tr class="highlight">
+                  <td><strong>Cairn · 方案 A（推荐）</strong></td>
+                  <td>底部 Liquid Glass 灵动舱（38px）→ SharedComposerShell → 上拉 Peek 窥视卡</td>
+                  <td>0 横向宽度损失、100% 复用批准输入框与批注草稿、支持 v2→v3 原地切换</td>
+                  <td>若需超长多轮连续对话，可一键切回分栏（或选方案 C 钉到右侧）</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Invariants, TLA+ & Gates -->
+          <div class="arch-card">
+            <h2>3. 状态机（Layer 1 TLA+）、快捷键与现有闸门保护</h2>
+            <div class="fsm-grid">
+              <div class="fsm-box">
+                <h3>草稿与批注单一真源（零分裂）</h3>
+                <ul>
+                  <li>复用 <code>ComposerDraftManager("chief")</code>：在放大态打一半字，按 <code>⇧⌘.</code> 还原分栏，草稿原封不动出现在主输入框。</li>
+                  <li><code>AnnotatedPage</code> 底部提示条与 <code>CoordinatorPortal</code> 合并为同一底部胶囊，彻底消除双浮条重叠。</li>
+                  <li>批注落草稿即同步渲染为 <code>NoteTile</code>，发送后 <code>notesLeft(ids)</code> 即刻把页面上的粉色 Pin 变为已发送灰态。</li>
+                </ul>
+              </div>
+              <div class="fsm-box">
+                <h3>显式路由与安全防误发</h3>
+                <ul>
+                  <li>抽取 <code>deliverMessageToTarget()</code>，消除 <code>submitMessage()</code> 对 <code>activeView()</code> 的隐式绑定。</li>
+                  <li>Portal 默认路由至 <strong>总管（Coordinator）</strong>；仅当当前舞台属于特定运行中 Worker（如 <code>TaskApp</code>）时，显示「总管 / 当前任务」切换胶囊。</li>
+                  <li>附带只读 <code>StageContext</code>（文件名、版本、选区/锚点），支持一键 <code>×</code> 剥离。</li>
+                </ul>
+              </div>
+              <div class="fsm-box">
+                <h3>焦点与 Esc LIFO 栈（TLA+ 建模）</h3>
+                <ul>
+                  <li>1. <code>InlineComposer</code> 正在编辑单条批注 → <code>Esc</code> 关批注泡</li>
+                  <li>2. <code>annotating !== null</code> 批注模式开启 → <code>Esc</code> 退出批注</li>
+                  <li>3. <code>portalMode === "peek" | "drawer"</code> → <code>Esc</code> 退回胶囊（保留草稿）</li>
+                  <li>4. <code>portalMode === "compose"</code> → <code>Esc</code> 失焦收起（保留草稿）</li>
+                  <li>5. <code>⌘L</code>（原生 <code>overFocused: true</code>）在 WebView 内也能稳定唤起总管。</li>
+                </ul>
+              </div>
+              <div class="fsm-box">
+                <h3>仓库闸门与验证清单</h3>
+                <ul>
+                  <li><code>scripts/gates/nsh-composer-lock.test.mjs</code>：仅在 <code>App.tsx</code> 挂载一处 <code>CoordinatorPortal</code> 复用 <code>SharedComposerShell</code>（需老板 <code>approved</code> 标签显式登记）。</li>
+                  <li><code>scripts/gates/nsh-surface-gate.test.mjs</code>：全程使用 <code>glassEffect: "regular"</code> 与 <code>glassOverPage()</code>，严禁 <code>interactive</code>。</li>
+                  <li>TLA+ 模型：新增 <code>docs/tla/runtime/StageCoordinatorPortal.tla</code> 锁死焦点栈、草稿连续性与批注发送竞态。</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(() => {
+  /* =====================================================================
+     Interactive Prototype State (Single Source of Truth Mirroring nsh Store)
+     ===================================================================== */
+  const state = {
+    view: "demo",              // "demo" | "arch"
+    variant: "A",              // "A" | "B" | "C"
+    theme: "light",            // "light" | "dark"
+    surface: "html",           // "html" | "media" | "app"
+    expanded: true,            // rightExpanded()
+    annotating: false,         // annotating() !== null
+    portalOpen: false,         // compose open (Mode A/C) or drawer open (Mode B/Pinned C)
+    peekOpen: false,           // Peek sheet open (Mode A/C)
+    pinnedSide: false,         // Mode C pinned to right drawer
+    target: "coordinator",     // "coordinator" | "worker"
+    draft: "",                 // shared chief draft (survives expand <-> split!)
+    ctxDismissed: false,
+    quotedText: "",
+    htmlVersion: 2,
+    v3Ready: false,
+    coordinatorBusy: false,
+    needsYouPending: false,
+    lastStatusText: "",
+    notes: [
+      { id: "n1", n: 1, key: "sec-filter", place: "筛选器与时间区间区", body: "补上「自然季 / 上一财年」快捷胶囊", status: "draft" }
+    ],
+    pendingPick: null,
+    messages: [
+      {
+        id: "m1",
+        role: "assistant",
+        text: "已生成月度账单导出工作台 v2 原型（billing-export-design.html）。你可以放大细看，直接给页面打批注或按 ⌘L 告诉我修改方向。",
+        time: "11:48"
+      }
+    ]
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const el = {
+    win: $("nsh-window"),
+    body: $("nsh-body"),
+    viewport: $("stage-viewport"),
+    stageBadge: $("stage-mode-text"),
+    expandLabel: $("expand-btn-label"),
+    btnAnnotate: $("btn-annotate"),
+    btnToggleExpand: $("btn-toggle-expand"),
+    toast: $("nsh-toast"),
+    hotBanner: $("hot-reload-banner"),
+    htmlVerBadge: $("html-ver-badge"),
+    // surfaces
+    surfHtml: $("surface-html"),
+    surfMedia: $("surface-media"),
+    surfApp: $("surface-app"),
+    // split
+    splitMsgs: $("split-msgs"),
+    splitDraftMirror: $("split-draft-mirror"),
+    // bottom portal (A & C)
+    portalBottom: $("portal-bottom"),
+    idlePill: $("portal-idle-pill"),
+    idleDot: $("idle-dot"),
+    idleStatusLabel: $("idle-status-label"),
+    idlePlaceholder: $("idle-placeholder"),
+    idleNoteBadge: $("idle-note-badge"),
+    idleAnnotateDone: $("idle-annotate-done"),
+    liveReplyPill: $("live-reply-pill"),
+    liveReplyDot: $("live-reply-dot"),
+    liveReplyText: $("live-reply-text"),
+    peekSheet: $("peek-sheet"),
+    peekDot: $("peek-dot"),
+    peekMsgs: $("peek-msgs"),
+    btnPinSide: $("btn-pin-side"),
+    bottomComposer: $("bottom-composer"),
+    bottomCtxStrip: $("bottom-ctx-strip"),
+    bottomNotesStrip: $("bottom-notes-strip"),
+    bottomInput: $("bottom-input"),
+    bottomWorkerOpt: $("bottom-worker-opt"),
+    bottomPeekBtnLabel: $("bottom-peek-btn-label"),
+    btnBottomSend: $("btn-bottom-send"),
+    // side drawer (B & pinned C)
+    sideTrigger: $("portal-side-trigger"),
+    sideTriggerDot: $("side-trigger-dot"),
+    sideNoteBadge: $("side-note-badge"),
+    sideDrawer: $("portal-side-drawer"),
+    drawerDot: $("drawer-dot"),
+    drawerMsgs: $("drawer-msgs"),
+    drawerCtxStrip: $("drawer-ctx-strip"),
+    drawerNotesStrip: $("drawer-notes-strip"),
+    drawerInput: $("drawer-input"),
+    drawerWorkerOpt: $("drawer-worker-opt"),
+    btnDrawerSend: $("btn-drawer-send"),
+    btnUnpinBottom: $("btn-unpin-bottom"),
+    // inline note popover
+    inlinePop: $("inline-note-popover"),
+    inlineN: $("inline-note-n"),
+    inlineInput: $("inline-note-input"),
+  };
+
+  let toastTimer = null;
+  function showToast(msg) {
+    el.toast.textContent = msg;
+    el.toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.toast.classList.remove("show"), 2200);
+  }
+
+  function draftNotes() {
+    return state.notes.filter((n) => n.status === "draft");
+  }
+
+  function stageContextLabel() {
+    if (state.surface === "html") {
+      const base = `billing-export-design.html · v${state.htmlVersion}`;
+      return state.quotedText ? `${base} · 选区「${state.quotedText.slice(0, 16)}…」` : base;
+    }
+    if (state.surface === "media") return "ios-checkout-dark.png · 2 / 5";
+    return "账单导出页 · localhost:10051 (Worker #412)";
+  }
+
+  function usingSideDrawer() {
+    return state.variant === "B" || (state.variant === "C" && state.pinnedSide);
+  }
+
+  function dotClass() {
+    if (state.needsYouPending) return "status-dot waiting";
+    if (state.coordinatorBusy) return "status-dot running";
+    return "status-dot idle";
+  }
+
+  function renderMessagesInto(container) {
+    container.innerHTML = "";
+    for (const m of state.messages) {
+      const row = document.createElement("div");
+      row.className = `msg-row ${m.role}`;
+      if (m.role === "user") {
+        const bubble = document.createElement("div");
+        bubble.className = "msg-bubble-user";
+        let html = "";
+        if (m.ctx) html += `<div class="msg-ctx-tag">↗ ${escapeHtml(m.ctx)}</div><br/>`;
+        if (m.noteSummary) html += `<div class="msg-ctx-tag" style="color:var(--pen);">● ${escapeHtml(m.noteSummary)}</div><br/>`;
+        html += escapeHtml(m.text);
+        bubble.innerHTML = html;
+        row.appendChild(bubble);
+      } else {
+        const lbl = document.createElement("div");
+        lbl.className = "msg-role-label";
+        lbl.innerHTML = `<span class="status-dot ${m.streaming ? "running" : "idle"}"></span><span>${m.from || "总管"}</span><span style="font-weight:400;opacity:0.7;">${m.time || "刚刚"}</span>`;
+        const body = document.createElement("div");
+        body.className = "msg-bubble-assistant";
+        body.textContent = m.text;
+        row.appendChild(lbl);
+        row.appendChild(body);
+
+        if (m.needsYou && state.needsYouPending) {
+          const card = document.createElement("div");
+          card.className = "needs-you-card";
+          card.innerHTML = `
+            <div class="needs-you-title">● Needs You · 确认改版方向</div>
+            <div style="font-size:12.5px;color:var(--fg);">是否同步把「失败重试」改为按行展示错误预览并生成 v3 原型？</div>
+            <div class="needs-you-actions">
+              <button class="btn-primary-xs" data-ny="yes">确认，生成 v3</button>
+              <button class="btn-ghost-xs" data-ny="only-filter">只改筛选条</button>
+            </div>
+          `;
+          card.querySelectorAll("button").forEach((b) => {
+            b.addEventListener("click", () => handleNeedsYou(b.dataset.ny));
+          });
+          row.appendChild(card);
+        }
+      }
+      container.appendChild(row);
+    }
+    container.scrollTop = container.scrollHeight;
+  }
+
+  function renderContextAndNotes(ctxStrip, notesStrip) {
+    // Context chip
+    if (!state.ctxDismissed) {
+      ctxStrip.style.display = "flex";
+      ctxStrip.innerHTML = `
+        <span class="ctx-chip">
+          <span style="opacity:0.75;">上下文</span>
+          <strong>${escapeHtml(stageContextLabel())}</strong>
+          <button class="ctx-chip-x" title="剥离当前页面上下文">×</button>
+        </span>
+      `;
+      ctxStrip.querySelector(".ctx-chip-x").addEventListener("click", () => {
+        state.ctxDismissed = true;
+        state.quotedText = "";
+        render();
+      });
+    } else {
+      ctxStrip.style.display = "flex";
+      ctxStrip.innerHTML = `
+        <button class="btn-ghost-xs" style="font-size:11px;padding:2px 8px;">+ 附带当前页面上下文</button>
+      `;
+      ctxStrip.querySelector("button").addEventListener("click", () => {
+        state.ctxDismissed = false;
+        render();
+      });
+    }
+
+    // Pending draft notes
+    const drafts = draftNotes();
+    if (drafts.length > 0) {
+      notesStrip.style.display = "flex";
+      notesStrip.innerHTML = "";
+      for (const n of drafts) {
+        const tile = document.createElement("div");
+        tile.className = "note-tile";
+        tile.innerHTML = `
+          <div class="note-crop"><span>图</span><span class="note-crop-n">${n.n}</span></div>
+          <div class="note-tile-text">
+            <div class="note-tile-body">${escapeHtml(n.body)}</div>
+            <div class="note-tile-place">${escapeHtml(n.place)}</div>
+          </div>
+          <button class="ctx-chip-x" title="删除此批注">×</button>
+        `;
+        tile.querySelector(".ctx-chip-x").addEventListener("click", () => {
+          state.notes = state.notes.filter((x) => x.id !== n.id);
+          render();
+        });
+        notesStrip.appendChild(tile);
+      }
+    } else {
+      notesStrip.style.display = "none";
+      notesStrip.innerHTML = "";
+    }
+  }
+
+  function renderPins() {
+    document.querySelectorAll(".pin-badge").forEach((p) => p.remove());
+    for (const n of state.notes) {
+      const host = document.querySelector(`[data-annotatable="${n.key}"]`);
+      if (!host) continue;
+      const pin = document.createElement("span");
+      pin.className = `pin-badge ${n.status === "sent" ? "sent" : ""}`;
+      pin.textContent = n.status === "sent" ? `${n.n} ✓` : String(n.n);
+      pin.title = `${n.place}：${n.body}${n.status === "sent" ? "（已发给总管）" : "（草稿）"}`;
+      host.appendChild(pin);
+    }
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function render() {
+    document.documentElement.setAttribute("data-theme", state.theme);
+    $("theme-label").textContent = state.theme === "light" ? "暗色" : "浅色";
+
+    // Top view panels
+    $("view-demo").classList.toggle("active", state.view === "demo");
+    $("view-arch").classList.toggle("active", state.view === "arch");
+    $("variant-switcher").style.display = state.view === "demo" ? "inline-flex" : "none";
+    $("variant-sep").style.display = state.view === "demo" ? "block" : "none";
+
+    // Window split vs expanded
+    el.win.classList.toggle("split-mode", !state.expanded);
+    el.stageBadge.textContent = !state.expanded
+      ? "普通分栏态（ConversationPane 可见）"
+      : state.surface === "media"
+        ? "全屏看图态 (MediaViewer)"
+        : "放大阅读态 (rightExpanded)";
+    el.expandLabel.textContent = state.expanded ? "还原分栏" : "放大阅读";
+
+    // Surfaces
+    el.surfHtml.style.display = state.surface === "html" ? "block" : "none";
+    el.surfMedia.classList.toggle("active", state.surface === "media");
+    el.surfApp.classList.toggle("active", state.surface === "app");
+
+    // Tabs highlight
+    $("tab-html-pill").classList.toggle("active", state.surface === "html" || state.surface === "media");
+    $("tab-app-pill").classList.toggle("active", state.surface === "app");
+    el.htmlVerBadge.textContent = `v${state.htmlVersion}`;
+    el.htmlVerBadge.classList.toggle("fresh", state.htmlVersion >= 3);
+    el.hotBanner.classList.toggle("show", state.v3Ready && state.surface === "html" && state.htmlVersion < 3);
+
+    // Annotate mode
+    el.viewport.classList.toggle("annotating-active", state.annotating);
+    el.btnAnnotate.classList.toggle("annotate-on", state.annotating);
+
+    // Sync target toggle (show Worker option only on TaskApp surface)
+    const showWorker = state.surface === "app";
+    if (!showWorker) state.target = "coordinator";
+    el.bottomWorkerOpt.style.display = showWorker ? "inline-flex" : "none";
+    el.drawerWorkerOpt.style.display = showWorker ? "inline-flex" : "none";
+    document.querySelectorAll(".target-opt").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.target === state.target);
+    });
+
+    // Dots
+    const dCls = dotClass();
+    el.idleDot.className = dCls;
+    el.liveReplyDot.className = dCls;
+    el.peekDot.className = dCls;
+    el.sideTriggerDot.className = dCls;
+    el.drawerDot.className = dCls;
+
+    // Draft sync across inputs & split view
+    if (el.bottomInput.value !== state.draft) el.bottomInput.value = state.draft;
+    if (el.drawerInput.value !== state.draft) el.drawerInput.value = state.draft;
+    const drafts = draftNotes();
+    el.splitDraftMirror.textContent =
+      (state.draft.trim() ? `「${state.draft.trim()}」` : "（无文字）") +
+      (drafts.length ? ` + ${drafts.length} 条批注` : "");
+
+    const canSend = state.draft.trim().length > 0 || drafts.length > 0;
+    el.btnBottomSend.classList.toggle("ready", canSend && !state.coordinatorBusy);
+    el.btnDrawerSend.classList.toggle("ready", canSend && !state.coordinatorBusy);
+
+    // Mode routing: Bottom Dock (A / unpinned C) vs Side Drawer (B / pinned C)
+    const isSide = usingSideDrawer();
+    el.portalBottom.style.display = isSide ? "none" : "flex";
+    el.sideTrigger.classList.toggle("show", isSide && !state.portalOpen);
+    el.sideDrawer.classList.toggle("open", isSide && state.portalOpen);
+    el.btnPinSide.style.display = state.variant === "C" ? "inline-flex" : "none";
+    el.btnUnpinBottom.style.display = state.variant === "C" && state.pinnedSide ? "inline-flex" : "none";
+
+    // Idle pill & Composer & Peek (Mode A / unpinned C)
+    el.idlePill.style.display = !state.portalOpen ? "inline-flex" : "none";
+    el.bottomComposer.classList.toggle("open", state.portalOpen);
+    el.peekSheet.classList.toggle("open", state.portalOpen && state.peekOpen);
+    el.bottomPeekBtnLabel.textContent = state.peekOpen ? "收起会话" : "窥视会话";
+
+    // Idle pill status / annotate unification (zero overlapping pills!)
+    if (state.annotating) {
+      el.idleStatusLabel.style.display = "inline";
+      el.idleStatusLabel.textContent = "批注模式：点击页面元素打点";
+      el.idlePlaceholder.style.display = "none";
+      el.idleAnnotateDone.style.display = "inline-flex";
+    } else if (state.lastStatusText) {
+      el.idleStatusLabel.style.display = "inline";
+      el.idleStatusLabel.textContent = state.lastStatusText;
+      el.idlePlaceholder.style.display = "none";
+      el.idleAnnotateDone.style.display = "none";
+    } else {
+      el.idleStatusLabel.style.display = "none";
+      el.idlePlaceholder.style.display = "inline";
+      el.idleAnnotateDone.style.display = "none";
+    }
+
+    el.idleNoteBadge.style.display = drafts.length > 0 ? "inline-flex" : "none";
+    el.idleNoteBadge.textContent = `${drafts.length} 条批注`;
+    el.sideNoteBadge.style.display = drafts.length > 0 ? "inline-flex" : "none";
+    el.sideNoteBadge.textContent = `${drafts.length}`;
+
+    // Compact live reply strip above bottom composer when Peek is closed
+    const showLiveStrip = !isSide && state.portalOpen && !state.peekOpen && Boolean(state.lastStatusText);
+    el.liveReplyPill.classList.toggle("show", showLiveStrip);
+    if (showLiveStrip) {
+      el.liveReplyText.innerHTML = `<span>${state.needsYouPending ? "需你拍板" : state.coordinatorBusy ? "总管处理中" : "总管最新回复"}</span>${escapeHtml(state.lastStatusText)}`;
+    }
+
+    renderContextAndNotes(el.bottomCtxStrip, el.bottomNotesStrip);
+    renderContextAndNotes(el.drawerCtxStrip, el.drawerNotesStrip);
+    renderMessagesInto(el.peekMsgs);
+    renderMessagesInto(el.drawerMsgs);
+    renderMessagesInto(el.splitMsgs);
+    renderPins();
+  }
+
+  /* =====================================================================
+     Sending Message to Coordinator (Simulated Streaming + Needs You + v3)
+     ===================================================================== */
+  function sendMessage() {
+    const drafts = draftNotes();
+    const text = state.draft.trim();
+    if (!text && drafts.length === 0) return;
+    if (state.coordinatorBusy) return;
+
+    const noteCount = drafts.length;
+    const noteSummary = noteCount > 0 ? `附带 ${noteCount} 条批注：${drafts.map((d) => `#${d.n} ${d.body}`).join("；")}` : "";
+    const ctx = state.ctxDismissed ? "" : stageContextLabel();
+    const targetName = state.target === "worker" ? "当前任务 #412 (Worker)" : "总管 (Coordinator)";
+
+    // Mark draft notes as sent (authentic notesLeft behavior)
+    state.notes.forEach((n) => { if (n.status === "draft") n.status = "sent"; });
+    state.annotating = false;
+
+    state.messages.push({
+      id: "u-" + Date.now(),
+      role: "user",
+      text: text || "请按以上批注修改当前页面",
+      ctx,
+      noteSummary
+    });
+    state.draft = "";
+    state.quotedText = "";
+    state.coordinatorBusy = true;
+    state.lastStatusText = `${targetName} 正在阅读上下文与批注…`;
+    render();
+    showToast(`已直发给 ${targetName}（未退出放大视图）`);
+
+    setTimeout(() => {
+      state.coordinatorBusy = false;
+      state.needsYouPending = true;
+      const reply = state.target === "worker"
+        ? "Worker #412 已收到修改要求：将在本地热重载筛选条与快捷胶囊，预计 10 秒内刷新。"
+        : "已收到你的反馈与页面定位！我会先把「自然季 / 上一财年」快捷胶囊补进筛选条；另外导出队列是否一并加上「按行错误预览」再出 v3？";
+      state.messages.push({
+        id: "a-" + Date.now(),
+        role: "assistant",
+        from: targetName,
+        text: reply,
+        needsYou: state.target === "coordinator",
+        time: "刚刚"
+      });
+      state.lastStatusText = state.target === "coordinator"
+        ? "总管有一个决策需要你确认（点击查看）"
+        : "Worker #412 已确认并开始热更新";
+      if (!usingSideDrawer()) state.peekOpen = true;
+      render();
+    }, 900);
+  }
+
+  function handleNeedsYou(choice) {
+    state.needsYouPending = false;
+    state.messages.push({
+      id: "u-ny-" + Date.now(),
+      role: "user",
+      text: choice === "yes" ? "确认，一并加上按行错误预览并生成 v3" : "先只改筛选条出 v3"
+    });
+    state.coordinatorBusy = true;
+    state.lastStatusText = "总管正在生成 billing-export-design.html · v3…";
+    render();
+
+    setTimeout(() => {
+      state.coordinatorBusy = false;
+      state.v3Ready = true;
+      state.messages.push({
+        id: "a-v3-" + Date.now(),
+        role: "assistant",
+        from: "总管",
+        text: "v3 已交付！点击页面顶部的「原地切换到 v3」即可直接核验，不用退出全屏。",
+        time: "刚刚"
+      });
+      state.lastStatusText = "v3 已就绪，可原地切换预览";
+      render();
+    }, 850);
+  }
+
+  function applyV3() {
+    state.htmlVersion = 3;
+    state.v3Ready = false;
+    $("html-kicker").textContent = "CAIRN 产物预览 · billing-export-design.html · v3（已热更新）";
+    $("html-title").textContent = "月度账单导出与对账工作台（改版草案 v3 · 已应用批注）";
+    $("kpi-val-1").textContent = "1.2s";
+    $("sec-filter-body").innerHTML = "<strong>[v3 新增]</strong> 顶部筛选条新增「本月 / 自然季 / 上一财年」一键胶囊，跨年结账零手动选日期；保留多币种与发票状态过滤。";
+    $("sec-export-body").innerHTML = "<strong>[v3 新增]</strong> 异步导出失败时直接展开异常行号与缺失字段提示，支持单批失败行局部重试，不再全量重跑。";
+    showToast("已原地热更新为 v3（全程未离开放大视图）");
+    render();
+  }
+
+  /* =====================================================================
+     Event Wiring
+     ===================================================================== */
+  // Top view switcher
+  document.querySelectorAll("[data-view]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.view = btn.dataset.view;
+      document.querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("active", b === btn));
+      render();
+    });
+  });
+
+  // Variant switcher (A / B / C)
+  document.querySelectorAll("[data-variant]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.variant = btn.dataset.variant;
+      state.pinnedSide = false;
+      document.querySelectorAll("[data-variant]").forEach((b) => b.classList.toggle("active", b === btn));
+      showToast(
+        state.variant === "A" ? "切换至 方案 A：底部灵动舱 + 上拉窥视卡（推荐）"
+        : state.variant === "B" ? "切换至 方案 B：右侧滑出半透明总管抽屉"
+        : "切换至 方案 C：底部灵动舱 + 可一键钉到右侧浮窗"
+      );
+      render();
+    });
+  });
+
+  // Theme toggle
+  $("theme-toggle").addEventListener("click", () => {
+    state.theme = state.theme === "light" ? "dark" : "light";
+    render();
+  });
+
+  // Surface switcher
+  function setSurface(s) {
+    state.surface = s;
+    state.ctxDismissed = false;
+    state.quotedText = "";
+    document.querySelectorAll("[data-surface]").forEach((b) => b.classList.toggle("active", b.dataset.surface === s));
+    render();
+  }
+  document.querySelectorAll("[data-surface]").forEach((b) => b.addEventListener("click", () => setSurface(b.dataset.surface)));
+  $("tab-html-pill").addEventListener("click", () => setSurface("html"));
+  $("tab-app-pill").addEventListener("click", () => setSurface("app"));
+
+  // Expand / Restore Split
+  el.btnToggleExpand.addEventListener("click", () => {
+    state.expanded = !state.expanded;
+    showToast(state.expanded ? "进入放大阅读态（StageCoordinatorPortal 接管总管入口）" : "还原分栏态（草稿与批注无缝延续）");
+    render();
+  });
+  $("btn-re-expand").addEventListener("click", () => { state.expanded = true; render(); });
+  $("btn-peek-split").addEventListener("click", () => { state.expanded = false; render(); });
+  $("btn-drawer-split").addEventListener("click", () => { state.expanded = false; render(); });
+
+  // Annotate button
+  el.btnAnnotate.addEventListener("click", () => {
+    state.annotating = !state.annotating;
+    el.inlinePop.classList.remove("show");
+    if (state.annotating) showToast("批注模式已开：点击任意卡片或区域打点");
+    render();
+  });
+  el.idleAnnotateDone.addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.annotating = false;
+    el.inlinePop.classList.remove("show");
+    render();
+  });
+
+  // Clicking annotatable elements
+  document.querySelectorAll("[data-annotatable]").forEach((node) => {
+    node.addEventListener("click", (e) => {
+      if (!state.annotating) return;
+      if (e.target.closest("button")) return;
+      e.stopPropagation();
+      const rect = node.getBoundingClientRect();
+      const nextN = state.notes.reduce((m, x) => Math.max(m, x.n), 0) + 1;
+      state.pendingPick = { key: node.dataset.annotatable, place: node.dataset.place, n: nextN };
+      el.inlineN.textContent = String(nextN);
+      el.inlineInput.value = "";
+      el.inlinePop.style.left = Math.max(16, Math.min(window.innerWidth - 356, rect.left + rect.width / 2 - 170)) + "px";
+      el.inlinePop.style.top = Math.min(window.innerHeight - 120, rect.bottom + 8) + "px";
+      el.inlinePop.classList.add("show");
+      el.inlineInput.focus();
+    });
+  });
+
+  function saveInlineNote() {
+    const body = el.inlineInput.value.trim();
+    if (!body || !state.pendingPick) return;
+    state.notes.push({
+      id: "n-" + Date.now(),
+      n: state.pendingPick.n,
+      key: state.pendingPick.key,
+      place: state.pendingPick.place,
+      body,
+      status: "draft"
+    });
+    state.pendingPick = null;
+    el.inlinePop.classList.remove("show");
+    showToast("批注已同步到总管输入框（可直接发走）");
+    render();
+  }
+  $("inline-note-save").addEventListener("click", saveInlineNote);
+  el.inlineInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); saveInlineNote(); }
+    if (e.key === "Escape") { e.preventDefault(); el.inlinePop.classList.remove("show"); }
+  });
+
+  // Quote quick buttons in HTML
+  document.querySelectorAll(".quote-quick-btn").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      state.quotedText = btn.dataset.quote;
+      state.ctxDismissed = false;
+      state.portalOpen = true;
+      render();
+      (usingSideDrawer() ? el.drawerInput : el.bottomInput).focus();
+      showToast("已附带选区上下文并聚焦总管输入框");
+    });
+  });
+
+  // Idle pill & Side trigger open
+  el.idlePill.addEventListener("click", () => {
+    state.portalOpen = true;
+    render();
+    el.bottomInput.focus();
+  });
+  el.sideTrigger.addEventListener("click", () => {
+    state.portalOpen = true;
+    render();
+    el.drawerInput.focus();
+  });
+  $("btn-bottom-collapse").addEventListener("click", () => {
+    state.peekOpen = false;
+    state.portalOpen = false;
+    render();
+  });
+  $("btn-drawer-close").addEventListener("click", () => {
+    state.portalOpen = false;
+    render();
+  });
+
+  // Peek open / close / pin
+  $("btn-bottom-peek").addEventListener("click", () => { state.peekOpen = !state.peekOpen; render(); });
+  $("btn-peek-close").addEventListener("click", () => { state.peekOpen = false; render(); });
+  el.liveReplyPill.addEventListener("click", () => { state.peekOpen = true; render(); });
+  el.btnPinSide.addEventListener("click", () => {
+    state.pinnedSide = true;
+    state.portalOpen = true;
+    showToast("已钉到右侧浮窗（不挤压 HTML 排版）");
+    render();
+  });
+  el.btnUnpinBottom.addEventListener("click", () => {
+    state.pinnedSide = false;
+    state.portalOpen = true;
+    state.peekOpen = true;
+    render();
+  });
+
+  // Target toggle
+  document.querySelectorAll(".target-opt").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.target = btn.dataset.target;
+      render();
+    });
+  });
+
+  // Voice button feedback
+  $("btn-bottom-voice").addEventListener("click", () => {
+    state.draft = (state.draft ? state.draft + " " : "") + "把筛选条加上自然季快捷选项";
+    render();
+    el.bottomInput.focus();
+    showToast("模拟语音听写（复用 SharedComposerShell 语音通道）");
+  });
+
+  // Inputs sync & Enter send
+  function wireInput(ta) {
+    ta.addEventListener("input", () => {
+      state.draft = ta.value;
+      render();
+    });
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+  }
+  wireInput(el.bottomInput);
+  wireInput(el.drawerInput);
+  el.btnBottomSend.addEventListener("click", sendMessage);
+  el.btnDrawerSend.addEventListener("click", sendMessage);
+
+  // Hot-reload v3 banner
+  $("btn-apply-v3").addEventListener("click", applyV3);
+  $("btn-dismiss-v3").addEventListener("click", () => { state.v3Ready = false; render(); });
+
+  // Global Keyboard Shortcuts (Authentic LIFO Focus & Esc Precedence Stack)
+  window.addEventListener("keydown", (e) => {
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === "l") {
+      e.preventDefault();
+      if (!state.expanded) { showToast("分栏态 ⌘L 聚焦主输入框"); return; }
+      if (e.shiftKey) {
+        state.portalOpen = true;
+        if (!usingSideDrawer()) state.peekOpen = !state.peekOpen;
+      } else {
+        state.portalOpen = true;
+      }
+      render();
+      (usingSideDrawer() ? el.drawerInput : el.bottomInput).focus();
+      return;
+    }
+    if (mod && e.shiftKey && e.key === ".") {
+      e.preventDefault();
+      state.expanded = !state.expanded;
+      render();
+      return;
+    }
+    if (e.key === "Escape") {
+      if (el.inlinePop.classList.contains("show")) {
+        el.inlinePop.classList.remove("show");
+        return;
+      }
+      if (state.annotating) {
+        state.annotating = false;
+        render();
+        return;
+      }
+      if (!usingSideDrawer() && state.peekOpen) {
+        state.peekOpen = false;
+        render();
+        return;
+      }
+      if (state.portalOpen) {
+        state.portalOpen = false;
+        render();
+      }
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
