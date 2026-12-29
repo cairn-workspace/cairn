@@ -4,11 +4,12 @@ import {
   runnerOutOfWindow,
 } from '@cairn/shared';
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { machine, project, session, todo } from '../../db/schema.js';
+import { machine, project, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { writeTodoPhase } from '../tasks/todo-writers.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
+import { writeSessionStatus } from './session-writers.js';
 import { buildOarWorkerEvent, workspaceOnRunner } from './worker-dispatch-event-plan.js';
 import {
   isRunnerEligibleForDispatch,
@@ -118,11 +119,12 @@ async function reserveWorkerScopeAtDispatch(
     preferredMachineId: input.preferredMachineId,
   });
   const now = nowMs();
-  deps.db
-    .update(session)
-    .set({ status: 'parked_offline', machineId: null, updatedAt: now })
-    .where(eq(session.id, input.sessionId))
-    .run();
+  writeSessionStatus(deps.db, {
+    sessionId: input.sessionId,
+    status: 'parked_offline',
+    updatedAt: now,
+    extra: { machineId: null },
+  });
   deps.logger?.warn(
     {
       event: 'worker_scope_serialized',
@@ -220,14 +222,15 @@ export function claimAndSendParkedWorker(
 ): 'sent' | 'taken' | 'unsent' {
   const { row, meta, runner } = input;
   const now = nowMs();
-  const claimed = deps.db
-    .update(session)
-    .set({ machineId: runner.id, status: 'opening', updatedAt: now })
-    .where(
-      and(eq(session.id, row.id), eq(session.status, 'parked_offline'), isNull(session.machineId)),
-    )
-    .run();
-  if (claimed.changes !== 1) return 'taken';
+  const claimed = writeSessionStatus(deps.db, {
+    sessionId: row.id,
+    status: 'opening',
+    allowedFromStatuses: ['parked_offline'],
+    expectedMachineId: null,
+    updatedAt: now,
+    extra: { machineId: runner.id },
+  });
+  if (claimed !== 1) return 'taken';
   const accountId = meta.accountId ?? workerAccountOnRunner(deps, runner, row.runtime, meta.model);
   const event = buildOarWorkerEvent(deps, {
     sessionId: row.id,
@@ -242,11 +245,12 @@ export function claimAndSendParkedWorker(
     ...(accountId !== undefined ? { accountId } : {}),
   });
   if (!deps.machineHub.sendToMachine(runner.id, event)) {
-    deps.db
-      .update(session)
-      .set({ machineId: null, status: 'parked_offline', updatedAt: nowMs() })
-      .where(and(eq(session.id, row.id), eq(session.machineId, runner.id)))
-      .run();
+    writeSessionStatus(deps.db, {
+      sessionId: row.id,
+      status: 'parked_offline',
+      expectedMachineId: runner.id,
+      extra: { machineId: null },
+    });
     return 'unsent';
   }
   writeTodoPhase(deps.db, {

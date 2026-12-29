@@ -18,6 +18,7 @@ import { nowMs } from '../../lib/ids.js';
 import { coalesceClientMessage } from '../conversations/client-message.js';
 import { schedulePreParkAntigravityQuotaProbe } from '../machines/machine-account-quota-ensure-fresh.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
+import { writeSessionStatus } from './session-writers.js';
 
 import {
   buildOarWorkerEvent,
@@ -648,19 +649,17 @@ export function redispatchMeteredWorker(
   const runEpoch = row.runEpoch + 1;
   const committed = deps.db.transaction(
     () => {
-      deps.db
-        .update(session)
-        .set({
+      writeSessionStatus(deps.db, {
+        sessionId: row.id,
+        status: 'opening',
+        closedAt: null,
+        extra: {
           runtime: plan.runtime,
-          status: 'opening',
           runEpoch,
           machineId: runner.id,
           runtimeSessionId: null,
-          closedAt: null,
-          updatedAt: nowMs(),
-        })
-        .where(eq(session.id, row.id))
-        .run();
+        },
+      });
       const epochRestart = resolveFollowupEpochRestartInTransaction(deps, {
         sessionId: row.id,
         fromEpoch: row.runEpoch,

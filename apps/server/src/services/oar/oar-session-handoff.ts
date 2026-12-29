@@ -47,6 +47,7 @@ import {
   workerAccountOnRunner,
   workerRunModel,
 } from './oar-worker-dispatch.js';
+import { writeSessionStatus } from './session-writers.js';
 import { isSupersededWorkerSession } from './superseded-session.js';
 
 export const oarHandoffRequestSchema = z.object({
@@ -533,25 +534,21 @@ export async function handoffOarSession(
   const nextEpoch = row.runEpoch + 1;
   const committed = deps.db.transaction(
     () => {
-      const claimed = deps.db
-        .update(session)
-        .set({
-          runtime: route.runtime,
+      const claimed = {
+        changes: writeSessionStatus(deps.db, {
+          sessionId: input.sessionId,
           status: 'opening',
-          runEpoch: nextEpoch,
-          machineId: runner.id,
-          runtimeSessionId: null,
+          allowedFromStatuses: ['rate_limited'],
+          expectedRunEpoch: row.runEpoch,
           closedAt: null,
-          updatedAt: nowMs(),
-        })
-        .where(
-          and(
-            eq(session.id, input.sessionId),
-            eq(session.status, 'rate_limited'),
-            eq(session.runEpoch, row.runEpoch),
-          ),
-        )
-        .run();
+          extra: {
+            runtime: route.runtime,
+            runEpoch: nextEpoch,
+            machineId: runner.id,
+            runtimeSessionId: null,
+          },
+        }),
+      };
       if (claimed.changes !== 1) {
         throw new HttpError(409, 'OAR session is no longer rate_limited; handoff aborted.');
       }
@@ -688,23 +685,16 @@ export async function applyWorkerShadowHandoff(
 
   const committed = deps.db.transaction(
     () => {
-      const claimed = deps.db
-        .update(session)
-        .set({
+      const claimed = {
+        changes: writeSessionStatus(deps.db, {
+          sessionId: input.sessionId,
           status: 'opening',
-          runEpoch: nextEpoch,
-          runtimeSessionId: null,
+          allowedFromStatuses: ['warm_idle'],
+          expectedRunEpoch: input.baseRunEpoch,
           closedAt: null,
-          updatedAt: nowMs(),
-        })
-        .where(
-          and(
-            eq(session.id, input.sessionId),
-            eq(session.status, 'warm_idle'),
-            eq(session.runEpoch, input.baseRunEpoch),
-          ),
-        )
-        .run();
+          extra: { runEpoch: nextEpoch, runtimeSessionId: null },
+        }),
+      };
       if (claimed.changes !== 1) return null;
       if (isSupersededWorkerSession(deps.db, input.sessionId)) return null;
       const epochRestart = resolveFollowupEpochRestartInTransaction(deps, {

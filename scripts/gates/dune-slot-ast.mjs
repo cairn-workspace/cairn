@@ -4,6 +4,7 @@ const DUNE_ROLE_LITERALS = new Set(['coordinator', 'worker', 'helper', 'side_cha
 
 export const SINGLE_WRITER_OWNERS = {
   'todo.phase': 'apps/server/src/services/tasks/todo-writers.ts',
+  'session.status': 'apps/server/src/services/oar/session-writers.ts',
   'chief.watches': 'apps/server/src/services/coordinator/watch-store.ts',
   plannedScopes: 'apps/server/src/services/oar/worker-scope-leases.ts',
   deleteTodo: 'apps/server/src/services/tasks/todo-writers.ts',
@@ -29,7 +30,7 @@ function walkAst(node, visit, ancestors = []) {
 
 function collectTableAliases(program) {
   const aliases = new Map();
-  const canonical = new Set(['todo', 'project', 'chiefWatch']);
+  const canonical = new Set(['todo', 'project', 'chiefWatch', 'session']);
   walkAst(program, (node) => {
     if (node.type === 'ImportDeclaration' && Array.isArray(node.specifiers)) {
       for (const spec of node.specifiers) {
@@ -131,6 +132,15 @@ export function analyzeSourceForDuneViolations(relPath, source) {
             if (normalized !== SINGLE_WRITER_OWNERS['todo.phase']) {
               findings.push({
                 rule: 'single-writer:todo.phase',
+                filePath: normalized,
+                offset: node.start ?? 0,
+              });
+            }
+          }
+          if (tbl === 'session' && objectExpressionHasProp(payload, 'status')) {
+            if (normalized !== SINGLE_WRITER_OWNERS['session.status']) {
+              findings.push({
+                rule: 'single-writer:session.status',
                 filePath: normalized,
                 offset: node.start ?? 0,
               });
