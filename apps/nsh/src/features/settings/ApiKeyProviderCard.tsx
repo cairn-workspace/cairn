@@ -60,7 +60,7 @@ export function ApiKeyProviderCard(props: {
   const resolvedAuthHeader = () =>
     typeof props.provider.authHeader === "boolean"
       ? props.provider.authHeader
-      : defaultAuthHeaderForProvider(providerKey(), props.provider.api);
+      : defaultAuthHeaderForProvider(providerKey(), (props.provider.api ?? "openai-completions") as ProviderApi);
 
   const openEdit = () => {
     const p = props.provider;
