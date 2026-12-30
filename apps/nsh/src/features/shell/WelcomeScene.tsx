@@ -5,7 +5,7 @@ import { extractMessageText, isSubstantiveAssistantReply } from "../../lib/forma
 import { placeReportedTasks } from "../../lib/reported-tasks";
 import { SCENE_BEATS_MS, SCENE_MOMENTS_MS, sceneAnswer, sceneMessages, sceneRecords, sceneRunning, sceneSteps, sceneTodos } from "../../lib/scene-script";
 import { placeStartedTasks } from "../../lib/started-tasks";
-import { placeCoordinatorWork, visibleReply } from "../../lib/work-trace";
+import { projectConversationTimeline, visibleReply } from "../../lib/work-trace";
 import { taskSteps } from "../../store/app-store";
 import { ELEVATION } from "../../ui/surface-tokens";
 import { AssistantReply, CoordinatorWork, LiveReply } from "../conversation/ConversationMessageParts";
@@ -97,7 +97,7 @@ function SceneTalk(props: { play: ScenePlay; room: number }) {
     void scrolled.play({ keyframes: { translateY: [offset, next] }, duration: reduceMotion() ? 0 : 420, easing: Easing.out(Easing.cubic) });
     offset = next;
   });
-  const work = computed(() => placeCoordinatorWork(messages(), records(), running()));
+  const work = computed(() => projectConversationTimeline({ mode: "coordinator", messages: messages(), records: records(), running: running() }));
   const started = computed(() => placeStartedTasks(messages(), todos(), work().folded));
   const reports = computed(() =>
     placeReportedTasks(messages(), work().folded, (m) => isSubstantiveAssistantReply(m, extractMessageText(visibleReply(m.content)))),

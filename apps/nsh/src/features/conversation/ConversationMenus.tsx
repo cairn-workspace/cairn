@@ -7,7 +7,7 @@ import { t } from "../../i18n";
 import { taskOriginConversation } from "../../lib/task-origin";
 import { taskStanding } from "../../lib/task-standing";
 import type { TaskAccountState } from "../../lib/task-account";
-import { childrenOf, groupOarRecords } from "../../lib/work-trace";
+import { childrenOf, projectConversationTimeline } from "../../lib/work-trace";
 import {
   activeView,
   RIGHT_TAB_LABELS,
@@ -289,7 +289,7 @@ export function HelperTrace(props?: {
           <Text class="text-[14px] text-muted-foreground">{t("convMenu.emptySessions")}</Text>
         </If>
         <Each
-          of={groupOarRecords(h()?.records ?? [], h()?.session.status === "active")}
+          of={projectConversationTimeline({ mode: "worker", records: h()?.records ?? [], active: h()?.session.status === "active" }).items}
           key={(r) => r.key}
         >
           {(item) => (

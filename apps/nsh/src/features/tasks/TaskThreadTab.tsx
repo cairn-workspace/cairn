@@ -49,7 +49,7 @@ import { TranscriptQuoteContext } from "../../lib/transcript-quote";
 import { createScopedComposer } from "../../lib/use-scoped-composer";
 import { createVoiceInput } from "../../lib/voice-input";
 import {
-  groupOarRecords,
+  projectConversationTimeline,
   taskCheckoutBranch,
   visibleReply,
 } from "../../lib/work-trace";
@@ -131,7 +131,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const helper = () => thread().helperView;
   const isOar = () => Boolean(todo()?.oarSessionId);
   const running = () => Boolean(todo()?.oarSessionId) && phaseTone(todo()?.phase) === "running";
-  const groupedOar = computed(() => groupOarRecords(thread().records, running()));
+  const groupedOar = computed(() => projectConversationTimeline({ mode: "worker", records: thread().records, active: running() }).items);
   const checkoutBranch = computed(() => taskCheckoutBranch(thread().records));
   const taskOrigin = computed(() => taskOriginConversation(todo(), bootstrapData(), traceLocale()));
   const unechoedInputs = computed(() =>
@@ -469,7 +469,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     let latestAssistantKey: string | null = null;
     let hasItems = false;
     if (view) {
-      const items = groupOarRecords(view.records, view.session.status === "active");
+      const items = projectConversationTimeline({ mode: "worker", records: view.records, active: view.session.status === "active" }).items;
       hasItems = items.length > 0;
       latestAssistantKey = latestTurnReplyKey(items, false);
     } else if (isOar()) {

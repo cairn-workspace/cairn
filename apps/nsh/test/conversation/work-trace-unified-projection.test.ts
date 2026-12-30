@@ -1,4 +1,5 @@
 import { expect, test } from "nsh/test";
+import { buildAppsAfterByMessage, placedWorkEqual, placedWorkMapEqual } from "../../src/features/conversation/conversation-timeline";
 import {
   OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
@@ -147,4 +148,43 @@ test("projectConversationTimeline exposes a single projection entry point for bo
   const empty = projectConversationTimeline({ mode: "coordinator", messages: [], records: [], running: false });
   expect(empty.before.size).toBe(0);
   expect(empty.trailing).toBeUndefined();
+});
+
+test("placedWorkEqual and placedWorkMapEqual detect structural equality and step drift", () => {
+  const base = projectConversationTimeline({
+    mode: "coordinator",
+    messages: [msg("m-u1", "user", 1000, "hi"), msg("m-a1", "assistant", 1500, "done")],
+    records: [
+      rec(1, "user", 1000, { text: "hi" }),
+      rec(2, "tool", 1200, { toolCallId: "c1", toolName: "bash", arguments: { command: "ls" }, status: "completed", output: "ok" }),
+      rec(3, "assistant", 1500, { text: "done" }),
+    ],
+    running: false,
+  });
+  const copy = projectConversationTimeline({
+    mode: "coordinator",
+    messages: [msg("m-u1", "user", 1000, "hi"), msg("m-a1", "assistant", 1500, "done")],
+    records: [
+      rec(1, "user", 1000, { text: "hi" }),
+      rec(2, "tool", 1200, { toolCallId: "c1", toolName: "bash", arguments: { command: "ls" }, status: "completed", output: "ok" }),
+      rec(3, "assistant", 1500, { text: "done" }),
+    ],
+    running: false,
+  });
+  expect(placedWorkMapEqual(base.before, copy.before)).toBe(true);
+
+  const w1 = base.before.get("m-a1")!;
+  const mutated = { ...w1, durationMs: w1.durationMs + 50 };
+  expect(placedWorkEqual(w1, mutated)).toBe(false);
+  expect(placedWorkMapEqual(base.before, new Map([["m-a1", mutated]]))).toBe(false);
+
+  const appsMap = buildAppsAfterByMessage(
+    [msg("m-1", "assistant", 1000, "a"), msg("m-2", "assistant", 2000, "b")],
+    {
+      forReply: new Map([["m-1", [{ todoId: "t-1" }]], ["m-2", [{ todoId: "t-1" }]]]),
+      standaloneBefore: new Map([["m-1", [{ todoId: "t-2" }]]]),
+    },
+  );
+  expect(appsMap.get("m-1")).toEqual(["t-2"]);
+  expect(appsMap.get("m-2")).toEqual(["t-1"]);
 });
