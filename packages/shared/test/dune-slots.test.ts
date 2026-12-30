@@ -111,7 +111,7 @@ describe('dune slot schemas (#8181)', () => {
       [
         {
           state: 'todo.phase',
-          filePath: 'apps/server/src/services/tasks/build-stop.ts',
+          filePath: 'apps/server/src/runtime/tasks/build-stop.ts',
           approvedRef: 'PR#8181',
           expiresAt: '2027-01-15',
           reason: 'legacy phase transition pending migration',
@@ -125,7 +125,7 @@ describe('dune slot schemas (#8181)', () => {
       [
         {
           state: 'todo.phase',
-          filePath: 'apps/server/src/services/tasks/build-stop.ts',
+          filePath: 'apps/server/src/runtime/tasks/build-stop.ts',
           approvedRef: 'PR#8181',
           expiresAt: '2026-12-01',
           reason: 'expired exception',

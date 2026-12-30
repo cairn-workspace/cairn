@@ -9,6 +9,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chief, chiefMessage, type session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
+import { isEndedOarSessionStatus } from '../../runtime/tasks/queued-send.js';
 import {
   forwardOarApproval,
   type OarApprovalSettlement,
@@ -24,7 +25,6 @@ import {
 } from '../../services/oar/oar-worker-dispatch-context.js';
 import { parkOarWorkerTodoForQuestion } from '../../services/oar/oar-worker-todo-sync.js';
 import { writeSessionStatus } from '../../services/oar/session-writers.js';
-import { isEndedOarSessionStatus } from '../../services/tasks/queued-send.js';
 import type { AppContext } from '../../system/context.js';
 import { localeOfTeam } from '../../system/user-locale.js';
 import { svcOf } from '../helpers.js';

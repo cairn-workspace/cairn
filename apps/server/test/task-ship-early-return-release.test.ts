@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { project, session, todo } from '../src/db/schema.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { continueMergeAfterCatchUp } from '../src/services/tasks/task-ship.js';
+import { continueMergeAfterCatchUp } from '../src/runtime/tasks/task-ship.js';
 import { board, CLEAN_A } from './task-merge-harness.js';
 
 async function twoWaiting() {

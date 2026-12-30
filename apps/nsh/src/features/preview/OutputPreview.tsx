@@ -3,7 +3,7 @@ import { homedir } from "os";
 import { spawn } from "process";
 import { batch, cleanup, computed, effect, signal, Text, untracked, View, type WebViewRef } from "nsh";
 import { Button } from "nsh/base";
-import { type MenuItem, pickSavePath } from "nsh/desktop";
+import { FileDialog, type MenuItem } from "nsh/desktop";
 import { Share } from "nsh-extra";
 import type { DesignVersionRecord } from "../../../../../packages/shared/src/protocol/design";
 import { fetchDesignVersions, restoreDesignVersion } from "../../api/cairn-client";
@@ -43,7 +43,6 @@ import {
   versionBumpKey,
 } from "../../store/app-store";
 import { type FallibleOutcome, useFallibleAction } from "../../ui/fallible-action";
-import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { Spinner } from "../../ui/loading";
 import { MacButton, PopUpButton } from "../../ui/primitives";
@@ -172,7 +171,7 @@ export async function exportPreviewHtml(item: OutputPreviewItem) {
       await Share.show({ files: [path] });
       return;
     }
-    const target = await pickSavePath({
+    const target = await FileDialog.saveFile({
       fileName,
       title: t("outputPreview.exportTitle"),
       filters: [{ name: "HTML", extensions: ["html", "htm"] }],
@@ -693,13 +692,6 @@ export function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }
                 </View>
               </If>
 
-              <InlineErrorSlot
-                compact
-                testID="preview-action-error"
-                message={versionAction.error()}
-                onDismiss={() => versionAction.clearError()}
-                class="px-3 pt-1.5"
-              />
 
               <View class="min-h-0 flex-1 flex-row">
                 <If when={comparing() ? compareVersion() : null}>

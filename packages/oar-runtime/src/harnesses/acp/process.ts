@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { createInterface } from 'node:readline';
+import { createInterface, type Interface } from 'node:readline';
 import { StringDecoder } from 'node:string_decoder';
 import { augmentPathEnv, resolveAcpSpawnCommand, terminateChildProcessTree } from './platform.js';
 
@@ -131,8 +131,11 @@ export class AcpProcess {
   private nextRequestId = 0;
   private closed = false;
   private stderrTail = '';
+  private readonly stdoutLines: Interface | undefined;
+  private lastExitInfo: AcpExitInfo | undefined;
   private exitInfo: AcpExitInfo | undefined;
   private exitResolved = false;
+  private resolveExit!: (info: AcpExitInfo) => void;
   private readonly exitPromise: Promise<AcpExitInfo>;
   private disposePromise: Promise<AcpExitInfo> | undefined;
 
@@ -174,35 +177,43 @@ export class AcpProcess {
     }
 
     if (this.child.stdout) {
-      const lines = createInterface({ input: this.child.stdout });
-      lines.on('line', (line) => this.handleLine(line));
+      this.stdoutLines = createInterface({ input: this.child.stdout });
+      this.stdoutLines.on('line', (line) => this.handleLine(line));
     }
 
     this.exitPromise = new Promise<AcpExitInfo>((resolve) => {
+      this.resolveExit = resolve;
       this.child.once('error', (error: Error) => {
-        this.settleExit({ code: null, signal: null, spawnError: error.message }, resolve);
+        this.settleExit({ code: null, signal: null, spawnError: error.message });
+      });
+      this.child.once('exit', (code, signal) => {
+        this.lastExitInfo = {
+          code: typeof code === 'number' ? code : null,
+          signal: signal ?? null,
+        };
       });
       this.child.once('close', (code, signal) => {
-        this.settleExit(
-          { code: typeof code === 'number' ? code : null, signal: signal ?? null },
-          resolve,
-        );
+        this.settleExit({
+          code: typeof code === 'number' ? code : null,
+          signal: signal ?? null,
+        });
       });
     });
     this.exitPromise.then((info) => this.handlers.onClose?.(info));
   }
 
-  private settleExit(info: AcpExitInfo, resolve: (info: AcpExitInfo) => void): void {
+  private settleExit(info: AcpExitInfo): void {
     if (this.exitResolved) return;
     this.exitResolved = true;
     this.closed = true;
     this.exitInfo = info;
+    this.stdoutLines?.close();
     this.rejectAllPending(
       `the ACP agent process closed before answering (code ${info.code ?? 'null'}${
         info.spawnError !== undefined ? `, ${info.spawnError}` : ''
       })`,
     );
-    resolve(info);
+    this.resolveExit(info);
   }
 
   private rejectAllPending(reason: string): void {
@@ -382,6 +393,18 @@ export class AcpProcess {
         isExited: () => this.exitResolved,
         onExited: this.exitPromise,
       });
+      if (!this.exitResolved) {
+        this.stdoutLines?.close();
+        this.child.stdout?.destroy();
+        this.child.stderr?.destroy();
+        this.child.stdin?.destroy();
+        this.settleExit(
+          this.lastExitInfo ?? {
+            code: typeof this.child.exitCode === 'number' ? this.child.exitCode : null,
+            signal: this.child.signalCode ?? null,
+          },
+        );
+      }
       return this.exitInfo ?? { code: null, signal: null };
     })();
     return this.disposePromise;

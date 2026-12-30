@@ -375,6 +375,8 @@ export function mapRuntimeModels(
     const freeMeta = m as ModelFreeMetadata;
     const free = isFreeModel(id, m.displayName, freeMeta);
     const name = normalizeModelDisplayName(id, m.displayName, freeMeta).slice(0, 256) || id;
+    const descProp = (m as { description?: unknown }).description;
+    const rawDescription = typeof descProp === 'string' ? descProp.trim().slice(0, 512) : '';
     const thinkingDetails = mapThinkingDetails(m.effortDetails);
     const serviceTierDetails = mapServiceTierDetails(m.serviceTierDetails, m.serviceTiers);
     const supportsFastMode = modelSupportsFastMode(id, {
@@ -384,6 +386,8 @@ export function mapRuntimeModels(
     mapped.push({
       id,
       name,
+      ...(m.default === true ? { default: true as const } : {}),
+      ...(rawDescription !== '' ? { description: rawDescription } : {}),
       ...reportedThinking(m),
       ...(thinkingDetails !== undefined ? { thinkingDetails } : {}),
       ...(supportsFastMode ? { supportsFastMode: true as const } : {}),

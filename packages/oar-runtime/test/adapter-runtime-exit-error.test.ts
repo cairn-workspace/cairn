@@ -1,6 +1,5 @@
 import type {
   AvailableInstallation,
-  ControlOutcome,
   DeliverOptions,
   DeliverResult,
   SessionOptions,
@@ -113,8 +112,8 @@ describe('runOarWorkerSession runtime exit errors', () => {
       async deliver(_input: string, _options?: DeliverOptions): Promise<DeliverResult> {
         throw err;
       },
-      async abort(): Promise<ControlOutcome> {
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+      async abort() {
+        return { kind: 'accepted' as const };
       },
       async dispose() {},
     };

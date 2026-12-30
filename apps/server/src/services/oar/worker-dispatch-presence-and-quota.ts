@@ -10,7 +10,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine, session, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
-import { writeTodoPhase } from '../tasks/todo-writers.js';
+import { writeTodoPhase } from '../../runtime/tasks/todo-writers.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
 import { writeSessionStatus } from './session-writers.js';
 import { isSupersededWorkerSession } from './superseded-session.js';

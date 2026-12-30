@@ -12,7 +12,7 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { recordDesignVersion } from '../src/services/tasks/artifact-versions.js';
+import { recordDesignVersion } from '../src/runtime/tasks/artifact-versions.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const PNG_BYTES = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);

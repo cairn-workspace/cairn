@@ -7,8 +7,8 @@ import {
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
+import { getTodo } from '../src/runtime/tasks/todo-read.js';
 import { oarWaitSignalOf } from '../src/services/oar/oar-stream-tail-cache.js';
-import { getTodo } from '../src/services/tasks/todo-read.js';
 import {
   bootServer,
   insertMachine,

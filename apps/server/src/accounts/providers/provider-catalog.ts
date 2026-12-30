@@ -116,6 +116,42 @@ export function catalogModelCost(
   return findCatalogModelCost(CATALOG, providerId, modelId, api);
 }
 
+export interface CatalogModelMetadata {
+  readonly contextWindow: number;
+  readonly maxTokens: number;
+  readonly reasoning: boolean;
+  readonly input: readonly ('text' | 'image')[];
+  readonly cost?: ModelCostRates;
+  readonly deprecated: boolean;
+}
+
+export function catalogModelMetadata(
+  providerId: string,
+  modelId: string,
+  api?: string,
+): CatalogModelMetadata | null {
+  const entry = findCatalogModel(CATALOG, {
+    providerId,
+    modelId,
+    api,
+    catalogId: piCatalogProviderId(providerId),
+  });
+  if (entry === undefined) return null;
+  const cost = findCatalogModelCost(CATALOG, providerId, modelId, api);
+  const input =
+    Array.isArray(entry.input) && entry.input.length > 0
+      ? entry.input.filter((item): item is 'text' | 'image' => item === 'text' || item === 'image')
+      : [];
+  return {
+    contextWindow: entry.contextWindow,
+    maxTokens: entry.maxTokens,
+    reasoning: entry.reasoning === true,
+    input: input.length > 0 ? input : ['text'],
+    ...(cost !== undefined ? { cost } : {}),
+    deprecated: isDeprecatedPresetModel(providerId, modelId),
+  };
+}
+
 function isCodexSubscription(config: Pick<ProviderConfig, 'providerId' | 'baseUrl'>): boolean {
   return (
     config.providerId === CODEX_PROVIDER_ID &&

@@ -22,6 +22,7 @@ import {
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { listMachinesHealth } from '../src/machines/machine-health.js';
+import { listTasks } from '../src/runtime/tasks/tasks.js';
 import { handleListMachines } from '../src/services/coordinator/oar-coordinator-mcp-query.js';
 import {
   createCoordinatorLifecycleStore,
@@ -30,7 +31,6 @@ import {
 import { isShortNonSubstantiveOpeningDraft } from '../src/services/coordinator/oar-coordinator-supervisor/turn-execution.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import { listTasks } from '../src/services/tasks/tasks.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-8335';

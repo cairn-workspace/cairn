@@ -2,13 +2,13 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { session, todo } from '../src/db/schema.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { createTodo } from '../src/runtime/tasks/todos.js';
 import {
   createCoordinatorDispatchRuntime,
   handleShipTask,
   handleSteerTask,
   handleStopTask,
 } from '../src/services/coordinator/oar-coordinator-mcp-task-control.js';
-import { createTodo } from '../src/services/tasks/todos.js';
 import { bootServer, postProject } from './helpers.js';
 
 describe('oar-coordinator-mcp-task-control', () => {

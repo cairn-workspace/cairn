@@ -123,7 +123,9 @@ describe('CAIRN_API_OPS agentPolicy full-enumeration contract', () => {
   });
 
   test('negative fixture catches leaked forbid op and missing policy', () => {
-    const missingPolicy = {
+    const missingPolicy: Omit<CairnApiOpDef, 'agentPolicy'> & {
+      agentPolicy?: CairnApiOpDef['agentPolicy'];
+    } = {
       id: 'bad.missing',
       domain: 'bad',
       action: 'missing',
@@ -132,7 +134,7 @@ describe('CAIRN_API_OPS agentPolicy full-enumeration contract', () => {
       summary: 'Missing policy fixture',
       params: {},
       buildPath: () => '/api/teams/t1/bad',
-    } as unknown as CairnApiOpDef;
+    };
 
     expect(missingPolicy.agentPolicy).toBeUndefined();
 

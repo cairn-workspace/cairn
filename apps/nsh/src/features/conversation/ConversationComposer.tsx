@@ -96,12 +96,13 @@ export function toWindowQuestionControls(
   typed: string,
   blur: () => void,
   onAnswer: (session: QuestionSession) => void,
+  attachments?: readonly string[],
 ): WindowQuestionControls | null {
   if (!session) return null;
   const prompt = session.card.questions[session.step()]!;
   const canSubmit = Boolean(
     session.reviseLabel() !== null ||
-      answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted() }),
+      answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted(), attachments }),
   );
   return {
     busy: session.busy(),

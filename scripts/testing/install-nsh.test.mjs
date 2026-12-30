@@ -3,30 +3,30 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { downloadNshArchive, resolveNshTarget } from './install-nsh.mjs';
 
-test('resolveNshTarget returns pinned v0.10.0 artifacts for supported platforms', () => {
+test('resolveNshTarget returns pinned v0.11.1 artifacts for supported platforms', () => {
   assert.deepEqual(resolveNshTarget('linux', 'x64'), {
-    version: 'v0.10.0',
+    version: 'v0.11.1',
     archive: 'nsh-linux-x86_64.tar.gz',
-    sha256: 'e3cf02629ba3efc781f76a60a29b7a85d89c5fba700dc868f346136f987e7f01',
-    url: 'https://github.com/longbridge/nsh/releases/download/v0.10.0/nsh-linux-x86_64.tar.gz',
+    sha256: '2458511b198e31e2c561a5ca4ac34bc84d0f4bcf3359eff6980d3c23385087b5',
+    url: 'https://github.com/longbridge/nsh/releases/download/v0.11.1/nsh-linux-x86_64.tar.gz',
   });
   assert.deepEqual(resolveNshTarget('darwin', 'arm64'), {
-    version: 'v0.10.0',
+    version: 'v0.11.1',
     archive: 'nsh-macos-arm64.tar.gz',
-    sha256: '023f7b2d5c6fa2cc8d4bfe7e65810424234bdd0b3eb4f2f7d0f4dfec96026301',
-    url: 'https://github.com/longbridge/nsh/releases/download/v0.10.0/nsh-macos-arm64.tar.gz',
+    sha256: 'd9256eac09a4ace10a65efadf1b0251a7bd8da655676c7fa828d42bcad7ecbbd',
+    url: 'https://github.com/longbridge/nsh/releases/download/v0.11.1/nsh-macos-arm64.tar.gz',
   });
   assert.deepEqual(resolveNshTarget('darwin', 'x64'), {
-    version: 'v0.10.0',
+    version: 'v0.11.1',
     archive: 'nsh-macos-x86_64.tar.gz',
-    sha256: 'e50753a0232b90156100cb08f211113f7cc736a37411e76653791b00cf420753',
-    url: 'https://github.com/longbridge/nsh/releases/download/v0.10.0/nsh-macos-x86_64.tar.gz',
+    sha256: 'e55aea7dc651340f83a15d0a3e35955ccd40bd8e31e25bb5a3bed71bae8aa607',
+    url: 'https://github.com/longbridge/nsh/releases/download/v0.11.1/nsh-macos-x86_64.tar.gz',
   });
   assert.deepEqual(resolveNshTarget('win32', 'x64'), {
-    version: 'v0.10.0',
+    version: 'v0.11.1',
     archive: 'nsh-windows-x86_64.zip',
-    sha256: '2afa06c3d2514c062a7b02d7acec1a3ff6bdd8a3187b9dc40cc804e23681c8d2',
-    url: 'https://github.com/longbridge/nsh/releases/download/v0.10.0/nsh-windows-x86_64.zip',
+    sha256: '1fd76c6694523373cdcc0e7fdc9c9c18d3e8d4e8bd88e7c925d0a51134435be6',
+    url: 'https://github.com/longbridge/nsh/releases/download/v0.11.1/nsh-windows-x86_64.zip',
   });
 });
 
@@ -39,10 +39,10 @@ test('downloadNshArchive retries transient 403 and 429 responses and verifies sh
   const payload = Buffer.from('fake-nsh-archive');
   const sha256 = createHash('sha256').update(payload).digest('hex');
   const target = {
-    version: 'v0.10.0',
+    version: 'v0.11.1',
     archive: 'nsh-linux-x86_64.tar.gz',
     sha256,
-    url: 'https://github.com/longbridge/nsh/releases/download/v0.10.0/nsh-linux-x86_64.tar.gz',
+    url: 'https://github.com/longbridge/nsh/releases/download/v0.11.1/nsh-linux-x86_64.tar.gz',
   };
   const seenHeaders = [];
   const sleeps = [];

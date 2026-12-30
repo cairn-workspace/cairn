@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { todo } from '../src/db/schema.js';
-import { PhaseTransitionError } from '../src/services/tasks/phase.js';
-import { transitionTodoPhase } from '../src/services/tasks/todo-writers.js';
+import { PhaseTransitionError } from '../src/runtime/tasks/phase.js';
+import { transitionTodoPhase } from '../src/runtime/tasks/todo-writers.js';
 import { bootServer } from './helpers.js';
 
 describe('transitionTodoPhase', () => {

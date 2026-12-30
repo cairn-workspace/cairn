@@ -14,10 +14,10 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { sendBuildSteer } from '../src/runtime/tasks/build-steer.js';
 import { settleInteractionCard } from '../src/services/coordinator/interaction-card-settlement.js';
 import { forwardOarQuestion } from '../src/services/oar/oar-control-plane-hooks.js';
 import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
-import { sendBuildSteer } from '../src/services/tasks/build-steer.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const PNG_BYTES = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);

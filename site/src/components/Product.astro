@@ -1,0 +1,82 @@
+---
+import { manual } from '../lib/manual.mjs';
+import { AGENTS, COMMUNITY_AGENTS } from '../lib/agents.mjs';
+import { renderProduct } from '../lib/product.mjs';
+import { fallbackPackagesForChannel, fetchChannelRelease, renderPackagesHtml } from '../lib/desktop-releases.mjs';
+import template from './home-template.html?raw';
+import type { Lang } from './copy';
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const zh = lang === 'zh';
+const home = zh ? '/zh-cn/' : '/';
+const t = (en: string, cn: string) => zh ? cn : en;
+const { homeGroups } = manual(lang);
+const channelReleases = { stable: await fetchChannelRelease('stable') };
+const desktopPackages = channelReleases.stable.available
+  ? channelReleases.stable.packages
+  : fallbackPackagesForChannel('stable');
+const releaseDataJson = JSON.stringify(channelReleases).replace(/</g, '\\u003c');
+
+const downloads = template.replace('<div id="packages"></div>', () => renderPackagesHtml(desktopPackages))
+  .replace(/href="([^"]+)" data-cn="([^"]+)"/g, (_, en, cn) => 'href="' + t(en, cn) + '"');
+---
+<main>
+<section id="intro">
+<div class="lead">
+<h1>Cairn</h1>
+<p>{t('Bring Claude Code, Codex and Pi into one conversation on your own machines.','用一段对话，让 Claude Code、Codex 和 Pi 在你自己的电脑上协作。')}</p>
+<div class="actions"><a href="#download">{t('Download Cairn','下载 Cairn')}</a><a href="#demo">{t('Try the demo','体验演示')}</a></div>
+</div>
+<figure class="desktop-preview" set:html={renderProduct(zh)} />
+
+</section>
+<section class="panel" id="demo">
+<div class="eyebrow bar"><span>{t('Interactive demo','互动演示')}</span><a href={home + 'docs/first-task/'}>{t('First task ↗','首个任务 ↗')}</a></div>
+<div class="introText"><h2>{t('Why did mobile sign-ups fall by half?','手机注册量怎么少了一半？')}</h2>
+<p>{t('After Tuesday’s redesign, sign-ups on desktop held steady. Only phones took a hit. You ask Cairn to investigate.','周二改版后，只有手机注册量掉了下来。你把问题交给 Cairn，并嘱咐它在发布前等你确认。')}</p></div>
+<div id="case">
+<div class="bar" id="progress" aria-hidden="true"></div>
+<div aria-live="polite" aria-atomic="true"><h3 id="step"></h3><p id="explain"></p><div id="tasks"></div></div>
+<div class="actions"><button class="button" id="advance"></button><button class="text" id="wait" hidden>{t('Hold off','先别发')}</button></div>
+</div>
+
+<details id="agents">
+<summary>{t('Supported agents','支持的编程助手')}</summary>
+{[AGENTS, COMMUNITY_AGENTS].map((agents, i) => <div>
+  {i === 1 && <h3>{t('Community','社区')}</h3>}
+  {agents.map(agent => <a href={agent.site}>{agent.name} ↗</a>)}
+</div>)}
+</details>
+</section>
+<section class="panel" id="machines">
+<div class="eyebrow bar"><span>{t('Your machines','多机协作')}</span><a class="text" href={home + 'docs/runner/'}>{t('Connect a computer ↗','连接电脑 ↗')}</a></div>
+<div class="introText"><h2>{t('Leave the tests running at home.','出门后，电脑还在跑测试。')}</h2>
+<p>{t('Schedule a daily check on a Mac mini that stays on. As long as it and the server stay online, you can follow along on your phone.','让常开的 Mac mini 每天检查一次注册流程。只要它和服务端保持在线，合上笔记本也能在手机上查看结果。')}</p></div>
+<div class="journal">
+<a href={home + 'docs/schedules/'}><time>08:00</time><span>{t('A Mac mini checks sign-up every morning.','Mac mini 准时复查注册流程')}</span><b>{t('Schedules ↗','定时任务 ↗')}</b></a>
+<a href={home + 'docs/remote-access/'}><time>08:15</time><span>{t('Check progress on your paired iPhone.','出门后，在配对的 iPhone 上查看进度')}</span><b>{t('Pair a phone ↗','手机配对 ↗')}</b></a>
+<a href={home + 'docs/tasks/'}><time>09:30</time><span>{t('Pick up the conversation at your desk.','回到桌前，在原来的对话中继续')}</span><b>{t('Tasks ↗','管理任务 ↗')}</b></a>
+</div>
+</section>
+<section class="panel" id="download">
+<div class="eyebrow bar"><span>{t('Download','下载')}</span><a class="text" href={home + 'docs/install/'}>{t('Installation guide ↗','安装指南 ↗')}</a></div>
+<div class="introText"><h2 id="installer">{t('Get Cairn','下载 Cairn')}</h2><p>{t('Use your own computers and model subscriptions. Start with Stable on Mac or Canary on Windows.','沿用你的电脑和模型订阅。日常用 Mac 建议选 Stable，Windows 建议选 Canary。')}</p></div>
+
+<Fragment set:html={downloads} />
+</section>
+<details id="guides">
+  <summary>{t('Documentation','使用文档')}</summary>
+  {homeGroups.map(({label,entries})=><div><h3>{label}</h3>
+    {entries.map(entry=><a href={entry.href}>{entry.label}</a>)}
+  </div>)}
+</details>
+</main>
+<footer class="bar">
+ <a href={home} data-local>{t('← Cairn','← 返回主页')}</a>
+ <a href={home + 'eval/'}>{t('Evals ↗','评测集 ↗')}</a>
+ <a href={home + 'docs/faq/'}>{t('FAQ ↗','常见问题 ↗')}</a>
+ <a href="#intro">{t('Top ↑','回到顶部 ↑')}</a>
+</footer>
+<script id="release-data" type="application/json" set:html={releaseDataJson}></script>
+<script src="../home/product.js"></script>

@@ -46,6 +46,7 @@ import {
   uploadStageDroppedUris,
   uploadStagePastedFiles,
 } from "../../lib/stage-portal-actions";
+import { readyAttachmentTokensFor, takeQuestionAttachmentsForScope } from "../../lib/question-answer-attachments";
 import { createVoiceInput } from "../../lib/voice-input";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../../lib/window-shortcuts";
 import { visibleReply } from "../../lib/work-trace";
@@ -68,6 +69,7 @@ import {
   modelNeededOpen,
   onboardingOpen,
   outboxForConversation,
+  MAIN_ATTACHMENT_SCOPE,
   pendingAttachments,
   quotedSnippet,
   rightExpanded,
@@ -225,7 +227,12 @@ export function StageCoordinatorPortal() {
       const current = livePendingCard();
       return current && current.requestId === card.requestId ? current : card;
     };
-    return { session: createQuestionSession(readCard), quick: quickAnswersOf(card) !== null };
+    return {
+      session: createQuestionSession(readCard, undefined, undefined, {
+        takeAttachments: () => takeQuestionAttachmentsForScope(MAIN_ATTACHMENT_SCOPE),
+      }),
+      quick: quickAnswersOf(card) !== null,
+    };
   });
   const question = () => (asked()?.quick ? null : (asked()?.session ?? null));
   const activeQuestion = () => {
@@ -583,7 +590,7 @@ export function StageCoordinatorPortal() {
           const session = question();
           return toWindowQuestionControls(session, session?.draft() ?? "", () => composer.editor.blur(), (s) => {
             s.submit();
-          });
+          }, readyAttachmentTokensFor(pendingAttachments()));
         },
       }),
     );

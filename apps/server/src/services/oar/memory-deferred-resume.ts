@@ -2,9 +2,9 @@ import { DISPATCH_REJECT_CODES, type RouteOverride, SSE_EVENT_TYPES } from '@cai
 import { and, eq, isNull } from 'drizzle-orm';
 import { machine, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import { getTodo } from '../../runtime/tasks/todo-read.js';
 import type { AppContext } from '../../system/context.js';
 import { linkWorkerTodoAndWatch } from '../coordinator/oar-coordinator-mcp-todo-link.js';
-import { getTodo } from '../tasks/todo-read.js';
 import { inheritTodoRequestState } from './dispatch-request-lineage.js';
 import { dispatchOarWorker, isRunnerEligibleForDispatch } from './oar-worker-dispatch.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from './oar-worker-dispatch-context.js';

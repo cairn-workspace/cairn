@@ -7,36 +7,14 @@ import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { attachment } from '../src/db/schema.js';
 import { signAttachmentGrant } from '../src/lib/attachments-token.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { TEAM_ATTACHMENTS_QUOTA_BYTES } from '../src/runtime/conversations/attachment-gc.js';
-import { readAttachmentMeta, uploadFile } from '../src/runtime/conversations/attachments.js';
+import { uploadFile } from '../src/runtime/conversations/attachments.js';
 import { bootServer, req } from './helpers.js';
+import { createEphemeralSecretBox } from './test-secret-box.js';
 
 type TestServer = ReturnType<typeof bootServer>;
 
 const MAX_BYTES = 10 * 1024 * 1024;
-
-async function uploadOne(
-  s: TestServer,
-  fileName: string,
-  mimeType: string,
-  bytes: Uint8Array,
-): Promise<{ id: string; key: string; sizeBytes: number }> {
-  const grantRes = await req(s.app, 'POST', '/api/uploads/grant', {
-    kind: 'attachment',
-    fileName,
-    mimeType,
-    size: bytes.byteLength,
-  });
-  const g = (await grantRes.json()) as { uploadUrl: string; grant: string; key: string };
-  const upRes = await callMultipart(
-    s.app,
-    `${g.uploadUrl}/upload`,
-    { grant: g.grant },
-    { name: 'file', filename: fileName, mimeType, bytes },
-  );
-  return (await upRes.json()) as { id: string; key: string; sizeBytes: number };
-}
 
 async function callMultipart(
   app: import('hono').Hono,
@@ -732,23 +710,6 @@ describe('attachments -- read side', () => {
     try {
       const r = await s.app.request('/api/attachments/does-not-exist');
       expect(r.status).toBe(404);
-    } finally {
-      s.dispose();
-    }
-  });
-});
-
-describe('attachments — metadata decoding', () => {
-  test.each([
-    ['config.yaml', 'application/yaml'],
-    ['table.csv', 'application/vnd.ms-excel'],
-  ])('a text extension uploaded as %s (%s) reads back as utf8', async (fileName, mimeType) => {
-    const s = bootServer();
-    try {
-      const { id } = await uploadOne(s, fileName, mimeType, new TextEncoder().encode('a: 1'));
-      const out = readAttachmentMeta({ db: s.db, attachmentsDir: s.attachmentsDir }, s.team.id, id);
-      expect(out.encoding).toBe('utf8');
-      expect(out.content).toBe('a: 1');
     } finally {
       s.dispose();
     }

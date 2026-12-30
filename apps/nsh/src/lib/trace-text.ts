@@ -89,7 +89,7 @@ export function groupTitle(all: WorkStep[], active: boolean, locale: TraceLocale
 }
 
 export function stepLine(step: WorkStep, locale: TraceLocale): string {
-  if (step.kind === "thinking") return thoughtTitle({ ...step, underway: true }, locale);
+  if (step.kind === "thinking") return thoughtTitle(step, locale);
   if (step.description) return step.description;
   return [toolTitle(step, locale), step.command?.replace(/\s+/g, " ").slice(0, 120)].filter(Boolean).join(" ");
 }

@@ -104,7 +104,7 @@ export const enUSProjectsDetail: Record<keyof typeof zhCNProjectsDetail, string>
   "worktrees.removeOnlyHereDesc": "Has unpushed changes; removing cannot be undone.",
   "worktrees.removeOnePronoun": "this",
   "worktrees.removeManyPronoun": "these",
-  "worktrees.removeCleanDesc": "Delete {pronoun} checkout(s) from disk to free space. Pushed changes, tasks, and chats stay intact.",
+  "worktrees.removeCleanDesc": "Delete local {pronoun} checkout(s); pushed changes and chats stay intact.",
   "worktrees.cancel": "Cancel",
   "worktrees.remove": "Remove",
   "worktrees.lastUsed": "Used {age}",

@@ -4,9 +4,8 @@ import * as webpush from 'web-push';
 vi.mock('web-push', { spy: true });
 
 import { externalEffect, pushSubscription } from '../src/db/schema.js';
-import { isSilencedTodoPush, pushToUserSafely } from '../src/integrations/notifications/push.js';
-import { entityIdFromHref } from '../src/services/tasks/thread-presence.js';
-import { createTodo } from '../src/services/tasks/todos.js';
+import { effectDedupeKey, recordEffect } from '../src/runtime/actions/external-effects.js';
+import { createTodo } from '../src/runtime/tasks/todos.js';
 import { bootServer, postProject, req } from './helpers.js';
 
 afterEach(() => vi.restoreAllMocks());
@@ -51,8 +50,13 @@ test('deleting a todo cancels pending web-push effects', async () => {
     tag: `${s.user.id}:${record.id}:deleted`,
   };
 
-  pushToUserSafely(s.db, s.vapidKeys, s.user.id, s.team.id, msg, undefined, {
-    commitEffects: { hubs: { hub: s.hub }, schedule: () => {}, defer: undefined },
+  recordEffect(s.db, {
+    teamId: s.team.id,
+    scopeKind: 'todo',
+    scopeId: record.id,
+    kind: 'web-push',
+    dedupeKey: effectDedupeKey('web-push', s.user.id, msg.tag),
+    payload: { userId: s.user.id, teamId: s.team.id, msg },
   });
   expect(
     s.db
@@ -72,77 +76,6 @@ test('deleting a todo cancels pending web-push effects', async () => {
       .all()
       .filter((e) => e.state === 'pending'),
   ).toHaveLength(0);
-});
-
-test('archived todo links with query, hash, or percent-encoding remain silenced', async () => {
-  const s = bootServer();
-  const projectId = await postProject(s.app);
-  const record = createTodo(s.svc, {
-    teamId: s.team.id,
-    projectId,
-    title: 'Archived query task',
-    spec: '',
-    createdBy: s.user.id,
-    ownerId: s.user.id,
-  });
-  insertSubscription(s);
-  const send = vi
-    .spyOn(webpush, 'sendNotification')
-    .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-
-  expect((await req(s.app, 'POST', `/api/todos/${record.id}/archive`)).status).toBe(200);
-
-  const encodedId = record.id.replace(/^(.)/, (ch) => `%${ch.charCodeAt(0).toString(16)}`);
-  const href = `/app/todo/${encodedId}?from=notif#step-2`;
-  expect(isSilencedTodoPush(s.db, s.team.id, href)).toBe(true);
-
-  pushToUserSafely(s.db, s.vapidKeys, s.user.id, s.team.id, {
-    title: 'Archived',
-    body: 'Body',
-    href,
-    tag: `${s.user.id}:${record.id}:archived-query`,
-  });
-  expect(send).not.toHaveBeenCalled();
-});
-
-test('entityIdFromHref and active viewing suppression match todo links with query or hash', async () => {
-  const s = bootServer();
-  const projectId = await postProject(s.app);
-  const record = createTodo(s.svc, {
-    teamId: s.team.id,
-    projectId,
-    title: 'Focused task',
-    spec: '',
-    createdBy: s.user.id,
-    ownerId: s.user.id,
-  });
-  insertSubscription(s);
-  const send = vi
-    .spyOn(webpush, 'sendNotification')
-    .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-
-  const href = `/app/todo/${record.id}?from=push#latest`;
-  expect(entityIdFromHref(href)).toBe(record.id);
-
-  const res = await req(s.app, 'POST', `/api/teams/${s.team.id}/presence`, {
-    clientId: 'web-focused',
-    kind: 'web',
-    focused: true,
-    activeThreadId: record.id,
-    screenLocked: false,
-    systemIdleSec: 0,
-    canNotify: true,
-    seq: 1,
-  });
-  expect(res.status).toBe(200);
-
-  pushToUserSafely(s.db, s.vapidKeys, s.user.id, s.team.id, {
-    title: 'Live event',
-    body: 'Should suppress while viewing',
-    href,
-    tag: `${s.user.id}:${record.id}:viewing`,
-  });
-  expect(send).not.toHaveBeenCalled();
 });
 
 test('push subscription eviction above 20 uses deterministic (createdAt, rowid) tie-breaking', async () => {

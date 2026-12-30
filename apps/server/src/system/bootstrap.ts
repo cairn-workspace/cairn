@@ -24,6 +24,7 @@ import {
   type TeamRoutingSnapshot,
 } from '../accounts/providers/routing-rules.js';
 import { readTopModels } from '../accounts/providers/top-models.js';
+import { getActiveTopModelsOrganizeJob } from '../accounts/providers/top-models-organize-jobs.js';
 import type { Db } from '../db/client.js';
 import {
   machine,
@@ -47,12 +48,12 @@ import { getTeamDesiredHarnessVersions } from '../machines/desired-harness-versi
 import { selectActiveTeamMachines } from '../machines/machine-display.js';
 import { machineRunningCounts, toMachineRecord } from '../machines/machines.js';
 import { svcOf } from '../routes/helpers.js';
+import { includingArchived } from '../runtime/tasks/active-records.js';
+import { listTasks } from '../runtime/tasks/tasks.js';
+import { listThreadPrs } from '../runtime/tasks/thread-pr.js';
+import { toTodoRecords } from '../runtime/tasks/todos.js';
 import { bootstrapChiefEnvelopes } from '../services/coordinator/coordinator-envelope.js';
 import { listChiefThreads } from '../services/coordinator/service.js';
-import { includingArchived } from '../services/tasks/active-records.js';
-import { listTasks } from '../services/tasks/tasks.js';
-import { listThreadPrs } from '../services/tasks/thread-pr.js';
-import { toTodoRecords } from '../services/tasks/todos.js';
 import { toProjectRecord } from '../state/projects/git.js';
 import { listedProjects } from '../state/projects/project-scope.js';
 import type { AppContext } from './context.js';
@@ -440,7 +441,10 @@ export async function buildBootstrapPayload(
       providers: teamProviders,
     }),
     routingSettings: readTeamRoutingSettings(ctx, teamId, routingSnapshot),
-    topModels: readTopModels(ctx.db, teamId, ctx.logger),
+    topModels: {
+      ...readTopModels(ctx.db, teamId, ctx.logger),
+      activeOrganizeJob: getActiveTopModelsOrganizeJob(ctx.db, teamId),
+    },
     skills: listTeamSkills(ctx, teamId),
     claudeSubscriptions: [],
     devinSubscriptions: [],

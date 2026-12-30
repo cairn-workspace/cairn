@@ -1,4 +1,4 @@
-import { Clipboard, computed, type JSX, View, type ViewRef } from "nsh";
+import { cleanup, Clipboard, computed, type JSX, View, type ViewRef } from "nsh";
 import { liveQuickReplies } from "../../../../../packages/shared/src/protocol/quick-replies";
 import type { CairnArtifact, CairnTodo } from "../../api/types";
 import { t } from "../../i18n";
@@ -25,7 +25,7 @@ import { anchorTaskArtifacts } from "../../lib/task-artifact-anchors";
 import type { taskOriginConversation } from "../../lib/task-origin";
 import { preparingLabel } from "../../lib/task-standing";
 import { createSelectionHandlers } from "../../lib/transcript-pane";
-import { extractChangedFiles, extractTurnOutputs } from "../../lib/turn-summary";
+import { extractChangedFiles } from "../../lib/turn-summary";
 import { type PlacedWork, projectWorkTrace, type TraceItem, visibleReply, type WorkStep, hasCheckoutWorkStep, type StepTokenUsage } from "../../lib/work-trace";
 import {
   activeView,
@@ -88,7 +88,7 @@ import { HoldingWorkTrace } from "./HoldingUpdatesIndicator";
 import { PageCard, UserBubble } from "./MessageAttachments";
 import { QuestionInConversation, type QuestionSession } from "./QuestionPanel";
 import { AccountSwitchedDivider, CompactionSummaryDivider, QuotaExhaustedDivider } from "./QuotaRecapDivider";
-import { FilesChangedCard, TurnOutputsCard } from "./TurnSummaryCards";
+import { FilesChangedCard } from "./TurnSummaryCards";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 
 type QueuedInputItem = NonNullable<NonNullable<ReturnType<typeof currentOarSession>>["queuedInputs"]>[number];
@@ -249,6 +249,11 @@ export interface OarTranscriptProps {
 }
 
 function OarTranscript(props: OarTranscriptProps) {
+  let mounted = false;
+  const mountedTimer = setTimeout(() => {
+    mounted = true;
+  }, 120);
+  cleanup(() => clearTimeout(mountedTimer));
   const anchoredArtifacts = computed(() =>
     anchorTaskArtifacts(props.groupedOar(), props.artifacts(), props.taskReplies()),
   );
@@ -259,7 +264,7 @@ function OarTranscript(props: OarTranscriptProps) {
     const list = props.groupedOar();
     const hasOrigin = props.taskOrigin() !== null;
     const firstIdx = firstUserIdx();
-    const map = new Map<string, { idx: number; nextInlineImgs: ReadonlySet<string> | undefined; prevTokenUsage: StepTokenUsage | undefined; prevChangedFiles: ReturnType<typeof extractChangedFiles>; prevTurnOutputs: ReturnType<typeof extractTurnOutputs>; group: ReturnType<typeof oarEntryGroupState> }>();
+    const map = new Map<string, { idx: number; nextInlineImgs: ReadonlySet<string> | undefined; prevTokenUsage: StepTokenUsage | undefined; prevChangedFiles: ReturnType<typeof extractChangedFiles>; group: ReturnType<typeof oarEntryGroupState> }>();
     for (let i = 0; i < list.length; i += 1) {
       const entry = list[i]!;
       const next = list[i + 1];
@@ -279,7 +284,6 @@ function OarTranscript(props: OarTranscriptProps) {
         nextInlineImgs,
         prevTokenUsage: entry.kind === "assistant" ? prevWork?.tokenUsage : undefined,
         prevChangedFiles: settledAssistant && prevWork ? extractChangedFiles(prevWork.steps ?? []) : [],
-        prevTurnOutputs: settledAssistant && prevWork ? extractTurnOutputs(prevWork.steps ?? []) : [],
         group: oarEntryGroupState(list, i, hasOrigin, firstIdx),
       });
     }
@@ -335,7 +339,6 @@ function OarTranscript(props: OarTranscriptProps) {
                   meta()?.group ??
                   oarEntryGroupState(props.groupedOar(), idx(), props.taskOrigin() !== null, firstUserIdx());
                 const prevChangedFiles = () => meta()?.prevChangedFiles ?? [];
-                const prevTurnOutputs = () => meta()?.prevTurnOutputs ?? [];
                 return (
                   <View
                     ref={(el) => {
@@ -355,10 +358,7 @@ function OarTranscript(props: OarTranscriptProps) {
                       coordinatorOrigin={props.taskOrigin()}
                     />
                     <If when={prevChangedFiles().length > 0}>
-                      <FilesChangedCard files={prevChangedFiles()} />
-                    </If>
-                    <If when={prevTurnOutputs().length > 0}>
-                      <TurnOutputsCard outputs={prevTurnOutputs()} />
+                      <FilesChangedCard files={prevChangedFiles()} fresh={mounted} />
                     </If>
                     <TaskFirstRequestMeta
                       show={() => group().isFirstUser && !hasCheckoutInWork()}

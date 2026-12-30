@@ -16,7 +16,7 @@ import { nowMs } from '../src/lib/ids.js';
 import {
   acpAgentAccountReady,
   workerToolsRefusal,
-} from '../src/services/tasks/dispatch-eligibility.js';
+} from '../src/runtime/tasks/dispatch-eligibility.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => void> = [];

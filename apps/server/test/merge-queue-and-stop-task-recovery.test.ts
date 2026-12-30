@@ -6,7 +6,7 @@ import { listLiveModelCatalog } from '../src/accounts/providers/top-models.js';
 import { session, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { advanceMergeQueues } from '../src/services/tasks/task-ship.js';
+import { advanceMergeQueues } from '../src/runtime/tasks/task-ship.js';
 import { bootServer, insertMachine } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 import { board, CLEAN_A } from './task-merge-harness.js';

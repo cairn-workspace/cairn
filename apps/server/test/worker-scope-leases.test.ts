@@ -133,7 +133,7 @@ describe('worker scope leases and touched-file overlap detection (#7064)', () =>
       teamId: 'team-1',
       repo: 'cairn-workspace/cairn',
       issueId: '7011',
-      plannedScopes: ['apps/server/src/services/tasks'],
+      plannedScopes: ['apps/server/src/runtime/tasks'],
       now: 1100,
     });
 
@@ -146,7 +146,7 @@ describe('worker scope leases and touched-file overlap detection (#7064)', () =>
 
     const overlapAlerts = reportWorkerTouchedFiles(db, {
       sessionId: 'sess-2',
-      files: ['packages/shared/src/types.ts', 'apps/server/src/services/tasks/todos.ts'],
+      files: ['packages/shared/src/types.ts', 'apps/server/src/runtime/tasks/todos.ts'],
       now: 2500,
     });
     expect(overlapAlerts).toEqual([

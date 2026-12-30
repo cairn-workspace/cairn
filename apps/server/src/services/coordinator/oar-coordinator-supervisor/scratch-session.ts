@@ -1,15 +1,24 @@
 import type { RawEvent } from '@cairn/oar-runtime';
-import { accountVendorOfHarnessRuntime, parseStoredCapabilities } from '@cairn/shared';
+import {
+  accountVendorOfHarnessRuntime,
+  canonicalHarnessWireModel,
+  parseStoredCapabilities,
+} from '@cairn/shared';
 import { nowMs } from '../../../lib/ids.js';
 import { isRunnerVendorAccountUsable } from '../../../machines/runner-account-eligibility.js';
 import type { CompactionSummarize } from '../../../runtime/conversations/compaction-summary.js';
 import { uncachedTokenTotals } from '../../oar/oar-token-totals.js';
-import { localMachineRow } from '../coordinator-account.js';
+import {
+  assertCoordinatorAccountLaunchEnv,
+  localMachineRow,
+  selectCoordinatorAccount,
+} from '../coordinator-account.js';
 import {
   type OarOneShotOutput,
   type OarOneShotRequest,
   recordChiefTurnUsageDelta,
 } from '../coordinator-oneshot.js';
+import { ensureCoordinatorWorkspace } from '../coordinator-workspace.js';
 import {
   type CoordinatorHarnessRuntime,
   openCoordinatorOarSession,
@@ -246,6 +255,17 @@ export async function runStandaloneOarOneShot(
     }
   };
   const runtime = req.runtime as CoordinatorHarnessRuntime;
+  const wireModel = canonicalHarnessWireModel(runtime, req.modelId, req.provider);
+  const account = selectCoordinatorAccount(
+    {
+      db: state.deps.db,
+      homeDir: state.deps.homeDir,
+    },
+    { teamId: req.teamId, runtime, model: wireModel },
+  );
+  if (account.kind === 'exhausted') return null;
+  const accountEnv =
+    account.kind === 'selected' ? assertCoordinatorAccountLaunchEnv(account) : undefined;
   const created = await state.deps.store.createSessionIfAbsent({
     teamId: req.teamId,
     kind: 'coordinator',
@@ -260,10 +280,12 @@ export async function runStandaloneOarOneShot(
     registry: state.registry,
     store: state.deps.store,
     lifecycleStore: state.lifecycleStore,
-    cwd: process.cwd(),
-    model: req.modelId,
+    cwd: ensureCoordinatorWorkspace(state.deps.streamsDir, 'oneshot'),
+    model: wireModel,
+    ...(accountEnv !== undefined ? { accountEnv } : {}),
     mcpServers: [],
     forceFreshNativeSession: true,
+    allowRefusedDisallowedTools: true,
     onRawEvent,
     onProviderFailure: () => settle?.(null),
   });
@@ -286,6 +308,7 @@ ${req.prompt}`
     const hasUsage = input + output + cacheRead + cacheWrite > 0;
     return {
       text: finalText,
+      ...(account.kind === 'selected' ? { accountId: account.account.id } : {}),
       ...(hasUsage ? { usage: { input, output, cacheRead, cacheWrite } } : {}),
     };
   } finally {

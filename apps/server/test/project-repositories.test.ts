@@ -14,14 +14,14 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { project, session, todo } from '../src/db/schema.js';
 import { upsertGithubConnection } from '../src/integrations/github-connection.js';
+import {
+  buildCoordinatorShipPromptSection,
+  settleOarSessionShipIfPending,
+} from '../src/runtime/tasks/task-ship.js';
 import { invokeCoordinatorUpdateProject } from '../src/services/coordinator/coordinator-update-project.js';
 import { deliveryFact } from '../src/services/coordinator/delivery-fact.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { buildOarWorkerEventPlan } from '../src/services/oar/worker-dispatch-event-plan.js';
-import {
-  buildCoordinatorShipPromptSection,
-  settleOarSessionShipIfPending,
-} from '../src/services/tasks/task-ship.js';
 import { repositoriesOfProjectRow, toProjectRecord } from '../src/state/projects/git.js';
 import { projectTurnContextTraced } from '../src/state/projects/project-instructions.js';
 import { updateProject } from '../src/state/projects/project-update.js';

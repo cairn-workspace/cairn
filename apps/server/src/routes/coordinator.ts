@@ -22,6 +22,9 @@ import { isChiefConversation } from '../machines/machines.js';
 import { findClientMessage } from '../runtime/conversations/client-message.js';
 import { readCompactionSummary } from '../runtime/conversations/compaction-summary.js';
 import { setThreadModel } from '../runtime/conversations/conversation-model.js';
+import { sendBuildSteer } from '../runtime/tasks/builds.js';
+import { queueTaskMessage } from '../runtime/tasks/task-message-queue.js';
+import { requireTeamConversation } from '../runtime/tasks/tool-guards.js';
 import { prewarmCoordinator } from '../services/coordinator/coordinator-context.js';
 import { buildCoordinatorDiagnostics } from '../services/coordinator/coordinator-diagnostics.js';
 import { chiefThreadEnvelope } from '../services/coordinator/coordinator-envelope.js';
@@ -48,9 +51,6 @@ import {
   retryFailedChiefTurns,
   sendChiefMessageFromComposer,
 } from '../services/coordinator/service.js';
-import { sendBuildSteer } from '../services/tasks/builds.js';
-import { queueTaskMessage } from '../services/tasks/task-message-queue.js';
-import { requireTeamConversation } from '../services/tasks/tool-guards.js';
 import { markArtifactNotesSent } from '../state/artifacts/artifact-notes.js';
 import type { AppContext } from '../system/context.js';
 import { jsonBody, requireTeam, svcOf, zodJson, zodQuery } from './helpers.js';

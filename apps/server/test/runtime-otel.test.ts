@@ -8,11 +8,7 @@ import {
   project as projectTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import {
-  emitOarWorkerSessionSpans,
-  flushRuntimeOtel,
-  shutdownRuntimeOtel,
-} from '../src/system/runtime-otel.js';
+import { emitOarWorkerSessionSpans, shutdownRuntimeOtel } from '../src/system/runtime-otel.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 interface CapturedOtlp {
@@ -206,7 +202,7 @@ describe('emitOarWorkerSessionSpans', () => {
       },
       env,
     );
-    await flushRuntimeOtel();
+    await shutdownRuntimeOtel();
     expect(captured).toHaveLength(1);
     const spans = captured[0]!.body.resourceSpans[0]!.scopeSpans[0]!.spans;
     const root = spans.find((s) => s.name === 'invoke_agent');

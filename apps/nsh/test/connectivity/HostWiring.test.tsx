@@ -317,7 +317,7 @@ test("the computer Cairn runs on is not called another computer when a local mod
   await app.press("provider-add");
   await app.press("provider-choice-ollama");
   await app.waitFor("local-elsewhere");
-  const note = app.texts().find((t) => t.includes("那里的 localhost")) ?? "";
+  const note = app.texts().find((t) => t.includes("局域网或 Tailscale")) ?? "";
   expect(note).toContain("Studio Mac");
   expect(note).not.toContain("Mac mini");
 });

@@ -12,12 +12,12 @@ import {
 } from '../src/db/schema.js';
 import type { FetchLike } from '../src/lib/github.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
 import {
   createPrAutoFixWatcher,
   MAX_AUTOFIX_WAKE_ROUNDS,
-} from '../src/services/tasks/pr-autofix.js';
-import { listThreadPrs, updateThreadPrAutoFix } from '../src/services/tasks/thread-pr.js';
+} from '../src/runtime/tasks/pr-autofix.js';
+import { listThreadPrs, updateThreadPrAutoFix } from '../src/runtime/tasks/thread-pr.js';
+import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
@@ -146,7 +146,7 @@ describe('server PR AutoFix watcher (#6068)', () => {
         output: {
           title: '1 test failed in pr-autofix.test.ts',
           summary:
-            'AssertionError: expected 200 to equal 201 at src/services/tasks/pr-autofix.ts:42',
+            'AssertionError: expected 200 to equal 201 at src/runtime/tasks/pr-autofix.ts:42',
         },
       },
     ];

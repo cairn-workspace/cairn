@@ -12,7 +12,7 @@ test('model-facing text names nothing that only exists in our own setup', () => 
       'packages/shared/src/prompts/**/*.ts',
       'apps/server/src/prompts/**/*.ts',
       'apps/server/src/services/coordinator/**/*.ts',
-      'apps/server/src/services/tasks/task-ship.ts',
+      'apps/server/src/runtime/tasks/task-ship.ts',
       'apps/server/src/services/oar/**/*.ts',
       'apps/server/src/state/schedules/**/*.ts',
       'apps/daemon/src/engine/cli-worker-tools.ts',

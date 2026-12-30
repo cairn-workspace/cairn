@@ -3,9 +3,9 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { build, chiefMessage, chiefThread, todo } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { setTodoPhase } from '../src/runtime/tasks/todos.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
 import { addChiefWatch, postThreadReport } from '../src/services/coordinator/wakes.js';
-import { setTodoPhase } from '../src/services/tasks/todos.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();
