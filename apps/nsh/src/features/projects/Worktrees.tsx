@@ -180,7 +180,6 @@ function WorktreeRow(props: { tree: MachineWorktree; last: boolean }) {
 
 function closeWorktrees() {
   settingsQuery.set("");
-  removeError.set(null);
   worktreesOpen.set(false);
 }
 
