@@ -60,6 +60,15 @@ const initialTodos = () => [
   },
 ];
 
+async function waitUntil(pred: () => boolean, ms = 5000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (pred()) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error("condition not met within " + ms + "ms");
+}
+
 async function snap(app: Awaited<ReturnType<typeof open>>, name: string) {
   const ok = await app.screenshot(`dist/nsh-screenshots/${name}.png`).then(
     () => true,
@@ -133,8 +142,8 @@ test("archived task opens read-only with restore overlay and multi-select shows 
   await snap(app, "01-archived-readonly-overlay");
 
   await app.press("task-archived-restore-btn");
-  await app.waitFor(() => hits.includes("unarchive:t-arch"));
-  await app.waitFor(() => !app.shows("task-archived-overlay"));
+  await waitUntil(() => hits.includes("unarchive:t-arch"));
+  await waitUntil(() => !app.shows("task-archived-overlay"));
   await app.wait(500);
   await snap(app, "02-archived-restored");
 
@@ -157,8 +166,8 @@ test("archived task opens read-only with restore overlay and multi-select shows 
   await snap(app, "04-multiselect-mixed");
 
   await app.press("task-batch-start-btn");
-  await app.waitFor(() => hits.includes("start:t-wait"));
-  await app.waitFor(() => !app.shows("task-selection-bar"));
+  await waitUntil(() => hits.includes("start:t-wait"));
+  await waitUntil(() => !app.shows("task-selection-bar"));
   await app.wait(500);
   await snap(app, "05-multiselect-after-action");
 });
