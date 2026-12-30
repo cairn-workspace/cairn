@@ -2,9 +2,9 @@ import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createOarHostTools } from '../src/cli.js';
+import type { HostToolDefinition } from '../src/engine/oar/mcp.js';
 import type { DaemonConfig } from '../src/machine/config.js';
 import { statePaths } from '../src/machine/state.js';
-import type { HostToolDefinition } from '../src/runtime/oar/mcp.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const originalFetch = globalThis.fetch;

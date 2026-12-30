@@ -8,19 +8,18 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
-import { MachineClient } from '../../apps/daemon/src/machine/client.js';
 import type {
   OarRuntimeClient,
   OarRuntimeSession,
   OarWorkerAdapterOptions,
   OarWorkerRunResult,
-} from '../../apps/daemon/src/runtime/oar/worker-adapter.js';
+} from '../../apps/daemon/src/engine/oar/worker-adapter.js';
 import {
   createOarWorkerLifecycle,
   mapOarRawEvent,
   OarStreamRecordPump,
   runtimeInputIdForClientMessage,
-} from '../../apps/daemon/src/runtime/oar/worker-adapter.js';
+} from '../../apps/daemon/src/engine/oar/worker-adapter.js';
 import type {
   OarBufferedRecord,
   OarWorkerLifecycle,
@@ -28,12 +27,13 @@ import type {
   WorkerLifecycleTimer,
   WorkerPersistedState,
   WorkerResumeResult,
-} from '../../apps/daemon/src/runtime/oar/worker-lifecycle.js';
+} from '../../apps/daemon/src/engine/oar/worker-lifecycle.js';
 import type {
   OarWorkerMachineStreamClient,
   OarWorkerSessionRunner,
-} from '../../apps/daemon/src/runtime/oar/worker-stream.js';
-import { startOarWorkerMachineStream } from '../../apps/daemon/src/runtime/oar/worker-stream.js';
+} from '../../apps/daemon/src/engine/oar/worker-stream.js';
+import { startOarWorkerMachineStream } from '../../apps/daemon/src/engine/oar/worker-stream.js';
+import { MachineClient } from '../../apps/daemon/src/machine/client.js';
 import {
   chiefMessage,
   notification,

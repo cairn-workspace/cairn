@@ -2,16 +2,16 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join, resolve } from 'node:path';
 import type { StreamAppendRequest } from '@cairn/shared';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { saveMachineJson, statePaths } from '../src/machine/state.js';
-import { createMachineToolService } from '../src/machine/tools/service.js';
-import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
+import { connectOarMachineRunner } from '../src/engine/machine-oar-runner.js';
 import {
   type OarRuntimeSession,
   type OarWorkerAdapterOptions,
   type OarWorkerRunInput,
   type OarWorkerRunResult,
   runOarWorkerSession,
-} from '../src/runtime/oar/worker-adapter.js';
+} from '../src/engine/oar/worker-adapter.js';
+import { saveMachineJson, statePaths } from '../src/machine/state.js';
+import { createMachineToolService } from '../src/machine/tools/service.js';
 import { commitEnv, runGit } from '../src/workspace/git/index.js';
 import { WorkspaceManager } from '../src/workspace/index.js';
 import { fakeLogger } from './fake-logger.js';

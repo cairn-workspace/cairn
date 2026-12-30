@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Runtime } from '@botiverse/oar';
 import { type ScriptedTurn, scriptedRuntime } from '@botiverse/oar/testing';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { HelperCrewManager } from '../src/runtime/oar/helper-crew.js';
+import { HelperCrewManager } from '../src/engine/oar/helper-crew.js';
 import {
   backfillHelperSpools,
   createHelperSpoolStore,
@@ -12,7 +12,7 @@ import {
   registerHelperWithServer,
   uploadHelperSession,
   waitForHelperSlotOnServer,
-} from '../src/runtime/oar/helper-upload.js';
+} from '../src/engine/oar/helper-upload.js';
 
 const dirs: string[] = [];
 afterEach(() => {

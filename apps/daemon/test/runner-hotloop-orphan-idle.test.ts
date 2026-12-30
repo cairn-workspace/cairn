@@ -5,12 +5,12 @@ import { ENV_VARS } from '@cairn/shared';
 import { watchParentProcess } from '@cairn/shared/parent-watch';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runForeground } from '../src/cli.js';
-import type { OarMachineRunnerHandle } from '../src/machine-oar-runner.js';
+import type { OarMachineRunnerHandle } from '../src/engine/machine-oar-runner.js';
 import {
   productionOarLifecycleOptions,
   resolveIdleSessionTimeoutMs,
-} from '../src/runtime/oar/lifecycle-store.js';
-import { OarWorkerSessionDispatcher } from '../src/runtime/oar/worker-stream-dispatcher.js';
+} from '../src/engine/oar/lifecycle-store.js';
+import { OarWorkerSessionDispatcher } from '../src/engine/oar/worker-stream-dispatcher.js';
 
 const tempDirs: string[] = [];
 

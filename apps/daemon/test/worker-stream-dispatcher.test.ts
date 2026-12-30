@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   OarWorkerInputQueue,
   OarWorkerSessionDispatcher,
-} from '../src/runtime/oar/worker-stream-dispatcher.js';
+} from '../src/engine/oar/worker-stream-dispatcher.js';
 
 function makeWorkerEvent(overrides: Partial<MachineOarWorkerEvent> = {}): MachineOarWorkerEvent {
   return {

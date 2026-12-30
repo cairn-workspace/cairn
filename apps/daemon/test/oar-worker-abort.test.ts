@@ -14,12 +14,12 @@ import type {
   StreamAppendRequest,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import type { OarRuntimeClient, OarRuntimeSession } from '../src/runtime/oar/worker-adapter.js';
-import { runOarWorkerSession } from '../src/runtime/oar/worker-adapter.js';
+import type { OarRuntimeClient, OarRuntimeSession } from '../src/engine/oar/worker-adapter.js';
+import { runOarWorkerSession } from '../src/engine/oar/worker-adapter.js';
 import {
   createOarWorkerStreamEventHandler,
   OarWorkerSessionDispatcher,
-} from '../src/runtime/oar/worker-stream.js';
+} from '../src/engine/oar/worker-stream.js';
 
 type FrameRecord = Extract<RawEvent, { kind: 'frame' }>;
 

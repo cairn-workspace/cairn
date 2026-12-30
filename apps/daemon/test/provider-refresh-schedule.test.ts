@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OarRuntimeInventoryEntry } from '@cairn/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createOarPresenceCapabilitiesCollector } from '../src/runtime/oar/presence-capabilities.js';
-import { createProviderCatalogCache } from '../src/runtime/oar/provider-catalog-cache.js';
-import { createProviderRefreshSchedule } from '../src/runtime/oar/provider-refresh-schedule.js';
-import type { SessionlessRuntime } from '../src/runtime/oar/sessionless.js';
+import { createOarPresenceCapabilitiesCollector } from '../src/engine/oar/presence-capabilities.js';
+import { createProviderCatalogCache } from '../src/engine/oar/provider-catalog-cache.js';
+import { createProviderRefreshSchedule } from '../src/engine/oar/provider-refresh-schedule.js';
+import type { SessionlessRuntime } from '../src/engine/oar/sessionless.js';
 
 const tempDirs: string[] = [];
 

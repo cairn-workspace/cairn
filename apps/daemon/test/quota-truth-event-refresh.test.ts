@@ -3,18 +3,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AccountState, MachineAccountQuotaSync } from '@cairn/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { startRunnerLogin } from '../src/runtime/oar/runner-accounts/login.js';
-import { ProgressiveVendorCache } from '../src/runtime/oar/runner-accounts/progressive-cache.js';
-import { EventQuotaRefresher } from '../src/runtime/oar/runner-accounts/quota-event-refresh.js';
-import { QuotaRateLimitTracker } from '../src/runtime/oar/runner-accounts/quota-refresh-policy.js';
+import { startRunnerLogin } from '../src/engine/oar/runner-accounts/login.js';
+import { ProgressiveVendorCache } from '../src/engine/oar/runner-accounts/progressive-cache.js';
+import { EventQuotaRefresher } from '../src/engine/oar/runner-accounts/quota-event-refresh.js';
+import { QuotaRateLimitTracker } from '../src/engine/oar/runner-accounts/quota-refresh-policy.js';
 import type {
   ProbedUsageRecord,
   RunnerAccountRuntime,
   RunnerAccountVendor,
   StoredAccountMeta,
   StoredVendorState,
-} from '../src/runtime/oar/runner-accounts/types.js';
-import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
+} from '../src/engine/oar/runner-accounts/types.js';
+import { RunnerAccountsManager } from '../src/engine/oar/runner-accounts.js';
 
 const T0 = 1_800_000_000_000;
 const tempDirs: string[] = [];
