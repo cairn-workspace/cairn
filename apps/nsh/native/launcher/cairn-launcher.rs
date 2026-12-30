@@ -87,6 +87,11 @@ where
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
+fn read_text_with_retry(path: &Path) -> io::Result<String> {
+    retry_transient_lock_with(cfg!(windows), 12, 50, || fs::read_to_string(path))
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
 fn remove_file_with_retry(path: &Path) -> io::Result<()> {
     retry_transient_lock_with(cfg!(windows), 12, 50, || match fs::remove_file(path) {
         Ok(()) => Ok(()),
@@ -120,11 +125,30 @@ fn resolve_launch_intent(file_text: Option<&str>, fallback: bool) -> bool {
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
+fn consume_handoff_launch_intent_with<R, D>(
+    intent_path: &Path,
+    fallback: bool,
+    mut read_fn: R,
+    mut remove_fn: D,
+) -> bool
+where
+    R: FnMut(&Path) -> io::Result<String>,
+    D: FnMut(&Path) -> io::Result<()>,
+{
+    let text = read_fn(intent_path).ok();
+    let _ = remove_fn(intent_path);
+    resolve_launch_intent(text.as_deref(), fallback)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
 fn consume_handoff_launch_intent(install_root: &Path, fallback: bool) -> bool {
     let intent_path = install_root.join("state").join("handoff-launch");
-    let text = fs::read_to_string(&intent_path).ok();
-    let _ = fs::remove_file(&intent_path);
-    resolve_launch_intent(text.as_deref(), fallback)
+    consume_handoff_launch_intent_with(
+        &intent_path,
+        fallback,
+        read_text_with_retry,
+        remove_file_with_retry,
+    )
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -320,7 +344,7 @@ fn retire_old_flat_local(install_root: &Path) -> usize {
 
 #[allow(dead_code)]
 fn write_launcher_manifest(install_root: &Path) -> io::Result<()> {
-    let generation = fs::read_to_string(install_root.join("state").join("current.json"))
+    let generation = read_text_with_retry(&install_root.join("state").join("current.json"))
         .ok()
         .and_then(|text| read_generation_from_pointer_json(&text).ok())
         .unwrap_or_else(|| "handoff".to_string());
@@ -411,8 +435,16 @@ struct BootWatch {
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
-fn load_boot_watch(root: &Path, current_gen: &str, launched_at_unix_ms: u64) -> Option<BootWatch> {
-    let text = fs::read_to_string(root.join("state/pending-boot.json")).ok()?;
+fn load_boot_watch_with<R>(
+    root: &Path,
+    current_gen: &str,
+    launched_at_unix_ms: u64,
+    mut read_fn: R,
+) -> Option<BootWatch>
+where
+    R: FnMut(&Path) -> io::Result<String>,
+{
+    let text = read_fn(&root.join("state/pending-boot.json")).ok()?;
     let candidate = extract_json_string(&text, "candidate")?;
     let rollback_to = extract_json_string(&text, "rollbackTo")?;
     let timeout_ms = extract_json_u64(&text, "timeoutMs").unwrap_or(20_000);
@@ -434,6 +466,11 @@ fn load_boot_watch(root: &Path, current_gen: &str, launched_at_unix_ms: u64) -> 
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
+fn load_boot_watch(root: &Path, current_gen: &str, launched_at_unix_ms: u64) -> Option<BootWatch> {
+    load_boot_watch_with(root, current_gen, launched_at_unix_ms, read_text_with_retry)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
 fn rollback_pointer(root: &Path, watch: &BootWatch, reason: &str) -> io::Result<()> {
     let now = now_unix_ms();
     let ptr_json = format_pointer_json(&watch.rollback_to, None, now);
@@ -446,8 +483,14 @@ fn rollback_pointer(root: &Path, watch: &BootWatch, reason: &str) -> io::Result<
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
-fn resolve_launch_generation_or_rollback(install_root: &Path) -> io::Result<String> {
-    let text = fs::read_to_string(install_root.join("state").join("current.json"))?;
+fn resolve_launch_generation_or_rollback_with<R>(
+    install_root: &Path,
+    mut read_fn: R,
+) -> io::Result<String>
+where
+    R: FnMut(&Path) -> io::Result<String>,
+{
+    let text = read_fn(&install_root.join("state").join("current.json"))?;
     let generation = read_generation_from_pointer_json(&text)?;
     if install_root.join("versions").join(&generation).join("Cairn.exe").is_file() {
         return Ok(generation);
@@ -459,6 +502,11 @@ fn resolve_launch_generation_or_rollback(install_root: &Path) -> io::Result<Stri
         }
     }
     Err(invalid_data("active generation Cairn.exe is missing"))
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn resolve_launch_generation_or_rollback(install_root: &Path) -> io::Result<String> {
+    resolve_launch_generation_or_rollback_with(install_root, read_text_with_retry)
 }
 
 #[cfg(windows)]
@@ -1140,5 +1188,103 @@ mod tests {
         .unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::NotFound);
         assert_eq!(non_retry_attempts, 1);
+    }
+
+    #[test]
+    fn consume_handoff_launch_intent_retries_transient_lock_on_read_and_remove() {
+        let dir = std::env::temp_dir().join(format!(
+            "cairn-intent-retry-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let intent_path = dir.join("state").join("handoff-launch");
+        fs::create_dir_all(intent_path.parent().unwrap()).unwrap();
+        fs::write(&intent_path, "1").unwrap();
+
+        let mut read_attempts = 0usize;
+        let mut remove_attempts = 0usize;
+        let launch = consume_handoff_launch_intent_with(
+            &intent_path,
+            false,
+            |p| {
+                retry_transient_lock_with(true, 4, 0, || {
+                    read_attempts += 1;
+                    if read_attempts < 3 {
+                        return Err(io::Error::from_raw_os_error(32));
+                    }
+                    fs::read_to_string(p)
+                })
+            },
+            |p| {
+                retry_transient_lock_with(true, 4, 0, || {
+                    remove_attempts += 1;
+                    if remove_attempts < 2 {
+                        return Err(io::Error::from_raw_os_error(32));
+                    }
+                    fs::remove_file(p)
+                })
+            },
+        );
+        assert!(launch);
+        assert_eq!(read_attempts, 3);
+        assert_eq!(remove_attempts, 2);
+        assert!(!intent_path.exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn load_boot_watch_and_resolve_generation_retry_transient_windows_locks() {
+        let dir = std::env::temp_dir().join(format!(
+            "cairn-watch-retry-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let gen = "0.2.0-deadbeef1234";
+        let prev = "0.1.0-aaaaaaaaaaaa";
+        fs::create_dir_all(dir.join("state")).unwrap();
+        fs::create_dir_all(dir.join("versions").join(gen)).unwrap();
+        fs::write(dir.join("versions").join(gen).join("Cairn.exe"), b"exe").unwrap();
+        fs::write(
+            dir.join("state").join("current.json"),
+            format_pointer_json(gen, Some(prev), 100),
+        )
+        .unwrap();
+        fs::write(
+            dir.join("state").join("pending-boot.json"),
+            format!(
+                r#"{{"candidate":"{gen}","rollbackTo":"{prev}","timeoutMs":20000,"archivePath":"a.zip"}}"#
+            ),
+        )
+        .unwrap();
+
+        let mut watch_attempts = 0usize;
+        let watch = load_boot_watch_with(&dir, gen, 500, |p| {
+            retry_transient_lock_with(true, 4, 0, || {
+                watch_attempts += 1;
+                if watch_attempts < 3 {
+                    return Err(io::Error::from_raw_os_error(32));
+                }
+                fs::read_to_string(p)
+            })
+        })
+        .expect("boot watch must survive transient lock");
+        assert_eq!(watch_attempts, 3);
+        assert_eq!(watch.candidate, gen);
+        assert_eq!(watch.rollback_to, prev);
+
+        let mut ptr_attempts = 0usize;
+        let resolved = resolve_launch_generation_or_rollback_with(&dir, |p| {
+            retry_transient_lock_with(true, 4, 0, || {
+                ptr_attempts += 1;
+                if ptr_attempts < 3 {
+                    return Err(io::Error::from_raw_os_error(32));
+                }
+                fs::read_to_string(p)
+            })
+        })
+        .expect("pointer read must survive transient lock");
+        assert_eq!(ptr_attempts, 3);
+        assert_eq!(resolved, gen);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

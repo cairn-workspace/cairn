@@ -779,6 +779,9 @@ fn stage_and_activate_core(
                     && super::version_store::generation_dir(install_root, &p.rollback_to).is_ok_and(|d| d.is_dir())
             })
             .map(|(p, _, _)| p.rollback_to);
+        if staged.generation == base_pointer.generation && prior_pending_rollback.is_none() {
+            return Ok((base_pointer, archive_keep));
+        }
         let switch_now = now_unix_ms();
         let pointer = if let Some(ref last_good) = prior_pending_rollback {
             let next = CurrentPointer {
@@ -2084,6 +2087,51 @@ mod tests {
         });
         assert_eq!(attempts, 3);
         assert_eq!(UpdateResultRecord::from_json_str(&json).unwrap().generation, rec.generation);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn restaging_already_active_healthy_generation_is_idempotent_without_poisoning_result() {
+        let root = temp_dir("idempotent-active-restage");
+        fs::create_dir_all(root.join("nsh")).unwrap();
+        fs::write(root.join("Cairn.exe"), b"flat-v1").unwrap();
+        fs::write(root.join("nsh").join("app.js"), b"v1").unwrap();
+
+        let archive = root.join("v2.zip");
+        make_zip_archive(&archive, "v2");
+
+        let (p1, _) = stage_and_activate_core(
+            &root,
+            "0.2.0",
+            archive.to_str().unwrap(),
+            None,
+            20_000,
+        )
+        .unwrap();
+        let active_gen = p1.generation.clone();
+        write_pointer_atomic(
+            &root,
+            &CurrentPointer {
+                generation: active_gen.clone(),
+                previous: None,
+                switched_at_unix_ms: now_unix_ms(),
+            },
+        )
+        .unwrap();
+        let _ = fs::remove_file(root.join("state").join("pending-boot.json"));
+        let _ = fs::remove_file(root.join("state").join("update-result.json"));
+
+        let (p2, _) = stage_and_activate_core(
+            &root,
+            "0.2.0",
+            archive.to_str().unwrap(),
+            None,
+            20_000,
+        )
+        .expect("restaging already-active healthy generation must succeed idempotently");
+        assert_eq!(p2.generation, active_gen);
+        assert!(read_pending_boot_entry(&root).unwrap().is_none());
+        assert!(read_update_result(&root).unwrap().is_none());
         fs::remove_dir_all(&root).unwrap();
     }
 }
