@@ -1,7 +1,6 @@
 import { signal } from "nsh";
 import { expect, test } from "nsh/test";
-import { createVoiceConversation, readyToSay } from "../src/lib/voice-conversation";
-import type { VoiceInput } from "../src/lib/voice-input";
+import { createVoiceConversation, type ConversationVoice, readyToSay } from "../src/lib/voice-conversation";
 import { voiceUse } from "../src/lib/voice-sounds";
 
 test("an answer is read aloud as soon as its opening sentences are written, not when all of it is", () => {
@@ -26,11 +25,12 @@ test("what is said before the last message has left waits for it, and the conver
   const sending = signal(false);
   const active = signal(false);
   const sent: string[] = [];
-  const voice = {
+  const voice: ConversationVoice = {
     phase: () => (active() ? "listening" : "off"),
     active,
     heard: signal([]),
     start: () => active.set(true),
+    finish: () => active.set(false),
     cancel: () => active.set(false),
     leave: () => active.set(false),
     hangUp: () => {},
@@ -41,7 +41,7 @@ test("what is said before the last message has left waits for it, and the conver
       active.set(false);
       send();
     },
-  } as unknown as VoiceInput;
+  };
   const talk = createVoiceConversation({
     voice,
     words,
@@ -76,11 +76,12 @@ test("trailing ASR words after send succeeds do not kill the conversation; false
   const sending = signal(false);
   const active = signal(false);
   let nextResult: boolean = true;
-  const voice = {
+  const voice: ConversationVoice = {
     phase: () => (active() ? "listening" : "off"),
     active,
     heard: signal([]),
     start: () => active.set(true),
+    finish: () => active.set(false),
     cancel: () => active.set(false),
     leave: () => active.set(false),
     hangUp: () => {},
@@ -91,7 +92,7 @@ test("trailing ASR words after send succeeds do not kill the conversation; false
       active.set(false);
       send();
     },
-  } as unknown as VoiceInput;
+  };
   const talk = createVoiceConversation({
     voice,
     words,
@@ -131,11 +132,12 @@ test("a reply arriving 2000ms after running drops still enters speaking instead 
   const running = signal(false);
   const active = signal(false);
   const reply = signal<{ id: string; text: string } | null>(null);
-  const voice = {
+  const voice: ConversationVoice = {
     phase: () => (active() ? "listening" : "off"),
     active,
     heard: signal([]),
     start: () => active.set(true),
+    finish: () => active.set(false),
     cancel: () => active.set(false),
     leave: () => active.set(false),
     hangUp: () => {},
@@ -146,7 +148,7 @@ test("a reply arriving 2000ms after running drops still enters speaking instead 
       active.set(false);
       send();
     },
-  } as unknown as VoiceInput;
+  };
   const talk = createVoiceConversation({
     voice,
     words,

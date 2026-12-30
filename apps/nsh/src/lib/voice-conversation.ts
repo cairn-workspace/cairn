@@ -29,8 +29,23 @@ export function readyToSay(writing: string): string | null {
   return sentences.length >= VOICE_DEFAULT_MAX_SENTENCES && SENTENCE_DONE.test(spokenText) ? spokenText : null;
 }
 
+export type ConversationVoice = {
+  phase: () => ReturnType<VoiceInput["phase"]>;
+  active: () => boolean;
+  heard: VoiceInput["heard"];
+  start: VoiceInput["start"];
+  finish: VoiceInput["finish"];
+  cancel: VoiceInput["cancel"];
+  leave: VoiceInput["leave"];
+  hangUp: VoiceInput["hangUp"];
+  mute: VoiceInput["mute"];
+  level: VoiceInput["level"];
+  hearsOverSpeaker: VoiceInput["hearsOverSpeaker"];
+  finishAndSend: VoiceInput["finishAndSend"];
+};
+
 export function createVoiceConversation(input: {
-  voice: VoiceInput;
+  voice: ConversationVoice;
   words: () => string;
   send: () => Promise<unknown>;
   stop: () => Promise<unknown>;
