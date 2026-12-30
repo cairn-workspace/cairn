@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { createDb } from '../src/db/client.js';
+import { openDbWithHandle } from '../src/db/client.js';
 import {
   chiefThread,
   chiefTurnUsage,
@@ -55,7 +55,7 @@ afterEach(() => {
 
 describe('coordinator TTFT caches and P50/P95 metrics (#5988)', () => {
   test('connectorToolDefsForTeam sorts deterministically, reuses cache, and invalidates on DB update', () => {
-    const db = createDb(':memory:');
+    const db = openDbWithHandle(':memory:').db;
     const now = Date.now();
     db.insert(team).values({ id: 't1', name: 'Team 1', createdAt: now }).run();
     db.insert(mcpConnector)
@@ -114,7 +114,7 @@ describe('coordinator TTFT caches and P50/P95 metrics (#5988)', () => {
   });
 
   test('syncCoordinatorPiAgentDir skips redundant disk writes on cache hit and invalidates on change or deletion', () => {
-    const db = createDb(':memory:');
+    const db = openDbWithHandle(':memory:').db;
     const dataDir = makeTempDir('cairn-pi-cache-');
     const now = Date.now();
     db.insert(team).values({ id: 't1', name: 'Team 1', createdAt: now }).run();
@@ -192,7 +192,7 @@ describe('coordinator TTFT caches and P50/P95 metrics (#5988)', () => {
   });
 
   test('defaultAppendSystemPromptLoader caches across unchanged calls, invalidates on MEMORY.md/skill/project changes, and preserves frozen memory prefix', async () => {
-    const db = createDb(':memory:');
+    const db = openDbWithHandle(':memory:').db;
     const dataDir = makeTempDir('cairn-prompt-data-');
     const skillsDir = makeTempDir('cairn-prompt-skills-');
     const now = Date.now();
@@ -314,7 +314,7 @@ describe('coordinator TTFT caches and P50/P95 metrics (#5988)', () => {
       maxMs: 300,
     });
 
-    const db = createDb(':memory:');
+    const db = openDbWithHandle(':memory:').db;
     const now = Date.now();
     db.insert(team).values({ id: 't1', name: 'Team 1', createdAt: now }).run();
     db.insert(chiefThread)
