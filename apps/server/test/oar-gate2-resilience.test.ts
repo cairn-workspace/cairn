@@ -393,7 +393,7 @@ describe('Gate 2 — extreme resilience', () => {
     });
     const events: Array<Record<string, unknown>> = [];
     const release = s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
-      events.push(event as unknown as Record<string, unknown>);
+      events.push({ ...event });
     });
 
     // Lid sleep: the socket drops and the machine goes stale past the offline grace.
@@ -424,7 +424,7 @@ describe('Gate 2 — extreme resilience', () => {
     // Reconnect: presence (new boot, empty held) redispatches lost active/parked worker at epoch+1.
     s.db.update(machineTable).set({ online: true }).where(eq(machineTable.id, machineId)).run();
     s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
-      events.push(event as unknown as Record<string, unknown>);
+      events.push({ ...event });
     });
     sweepOfflineRunners(s.svc, 1_000 + 2 * 60_000 + 2);
     const { reconcileOarWorkerPresence } = await import(
@@ -436,9 +436,9 @@ describe('Gate 2 — extreme resilience', () => {
         machineHub: s.machineHub,
         store,
         teamId: s.team.id,
-        secretBox: (s.ctx as unknown as { secretBox: never }).secretBox,
+        secretBox: s.secretBox,
         logger: undefined,
-      } as unknown as Parameters<typeof reconcileOarWorkerPresence>[0],
+      },
       { machineId, bootId: 'boot-2', held: [] },
     );
     const resumed = s.db.select().from(sessionTable).where(eq(sessionTable.id, session.id)).get();
@@ -607,8 +607,8 @@ describe('Gate 2 — extreme resilience', () => {
       },
       store,
       teamId,
-      secretBox: { seal: async () => '', open: async () => '' },
-    } as unknown as Parameters<typeof reconcileOarWorkerPresence>[0];
+      secretBox: { seal: () => '', open: () => '' },
+    };
 
     reconcileOarWorkerPresence(deps, { machineId, bootId: 'boot-s218-1', held: [] });
     let row = opened.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get();
