@@ -148,21 +148,30 @@ const BROWSER_TOOL_SET: ReadonlySet<string> = new Set(BROWSER_MCP_TOOL_NAMES);
 const DESKTOP_CUA_TOOL_SET: ReadonlySet<string> = new Set(DESKTOP_CUA_TOOL_NAMES);
 const COORDINATOR_ONLY_TOOL_SET: ReadonlySet<string> = new Set(COORDINATOR_ONLY_TOOL_NAMES);
 const WORKER_ONLY_CORE_TOOL_SET: ReadonlySet<string> = new Set(WORKER_ONLY_CORE_TOOL_NAMES);
-const MCP_QUALIFIED_RE = /^mcp__([^_][^/]*?)__(.+)$/i;
+const MCP_QUALIFIED_PREFIX = 'mcp__';
 
 export function parseQualifiedMcpToolName(name: string): {
   readonly server: string | null;
   readonly bare: string;
 } {
-  const trimmed = name.trim();
-  const match = MCP_QUALIFIED_RE.exec(trimmed);
-  if (match === null || match[1] === undefined || match[2] === undefined) {
-    return { server: null, bare: trimmed.toLowerCase() };
+  const lower = name.trim().toLowerCase();
+  if (!lower.startsWith(MCP_QUALIFIED_PREFIX)) {
+    return { server: null, bare: lower };
   }
-  return {
-    server: match[1].toLowerCase(),
-    bare: match[2].toLowerCase(),
-  };
+  const rest = lower.slice(MCP_QUALIFIED_PREFIX.length);
+  if (rest.length === 0 || rest.startsWith('_')) {
+    return { server: null, bare: lower };
+  }
+  const sepIndex = rest.indexOf('__');
+  if (sepIndex <= 0) {
+    return { server: null, bare: lower };
+  }
+  const server = rest.slice(0, sepIndex);
+  const bare = rest.slice(sepIndex + 2);
+  if (server.includes('/') || bare.length === 0) {
+    return { server: null, bare: lower };
+  }
+  return { server, bare };
 }
 
 export function isExternalConnectorToolName(name: string): boolean {
