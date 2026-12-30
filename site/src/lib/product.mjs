@@ -1,5 +1,3 @@
-import { scenes } from './pen.mjs';
-
 export function productPictures(lang, { compact = true } = {}) {
   return ['light', 'dark']
     .map((theme) => {
@@ -14,7 +12,7 @@ export function productPictures(lang, { compact = true } = {}) {
 
 export function renderProduct(zh) {
   const lang = zh ? 'zh' : 'en';
-  return `<div class="product-window" aria-hidden="true">${productPictures(lang)}<iframe data-src="/scene/?lang=${lang}" title="Cairn" tabindex="-1"></iframe></div><figcaption>
+  return `<div class="product-window" aria-hidden="true">${productPictures(lang)}<iframe data-src="/scene/?lang=${lang}" title="Cairn" tabindex="-1"></iframe></div><figcaption class="bar">
   <span>${zh ? '演示 · 修复手机注册问题' : 'Demo · Fixing mobile sign-up'}</span>
   <div class="player-tools">
   <button type="button" class="motion"><svg class="i" aria-hidden="true" viewBox="0 0 16 16"><use href="#ui-pause"/></svg><span></span></button>
@@ -23,13 +21,4 @@ export function renderProduct(zh) {
     <svg class="i" aria-hidden="true" viewBox="0 0 16 16"><use href="#ui-minimize"/></svg>
   </button>
   </div></figcaption>`;
-}
-
-export function renderPartials() {
-  return Object.fromEntries(
-    Object.entries(scenes()).map(([name, drawing]) => [
-      name,
-      `<div class="scene">${drawing}</div>`,
-    ]),
-  );
 }
