@@ -131,14 +131,14 @@ describe('CodeBuddy session/new x0.00 credits free model normalization (#7721)',
     if (entry.status !== 'available') return;
     expect(entry.models).toEqual([
       { id: 'hy4.1-flash', name: 'Hy4.1 flash Free', free: true },
-      { id: 'hy4.1-flash-paid', name: 'Hy4.1 flash' },
+      { id: 'hy4.1-flash-paid', name: 'Hy4.1 flash Paid' },
     ]);
     const report = acpReportSchema.parse(acpPresenceReport([entry]));
     expect(report.agents[0]?.status).toBe('available');
     if (report.agents[0]?.status === 'available') {
       expect(report.agents[0].models).toEqual([
         { id: 'hy4.1-flash', name: 'Hy4.1 flash Free', free: true },
-        { id: 'hy4.1-flash-paid', name: 'Hy4.1 flash' },
+        { id: 'hy4.1-flash-paid', name: 'Hy4.1 flash Paid' },
       ]);
     }
   });
