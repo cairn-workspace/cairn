@@ -9,6 +9,8 @@ import { HttpError } from '../../lib/errors.js';
 import type { CoordinatorMcpDeps } from './oar-coordinator-mcp-validation.js';
 import { type NoActionReason, recordTurnOutcome } from './turn-outcome.js';
 
+export const COORDINATOR_COMMUNICATION_TOOL_NAMES = ['reply_to_owner', 'no_action_needed'] as const;
+
 export interface TurnCommunicationContext {
   readonly turnId: string | null;
   readonly threadId: string | null;
