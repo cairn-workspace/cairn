@@ -54,7 +54,7 @@
     "apps/server/src/integrations/composio-connectors.ts",
     "apps/server/src/integrations/connector-broker.ts",
     "apps/server/src/lib/webhook-token.ts",
-    "apps/server/src/services/schedules/schedule-webhook.ts",
+    "apps/server/src/state/schedules/schedule-webhook.ts",
     "apps/server/src/routes/schedule-webhook.ts",
     "apps/server/src/db/client.ts",
     "eval/**"
@@ -87,7 +87,7 @@
       "apps/server/src/integrations/composio-connectors.ts",
       "apps/server/src/integrations/connector-broker.ts",
       "apps/server/src/lib/webhook-token.ts",
-      "apps/server/src/services/schedules/schedule-webhook.ts",
+      "apps/server/src/state/schedules/schedule-webhook.ts",
       "apps/server/src/routes/schedule-webhook.ts"
     ],
     "dataDestruction": [

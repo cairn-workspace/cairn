@@ -13,8 +13,8 @@ import { askQuestionContentOf } from '../src/services/coordinator/coordinator-qu
 import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
 import { oarApprovalCardId } from '../src/services/oar/oar-control-plane-hooks.js';
 import { quotaWaitForSession, sweepQuotaWaitSteps } from '../src/services/providers/quota-wait.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { recordClientPresence } from '../src/services/tasks/thread-presence.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
 import type { AppContext } from '../src/system/context.js';
 import {
   bootServer,

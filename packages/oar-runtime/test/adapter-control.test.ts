@@ -24,4 +24,13 @@ describe('adapter-control', () => {
     control.stopClosed();
     await expect(control.stopTask('t1')).rejects.toThrow(/does not support stopping/);
   });
+
+  it('settles pending abort and dispose promises when closed without attaching a session', async () => {
+    const control = new OarWorkerControl();
+    const abortPromise = control.abort();
+    const disposePromise = control.dispose();
+    control.settleUnattached();
+    await expect(abortPromise).resolves.toEqual({ kind: 'accepted' });
+    await expect(disposePromise).resolves.toBeUndefined();
+  });
 });

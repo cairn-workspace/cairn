@@ -5,11 +5,11 @@ import type { AccountUsageSnapshot } from '@botiverse/oar';
 import { utcInstantFromDate } from '@botiverse/oar';
 import type { ObservedAccountQuota } from '@cairn/oar-runtime';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { vendorQuotaRefreshMode } from '../src/runtime/oar/runner-accounts/quota-refresh-policy.js';
+import { vendorQuotaRefreshMode } from '../src/engine/oar/runner-accounts/quota-refresh-policy.js';
 import {
   type RunnerAccountRuntime,
   RunnerAccountsManager,
-} from '../src/runtime/oar/runner-accounts.js';
+} from '../src/engine/oar/runner-accounts.js';
 
 const T0 = 1_800_000_000_000;
 const tempDirs: string[] = [];

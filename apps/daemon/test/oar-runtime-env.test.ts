@@ -20,12 +20,12 @@ import type {
 } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { createRuntimeEnvResolver } from '../src/engine/oar-runtime-env.js';
 import {
   type OarRuntimeClient,
   type OarRuntimeSession,
   runOarWorkerSession,
-} from '../src/runtime/oar/worker-adapter.js';
+} from '../src/engine/oar/worker-adapter.js';
+import { createRuntimeEnvResolver } from '../src/engine/oar-runtime-env.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',

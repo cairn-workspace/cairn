@@ -14,6 +14,8 @@ import {
   isLocalMacMiniHost,
   parseArgs,
   parsePngDimensions,
+  RECORD_COMPILE_TIMEOUT_SECONDS,
+  RECORD_WINDOW_DETECT_TIMEOUT_SECONDS,
   validateDuration,
   validateGitRef,
   validateHost,
@@ -165,6 +167,8 @@ test('isolation paths and generated scripts enforce mutex lock, detached /tmp wo
   assert.match(recScript, /ensure_disk_headroom/);
   assert.match(recScript, /insufficient disk space on host/);
   assert.match(recScript, /nsh test --target macos --display 1 --foreground "\$TEST_REL"/);
+  assert.match(recScript, /nsh run --target macos --display 1 "\$TEST_REL"/);
+  assert.doesNotMatch(recScript, /nsh run[^\n]*--foreground/);
   assert.match(recScript, /import ScreenCaptureKit/);
   assert.match(recScript, /SCContentFilter\(display: display, including: matchingApps/);
   assert.match(recScript, /AVAssetWriter/);
@@ -212,4 +216,35 @@ test('isolation paths and generated scripts enforce mutex lock, detached /tmp wo
   assert.equal(isLocalMacMiniHost({ CAIRN_MACMINI_LOCAL: '0' }, 'qa-mac-mini.local'), false);
   assert.equal(isLocalMacMiniHost({}, 'qa-mac-mini-01.local'), true);
   assert.equal(isLocalMacMiniHost({}, 'dev-laptop.local'), false);
+});
+
+test('remote scripts refresh origin/main, run fresh dev-disk-gc from archive, and separate compile timeout from window detection', () => {
+  assert.equal(RECORD_COMPILE_TIMEOUT_SECONDS, 900);
+  assert.equal(RECORD_WINDOW_DETECT_TIMEOUT_SECONDS, 45);
+
+  const paths = buildIsolationPaths('gc-timeout-1');
+  assert.match(paths.gcScriptPath, /^\/tmp\/cairn-qa-nsh-verify-gc-/);
+
+  const shotScript = buildRemoteScreenshotScript({
+    tag: 'gc-timeout-shot',
+    testRelpath: 'ShortcutsAndTooltips.test.tsx',
+  });
+  const recScript = buildRemoteRecordScript({
+    tag: 'gc-timeout-rec',
+    testRelpath: 'DialogUnifyAndScroll.test.tsx',
+    durationSec: 10,
+  });
+
+  for (const script of [shotScript, recScript]) {
+    assert.match(script, /git -C "\$REPO_DIR" fetch origin main --quiet/);
+    assert.match(script, /tar -xOf "\$SRC_TAR" scripts\/ops\/landing\/dev-disk-gc\.mjs/);
+    assert.match(script, /tar -xOf "\$SRC_TAR" \.\/scripts\/ops\/landing\/dev-disk-gc\.mjs/);
+    assert.match(script, /GC_SCRIPT=/);
+    assert.match(script, /node "\$gc_bin" --apply --cargo-only --repo-root "\$REPO_DIR"/);
+    assert.match(script, /"\$\{GC_SCRIPT:-\}"/);
+  }
+
+  assert.match(recScript, /HOST_BUILT_AT > 0 && NOW_TS - HOST_BUILT_AT >= 45/);
+  assert.match(recScript, /HOST_BUILT_AT == 0 && NOW_TS - POLL_START >= 900/);
+  assert.doesNotMatch(recScript, /NOW_TS - POLL_START >= 300/);
 });

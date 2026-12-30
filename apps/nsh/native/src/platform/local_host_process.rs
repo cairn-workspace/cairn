@@ -374,7 +374,41 @@ pub(crate) fn running_process_exe_path(pid: u32) -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(windows)]
+pub(crate) fn running_process_exe_path(pid: u32) -> Option<String> {
+    use std::ffi::c_void;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    unsafe extern "system" {
+        fn OpenProcess(desired_access: u32, inherit_handle: i32, process_id: u32) -> *mut c_void;
+        fn QueryFullProcessImageNameW(
+            process: *mut c_void,
+            flags: u32,
+            exe_name: *mut u16,
+            size: *mut u32,
+        ) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+    if pid == 0 {
+        return None;
+    }
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if handle.is_null() {
+        return None;
+    }
+    let mut buf = vec![0u16; 4096];
+    let mut size = buf.len() as u32;
+    let ok = unsafe { QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut size) };
+    unsafe {
+        let _ = CloseHandle(handle);
+    }
+    if ok == 0 || size == 0 {
+        return None;
+    }
+    buf.truncate(size as usize);
+    String::from_utf16(&buf).ok()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 pub(crate) fn running_process_exe_path(_pid: u32) -> Option<String> {
     None
 }
@@ -392,18 +426,52 @@ fn force_kill_pid(pid: u32) {
     }
 }
 
+#[cfg(unix)]
+fn direct_child_pids(parent_pid: u32) -> Vec<u32> {
+    let Ok(output) = Command::new("ps")
+        .args(["-Ao", "pid=,ppid="])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    text.lines()
+        .filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            let pid = parts.next()?.parse::<u32>().ok()?;
+            let ppid = parts.next()?.parse::<u32>().ok()?;
+            (ppid == parent_pid && pid != parent_pid).then_some(pid)
+        })
+        .collect()
+}
+
 pub(crate) fn terminate_replaced_host_pid(pid: u32) {
     #[cfg(windows)]
     end_with_children(pid);
     #[cfg(unix)]
-    terminate_pid(pid);
+    {
+        for child_pid in direct_child_pids(pid) {
+            terminate_pid(child_pid);
+        }
+        terminate_pid(pid);
+    }
 }
 
 pub(crate) fn force_kill_replaced_host_pid(pid: u32) {
     #[cfg(windows)]
     end_with_children(pid);
     #[cfg(unix)]
-    force_kill_pid(pid);
+    {
+        for child_pid in direct_child_pids(pid) {
+            force_kill_pid(child_pid);
+        }
+        force_kill_pid(pid);
+    }
 }
 
 #[cfg(windows)]

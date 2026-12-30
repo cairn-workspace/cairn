@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { machineStreamEventSchema } from '@cairn/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRunnerStreamHandlers } from '../src/machine-oar-runner/stream-handlers.js';
+import { createRunnerStreamHandlers } from '../src/engine/machine-oar-runner/stream-handlers.js';
 
 describe('event quota ensure stream scoping', () => {
   const dirs: string[] = [];

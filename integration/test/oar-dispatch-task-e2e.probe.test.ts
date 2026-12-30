@@ -5,12 +5,12 @@ import type { MachineOarSessionStatusBody, StreamRecordInput } from '@cairn/shar
 import { serve } from '@hono/node-server';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { MachineClient } from '../../apps/daemon/src/machine/client.js';
-import { createBotiverseAntigravityClient } from '../../apps/daemon/src/runtime/oar/worker-adapter.js';
+import { createBotiverseAntigravityClient } from '../../apps/daemon/src/engine/oar/worker-adapter.js';
 import {
   type OarWorkerMachineStreamHandle,
   startOarWorkerMachineStream,
-} from '../../apps/daemon/src/runtime/oar/worker-stream.js';
+} from '../../apps/daemon/src/engine/oar/worker-stream.js';
+import { MachineClient } from '../../apps/daemon/src/machine/client.js';
 import {
   chiefMessage,
   chiefThread,

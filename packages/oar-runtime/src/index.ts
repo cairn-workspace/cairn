@@ -67,6 +67,7 @@ export type {
   HostToolsBridge,
   HostToolsBridgeMcpServerOptions,
   HttpHostToolsBridge,
+  SetHostToolsOptions,
   StartHostToolsBridgeOptions,
   StartHttpHostToolsBridgeOptions,
 } from './mcp/mcp.js';

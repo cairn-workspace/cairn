@@ -30,16 +30,16 @@ import {
 import { deleteMachineRecord } from '../../services/machines/machine-revoke.js';
 import { machineRunningCount, toMachineRecord } from '../../services/machines/machines.js';
 import { clearTeamRuleMachinePins } from '../../services/providers/routing-rules.js';
-import { runScheduleNow } from '../../services/schedules/schedule-run.js';
+import { probeGuiSession } from '../../state/projects/fs-pick.js';
+import { outsideArchivedProject } from '../../state/projects/project-visibility.js';
+import { runScheduleNow } from '../../state/schedules/schedule-run.js';
 import {
   createSchedule,
   deleteSchedule,
   listSchedules,
   setScheduleEnabled,
   updateSchedule,
-} from '../../services/schedules/schedules.js';
-import { probeGuiSession } from '../../state/projects/fs-pick.js';
-import { outsideArchivedProject } from '../../state/projects/project-visibility.js';
+} from '../../state/schedules/schedules.js';
 import { listTeamMachines } from '../../system/bootstrap.js';
 import type { AppContext } from '../../system/context.js';
 import type { MachinePresenceFacet } from '../../system/events.js';

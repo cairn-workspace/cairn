@@ -82,7 +82,7 @@ describe('#1247 canceled (closed)', () => {
         await req(s.app, 'POST', `/api/projects/${projectId}/todos`, { title: 'c', spec: 'x' })
       ).json(),
     );
-    s.db.update(todoTable).set({ phase: 'confirm' }).where(eq(todoTable.id, created.id)).run();
+    s.db.update(todoTable).set({ phase: 'needs_input' }).where(eq(todoTable.id, created.id)).run();
     const res = await req(s.app, 'PATCH', `/api/todos/${created.id}`, { phase: 'closed' });
     expect(res.status).toBe(200);
     expect(todoRecordSchema.parse(await res.json()).phase).toBe('closed');

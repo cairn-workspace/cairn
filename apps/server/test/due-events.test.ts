@@ -17,8 +17,8 @@ import {
   type DueClock,
   DueDeliveryCrash,
   dueBackoffMs,
-} from '../src/services/schedules/due-events.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
+} from '../src/state/schedules/due-events.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
 import {
   bootServer,
   insertMachine,

@@ -3,8 +3,8 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { build, project, schedule, session, team } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
-import { computeNextRunAt, createSchedule } from '../src/services/schedules/schedules.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
+import { computeNextRunAt, createSchedule } from '../src/state/schedules/schedules.js';
 import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

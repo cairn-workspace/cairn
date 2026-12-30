@@ -2,7 +2,7 @@
   "slice": "daemon",
   "issue": 8186,
   "root": "apps/daemon/src",
-  "locked": false,
-  "unplacedRootFiles": ["machine-oar-runner.ts"],
-  "legacyDirs": ["machine-oar-runner", "runtime"]
+  "locked": true,
+  "unplacedRootFiles": [],
+  "legacyDirs": []
 }

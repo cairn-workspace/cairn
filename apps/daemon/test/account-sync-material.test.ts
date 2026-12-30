@@ -16,7 +16,7 @@ import {
   exportOpencodeAuth,
   importOpencodeAuth,
   writeSecretInsideAccount,
-} from '../src/runtime/oar/account-sync-material.js';
+} from '../src/engine/oar/account-sync-material.js';
 
 const temps: string[] = [];
 afterEach(() => {

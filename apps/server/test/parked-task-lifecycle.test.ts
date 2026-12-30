@@ -119,7 +119,7 @@ describe('a task whose worker ended while the sync was lost', () => {
     await repairStrandedWorkerTodos(oarWorkerTodoSyncDepsOf(w.s.ctx), now);
 
     expect(w.phaseOf(recent.todoId)).toBe('building');
-    expect(w.phaseOf(old.todoId)).toBe('confirm');
+    expect(w.phaseOf(old.todoId)).toBe('needs_input');
   });
 });
 

@@ -2,10 +2,10 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MachineCapabilities, MachineStreamEvent } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
+import { connectOarMachineRunner } from '../src/engine/machine-oar-runner.js';
+import type { RunnerAccountsManager } from '../src/engine/oar/runner-accounts.js';
 import { statePaths } from '../src/machine/state.js';
 import { createMachineToolService } from '../src/machine/tools/service.js';
-import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
-import type { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const installed = vi.hoisted(() => ({ doubao: false }));

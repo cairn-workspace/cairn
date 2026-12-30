@@ -54,9 +54,9 @@ test('gate fails on hand-rolled ascending recency sort unless explicitly annotat
 test('gate fails when schedule-crud.ts regresses to asc(schedule.createdAt)', () => {
   const root = makeTempRepo();
   try {
-    mkdirSync(join(root, 'apps/server/src/services/schedules'), { recursive: true });
+    mkdirSync(join(root, 'apps/server/src/state/schedules'), { recursive: true });
     writeFileSync(
-      join(root, 'apps/server/src/services/schedules/schedule-crud.ts'),
+      join(root, 'apps/server/src/state/schedules/schedule-crud.ts'),
       'export const q = db.select().from(schedule).orderBy(asc(schedule.createdAt));\n',
     );
     const result = checkRecencyOrder(root);

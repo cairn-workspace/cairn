@@ -6,6 +6,8 @@ import {
   type CairnApiClient,
   type CairnHttpMethod,
   createCairnApiClient,
+  machineSpeechModelPath,
+  transcriptionsSessionPath,
 } from "../../../../packages/shared/src/protocol/client-api/index";
 import { requestError, unreachableError } from "../lib/request-error";
 import { isReadyHostConfig } from "./types";
@@ -232,7 +234,7 @@ export function requestTranscribeSession(
 ): Promise<TranscribeSessionResponse> {
   return cairnFetch<TranscribeSessionResponse>(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/transcriptions/session`,
+    transcriptionsSessionPath(teamId),
     { method: "POST", body },
   );
 }
@@ -245,7 +247,7 @@ export function changeSpeechModel(
 ): Promise<{ ok: true }> {
   return cairnFetch(
     host,
-    `/api/machines/${encodeURIComponent(machineId)}/speech-models/${encodeURIComponent(modelId)}`,
+    machineSpeechModelPath(machineId, modelId),
     { method },
   );
 }

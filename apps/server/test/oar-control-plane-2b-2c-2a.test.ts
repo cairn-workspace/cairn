@@ -23,8 +23,8 @@ import {
   enqueueCoalescedWorkerWake,
   OAR_COALESCED_WAKE_MAX_CHARS,
 } from '../src/services/oar/oar-worker-wake-coalesce.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { recordClientPresence } from '../src/services/tasks/thread-presence.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
 import { bootServer, insertMachine, machineToken, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-t31-2b-2c-2a';

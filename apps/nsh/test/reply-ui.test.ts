@@ -137,3 +137,18 @@ test("a script is read as one however its tag is written", () => {
   const inside = readReply(`<Card>\n<SCRIPT>${code}</SCRIPT>\n<Text>{n}</Text>\n</Card>`);
   expect(inside.scripts.length).toBe(1);
 });
+
+test("unary operators coerce numbers, strings, booleans, null, and undefined without type escapes", () => {
+  expect(run("", "-5")).toBe(-5);
+  expect(run("", "-'42'")).toBe(-42);
+  expect(run("", "+'3.5'")).toBe(3.5);
+  expect(run("", "+true")).toBe(1);
+  expect(run("", "+null")).toBe(0);
+  expect(run("", "!0")).toBe(true);
+  expect(run("", "!'ok'")).toBe(false);
+  expect(run("", "~5")).toBe(-6);
+  expect(run("", "~'5'")).toBe(-6);
+  expect(run("", "typeof 42")).toBe("number");
+  expect(run("", "typeof missingIdent")).toBe("undefined");
+  expect(run("", "void 123")).toBe(undefined);
+});
