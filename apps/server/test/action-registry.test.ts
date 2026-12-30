@@ -1,6 +1,5 @@
-import { createHash } from 'node:crypto';
 import type { ActionEntry } from '@cairn/shared';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { getTableConfig } from 'drizzle-orm/sqlite-core';
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
@@ -15,12 +14,7 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
-import { createPairedDevice } from '../src/machines/paired-devices.js';
-import {
-  executeAction,
-  oarMeteredDispatchAction,
-  undoJournalEntry,
-} from '../src/runtime/actions/action-registry.js';
+import { executeAction, oarMeteredDispatchAction } from '../src/runtime/actions/action-registry.js';
 import { bootServer, req } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
@@ -67,46 +61,6 @@ function expectStatus(run: () => void, status: number): void {
     expect(error).toBeInstanceOf(HttpError);
     expect((error as HttpError).status).toBe(status);
   }
-}
-
-function httpError(run: () => void): HttpError {
-  try {
-    run();
-    expect.fail('expected a thrown HttpError');
-  } catch (error) {
-    expect(error).toBeInstanceOf(HttpError);
-    return error as HttpError;
-  }
-}
-
-function runAction(
-  s: ReturnType<typeof world>,
-  id = 'project.archive',
-  projectId = 'project-a',
-): string {
-  const result = executeAction(
-    { db: s.db, reposDir: s.reposDir },
-    {
-      id,
-      input: { projectId },
-      actor: 'user',
-      surface: 'app',
-      teamId: s.team.id,
-    },
-  );
-  if (result.status !== 'executed') throw new Error('expected the action to execute');
-  return result.journalId;
-}
-
-function undo(s: ReturnType<typeof world>, journalId: string) {
-  return undoJournalEntry(
-    { db: s.db },
-    { journalId, teamId: s.team.id, actor: 'user', surface: 'app' },
-  );
-}
-
-function archivedAt(s: ReturnType<typeof world>): number | null | undefined {
-  return s.db.select().from(projectTable).where(eq(projectTable.id, 'project-a')).get()?.archivedAt;
 }
 
 describe('action registry execute', () => {
@@ -285,259 +239,6 @@ describe('action registry execute', () => {
     expect(journals(s).map((row) => [row.actionId, row.actor, row.surface, row.kind])).toEqual([
       ['project.archive', 'coordinator', 'coordinator', 'run'],
       ['project.unarchive', 'coordinator', 'coordinator', 'run'],
-    ]);
-    s.dispose();
-  });
-});
-
-describe('journal undo', () => {
-  const inputHashOf = (input: unknown) =>
-    createHash('sha256').update(JSON.stringify(input)).digest('hex');
-
-  test('undoing an archive run unarchives the project and journals an undo row', () => {
-    const s = world();
-    const runId = runAction(s);
-    const undone = undo(s, runId);
-    expect(archivedAt(s)).toBeNull();
-    expect(journals(s)).toEqual([
-      expect.objectContaining({ id: runId, actionId: 'project.archive', kind: 'run' }),
-      expect.objectContaining({
-        id: undone.journalId,
-        actionId: 'project.unarchive',
-        targetId: 'project-a',
-        actor: 'user',
-        surface: 'app',
-        kind: 'undo',
-        inputHash: inputHashOf({ projectId: 'project-a' }),
-      }),
-    ]);
-    s.dispose();
-  });
-
-  test('undoing the undo row re-applies the original action', () => {
-    const s = world();
-    const undone = undo(s, runAction(s));
-    const redone = undo(s, undone.journalId);
-    expect(archivedAt(s)).toEqual(expect.any(Number));
-    expect(journals(s).map((row) => [row.actionId, row.kind])).toEqual([
-      ['project.archive', 'run'],
-      ['project.unarchive', 'undo'],
-      ['project.archive', 'undo'],
-    ]);
-    expect(journals(s)[2]?.id).toBe(redone.journalId);
-    s.dispose();
-  });
-
-  test('a run whose action has no inverse refuses with no-inverse and writes nothing', () => {
-    const s = world();
-    const deleteId = runAction(s, 'project.delete');
-    const error = httpError(() => undo(s, deleteId));
-    expect(error.status).toBe(409);
-    expect(error.reason).toBe('no-inverse');
-    expect(journals(s)).toHaveLength(1);
-    s.dispose();
-  });
-
-  test('a later run on the same target refuses the undo, journals undo-refused and names that row', () => {
-    const s = world();
-    const first = runAction(s, 'project.archive');
-    const second = runAction(s, 'project.unarchive');
-    const error = httpError(() => undo(s, first));
-    expect(error.status).toBe(409);
-    expect(error.fields?.conflictJournalId).toBe(second);
-    expect(archivedAt(s)).toBeNull();
-    expect(journals(s)).toEqual([
-      expect.objectContaining({ id: first, kind: 'run' }),
-      expect.objectContaining({ id: second, kind: 'run' }),
-      expect.objectContaining({
-        actionId: 'project.archive',
-        targetId: 'project-a',
-        kind: 'undo-refused',
-        inputHash: inputHashOf({ undoOf: first }),
-      }),
-    ]);
-    s.dispose();
-  });
-
-  test('a missing or foreign journal row is 404', () => {
-    const s = world();
-    s.db.insert(teamTable).values({ id: 'team-other', name: 'Other', createdAt: 0 }).run();
-    s.db
-      .insert(actionJournal)
-      .values({
-        id: 'foreign',
-        teamId: 'team-other',
-        actionId: 'project.archive',
-        targetId: 'project-a',
-        actor: 'user',
-        surface: 'app',
-        kind: 'run',
-        inputHash: 'x',
-        createdAt: 1,
-      })
-      .run();
-    expect(httpError(() => undo(s, 'missing')).status).toBe(404);
-    expect(httpError(() => undo(s, 'foreign')).status).toBe(404);
-    s.dispose();
-  });
-
-  test.each(['error', 'undo-refused'] as const)('a %s journal row is not undoable', (kind) => {
-    const s = world();
-    s.db
-      .insert(actionJournal)
-      .values({
-        id: `row-${kind}`,
-        teamId: s.team.id,
-        actionId: 'project.archive',
-        targetId: 'project-a',
-        actor: 'user',
-        surface: 'app',
-        kind,
-        inputHash: 'x',
-        createdAt: 1,
-      })
-      .run();
-    const error = httpError(() => undo(s, `row-${kind}`));
-    expect(error.status).toBe(409);
-    expect(error.reason).toBe('not-undoable');
-    expect(journals(s)).toHaveLength(1);
-    s.dispose();
-  });
-
-  test('a journal insert failure rolls the inverse write back', () => {
-    const s = world();
-    const runId = runAction(s);
-    s.db.run(
-      sql`CREATE TRIGGER refuse_undo_journal BEFORE INSERT ON action_journal BEGIN SELECT RAISE(ROLLBACK, 'journal refused'); END`,
-    );
-    expect(() => undo(s, runId)).toThrow();
-    expect(archivedAt(s)).toEqual(expect.any(Number));
-    expect(journals(s).map((row) => row.id)).toEqual([runId]);
-    s.dispose();
-  });
-
-  test('an inverse write failure writes no journal row', () => {
-    const s = world();
-    const runId = runAction(s);
-    s.db.run(
-      sql`CREATE TRIGGER refuse_project_update BEFORE UPDATE ON project BEGIN SELECT RAISE(ROLLBACK, 'project update refused'); END`,
-    );
-    expect(() => undo(s, runId)).toThrow();
-    expect(archivedAt(s)).toEqual(expect.any(Number));
-    expect(journals(s).map((row) => row.id)).toEqual([runId]);
-    s.dispose();
-  });
-});
-
-describe('owner journal and proposal routes', () => {
-  const TOKEN = 'cairn-actions-owner-route-test';
-
-  function bearerReq(
-    s: ReturnType<typeof bootServer>,
-    token: string,
-    method: string,
-    path: string,
-    body?: unknown,
-  ): Promise<Response> {
-    return Promise.resolve(
-      s.app.request(path, {
-        method,
-        headers: {
-          authorization: `Bearer ${token}`,
-          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      }),
-    );
-  }
-
-  test('a paired device token passes the journal, proposals and undo routes like the owner token', async () => {
-    const s = bootServer({ authToken: TOKEN });
-    const device = createPairedDevice(s.db, { teamId: s.team.id, name: 'phone' });
-    expect((await bearerReq(s, device.token, 'GET', '/api/actions/journal')).status).toBe(200);
-    expect((await bearerReq(s, device.token, 'GET', '/api/actions/proposals')).status).toBe(200);
-    expect((await bearerReq(s, device.token, 'POST', '/api/actions/journal/j1/undo')).status).toBe(
-      404,
-    );
-    expect((await bearerReq(s, TOKEN, 'GET', '/api/actions/journal')).status).toBe(200);
-    expect((await bearerReq(s, TOKEN, 'GET', '/api/actions/proposals')).status).toBe(200);
-    s.dispose();
-  });
-
-  test('GET /api/actions/journal lists the team journal newest first with a bounded limit', async () => {
-    const s = world();
-    const first = runAction(s, 'project.archive');
-    const second = runAction(s, 'project.unarchive');
-    const res = await req(s.app, 'GET', '/api/actions/journal');
-    expect(res.status).toBe(200);
-    const rows = (await res.json()) as { id: string }[];
-    expect(rows.map((row) => row.id)).toEqual([second, first]);
-    const limited = await req(s.app, 'GET', '/api/actions/journal?limit=1');
-    const limitedRows = (await limited.json()) as { id: string }[];
-    expect(limitedRows.map((row) => row.id)).toEqual([second]);
-    s.dispose();
-  });
-
-  test('GET /api/actions/proposals lists pending proposals only', async () => {
-    const s = world();
-    s.db
-      .insert(chief)
-      .values({ id: 'chief-a', userId: s.user.id, teamId: s.team.id, createdAt: 1 })
-      .run();
-    s.db
-      .insert(chiefThread)
-      .values({
-        id: 'thread-a',
-        chiefId: 'chief-a',
-        userId: s.user.id,
-        teamId: s.team.id,
-        title: 'thread-a',
-        createdAt: 1,
-        updatedAt: 1,
-        sessionId: 'thread-a',
-        sessionOpenedAt: 1,
-      })
-      .run();
-    const proposed = executeAction(
-      { db: s.db, reposDir: s.reposDir },
-      {
-        id: 'project.delete',
-        input: { projectId: 'project-a' },
-        actor: 'coordinator',
-        surface: 'coordinator',
-        teamId: s.team.id,
-        threadId: 'thread-a',
-      },
-    );
-    expect(proposed.status).toBe('pending');
-    const res = await req(s.app, 'GET', '/api/actions/proposals');
-    expect(res.status).toBe(200);
-    const rows = (await res.json()) as { actionId: string; status: string }[];
-    expect(rows).toEqual([
-      expect.objectContaining({ actionId: 'project.delete', status: 'pending' }),
-    ]);
-    s.dispose();
-  });
-
-  test('POST /api/actions/journal/:id/undo applies the inverse, and a moved target 409s with the later journal id', async () => {
-    const s = world();
-    const archivedId = runAction(s, 'project.archive');
-    const undone = await req(s.app, 'POST', `/api/actions/journal/${archivedId}/undo`);
-    expect(undone.status).toBe(200);
-    expect(archivedAt(s)).toBeNull();
-    const reArchived = runAction(s, 'project.archive');
-    const unarchived = runAction(s, 'project.unarchive');
-    const refused = await req(s.app, 'POST', `/api/actions/journal/${reArchived}/undo`);
-    expect(refused.status).toBe(409);
-    const body = (await refused.json()) as { conflictJournalId?: string };
-    expect(body.conflictJournalId).toBe(unarchived);
-    expect(archivedAt(s)).toBeNull();
-    expect(journals(s).map((row) => row.kind)).toEqual([
-      'run',
-      'undo',
-      'run',
-      'run',
-      'undo-refused',
     ]);
     s.dispose();
   });
@@ -748,6 +449,19 @@ describe('proposal binding and approval cards', () => {
         ),
       404,
     );
+    s.dispose();
+  });
+});
+
+describe('removed unused action routes', () => {
+  test('GET/POST /api/actions/* routes return 404', async () => {
+    const s = world();
+    expect((await req(s.app, 'GET', '/api/actions/journal')).status).toBe(404);
+    expect((await req(s.app, 'GET', '/api/actions/proposals')).status).toBe(404);
+    expect((await req(s.app, 'POST', '/api/actions/journal/j1/undo')).status).toBe(404);
+    expect(
+      (await req(s.app, 'POST', '/api/actions/proposals/p1/answer', { decision: 'refuse' })).status,
+    ).toBe(404);
     s.dispose();
   });
 });

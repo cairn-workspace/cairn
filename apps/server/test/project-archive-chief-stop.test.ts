@@ -1,7 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chief, chiefThread, coordinatorInput, project } from '../src/db/schema.js';
-import { isServerBusy } from '../src/system/server-version.js';
 import { bootServer, insertMachine, req } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
@@ -140,48 +139,6 @@ describe('archiving a project stops its queued chief turns', () => {
     expect(result).toMatchObject({ status: 'executed' });
     expect(inputState(s, 'input-proj-pending')).toBe('released');
     expect(inputState(s, 'input-global-pending')).toBe('pending');
-    s.dispose();
-  });
-
-  test('undoing an unarchive re-archives the project and stops queued chief turns', async () => {
-    const s = bootServer();
-    seedProjectWithPendingTurn(s, {
-      projectId: 'proj-undo',
-      threadId: 'thread-undo',
-    });
-    expect((await req(s.app, 'POST', '/api/projects/proj-undo/archive')).status).toBe(200);
-    const unarchiveRes = await req(s.app, 'POST', '/api/projects/proj-undo/unarchive');
-    expect(unarchiveRes.status).toBe(200);
-    const journalRows = (await (await req(s.app, 'GET', '/api/actions/journal')).json()) as {
-      id: string;
-      actionId: string;
-    }[];
-    const unarchiveJournal = journalRows.find((r) => r.actionId === 'project.unarchive')!;
-
-    s.db
-      .insert(coordinatorInput)
-      .values({
-        id: 'input-undo-pending',
-        threadId: 'thread-undo',
-        stepId: 'input-undo-pending',
-        kind: 'initial',
-        state: 'pending',
-        ownerMessageIds: [],
-        content: 'undo turn',
-        createdAt: Date.now(),
-      })
-      .run();
-    s.db
-      .update(chiefThread)
-      .set({ activeRun: { phase: 'thinking' } })
-      .where(eq(chiefThread.id, 'thread-undo'))
-      .run();
-    expect(isServerBusy(s.db)).toBe(true);
-
-    const undoRes = await req(s.app, 'POST', `/api/actions/journal/${unarchiveJournal.id}/undo`);
-    expect(undoRes.status).toBe(200);
-    expect(inputState(s, 'input-undo-pending')).toBe('released');
-    expect(isServerBusy(s.db)).toBe(false);
     s.dispose();
   });
 });

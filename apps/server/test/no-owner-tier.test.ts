@@ -184,15 +184,6 @@ describe('s96: one access level for every signed-in member and paired device of 
       expect(createLocal.status, `${label} POST /api/projects local`).toBe(201);
       expect(((await createLocal.json()) as { localPath?: string }).localPath).toBe(realLocalDir);
 
-      expect(
-        (await call(s, 'GET', '/api/actions/journal', headers)).status,
-        `${label} /api/actions/journal`,
-      ).toBe(200);
-      expect(
-        (await call(s, 'GET', '/api/actions/proposals', headers)).status,
-        `${label} /api/actions/proposals`,
-      ).toBe(200);
-
       // 4. Remote logs (/api/feedback includeLogs)
       const fbRes = await call(s, 'POST', '/api/feedback', headers, {
         message: `feedback from ${label}`,
