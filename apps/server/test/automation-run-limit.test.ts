@@ -12,7 +12,10 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { sweepOverlongAutomationRuns } from '../src/services/schedules/automation-run-limit.js';
+import {
+  formatRunLimitDuration,
+  sweepOverlongAutomationRuns,
+} from '../src/services/schedules/automation-run-limit.js';
 import { createSchedule, updateSchedule } from '../src/services/schedules/schedules.js';
 import { bootServer, type TestServer } from './helpers.js';
 
@@ -203,6 +206,20 @@ describe('issue #7536: automation per-run limit (maxRunMs)', () => {
       .get();
     expect(keptPartial?.content).toBe('Reviewed 3 of 5 PRs so far.');
 
+    const threadAfter = s.db
+      .select({ activeRun: chiefThread.activeRun })
+      .from(chiefThread)
+      .where(eq(chiefThread.id, runThreadId))
+      .get();
+    expect(threadAfter?.activeRun).toBeNull();
+
+    const inputAfter = s.db
+      .select({ state: coordinatorInput.state })
+      .from(coordinatorInput)
+      .where(eq(coordinatorInput.id, 'ci-limit-1'))
+      .get();
+    expect(inputAfter?.state).toBe('released');
+
     const notifs = s.db
       .select()
       .from(notification)
@@ -210,6 +227,7 @@ describe('issue #7536: automation per-run limit (maxRunMs)', () => {
       .all();
     expect(notifs.length).toBe(1);
     expect(notifs[0]?.notice?.parts[0]?.reason).toBe('schedule_run_limit_reached');
+    expect(notifs[0]?.snippet).toContain('Reviewed 3 of 5 PRs so far.');
 
     const secondPass = sweepOverlongAutomationRuns(
       { db: s.db, hub: s.hub, user: s.user },
@@ -294,5 +312,132 @@ describe('issue #7536: automation per-run limit (maxRunMs)', () => {
     const notifs = s.db.select().from(notification).where(eq(notification.entityId, todoId)).all();
     expect(notifs.length).toBe(1);
     expect(notifs[0]?.notice?.parts[0]?.reason).toBe('schedule_run_limit_reached');
+  });
+
+  test('formats exact and composite run limit durations without trailing zero units', () => {
+    expect(formatRunLimitDuration(45_000)).toBe('45s');
+    expect(formatRunLimitDuration(60_000)).toBe('1m');
+    expect(formatRunLimitDuration(90_000)).toBe('1m 30s');
+    expect(formatRunLimitDuration(3_600_000)).toBe('1h');
+    expect(formatRunLimitDuration(5_400_000)).toBe('1h 30m');
+  });
+
+  test('stops worker session resolved via lastRunStepId even when todo latestBuildId is null', () => {
+    const s = boot();
+    const startAt = nowMs() - 120_000;
+    const todoId = 'todo-limit-step-only';
+    s.db
+      .insert(todo)
+      .values({
+        id: todoId,
+        teamId: s.team.id,
+        seqNum: 2,
+        title: 'Step-linked cleanup',
+        phase: 'todo',
+        latestBuildId: null,
+        phaseAt: startAt,
+        createdBy: s.user.id,
+      })
+      .run();
+    s.db
+      .insert(session)
+      .values({
+        id: 'sess-limit-step-only',
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'codex',
+        machineId: null,
+        status: 'active',
+        runEpoch: 1,
+        epochCursors: {},
+        createdAt: startAt,
+        updatedAt: startAt,
+      })
+      .run();
+
+    const created = createSchedule(
+      { db: s.db, hub: s.hub },
+      {
+        teamId: s.team.id,
+        todoId,
+        kind: 'hourly',
+        at: nowMs() + 600_000,
+        prompt: 'Run step-linked cleanup',
+        createdBy: s.user.id,
+        maxRunMs: 60_000,
+      },
+    );
+    s.db
+      .update(schedule)
+      .set({
+        lastRunAt: startAt,
+        lastRunStatus: 'started',
+        lastRunStepId: 'sess-limit-step-only',
+      })
+      .where(eq(schedule.id, created.id))
+      .run();
+
+    const stoppedCount = sweepOverlongAutomationRuns(
+      { db: s.db, hub: s.hub, user: s.user },
+      startAt + 120_000,
+      () => 0,
+    );
+    expect(stoppedCount).toBe(1);
+
+    const sessAfter = s.db
+      .select()
+      .from(session)
+      .where(eq(session.id, 'sess-limit-step-only'))
+      .get();
+    expect(sessAfter?.status).not.toBe('active');
+  });
+
+  test('settles activeRun on an over-limit coordinator thread even without pending coordinatorInput steps', () => {
+    const s = boot();
+    const ownerThreadId = seedChiefThread(s, 'ct-limit-active-run-only');
+    const startAt = nowMs() - 180_000;
+
+    const created = createSchedule(
+      { db: s.db, hub: s.hub },
+      {
+        teamId: s.team.id,
+        chiefThreadId: ownerThreadId,
+        kind: 'hourly',
+        at: nowMs() + 600_000,
+        prompt: 'Check status',
+        createdBy: s.user.id,
+        maxRunMs: 60_000,
+      },
+    );
+
+    const runThreadId = chiefAutomationThreadId(created.id);
+    seedChiefThread(s, runThreadId);
+    s.db
+      .update(chiefThread)
+      .set({ activeRun: { phase: 'thinking' } })
+      .where(eq(chiefThread.id, runThreadId))
+      .run();
+    s.db
+      .update(schedule)
+      .set({
+        lastRunAt: startAt,
+        lastRunStatus: 'started',
+      })
+      .where(eq(schedule.id, created.id))
+      .run();
+
+    const stoppedCount = sweepOverlongAutomationRuns(
+      { db: s.db, hub: s.hub, user: s.user },
+      startAt + 180_000,
+      () => 0,
+    );
+    expect(stoppedCount).toBe(1);
+
+    const threadAfter = s.db
+      .select({ activeRun: chiefThread.activeRun })
+      .from(chiefThread)
+      .where(eq(chiefThread.id, runThreadId))
+      .get();
+    expect(threadAfter?.activeRun).toBeNull();
   });
 });
