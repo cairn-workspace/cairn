@@ -42,28 +42,29 @@ process.stdin.on('data', (chunk) => {
 
 describe.skipIf(process.platform === 'win32')('CodeBuddy account reported models', () => {
   function managerFor(command: string, listModels: RunnerAccountRuntime['listModels']) {
-    const idle = {
-      installation: async () => ({ kind: 'not_found' as const, checked: [] }),
-      sessionCapabilities: () => ({ steer: false, taskEventTypes: [] }),
+    const idle: RunnerAccountRuntime = {
+      installation: async () => ({ kind: 'not_found' }),
       refusedSessionOptions: {},
-      manualCompaction: { kind: 'unsupported', reason: 'not supported' },
-      listModels: async () => ({ kind: 'unsupported' as const, reason: 'idle' }),
-      authStatus: async () => ({ kind: 'logged_out' as const, source: 'cli' as const }),
-    } as unknown as RunnerAccountRuntime;
+      listModels: async () => ({ kind: 'unsupported', reason: 'idle' }),
+      authStatus: async () => ({ kind: 'logged_out', source: 'cli' }),
+    };
+    const codebuddy: RunnerAccountRuntime = {
+      ...idle,
+      installation: async () => ({
+        kind: 'available',
+        via: 'executable',
+        command,
+        version: '2.192.0',
+      }),
+      ...(codebuddyRuntime.authStatus !== undefined
+        ? { authStatus: codebuddyRuntime.authStatus }
+        : {}),
+      ...(listModels !== undefined ? { listModels } : {}),
+    };
     const mgr = new RunnerAccountsManager({
       home: tempDir(),
       runtimes: {
-        codebuddy: {
-          ...idle,
-          installation: async () => ({
-            kind: 'available',
-            via: 'executable',
-            command,
-            version: '2.192.0',
-          }),
-          authStatus: codebuddyRuntime.authStatus,
-          listModels,
-        } as unknown as RunnerAccountRuntime,
+        codebuddy,
         claude: idle,
         codex: idle,
         devin: idle,
