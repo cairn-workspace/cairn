@@ -1,8 +1,11 @@
+import type { BatchImportApiKeysRequest, BatchImportApiKeysResponse } from "../../../../../packages/shared/src/models/api-key-batch";
 import { enqueueOptimisticMutation } from "./mutation-outbox";
-import { PROVIDER_SOLD_BY } from "../../../../../packages/shared/src/records/runner-accounts";
+import { isFreeModel, normalizeModelDisplayName } from "../../../../../packages/shared/src/models/model-display";
+import { PROVIDER_SOLD_BY, providerAliasesOf } from "../../../../../packages/shared/src/models/runner-accounts";
 import type { ConnectionResult } from "../../ui/connection-test";
 import { joinWords } from "../../lib/task-standing";
-import { t } from "../../i18n"; import { isConflict } from "../../lib/request-error";
+import { t } from "../../i18n";
+import type { FallibleOutcome } from "../../ui/fallible-action"; import { isConflict } from "../../lib/request-error";
 import { showToast } from "../../lib/toast";
 import {
   accountVendorOf,
@@ -11,13 +14,20 @@ import {
   isUnconnectedVendorSource,
 } from "../../lib/accounts";
 import { defaultEffortFor, phaseTone, providerName } from "../../lib/format";
-import { toggleFavoriteModelList } from "../../lib/model-settings";
+import {
+  reorderFavoriteModelList,
+  resolveFavoriteModels,
+  toggleFavoriteModelList,
+  updateFavoriteModelMeta,
+  type ResolvedFavoriteModel,
+} from "../../lib/model-settings";
+import type { DropEdge } from "../../ui/drag-reorder";
 import { sortByProviderOrder } from "../../lib/provider-order";
-import { cairnFetch, createCairnProvider, updateCairnProvider, patchProject, putTopModels, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
+import { cairnFetch, batchImportCairnProviders, createCairnProvider, updateCairnProvider, patchProject, putTopModels, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
 import { batch, computed, signal } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, OptionDetail, ProviderModelGroup } from "../../api/types";
 import { fastTierInCatalog, mergeCatalogItem, tierPayloadForCatalog } from "./service-tiers";
-import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, withHost, sessionBridge, errorText, serverAccounts } from "./state";
+import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, type HostActionResult, withHost, sessionBridge, errorText, serverAccounts, activeTodos } from "./state";
 
 export async function saveProviderFromOnboarding(input: CreateProviderInput, existingId?: string): Promise<boolean> {
   const host = hostConfig();
@@ -34,6 +44,26 @@ export async function saveProviderFromOnboarding(input: CreateProviderInput, exi
   } catch (err) {
     showToast(t("storeModels.saveFailed", { message: errorText(err) }));
     return false;
+  } finally {
+    providerSaving.set(false);
+  }
+}
+
+export async function batchImportProvidersFromOnboarding(
+  input: BatchImportApiKeysRequest,
+): Promise<FallibleOutcome<BatchImportApiKeysResponse>> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) {
+    return { ok: false, error: t("storeModels.connectBeforeSave") };
+  }
+  providerSaving.set(true);
+  try {
+    const res = await batchImportCairnProviders(host, teamId, input);
+    if (res.summary.added > 0) void sessionBridge.refreshBootstrapQuiet();
+    return { ok: true, value: res };
+  } catch (err) {
+    return { ok: false, error: t("storeModels.saveFailed", { message: errorText(err) }) };
   } finally {
     providerSaving.set(false);
   }
@@ -73,19 +103,105 @@ export function catalogLabel(provider: string, id: string) {
 
 let favoriteSaves: Promise<unknown> = Promise.resolve();
 
+export type FavoriteRoleSaveResult =
+  | { ok: true }
+  | { ok: false; conflict: boolean; message: string };
+
+export function toggleFavoriteModelResult(
+  provider: string,
+  modelId: string,
+  thinkingLevel: string | null = null,
+): Promise<HostActionResult> {
+  const saved = favoriteSaves.then(() => saveFavoriteToggleResult(provider, modelId, thinkingLevel));
+  favoriteSaves = saved.then((res) => res.ok);
+  return saved;
+}
+
 export function toggleFavoriteModel(provider: string, modelId: string, thinkingLevel: string | null = null): Promise<boolean> {
-  const saved = favoriteSaves.then(() => saveFavoriteToggle(provider, modelId, thinkingLevel));
+  return toggleFavoriteModelResult(provider, modelId, thinkingLevel).then((res) => res.ok);
+}
+
+export function updateFavoriteModelRole(
+  provider: string,
+  modelId: string,
+  patch: { roleNote: string | null },
+): Promise<FavoriteRoleSaveResult> {
+  const saved = favoriteSaves.then(() => saveFavoriteRole(provider, modelId, patch));
   favoriteSaves = saved;
   return saved;
 }
 
-async function saveFavoriteToggle(provider: string, modelId: string, thinkingLevel: string | null): Promise<boolean> {
+export function reorderFavoriteModelsResult(
+  draggedKey: string,
+  targetKey: string,
+  edge: DropEdge,
+): Promise<HostActionResult> {
+  const saved = favoriteSaves.then(() => saveFavoriteReorderResult(draggedKey, targetKey, edge));
+  favoriteSaves = saved.then((res) => res.ok);
+  return saved;
+}
+
+export function reorderFavoriteModels(
+  draggedKey: string,
+  targetKey: string,
+  edge: DropEdge,
+): Promise<boolean> {
+  return reorderFavoriteModelsResult(draggedKey, targetKey, edge).then((res) => res.ok);
+}
+
+async function saveFavoriteRole(
+  provider: string,
+  modelId: string,
+  patch: { roleNote: string | null },
+): Promise<FavoriteRoleSaveResult> {
   const host = hostConfig();
   const data = bootstrapData();
   const teamId = data?.teamId;
   if (!host || !teamId) {
-    showToast(t("storeModels.connectFirst"));
-    return false;
+    const message = t("storeModels.connectFirst");
+    showToast(message);
+    return { ok: false, conflict: false, message };
+  }
+  const previous = data.topModels ?? null;
+  const previousUpdatedAt = previous?.updatedAt ?? null;
+  const nextModels = updateFavoriteModelMeta(previous?.models, { provider, modelId }, patch);
+  bootstrapData.update((cur) =>
+    cur
+      ? {
+          ...cur,
+          topModels: {
+            models: nextModels,
+            updatedAt: previousUpdatedAt,
+          },
+        }
+      : cur,
+  );
+  try {
+    const saved = await putTopModels(host, teamId, nextModels, previousUpdatedAt);
+    if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
+      bootstrapData.update((cur) => (cur ? { ...cur, topModels: saved } : cur));
+    }
+    return { ok: true };
+  } catch (err) {
+    if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
+      bootstrapData.update((cur) => (cur ? { ...cur, topModels: previous } : cur));
+    }
+    const moved = isConflict(err);
+    if (moved) await sessionBridge.refreshBootstrapQuiet();
+    const message = moved ? t("storeModels.favConflict") : t("storeModels.favNotSaved");
+    showToast(message);
+    return { ok: false, conflict: moved, message };
+  }
+}
+
+async function saveFavoriteToggleResult(provider: string, modelId: string, thinkingLevel: string | null): Promise<HostActionResult> {
+  const host = hostConfig();
+  const data = bootstrapData();
+  const teamId = data?.teamId;
+  if (!host || !teamId) {
+    const message = t("storeModels.connectFirst");
+    showToast(message);
+    return { ok: false, error: message };
   }
   const previous = data.topModels ?? null;
   const previousUpdatedAt = previous?.updatedAt ?? null;
@@ -106,15 +222,61 @@ async function saveFavoriteToggle(provider: string, modelId: string, thinkingLev
     if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
       bootstrapData.update((cur) => (cur ? { ...cur, topModels: saved } : cur));
     }
-    return true;
+    return { ok: true };
   } catch (err) {
     if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
       bootstrapData.update((cur) => (cur ? { ...cur, topModels: previous } : cur));
     }
     const moved = isConflict(err);
     if (moved) await sessionBridge.refreshBootstrapQuiet();
-    showToast(moved ? t("storeModels.favConflict") : t("storeModels.favNotSaved"));
-    return false;
+    const message = moved ? t("storeModels.favConflict") : t("storeModels.favNotSaved");
+    showToast(message);
+    return { ok: false, error: message };
+  }
+}
+
+async function saveFavoriteReorderResult(
+  draggedKey: string,
+  targetKey: string,
+  edge: DropEdge,
+): Promise<HostActionResult> {
+  const host = hostConfig();
+  const data = bootstrapData();
+  const teamId = data?.teamId;
+  if (!host || !teamId) {
+    const message = t("storeModels.connectFirst");
+    showToast(message);
+    return { ok: false, error: message };
+  }
+  const previous = data.topModels ?? null;
+  const previousUpdatedAt = previous?.updatedAt ?? null;
+  const nextModels = reorderFavoriteModelList(previous?.models, draggedKey, targetKey, edge);
+  bootstrapData.update((cur) =>
+    cur
+      ? {
+          ...cur,
+          topModels: {
+            models: nextModels,
+            updatedAt: previousUpdatedAt,
+          },
+        }
+      : cur,
+  );
+  try {
+    const saved = await putTopModels(host, teamId, nextModels, previousUpdatedAt);
+    if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
+      bootstrapData.update((cur) => (cur ? { ...cur, topModels: saved } : cur));
+    }
+    return { ok: true };
+  } catch (err) {
+    if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
+      bootstrapData.update((cur) => (cur ? { ...cur, topModels: previous } : cur));
+    }
+    const moved = isConflict(err);
+    if (moved) await sessionBridge.refreshBootstrapQuiet();
+    const message = moved ? t("storeModels.favConflict") : t("storeModels.favNotSaved");
+    showToast(message);
+    return { ok: false, error: message };
   }
 }
 
@@ -194,12 +356,6 @@ function connectionSource(
   return (provider?.providerId ?? conn.vendor ?? conn.id).trim();
 }
 
-const PROVIDER_ALIAS_GROUPS: readonly (readonly string[])[] = [
-  ["claude", "claude-code", "anthropic"],
-  ["codex", "openai"],
-  ["antigravity", "google"],
-];
-
 function findCatalogMeta(
   catalog: readonly ProviderModelGroup[],
   provider: string,
@@ -225,8 +381,8 @@ function findCatalogMeta(
   if (exact) return exact;
   const ci = pick((m) => m.provider.trim().toLowerCase() === target);
   if (ci) return ci;
-  const aliasGroup = PROVIDER_ALIAS_GROUPS.find((group) => group.includes(target));
-  if (!aliasGroup) return null;
+  const aliasGroup = providerAliasesOf(target);
+  if (aliasGroup.length <= 1) return null;
   return pick((m) => aliasGroup.includes(m.provider.trim().toLowerCase()));
 }
 
@@ -291,16 +447,18 @@ export function modelCatalog(): ProviderModelGroup[] {
     else if (!serverSourceRunnable.has(key)) serverSourceRunnable.set(key, false);
     ensureGroup(key, label, vendor, src.runnable);
     for (const m of src.models ?? []) {
+      const free = isFreeModel(m.id, m.name, m.free !== undefined ? { free: m.free } : undefined);
       pushModel(
         key,
         {
           id: `${key}:${m.id}`,
           modelId: m.id,
           provider: src.provider || src.runtime || key,
-          label: m.name || m.id,
+          label: normalizeModelDisplayName(m.id, m.name, free ? { free: true } : undefined) || m.id,
           thinkingLevels: m.thinkingUnsettable ? [] : m.thinkingLevels,
           thinkingDefault: m.thinkingDefault,
           supportsFastMode: m.supportsFastMode,
+          ...(free ? { free: true } : {}),
           thinkingDetails: m.thinkingDetails,
           serviceTierDetails: m.serviceTierDetails,
           runnable: m.liveness === "dead" || m.updateRequired ? false : src.runnable,
@@ -316,11 +474,13 @@ export function modelCatalog(): ProviderModelGroup[] {
     const label = prov.label || prov.name || prov.providerId || t("storeModels.customProvider");
     ensureGroup(key, label, key, prov.enabled !== false);
     for (const m of prov.models ?? []) {
+      const free = isFreeModel(m.id, m.name, m.free !== undefined ? { free: m.free } : undefined);
       pushModel(key, {
         id: `${key}:${m.id}`,
         modelId: m.id,
         provider: key,
-        label: m.name || m.id,
+        label: normalizeModelDisplayName(m.id, m.name, free ? { free: true } : undefined) || m.id,
+        ...(free ? { free: true } : {}),
         runnable: prov.enabled !== false,
         source: prov.baseUrl,
       });
@@ -366,6 +526,7 @@ export function modelCatalog(): ProviderModelGroup[] {
         thinkingDefault: real.thinkingDefault,
         thinkingDetails: real.thinkingDetails,
         supportsFastMode: real.supportsFastMode,
+        free: fav.free || real.free || undefined,
         serviceTierDetails: real.serviceTierDetails,
       };
     });
@@ -432,7 +593,31 @@ function modelChoiceOf(data: CairnBootstrap, thread: CairnConversationModel | nu
   return { provider, modelId, label, thinkingLevel, serviceTier: thread?.choice?.serviceTier ?? null };
 }
 
+const coordinatorModelOverride = signal<ModelChoiceView | null>(null);
+let lastWorkspaceScope: string | null = null;
+const uncommittedModelChoices = new Map<string, ModelChoiceView>();
+const uncommittedVersion = signal(0);
+const bumpUncommitted = () => uncommittedVersion.update((n) => n + 1);
+
+function resolvePreservedChoice(data: CairnBootstrap, choice: ModelChoiceView): ModelChoiceView | null {
+  const { provider, modelId } = choice;
+  if (!provider || !modelId || provider === "auto" || modelId === "auto") return null;
+  const configuredKeys = configuredProviderKeySet(data.providers?.providers);
+  if (isUnconnectedVendorSource(provider, configuredKeys, hostsForBootstrap(data))) return null;
+  const catalog = modelCatalog();
+  if (isNonRunnableModelSource(provider, catalog)) return null;
+  const known = findCatalogMeta(catalog, provider, modelId);
+  if (!known || known.runnable === false) return null;
+  const thinkingLevel =
+    choice.thinkingLevel && (!known.thinkingLevels?.length || known.thinkingLevels.includes(choice.thinkingLevel))
+      ? choice.thinkingLevel
+      : defaultEffortFor(known.thinkingLevels, known.thinkingDefault);
+  return { provider, modelId, label: known.label || choice.label, thinkingLevel, serviceTier: choice.serviceTier ?? null };
+}
+
 export const coordinatorModelChoice = computed(() => {
+  const override = coordinatorModelOverride();
+  if (override) return override;
   const data = bootstrapData();
   return data ? modelChoiceOf(data, data.coordinatorChief?.chief?.conversationModel) : null;
 });
@@ -455,21 +640,120 @@ function showModelChoice(choice: ModelChoiceView | null) {
 
 export function syncModelChoiceFromBootstrap(data: CairnBootstrap | null, v: ActiveView) {
   if (!data) {
+    lastWorkspaceScope = null;
+    uncommittedModelChoices.clear();
+    coordinatorModelOverride.set(null);
     showModelChoice(null);
     return;
   }
+  const scope = `${data.teamId}:${data.user?.id ?? ""}`;
+  if (lastWorkspaceScope !== null && lastWorkspaceScope !== scope) {
+    uncommittedModelChoices.clear();
+    bumpUncommitted();
+  }
+  lastWorkspaceScope = scope;
+  const key = viewKeyOf(v);
+  const uncommitted = uncommittedModelChoices.get(key) ?? null;
+  const hasServerChoice = v.kind === "coordinator" && Boolean(data.coordinatorChief?.chief?.conversationModel?.choice);
+  const queue = modelSwitchQueues.get(key);
+  const hasPendingSwitch = Boolean(queue?.inFlight || queue?.latest);
+  if (uncommitted && (!hasServerChoice || hasPendingSwitch)) {
+    const preserved = resolvePreservedChoice(data, uncommitted);
+    if (preserved) {
+      uncommittedModelChoices.set(key, preserved);
+      if (v.kind === "coordinator") coordinatorModelOverride.set(preserved);
+      showModelChoice(preserved);
+      return;
+    }
+    uncommittedModelChoices.delete(key);
+    bumpUncommitted();
+  } else if (hasServerChoice && !hasPendingSwitch) {
+    uncommittedModelChoices.delete(key);
+    bumpUncommitted();
+  }
+  coordinatorModelOverride.set(null);
   if (v.kind === "coordinator") {
     showModelChoice(modelChoiceOf(data, data.coordinatorChief?.chief?.conversationModel));
     return;
   }
-  const key = viewKeyOf(v);
   const known = viewFacts()[key]?.model;
   if (known) {
     showModelChoice(known);
     return;
   }
+  const execFallback = v.kind === "worker" ? todoExecutionModelFallback(data, currentTodo()) : null;
+  if (execFallback) {
+    showModelChoice(execFallback);
+    return;
+  }
   const fallback = data.coordinatorChief?.chief?.conversationModel?.projectDefault ?? null;
   showModelChoice(fallback ? modelChoiceOf(data, { next: fallback }) : null);
+}
+
+function todoExecutionModelFallback(
+  data: CairnBootstrap,
+  todo: ReturnType<typeof activeTodos>[number] | null | undefined,
+): ModelChoiceView | null {
+  const exec = todo?.execution;
+  const modelId = exec?.modelId?.trim();
+  if (!modelId) return null;
+  const runtime = exec?.runtime?.trim() ?? "";
+  const catalog = modelCatalog();
+  const matched =
+    (runtime ? findCatalogMeta(catalog, runtime, modelId) : null) ??
+    catalog
+      .filter((g) => g.key !== "favorites" && g.key !== "auto")
+      .flatMap((g) => g.models)
+      .find((m) => m.modelId === modelId) ??
+    null;
+  const provider = matched?.provider ?? (runtime || "");
+  if (!provider) return null;
+  return (
+    modelChoiceOf(data, { next: { provider, modelId } }) ?? {
+      provider,
+      modelId,
+      label: matched?.label ?? catalogLabel(provider, modelId),
+      thinkingLevel: defaultEffortFor(matched?.thinkingLevels, matched?.thinkingDefault),
+      serviceTier: null,
+    }
+  );
+}
+
+export function taskModelChoiceOf(todoId: string): ModelChoiceView | null {
+  void uncommittedVersion();
+  const data = bootstrapData();
+  if (!data) return null;
+  const key = `w:${todoId}`;
+  const uncommitted = uncommittedModelChoices.get(key);
+  if (uncommitted) return uncommitted;
+  const known = viewFacts()[key]?.model;
+  if (known) return known;
+  const todo = activeTodos().find((item) => item.id === todoId) ?? null;
+  const execFallback = todoExecutionModelFallback(data, todo);
+  if (execFallback) return execFallback;
+  const fallback = data.coordinatorChief?.chief?.conversationModel?.projectDefault ?? null;
+  return fallback ? modelChoiceOf(data, { next: fallback }) : null;
+}
+
+export async function loadTaskModel(todoId: string): Promise<void> {
+  const host = hostConfig();
+  const data = bootstrapData();
+  if (!host || !data) return;
+  const todo = activeTodos().find((item) => item.id === todoId);
+  const session = todo?.oarSessionId;
+  if (!session) return;
+  const key = `w:${todoId}`;
+  const prior = viewFacts()[key]?.model ?? null;
+  try {
+    const conversationModel = await fetchOarModel(host, session);
+    const model = modelChoiceOf(data, conversationModel) ?? todoExecutionModelFallback(data, todo);
+    viewFacts.update((all) => ({ ...all, [key]: { model, context: all[key]?.context ?? null } }));
+    const cur = activeView();
+    if (cur.kind === "worker" && cur.todoId === todoId && selectedModelChoice() === prior) {
+      showModelChoice(model);
+    }
+  } catch {
+  }
 }
 
 export async function loadConversationModel(host: HostConfig, v: ActiveView) {
@@ -481,7 +765,8 @@ export async function loadConversationModel(host: HostConfig, v: ActiveView) {
   }
   const key = viewKeyOf(v);
   const fallback = data.coordinatorChief?.chief?.conversationModel?.projectDefault ?? null;
-  showModelChoice(viewFacts()[key]?.model ?? (fallback ? modelChoiceOf(data, { next: fallback }) : null));
+  const execFallback = v.kind === "worker" ? todoExecutionModelFallback(data, currentTodo()) : null;
+  showModelChoice(uncommittedModelChoices.get(key) ?? viewFacts()[key]?.model ?? execFallback ?? (fallback ? modelChoiceOf(data, { next: fallback }) : null));
   const session = v.kind === "worker" ? currentTodo()?.oarSessionId : null;
   const threadId = v.kind === "project" ? currentConversationId() : null;
   const pick = selectedModelChoice();
@@ -492,7 +777,7 @@ export async function loadConversationModel(host: HostConfig, v: ActiveView) {
         ? await fetchThreadStatus(host, data.teamId, threadId)
         : null;
     if (!status) return;
-    const model = modelChoiceOf(data, status.conversationModel);
+    const model = modelChoiceOf(data, status.conversationModel) ?? execFallback;
     viewFacts.update((all) => ({ ...all, [key]: { model, context: status.context ?? null } }));
     if (sameView(activeView(), v) && selectedModelChoice() === pick) showModelChoice(model);
   } catch {
@@ -515,6 +800,15 @@ export function pickableModelGroups(): ProviderModelGroup[] {
     .filter((g) => !isUnconnectedVendorSource(g.key, configuredKeys, hosts))
     .map((g) => ({ ...g, models: g.models.filter((m) => m.runnable !== false) }))
     .filter((g) => g.models.length > 0);
+}
+
+export function favoriteModelRows(): ResolvedFavoriteModel[] {
+  return resolveFavoriteModels(
+    bootstrapData()?.topModels?.models,
+    modelCatalog(),
+    pickableModelGroups(),
+    catalogLabel,
+  );
 }
 
 export interface ModelSwitchMark {
@@ -554,20 +848,7 @@ function markModelSwitch(
 function rememberChoice(v: ActiveView, model: ModelChoiceView) {
   if (sameView(activeView(), v)) showModelChoice(model);
   if (v.kind === "coordinator") {
-    const data = bootstrapData();
-    if (!data?.coordinatorChief?.chief) return;
-    const { provider, modelId, thinkingLevel, serviceTier } = model;
-    const chief = data.coordinatorChief.chief;
-    bootstrapData.set({
-      ...data,
-      coordinatorChief: {
-        ...data.coordinatorChief,
-        chief: {
-          ...chief,
-          conversationModel: { ...chief.conversationModel, choice: { provider, modelId, thinkingLevel, serviceTier }, next: { provider, modelId } },
-        },
-      },
-    });
+    coordinatorModelOverride.set(model);
     return;
   }
   const key = viewKeyOf(v);
@@ -637,11 +918,16 @@ async function flushViewModelSwitches(viewKey: string): Promise<void> {
           ...tierToSend(chosen),
         })) ?? {};
       if (task.seq === state.seq) {
+        uncommittedModelChoices.delete(task.viewKey);
+        bumpUncommitted();
         rememberChoice(view, chosen);
         if (modelChanged) {
           markModelSwitch(chosen.provider, chosen.modelId, chosen.label, anchorMessageId, task.viewKey);
         }
-        if (phaseTone(currentTodo()?.phase) === "running" && applied) {
+        const phase = view.kind === "worker"
+          ? activeTodos().find((item) => item.id === view.todoId)?.phase
+          : currentTodo()?.phase;
+        if (phaseTone(phase) === "running" && applied) {
           showToast(t(applied === "now" ? "task.model.now" : "task.model.nextTurn", { name: chosen.label }));
         }
       }
@@ -653,6 +939,8 @@ async function flushViewModelSwitches(viewKey: string): Promise<void> {
         ...tierToSend(chosen),
       });
       if (task.seq === state.seq) {
+        uncommittedModelChoices.delete(task.viewKey);
+        bumpUncommitted();
         rememberChoice(view, chosen);
         if (modelChanged) {
           markModelSwitch(chosen.provider, chosen.modelId, chosen.label, anchorMessageId, task.viewKey);
@@ -661,6 +949,8 @@ async function flushViewModelSwitches(viewKey: string): Promise<void> {
     }
   } catch (err) {
     if (task.seq === state.seq) {
+      uncommittedModelChoices.delete(task.viewKey);
+      bumpUncommitted();
       if (sameView(activeView(), task.view)) showModelChoice(task.previous);
       showToast(t("storeModels.switchFailed", { message: errorText(err) }));
     }
@@ -674,7 +964,8 @@ async function flushViewModelSwitches(viewKey: string): Promise<void> {
   }
 }
 
-export function chooseConversationModel(
+function enqueueViewModelSwitch(
+  v: ActiveView,
   provider: string,
   modelId: string,
   label: string,
@@ -686,24 +977,32 @@ export function chooseConversationModel(
     thinkingLevel && (!meta?.thinkingLevels?.length || meta.thinkingLevels.includes(thinkingLevel))
       ? thinkingLevel
       : defaultEffortFor(meta?.thinkingLevels, meta?.thinkingDefault);
-  const previous = selectedModelChoice();
-  const anchorMessageId = messages().at(-1)?.id ?? null;
+  const viewKey = viewKeyOf(v);
+  const previous = v.kind === "worker" ? taskModelChoiceOf(v.todoId) : selectedModelChoice();
+  const anchorMessageId = sameView(activeView(), v) ? (messages().at(-1)?.id ?? null) : null;
   const chosen = { provider, modelId, label, thinkingLevel: level, serviceTier };
-  showModelChoice(chosen);
+  if (sameView(activeView(), v)) showModelChoice(chosen);
 
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  const v = activeView();
-  if (!host || !teamId || provider === "auto") {
+  if (provider === "auto") {
+    uncommittedModelChoices.delete(viewKey);
+    bumpUncommitted();
+    if (v.kind === "coordinator") coordinatorModelOverride.set(null);
     return Promise.resolve();
   }
-  const sessionId = v.kind === "worker" ? (currentTodo()?.oarSessionId ?? null) : null;
+  if (!host || !teamId) return Promise.resolve();
+  const sessionId =
+    v.kind === "worker" ? (activeTodos().find((item) => item.id === v.todoId)?.oarSessionId ?? null) : null;
   const threadId = v.kind !== "worker" ? (currentConversationId() ?? null) : null;
   if ((v.kind === "worker" && !sessionId) || (v.kind !== "worker" && !threadId)) {
+    uncommittedModelChoices.set(viewKey, chosen);
+    bumpUncommitted();
+    if (v.kind === "coordinator") coordinatorModelOverride.set(chosen);
     return Promise.resolve();
   }
-
-  const viewKey = viewKeyOf(v);
+  uncommittedModelChoices.set(viewKey, chosen);
+  bumpUncommitted();
   let state = modelSwitchQueues.get(viewKey);
   if (!state) {
     state = { seq: 0, inFlight: false, timer: null, latest: null, waiters: [] };
@@ -740,10 +1039,53 @@ export function chooseConversationModel(
   });
 }
 
+export function chooseConversationModel(
+  provider: string,
+  modelId: string,
+  label: string,
+  thinkingLevel?: string | null,
+  serviceTier: string | null = null,
+): Promise<void> {
+  return enqueueViewModelSwitch(activeView(), provider, modelId, label, thinkingLevel, serviceTier);
+}
+
+export function chooseTaskModel(
+  todoId: string,
+  provider: string,
+  modelId: string,
+  label: string,
+  thinkingLevel?: string | null,
+  serviceTier: string | null = null,
+): Promise<void> {
+  const todo = activeTodos().find((item) => item.id === todoId);
+  return enqueueViewModelSwitch(
+    { kind: "worker", todoId, projectId: todo?.projectId ?? null },
+    provider,
+    modelId,
+    label,
+    thinkingLevel,
+    serviceTier,
+  );
+}
+
+export async function chooseTaskThinkingLevel(todoId: string, level: string | null) {
+  const sel = taskModelChoiceOf(todoId);
+  if (!sel) return;
+  await chooseTaskModel(todoId, sel.provider, sel.modelId, sel.label, level, sel.serviceTier ?? null);
+}
+
+export async function chooseTaskServiceTier(todoId: string, tier: string | null) {
+  const sel = taskModelChoiceOf(todoId);
+  if (!sel) return;
+  await chooseTaskModel(todoId, sel.provider, sel.modelId, sel.label, sel.thinkingLevel, tier);
+}
+
 export async function chooseThinkingLevel(level: string | null) {
   const sel = selectedModelChoice();
-  selectedThinkingLevel.set(level);
-  if (!sel) return;
+  if (!sel) {
+    selectedThinkingLevel.set(level);
+    return;
+  }
   await chooseConversationModel(sel.provider, sel.modelId, sel.label, level, sel.serviceTier ?? null);
 }
 

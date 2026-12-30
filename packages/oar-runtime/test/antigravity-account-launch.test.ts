@@ -16,8 +16,8 @@ import {
   accountEnvFor,
   accountProbeEnvFor,
   createAntigravityOwnStore,
-} from '../src/account-env.js';
-import { resolveOarHarnessRuntime } from '../src/harness-registry.js';
+} from '../src/harnesses/account-env.js';
+import { resolveOarHarnessRuntime } from '../src/harnesses/harness-registry.js';
 
 const dirs: string[] = [];
 afterEach(() => {

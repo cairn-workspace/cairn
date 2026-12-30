@@ -1,11 +1,18 @@
 import { randomBytes } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AvailableInstallation } from '@botiverse/oar';
+import type { AvailableInstallation } from '@cairn/oar-runtime';
 import {
+  accountDirFor,
+  antigravityOwnStoreDir,
+  createAntigravityOwnStore,
+  ensureDir0700,
   ensureStandardCliPathsInEnv,
   type OpencodeAuthProbeResult,
   probeAntigravityLocalEmail,
   probeCodexLocalAuth,
+  probeSafeEnv,
+  readAntigravityHostTokenPayload,
   singleFlightRuntimeProbe,
 } from '@cairn/oar-runtime';
 import {
@@ -16,13 +23,17 @@ import {
   type MachineAccountEntry,
   type MachineAccountsCapabilities,
   type MachineVendorAccounts,
+  type OarRuntimeModel,
 } from '@cairn/shared';
+import type { ProviderCatalogCache } from '../provider-catalog-cache.js';
 import {
   type CodebuddyAccountProbeResult,
   createHostDiscoveryCacheWriter,
   deferSlowVendorProbe,
   emitPostImportVendorSnapshot,
+  hasFreshWarmHostLoginCache,
   hydrateFastHostLogins,
+  resolveHydratedCatalogInstallations,
 } from './local-fast-probe.js';
 import { isAvailableInstallationSnapshot, probeDevinLocalAuth, withTimeout } from './probe.js';
 import { logHostLogin } from './probe-log.js';
@@ -34,6 +45,7 @@ import {
   removeAccountDirInsideStore,
 } from './storage.js';
 import {
+  type AccountChangeEvent,
   type AccountSnapshotOptions,
   HOST_LOGIN_RETRY_DELAYS_MS,
   type HostLoginProbeResult,
@@ -79,6 +91,8 @@ export interface HostLoginContext {
   readonly hostMigrated: Set<RunnerAccountVendor>;
   readonly lastProbedStates?: ReadonlyMap<string, AccountState>;
   readonly lastProbedUsage?: ReadonlyMap<string, ProbedUsageRecord>;
+  readonly lastProbedModels?: ReadonlyMap<string, OarRuntimeModel[]>;
+  readonly catalogCache?: ProviderCatalogCache;
   listVendorAccounts(vendor: RunnerAccountVendor): StoredAccountMeta[];
   setActive(vendor: RunnerAccountVendor, accountId: string): boolean;
   resetAccountProbeCache(vendor: RunnerAccountVendor, accountId: string): void;
@@ -109,8 +123,9 @@ export interface HostLoginContext {
     host: { loggedIn: boolean; signedOut?: boolean; reason?: string; identity?: string },
   ): { identity?: string } | null;
   saveState(): void;
-  notifyChange(): void;
+  notifyChange(change?: AccountChangeEvent): void;
   onVendorSnapshot?(vendor: RunnerAccountVendor, data: MachineVendorAccounts): void;
+  cachedVendorSnapshot?(vendor: RunnerAccountVendor): MachineVendorAccounts | undefined;
 }
 
 export function resetVendorHostLoginRetry(
@@ -138,6 +153,7 @@ export function adoptVendorAccountAsSystemLogin(
   vendor: RunnerAccountVendor,
   accountId: string,
 ): void {
+  if (!accountVendorSignsInOncePerRunner(vendor)) return;
   const cur = ctx.vendors[vendor];
   const meta = cur.accounts[accountId];
   if (meta === undefined) return;
@@ -148,7 +164,7 @@ export function adoptVendorAccountAsSystemLogin(
   removeAccountDirInsideStore(ctx.home, vendor, accountId);
   ctx.resetAccountProbeCache(vendor, accountId);
   ctx.saveState();
-  ctx.notifyChange();
+  ctx.notifyChange({ kind: 'mutation', vendor });
 }
 
 export async function migrateVendorCopiesToSystemLogin(
@@ -158,6 +174,7 @@ export async function migrateVendorCopiesToSystemLogin(
 ): Promise<void> {
   if (ctx.hostMigrated.has(vendor)) return;
   ctx.hostMigrated.add(vendor);
+  if (!accountVendorSignsInOncePerRunner(vendor)) return;
   const accounts = ctx.listVendorAccounts(vendor);
   for (const meta of accounts) {
     if (meta.system === true) removeAccountDirInsideStore(ctx.home, vendor, meta.id);
@@ -181,8 +198,11 @@ export async function probeVendorHostLogin(
   if (ctx.disableHostProbes) return { loggedIn: false };
   ensureStandardCliPathsInEnv(process.env, { platform: ctx.platform });
   const runtime = ctx.runtimes[vendor];
-  const probeEnv: Record<string, string> =
-    account?.env ?? baseVendorProbeEnv(vendor, process.env, ctx.platform);
+  const probeEnv: Record<string, string> = probeSafeEnv(
+    vendor,
+    account?.env ?? baseVendorProbeEnv(vendor, process.env, ctx.platform),
+    ctx.platform,
+  );
 
   const installFn = runtime.installation;
   let inst = installation;
@@ -357,7 +377,7 @@ export async function detectVendorHostLogin(
   vendor: RunnerAccountVendor,
   installation?: unknown,
 ): Promise<{ identity?: string } | null> {
-  if (ctx.disableHostProbes) return null;
+  if (ctx.disableHostProbes || !accountVendorSignsInOncePerRunner(vendor)) return null;
   const accounts = ctx.listVendorAccounts(vendor);
   const hostLoginHeld =
     accounts.some((meta) => meta.system === true) ||
@@ -413,7 +433,7 @@ export function resolveVendorHostLogin(
     const timer = setTimeout(() => {
       ctx.hostLoginRetryTimers.delete(vendor);
       ctx.hostLoginRetries.delete(vendor);
-      ctx.notifyChange();
+      ctx.notifyChange({ kind: 'retry', vendor });
     }, delayMs);
     timer.unref?.();
     ctx.hostLoginRetryTimers.set(vendor, timer);
@@ -426,6 +446,67 @@ export async function importVendorHostLogin(
   vendor: RunnerAccountVendor,
 ): Promise<string | null> {
   if (ctx.disableHostProbes) return null;
+  if (!accountVendorSignsInOncePerRunner(vendor)) {
+    const agyPayload =
+      vendor === 'antigravity'
+        ? readAntigravityHostTokenPayload(
+            baseVendorProbeEnv('antigravity', process.env, ctx.platform),
+            {
+              platform: ctx.platform,
+              allowDefaultKeychain: true,
+            },
+          )
+        : null;
+    const host =
+      agyPayload !== null
+        ? agyPayload.email !== undefined
+          ? { identity: agyPayload.email }
+          : {}
+        : ctx.hostLoginOf(vendor, await ctx.probeHostLogin(vendor));
+    if (host === null) return null;
+    const cur = ctx.vendors[vendor];
+    const existing = cur.order
+      .map((id) => cur.accounts[id])
+      .find(
+        (meta) =>
+          meta !== undefined && meta.system !== true && isHostLogin(vendor, host.identity, meta),
+      );
+    const accountId = existing?.id ?? `acct_${randomBytes(6).toString('hex')}`;
+    ensureDir0700(accountDirFor(ctx.home, vendor, accountId));
+    if (vendor === 'antigravity') {
+      createAntigravityOwnStore(ctx.home, accountId);
+      if (agyPayload !== null) {
+        const cliDir = join(
+          antigravityOwnStoreDir(accountDirFor(ctx.home, 'antigravity', accountId)),
+          'antigravity-cli',
+        );
+        mkdirSync(cliDir, { recursive: true, mode: 0o700 });
+        writeFileSync(join(cliDir, 'antigravity-oauth-token'), agyPayload.raw, {
+          encoding: 'utf8',
+          mode: 0o600,
+        });
+      }
+    }
+    if (existing === undefined) {
+      const meta: StoredAccountMeta = {
+        id: accountId,
+        label: host.identity ?? ACCOUNT_VENDOR_NAMES[vendor],
+        paused: false,
+        ...(host.identity !== undefined ? { lastIdentity: host.identity } : {}),
+      };
+      ctx.vendors[vendor] = {
+        activeAccountId: cur.activeAccountId ?? accountId,
+        order: [...cur.order, accountId],
+        accounts: { ...cur.accounts, [accountId]: meta },
+      };
+    }
+    ctx.hostLogins.delete(vendor);
+    ctx.resetAccountProbeCache(vendor, accountId);
+    ctx.saveState();
+    emitPostImportVendorSnapshot(ctx, vendor, accountId);
+    ctx.notifyChange({ kind: 'mutation', vendor });
+    return accountId;
+  }
   const host = ctx.hostLoginOf(vendor, await ctx.probeHostLogin(vendor));
   if (host === null) return null;
   const cur = ctx.vendors[vendor];
@@ -460,13 +541,17 @@ export async function importVendorHostLogin(
   ctx.resetAccountProbeCache(vendor, accountId);
   ctx.saveState();
   emitPostImportVendorSnapshot(ctx, vendor, accountId);
-  ctx.notifyChange();
+  ctx.notifyChange({ kind: 'mutation', vendor });
   return accountId;
 }
 
-function seedPersistedVendorSnapshots(ctx: HostLoginContext): void {
+function seedPersistedVendorSnapshots(
+  ctx: HostLoginContext,
+  targetVendors?: ReadonlySet<RunnerAccountVendor> | null,
+): void {
   if (ctx.onVendorSnapshot === undefined) return;
   for (const vendor of RUNNER_ACCOUNT_VENDORS) {
+    if (targetVendors != null && !targetVendors.has(vendor)) continue;
     const cur = ctx.vendors[vendor];
     if (cur.order.length === 0) continue;
     const entries: MachineAccountEntry[] = cur.order
@@ -481,6 +566,7 @@ function seedPersistedVendorSnapshots(ctx: HostLoginContext): void {
             : (ctx.lastProbedStates?.get(accountKey) ??
               (meta.lastIdentity !== undefined ? 'signed-in' : 'unknown'));
         const cachedUsage = ctx.lastProbedUsage?.get(accountKey)?.usage;
+        const cachedModels = ctx.lastProbedModels?.get(accountKey);
         return {
           id: meta.id,
           label: meta.label,
@@ -494,6 +580,11 @@ function seedPersistedVendorSnapshots(ctx: HostLoginContext): void {
             : {}),
           ...(meta.lastPlan !== undefined ? { plan: meta.lastPlan } : {}),
           ...(cachedUsage !== undefined ? { usage: cloneUsage(cachedUsage) } : {}),
+          ...((state === 'signed-in' || state === 'limited') &&
+          cachedModels !== undefined &&
+          cachedModels.length > 0
+            ? { models: cachedModels }
+            : {}),
           paused: meta.paused,
           ...(meta.limitedUntil !== undefined ? { limitedUntil: meta.limitedUntil } : {}),
           ...(meta.cooldownUntil !== undefined ? { cooldownUntil: meta.cooldownUntil } : {}),
@@ -523,10 +614,23 @@ export async function buildAccountsSnapshot(
     platform: ctx.platform,
   });
 
-  seedPersistedVendorSnapshots(ctx);
+  const forceRefresh = options?.forceRefresh === true;
+  const targetVendors =
+    options?.vendors !== undefined && options.vendors.length > 0
+      ? new Set<RunnerAccountVendor>(options.vendors)
+      : null;
+  seedPersistedVendorSnapshots(ctx, targetVendors);
+  const hydratedCatalog =
+    !ctx.disableHostProbes && !forceRefresh
+      ? resolveHydratedCatalogInstallations(ctx.catalogCache)
+      : new Map();
+  const fallbackFingerprints = new Map<RunnerAccountVendor, string>(
+    [...hydratedCatalog.entries()].map(([v, h]) => [v, h.fingerprint]),
+  );
 
-  if (!ctx.disableHostProbes) {
+  if (!ctx.disableHostProbes && targetVendors === null) {
     hydrateFastHostLogins({
+      fallbackFingerprints,
       platform: ctx.platform,
       diskCache: cache.diskCache,
       hostLogins: ctx.hostLogins,
@@ -541,22 +645,31 @@ export async function buildAccountsSnapshot(
 
   const vendorEntries = await Promise.all(
     RUNNER_ACCOUNT_VENDORS.map(async (vendor) => {
+      if (targetVendors !== null && !targetVendors.has(vendor)) {
+        const preserved = ctx.cachedVendorSnapshot?.(vendor);
+        return preserved !== undefined
+          ? ([vendor, preserved] as [RunnerAccountVendor, MachineVendorAccounts])
+          : null;
+      }
       const runtime = ctx.runtimes[vendor];
       const installFn = runtime.installation;
       const installBudgetMs =
         ctx.platform === 'win32'
           ? ctx.probeTimeoutMs
           : Math.min(ctx.probeTimeoutMs, HOST_INSTALL_DISCOVERY_TIMEOUT_MS);
+      const hydrated = hydratedCatalog.get(vendor);
       const inst =
-        !ctx.disableHostProbes && typeof installFn === 'function'
-          ? await withTimeout(
-              singleFlightRuntimeProbe(runtime, 'installation', () =>
-                installFn.call(runtime, { timeoutMs: installBudgetMs }),
-              ),
-              installBudgetMs,
-              null,
-            )
-          : null;
+        hydrated !== undefined
+          ? hydrated.installation
+          : !ctx.disableHostProbes && typeof installFn === 'function'
+            ? await withTimeout(
+                singleFlightRuntimeProbe(runtime, 'installation', () =>
+                  installFn.call(runtime, { timeoutMs: installBudgetMs }),
+                ),
+                installBudgetMs,
+                null,
+              )
+            : null;
       if (
         isRunnerOnlyAccountVendor(vendor) &&
         !isAvailableInstallationSnapshot(inst) &&
@@ -576,12 +689,36 @@ export async function buildAccountsSnapshot(
         ctx.onVendorSnapshot?.(vendor, vendorData);
         return [vendor, vendorData] as [RunnerAccountVendor, MachineVendorAccounts];
       }
+      const warmCacheHit =
+        !forceRefresh &&
+        hydrated !== undefined &&
+        accountVendorSignsInOncePerRunner(vendor) &&
+        ctx.vendors[vendor].order.length === 0 &&
+        hasFreshWarmHostLoginCache({
+          platform: ctx.platform,
+          diskCache: cache.diskCache,
+          vendor,
+          fallbackFingerprint: hydrated.fingerprint,
+        });
       if (
         vendor === 'doubao' &&
         ctx.deferSlowDoubao !== false &&
         !ctx.disableHostProbes &&
         ctx.vendors[vendor].order.length === 0
       ) {
+        if (warmCacheHit) {
+          const known = ctx.hostLogins.get(vendor) ?? null;
+          const vendorData: MachineVendorAccounts = {
+            activeAccountId: ctx.vendors[vendor].activeAccountId,
+            accounts: [],
+            canSignIn: typeof runtime.login === 'function',
+            ...(known !== null
+              ? { detected: known.identity !== undefined ? { identity: known.identity } : {} }
+              : {}),
+          };
+          ctx.onVendorSnapshot?.(vendor, vendorData);
+          return [vendor, vendorData] as [RunnerAccountVendor, MachineVendorAccounts];
+        }
         const vendorData = deferSlowVendorProbe({
           vendor,
           known: ctx.hostLogins.get(vendor) ?? null,
@@ -589,18 +726,31 @@ export async function buildAccountsSnapshot(
           canSignIn: typeof runtime.login === 'function',
           detect: () => ctx.detectHostLogin(vendor, inst),
           persist: (identity) => {
-            cache.persistConfirmed(vendor, identity);
+            cache.persistConfirmed(vendor, identity, undefined, undefined, hydrated?.fingerprint);
             cache.flush();
           },
           onVendorSnapshot: ctx.onVendorSnapshot,
-          notifyChange: ctx.notifyChange,
+          notifyChange: () => ctx.notifyChange({ kind: 'progressive', vendor }),
         });
         return [vendor, vendorData] as [RunnerAccountVendor, MachineVendorAccounts];
       }
       await ctx.migrateCopiesToSystemLogin(vendor, inst);
-      const detected = await ctx.detectHostLogin(vendor, inst);
-      if (detected !== null) cache.persistConfirmed(vendor, detected.identity);
-      else cache.persistSignedOut(vendor, ctx.hostLoginSeenOut.has(vendor));
+      const detected = warmCacheHit
+        ? (ctx.hostLogins.get(vendor) ?? null)
+        : await ctx.detectHostLogin(vendor, inst);
+      if (!warmCacheHit) {
+        if (detected !== null) {
+          cache.persistConfirmed(
+            vendor,
+            detected.identity,
+            undefined,
+            undefined,
+            hydrated?.fingerprint,
+          );
+        } else {
+          cache.persistSignedOut(vendor, ctx.hostLoginSeenOut.has(vendor), hydrated?.fingerprint);
+        }
+      }
       const cur = ctx.vendors[vendor];
       const probedEntries = await Promise.all(
         cur.order

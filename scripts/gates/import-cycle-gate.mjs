@@ -130,6 +130,9 @@ const EXPECTED_UNRESOLVED_EXTERNALS = {
   'packages/oar-probes/src/ui-browser.jsx': new Set(['ghostty-web']),
   'scripts/ops/deploy/restore-drill-sql.mts': new Set(['better-sqlite3']),
   'scripts/security/redteam-probes.ts': new Set(['better-sqlite3']),
+  'scripts/testing/verify-cairn/scripts/drive-1185-import-rollback.mjs': new Set([
+    'better-sqlite3',
+  ]),
 };
 
 const NSH_RUNTIME_MODULES = new Set([
@@ -328,7 +331,9 @@ async function main() {
   const { added, removed } = diffViolations(current, baseline);
 
   if (added.length > 0) {
-    console.error(`[import-cycle-gate] ${added.length} new import cycle(s) introduced:`);
+    console.error(
+      `[import-cycle-gate] ${added.length} new import cycle(s) introduced (see AGENTS.md; re-run \`node scripts/gates/import-cycle-gate.mjs\`):`,
+    );
     for (const cycleKey of added) {
       console.error(`  + ${cycleKey}`);
     }

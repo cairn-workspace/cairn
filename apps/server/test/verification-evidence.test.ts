@@ -1,9 +1,10 @@
 import type { OarBufferedRecord } from '@cairn/oar-runtime';
-import { runVerificationSummarySchema } from '@cairn/shared';
+import { runVerificationSummarySchema, type TodoRecord } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import {
   extractVerificationEvidence,
   formatVerificationEvidenceLines,
+  hasNativeDeviceVisualVerification,
 } from '../src/services/oar/verification-evidence.js';
 import {
   completedWakePrompt,
@@ -218,5 +219,120 @@ describe('verification-evidence', () => {
 
     const failPrompt = failedWakePrompt(todo, 'Tests failed', null, null, [], [], summary);
     expect(failPrompt).toContain('[exit=1] pnpm vitest run test/a.test.ts');
+  });
+
+  test('recognizes repo-local and external Mac mini/iOS native visual verification commands', () => {
+    const headlessOnly = extractVerificationEvidence([
+      toolRecord(1, {
+        callId: 'h1',
+        name: 'bash',
+        stage: 'ended',
+        arguments: { command: 'nsh test DialogUnifyAndScroll.test.tsx' },
+        exitCode: 0,
+      }),
+    ]);
+    expect(headlessOnly?.passedCount).toBe(1);
+    expect(hasNativeDeviceVisualVerification(headlessOnly)).toBe(false);
+
+    const nativeFailed = extractVerificationEvidence([
+      toolRecord(2, {
+        callId: 'm0',
+        name: 'bash',
+        stage: 'ended',
+        arguments: {
+          command:
+            'node scripts/ops/verify/macmini-nsh-verify.mjs screenshot TaskThreadTab.test.tsx',
+        },
+        exitCode: 1,
+      }),
+    ]);
+    expect(nativeFailed?.failedCount).toBe(1);
+    expect(hasNativeDeviceVisualVerification(nativeFailed)).toBe(false);
+
+    const nativePassed = extractVerificationEvidence([
+      toolRecord(3, {
+        callId: 'm1',
+        name: 'bash',
+        stage: 'ended',
+        arguments: {
+          command:
+            'node scripts/ops/verify/macmini-nsh-verify.mjs screenshot DialogUnifyAndScroll.test.tsx',
+        },
+        exitCode: 0,
+      }),
+      toolRecord(4, {
+        callId: 'm2',
+        name: 'bash',
+        stage: 'ended',
+        arguments: {
+          command: '$HOME/cairn-qa/macmini-nsh-record.sh 8019 DialogUnifyAndScroll.test.tsx',
+        },
+        exitCode: 0,
+      }),
+    ]);
+    expect(nativePassed?.passedCount).toBe(2);
+    expect(hasNativeDeviceVisualVerification(nativePassed)).toBe(true);
+    expect(formatVerificationEvidenceLines(headlessOnly).join('\n')).not.toContain(
+      'nativeVisual=yes',
+    );
+    expect(formatVerificationEvidenceLines(nativePassed).join('\n')).toContain('nativeVisual=yes');
+    expect(formatVerificationEvidenceLines(nativePassed).join('\n')).toContain(
+      '[exit=0] node scripts/ops/verify/macmini-nsh-verify.mjs screenshot DialogUnifyAndScroll.test.tsx',
+    );
+  });
+
+  test('directs transient runtime crashes in failedWakePrompt to auto-retry without interrupting the owner', () => {
+    const todo: TodoRecord = {
+      id: 'todo-crash',
+      teamId: 'team-1',
+      projectId: 'proj-1',
+      seqNum: 8,
+      orderIndex: 0,
+      title: 'Add pagination to orders endpoint',
+      phase: 'failed',
+      hasChanges: false,
+      hasPlan: false,
+      buildHistory: [],
+      latestBuildId: 'sess-crash',
+      lastRunAt: null,
+      sourceTodo: null,
+      createdBy: null,
+      ownerId: null,
+      sourceBuildId: null,
+      sourceKind: null,
+      sourceRef: null,
+      output: 'code',
+      mode: 'execute',
+      owner: null,
+      spec: 'Add pagination',
+      phaseAt: 1,
+      archivedAt: null,
+      v: 1,
+    };
+
+    const runtimeCrashPrompt = failedWakePrompt(
+      todo,
+      'Runtime exited unexpectedly (exit code 137) before the task reported a result',
+    );
+    expect(runtimeCrashPrompt).toContain(
+      'transient runtime/infrastructure interruption (runtime_exited)',
+    );
+    expect(runtimeCrashPrompt).toContain('steer_task (todoId: "todo-crash")');
+    expect(runtimeCrashPrompt).toContain('no_action_needed (reason "internal_only")');
+    expect(runtimeCrashPrompt).not.toContain('whether they need to decide something');
+
+    const ownerDecisionPrompt = failedWakePrompt(
+      todo,
+      'Cannot proceed without owner decision: use Redis or SQLite?',
+    );
+    expect(ownerDecisionPrompt).toContain('whether they need to decide something');
+    expect(ownerDecisionPrompt).not.toContain('transient runtime/infrastructure interruption');
+
+    const workspaceBusyPrompt = failedWakePrompt(
+      todo,
+      'Workspace is busy: another task holds this repository checkout',
+    );
+    expect(workspaceBusyPrompt).toContain('whether they need to decide something');
+    expect(workspaceBusyPrompt).not.toContain('transient runtime/infrastructure interruption');
   });
 });

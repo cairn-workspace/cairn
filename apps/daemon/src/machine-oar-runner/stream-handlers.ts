@@ -13,8 +13,11 @@ import {
   createAgentBrowserManaged,
   createChromeManaged,
 } from '../backend/agent-browser-managed.js';
-import { clearBaseBranchGuard } from '../base-branch-guard.js';
-import { type AgentBrowserInstall, runAgentBrowserAction } from '../browser/agent-browser.js';
+import {
+  type AgentBrowserInstall,
+  ensureAgentBrowserSession,
+  runAgentBrowserAction,
+} from '../browser/agent-browser.js';
 import { connectAgentBrowserScreen } from '../browser/agent-browser-stream.js';
 import { defaultBrowserFileChooserBridge } from '../browser/filechooser-bridge.js';
 import { connectDesktopActs } from '../desktop/desktop-acts.js';
@@ -29,6 +32,10 @@ import { startClaudeSetupToken } from '../runtime/oar/claude-setup-token.js';
 import { checkModelOnce } from '../runtime/oar/model-check.js';
 import type { OarPresenceCapabilities } from '../runtime/oar/presence-capabilities.js';
 import {
+  AccountQuotaRefreshRefusalError,
+  refusalForQuotaRefreshResult,
+} from '../runtime/oar/runner-accounts/quota-refresh.js';
+import {
   isRunnerAccountVendor,
   type RunnerAccountsManager,
   type RunnerAccountVendor,
@@ -38,12 +45,13 @@ import type { StatePaths } from '../state.js';
 import type { TaskApps } from '../task-apps.js';
 import type { SpeechLibrary } from '../transcribe/speech-library.js';
 import type { LocalTranscribeService } from '../transcribe/transcribe-service.js';
+import { clearBaseBranchGuard } from '../workspace/base-branch-guard.js';
 import { runDiskCleanup } from '../workspace/disk-cleanup.js';
+import { createWorkspaceFileService, type WorkspaceFileService } from '../workspace/file-read.js';
+import type { WorkspaceManager } from '../workspace/index.js';
+import { testMergeWorkspace } from '../workspace/test-merge.js';
 import { removeWorktreeById, startWorktreeReporter } from '../workspace/worktree-catalog.js';
-import type { WorkspaceManager } from '../workspace.js';
-import { createWorkspaceFileService, type WorkspaceFileService } from '../workspace-file-read.js';
 import type { WorkspacePortAllocator } from '../workspace-port-allocator.js';
-import { testMergeWorkspace } from '../workspace-test-merge.js';
 import { runAccountChange } from './account-change-helper.js';
 import type { PresenceController } from './presence.js';
 import {
@@ -53,6 +61,22 @@ import {
   type OarRunnerSelfUpdateWiring,
 } from './types.js';
 import { closeWsSafely as closeWs } from './ws-close.js';
+
+function resolveAgentBrowserInstall(cairnHome: string): AgentBrowserInstall {
+  const browserManaged = createAgentBrowserManaged({ cairnHome });
+  const chromeManaged = createChromeManaged({ cairnHome });
+  const envBin = process.env.AGENT_BROWSER_BINARY?.trim();
+  const bin =
+    (envBin !== undefined && envBin !== '' ? envBin : undefined) ??
+    browserManaged.current()?.binPath ??
+    'agent-browser';
+  const envChrome = process.env.AGENT_BROWSER_EXECUTABLE_PATH?.trim();
+  const chrome =
+    (envChrome !== undefined && envChrome !== '' ? envChrome : undefined) ??
+    chromeManaged.current()?.binPath ??
+    (existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : '');
+  return { binary: bin, chrome, profilesRoot: join(cairnHome, 'browser-profiles') };
+}
 
 export interface RunnerStreamHandlers {
   readonly ptySessions: PtySessionManager;
@@ -66,12 +90,12 @@ export interface RunnerStreamHandlers {
     OarWorkerMachineStreamOptions,
     | 'onComputerScreen'
     | 'onBrowserAction'
+    | 'onBrowserEnsure'
     | 'onBrowserFileChooserRespond'
     | 'onComputerClipboard'
     | 'onMachineTool'
     | 'onWorkspaceFileRead'
     | 'onWorkspaceTestMerge'
-    | 'onWorkspaceFileRaw'
     | 'onAccountLoginStart'
     | 'onAccountLoginCode'
     | 'onAccountLoginCancel'
@@ -79,7 +103,6 @@ export interface RunnerStreamHandlers {
     | 'onRunnerUpdate'
     | 'onRuntimeCheckUpdates'
     | 'onRuntimeReconcile'
-    | 'onCleanBrokenSymlinks'
     | 'onAcpAgentAdd'
     | 'onAcpAgentRemove'
     | 'onDesktopInstall'
@@ -103,6 +126,8 @@ export interface RunnerStreamHandlers {
     | 'onAccountSync'
     | 'onAccountDelete'
     | 'onAccountRedeemLimitReset'
+    | 'onAccountRefreshQuota'
+    | 'onAccountEnsureQuotaFresh'
     | 'onError'
   >;
 }
@@ -297,29 +322,41 @@ export function createRunnerStreamHandlers(options: {
     onBrowserAction: async (event) => {
       activeBrowserActions += 1;
       try {
-        const browserManaged = createAgentBrowserManaged({ cairnHome: options.paths.home });
-        const chromeManaged = createChromeManaged({ cairnHome: options.paths.home });
-        const envBin = process.env.AGENT_BROWSER_BINARY?.trim();
-        const bin =
-          (envBin !== undefined && envBin !== '' ? envBin : undefined) ??
-          browserManaged.current()?.binPath ??
-          'agent-browser';
-        const envChrome = process.env.AGENT_BROWSER_EXECUTABLE_PATH?.trim();
-        const chrome =
-          (envChrome !== undefined && envChrome !== '' ? envChrome : undefined) ??
-          chromeManaged.current()?.binPath ??
-          (existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : '');
-        const install: AgentBrowserInstall = {
-          binary: bin,
-          chrome,
-          profilesRoot: join(options.paths.home, 'browser-profiles'),
-        };
         await runAgentBrowserAction(event.action, {
           session: agentBrowserScopeOfScreen(event.scopeKey),
-          install,
+          install: resolveAgentBrowserInstall(options.paths.home),
           cairnOrigins: [options.serverUrl],
           signal: options.signal,
         });
+      } finally {
+        activeBrowserActions -= 1;
+      }
+    },
+    onBrowserEnsure: async (event) => {
+      activeBrowserActions += 1;
+      try {
+        const result = await ensureAgentBrowserSession({
+          session: agentBrowserScopeOfScreen(event.scopeKey),
+          install: resolveAgentBrowserInstall(options.paths.home),
+          signal: options.signal,
+        });
+        const connectionId = options.presence.getActiveConnectionId();
+        if (connectionId !== undefined) {
+          await options.client.browserEnsureResult?.(
+            event.requestId,
+            { connectionId, result },
+            options.signal,
+          );
+        }
+      } catch (error) {
+        const connectionId = options.presence.getActiveConnectionId();
+        if (connectionId !== undefined) {
+          await options.client.browserEnsureResult?.(
+            event.requestId,
+            { connectionId, result: { ok: false, error: messageOf(error) } },
+            options.signal,
+          );
+        }
       } finally {
         activeBrowserActions -= 1;
       }
@@ -372,45 +409,6 @@ export function createRunnerStreamHandlers(options: {
         { connectionId, result },
         options.signal,
       );
-    },
-    onWorkspaceFileRaw: async (event) => {
-      const connectionId = options.presence.getActiveConnectionId();
-      if (connectionId === undefined) return;
-      const opened = await workspaceFiles.openRaw(
-        event.workspace,
-        event.path,
-        {
-          ...(event.rangeStart !== undefined ? { rangeStart: event.rangeStart } : {}),
-          ...(event.rangeEnd !== undefined ? { rangeEnd: event.rangeEnd } : {}),
-          ...(event.rangeSuffix !== undefined ? { rangeSuffix: event.rangeSuffix } : {}),
-        },
-        options.signal,
-      );
-      if (opened.status !== 'ok') {
-        await options.client.workspaceFileRawError(
-          event.requestId,
-          { connectionId, result: opened },
-          options.signal,
-        );
-        return;
-      }
-      try {
-        await options.client.workspaceFileRawStream(
-          event.requestId,
-          {
-            connectionId,
-            totalSize: opened.totalSize,
-            start: opened.start,
-            end: opened.end,
-            partial: opened.partial,
-          },
-          opened.stream,
-          options.signal,
-        );
-      } catch (error) {
-        await opened.stream.cancel().catch(() => {});
-        throw error;
-      }
     },
     onAccountLoginStart: async (event) => {
       if (!isRunnerAccountVendor(event.vendor)) {
@@ -504,9 +502,6 @@ export function createRunnerStreamHandlers(options: {
     },
     onRuntimeReconcile: async (event) => {
       options.presence.handleRuntimeReconcile(event.desiredHarnessVersions);
-    },
-    onCleanBrokenSymlinks: async () => {
-      await options.presence.handleCleanBrokenSymlinks();
     },
     onAcpAgentAdd: async (event) => {
       try {
@@ -767,6 +762,7 @@ export function createRunnerStreamHandlers(options: {
           if (outcome.removedWorktreeIds.length > 0) {
             worktreeReporter.refresh();
           }
+          options.presence.invalidateCleanupCache();
           options.presence.triggerPresenceIfConnected();
           result = { status: 'cleaned', freedMb: outcome.freedMb };
         }
@@ -795,6 +791,13 @@ export function createRunnerStreamHandlers(options: {
         });
     },
     onAccountsRefresh: presentFreshAccounts,
+    onAccountEnsureQuotaFresh: (event) => {
+      options.accounts.ensureFreshQuota({
+        ...(event.vendor !== undefined ? { vendor: event.vendor } : {}),
+        trigger: event.trigger ?? 'panel_open',
+        ...(event.accountIds !== undefined ? { accountIds: event.accountIds } : {}),
+      });
+    },
     onAccountOrder: (event) =>
       applyAccountChange(event, 'order', (vendor) => {
         options.accounts.setOrder(vendor, event.accountIds);
@@ -819,6 +822,22 @@ export function createRunnerStreamHandlers(options: {
           idempotencyKey: event.idempotencyKey,
           ...(event.resetId !== undefined ? { resetId: event.resetId } : {}),
         }),
+      ),
+    onAccountRefreshQuota: (event) =>
+      runAccountChange(
+        options,
+        event,
+        'refresh-quota',
+        async (vendor) => {
+          const res = await options.accounts.refreshAccountQuota(vendor, event.accountId);
+          if (!res.ok) {
+            throw new AccountQuotaRefreshRefusalError(
+              refusalForQuotaRefreshResult(res),
+              res.detail ?? 'Quota refresh failed.',
+            );
+          }
+        },
+        { awaitPresence: true },
       ),
     onError: (error, sessionId) =>
       options.logger.machine(`OAR worker ${sessionId} failed: ${messageOf(error)}`),

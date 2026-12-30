@@ -9,23 +9,23 @@ import {
 } from "../src/lib/settings-nav";
 
 describe("settings-nav grouping", () => {
-  test("splits the settings pages into 7 primary, Advanced itself and 8 advanced pages", () => {
+  test("splits the settings pages into 9 primary (including remote & automations), Advanced itself and 6 advanced pages", () => {
     expect(PRIMARY_NAV_ITEMS.map((item) => item.id)).toEqual([
       "general",
       "projects",
       "models",
       "machines",
+      "remote",
       "apps",
       "skills",
+      "automations",
       "usage",
     ]);
     expect(ADVANCED_NAV_ITEMS.map((item) => item.id)).toEqual([
       "web-search",
       "im",
-      "remote",
       "secrets",
       "voice",
-      "automations",
       "tracing",
       "git",
     ]);
@@ -34,6 +34,7 @@ describe("settings-nav grouping", () => {
 
   test("identifies advanced sections accurately", () => {
     expect(isAdvancedSettingsSection("general")).toBe(false);
+    expect(isAdvancedSettingsSection("automations")).toBe(false);
     expect(isAdvancedSettingsSection("usage")).toBe(false);
     expect(isAdvancedSettingsSection("web-search")).toBe(true);
     expect(isAdvancedSettingsSection("secrets")).toBe(true);
@@ -46,10 +47,12 @@ describe("settings-nav grouping", () => {
     for (const item of ADVANCED_NAV_ITEMS) expect(item.detail.length > 0).toBe(true);
   });
 
-  test("filters advanced items by label, group title, and keywords", () => {
-    const byKeyword = filterSettingsNavItems(ADVANCED_NAV_ITEMS, "远程访问", "Advanced");
+  test("filters primary and advanced items by label, group title, and keywords", () => {
+    const byKeyword = filterSettingsNavItems(PRIMARY_NAV_ITEMS, "远程访问");
     expect(byKeyword.map((item) => item.id)).toContain("remote");
     const byGroup = filterSettingsNavItems(ADVANCED_NAV_ITEMS, "advanced", "Advanced");
-    expect(byGroup).toHaveLength(8);
+    expect(byGroup).toHaveLength(6);
+    const byAutoKeyword = filterSettingsNavItems(PRIMARY_NAV_ITEMS, "cron");
+    expect(byAutoKeyword.map((item) => item.id)).toContain("automations");
   });
 });

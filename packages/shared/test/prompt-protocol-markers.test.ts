@@ -16,7 +16,7 @@ import {
   WAKE_PROVENANCE_LINE_RE,
   WATCH_WAKE_HEADER_RE,
   WORKER_ARTIFACT_CHECK_HEADER,
-} from '../src/protocol/prompt-protocol-markers.js';
+} from '../src/protocol/markers.js';
 
 describe('prompt-protocol-markers', () => {
   test('exports canonical wake prefix and header matchers', () => {
@@ -51,6 +51,6 @@ describe('prompt-protocol-markers', () => {
     expect(NEEDS_OWNER_LABEL).toBe('NEEDS_OWNER');
     expect(RUNNER_OFFLINE_NOTICE_PREFIX).toBe('runner-offline-');
     expect(ACTION_PROPOSAL_CARD_MARKER).toBe('action-proposal:');
-    expect(WORKER_ARTIFACT_CHECK_HEADER).toBe('[产物自检 DEBUGTRACE]');
+    expect(WORKER_ARTIFACT_CHECK_HEADER).toBe('[artifact check]');
   });
 });

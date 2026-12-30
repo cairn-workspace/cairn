@@ -19,7 +19,7 @@ import {
   executeAction,
   oarMeteredDispatchAction,
   undoJournalEntry,
-} from '../src/services/actions/action-registry.js';
+} from '../src/runtime/actions/action-registry.js';
 import { createPairedDevice } from '../src/services/machines/paired-devices.js';
 import { bootServer, req } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
@@ -33,7 +33,7 @@ const ownerOnly: ActionEntry = {
   class: 'owner-only',
   standingGrant: false,
   inverse: null,
-  surfaces: ['web'],
+  surfaces: ['app'],
   targetOf: (input) => (input as { projectId: string }).projectId,
 };
 
@@ -90,7 +90,7 @@ function runAction(
       id,
       input: { projectId },
       actor: 'user',
-      surface: 'web',
+      surface: 'app',
       teamId: s.team.id,
     },
   );
@@ -101,7 +101,7 @@ function runAction(
 function undo(s: ReturnType<typeof world>, journalId: string) {
   return undoJournalEntry(
     { db: s.db },
-    { journalId, teamId: s.team.id, actor: 'user', surface: 'web' },
+    { journalId, teamId: s.team.id, actor: 'user', surface: 'app' },
   );
 }
 
@@ -119,7 +119,7 @@ describe('action registry execute', () => {
           id: 'project.missing',
           input: { projectId: 'project-a' },
           actor: 'user',
-          surface: 'web',
+          surface: 'app',
           teamId: s.team.id,
         }),
       400,
@@ -130,7 +130,7 @@ describe('action registry execute', () => {
           id: 'project.archive',
           input: { projectId: '' },
           actor: 'user',
-          surface: 'web',
+          surface: 'app',
           teamId: s.team.id,
         }),
       400,
@@ -150,7 +150,7 @@ describe('action registry execute', () => {
             id: ownerOnly.id,
             input: { projectId: 'project-a' },
             actor: 'user',
-            surface: 'web',
+            surface: 'app',
             teamId: s.team.id,
             registry: [ownerOnly],
           },
@@ -176,7 +176,7 @@ describe('action registry execute', () => {
             id: 'project.archive',
             input: { projectId },
             actor: 'user',
-            surface: 'web',
+            surface: 'app',
             teamId: s.team.id,
           }),
         404,
@@ -187,7 +187,7 @@ describe('action registry execute', () => {
             id: 'project.delete',
             input: { projectId },
             actor: 'user',
-            surface: 'web',
+            surface: 'app',
             teamId: s.team.id,
           }),
         404,
@@ -306,7 +306,7 @@ describe('journal undo', () => {
         actionId: 'project.unarchive',
         targetId: 'project-a',
         actor: 'user',
-        surface: 'web',
+        surface: 'app',
         kind: 'undo',
         inputHash: inputHashOf({ projectId: 'project-a' }),
       }),
@@ -370,7 +370,7 @@ describe('journal undo', () => {
         actionId: 'project.archive',
         targetId: 'project-a',
         actor: 'user',
-        surface: 'web',
+        surface: 'app',
         kind: 'run',
         inputHash: 'x',
         createdAt: 1,
@@ -391,7 +391,7 @@ describe('journal undo', () => {
         actionId: 'project.archive',
         targetId: 'project-a',
         actor: 'user',
-        surface: 'web',
+        surface: 'app',
         kind,
         inputHash: 'x',
         createdAt: 1,
@@ -722,8 +722,9 @@ describe('proposal binding and approval cards', () => {
     const question = cardQuestions(s, threadId).join('\n');
     expect(question).toContain('To: alice@example.com');
     expect(question).not.toContain('"alice@example.com"');
-    expect(question).toContain(`> ${longSubject}`);
-    expect(question).toContain('> line 1 ok\n> line 2');
+    expect(question).toContain(`  ${longSubject}`);
+    expect(question).toContain('  line 1 ok\n  line 2');
+    expect(question).not.toContain('> ');
     expect(question).toContain('custom_count: 42');
     expect(question).not.toContain('empty_str');
     expect(question).not.toContain('null_val');

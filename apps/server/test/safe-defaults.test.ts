@@ -14,7 +14,7 @@ import {
   insecureBindWarning,
   isLoopbackHost,
   loadConfig,
-} from '../src/config.js';
+} from '../src/system/config.js';
 import { bootServer, req } from './helpers.js';
 
 const TOKEN = 'safe-defaults-token-0123456789abcdef';

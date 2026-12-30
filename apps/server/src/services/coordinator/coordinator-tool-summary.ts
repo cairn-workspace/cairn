@@ -1,8 +1,10 @@
+import type { MachineOfflineReason } from '@cairn/shared';
 import { isInternalRunner } from '@cairn/shared/machine-display-name';
 
 export interface DispatchOutcomeInput {
   readonly status: string;
   readonly machineName?: string | null;
+  readonly offlineReason?: MachineOfflineReason | null;
   readonly modelFallback?: {
     readonly from: string;
     readonly to: string;
@@ -13,6 +15,7 @@ export interface DispatchOutcomeInput {
 export interface SteerOutcomeInput {
   readonly mode: 'live_steer' | 'followup_resume' | 'followup_queued';
   readonly machineName?: string | null;
+  readonly offlineReason?: MachineOfflineReason | null;
   readonly parkedOffline?: boolean;
 }
 
@@ -24,6 +27,7 @@ export interface StopOutcomeInput {
 export interface InspectStatusInput {
   readonly status: string;
   readonly machineName?: string | null;
+  readonly offlineReason?: MachineOfflineReason | null;
 }
 
 export function sanitizeDisplayMachineName(raw?: string | null): string | null {
@@ -34,7 +38,20 @@ export function sanitizeDisplayMachineName(raw?: string | null): string | null {
 }
 
 const PLAIN_REPORT_REMINDER =
-  'Report the situation to the owner in plain everyday language (whether it started or why it is waiting, and what happens next); cite any task ONLY with its `[title](todo:<id>)` link (never plain-text titles); never quote internal status or phase codes, never talk about queues, omit machine names in default dispatch confirmations, and never output runner IDs, temporary stack names (e.g. verify-mac-*), .local suffixes, or raw hostnames (mention a clean display name like Mac mini only when the owner explicitly asked to run on or inspect a specific machine).';
+  'Report the situation to the owner in plain everyday language (whether it started or why it is waiting, and what happens next); cite any task ONLY with its `[title](todo:<id>)` link (never plain-text titles); never quote internal status or phase codes, never talk about queues, omit machine names in default dispatch confirmations, and never output runner IDs, .local suffixes, or raw hostnames (mention a clean display name only when the owner explicitly asked to run on or inspect a specific machine).';
+
+function describeHostOffline(host: string, reason?: MachineOfflineReason | null): string {
+  switch (reason) {
+    case 'closed':
+      return `${host} was closed`;
+    case 'asleep':
+      return `${host} is asleep`;
+    case 'connection_lost':
+      return `${host} lost its connection (check whether it is asleep, has no network, or has no power)`;
+    default:
+      return `${host} is currently offline`;
+  }
+}
 
 export function describeDispatchOutcome(input: DispatchOutcomeInput): {
   readonly summary: string;
@@ -44,7 +61,7 @@ export function describeDispatchOutcome(input: DispatchOutcomeInput): {
   switch (input.status) {
     case 'parked_offline': {
       const summary = host
-        ? `Waiting because ${host} is currently offline; the task will start automatically as soon as ${host} reconnects.`
+        ? `Waiting because ${describeHostOffline(host, input.offlineReason)}; the task will start automatically as soon as ${host} reconnects.`
         : 'Waiting because no computer is currently online; the task will start automatically as soon as one reconnects.';
       return {
         summary,
@@ -128,7 +145,7 @@ export function describeInspectStatus(input: InspectStatusInput): string {
       return `Finished and ready for follow-up${onHost}.`;
     case 'parked_offline':
       return host
-        ? `Waiting because ${host} is offline; will start automatically once it reconnects.`
+        ? `Waiting because ${describeHostOffline(host, input.offlineReason)}; will start automatically once it reconnects.`
         : 'Waiting because no computer is online; will start automatically once one reconnects.';
     case 'rate_limited':
       return 'Paused due to model usage limits; will resume automatically once capacity resets.';

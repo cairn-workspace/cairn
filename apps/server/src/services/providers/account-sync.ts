@@ -95,12 +95,6 @@ function readSync(db: Db, syncId: string): SyncRow | undefined {
   return db.select().from(accountSync).where(eq(accountSync.id, syncId)).get();
 }
 
-function requireTeamSync(db: Db, teamId: string, syncId: string): SyncRow {
-  const row = readSync(db, syncId);
-  if (row === undefined || row.teamId !== teamId) throw notFound('Account sync');
-  return row;
-}
-
 function requireRunner(db: Db, teamId: string, machineId: string): MachineRow {
   if (isServerHostMachineId(machineId)) throw notFound('Runner');
   const row = db
@@ -473,83 +467,6 @@ export function startAccountSync(
   }
   publish(deps, teamId);
   return { syncId };
-}
-
-export function retryAccountSync(
-  deps: AccountSyncDeps,
-  teamId: string,
-  syncId: string,
-  machineIds: readonly string[],
-): { ok: true; authorizing: boolean } {
-  const sync = requireTeamSync(deps.db, teamId, syncId);
-  const book = bookOf(deps);
-  const again = [...new Set(machineIds)]
-    .filter((id) =>
-      sync.targets.some(
-        (target) =>
-          target.hostId === id && (target.state === 'failed' || target.state === 'waiting'),
-      ),
-    )
-    .map((id) => requireRunner(deps.db, teamId, id));
-  if (ACCOUNT_COPY_MODE[sync.vendor] === 'authorize-once') {
-    return { ok: true, authorizing: copyAuthorizeOnce(deps, book, sync, again) };
-  }
-  for (const target of again) startTransfer(deps, book, sync, target);
-  return { ok: true, authorizing: false };
-}
-
-export function patchAccountSync(
-  deps: AccountSyncDeps,
-  teamId: string,
-  syncId: string,
-  patch: { auto: boolean },
-): { ok: true } {
-  requireTeamSync(deps.db, teamId, syncId);
-  deps.db
-    .update(accountSync)
-    .set({ auto: patch.auto, updatedAt: nowMs() })
-    .where(eq(accountSync.id, syncId))
-    .run();
-  publish(deps, teamId);
-  if (patch.auto) {
-    for (const row of teamRunners(deps.db, teamId)) reconcileAccountSyncsForRunner(deps, row.id);
-  }
-  return { ok: true };
-}
-
-export function submitAccountSyncCode(
-  deps: AccountSyncDeps,
-  teamId: string,
-  syncId: string,
-  code: string,
-): { ok: true } {
-  requireTeamSync(deps.db, teamId, syncId);
-  const authorization = authorizationOf(bookOf(deps), syncId);
-  if (authorization === undefined) {
-    throw new HttpError(409, 'No authorization is waiting for a code.');
-  }
-  const sent = deps.machineHub.sendToMachine(authorization.holder.machineId, {
-    type: 'machine.account.sync.authorize.code',
-    authorizeId: authorization.id,
-    code,
-  });
-  if (!sent) throw new HttpError(409, 'Runner is offline.');
-  return { ok: true };
-}
-
-export function cancelAccountSyncAuthorization(
-  deps: AccountSyncDeps,
-  teamId: string,
-  syncId: string,
-): { ok: true } {
-  const row = requireTeamSync(deps.db, teamId, syncId);
-  const book = bookOf(deps);
-  const authorization = authorizationOf(book, syncId);
-  if (authorization !== undefined) {
-    endAuthorization(deps, book, authorization, 'needs-authorize');
-    publish(deps, row.teamId);
-  }
-  return { ok: true };
 }
 
 export function noteAccountRemovedFromRunner(

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { buildHarnessRuntimeEnv, mergeLoopbackNoProxy } from '@cairn/oar-runtime';
 import {
   HARNESS_AUTO_UPDATE_DISABLE_ENV,
   type HarnessRuntime,
@@ -9,10 +10,8 @@ import {
 } from '@cairn/shared';
 import { isLoopbackUrl } from '@cairn/shared/loopback';
 import { chmodPosixSync } from '@cairn/shared/posix-fs';
-import { hasEnvKey, readEnvValue } from '@cairn/shared/shell-env';
+import { readEnvValue } from '@cairn/shared/shell-env';
 import {
-  CLAUDE_STRIPPED_ENV_KEYS,
-  CODEBUDDY_STRIPPED_ENV_KEYS,
   isRunnerAccountVendor,
   type RunnerAccountsManager,
 } from './runtime/oar/runner-accounts.js';
@@ -27,18 +26,6 @@ export interface RuntimeEnvResolverOptions {
   readonly fetchCredential: FetchOarWorkerCredential;
   readonly accounts?: RunnerAccountsManager;
   readonly platform?: NodeJS.Platform;
-}
-
-function mergeNoProxy(existing: string | undefined): string {
-  const entries = new Set(
-    (existing ?? '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter((s) => s !== ''),
-  );
-  entries.add('127.0.0.1');
-  entries.add('localhost');
-  return [...entries].join(',');
 }
 
 function hasLoopbackProvider(providers: Record<string, unknown>): boolean {
@@ -79,37 +66,16 @@ export function createRuntimeEnvResolver(
   return async (input) => {
     const dispatched = input.dispatchedEnv ?? {};
     if (input.runtime !== 'pi') {
-      const env: Record<string, string> = { ...HARNESS_AUTO_UPDATE_DISABLE_ENV };
-      if (input.runtime === 'claude') {
-        for (const key of CLAUDE_STRIPPED_ENV_KEYS) {
-          env[key] = '';
-        }
-      }
-      if (input.runtime === 'codebuddy') {
-        for (const key of CODEBUDDY_STRIPPED_ENV_KEYS) {
-          if (!hasEnvKey(dispatched, key, platform)) {
-            env[key] = '';
-          }
-        }
-      }
-      if (input.runtime === 'opencode') {
-        if (!hasEnvKey(dispatched, 'OPENCODE_AUTH_CONTENT', platform)) {
-          env.OPENCODE_AUTH_CONTENT = '';
-        }
-        const noProxy = mergeNoProxy(
-          readEnvValue(dispatched, 'NO_PROXY', platform) ??
-            readEnvValue(process.env, 'NO_PROXY', platform),
-        );
-        env.NO_PROXY = noProxy;
-        env.no_proxy = noProxy;
-      }
-      if (options.accounts !== undefined && isRunnerAccountVendor(input.runtime)) {
-        const resolved = options.accounts.resolveLaunchEnv(input.runtime, input.accountId);
-        if (resolved !== null) {
-          Object.assign(env, resolved.env);
-        }
-      }
-      return env;
+      const resolved =
+        options.accounts !== undefined && isRunnerAccountVendor(input.runtime)
+          ? options.accounts.resolveLaunchEnv(input.runtime, input.accountId)
+          : null;
+      return buildHarnessRuntimeEnv({
+        runtime: input.runtime,
+        dispatchedEnv: dispatched,
+        ...(resolved !== null ? { accountEnv: resolved.env } : {}),
+        platform,
+      });
     }
 
     // Preserve an explicit user env secret grant that points PI_CODING_AGENT_DIR
@@ -149,7 +115,8 @@ export function createRuntimeEnvResolver(
       OAR_PI_AGENT_DIR: sessionDir,
     };
     if (hasLoopbackProvider(providers)) {
-      env.NO_PROXY = mergeNoProxy(process.env.NO_PROXY);
+      env.NO_PROXY = mergeLoopbackNoProxy(process.env.no_proxy ?? process.env.NO_PROXY);
+      env.no_proxy = env.NO_PROXY;
     }
     return env;
   };

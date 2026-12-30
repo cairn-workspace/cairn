@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { publicOrigin, publicUrl } from '../src/public-url.js';
+import { publicOrigin, publicUrl } from '../src/tools/public-url.js';
 
 describe('publicUrl -- a configured url projected for display carries no credential', () => {
   test('query string and fragment are dropped; origin + pathname kept', () => {

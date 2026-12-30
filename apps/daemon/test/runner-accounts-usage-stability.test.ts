@@ -1205,7 +1205,7 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
       },
     });
     first.ensureAccount('antigravity', 'acct_seed', 'owner@example.com');
-    await first.snapshot();
+    await first.snapshot({ manualRefresh: true });
 
     const restarted = new RunnerAccountsManager({
       home,
@@ -1221,7 +1221,7 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
       },
     });
 
-    const pending = restarted.snapshot();
+    const pending = restarted.snapshot({ manualRefresh: true });
     const partial = restarted.cachedSnapshot();
     expect(partial.antigravity?.accounts.map((a) => a.id)).toEqual(['acct_seed']);
     expect(partial.antigravity?.accounts[0]?.identity).toBe('owner@example.com');
@@ -1280,13 +1280,13 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
     });
     mgr.ensureAccount('antigravity', 'acct_1', 'owner@example.com');
 
-    const snap1 = await mgr.snapshot();
+    const snap1 = await mgr.snapshot({ manualRefresh: true });
     expect(snap1.antigravity?.accounts[0]?.usage?.windows).toHaveLength(1);
     expect(snap1.antigravity?.accounts[0]?.usage?.updatedAt).toBe(1_700_000_000_000);
 
     clock += 60_000;
     mode = 'missing-usage';
-    const snap2 = await mgr.snapshot();
+    const snap2 = await mgr.snapshot({ manualRefresh: true });
     expect(snap2.antigravity?.accounts[0]?.state).toBe('signed-in');
     expect(snap2.antigravity?.accounts[0]?.usage?.windows).toHaveLength(1);
     expect(snap2.antigravity?.accounts[0]?.usage?.updatedAt).toBe(1_700_000_000_000);

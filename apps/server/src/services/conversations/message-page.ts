@@ -1,6 +1,4 @@
 import {
-  type AgentTodoItem,
-  agentTodoOfContent,
   QUICK_REPLIES_ROW_ID_PREFIX,
   quickRepliesRowId,
   transcriptPromptRowId,
@@ -296,58 +294,4 @@ export function newestMessagePage<T extends PagedTable>(
         : messages,
     hasEarlier,
   };
-}
-
-const TODO_SCAN_BATCH = 50;
-const TODO_SCAN_MAX_BATCHES = 10;
-
-const AGENT_TODO_CANDIDATE_SQL = sql`(
-  instr(CAST(${message.content} AS TEXT), '"toolcall"') > 0
-  OR instr(CAST(${message.content} AS TEXT), '[ ]') > 0
-  OR instr(CAST(${message.content} AS TEXT), '[x]') > 0
-  OR instr(CAST(${message.content} AS TEXT), '[X]') > 0
-  OR instr(CAST(${message.content} AS TEXT), '[~]') > 0
-  OR instr(CAST(${message.content} AS TEXT), '[/]') > 0
-)`;
-
-export function latestAgentTodo(db: Db, conversationId: string): AgentTodoItem[] | null {
-  let cursorCreatedAt: number | null = null;
-  let cursorRowid: number | null = null;
-  for (let batch = 0; batch < TODO_SCAN_MAX_BATCHES; batch += 1) {
-    const cursorClause: SQL | undefined =
-      cursorCreatedAt !== null && cursorRowid !== null
-        ? or(
-            lt(message.createdAt, cursorCreatedAt),
-            and(eq(message.createdAt, cursorCreatedAt), sql`rowid < ${cursorRowid}`),
-          )
-        : undefined;
-    const rows: Array<{ content: unknown; createdAt: number; rowid: number }> = db
-      .select({
-        content: message.content,
-        createdAt: message.createdAt,
-        rowid: sql<number>`rowid`,
-      })
-      .from(message)
-      .where(
-        and(
-          eq(message.conversationId, conversationId),
-          eq(message.role, 'assistant'),
-          AGENT_TODO_CANDIDATE_SQL,
-          cursorClause,
-        ),
-      )
-      .orderBy(desc(message.createdAt), sql`rowid desc`)
-      .limit(TODO_SCAN_BATCH)
-      .all();
-    for (const row of rows) {
-      const items = agentTodoOfContent(row.content);
-      if (items !== null) return items;
-    }
-    if (rows.length < TODO_SCAN_BATCH) return null;
-    const last = rows.at(-1);
-    if (last === undefined) return null;
-    cursorCreatedAt = last.createdAt;
-    cursorRowid = last.rowid;
-  }
-  return null;
 }

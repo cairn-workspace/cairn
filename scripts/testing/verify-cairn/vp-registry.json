@@ -1,0 +1,173 @@
+{
+  "$comment": "verify-cairn registry (#1402). One entry per drive case: script (repo-relative), default args, needs (stack = vp.mjs launch first; vp.mjs drive runs doctor for these; fresh-stack = a stack nothing was driven on since launch, vp.mjs drive refuses otherwise unless --force; own-stack = the probe starts and stops its own stack, vp.mjs drive refuses while a stack is up in VERIFY_RUN_DIR; real-llm, github and rewrites-evidence mean the case spends model tokens, calls GitHub or rewrites committed docs/verify evidence, so vp.mjs drive asks for --force), status (current | stale | host-bound; non-current cases need --force), purpose, optional usage (script arguments, passed after --, which replace the default args they name (the same option before '=', or the same probe or journey name) while the other defaults stay; a probe that runs its pre-fix mode without arguments gets the post-fix flag as args), optional runner tsx with cwd (the repo-relative package directory whose tsx runs the script), optional evidence for a probe that does not read VERIFY_EVIDENCE_DIR: {flag} = vp.mjs passes the drive's evidence directory through that option (or uses the value given after --), {writes} = the probe writes its evidence to that path by design and vp.mjs creates no directory for it, {env} = the probe reads the directory from that variable. needsArgs = the usage names required positional arguments; vp.mjs drive refuses to run the case without a positional argument after --. recipe = the feature file, null when the feature has no map entry yet. support lists scripts that are not drive cases. New cases go here, not into new drive-<ticket>.mjs files: scripts/vp-registry-gate.mjs (run by the self-test in CI) fails on a script in scripts/ that is not registered, on a new script named drive-<number>, and on a feature map that does not name its vp.mjs drive line.",
+  "support": {
+    "cleanup.mjs": {
+      "kind": "infra",
+      "purpose": "Tears down the launch.mjs stack using its pid files (SIGTERM, then SIGKILL), reaps leftover daemons tied to this stack's server port, and deletes VERIFY_RUN_DIR. Evidence is kept."
+    },
+    "doctor.mjs": {
+      "kind": "infra",
+      "purpose": "Read-only health check: it confirms the process group is alive, the ports answer, and the auth session, teams and projects endpoints return 200."
+    },
+    "enroll-machine.mjs": {
+      "kind": "infra",
+      "purpose": "Shared verify-cairn helper that enrolls a machine via /api/machine/enroll/start and /api/machine/enroll/confirm and writes daemon machine.json."
+    },
+    "launch.mjs": {
+      "kind": "infra",
+      "purpose": "Starts an isolated verify stack: a free server port recorded, with a scratch CAIRN_HOME and skills dir. Supports --real-agent (--with-runner + --host-login) to attach a source-build daemon using this computer's host login. Writes pid files and ports.json with the stack id, launch team id and worktree path."
+    },
+    "launch-options.mjs": {
+      "kind": "infra",
+      "purpose": "Pure option parser, daemon environment builder, and host-login readiness check for launch.mjs (--real-agent, --with-runner, --host-login)."
+    },
+    "hc-terminal-reaper.mjs": {
+      "kind": "infra",
+      "purpose": "Verifies the live listener carries the recorded stack id, then matches hc terminals by the recorded team, exact task bindings and exact labels before closing only those targets through the product hc terminal DELETE API."
+    },
+    "stack-record.mjs": {
+      "kind": "infra",
+      "purpose": "Reads the worktree's ports.json, refuses a pinned or foreign stack before any request, verifies the live listener's stack id, and allocates free ports at launch."
+    },
+    "writer-generation.mjs": {
+      "kind": "infra",
+      "purpose": "Registers the step writer generation scalar on a probe's own SQLite handle when the migrated file carries the write fence, so seeds can still write step rows."
+    },
+    "vp.mjs": {
+      "kind": "infra",
+      "purpose": "Single entry point: launch, doctor, list, drive, archive, links, cleanup."
+    },
+    "vp-selftest.mjs": {
+      "kind": "test",
+      "purpose": "Self-test for vp.mjs: drive argument and path rules through --dry-run, archive refusals and copies in a throwaway VERIFY_REPO_ROOT, and the registry gate on this checkout and on fake skill directories. No stack needed."
+    },
+    "vp-registry-gate.mjs": {
+      "kind": "test",
+      "purpose": "Registry gate: every file in scripts/ is registered, no new drive-<number> script, registry paths, statuses and needs are valid, a docs/verify writer needs rewrites-evidence, and every feature map names its vp.mjs drive line. Run by vp-selftest.mjs."
+    },
+    "api-card-table.mjs": {
+      "kind": "infra",
+      "purpose": "Renders the Requests table rows of the PR evidence card with pipes escaped; api-evidence-card.mjs writes the card with it and scripts/pr-evidence-gate.test.py round-trips its output through the gate."
+    }
+  },
+  "features": {
+    "agent-passages": {
+      "recipe": "features/agent-passages.md",
+      "cases": {
+        "health": {
+          "script": "scripts/testing/verify-cairn/scripts/drive-agent-passages.mjs",
+          "args": ["health"],
+          "needs": ["stack"],
+          "status": "current",
+          "purpose": "Verifies server reachability, deploy/version alignment, Coordinator core tools, and local Mac runner ownComputer readiness via GET /api/teams/:id/chief/diagnostics.",
+          "usage": "[-- --expect-sha <sha> --machine <name|id>]; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
+        },
+        "top-journeys": {
+          "script": "scripts/testing/verify-cairn/scripts/drive-agent-passages.mjs",
+          "args": ["top-journeys"],
+          "needs": ["stack"],
+          "status": "current",
+          "purpose": "Runs health, coordinator-task, computer-run and chat-result sequentially, writing redacted result.json and auto-running diagnose on failure.",
+          "usage": "[-- --live --machine <name|id> --expect-sha <sha>]; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
+        }
+      }
+    },
+    "api-evidence-card": {
+      "recipe": "features/api-evidence-card.md",
+      "cases": {
+        "card": {
+          "script": "scripts/testing/verify-cairn/scripts/api-evidence-card.mjs",
+          "args": [],
+          "needsArgs": true,
+          "needs": ["stack"],
+          "status": "current",
+          "purpose": "Runs a spec of HTTP steps against the isolated stack, reads SQLite rows before and after each step read-only, and writes the transcript, a screenshot of it, live JSON screenshots and the Requests table for the PR evidence card.",
+          "usage": "<spec.json>; env VERIFY_RUN_DIR, VERIFY_REPO_ROOT, VERIFY_EVIDENCE_DIR"
+        }
+      }
+    },
+    "machine-stale-sweep": {
+      "recipe": null,
+      "cases": {
+        "stale-sweep": {
+          "script": "scripts/testing/verify-cairn/scripts/drive-1136-stale-sweep.mjs",
+          "args": [],
+          "needs": ["stack", "fresh-stack", "daemon"],
+          "status": "current",
+          "purpose": "Freezes a real daemon with SIGSTOP and proves the machine row turns offline once the 150s stale threshold passes, then returns online after SIGCONT.",
+          "usage": "--expect=old optional; env VERIFY_RUN_DIR; run it on a fresh stack (a second run on one stack, with the machine of the first run enrolled again, failed check A once in #1402)"
+        }
+      }
+    },
+    "skill-import": {
+      "recipe": "features/skill-import.md",
+      "cases": {
+        "import-rollback": {
+          "script": "scripts/testing/verify-cairn/scripts/drive-1185-import-rollback.mjs",
+          "args": ["--expect=new"],
+          "needs": ["stack"],
+          "status": "current",
+          "purpose": "When skill-sources.json registration fails, imported skill is rolled back (new) or left behind (old).",
+          "usage": "--expect=old | --expect=new; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
+        }
+      }
+    },
+    "github-emulator": {
+      "recipe": "features/github-emulator.md",
+      "cases": {
+        "pr-watch": {
+          "script": "integration/verify/github-emulator.mts",
+          "runner": "tsx",
+          "cwd": "integration",
+          "args": [],
+          "needs": ["own-stack"],
+          "status": "current",
+          "purpose": "D109 PrWatch, CI checks, review feedback and merge against stateful emulate.dev over loopback HTTP; saves wire responses and SQLite rows."
+        }
+      }
+    },
+    "github-auth-emulator": {
+      "recipe": "features/github-auth-emulator.md",
+      "cases": {
+        "device-sign-in": {
+          "script": "integration/verify/github-auth-emulator.mts",
+          "runner": "tsx",
+          "cwd": "integration",
+          "args": [],
+          "needs": ["own-stack"],
+          "status": "current",
+          "purpose": "Team GitHub device sign-in, profile adoption, repo list, refresh rotation and revocation against the in-repo githubAuthFake over loopback HTTP through CAIRN_GITHUB_OAUTH_BASE_URL; a real Chromium leg approves the code on the fake /login/device page."
+        }
+      }
+    },
+    "nsh-native": {
+      "recipe": "features/nsh-native.md",
+      "cases": {
+        "live": {
+          "script": "scripts/testing/verify-cairn/scripts/drive-nsh-live.mjs",
+          "args": [],
+          "needs": ["stack"],
+          "status": "current",
+          "purpose": "Drives native apps/nsh against the isolated live backend via nsh test --target macos (without --foreground) using testID selectors and captures real AppKit Light-mode screenshots.",
+          "usage": "[-- --target=macos|headless --scheme=light|dark --screens=coordinator,settings]; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
+        },
+        "agent-walk": {
+          "script": "scripts/testing/verify-cairn/scripts/drive-nsh-live.mjs",
+          "args": ["--walk=reply,tools,tasks"],
+          "needs": ["stack", "real-llm"],
+          "status": "current",
+          "purpose": "Sends a real message in the native apps/nsh Coordinator window against a source-build --real-agent stack and walks the resulting reply, tool cards, and task dispatches, writing the result into nsh-live-summary.json and Light-mode screenshots.",
+          "usage": "-- --send=\"<message>\" [--walk=reply,tools,tasks --until=<testID> --wait-timeout-ms=120000 --target=macos|headless --scheme=light|dark]; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
+        },
+        "first-run": {
+          "script": "scripts/testing/verify-cairn/scripts/drive-nsh-first-run.mjs",
+          "args": [],
+          "needs": ["own-stack"],
+          "status": "current",
+          "purpose": "Walks a new user's first ten minutes in native apps/nsh on the empty isolated server: the guide, a message without a model, a first project, settings, a lost and a returned connection. Fails when a step loses the user's text, place or way back. CI walks it headless on every client change.",
+          "usage": "[-- --target=macos|headless --scheme=light|dark]; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
+        }
+      }
+    }
+  }
+}

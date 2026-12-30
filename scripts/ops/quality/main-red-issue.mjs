@@ -1,6 +1,30 @@
 import { pathToFileURL } from 'node:url';
 
-export const LABELS = ['main-red', 'bug', 'ready-for-agent'];
+const LABELS = ['main-red', 'ready-for-agent'];
+const LEVELS = ['P0', 'P1', 'P2'];
+const PRIORITY_FIELD_ID = 51672464;
+const ESCALATE_AFTER_MS = 3 * 24 * 60 * 60 * 1000;
+
+export const PRIORITIES = {
+  'relay-deploy': 'P0',
+  'runner-release': 'P0',
+  'site-deploy': 'P0',
+  'daily-eval': 'P1',
+  'main-safety-net': 'P1',
+  'nsh-build': 'P1',
+  'nsh-canary': 'P1',
+  'nsh-cache': 'P2',
+  'OAR drift': 'P2',
+  'Weekly Clock-Skew Test': 'P2',
+};
+
+export function priorityOf(workflow, first, now) {
+  const level = LEVELS.indexOf(PRIORITIES[workflow]);
+  const waited = now - Date.parse(first.created_at) >= ESCALATE_AFTER_MS;
+  return LEVELS[waited ? Math.max(0, level - 1) : level];
+}
+
+export const labelsOf = (known = []) => [...new Set([...known, ...LABELS])];
 const BOT = 'github-actions[bot]';
 const VERDICTS = new Set(['success', 'failure', 'timed_out', 'startup_failure']);
 const SHOWN_LINES = 30;
@@ -96,7 +120,7 @@ async function main() {
   };
   const read = async (path) => (await call(path)).json();
   const write = (method, path, fields) =>
-    dryRun ? console.log(method, path, fields.body ?? fields) : call(path, fields, method);
+    dryRun ? console.log(method, path, fields) : call(path, fields, method);
 
   const { name: workflow } = await read(`actions/workflows/${id}`);
   const { workflow_runs: runs } = await read(
@@ -128,8 +152,16 @@ async function main() {
       })),
   );
   const body = bodyOf(workflow, standing, failedJobs);
-  if (plan === 'create') await write('POST', 'issues', { title, body, labels: LABELS });
-  else await write('PATCH', `issues/${known.number}`, { body, state: 'open' });
+  const labels = labelsOf(known?.labels.map(({ name }) => name));
+  const written = known
+    ? await write('PATCH', `issues/${known.number}`, { body, labels, type: 'Bug', state: 'open' })
+    : await write('POST', 'issues', { title, body, labels, type: 'Bug' });
+  const number = known?.number ?? (await written?.json())?.number;
+  await write('POST', `issues/${number}/issue-field-values`, {
+    issue_field_values: [
+      { field_id: PRIORITY_FIELD_ID, value: priorityOf(workflow, standing.first, Date.now()) },
+    ],
+  });
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) await main();

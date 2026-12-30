@@ -11,7 +11,7 @@ import {
   runtimePrimaryStoreFile,
   runtimeSecretEnvKeys,
   runtimeStorePaths,
-} from '../src/credentials.js';
+} from '../src/harnesses/credentials.js';
 
 function makeJwt(payload: Record<string, unknown>): string {
   const header = Buffer.from(JSON.stringify({ alg: 'none' })).toString('base64url');
@@ -211,6 +211,11 @@ describe('OAR credentials helpers', () => {
     try {
       const cacheDir = join(root, '.gemini', 'antigravity-cli', 'cache');
       mkdirSync(cacheDir, { recursive: true });
+      writeFileSync(
+        join(root, '.gemini', 'antigravity-cli', 'antigravity-oauth-token-unified'),
+        JSON.stringify({ email: 'pro@example.com', access_token: 'tok' }),
+        'utf8',
+      );
       writeFileSync(
         join(cacheDir, 'acp-auth-state.json'),
         JSON.stringify({ methodId: 'oauth-business' }),

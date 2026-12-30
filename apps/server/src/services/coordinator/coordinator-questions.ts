@@ -3,6 +3,7 @@ import {
   ASK_USER_ANSWER_MAX_ATTACHMENTS,
   ASK_USER_QUESTION_KIND,
   type AskUserAnswer,
+  type AskUserAttachment,
   type AskUserQuestion,
   type AskUserQuestionContent,
   askUserAnswerAttachmentTokenSchema,
@@ -18,11 +19,11 @@ import {
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import type { CommitEffects } from '../../db/commit-effects.js';
-import { chief, chiefMessage, chiefThread } from '../../db/schema.js';
+import { chief, chiefMessage, chiefThread, todo } from '../../db/schema.js';
+import { notifyChiefMessage } from '../../integrations/notifications/notifications.js';
+import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
-import { notifyChiefMessage } from '../notifications/notifications.js';
-import type { VapidKeys } from '../notifications/push.js';
 import { coordinatorProfile } from '../providers/routing-rules.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import {
@@ -60,7 +61,10 @@ export function createOrGetQuestion(
     provenance?: string;
     askedFor: string[];
     projectId?: string | null;
+    todoId?: string;
     merge?: MergeConfirmation;
+    attachments?: AskUserAttachment[];
+    skipSanitize?: boolean;
     parked?: boolean;
   },
 ): { content: AskUserQuestionContent; created: boolean } {
@@ -70,18 +74,30 @@ export function createOrGetQuestion(
   const existing = readQuestion(deps.db, input.threadId, input.requestId);
   if (existing !== null) return { content: existing, created: false };
   const questions =
-    input.merge !== undefined
+    input.merge !== undefined || input.skipSanitize === true
       ? input.questions
       : sanitizeAskUserQuestions(stripUnsafeRecommendations(input.questions));
+  const mergeTodoId =
+    input.merge === undefined
+      ? undefined
+      : deps.db
+          .select({ id: todo.id })
+          .from(todo)
+          .where(eq(todo.latestBuildId, input.merge.sessionId))
+          .get()?.id;
   const content: AskUserQuestionContent = {
     kind: ASK_USER_QUESTION_KIND,
     requestId: input.requestId,
     status: 'pending',
     questions,
     answers: null,
+    ...((input.todoId ?? mergeTodoId) !== undefined ? { todoId: input.todoId ?? mergeTodoId } : {}),
     ...(input.provenance !== undefined ? { provenance: input.provenance } : {}),
     askedFor: input.askedFor,
     ...(input.merge !== undefined ? { merge: input.merge } : {}),
+    ...(input.attachments && input.attachments.length > 0
+      ? { attachments: input.attachments }
+      : {}),
     ...(input.parked === true ? { parkedAt: nowMs() } : {}),
   };
   if (input.merge !== undefined) {
@@ -232,6 +248,19 @@ export function validateAnswers(
         ...(attachments.length > 0 ? { attachments } : {}),
       };
     }
+    if (
+      i === 0 &&
+      content.merge !== undefined &&
+      answer.text !== undefined &&
+      answer.choices === undefined &&
+      extractMergeRevise(content, [answer]) !== null
+    ) {
+      return {
+        header: question.header,
+        text: answer.text.trim(),
+        ...(attachments.length > 0 ? { attachments } : {}),
+      };
+    }
     const choices = answer.choices ?? [];
     if (answer.text !== undefined || (choices.length === 0 && attachments.length === 0)) {
       throw new HttpError(400, `question ${i} expects choices`);
@@ -333,4 +362,35 @@ export function persistWaitingCoordinatorCard<T extends { readonly requestId: st
   });
   publishQuestion(deps, input.threadId, input.card.requestId);
   return input.card;
+}
+
+export function extractMergeRevise(
+  content: AskUserQuestionContent,
+  answers: readonly AskUserAnswer[],
+): { sessionId: string; feedback: string | null } | null {
+  const { merge } = content;
+  if (merge === undefined) return null;
+  const firstQuestion = content.questions[0];
+  const reviseLabel =
+    firstQuestion?.options.find((opt) => opt.action === 'revise')?.label ??
+    merge.reviseOption ??
+    null;
+  if (reviseLabel === null || reviseLabel === '') return null;
+  const firstAnswer = answers[0];
+  if (firstAnswer === undefined) return null;
+  if (firstAnswer.choices?.includes(reviseLabel) === true) {
+    return { sessionId: merge.sessionId, feedback: null };
+  }
+  const text = firstAnswer.text?.trim() ?? '';
+  if (text === reviseLabel) {
+    return { sessionId: merge.sessionId, feedback: null };
+  }
+  for (const sep of ['：', ':']) {
+    const prefix = `${reviseLabel}${sep}`;
+    if (text.startsWith(prefix)) {
+      const remainder = text.slice(prefix.length).trim();
+      return { sessionId: merge.sessionId, feedback: remainder === '' ? null : remainder };
+    }
+  }
+  return null;
 }

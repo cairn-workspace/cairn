@@ -156,4 +156,26 @@ describe('CAIRN_API_OPS agentPolicy full-enumeration contract', () => {
     };
     expect(listAgentVisibleOps(undefined, [realForbidFixture])).toEqual([]);
   });
+
+  test('projects.delete requires projectId path param and confirm agentPolicy', () => {
+    const op = CAIRN_API_OPS.find((entry) => entry.id === 'projects.delete');
+    expect(op).toBeDefined();
+    if (!op) return;
+    expect(op.method).toBe('DELETE');
+    expect(op.routeTemplate).toBe('/api/projects/:id');
+    expect(op.agentPolicy).toEqual({ group: 'workspace-ops', risk: 'confirm' });
+    expect(op.params.projectId?.required).toBe(true);
+    expect(op.buildPath({ projectId: 'p 9' })).toBe('/api/projects/p%209');
+  });
+
+  test('search.query requires q query param and read-only workspace-ops agentPolicy', () => {
+    const op = CAIRN_API_OPS.find((entry) => entry.id === 'search.query');
+    expect(op).toBeDefined();
+    if (!op) return;
+    expect(op.method).toBe('GET');
+    expect(op.routeTemplate).toBe('/api/search');
+    expect(op.agentPolicy).toEqual({ group: 'workspace-ops', risk: 'low', readOnly: true });
+    expect(op.params.q?.required).toBe(true);
+    expect(op.buildPath({ q: 'telemetry migration' })).toBe('/api/search?q=telemetry%20migration');
+  });
 });

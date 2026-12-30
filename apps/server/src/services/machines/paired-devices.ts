@@ -211,13 +211,6 @@ export function listPairingGrants(db: Db, now = nowMs()): PairingGrantView[] {
     .map((row) => ({ id: row.id, expiresAt: row.expiresAt, createdAt: row.createdAt }));
 }
 
-export function revokePairingGrant(db: Db, id: string, now = nowMs()): boolean {
-  const row = db.select().from(pairingGrant).where(eq(pairingGrant.id, id)).get();
-  if (row === undefined || row.revokedAt !== null || row.redeemedAt !== null) return false;
-  db.update(pairingGrant).set({ revokedAt: now }).where(eq(pairingGrant.id, id)).run();
-  return true;
-}
-
 export function pairFromGrant(
   db: Db,
   input: { code: string; teamId: string; name: string },

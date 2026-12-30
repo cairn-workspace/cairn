@@ -1,8 +1,9 @@
 import { batch, Image, mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { GIT_RECEIPT_STREAM_TYPE } from "../../../packages/shared/src/records/stream";
-import { CHIEF_THREAD_ID_PREFIX } from "../../../packages/shared/src/records/chief";
-import { orchestrationSourceRef } from "../../../packages/shared/src/records/todo";
+import { GIT_RECEIPT_STREAM_TYPE } from "../../../packages/shared/src/protocol/stream";
+import { CHIEF_THREAD_ID_PREFIX } from "../../../packages/shared/src/protocol/chief";
+import { orchestrationSourceRef } from "../../../packages/shared/src/protocol/todo";
+import { renderForwardedSteerText } from "../../../packages/shared/src/protocol/task-request";
 import type { OarStreamRecord } from "../src/api/types";
 import { OarRecordRow } from "../src/components/ConversationMessageParts";
 import { CheckoutBranchRow, traceText } from "../src/components/WorkTrace";
@@ -24,7 +25,8 @@ type SceneId =
   | "remembered"
   | "images-branch"
   | "no-recap"
-  | "coord-final";
+  | "coord-final"
+  | "steer-briefing";
 
 const T0 = 1_798_270_000_000;
 const HOME_DIR =
@@ -403,7 +405,42 @@ const SCENE_LABELS: Record<SceneId, string> = {
   "images-branch": "PR5 · 图片网格（16px + traceLocale）+ 已创建工作目录",
   "no-recap": "PR5 · 休眠 Worker 底部（已移除「前情提要」）",
   "coord-final": "PR5 · 来自 Coordinator（右对齐气泡 + 气泡外常驻来源）",
+  "steer-briefing": "8103 · steer_task 气泡（纯用户消息 vs 附带总管附注）",
 };
+
+const STEER_BRIEFING_RECORDS: OarStreamRecord[] = [
+  {
+    sessionId: "oar-steer-demo",
+    runEpoch: 1,
+    oarSeq: 1,
+    globalSeq: 1,
+    at: T0,
+    kind: "user",
+    payload: {
+      origin: "coordinator",
+      clientMessageId: "steer-followup-owner-only",
+      text: renderForwardedSteerText({
+        ownerMessages: ["请先修复右侧任务列表的排序问题"],
+      }),
+    },
+  },
+  {
+    sessionId: "oar-steer-demo",
+    runEpoch: 1,
+    oarSeq: 2,
+    globalSeq: 2,
+    at: T0 + 15_000,
+    kind: "user",
+    payload: {
+      origin: "coordinator",
+      clientMessageId: "steer-followup-with-briefing",
+      text: renderForwardedSteerText({
+        ownerMessages: ["顺便把已完成和已归档拆成两个折叠分组"],
+        coordinatorNote: "已在 RightPanel.tsx 确认 foldedTaskSections 默认折叠；skeleton bootstrap 需同时返回裁剪后的 archivedTodos。",
+      }),
+    },
+  },
+];
 
 function Harness() {
   const scene = signal<SceneId>("thought-single");
@@ -414,6 +451,7 @@ function Harness() {
   const imageItems = () => groupOarRecords(IMAGES_BRANCH_RECORDS, false);
   const imageBranch = () => taskCheckoutBranch(IMAGES_BRANCH_RECORDS);
   const workerItems = () => groupOarRecords(WORKER_THREAD_RECORDS, false);
+  const steerBriefingItems = () => groupOarRecords(STEER_BRIEFING_RECORDS, false);
   taskThreads.set({
     [WORKER_TODO.id]: {
       ...emptyTaskThread(WORKER_TODO.id),
@@ -429,6 +467,7 @@ function Harness() {
     "images-branch",
     "no-recap",
     "coord-final",
+    "steer-briefing",
   ];
 
   return (
@@ -547,6 +586,21 @@ function Harness() {
                   </View>
                 );
               }}
+            </Each>
+          </View>
+        </If>
+
+        <If when={scene() === "steer-briefing"}>
+          <View class="w-full max-w-[680px] gap-4">
+            <Each of={steerBriefingItems()} key={(it) => it.key}>
+              {(it, idx) => (
+                <OarRecordRow
+                  item={it()}
+                  isCoordinator={true}
+                  coordinatorOrigin={COORD_ORIGIN}
+                  isFirstOrigin={idx() === 0}
+                />
+              )}
             </Each>
           </View>
         </If>

@@ -6,6 +6,7 @@ import {
   type HarnessRuntime,
   isAccountVendor,
   isDeprecatedPresetModel,
+  isFreeModel,
   isRunnerOnlyAccountVendor,
   type ModelSourceModel,
   type ModelSourceRuntime,
@@ -42,7 +43,9 @@ import {
   listProviders,
   type MachineRow,
   type ModelSource,
+  mapHarnessSourceModels,
   type ProviderRow,
+  pickAccountModels,
   readProviderOrder,
 } from './provider-harness-sources.js';
 import { toProviderRecord } from './provider-store.js';
@@ -62,7 +65,7 @@ export function getModelSources(
   return { sources: listVendorModelSources(deps, teamId, snapshot).map(({ source }) => source) };
 }
 
-export function listVendorModelSources(
+function listVendorModelSources(
   deps: CatalogDeps,
   teamId: string,
   snapshot?: ModelSourcesSnapshot,
@@ -85,8 +88,16 @@ export function listVendorModelSources(
       );
       const models =
         stored.length > 0
-          ? stored.map((m) => ({ id: m.id, name: normalizeModelDisplayName(m.id, m.name) }))
-          : [...builtinModelIds(p.providerId)].map((id) => ({ id, name: id }));
+          ? stored.map((m) => ({
+              id: m.id,
+              name: normalizeModelDisplayName(m.id, m.name, m),
+              ...(isFreeModel(m.id, m.name, m) ? { free: true as const } : {}),
+            }))
+          : [...builtinModelIds(p.providerId)].map((id) => ({
+              id,
+              name: normalizeModelDisplayName(id, id),
+              ...(isFreeModel(id, id) ? { free: true as const } : {}),
+            }));
       return {
         key: `provider:${p.id}`,
         source: {
@@ -134,11 +145,12 @@ export function listVendorModelSources(
               });
               return {
                 id: m.id,
-                name: normalizeModelDisplayName(m.id, m.name),
+                name: normalizeModelDisplayName(m.id, m.name, m),
                 liveness: getModelLiveness(teamId, srv.providerId, m.id),
                 ...asTask(piThinking(cfg, m.id)),
                 ...asInServer(inServerThinking(cfg, m.id)),
                 ...(supportsFastMode ? { supportsFastMode: true as const } : {}),
+                ...(isFreeModel(m.id, m.name, m) ? { free: true as const } : {}),
               };
             }),
           },
@@ -259,13 +271,13 @@ export function listVendorModelSources(
       const capObj = caps?.[vendor] as { installed?: boolean; version?: string | null } | undefined;
       if ((slot?.accounts.length ?? 0) === 0 && capObj?.installed !== true) continue;
       emittedKeys.add(dedupKey);
-      const defaultModels: ModelSourceModel[] = [];
+      const fallbackModels = mapHarnessSourceModels(pickAccountModels(slot), vendor, teamId);
       accountFallbackSources.push({
         runtime,
         installed: capObj?.installed ?? true,
         hostname: row.name,
         machineId: row.id,
-        models: defaultModels,
+        models: fallbackModels,
         ...(typeof capObj?.version === 'string' ? { version: capObj.version } : {}),
       });
     }
@@ -333,7 +345,7 @@ export function listVendorModelSources(
   });
 }
 
-export function readSubscriptionModels(db: Db, teamId: string): StoredSubscriptionModels {
+function readSubscriptionModels(db: Db, teamId: string): StoredSubscriptionModels {
   const stored = db
     .select({ chosen: team.subscriptionModels })
     .from(team)
@@ -341,19 +353,6 @@ export function readSubscriptionModels(db: Db, teamId: string): StoredSubscripti
     .get()?.chosen;
   const parsed = storedSubscriptionModelsSchema.safeParse(stored ?? {});
   return parsed.success ? parsed.data : {};
-}
-
-export function writeSubscriptionModels(
-  db: Db,
-  teamId: string,
-  vendor: AccountVendor,
-  models: readonly string[],
-): void {
-  const next = {
-    ...readSubscriptionModels(db, teamId),
-    [vendor]: { models: [...models], updatedAt: nowMs() },
-  };
-  db.update(team).set({ subscriptionModels: next }).where(eq(team.id, teamId)).run();
 }
 
 export function taskRunnableSources(deps: CatalogDeps, teamId: string): ModelSource[] {

@@ -79,12 +79,13 @@ function toolOf(tools: readonly HostToolDefinition[], name: string): HostToolDef
 }
 
 describe('worker HostTools', () => {
-  test('mounts ask_user, request_approval, attach_file, attachment, read_mention, get_secret, offer_app, send_later, subscribe_pr, watch_url, and unwatch_url', () => {
+  test('mounts ask_user, request_approval, no_action_needed, attach_file, attachment, read_mention, get_secret, offer_app, send_later, subscribe_pr, watch_url, and unwatch_url', async () => {
     const { config, paths } = fixture();
     const tools = createOarHostTools(config, paths, workerFor(paths));
     expect(tools.map((tool) => tool.name)).toEqual([
       'ask_user',
       'request_approval',
+      'no_action_needed',
       'web_search',
       'attach_file',
       'read_attachment',
@@ -99,6 +100,13 @@ describe('worker HostTools', () => {
     const askUser = toolOf(tools, 'ask_user');
     expect(askUser.description).toContain('prototype');
     expect(askUser.description).toContain('keeps the task waiting');
+    const noAction = toolOf(tools, 'no_action_needed');
+    expect(await noAction.invoke({ reason: 'ignored_untrusted' })).toMatchObject({
+      recorded: true,
+      kind: 'no_action',
+      reason: 'ignored_untrusted',
+    });
+    await expect(noAction.invoke({ reason: 'invalid' })).rejects.toThrow(/reason/);
   });
 
   test('send_later and subscribe_pr post to session-bound machine routes', async () => {

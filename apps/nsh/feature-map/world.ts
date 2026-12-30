@@ -125,9 +125,9 @@ const TODOS = [
   task("t-done", "写 1.8 版更新日志", "p1", "resolved", "done", 130, { execution: { runtime: "codex", modelId: "gpt-5.4", machineId: "m1" } }),
 ];
 
-const BOOTSTRAP = {
+export const BOOTSTRAP = {
   teamId: "team-demo",
-  teams: [{ id: "team-demo", name: "Alex Chen", automaticAccountSwitching: false }],
+  teams: [{ id: "team-demo", name: "Alex Chen", automaticAccountSwitching: true }],
   user: { id: "u1", name: "Alex Chen", email: "alex@example.com", locale: "zh" },
   githubLogin: "alexchen",
   gitSettings: { branchPrefix: "cairn/", autoFixNewPrs: true, autoArchiveMerged: false },
@@ -367,6 +367,7 @@ export const NETWORK: Network = {
       { id: "tree-2", machineId: "m2", projectId: "p2", branch: "cairn/avif", todoId: null, lastUsedAt: ago(12 * DAY), sizeBytes: 9.1e8, onlyHere: true },
     ],
   }),
+  "GET *api/teams/team-demo/projects*": ok(BOOTSTRAP.projects),
   "GET *api/projects/*/branches": ok({ defaultBranch: "main", branches: ["main", "release", "next"].map((name) => ({ name, isDefault: name === "main" })) }),
   "GET *api/teams/team-demo/web-search": ok({
     primaryProvider: null,

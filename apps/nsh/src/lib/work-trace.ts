@@ -1,17 +1,21 @@
-import { inputRepeatFilter } from "../../../../packages/shared/src/records/input-record";
+import { inputRepeatFilter } from "../../../../packages/shared/src/protocol/input-record";
 import {
   GIT_RECEIPT_STREAM_TYPE,
   OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
-} from "../../../../packages/shared/src/records/stream";
-import { ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
+} from "../../../../packages/shared/src/protocol/stream";
+import {
+  WORKSPACE_CHECKOUT_STREAM_TYPE,
+  workspaceCheckoutOfStreamPayload,
+} from "../../../../packages/shared/src/protocol/stream-workspace-checkout";
+import { extractCoordinatorBriefing, ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/protocol/task-request";
 import { NEEDS_OWNER_LABEL } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import { withoutRepliesTail } from "../../../../packages/shared/src/protocol/replies-tail";
 import {
   stripWorkerHandBackLines,
   withoutPartialHandBackLine,
 } from "../../../../packages/shared/src/protocol/worker-hand-back";
-import { unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
+import { isCairnMcpServerName, unwrapCairnToolCall } from "../../../../packages/shared/src/tools/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 import { t } from "../i18n";
 import { type ToolIcon, type ToolId, undoes } from "../i18n/tools";
@@ -93,6 +97,7 @@ export interface TraceItem {
   key: string;
   kind: "assistant" | "user" | "work" | "question" | "approval" | "error";
   text: string;
+  briefing?: string;
   title?: string;
   durationMs?: number;
   tokenUsage?: StepTokenUsage;
@@ -101,6 +106,7 @@ export interface TraceItem {
   state?: "active" | "stopped" | "failed";
   sender?: "coordinator" | "owner";
   approval?: ApprovalAsk;
+  streaming?: boolean;
 }
 export function obj(x: unknown): Data {
   return x && typeof x === "object" && !Array.isArray(x) ? (x as Data) : {};
@@ -395,7 +401,7 @@ export function calledTool(
       const innerName = str(wrapped.ToolName, wrapped.toolName, wrapped.tool_name);
       const server = str(wrapped.ServerName, wrapped.serverName, wrapped.server_name) || undefined;
       if (!innerName) return { name: currentName, arguments: currentArgs };
-      if (server?.toLowerCase() === "cairn") {
+      if (isCairnMcpServerName(server)) {
         currentName = innerName;
         currentArgs = decode(wrapped.Arguments ?? wrapped.arguments);
         continue;
@@ -514,8 +520,26 @@ function thoughtTracker() {
 }
 
 const TURN_ENDS = ["turn_ended", "turn_aborted"];
-const endsThought = (rec: OarStreamRecord): boolean =>
-  rec.kind === "lifecycle" ? TURN_ENDS.includes(str(obj(rec.payload).event)) : !["thinking", "usage", "raw"].includes(rec.kind);
+const endsThought = (rec: OarStreamRecord): boolean => {
+  if (rec.kind === "lifecycle") return TURN_ENDS.includes(str(obj(rec.payload).event));
+  if (rec.kind === "assistant") {
+    const p = obj(rec.payload);
+    return str(p.text, p.content, obj(p.content).text) !== "" || plainWords(p.content) !== "";
+  }
+  return rec.kind === "user" || rec.kind === "tool" || rec.kind === "error";
+};
+
+function appendCoalescedStep(steps: WorkStep[], step: WorkStep): WorkStep | null {
+  const prev = steps.at(-1);
+  if (step.kind === "thinking" && prev?.kind === "thinking") {
+    if (step.detail) prev.detail = prev.detail ? `${prev.detail}\n\n${step.detail}` : step.detail;
+    prev.durationMs = (prev.durationMs ?? 0) + (step.durationMs ?? 0);
+    prev.underway = Boolean(prev.underway || step.underway);
+    return prev;
+  }
+  steps.push(step);
+  return null;
+}
 
 const isRunning = (item: TraceItem) => item.steps?.some((s) => s.status === "running") ?? false;
 
@@ -557,6 +581,18 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
   for (const rec of records) {
     if (rec.kind === "user" && repeatsShownInput(rec.payload)) continue;
     if (rec.kind === "tool" && rec.payload?.type === GIT_RECEIPT_STREAM_TYPE) continue;
+    if (rec.kind === "tool" && rec.payload?.type === WORKSPACE_CHECKOUT_STREAM_TYPE) {
+      const checkout = workspaceCheckoutOfStreamPayload(rec.payload);
+      if (checkout?.status === "failed") {
+        out.push({
+          key: `${rec.sessionId}-${rec.runEpoch}-${rec.globalSeq}`,
+          at: rec.at,
+          kind: "error",
+          text: checkout.reason || str(rec.payload.text) || "Workspace checkout failed",
+        });
+      }
+      continue;
+    }
     const p = obj(rec.payload),
       at = rec.at,
       key = rec.sessionId + "-" + rec.runEpoch + "-" + rec.globalSeq;
@@ -585,10 +621,11 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     }
     if (
       rec.kind === "lifecycle" &&
-      underway &&
       ["abort_requested", "turn_aborted", "cancelled", "stopped"].includes(str(p.event))
-    )
-      underway.state = "stopped";
+    ) {
+      if (underway) underway.state = "stopped";
+      if (prev?.kind === "assistant") prev.state = "stopped";
+    }
     if (rec.kind === "usage") {
       const u = obj(p.usage ?? p.tokenUsage ?? p);
       const input = Number(u.input ?? u.inputTokens ?? 0) || 0;
@@ -652,15 +689,19 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       const text = str(p.text, p.message, p.question, p.input, p.reason, displayRaw(p));
       const sender =
         rec.kind === "user" &&
-        (str(p.origin) === "coordinator" || str(p.clientMessageId).startsWith("steer-followup-"))
+        (str(p.origin) === "coordinator" ||
+          str(p.origin) === "synthetic" ||
+          str(p.clientMessageId).startsWith("steer-followup-"))
           ? ("coordinator" as const)
           : undefined;
+      const briefing = rec.kind === "user" ? extractCoordinatorBriefing(text) : undefined;
       out.push({
         key,
         at,
         kind: rec.kind,
         title: str(p.title),
         ...(sender ? { sender } : {}),
+        ...(briefing ? { briefing } : {}),
         ...(rec.kind === "approval" ? { approval: approvalOf(rec.sessionId, p) } : {}),
         text: rec.kind === "user" ? ownerWordsOfWorkerPrompt(text) : text,
       });
@@ -670,7 +711,9 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
   const rows: TraceItem[] = [];
   for (const item of out) {
     if (item.kind === "assistant") {
-      item.text = ownerWordsOfReply(item.text, active && item === out.at(-1));
+      const liveAssistant = active && !settled && item === out.at(-1);
+      item.text = ownerWordsOfReply(item.text, liveAssistant);
+      if (liveAssistant) item.streaming = true;
       if (!item.text.trim()) continue;
     }
     if (item.kind !== "work") {
@@ -703,7 +746,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       prior.key.slice(0, prior.key.lastIndexOf("-")) ===
         item.key.slice(0, item.key.lastIndexOf("-"))
     ) {
-      prior.steps.push(...steps);
+      for (const s of steps) appendCoalescedStep(prior.steps, s);
       prior.durationMs =
         prior.at === undefined || item.at === undefined || item.durationMs === undefined
           ? undefined
@@ -784,7 +827,13 @@ export function placeCoordinatorWork(
       if (step) spans.set(step, { turn, startedAt: spans.get(step)?.startedAt ?? rec.at, endedAt: rec.at });
       continue;
     }
-    if (rec.kind !== "tool" || housekeeping || p.type === GIT_RECEIPT_STREAM_TYPE) continue;
+    if (
+      rec.kind !== "tool" ||
+      housekeeping ||
+      p.type === GIT_RECEIPT_STREAM_TYPE ||
+      p.type === WORKSPACE_CHECKOUT_STREAM_TYPE
+    )
+      continue;
     const added: WorkStep[] = [];
     const step = tool(added, calls, p, JSON.stringify([session, p.agentPath ?? []]), `${session}-${rec.globalSeq}`, rec.at);
     if (added.length > 0) open.push(step);
@@ -796,20 +845,70 @@ export function placeCoordinatorWork(
     if (last) last.underway = false;
   }
 
-  const toolStarts = [...spans].filter(([step]) => step.kind === "tool").map(([, span]) => span);
-  const asked = messages.filter((m) => m.role === "user").map((m) => momentOf(m.createdAt));
-  const workFollows = (at: number, spokenIn: number) => {
-    const nextAsk = Math.min(...asked.filter((moment) => moment > at));
-    return toolStarts.some((span) => span.turn === spokenIn && span.startedAt >= at && span.startedAt < nextAsk);
+  const toolStartsByTurn = new Map<number, number[]>();
+  for (const [step, span] of spans) {
+    if (step.kind !== "tool") continue;
+    let list = toolStartsByTurn.get(span.turn);
+    if (!list) {
+      list = [];
+      toolStartsByTurn.set(span.turn, list);
+    }
+    list.push(span.startedAt);
+  }
+  for (const list of toolStartsByTurn.values()) list.sort((a, b) => a - b);
+  const asked: number[] = [];
+  for (const m of messages) {
+    if (m.role !== "user") continue;
+    const t = momentOf(m.createdAt);
+    if (Number.isFinite(t)) asked.push(t);
+  }
+  asked.sort((a, b) => a - b);
+  const firstAfter = (sorted: number[], target: number): number => {
+    let lo = 0;
+    let hi = sorted.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (sorted[mid] <= target) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
   };
+  const firstAtOrAfter = (sorted: number[], target: number): number => {
+    let lo = 0;
+    let hi = sorted.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (sorted[mid] < target) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  const workFollows = (at: number, spokenIn: number) => {
+    const starts = toolStartsByTurn.get(spokenIn);
+    if (!starts || starts.length === 0) return false;
+    const askIdx = firstAfter(asked, at);
+    const nextAsk = askIdx < asked.length ? asked[askIdx] : Number.POSITIVE_INFINITY;
+    const sIdx = firstAtOrAfter(starts, at);
+    return sIdx < starts.length && starts[sIdx] < nextAsk;
+  };
+  const spokenByTurn = new Map<number, Map<string, number>>();
+  for (const run of spoken) {
+    let byText = spokenByTurn.get(run.turn);
+    if (!byText) {
+      byText = new Map();
+      spokenByTurn.set(run.turn, byText);
+    }
+    const key = withoutRepliesTail(run.text).trim();
+    if (!byText.has(key)) byText.set(key, run.startedAt);
+  }
   const folded = new Set<string>();
   const rows: { id: string; at: number }[] = [];
   for (const m of messages) {
     const at = momentOf(m.createdAt);
     if (isStoredCall(m) || reportedTaskOf(m.content, m.id) || !Number.isFinite(at)) continue;
     const words = m.role === "assistant" ? plainWords(m.content) : "";
-    const spokenIn = turnStarts.filter((start) => start <= at).length;
-    const saidAt = spoken.find((run) => run.turn === spokenIn && withoutRepliesTail(run.text).trim() === words)?.startedAt ?? at;
+    const spokenIn = firstAfter(turnStarts, at);
+    const saidAt = spokenByTurn.get(spokenIn)?.get(words) ?? at;
     if (words && workFollows(saidAt, spokenIn)) {
       folded.add(m.id);
       spans.set(
@@ -818,14 +917,30 @@ export function placeCoordinatorWork(
       );
     } else rows.push({ id: m.id, at });
   }
-  const lastRowOfTurn = (n: number) =>
-    rows.findLast((row) => row.at >= (turnStarts[n - 1] ?? Number.POSITIVE_INFINITY) && row.at < (turnStarts[n] ?? Number.POSITIVE_INFINITY));
-  const answers = messages
-    .filter((m) => m.role === "assistant" && !folded.has(m.id) && !isStoredCall(m))
-    .map((m) => ({ id: m.id, at: momentOf(m.createdAt) }))
-    .filter((answer) => Number.isFinite(answer.at));
-  const workBegan = (span: { turn: number; startedAt: number }) =>
-    Math.max(turnStarts[span.turn - 1] ?? span.startedAt, ...answers.filter((answer) => answer.at <= span.startedAt).map((answer) => answer.at));
+  const rowTimes = rows.map((row) => row.at);
+  const answers: { id: string; at: number }[] = [];
+  const answerById = new Map<string, number>();
+  for (const m of messages) {
+    if (m.role !== "assistant" || folded.has(m.id) || isStoredCall(m)) continue;
+    const at = momentOf(m.createdAt);
+    if (!Number.isFinite(at)) continue;
+    answers.push({ id: m.id, at });
+    answerById.set(m.id, at);
+  }
+  const answerTimes = answers.map((answer) => answer.at);
+  const lastAnswerOfTurn = (n: number) => {
+    const start = turnStarts[n - 1] ?? Number.POSITIVE_INFINITY;
+    const end = turnStarts[n] ?? Number.POSITIVE_INFINITY;
+    const idx = firstAtOrAfter(answerTimes, end) - 1;
+    if (idx < 0 || answerTimes[idx] < start) return undefined;
+    return answers[idx];
+  };
+  const workBegan = (span: { turn: number; startedAt: number }) => {
+    const turnFloor = turnStarts[span.turn - 1] ?? span.startedAt;
+    const idx = firstAfter(answerTimes, span.startedAt) - 1;
+    const prevAnswer = idx >= 0 ? answerTimes[idx] : Number.NEGATIVE_INFINITY;
+    return Math.max(turnFloor, prevAnswer);
+  };
   const before = new Map<string, PlacedWork>();
   let trailing: PlacedWork | undefined;
   let last: { group: PlacedWork; turn: number; endedAt: number } | undefined;
@@ -836,12 +951,17 @@ export function placeCoordinatorWork(
   const inOrder = [...spans].sort(([, a], [, b]) => a.startedAt - b.startedAt);
   for (const [step, span] of inOrder) {
     if (span.endedAt < firstShown) continue;
-    if (step.kind === "thinking" && !step.underway && (lastRowOfTurn(span.turn)?.at ?? Number.POSITIVE_INFINITY) <= span.startedAt && !(running && span.turn === turn)) continue;
+    if (step.kind === "thinking" && !step.underway && (lastAnswerOfTurn(span.turn)?.at ?? Number.POSITIVE_INFINITY) <= span.startedAt) continue;
     if (cards.has(step.tool) || !worthShowing(step)) continue;
-    const next = step.status === "running" || step.underway ? undefined : rows.find((row) => row.at > span.endedAt);
+    const nextIdx = step.status === "running" || step.underway ? rows.length : firstAfter(rowTimes, span.endedAt);
+    const next = nextIdx < rows.length ? rows[nextIdx] : undefined;
     const group = next ? before.get(next.id) : trailing;
     if (group) {
-      group.steps.push(step);
+      const mergedInto = appendCoalescedStep(group.steps, step);
+      if (mergedInto) {
+        const mergedSpan = spans.get(mergedInto);
+        if (mergedSpan) mergedSpan.endedAt = Math.max(mergedSpan.endedAt, span.endedAt);
+      }
       const from = last?.group === group && last.turn === span.turn ? last.endedAt : workBegan(span);
       group.durationMs += Math.max(0, span.endedAt - from);
       last = { group, turn: span.turn, endedAt: Math.max(from, span.endedAt) };
@@ -855,10 +975,10 @@ export function placeCoordinatorWork(
     else trailing = created;
   }
   for (const [id, group] of before) {
-    const answer = answers.find((item) => item.id === id);
+    const answerAt = answerById.get(id);
     const finalSpan = group.steps.length > 0 ? spans.get(group.steps.at(-1)!) : undefined;
-    if (answer && finalSpan && answer.at < (turnStarts[finalSpan.turn] ?? Number.POSITIVE_INFINITY))
-      group.durationMs += Math.max(0, answer.at - finalSpan.endedAt);
+    if (answerAt !== undefined && finalSpan && answerAt < (turnStarts[finalSpan.turn] ?? Number.POSITIVE_INFINITY))
+      group.durationMs += Math.max(0, answerAt - finalSpan.endedAt);
   }
   if (trailing && running) trailing.state = "active";
   return trailing ? { before, trailing, folded } : { before, folded };
@@ -874,4 +994,37 @@ export type ChildSession = {
 };
 export function childrenOf(parent: string, sessions: ChildSession[]) {
   return sessions.filter((s) => s.kind === "helper" && s.parentSessionId === parent);
+}
+
+export type WorkTraceSource =
+  | { kind: "placed"; work: PlacedWork }
+  | { kind: "oar"; item: TraceItem }
+  | { kind: "message"; msg: CairnMessage; state?: TraceItem["state"] };
+
+export interface WorkTraceProjection {
+  steps: WorkStep[];
+  durationMs?: number;
+  state?: TraceItem["state"];
+}
+
+export function projectWorkTrace(source: WorkTraceSource): WorkTraceProjection {
+  if (source.kind === "placed") {
+    return {
+      steps: source.work.steps,
+      durationMs: source.work.durationMs,
+      state: source.work.state,
+    };
+  }
+  if (source.kind === "oar") {
+    return {
+      steps: source.item.steps ?? [],
+      durationMs: source.item.durationMs,
+      state: source.item.state,
+    };
+  }
+  return {
+    steps: extractMessageWorkSteps(source.msg),
+    durationMs: messageDuration(source.msg.content),
+    state: source.state,
+  };
 }

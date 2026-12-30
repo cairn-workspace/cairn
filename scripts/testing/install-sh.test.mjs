@@ -10,11 +10,11 @@ const SAMPLE_MANIFEST = JSON.stringify({
   version: '0.1.9268',
   platforms: {
     'macos-aarch64': {
-      url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/Cairn-0.1.9268-macos-aarch64.tar.gz',
+      url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/Cairn-0.1.9268-macos-aarch64.tar.gz',
       sha256: '8efd34543ef1d6cb0432204b5245771594d7653c3260b0b039be8e7e7dc532fb',
     },
     'macos-x86_64': {
-      url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/Cairn-0.1.9268-macos-x86_64.tar.gz',
+      url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/Cairn-0.1.9268-macos-x86_64.tar.gz',
       sha256: '2db5494d250e151acc5bbf50a0508f190e16f01d90684a62fc3bea2336d40332',
     },
   },
@@ -58,6 +58,57 @@ describe('site/public/install.sh', () => {
     assert.equal(res.status, 0, res.stderr);
     assert.match(res.stdout, /platform=macos-x86_64/);
     assert.match(res.stdout, /Cairn-0\.1\.9268-macos-x86_64\.tar\.gz/);
+  });
+
+  it('supports --channel canary and rejects unknown channels without substituting stable', () => {
+    const canaryManifest = JSON.stringify({
+      id: 'dev.cairn.nsh',
+      version: '0.1.9877',
+      platforms: {
+        'macos-aarch64': {
+          url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/Cairn-0.1.9877-macos-aarch64.tar.gz',
+          sha256: '8efd34543ef1d6cb0432204b5245771594d7653c3260b0b039be8e7e7dc532fb',
+        },
+      },
+    });
+    const ok = spawnSync('sh', [SCRIPT, '--channel', 'canary'], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        CAIRN_DRY_RUN: '1',
+        CAIRN_OS_OVERRIDE: 'Darwin',
+        CAIRN_ARCH_OVERRIDE: 'arm64',
+        CAIRN_RELEASE_JSON: canaryManifest,
+      },
+    });
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.match(ok.stdout, /channel=canary/);
+    assert.match(ok.stdout, /releases\/download\/nsh-canary\/latest\.json/);
+
+    const intelCanary = spawnSync('sh', [SCRIPT, '--channel', 'canary'], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        CAIRN_DRY_RUN: '1',
+        CAIRN_OS_OVERRIDE: 'Darwin',
+        CAIRN_ARCH_OVERRIDE: 'x86_64',
+        CAIRN_RELEASE_JSON: canaryManifest,
+      },
+    });
+    assert.equal(intelCanary.status, 1);
+    assert.match(intelCanary.stderr, /Apple silicon only/);
+
+    const bad = spawnSync('sh', [SCRIPT, '--channel', 'nightly'], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        CAIRN_DRY_RUN: '1',
+        CAIRN_OS_OVERRIDE: 'Darwin',
+        CAIRN_ARCH_OVERRIDE: 'arm64',
+      },
+    });
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, /unsupported channel/);
   });
 
   it('exits non-zero with Docker guidance on Linux', () => {

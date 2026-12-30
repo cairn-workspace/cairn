@@ -1,4 +1,6 @@
 export { desktopWindowTitleBar } from "./window-title-bar";
+import type { PopupItems } from "../lib/popup-menu";
+import { menuOpener } from "./menu-button";
 import { context, type JSX, type ScrollProps, signal, Text, token, View, type ViewStyle } from "nsh";
 import { Button, TitleBar } from "nsh/base";
 import { inFront } from "./app-focus";
@@ -6,7 +8,7 @@ import { GlassFill } from "./glass-fill";
 import { Icon } from "./icons";
 import { barHeight, barTop, footRoom, isPhone } from "../lib/phone";
 import { FILL, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
-import { AppScroll } from "./app-scroll";
+import { AppScroll, type AppScrollProps } from "./app-scroll";
 import { bottomScrim, type Edge, footEdge, MASK, SCRIM, SCRIM_INACTIVE, topMask, topScrim } from "./scroll-edge";
 
 const PHONE_BUTTON_PX = 44;
@@ -65,6 +67,10 @@ export function TopBarScroll(props: {
   contentClass?: string;
   contentStyle?: ViewStyle;
   onScroll?: ScrollProps["onScroll"];
+  onWheel?: ScrollProps["onWheel"];
+  onScrollDragStart?: ScrollProps["onScrollDragStart"];
+  onScrollDragEnd?: ScrollProps["onScrollDragEnd"];
+  onScrollBarDrag?: AppScrollProps["onScrollBarDrag"];
   children?: JSX.Element;
 }) {
   const scrolled = signal(0);
@@ -80,6 +86,10 @@ export function TopBarScroll(props: {
           if (props.foot) below.set(Math.max(0, Math.min(footEdge(props.foot).height, e.contentSize.height - e.size.height - e.offset.y)));
           props.onScroll?.(e);
         }}
+        onWheel={props.onWheel}
+        onScrollDragStart={props.onScrollDragStart}
+        onScrollDragEnd={props.onScrollDragEnd}
+        onScrollBarDrag={props.onScrollBarDrag}
         class="flex-1"
         style={{ ...(surface() ? {} : { maskImage: topMask(scrolled(), edge(MASK)) }), ...props.style }}
         scrollbarInset={{ top: barHeight() }}
@@ -135,11 +145,13 @@ export function BackButton(props: { testID: string; label: string; onPress: () =
   );
 }
 
-export function MenuActionRow(props: { testID: string; icon: string; label: string; class?: string; onPress: () => void }) {
+export function MenuActionRow(props: { testID: string; icon: string; label: string; class?: string; onPress?: () => void; menu?: () => PopupItems }) {
+  const menu = menuOpener();
   return (
     <Button
       testID={props.testID}
-      onPress={props.onPress}
+      ref={menu.ref}
+      onPress={() => (props.menu ? void menu.open(props.menu()) : props.onPress?.())}
       style={{ borderCurve: "continuous" }}
       class={`h-8 flex-row items-center gap-2 rounded-[9px] first:rounded-t-[12px] last:rounded-b-[12px] px-2.5 active:bg-foreground/[0.14] ${FILL.idle} ${props.class ?? ""}`}
     >

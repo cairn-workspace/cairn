@@ -28,9 +28,9 @@ import {
   type StepRanModel,
   schedule,
 } from '../../db/schema.js';
+import { imTurnFinished } from '../../integrations/im/runtime.js';
 import { nowMs } from '../../lib/ids.js';
-import { emitLangfuseScore, emitRuntimeStepSpan } from '../../runtime-otel.js';
-import { imTurnFinished } from '../im/runtime.js';
+import { emitLangfuseScore, emitRuntimeStepSpan } from '../../system/runtime-otel.js';
 import {
   isChiefConversation,
   type MachineDeps,
@@ -50,6 +50,7 @@ import { upsertTokenUsageWithCost } from '../providers/token-usage-cost.js';
 import { finishScheduledStep } from '../schedules/schedules.js';
 import { harnessRuntimeForProvider } from '../tasks/dispatch-eligibility.js';
 import { deliverThreadReplyDiagrams } from '../tasks/reply-diagrams.js';
+import { deliverThreadExternalOutputs } from '../tasks/reply-external-outputs.js';
 import { getTodo } from '../tasks/todos.js';
 import { formatCoalescedUserMessages } from './coordinator-inputs.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './coordinator-question-store.js';
@@ -280,7 +281,9 @@ function scriptLanguageOf(words: string): string | null {
   const kana = counts.get('Japanese') ?? 0;
   const han = counts.get('Chinese') ?? 0;
   if (kana > 0 && kana * 2 > han) best = ['Japanese', kana];
-  return best[1] / letters >= REPLY_LANGUAGE_MIN_SHARE ? best[0] : REPLY_LANGUAGE_GENERIC;
+  return best[1] >= 2 || best[1] / letters >= REPLY_LANGUAGE_MIN_SHARE
+    ? best[0]
+    : REPLY_LANGUAGE_GENERIC;
 }
 
 const OWNER_LOOKBACK_ROWS = 10;
@@ -320,9 +323,28 @@ export function latestOwnerWordsOf(db: Db, threadId: string): string | null {
   return null;
 }
 
+const SHORT_LATIN_FOLLOWUP_MAX = 24;
+
 function ownerScriptOf(db: Db, threadId: string): string | null {
-  const words = latestOwnerWordsOf(db, threadId);
-  return words === null ? null : scriptLanguageOf(words);
+  const latest = latestOwnerWordsOf(db, threadId);
+  if (latest === null) return null;
+  const firstScript = scriptLanguageOf(latest);
+  if (firstScript !== REPLY_LANGUAGE_GENERIC) return firstScript;
+  if (withoutQuotesAndLinks(latest).replace(/\s+/g, '').length > SHORT_LATIN_FOLLOWUP_MAX) {
+    return firstScript;
+  }
+  let skippedFirst = false;
+  for (const row of recentOwnerRows(db, threadId)) {
+    const words = withoutTaskRequestEnvelope(ownerTextOf(row.content)).trim();
+    if (words === '') continue;
+    if (!skippedFirst) {
+      skippedFirst = true;
+      continue;
+    }
+    const script = scriptLanguageOf(words);
+    if (script !== null && script !== REPLY_LANGUAGE_GENERIC) return script;
+  }
+  return firstScript;
 }
 
 function hasLettersOf(language: string, text: string): boolean {
@@ -348,15 +370,6 @@ export function repliesInOwnerLanguage(
 ): string[] {
   const owner = ownerScriptOf(db, threadId);
   return replies.filter((reply) => inScript(owner, reply));
-}
-
-export function inOwnerLanguage(db: Db, threadId: string, text: string): boolean {
-  return inScript(ownerScriptOf(db, threadId), text);
-}
-
-export function latestChiefMemoryUsage(_db: Db, _teamId: string) {
-  // Per-turn memory traces lived in the dropped step side tables.
-  return null;
 }
 
 export function finishCoordinatorTurn(
@@ -385,6 +398,13 @@ export function finishCoordinatorTurn(
       );
     runAfterCommit(deps, 'deliverReplyDiagrams', () =>
       deliverThreadReplyDiagrams(deps, {
+        threadId: stepRow.buildId,
+        since: stepRow.createdAt,
+        createdBy: `step:${stepRow.id}`,
+      }),
+    );
+    runAfterCommit(deps, 'deliverExternalOutputs', () =>
+      deliverThreadExternalOutputs(deps, {
         threadId: stepRow.buildId,
         since: stepRow.createdAt,
         createdBy: `step:${stepRow.id}`,
@@ -651,8 +671,4 @@ export function recordStepUsage(
       // recorded on `token_usage` and `chief_turn_usage` above.
     }
   });
-}
-
-export function recordReusedInstructions(_db: Db, _stepId: string, _sentBy: string): void {
-  // Memory traces lived in the dropped step side tables.
 }

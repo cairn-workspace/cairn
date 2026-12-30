@@ -84,7 +84,8 @@
       "status": "used"
     },
     "runtime:bottegaRuntime": {
-      "status": "used"
+      "status": "exempt",
+      "reason": "Cairn only supports harnesses with per-session MCP support"
     },
     "runtime:claudeRuntime": {
       "status": "used"
@@ -97,7 +98,7 @@
     },
     "runtime:createBottegaRuntime": {
       "status": "exempt",
-      "reason": "Cairn uses singleton bottegaRuntime directly without custom Bottega runtime overrides"
+      "reason": "Cairn only supports harnesses with per-session MCP support"
     },
     "runtime:createBubRuntime": {
       "status": "used"
@@ -106,7 +107,8 @@
       "status": "used"
     },
     "runtime:createCybionRuntime": {
-      "status": "used"
+      "status": "exempt",
+      "reason": "Cairn only supports harnesses with per-session MCP support"
     },
     "runtime:createDimRuntime": {
       "status": "used"
@@ -118,7 +120,8 @@
       "status": "used"
     },
     "runtime:createMorphRuntime": {
-      "status": "used"
+      "status": "exempt",
+      "reason": "Cairn only supports harnesses with per-session MCP support"
     },
     "runtime:createOiRuntime": {
       "status": "used"
@@ -128,7 +131,7 @@
     },
     "runtime:createRuntimeRegistry": {
       "status": "exempt",
-      "reason": "Cairn maintains unified 24-harness registry in packages/oar-runtime/src/harness-registry.ts"
+      "reason": "Cairn maintains unified 24-harness registry in packages/oar-runtime/src/harnesses/harness-registry.ts"
     },
     "runtime:createVibeRuntime": {
       "status": "used"
@@ -166,7 +169,7 @@
     },
     "runtime:RuntimeRegistry": {
       "status": "exempt",
-      "reason": "Cairn maintains unified 24-harness registry in packages/oar-runtime/src/harness-registry.ts"
+      "reason": "Cairn maintains unified 24-harness registry in packages/oar-runtime/src/harnesses/harness-registry.ts"
     },
     "session-method:abort": {
       "status": "used"
@@ -370,148 +373,148 @@
     },
     "observe-fn:awaitIdle": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:awaitTurnEnd": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:classifyTool": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:contextUsageOf": {
       "status": "exempt",
-      "reason": "Cairn accounts for usage via packages/oar-runtime/src/stream-mapper.ts and server SQLite usage records; observe reducer helpers are no longer called directly"
+      "reason": "Cairn accounts for usage via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite usage records; observe reducer helpers are no longer called directly"
     },
     "observe-fn:eventsOf": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:failureAdvice": {
       "status": "used"
     },
     "observe-fn:failureText": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:graphOf": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:groupToolActivity": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:initialConversation": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:initialSessionView": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:initialStatus": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:initialTaskState": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:mcpStartupOf": {
       "status": "used"
     },
     "observe-fn:noticeText": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:noticeTone": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:observeAgent": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:observeStalls": {
       "status": "used"
     },
     "observe-fn:phaseLabel": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:promptAndWait": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:REDACTION_RULES": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:redactRecord": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:reduceConversation": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:reduceSessionView": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:reduceStatus": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:reduceTasks": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:reduceTaskState": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:simpleStateOf": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:statusOf": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:tasksOf": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:taskStatusLabel": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:toolActionLabel": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:toolGroupSummary": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:toolResultText": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:turnEndAfter": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "observe-fn:usageOf": {
       "status": "exempt",
-      "reason": "Cairn accounts for usage via packages/oar-runtime/src/stream-mapper.ts and server SQLite usage records; observe reducer helpers are no longer called directly"
+      "reason": "Cairn accounts for usage via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite usage records; observe reducer helpers are no longer called directly"
     },
     "observe-fn:userQuestionOf": {
       "status": "exempt",
-      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+      "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/engine/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
     },
     "runtime-member:accountUsage": {
       "status": "used"

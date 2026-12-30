@@ -1,4 +1,3 @@
-import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type {
@@ -20,13 +19,14 @@ import type {
 } from '@cairn/shared';
 import {
   BRAND,
+  ENDED_OAR_SESSION_STATUSES,
   ENV_VARS,
   IN_PROGRESS_PHASES,
   missingSetupCommand,
-  oarPreparingSchema,
   type StreamFileRecord,
   systemRowOf,
   WORKSPACE_HOOK_ROW_KIND,
+  workStateOfPhase,
 } from '@cairn/shared';
 import { and, asc, desc, eq, inArray, isNull, like, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -41,13 +41,14 @@ import {
   todoRun,
   tokenUsage,
 } from '../../db/schema.js';
+import type { VapidKeys } from '../../integrations/notifications/push.js';
 import type { FetchLike } from '../../lib/github.js';
 import type { GithubWriteToken } from '../../lib/github-token.js';
 import { nowMs } from '../../lib/ids.js';
 import type { OAuthClientConfig } from '../../lib/oauth-client.js';
 import { machineRowDisplayName } from '../machines/machine-display.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
-import type { VapidKeys } from '../notifications/push.js';
+import { readCachedOarSessionMetaExecution } from '../oar/oar-session-meta-cache.js';
 import {
   type OarStreamTailSummary,
   type OarWaitSignal,
@@ -62,13 +63,6 @@ import {
   ownershipsOf,
   sectionOf,
 } from '../system/owner-state.js';
-import {
-  aheadInMergeQueue,
-  isMerging,
-  type MergeQueueEntry,
-  mergeQueueEntries,
-  waitsInMergeQueue,
-} from './merge-queue.js';
 import {
   failureCodeOfBuild,
   failureCodeOfOarError,
@@ -150,6 +144,8 @@ export function readOarStreamTailSummary(
  * written by OarStreamStore. Corrupt or partial tail lines are ignored rather than
  * breaking board/bootstrap reads.
  */
+const TERMINAL_SESSION_STATUSES = new Set<string>([...ENDED_OAR_SESSION_STATUSES, 'aborted']);
+
 function readOarSessionMetaExecution(
   deps: Pick<TodoDeps, 'homeDir' | 'streamsDir'>,
   sessionId: string,
@@ -157,24 +153,7 @@ function readOarSessionMetaExecution(
   if (!/^[A-Za-z0-9][A-Za-z0-9-_]*$/.test(sessionId)) {
     return { model: null, preparing: undefined };
   }
-  const path = join(oarStreamsDirOf(deps), `${sessionId}.meta.json`);
-  if (!existsSync(path)) return { model: null, preparing: undefined };
-  try {
-    const parsed = JSON.parse(readFileSync(path, 'utf8')) as unknown;
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-      return { model: null, preparing: undefined };
-    }
-    const record = parsed as Record<string, unknown>;
-    const model =
-      typeof record.model === 'string' && record.model.trim() !== '' ? record.model.trim() : null;
-    const preparingParsed = oarPreparingSchema.safeParse(record.preparing);
-    return {
-      model,
-      preparing: preparingParsed.success ? preparingParsed.data : undefined,
-    };
-  } catch {
-    return { model: null, preparing: undefined };
-  }
+  return readCachedOarSessionMetaExecution(join(oarStreamsDirOf(deps), `${sessionId}.meta.json`));
 }
 
 function todoExecutionOf(
@@ -397,6 +376,12 @@ function todoRelations(
   const sessionMetaModels = new Map<string, string | null>();
   const sessionMetaPreparings = new Map<string, OarPreparing | undefined>();
   const sessionShips = new Map<string, TaskShip>();
+  const unarchivedBuildIds = new Set<string>();
+  for (const row of rows) {
+    if (row.archivedAt === null && row.latestBuildId !== null) {
+      unarchivedBuildIds.add(row.latestBuildId);
+    }
+  }
   if (latestBuildIds.length > 0) {
     const workerRows = db
       .select()
@@ -408,16 +393,14 @@ function todoRelations(
       if (teamIds.has(s.teamId)) {
         oarSessionIds.add(s.id);
         oarSessionsById.set(s.id, s);
-        const metaExec = readOarSessionMetaExecution(deps, s.id);
-        sessionMetaModels.set(s.id, metaExec.model);
-        sessionMetaPreparings.set(s.id, metaExec.preparing);
+        if (unarchivedBuildIds.has(s.id) || !TERMINAL_SESSION_STATUSES.has(s.status)) {
+          const metaExec = readOarSessionMetaExecution(deps, s.id);
+          sessionMetaModels.set(s.id, metaExec.model);
+          sessionMetaPreparings.set(s.id, metaExec.preparing);
+        }
         if (s.ship != null) sessionShips.set(s.id, s.ship);
       }
     }
-  }
-  const mergeQueues = new Map<string, MergeQueueEntry[]>();
-  if ([...sessionShips.values()].some((ship) => ship.state === 'queued')) {
-    for (const teamId of teamIds) mergeQueues.set(teamId, mergeQueueEntries(db, teamId));
   }
   const quotaSessionIds = rows.flatMap((row) =>
     row.archivedAt === null &&
@@ -445,7 +428,7 @@ function todoRelations(
         workerSession.status === 'active' ||
         workerSession.status === 'parked_offline' ||
         workerSession.mergeConflict?.state === 'handing_back');
-    if (!runningOrCatchingUp && !queuedToMerge(row, workerSession.ship)) continue;
+    if (!runningOrCatchingUp) continue;
     const mid = workerSession.machineId;
     if (seenNeededMachines.has(mid)) continue;
     seenNeededMachines.add(mid);
@@ -515,7 +498,7 @@ function todoRelations(
           : undefined,
       ship:
         row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
-          ? projectedShip(row, sessionShips.get(row.latestBuildId), mergeQueues.get(row.teamId))
+          ? sessionShips.get(row.latestBuildId)
           : undefined,
       execution: todoExecutionOf(
         row,
@@ -554,24 +537,6 @@ function inProgressOarStatusOf(
   machineRow: typeof machine.$inferSelect | undefined,
   quotaWait: QuotaWait | null,
 ): { waitingOn: TodoWaitingOn | undefined; lastProgressAt: number | undefined } {
-  if (queuedToMerge(row, sessionRow?.ship) && sessionRow?.machineId != null) {
-    const offline =
-      machineRow === undefined || machineRow.retiredAt !== null || machineRow.online !== true;
-    return {
-      waitingOn: offline
-        ? {
-            on: 'machine',
-            retryAt: null,
-            ...(machineRow !== undefined
-              ? {
-                  waitingFor: { machineId: machineRow.id, name: machineRowDisplayName(machineRow) },
-                }
-              : {}),
-          }
-        : undefined,
-      lastProgressAt: undefined,
-    };
-  }
   if (
     row.archivedAt !== null ||
     !(IN_PROGRESS_PHASES as readonly string[]).includes(row.phase) ||
@@ -622,28 +587,12 @@ function inProgressOarStatusOf(
   return { waitingOn: undefined, lastProgressAt };
 }
 
-function queuedToMerge(row: TodoRow, ship: TaskShip | null | undefined): boolean {
-  return ship?.state === 'queued' && waitsInMergeQueue(row.phase, row.archivedAt !== null);
-}
-
-function mergingOrQueued(row: TodoRow, ship: TaskShip | null | undefined): boolean {
+function isActivelyShipping(row: TodoRow, ship: TaskShip | null | undefined): boolean {
   return (
-    ship !== null &&
-    ship !== undefined &&
-    isMerging(ship) &&
-    waitsInMergeQueue(row.phase, row.archivedAt !== null)
+    ship?.state === 'shipping' &&
+    row.archivedAt === null &&
+    !(IN_PROGRESS_PHASES as readonly string[]).includes(row.phase)
   );
-}
-
-function projectedShip(
-  row: TodoRow,
-  ship: TaskShip | undefined,
-  queue: readonly MergeQueueEntry[] | undefined,
-): TaskShip | undefined {
-  if (ship?.state !== 'queued') return ship;
-  if (!queuedToMerge(row, ship) || row.latestBuildId === null) return undefined;
-  const ahead = queue === undefined ? null : aheadInMergeQueue(queue, row.latestBuildId);
-  return ahead === null || ahead === 0 ? ship : { ...ship, ahead };
 }
 
 function taskMergeConflictOf(
@@ -661,7 +610,7 @@ function taskMergeConflictOf(
   if (
     conflict.state === 'conflict' &&
     row.phase === 'waiting_merge' &&
-    !isMerging(sessionRow?.ship)
+    sessionRow?.ship?.state !== 'shipping'
   ) {
     return { mergeConflict: { state: 'conflict', files: conflict.files.slice(0, 200) } };
   }
@@ -716,6 +665,7 @@ function todoRecordOf(
     title: row.title,
     spec: row.spec,
     phase: row.phase,
+    workState: workStateOfPhase(row.phase),
     phaseAt: row.phaseAt,
     archivedAt: row.archivedAt,
     ...(row.decisions.length > 0 ? { decisions: row.decisions } : {}),
@@ -736,8 +686,9 @@ function todoRecordOf(
     sourceKind: row.sourceKind,
     sourceRef: row.sourceRef,
     output: row.output,
+    mode: row.mode,
     owner: ownership?.owner ?? null,
-    section: mergingOrQueued(row, ship)
+    section: isActivelyShipping(row, ship)
       ? 'working'
       : sectionOf(row, ownership, now, false, orchestrating, waitingOn !== undefined),
     ...(waitingOn !== undefined ? { waitingOn } : {}),

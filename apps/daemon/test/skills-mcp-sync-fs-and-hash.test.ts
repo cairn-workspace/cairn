@@ -36,7 +36,7 @@ import {
   toStringRecord,
   writeFileIfChanged,
   writeManifest,
-} from '../src/skills-mcp-sync/fs-and-hash.js';
+} from '../src/sync/fs-and-hash.js';
 
 const tempDirs: string[] = [];
 const makeTempDir = (): string => {

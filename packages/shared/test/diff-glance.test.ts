@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { diffGlanceMarkdown, glanceOf } from '../src/records/diff-glance.js';
-import type { DocumentDiffFile } from '../src/records/document-diff.js';
+import { diffGlanceMarkdown, glanceOf } from '../src/tools/diff-glance.js';
+import type { DocumentDiffFile } from '../src/tools/document-diff.js';
 
 const file = (path: string, hunks: { header: string; lines: string[] }[]): DocumentDiffFile => {
   const lines = hunks.flatMap((hunk) => hunk.lines);

@@ -3,13 +3,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { runGitOk } from '../src/git.js';
-import {
-  processAlive,
-  settleCustomShipOutcome,
-  workspaceGitReceipt,
-} from '../src/oar-git-receipt.js';
-import type { WorkspaceManager } from '../src/workspace.js';
+import { runGitOk } from '../src/workspace/git/index.js';
+import { settleCustomShipOutcome } from '../src/workspace/git-receipt/custom-ship.js';
+import { workspaceGitReceipt } from '../src/workspace/git-receipt/index.js';
+import type { WorkspaceManager } from '../src/workspace/index.js';
 
 const tmpDirs: string[] = [];
 
@@ -132,14 +129,6 @@ describe('settleCustomShipOutcome', () => {
       }
     },
   );
-
-  test('processAlive rejects non-positive and non-integer pids', () => {
-    expect(processAlive(0)).toBe(false);
-    expect(processAlive(-1)).toBe(false);
-    expect(processAlive(1.5)).toBe(false);
-    expect(processAlive(Number.NaN)).toBe(false);
-    expect(processAlive(process.pid)).toBe(true);
-  });
 
   test('re-reads outcome after process exit so a finished write is not misreported as interrupted', async () => {
     let calls = 0;

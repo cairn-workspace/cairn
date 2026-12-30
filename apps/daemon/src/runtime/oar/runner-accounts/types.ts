@@ -1,6 +1,7 @@
-import type { AvailableInstallation, Runtime } from '@botiverse/oar';
+import type { AvailableInstallation, Runtime } from '@cairn/oar-runtime';
 import {
   claudeRuntime,
+  type DoubaoUsageDeps,
   doubaoRuntime,
   type OpencodeAuthProbeResult,
   resolveOarHarnessRuntime,
@@ -78,14 +79,30 @@ export interface RunnerAccountsManagerOptions {
   readonly now?: () => number;
   readonly log?: (line: string) => void;
   readonly catalogCache?: ProviderCatalogCache;
+  readonly doubaoUsageDeps?: DoubaoUsageDeps;
+  readonly doubaoWebPollIntervalMs?: number;
 }
 
 export const DEFAULT_USAGE_PROBE_TIMEOUT_MS = 45_000;
 export const ACCOUNT_LOGOUT_TIMEOUT_MS = 60_000;
 export const HOST_LOGIN_RETRY_DELAYS_MS: readonly number[] = [30_000, 120_000, 600_000];
 
+export interface UsageProbeOutcome {
+  readonly ok: boolean;
+  readonly errorCode?: 'rate_limited' | 'timeout' | 'probe_failed';
+  readonly detail?: string;
+}
+
+export interface AccountChangeEvent {
+  readonly kind: 'mutation' | 'retry' | 'progressive';
+  readonly vendor?: RunnerAccountVendor;
+}
+
 export interface AccountSnapshotOptions {
   readonly forceRefresh?: boolean;
+  readonly manualRefresh?: boolean;
+  readonly vendors?: readonly RunnerAccountVendor[];
+  readonly onUsageOutcome?: (outcome: UsageProbeOutcome) => void;
 }
 
 export interface ProbedUsageRecord {

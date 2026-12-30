@@ -1,7 +1,7 @@
 import { ClippedText } from "../ui/clipped-text";
 import { LITERAL_TEXT } from "../ui/literal-text";
 import { fieldWidth, isPhone } from "../lib/phone";
-import { Clipboard, openUrl, signal, Text, token, View } from "nsh";
+import { Clipboard, computed, openUrl, signal, Text, token, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import { t } from "../i18n";
 import { buildMcpDirectory, CATEGORY_LABELS, type DirectoryAppEntry, type DirectoryCategory } from "../lib/mcp-directory";
@@ -11,6 +11,7 @@ import {
   appNeedsLogin,
   appsCategory,
   appTrouble,
+  cancelGithubAuth,
   composioKeyFor,
   composioToolkits,
   type ConnectedApp,
@@ -19,7 +20,6 @@ import {
   githubCode,
   loadSettingsSection,
   loginApp,
-  openNativeMenu,
   removeApp,
   settingsCache,
   settingsQuery,
@@ -97,14 +97,23 @@ function CatalogCell(props: { app: DirectoryAppEntry; index: number; count: numb
           transitionDuration: "120ms",
         }}
       >
-        <MacButton
-          testID={`catalog-add-${props.app.id}`}
-          accessibilityLabel={t("apps.addNamed", { name: props.app.name })}
-          label={t("apps.add")}
-          busy={busy()}
-          disabled={connectingAppId().length > 0 && !busy()}
-          onPress={() => void addApp(props.app)}
-        />
+        <View class="flex-row items-center gap-1.5">
+          <If when={busy() && props.app.id === "github"}>
+            <MacButton
+              testID={`catalog-cancel-${props.app.id}`}
+              label={t("githubRepo.cancel")}
+              onPress={cancelGithubAuth}
+            />
+          </If>
+          <MacButton
+            testID={`catalog-add-${props.app.id}`}
+            accessibilityLabel={t("apps.addNamed", { name: props.app.name })}
+            label={t("apps.add")}
+            busy={busy()}
+            disabled={connectingAppId().length > 0 && !busy()}
+            onPress={() => void addApp(props.app)}
+          />
+        </View>
       </View>
     </View>
   );
@@ -152,11 +161,9 @@ function ConnectedRow(props: { app: ConnectedApp }) {
       <RowMenuButton
         testID={`app-menu-${props.app.id}`}
         accessibilityLabel={t("apps.actionsFor", { title: props.app.title })}
-        onPress={() =>
-          openNativeMenu([
-            { label: t("apps.remove"), symbol: "trash", destructive: true, onSelect: () => void confirmRemove() },
-          ])
-        }
+        menu={() => [
+          { label: t("apps.remove"), symbol: "trash", destructive: true, onSelect: () => void confirmRemove() },
+        ]}
       />
     </View>
   );
@@ -272,7 +279,7 @@ export function GithubCodeSheet() {
         void Clipboard.writeText(code.code);
         void openUrl(code.url);
       }}
-      onClose={() => githubCode.set(null)}
+      onClose={cancelGithubAuth}
     >
       <SheetCard>
         <SheetRow label={t("apps.githubCodeLabel")} hint={t("apps.githubCodeHint")}>
@@ -288,15 +295,16 @@ export function GithubCodeSheet() {
 export function AppsSection() {
   const visibleCount = signal(PAGE_SIZE);
   const entry = () => settingsCache().apps;
-  const query = () => settingsQuery().trim();
-  const connected = () => {
+  const query = computed(() => settingsQuery().trim());
+  const connected = computed(() => {
     const q = query().toLowerCase();
     return connectedApps().filter((c) => !q || c.title.toLowerCase().includes(q));
-  };
-  const catalog = () =>
-    buildMcpDirectory(connectedApps(), { query: query(), category: appsCategory(), composio: composioToolkits() });
-  const browsing = () => query().length === 0 && appsCategory() === "all";
-  const sections = () => {
+  });
+  const catalog = computed(() =>
+    buildMcpDirectory(connectedApps(), { query: query(), category: appsCategory(), composio: composioToolkits() }),
+  );
+  const browsing = computed(() => query().length === 0 && appsCategory() === "all");
+  const sections = computed(() => {
     const all = catalog();
     const popular = all.slice(0, PREVIEW_COUNT);
     const shown = new Set(popular.map((a) => a.key));
@@ -307,8 +315,8 @@ export function AppsSection() {
         return { id: c as string, title: CATEGORY_LABELS[c], total: inCategory.length, apps: inCategory.slice(0, PREVIEW_COUNT) };
       }),
     ].filter((s) => s.apps.length > 0);
-  };
-  const results = () => catalog().slice(0, visibleCount());
+  });
+  const results = computed(() => catalog().slice(0, visibleCount()));
 
   return (
     <View testID="settings-apps-section" class="gap-5">

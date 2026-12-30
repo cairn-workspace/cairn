@@ -45,7 +45,7 @@ export function buildEvalBugIssues(failureMap, options = {}) {
       fingerprint,
       title,
       body,
-      labels: ['eval-bug', 'bug'],
+      labels: ['eval-bug'],
       suite: bucket.suite,
       where: bucket.where,
       why: bucket.why,
@@ -91,10 +91,34 @@ export async function syncEvalBugIssues(issues, deps) {
   return actions;
 }
 
-export function createGhIssueAdapter(repo) {
+function missingLabelName(err) {
+  const text = `${err?.stderr ?? ''}\n${err?.message ?? ''}`;
+  const match = /could not add label:\s*'([^']+)'\s*not found/i.exec(text);
+  return match?.[1] ?? null;
+}
+
+export function createGhIssueAdapter(repo, run = execFileAsync) {
+  const ensureLabel = async (label) => {
+    try {
+      await run('gh', [
+        'label',
+        'create',
+        label,
+        '--repo',
+        repo,
+        '--color',
+        'd73a4a',
+        '--description',
+        'Recurring eval regression cluster',
+      ]);
+    } catch (err) {
+      const text = `${err?.stderr ?? ''}\n${err?.message ?? ''}`;
+      if (!/already exists/i.test(text)) throw err;
+    }
+  };
   return {
     async listOpenIssues() {
-      const { stdout } = await execFileAsync('gh', [
+      const { stdout } = await run('gh', [
         'issue',
         'list',
         '--repo',
@@ -120,22 +144,28 @@ export function createGhIssueAdapter(repo) {
         payload.title,
         '--body',
         payload.body,
+        '--type',
+        'Bug',
       ];
       for (const label of payload.labels) args.push('--label', label);
-      const { stdout } = await execFileAsync('gh', args);
+      const created = new Set();
+      let stdout = '';
+      for (let attempt = 0; attempt <= payload.labels.length; attempt += 1) {
+        try {
+          ({ stdout } = await run('gh', args));
+          break;
+        } catch (err) {
+          const missing = missingLabelName(err);
+          if (!missing || created.has(missing) || attempt === payload.labels.length) throw err;
+          created.add(missing);
+          await ensureLabel(missing);
+        }
+      }
       const match = /\/issues\/(\d+)/.exec(stdout);
       return { number: match?.[1] ? Number(match[1]) : null };
     },
     async commentIssue(number, body) {
-      await execFileAsync('gh', [
-        'issue',
-        'comment',
-        String(number),
-        '--repo',
-        repo,
-        '--body',
-        body,
-      ]);
+      await run('gh', ['issue', 'comment', String(number), '--repo', repo, '--body', body]);
     },
   };
 }

@@ -3,7 +3,7 @@ import {
   cleanMachineDisplayName,
   isInternalRunner,
   machineDisplayName,
-} from '../src/machine-display-name.js';
+} from '../src/tools/machine-display-name.js';
 
 type Caps = NonNullable<Parameters<typeof cleanMachineDisplayName>[0]['capabilities']>;
 const caps = (extra: Caps) => extra;

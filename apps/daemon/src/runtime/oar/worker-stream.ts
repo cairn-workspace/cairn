@@ -103,7 +103,7 @@ export interface OarWorkerMachineStreamOptions extends OarWorkerStreamCallbackOp
 export interface OarWorkerMachineStreamHandle {
   readonly dispatcher: OarWorkerSessionDispatcher;
   readonly done: Promise<void>;
-  dispose(): Promise<void>;
+  dispose(options?: { readonly force?: boolean }): Promise<void>;
 }
 
 async function interruptibleSleep(
@@ -112,13 +112,21 @@ async function interruptibleSleep(
   sleep: (ms: number) => Promise<void>,
 ): Promise<void> {
   if (signal.aborted) return;
-  await Promise.race([
-    sleep(ms),
-    new Promise<void>((resolve) => {
-      if (signal.aborted) resolve();
-      else signal.addEventListener('abort', () => resolve(), { once: true });
-    }),
-  ]);
+  let onAbort: (() => void) | undefined;
+  try {
+    await Promise.race([
+      sleep(ms),
+      new Promise<void>((resolve) => {
+        onAbort = () => resolve();
+        if (signal.aborted) resolve();
+        else signal.addEventListener('abort', onAbort, { once: true });
+      }),
+    ]);
+  } finally {
+    if (onAbort !== undefined) {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
 }
 
 async function runReconnectingStream(options: {
@@ -135,12 +143,17 @@ async function runReconnectingStream(options: {
   let backoff = options.initialBackoffMs;
   let reportedDown = false;
   while (!options.signal.aborted) {
+    let connectedAt: number | null = null;
+    let receivedEvent = false;
     try {
       await options.client.stream(
         options.signal,
-        (event) => options.onEvent(event),
+        (event) => {
+          receivedEvent = true;
+          options.onEvent(event);
+        },
         () => {
-          backoff = options.initialBackoffMs;
+          connectedAt = Date.now();
           if (reportedDown) options.log?.('push channel connected');
           reportedDown = false;
           options.onConnected?.();
@@ -154,6 +167,9 @@ async function runReconnectingStream(options: {
         );
       }
     } finally {
+      if (receivedEvent || (connectedAt !== null && Date.now() - connectedAt >= 5_000)) {
+        backoff = options.initialBackoffMs;
+      }
       options.onDisconnected?.();
     }
     if (options.signal.aborted) return;
@@ -228,16 +244,21 @@ export function startOarWorkerMachineStream(
     initialBackoffMs: options.initialBackoffMs ?? DEFAULT_STREAM_BACKOFF_MS,
     maxBackoffMs: options.maxBackoffMs ?? DEFAULT_STREAM_BACKOFF_CAP_MS,
   });
+  let forceDispose = false;
   const finish = async () => {
     await streamDone;
-    await dispatcher.dispose();
+    await dispatcher.dispose(forceDispose ? { force: true } : undefined);
   };
   const done = finish();
   let disposing: Promise<void> | undefined;
   return {
     dispatcher,
     done,
-    dispose() {
+    dispose(disposeOptions?: { readonly force?: boolean }) {
+      if (disposeOptions?.force === true) {
+        forceDispose = true;
+        void dispatcher.dispose({ force: true });
+      }
       disposing ??= (async () => {
         shutdown.abort(new Error('the OAR worker stream was disposed'));
         await done;

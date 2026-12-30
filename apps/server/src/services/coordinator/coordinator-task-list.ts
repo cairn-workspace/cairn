@@ -1,14 +1,15 @@
 import {
   isRegisteredMachine,
+  type MachineOfflineReason,
   type Phase,
   TODO_PHASE_CONTRACT,
   type TodoContractSection,
 } from '@cairn/shared';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { build, machine, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
-import { coordinatorMachineNames } from '../machines/machine-display.js';
+import { coordinatorMachineNames, selectActiveTeamMachines } from '../machines/machine-display.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
 import { safeTaskLink } from './helpers.js';
 
@@ -29,6 +30,7 @@ export interface TaskListQuery {
   readonly teamId: string;
   readonly status?: readonly TodoContractSection[];
   readonly query?: string;
+  readonly includeArchived?: boolean;
   readonly sinceHours?: number;
   readonly projectId?: string;
   readonly limit?: number;
@@ -44,17 +46,30 @@ export interface TaskListItem {
   readonly project: string | null;
   readonly section: TodoContractSection;
   readonly phase: Phase;
+  readonly archived: boolean;
   readonly sessionStatus: string | null;
   readonly machine: { readonly name: string; readonly online: boolean } | null;
   readonly runtime: string | null;
+  readonly model: string | null;
+  readonly accountId: string | null;
   readonly lastActivityAt: string;
   readonly note: string | null;
   readonly error?: string;
 }
 
+export interface TaskListWindow {
+  readonly kind: 'default_recent_resolved' | 'since_hours' | 'all';
+  readonly resolvedSinceHours: number | null;
+  readonly sinceHours: number | null;
+  readonly omittedOlderResolved: number;
+  readonly includeArchived: boolean;
+  readonly archivedCount: number;
+}
+
 export interface TaskListMachine {
   readonly name: string;
   readonly online: boolean;
+  readonly offlineReason: MachineOfflineReason | null;
 }
 
 export interface TaskListResult {
@@ -62,6 +77,8 @@ export interface TaskListResult {
   readonly tasks: readonly TaskListItem[];
   readonly machines: readonly TaskListMachine[];
   readonly total: number;
+  readonly totalCount: number;
+  readonly window: TaskListWindow;
   readonly nextCursor: string | null;
 }
 
@@ -105,12 +122,19 @@ function sectionOf(phase: Phase, supersededBy: string | null): TodoContractSecti
   return TODO_PHASE_CONTRACT[phase].section;
 }
 
+function offlineReasonLabel(reason: MachineOfflineReason | null | undefined): string {
+  if (reason === 'closed') return 'closed';
+  if (reason === 'asleep') return 'asleep';
+  if (reason === 'connection_lost') return 'connection lost';
+  return 'offline';
+}
+
 function noteOf(
   sessionStatus: string | null,
-  host: { name: string; online: boolean } | null,
+  host: { name: string; online: boolean; offlineReason?: MachineOfflineReason | null } | null,
 ): string | null {
   if (host !== null && !host.online && sessionStatus !== 'completed') {
-    return `computer ${host.name} is offline`;
+    return `computer ${host.name} is ${offlineReasonLabel(host.offlineReason)}`;
   }
   switch (sessionStatus) {
     case 'parked_offline':
@@ -216,28 +240,21 @@ function machinesLine(machines: readonly TaskListMachine[]): string {
   if (machines.length === 0) return '';
   const shown = machines
     .slice(0, 8)
-    .map((row) => `${row.name} ${row.online ? 'online' : 'offline'}`)
+    .map((row) => `${row.name} ${row.online ? 'online' : offlineReasonLabel(row.offlineReason)}`)
     .join(', ');
   const more = machines.length > 8 ? `, +${machines.length - 8} more` : '';
   return ` Computers: ${shown}${more}.`;
 }
 
-export function listTeamMachines(db: Db, teamId: string): TaskListMachine[] {
+export function listCoordinatorTaskMachines(db: Db, teamId: string): TaskListMachine[] {
   const names = coordinatorMachineNames(db, teamId);
-  return db
-    .select({
-      id: machine.id,
-      name: machine.name,
-      capabilities: machine.capabilities,
-      online: machine.online,
-      kind: machine.kind,
-      lastSeenAt: machine.lastSeenAt,
-    })
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-    .all()
+  return selectActiveTeamMachines(db, teamId)
     .filter((row) => isRegisteredMachine(row) && names.has(row.id))
-    .map((row) => ({ name: names.get(row.id) ?? row.name, online: row.online === true }))
+    .map((row) => ({
+      name: names.get(row.id) ?? row.name,
+      online: row.online === true,
+      offlineReason: row.online ? null : (row.offlineReason ?? null),
+    }))
     .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
 }
 
@@ -255,8 +272,40 @@ function needsAttentionPriority(task: {
   return false;
 }
 
-function summarize(tasks: readonly TaskListItem[], total: number): string {
-  if (total === 0) return 'No matching tasks.';
+function windowSummaryNote(totalCount: number, window: TaskListWindow): string {
+  const archivedPart =
+    !window.includeArchived && window.archivedCount > 0
+      ? `; ${window.archivedCount} archived excluded (pass includeArchived: true)`
+      : '';
+  if (window.kind === 'default_recent_resolved') {
+    if (window.omittedOlderResolved > 0) {
+      return `Window: open tasks + resolved in last 24h (${window.omittedOlderResolved} older resolved >24h omitted; totalCount=${totalCount}; pass status: ["resolved"], sinceHours, or includeArchived: true to view them${archivedPart}).`;
+    }
+    return `Window: open tasks + resolved in last 24h (totalCount=${totalCount}${archivedPart}).`;
+  }
+  if (window.kind === 'since_hours') {
+    return `Window: last ${window.sinceHours}h (totalCount=${totalCount}${archivedPart}).`;
+  }
+  return `Window: all time (totalCount=${totalCount}${archivedPart}).`;
+}
+
+function summarize(
+  tasks: readonly TaskListItem[],
+  total: number,
+  totalCount: number,
+  window: TaskListWindow,
+): string {
+  if (
+    total === 0 &&
+    totalCount === 0 &&
+    window.omittedOlderResolved === 0 &&
+    window.archivedCount === 0 &&
+    window.kind !== 'since_hours'
+  ) {
+    return 'No matching tasks.';
+  }
+  const windowNote = windowSummaryNote(totalCount, window);
+  if (total === 0) return `No matching tasks in current window. ${windowNote}`;
   const counts = new Map<TodoContractSection, number>();
   for (const task of tasks) counts.set(task.section, (counts.get(task.section) ?? 0) + 1);
   const parts = TASK_LIST_SECTIONS.flatMap((section) => {
@@ -277,7 +326,36 @@ function summarize(tasks: readonly TaskListItem[], total: number): string {
     attention.length > 0
       ? ' Call inspect_task on failed or blocked tasks to verify details and notify the owner of actionable issues.'
       : '';
-  return `${parts.join(', ')}.${flagged.length > 0 ? ` Needs a look: ${flagged.join('; ')}.` : ''}${inspectHint}${shown}`;
+  return `${parts.join(', ')}.${flagged.length > 0 ? ` Needs a look: ${flagged.join('; ')}.` : ''}${inspectHint}${shown} ${windowNote}`;
+}
+
+function taskModelOf(
+  meta: ReturnType<OarStreamStore['readSessionMetadata']>,
+  routeOverrideModel: { readonly provider: string; readonly modelId: string } | null | undefined,
+): string | null {
+  const rawModel = meta?.model?.trim();
+  if (rawModel) {
+    if (rawModel.includes('/')) return rawModel;
+    if (meta?.modelChoice?.provider) return `${meta.modelChoice.provider}/${rawModel}`;
+    if (routeOverrideModel?.provider && routeOverrideModel.modelId === rawModel) {
+      return `${routeOverrideModel.provider}/${rawModel}`;
+    }
+    return rawModel;
+  }
+  if (meta?.modelChoice) {
+    return `${meta.modelChoice.provider}/${meta.modelChoice.modelId}`;
+  }
+  if (routeOverrideModel) {
+    return `${routeOverrideModel.provider}/${routeOverrideModel.modelId}`;
+  }
+  return null;
+}
+
+function taskAccountIdOf(meta: ReturnType<OarStreamStore['readSessionMetadata']>): string | null {
+  const primary = meta?.accountId?.trim();
+  if (primary) return primary;
+  const native = meta?.nativeSessionAccountId?.trim();
+  return native || null;
 }
 
 export async function listCoordinatorTasks(
@@ -292,8 +370,9 @@ export async function listCoordinatorTasks(
       ? now - input.sinceHours * 60 * 60 * 1000
       : null;
   const wanted = input.status !== undefined && input.status.length > 0 ? input.status : null;
+  const includeArchived = input.includeArchived === true;
 
-  const rows = deps.db
+  const allRows = deps.db
     .select({
       todo,
       projectName: project.name,
@@ -304,7 +383,12 @@ export async function listCoordinatorTasks(
         machineId: session.machineId,
         updatedAt: session.updatedAt,
       },
-      machine: { id: machine.id, name: machine.name, online: machine.online },
+      machine: {
+        id: machine.id,
+        name: machine.name,
+        online: machine.online,
+        offlineReason: machine.offlineReason,
+      },
     })
     .from(todo)
     .leftJoin(project, eq(project.id, todo.projectId))
@@ -313,12 +397,20 @@ export async function listCoordinatorTasks(
     .where(
       and(
         eq(todo.teamId, input.teamId),
-        isNull(todo.archivedAt),
         ...(input.projectId !== undefined ? [eq(todo.projectId, input.projectId)] : []),
       ),
     )
     .all();
 
+  const archivedCount = allRows.filter((row) => row.todo.archivedAt !== null).length;
+  const rows = includeArchived ? allRows : allRows.filter((row) => row.todo.archivedAt === null);
+
+  const tokens =
+    input.query !== undefined && input.query.trim() !== '' ? queryTokens(input.query) : [];
+  const applyDefaultResolvedCutoff =
+    wanted === null && sinceMs === null && !includeArchived && tokens.length === 0;
+
+  let omittedOlderResolved = 0;
   const scoped = rows
     .map((row) => {
       const section = sectionOf(row.todo.phase, row.todo.supersededBy);
@@ -330,17 +422,18 @@ export async function listCoordinatorTasks(
       return { row, section, lastActivity };
     })
     .filter(({ section, lastActivity }) => {
-      if (wanted !== null) {
-        if (!wanted.includes(section)) return false;
-      } else if (section === 'resolved' && now - lastActivity > RECENTLY_RESOLVED_MS) {
+      if (wanted !== null && !wanted.includes(section)) return false;
+      if (sinceMs !== null && lastActivity < sinceMs) return false;
+      if (
+        applyDefaultResolvedCutoff &&
+        section === 'resolved' &&
+        now - lastActivity > RECENTLY_RESOLVED_MS
+      ) {
+        omittedOlderResolved += 1;
         return false;
       }
-      if (sinceMs !== null && lastActivity < sinceMs) return false;
       return true;
     });
-
-  const tokens =
-    input.query !== undefined && input.query.trim() !== '' ? queryTokens(input.query) : [];
   const exactMatched =
     tokens.length === 0
       ? scoped
@@ -383,6 +476,7 @@ export async function listCoordinatorTasks(
         ? { name: hostName, online: row.machine.online === true }
         : null;
     const sessionId = row.session?.id ?? null;
+    const meta = sessionId !== null ? deps.store.readSessionMetadata(sessionId) : null;
     const shouldLoadError =
       section === 'failed' ||
       row.session?.status === 'failed' ||
@@ -412,21 +506,40 @@ export async function listCoordinatorTasks(
       project: row.projectName ?? null,
       section,
       phase: row.todo.phase,
+      archived: row.todo.archivedAt !== null,
       sessionStatus: row.session?.status ?? null,
       machine: host,
       runtime: row.session?.runtime ?? null,
+      model: taskModelOf(meta, row.todo.routeOverride?.model),
+      accountId: taskAccountIdOf(meta),
       lastActivityAt: new Date(lastActivity).toISOString(),
       note,
       ...(error !== null ? { error } : {}),
     });
   }
   const nextOffset = offset + page.length;
-  const machines = listTeamMachines(deps.db, input.teamId);
+  const machines = listCoordinatorTaskMachines(deps.db, input.teamId);
+  const totalCount = matched.length + omittedOlderResolved;
+  const window: TaskListWindow = {
+    kind:
+      sinceMs !== null
+        ? 'since_hours'
+        : applyDefaultResolvedCutoff
+          ? 'default_recent_resolved'
+          : 'all',
+    resolvedSinceHours: applyDefaultResolvedCutoff ? 24 : null,
+    sinceHours: sinceMs !== null ? (input.sinceHours ?? null) : null,
+    omittedOlderResolved,
+    includeArchived,
+    archivedCount,
+  };
   return {
-    summary: `${summarize(tasks, matched.length)}${machinesLine(machines)}`,
+    summary: `${summarize(tasks, matched.length, totalCount, window)}${machinesLine(machines)}`,
     tasks,
     machines,
     total: matched.length,
+    totalCount,
+    window,
     nextCursor: nextOffset < matched.length ? String(nextOffset) : null,
   };
 }

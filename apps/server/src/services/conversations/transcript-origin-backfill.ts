@@ -1,19 +1,6 @@
 import {
-  buildPlanFirstRoundInstruction,
-  buildPlanRewritePrompt,
   buildTaskPromptText,
-  CONTINUE_PROMPTS,
-  LEGACY_PLAN_PROMPTS,
-  LEGACY_SESSION_BRIEFS,
-  LEGACY_SESSION_REWORK_BRIEFS,
-  MERGED_PR_GUARD_PROMPT_SHAPE,
-  PLAN_CONTRACT_REWRITE_PROMPT_SHAPES,
   parseReviewPromptMeta,
-  REPLAN_PROMPT_SHAPE,
-  RESTART_PROMPT_SHAPE,
-  RETRY_LESSONS_SHAPE,
-  REVIEW_REJECT_PROMPT_SHAPE,
-  SESSION_REWORK_BRIEF,
   type TaskSource,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   type TranscriptUserOrigin,
@@ -22,13 +9,29 @@ import {
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { build, message, todo } from '../../db/schema.js';
+import {
+  asStoredIssueFence,
+  CONTINUE_PROMPTS,
+  LEGACY_PLAN_PROMPTS,
+  LEGACY_SESSION_BRIEFS,
+  LEGACY_SESSION_REWORK_BRIEFS,
+  MERGED_PR_GUARD_PROMPT_SHAPE,
+  PLAN_CONTRACT_REWRITE_PROMPT_SHAPES,
+  REPLAN_PROMPT_SHAPE,
+  RESTART_PROMPT_SHAPE,
+  RETRY_LESSONS_SHAPE,
+  REVIEW_REJECT_PROMPT_SHAPE,
+  SESSION_REWORK_BRIEF,
+  STORED_PLAN_FIRST_ROUND_TEXT,
+  STORED_PLAN_REWRITE_TEXT,
+} from './transcript-origin-stored-texts.js';
 
 const UPDATE_CHUNK = 400;
 
 const EXACT_SYNTHETIC_TEXTS: ReadonlySet<string> = new Set([
   ...Object.values(CONTINUE_PROMPTS).filter((text) => text !== ''),
-  buildPlanRewritePrompt(),
-  buildPlanFirstRoundInstruction(),
+  STORED_PLAN_REWRITE_TEXT,
+  STORED_PLAN_FIRST_ROUND_TEXT,
   ...LEGACY_PLAN_PROMPTS,
 ]);
 
@@ -98,7 +101,7 @@ function taskTextsOf(row: {
     request: row.request ?? null,
   };
   const raw = buildTaskPromptText(row.title, row.spec).trim();
-  const delivered = buildTaskPromptText(row.title, row.spec, source).trim();
+  const delivered = asStoredIssueFence(buildTaskPromptText(row.title, row.spec, source).trim());
   return delivered === raw ? [raw] : [delivered, raw];
 }
 

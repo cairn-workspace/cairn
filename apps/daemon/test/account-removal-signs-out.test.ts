@@ -321,7 +321,8 @@ describe('removing an account', () => {
     '%s signs out on removal exactly when its runtime has a logout and its login is not copied between runners',
     (vendor) => {
       expect(accountVendorSignsOutOnRemoval(vendor)).toBe(
-        typeof defaultRunnerAccountRuntime(vendor).logout === 'function' &&
+        vendor !== 'antigravity' &&
+          typeof defaultRunnerAccountRuntime(vendor).logout === 'function' &&
           ACCOUNT_COPY_MODE[vendor] !== 'copy',
       );
     },

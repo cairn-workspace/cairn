@@ -23,7 +23,7 @@ import {
 import { normalizeOarComputerCall } from '../src/runtime/oar/worker-stream-events.js';
 import { statePaths } from '../src/state.js';
 import { DAEMON_VERSION } from '../src/version.js';
-import { createWorkspaceFileService } from '../src/workspace-file-read.js';
+import { createWorkspaceFileService } from '../src/workspace/file-read.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const DISPATCH: MachineOarWorkerEvent = {
@@ -1071,7 +1071,7 @@ describe('foreground OAR machine presence heartbeat', () => {
     expect(offlineCalls).toEqual([
       {
         authorization: `Bearer ${mintedToken}`,
-        body: { connectionId: 'connection-live' },
+        body: { connectionId: 'connection-live', reason: 'closed' },
       },
     ]);
   });
@@ -1126,6 +1126,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onBrowserAction: () => {
         handled.push('browser.action');
       },
+      onBrowserEnsure: () => {
+        handled.push('browser.ensure');
+      },
       onBrowserFileChooserRespond: () => {
         handled.push('browser.filechooser.respond');
       },
@@ -1137,9 +1140,6 @@ describe('foreground OAR machine presence heartbeat', () => {
       },
       onAccountLoginStart: () => {
         handled.push('machine.account.login.start');
-      },
-      onWorkspaceFileRaw: () => {
-        handled.push('workspace.file.raw');
       },
       onWorkspaceTestMerge: () => {
         handled.push('workspace.test_merge');
@@ -1213,17 +1213,20 @@ describe('foreground OAR machine presence heartbeat', () => {
       onAccountRedeemLimitReset: () => {
         handled.push('machine.account.redeem_limit_reset');
       },
+      onAccountRefreshQuota: () => {
+        handled.push('machine.account.refresh_quota');
+      },
       onAccountsRefresh: () => {
         handled.push('machine.accounts.refresh');
+      },
+      onAccountEnsureQuotaFresh: () => {
+        handled.push('machine.account.ensure_quota_fresh');
       },
       onAccountSync: (event) => {
         handled.push(event.type);
       },
       onComputerClipboard: () => {
         handled.push('computer.clipboard');
-      },
-      onCleanBrokenSymlinks: () => {
-        handled.push('machine.sync.clean_broken_symlinks');
       },
       onAppStart: (event) => {
         handled.push(event.type);
@@ -1265,12 +1268,6 @@ describe('foreground OAR machine presence heartbeat', () => {
         requestId: '00000000-0000-4000-8000-000000000003',
         workspace: 'w'.repeat(40),
         path: 'a.txt',
-      },
-      'workspace.file.raw': {
-        type: 'workspace.file.raw',
-        requestId: '00000000-0000-4000-8000-000000000006',
-        workspace: 'w'.repeat(40),
-        path: 'a.png',
       },
       'workspace.test_merge': {
         type: 'workspace.test_merge',
@@ -1326,6 +1323,11 @@ describe('foreground OAR machine presence heartbeat', () => {
           MachineStreamEvent,
           { type: 'browser.action' }
         >['action'],
+      },
+      'browser.ensure': {
+        type: 'browser.ensure',
+        requestId: 'ensure-sample-1',
+        scopeKey: 'browser:machine-m1',
       },
       'browser.filechooser.respond': {
         type: 'browser.filechooser.respond',
@@ -1415,6 +1417,11 @@ describe('foreground OAR machine presence heartbeat', () => {
         accountId: 'acc-1',
         idempotencyKey: 'redeem-1',
       },
+      'machine.account.refresh_quota': {
+        type: 'machine.account.refresh_quota',
+        vendor: 'antigravity',
+        accountId: 'acc-1',
+      },
       'machine.account.sync.prepare': {
         type: 'machine.account.sync.prepare',
         transferId: 'transfer_0123456789',
@@ -1454,10 +1461,13 @@ describe('foreground OAR machine presence heartbeat', () => {
         type: 'computer.clipboard',
         text: 'hello',
       },
-      'machine.sync.clean_broken_symlinks': {
-        type: 'machine.sync.clean_broken_symlinks',
-      },
       'machine.accounts.refresh': { type: 'machine.accounts.refresh' },
+      'machine.account.ensure_quota_fresh': {
+        type: 'machine.account.ensure_quota_fresh',
+        vendor: 'antigravity',
+        trigger: 'panel_open',
+        accountIds: ['acc-1'],
+      },
       'machine.worktrees.remove': {
         type: 'machine.worktrees.remove',
         requestId: 'req_wt_remove_012345',

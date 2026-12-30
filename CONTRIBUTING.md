@@ -16,10 +16,10 @@ Requirements: Node.js >= 24 (Node 24 LTS recommended) and pnpm (`corepack enable
 git clone https://github.com/cairn-workspace/cairn.git
 cd cairn
 pnpm install
-pnpm dev          # web on :5173, server on :8787, daemon, all with hot reload
+pnpm dev          # server on :8787 and daemon, both with hot reload
 ```
 
-`pnpm dev:web`, `pnpm dev:server` and `pnpm dev:daemon` run the three processes one at a time. [CONTEXT.md](./CONTEXT.md) defines the domain terms used across the code and docs.
+`pnpm dev:server` and `pnpm dev:daemon` run the two processes one at a time. [CONTEXT.md](./CONTEXT.md) defines the domain terms used across the code and docs.
 
 ## Make a change
 
@@ -37,14 +37,14 @@ pnpm dev          # web on :5173, server on :8787, daemon, all with hot reload
 
 ## House rules
 
-- **English only.** Everything committed is English: code, docs, commit messages and pull request text. The exceptions are product UI strings, agent-facing prompt strings, fixtures that match the UI, and `README.zh.md`.
-- **No comments by default.** Write code that reads without them. A comment may only explain an external quirk (a browser, platform or third-party bug) or document a public API. A comment that promises a later fix is not accepted; fix the code now.
-- **No skipped tests or loosened assertions** to get a change through.
+- **English.** Code, prompts, docs, commit messages and pull request text are English. Interface text is kept in English and Chinese in the `i18n` folders, and the readme has a Chinese edition.
+- **Code that reads without comments.** Use a comment to explain an external quirk (a browser, platform or third-party bug) or to document a public API.
+- **Tests stay on and keep their assertions.** When one fails, fix the cause.
 - Third-party GitHub Actions are pinned to a full commit SHA.
 
 ## Pull requests
 
-Pull requests are the flow for external contributors. Maintainers and agents working in this repository do not open pull requests; they land on `main` through `scripts/ops/landing/land.mjs`, as the "Ship" section of [AGENTS.md](./AGENTS.md) describes.
+Every change reaches `main` through a pull request and the merge queue. Maintainers and agents open and land theirs with `node scripts/ops/landing/land.mjs`; [docs/ops/landing.md](./docs/ops/landing.md) describes the steps.
 
 Describe what changed, why, and how you verified it; the [pull request template](./.github/PULL_REQUEST_TEMPLATE.md) is an optional outline. When the change finishes a ticket, put `Closes #N` on its own line, or `Part of #N` for one segment.
 
@@ -56,7 +56,7 @@ A maintainer reviews every pull request, and an AI reviewer may also comment. A 
 
 ## Releases
 
-Contributors do nothing to release: there are no changesets and no version bumps in a pull request. The shipped desktop app is the native client (`apps/nsh`, published by [`nsh-build`](./.github/workflows/nsh-build.yml)). The landing and release rules are in [docs/ops/landing.md](./docs/ops/landing.md).
+Maintainers release from `main`; a pull request carries only the change itself. The shipped desktop app is the native client (`apps/nsh`, published by [`nsh-build`](./.github/workflows/nsh-build.yml)). The landing and release rules are in [docs/ops/landing.md](./docs/ops/landing.md).
 
 ## License
 

@@ -1,6 +1,5 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { SESSION_REWORK_BRIEF } from '@cairn/shared';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
@@ -8,6 +7,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { MIGRATIONS_FOLDER, registerStepWriterGeneration } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
+import { SESSION_REWORK_BRIEF } from '../src/services/conversations/transcript-origin-stored-texts.js';
 import { backfillTokenUsageCost } from '../src/services/providers/token-usage-cost.js';
 import { insertLegacyUserAndTeam } from './helpers.js';
 import { migrateAll, migrateUpTo, migrationsThrough } from './migrate-helpers.js';

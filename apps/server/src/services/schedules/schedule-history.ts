@@ -8,7 +8,6 @@ import {
 } from '@cairn/shared';
 import { and, desc, eq, like, ne, not, notInArray, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { databaseIdentity } from '../../db/identity.js';
 import {
   automationRun,
   build,
@@ -18,8 +17,8 @@ import {
   schedule,
   todo,
 } from '../../db/schema.js';
+import { notifyScheduleRun } from '../../integrations/notifications/notifications.js';
 import { nowMs } from '../../lib/ids.js';
-import { notifyScheduleRun } from '../notifications/notifications.js';
 import { settleAutomationRun } from './automation-pipeline.js';
 
 import {
@@ -44,7 +43,7 @@ export function workerScheduleRunHistory(
   return { lastRunAt: legacy?.createdAt ?? null };
 }
 
-export function scheduleFailureIsTransient(reason: string): boolean {
+function scheduleFailureIsTransient(reason: string): boolean {
   return (
     ['network', 'capacity', 'quota'].includes(classifyStepFailure(reason)) ||
     isProviderOutage(reason) ||
@@ -52,9 +51,9 @@ export function scheduleFailureIsTransient(reason: string): boolean {
   );
 }
 
-export const DISPATCH_CIRCUIT_BREAK_FAILURES = AUTOMATION_PAUSE_AFTER_CONSECUTIVE_FAILURES;
+const DISPATCH_CIRCUIT_BREAK_FAILURES = AUTOMATION_PAUSE_AFTER_CONSECUTIVE_FAILURES;
 
-export const SCHEDULE_FAILURE_RETRY_BACKOFF_MS = 5 * 60_000;
+const SCHEDULE_FAILURE_RETRY_BACKOFF_MS = 5 * 60_000;
 
 export function recordScheduleFailure(
   deps: ScheduleDeps & { user?: UserRecord },
@@ -144,25 +143,9 @@ const FINISHED_RUN_STATUSES: ReadonlySet<string> = new Set([
   'failed',
   'skipped',
   'stopped',
+  'stopped_limit',
   'no_update',
 ]);
-
-const deliveredScheduleSteps = new WeakMap<Db, Set<string>>();
-
-function deliveredSet(db: Db): Set<string> {
-  const key = databaseIdentity(db);
-  let set = deliveredScheduleSteps.get(key);
-  if (set === undefined) {
-    set = new Set();
-    deliveredScheduleSteps.set(key, set);
-  }
-  return set;
-}
-
-export function recordScheduledDelivery(db: Db, stepId: string | undefined): void {
-  if (stepId === undefined || stepId === '') return;
-  deliveredSet(db).add(stepId);
-}
 
 export interface QuietScheduledTurnSet {
   stepIds: Set<string>;
@@ -326,10 +309,32 @@ export function formatScheduleFailureNotice(
 
 export function notifyScheduleTarget(
   deps: ScheduleDeps & { user: UserRecord },
-  row: Pick<ScheduleRow, 'todoId' | 'chiefThreadId'>,
+  row: Pick<ScheduleRow, 'todoId' | 'chiefThreadId'> & { reportThreadId?: string | null },
   notice: ServerNotice | null,
   snippet: string | null = null,
 ): void {
+  if (row.reportThreadId != null) {
+    const reportRow = deps.db
+      .select()
+      .from(chiefThread)
+      .where(eq(chiefThread.id, row.reportThreadId))
+      .get();
+    if (reportRow && reportRow.archivedAt === null) {
+      notifyScheduleRun(
+        deps,
+        {
+          id: reportRow.id,
+          teamId: reportRow.teamId,
+          title: reportRow.title,
+          projectId: null,
+          seqNum: null,
+        },
+        notice,
+        snippet,
+      );
+      return;
+    }
+  }
   if (row.todoId !== null) {
     const todoRow = deps.db.select().from(todo).where(eq(todo.id, row.todoId)).get();
     if (todoRow) notifyScheduleRun(deps, todoRow, notice, snippet);
@@ -394,6 +399,7 @@ export function finishScheduledStep(
     sessionId: stepRow.id,
     text: snippet ?? '',
     isDirectUserTurn: false,
+    ...(options.assistantText !== undefined && !assistantText ? { explicitSilent: true } : {}),
   });
   if (!settlement.suppress) notifyScheduleTarget(deps, row, null, snippet);
   if (settlement.run === null) settleScheduledStepOutcome(deps.db, stepRow, 'completed');

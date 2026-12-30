@@ -20,6 +20,7 @@ import type { CairnMachine } from "../api/types";
 import { MachinesEmptyOrLoading, machineCollectionState } from "./AsyncCollection";
 import { accountDisplay } from "../lib/accounts";
 import { deviceName, machineActivity, nbUnit, providerName, versionNumber } from "../lib/format";
+import { machineOfflineCheckHint } from "../lib/machine-offline";
 import { machineSubtitleLine } from "../lib/machine-subtitle";
 import {
   buildStdioConnectorBody,
@@ -32,24 +33,29 @@ import {
 } from "../lib/local-capabilities";
 import { collectRunnerInstallOrigins, type RunnerInstallCandidate } from "../lib/remote-url";
 import { linuxDistroLabel } from "../lib/system-icons";
-import { PUBLISHED_PACKAGES } from "../../../../packages/shared/src/brand";
-import { MANAGED_UPDATE_RUNTIMES } from "../../../../packages/shared/src/records/model-source";
+import { PUBLISHED_PACKAGES } from "../../../../packages/shared/src/ui-tokens/brand";
+import { MANAGED_UPDATE_RUNTIMES } from "../../../../packages/shared/src/models/model-source";
 import {
   bootstrapData,
   checkMachineRuntimeUpdates,
   computers,
   connectLocalMcp,
   refreshBootstrapQuiet,
+  requestQuotaEnsureFresh,
   dropMachineAccount,
   hostConfig,
   loadSettingsSection,
-  openNativeMenu,
   openSettings,
   removeApp,
   removeMachine,
   selfMachineId,
   settingsCache,
+  selectedMachineId,
+  setDefaultMachine,
+  settingDefaultMachineId,
   settingsMachineId,
+  toggleMachineAcceptDispatch,
+  togglingMachineDispatch,
   renameMachineAccount,
   showToast,
   traceLocale,
@@ -61,9 +67,11 @@ import { CopyButton } from "../ui/copy-button";
 import { CuaDriverPermissionsCard } from "../ui/cua-permissions-card";
 import { Icon, MachineMark, Mark, SourceMark } from "../ui/icons";
 import { SegmentedControl } from "../ui/option-row";
-import { GlassIconButton, GlassPillGroup, MacButton, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, StatusBadge, StatusDot } from "../ui/primitives";
+import { GlassIconButton, GlassPillGroup, MacButton, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, SettingsRow, StatusBadge, StatusDot } from "../ui/primitives";
+import { ToggleSwitch } from "../ui/settings-parts";
 import { BackButton } from "../ui/top-bar";
 import { RefreshButton } from "../ui/refresh-button";
+import { useFallibleAction } from "../ui/fallible-action";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, GithubLinkButton, RowMenuButton, SheetCard, SheetRow } from "../ui/settings-parts";
 import { TABULAR_STYLE } from "../ui/typography-tokens";
@@ -139,6 +147,7 @@ const refreshing = signal(false);
 const refreshAll = async () => {
   refreshing.set(true);
   try {
+    requestQuotaEnsureFresh("manual", "manual_refresh");
     await refreshBootstrapQuiet();
   } finally {
     refreshing.set(false);
@@ -152,10 +161,12 @@ export function MachinesPageActions() {
         testID="machines-refresh"
         icon="refresh"
         accessibilityLabel={t("machinesSec.refreshLabel")}
+        tooltip={t("machinesSec.refreshLabel")}
+        tooltipPlacement="bottom"
         loading={refreshing()}
         onPress={() => void refreshAll()}
       />
-      <GlassIconButton testID="machines-add-btn" icon="plus" accessibilityLabel={t("machinesSec.addLabel")} onPress={() => addOpen.set(true)} />
+      <GlassIconButton testID="machines-add-btn" icon="plus" accessibilityLabel={t("machinesSec.addLabel")} tooltip={t("machinesSec.addLabel")} tooltipPlacement="bottom" onPress={() => addOpen.set(true)} />
     </GlassPillGroup>
   );
 }
@@ -189,7 +200,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   const mcpLabel = signal("");
   const mcpCommand = signal("");
   const mcpArgs = signal("");
-  const mcpSaving = signal(false);
+  const mcpAction = useFallibleAction({ resetOn: () => [mcpPreset()?.slug, mcpLabel(), mcpCommand(), mcpArgs()] });
 
   const connectors = () => parseConnectedLocalMcps(settingsCache().apps?.data);
   const visiblePresets = () => localMcpPresetsForOs();
@@ -221,22 +232,24 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
     mcpLabel.set("");
     mcpCommand.set("");
     mcpArgs.set("");
-    mcpSaving.set(false);
+    mcpAction.clearError();
   };
 
   const submitLocalMcp = async () => {
     const preset = mcpPreset();
-    if (!preset || !mcpLabel().trim() || !mcpCommand().trim() || mcpSaving()) return;
-    mcpSaving.set(true);
-    const ok = await connectLocalMcp(
-      buildStdioConnectorBody({
-        slug: preset.slug,
-        label: mcpLabel(),
-        command: mcpCommand(),
-        argsText: mcpArgs(),
-      }),
+    if (!preset || !mcpLabel().trim() || !mcpCommand().trim()) return;
+    const ok = await mcpAction.run(
+      () =>
+        connectLocalMcp(
+          buildStdioConnectorBody({
+            slug: preset.slug,
+            label: mcpLabel(),
+            command: mcpCommand(),
+            argsText: mcpArgs(),
+          }),
+        ),
+      { fallbackError: t("storeSettings.connectMcpFailed", { label: mcpLabel() }) },
     );
-    mcpSaving.set(false);
     if (ok) closeLocalMcp();
   };
 
@@ -410,32 +423,38 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                     <View class="flex-1 min-w-0 gap-0.5">
                       <View class="flex-row items-center gap-2">
                         <ClippedText class="text-[13px] font-medium text-foreground" text={deviceName(m())} />
+                        <If when={m().id === selectedMachineId()}>
+                          <StatusBadge label={t("machinesSec.defaultRunner")} tone="running" />
+                        </If>
                         <If when={m().acceptsAutoDispatch === false}>
                           <Text class="text-[11px] text-status-waiting">{t("machinesSec.pausedDispatch")}</Text>
                         </If>
                       </View>
                       <If when={Boolean(machineSubtitleLine({ title: deviceName(m()), spec: spec(), hostname: m().hostname, id: m().id }))}><Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>{machineSubtitleLine({ title: deviceName(m()), spec: spec(), hostname: m().hostname, id: m().id })}</Text></If>
+                      <If when={!m().online && Boolean(machineOfflineCheckHint(m().offlineReason))}>
+                        <Text testID={`machine-offline-hint-${m().id}`} class="text-[11px] text-muted-foreground">
+                          {machineOfflineCheckHint(m().offlineReason)}
+                        </Text>
+                      </If>
                     </View>
                     <View class="shrink-0 flex-row items-center gap-1.5">
                       <StatusDot tone={m().online ? "running" : m().starting ? "waiting" : "neutral"} size={7} />
-                      <Text class="text-[12px] text-muted-foreground">
-                        {m().online ? machineActivity(m()) : m().starting ? t("machinesSec.starting") : t("machinesSec.offline")}
+                      <Text testID={`machine-status-${m().id}`} class="text-[12px] text-muted-foreground">
+                        {m().starting && !m().online ? t("machinesSec.starting") : machineActivity(m())}
                       </Text>
                     </View>
                     <RowMenuButton
                       testID={`machine-menu-${m().id}`}
                       accessibilityLabel={t("machinesSec.moreActions", { name: deviceName(m()) })}
-                      onPress={() =>
-                        openNativeMenu([
-                          { label: t("machinesSec.viewDetails"), onSelect: () => settingsMachineId.set(m().id) },
-                          { type: "separator" },
-                          {
-                            label: t("machinesSec.removeDeviceEllipsis"),
-                            destructive: true,
-                            onSelect: () => void confirmRemoveMachine(m(), () => {}),
-                          },
-                        ])
-                      }
+                      menu={() => [
+                        { label: t("machinesSec.viewDetails"), onSelect: () => settingsMachineId.set(m().id) },
+                        { type: "separator" },
+                        {
+                          label: t("machinesSec.removeDeviceEllipsis"),
+                          destructive: true,
+                          onSelect: () => void confirmRemoveMachine(m(), () => {}),
+                        },
+                      ]}
                     />
                     <Icon name="chevron-right" size={16} tone="muted" />
                   </SettingsPressRow>
@@ -516,20 +535,18 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                           <RowMenuButton
                             testID={`local-mcp-menu-${preset().id}`}
                             accessibilityLabel={t("machinesSec.actionsFor", { name: preset().name })}
-                            onPress={() =>
-                              openNativeMenu([
-                                {
-                                  label: t("machinesSec.viewGithubDocs"),
-                                  onSelect: () => void openUrl(preset().docsUrl),
-                                },
-                                { type: "separator" },
-                                {
-                                  label: t("machinesSec.removeEllipsis"),
-                                  destructive: true,
-                                  onSelect: () => void confirmRemoveLocalMcp(conn().id, conn().label),
-                                },
-                              ])
-                            }
+                            menu={() => [
+                              {
+                                label: t("machinesSec.viewGithubDocs"),
+                                onSelect: () => void openUrl(preset().docsUrl),
+                              },
+                              { type: "separator" },
+                              {
+                                label: t("machinesSec.removeEllipsis"),
+                                destructive: true,
+                                onSelect: () => void confirmRemoveLocalMcp(conn().id, conn().label),
+                              },
+                            ]}
                           />
                         </View>
                       )}
@@ -567,11 +584,34 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                         tone={machine().online ? "running" : machine().starting ? "waiting" : "neutral"}
                         size={7}
                       />
-                      <Text class="text-[12px] text-muted-foreground">
-                        {machine().online ? machineActivity(machine()) : machine().starting ? t("machinesSec.starting") : t("machinesSec.offline")}
+                      <Text testID={`machine-detail-status-${machine().id}`} class="text-[12px] text-muted-foreground">
+                        {machine().starting && !machine().online ? t("machinesSec.starting") : machineActivity(machine())}
                       </Text>
                     </View>
                     <If when={Boolean(machineSubtitleLine({ title: deviceName(machine()), spec: spec(), hostname: machine().hostname, id: machine().id }))}><Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>{machineSubtitleLine({ title: deviceName(machine()), spec: spec(), hostname: machine().hostname, id: machine().id })}</Text></If>
+                    <If when={!machine().online && Boolean(machineOfflineCheckHint(machine().offlineReason))}>
+                      <Text testID={`machine-detail-hint-${machine().id}`} class="text-[11px] text-muted-foreground">
+                        {machineOfflineCheckHint(machine().offlineReason)}
+                      </Text>
+                    </If>
+                  </View>
+                  <View class="shrink-0">
+                    <If
+                      when={machine().id === selectedMachineId()}
+                      else={
+                        <MacButton
+                          testID={`machine-detail-set-default-${machine().id}`}
+                          label={t("machinesSec.setDefault")}
+                          busy={settingDefaultMachineId() === machine().id}
+                          disabled={Boolean(settingDefaultMachineId())}
+                          onPress={() => void setDefaultMachine(machine().id)}
+                        />
+                      }
+                    >
+                      <View testID={`machine-detail-default-badge-${machine().id}`}>
+                        <StatusBadge label={t("machinesSec.defaultRunner")} tone="running" />
+                      </View>
+                    </If>
                   </View>
                 </View>
                 <View class="pb-1 border-t-[0.5px] border-hairline">
@@ -586,6 +626,21 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                       value={t("machinesSec.syncValue", { skills: machine().syncHealth?.syncedSkillsCount ?? 0, mcp: machine().syncHealth?.syncedMcpCount ?? 0 })}
                     />
                   </If>
+                </View>
+                <View class="border-t-[0.5px] border-hairline">
+                  <SettingsRow
+                    label={t("machinesSec.acceptAutoDispatch")}
+                    description={t("machinesSec.acceptAutoDispatchDesc")}
+                    bordered={false}
+                  >
+                    <ToggleSwitch
+                      testID={`machine-detail-auto-dispatch-${machine().id}`}
+                      accessibilityLabel={t("machinesSec.acceptAutoDispatch")}
+                      checked={machine().acceptsAutoDispatch !== false}
+                      disabled={togglingMachineDispatch()}
+                      onChange={() => void toggleMachineAcceptDispatch(machine().id)}
+                    />
+                  </SettingsRow>
                 </View>
               </SettingsGroup>
 
@@ -688,42 +743,40 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                           </View>
                           <RowMenuButton
                             accessibilityLabel={t("machinesSec.actionsFor", { name: info().primary })}
-                            onPress={() =>
-                              openNativeMenu([
-                                {
-                                  label: t("machinesSec.renameEllipsis"),
-                                  disabled: !machine().online,
-                                  onSelect: () => {
-                                    renameValue.set(info().primary);
-                                    renameAcc.set({
-                                      hostId: machine().id,
-                                      vendor: a().vendor,
-                                      accountId: a().account.id,
-                                      initial: info().primary,
-                                    });
-                                  },
+                            menu={() => [
+                              {
+                                label: t("machinesSec.renameEllipsis"),
+                                disabled: !machine().online,
+                                onSelect: () => {
+                                  renameValue.set(info().primary);
+                                  renameAcc.set({
+                                    hostId: machine().id,
+                                    vendor: a().vendor,
+                                    accountId: a().account.id,
+                                    initial: info().primary,
+                                  });
                                 },
-                                { type: "separator" },
-                                {
-                                  label: t("machinesSec.removeEllipsis"),
-                                  destructive: true,
-                                  disabled: !machine().online,
-                                  onSelect: () =>
-                                    void AlertDialog.show({
-                                      title: t("machinesSec.removeAccountTitle", { name: info().primary }),
-                                      description: t("machinesSec.removeAccountDesc"),
-                                      actions: [
-                                        { id: "cancel", label: t("machinesSec.cancel"), role: "cancel" },
-                                        { id: "remove", label: t("machinesSec.remove"), role: "destructive" },
-                                      ],
-                                    }).then((ans) => {
-                                      if (ans.action === "remove") {
-                                        void dropMachineAccount(machine().id, a().vendor, a().account.id, info().primary);
-                                      }
-                                    }),
-                                },
-                              ])
-                            }
+                              },
+                              { type: "separator" },
+                              {
+                                label: t("machinesSec.removeEllipsis"),
+                                destructive: true,
+                                disabled: !machine().online,
+                                onSelect: () =>
+                                  void AlertDialog.show({
+                                    title: t("machinesSec.removeAccountTitle", { name: info().primary }),
+                                    description: t("machinesSec.removeAccountDesc"),
+                                    actions: [
+                                      { id: "cancel", label: t("machinesSec.cancel"), role: "cancel" },
+                                      { id: "remove", label: t("machinesSec.remove"), role: "destructive" },
+                                    ],
+                                  }).then((ans) => {
+                                    if (ans.action === "remove") {
+                                      void dropMachineAccount(machine().id, a().vendor, a().account.id, info().primary);
+                                    }
+                                  }),
+                              },
+                            ]}
                           />
                         </View>
                       );
@@ -1024,9 +1077,11 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         width={580}
         icon={mcpPreset() ? <LocalMcpIcon id={mcpPreset()!.id} size={24} /> : undefined}
         title={t("machinesSec.mcpConnectTitle", { name: mcpPreset()?.name ?? "" })}
-        confirm={mcpSaving() ? t("machinesSec.mcpConnecting") : t("machinesSec.mcpConnect")}
-        busy={mcpSaving()}
+        confirm={t("machinesSec.mcpConnect")}
+        busy={mcpAction.pending()}
         disabled={!mcpLabel().trim() || !mcpCommand().trim()}
+        error={mcpAction.error()}
+        onDismissError={mcpAction.clearError}
         footer={
           mcpPreset() ? (
             <GithubLinkButton

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -233,4 +233,57 @@ test('gate scripts consume shared scan constants from scripts/lib/gate-scope.mjs
       `${name} must not redefine local EXCLUDED_DIRS/SOURCE_EXTENSIONS`,
     );
   }
+});
+
+test('every check in scripts/gates and scripts/testing is wired into .github/workflows/ci.yml', () => {
+  const ciYml = readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
+  const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'));
+  const ciReferencedScripts = [...ciYml.matchAll(/pnpm(?:\s+run)?\s+([a-zA-Z0-9:_-]+)/g)]
+    .map((m) => pkg.scripts?.[m[1]])
+    .filter(Boolean);
+  const ciCorpus = [ciYml, ...ciReferencedScripts].join('\n');
+
+  const helperLibs = new Set([
+    'scripts/gates/api-route-ssot-ratchet.mjs',
+    'scripts/gates/dune-slot-ast.mjs',
+    'scripts/gates/eval-cli-only-gate.mjs',
+    'scripts/gates/generate-feature-map.mjs',
+    'scripts/gates/issue-fields-gate.mjs',
+    'scripts/gates/nsh-i18n-gate.mjs',
+    'scripts/gates/pull-request-texts.mjs',
+    'scripts/gates/ui-flicker-detector.mjs',
+    'scripts/testing/clock-skew-preload.mjs',
+    'scripts/testing/fake-stack-scripts.mjs',
+    'scripts/testing/heavy-slots.mjs',
+    'scripts/testing/nsh-feature-map.mjs',
+    'scripts/testing/owned-process.mjs',
+    'scripts/testing/red-on-parent.mjs',
+    'scripts/testing/run-clock-skew.mjs',
+    'scripts/testing/scrub-git-env.mjs',
+    'scripts/testing/temp-env-run.mjs',
+    'scripts/testing/test-admission.mjs',
+    'scripts/testing/test-changed.mjs',
+    'scripts/testing/test-network-guard.mjs',
+    'scripts/testing/test-temp-run-fixture.mjs',
+    'scripts/testing/test-tmpdir.mjs',
+    'scripts/testing/timed-partition.mjs',
+    'scripts/testing/verify-local.mjs',
+  ]);
+
+  const missing = [];
+  for (const dir of ['scripts/gates', 'scripts/testing']) {
+    for (const entry of readdirSync(join(REPO_ROOT, dir)).sort()) {
+      if (!entry.endsWith('.mjs')) continue;
+      const rel = `${dir}/${entry}`;
+      if (helperLibs.has(rel)) continue;
+      if (!ciCorpus.includes(rel)) {
+        missing.push(rel);
+      }
+    }
+  }
+  assert.deepEqual(
+    missing,
+    [],
+    'Every gate script and test in scripts/gates and scripts/testing must be run by .github/workflows/ci.yml',
+  );
 });

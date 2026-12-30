@@ -1,12 +1,12 @@
 import { type HarnessRuntime, OAR_HARNESS_CATALOG } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { session } from '../src/db/schema.js';
+import { maybeRunAutoDreamForTeamAsync } from '../src/services/memory/memory-autodream.js';
 import {
   AUTODREAM_MAX_INDEX_BYTES,
   AUTODREAM_MAX_INDEX_LINES,
   AUTODREAM_MIN_INTERVAL_MS,
-  maybeRunAutoDreamForTeam,
-} from '../src/services/memory/memory-autodream.js';
+} from '../src/services/memory/memory-autodream-state.js';
 import { memoryVersions, readMemoryDocument } from '../src/services/memory/memory-files.js';
 import { searchMemoryFts } from '../src/services/memory/memory-index.js';
 import { executeMemoryWriteTool } from '../src/services/memory/memory-tools-vnext.js';
@@ -92,7 +92,7 @@ describe('s273 isolated-stack E2E: prompt-injection gate and autoDream consolida
         .run();
     }
 
-    const dreamResults = maybeRunAutoDreamForTeam({
+    const dreamResults = await maybeRunAutoDreamForTeamAsync({
       db: s.db,
       dataDir: s.ctx.dataDir,
       teamId: s.team.id,

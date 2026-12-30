@@ -124,7 +124,6 @@ test("quotaLines preserves one decimal and formats Paseo-aligned relative countd
     { id: "credits-scoped", label: "Claude / GPT · 每月", left: 75, leftText: "75", reset: "15天", resetTitle: expected15dZh },
     { id: "five_hour", label: "5 小时", left: 84.4, leftText: "84.4", reset: "4时32分", resetTitle: "今天 18:32 刷新" },
     { id: "short", label: "5 小时", left: 100, leftText: "100", reset: "37分", resetTitle: "今天 14:37 刷新" },
-    { id: "expired", label: "每周", left: 0, leftText: "0", reset: "即将刷新", resetTitle: "" },
     { id: "epoch", label: "每周", left: 100, leftText: "100", reset: "", resetTitle: "" },
   ]);
 
@@ -136,7 +135,6 @@ test("quotaLines preserves one decimal and formats Paseo-aligned relative countd
       { id: "credits-scoped", label: "Claude / GPT · Monthly", left: 75, leftText: "75", reset: "15d", resetTitle: expected15dEn },
       { id: "five_hour", label: "5h", left: 84.4, leftText: "84.4", reset: "4h 32m", resetTitle: `${"Resets"} at 18:32` },
       { id: "short", label: "5h", left: 100, leftText: "100", reset: "37m", resetTitle: `${"Resets"} at 14:37` },
-      { id: "expired", label: "Weekly", left: 0, leftText: "0", reset: "Now", resetTitle: "" },
       { id: "epoch", label: "Weekly", left: 100, leftText: "100", reset: "", resetTitle: "" },
     ]);
   } finally {

@@ -15,9 +15,10 @@ import {
   type CoordinatorTurnSpanRecord,
   emitCoordinatorTurnSpans,
   emitLangfuseScore,
-} from '../../../runtime-otel.js';
+} from '../../../system/runtime-otel.js';
 import { markSessionMemoryDelivered } from '../../memory/memory-prefix-cache.js';
 import { writeTurnLockFile } from '../../oar/oar-pi-turn-lock-extension.js';
+import { noteModelFailure } from '../../providers/model-liveness.js';
 import { isQuotaOrRateLimitError, quotaResetsAtOf } from '../../providers/quota-classifier.js';
 import { settleCoordinatorQuotaFailure } from '../coordinator-account-switch.js';
 import {
@@ -26,6 +27,7 @@ import {
   inputRequestId,
 } from '../coordinator-inputs.js';
 import { buildMessageTokenUsage } from '../coordinator-rows.js';
+import { upsertChiefMessage } from '../coordinator-store.js';
 import { normalizeTeamCoordinatorTaskLinks } from '../coordinator-task-links.js';
 import { coordinatorHarnessKey } from '../left-harness-sessions.js';
 import {
@@ -36,6 +38,7 @@ import {
 import { restrictedTurnKind } from '../report-turn.js';
 import { noteHandoffOwed, threadAccountId } from '../thread-account.js';
 import { classifyTtftBucket } from '../ttft-metrics.js';
+import { readTurnOutcome } from '../turn-outcome.js';
 import {
   applyReadyShadowSwap,
   compactAfterOverflow,
@@ -43,6 +46,8 @@ import {
   schedulePreTtlIdleCompaction,
 } from './compaction.js';
 import { useModelChangeSummary } from './model-change-summary.js';
+import { buildNativeToolAuditCard, isNativeNonMcpToolCall } from './native-tool-audit.js';
+import { promptWaitingForRuntimeIdle } from './prompt-busy-retry.js';
 import {
   composeTurnPrompt,
   coordinatorAccountsExhaustedMessage,
@@ -64,6 +69,84 @@ import type {
   SupervisorState,
 } from './types.js';
 
+const SHORT_OPENING_ZH_PREFIXES = [
+  '先帮你',
+  '没问题',
+  '好的',
+  '收到',
+  '明白',
+  '了解',
+  '当然',
+  '我来',
+  '我先',
+  '马上',
+  '稍等',
+  '正在',
+  '让我',
+  '帮你',
+  '好',
+  '嗯',
+  '行',
+] as const;
+
+const SHORT_OPENING_ZH_TOKENS = [
+  '确认一下',
+  '处理一下',
+  '核实一下',
+  '试一下',
+  '看一下',
+  '查一下',
+  '搜一下',
+  '马上',
+  '立刻',
+  '正在',
+  '帮你',
+  '给您',
+  '为你',
+  '检查',
+  '确认',
+  '处理',
+  '安排',
+  '跟进',
+  '试试',
+  '看看',
+  '查查',
+  '我',
+  '先',
+  '来',
+  '去',
+  '查',
+  '看',
+  '找',
+] as const;
+
+const SHORT_OPENING_ZH_SEP_RE = /^[，,、。！!：:\s]+/u;
+const SHORT_OPENING_ZH_TRAIL_RE = /^[，,、。！!：:….\s]*$/u;
+const SHORT_OPENING_EN_RE =
+  /^(?:sure|ok|okay|got it|understood|alright|all right|let me|i(?:'ll| will| am going to)|checking|looking|one moment|hang on|hold on|just a sec|on it)\b[^.!?\n]{0,45}[.!?:…\s]*$/i;
+
+function matchesShortOpeningZh(text: string): boolean {
+  const prefix = SHORT_OPENING_ZH_PREFIXES.find((candidate) => text.startsWith(candidate));
+  if (prefix === undefined) return false;
+  let pos = prefix.length;
+  const sep = SHORT_OPENING_ZH_SEP_RE.exec(text.slice(pos));
+  if (sep !== null) pos += sep[0].length;
+  while (pos < text.length) {
+    const rest = text.slice(pos);
+    const token = SHORT_OPENING_ZH_TOKENS.find((candidate) => rest.startsWith(candidate));
+    if (token === undefined) break;
+    pos += token.length;
+  }
+  return SHORT_OPENING_ZH_TRAIL_RE.test(text.slice(pos));
+}
+
+export function isShortNonSubstantiveOpeningDraft(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length === 0 || trimmed.length > 60) return false;
+  if (/[\r\n`]/.test(trimmed) || trimmed.includes('](')) return false;
+  return matchesShortOpeningZh(trimmed) || SHORT_OPENING_EN_RE.test(trimmed);
+}
+
 export async function executeTurn(
   state: SupervisorState,
   managed: ManagedThreadSession,
@@ -76,6 +159,16 @@ export async function executeTurn(
   const promptText = formatTurnPrompt(input);
   const provider = input.provider ?? managed.runtime;
   const credentialFingerprint = input.credentialFingerprint ?? `${input.teamId}:${provider}`;
+  const recordFailure = (evidence: ExtractedProviderFailure): void => {
+    noteModelFailure({ teamId: input.teamId, provider, modelId: managed.model }, evidence);
+    if (state.deps.stateMachine === undefined) return;
+    recordCoordinatorProviderFailure({
+      stateMachine: state.deps.stateMachine,
+      provider,
+      credentialFingerprint,
+      evidence,
+    });
+  };
   let assistantText = '';
   const repliesTail = createRepliesTailReader();
   const sealedSegments: string[] = [];
@@ -140,6 +233,44 @@ export async function executeTurn(
     input.kind !== 'user' &&
     (!/[\p{L}\p{N}]/u.test(trimmed) ||
       classifyQuietNoop({ text: trimmed, isDirectUserTurn: false }).suppress);
+  const syncNativeToolAudit = (entry: {
+    id: string;
+    name: string;
+    arguments: unknown;
+    inputText: string;
+    result: unknown;
+    isError: boolean;
+    startAt: number;
+    endAt: number;
+  }): void => {
+    if (managed.runtime !== 'acp') return;
+    if (
+      !isNativeNonMcpToolCall({
+        callId: entry.id,
+        toolName: entry.name,
+        isInlineQuestionTool: isHarnessInlineQuestionTool,
+      })
+    ) {
+      return;
+    }
+    try {
+      const card = buildNativeToolAuditCard(entry);
+      const stored = upsertChiefMessage(state.deps.db, {
+        id: card.messageId,
+        threadId: managed.threadId,
+        role: 'assistant',
+        content: card.content,
+        createdAt: card.createdAt,
+        projectId: input.projectId ?? null,
+      });
+      state.deps.convHub?.publishMessage(managed.threadId, stored);
+    } catch (err) {
+      state.deps.logger?.warn?.(
+        { threadId: managed.threadId, toolName: entry.name, err },
+        'failed to persist native ACP tool audit card',
+      );
+    }
+  };
   const sealInterimText = (createdAt: number, idSuffix: string): boolean => {
     if (suppressTextStream) return false;
     const trimmed = assistantText.trim();
@@ -331,6 +462,8 @@ export async function executeTurn(
             });
             toolOrder.push(event.callId);
           }
+          const startedEntry = toolCalls.get(event.callId);
+          if (startedEntry !== undefined) syncNativeToolAudit(startedEntry);
         } else if (event.kind === 'tool_call_input_delta') {
           const entry = toolCalls.get(event.callId);
           if (entry !== undefined && typeof event.delta === 'string') {
@@ -362,6 +495,7 @@ export async function executeTurn(
             entry.isError =
               event.result === 'failed' ||
               ('exitCode' in event && typeof event.exitCode === 'number' && event.exitCode !== 0);
+            syncNativeToolAudit(entry);
           }
           const remainingTool = [...activeTools.values()].at(-1);
           if (remainingTool !== undefined) {
@@ -471,14 +605,7 @@ export async function executeTurn(
     ) {
       return;
     }
-    if (state.deps.stateMachine) {
-      recordCoordinatorProviderFailure({
-        stateMachine: state.deps.stateMachine,
-        provider,
-        credentialFingerprint,
-        evidence,
-      });
-    }
+    recordFailure(evidence);
   };
 
   managed.rawEventListeners.add(onRaw);
@@ -521,7 +648,13 @@ export async function executeTurn(
       heldSinceCut = null;
       for (const record of held ?? []) onRaw(record);
     },
-    hasVisibleOutput: () => assistantText.trim().length > 0 || sealedSegments.length > 0,
+    hasVisibleOutput: () => {
+      if (sealedSegments.length > 0) return true;
+      const trimmed = assistantText.trim();
+      if (trimmed.length === 0) return false;
+      if (!sawToolCall && isShortNonSubstantiveOpeningDraft(trimmed)) return false;
+      return true;
+    },
     unansweredUserPrompts: () => unansweredPrompts,
     beginInterruptDelivery: (opts) => {
       interruptDeliveriesInFlight += 1;
@@ -572,14 +705,14 @@ export async function executeTurn(
   managed.turnOwnerMessageIdsRef.current = ownerMessageIds;
   managed.turnIdRef.current = input.messageId ?? `${managed.threadId}-${newRecordId()}`;
   managed.turnProjectIdRef.current = input.projectId ?? managed.projectId ?? null;
+  const restricted = restrictedTurnKind(state.deps.db, input.prompt);
   if (managed.turnLockFile !== undefined) {
-    const restricted = restrictedTurnKind(state.deps.db, input.prompt);
     writeTurnLockFile(managed.turnLockFile, restricted !== null ? `locked:${restricted}` : 'open');
   }
 
   try {
     const coldOpenSteerNotes: string[] = [];
-    if (input.messageId !== undefined) {
+    if (input.messageId !== undefined && restricted === null) {
       const coldSteers = state.deps.db
         .select()
         .from(coordinatorInput)
@@ -638,7 +771,12 @@ export async function executeTurn(
         break;
       }
       publishActivity('awaiting_model');
-      const outcome = await managed.live.prompt(nextPrompt);
+      const busyRetryOpts = {
+        signal: turnAbortController.signal,
+        budgetMs: state.deps.busyPromptRetryBudgetMs,
+        initialDelayMs: state.deps.busyPromptRetryDelayMs,
+      };
+      const outcome = await promptWaitingForRuntimeIdle(managed.live, nextPrompt, busyRetryOpts);
       if (outcome.kind !== 'rejected') {
         managed.pendingHandoff = null;
         noteHandoffOwed(state.deps.store, managed.sessionId, false);
@@ -654,7 +792,7 @@ export async function executeTurn(
       if (attempt === 0 && initial.memoryCurrent !== null && outcome.kind !== 'rejected') {
         markSessionMemoryDelivered(managed.threadId, initial.memoryCurrent, state.deps.db);
       }
-      if (outcome.kind === 'rejected') {
+      if (outcome.kind === 'rejected' && !turnAbortController.signal.aborted) {
         terminalStatus = 'failed';
         terminalError = `${outcome.code}: ${outcome.reason}`;
         if (
@@ -662,14 +800,7 @@ export async function executeTurn(
           (isThinkingSignatureMismatchError(terminalError) || isContextOverflowError(terminalError))
         ) {
           // Fall through to self-healing below.
-        } else if (state.deps.stateMachine) {
-          recordCoordinatorProviderFailure({
-            stateMachine: state.deps.stateMachine,
-            provider,
-            credentialFingerprint,
-            evidence: { failure: outcome.code, reason: outcome.reason },
-          });
-        }
+        } else recordFailure({ failure: outcome.code, reason: outcome.reason });
         resolveDone();
       }
       await done;
@@ -691,8 +822,12 @@ export async function executeTurn(
           interruptReplacementRef.current.startedAt = Date.now();
         }
         publishActivity('awaiting_model');
-        const resendOutcome = await managed.live.prompt(resendPrompt);
-        if (resendOutcome.kind === 'rejected') {
+        const resendOutcome = await promptWaitingForRuntimeIdle(
+          managed.live,
+          resendPrompt,
+          busyRetryOpts,
+        );
+        if (resendOutcome.kind === 'rejected' && !turnAbortController.signal.aborted) {
           terminalStatus = 'failed';
           terminalError = `${resendOutcome.code}: ${resendOutcome.reason}`;
           resolveDone();
@@ -701,11 +836,14 @@ export async function executeTurn(
         await managed.live.waitForIdle();
       }
 
+      const hasTurnProgress = (): boolean =>
+        sealedSegments.length > 0 ||
+        assistantText.trim() !== '' ||
+        sawToolCall ||
+        toolOrder.length > 0;
       if (
         attempt === 0 &&
         terminalStatus === 'failed' &&
-        sealedSegments.length === 0 &&
-        assistantText.trim() === '' &&
         quotaFailure !== undefined &&
         managed.accountId !== undefined &&
         state.deps.hub !== undefined &&
@@ -741,22 +879,24 @@ export async function executeTurn(
               sessionId: managed.sessionId,
             },
           );
-          await reopenFreshSession(state, managed);
-          resetTurn();
-          quotaFailure = undefined;
-          nextPrompt = composeTurnPrompt(state, managed, combinedPromptText, {
-            handoff: { since: null },
-            includeMemoryTail: false,
-          }).text;
-          continue;
+          if (!hasTurnProgress()) {
+            await reopenFreshSession(state, managed);
+            resetTurn();
+            quotaFailure = undefined;
+            nextPrompt = composeTurnPrompt(state, managed, combinedPromptText, {
+              handoff: { since: null },
+              includeMemoryTail: false,
+            }).text;
+            continue;
+          }
+          break;
         }
         terminalError = coordinatorAccountsExhaustedMessage(settled);
       }
       if (
         attempt === 0 &&
         terminalStatus === 'failed' &&
-        sealedSegments.length === 0 &&
-        assistantText.trim() === '' &&
+        !hasTurnProgress() &&
         isContextOverflowError(terminalError)
       ) {
         const route = await compactAfterOverflow(state, managed);
@@ -772,8 +912,7 @@ export async function executeTurn(
       if (
         attempt === 0 &&
         terminalStatus === 'failed' &&
-        sealedSegments.length === 0 &&
-        assistantText.trim() === '' &&
+        !hasTurnProgress() &&
         isThinkingSignatureMismatchError(terminalError)
       ) {
         state.deps.logger?.warn?.(
@@ -808,8 +947,7 @@ export async function executeTurn(
       if (
         attempt === 0 &&
         terminalStatus === 'failed' &&
-        sealedSegments.length === 0 &&
-        assistantText.trim() === '' &&
+        !hasTurnProgress() &&
         isAcpHistoryOnlySessionError(terminalError)
       ) {
         state.deps.logger?.warn?.(
@@ -827,6 +965,29 @@ export async function executeTurn(
           handoff: { since: null },
           includeMemoryTail: false,
         }).text;
+        continue;
+      }
+      const hasPersistedOutcome =
+        input.messageId !== undefined &&
+        readTurnOutcome(state.deps.db, input.messageId) !== undefined;
+      if (
+        attempt === 0 &&
+        (terminalStatus ?? 'completed') === 'completed' &&
+        !hasTurnProgress() &&
+        !hasPersistedOutcome &&
+        !turnAbortController.signal.aborted &&
+        input.prompt !== COORDINATOR_MEMORY_FLUSH_PROMPT
+      ) {
+        state.deps.logger?.warn?.(
+          {
+            event: 'oar_coordinator_empty_turn_retry',
+            sessionId: managed.sessionId,
+            threadId: managed.threadId,
+            kind: input.kind,
+          },
+          'Coordinator turn completed silently with zero text and zero tool calls; retrying once',
+        );
+        resetTurn();
         continue;
       }
       break;
@@ -974,6 +1135,7 @@ export async function executeTurn(
       });
     }
     const suggestedReplies = repliesTail.take();
+    const droppedSuggestedRepliesCount = repliesTail.takeDroppedCount();
     const summaryTokenUsage = buildMessageTokenUsage(turnUsage);
     return {
       sessionId: managed.sessionId,
@@ -983,19 +1145,13 @@ export async function executeTurn(
       assistantText: finalAssistantText,
       ...(sealedSegments.length > 0 ? { sealedSegments: [...sealedSegments] } : {}),
       ...(suggestedReplies.length > 0 ? { suggestedReplies } : {}),
+      ...(droppedSuggestedRepliesCount > 0 ? { droppedSuggestedRepliesCount } : {}),
       ...(minNextCreatedAt > 0 ? { minReplyCreatedAt: minNextCreatedAt } : {}),
       ...(summaryTokenUsage.total > 0 ? { tokenUsage: summaryTokenUsage } : {}),
       ...(terminalError !== undefined ? { error: terminalError } : {}),
     };
   } catch (error) {
-    if (state.deps.stateMachine) {
-      recordCoordinatorProviderFailure({
-        stateMachine: state.deps.stateMachine,
-        provider,
-        credentialFingerprint,
-        evidence: extractProviderFailureFromError(error),
-      });
-    }
+    recordFailure(extractProviderFailureFromError(error));
     throw error;
   } finally {
     // Keep turnPromptRef.current latched until the next turn starts so late post-abort MCP calls still fail closed.

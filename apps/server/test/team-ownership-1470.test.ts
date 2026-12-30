@@ -10,12 +10,11 @@ import {
   todo as todoTable,
   tokenUsage,
 } from '../src/db/schema.js';
-import { HttpError } from '../src/lib/errors.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
-import { DEFAULT_CONTEXT_WINDOW } from '../src/services/coordinator/coordinator-context.js';
 import { getChiefEnvelope } from '../src/services/coordinator/service.js';
 import { projectRepoRef, toProjectRecord } from '../src/services/projects/git.js';
-import { AGENT_ID, executeWorkerMemoryTool, H, registerChiefHarness } from './chief-harness.js';
+import { DEFAULT_CONTEXT_WINDOW } from '../src/services/providers/provider-catalog.js';
+import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();
 
@@ -118,15 +117,6 @@ beforeEach(() => {
   insertUsage(THREAD_B, 200);
 });
 
-async function rejection(p: Promise<unknown>): Promise<HttpError> {
-  const err = await p.then(
-    () => null,
-    (e: unknown) => e,
-  );
-  expect(err).toBeInstanceOf(HttpError);
-  return err as HttpError;
-}
-
 describe('#1470 the chief envelope context.tokens: only this chief own threads are counted', () => {
   test('U9 another team chief turns do not enter the reading', () => {
     H.s.db
@@ -162,28 +152,6 @@ describe('#1470 the chief envelope context.tokens: only this chief own threads a
       tokens: 2,
       contextWindow: DEFAULT_CONTEXT_WINDOW,
     });
-  });
-});
-
-describe('memory document scopes are team checked and provenance cannot be overridden', () => {
-  test('worker cannot inject arbitrary provenance', async () => {
-    const err = await rejection(
-      executeWorkerMemoryTool(
-        H.s.db,
-        {
-          teamId: H.teamId,
-          agentId: AGENT_ID,
-          sourceName: null,
-          todoId: OWN_TASK,
-          projectId: H.projectId,
-          buildId: OWN_BUILD,
-          attachmentsDir: H.s.attachmentsDir,
-        },
-        'save_memory',
-        { scope: H.projectId, file: 't', content: 'c', sourceTodoId: TASK_B },
-      ),
-    );
-    expect(err.status).toBe(400);
   });
 });
 

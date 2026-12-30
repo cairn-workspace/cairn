@@ -380,8 +380,8 @@ function readOwnerToken(fs, tokenFile) {
 
 function readRunnerProtocolWindow(fs, repoRoot) {
   const candidatePaths = [
-    resolve(repoRoot, 'packages/shared/src/records/runner-protocol.ts'),
-    resolve(repoRoot, 'packages/shared/src/records/machine-capabilities.ts'),
+    resolve(repoRoot, 'packages/shared/src/protocol/runner-protocol.ts'),
+    resolve(repoRoot, 'packages/shared/src/protocol/machine-capabilities.ts'),
   ];
   let chosenPath = candidatePaths[0];
   let source;

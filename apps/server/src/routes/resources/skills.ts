@@ -5,14 +5,12 @@ import {
   nonBlankText,
   patchSkillStateBodySchema,
   refreshSkillBodySchema,
-  resolveGlobalInstructionsConflictBodySchema,
   SKILL_ENTRY_FILE,
   skillRecordSchema,
   updateGlobalInstructionsBodySchema,
 } from '@cairn/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../../context.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
@@ -45,7 +43,6 @@ import {
 } from '../../services/integrations/skills.js';
 import {
   getTeamGlobalInstructions,
-  resolveTeamGlobalInstructionsConflict,
   updateTeamGlobalInstructions,
 } from '../../services/integrations/skills-sync.js';
 import {
@@ -53,6 +50,7 @@ import {
   runHoldoutGatedPrune,
 } from '../../services/memory/reflexion-holdout-prune.js';
 import { listTeamSkills, withSkillSource } from '../../services/system/bootstrap.js';
+import type { AppContext } from '../../system/context.js';
 import { jsonBody, optionalJsonBody, requireTeam, zodJson, zodQuery } from '../helpers.js';
 
 const reflexionBodySchema = z.object({
@@ -339,15 +337,5 @@ export function createSkillResourceRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       return c.json(updateTeamGlobalInstructions(ctx.db, teamId, body.content));
-    })
-
-    .post(
-      '/api/teams/:id/global-instructions/resolve',
-      zodJson(resolveGlobalInstructionsConflictBodySchema),
-      (c) => {
-        const teamId = requireTeam(ctx, c.req.param('id'));
-        const body = c.req.valid('json');
-        return c.json(resolveTeamGlobalInstructionsConflict(ctx.db, teamId, body));
-      },
-    );
+    });
 }

@@ -1,10 +1,11 @@
 import { AdvancedSection } from "./AdvancedSection";
+import { currentPlatformOs } from "../lib/platform/index";
 import {
   type ScrollRef,
-  platform,
   signal,
   Text,
   View,
+  windowSize,
 } from "nsh";
 import { Button } from "nsh/base";
 import { Window } from "nsh/desktop";
@@ -12,7 +13,9 @@ import { t, type I18nKey } from "../i18n";
 import type { SettingsSectionId } from "../api/types";
 import { FILL, SIDEBAR_GROUND, WINDOW_BACKDROP } from "../ui/surface-tokens";
 import {
+  appZoom,
   appsCategory,
+  hostConfig,
   refreshAllAccountLogins,
   settingsQuery,
   settingsOpen,
@@ -25,6 +28,7 @@ import {
 import { Icon } from "../ui/icons";
 import { SearchField } from "../ui/search-field";
 import { TooltipZoom } from "../ui/native-tooltip";
+import { seedSettingsWidth, SETTINGS_WINDOW_DEFAULT_SIZE, SETTINGS_WINDOW_MIN_SIZE, settingsLayoutMetrics, zoomSurfaceStyle } from "../lib/window-layout";
 import { GlassCircleButton, NavHistoryPill, SettingsIconBadge } from "../ui/primitives";
 import {
   ADVANCED_NAV_ITEM,
@@ -59,6 +63,7 @@ import { WebSearchSection } from "./WebSearchSection";
 import { accountDetail, GeneralSection } from "./GeneralSection";
 import { ImSection } from "./ImSection";
 import { RemoteSection, relayGuideOpen } from "./RemoteSection";
+import { openServerConnectionSheet } from "./ServerConnectionSheet";
 import { SecretsSection } from "./SecretsSection";
 
 export { accountDetail };
@@ -138,6 +143,11 @@ export function PageActions(props: { section: SettingsSectionId }) {
           accessibilityLabel={t("settings.action.addDevice")}
           menu={() => [
             { label: t("settings.remote.pairMenuLabel"), symbol: "plus", onSelect: () => void createPairingCode() },
+            {
+              label: hostConfig()?.source === "this-computer" ? t("settings.account.moveBtn") : t("settings.account.switchBtn"),
+              symbol: "server.rack",
+              onSelect: () => openServerConnectionSheet(hostConfig()?.source === "this-computer" ? "move" : "switch"),
+            },
             { label: t("settings.remote.relayMenuLabel"), symbol: "globe", onSelect: () => relayGuideOpen.set(true) },
           ]}
         />
@@ -281,6 +291,13 @@ export function SettingsWindow() {
     scroll?.scrollTo({ y: 0, animated: false });
   };
 
+  const measuredSettingsWidth = signal(0);
+  const settingsWidth = () =>
+    measuredSettingsWidth() > 0
+      ? measuredSettingsWidth()
+      : seedSettingsWidth(windowSize().width, appZoom());
+  const layout = () => settingsLayoutMetrics(settingsWidth());
+
   return (
     <Window
       id="settings"
@@ -288,12 +305,13 @@ export function SettingsWindow() {
       onOpenChange={(e) => settingsOpen.set(e.open)}
       onClosePress={() => settingsOpen.set(false)}
       title={t("settings.windowTitle")}
-      defaultSize={{ width: 960, height: 720 }}
-      minSize={{ width: 680, height: 460 }}
+      defaultSize={SETTINGS_WINDOW_DEFAULT_SIZE}
+      minSize={SETTINGS_WINDOW_MIN_SIZE}
       backdrop={WINDOW_BACKDROP}
-      titleBar={desktopWindowTitleBar(platform.os)}
+      titleBar={desktopWindowTitleBar(currentPlatformOs())}
     >
-      <TooltipZoom.Provider value={() => 1}>
+      <TooltipZoom.Provider value={appZoom}>
+        <View testID="settings-zoom-surface" class="flex-1" onLayout={(e) => measuredSettingsWidth.set(e.bounds.size.width)} style={zoomSurfaceStyle(appZoom())}>
         <PopoverRoot>
         <View testID="settings-window" class="flex-1 flex-row bg-background">
           <View
@@ -304,7 +322,8 @@ export function SettingsWindow() {
                 state: "followsWindowActiveState",
               },
             }}
-            class={`w-[212px] ${SIDEBAR_GROUND} border-r-[0.5px] border-sidebar-border shrink-0`}
+            style={{ width: layout().sidebarWidth }}
+            class={`${SIDEBAR_GROUND} border-r-[0.5px] border-sidebar-border shrink-0`}
           >
             <TopBar />
             <TopBarScroll surface="translucent" contentClass="px-2.5 pb-4 gap-3">
@@ -360,7 +379,7 @@ export function SettingsWindow() {
               ref={(ref) => {
                 scroll = ref;
               }}
-              contentClass="px-6 pb-8 pt-2 gap-4 max-w-[820px] w-full"
+              contentClass={layout().contentPaddingClass}
             >
               <SettingsSectionBody section={activeId()} onManageAccounts={() => navigateTo("models")} onOpen={navigateTo} />
             </TopBarScroll>
@@ -371,10 +390,11 @@ export function SettingsWindow() {
         <CreateProjectSheet open={createProjectInSettings()} onClose={() => createProjectInSettings.set(false)} />
         <AccountLoginSheet window="settings" />
         <ShortcutsSheet open={shortcutsOpen()} onClose={() => shortcutsOpen.set(false)} />
-        <NoticeCorner right={8 + actionsWidth() + 10} room={440}>
+        <NoticeCorner right={8 + actionsWidth() + 10} room={layout().toastRoom}>
           <ToastBanner />
         </NoticeCorner>
         </PopoverRoot>
+        </View>
       </TooltipZoom.Provider>
     </Window>
   );

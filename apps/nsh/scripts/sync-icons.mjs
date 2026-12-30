@@ -1,193 +1,21 @@
-import { readFileSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { pathToFileURL } from "node:url";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ICON_MODULES = process.env.ICON_MODULES_DIR ?? fileURLToPath(new URL("../../../node_modules", import.meta.url));
-const RAYCAST_ICONS = "@raycast/icons@0.4.7";
-const RAYCAST_DIR = process.env.RAYCAST_ICONS_DIR;
-if (!RAYCAST_DIR) {
-  throw new Error(`Set RAYCAST_ICONS_DIR to the unpacked tarball of \`npm pack ${RAYCAST_ICONS}\` (its package folder)`);
-}
-const RAYCAST_SOURCE = readFileSync(`${RAYCAST_DIR}/dist/icons.cjs.development.js`, "utf8");
-const RAYCAST_GRID = 16;
+const RAYCAST_SOURCE = readFileSync(`${ICON_MODULES}/@raycast/icons/dist/icons.cjs.development.js`, "utf8");
+const LUCIDE_NODES = JSON.parse(readFileSync(`${ICON_MODULES}/lucide-static/icon-nodes.json`, "utf8"));
+const simpleIconsPath = `${ICON_MODULES}/simple-icons/index.mjs`;
+const SIMPLE_ICONS = existsSync(simpleIconsPath) ? await import(pathToFileURL(simpleIconsPath).href) : null;
+
+const GRID = 16;
 const LUCIDE_GRID = 24;
 const STROKE = 1.5;
-const LUCIDE_DIR = `${ICON_MODULES}/lucide-react/dist/esm/icons`;
-const SIMPLE_ICONS = await import(pathToFileURL(`${ICON_MODULES}/simple-icons/index.mjs`).href);
+const THIN_STROKE = 1.2;
 
-const RAYCAST_MAP = {
-  "clear": "XMarkCircleFilled",
-  "back": "ChevronLeft",
-  "forward": "ChevronRight",
-  "bar-chart": "BarChart",
-  "chart-column": "BarChart",
-  "sidebar-left": "AppWindowSidebarLeft",
-  "panel-right": "AppWindowSidebarRight",
-  "search": "MagnifyingGlass",
-  "chevron-down": "ChevronDownSmall",
-  "chevron-right": "ChevronRightSmall",
-  "chevron-up": "ChevronUpSmall",
-  "chevron-left": "ChevronLeftSmall",
-  "chevrons-up-down": "ChevronUpDown",
-  "folder": "Folder",
-  "layers": "Layers",
-  "monitor": "Desktop",
-  "settings": "Cog",
-  "plus": "Plus",
-  "minus": "Minus",
-  "arrow-up": "ArrowUp",
-  "arrow-left": "ArrowLeft",
-  "maximize": "ArrowsExpand",
-  "minimize": "ArrowsContract",
-  "check": "Check",
-  "close": "Xmark",
-  "sparkles": "Stars",
-  "terminal": "Terminal",
-  "plug": "Plug",
-  "message": "SpeechBubble",
-  "help": "QuestionMarkCircle",
-  "check-circle": "CheckCircle",
-  "x-circle": "XMarkCircle",
-  "minus-circle": "MinusCircle",
-  "hourglass": "Hourglass",
-  "globe": "Globe01",
-  "key": "Key",
-  "user": "Person",
-  "shield": "Shield01",
-  "shield-check": "Shield01",
-  "eye": "Eye",
-  "eye-off": "EyeDisabled",
-  "bell": "Bell",
-  "box": "Box",
-  "package": "Box",
-  "cloud": "Cloud",
-  "coffee": "MugSteam",
-  "compass": "Compass",
-  "code": "Code",
-  "rocket": "Rocket",
-  "zap": "Bolt",
-  "book-open": "Book",
-  "hash": "Hashtag",
-  "star": "Star",
-  "heart": "Heart",
-  "cpu": "ComputerChip",
-  "wrench": "WrenchScrewdriver",
-  "copy": "CopyClipboard",
-  "quote": "QuoteBlock",
-  "paperclip": "Paperclip",
-  "image": "Image",
-  "file": "BlankDocument",
-  "trash": "Trash",
-  "trash-2": "Trash",
-  "log-out": "Logout",
-  "download": "Download",
-  "calendar": "Calendar",
-  "external-link": "ArrowNe",
-  "lock": "Lock",
-  "play": "Play",
-  "pause": "Pause",
-  "grid": "AppWindowGrid2X2",
-  "leaf": "Leaf",
-  "mountain": "Mountain",
-  "smartphone": "Mobile",
-  "pen-tool": "FountainTip",
-  "bug": "Bug",
-  "music": "Music",
-  "camera": "Camera",
-  "map": "Map",
-  "hard-drive": "HardDrive",
-  "keyboard": "Keyboard",
-  "rss": "Rss",
-  "gauge": "Gauge",
-  "dna": "Dna",
-  "droplet": "Raindrop",
-  "wind": "Wind",
-  "snowflake": "Snowflake",
-  "sun": "Sun",
-  "moon": "Moon",
-  "tree-pine": "Tree",
-  "bird": "Bird",
-  "anchor": "Anchor",
-  "sailboat": "Boat",
-  "plane": "Airplane",
-  "car": "Car",
-  "bike": "Bike",
-  "map-pin": "Pin",
-  "flag": "Flag",
-  "trophy": "Trophy",
-  "medal": "Rosette",
-  "target": "BullsEye",
-  "lightbulb": "LightBulb",
-  "gamepad-2": "GameController",
-  "umbrella": "Umbrella",
-  "film": "FilmStrip",
-  "headphones": "Headphones",
-  "microphone": "Microphone",
-  "clock": "Clock",
-  "list-filter": "Filter",
-  "filter": "Filter",
-  "ellipsis-vertical": "EllipsisVertical",
-  "list-checks": "CheckList",
-  "eraser": "Eraser",
-  "info": "Info01",
-  "mail": "Envelope",
-  "activity": "Heartbeat",
-};
-
-const LUCIDE_MAP = {
-  "link": "link",
-  "refresh": "refresh-cw",
-  "refresh-cw": "refresh-cw",
-  "compose": "square-pen",
-  "network": "network",
-  "memory-stick": "memory-stick",
-  "palette": "palette",
-  "file-text": "file-text",
-  "laptop": "laptop",
-  "server": "server",
-  "return": "corner-down-left",
-  "pointer": "mouse-pointer-2",
-  "accessibility": "accessibility",
-  "sliders": "sliders-horizontal",
-  "database": "database",
-  "flask": "flask-conical",
-  "git-branch": "git-branch",
-  "flame": "flame",
-  "share": "share-2",
-  "flask-conical": "flask-conical",
-  "graduation-cap": "graduation-cap",
-  "git-fork": "git-fork",
-  "git-merge": "git-merge",
-  "braces": "braces",
-  "binary": "binary",
-  "file-code": "file-code",
-  "folder-git": "folder-git",
-  "container": "container",
-  "circuit-board": "circuit-board",
-  "webhook": "webhook",
-  "workflow": "workflow",
-  "atom": "atom",
-  "microscope": "microscope",
-  "brain": "brain",
-  "orbit": "orbit",
-  "waves": "waves",
-  "sprout": "sprout",
-  "cat": "cat",
-  "dog": "dog",
-  "fish": "fish",
-  "puzzle": "puzzle",
-  "dices": "dices",
-  "ghost": "ghost",
-  "bot": "bot",
-  "magnet": "magnet",
-  "guitar": "guitar",
-  "clapperboard": "clapperboard",
-  "aperture": "aperture",
-  "castle": "castle",
-  "git-pull-request": "git-pull-request",
-  "folder-open": "folder-open",
-  "send": "send",
-};
+const registrySrc = readFileSync(fileURLToPath(new URL("../src/ui/icon-registry.ts", import.meta.url)), "utf8");
+const rawMatch = registrySrc.match(/const RAW_SPECS:[^=]*= (\[[\s\S]*?\n\]);/);
+if (!rawMatch) throw new Error("Cannot parse RAW_SPECS from apps/nsh/src/ui/icon-registry.ts");
+const RAW_SPECS = Function(`"use strict"; return (${rawMatch[1]});`)();
 
 function element(tag, attrs, children = "") {
   const serialized = Object.entries(attrs)
@@ -197,34 +25,41 @@ function element(tag, attrs, children = "") {
   return `<${tag} ${serialized}>${children}</${tag}>`;
 }
 
-function raycastBody(component) {
+function raycastBody(component, opts = {}) {
   const start = RAYCAST_SOURCE.indexOf(`var Svg${component} = function`);
-  if (start < 0) throw new Error(`Cannot find Raycast icon: ${component}`);
+  if (start < 0) throw new Error(`Cannot find @raycast/icons component: ${component}`);
   const source = RAYCAST_SOURCE.slice(start, RAYCAST_SOURCE.indexOf("\n};\n", start));
   const root = source.slice(source.indexOf("React.createElement"), source.lastIndexOf(";"));
   const React = {
-    createElement: (tag, attrs, ...children) =>
-      tag === "svg" ? children.join("") : element(tag, attrs, children.join("")),
+    createElement: (tag, attrs, ...children) => {
+      if (tag === "svg") return children.join("");
+      const next = { ...attrs };
+      if (opts.filled && tag === "path") next.fill = "currentColor";
+      if (opts.thin && next.strokeWidth !== undefined) next.strokeWidth = THIN_STROKE;
+      return element(tag, next, children.join(""));
+    },
   };
   return Function("React", "props", `"use strict"; return (${root});`)(React, {});
 }
 
-function lucideBody(fileName) {
-  const src = readFileSync(`${LUCIDE_DIR}/${fileName}.mjs`, "utf8");
-  const alias = src.match(/from ['"]\.\/([a-z0-9-]+)\.mjs['"]/);
-  if (alias) return lucideBody(alias[1]);
-  const match = src.match(/node:\s*(\[\s*\[[\s\S]*?\]\s*\])/);
-  if (!match) throw new Error(`Cannot parse Lucide icon: ${fileName}`);
-  const nodes = Function(`"use strict"; return (${match[1]});`)();
+function lucideBody(iconName) {
+  const nodes = LUCIDE_NODES[iconName];
+  if (!nodes) throw new Error(`Missing lucide-static icon: ${iconName}`);
   return nodes.map(([tag, attrs]) => element(tag, attrs)).join("");
 }
 
-const lucideStroke = (STROKE * LUCIDE_GRID) / RAYCAST_GRID;
+const scale = GRID / LUCIDE_GRID;
+const lucideStroke = Number(((STROKE * LUCIDE_GRID) / GRID).toFixed(2));
 const glyphs = {};
-for (const [key, component] of Object.entries(RAYCAST_MAP)) glyphs[key] = raycastBody(component);
-for (const [key, fileName] of Object.entries(LUCIDE_MAP)) {
-  glyphs[key] =
-    `<g transform="scale(${RAYCAST_GRID / LUCIDE_GRID})" fill="none" stroke="currentColor" stroke-width="${lucideStroke}" stroke-linecap="round" stroke-linejoin="round">${lucideBody(fileName)}</g>`;
+for (const [key, source, icon, opts = {}] of RAW_SPECS) {
+  if (source === "raycast") {
+    glyphs[key] = raycastBody(icon, opts);
+  } else {
+    const strokeWidth = opts.thin ? Number(((THIN_STROKE * LUCIDE_GRID) / GRID).toFixed(2)) : lucideStroke;
+    const fill = opts.filled ? "currentColor" : "none";
+    glyphs[key] =
+      `<g transform="scale(${scale})" fill="${fill}" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round">${lucideBody(icon)}</g>`;
+  }
 }
 
 const SIMPLE_MAP = {
@@ -333,36 +168,36 @@ const CONTEXT7_PATHS = [
 const OPENAI_PATH =
   "M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z";
 
-const brandsOut = {};
-for (const [slug, exportName] of Object.entries(SIMPLE_MAP)) {
-  const icon = SIMPLE_ICONS[exportName];
-  if (!icon) continue;
-  brandsOut[slug] = simpleIconEntry(icon);
-}
-
-brandsOut.slack = { light: SLACK_MULTI, dark: SLACK_MULTI };
-brandsOut.langfuse = { light: LANGFUSE_MULTI, dark: LANGFUSE_MULTI };
-brandsOut.openai = simpleIconEntry({ hex: "1D1D1F", path: OPENAI_PATH });
-brandsOut.linux = simpleIconEntry({ hex: "1D1D1F", path: SIMPLE_ICONS.siLinux.path });
-brandsOut.context7 = {
-  light: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="5 5 18 18" fill="#0F766E">${CONTEXT7_PATHS.map((d) => `<path d="${d}"/>`).join("")}</svg>`),
-  dark: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="5 5 18 18" fill="#2DD4BF">${CONTEXT7_PATHS.map((d) => `<path d="${d}"/>`).join("")}</svg>`),
-};
-
-glyphs["plus-20"] =
-  '<path stroke="currentColor" stroke-linecap="round" stroke-width="1.2" d="M8 2.6v10.8M13.4 8H2.6"></path>';
-
 const glyphPath = fileURLToPath(new URL("../src/ui/glyph-registry.ts", import.meta.url));
 writeFileSync(
   glyphPath,
-  `export const GLYPHS: Record<string, string> = ${JSON.stringify(glyphs, null, 2)};
-`,
+  `export const GLYPHS: Record<string, string> = ${JSON.stringify(glyphs, null, 2)};\n`,
 );
 
-const brandPath = fileURLToPath(new URL("../src/ui/brand-registry.ts", import.meta.url));
-writeFileSync(
-  brandPath,
-  `export const BRAND_REGISTRY: Record<string, { light: string; dark: string }> = ${JSON.stringify(brandsOut, null, 2)};\n`,
-);
+let brandCount = 0;
+if (SIMPLE_ICONS) {
+  const brandsOut = {};
+  for (const [slug, exportName] of Object.entries(SIMPLE_MAP)) {
+    const icon = SIMPLE_ICONS[exportName];
+    if (!icon) continue;
+    brandsOut[slug] = simpleIconEntry(icon);
+  }
+  brandsOut.slack = { light: SLACK_MULTI, dark: SLACK_MULTI };
+  brandsOut.langfuse = { light: LANGFUSE_MULTI, dark: LANGFUSE_MULTI };
+  brandsOut.openai = simpleIconEntry({ hex: "1D1D1F", path: OPENAI_PATH });
+  brandsOut.linux = simpleIconEntry({ hex: "1D1D1F", path: SIMPLE_ICONS.siLinux.path });
+  brandsOut.context7 = {
+    light: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="5 5 18 18" fill="#0F766E">${CONTEXT7_PATHS.map((d) => `<path d="${d}"/>`).join("")}</svg>`),
+    dark: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="5 5 18 18" fill="#2DD4BF">${CONTEXT7_PATHS.map((d) => `<path d="${d}"/>`).join("")}</svg>`),
+  };
+  const brandPath = fileURLToPath(new URL("../src/ui/brand-registry.ts", import.meta.url));
+  writeFileSync(
+    brandPath,
+    `export const BRAND_REGISTRY: Record<string, { light: string; dark: string }> = ${JSON.stringify(brandsOut, null, 2)};\n`,
+  );
+  brandCount = Object.keys(brandsOut).length;
+}
 
-console.log(`raycast=${Object.keys(RAYCAST_MAP).length} lucide=${Object.keys(LUCIDE_MAP).length} brands=${Object.keys(brandsOut).length}`);
+const raycastCount = RAW_SPECS.filter(([, source]) => source === "raycast").length;
+const lucideCount = RAW_SPECS.filter(([, source]) => source === "lucide").length;
+console.log(`raycast=${raycastCount} lucide=${lucideCount} brands=${brandCount}`);

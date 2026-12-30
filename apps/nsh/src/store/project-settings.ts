@@ -1,9 +1,11 @@
 import { batch, signal } from "nsh";
-import { fetchAllProjects, patchProject, setProjectArchived } from "../api/projects-and-conversations";
+import { deleteProject, fetchAllProjects, patchProject, setProjectArchived } from "../api/projects-and-conversations";
 import type { CairnProject, PatchProjectInput, ProjectRepository } from "../api/types";
 import { t } from "../i18n";
+import { sortByTimestampDesc } from "../lib/recency-order";
 import { showToast } from "../lib/toast";
 import { activeView, bootstrapData, hostConfig, refreshBootstrapQuiet, selectView, settingsProjectId } from "./app-store";
+import type { HostActionResult } from "./app-store/state";
 
 export const archivedProjects = signal<CairnProject[]>([]);
 
@@ -15,23 +17,37 @@ function replaceProject(projectId: string, next: Partial<CairnProject>) {
   );
 }
 
-export async function saveProjectDetails(projectId: string, patch: PatchProjectInput): Promise<boolean> {
+export async function saveProjectDetailsResult(projectId: string, patch: PatchProjectInput): Promise<HostActionResult> {
   const host = hostConfig();
-  if (!host) return false;
+  if (!host) return { ok: false, error: t("storeProjSet.notSaved", { message: "" }) };
   try {
     await patchProject(host, projectId, patch);
     replaceProject(projectId, patch);
-    return true;
+    return { ok: true };
   } catch (err) {
-    showToast(t("storeProjSet.notSaved", { message: reason(err) }), { tone: "error" });
-    return false;
+    return { ok: false, error: t("storeProjSet.notSaved", { message: reason(err) }) };
   }
 }
 
+export async function saveProjectDetails(projectId: string, patch: PatchProjectInput): Promise<boolean> {
+  const res = await saveProjectDetailsResult(projectId, patch);
+  if (!res.ok) showToast(res.error, { tone: "error" });
+  return res.ok;
+}
+
+export async function saveRepositoriesResult(
+  projectId: string,
+  repositories: ProjectRepository[],
+): Promise<HostActionResult> {
+  const res = await saveProjectDetailsResult(projectId, { repositories });
+  if (res.ok) await refreshBootstrapQuiet();
+  return res;
+}
+
 export async function saveRepositories(projectId: string, repositories: ProjectRepository[]): Promise<boolean> {
-  const saved = await saveProjectDetails(projectId, { repositories });
-  if (saved) await refreshBootstrapQuiet();
-  return saved;
+  const res = await saveRepositoriesResult(projectId, repositories);
+  if (!res.ok) showToast(res.error, { tone: "error" });
+  return res.ok;
 }
 
 export async function loadArchivedProjects() {
@@ -40,20 +56,25 @@ export async function loadArchivedProjects() {
   if (!host || !teamId) return;
   try {
     const all = await fetchAllProjects(host, teamId);
-    archivedProjects.set(all.filter((p) => p.archivedAt != null));
+    archivedProjects.set(
+      sortByTimestampDesc(
+        all.filter((p) => p.archivedAt != null),
+        (p) => p.archivedAt,
+        (p) => p.id,
+      ),
+    );
   } catch (err) {
     showToast(t("storeProjSet.loadArchivedFailed", { message: reason(err) }), { tone: "error" });
   }
 }
 
-export async function archiveProject(project: Pick<CairnProject, "id" | "name">): Promise<void> {
+export async function archiveProjectResult(project: Pick<CairnProject, "id" | "name">): Promise<HostActionResult> {
   const host = hostConfig();
-  if (!host) return;
+  if (!host) return { ok: false, error: t("storeProjSet.archiveFailed", { name: project.name, message: "" }) };
   try {
     await setProjectArchived(host, project.id, true);
   } catch (err) {
-    showToast(t("storeProjSet.archiveFailed", { name: project.name, message: reason(err) }), { tone: "error" });
-    return;
+    return { ok: false, error: t("storeProjSet.archiveFailed", { name: project.name, message: reason(err) }) };
   }
   batch(() => {
     const view = activeView();
@@ -65,17 +86,50 @@ export async function archiveProject(project: Pick<CairnProject, "id" | "name">)
     action: { label: t("storeProjSet.undo"), testID: "project-archive-undo", onPress: () => void restoreProject(project) },
   });
   await Promise.all([refreshBootstrapQuiet(), loadArchivedProjects()]);
+  return { ok: true };
 }
 
-export async function restoreProject(project: Pick<CairnProject, "id" | "name">): Promise<void> {
+export async function archiveProject(project: Pick<CairnProject, "id" | "name">): Promise<void> {
+  const res = await archiveProjectResult(project);
+  if (!res.ok) showToast(res.error, { tone: "error" });
+}
+
+export async function restoreProjectResult(project: Pick<CairnProject, "id" | "name">): Promise<HostActionResult> {
   const host = hostConfig();
-  if (!host) return;
+  if (!host) return { ok: false, error: t("storeProjSet.restoreFailed", { name: project.name, message: "" }) };
   try {
     await setProjectArchived(host, project.id, false);
   } catch (err) {
-    showToast(t("storeProjSet.restoreFailed", { name: project.name, message: reason(err) }), { tone: "error" });
-    return;
+    return { ok: false, error: t("storeProjSet.restoreFailed", { name: project.name, message: reason(err) }) };
   }
   showToast(t("storeProjSet.restored", { name: project.name }), { tone: "ok" });
   await Promise.all([refreshBootstrapQuiet(), loadArchivedProjects()]);
+  return { ok: true };
+}
+
+export async function restoreProject(project: Pick<CairnProject, "id" | "name">): Promise<void> {
+  const res = await restoreProjectResult(project);
+  if (!res.ok) showToast(res.error, { tone: "error" });
+}
+
+export async function deleteProjectPermanentlyResult(
+  project: Pick<CairnProject, "id" | "name">,
+): Promise<HostActionResult> {
+  const host = hostConfig();
+  if (!host) return { ok: false, error: t("storeProjSet.deleteFailed", { name: project.name, message: "" }) };
+  try {
+    await deleteProject(host, project.id);
+  } catch (err) {
+    return { ok: false, error: t("storeProjSet.deleteFailed", { name: project.name, message: reason(err) }) };
+  }
+  archivedProjects.update((list) => list.filter((p) => p.id !== project.id));
+  showToast(t("storeProjSet.deleted", { name: project.name }), { tone: "ok" });
+  await Promise.all([refreshBootstrapQuiet(), loadArchivedProjects()]);
+  return { ok: true };
+}
+
+export async function deleteProjectPermanently(project: Pick<CairnProject, "id" | "name">): Promise<boolean> {
+  const res = await deleteProjectPermanentlyResult(project);
+  if (!res.ok) showToast(res.error, { tone: "error" });
+  return res.ok;
 }

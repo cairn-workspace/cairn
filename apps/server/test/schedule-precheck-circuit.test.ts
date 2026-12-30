@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { AUTOMATION_PAUSE_AFTER_CONSECUTIVE_FAILURES } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -12,13 +13,13 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
+import { ensureAutomationChiefThread } from '../src/services/schedules/automation-conversation.js';
 import { admitAutomationTrigger } from '../src/services/schedules/automation-pipeline.js';
 import { createScheduler } from '../src/services/schedules/scheduler.js';
 import {
-  DISPATCH_CIRCUIT_BREAK_FAILURES,
   finishScheduledStep,
   recordScheduleFailure,
-  reenableSchedule,
+  setScheduleEnabled,
   updateSchedule,
 } from '../src/services/schedules/schedules.js';
 import {
@@ -144,7 +145,7 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
     const res = await req(s.app, 'POST', '/api/schedules', {
       chiefThreadId: thread.id,
       kind: 'cron',
-      cron: '* * * * *',
+      cron: '*/5 * * * *',
       prompt: 'Check status',
       skipIfRunning: true,
     });
@@ -158,10 +159,17 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
       .set({ nextRunAt: now - 1_000 })
       .where(eq(schedule.id, created.id))
       .run();
+    const schedRow = s.db.select().from(schedule).where(eq(schedule.id, created.id)).get()!;
+    const targetThread = s.db
+      .select()
+      .from(chiefThread)
+      .where(eq(chiefThread.id, thread.id))
+      .get()!;
+    const runThread = ensureAutomationChiefThread(s.db, schedRow, targetThread, now);
     s.db
       .update(chiefThread)
       .set({ activeRun: { stepId: 'running-step', phase: 'thinking', startedAt: now - 5_000 } })
-      .where(eq(chiefThread.id, thread.id))
+      .where(eq(chiefThread.id, runThread))
       .run();
 
     const scheduler = createScheduler(
@@ -228,7 +236,7 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
       await req(s.app, 'POST', '/api/schedules', {
         todoId: target.id,
         kind: 'cron',
-        cron: '* * * * *',
+        cron: '*/5 * * * *',
         prompt: 'Check the worker',
         skipIfRunning: true,
       })
@@ -537,7 +545,7 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
   });
 
   test('3-strike circuit breaker auto-pauses schedule and notifies Owner on 3 consecutive failures', async () => {
-    expect(DISPATCH_CIRCUIT_BREAK_FAILURES).toBe(3);
+    expect(AUTOMATION_PAUSE_AFTER_CONSECUTIVE_FAILURES).toBe(3);
     const s = boot();
     const chiefRow = ensureChief(s.svc, s.team.id);
     const thread = coordinatorThreadRow(s.svc, chiefRow);
@@ -714,7 +722,7 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
     const failToPause = (at: number): void => {
       s.db
         .update(schedule)
-        .set({ consecutiveFailures: DISPATCH_CIRCUIT_BREAK_FAILURES - 1 })
+        .set({ consecutiveFailures: AUTOMATION_PAUSE_AFTER_CONSECUTIVE_FAILURES - 1 })
         .where(eq(schedule.id, created.id))
         .run();
       recordScheduleFailure(deps, created.id, 'ECONNRESET: timeout', at);
@@ -730,7 +738,7 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
     expect(rowOf()).toMatchObject({ enabled: true, consecutiveFailures: 1 });
 
     failToPause(3_000);
-    reenableSchedule(deps, created.id, 4_000);
+    setScheduleEnabled(deps, created.id, { enabled: true }, s.team.id);
     expect(rowOf()).toMatchObject({ enabled: true, consecutiveFailures: 0, retryCount: 0 });
 
     failToPause(5_000);

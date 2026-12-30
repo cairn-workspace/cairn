@@ -1,7 +1,7 @@
 import { getLocale } from "../../i18n";
 import { resolveTraceLocale } from "../../lib/trace-text";
 import { t } from "../../i18n";
-import type { SettledQuestion } from "../../lib/pending-question";
+import type { SettledQuestion, SettledQuestionReceipt } from "../../lib/pending-question";
 import { showToast } from "../../lib/toast";
 import type { HostContent } from "../../api/auth-and-machines";
 import type { ViewerSocket } from "../../lib/computer-viewer-html";
@@ -13,6 +13,7 @@ import { type TodoDetail, withTodoDetail } from "../../lib/todo-detail";
 import { isPhone } from "../../lib/phone";
 import { popupMenu } from "../../lib/popup-menu";
 import type { MacPermissionStatus } from "../../api/cairn-client";
+import type { CairnArchivedSkill } from "../../api/types";
 import type { SignInWay } from "../../lib/sign-in";
 import type { PendingMachineEnrollment, MachineVendorAccounts, CairnSchedule, ConnectAppInput, ActiveView, CairnArtifact, CairnBootstrap, CairnMachine, CairnMemory, CairnMessage, CairnOarSession, CairnProject, CairnTodo, ComputerRecord, ComputerScreenResponse, ConversationUsageResponse, DailyUsageResponse, HoldingUpdatesState, HostConfig, SavedHostEntry, OarHandoffTarget, OarStreamRecord, PendingAttachment, RightPanelTab, SettingsSectionId } from "../../api/types";
 import type { DirectoryFilterCategory, RawComposioToolkit } from "../../lib/mcp-directory";
@@ -94,6 +95,8 @@ export const oarError = signal<string | null>(null);
 
 export const earlierLoading = signal(false);
 
+export const earlierError = signal<string | null>(null);
+
 export const handoffTargets = signal<OarHandoffTarget[]>([]);
 
 export const handoffTargetsLoading = signal(false);
@@ -119,6 +122,8 @@ export const sidebarLaidWidth = linkedSignal(() => sidebarWidth());
 
 export const foldedProjects = signal<Record<string, boolean>>({});
 
+export const foldedCoordinator = signal(false);
+
 export const foldedGroups = signal<Record<string, boolean>>({});
 
 export const sidebarGroupBy = signal<"project" | "status" | "group">("project");
@@ -139,7 +144,51 @@ export const rightTabs = signal<RightPanelTab[]>([{ id: "tab-tasks", kind: "task
 
 export const activeRightTabId = signal<string>("tab-tasks");
 
-export const pendingAttachments = signal<PendingAttachment[]>([]);
+export const visitedRightTabIds = signal<ReadonlySet<string>>(new Set());
+
+export const MAIN_ATTACHMENT_SCOPE = "main";
+
+export function taskAttachmentScope(todoId: string): string {
+  return `todo:${todoId}`;
+}
+
+export const pendingAttachmentsByScope = signal<Record<string, PendingAttachment[]>>({});
+
+export function pendingAttachmentsFor(scope = MAIN_ATTACHMENT_SCOPE): PendingAttachment[] {
+  return pendingAttachmentsByScope()[scope] ?? [];
+}
+
+export function setPendingAttachmentsFor(scope: string, next: PendingAttachment[]): void {
+  pendingAttachmentsByScope.update((prev) => {
+    if (next.length === 0) {
+      if (!(scope in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[scope];
+      return copy;
+    }
+    return { ...prev, [scope]: next };
+  });
+}
+
+export function updatePendingAttachmentsFor(
+  scope: string,
+  updater: (prev: PendingAttachment[]) => PendingAttachment[],
+): void {
+  setPendingAttachmentsFor(scope, updater(pendingAttachmentsFor(scope)));
+}
+
+export function clearAllPendingAttachments(): void {
+  pendingAttachmentsByScope.set({});
+}
+
+export const pendingAttachments = Object.assign(
+  () => pendingAttachmentsFor(MAIN_ATTACHMENT_SCOPE),
+  {
+    set: (next: PendingAttachment[]) => setPendingAttachmentsFor(MAIN_ATTACHMENT_SCOPE, next),
+    update: (updater: (prev: PendingAttachment[]) => PendingAttachment[]) =>
+      updatePendingAttachmentsFor(MAIN_ATTACHMENT_SCOPE, updater),
+  },
+);
 
 export const computerScreenSessions = signal<
   Record<
@@ -156,6 +205,7 @@ export const computerScreenSessions = signal<
 export const quotedSnippet = signal<{ msgId: string; text: string } | null>(null);
 
 export const selectionQuote = signal<{
+  source: string;
   text: string;
   pageBounds?: { origin: { x: number; y: number }; size: { width: number; height: number } };
 } | null>(null);
@@ -220,6 +270,7 @@ export const settingsProjectId = signal<string>("");
 export const settingsMachineId = signal<string>("");
 
 export const settingsSkillId = signal<string>("");
+export const settingsAutomationId = signal<string | null>(null);
 
 export const settingsCache = signal<Record<string, { loading: boolean; data?: unknown; error?: string }>>(
   {},
@@ -256,10 +307,26 @@ export function activeProjects(): CairnProject[] {
   return all.filter((p) => !p.archivedAt);
 }
 
-export function activeTodos(): CairnTodo[] {
-  const all = bootstrapData()?.todos ?? [];
+export function allTodos(): CairnTodo[] {
+  const boot = bootstrapData();
   const details = todoDetails();
-  return all.filter((t) => !t.archivedAt).map((t) => withTodoDetail(t, details[t.id]));
+  const seen = new Set<string>();
+  const merged: CairnTodo[] = [];
+  for (const todo of boot?.todos ?? []) {
+    if (seen.has(todo.id)) continue;
+    seen.add(todo.id);
+    merged.push(withTodoDetail(todo, details[todo.id]));
+  }
+  for (const todo of boot?.archivedTodos ?? []) {
+    if (seen.has(todo.id)) continue;
+    seen.add(todo.id);
+    merged.push(withTodoDetail(todo, details[todo.id]));
+  }
+  return merged;
+}
+
+export function activeTodos(): CairnTodo[] {
+  return allTodos().filter((t) => !t.archivedAt);
 }
 
 export function viewKeyOf(v: ActiveView): string {
@@ -269,7 +336,7 @@ export function viewKeyOf(v: ActiveView): string {
 export function currentTodo(): CairnTodo | null {
   const v = activeView();
   if (v.kind !== "worker") return null;
-  return activeTodos().find((t) => t.id === v.todoId) ?? null;
+  return allTodos().find((t) => t.id === v.todoId) ?? null;
 }
 
 export function currentProject(): CairnProject | null {
@@ -286,18 +353,21 @@ export function currentMachine(): CairnMachine | null {
   return list.find((m) => m.id === id) ?? list.find((m) => m.online) ?? list[0] ?? null;
 }
 
-export function currentConversationId(): string | null {
+export function conversationIdForView(v: ActiveView): string | null {
   const boot = bootstrapData();
   if (!boot) return null;
-  const v = activeView();
   if (v.kind === "coordinator") {
     return boot.coordinatorChief?.threadId ?? boot.chiefThreads?.[0]?.id ?? null;
   }
   if (v.kind === "project") {
     return boot.chiefThreads.find((t) => t.projectId === v.projectId)?.id ?? null;
   }
-  const todo = activeTodos().find((t) => t.id === v.todoId);
+  const todo = allTodos().find((t) => t.id === v.todoId);
   return todo?.latestBuildId ?? null;
+}
+
+export function currentConversationId(): string | null {
+  return conversationIdForView(activeView());
 }
 
 export function errorText(err: unknown): string {
@@ -307,6 +377,8 @@ export function errorText(err: unknown): string {
 export const serverAccounts = signal<Record<string, MachineVendorAccounts> | null>(null);
 
 export const shortcutsOpen = signal(false);
+export const runnersPopoverOpen = signal(false);
+export const sidebarAccountsDetailOpen = signal(false);
 
 type ClosedTab = { index: number; kind: Exclude<RightPanelTab["kind"], "new-tab">; title: string; machineId?: string; artifact?: CairnArtifact; todoId?: string; projectId?: string | null; mobileDevice?: RightPanelTab["mobileDevice"] };
 
@@ -321,6 +393,7 @@ export const trayPopoverAnchor = signal<{
 } | null>(null);
 
 export const togglingMachineDispatch = signal(false);
+export const settingDefaultMachineId = signal<string | null>(null);
 
 export const backgroundNotifications = signal(true);
 
@@ -357,20 +430,32 @@ export const schedulesStatus = signal<"idle" | "loading" | "ready" | "error">("i
 
 export const schedulesError = signal("");
 
-export async function withHost(failure: string, work: (host: HostConfig, teamId: string) => Promise<unknown>): Promise<boolean> {
+export type HostActionResult = { ok: true } | { ok: false; error: string };
+
+export async function withHostResult(
+  failure: string,
+  work: (host: HostConfig, teamId: string) => Promise<unknown>,
+): Promise<HostActionResult> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) return false;
+  if (!host || !teamId) return { ok: false, error: failure };
   try {
     await work(host, teamId);
-    return true;
+    return { ok: true };
   } catch (err) {
-    showToast(`${failure}：${errorText(err)}`);
-    return false;
+    return { ok: false, error: `${failure}：${errorText(err)}` };
   }
 }
 
+export async function withHost(failure: string, work: (host: HostConfig, teamId: string) => Promise<unknown>): Promise<boolean> {
+  const res = await withHostResult(failure, work);
+  if (!res.ok) showToast(res.error);
+  return res.ok;
+}
+
 export const settledQuestions = signal<ReadonlyMap<string, SettledQuestion>>(new Map());
+
+export const recentSettledReceipts = signal<readonly SettledQuestionReceipt[]>([]);
 
 export const coordinatorDraft = signal<string | null>(null);
 
@@ -397,6 +482,8 @@ export const wechatLogin = signal<{ loginId: string; qr: string; expired: boolea
 
 export const globalInstructions = signal<{ text: string; conflicts: number } | null>(null);
 
+export const archivedSkills = signal<CairnArchivedSkill[]>([]);
+
 export interface SignIn {
   way: SignInWay;
   url: string;
@@ -410,6 +497,7 @@ export const sessionBridge: {
   connect: (chosen?: SavedHostEntry) => Promise<void>;
   signInTo: (signIn: SignIn) => Promise<boolean>;
   loadCurrentMessages: () => Promise<void>;
+  reattachLocalHost?: (staleHost?: HostConfig) => Promise<HostConfig | null>;
 } = {
   refreshBootstrapQuiet: async () => {},
   connectAndBootstrap: async () => {},
@@ -419,3 +507,31 @@ export const sessionBridge: {
 };
 
 export const widgetHeights = createWidgetHeights(Storage);
+
+export function prepareScopedAttachmentsForSend(
+  scope: string,
+  raw: string,
+): { ok: false } | { ok: true; content: string; restore: () => void } {
+  const current = pendingAttachmentsFor(scope);
+  const readyAtts = current.filter((a) => !a.uploading && !a.error && a.token);
+  const attTokens = readyAtts.map((a) => a.token!).join("\n");
+  const trimmed = raw.trim();
+  const content = trimmed && attTokens ? `${trimmed}\n\n${attTokens}` : trimmed || attTokens;
+  if (!content) return { ok: false };
+  if (current.some((a) => a.error)) {
+    showToast(t("storeSessions.uploadFailedBeforeSend"));
+    return { ok: false };
+  }
+  if (current.some((a) => a.uploading)) {
+    showToast(t("storeSessions.waitUpload"));
+    return { ok: false };
+  }
+  const taken = current;
+  const restore = () => {
+    if (taken.length > 0 && pendingAttachmentsFor(scope).length === 0) {
+      setPendingAttachmentsFor(scope, taken);
+    }
+  };
+  if (taken.length > 0) setPendingAttachmentsFor(scope, []);
+  return { ok: true, content, restore };
+}

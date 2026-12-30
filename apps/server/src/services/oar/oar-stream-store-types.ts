@@ -1,5 +1,7 @@
+import { isNonSubagentWorkspaceRole } from '@cairn/oar-runtime';
 import {
   CLIENT_ERROR_CODES,
+  helperPolicySchema,
   type OarSessionKind,
   type OarSessionStatus,
   oarPreparingSchema,
@@ -21,6 +23,7 @@ import {
 import { z } from 'zod';
 import type { session } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import type { ProviderFailureFoldState } from './oar-stream-provider-failure.js';
 
 export type SessionRow = typeof session.$inferSelect;
 
@@ -47,6 +50,7 @@ export interface StreamPosition {
   fileFingerprint: StreamFileFingerprint | null;
   workerUsage: WorkerUsageFoldState;
   viewFold: StreamViewCheckpointAccumulator;
+  providerFailure: ProviderFailureFoldState;
 }
 
 export interface StreamFileFingerprint {
@@ -119,6 +123,8 @@ export interface ListOarSessionsInput {
   teamId: string;
   kind?: OarSessionKind;
   status?: OarSessionStatus;
+  parentSessionId?: string;
+  parentChiefThreadId?: string;
   limit?: number;
 }
 
@@ -151,10 +157,21 @@ export const oarSessionStreamMetadataSchema = z.object({
   model: z.string().optional(),
   serviceTier: serviceTierSchema.optional(),
   fastMode: z.boolean().optional(),
+  helperPolicy: helperPolicySchema.optional(),
   preparing: oarPreparingSchema.nullable().optional(),
   modelChoice: topModelSchema.nullable().optional(),
   pendingModelSwitchEpoch: z.number().int().nonnegative().optional(),
+  pendingAccountSwitchEpoch: z.number().int().nonnegative().optional(),
+  pendingAccountSwitchToId: z.string().min(1).max(64).optional(),
   accountId: z.string().optional(),
+  nativeSessionAccountId: z.string().optional(),
+  compaction: z
+    .object({
+      lastAt: z.number().int().nonnegative(),
+      trigger: z.enum(['context_threshold', 'idle_pre_ttl', 'account_switch']),
+      route: z.enum(['native', 'handoff']),
+    })
+    .optional(),
   appendSystemPrompt: z
     .object({
       present: z.boolean(),
@@ -197,14 +214,14 @@ export function admitOarSessionWrite(
   options: { allowStopping?: boolean; reportedStatus?: OarSessionStatus; backfill?: boolean } = {},
 ): void {
   const completedToWarmIdle = row.status === 'completed' && options.reportedStatus === 'warm_idle';
-  const helperBackfill = options.backfill === true && row.kind === 'helper';
+  const helperBackfill = options.backfill === true && isNonSubagentWorkspaceRole(row.kind);
   if (
     !completedToWarmIdle &&
     !helperBackfill &&
     (row.status === 'completed' ||
       row.status === 'failed' ||
       row.status === 'disposed' ||
-      (row.kind === 'helper' && row.status === 'interrupted') ||
+      (isNonSubagentWorkspaceRole(row.kind) && row.status === 'interrupted') ||
       (row.status === 'stopping' && options.allowStopping !== true))
   ) {
     throw new HttpError(409, `OAR session is ${row.status}`, undefined, {

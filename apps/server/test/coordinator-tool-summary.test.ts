@@ -110,7 +110,7 @@ describe('describeInspectStatus', () => {
     );
     expect(describeInspectStatus({ status: 'active', machineName: '  ' })).toBe('Running.');
     expect(describeInspectStatus({ status: 'parked_offline', machineName: 'macmini' })).toBe(
-      'Waiting because macmini is offline; will start automatically once it reconnects.',
+      'Waiting because macmini is currently offline; will start automatically once it reconnects.',
     );
     expect(describeInspectStatus({ status: 'parked_offline', machineName: null })).toBe(
       'Waiting because no computer is online; will start automatically once one reconnects.',

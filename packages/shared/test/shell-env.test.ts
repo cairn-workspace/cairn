@@ -55,6 +55,21 @@ describe('shell-env (backed by upstream shell-env)', () => {
     expect(result.patch.UNRELATED_SECRET).toBeUndefined();
   });
 
+  test('proxy settings are taken from the terminal in either case', async () => {
+    const proxies = {
+      HTTPS_PROXY: 'http://127.0.0.1:7890',
+      https_proxy: 'http://127.0.0.1:7890',
+      http_proxy: 'http://127.0.0.1:7890',
+      no_proxy: 'example.com',
+    };
+    const result = await discoverShellEnvironment({
+      platform: 'darwin',
+      env: {},
+      loadShellEnv: async () => proxies,
+    });
+    expect(result.patch).toEqual(proxies);
+  });
+
   test('discoverShellEnvironment warns and returns empty patch when shellEnv throws', async () => {
     const warnings: string[] = [];
     const result = await discoverShellEnvironment({

@@ -83,6 +83,7 @@ describe('runner bundle relocation (self-contained after build tree deletion)', 
 
     expect(existsSync(join(outBundleDir, 'cli.mjs'))).toBe(true);
     expect(existsSync(join(outBundleDir, 'pi-rpc-entry.mjs'))).toBe(true);
+    expect(existsSync(join(outBundleDir, 'cairn-oar-mcp-bridge.mjs'))).toBe(true);
     expect(existsSync(join(outBundleDir, 'jiti-babel.cjs'))).toBe(true);
 
     const relocatedRunnerDir = join(relocatedRoot, 'runner');
@@ -93,12 +94,30 @@ describe('runner bundle relocation (self-contained after build tree deletion)', 
 
     const cliCode = readFileSync(join(relocatedRunnerDir, 'cli.mjs'), 'utf8');
     const piRpcCode = readFileSync(join(relocatedRunnerDir, 'pi-rpc-entry.mjs'), 'utf8');
+    const mcpBridgeCode = readFileSync(
+      join(relocatedRunnerDir, 'cairn-oar-mcp-bridge.mjs'),
+      'utf8',
+    );
     expect(cliCode).not.toContain(buildTree);
     expect(piRpcCode).not.toContain(buildTree);
+    expect(mcpBridgeCode).not.toContain(buildTree);
     expect(() => assertSelfContainedBundle(join(relocatedRunnerDir, 'cli.mjs'))).not.toThrow();
     expect(() =>
       assertSelfContainedBundle(join(relocatedRunnerDir, 'pi-rpc-entry.mjs')),
     ).not.toThrow();
+    expect(() =>
+      assertSelfContainedBundle(join(relocatedRunnerDir, 'cairn-oar-mcp-bridge.mjs')),
+    ).not.toThrow();
+
+    const mcpBridgeHelp = execFileSync(
+      process.execPath,
+      [join(relocatedRunnerDir, 'cairn-oar-mcp-bridge.mjs'), '--help'],
+      {
+        cwd: relocatedRoot,
+        encoding: 'utf8',
+      },
+    );
+    expect(mcpBridgeHelp).toContain('mcp-bridge');
 
     const relocatedHome = join(relocatedRoot, 'home');
     const piAgentDir = join(relocatedRoot, 'pi-agent');

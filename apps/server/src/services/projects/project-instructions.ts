@@ -1,26 +1,23 @@
 import {
-  formatMemorySection,
   formatProjectInstructionsSection,
-  PROJECT_MEMORY_HEADING,
   projectRepositoryLabel,
+  WORKSPACE_MARKERS,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { project } from '../../db/schema.js';
-import { injectMemoryDocuments } from '../memory/memory.js';
+import { readMemoryDocument } from '../memory/memory-files.js';
 import { repositoriesOfProjectRow } from './git.js';
 import { listedProjects } from './project-scope.js';
 
-export function projectTurnContext(
-  db: Db,
-  scope: {
-    teamId: string;
-    agentId: string | null;
-    projectId: string | null;
-    threadId?: string;
-  },
-): string | null {
-  return projectTurnContextTraced(db, scope)?.text ?? null;
+const MAX_WORKER_MEMORY_CHARS = 8_000;
+
+function boundWorkerMemory(content: string): string {
+  const trimmed = content.trim();
+  if (trimmed === '') return '';
+  return trimmed.length <= MAX_WORKER_MEMORY_CHARS
+    ? trimmed
+    : `${trimmed.slice(0, MAX_WORKER_MEMORY_CHARS - 1)}…`;
 }
 
 export function projectTurnContextTraced(
@@ -30,65 +27,79 @@ export function projectTurnContextTraced(
     agentId: string | null;
     projectId: string | null;
     threadId?: string;
+    dataDir?: string;
   },
 ): { text: string; memoryIds: string[]; memoriesOmitted: number } | null {
-  if (scope.projectId === null) return null;
-  const row = db
-    .select({
-      name: project.name,
-      instructions: project.instructions,
-      repoKind: project.repoKind,
-      githubRepo: project.githubRepo,
-      localPath: project.localPath,
-      localMachineId: project.localMachineId,
-      baseBranch: project.baseBranch,
-      repositories: project.repositories,
-    })
-    .from(project)
-    .where(and(eq(project.id, scope.projectId), listedProjects(scope.teamId)))
-    .get();
-  if (row === undefined) return null;
-  const name = row.name.replace(/[\r\n]+/g, ' ');
-  const repositories = repositoriesOfProjectRow(row) ?? [];
-  const repositoriesSection =
-    repositories.length > 0
-      ? [
-          `## Project Repositories (${name})`,
-          ...repositories.map((repo, index) => {
-            const label = projectRepositoryLabel(repo) || repo.repoKind;
-            const role = index === 0 ? ' (default)' : '';
-            const branch = repo.baseBranch?.trim() ? `, base: ${repo.baseBranch.trim()}` : '';
-            const machine =
-              repo.repoKind === 'local' && repo.localMachineId
-                ? `, machine: ${repo.localMachineId}`
-                : '';
-            return `- ${label}${role} [${repo.repoKind}${machine}${branch}]`;
-          }),
-        ].join('\n')
-      : '';
-  const injected =
-    scope.agentId === null
-      ? { memories: [], omitted: 0 }
-      : injectMemoryDocuments(db, {
-          agentId: scope.agentId,
-          teamId: scope.teamId,
-          projectId: scope.projectId,
-          projectOnly: true,
-          ...(scope.threadId !== undefined ? { threadId: scope.threadId } : {}),
-        });
-  const memories = injected.memories;
-  const sections = [
-    ...(row.instructions != null ? [formatProjectInstructionsSection(name, row.instructions)] : []),
-    ...(repositoriesSection !== '' ? [repositoriesSection] : []),
-    ...(memories.length > 0 || injected.omitted > 0
-      ? [formatMemorySection(`${PROJECT_MEMORY_HEADING}${name}）`, memories)]
-      : []),
-  ];
+  const sections: string[] = [];
+  if (scope.dataDir !== undefined) {
+    const teamMem = readMemoryDocument(
+      scope.dataDir,
+      { teamId: scope.teamId, projectId: null },
+      WORKSPACE_MARKERS.memoryIndex,
+    );
+    const boundedTeam = teamMem !== null ? boundWorkerMemory(teamMem.content) : '';
+    if (boundedTeam !== '') {
+      sections.push(`## User & Team Preferences (MEMORY.md)\n${boundedTeam}`);
+    }
+  }
+  if (scope.projectId !== null) {
+    const row = db
+      .select({
+        name: project.name,
+        instructions: project.instructions,
+        repoKind: project.repoKind,
+        githubRepo: project.githubRepo,
+        localPath: project.localPath,
+        localMachineId: project.localMachineId,
+        baseBranch: project.baseBranch,
+        repositories: project.repositories,
+      })
+      .from(project)
+      .where(and(eq(project.id, scope.projectId), listedProjects(scope.teamId)))
+      .get();
+    if (row !== undefined) {
+      const name = row.name.replace(/[\r\n]+/g, ' ');
+      const repositories = repositoriesOfProjectRow(row) ?? [];
+      const repositoriesSection =
+        repositories.length > 0
+          ? [
+              `## Project Repositories (${name})`,
+              ...repositories.map((repo, index) => {
+                const label = projectRepositoryLabel(repo) || repo.repoKind;
+                const role = index === 0 ? ' (default)' : '';
+                const branch = repo.baseBranch?.trim() ? `, base: ${repo.baseBranch.trim()}` : '';
+                const machine =
+                  repo.repoKind === 'local' && repo.localMachineId
+                    ? `, machine: ${repo.localMachineId}`
+                    : '';
+                return `- ${label}${role} [${repo.repoKind}${machine}${branch}]`;
+              }),
+            ].join('\n')
+          : '';
+      if (row.instructions != null) {
+        sections.push(formatProjectInstructionsSection(name, row.instructions));
+      }
+      if (repositoriesSection !== '') {
+        sections.push(repositoriesSection);
+      }
+      if (scope.dataDir !== undefined) {
+        const projectMem = readMemoryDocument(
+          scope.dataDir,
+          { teamId: scope.teamId, projectId: scope.projectId },
+          WORKSPACE_MARKERS.memoryIndex,
+        );
+        const boundedProject = projectMem !== null ? boundWorkerMemory(projectMem.content) : '';
+        if (boundedProject !== '') {
+          sections.push(`## Project Memory (${name})\n${boundedProject}`);
+        }
+      }
+    }
+  }
   return sections.length > 0
     ? {
         text: sections.join('\n\n'),
-        memoryIds: memories.map((m) => m.id),
-        memoriesOmitted: injected.omitted,
+        memoryIds: [],
+        memoriesOmitted: 0,
       }
     : null;
 }

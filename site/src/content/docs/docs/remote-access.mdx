@@ -19,12 +19,14 @@ A server started with `CAIRN_REQUIRE_TOKEN`, as in Docker, asks every browser to
 
 ## Set up a phone
 
+To set up an iPhone, have the Cairn IPA ready for SideStore. The Mac DMG will not work on iPhone.
+
 <Steps>
 
 1. Install Tailscale on the server's computer and on the phone, and sign both in to the same account.
 2. On the server's computer, run `tailscale serve --bg http://127.0.0.1:8787`. With the desktop app, use the address shown under **Access addresses** instead of port 8787.
-3. In Cairn, open **Settings → Remote access** and scan the code under **Pair a new device** with the phone's camera. **Copy link** works too.
-4. On iPhone, install the native Cairn app via [SideStore](https://docs.sidestore.io/docs/installation/prerequisites) (`iloader` over USB once, enable **Developer Mode** and reboot, then refresh on Wi-Fi with `LocalDevVPN`). Use [`NRG-Wardog/sidestore-auto-refresh`](https://github.com/NRG-Wardog/sidestore-auto-refresh) or the RoutineHub `@dlshad` **SideStore refresh** shortcut for hands-free 7-day refreshes. Free Apple IDs do not support APNs push notifications — use Slack or WeChat for instant approval alerts.
+3. On iPhone, install the native Cairn app via [SideStore](https://docs.sidestore.io/docs/installation/prerequisites) (`iloader` over USB once, enable **Developer Mode** and reboot, then refresh on Wi-Fi with `LocalDevVPN`). Use [`NRG-Wardog/sidestore-auto-refresh`](https://github.com/NRG-Wardog/sidestore-auto-refresh) or the RoutineHub `@dlshad` **SideStore refresh** shortcut for hands-free 7-day refreshes. Free Apple IDs do not support APNs push notifications — use Slack or WeChat for instant approval alerts.
+4. In Cairn, open **Settings → Remote access** and scan the code under **Pair a new device** with the phone's camera. **Copy link** works too.
 
 </Steps>
 
@@ -47,7 +49,7 @@ Set one under **Sign-in password** on the same page. It needs at least 8 charact
 Open **Settings → Account → Push notifications** on the device that should be notified, choose **Turn on lock-screen push** and allow notifications.
 
 - **A question for you** is sent right away.
-- **Everything else**, such as finished or failed work, is collected and sent twice a day, at 09:00 and 18:00 server time. Change the times with `CAIRN_PUSH_DIGEST_TIMES`.
+- **Finished or failed work** is not pushed. It shows in Cairn.
 - While you have Cairn open and are using it, that device gets no push.
 
 For links in notifications to open the right address on a server you run yourself, set `CAIRN_WEB_ORIGIN` to the `https://` address your phone uses. See [Configuration](/docs/configuration/).
@@ -60,6 +62,6 @@ For links in notifications to open the right address on a server you run yoursel
 | **Your phone cannot connect to this computer yet** | The computer is on neither a local network nor Tailscale. Join one, then choose **Check again**. |
 | The pairing code is refused | It expired or was used. Get a new one. |
 | Notifications are blocked by the browser | Allow them in the browser's settings for this site. |
-| No push on an iPhone | Open Cairn from the home screen icon, not a Safari tab. Push also needs `https://`. |
+| No push on an iPhone | Free Apple ID sideloads do not support APNs push; connect Slack or WeChat for instant approval alerts. |
 
 More detail is in [Access Cairn from your phone](/guides/setup-tailscale-mobile-access/).

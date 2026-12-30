@@ -15,7 +15,7 @@ async function take(app: App, step: Step): Promise<void> {
   return app.type(step.into, step.type);
 }
 
-export async function visit(feature: Feature, { colorScheme, platform = "macos", network = {} }: { colorScheme?: "light" | "dark"; platform?: "macos" | "windows"; network?: Exclude<OpenOptions["network"], "live" | null | undefined> } = {}): Promise<App> {
+export async function visit(feature: Feature, { colorScheme, platform = "macos", network = {}, clock, modules }: Pick<OpenOptions, "clock" | "modules"> & { colorScheme?: "light" | "dark"; platform?: "macos" | "windows"; network?: Exclude<OpenOptions["network"], "live" | null | undefined> } = {}): Promise<App> {
   const path = pathTo(feature.id);
   const start = path[0]!.start;
   const given = path.map((stop) => stop.given).find(Boolean);
@@ -33,9 +33,10 @@ export async function visit(feature: Feature, { colorScheme, platform = "macos",
       : {
           storage: { ...SIGNED_IN, ...situation.storage },
           network: { ...NETWORK, ...situation.network, ...network },
-          modules: situation.modules,
+          modules: modules ?? situation.modules,
         }),
     colorScheme,
+    clock,
   });
   await app.waitFor(path[0]!.on === "phone" ? "phone-home" : start === "signed-out" ? "pairing-view" : "nav-coordinator");
   for (const stop of path) {

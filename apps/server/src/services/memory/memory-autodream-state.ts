@@ -138,67 +138,6 @@ export function writeAutoDreamState(scopeRoot: string, state: AutoDreamState): v
   }
 }
 
-export function tryWithAutoDreamLock<T>(
-  scopeRoot: string,
-  fn: () => T,
-): { acquired: true; value: T } | { acquired: false } {
-  mkdirSync(scopeRoot, { recursive: true, mode: 0o700 });
-  const lockPath = join(scopeRoot, AUTODREAM_LOCK_FILE);
-  let fd: number | null = null;
-  try {
-    fd = openSync(lockPath, 'wx', 0o600);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    try {
-      const st = lstatSync(lockPath);
-      if (Date.now() - st.mtimeMs > AUTODREAM_LOCK_STALE_MS) {
-        unlinkSync(lockPath);
-        fd = openSync(lockPath, 'wx', 0o600);
-      } else {
-        return { acquired: false };
-      }
-    } catch {
-      return { acquired: false };
-    }
-  }
-  try {
-    return { acquired: true, value: fn() };
-  } finally {
-    try {
-      closeSync(fd);
-    } finally {
-      try {
-        unlinkSync(lockPath);
-      } catch {
-        void 0;
-      }
-    }
-  }
-}
-
-export function queryNewSessions(
-  db: Db,
-  scope: MemoryScope,
-  afterCreatedAt: number,
-): { count: number; earliestAt: number | null; latestAt: number | null } {
-  const conditions = [eq(session.teamId, scope.teamId), gt(session.createdAt, afterCreatedAt)];
-  if (scope.projectId !== undefined && scope.projectId !== null) {
-    conditions.push(eq(session.projectId, scope.projectId));
-  }
-  const rows = db
-    .select({ createdAt: session.createdAt })
-    .from(session)
-    .where(and(...conditions))
-    .orderBy(asc(session.createdAt))
-    .all();
-  if (rows.length === 0) return { count: 0, earliestAt: null, latestAt: null };
-  return {
-    count: rows.length,
-    earliestAt: rows[0]?.createdAt ?? null,
-    latestAt: rows[rows.length - 1]?.createdAt ?? null,
-  };
-}
-
 export function resolveTeamMemoryScopes(dataDir: string, teamId: string): MemoryScope[] {
   const scopes = listMemoryScopes(dataDir, teamId);
   const normalizedScopes: MemoryScope[] = scopes.map((entry) => ({

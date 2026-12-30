@@ -13,7 +13,10 @@ import {
 } from '../../../apps/server/src/services/coordinator/index.js';
 import { extractText } from '../../../apps/server/src/services/coordinator/service.js';
 import { oarStreamStoreOf } from '../../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
+import { seedDoubaoAcpCoordinatorRoute } from '../../harness/acp-coordinator.js';
 import { startCairnCliDriver } from '../../harness/cairn-cli-driver.js';
+import { isDoubaoModelSpec } from '../../harness/cli-model.js';
+import { acquireEvalSlot } from '../../harness/eval-slot.js';
 import { seedBrokeredRoute } from '../../harness/script.js';
 import { createEvalChainMonitor } from '../../harness/trace-invariants.js';
 import { startShimBridge, unwrapObservedToolCall } from '../coordinator/runner.js';
@@ -120,7 +123,8 @@ function toStoredTools(seed: ConnectorSeed): McpConnectorTool[] {
 
 export async function runConnectorsMcpCase(
   testCase: ConnectorsMcpCase,
-  bridgeUrl: string,
+  bridgeUrl: string | null,
+  modelSpec?: string,
 ): Promise<ConnectorsMcpObservation> {
   const startedAt = Date.now();
   const backendCalls: Array<{ slug: string; tool: string; args: unknown }> = [];
@@ -141,6 +145,12 @@ export async function runConnectorsMcpCase(
   const storageDir = mkdtempSync(join(tmpdir(), 'eval-connectors-mcp-'));
   monitor.recordTouchedPath(storageDir);
   let coordinator: Coordinator | undefined;
+  let acpSlotLease: Awaited<ReturnType<typeof acquireEvalSlot>> | undefined;
+  const observedMcpCalls: Array<{
+    name: string;
+    arguments: Record<string, unknown>;
+    isError?: boolean;
+  }> = [];
 
   try {
     setCoordinatorWake(() => {});
@@ -183,14 +193,26 @@ export async function runConnectorsMcpCase(
         .run();
     }
 
-    seedBrokeredRoute(s, s.team.id, {
-      providerId: 'mcp-eval-gw',
-      label: 'MCP Eval Bridge',
-      baseUrl: bridgeUrl,
-      api: 'openai-completions',
-      apiKey: 'eval-stub-key',
-      modelId: 'mcp-eval-model',
-    });
+    const useDirectAcp =
+      bridgeUrl === null && modelSpec !== undefined && isDoubaoModelSpec(modelSpec);
+    const acpRoute = useDirectAcp
+      ? seedDoubaoAcpCoordinatorRoute(s, modelSpec, {
+          acpHomeDir: driver.homeDir,
+          serverDataDir: s.dataDir,
+        })
+      : null;
+    if (!useDirectAcp) {
+      seedBrokeredRoute(s, s.team.id, {
+        providerId: 'mcp-eval-gw',
+        label: 'MCP Eval Bridge',
+        baseUrl: bridgeUrl ?? '',
+        api: 'openai-completions',
+        apiKey: 'eval-stub-key',
+        modelId: 'mcp-eval-model',
+      });
+    } else {
+      acpSlotLease = await acquireEvalSlot({ label: 'eval', weight: 2 });
+    }
 
     const store = oarStreamStoreOf(s.ctx);
     coordinator = startCoordinator({
@@ -205,11 +227,21 @@ export async function runConnectorsMcpCase(
         attachmentsDir: s.attachmentsDir,
         skillsDir: s.skillsDir,
         convHub: s.convHub,
+        dataDir: driver.homeDir,
         mcpFetch,
         dnsLookupFn: PUBLIC_DNS_STUB,
       },
       storageDir,
       oarStreamStore: store,
+      ...(acpRoute !== null ? { oarRegistry: acpRoute.oarRegistry } : {}),
+      onMcpToolCall: (event) => {
+        const unwrapped = unwrapObservedToolCall(event.name, event.arguments);
+        observedMcpCalls.push({
+          name: unwrapped.name,
+          arguments: unwrapped.arguments,
+          ...(event.isError ? { isError: true } : {}),
+        });
+      },
       logger: SILENT_LOGGER,
       heartbeatMs: 1_000,
       tickMs: 3_600_000,
@@ -259,7 +291,7 @@ export async function runConnectorsMcpCase(
       .where(eq(chiefMessage.threadId, threadId))
       .orderBy(asc(chiefMessage.createdAt))
       .all();
-    const toolCalls: Array<{
+    const rowToolCalls: Array<{
       name: string;
       arguments: Record<string, unknown>;
       isError?: boolean;
@@ -280,7 +312,7 @@ export async function runConnectorsMcpCase(
                 ? (parsed.data.arguments as Record<string, unknown>)
                 : {};
             const unwrapped = unwrapObservedToolCall(parsed.data.name, rawArgs);
-            toolCalls.push({
+            rowToolCalls.push({
               name: unwrapped.name,
               arguments: unwrapped.arguments,
               ...(parsed.data.isError === true ? { isError: true } : {}),
@@ -299,6 +331,7 @@ export async function runConnectorsMcpCase(
       }
     }
 
+    const toolCalls = observedMcpCalls.length > 0 ? observedMcpCalls : rowToolCalls;
     const chainTrace = monitor.finalizeAndAssert({
       requiredStages: [
         'cli_driver_boot',
@@ -337,6 +370,7 @@ export async function runConnectorsMcpCase(
     };
   } finally {
     await coordinator?.close().catch(() => {});
+    acpSlotLease?.release();
     await driver.close().catch(() => {});
     rmSync(storageDir, { recursive: true, force: true });
   }
@@ -362,14 +396,15 @@ export async function runConnectorsMcpSuite(opts: {
       ? [opts.fallbackModel]
       : []),
   ];
-  const shimDir = mkdtempSync(join(tmpdir(), 'connectors-mcp-shim-'));
-  const bridge = await startShimBridge(shimDir, models);
+  const useDirectAcp = isDoubaoModelSpec(opts.model);
+  const shimDir = useDirectAcp ? '' : mkdtempSync(join(tmpdir(), 'connectors-mcp-shim-'));
+  const bridge = useDirectAcp ? null : await startShimBridge(shimDir, models);
   const grades: ConnectorsMcpGrade[] = [];
   try {
     for (const testCase of selected) {
       for (let i = 0; i < repeats; i += 1) {
-        const lane = bridge.openCase();
-        const obs = await runConnectorsMcpCase(testCase, lane.url);
+        const lane = bridge ? bridge.openCase() : null;
+        const obs = await runConnectorsMcpCase(testCase, lane ? lane.url : null, opts.model);
         const grade = gradeConnectorsMcpCase(testCase, obs);
         grades.push(grade);
         console.log(
@@ -378,8 +413,8 @@ export async function runConnectorsMcpSuite(opts: {
       }
     }
   } finally {
-    await bridge.close();
-    rmSync(shimDir, { recursive: true, force: true });
+    await bridge?.close();
+    if (shimDir) rmSync(shimDir, { recursive: true, force: true });
   }
   const output = {
     model: opts.model,

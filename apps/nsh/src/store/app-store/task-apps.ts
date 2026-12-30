@@ -1,5 +1,5 @@
 import { cleanup, computed, effect } from "nsh";
-import { isTaskAppLive, type TaskApp, type TaskAppAction, taskAppNoteScope } from "../../../../../packages/shared/src/records/task-app";
+import { isTaskAppLive, type TaskApp, type TaskAppAction, taskAppNoteScope } from "../../../../../packages/shared/src/protocol/task-app";
 import { actOnTodoApp } from "../../api/cairn-client";
 import { t } from "../../i18n";
 import { taskAppReason, taskAppTitle } from "../../lib/task-app";

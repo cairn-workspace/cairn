@@ -6,10 +6,9 @@ import { chief, chiefMessage, chiefThread, notification } from '../src/db/schema
 import { nowMs } from '../src/lib/ids.js';
 import { COORDINATOR_PROTOCOL_PROMPT } from '../src/prompts/coordinator.js';
 import { finishCoordinatorTurn } from '../src/services/coordinator/coordinator-steps.js';
-import { settleWakePrompt } from '../src/services/coordinator/prompts.js';
-import { wakeFacts } from '../src/services/coordinator/service.js';
-import { RECURRENCE_NEXT } from '../src/services/memory/memory-corrections.js';
+import { settleWakePrompt, wakeFacts } from '../src/services/coordinator/prompts.js';
 import { bootServer } from './helpers.js';
+import { RECURRENCE_NEXT } from './memory-corrections-harness.js';
 import { testCoordinatorMcpTools } from './oar-coordinator-mcp-tools.js';
 
 const disposables: Array<() => void> = [];
@@ -102,7 +101,7 @@ function toolNamesIn(text: string): string[] {
 const PROMPT_SOURCES = [
   'src/services/coordinator/wakes.ts',
   'src/services/coordinator/messages.ts',
-  '../../packages/shared/src/coordinator-responsiveness.ts',
+  '../../packages/shared/src/contracts/coordinator-responsiveness.ts',
 ];
 
 describe('every tool a Coordinator prompt names is on the Coordinator tool surface', () => {

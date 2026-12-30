@@ -1,33 +1,34 @@
-import type { AnimatedValue, ContextMenuEvent, JSX, ViewStyle } from "nsh";
-import { Canvas, type CanvasRenderingContext2D, Image, platform, signal, Text, token, View } from "nsh";
-import type { ViewRef } from "nsh";
-import { type MenuItem } from "nsh/desktop";
+import type { AnimatedValue, ContextMenuEvent, JSX, ViewRef, ViewStyle } from "nsh";
+import { usesMacWindowChrome } from "../lib/platform/index";
+import { Canvas, type CanvasRenderingContext2D, Image, signal, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
 import type { CairnContextUsage, CairnTodo } from "../api/types";
 import { t } from "../i18n";
 import { formatCompactTokens } from "../lib/format";
 import { isPhone } from "../lib/phone";
-import { popupMenu } from "../lib/popup-menu";
+import type { PopupItems } from "../lib/popup-menu";
 import {
   NativePressButton,
   type PopoverTrigger,
 } from "./floating-primitives";
 import { NativePopover } from "./anchored-popover";
+import { NativeTooltip, type TooltipPlacement } from "./native-tooltip";
 import { FIELD_SHELL } from "./fields";
 import { dimmedBehind } from "./app-focus";
-import { EngineMark, hasEngineMark, Icon, Mark } from "./icons";
+import { EngineMark, hasEngineMark, Icon, Mark, SourceMark } from "./icons";
 import { Spinner } from "./loading";
 import { TaskSign } from "./state-sign";
 import { SegmentedControl } from "./option-row";
 import { type BadgeGlyph, badgeUri } from "./badge-glyphs";
 import { GlassFill } from "./glass-fill";
+import { MenuButton, menuOpener } from "./menu-button";
 import { FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
 export { NativePopover, NativePressButton, type PopoverTrigger, SegmentedControl };
 
 export type Tone = "neutral" | "accent" | "running" | "waiting" | "done" | "error";
 
-const isMac = platform.os === "macos";
+const isMac = usesMacWindowChrome();
 
 export const glassCapsuleStyle: ViewStyle = SURFACE_PRESETS.capsule;
 
@@ -38,10 +39,8 @@ export const glassPanelStyle: ViewStyle = SURFACE_PRESETS.popover;
 export const CONTROL_FILL = `${HOVER_FADE} bg-foreground/[0.08] hover:bg-foreground/[0.12] active:bg-foreground/[0.18]`;
 const CONTROL_SHAPE = `${isPhone ? "h-[34px]" : "h-[26px]"} flex-row items-center justify-center ${isPhone ? "rounded-[10px]" : "rounded-[7px]"}`;
 
-type MenuItems = readonly (MenuItem | null | undefined | false)[];
-
-function pressOrMenu(props: { onPress?: () => void; menu?: () => MenuItems }, view: ViewRef | undefined) {
-  if (props.menu) void popupMenuAt(view, props.menu(), { zoom: 1 });
+function pressOrMenu(props: { onPress?: () => void; menu?: () => PopupItems }, menu: ReturnType<typeof menuOpener>) {
+  if (props.menu) void menu.open(props.menu());
   else props.onPress?.();
 }
 
@@ -55,9 +54,9 @@ export function MacButton(props: {
   class?: string;
   labelClass?: string;
   onPress?: () => void;
-  menu?: () => MenuItems;
+  menu?: () => PopupItems;
 }) {
-  let view: ViewRef | undefined;
+  const menu = menuOpener();
   const off = () => props.disabled || props.busy;
   const primary = () => props.variant === "primary" && !props.disabled;
   const skin = () => {
@@ -70,10 +69,8 @@ export function MacButton(props: {
       testID={props.testID}
       disabled={off()}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
-      ref={(r: ViewRef) => {
-        view = r;
-      }}
-      onPress={() => pressOrMenu(props, view)}
+      ref={menu.ref}
+      onPress={() => pressOrMenu(props, menu)}
       style={{ borderCurve: "continuous" }}
       class={`relative ${CONTROL_SHAPE} px-3 ${skin()} ${props.class ?? ""}`}
     >
@@ -96,7 +93,7 @@ export function PopUpButton(props: {
   icon?: JSX.Element;
   disabled?: boolean;
   look?: "button" | "field" | "plain";
-  items: () => readonly (MenuItem | null | undefined | false)[];
+  items: () => PopupItems;
 }) {
   const look = () => props.look ?? "button";
   const shell = () => {
@@ -105,11 +102,10 @@ export function PopUpButton(props: {
     return `${CONTROL_SHAPE} pl-2.5 pr-1.5 ${props.disabled ? "bg-foreground/[0.05]" : CONTROL_FILL}`;
   };
   return (
-    <NativeMenuButton
+    <MenuButton
       testID={props.testID}
       accessibilityLabel={`${props.accessibilityLabel}${t("core.commaSep")}${props.value}`}
       disabled={props.disabled}
-      zoom={1}
       items={props.items}
       style={{ borderCurve: "continuous", maxWidth: 260 }}
       class={`shrink-0 gap-2 ${shell()}`}
@@ -122,7 +118,7 @@ export function PopUpButton(props: {
         {props.value}
       </Text>
       <Icon name={look() === "button" ? "chevrons-up-down" : "chevron-down"} size={16} tone="muted" />
-    </NativeMenuButton>
+    </MenuButton>
   );
 }
 
@@ -204,19 +200,17 @@ export function GlassCircleButton(props: {
   disabled?: boolean;
   testID?: string;
   onPress?: () => void;
-  menu?: () => MenuItems;
+  menu?: () => PopupItems;
 }) {
-  let view: ViewRef | undefined;
+  const menu = menuOpener();
   const dim = () => props.size ?? 36;
   return (
     <Button
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
       disabled={props.loading || props.disabled}
-      ref={(r: ViewRef) => {
-        view = r;
-      }}
-      onPress={() => pressOrMenu(props, view)}
+      ref={menu.ref}
+      onPress={() => pressOrMenu(props, menu)}
       style={{ ...glassCapsuleStyle, width: dim(), height: dim() }}
       class={`group items-center justify-center shrink-0 disabled:opacity-40 ${surfaceShellClass("capsule")}`}
     >
@@ -243,35 +237,32 @@ export function GlassCircleButton(props: {
 export function GlassIconButton(props: {
   icon: string;
   accessibilityLabel: string;
+  tooltip?: string;
+  tooltipKeys?: readonly string[];
+  tooltipPlacement?: TooltipPlacement;
+  tooltipTestID?: string;
   active?: boolean;
   loading?: boolean;
   disabled?: boolean;
   testID?: string;
   onPress?: () => void;
-  menu?: () => MenuItems;
+  menu?: () => PopupItems;
 }) {
-  let view: ViewRef | undefined;
-  return (
+  const menu = menuOpener();
+  const btn = (
     <Button
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
       disabled={props.loading || props.disabled}
-      ref={(r: ViewRef) => {
-        view = r;
-      }}
-      onPress={() => pressOrMenu(props, view)}
+      ref={menu.ref}
+      onPress={() => pressOrMenu(props, menu)}
       class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center active:bg-foreground/[0.14] shrink-0 disabled:opacity-40 ${props.active ? FILL.selected : FILL.idle}`}
     >
-      <If when={props.loading}>
-        <Spinner size={14} />
-      </If>
-      <If when={!props.loading}>
-        <View class={dimmedBehind()}>
-          <Icon name={props.icon} {...toolbarGlyph(props.icon)} tone="fg" />
-        </View>
-      </If>
+      <If when={props.loading}><Spinner size={14} /></If>
+      <If when={!props.loading}><View class={dimmedBehind()}><Icon name={props.icon} {...toolbarGlyph(props.icon)} tone="fg" /></View></If>
     </Button>
   );
+  return props.tooltip ? <NativeTooltip text={props.tooltip} keys={props.tooltipKeys} placement={props.tooltipPlacement} testID={props.tooltipTestID}>{btn}</NativeTooltip> : btn;
 }
 
 export function PanelToggleGlyph(props: { side: "left" | "right"; shown: AnimatedValue }) {
@@ -302,10 +293,14 @@ export function PanelToggleButton(props: {
   side: "left" | "right";
   shown: AnimatedValue;
   accessibilityLabel: string;
+  tooltip?: string;
+  tooltipKeys?: readonly string[];
+  tooltipPlacement?: TooltipPlacement;
+  tooltipTestID?: string;
   testID: string;
   onPress: () => void;
 }) {
-  return (
+  const btn = (
     <Button
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
@@ -315,11 +310,13 @@ export function PanelToggleButton(props: {
       <PanelToggleGlyph side={props.side} shown={props.shown} />
     </Button>
   );
+  return props.tooltip ? <NativeTooltip text={props.tooltip} keys={props.tooltipKeys} placement={props.tooltipPlacement} testID={props.tooltipTestID}>{btn}</NativeTooltip> : btn;
 }
 
-export function GlassPillGroup(props: { children?: JSX.Element; class?: string }) {
+export function GlassPillGroup(props: { children?: JSX.Element; class?: string; surfaceRef?: (ref: ViewRef) => void }) {
   return (
     <View
+      ref={props.surfaceRef}
       style={glassCapsuleStyle}
       class={`h-9 flex-row items-center px-1 ${surfaceShellClass("capsule")} ${props.class ?? ""}`}
     >
@@ -475,7 +472,7 @@ export function SectionCard(props: { title?: string; children?: JSX.Element; cla
   );
 }
 
-function treeConnectorUri(isLast: boolean, height: number): string {
+export function treeConnectorUri(isLast: boolean, height: number): string {
   const stroke = token("tree-line");
   const mid = height / 2;
   const d = isLast ? `M 8 0 V ${mid - 6} Q 8 ${mid} 14 ${mid} H 16` : `M 8 0 V ${height} M 8 ${mid} H 16`;
@@ -487,30 +484,44 @@ function treeConnectorUri(isLast: boolean, height: number): string {
 export function BranchLineRow(props: {
   isLast: boolean; todo: CairnTodo; title: string; subtitle?: string;
   active?: boolean; unread?: boolean; unreadTestID?: string;
-  onPress: () => void; onContextMenu?: (e: ContextMenuEvent) => void; testID?: string;
+  onPress: () => void; onLongPress?: () => void; onContextMenu?: (e: ContextMenuEvent) => void; testID?: string;
 }) {
   const height = () => (props.subtitle ? 52 : 32);
   const runtime = () => props.todo.execution?.runtime;
   return (
     <View class="flex-row items-center pl-1">
       <Image src={treeConnectorUri(props.isLast, height())} style={{ width: 20, height: height() }} />
-      <Button
-        testID={props.testID} onPressDown={props.onPress} onPress={props.onPress} onContextMenu={props.onContextMenu}
-        style={{ height: height() - 2, borderCurve: "continuous" }}
-        class={`flex-1 min-w-0 flex-row items-center gap-2 rounded-[10px] pl-1.5 pr-2 ${props.active ? FILL.selected : FILL.idle}`}
+      <View
+        role="button"
+        testID={props.testID}
+        accessibilityLabel={props.title}
+        onPressDown={props.onLongPress ? undefined : props.onPress}
+        onPress={props.onPress}
+        onLongPress={props.onLongPress}
+        onContextMenu={props.onContextMenu}
+        style={{ height: height() - 2, borderCurve: "continuous", cursor: "default" }}
+        class={`flex-1 min-w-0 flex-row items-center gap-2 rounded-[10px] pl-1.5 pr-2 ${
+          props.active ? FILL.selected : `${HOVER_FADE} hover:bg-foreground/[0.085] active:bg-foreground/[0.14]`
+        }`}
       >
         <View class="h-4 w-4 shrink-0 items-center justify-center">
-          <If when={hasEngineMark(runtime())} else={<Icon name="message" size={15} tone="muted" />}>
+          <If when={hasEngineMark(runtime())}>
             <EngineMark runtime={runtime()} size={15} />
+          </If>
+          <If when={!hasEngineMark(runtime()) && Boolean(props.todo.execution?.provider)}>
+            <SourceMark provider={props.todo.execution?.provider} size={15} />
+          </If>
+          <If when={!hasEngineMark(runtime()) && !props.todo.execution?.provider}>
+            <Icon name="message" size={15} tone="muted" />
           </If>
         </View>
         <View class="flex-1 min-w-0 gap-0.5">
-          <Text class={`${props.subtitle || props.unread ? "text-[13px] font-medium" : "text-[13px]"} ${props.active ? "text-sidebar-accent-foreground" : "text-foreground/85"}`} style={{ numberOfLines: 1 }}>{props.title}</Text>
-          <If when={props.subtitle}><Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>{props.subtitle}</Text></If>
+          <Text class={`${props.subtitle || props.unread ? "text-[13px] font-medium" : "text-[13px]"} ${props.active ? "text-sidebar-accent-foreground" : "text-foreground/85"}`} style={{ numberOfLines: 1, cursor: "default" }}>{props.title}</Text>
+          <If when={props.subtitle}><Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1, cursor: "default" }}>{props.subtitle}</Text></If>
         </View>
         <If when={props.unread}><View testID={props.unreadTestID} style={{ width: 6, height: 6 }} class="shrink-0 rounded-full bg-accent" /></If>
         <TaskSign todo={props.todo} />
-      </Button>
+      </View>
     </View>
   );
 }
@@ -613,73 +624,5 @@ export function ContextRing(props: { context?: CairnContextUsage | null; zoom: n
         </If>
       </View>
     </NativePopover>
-  );
-}
-
-const MENU_ROW_HEIGHT = 24;
-const MENU_SEPARATOR_HEIGHT = 11;
-const MENU_VERTICAL_PADDING = 10;
-
-function estimatedMenuHeight(items: readonly (MenuItem | null | undefined | false)[]): number {
-  let height = MENU_VERTICAL_PADDING;
-  for (const item of items) {
-    if (!item) continue;
-    height += "type" in item && item.type === "separator" ? MENU_SEPARATOR_HEIGHT : MENU_ROW_HEIGHT;
-  }
-  return height;
-}
-
-export async function popupMenuAt(
-  view: ViewRef | undefined,
-  items: readonly (MenuItem | null | undefined | false)[],
-  options: { zoom: number; above?: boolean },
-) {
-  if (isPhone) {
-    popupMenu(items);
-    return;
-  }
-  const box = await view?.measure();
-  if (!box) {
-    popupMenu(items);
-    return;
-  }
-  const z = options.zoom;
-  const y = options.above
-    ? Math.max(0, box.pagePosition.y * z - estimatedMenuHeight(items) - 6)
-    : (box.pagePosition.y + box.bounds.size.height) * z + 4;
-  popupMenu(items, { x: box.pagePosition.x * z, y });
-}
-
-export function NativeMenuButton(props: {
-  testID?: string;
-  accessibilityLabel: string;
-  class?: string;
-  items: () => readonly (MenuItem | null | undefined | false)[];
-  zoom: number;
-  above?: boolean;
-  disabled?: boolean;
-  style?: ViewStyle;
-  ref?: (ref: ViewRef) => void;
-  children?: JSX.Element;
-}) {
-  let view: ViewRef | undefined;
-  return (
-    <View
-      testID={props.testID}
-      ref={(r) => {
-        view = r;
-        props.ref?.(r);
-      }}
-      role="button"
-      disabled={props.disabled}
-      accessibilityLabel={props.accessibilityLabel}
-      style={props.style}
-      onPress={() => {
-        if (!props.disabled) void popupMenuAt(view, props.items(), { zoom: props.zoom, above: props.above });
-      }}
-      class={props.class}
-    >
-      {props.children}
-    </View>
   );
 }

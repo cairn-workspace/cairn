@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { MEMORY_INDEX_TITLE, todoRecordSchema } from '@cairn/shared';
+import { todoRecordSchema } from '@cairn/shared';
 import Database from 'better-sqlite3';
 import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
@@ -18,6 +18,7 @@ import {
   memoryFtsMeta,
   plan as planTable,
   project as projectTable,
+  session as sessionTable,
   team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
@@ -53,7 +54,7 @@ describe('DELETE /api/projects/{id} (#189)', () => {
     s.dispose();
   });
 
-  test('cascade: todo/build/plan/schedule rows cleared; watch detached; memories kept with project set to null', async () => {
+  test('cascade: todo/build/plan/schedule/memory rows cleared; watch detached', async () => {
     const s = bootServer();
     insertMachine(s);
     const projectId = await postProject(s.app);
@@ -156,9 +157,7 @@ describe('DELETE /api/projects/{id} (#189)', () => {
       .from(agentMemory)
       .all()
       .filter((row) => row.invalidAt === null);
-    expect(mem).toHaveLength(1);
-    expect(mem[0]?.projectId).toBeNull();
-    expect(mem[0]?.title).toBe(MEMORY_INDEX_TITLE);
+    expect(mem).toHaveLength(0);
     s.dispose();
   });
 
@@ -342,6 +341,101 @@ describe('project deletion running guard', () => {
     s.db.run(sql`update autonomous_merge_admission set state = 'merged'`);
     expect(deleteProject(s, projectId)).toBe(true);
     s.dispose();
+  });
+
+  test('allows deleting a project with disposed worker sessions on an online machine while blocking active siblings (#7517)', async () => {
+    const s = bootServer();
+    try {
+      const machineId = insertMachine(s, { name: 'online-worker-host' });
+      s.db.run(sql`update machine set online = 1 where id = ${machineId}`);
+      const disposedProjectId = await postProject(s.app, 'disposed-project');
+      const activeProjectId = await postProject(s.app, 'active-project');
+      const now = Date.now();
+
+      s.db
+        .insert(todoTable)
+        .values([
+          {
+            id: 'todo-disposed',
+            teamId: s.team.id,
+            projectId: disposedProjectId,
+            title: 'finished task',
+            phase: 'done',
+            phaseAt: now,
+            seqNum: 1,
+            latestBuildId: 'ses-disposed-via-todo',
+          },
+          {
+            id: 'todo-active',
+            teamId: s.team.id,
+            projectId: activeProjectId,
+            title: 'running task',
+            phase: 'building',
+            phaseAt: now,
+            seqNum: 1,
+            latestBuildId: 'ses-active-via-todo',
+          },
+        ])
+        .run();
+
+      s.db
+        .insert(sessionTable)
+        .values([
+          {
+            id: 'ses-disposed-via-todo',
+            teamId: s.team.id,
+            kind: 'worker',
+            runtime: 'claude',
+            machineId,
+            projectId: null,
+            status: 'disposed',
+            epochCursors: {},
+            createdAt: now,
+            updatedAt: now,
+            closedAt: now,
+          },
+          {
+            id: 'ses-disposed-direct',
+            teamId: s.team.id,
+            kind: 'worker',
+            runtime: 'claude',
+            machineId,
+            projectId: disposedProjectId,
+            status: 'disposed',
+            epochCursors: {},
+            createdAt: now,
+            updatedAt: now,
+            closedAt: now,
+          },
+          {
+            id: 'ses-active-via-todo',
+            teamId: s.team.id,
+            kind: 'worker',
+            runtime: 'claude',
+            machineId,
+            projectId: null,
+            status: 'active',
+            epochCursors: {},
+            createdAt: now,
+            updatedAt: now,
+          },
+        ])
+        .run();
+
+      const delDisposed = await req(s.app, 'DELETE', `/api/projects/${disposedProjectId}`);
+      expect(delDisposed.status).toBe(204);
+
+      const delActive = await req(s.app, 'DELETE', `/api/projects/${activeProjectId}`);
+      expect(delActive.status).toBe(409);
+      const body = (await delActive.json()) as { error: string; reason: string };
+      expect(body.reason).toBe('project-running');
+      expect(body.error).toContain('oar-session ses-active-via-todo active');
+      expect(
+        s.db.select().from(projectTable).where(eq(projectTable.id, activeProjectId)).all(),
+      ).toHaveLength(1);
+    } finally {
+      s.dispose();
+    }
   });
 
   test('holds a write lock from the first project read through deletion', async () => {

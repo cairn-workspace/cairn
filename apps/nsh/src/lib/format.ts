@@ -1,4 +1,9 @@
-import { RUNNER_OFFLINE_KIND, type RunnerOfflineContent } from "../../../../packages/shared/src/records/message";
+import { RUNNER_OFFLINE_KIND, type RunnerOfflineContent } from "../../../../packages/shared/src/protocol/message";
+import {
+  COMPACTION_ROW_KIND,
+  type CompactionRowContent,
+  compactionSummarySchema,
+} from "../../../../packages/shared/src/protocol/message";
 import {
   ACCOUNT_SWITCHED_KIND,
   ACCOUNT_VENDOR_NAMES,
@@ -9,13 +14,14 @@ import {
   type QuotaRecapAccount,
   type QuotaRecapConsumer,
   type QuotaUsageRecap,
-} from "../../../../packages/shared/src/records/runner-accounts";
+} from "../../../../packages/shared/src/models/runner-accounts";
 import { isCardMessage } from "./code-card";
+import { machineOfflineAgeLabel, machineOfflineLabel, normalizeOfflineReason } from "./machine-offline";
 import { parseJsonObject } from "./json-object";
 import { reportedTaskOf } from "./reported-tasks";
 import { takeoverCardOf } from "./takeover-card";
-import { machineDisplayName } from "../../../../packages/shared/src/machine-display-name";
-import { type TurnErrorSource, turnErrorCopy } from "../../../../packages/shared/src/turn-error-copy";
+import { machineDisplayName } from "../../../../packages/shared/src/tools/machine-display-name";
+import { type TurnErrorSource, turnErrorCopy } from "../../../../packages/shared/src/protocol/turn-error-copy";
 import type { CairnMachine, CairnMessage, CairnProject, CairnTodo } from "../api/types";
 import { type I18nKey, t } from "../i18n";
 import { linuxDistroLabel } from "./system-icons";
@@ -178,6 +184,7 @@ export function extractRunnerOfflineNotice(content: unknown): RunnerOfflineConte
     machineId: obj.machineId,
     machineName: obj.machineName,
     lastSeenAt: typeof obj.lastSeenAt === "number" ? obj.lastSeenAt : 0,
+    offlineReason: normalizeOfflineReason(obj.offlineReason),
     todos,
     backAt: typeof obj.backAt === "number" ? obj.backAt : null,
     recoveredAt: typeof obj.recoveredAt === "number" ? obj.recoveredAt : null,
@@ -189,7 +196,7 @@ export function isSubstantiveAssistantReply(msg: CairnMessage, visibleText: stri
   if (turnFailureOf(msg.content) || isCardMessage(msg.content) || takeoverCardOf(msg.content, msg.id) || reportedTaskOf(msg.content, msg.id)) {
     return false;
   }
-  if (extractRunnerOfflineNotice(msg.content) || extractAccountSwitchedNotice(msg.content) || extractQuotaExhaustedNotice(msg.content)) {
+  if (extractRunnerOfflineNotice(msg.content) || extractAccountSwitchedNotice(msg.content) || extractQuotaExhaustedNotice(msg.content) || extractCompactionNotice(msg.content)) {
     return false;
   }
   return visibleText.trim().length > 0;
@@ -198,7 +205,7 @@ export function isSubstantiveAssistantReply(msg: CairnMessage, visibleText: stri
 export function isPureSystemNoise(msg: CairnMessage): boolean {
   if (turnFailureOf(msg.content) || isCardMessage(msg.content) || takeoverCardOf(msg.content, msg.id) || reportedTaskOf(msg.content, msg.id)) return false;
   if (extractRunnerOfflineNotice(msg.content)) return false;
-  if (extractAccountSwitchedNotice(msg.content) || extractQuotaExhaustedNotice(msg.content)) return false;
+  if (extractAccountSwitchedNotice(msg.content) || extractQuotaExhaustedNotice(msg.content) || extractCompactionNotice(msg.content)) return false;
   if (msg.role === "system") return true;
   if (extractSystemEvent(msg.content) !== null) return true;
   return false;
@@ -303,6 +310,23 @@ export function extractAccountSwitchedNotice(content: unknown): AccountSwitchedC
     automatic: obj.automatic,
     moved: obj.moved,
     ...(recap !== undefined ? { recap } : {}),
+    ...(typeof obj.summary === "string" && obj.summary.trim().length > 0 ? { summary: obj.summary.trim() } : {}),
+    ...(typeof obj.limitedModel === "string" && obj.limitedModel.trim().length > 0 ? { limitedModel: obj.limitedModel.trim() } : {}),
+    ...(typeof obj.limitReason === "string" && obj.limitReason.trim().length > 0 ? { limitReason: obj.limitReason.trim() } : {}),
+  };
+}
+
+export function extractCompactionNotice(content: unknown): CompactionRowContent | null {
+  const obj = parseJsonObject(content);
+  if (!obj || obj.kind !== COMPACTION_ROW_KIND) return null;
+  const parsedSummary = obj.summary !== undefined ? compactionSummarySchema.safeParse(obj.summary) : null;
+  return {
+    kind: COMPACTION_ROW_KIND,
+    firstKept: typeof obj.firstKept === "string" ? obj.firstKept : "",
+    entries: typeof obj.entries === "number" && Number.isFinite(obj.entries) ? Math.max(0, Math.trunc(obj.entries)) : 0,
+    boundaryAt: typeof obj.boundaryAt === "number" && Number.isFinite(obj.boundaryAt) ? Math.trunc(obj.boundaryAt) : null,
+    ...(parsedSummary?.success ? { summary: parsedSummary.data } : {}),
+    ...(typeof obj.summaryText === "string" && obj.summaryText.trim().length > 0 ? { summaryText: obj.summaryText.trim() } : {}),
   };
 }
 
@@ -331,12 +355,27 @@ function headlineLabel(label: string): string {
   return chars.length > HEADLINE_LABEL_CHARS ? `${chars.slice(0, HEADLINE_LABEL_CHARS - 1).join("")}…` : label;
 }
 
+function accountDividerLabel(label: string): string {
+  const trimmed = label.trim();
+  if (trimmed.includes("@")) return trimmed;
+  return headlineLabel(trimmed);
+}
+
 export function accountSwitchedHeadline(notice: AccountSwitchedContent): string {
   const tail = notice.moved > 0 ? t("format.switchedMovedTail", { moved: notice.moved }) : "";
+  const from = accountDividerLabel(notice.fromLabel);
+  const to = accountDividerLabel(notice.toLabel);
   if (notice.automatic) {
-    return t("format.switchedAuto", { from: headlineLabel(notice.fromLabel), to: headlineLabel(notice.toLabel), tail });
+    return t("format.switchedAuto", { from, to, tail });
   }
-  return t("format.switchedManual", { to: headlineLabel(notice.toLabel), tail });
+  if (from && from !== to) {
+    return t("format.switchedManual", { from, to, tail });
+  }
+  return t("format.switchedManualSame", { to, tail });
+}
+
+export function compactionHeadline(): string {
+  return t("format.compactionLabel");
 }
 
 export function quotaExhaustedHeadline(notice: QuotaExhaustedContent): string {
@@ -538,7 +577,7 @@ export function machineActivity(machine: CairnMachine) {
   if (!machine.online) {
     if (machine.starting) return t("format.machine.starting");
     const age = formatRelativeAge(machine.lastSeenAt);
-    return age ? t("format.machine.offlineAge", { age }) : t("format.machine.offline");
+    return machineOfflineAgeLabel(machine.offlineReason, age);
   }
   const running = machine.running?.length ?? 0;
   return running > 0 ? t("format.machine.runningCount", { count: running }) : t("format.machine.idle");
@@ -570,6 +609,11 @@ const providerNames: Record<string, string> = {
   dsh: "DSH",
   anthropic: "Anthropic",
   openai: "OpenAI",
+  google: "Google",
+  gemini: "Google",
+  deepseek: "DeepSeek",
+  moonshot: "Moonshot",
+  qwen: "Qwen",
 };
 const effortKeys: Record<string, I18nKey> = {
   auto: "format.effort.auto",
@@ -604,7 +648,7 @@ function machineSystem(machine: CairnMachine): string {
 const machineState = (machine: CairnMachine) => {
   const running = machine.running?.length ?? 0;
   return !machine.online
-    ? t("format.machine.offline")
+    ? machineOfflineLabel(machine.offlineReason)
     : running > 0
       ? t("format.machine.runningCount", { count: running })
       : t("format.machine.idle");
@@ -664,4 +708,47 @@ export function defaultEffortFor(
     if (levels.includes(stop)) return stop;
   }
   return levels[0] ?? null;
+}
+
+export interface AutomationTriggerNotice {
+  type: "automation_trigger";
+  scheduleId: string;
+  name: string;
+  rule: string;
+  triggerKind?: "schedule" | "manual" | "event" | "webhook" | "timeout";
+}
+
+export function extractAutomationTrigger(content: unknown): AutomationTriggerNotice | null {
+  let parsed: unknown = content;
+  if (typeof parsed === "string") {
+    const trimmed = parsed.trim();
+    if (!trimmed.startsWith("[") && !trimmed.startsWith("{")) return null;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return null;
+    }
+  }
+  const items = Array.isArray(parsed) ? parsed : [parsed];
+  for (const item of items) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    if (rec.type !== "automation_trigger") continue;
+    if (typeof rec.scheduleId !== "string" || rec.scheduleId.length === 0) continue;
+    if (typeof rec.name !== "string" || rec.name.length === 0) continue;
+    if (typeof rec.rule !== "string") continue;
+    const kind = rec.triggerKind;
+    const triggerKind =
+      kind === "schedule" || kind === "manual" || kind === "event" || kind === "webhook" || kind === "timeout"
+        ? kind
+        : undefined;
+    return {
+      type: "automation_trigger",
+      scheduleId: rec.scheduleId,
+      name: rec.name,
+      rule: rec.rule,
+      ...(triggerKind !== undefined ? { triggerKind } : {}),
+    };
+  }
+  return null;
 }

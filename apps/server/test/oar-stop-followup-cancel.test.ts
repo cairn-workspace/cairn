@@ -158,7 +158,7 @@ describe('OAR worker stop cancels pending follow-ups and archived projects rejec
     expect(row?.runEpoch).toBe(1);
   });
 
-  test('POST /api/conversations/:id/stop cascades to child helpers, clears queuedAt, and cancels pending follow-ups', async () => {
+  test('POST /api/oar/sessions/:id/stop cascades to child helpers, clears queuedAt, and cancels pending follow-ups', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     const machineId = 'mach-conv-stop';
     const token = registerMachine(s, machineId);
@@ -195,7 +195,7 @@ describe('OAR worker stop cancels pending follow-ups and archived projects rejec
 
     s.db.update(sessionTable).set({ queuedAt: now }).where(eq(sessionTable.id, sessionId)).run();
 
-    const stopRes = await s.app.request(`/api/conversations/${sessionId}/stop`, {
+    const stopRes = await s.app.request(`/api/oar/sessions/${sessionId}/stop`, {
       method: 'POST',
       headers: ownerHeaders(),
     });

@@ -293,4 +293,85 @@ describe('worker-dispatch-core (#6116)', () => {
     expect(resumed).toBe(1);
     expect(sent.find((e) => e.sessionId === parked.id)?.serviceTier).toBe('fast');
   });
+
+  test('a worker that waited for an offline computer keeps the choice to run without helpers', async () => {
+    const s = bootServer({});
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'core-m', kind: 'local' });
+    setAccounts(s, machineId, { claude: 'signed-in', codex: 'signed-in' });
+    const setOnline = (online: boolean) =>
+      s.db
+        .update(machineTable)
+        .set({ online, acceptsAutoDispatch: true })
+        .where(eq(machineTable.id, machineId))
+        .run();
+    const deps = oarWorkerDispatchOf(s.ctx);
+    setOnline(false);
+    const waiting = await dispatchOarWorker(deps, { prompt: 'Work alone', helperPolicy: 'none' });
+    expect(waiting.status).toBe('parked_offline');
+
+    const sent: Array<{ sessionId?: string; helperPolicy?: string; appendSystemPrompt?: string }> =
+      [];
+    disposables.push(
+      s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
+        sent.push(event as (typeof sent)[number]);
+      }),
+    );
+    setOnline(true);
+    if (sent.every((event) => event.sessionId !== waiting.session.id))
+      expect(resumeParkedOarWorkersForMachine(deps, machineId)).toBe(1);
+    const event = sent.find((entry) => entry.sessionId === waiting.session.id);
+    expect(event?.helperPolicy).toBe('none');
+    expect(event?.appendSystemPrompt).toContain('Helpers are disabled for this task');
+  });
+
+  test('active 2-minute dedup respects distinct titles and reports deduplicated flag', async () => {
+    const { s, machineId } = createConnectedServer();
+    const deps = oarWorkerDispatchOf(s.ctx);
+    const threadId = 'chief-active-dedup-core';
+
+    const first = await dispatchOarWorker(deps, {
+      machineId,
+      parentChiefThreadId: threadId,
+      prompt: 'Owner asks to fix two separate problems',
+      title: 'Fix login 500',
+      cwd: '/tmp/project',
+    });
+    expect(first.deduplicated).toBe(false);
+
+    const second = await dispatchOarWorker(deps, {
+      machineId,
+      parentChiefThreadId: threadId,
+      prompt: 'Owner asks to fix two separate problems',
+      title: 'Add refund idempotency key',
+      cwd: '/tmp/project',
+    });
+    expect(second.workerSessionId).not.toBe(first.workerSessionId);
+    expect(second.deduplicated).toBe(false);
+
+    const duplicate = await dispatchOarWorker(deps, {
+      machineId,
+      parentChiefThreadId: threadId,
+      prompt: 'Owner asks to fix two separate problems',
+      title: '  Fix   login 500  ',
+      cwd: '/tmp/project',
+    });
+    expect(duplicate.workerSessionId).toBe(first.workerSessionId);
+    expect(duplicate.deduplicated).toBe(true);
+
+    const replay = await dispatchOarWorker(deps, {
+      machineId,
+      prompt: 'Replayed message',
+      cwd: '/tmp/project',
+      clientMessageId: 'dedup-replay-flag-1',
+    });
+    const replayAgain = await dispatchOarWorker(deps, {
+      machineId,
+      prompt: 'Replayed message',
+      cwd: '/tmp/project',
+      clientMessageId: 'dedup-replay-flag-1',
+    });
+    expect(replay.deduplicated).toBe(false);
+    expect(replayAgain.deduplicated).toBe(true);
+  });
 });

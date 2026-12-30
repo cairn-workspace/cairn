@@ -15,7 +15,10 @@ const MAX_VERIFICATION_CHECKS = 20;
 const MAX_COMMAND_CHARS = 160;
 
 const VERIFICATION_COMMAND_RE =
-  /(?:^|[\s;&|()])(?:(?:pnpm|npm|yarn|bun|npx|uv|poetry)\s+(?:run\s+|exec\s+)?(?:test|typecheck|check|lint|build|verify|vitest|jest|pytest|biome|tsc|eslint|playwright|cypress)\b|(?:vitest|jest|pytest|mocha|rspec|phpunit|playwright|cypress|tsc|biome|eslint|ruff|mypy|flake8)\b|cargo\s+(?:test|check|clippy|build)\b|go\s+(?:test|vet|build)\b|node\s+--(?:test|check)\b|nsh\s+(?:test|check)\b|make\s+(?:test|check|lint|verify)\b|dotnet\s+(?:test|build)\b|(?:mvn|gradle)\s+test\b|[\w./-]*ratchet[\w.-]*\.m?js\b)/i;
+  /(?:^|[\s;&|()])(?:(?:pnpm|npm|yarn|bun|npx|uv|poetry)\s+(?:run\s+|exec\s+)?(?:test|typecheck|check|lint|build|verify|vitest|jest|pytest|biome|tsc|eslint|playwright|cypress)\b|(?:vitest|jest|pytest|mocha|rspec|phpunit|playwright|cypress|tsc|biome|eslint|ruff|mypy|flake8)\b|cargo\s+(?:test|check|clippy|build)\b|go\s+(?:test|vet|build)\b|node\s+--(?:test|check)\b|nsh\s+(?:test|check)\b|make\s+(?:test|check|lint|verify)\b|dotnet\s+(?:test|build)\b|(?:mvn|gradle)\s+test\b|[\w./-]*ratchet[\w.-]*\.m?js\b|[\w./$-]*(?:macmini|ios)-nsh-(?:verify\.mjs|(?:screenshot|record)\.sh)\b)/i;
+
+const NATIVE_DEVICE_VISUAL_VERIFY_RE =
+  /(?:^|[\s;&|()/$-])(?:macmini|ios)-nsh-(?:verify\.mjs|(?:screenshot|record)\.sh)\b/i;
 
 const EXIT_CODE_TEXT_RE =
   /(?:process exited with code|exit(?:ed)?(?:\s+with)?\s+code|exit_code|exitCode)\s*[:=]?\s*(-?\d+)\b/i;
@@ -167,11 +170,21 @@ export function extractVerificationEvidence(
   };
 }
 
+export function hasNativeDeviceVisualVerification(
+  summary: RunVerificationSummary | null | undefined,
+): boolean {
+  if (!summary || summary.checks.length === 0) return false;
+  return summary.checks.some(
+    (check) => check.status === 'passed' && NATIVE_DEVICE_VISUAL_VERIFY_RE.test(check.command),
+  );
+}
+
 export function formatVerificationEvidenceLines(
   summary: RunVerificationSummary | null | undefined,
 ): string[] {
   if (!summary || summary.checks.length === 0) return [];
-  const header = `Objective verification commands observed in OAR stream (passed=${summary.passedCount}, failed=${summary.failedCount}, unknown=${summary.unknownCount}${summary.truncated ? ', latest 20 shown' : ''}):`;
+  const nativeVisualTag = hasNativeDeviceVisualVerification(summary) ? ', nativeVisual=yes' : '';
+  const header = `Objective verification commands observed in OAR stream (passed=${summary.passedCount}, failed=${summary.failedCount}, unknown=${summary.unknownCount}${nativeVisualTag}${summary.truncated ? ', latest 20 shown' : ''}):`;
   const rows = summary.checks.map((check) => {
     const exitLabel = check.exitCode === null ? 'exit=unknown' : `exit=${check.exitCode}`;
     return `- [${exitLabel}] ${check.command}`;

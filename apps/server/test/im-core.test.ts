@@ -9,32 +9,14 @@ import {
   imConnection,
   imPairingRequest,
   imTurnOrigin,
-  memoryCorrection,
   notification,
   project,
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { nowMs } from '../src/lib/ids.js';
-import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { executeAction } from '../src/services/actions/action-registry.js';
-import {
-  effectDedupeKey,
-  effectRegistry,
-  recordEffect,
-  runEffectRow,
-} from '../src/services/actions/external-effects.js';
-import { CARD_ENDINGS, proposeAction } from '../src/services/actions/proposal-store.js';
-import { coordinatorInputs } from '../src/services/coordinator/coordinator-inputs.js';
-import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
-import {
-  announceQuestion,
-  answerQuestion,
-  createOrGetQuestion,
-} from '../src/services/coordinator/coordinator-questions.js';
-import { createImService, type ImService } from '../src/services/im/core.js';
-import { ImSendError } from '../src/services/im/errors.js';
-import { setImRuntime } from '../src/services/im/runtime.js';
+import { createImService, type ImService } from '../src/integrations/im/core.js';
+import { ImSendError } from '../src/integrations/im/errors.js';
+import { setImRuntime } from '../src/integrations/im/runtime.js';
 import type {
   ImAdapter,
   ImCardMessageRef,
@@ -42,10 +24,26 @@ import type {
   ImEnv,
   ImInboundMessage,
   ImOutboundMessage,
-} from '../src/services/im/types.js';
+} from '../src/integrations/im/types.js';
+import { notifyChiefMessage } from '../src/integrations/notifications/notifications.js';
+import { nowMs } from '../src/lib/ids.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { executeAction } from '../src/runtime/actions/action-registry.js';
+import {
+  effectDedupeKey,
+  effectRegistry,
+  recordEffect,
+  runEffectRow,
+} from '../src/runtime/actions/external-effects.js';
+import { endingText, proposeAction } from '../src/runtime/actions/proposal-store.js';
+import { coordinatorInputs } from '../src/services/coordinator/coordinator-inputs.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import {
+  announceQuestion,
+  answerQuestion,
+  createOrGetQuestion,
+} from '../src/services/coordinator/coordinator-questions.js';
 import { upsertChiefRow } from '../src/services/machines/machine-deps.js';
-import { executeMemoryToolForStep } from '../src/services/memory/memory-corrections.js';
-import { notifyChiefMessage } from '../src/services/notifications/notifications.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 let s: TestServer;
@@ -950,36 +948,6 @@ describe('cards, actions and attachments', () => {
     );
   });
 
-  test('approving a card in the chat app leaves no words to quote', async () => {
-    await connectAndPair('55');
-    const stepRow = await claimImStep('send the mail');
-    const { proposalId } = proposeAction(s.db, {
-      teamId: s.team.id,
-      actionId: 'connector.gmail.send_message',
-      targetId: 'mailto:ian@example.com',
-      input: { to: 'mailto:ian@example.com', body: 'hi' },
-      threadId: stepRow.buildId,
-      scopeProjectId: null,
-      card: [
-        {
-          header: '发送',
-          question: 'Send this mail?',
-          options: [{ label: '发送' }, { label: '不发' }],
-        },
-      ],
-    });
-    settleTurn(stepRow.id);
-
-    tap(`imcb:approval-${proposalId}:0`);
-
-    const wakeId = `wake:${proposalId}:${stepRow.buildId}`;
-    claimTurn(wakeId);
-    expect(correct(wakeId)).toMatchObject({
-      correction: expect.stringContaining('not recorded'),
-    });
-    expect(s.db.select().from(memoryCorrection).all()).toEqual([]);
-  });
-
   test('tapping approve on an approval card executes the proposal and unblocks the chat', async () => {
     await connectAndPair('55');
     const stepRow = await claimImStep('send the mail');
@@ -1013,7 +981,7 @@ describe('cards, actions and attachments', () => {
       s.db.select().from(actionProposal).where(eq(actionProposal.id, proposalId)).get()?.status,
     ).toBe('executed');
     await vi.waitFor(() =>
-      expect(sessions[0]?.sent.some((msg) => msg.text === CARD_ENDINGS.executed)).toBe(true),
+      expect(sessions[0]?.sent.some((msg) => msg.text === endingText('zh', 'executed'))).toBe(true),
     );
     const wake = stepById(`wake:${proposalId}:${stepRow.buildId}`);
     expect(wake?.status).toBe('pending');
@@ -1216,16 +1184,6 @@ describe('wechat qr login', () => {
   });
 });
 
-function correct(stepId: string) {
-  return executeMemoryToolForStep(
-    s.db,
-    { agentId: 'agent-im', teamId: s.team.id, projectId: null },
-    stepId,
-    'save_memory',
-    { scope: 'team', file: 'units.md', content: 'Use metric units.', correction: true },
-  );
-}
-
 describe('text reply cards, cursor recovery, and stale session guards', () => {
   const sendQuestionAndPark = async (requestId: string) => {
     sessions[0]?.handlers.onMessage(inbound('55', 'pick something'));
@@ -1344,7 +1302,7 @@ describe('text reply cards, cursor recovery, and stale session guards', () => {
       s.db.select().from(actionProposal).where(eq(actionProposal.id, proposalId)).get()?.status,
     ).toBe('executed');
     await vi.waitFor(() =>
-      expect(sessions[1]?.sent.some((msg) => msg.text === CARD_ENDINGS.executed)).toBe(true),
+      expect(sessions[1]?.sent.some((msg) => msg.text === endingText('zh', 'executed'))).toBe(true),
     );
 
     const { proposalId: secondProposal } = proposeAction(s.db, {

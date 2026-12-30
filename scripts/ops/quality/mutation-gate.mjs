@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { OWNED_PROCESS_CLI } from '../../testing/owned-process.mjs';
 
 const MUTATABLE_SCOPE_RE = /^(?:apps\/(?:server|daemon)|packages\/shared)\/src\/.+\.ts$/;
 const EXCLUDED_FILE_RE = /\.(?:test|spec|d)\.ts$/;
@@ -219,7 +220,7 @@ export function findTypeOnlyLineNumbers(lines) {
       !trimmed.startsWith('/*') &&
       !trimmed.startsWith('*')
     ) {
-      awaitingTypeRhs = /[=|&?:,(\[<]$/.test(code.trimEnd());
+      awaitingTypeRhs = /[=|&?:,([<]$/.test(code.trimEnd());
     }
   }
 
@@ -445,48 +446,25 @@ export function findCandidateTestsForFile(repoRoot, relFile) {
 
   const escaped = baseName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const exactRe = new RegExp(`^${escaped}\\.(?:test|spec)\\.[cm]?[jt]sx?$`);
+  const parentDir = path.basename(path.dirname(relUnderSrc));
+  const parentEscaped = parentDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const parentExactRe =
+    parentDir !== '.' && parentDir !== '' && !GENERIC_PARENT_DIRS.has(parentDir)
+      ? new RegExp(`^${parentEscaped}\\.(?:test|spec)\\.[cm]?[jt]sx?$`)
+      : null;
+  const rank = (rel) => {
+    const name = path.basename(rel);
+    if (exactRe.test(name)) return 0;
+    if (parentExactRe?.test(name)) return 1;
+    return 2;
+  };
   matches.sort((a, b) => {
-    const aExact = exactRe.test(path.basename(a)) ? 0 : 1;
-    const bExact = exactRe.test(path.basename(b)) ? 0 : 1;
-    if (aExact !== bExact) return aExact - bExact;
+    const diff = rank(a) - rank(b);
+    if (diff !== 0) return diff;
     return a.localeCompare(b);
   });
   return { pkgDir, tests: matches.slice(0, 3) };
 }
-
-const PGID_SUPERVISOR_SCRIPT = `
-const { spawn } = require('node:child_process');
-const cfg = JSON.parse(process.argv[1]);
-const child = spawn(cfg.cmd, cfg.args, { cwd: cfg.cwd, stdio: 'ignore', detached: true });
-let finished = false;
-const killGroup = () => {
-  if (child.pid > 0) {
-    try { process.kill(-child.pid, 'SIGKILL'); } catch {}
-  }
-};
-const timer = cfg.timeoutMs > 0
-  ? setTimeout(() => {
-      if (finished) return;
-      finished = true;
-      killGroup();
-      process.exit(124);
-    }, cfg.timeoutMs)
-  : null;
-child.on('error', () => {
-  if (finished) return;
-  finished = true;
-  if (timer) clearTimeout(timer);
-  killGroup();
-  process.exit(127);
-});
-child.on('exit', (code) => {
-  if (finished) return;
-  finished = true;
-  if (timer) clearTimeout(timer);
-  killGroup();
-  process.exit(code ?? 1);
-});
-`.trim();
 
 export function appendMaxOldSpace(nodeOptions, limitMb = 2048) {
   const existing = String(nodeOptions ?? '').trim();
@@ -504,16 +482,22 @@ export function runCommandInProcessGroupSync(
     ...env,
     NODE_OPTIONS: appendMaxOldSpace(env.NODE_OPTIONS, 2048),
   };
-  const res = spawnSync(
-    process.execPath,
-    ['-e', PGID_SUPERVISOR_SCRIPT, JSON.stringify({ cmd, args, cwd, timeoutMs })],
-    {
-      cwd,
-      encoding: 'utf8',
-      env: mergedEnv,
-      timeout: timeoutMs > 0 ? timeoutMs + 5000 : undefined,
-    },
-  );
+  const ownerArgs = [
+    OWNED_PROCESS_CLI,
+    '--name',
+    'mutation-gate',
+    ...(timeoutMs > 0 ? ['--timeout-ms', String(timeoutMs)] : []),
+    '--',
+    cmd,
+    ...args,
+  ];
+  const res = spawnSync(process.execPath, ownerArgs, {
+    cwd,
+    encoding: 'utf8',
+    env: mergedEnv,
+    stdio: 'ignore',
+    timeout: timeoutMs > 0 ? timeoutMs + 5000 : undefined,
+  });
   const timedOut = res.status === 124 || res.error?.code === 'ETIMEDOUT';
   return {
     status: res.status ?? (timedOut ? 124 : 1),

@@ -1,6 +1,7 @@
-import { attachmentPath } from "../../../../packages/shared/src/client-api/index";
-import type { ArtifactOfAttachment } from "../../../../packages/shared/src/records/artifact";
-import type { ArtifactNoteCreate, ArtifactNoteRecord } from "../../../../packages/shared/src/records/artifact-note";
+import { attachmentPath } from "../../../../packages/shared/src/protocol/client-api/index";
+import type { ArtifactOfAttachment } from "../../../../packages/shared/src/protocol/artifact";
+import type { DesignVersionRecord } from "../../../../packages/shared/src/protocol/design";
+import type { ArtifactNoteCreate, ArtifactNoteRecord } from "../../../../packages/shared/src/protocol/artifact-note";
 import type { CodeRequestAnswer } from "../../../../packages/shared/src/protocol/code-request";
 import type { ProjectCreateAnswer } from "../../../../packages/shared/src/protocol/project-create-request";
 import type { SecretRequestAnswer, SecretRequestAnswered } from "../../../../packages/shared/src/protocol/secret-request";
@@ -21,9 +22,10 @@ import type {
   MessageArrival,
   ProjectBranchesResponse,
 } from "./types";
-import type { TaskApp, TaskAppAction, TaskAppOutput } from "../../../../packages/shared/src/records/task-app";
+import type { TaskApp, TaskAppAction, TaskAppOutput } from "../../../../packages/shared/src/protocol/task-app";
 import { requestError } from "../lib/request-error";
-import { nshApiClient } from "./http";
+import type { SearchResponse } from "../../../../packages/shared/src/protocol/search";
+import { CONVERSATION_SEND_TIMEOUT_MS, nshApiClient } from "./http";
 
 export async function fetchMessages(
   host: HostConfig,
@@ -97,6 +99,7 @@ interface OutgoingMessage {
   projectId?: string | null;
   arrival?: MessageArrival;
   replyUiContext?: string;
+  deferQuestions?: boolean;
 }
 
 export function steerChiefMessage(
@@ -122,11 +125,11 @@ export function sendConversationMessage(
   conversationId: string,
   message: OutgoingMessage,
 ): Promise<unknown> {
-  return nshApiClient(host).conversations.send(conversationId, message);
+  return nshApiClient(host, { timeoutMs: CONVERSATION_SEND_TIMEOUT_MS }).conversations.send(conversationId, message);
 }
 
 export function startConversation(host: HostConfig, teamId: string, message: OutgoingMessage): Promise<unknown> {
-  return nshApiClient(host).chief.start(teamId, message);
+  return nshApiClient(host, { timeoutMs: CONVERSATION_SEND_TIMEOUT_MS }).chief.start(teamId, message);
 }
 
 export function stopChiefThread(host: HostConfig, teamId: string, threadId: string): Promise<unknown> {
@@ -210,6 +213,10 @@ export function setProjectArchived(host: HostConfig, projectId: string, archived
   return archived
     ? nshApiClient(host).projects.archive(projectId)
     : nshApiClient(host).projects.unarchive(projectId);
+}
+
+export function deleteProject(host: HostConfig, projectId: string): Promise<unknown> {
+  return nshApiClient(host).projects.delete(projectId);
 }
 
 export function patchProject(
@@ -419,7 +426,7 @@ export async function fetchDesignPages(
     pages: {
       fileName: string;
       kind: string;
-      current: { id: string; seq: number; attachmentId: string };
+      current: { id: string; seq: number; attachmentId: string; createdAt?: number };
     }[];
   }>(id);
   return data.pages
@@ -429,6 +436,7 @@ export async function fetchDesignPages(
       fileName: page.fileName,
       attachmentId: page.current.attachmentId,
       seq: page.current.seq,
+      ...(typeof page.current.createdAt === "number" ? { createdAt: page.current.createdAt } : {}),
     }));
 }
 
@@ -450,6 +458,31 @@ export function deleteArtifactNote(host: HostConfig, teamId: string, noteId: str
 
 export function fetchArtifactOf(host: HostConfig, attachmentId: string): Promise<ArtifactOfAttachment> {
   return nshApiClient(host).artifacts.of(attachmentId);
+}
+
+const THREAD_SCOPE_PREFIX = "thread:";
+
+export function fetchDesignVersions(
+  host: HostConfig,
+  scopeKey: string,
+  fileName: string,
+): Promise<DesignVersionRecord[]> {
+  const api = nshApiClient(host);
+  return scopeKey.startsWith(THREAD_SCOPE_PREFIX)
+    ? api.artifacts.threadVersions<DesignVersionRecord[]>(scopeKey.slice(THREAD_SCOPE_PREFIX.length), fileName)
+    : api.artifacts.todoVersions<DesignVersionRecord[]>(scopeKey, fileName);
+}
+
+export function restoreDesignVersion(
+  host: HostConfig,
+  scopeKey: string,
+  fileName: string,
+  restoredFromVersionId: string,
+): Promise<DesignVersionRecord> {
+  const api = nshApiClient(host);
+  return scopeKey.startsWith(THREAD_SCOPE_PREFIX)
+    ? api.artifacts.restoreThreadVersion<DesignVersionRecord>(scopeKey.slice(THREAD_SCOPE_PREFIX.length), fileName, restoredFromVersionId)
+    : api.artifacts.restoreTodoVersion<DesignVersionRecord>(scopeKey, fileName, restoredFromVersionId);
 }
 
 export function fetchDailyUsage(
@@ -484,4 +517,8 @@ export async function saveComposerDraft(
 ): Promise<ComposerDraftSnapshot> {
   const reply = await nshApiClient(host).drafts.save<unknown>(teamId, scope, content);
   return parseComposerDraftSnapshot(reply);
+}
+
+export function searchWorkspace(host: HostConfig, query: string): Promise<SearchResponse> {
+  return nshApiClient(host).search.query<SearchResponse>(query);
 }

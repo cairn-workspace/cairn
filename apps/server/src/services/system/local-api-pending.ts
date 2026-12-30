@@ -11,7 +11,7 @@ import {
   proposalCardId,
   requiresPersonInAppAction,
   sweepExpiredActionProposals,
-} from '../actions/action-proposals.js';
+} from '../../runtime/actions/action-proposals.js';
 import {
   APPROVAL_CARD_ID_PREFIX,
   askQuestionContentOf,

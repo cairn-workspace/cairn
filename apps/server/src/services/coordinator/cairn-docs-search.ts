@@ -1,13 +1,17 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 
 export type DocsSearchLang = 'en' | 'zh';
+
+const CAIRN_DOCS_BUNDLE_FILENAME = 'cairn-docs.json.gz';
 
 export interface CairnDocsSearchInput {
   readonly query: string;
   readonly lang?: DocsSearchLang | string;
   readonly limit?: number;
   readonly rootDir?: string;
+  readonly bundlePath?: string;
 }
 
 export interface CairnDocsSearchHit {
@@ -53,24 +57,43 @@ function toPosixPath(filePath: string): string {
   return filePath.split('\\').join('/');
 }
 
-function resolveDocsRoot(explicitRoot?: string): string {
-  if (explicitRoot !== undefined && explicitRoot.trim() !== '') return resolve(explicitRoot);
+type DocsSource =
+  | { readonly kind: 'bundle'; readonly path: string }
+  | { readonly kind: 'fs'; readonly path: string };
+
+function isCairnDocsRepoRoot(dir: string): boolean {
+  return (
+    existsSync(join(dir, 'site', 'src', 'content', 'docs')) ||
+    existsSync(join(dir, 'site', 'public', 'llms.txt')) ||
+    existsSync(join(dir, 'docs', 'getting-started.md'))
+  );
+}
+
+function resolveDocsSource(
+  input: Pick<CairnDocsSearchInput, 'rootDir' | 'bundlePath'>,
+): DocsSource {
+  if (input.bundlePath !== undefined && input.bundlePath.trim() !== '') {
+    return { kind: 'bundle', path: resolve(input.bundlePath) };
+  }
+  if (input.rootDir !== undefined && input.rootDir.trim() !== '') {
+    return { kind: 'fs', path: resolve(input.rootDir) };
+  }
+  const adjacentBundle = join(import.meta.dirname, CAIRN_DOCS_BUNDLE_FILENAME);
+  if (existsSync(adjacentBundle)) {
+    return { kind: 'bundle', path: adjacentBundle };
+  }
   for (const start of [import.meta.dirname, process.cwd()]) {
     let current = resolve(start);
     for (let depth = 0; depth < 8; depth += 1) {
-      if (
-        existsSync(join(current, 'site', 'src', 'content', 'docs')) ||
-        existsSync(join(current, 'site', 'public', 'llms.txt')) ||
-        existsSync(join(current, 'docs'))
-      ) {
-        return current;
+      if (isCairnDocsRepoRoot(current)) {
+        return { kind: 'fs', path: current };
       }
       const parent = dirname(current);
       if (parent === current) break;
       current = parent;
     }
   }
-  return process.cwd();
+  return { kind: 'fs', path: process.cwd() };
 }
 
 function walkDocFiles(dir: string, out: string[]): void {
@@ -105,6 +128,13 @@ function publicUrlFor(
   isRootSection: boolean,
 ): string | undefined {
   if (relPath === 'site/public/llms.txt') return `${PUBLIC_BASE_URL}/llms.txt`;
+  const publicDocsPrefix = 'site/public/docs/';
+  if (relPath.startsWith(publicDocsPrefix)) {
+    const baseUrl = `${PUBLIC_BASE_URL}/docs/${relPath.slice(publicDocsPrefix.length)}`;
+    if (isRootSection) return baseUrl;
+    const anchor = slugifyHeading(heading);
+    return anchor === '' ? baseUrl : `${baseUrl}#${anchor}`;
+  }
   const sitePrefix = 'site/src/content/docs/';
   if (!relPath.startsWith(sitePrefix)) return undefined;
   let slug = relPath.slice(sitePrefix.length).replace(/\.(?:mdx|md)$/i, '');
@@ -253,12 +283,21 @@ function parseDocumentSections(relPath: string, raw: string): IndexedSection[] {
     const heading = section.heading ?? resolvedTitle;
     const titleTokens = tokenize(resolvedTitle);
     const headingTokens = tokenize(heading);
+    const pathTokens = tokenize(
+      relPath
+        .replace(/^(?:site\/src\/content\/docs\/|site\/public\/|docs\/)/, '')
+        .replace(/\.(?:mdx|md|txt)$/i, ''),
+    );
     const bodyTokens = tokenize(body);
     const termFreq = new Map<string, number>();
     for (const token of titleTokens) termFreq.set(token, (termFreq.get(token) ?? 0) + 3);
     for (const token of headingTokens) termFreq.set(token, (termFreq.get(token) ?? 0) + 2.5);
+    for (const token of pathTokens) termFreq.set(token, (termFreq.get(token) ?? 0) + 1.5);
     for (const token of bodyTokens) termFreq.set(token, (termFreq.get(token) ?? 0) + 1);
-    const docLength = Math.max(1, titleTokens.length + headingTokens.length + bodyTokens.length);
+    const docLength = Math.max(
+      1,
+      titleTokens.length + headingTokens.length + pathTokens.length + bodyTokens.length,
+    );
     const url = publicUrlFor(relPath, heading, section.isRoot || heading === resolvedTitle);
     const lang = detectSectionLang(relPath, `${resolvedTitle} ${heading} ${body}`);
     sections.push({
@@ -276,27 +315,12 @@ function parseDocumentSections(relPath: string, raw: string): IndexedSection[] {
   return sections;
 }
 
-function buildIndex(rootDir: string): DocsIndex {
-  const files: string[] = [];
-  walkDocFiles(join(rootDir, 'docs'), files);
-  walkDocFiles(join(rootDir, 'site', 'src', 'content', 'docs'), files);
-  const llmsTxt = join(rootDir, 'site', 'public', 'llms.txt');
-  if (existsSync(llmsTxt)) files.push(llmsTxt);
-
+function buildIndexFromDocuments(
+  documents: ReadonlyArray<{ readonly relPath: string; readonly raw: string }>,
+): DocsIndex {
   const sections: IndexedSection[] = [];
-  for (const absPath of files) {
-    const relPath = toPosixPath(relative(rootDir, absPath));
-    let raw: string;
-    try {
-      raw = readFileSync(absPath, 'utf8');
-    } catch (err) {
-      console.warn('[cairn-docs-search] failed to read doc file', {
-        relPath,
-        err: err instanceof Error ? err.message : String(err),
-      });
-      continue;
-    }
-    sections.push(...parseDocumentSections(relPath, raw));
+  for (const doc of documents) {
+    sections.push(...parseDocumentSections(doc.relPath, doc.raw));
   }
 
   const df = new Map<string, number>();
@@ -314,11 +338,69 @@ function buildIndex(rootDir: string): DocsIndex {
   };
 }
 
-function getIndex(rootDir: string): DocsIndex {
-  const cached = indexCache.get(rootDir);
+function buildIndexFromFs(rootDir: string): DocsIndex {
+  const files: string[] = [];
+  walkDocFiles(join(rootDir, 'docs'), files);
+  walkDocFiles(join(rootDir, 'site', 'src', 'content', 'docs'), files);
+  walkDocFiles(join(rootDir, 'site', 'public', 'docs'), files);
+  const llmsTxt = join(rootDir, 'site', 'public', 'llms.txt');
+  if (existsSync(llmsTxt)) files.push(llmsTxt);
+
+  const documents: Array<{ relPath: string; raw: string }> = [];
+  for (const absPath of files) {
+    const relPath = toPosixPath(relative(rootDir, absPath));
+    try {
+      documents.push({ relPath, raw: readFileSync(absPath, 'utf8') });
+    } catch (err) {
+      console.warn('[cairn-docs-search] failed to read doc file', {
+        relPath,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  return buildIndexFromDocuments(documents);
+}
+
+function buildIndexFromBundle(bundlePath: string): DocsIndex {
+  try {
+    const parsed: unknown = JSON.parse(gunzipSync(readFileSync(bundlePath)).toString('utf8'));
+    const rawDocs =
+      parsed !== null &&
+      typeof parsed === 'object' &&
+      'documents' in parsed &&
+      Array.isArray(parsed.documents)
+        ? parsed.documents
+        : [];
+    const documents: Array<{ relPath: string; raw: string }> = [];
+    for (const item of rawDocs) {
+      if (
+        item !== null &&
+        typeof item === 'object' &&
+        'path' in item &&
+        'content' in item &&
+        typeof item.path === 'string' &&
+        typeof item.content === 'string'
+      ) {
+        documents.push({ relPath: toPosixPath(item.path), raw: item.content });
+      }
+    }
+    return buildIndexFromDocuments(documents);
+  } catch (err) {
+    console.warn('[cairn-docs-search] failed to read bundled docs archive', {
+      bundlePath,
+      err: err instanceof Error ? err.message : String(err),
+    });
+    return { sections: [], df: new Map(), avgDocLength: 1 };
+  }
+}
+
+function getIndex(source: DocsSource): DocsIndex {
+  const cacheKey = `${source.kind}:${source.path}`;
+  const cached = indexCache.get(cacheKey);
   if (cached !== undefined) return cached;
-  const built = buildIndex(rootDir);
-  indexCache.set(rootDir, built);
+  const built =
+    source.kind === 'bundle' ? buildIndexFromBundle(source.path) : buildIndexFromFs(source.path);
+  indexCache.set(cacheKey, built);
   return built;
 }
 
@@ -355,7 +437,7 @@ export function searchCairnDocs(input: CairnDocsSearchInput): CairnDocsSearchHit
   const query = input.query.trim();
   if (query === '') return [];
   const limit = Math.min(Math.max(Math.trunc(input.limit ?? DEFAULT_LIMIT), 1), MAX_LIMIT);
-  const index = getIndex(resolveDocsRoot(input.rootDir));
+  const index = getIndex(resolveDocsSource(input));
   if (index.sections.length === 0) return [];
   const queryTokens = [...new Set(tokenize(query))];
   if (queryTokens.length === 0) return [];

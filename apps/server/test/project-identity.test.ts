@@ -6,7 +6,6 @@ import {
 import { eq, inArray } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { afterAll, describe, expect, test } from 'vitest';
-import type { AppContext } from '../src/context.js';
 import {
   message as messageTable,
   project as projectTable,
@@ -14,6 +13,7 @@ import {
 } from '../src/db/schema.js';
 import type { FetchLike } from '../src/lib/github.js';
 import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
+import type { AppContext } from '../src/system/context.js';
 import { bootServer, insertMachine, req } from './helpers.js';
 
 interface GhRoute {

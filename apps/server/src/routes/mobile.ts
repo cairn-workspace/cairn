@@ -2,16 +2,15 @@ import {
   mobileControlHolderSchema,
   mobileDeviceKindSchema,
   mobileInputCommandSchema,
-  mobileStreamFrameSchema,
 } from '@cairn/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
 import { notFound } from '../lib/errors.js';
 import {
   createMobileBridgeService,
   type MobileBridgeService,
 } from '../services/machines/mobile-bridge-service.js';
+import type { AppContext } from '../system/context.js';
 import { zodJson } from './helpers.js';
 
 const openSessionBodySchema = z.object({
@@ -113,12 +112,6 @@ export function createMobileRoutes(ctx: AppContext) {
       );
       return c.json(result, result.ok ? 200 : 409);
     })
-    .post('/api/mobile/sessions/:sessionId/frames', zodJson(mobileStreamFrameSchema), (c) => {
-      const bridge = bridgeOf(ctx);
-      const session = requireTeamSession(bridge, c.req.param('sessionId'), ctx.team.id);
-      bridge.pushFrame(session.sessionId, c.req.valid('json'));
-      return c.body(null, 202);
-    })
     .get('/api/mobile/sessions/:sessionId/stream', (c) => {
       const bridge = bridgeOf(ctx);
       const session = requireTeamSession(bridge, c.req.param('sessionId'), ctx.team.id);
@@ -174,10 +167,5 @@ export function createMobileRoutes(ctx: AppContext) {
           connection: 'keep-alive',
         },
       });
-    })
-    .get('/api/machines/:id/mobile/capabilities', (c) => {
-      const bridge = bridgeOf(ctx);
-      const capabilities = bridge.getCapabilities(c.req.param('id'));
-      return c.json(capabilities ?? { available: false });
     });
 }

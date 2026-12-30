@@ -204,6 +204,7 @@ dependencies = [
  "block2",
  "cpal",
  "dispatch2",
+ "flate2",
  "nsh-core",
  "nsh-dev",
  "nsh-extra",
@@ -217,8 +218,10 @@ dependencies = [
  "objc2-foundation",
  "objc2-speech",
  "serde_json",
+ "tar",
  "tokio",
  "windows",
+ "zip",
 ]
 
 [[package]]

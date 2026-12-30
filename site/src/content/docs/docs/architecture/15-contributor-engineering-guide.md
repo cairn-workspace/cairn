@@ -72,7 +72,7 @@ Every structural invariant is guarded mechanically in `.github/workflows/ci.yml`
 1. **Isolated worktree**: Never edit the clean main checkout directly; create a feature branch inside a dedicated worktree and remove it after merge.
 2. **Merge queue only**: Direct pushes to `main` are blocked. Queue changes via `node scripts/ops/landing/land.mjs` (full procedure in `docs/ops/landing.md`).
 3. **Verify the merged change**: merging deploys no server, so check it on an isolated stack at the merge commit; for `site/` changes verify `site-deploy.yml`.
-4. **Update living docs in the same PR**: Run `node scripts/docs/sync-site-architecture.mjs` after editing `docs/architecture/`, and always add matching Chinese pages under `site/src/content/docs/zh-cn/`.
+4. **Update living docs in the same PR**: Run `node scripts/docs/sync-site-architecture.mjs` after editing `docs/architecture/`, and always add matching Chinese pages under `site/src/content/docs/zh-cn/`. Edit the existing owning `docs/architecture/<N>-*.md` section in place when it covers the topic; create a new numbered file only for a new module or domain with no existing owner, linked from `ARCHITECTURE.md` and `docs/README.md`.
 
 ## Related Documents
 

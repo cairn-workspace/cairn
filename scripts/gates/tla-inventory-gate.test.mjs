@@ -16,11 +16,23 @@ const ROOT = resolve(import.meta.dirname, '../..');
 const RUNTIME_DIR = 'docs/tla/runtime';
 const README_PATH = 'docs/tla/README.md';
 const MUT_CONSTANT_RE = /\bCONSTANTS?\b[^\n]*\bMut\b/;
-const MUT_COMMENT_RE = /(?:\(\*|\*|\b)Mut\b[^\n]*(?:negative control|selects|values|breaks|")/i;
 
 function isWordPresent(haystack, word) {
   const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`(?<![A-Za-z0-9_])${escaped}(?![A-Za-z0-9_])`).test(haystack);
+}
+
+function extractReferencedMutValues(specText) {
+  const values = new Set();
+  for (const m of specText.matchAll(/\bMut\s*(?:=|#)\s*"([^"]+)"/g)) {
+    if (m[1] !== 'none') values.add(m[1]);
+  }
+  for (const m of specText.matchAll(/\bMut\s*\\(?:in|notin)\s*\{([^}]+)\}/g)) {
+    for (const q of m[1].matchAll(/"([^"]+)"/g)) {
+      if (q[1] !== 'none') values.add(q[1]);
+    }
+  }
+  return [...values].sort();
 }
 
 export function checkTlaInventory(rootDir = ROOT) {
@@ -85,13 +97,26 @@ export function checkTlaInventory(rootDir = ROOT) {
     }
     const specText = readFileSync(join(runtimeDir, `${name}.tla`), 'utf8');
     if (MUT_CONSTANT_RE.test(specText)) {
-      const hasVariantCfg = (variantCfgsBySpec.get(name)?.length ?? 0) > 0;
-      const header = specText.split('\n').slice(0, 80).join('\n');
-      const hasMutDoc = MUT_COMMENT_RE.test(header);
-      if (!hasVariantCfg && !hasMutDoc) {
+      const variants = variantCfgsBySpec.get(name) ?? [];
+      if (variants.length === 0) {
         violations.push(
-          `${RUNTIME_DIR}/${name}.tla declares CONSTANT Mut without a variant .cfg or header documentation of its negative-control values`,
+          `${RUNTIME_DIR}/${name}.tla declares CONSTANT Mut without any variant .cfg negative control`,
         );
+      } else {
+        const coveredMuts = new Set();
+        for (const variantCfg of variants) {
+          const cfgText = readFileSync(join(runtimeDir, variantCfg), 'utf8');
+          const match = cfgText.match(/\bMut\s*=\s*"([^"]+)"/);
+          if (match) coveredMuts.add(match[1]);
+        }
+        const missingMuts = extractReferencedMutValues(specText).filter(
+          (val) => !coveredMuts.has(val),
+        );
+        if (missingMuts.length > 0) {
+          violations.push(
+            `${RUNTIME_DIR}/${name}.tla has unwired Mut negative controls missing variant .cfg: ${missingMuts.join(', ')}`,
+          );
+        }
       }
     }
   }
@@ -115,15 +140,22 @@ test('checkTlaInventory passes on current repository', () => {
   assert.ok(result.specCount > 0, 'expected at least one runtime TLA+ spec');
 });
 
-test('checkTlaInventory rejects missing baseline cfg, unregistered spec, orphan cfg, and undocumented Mut', () => {
+test('checkTlaInventory rejects missing baseline cfg, unregistered spec, orphan cfg, and unwired Mut controls', () => {
   const tmp = writeFixture({
-    'docs/tla/README.md': '- `runtime/` — (`Alpha`, `Gamma`)\n',
+    'docs/tla/README.md': '- `runtime/` — (`Alpha`, `Gamma`, `Delta`, `Epsilon`)\n',
     'docs/tla/runtime/Alpha.tla': '---- MODULE Alpha ----\n====\n',
     'docs/tla/runtime/Beta.tla': '---- MODULE Beta ----\n====\n',
     'docs/tla/runtime/Beta.cfg': 'SPECIFICATION Spec\n',
     'docs/tla/runtime/Ghost.cfg': 'SPECIFICATION Spec\n',
     'docs/tla/runtime/Gamma.tla': '---- MODULE Gamma ----\nCONSTANT Mut\n====\n',
     'docs/tla/runtime/Gamma.cfg': 'SPECIFICATION Spec\n',
+    'docs/tla/runtime/Delta.tla':
+      '---- MODULE Delta ----\n\\* Mut selects "none" or "skipCheck"\nCONSTANTS Mut\nNext == Mut = "skipCheck"\n====\n',
+    'docs/tla/runtime/Delta.cfg': 'SPECIFICATION Spec\nCONSTANT Mut = "none"\n',
+    'docs/tla/runtime/Epsilon.tla':
+      '---- MODULE Epsilon ----\nCONSTANTS Mut\nNext == Mut = "badA" \\/ Mut = "badB"\n====\n',
+    'docs/tla/runtime/Epsilon.cfg': 'SPECIFICATION Spec\nCONSTANT Mut = "none"\n',
+    'docs/tla/runtime/Epsilon.badA.cfg': 'SPECIFICATION Spec\nCONSTANT Mut = "badA"\n',
   });
   try {
     const result = checkTlaInventory(tmp);
@@ -132,26 +164,29 @@ test('checkTlaInventory rejects missing baseline cfg, unregistered spec, orphan 
     assert.match(joined, /missing baseline cfg for docs\/tla\/runtime\/Alpha\.tla/);
     assert.match(joined, /docs\/tla\/runtime\/Beta\.tla is not listed in docs\/tla\/README\.md/);
     assert.match(joined, /orphan cfg without matching \.tla spec: docs\/tla\/runtime\/Ghost\.cfg/);
-    assert.match(joined, /Gamma\.tla declares CONSTANT Mut without a variant \.cfg/);
+    assert.match(joined, /Gamma\.tla declares CONSTANT Mut without any variant \.cfg/);
+    assert.match(joined, /Delta\.tla declares CONSTANT Mut without any variant \.cfg/);
+    assert.match(
+      joined,
+      /Epsilon\.tla has unwired Mut negative controls missing variant \.cfg: badB/,
+    );
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
 });
 
-test('checkTlaInventory accepts Mut spec with variant cfg or header documentation', () => {
+test('checkTlaInventory accepts Mut spec when all referenced negative controls have variant cfgs', () => {
   const tmp = writeFixture({
-    'docs/tla/README.md': '- `runtime/` — (`WithVariant`, `WithHeader`)\n',
-    'docs/tla/runtime/WithVariant.tla': '---- MODULE WithVariant ----\nCONSTANT Mut\n====\n',
-    'docs/tla/runtime/WithVariant.cfg': 'SPECIFICATION Spec\n',
-    'docs/tla/runtime/WithVariant.badCase.cfg': 'SPECIFICATION Spec\n',
-    'docs/tla/runtime/WithHeader.tla':
-      '---- MODULE WithHeader ----\n\\* Mut selects "none" or a negative control: "skipCheck"\nCONSTANTS Mut\n====\n',
-    'docs/tla/runtime/WithHeader.cfg': 'SPECIFICATION Spec\n',
+    'docs/tla/README.md': '- `runtime/` — (`WithVariant`)\n',
+    'docs/tla/runtime/WithVariant.tla':
+      '---- MODULE WithVariant ----\nCONSTANT Mut\nNext == Mut = "badCase"\n====\n',
+    'docs/tla/runtime/WithVariant.cfg': 'SPECIFICATION Spec\nCONSTANT Mut = "none"\n',
+    'docs/tla/runtime/WithVariant.badCase.cfg': 'SPECIFICATION Spec\nCONSTANT Mut = "badCase"\n',
   });
   try {
     const result = checkTlaInventory(tmp);
     assert.equal(result.ok, true, result.violations.join('\n'));
-    assert.equal(result.specCount, 2);
+    assert.equal(result.specCount, 1);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

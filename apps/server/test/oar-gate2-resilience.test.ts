@@ -14,9 +14,11 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
 import { machine as machineTable, session as sessionTable } from '../src/db/schema.js';
+import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
 import { readOarStreamFileRecords } from '../src/services/oar/oar-stream-file-io.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import type { OarWorkerDispatchDeps } from '../src/services/oar/oar-worker-dispatch-deps.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const dirs: string[] = [];
@@ -491,11 +493,11 @@ describe('Gate 2 — extreme resilience', () => {
         id: machineId,
         teamId,
         name: 'm1',
-        kind: 'runner',
+        kind: 'remote',
         online: true,
         capabilities: null,
         lastSeenAt: now,
-      } as any)
+      })
       .run();
     opened.db
       .insert(sessionTable)
@@ -514,7 +516,7 @@ describe('Gate 2 — extreme resilience', () => {
       .run();
 
     const sent: unknown[] = [];
-    const deps = {
+    const deps: OarWorkerDispatchDeps = {
       db: opened.db,
       machineHub: {
         isConnected: (id: string) => id === machineId,
@@ -523,14 +525,10 @@ describe('Gate 2 — extreme resilience', () => {
           return true;
         },
       },
-      store: {
-        updateSessionStatus: async () => {},
-        append: async () => ({ accepted: 0, duplicates: 0, lastGlobalSeq: 0, acceptedRecords: [] }),
-        readSessionMetadata: () => null,
-      },
+      store: new OarStreamStore({ db: opened.db, streamsDir: tempHome('cairn-gate2-store-') }),
       teamId,
-      secretBox: { seal: async () => '', open: async () => '' },
-    } as any;
+      secretBox: createEphemeralSecretBox(),
+    };
 
     setOarInputDeliveryTimeoutMsForTest(0);
     try {
@@ -540,7 +538,7 @@ describe('Gate 2 — extreme resilience', () => {
       // No delivery confirmation record appended -> still unconfirmed. Next hello/presence resends.
       await resendUnconfirmedOarWorkerInputsForMachine(deps, machineId);
       expect(sent).toHaveLength(2);
-      expect(sent[1] as any).toMatchObject({
+      expect(sent[1]).toMatchObject({
         type: 'oar.worker.input',
         sessionId,
         runEpoch: 1,

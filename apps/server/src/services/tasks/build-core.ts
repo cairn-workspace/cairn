@@ -2,15 +2,14 @@ import type { BuildRecord, GitIdentity, SecretBox, UserRecord } from '@cairn/sha
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import type { CommitEffects } from '../../db/commit-effects.js';
-import { build, todo } from '../../db/schema.js';
+import { type build, todo } from '../../db/schema.js';
+import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { HttpError } from '../../lib/errors.js';
 import type { systemGitOps } from '../../lib/git.js';
 import type { FetchLike } from '../../lib/github.js';
 import type { OAuthClientConfig } from '../../lib/oauth-client.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
-import type { VapidKeys } from '../notifications/push.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
-import type { QuestionAnswer } from '../oar/worker-question-store.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import type { Replacement } from './queued-send.js';
 
@@ -47,7 +46,7 @@ export interface BuildDeps extends CommitEffects {
 
 export type BuildRow = typeof build.$inferSelect;
 
-export function toBuildRecord(row: BuildRow): BuildRecord {
+function toBuildRecord(row: BuildRow): BuildRecord {
   return {
     id: row.id,
     todoId: row.todoId,
@@ -63,10 +62,6 @@ export function toBuildRecord(row: BuildRow): BuildRecord {
     stop: row.stop,
     createdAt: row.createdAt,
   };
-}
-
-export function clearStop(db: Db, buildId: string): void {
-  db.update(build).set({ stop: null }).where(eq(build.id, buildId)).run();
 }
 
 export function publishBuild(deps: BuildDeps, row: BuildRow): BuildRecord {
@@ -95,7 +90,6 @@ export interface BuildSteerOptions {
     next: number | null;
     triggered: boolean;
   };
-  answer?: QuestionAnswer & { grantText: string };
   beforeCommit?: () => void;
   replacing?: Replacement;
   sseClientMessageId?: string;

@@ -1,6 +1,7 @@
 import type { AutomationActivityResponse, TriggerSyncResult } from "../lib/automation-ledger";
 import { run } from "process";
 import type {
+  CairnArchivedSkill,
   CairnSchedule,
   ConnectAppInput,
   ConnectAppResult,
@@ -8,7 +9,7 @@ import type {
   HostConfig,
 } from "./types";
 import { t } from "../i18n";
-import { cairnFetch } from "./http";
+import { cairnFetch, nshApiClient } from "./http";
 
 export async function fetchSettingsSectionData(
   host: HostConfig,
@@ -311,6 +312,12 @@ export async function fetchSkillText(host: HostConfig, teamId: string, skillId: 
   );
   return reply.content;
 }
+
+export const fetchArchivedSkills = (host: HostConfig, teamId: string): Promise<CairnArchivedSkill[]> =>
+  nshApiClient(host).skills.archived<CairnArchivedSkill[]>(teamId);
+
+export const restoreArchivedSkill = (host: HostConfig, teamId: string, skillId: string): Promise<unknown> =>
+  nshApiClient(host).skills.restore(teamId, skillId);
 
 export async function reconnectApp(host: HostConfig, teamId: string, connectorId: string): Promise<string> {
   const reply = await cairnFetch<{ authorizationUrl: string }>(

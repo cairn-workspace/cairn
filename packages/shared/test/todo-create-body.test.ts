@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { createTodoBodySchema } from '../src/records/todo.js';
+import { createTodoBodySchema } from '../src/protocol/todo.js';
 
 test('a new task needs a title or a spec, not neither', () => {
   expect(createTodoBodySchema.safeParse({ title: '', spec: '  ' }).success).toBe(false);

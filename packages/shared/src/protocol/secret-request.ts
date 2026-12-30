@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { recordId } from '../records/common.js';
-import { secretNameSchema } from '../records/secret.js';
-import { WEB_SEARCH_SECRET_NAMES, webProviderSchema } from '../web-search.js';
+import { WEB_SEARCH_SECRET_NAMES, webProviderSchema } from '../tools/web-search.js';
 import type { RemoteToolDef } from './chief-tools.js';
+import { recordId } from './common.js';
+import { secretNameSchema } from './secret.js';
 import { TOOL_NAMES } from './tool-names.js';
 
 export const REQUEST_SECRET_TOOL = TOOL_NAMES.requestSecret;
@@ -77,6 +77,13 @@ export function secretCardOf(content: unknown): SecretCardContent | null {
     } catch {
       return null;
     }
+  }
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    (value as Record<string, unknown>).kind !== REQUEST_SECRET_TOOL
+  ) {
+    return null;
   }
   const card = secretCardContentSchema.safeParse(value);
   return card.success ? card.data : null;

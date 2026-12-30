@@ -21,11 +21,27 @@ export interface DeliveryFactInput {
   readonly branch?: string | null;
   readonly ship: TaskShip | null | undefined;
   readonly receipt:
-    | Pick<GitReceipt, 'repo' | 'branch' | 'headSha' | 'ahead' | 'ship' | 'additionalReceipts'>
+    | (Pick<GitReceipt, 'repo' | 'branch' | 'headSha' | 'ahead' | 'ship' | 'additionalReceipts'> &
+        Partial<Pick<GitReceipt, 'files' | 'reason' | 'detail'>>)
     | null
     | undefined;
   readonly hasChanges: boolean;
   readonly unmergedAfterShip?: boolean;
+}
+
+function receiptIndicatesChanges(receipt: DeliveryFactInput['receipt']): boolean {
+  if (receipt == null) return false;
+  if (receipt.reason === 'no_changes' || receipt.reason === 'repo_missing') return false;
+  if (Array.isArray(receipt.files)) {
+    if (receipt.files.length > 0) return true;
+    return (
+      receipt.ahead > 0 &&
+      (receipt.reason === 'commit_failed' ||
+        receipt.detail?.includes('file list unavailable') === true ||
+        receipt.detail?.includes('auto-commit failed') === true)
+    );
+  }
+  return receipt.ahead > 0;
 }
 
 function shortSha(sha: string | null | undefined): string {
@@ -54,9 +70,9 @@ export function deliveryFact(input: DeliveryFactInput): DeliveryFact {
     receipt?.branch ??
     input.branch ??
     (input.sessionId !== null ? taskBranchForSession(input.sessionId) : null);
-  const workBranchText = workBranch !== null ? `工作分支 ${workBranch}` : '工作分支';
-  const unmergedTail = `改动保存在${workBranchText}${shortSha(receipt?.headSha)}，尚未合并到 ${base}`;
-  const reason = settled?.reason !== undefined ? `（${settled.reason}）` : '';
+  const workBranchText = workBranch !== null ? `work branch ${workBranch}` : 'the work branch';
+  const unmergedTail = `the changes are on ${workBranchText}${shortSha(receipt?.headSha)}, not yet merged into ${base}`;
+  const reason = settled?.reason !== undefined ? ` (${settled.reason})` : '';
   const pr = settled?.prUrl !== undefined ? ` ${settled.prUrl}` : '';
 
   if (receipt?.additionalReceipts !== undefined && receipt.additionalReceipts.length > 0) {
@@ -70,53 +86,50 @@ export function deliveryFact(input: DeliveryFactInput): DeliveryFact {
       const primaryStatus =
         primaryShip?.state === 'shipped'
           ? primaryOk
-            ? `${primaryLabel}: 已合并${shortSha(primaryShip.headSha)}${primaryShip.prUrl ? ` ${primaryShip.prUrl}` : ''}`
-            : `${primaryLabel}: 未合并（推送到 ${primaryShip.target ?? workBranch ?? 'branch'}${primaryShip.prUrl ? ` ${primaryShip.prUrl}` : ''}）`
+            ? `${primaryLabel}: merged${shortSha(primaryShip.headSha)}${primaryShip.prUrl ? ` ${primaryShip.prUrl}` : ''}`
+            : `${primaryLabel}: not merged (pushed to ${primaryShip.target ?? workBranch ?? 'branch'}${primaryShip.prUrl ? ` ${primaryShip.prUrl}` : ''})`
           : primaryShip?.state === 'failed'
-            ? `${primaryLabel}: 合并失败${primaryShip.reason ? `（${primaryShip.reason}）` : ''}`
+            ? `${primaryLabel}: merge failed${primaryShip.reason ? ` (${primaryShip.reason})` : ''}`
             : receipt.ahead > 0
-              ? `${primaryLabel}: 未合并（工作分支 ${receipt.branch}${shortSha(receipt.headSha)}）`
-              : `${primaryLabel}: 无改动`;
+              ? `${primaryLabel}: not merged (work branch ${receipt.branch}${shortSha(receipt.headSha)})`
+              : `${primaryLabel}: no changes`;
       const extraStatuses = changedExtras.map((extra) => {
         const s = extra.ship;
         if (s?.state === 'shipped') {
-          return `${extra.repo}: 已合并${shortSha(s.headSha)}${s.prUrl ? ` ${s.prUrl}` : ''}`;
+          return `${extra.repo}: merged${shortSha(s.headSha)}${s.prUrl ? ` ${s.prUrl}` : ''}`;
         }
         if (s?.state === 'failed') {
-          return `${extra.repo}: 合并失败${s.reason ? `（${s.reason}）` : ''}`;
+          return `${extra.repo}: merge failed${s.reason ? ` (${s.reason})` : ''}`;
         }
-        return `${extra.repo}: 未合并（工作分支 ${extra.branch}${shortSha(extra.headSha)}）`;
+        return `${extra.repo}: not merged (work branch ${extra.branch}${shortSha(extra.headSha)})`;
       });
       const allLanded =
         (receipt.ahead === 0 && primaryShip === null ? true : primaryOk) &&
         changedExtras.every((extra) => extra.ship?.state === 'shipped');
-      return { landed: allLanded, text: [primaryStatus, ...extraStatuses].join('；') };
+      return { landed: allLanded, text: [primaryStatus, ...extraStatuses].join('; ') };
     }
   }
   if (settled?.state === 'shipped') {
     const landed = shipLandedOnBase(settled, base);
     const shipText = landed
-      ? `已合并到 ${base}${shortSha(settled.headSha)}${pr}`
+      ? `merged into ${base}${shortSha(settled.headSha)}${pr}`
       : settled.target === undefined
-        ? `已推送${shortSha(settled.headSha)}${pr}，记录里没有目标分支，不能说已合并`
-        : `未合并到 ${base}，改动只推送到分支 ${settled.target}${shortSha(settled.headSha)}${pr}`;
+        ? `pushed${shortSha(settled.headSha)}${pr}; the record names no target branch, so whether it is merged is unknown`
+        : `not merged into ${base}; the changes are only on branch ${settled.target}${shortSha(settled.headSha)}${pr}`;
     if (input.unmergedAfterShip === true) {
-      return { landed: false, text: `${shipText}；之后又有新改动：${unmergedTail}` };
+      return { landed: false, text: `${shipText}; newer changes came after that: ${unmergedTail}` };
     }
     return { landed, text: shipText };
   }
   if (settled?.state === 'shipping') {
-    return { landed: false, text: `正在合并到 ${settled.target ?? base}，尚未完成` };
-  }
-  if (settled?.state === 'queued') {
-    return { landed: false, text: `排队合并到 ${settled.target ?? base}，尚未开始` };
+    return { landed: false, text: `merging into ${settled.target ?? base}, not finished yet` };
   }
   if (settled?.state === 'failed') {
-    const tail = input.hasChanges ? `；${unmergedTail}` : '';
-    return { landed: false, text: `合并失败${reason}${tail}` };
+    const tail = input.hasChanges ? `; ${unmergedTail}` : '';
+    return { landed: false, text: `merge failed${reason}${tail}` };
   }
-  if (input.hasChanges || (receipt != null && receipt.ahead > 0)) {
+  if (input.hasChanges || receiptIndicatesChanges(receipt)) {
     return { landed: false, text: unmergedTail };
   }
-  return { landed: false, noChange: true, text: '无代码分支改动，未生成提交或 PR' };
+  return { landed: false, noChange: true, text: 'no code changes, no commit and no PR' };
 }

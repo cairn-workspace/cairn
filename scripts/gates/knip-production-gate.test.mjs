@@ -36,17 +36,15 @@ function runKnip() {
   }
 }
 
-test('production dead-code and zero-stale gates are wired into scripts and nightly-hygiene', () => {
-  // Production export ratcheting is out of scope for this slice.
+test('production dead-code and zero-stale gates are wired into scripts and pull requests', () => {
   const packageJson = readJson('package.json');
   assert.match(packageJson.scripts['check:dead-code'], /(?:^|\s)--production(?:\s|$)/);
 
-  const nightly = readFileSync(join(root, '.github/workflows/nightly-hygiene.yml'), 'utf8');
-  assert.match(nightly, /pnpm check:dead-code/);
-  assert.match(nightly, /pnpm check:oar-zero-stale/);
+  const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8');
+  assert.match(ci, /pnpm check:dead-code/);
+  assert.match(ci, /pnpm check:oar-zero-stale/);
 
-  const stepBlock = (name) =>
-    nightly.split(`- name: ${name}`)[1]?.split('\n      - name:')[0] ?? '';
+  const stepBlock = (name) => ci.split(`- name: ${name}`)[1]?.split('\n      - name:')[0] ?? '';
   const deadCodeStep = stepBlock('Dead production files (knip)');
   const zeroStaleStep = stepBlock('OAR zero-stale scan (strict)');
   assert.match(deadCodeStep, /run: pnpm check:dead-code/);
@@ -87,9 +85,9 @@ test('retired idle-memory and memory-flush files are absent from disk and knip r
     'apps/server/src/services/step-lease.ts',
     'apps/server/src/services/step-route.ts',
     'apps/server/src/services/step-permission-wait.ts',
-    'apps/server/src/services/step-groups/blocker-handoff.ts',
-    'apps/server/src/services/step-groups/memory-trace.ts',
-    'apps/server/src/services/step-groups/subscription.ts',
+    'apps/server/src/runtime/step-groups/blocker-handoff.ts',
+    'apps/server/src/runtime/step-groups/memory-trace.ts',
+    'apps/server/src/runtime/step-groups/subscription.ts',
     'apps/server/src/services/build-step-complete.ts',
     'apps/server/src/services/build-step-failure.ts',
     'apps/server/src/services/build-step-park.ts',

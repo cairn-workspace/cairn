@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { recordId } from '../records/common.js';
 import type { RemoteToolDef } from './chief-tools.js';
+import { recordId } from './common.js';
 import { TOOL_NAMES } from './tool-names.js';
 
 export const CREATE_PROJECT_TOOL = TOOL_NAMES.createProject;
@@ -51,16 +51,23 @@ const projectCreateCardContentSchema = z.object({
 export type ProjectCreateCardContent = z.infer<typeof projectCreateCardContentSchema>;
 
 export function projectCreateCardOf(content: unknown): ProjectCreateCardContent | null {
+  let value = content;
   if (typeof content === 'string') {
     if (!content.startsWith('{')) return null;
     try {
-      const parsed = projectCreateCardContentSchema.safeParse(JSON.parse(content));
-      return parsed.success ? parsed.data : null;
+      value = JSON.parse(content);
     } catch {
       return null;
     }
   }
-  const parsed = projectCreateCardContentSchema.safeParse(content);
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    (value as Record<string, unknown>).kind !== CREATE_PROJECT_TOOL
+  ) {
+    return null;
+  }
+  const parsed = projectCreateCardContentSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
 }
 

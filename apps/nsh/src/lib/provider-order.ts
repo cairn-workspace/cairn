@@ -1,4 +1,4 @@
-import { orderByKeys } from "../../../../packages/shared/src/provider-order";
+import { orderByKeys } from "../../../../packages/shared/src/models/provider-order";
 import type { CairnProvider } from "../api/types";
 
 export interface ProviderOrderTarget {

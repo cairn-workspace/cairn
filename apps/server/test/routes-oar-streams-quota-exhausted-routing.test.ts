@@ -1,7 +1,6 @@
 import { gitReceiptStreamPayload, type MachineCapabilities } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import type { AppContext } from '../src/context.js';
 import {
   machine as machineTable,
   project as projectTable,
@@ -24,6 +23,7 @@ import {
   sweepQuotaWaitSteps,
 } from '../src/services/providers/quota-wait.js';
 import { dispatchOarWorkerSession } from '../src/services/tasks/queued-send.js';
+import type { AppContext } from '../src/system/context.js';
 import { bootServer, insertMachine, machineHeaders, type TestServer } from './helpers.js';
 
 const HOUR_MS = 60 * 60 * 1000;

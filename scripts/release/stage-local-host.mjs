@@ -138,8 +138,8 @@ function parsePlatform(argv) {
     idx !== -1 && argv[idx + 1]
       ? argv[idx + 1]
       : (process.env.PLATFORM ?? (process.platform === 'win32' ? 'win32' : 'darwin'));
-  if (raw !== 'darwin' && raw !== 'win32') {
-    throw new Error(`Unsupported desktop platform "${raw}"; expected darwin or win32.`);
+  if (raw !== 'darwin' && raw !== 'win32' && raw !== 'linux') {
+    throw new Error(`Unsupported desktop platform "${raw}"; expected darwin, win32, or linux.`);
   }
   return raw;
 }
@@ -316,14 +316,14 @@ function stageNodeBinary(platform, arch, resourcesDir) {
     return;
   }
 
-  const archiveName = `node-${nodeVersion}-darwin-${arch}.tar.gz`;
+  const archiveName = `node-${nodeVersion}-${platform}-${arch}.tar.gz`;
   const url = `https://nodejs.org/dist/${nodeVersion}/${archiveName}`;
   const archivePath = join(cacheDir, archiveName);
   if (!existsSync(archivePath)) {
     console.log(`downloading ${url}...`);
     execFileSync('curl', ['-fsSL', '-o', archivePath, url], { stdio: 'inherit' });
   }
-  const extractDir = join(cacheDir, `node-${nodeVersion}-darwin-${arch}`);
+  const extractDir = join(cacheDir, `node-${nodeVersion}-${platform}-${arch}`);
   rmSync(extractDir, { recursive: true, force: true });
   mkdirSync(extractDir, { recursive: true });
   execFileSync('tar', ['-xzf', archivePath, '-C', extractDir, '--strip-components=1'], {
@@ -331,7 +331,7 @@ function stageNodeBinary(platform, arch, resourcesDir) {
   });
   copyFileSync(join(extractDir, 'bin', 'node'), target);
   chmodSync(target, 0o755);
-  console.log(`staged Node ${nodeVersion} (darwin-${arch}) into ${target}`);
+  console.log(`staged Node ${nodeVersion} (${platform}-${arch}) into ${target}`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

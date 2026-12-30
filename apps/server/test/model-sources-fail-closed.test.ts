@@ -109,7 +109,7 @@ function dirtyMachineCapabilities(options: {
 
 describe('fail-closed model source gating across all 25 OAR_HARNESS_CATALOG harnesses and ACP', () => {
   test('Scenario A: dirty machine with zero imported accounts keeps every non-pi source non-runnable and leaves default coordinator empty', () => {
-    expect(Object.keys(OAR_HARNESS_CATALOG)).toHaveLength(25);
+    expect(Object.keys(OAR_HARNESS_CATALOG)).toHaveLength(22);
 
     const s = bootServer();
     disposables.push(() => s.dispose());

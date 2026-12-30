@@ -28,7 +28,7 @@ import {
   relayOarWorkerInput,
 } from '../src/services/oar/oar-worker-dispatch.js';
 import { parkOarWorkerTodoForQuestion } from '../src/services/oar/oar-worker-todo-sync.js';
-import { requestStop } from '../src/services/tasks/build-stop.js';
+import { stopActiveStepsForArchive } from '../src/services/tasks/build-stop.js';
 import { listTasks } from '../src/services/tasks/tasks.js';
 import { createTodo } from '../src/services/tasks/todos.js';
 import { H, registerChiefHarness } from './chief-harness.js';
@@ -36,7 +36,7 @@ import { insertMachine, req } from './helpers.js';
 
 registerChiefHarness();
 
-const TASK_ENDED_REASON = '任务已结束';
+const TASK_ENDED_REASON = 'The task ended.';
 
 const WORKER_QUESTION = [
   {
@@ -257,16 +257,10 @@ describe('OAR worker cards follow the task, not the conversation', () => {
     const cards = workerCards(sessionId);
 
     try {
-      const stopped = requestStop(
-        H.s.svc,
-        sessionId,
-        { discard: true },
-        {
-          actor: 'person',
-          reason: 'stop this task',
-        },
-      );
-      expect(stopped).toEqual({ delegated: false });
+      stopActiveStepsForArchive(H.s.svc, 'todo-waiting-stop', {
+        actor: 'person',
+        reason: 'stop this task',
+      });
       expect(events).toEqual([
         { type: 'oar.worker.abort', sessionId, runEpoch: 1, reason: 'stop this task' },
       ]);

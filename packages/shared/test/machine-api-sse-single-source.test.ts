@@ -51,7 +51,6 @@ describe('machine API route constants and path builders', () => {
     expect(machineApiPath.computerSecrets('call-1')).toBe('/api/machine/computer/call-1/secrets');
     expect(machineApiPath.tool('r/1')).toBe('/api/machine/tool/r%2F1');
     expect(machineApiPath.workspaceFile('r/1')).toBe('/api/machine/workspace-file/r%2F1');
-    expect(machineApiPath.workspaceFileRaw('r/1')).toBe('/api/machine/workspace-file-raw/r%2F1');
     expect(machineApiPath.workspaceTestMerge('r/1')).toBe(
       '/api/machine/workspace-test-merge/r%2F1',
     );

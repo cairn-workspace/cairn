@@ -23,11 +23,9 @@ const HEADLINE_KEYS: Record<string, I18nKey> = {
   chief_message: "notify.chief_message",
   quota_wait: "notify.quota_wait",
   model_fallback: "notify.model_fallback",
-  no_machine: "notify.no_machine",
   todo_done: "notify.todo_done",
   todo_failed: "notify.todo_failed",
   schedule_run: "notify.schedule_run",
-  watchdog_flag: "notify.watchdog_flag",
 };
 
 const TARGET = /^cairn:(thread|todo):(.+)$/;

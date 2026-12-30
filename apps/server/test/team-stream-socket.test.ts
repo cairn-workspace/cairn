@@ -13,7 +13,7 @@ import { attachTeamStreamSockets } from '../src/services/conversations/team-stre
 import { browserScreensOf as computerScreensOf } from '../src/services/machines/browser-screen.js';
 import { deviceStreamsOf } from '../src/services/machines/paired-devices.js';
 import { drainThenReleaseStreams } from '../src/services/oar/stream-drain.js';
-import { createHttpDrain } from '../src/shutdown-http.js';
+import { createHttpDrain } from '../src/system/shutdown-http.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const open: { close: () => void }[] = [];

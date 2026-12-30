@@ -42,7 +42,7 @@ function isReferenced(corpus: RefCorpus, row: { id: string; storageKey: string }
 export const IMAGE_PREVIEW_WIDTHS = [360, 960] as const;
 export type ImagePreviewWidth = (typeof IMAGE_PREVIEW_WIDTHS)[number];
 
-export function thumbnailKeyOf(row: { id: string; teamId: string }): string {
+function thumbnailKeyOf(row: { id: string; teamId: string }): string {
   return `${row.teamId}/${row.id}.thumb.jpg`;
 }
 
@@ -63,16 +63,6 @@ export function teamAttachmentBytes(db: Db, teamId: string): number {
     total += r.sizeBytes;
   }
   return total;
-}
-
-export function sweepAttachments(
-  deps: { db: Db; attachmentsDir: string; logger: GcLogger },
-  now: number = nowMs(),
-): AttachmentGcStats {
-  const batches = sweepAttachmentBatches(deps, now);
-  let result = batches.next();
-  while (!result.done) result = batches.next();
-  return result.value;
 }
 
 export function* sweepAttachmentBatches(

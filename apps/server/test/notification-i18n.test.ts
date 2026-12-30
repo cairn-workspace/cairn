@@ -13,18 +13,15 @@ import {
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, notification, todo, user } from '../src/db/schema.js';
-import { questionNoticeText } from '../src/services/coordinator/coordinator-question-store.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
-import { notificationDisplayText } from '../src/services/notifications/notification-router.js';
+import { notificationDisplayText } from '../src/integrations/notifications/notification-router.js';
 import {
   type NotificationDeps,
-  notifyNoMachine,
-  notifyQuotaWait,
   notifyScheduleRun,
   notifyTodo,
-  notifyWatchdogFlag,
-} from '../src/services/notifications/notifications.js';
-import { buildPushPayload } from '../src/services/notifications/push.js';
+} from '../src/integrations/notifications/notifications.js';
+import { buildPushPayload } from '../src/integrations/notifications/push.js';
+import { questionNoticeText } from '../src/services/coordinator/coordinator-question-store.js';
+import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
 import { convertProviderSchedules } from '../src/services/providers/provider-schedule-conversion.js';
 import { formatScheduleFailureNotice } from '../src/services/schedules/schedules.js';
 import { bootServer, postProject, req } from './helpers.js';
@@ -63,33 +60,16 @@ describe('server notice localization', () => {
       await setLocale(s, 'en');
       const deps = depsOf(s);
 
-      const machine = notifyWatchdogFlag(deps, todo, {
-        kind: 'server_notice',
-        parts: [{ reason: 'no_machine_no_runner', vars: { minutes: '12' } }],
-      });
-      expect(machine.snippet).toContain('No online machine can run this step');
-      expect(machine.snippet).toContain('12 min');
-      expect(HAN.test(machine.snippet ?? '')).toBe(false);
+      const failed = notifyScheduleRun(deps, todo, formatScheduleFailureNotice('rate limited'));
+      expect(failed.snippet).toContain('Scheduled run failed: rate limited');
+      expect(HAN.test(failed.snippet ?? '')).toBe(false);
       expect(SERVER_NOTICE_REASONS).not.toContain('watchdog_stuck');
       expect(SERVER_NOTICE_REASONS).not.toContain('watchdog_gate_block');
 
-      const quota = notifyQuotaWait(deps, todo, {
-        kind: 'quota',
-        providerId: 'anthropic',
-        label: 'Anthropic',
-      });
-      expect(quota.snippet).toContain('out of quota');
-      expect(HAN.test(quota.snippet ?? '')).toBe(false);
-
       s.db.update(notification).set({ readAt: null }).run();
       await setLocale(s, 'zh');
-      const zh = notifyQuotaWait(deps, todo, {
-        kind: 'capacity',
-        providerId: 'anthropic',
-        label: 'Anthropic',
-      });
-      expect(zh.snippet).toContain('限流');
-      expect(zh.notice?.parts[0]?.reason).toBe('quota_wait_capacity');
+      const zh = notifyScheduleRun(deps, todo, formatScheduleFailureNotice('rate limited'));
+      expect(zh.notice?.parts[0]?.reason).toBe('schedule_failed_retry');
       expect(HAN.test(notificationDisplayText(zh, 'zh').body)).toBe(true);
       expect(HAN.test(notificationDisplayText(zh, 'en').body)).toBe(false);
       expect(rowOf(s, todo.id)?.notice).not.toBeNull();
@@ -115,6 +95,7 @@ describe('server notice localization', () => {
       title: 'Checkout flow',
       option: 'Send',
       target: 'phone',
+      limit: '5m',
     };
     for (const reason of SERVER_NOTICE_REASONS) {
       const notice: ServerNotice = serverNotice(reason, vars);
@@ -157,16 +138,6 @@ describe('server notice localization', () => {
       );
       expect(scheduled.notice?.parts[0]?.reason).toBe('schedule_failed_retry');
 
-      const noMachine = notifyNoMachine(
-        deps,
-        todo,
-        serverNotice('no_machine_no_runner', {
-          minutes: '12',
-        }),
-      );
-      expect(noMachine.snippet).toContain('No online machine');
-      expect(noMachine.snippet).toBe(renderServerNotice('en', noMachine.notice!));
-
       const legacy = notificationDisplayText(
         { ...scheduled, notice: null, snippet: 'legacy prose' },
         'en',
@@ -190,14 +161,10 @@ describe('server notice localization', () => {
       const todo = await sandbox(s);
       await setLocale(s, 'en');
       const deps = depsOf(s);
-      const quota = notifyQuotaWait(deps, todo, {
-        kind: 'quota',
-        providerId: 'anthropic',
-        label: 'Anthropic',
-      });
-      const display = notificationDisplayText(quota, 'en');
+      const notice = notifyScheduleRun(deps, todo, formatScheduleFailureNotice('rate limited'));
+      const display = notificationDisplayText(notice, 'en');
       const payload = JSON.parse(
-        buildPushPayload('https://cairn.example', { ...display, tag: quota.id }),
+        buildPushPayload('https://cairn.example', { ...display, tag: notice.id }),
       ) as {
         notification: { title: string; body: string };
       };
@@ -206,11 +173,6 @@ describe('server notice localization', () => {
     } finally {
       s.dispose();
     }
-  });
-
-  test('daily brief pushes follow the recipient language', () => {
-    expect(serverText('en', 'push_daily_brief')).toBe('Daily brief');
-    expect(serverText('zh', 'push_daily_brief')).toBe('每日简报');
   });
 
   test('provider schedule conversion notices follow the recipient language', async () => {

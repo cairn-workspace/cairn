@@ -2,7 +2,7 @@ import {
   decodeTunnelFrame,
   encodeTunnelFrame,
   type TunnelFrame,
-} from '../../e2ee-relay/tunnel-protocol.js';
+} from '../../protocol/e2ee-relay/tunnel-protocol.js';
 import { NoiseReplayError, type NoiseTransportSession } from './noise-nk.js';
 
 const TUNNEL_CHUNK_BYTES = 48 * 1024;

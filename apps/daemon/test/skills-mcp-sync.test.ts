@@ -21,7 +21,7 @@ import { describe, expect, it } from 'vitest';
 
 describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
   it('discovers local skills and MCP configs across all 24 harnesses and converges skills without writing MCP into host configs', async () => {
-    const mod = await import('../src/skills-mcp-sync.js');
+    const mod = await import('../src/sync/index.js');
     expect(typeof mod.discoverLocalSkillsAndMcp).toBe('function');
     expect(typeof mod.convergeSkillsAndMcp).toBe('function');
 
@@ -89,7 +89,7 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
   });
 
   it('parses skill frontmatter, Codex TOML MCP configs, and stdio command availability edge cases', async () => {
-    const mod = await import('../src/skills-mcp-sync.js');
+    const mod = await import('../src/sync/index.js');
     const homeDir = mkdtempSync(join(tmpdir(), 'cairn-s290-mut-'));
     const projectDir = mkdtempSync(join(tmpdir(), 'cairn-s290-mut-proj-'));
 
@@ -130,7 +130,7 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
   });
 
   it('leaves host MCP config files untouched, skips phantom directories for uninstalled harnesses, and discovers env/headers', async () => {
-    const mod = await import('../src/skills-mcp-sync.js');
+    const mod = await import('../src/sync/index.js');
     const homeDir = mkdtempSync(join(tmpdir(), 'cairn-s290-safe-'));
     const projectDir = mkdtempSync(join(tmpdir(), 'cairn-s290-safe-proj-'));
 
@@ -184,7 +184,7 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
   });
 
   it('ignores malformed/non-string TOML inline tables, detects dotdir-only harnesses without phantom home files, and recursively removes stale skills', async () => {
-    const mod = await import('../src/skills-mcp-sync.js');
+    const mod = await import('../src/sync/index.js');
 
     const malformedHome = mkdtempSync(join(tmpdir(), 'cairn-s175-toml-bad-'));
     mkdirSync(join(malformedHome, '.codex'), { recursive: true });
@@ -260,7 +260,7 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
   });
 
   it('discovers without projectDir, deduplicates skills/MCP across harnesses and manifest, and parses TOML/opencode HTTP entries', async () => {
-    const mod = await import('../src/skills-mcp-sync.js');
+    const mod = await import('../src/sync/index.js');
     const homeDir = mkdtempSync(join(tmpdir(), 'cairn-s175-disc-'));
     mkdirSync(join(homeDir, '.claude', 'skills', 'dup-sk'), { recursive: true });
     mkdirSync(join(homeDir, '.codex', 'skills', 'dup-sk'), { recursive: true });
@@ -354,7 +354,7 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
   });
 
   it('filters skills by enabled and machineIds (including empty array) during convergence', async () => {
-    const mod = await import('../src/skills-mcp-sync.js');
+    const mod = await import('../src/sync/index.js');
     const homeDir = mkdtempSync(join(tmpdir(), 'cairn-s175-filter-'));
     mkdirSync(join(homeDir, '.claude'), { recursive: true });
 
@@ -399,7 +399,7 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
   });
 
   it('heals dangling skill symlinks, isolates path conflicts, removes stale symlinks, skips unchanged writes, and tolerates unreadable local discovery', async () => {
-    const mod = await import('../src/skills-mcp-sync.js');
+    const mod = await import('../src/sync/index.js');
     const homeDir = mkdtempSync(join(tmpdir(), 'cairn-sync-resilience-'));
     const skillsRoot = join(homeDir, '.claude', 'skills');
     const codexSkillsRoot = join(homeDir, '.codex', 'skills');
@@ -530,7 +530,7 @@ describe('s290 daemon 24-harness discovery, convergence & preflight', () => {
 
 describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP discovery', () => {
   it('discovers opencode.jsonc and legacy opencode.json MCP entries, skipping disabled and Cairn-written ones', async () => {
-    const mod = await import('../src/skills-mcp-sync.js');
+    const mod = await import('../src/sync/index.js');
     const homeDir = mkdtempSync(join(tmpdir(), 'cairn-syncv2-jsonc-'));
     const opencodeDir = join(homeDir, '.config', 'opencode');
     mkdirSync(opencodeDir, { recursive: true });
@@ -597,7 +597,7 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
   });
 
   it('discovers Codex TOML MCP entries with smol-toml, skipping disabled and Cairn-written ones and reading env subtables', async () => {
-    const mod = await import('../src/skills-mcp-sync.js');
+    const mod = await import('../src/sync/index.js');
     const homeDir = mkdtempSync(join(tmpdir(), 'cairn-syncv2-toml-'));
     mkdirSync(join(homeDir, '.codex'), { recursive: true });
     const tomlPath = join(homeDir, '.codex', 'config.toml');
@@ -646,7 +646,7 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
   });
 
   it('converges multi-file skills to canonical ~/.agents/skills, projects symlinks to harnesses + ~/.gemini/skills, handles EPERM fallback & safe stale cleanup', async () => {
-    const mod = await import('../src/skills-mcp-sync.js');
+    const mod = await import('../src/sync/index.js');
     const homeDir = mkdtempSync(join(tmpdir(), 'cairn-syncv2-canon-'));
     mkdirSync(join(homeDir, '.claude'), { recursive: true });
     mkdirSync(join(homeDir, '.gemini'), { recursive: true });
@@ -745,7 +745,7 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
   });
 
   it('falls back to copying full skill directory on symlink EPERM and updates computeLocalSkillsMcpFingerprint on disk edits', async () => {
-    const mod = await import('../src/skills-mcp-sync.js');
+    const mod = await import('../src/sync/index.js');
     const homeDir = mkdtempSync(join(tmpdir(), 'cairn-syncv2-eperm-'));
     mkdirSync(join(homeDir, '.claude'), { recursive: true });
 
@@ -806,7 +806,7 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
   it.skipIf(process.platform === 'win32')(
     'preserves POSIX executable bit on discovery/materialization and updates fingerprint on chmod',
     async () => {
-      const mod = await import('../src/skills-mcp-sync.js');
+      const mod = await import('../src/sync/index.js');
       const homeDir = mkdtempSync(join(tmpdir(), 'cairn-sync-exec-'));
       const skillDir = join(homeDir, '.claude', 'skills', 'exec-skill');
       mkdirSync(join(skillDir, 'scripts'), { recursive: true });
@@ -861,7 +861,7 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
   );
 
   it('discovers symlinked global instructions, refuses conflicting overwrite, backs up before forceApply, projects across installed harnesses without phantom dirs, and scans broken symlinks', async () => {
-    const mod = await import('../src/skills-mcp-sync.js');
+    const mod = await import('../src/sync/index.js');
     const homeDir = mkdtempSync(join(tmpdir(), 'cairn-gi-home-'));
     mkdirSync(join(homeDir, '.agents', 'claude'), { recursive: true });
     const legacyTarget = join(homeDir, '.agents', 'claude', 'CLAUDE.md');
@@ -960,41 +960,8 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
     expect(readFileSync(canonicalPath, 'utf8')).toBe('# Team Canonical Rules v2\n');
   });
 
-  it('cleanBrokenSymlinks removes only dangling links inside harness roots while keeping valid links and regular files', async () => {
-    const mod = await import('../src/skills-mcp-sync.js');
-    const homeDir = mkdtempSync(join(tmpdir(), 'cairn-clean-broken-'));
-    mkdirSync(join(homeDir, '.agents', 'skills', 'real-skill'), { recursive: true });
-    writeFileSync(join(homeDir, '.agents', 'skills', 'real-skill', 'SKILL.md'), '# Real\n', 'utf8');
-    mkdirSync(join(homeDir, '.claude', 'skills'), { recursive: true });
-    symlinkSync(
-      join(homeDir, '.agents', 'skills', 'real-skill'),
-      join(homeDir, '.claude', 'skills', 'real-skill'),
-    );
-    symlinkSync('/nonexistent/missing-a', join(homeDir, '.claude', 'skills', 'broken-a'));
-    symlinkSync('/nonexistent/missing-b', join(homeDir, '.agents', 'skills', 'broken-b'));
-    symlinkSync('/nonexistent/missing-c', join(homeDir, '.claude', 'CLAUDE.md'));
-    symlinkSync('/nonexistent/external-untouched', join(homeDir, 'outside-dangling'));
-
-    const res = mod.cleanBrokenSymlinks({ homeDir, harnesses: ['claude'] });
-    expect(res.removed).toEqual([
-      '~/.agents/skills/broken-b',
-      '~/.claude/CLAUDE.md',
-      '~/.claude/skills/broken-a',
-    ]);
-    expect(res.remaining).toEqual([]);
-    expect(existsSync(join(homeDir, '.claude', 'skills', 'real-skill', 'SKILL.md'))).toBe(true);
-    let brokenRemoved = false;
-    try {
-      lstatSync(join(homeDir, '.claude', 'skills', 'broken-a'));
-    } catch {
-      brokenRemoved = true;
-    }
-    expect(brokenRemoved).toBe(true);
-    expect(lstatSync(join(homeDir, 'outside-dangling')).isSymbolicLink()).toBe(true);
-  });
-
   it('resolves Windows PATHEXT commands and avoids rewriting unchanged EPERM fallback files on repeated converge', async () => {
-    const mod = await import('../src/skills-mcp-sync.js');
+    const mod = await import('../src/sync/index.js');
     const winBin = mkdtempSync(join(tmpdir(), 'cairn-win-bin-'));
     writeFileSync(join(winBin, 'npx.cmd'), '@echo off\r\n', 'utf8');
     writeFileSync(join(winBin, 'tool.exe'), 'mz', 'utf8');

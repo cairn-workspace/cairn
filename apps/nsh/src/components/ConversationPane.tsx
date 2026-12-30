@@ -1,3 +1,5 @@
+import { clearHighlightedMessage, clearMessageJump, highlightedMessageId, pendingMessageJump } from "../lib/message-jump";
+import { resolveRunningArrival } from "../lib/running-arrival";
 import { isPhone, dockFoot} from "../lib/phone";
 import {
   cleanup,
@@ -8,7 +10,6 @@ import {
   effect,
   keyboardFrame,
   reduceMotion,
-  type ScrollEvent,
   type ScrollRef,
   signal,
   Text,
@@ -17,10 +18,12 @@ import {
   untracked,
 } from "nsh";
 import { t } from "../i18n";
-import { type FindBlock, screensFromEnd } from "../lib/conversation-find";
+import { type FindBlock } from "../lib/conversation-find";
 import {
   accountSwitchedHeadline,
+  compactionHeadline,
   extractAccountSwitchedNotice,
+  extractCompactionNotice,
   extractMessageText,
   extractQuotaExhaustedNotice,
   isPureSystemNoise,
@@ -28,17 +31,31 @@ import {
   phaseTone,
   quotaExhaustedHeadline,
 } from "../lib/format";
-import { handleTypeToFocus } from "../lib/type-to-focus";
+import { markActiveShortcutTarget, registerShortcutTarget } from "../lib/window-shortcuts";
 import { animateLayout } from "../lib/animate-layout";
 import { parseSideChatCommand } from "../lib/btw-command";
-import { composerNeedsTwoRows, mainComposerControlsWidth } from "../lib/composer-layout";
+import { composerNeedsTwoRows } from "../lib/composer-layout";
+import {
+  composerBottomControlsWidth,
+  shouldRestoreClearedQuote,
+  withOptionalQuote,
+} from "../lib/composer-shared-behavior";
+import { lastSentConversationText, lastSentOarText } from "../lib/composer-recall";
 import { mentionsAsText } from "../lib/mentions";
 import { drawnPagesOf } from "../lib/message-attachments";
 import { consumeDirtyReplyContext } from "../lib/reply-ui/memory";
 import { readableReply } from "../lib/reply-ui/readable";
 import { isCardMessage } from "../lib/code-card";
+import { questionCardOf } from "../lib/pending-question";
 import { keyIn, waitingSecret, secretTitle} from "../lib/secret-card";
-import { firstPendingQuestion, quickAnswersOf } from "../lib/pending-question";
+import {
+  pendingQuestions,
+  pendingQuestionsForTask,
+  questionAttachmentsUncitedAcrossCard,
+  questionTextWithInlineAttachments,
+  quickAnswersOf,
+  sameQuestionCard,
+} from "../lib/pending-question";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
 import { placeReportedTasks } from "../lib/reported-tasks";
 import { placeStartedTasks } from "../lib/started-tasks";
@@ -50,7 +67,16 @@ import { createVoiceSounds } from "../lib/voice-sounds";
 import { learnCorrections } from "../lib/voice-vocab";
 import { openMacPermissionPane } from "../api/auth-and-machines";
 import type { MessageArrival } from "../api/types";
-import { createEndFollower, endInView, endOffset, footUnderDock, keepsHold, shouldFollowLayout, staysPinned } from "../lib/transcript-follow";
+import {
+  createEndFollower,
+  createTranscriptScrollState,
+  endOffset,
+  footUnderDock,
+  latestTurnReplyKey,
+  registerTranscriptMediaLoad,
+} from "../lib/transcript-follow";
+import { createTranscriptScroller } from "../lib/transcript-pane";
+import { TranscriptQuoteContext } from "../lib/transcript-quote";
 import { registerTraceScrollHold } from "../lib/trace-scroll-hold";
 import {
   groupOarRecords,
@@ -65,6 +91,7 @@ import {
   activeRun,
   activeTodos,
   activeView,
+  answerQuestion,
   bootstrapData,
   connectionState,
   conversationContext,
@@ -74,10 +101,14 @@ import {
   currentOarSession,
   currentProject,
   currentTodo,
+  dismissQuestion,
+  earlierError,
+  earlierLoading,
   ensureTodoDetail,
   followArtifactNotes,
   followTaskApps,
   followTaskSteps,
+  hasEarlierRecords,
   helperView,
   hostConfig,
   liveActivity,
@@ -94,7 +125,6 @@ import {
   onboardingOpen,
   outboxForConversation,
   outboxForWorker,
-  pendingAttachments,
   pendingInputs,
   quotedSnippet,
   searchOpen,
@@ -110,33 +140,37 @@ import {
   stopActiveRun,
   submitMessage,
   traceLocale,
-  uploadDroppedUris,
   viewKeyOf,
   openSideChatTab, appZoom, sidebarLaidWidth, sidebarOpen, uploadPastedFiles} from "../store/app-store";
 import { LoadingLine } from "../ui/loading";
 import { sidebarSlide } from "../ui/panel-slide";
 import { REVEAL_MS, Reveal} from "../ui/reveal";
 import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
-import { TopBarScroll } from "../ui/top-bar";
+import { TranscriptList } from "./TranscriptList";
 import {
   appendToComposer,
   createManagedComposer,
   focusComposer,
   isComposerFocused,
-  modelPickerOpen, ComposerQuoteChip, ModelPickerPopover, SelectionCommentOverlay} from "./ConversationComposer";
+  modelPickerOpen,
+  toWindowQuestionControls,
+  ComposerQuoteChip,
+  ModelPickerPopover,
+  SelectionCommentOverlay,
+} from "./ConversationComposer";
 import { ConversationTopBar, ComposerPlusMenu} from "./ConversationMenus";
 import { createComposerSuggestions, ComposerSuggestionPanel} from "./ComposerSuggestions";
-import { ConversationFind, findBarRoom, isFindOpen, LatestButton} from "./ConversationFind";
+import { withLatinSpaces } from "../lib/task-standing";
+import { ConversationFind, findBarRoom, isFindOpen, LatestButton, plainFindText } from "./ConversationFind";
 import { drawnPages, replyFindBlocks, userFindBlock } from "./ConversationMessageParts";
 import { createQuestionSession, QuestionPanel, type QuestionSession, QuestionActions} from "./QuestionPanel";
 import { handKeyToCard } from "./SecretCard";
 import { StartPage, startLift } from "./StartPage";
-import { effortDisplayLabel } from "./ModelPickerControl";
 import { MEASURE } from "../ui/typography-tokens";
+import { createScopedComposer } from "../lib/use-scoped-composer";
 import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
-import { liveQuickReplies } from "../../../../packages/shared/src/records/quick-replies";
-import { ConversationChiefTranscript } from "./ConversationChiefTranscript";
-import { ConversationOarTranscript } from "./ConversationOarTranscript";
+import { liveQuickReplies } from "../../../../packages/shared/src/protocol/quick-replies";
+import { MainConversationSurface } from "./ConversationSurface";
 import { Button } from "nsh/base";
 import { startSuggestions } from "../lib/start-suggestions";
 import { FloatingSurface } from "../ui/floating-primitives";
@@ -145,7 +179,7 @@ import { openTask } from "../ui/task-menu";
 import { Icon } from "../ui/icons";
 import { PendingAttachments } from "./MessageAttachments";
 import { limitSignIn } from "./TaskLimitNotice";
-import { PhoneComposer } from "../mobile/PhoneComposer";
+import { PhoneComposer } from "../features/conversation/PhoneComposer.mobile";
 import { PhoneVoicePanel } from "./PhoneVoicePanel";
 import { SharedComposerShell } from "./SharedComposerShell";
 import { VoiceFallbackNotice } from "./VoiceControls";
@@ -192,6 +226,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     () => {
       if (!untracked(voice.active) && !untracked(talk.active)) void sendDraft("queue");
     },
+    () =>
+      isOarView()
+        ? lastSentOarText(groupedOar(), unechoedInputs(), offlineWorkerMessages(), queuedOarInputs())
+        : lastSentConversationText(messages(), offlineConversationMessages()),
   );
   const voice = createVoiceInput({
     editor: composer.editor,
@@ -246,23 +284,41 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const draft = composer.text;
   const suggestions = createComposerSuggestions(composer.editor, {
     running: () => isRunningNow(),
-    quiet: () => question() !== null,
+    quiet: () => activeQuestion() !== null,
     pickModel: () => modelPickerOpen.set(true),
   });
   const composerWidth = signal(720);
+  const scopedComposer = createScopedComposer({ fileDropSignal: fileDropActive });
   followArtifactNotes();
   followTaskApps();
 
-  const switchMarksAfter = (visibleId: string | null) => {
+  const switchMarksByAnchor = computed(() => {
     const key = viewKeyOf(activeView());
     const all = messages();
-    const anchorOf = (afterId: string | null) => {
-      const end = afterId === null ? -1 : all.findIndex((m) => m.id === afterId);
-      for (let i = end; i >= 0; i--) if (!isPureSystemNoise(all[i])) return all[i].id;
-      return null;
-    };
-    return modelSwitchMarks().filter((m) => m.viewKey === key && anchorOf(m.afterMessageId) === visibleId);
-  };
+    const lastNonNoiseBefore = new Map<string, string | null>();
+    let prevVisible: string | null = null;
+    for (let i = 0; i < all.length; i++) {
+      lastNonNoiseBefore.set(all[i].id, prevVisible);
+      if (!isPureSystemNoise(all[i])) prevVisible = all[i].id;
+    }
+    const grouped = new Map<string | null, ReturnType<typeof modelSwitchMarks>>();
+    for (const mark of modelSwitchMarks()) {
+      if (mark.viewKey !== key) continue;
+      const anchor = mark.afterMessageId === null
+        ? null
+        : (lastNonNoiseBefore.has(mark.afterMessageId)
+          ? (!isPureSystemNoise(all.find((m) => m.id === mark.afterMessageId)!)
+            ? mark.afterMessageId
+            : lastNonNoiseBefore.get(mark.afterMessageId) ?? null)
+          : null);
+      const list = grouped.get(anchor);
+      if (list) list.push(mark);
+      else grouped.set(anchor, [mark]);
+    }
+    return grouped;
+  });
+  const emptySwitchMarks: ReturnType<typeof modelSwitchMarks> = [];
+  const switchMarksAfter = (visibleId: string | null) => switchMarksByAnchor().get(visibleId) ?? emptySwitchMarks;
 
   const composerPlaceholder = () => {
     if (talk.active()) {
@@ -274,15 +330,20 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       return talk.phase() === "listening" && voice.active() ? t("convPane.placeholderListening") : "";
     }
     if (voice.active()) return t("convPane.placeholderListening");
-    if (question()) {
-      return question()!.card.questions[question()!.step()]!.options.length > 0
+    if (activeQuestion()?.reviseLabel()) return t("convPane.placeholderRevise");
+    const activeQ = activeQuestion();
+    if (activeQ) {
+      return activeQ.card.questions[activeQ.step()]!.options.length > 0
         ? t("convPane.placeholderQuestionOptions")
         : t("convPane.placeholderQuestion");
+    }
+    if (activeView().kind === "worker") {
+      return narrow() ? t("convPane.placeholderWorkerCompact") : t("convPane.placeholderWorker");
     }
     return narrow() ? t("convPane.placeholderCompact") : t("convPane.placeholderDefault");
   };
 
-  const canTalk = () => !question() && !isRunningNow() && !canSend() && voice.available();
+  const canTalk = () => !activeQuestion() && !isRunningNow() && !canSend() && voice.available();
   const leaveVoice = () =>
     talk.active() ? { id: "talk-end", label: t("voiceControls.talkEnd"), onPress: talk.end } : null;
 
@@ -292,16 +353,15 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       draft: mentionsAsText(draft()),
       placeholder: composerPlaceholder(),
       composerWidth: composerWidth(),
-      controlsWidth: mainComposerControlsWidth({
+      controlsWidth: composerBottomControlsWidth({
         hasContextRing: Boolean(conversationContext()),
         hasVoiceButton: voice.available(),
-        question: question() ? { canDismiss: question()!.canDismiss() } : null,
+        question: activeQuestion(),
         modelLabel: selectedModelLabel() || t("modelPicker.emptyDefault"),
-        effortLabel: selectedModelChoice()
-          ? effortDisplayLabel(selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null)
-          : "",
+        hasModelChoice: Boolean(selectedModelChoice()),
+        thinkingLevel: selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null,
       }),
-      attachments: pendingAttachments().length + (quotedSnippet() ? 1 : 0),
+      attachments: scopedComposer.attachmentsCount() + (quotedSnippet() ? 1 : 0),
       voiceActive: voice.active() || talk.active(),
     });
 
@@ -312,51 +372,92 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   let prevTailCount = 0;
   let prevHelperId: string | undefined;
   const farFromLatest = signal(false);
-  let pinned = true;
-  let settling = false;
-  let held = false;
-  let settleTimer: ReturnType<typeof setTimeout> | undefined;
-  let followTimer: ReturnType<typeof setTimeout> | undefined;
-  let lastScroll = { y: 0, height: 0 };
+  const scrollCtrl = createTranscriptScrollState("bottom");
+  const assistantViews = new Map<string, ViewRef>();
+  let mediaResized = false;
+  let mediaTimer: ReturnType<typeof setTimeout> | undefined;
   const endFollower = createEndFollower(
-    () => scrollRef?.scrollToEnd({ animated: false }),
-    () => pinned && !held,
+    () => scroller.followBottom(false),
+    () => {
+      const snap = scrollCtrl.snapshot();
+      return snap.mode === "bottom" && snap.pinned && !snap.held && !snap.userDragging;
+    },
   );
+  const scroller = createTranscriptScroller({
+    ctrl: scrollCtrl,
+    farFromLatest,
+    getScrollRef: () => scrollRef,
+    getReplyView: (key) => assistantViews.get(key),
+    getViewportHeight: () => paneHeight(),
+    scrollMeta: () => ({
+      hasEarlier: isOarView() && !helperView() && hasEarlierRecords(),
+      earlierLoading: earlierLoading(),
+      earlierError: Boolean(earlierError()),
+      running: isRunningNow(),
+    }),
+    onBeforeScrollEvent: () => {
+      if (secretWanted()) void placeSecret();
+    },
+    onAutoLoad: () => triggerEarlierLoad(false),
+    onCancelFollow: () => endFollower.cancel(),
+  });
   cleanup(() => {
-    clearTimeout(settleTimer);
-    clearTimeout(followTimer);
-    endFollower.cancel();
+    scroller.dispose();
+    clearTimeout(mediaTimer);
   });
   let lastComposerHeight = 68;
   let lastSpacerWidth = -1;
   let lastSpacerTop = 0;
   let answerSettling = false;
 
-  const workerRunning = () =>
-    activeView().kind === "worker" &&
-    Boolean(currentTodo()?.oarSessionId) &&
-    phaseTone(currentTodo()?.phase) === "running";
-  const unechoedInputs = () =>
-    pendingInputs().filter((p) => p.sessionId === currentTodo()?.oarSessionId);
-  const offlineWorkerMessages = () => outboxForWorker(hostConfig(), currentTodo()?.id ?? null);
-  const offlineConversationMessages = () => {
+  const isTopOfReplyMode = () => activeView().kind === "worker" || Boolean(helperView());
+
+  const triggerEarlierLoad = (retry = false) => {
+    if (!isOarView() || helperView()) return;
+    if (!hasEarlierRecords() || earlierLoading() || (!retry && Boolean(earlierError()))) return;
+    scrollCtrl.beginEarlierPrepend();
+    void loadEarlierRecords().then((loaded) => {
+      if (!loaded) scrollCtrl.cancelEarlierPrepend();
+    });
+  };
+
+  const setsEqual = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
+    a.size === b.size && [...a].every((id) => b.has(id));
+  const workerRunning = computed(
+    () =>
+      activeView().kind === "worker" &&
+      Boolean(currentTodo()?.oarSessionId) &&
+      phaseTone(currentTodo()?.phase) === "running",
+  );
+  const unechoedInputs = computed(() =>
+    pendingInputs().filter((p) => p.sessionId === currentTodo()?.oarSessionId),
+  );
+  const offlineWorkerMessages = computed(() => outboxForWorker(hostConfig(), currentTodo()?.id ?? null));
+  const offlineConversationMessages = computed(() => {
     const view = activeView();
     if (view.kind === "worker") return [];
     const teamId = bootstrapData()?.teamId ?? null;
     const projectId = view.kind === "project" ? view.projectId : null;
     return outboxForConversation(hostConfig(), currentConversationId() ?? null, projectId, teamId);
-  };
-  const queuedOarInputs = () => {
+  });
+  const queuedOarInputs = computed(() => {
     const sid = currentTodo()?.oarSessionId;
     const session = currentOarSession();
     return sid && session?.id === sid ? (session.queuedInputs ?? []) : [];
-  };
-  const queuedChiefIds = () => {
-    const convId = currentConversationId();
-    if (!convId) return new Set<string>();
-    const thread = bootstrapData()?.chiefThreads.find((t) => t.id === convId);
-    return new Set((thread?.pending ?? []).filter((p) => p.state === "queued" || p.state === "held").map((p) => p.messageId));
-  };
+  });
+  const queuedChiefIds = computed(
+    () => {
+      const convId = currentConversationId();
+      if (!convId) return new Set<string>();
+      const thread = bootstrapData()?.chiefThreads.find((t) => t.id === convId);
+      return new Set((thread?.pending ?? []).filter((p) => p.state === "queued" || p.state === "held").map((p) => p.messageId));
+    },
+    { equals: setsEqual },
+  );
+  const groupedHelperOar = computed(() => {
+    const view = helperView();
+    return view ? groupOarRecords(view.records, view.session.status === "active") : [];
+  });
   const isRunningNow = () =>
     workerRunning() || Boolean(activeRun() && (activeRun() as { phase?: string }).phase !== "holding_updates") || liveStreamText().length > 0 || liveStreamThinking();
 
@@ -368,10 +469,15 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     prevViewKey = key;
     prevTailCount = 0;
     lastSpacerTop = 0;
-    clearTimeout(followTimer);
-    endFollower.cancel();
-    pinned = true;
-    held = false;
+    assistantViews.clear();
+    scroller.cancelFollow();
+    clearTimeout(mediaTimer);
+    mediaResized = false;
+    const jumpingHere = untracked(pendingMessageJump)?.viewKey === viewKeyOf(v);
+    if (!jumpingHere) clearHighlightedMessage();
+    scrollCtrl.setMode(v.kind === "worker" || Boolean(untracked(helperView)) ? "top-of-reply" : "bottom");
+    scrollCtrl.reset({ pinned: !jumpingHere, held: jumpingHere });
+    if (untracked(farFromLatest)) queueMicrotask(() => farFromLatest.set(false));
     void stageMotion.play({
       duration: 180,
       easing: Easing.out(Easing.cubic),
@@ -384,78 +490,91 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     }
   });
 
+  let prevQuestionId: string | null = null;
+  let prevCollapsed = false;
   effect(() => {
-    if (question() !== null && untracked(draft).trim().length === 0) {
+    const q = question();
+    const id = q?.card.requestId ?? null;
+    const isCollapsed = q?.collapsed() ?? false;
+    const justCollapsed = id !== null && id === prevQuestionId && !prevCollapsed && isCollapsed;
+    prevQuestionId = id;
+    prevCollapsed = isCollapsed;
+    if (justCollapsed) {
+      focusComposer();
+      return;
+    }
+    if (q !== null && !isCollapsed && untracked(draft).trim().length === 0) {
       composer.editor.blur();
     }
   });
 
   const sendingReply = signal(false);
-  const suggestedReplies = computed(() => (activeView().kind === "worker" ? [] : liveQuickReplies(messages(), { running: isRunningNow() })), {
-    equals: (a, b) => a.join("\n") === b.join("\n"),
-  });
+  const runningStepId = () => {
+    const run = activeRun();
+    return run && typeof run === "object" && "stepId" in run && typeof (run as { stepId?: unknown }).stepId === "string"
+      ? (run as { stepId: string }).stepId
+      : null;
+  };
+  const suggestedReplies = computed(
+    () => (activeView().kind === "worker" ? [] : liveQuickReplies(messages(), { running: isRunningNow(), runningStepId: runningStepId() })),
+    {
+      equals: (a, b) => a.join("\n") === b.join("\n"),
+    },
+  );
   const sendSuggested = async (index: number) => {
     const text = suggestedReplies()[index];
     if (!text || sendingReply()) return;
     sendingReply.set(true);
-    await submitMessage(text);
+    await submitMessage(text, undefined, undefined, { includeComposerAttachments: false });
     sendingReply.set(false);
   };
-  const onTranscriptScroll = (e: ScrollEvent) => {
-    const y = e.offset.y;
-    if (secretWanted()) void placeSecret();
-    farFromLatest.set(screensFromEnd({ offset: y, viewport: e.size.height, content: e.contentSize.height }) > 1);
-    const atEnd = endInView({ offset: y, viewport: e.size.height, content: e.contentSize.height });
-    if (atEnd === null) return;
-    held = keepsHold(held, { atEnd, moved: y - lastScroll.y });
-    const now = { y, height: e.contentSize.height };
-    const grew = now.height > lastScroll.height;
-    pinned = !held && staysPinned(pinned, atEnd, lastScroll, now);
-    lastScroll = now;
-    if (!pinned || atEnd) {
-      settling = false;
-      if (!pinned) endFollower.cancel();
-    }
-    else if (grew && !settling && isRunningNow()) scrollRef?.scrollToEnd({ animated: false });
-  };
-
   const holdStill = () => {
-    held = true;
-    pinned = false;
-    settling = false;
-    clearTimeout(settleTimer);
-    clearTimeout(followTimer);
-    endFollower.cancel();
+    scrollCtrl.onTraceHold();
+    mediaResized = false;
+    scroller.cancelFollow();
+    clearTimeout(mediaTimer);
   };
   cleanup(registerTraceScrollHold(holdStill));
+  cleanup(
+    registerTranscriptMediaLoad(() => {
+      const snap = scrollCtrl.snapshot();
+      if (snap.mode !== "bottom" || !snap.pinned || snap.held) return;
+      mediaResized = true;
+      clearTimeout(mediaTimer);
+      mediaTimer = setTimeout(() => {
+        mediaResized = false;
+      }, 300);
+      endFollower.schedule();
+    }),
+  );
 
   effect(() => {
     const view = helperView();
+    const nextMode = isTopOfReplyMode() ? "top-of-reply" : "bottom";
+    if (scrollCtrl.mode() !== nextMode) {
+      scrollCtrl.setMode(nextMode);
+      if (nextMode === "top-of-reply") endFollower.cancel();
+    }
     if (view?.session.id !== prevHelperId) {
       prevHelperId = view?.session.id;
       prevTailCount = 0;
-      pinned = true;
-      held = false;
+      scrollCtrl.reset({ pinned: true, held: false });
+      if (untracked(farFromLatest)) queueMicrotask(() => farFromLatest.set(false));
     }
-    const count = view
-      ? view.records.length
-      : messages().length + oarRecords().length + coordinatorRecords().length + modelSwitchMarks().length + unechoedInputs().length;
+    if (nextMode === "top-of-reply") {
+      const items = view ? groupedHelperOar() : groupedOar();
+      const latestKey = latestTurnReplyKey(items, !view && unechoedInputs().length > 0);
+      scroller.syncReplyFollow({ latestReplyKey: latestKey, hasItems: items.length > 0, onlyMode: "top-of-reply" });
+      return;
+    }
+    const count =
+      messages().length + oarRecords().length + coordinatorRecords().length + modelSwitchMarks().length + unechoedInputs().length;
     const streaming = liveStreamText().length;
     if (count === 0 && streaming === 0) return;
     const isInitial = prevTailCount === 0;
     if (streaming > 0 || count > prevTailCount) answerSettling = false;
     prevTailCount = count + streaming;
-    if (!pinned || held) return;
-    settling = true;
-    clearTimeout(settleTimer);
-    settleTimer = setTimeout(() => {
-      settling = false;
-    }, 700);
-    clearTimeout(followTimer);
-    followTimer = setTimeout(() => {
-      if (!pinned || held) return;
-      scrollRef?.scrollToEnd({ animated: !isInitial && streaming === 0 });
-    }, 60);
+    scroller.scheduleBottomFollow({ animated: !isInitial && streaming === 0, settleMs: 700, onlyMode: "bottom" });
   });
 
   effect(() => {
@@ -469,33 +588,87 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     return currentTodo()?.title ?? "Worker";
   };
 
+  const placedWorkEqual = (
+    a: ReturnType<typeof placeCoordinatorWork>["before"] extends Map<string, infer V> ? V : never,
+    b: ReturnType<typeof placeCoordinatorWork>["before"] extends Map<string, infer V> ? V : never,
+  ) =>
+    a.key === b.key &&
+    a.state === b.state &&
+    a.durationMs === b.durationMs &&
+    a.steps.length === b.steps.length &&
+    a.steps.every((step, i) => {
+      const other = b.steps[i];
+      return (
+        step.key === other.key &&
+        step.status === other.status &&
+        step.underway === other.underway &&
+        step.durationMs === other.durationMs &&
+        step.detail.length === other.detail.length
+      );
+    });
+  const placedWorkMapEqual = (
+    a: ReturnType<typeof placeCoordinatorWork>["before"],
+    b: ReturnType<typeof placeCoordinatorWork>["before"],
+  ) => {
+    if (a.size !== b.size) return false;
+    for (const [id, workA] of a) {
+      const workB = b.get(id);
+      if (!workB || !placedWorkEqual(workA, workB)) return false;
+    }
+    return true;
+  };
+  const nonNoiseMessages = computed(() => messages().filter((m) => !isPureSystemNoise(m)));
   const coordinatorRunning = () => isRunningNow() || liveActivity().length > 0;
   const coordinatorWork = computed(() =>
     placeCoordinatorWork(
-      messages().filter((m) => !isPureSystemNoise(m)),
+      nonNoiseMessages(),
       coordinatorRecords(),
       coordinatorRunning(),
     ),
   );
+  const coordinatorFolded = computed(() => coordinatorWork().folded, { equals: setsEqual });
+  const coordinatorWorkBefore = computed(() => coordinatorWork().before, { equals: placedWorkMapEqual });
+  const coordinatorWorkTrailing = computed(() => coordinatorWork().trailing, {
+    equals: (a, b) => (a === b ? true : !a || !b ? false : placedWorkEqual(a, b)),
+  });
   const startedTasks = computed(() =>
-    placeStartedTasks(messages().filter((m) => !isPureSystemNoise(m)), activeTodos(), coordinatorWork().folded),
+    placeStartedTasks(nonNoiseMessages(), activeTodos(), coordinatorFolded()),
   );
   const reportedTasks = computed(() =>
     placeReportedTasks(
-      messages().filter((m) => !isPureSystemNoise(m)),
-      coordinatorWork().folded,
+      nonNoiseMessages(),
+      coordinatorFolded(),
       (m) => isSubstantiveAssistantReply(m, extractMessageText(visibleReply(m.content))),
     ),
   );
-  const appsAfter = computed(() => {
+  const appsAfterByMessage = computed(() => {
     const { forReply, standaloneBefore } = reportedTasks();
     const last = new Map<string, string>();
     for (const m of messages()) for (const report of [...(forReply.get(m.id) ?? []), ...(standaloneBefore.get(m.id) ?? [])]) last.set(report.todoId, m.id);
-    return (id: string) => [...last].flatMap(([todoId, messageId]) => (messageId === id ? [todoId] : []));
+    const byMessage = new Map<string, string[]>();
+    for (const [todoId, messageId] of last) {
+      const list = byMessage.get(messageId);
+      if (list) list.push(todoId);
+      else byMessage.set(messageId, [todoId]);
+    }
+    return byMessage;
   });
+  const emptyTodoIds: string[] = [];
+  const appsAfter = () => (id: string) => appsAfterByMessage().get(id) ?? emptyTodoIds;
+  const coveredSince = computed(() => coordinatorRecords()[0]?.at ?? Number.POSITIVE_INFINITY);
+  const visibleMessages = computed(() =>
+    nonNoiseMessages().filter(
+      (m) =>
+        !startedTasks().calls.has(m.id) &&
+        !reportedTasks().ids.has(m.id) &&
+        !coordinatorFolded().has(m.id) &&
+        !(isStoredCall(m) && new Date(m.createdAt ?? 0).getTime() >= coveredSince()),
+    ),
+  );
+  const visibleIndexById = computed(() => new Map(visibleMessages().map((m, i) => [m.id, i])));
   const leadsOn = (id: string) => {
-    const shown = visibleMessages();
-    const next = shown[shown.findIndex((m) => m.id === id) + 1];
+    const idx = visibleIndexById().get(id);
+    const next = idx === undefined ? undefined : visibleMessages()[idx + 1];
     if (next && isCardMessage(next.content)) return true;
     return next ? startedTasks().before.has(next.id) : startedTasks().trailing.length > 0;
   };
@@ -511,16 +684,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     followTaskSteps(activeView().kind === "worker" ? [] : runningTaskSessions());
   });
   cleanup(() => followTaskSteps([]));
-  const coveredSince = () => coordinatorRecords()[0]?.at ?? Number.POSITIVE_INFINITY;
-  const visibleMessages = () =>
-    messages().filter(
-      (m) =>
-        !isPureSystemNoise(m) &&
-        !startedTasks().calls.has(m.id) &&
-        !reportedTasks().ids.has(m.id) &&
-        !coordinatorWork().folded.has(m.id) &&
-        !(isStoredCall(m) && new Date(m.createdAt ?? 0).getTime() >= coveredSince()),
-    );
   const awaitedReply = computed(() => {
     const last = visibleMessages().findLast((message) => message.role === "user" || extractMessageText(visibleReply(message.content)).length > 0);
     return last && last.role !== "user" ? last.id : null;
@@ -530,14 +693,21 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     if (visibleMessages().at(-1)?.id === id && isRunningNow()) return "active";
     return undefined;
   };
-  const groupedOar = () => groupOarRecords(oarRecords(), workerRunning());
-  const checkoutBranch = () => taskCheckoutBranch(oarRecords());
-  const taskOrigin = () => (activeView().kind === "worker" ? taskOriginConversation(currentTodo(), bootstrapData(), traceLocale()) : null);
+  const groupedOar = computed(() => groupOarRecords(oarRecords(), workerRunning()));
+  const checkoutBranch = computed(() => taskCheckoutBranch(oarRecords()));
+  const taskOrigin = computed(() =>
+    activeView().kind === "worker" ? taskOriginConversation(currentTodo(), bootstrapData(), traceLocale()) : null,
+  );
 
   const findBlocks = (): FindBlock[] => {
     if (isOarView()) {
       return groupedOar().flatMap((item) => {
-        if (item.kind === "user") return [userFindBlock(item.key, item.text)];
+        if (item.kind === "user") {
+          return [
+            userFindBlock(item.key, item.text),
+            ...(item.briefing ? [userFindBlock(`${item.key}:briefing`, item.briefing)] : []),
+          ];
+        }
         return item.kind === "assistant" ? replyFindBlocks(item.key, item.text) : [];
       });
     }
@@ -547,6 +717,18 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       if (switched) return replyFindBlocks(m.id, accountSwitchedHeadline(switched));
       const exhausted = extractQuotaExhaustedNotice(m.content);
       if (exhausted) return replyFindBlocks(m.id, quotaExhaustedHeadline(exhausted));
+      const compaction = extractCompactionNotice(m.content);
+      if (compaction) return replyFindBlocks(m.id, compactionHeadline());
+      const asked = questionCardOf(m.content);
+      if (asked) {
+        const uncited = questionAttachmentsUncitedAcrossCard(asked);
+        return asked.questions.map((q, idx) => ({
+          key: `question-${asked.requestId}-${idx}`,
+          text: plainFindText(
+            withLatinSpaces(questionTextWithInlineAttachments(q.question, idx === 0 ? uncited : [])),
+          ),
+        }));
+      }
       return isCardMessage(m.content) ? [] : replyFindBlocks(m.id, extractMessageText(visibleReply(m.content)));
     });
   };
@@ -554,7 +736,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   readLines = () =>
     isOarView()
       ? groupedOar().flatMap((item): ThreadLine[] => {
-          if (item.kind === "user") return [{ from: "owner", text: mentionsAsText(item.text) }];
+          if (item.kind === "user") {
+            const body = mentionsAsText(item.text);
+            return [{ from: "owner", text: item.briefing ? `${body}\n\n${item.briefing}`.trim() : body }];
+          }
           return item.kind === "assistant" ? [{ from: "agent", text: readableReply(item.text) }] : [];
         })
       : visibleMessages().flatMap((m): ThreadLine[] => {
@@ -563,6 +748,8 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           if (switched) return [{ from: "agent", text: accountSwitchedHeadline(switched) }];
           const exhausted = extractQuotaExhaustedNotice(m.content);
           if (exhausted) return [{ from: "agent", text: quotaExhaustedHeadline(exhausted) }];
+          const compaction = extractCompactionNotice(m.content);
+          if (compaction) return [{ from: "agent", text: compactionHeadline() }];
           return isCardMessage(m.content) ? [] : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
         });
 
@@ -575,8 +762,14 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
 
   const taskReplies = computed(() => (isOarView() ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : [])) : []));
   effect(() => {
-    const said = (readLines?.() ?? []).flatMap((line) => (line.from === "agent" ? [line.text] : []));
-    drawnPages.set(drawnPagesOf(isOarView() ? taskReplies() : said));
+    const next = drawnPagesOf(
+      isOarView()
+        ? taskReplies()
+        : (readLines?.() ?? []).flatMap((line) => (line.from === "agent" ? [line.text] : [])),
+    );
+    const prev = untracked(drawnPages);
+    if (prev.size === next.size && [...next].every((id) => prev.has(id))) return;
+    queueMicrotask(() => drawnPages.set(next));
   });
   const taskAccount = computed(() =>
     resolveTaskAccountState({
@@ -587,21 +780,68 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       records: oarRecords(),
     }),
   );
-  const canSend = () =>
-    draft().trim().length > 0 ||
-    pendingAttachments().some((a) => !a.uploading && !a.error && Boolean(a.token));
+  const canSend = () => scopedComposer.canSend(draft());
 
-  const pendingCard = computed(() => (isOarView() ? null : firstPendingQuestion(messages(), settledQuestions())), {
-    equals: (a, b) => a?.requestId === b?.requestId,
+  const pendingQueue = computed(() => {
+    if (isOarView()) {
+      const todo = currentTodo();
+      if (!todo) return [];
+      return pendingQuestionsForTask({
+        todo,
+        messages: messages(),
+        bootstrap: bootstrapData(),
+        settled: settledQuestions(),
+      });
+    }
+    const threadId = currentConversationId();
+    if (!threadId) return [];
+    return pendingQuestions(messages(), settledQuestions()).map((card) => ({ card, threadId }));
   });
+  const pendingCard = computed(() => pendingQueue()[0] ?? null, {
+    equals: (a, b) => a?.card.requestId === b?.card.requestId && a?.threadId === b?.threadId,
+  });
+  const livePendingCard = computed(() => pendingQueue()[0]?.card ?? null, {
+    equals: sameQuestionCard,
+  });
+  const queuedQuestionCount = () => Math.max(0, pendingQueue().length - 1);
   const asked = computed(() => {
-    const card = pendingCard();
-    return card ? { session: createQuestionSession(card), quick: quickAnswersOf(card) !== null } : null;
+    const found = pendingCard();
+    if (!found) return null;
+    const readCard = () => {
+      const current = livePendingCard();
+      return current && current.requestId === found.card.requestId ? current : found.card;
+    };
+    const quick = !isOarView() && !found.card.merge && quickAnswersOf(found.card) !== null;
+    return {
+      session: createQuestionSession(
+        readCard,
+        (answers) => answerQuestion(found.card.requestId, answers, found.threadId),
+        () => dismissQuestion(found.card.requestId, found.threadId),
+        { onStartRevise: () => focusComposer(), readDraft: () => untracked(draft) },
+      ),
+      quick,
+    };
   });
   const secretWanted = computed(() => (isOarView() ? null : waitingSecret(messages())), {
     equals: (a, b) => a?.requestId === b?.requestId,
   });
   const secretViews = new Map<string, ViewRef>();
+  const messageViews = new Map<string, ViewRef>();
+  const revealJumpedMessage = async (messageId: string) => {
+    const [box, page] = await Promise.all([messageViews.get(messageId)?.measure(), scrollRef?.measure()]);
+    if (!box || !page) return;
+    holdStill();
+    const top = box.pagePosition.y - page.pagePosition.y;
+    scrollRef?.scrollTo({ y: Math.max(0, scrollCtrl.snapshot().lastOffsetY + top - TOP_BAR_HEIGHT - 24), animated: false });
+    clearMessageJump();
+  };
+  effect(() => {
+    const target = pendingMessageJump();
+    if (!target || target.viewKey !== viewKeyOf(activeView())) return;
+    if (!visibleMessages().some((m) => m.id === target.messageId)) return;
+    holdStill();
+    setTimeout(() => void revealJumpedMessage(target.messageId), 0);
+  });
   const secretAbove = signal(false);
   const secretBox = async () => {
     const card = untracked(secretWanted);
@@ -615,9 +855,8 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const showSecret = async () => {
     const box = await secretBox();
     if (!box) return;
-    pinned = false;
-    settling = false;
-    scrollRef?.scrollTo({ y: Math.max(0, lastScroll.y + box.top - TOP_BAR_HEIGHT - 24), animated: true });
+    holdStill();
+    scrollRef?.scrollTo({ y: Math.max(0, scrollCtrl.snapshot().lastOffsetY + box.top - TOP_BAR_HEIGHT - 24), animated: true });
   };
   effect(() => {
     void secretWanted();
@@ -645,6 +884,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   });
   const thinkingAloud = () => liveStreamThinking() && !asked();
   const question = () => (asked()?.quick ? null : (asked()?.session ?? null));
+  const activeQuestion = () => {
+    const session = question();
+    return session && !session.collapsed() ? session : null;
+  };
   const cardShown = signal<QuestionSession | null>(null);
   const starting = () =>
     !messagesLoading() && (!messagesError() || messagesKept()) && visibleMessages().length === 0 && (connectionState() === "connected" || bootstrapData() !== null) && activeView().kind !== "worker";
@@ -660,12 +903,17 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   };
   const followDock = (height: number) => {
     const before = endAt(lastSpacerTop);
-    composerHeight.set(height);
-    if (cardShown() && pinned) easePage(endAt(lastSpacerTop) - before);
+    if (untracked(composerHeight) !== height) composerHeight.set(height);
+    const snap = scrollCtrl.snapshot();
+    if (cardShown() && snap.pinned && !snap.held && !snap.userDragging) easePage(endAt(lastSpacerTop) - before);
   };
   effect(() => {
     const session = question();
-    if (session) cardShown.set(session);
+    if (session && untracked(cardShown) !== session) {
+      queueMicrotask(() => {
+        if (untracked(question) === session) cardShown.set(session);
+      });
+    }
   });
   const answerWithDraft = (session: QuestionSession) => {
     if (session.submit(draft())) {
@@ -676,11 +924,12 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
 
   const sendDraft = async (mode?: MessageArrival) => {
     const waiting = asked();
-    if (waiting && (!waiting.quick || canSend())) {
+    if (waiting && (!waiting.quick ? !waiting.session.collapsed() : canSend())) {
       answerWithDraft(waiting.session);
       return;
     }
     if (!canSend() || sendingMessage() || keptFromSending()) return;
+    const deferQuestions = Boolean(question()?.collapsed());
     const quote = quotedSnippet();
     const words = draft();
     const sideChat = parseSideChatCommand(words);
@@ -693,16 +942,21 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     const lastVoice = voice.consumeLastVoiceText();
     if (lastVoice) learnCorrections(lastVoice, words);
     const replyState = consumeDirtyReplyContext(currentDraftScope());
-    const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${words}` : words;
-    const defaultArrival: MessageArrival = activeView().kind === "worker" ? "steer" : "interrupt";
-    const arrival: MessageArrival | undefined = isRunningNow() ? (mode ?? defaultArrival) : undefined;
-    pinned = true;
-    held = false;
+    const body = withOptionalQuote(quote?.text, words);
+    const arrival: MessageArrival | undefined = isRunningNow()
+      ? resolveRunningArrival({ streamingProse: liveStreamText().length > 0, explicitMode: mode })
+      : undefined;
+    scrollCtrl.onSend();
+    if (quote) quotedSnippet.set(null);
     if (starting()) animateLayout("dock");
-    if (await sendAndEmpty(() => submitMessage(body, arrival, replyState))) quotedSnippet.set(null);
+    const sent = await sendAndEmpty(() =>
+      submitMessage(body, arrival, replyState, deferQuestions ? { deferQuestions: true } : undefined),
+    );
+    if (quote && shouldRestoreClearedQuote({ ok: sent, currentQuotePresent: Boolean(quotedSnippet()) }))
+      quotedSnippet.set(quote);
   };
 
-  const overlayOpen = () =>
+  const blockingOverlayOpen = () =>
     Boolean(
       settingsOpen() ||
         searchOpen() ||
@@ -710,59 +964,116 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         mediaViewer() ||
         isFindOpen() ||
         onboardingOpen() ||
-        helperView() ||
-        question() !== null,
+        helperView(),
     );
+  const overlayOpen = () => Boolean(blockingOverlayOpen() || activeQuestion() !== null);
+
+  const handleQuoteSnippet = (snippet: { msgId: string; text: string }) => {
+    quotedSnippet.set(snippet);
+    focusComposer();
+  };
+
+  cleanup(
+    registerShortcutTarget({
+      id: "conversation",
+      kind: "conversation",
+      isOverlayOpen: blockingOverlayOpen,
+      hasTextSelection: () => Boolean(selectionQuote()),
+      clearTextSelection: () => selectionQuote.set(null),
+      isComposerFocused: () => isComposerFocused(),
+      focusComposer,
+      appendText: appendToComposer,
+      pasteFiles: (paste) => uploadPastedFiles(paste),
+      activeQuestion: () =>
+        toWindowQuestionControls(activeQuestion(), draft(), () => composer.editor.blur(), answerWithDraft),
+    }),
+  );
 
   return (
+    <TranscriptQuoteContext.Provider value={{ onQuote: handleQuoteSnippet }}>
     <View
       testID="conversation-pane"
       focusable
-      onKeyDown={(e) => {
-        const hasSelection = Boolean(selectionQuote());
-        if (e.key === "Escape" && !overlayOpen() && !hasSelection) {
-          focusComposer();
-          return;
-        }
-        handleTypeToFocus(e, {
-          overlayOpen: overlayOpen(),
-          hasTextSelection: hasSelection,
-          composerFocused: isComposerFocused(),
-          focusComposer,
-          appendText: appendToComposer,
-        });
-      }}
-      onFileDragEnter={() => fileDropActive.set(true)}
-      onFileDragLeave={() => fileDropActive.set(false)}
-      onFileDrop={(e) => {
-        fileDropActive.set(false);
-        void uploadDroppedUris(e.uris);
-      }}
+      onFocus={() => markActiveShortcutTarget("conversation")}
+      onFileDragEnter={scopedComposer.onFileDragEnter}
+      onFileDragLeave={scopedComposer.onFileDragLeave}
+      onFileDrop={scopedComposer.onFileDrop}
       class={`flex-1 bg-background ${sidebarSlide.arriving() ? "" : "overflow-hidden"}`}
       onLayout={(e) => {
-        paneWidth.set(e.bounds.size.width);
-        paneHeight.set(e.bounds.size.height);
+        if (untracked(paneWidth) !== e.bounds.size.width) paneWidth.set(e.bounds.size.width);
+        if (untracked(paneHeight) !== e.bounds.size.height) paneHeight.set(e.bounds.size.height);
+        scrollCtrl.noteViewportHeight(e.bounds.size.height);
       }}
     >
-      <ConversationTopBar title={headerTitle} taskAccount={taskAccount} onCopyConversation={copyConversation} />
+      <ConversationTopBar title={headerTitle} onCopyConversation={copyConversation} />
 
-      <TopBarScroll
+      <TranscriptList
         testID="conversation-scroll"
         surface="background"
         foot={starting() || helperView() ? undefined : composerHeight()}
-        ref={(ref) => {
+        scrollRef={(ref) => {
           scrollRef = ref;
         }}
-        onScroll={onTranscriptScroll}
+        scroller={scroller}
         contentClass={`w-full ${MEASURE.conversation} self-center ${isPhone ? "px-4" : "px-10"} pb-5 gap-7`}
         contentStyle={{ ...follow.style, paddingTop: 24 + findBarRoom() }}
         style={stageMotion.style}
+        spacerHeight={footUnderDock(composerHeight())}
+        onSpacerPress={() => {
+          if (!overlayOpen() && !selectionQuote()) focusComposer();
+        }}
+        onSpacerLayout={(e) => {
+          const ch = composerHeight();
+          const sw = e.bounds.size.width;
+          const composerResized = ch !== lastComposerHeight;
+          const widthResized = lastSpacerWidth >= 0 && sw !== lastSpacerWidth;
+          lastComposerHeight = ch;
+          lastSpacerWidth = sw;
+          const moved = e.bounds.origin.y - lastSpacerTop;
+          const scrolled = endAt(e.bounds.origin.y) - endAt(lastSpacerTop);
+          const approxContentHeight = e.bounds.origin.y + e.bounds.size.height;
+          lastSpacerTop = e.bounds.origin.y;
+          const compensated = scrollCtrl.consumeEarlierPrepend(approxContentHeight);
+          if (compensated !== null) {
+            scrollRef?.scrollTo({ y: compensated, animated: false });
+            return;
+          }
+          const { pendingReplyKey } = scrollCtrl.noteContentHeight(approxContentHeight);
+          if (pendingReplyKey) void scroller.anchorReplyTop(pendingReplyKey);
+          const snap = scrollCtrl.snapshot();
+          const inSight = moved !== 0 && Math.abs(moved) < paneHeight() / 2;
+          if (
+            snap.mode === "bottom" &&
+            snap.pinned &&
+            !snap.held &&
+            !snap.userDragging &&
+            inSight &&
+            !composerResized &&
+            !widthResized &&
+            (answerSettling || isRunningNow())
+          ) {
+            scroller.followBottom(false);
+            if (liveStreamText().length === 0) easePage(scrolled);
+            return;
+          }
+          if (
+            scrollCtrl.shouldFollowBottomLayout({
+              running: isRunningNow(),
+              composerResized,
+              widthResized,
+              mediaResized,
+              moved,
+            })
+          ) {
+            endFollower.schedule();
+          }
+        }}
       >
         <If when={connectionState() === "loading" && !bootstrapData()}>
           <LoadingLine testID="connecting" label={t("convPane.connecting")} />
         </If>
 
-        <ConversationOarTranscript
+        <MainConversationSurface
           isOarView={isOarView}
           groupedOar={groupedOar}
           taskOrigin={taskOrigin}
@@ -773,78 +1084,47 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           taskReplies={taskReplies}
           taskAccount={taskAccount}
           taskRequest={taskRequest}
-          onLoadEarlier={() => {
-            pinned = false;
-            settling = false;
-            void loadEarlierRecords();
+          onQuoteSelection={(text) => handleQuoteSnippet({ msgId: "menu", text })}
+          onRetryEarlier={() => triggerEarlierLoad(true)}
+          onAssistantView={(key, view) => {
+            if (view) assistantViews.set(key, view);
+            else assistantViews.delete(key);
+          }}
+          chief={{
+            switchMarksAfter,
+            visibleMessages,
+            queuedChiefIds,
+            coordinatorWorkBefore,
+            coordinatorWorkTrailing,
+            startedTasks,
+            reportedTasks,
+            appsAfter,
+            leadsOn,
+            awaitedReply,
+            chiefWorkState,
+            asked,
+            question,
+            draft,
+            onSecretView: (requestId, view) => {
+              if (view) secretViews.set(requestId, view);
+              else secretViews.delete(requestId);
+              void placeSecret();
+            },
+            onMessageView: (messageId, view) => {
+              if (view) messageViews.set(messageId, view);
+              else messageViews.delete(messageId);
+            },
+            highlightedMessageId,
+            offlineConversationMessages,
+            thinkingAloud,
+            holdStill,
+            suggestedReplies,
+            sendingReply,
+            onPickSuggested: (index) => void sendSuggested(index),
           }}
         />
 
-        <ConversationChiefTranscript
-          isOarView={isOarView}
-          switchMarksAfter={switchMarksAfter}
-          visibleMessages={visibleMessages}
-          queuedChiefIds={queuedChiefIds}
-          coordinatorWork={coordinatorWork}
-          startedTasks={startedTasks}
-          reportedTasks={reportedTasks}
-          appsAfter={appsAfter}
-          leadsOn={leadsOn}
-          awaitedReply={awaitedReply}
-          chiefWorkState={chiefWorkState}
-          asked={asked}
-          question={question}
-          draft={draft}
-          onSecretView={(requestId, view) => {
-            if (view) secretViews.set(requestId, view);
-            else secretViews.delete(requestId);
-            void placeSecret();
-          }}
-          offlineConversationMessages={offlineConversationMessages}
-          thinkingAloud={thinkingAloud}
-          holdStill={holdStill}
-          suggestedReplies={suggestedReplies}
-          sendingReply={sendingReply}
-          onPickSuggested={(index) => void sendSuggested(index)}
-        />
-
-        <View
-          onLayout={(e) => {
-            const ch = composerHeight();
-            const sw = e.bounds.size.width;
-            const composerResized = ch !== lastComposerHeight;
-            const widthResized = lastSpacerWidth >= 0 && sw !== lastSpacerWidth;
-            lastComposerHeight = ch;
-            lastSpacerWidth = sw;
-            const moved = e.bounds.origin.y - lastSpacerTop;
-            const scrolled = endAt(e.bounds.origin.y) - endAt(lastSpacerTop);
-            lastSpacerTop = e.bounds.origin.y;
-            const inSight = moved !== 0 && Math.abs(moved) < paneHeight() / 2;
-            if (pinned && !held && inSight && !composerResized && !widthResized && (answerSettling || isRunningNow())) {
-              scrollRef?.scrollToEnd({ animated: false });
-              if (liveStreamText().length === 0) easePage(scrolled);
-              return;
-            }
-            if (
-              shouldFollowLayout({
-                pinned,
-                held,
-                settling,
-                running: isRunningNow(),
-                composerResized,
-                widthResized,
-                moved,
-              })
-            ) {
-              endFollower.schedule();
-            }
-          }}
-          onPress={() => {
-            if (!overlayOpen() && !selectionQuote()) focusComposer();
-          }}
-          style={{ height: footUnderDock(composerHeight()) }}
-        />
-      </TopBarScroll>
+      </TranscriptList>
       <ConversationFind conversation={viewKeyOf(activeView())} blocks={findBlocks} onClose={focusComposer} />
 
       <If when={!helperView()}>
@@ -873,9 +1153,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           shown={farFromLatest()}
           bottom={composerHeight() + 8}
           onPress={() => {
-            pinned = true;
-            held = false;
-            scrollRef?.scrollToEnd({ animated: true });
+            scroller.jumpToLatest();
           }}
         >
           <If when={secretAbove() ? secretWanted() : null}>
@@ -901,7 +1179,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         >
           <View
             class={`w-full self-center ${boxWidth()}`}
-            onLayout={(e) => composerWidth.set(e.bounds.size.width)}
+            onLayout={(e) => { if (untracked(composerWidth) !== e.bounds.size.width) composerWidth.set(e.bounds.size.width); }}
           >
             <If when={voice.fallback()}>
               {(fb) => (
@@ -918,7 +1196,17 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
               {(session) => (
                 <Reveal open={question() !== null} onClosed={() => cardShown.set(null)}>
                   <View class="pb-2">
-                    <QuestionPanel session={session()} typing={draft().trim().length > 0} live={question() !== null} />
+                    <QuestionPanel
+                      session={session()}
+                      typing={draft().trim().length > 0}
+                      composerFocused={composer.editor.isFocused}
+                      live={activeQuestion() !== null}
+                      inTaskView={isOarView()}
+                      queuedCount={queuedQuestionCount()}
+                      onOpenTask={(todo) => openTask(todo)}
+                      onAnswer={() => answerWithDraft(session())}
+                      onReturnToOptions={() => composer.editor.blur()}
+                    />
                   </View>
                 </Reveal>
               )}
@@ -931,26 +1219,26 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                     surfaceRef={(r) => { composerBarRef = r; }}
                     session={composer}
                     placeholder={composerPlaceholder()}
-                    onPasteFiles={(paste) => void uploadPastedFiles(paste)}
+                    onPasteFiles={scopedComposer.onPasteFiles}
                     voice={voice}
                     talk={talk}
                     canTalk={canTalk()}
                     canSend={canSend()}
                     busy={sendingMessage()}
                     running={isRunningNow()}
-                    attachmentsCount={pendingAttachments().length}
+                    attachmentsCount={scopedComposer.attachmentsCount()}
                     hasQuote={Boolean(quotedSnippet())}
-                    hasQuestion={question() !== null}
+                    hasQuestion={activeQuestion() !== null}
                     commandActive={suggestions.activeKey() === "command"}
-                    hideSend={question() !== null}
+                    hideSend={activeQuestion() !== null}
                     stopLabel={t("convPane.stopRun")}
                     onSend={() => void sendDraft()}
                     onStop={() => void stopActiveRun()}
-                    header={<><ComposerQuoteChip /><If when={pendingAttachments().length > 0}><PendingAttachments files={pendingAttachments()} /></If></>}
-                    leading={<ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
-                    collapsedControls={<If when={!question()}><ModelPickerPopover iconOnly notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /></If>}
-                    expandedControls={<If when={!question()}><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If></If>}
-                    trailing={<If when={question()}>{(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}</If>}
+                    header={<><ComposerQuoteChip /><If when={scopedComposer.attachmentsCount() > 0}><PendingAttachments files={scopedComposer.attachments()} scope={scopedComposer.scope()} /></If></>}
+                    leading={<ComposerPlusMenu quiet={activeQuestion() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
+                    collapsedControls={<If when={!activeQuestion()}><ModelPickerPopover iconOnly notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /></If>}
+                    expandedControls={<If when={!activeQuestion()}><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If></If>}
+                    trailing={<If when={activeQuestion()}>{(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}</If>}
                   />
                 ) : (
                   <SharedComposerShell
@@ -963,7 +1251,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                     surfaceRef={(r) => { composerBarRef = r; }}
                     session={composer}
                     placeholder={composerPlaceholder()}
-                    onPasteFiles={(paste) => void uploadPastedFiles(paste)}
+                    onPasteFiles={scopedComposer.onPasteFiles}
                     voice={voice}
                     talk={talk}
                     canTalk={canTalk()}
@@ -971,29 +1259,26 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                     busy={sendingMessage()}
                     running={isRunningNow()}
                     singleRow={composerSingleRow()}
-                    hideSend={question() !== null}
+                    hideSend={activeQuestion() !== null}
                     stopLabel={t("convPane.stopRun")}
                     onSend={() => void sendDraft()}
+                    onQueueSend={() => void sendDraft("queue")}
                     onStop={() => void stopActiveRun()}
-                    header={<><ComposerQuoteChip /><If when={pendingAttachments().length > 0}><PendingAttachments files={pendingAttachments()} /></If></>}
-                    leading={<ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
-                    controls={<If when={!question()}><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If></If>}
-                    trailing={<If when={question()}>{(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}</If>}
+                    header={<><ComposerQuoteChip /><If when={scopedComposer.attachmentsCount() > 0}><PendingAttachments files={scopedComposer.attachments()} scope={scopedComposer.scope()} /></If></>}
+                    leading={<ComposerPlusMenu quiet={activeQuestion() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
+                    controls={<If when={!activeQuestion()}><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If></If>}
+                    trailing={<If when={activeQuestion()}>{(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}</If>}
                   />
                 )
               }
             >
               <PhoneVoicePanel voice={voice} onSend={() => voice.finishAndSend(() => void sendDraft())} />
             </If>
-            <If when={isPhone && visibleMessages().length > 0 && !starting()}>
-              <Text testID="phone-ai-disclaimer" class="px-4 pt-1.5 pb-0.5 text-center text-[11px] leading-[14px] text-muted-foreground/70">
-                {t("convPane.aiDisclaimer")}
-              </Text>
-            </If>
           </View>
         </View>
       </If>
-      <FileDropOverlay active={fileDropActive()} />
+      <FileDropOverlay active={scopedComposer.fileDropActive()} />
     </View>
+    </TranscriptQuoteContext.Provider>
   );
 }

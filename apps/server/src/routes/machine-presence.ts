@@ -13,7 +13,6 @@ import {
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import type { AppContext } from '../context.js';
 import { machine, mcpConnector } from '../db/schema.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { isDirectLoopbackPeer, requestPeerOf } from '../lib/request-origin.js';
@@ -49,7 +48,6 @@ import {
   toMachineRecord,
 } from '../services/machines/machines.js';
 import { publishLinkedTodo } from '../services/machines/runner-offline.js';
-import { runnerUpdateOrchestratorOf } from '../services/machines/runner-update-orchestrator.js';
 import {
   drainQueuedOarFollowupsForMachine,
   reconcileOarWorkerPresence,
@@ -64,6 +62,7 @@ import {
   sweepQuotaWaitSteps,
 } from '../services/providers/quota-wait.js';
 import { localeOfTeam } from '../services/system/user-locale.js';
+import type { AppContext } from '../system/context.js';
 import { jsonBody, zodJson } from './helpers.js';
 import {
   bearer,
@@ -227,14 +226,6 @@ export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRou
             }
           }
           const githubRepos = activeTeamGithubRepos(ctx.db, row.teamId);
-          if (admission !== 'ignore') {
-            runnerUpdateOrchestratorOf(ctx).onMachinePresence(
-              ctx,
-              row.id,
-              row.teamId,
-              body.capabilities,
-            );
-          }
           const update = presenceUpdateFor(ctx, row, body.capabilities);
           const reconcile =
             body.bootId !== undefined || body.held !== undefined
@@ -434,7 +425,7 @@ export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRou
         () => jsonBody(c),
         (row, decoded) => {
           const body = parseWith(machineOutsideUsageBodySchema, decoded ?? {}, 'body');
-          storeOutsideUsage(ctx.db, row.id, body.rows);
+          storeOutsideUsage(ctx.db, row.id, body.rows, body.reportedAt ?? 0);
           return c.json({ ok: true as const });
         },
       );
@@ -461,7 +452,7 @@ export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRou
         async (row, decoded) => {
           const body = parseWith(machineOfflineBodySchema, decoded ?? {}, 'body');
           const applied = ctx.machineHub.endConnection(row.id, body.connectionId);
-          if (applied) markOffline(deps, row.id);
+          if (applied) markOffline(deps, row.id, body.reason ?? 'closed');
           return c.json({ applied });
         },
       );

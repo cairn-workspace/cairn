@@ -1,14 +1,22 @@
 import { join } from 'node:path';
+import { GIT_RECEIPT_STREAM_TYPE } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
+import fc from 'fast-check';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefThread, session, todo as todoTable } from '../src/db/schema.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { deliveryFact } from '../src/services/coordinator/delivery-fact.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import {
   markReconciledWorkerTodoFailed,
   reconcileOpeningWorkerSessions,
   syncOarWorkerTodoStatus,
 } from '../src/services/oar/worker-todo-sync-lifecycle.js';
+import {
+  gitReceiptHasChanges,
+  hasUnmergedRepoChanges,
+  reconcileLandedWaitingMergeTodos,
+} from '../src/services/oar/worker-todo-sync-state.js';
 import { bootServer, seedResearchProject, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];
@@ -200,5 +208,179 @@ describe('worker-todo-sync-lifecycle', () => {
       'failed',
     );
     expect(synced?.phase).toBe('failed');
+  });
+
+  test('settles zero-file commits out of waiting_merge and reconciles stuck rows while protecting errors and siblings', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const project = seedResearchProject(s.db, s.team.id);
+    const threadId = 'thread-zero-file';
+    seedThread(s, threadId);
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.dataDir, 'oar-streams') });
+    const deps = { db: s.db, hub: s.hub, user: s.user, store };
+    const now = Date.now();
+    const sha = 'b'.repeat(40);
+    const seedRow = (
+      id: string,
+      phase: 'building' | 'waiting_merge',
+      hasChanges: boolean,
+      seqNum: number,
+    ) => {
+      s.db
+        .insert(session)
+        .values({
+          id: `sess-${id}`,
+          teamId: s.team.id,
+          kind: 'worker',
+          runtime: 'codex',
+          status: 'active',
+          parentChiefThreadId: threadId,
+          epochCursors: {},
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      s.db
+        .insert(todoTable)
+        .values({
+          id: `todo-${id}`,
+          teamId: s.team.id,
+          projectId: project.id,
+          title: `Task ${id}`,
+          spec: '',
+          phase,
+          phaseAt: now,
+          hasChanges,
+          seqNum,
+          latestBuildId: `sess-${id}`,
+        })
+        .run();
+    };
+    const pushReceipt = async (id: string, payload: Record<string, unknown>) => {
+      await store.append({
+        sessionId: `sess-${id}`,
+        runEpoch: 1,
+        records: [
+          {
+            oarSeq: 0,
+            at: now,
+            kind: 'tool',
+            payload: {
+              type: GIT_RECEIPT_STREAM_TYPE,
+              output: { branch: `cairn/task-sess-${id}`, headSha: sha, ...payload },
+            },
+          },
+        ],
+      });
+      s.db
+        .update(session)
+        .set({ status: 'completed' })
+        .where(eq(session.id, `sess-${id}`))
+        .run();
+    };
+    seedRow('empty-live', 'building', true, 10);
+    await pushReceipt('empty-live', { ahead: 1, files: [], pushed: false, reason: 'no_changes' });
+    const syncedEmpty = await syncOarWorkerTodoStatus(
+      deps,
+      { id: 'sess-empty-live', teamId: s.team.id, kind: 'worker', parentChiefThreadId: threadId },
+      'completed',
+    );
+    expect(syncedEmpty?.phase).toBe('building');
+    expect(syncedEmpty?.hasChanges).toBe(false);
+
+    seedRow('stuck-legacy', 'waiting_merge', true, 11);
+    await pushReceipt('stuck-legacy', { ahead: 2, files: [], pushed: true, reason: null });
+    seedRow('sibling-real', 'waiting_merge', true, 12);
+    await pushReceipt('sibling-real', {
+      ahead: 1,
+      files: ['src/real.ts'],
+      pushed: true,
+      reason: null,
+    });
+    seedRow('protected-unavail', 'waiting_merge', true, 13);
+    await pushReceipt('protected-unavail', {
+      ahead: 1,
+      files: [],
+      pushed: true,
+      reason: null,
+      detail: 'file list unavailable: git diff failed',
+    });
+    seedRow('protected-commit-fail', 'waiting_merge', true, 14);
+    await pushReceipt('protected-commit-fail', {
+      ahead: 1,
+      files: [],
+      pushed: false,
+      reason: 'commit_failed',
+      detail: 'auto-commit failed: hook rejected',
+    });
+
+    expect(reconcileLandedWaitingMergeTodos({ db: s.db, store: store, teamId: s.team.id })).toBe(1);
+    const readRow = (id: string) =>
+      s.db
+        .select({ phase: todoTable.phase, hasChanges: todoTable.hasChanges })
+        .from(todoTable)
+        .where(eq(todoTable.id, `todo-${id}`))
+        .get();
+    expect(readRow('stuck-legacy')).toEqual({ phase: 'done', hasChanges: false });
+    expect(readRow('sibling-real')).toEqual({ phase: 'waiting_merge', hasChanges: true });
+    expect(readRow('protected-unavail')).toEqual({ phase: 'waiting_merge', hasChanges: true });
+    expect(readRow('protected-commit-fail')).toEqual({ phase: 'waiting_merge', hasChanges: true });
+
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 3 }),
+        fc.integer({ min: 0, max: 2 }),
+        fc.boolean(),
+        fc.boolean(),
+        (ahead, filesCount, commitFailed, fileListUnavailable) => {
+          fc.pre(
+            (ahead > 0 || filesCount === 0) &&
+              !(filesCount > 0 && fileListUnavailable) &&
+              !(ahead === 0 && fileListUnavailable),
+          );
+          const files = Array.from({ length: filesCount }, (_, i) => `f${i}.ts`);
+          const reason = commitFailed
+            ? ('commit_failed' as const)
+            : ahead === 0 || (filesCount === 0 && !fileListUnavailable)
+              ? ('no_changes' as const)
+              : null;
+          const detail = fileListUnavailable
+            ? 'file list unavailable: err'
+            : commitFailed
+              ? 'auto-commit failed: err'
+              : undefined;
+          const receipt = {
+            branch: 'cairn/task-prop',
+            headSha: sha,
+            ahead,
+            files,
+            pushed: filesCount > 0,
+            reason,
+            ...(detail !== undefined ? { detail } : {}),
+          };
+          const expected = filesCount > 0 || (ahead > 0 && (commitFailed || fileListUnavailable));
+          expect(gitReceiptHasChanges(receipt)).toBe(expected);
+          expect(
+            hasUnmergedRepoChanges({
+              latestReceipt: { receipt, at: now },
+              settledShip: null,
+              hasRecordedChanges: true,
+              baseBranch: 'main',
+            }),
+          ).toBe(expected || commitFailed || fileListUnavailable);
+          expect(
+            deliveryFact({
+              db: s.db,
+              projectId: project.id,
+              sessionId: 'sess-prop',
+              ship: null,
+              receipt,
+              hasChanges: expected,
+            }).noChange === true,
+          ).toBe(!expected);
+        },
+      ),
+      { numRuns: 32 },
+    );
   });
 });

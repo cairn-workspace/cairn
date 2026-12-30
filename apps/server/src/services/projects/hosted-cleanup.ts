@@ -33,7 +33,7 @@ function cleanupJournal(tx: CleanupTx, row: CleanupRow, outcome: 'done' | 'confl
     actionId: recorded?.actionId ?? 'project.delete',
     targetId: recorded?.targetId ?? row.projectId,
     actor: recorded?.actor ?? 'user',
-    surface: recorded?.surface ?? 'web',
+    surface: recorded?.surface ?? 'app',
     kind: outcome === 'conflict' ? ('error' as const) : ('run' as const),
     inputHash:
       recorded?.inputHash ??

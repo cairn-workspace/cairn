@@ -5,19 +5,23 @@ import {
   CANONICAL_GLOBAL_SKILL_DIR,
   HOME_GLOBAL_INSTRUCTIONS_PATH,
   OAR_HARNESS_CONFIG_LOCATIONS,
-} from '../src/harness-config-locations.js';
+} from '../src/harnesses/harness-config-locations.js';
 import * as oarRuntime from '../src/index.js';
 
 describe('s290 harness config locations', () => {
   it('covers all OAR_HARNESS_CATALOG harnesses in OAR_HARNESS_CONFIG_LOCATIONS', () => {
     const catalogIds = Object.keys(OAR_HARNESS_CATALOG) as HarnessRuntime[];
-    expect(catalogIds.length).toBeGreaterThanOrEqual(24);
+    expect(catalogIds.length).toBeGreaterThanOrEqual(22);
     for (const id of catalogIds) {
       const loc = OAR_HARNESS_CONFIG_LOCATIONS[id];
       expect(loc, `missing config locations for harness ${id}`).toBeDefined();
       expect(loc.skillDirs.length).toBeGreaterThan(0);
       expect(loc.mcpConfigPaths.length).toBeGreaterThan(0);
-      expect(loc.globalInstructionPaths.length).toBeGreaterThan(0);
+      if (id === 'acp') {
+        expect(loc.globalInstructionPaths).toEqual([]);
+      } else {
+        expect(loc.globalInstructionPaths.length).toBeGreaterThan(0);
+      }
     }
   });
 

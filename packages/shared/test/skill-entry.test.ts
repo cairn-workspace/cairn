@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { SKILL_DIR_NAME_RE } from '../src/index.js';
 import {
   buildSkillEntry,
   parseSkillFrontmatter,
   splitSkillEntry,
-} from '../src/records/skill-frontmatter.js';
+} from '../src/contracts/skill-frontmatter.js';
+import { SKILL_DIR_NAME_RE } from '../src/index.js';
 
 describe('SKILL_DIR_NAME_RE (directory-name safety domain)', () => {
   it('accepts normal names', () => {

@@ -1,11 +1,11 @@
 import { type ActionEntry, OWNER_CHANNEL_HEADER } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
-import type { AppContext } from '../src/context.js';
 import { chief, chiefThread, project as projectTable } from '../src/db/schema.js';
-import { proposalById } from '../src/services/actions/action-proposals.js';
-import { executeAction } from '../src/services/actions/action-registry.js';
+import { proposalById } from '../src/runtime/actions/action-proposals.js';
+import { executeAction } from '../src/runtime/actions/action-registry.js';
 import { issueBrowserSession } from '../src/services/machines/browser-session.js';
+import type { AppContext } from '../src/system/context.js';
 import { bootServer, redeemTestPairing } from './helpers.js';
 
 const TOKEN = 'owner-channel-test-token';
@@ -20,7 +20,7 @@ const noted: ActionEntry = {
   class: 'confirm-once',
   standingGrant: false,
   inverse: null,
-  surfaces: ['web', 'coordinator'],
+  surfaces: ['app', 'coordinator'],
   targetOf: (input) => (input as { projectId: string }).projectId,
 };
 
@@ -254,11 +254,6 @@ describe('owner channel gate', () => {
     const s = world({ key: KEY });
     const res = await post(s, '/api/remote/pairing', {}, ownerHeaders());
     expect(res.status).toBe(403);
-    const revoked = await s.app.request('/api/remote/pairing/whatever', {
-      method: 'DELETE',
-      headers: ownerHeaders(),
-    });
-    expect(revoked.status).toBe(403);
     const listed = await s.app.request('/api/remote/pairing', { headers: ownerHeaders() });
     expect(listed.status).toBe(200);
     s.dispose();

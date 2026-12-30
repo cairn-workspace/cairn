@@ -8,7 +8,7 @@ import {
   SYSTEM_INPUT,
   type UserRecord,
 } from '@cairn/shared';
-import { and, eq, isNull, like, sql } from 'drizzle-orm';
+import { and, eq, isNull, like } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
   build,
@@ -21,9 +21,13 @@ import {
   todo,
   todoRun,
 } from '../../db/schema.js';
+import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { nowMs } from '../../lib/ids.js';
-import { meteredDispatchCard, oarMeteredDispatchAction } from '../actions/action-registry.js';
-import { proposalCardId, proposeAction } from '../actions/proposal-store.js';
+import {
+  meteredDispatchCard,
+  oarMeteredDispatchAction,
+} from '../../runtime/actions/action-registry.js';
+import { proposalCardId, proposeAction } from '../../runtime/actions/proposal-store.js';
 import { earliestResumeAt } from '../coordinator/coordinator-account.js';
 import { announceQuestion } from '../coordinator/coordinator-questions.js';
 import { coordinatorThreadRow, ensureChief } from '../coordinator/coordinator-store.js';
@@ -33,7 +37,6 @@ import {
   isRunnerVendorAccountUsable,
   runnerHasUsableVendorAccount,
 } from '../machines/runner-account-eligibility.js';
-import type { VapidKeys } from '../notifications/push.js';
 import {
   oarLifecycleTargetOf,
   resolveOarTargetThread,
@@ -46,6 +49,7 @@ import {
   resolveMeteredFallback,
   resumeQuotaParkedWorker,
 } from '../oar/oar-worker-dispatch.js';
+import { writeSessionStatus } from '../oar/session-writers.js';
 import { isSupersededWorkerSession } from '../oar/superseded-session.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { localeOfTeam } from '../system/user-locale.js';
@@ -96,7 +100,7 @@ interface OarQuotaControl {
   updatedAt: number;
 }
 
-export function toQuotaWait(row: QuotaWaitRow, modelId: string | null = null): QuotaWait {
+function toQuotaWait(row: QuotaWaitRow, modelId: string | null = null): QuotaWait {
   return {
     kind: row.kind,
     providerId: row.providerId,
@@ -107,10 +111,6 @@ export function toQuotaWait(row: QuotaWaitRow, modelId: string | null = null): Q
     userResumeAt: row.userResumeAt ?? null,
   };
 }
-
-// The legacy worker-step table is retired; OAR sessions are controlled through
-// `applyOarQuotaWait` below. This export remains only so legacy callers fail closed.
-export function publishStepRow(_deps: Pick<QuotaWaitDeps, 'db' | 'convHub'>, _row: unknown): void {}
 
 export interface QuotaWaitApplied {
   firstAttempt: boolean;
@@ -248,11 +248,12 @@ function markSession(
   sessionId: string,
   status: 'active' | 'rate_limited' | 'parked_offline',
 ): void {
-  deps.db
-    .update(session)
-    .set({ status, updatedAt: nowMs(), closedAt: status === 'active' ? null : undefined })
-    .where(eq(session.id, sessionId))
-    .run();
+  writeSessionStatus(deps.db, {
+    sessionId,
+    status,
+    ...(status === 'active' ? { closedAt: null } : {}),
+    updatedAt: nowMs(),
+  });
 }
 
 /**
@@ -478,25 +479,6 @@ export function applyOarQuotaWait(
   publishWaitingTask(deps, input.sessionId);
   deps.hub.publish(input.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   return { firstAttempt: attempts === 1 };
-}
-
-export function applyQuotaWaitStep(
-  deps: QuotaWaitDeps,
-  stepRow: unknown,
-  block: QuotaBlock,
-): QuotaWaitApplied | null {
-  if (typeof stepRow !== 'object' || stepRow === null) return null;
-  const candidate = stepRow as { sessionId?: unknown; id?: unknown; teamId?: unknown };
-  const sessionId =
-    typeof candidate.sessionId === 'string'
-      ? candidate.sessionId
-      : typeof candidate.id === 'string'
-        ? candidate.id
-        : null;
-  if (sessionId === null) return null;
-  const row = sessionRow(deps, sessionId);
-  if (row === undefined) return null;
-  return applyOarQuotaWait(deps, { sessionId, teamId: row.teamId, block });
 }
 
 export function quotaWaitForSession(
@@ -835,9 +817,6 @@ export async function sweepQuotaWaitSteps(
   }
   return released;
 }
-
-// Legacy SQL consumers keep a false condition; OAR quota state is queried by session id.
-export const parkedStepCondition = sql`1 = 0`;
 
 export async function releaseParkedSteps(
   deps: QuotaWaitDeps,

@@ -2,7 +2,6 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { Hono } from 'hono';
-import type { AppContext } from '../context.js';
 import { requestOrigin } from '../lib/request-origin.js';
 import { buildInstallRunnerScript } from '../services/machines/install-runner-script.js';
 import {
@@ -11,6 +10,7 @@ import {
   RUNNER_MANIFEST_NAME,
   readRunnerPackages,
 } from '../services/machines/runner-packages.js';
+import type { AppContext } from '../system/context.js';
 
 const FEED_ROOT = `${RUNNER_FEED_PREFIX}/download/${RUNNER_FEED_TAG}`;
 const ARCHIVE_NAME = /^cairn-runner-[0-9A-Za-z.+-]+\.tar\.gz$/;

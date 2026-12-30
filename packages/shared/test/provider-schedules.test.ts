@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { CHIEF_REMOTE_TOOLS } from '../src/protocol/chief-tools.js';
 import {
   isProviderScheduleTool,
   parseScheduleAt,
   providerScheduleRequestOf,
   providerScheduleToolKind,
-} from '../src/provider-schedules.js';
+} from '../src/models/provider-schedules.js';
+import { CHIEF_REMOTE_TOOLS } from '../src/protocol/chief-tools.js';
 
 const NOW = Date.UTC(2026, 10, 29, 1, 44, 0);
 

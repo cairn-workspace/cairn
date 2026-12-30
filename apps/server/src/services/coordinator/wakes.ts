@@ -1,5 +1,10 @@
 import type { Phase, ThreadReportContent, TodoRecord } from '@cairn/shared';
 import {
+  type AutomationMessageTriggerKind,
+  automationTriggerName,
+  automationTriggerRule,
+  buildAutomationTriggerMessageContent,
+  chiefAutomationThreadId,
   isChiefSideThreadId,
   parseOrchestrationSourceRef,
   redactPostText,
@@ -8,21 +13,12 @@ import {
 } from '@cairn/shared';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import {
-  build,
-  chief,
-  chiefMessage,
-  chiefThread,
-  message,
-  project,
-  schedule,
-  todo,
-} from '../../db/schema.js';
+import { build, chief, chiefMessage, message, project, schedule, todo } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { tidyText } from '../../lib/tidy-text.js';
 import { enqueueCoalescedWorkerWake } from '../oar/oar-worker-wake-coalesce.js';
-import { handBackProvenance } from '../oar/turn-provenance.js';
 import { researchProjectId } from '../projects/projects.js';
+import { ensureAutomationChiefThread } from '../schedules/automation-conversation.js';
 import { scheduleFireStatePatch } from '../schedules/wake-tools.js';
 import { getTodo } from '../tasks/todo-read.js';
 import { wakeCoordinator } from './coordinator-context.js';
@@ -345,26 +341,6 @@ function ownershipWakeThread(deps: ChiefDeps, todoRecord: TodoRecord): string {
   return coordinatorThreadRow(deps, ensureChief(deps, todoRecord.teamId)).id;
 }
 
-export function enqueueWorkerHandBackWake(
-  deps: ChiefDeps,
-  row: { id: string },
-  detail: { reason: string; followUp?: string },
-): string | null {
-  const record = getTodo(deps, row.id);
-  if (record === null) return null;
-  const threadId = ownershipWakeThread(deps, record);
-  const parts = [detail.reason];
-  if (detail.followUp) parts.push(`followUp: ${detail.followUp}`);
-  return enqueueChiefStep(deps, threadId, {
-    prompt: wakeFacts('hand_back', record, parts.filter(Boolean).join('; ')),
-    trigger: 'wake',
-    provenance: handBackProvenance(record.id),
-    ownerMessageIds: [],
-    turnOrigin: 'woken',
-    scopeProjectId: record.projectId,
-  });
-}
-
 export function enqueueOwnershipWake(
   deps: ChiefDeps,
   row: { id: string },
@@ -405,17 +381,19 @@ export interface ScheduleChiefTurnInput {
   teamId: string;
   threadId: string;
   prompt: string;
+  turnPrompt?: string;
   createdBy: string;
   now: number;
   expectedNextRunAt: number | null;
   nextRunAt: number | null;
   recurring: boolean;
+  triggerKind?: AutomationMessageTriggerKind;
 }
 
 export function scheduleChiefThreadTurn(
   deps: ChiefDeps,
   input: ScheduleChiefTurnInput,
-): 'fired' | 'busy-advanced' | 'busy-wait' | 'archived' | 'deleted' | 'skip' {
+): 'fired' | 'busy-wait' | 'archived' | 'deleted' | 'skip' {
   const outcome = deps.db.transaction(
     (tx) => {
       const txDeps: ChiefDeps = { ...deps, db: tx, machineHub: undefined };
@@ -451,9 +429,10 @@ export function scheduleChiefThreadTurn(
           return { kind: 'skip' as const };
         }
       }
-      if (liveCoordinatorInputs(tx, threadRow.id).length > 0) {
+      const runThreadId = chiefAutomationThreadId(schedRow.id);
+      if (liveCoordinatorInputs(tx, runThreadId).length > 0) {
         tx.update(schedule)
-          .set({ nextRunAt: input.recurring ? input.nextRunAt : input.now })
+          .set({ nextRunAt: input.now })
           .where(
             and(
               eq(schedule.id, input.scheduleId),
@@ -463,7 +442,7 @@ export function scheduleChiefThreadTurn(
             ),
           )
           .run();
-        return { kind: input.recurring ? ('busy-advanced' as const) : ('busy-wait' as const) };
+        return { kind: 'busy-wait' as const };
       }
       const stepId = newRecordId();
       const messageId = newRecordId();
@@ -484,43 +463,47 @@ export function scheduleChiefThreadTurn(
         )
         .run();
       if (updated.changes === 0) return { kind: 'skip' as const };
+      ensureAutomationChiefThread(tx, schedRow, threadRow, input.now);
+      const triggerContent = buildAutomationTriggerMessageContent({
+        scheduleId: schedRow.id,
+        name: automationTriggerName(schedRow.prompt),
+        rule: automationTriggerRule(schedRow),
+        ...(input.triggerKind !== undefined ? { triggerKind: input.triggerKind } : {}),
+        prompt: redactPostText(input.prompt),
+      });
       tx.insert(chiefMessage)
         .values({
           id: messageId,
-          threadId: threadRow.id,
+          threadId: runThreadId,
           role: 'user',
-          content: redactPostText(input.prompt),
-          projectId: threadRow.projectId,
+          content: triggerContent,
+          projectId: scopedProjectId,
           origin: 'user',
           sentByAgent: null,
           createdAt: input.now,
         })
         .run();
-      tx.update(chiefThread)
-        .set({ updatedAt: input.now })
-        .where(eq(chiefThread.id, threadRow.id))
-        .run();
-      enqueueChiefStep(txDeps, threadRow.id, {
+      enqueueChiefStep(txDeps, runThreadId, {
         id: stepId,
         prompt: promptWithPickedProject(
-          pickedProjectOf(tx, input.teamId, threadRow.projectId),
-          input.prompt,
+          pickedProjectOf(tx, input.teamId, scopedProjectId),
+          input.turnPrompt ?? input.prompt,
         ),
         trigger: 'wake',
         provenance: `schedule:${input.scheduleId}`,
         ownerMessageIds: [],
         turnOrigin: 'woken',
-        scopeProjectId: threadRow.projectId,
+        scopeProjectId: scopedProjectId,
         deferWake: true,
       });
       return {
         kind: 'fired' as const,
-        threadId: threadRow.id,
+        threadId: runThreadId,
         teamId: input.teamId,
         message: {
           id: messageId,
           role: 'user' as const,
-          content: input.prompt,
+          content: triggerContent,
           createdAt: input.now,
         },
       };
@@ -532,36 +515,6 @@ export function scheduleChiefThreadTurn(
     wakeCoordinator(outcome.threadId);
   }
   return outcome.kind;
-}
-
-export function setChiefWake(
-  deps: ChiefDeps,
-  teamId: string,
-  input: { at: number; note?: string; todoId?: string; threadId: string },
-): Record<string, unknown> {
-  const chiefRow = ensureChief(deps, teamId);
-  const wake = {
-    id: newRecordId(),
-    at: input.at,
-    note: input.note ?? null,
-    todoId: input.todoId ?? null,
-    threadId: input.threadId,
-    createdAt: nowMs(),
-  };
-  deps.db
-    .update(chief)
-    .set({ wakes: [...chiefRow.wakes, wake] })
-    .where(eq(chief.id, chiefRow.id))
-    .run();
-  return wake;
-}
-
-export function clearChiefWake(deps: ChiefDeps, teamId: string, wakeId: string): boolean {
-  const chiefRow = ensureChief(deps, teamId);
-  const next = chiefRow.wakes.filter((w) => w.id !== wakeId);
-  if (next.length === chiefRow.wakes.length) return false;
-  deps.db.update(chief).set({ wakes: next }).where(eq(chief.id, chiefRow.id)).run();
-  return true;
 }
 
 export function fireDueChiefWakes(deps: ChiefDeps, now: number): void {
@@ -586,7 +539,7 @@ function fireChiefWake(
   teamId: string,
   wake: (typeof chief.$inferSelect)['wakes'][number],
 ): void {
-  const note = typeof wake.note === 'string' ? wake.note : '约定时间已到';
+  const note = typeof wake.note === 'string' ? wake.note : 'The agreed time has come.';
   deps.db.transaction(() => {
     const current = deps.db.select().from(chief).where(eq(chief.id, chiefId)).get();
     if (!current?.wakes.some((w) => w.id === wake.id)) return;
@@ -596,7 +549,7 @@ function fireChiefWake(
       .where(eq(chief.id, chiefId))
       .run();
     enqueueChiefStep(deps, String(wake.threadId), {
-      prompt: `${note}。请回头核实相关任务状态；这一轮你写的文字用户看不到。`,
+      prompt: `${note}\nCheck where the related tasks stand. The user does not see what you write in this turn.`,
       trigger: 'wake',
       provenance: wakeProvenance(String(wake.id)),
       ownerMessageIds: [],
@@ -615,4 +568,28 @@ function wakeTodoProjectId(db: Db, teamId: string, todoId: unknown): string | nu
       .where(and(eq(todo.id, todoId), eq(todo.teamId, teamId)))
       .get()?.projectId ?? null
   );
+}
+
+export function wakeWatchingThreadsForWorkerCompletion(
+  deps: ChiefDeps,
+  todoRecord: TodoRecord,
+  primaryThreadId: string,
+): void {
+  const chiefs = deps.db.select().from(chief).where(eq(chief.teamId, todoRecord.teamId)).all();
+  if (!isWatched(chiefs, todoRecord.id)) return;
+  for (const threadId of watchedThreadIds(chiefs, deps, todoRecord.id)) {
+    if (threadId === primaryThreadId) continue;
+    enqueueCoalescedWorkerWake(deps, threadId, {
+      todoId: todoRecord.id,
+      sessionId: todoRecord.latestBuildId ?? '',
+      status: 'completed',
+      body: settleWakePrompt(deps.db, todoRecord),
+      scopeProjectId: todoRecord.projectId,
+    });
+  }
+}
+
+export function hasWatchingCoordinator(db: Db, teamId: string, todoId: string): boolean {
+  const chiefs = db.select().from(chief).where(eq(chief.teamId, teamId)).all();
+  return isWatched(chiefs, todoId);
 }

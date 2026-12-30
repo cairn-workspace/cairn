@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseSync } from 'oxc-parser';
@@ -88,7 +88,7 @@ test('a glass shell draws the shared glass pane, which macOS leaves to the syste
     assert.equal(
       count(/<GlassFill\b/g),
       count(
-        /<(?:View|Button)\b(?:(?!\n\s*<)[\s\S])*?(?:surfaceShellClass\("capsule"\)|\bglassCapsuleStyle\})/g,
+        /<(?:View|Button|MenuButton)\b(?:(?!\n\s*<)[\s\S])*?(?:surfaceShellClass\("capsule"\)|\bglassCapsuleStyle\})/g,
       ),
       relative(APP, path),
     );
@@ -104,13 +104,14 @@ test('a popup window brings its own ground, since the system may draw nothing be
   }
 });
 
-test('the glass pane is beside a surface that clips, never inside it, and frosted from its first frame', () => {
+test('the glass pane is beside a surface that clips, never inside it, and falls back to frosted when no GPU', () => {
   const surface = readFileSync(join(APP, 'src/ui/floating-primitives.tsx'), 'utf8');
-  assert.match(
-    surface,
-    /<If when=\{clips && [^}]+\}>\s*<GlassFill frosted [^/]*\/>\s*<\/If>\s*<View\b/,
-  );
+  assert.match(surface, /<If when=\{clips && [^}]+\}>\s*<GlassFill [^/]*\/>\s*<\/If>\s*<View\b/);
   assert.match(surface, /<If when=\{!clips && [^}]+\}>\s*<GlassFill/);
+  const fill = readFileSync(join(APP, 'src/ui/glass-fill.tsx'), 'utf8');
+  assert.match(fill, /Graphics\?\.hasCard/);
+  assert.match(fill, /shadersAvailable\(\)/);
+  assert.match(fill, /GLASS_PANE\.frosted/);
 });
 
 test('every page scrolls under one shared top bar, whose fade lives in one file', () => {
@@ -122,8 +123,14 @@ test('every page scrolls under one shared top bar, whose fade lives in one file'
     own.map((path) => relative(APP, path)),
     [],
   );
-  for (const page of ['ConversationPane', 'Sidebar', 'SettingsWindow', 'RightPanel']) {
+  for (const page of ['TranscriptList', 'Sidebar', 'SettingsWindow', 'RightPanel']) {
     assert.match(readFileSync(join(APP, `src/components/${page}.tsx`), 'utf8'), /<TopBarScroll/);
+  }
+  for (const surface of ['ConversationPane', 'TaskThreadTab', 'SideChatTab']) {
+    assert.match(
+      readFileSync(join(APP, `src/components/${surface}.tsx`), 'utf8'),
+      /<TranscriptList/,
+    );
   }
 });
 
@@ -364,7 +371,7 @@ const RAW_HEX_ALLOWLIST = new Set([
 ]);
 
 const RAW_HEX_PATTERN =
-  /(?<!url\()(?<!\w)#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![0-9a-fA-F\w])|(?<=["'[:,\s])#[0-9a-fA-F]{4}(?=["'\],;)])/g;
+  /(?<!url\()(?<!\w)#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?!\w)|(?<=["'[:,\s])#[0-9a-fA-F]{4}(?=["'\],;)])/g;
 
 function rawHexLines(source) {
   const found = [];
@@ -398,15 +405,15 @@ test('raw hex detector flags hex colors and ignores non-color hashes', () => {
 test('apps/nsh/src/api/types.ts imports shared record contracts instead of hand-mirroring them', () => {
   const src = readFileSync(join(APP, 'src/api/types.ts'), 'utf8');
   const requiredSharedImports = [
-    'packages/shared/src/git-settings',
+    'packages/shared/src/tools/git-settings',
     'packages/shared/src/protocol/worktrees-wire',
-    'packages/shared/src/records/conversation-usage',
-    'packages/shared/src/records/daily-usage',
-    'packages/shared/src/records/machine-capabilities',
-    'packages/shared/src/records/project',
-    'packages/shared/src/records/stream',
-    'packages/shared/src/records/thread-pr',
-    'packages/shared/src/records/token-usage',
+    'packages/shared/src/models/conversation-usage',
+    'packages/shared/src/models/daily-usage',
+    'packages/shared/src/protocol/machine-capabilities',
+    'packages/shared/src/protocol/project',
+    'packages/shared/src/protocol/stream',
+    'packages/shared/src/protocol/thread-pr',
+    'packages/shared/src/models/token-usage',
   ];
   for (const mod of requiredSharedImports) {
     assert.ok(src.includes(mod), `expected apps/nsh/src/api/types.ts to import from ${mod}`);
@@ -563,5 +570,524 @@ test('glass overflow-hidden detector catches clipping on glass and allows flat c
   assert.deepEqual(
     glassWithOverflowHidden('<View class="rounded-[16px] bg-card overflow-hidden" />'),
     [],
+  );
+});
+
+test('nsh.json declares an existing icon file for every packaged workflow target (#7719)', () => {
+  const root = join(APP, '../..');
+  const workflowsDir = join(root, '.github/workflows');
+  const targets = new Set();
+  for (const name of readdirSync(workflowsDir)) {
+    if (!name.startsWith('nsh-') || !name.endsWith('.yml')) continue;
+    const content = readFileSync(join(workflowsDir, name), 'utf8');
+    for (const match of content.matchAll(
+      /nsh\s+package\s+apps\/nsh\b[^\n]*--target\s+([a-z0-9-]+)/g,
+    )) {
+      const raw = match[1];
+      targets.add(raw.startsWith('ios') ? 'ios' : raw);
+    }
+  }
+  assert.ok(targets.size > 0, 'expected at least one packaged nsh target in workflows');
+  const config = JSON.parse(readFileSync(join(APP, 'nsh.json'), 'utf8'));
+  const iconField = config.icon;
+  for (const target of [...targets].sort()) {
+    const relPath = typeof iconField === 'string' ? iconField : iconField?.[target];
+    assert.equal(typeof relPath, 'string', `apps/nsh/nsh.json is missing icon.${target}`);
+    assert.ok(relPath.length > 0, `apps/nsh/nsh.json icon.${target} must not be empty`);
+    assert.equal(
+      existsSync(join(APP, relPath)),
+      true,
+      `apps/nsh/nsh.json icon.${target} (${relPath}) does not exist on disk`,
+    );
+  }
+});
+
+test('every nsh workflow packaging Linux AppImage installs appimagetool (#7719)', () => {
+  const root = join(APP, '../..');
+  const workflowsDir = join(root, '.github/workflows');
+  const appimageWorkflows = [];
+  for (const name of readdirSync(workflowsDir)) {
+    if (!name.startsWith('nsh-') || !name.endsWith('.yml')) continue;
+    const content = readFileSync(join(workflowsDir, name), 'utf8');
+    if (/nsh\s+package\s+apps\/nsh\b[^\n]*--format\s+appimage\b/.test(content)) {
+      appimageWorkflows.push({ name, content });
+    }
+  }
+  assert.ok(appimageWorkflows.length > 0, 'expected at least one nsh workflow packaging AppImage');
+  for (const { name, content } of appimageWorkflows) {
+    assert.match(
+      content,
+      /scripts\/release\/install-appimagetool\.mjs/,
+      `${name} packages Linux AppImage without running scripts/release/install-appimagetool.mjs`,
+    );
+    assert.match(
+      content,
+      /command -v appimagetool/,
+      `${name} packages Linux AppImage without verifying appimagetool is on PATH`,
+    );
+  }
+});
+
+test('nsh workflows checking out an older decide SHA fetch install-appimagetool.mjs from github.sha (#7919)', () => {
+  const root = join(APP, '../..');
+  const workflowsDir = join(root, '.github/workflows');
+  const checked = [];
+  for (const name of readdirSync(workflowsDir)) {
+    if (!name.startsWith('nsh-') || !name.endsWith('.yml')) continue;
+    const content = readFileSync(join(workflowsDir, name), 'utf8');
+    if (
+      !/needs\.decide\.outputs\.sha/.test(content) ||
+      !/scripts\/release\/install-appimagetool\.mjs/.test(content)
+    ) {
+      continue;
+    }
+    checked.push(name);
+    assert.match(
+      content,
+      /ref:\s*\$\{\{\s*github\.sha\s*\}\}[\s\S]*?path:\s*\.ci-release-tools[\s\S]*?sparse-checkout:[\s\S]*?scripts\/release\/install-appimagetool\.mjs/,
+      `${name} must sparse-checkout scripts/release/install-appimagetool.mjs at github.sha into .ci-release-tools so an older decide SHA cannot fail with MODULE_NOT_FOUND`,
+    );
+    assert.equal(
+      /node\s+scripts\/release\/install-appimagetool\.mjs/.test(content),
+      false,
+      `${name} must not run scripts/release/install-appimagetool.mjs directly from the older decide SHA checkout`,
+    );
+    assert.match(
+      content,
+      /node\s+\.ci-release-tools\/scripts\/release\/install-appimagetool\.mjs/,
+      `${name} must execute .ci-release-tools/scripts/release/install-appimagetool.mjs`,
+    );
+  }
+  assert.ok(
+    checked.length > 0,
+    'expected at least one nsh workflow using decide SHA + appimagetool',
+  );
+});
+
+test('task row surfaces keep default arrow cursor instead of pointing hand', () => {
+  const taskFiles = [
+    'src/components/TaskGroup.tsx',
+    'src/ui/primitives.tsx',
+    'src/ui/mention-chip.tsx',
+    'src/components/QuotaRecapDivider.tsx',
+  ];
+  for (const rel of taskFiles) {
+    const text = readFileSync(join(APP, rel), 'utf8');
+    assert.match(text, /cursor:\s*"default"/, `${rel} must explicitly use cursor: "default"`);
+    assert.equal(
+      /cursor:\s*"pointer"/.test(text),
+      false,
+      `${rel} must not set cursor: "pointer" on task rows`,
+    );
+  }
+});
+
+test('RightTabPill activates synchronously on press down without FILL.idle fade lag', () => {
+  const text = readFileSync(join(APP, 'src/components/RightPanel.tsx'), 'utf8');
+  const start = text.indexOf('function RightTabPill(');
+  assert.ok(start >= 0, 'RightTabPill definition must exist in RightPanel.tsx');
+  const end = text.indexOf('\nexport function RightToolbar(', start);
+  const block = text.slice(start, end > start ? end : text.length);
+  assert.match(block, /onPressDown=\{\(\) => activateRightTab\(props\.tab\.id\)\}/);
+  assert.equal(
+    /\bFILL\.idle\b/.test(block),
+    false,
+    'RightTabPill must not use FILL.idle (150ms fade lag); use instant hover:bg-foreground/[0.055]',
+  );
+});
+
+test('SegmentButton uses instant hover styling without FILL.idle fade lag', () => {
+  const text = readFileSync(join(APP, 'src/ui/option-row.tsx'), 'utf8');
+  const start = text.indexOf('export function SegmentButton(');
+  assert.ok(start >= 0, 'SegmentButton definition must exist in option-row.tsx');
+  const end = text.indexOf('\nconst SEGMENT_SLIDE', start);
+  const block = text.slice(start, end > start ? end : text.length);
+  assert.equal(
+    /\bFILL\.idle\b/.test(block),
+    false,
+    'SegmentButton must not use FILL.idle (150ms fade lag); use instant hover:bg-foreground/[0.055]',
+  );
+  assert.match(block, /hover:bg-foreground\/\[0\.055\]/);
+});
+
+test('RightTabTrack lives inside RightPanel instead of RightToolbar and rightPanelTargetGeometry is retired', () => {
+  const text = readFileSync(join(APP, 'src/components/RightPanel.tsx'), 'utf8');
+  const toolbarStart = text.indexOf('export function RightToolbar(');
+  const trackStart = text.indexOf('function RightTabTrack(');
+  const panelStart = text.indexOf('export function RightPanel(');
+  assert.ok(toolbarStart >= 0, 'RightToolbar missing');
+  assert.ok(trackStart > toolbarStart, 'RightTabTrack must follow RightToolbar');
+  assert.ok(panelStart > trackStart, 'RightPanel must follow RightTabTrack');
+
+  const toolbarBlock = text.slice(toolbarStart, trackStart);
+  const panelBlock = text.slice(panelStart);
+  assert.equal(toolbarBlock.includes('right-tab-track'), false);
+  assert.equal(toolbarBlock.includes('RightTabTrack'), false);
+  assert.equal(panelBlock.includes('<RightTabTrack'), true);
+
+  const layoutText = readFileSync(join(APP, 'src/lib/window-layout.ts'), 'utf8');
+  assert.equal(layoutText.includes('rightPanelTargetGeometry'), false);
+});
+
+test('AppSheet routes Escape through JS keymap and macOS SheetAnchor::leaving skips hidden sheets', () => {
+  const sheet = readFileSync(join(APP, 'src/ui/app-sheet.tsx'), 'utf8');
+  assert.equal(sheet.includes('closeOnEscape'), false);
+  assert.equal(sheet.includes('keymap.bind'), true);
+  assert.equal(sheet.includes('escape:'), true);
+
+  const macos = readFileSync(join(APP, 'native/src/platform/macos_components.rs'), 'utf8');
+  const leavingIdx = macos.indexOf('fn leaving(');
+  assert.ok(leavingIdx >= 0, 'SheetAnchor::leaving missing');
+  assert.equal(macos.slice(leavingIdx, leavingIdx + 500).includes('if !sheet.isVisible()'), true);
+});
+
+const NSH_SRC_DIR = join(APP, 'src');
+const VOICE_SOUNDS_PATH = join(NSH_SRC_DIR, 'lib/voice-sounds.ts');
+
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'target', '.nsh', 'native']);
+const AUDIO_EXT = '(?:wav|mp3|ogg|m4a|aiff|flac|caf|aac)';
+const BARE_AUDIO_ASSET_RE = new RegExp(
+  `(["'\`])(?:\\.?\\/?assets\\/[^"'\`\\s]+\\.${AUDIO_EXT})\\1`,
+  'gi',
+);
+const SOUND_OR_AUDIO_BARE_CALL_RE =
+  /\b(?:Sound\.load|new\s+AudioPlayer)\s*\(\s*(["'`])(?!file:\/\/|https?:\/\/)[^"'`]*assets\/[^"'`]+\1/g;
+const URL_AUDIO_IMPORT_RE = new RegExp(
+  `^import\\s+[A-Za-z_$][\\w$]*\\s+from\\s+["'](\\.\\.\\/[^"']+\\.${AUDIO_EXT})\\?url["'];?`,
+  'gm',
+);
+
+function walkTsFiles(dir, out = []) {
+  for (const entry of readdirSync(dir)) {
+    if (SKIP_DIRS.has(entry)) continue;
+    const full = join(dir, entry);
+    const st = statSync(full);
+    if (st.isDirectory()) {
+      walkTsFiles(full, out);
+    } else if (entry.endsWith('.ts') || entry.endsWith('.tsx')) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+export function findBareBundledAudioViolations(source, fileLabel) {
+  const violations = [];
+  const lines = source.split('\n');
+  lines.forEach((line, idx) => {
+    for (const match of line.matchAll(BARE_AUDIO_ASSET_RE)) {
+      violations.push(
+        `${fileLabel}:${idx + 1}: bare audio asset string ${match[0]} (use ES module ?url import)`,
+      );
+    }
+    for (const match of line.matchAll(SOUND_OR_AUDIO_BARE_CALL_RE)) {
+      violations.push(
+        `${fileLabel}:${idx + 1}: bare asset path passed to audio loader: ${match[0]}`,
+      );
+    }
+  });
+  return violations;
+}
+
+test('detector catches bare audio asset strings and Sound.load / AudioPlayer bare asset calls', () => {
+  const bad = [
+    'const x = "assets/sounds/dictation-start.wav";',
+    'void Sound.load("assets/sounds/talk-start.wav");',
+    'new AudioPlayer("assets/sounds/beep.mp3");',
+  ].join('\n');
+  const found = findBareBundledAudioViolations(bad, 'fixture.ts');
+  assert.ok(found.length >= 3, `expected >= 3 violations, got ${found.length}`);
+
+  const good = [
+    'import startUrl from "../../assets/sounds/dictation-start.wav?url";',
+    'void Sound.load(startUrl);',
+    'new AudioPlayer("file:///tmp/reply.wav");',
+  ].join('\n');
+  assert.deepEqual(findBareBundledAudioViolations(good, 'fixture.ts'), []);
+});
+
+test('apps/nsh/src bans bare assets/* audio strings and bare Sound.load / AudioPlayer asset paths', () => {
+  const violations = [];
+  for (const file of walkTsFiles(NSH_SRC_DIR)) {
+    const rel = relative(join(APP, '../..'), file);
+    violations.push(...findBareBundledAudioViolations(readFileSync(file, 'utf8'), rel));
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    `Found bare audio asset paths in apps/nsh/src:\n${violations.join('\n')}`,
+  );
+});
+
+test('apps/nsh/src/lib/voice-sounds.ts bundles .wav assets via ?url imports and plays by default without a toggle', () => {
+  assert.equal(
+    existsSync(VOICE_SOUNDS_PATH),
+    true,
+    'expected apps/nsh/src/lib/voice-sounds.ts to exist',
+  );
+  const src = readFileSync(VOICE_SOUNDS_PATH, 'utf8');
+  const imports = [...src.matchAll(URL_AUDIO_IMPORT_RE)].map((m) => m[1]);
+  assert.ok(
+    imports.length >= 4,
+    `expected at least 4 ?url .wav imports in voice-sounds.ts, found ${imports.length}`,
+  );
+  for (const relImport of imports) {
+    const resolved = resolve(dirname(VOICE_SOUNDS_PATH), relImport);
+    assert.equal(existsSync(resolved), true, `imported sound asset does not exist: ${relImport}`);
+  }
+  assert.equal(
+    src.includes('voicePrefs'),
+    false,
+    'voice-sounds.ts must play voice cues by default without gating on voicePrefs toggle',
+  );
+});
+
+const STANDARD_EDITING_SHORTCUTS = ['mod+v', 'mod+c', 'mod+x', 'mod+a', 'mod+z', 'mod+shift+z'];
+
+function extractBalancedCall(source, openParenIdx) {
+  let depth = 0;
+  let quote = null;
+  let escaped = false;
+  for (let i = openParenIdx; i < source.length; i += 1) {
+    const ch = source[i];
+    if (quote !== null) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+      continue;
+    }
+    if (ch === '(') depth += 1;
+    else if (ch === ')') {
+      depth -= 1;
+      if (depth === 0) return source.slice(openParenIdx, i + 1);
+    }
+  }
+  return source.slice(openParenIdx);
+}
+
+export function findEditingKeymapHijackViolations(source, fileLabel) {
+  const violations = [];
+  const bindRe = /\bkeymap\.bind\s*\(/g;
+  for (const match of source.matchAll(bindRe)) {
+    const startIdx = match.index ?? 0;
+    const openParen = source.indexOf('(', startIdx);
+    if (openParen < 0) continue;
+    const callText = extractBalancedCall(source, openParen);
+    if (!/\bwhen\s*:\s*["']always["']/.test(callText)) continue;
+    if (/\bpassThrough\s*:\s*true\b/.test(callText)) continue;
+    for (const shortcut of STANDARD_EDITING_SHORTCUTS) {
+      const escaped = shortcut.replaceAll('+', '\\+');
+      const keyRe = new RegExp(`["']${escaped}["']`, 'i');
+      if (keyRe.test(callText)) {
+        const line = source.slice(0, startIdx).split('\n').length;
+        violations.push(
+          `${fileLabel}:${line}: keymap.bind binds standard editing shortcut "${shortcut}" with when:"always" without passThrough:true`,
+        );
+      }
+    }
+  }
+  return violations;
+}
+
+test('detector blocks all standard editing shortcuts bound with when:"always" unless passThrough:true', () => {
+  for (const shortcut of STANDARD_EDITING_SHORTCUTS) {
+    const direct = `keymap.bind("${shortcut}", handler, { when: "always" });`;
+    assert.equal(findEditingKeymapHijackViolations(direct, 'fixture.tsx').length, 1, shortcut);
+
+    const mapForm = `keymap.bind({ "${shortcut}": handler }, { when: "always", overFocused: true });`;
+    assert.equal(findEditingKeymapHijackViolations(mapForm, 'fixture.tsx').length, 1, shortcut);
+
+    const passThrough = `keymap.bind("${shortcut}", handler, { when: "always", passThrough: true });`;
+    assert.deepEqual(findEditingKeymapHijackViolations(passThrough, 'fixture.tsx'), [], shortcut);
+
+    const scoped = `keymap.bind("${shortcut}", handler);`;
+    assert.deepEqual(findEditingKeymapHijackViolations(scoped, 'fixture.tsx'), [], shortcut);
+  }
+});
+
+test('apps/nsh/src does not hijack standard editing keymaps with when:"always" without passThrough:true', () => {
+  const violations = [];
+  for (const file of walkTsFiles(NSH_SRC_DIR)) {
+    const rel = relative(join(APP, '../..'), file);
+    violations.push(...findEditingKeymapHijackViolations(readFileSync(file, 'utf8'), rel));
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    `Found standard editing keymap hijacks in apps/nsh/src:\n${violations.join('\n')}`,
+  );
+});
+
+test('macOS/iOS glassEffect tokens keep interactive while nsh clips static glass (Refs #8016)', () => {
+  const files = sources(join(APP, 'src'));
+  const offenders = files
+    .filter((path) =>
+      /glassEffect\s*:\s*["'](?:regular|clear)["']/.test(readFileSync(path, 'utf8')),
+    )
+    .map((path) => relative(APP, path));
+  assert.deepEqual(offenders, []);
+  const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
+  assert.match(tokens, /glassEffect\s*:\s*["']regular interactive["']/);
+  assert.match(tokens, /glassEffect\s*:\s*["']clear interactive["']/);
+});
+test('OutputPreview keeps one AnnotatedPage, wires RightToolbar viewport/menu actions, and forbids source view (#8267)', () => {
+  const preview = readFileSync(join(APP, 'src/components/OutputPreview.tsx'), 'utf8');
+  const rightPanel = readFileSync(join(APP, 'src/components/RightPanel.tsx'), 'utf8');
+  const annotatedPage = readFileSync(join(APP, 'src/components/AnnotatedPage.tsx'), 'utf8');
+  assert.equal((preview.match(/<AnnotatedPage\b/g) ?? []).length, 1);
+  assert.match(preview, /onPage=\{\(ref\) => registerPreviewPage\(props\.tab\.id, ref\)\}/);
+  assert.match(preview, /testID="preview-version-picker"/);
+  assert.match(preview, /testID="preview-compare-toggle"/);
+  assert.match(preview, /testID="preview-restore-version"/);
+  assert.match(preview, /output-preview-mobile-frame/);
+  assert.match(preview, /resolvePreviewBarDensity/);
+  assert.match(preview, /animateLayout\("fold"/);
+  assert.doesNotMatch(preview, /源码|sourceCode|viewSource/i);
+  assert.match(annotatedPage, /if \(source === lastSource\) return;/);
+
+  assert.match(rightPanel, /testID="right-viewport-btn"/);
+  assert.match(rightPanel, /testID="right-output-menu"/);
+  assert.match(rightPanel, /activeHtmlPreviewTab\(\) \? TOOLBAR_ACTION_PX \* 2 : 0/);
+  assert.match(rightPanel, /const CHROME_SLIDE\b/);
+});
+
+test('ANNOTATE_LAYER renders teardrop pins, pin-hover reverse target highlight, and frosted tooltip cards (#8267)', async () => {
+  const { ANNOTATE_LAYER } = await import('../../apps/nsh/src/lib/annotate-page.ts');
+  const windowListeners = new Map();
+  let stageNode = null;
+  const makeNode = (tag = 'div') => {
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: '',
+      textContent: '',
+      innerHTML: '',
+      offsetWidth: 0,
+      offsetHeight: 0,
+      style: {},
+      children: [],
+      attrs: {},
+      appendChild(child) {
+        this.children.push(child);
+        if (this.tagName === 'SHADOW' && child.tagName === 'DIV') stageNode = child;
+      },
+      setAttribute(name, val) {
+        this.attrs[name] = val;
+      },
+      getAttribute(name) {
+        return this.attrs[name] ?? null;
+      },
+      attachShadow() {
+        return makeNode('shadow');
+      },
+    };
+    return node;
+  };
+  const collect = (node, out = []) => {
+    if (!node) return out;
+    out.push(node);
+    for (const child of node.children ?? []) collect(child, out);
+    return out;
+  };
+  const host = makeNode('cairn-annotate');
+  const doc = {
+    documentElement: makeNode('html'),
+    querySelector: () => null,
+    createElement: (tag) => (tag === 'cairn-annotate' ? host : makeNode(tag)),
+    addEventListener() {},
+  };
+  const win = {
+    innerWidth: 800,
+    innerHeight: 600,
+    scrollX: 0,
+    scrollY: 0,
+    nsh: { postMessage() {} },
+    postMessage() {},
+    addEventListener(type, fn) {
+      const list = windowListeners.get(type) ?? [];
+      list.push(fn);
+      windowListeners.set(type, list);
+    },
+  };
+  const emitWindow = (type, ev) => {
+    for (const fn of windowListeners.get(type) ?? []) fn(ev);
+  };
+
+  new Function(
+    'window',
+    'document',
+    'innerWidth',
+    'innerHeight',
+    'requestAnimationFrame',
+    ANNOTATE_LAYER,
+  )(win, doc, 800, 600, (cb) => cb());
+
+  const anchor = {
+    kind: 'element',
+    selector: 'button.cta',
+    elementId: '',
+    label: 'button',
+    name: 'Submit',
+    text: 'Submit',
+    state: [],
+  };
+  emitWindow('message', {
+    data: {
+      type: 'cairn:annotate',
+      state: {
+        on: true,
+        next: 2,
+        picking: null,
+        editing: null,
+        reveal: null,
+        pins: [{ id: 'n1', n: 1, status: 'draft', body: 'Make rounder', anchor }],
+        words: {
+          roles: { button: 'Button' },
+          block: 'Block',
+          sent: 'Sent',
+          handled: 'Done',
+          draft: 'Draft',
+          editHint: 'Click to edit',
+        },
+      },
+    },
+  });
+  emitWindow('message', {
+    data: {
+      type: 'od:comment-located',
+      requestId: 'cairn:annotate',
+      pageState: [],
+      results: [{ id: 'n1', position: { x: 100, y: 120, width: 120, height: 40 } }],
+    },
+  });
+
+  const pinNode = collect(stageNode).find((el) => el.getAttribute('data-pin') === 'n1');
+  assert.ok(pinNode, 'draft pin should be rendered');
+  assert.match(pinNode.className, /\bpin\b.*\bdraft\b/);
+
+  emitWindow('mousemove', {
+    target: host,
+    composedPath: () => [pinNode, host],
+    stopImmediatePropagation() {},
+  });
+
+  const rendered = collect(stageNode);
+  assert.ok(
+    rendered.some((el) => /\bbox\b.*\bpinned\b/.test(el.className)),
+    'hovering a pin should highlight its anchored element',
+  );
+  assert.ok(rendered.some((el) => el.className === 'tip-head'));
+  assert.ok(
+    rendered.some((el) => el.className === 'tip-body' && el.textContent === 'Make rounder'),
+  );
+  assert.ok(
+    rendered.some((el) => el.className === 'tip-foot' && el.textContent === 'Click to edit'),
   );
 });

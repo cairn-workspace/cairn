@@ -10,7 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { runAsyncServerCommand, runServerCommand } from '../src/server-command.js';
+import { runAsyncServerCommand, runServerCommand } from '../src/system/server-command.js';
 
 const tempDirs: string[] = [];
 

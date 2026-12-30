@@ -1,10 +1,17 @@
 import { join } from 'node:path';
 import type { InstallationSnapshot, Runtime } from '@cairn/oar-runtime';
-import { liveQuickReplies } from '@cairn/shared';
+import {
+  ASK_USER_QUESTION_KIND,
+  CHIEF_MODEL_RESTORED_KIND,
+  CHIEF_TURN_MACHINE_KIND,
+  liveQuickReplies,
+} from '@cairn/shared';
 import { asc, eq } from 'drizzle-orm';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { chiefMessage } from '../src/db/schema.js';
 import { SUGGESTED_REPLIES_PROMPT } from '../src/prompts/coordinator.js';
+import { storeQuickReplies } from '../src/services/coordinator/coordinator-quick-replies.js';
+import { repliesInOwnerLanguage } from '../src/services/coordinator/coordinator-steps.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
@@ -68,7 +75,10 @@ function scriptedRuntime(turns: object[][]): Runtime {
   } as unknown as Runtime;
 }
 
-async function runTurn(events: object[]) {
+async function runTurn(
+  events: object[],
+  options?: { warn?: (obj: Record<string, unknown>, msg: string) => void },
+) {
   seedRoute(H.s, 'coordinator', { provider: 'antigravity', modelId: 'gemini-4-neon' });
   const sent: object[] = [];
   const stop = H.s.convHub.subscribe(H.threadId, {
@@ -91,7 +101,7 @@ async function runTurn(events: object[]) {
       dataDir: H.s.dataDir,
     },
     storageDir: join(H.s.dataDir, 'coordinator'),
-    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    logger: { info: () => {}, warn: options?.warn ?? (() => {}), error: () => {} },
     oarRegistry: createCoordinatorRuntimeRegistry({
       overrides: { antigravity: scriptedRuntime([events]) },
     }),
@@ -160,5 +170,176 @@ describe('suggested replies at the end of a Coordinator answer', () => {
       cwd: '/',
     } as never);
     expect(prompt?.endsWith(SUGGESTED_REPLIES_PROMPT)).toBe(true);
+  });
+
+  test('an older unrelated pending ask_user card does not suppress suggested replies on a later turn', async () => {
+    H.s.db
+      .insert(chiefMessage)
+      .values({
+        id: 'ask-old-pending',
+        threadId: H.threadId,
+        role: 'system',
+        content: JSON.stringify({
+          kind: ASK_USER_QUESTION_KIND,
+          status: 'pending',
+          questions: [
+            {
+              question: 'Merge PR #100?',
+              header: 'PR',
+              options: [
+                { label: 'Merge', description: 'Merge now' },
+                { label: 'Wait', description: 'Wait' },
+              ],
+            },
+          ],
+        }),
+        createdAt: Date.now() - 60_000,
+      })
+      .run();
+
+    const turn = await runTurn([
+      ...say(
+        '<mark>你希望我先走方案一还是方案二？</mark>\n\n<replies>["先走方案一","先走方案二"]</replies>',
+      ),
+      ended(),
+    ]);
+    expect(turn.replies).toEqual(['先走方案一', '先走方案二']);
+  });
+
+  test('background thread-report, turn-machine, and model-restored system rows do not wipe out live replies', async () => {
+    const turn = await runTurn([
+      ...say('方案一更稳。\n\n<replies>["就用方案一","先列出风险"]</replies>'),
+      ended(),
+    ]);
+    const now = Date.now() + 1000;
+    const extraRows = [
+      ...turn.rows,
+      {
+        id: 'thread-report-bg',
+        role: 'system' as const,
+        content: JSON.stringify({
+          kind: 'thread-report',
+          stepId: 'bg-1',
+          todoId: 'todo-1',
+          title: 'Background worker',
+          phase: 'done',
+        }),
+        createdAt: now,
+      },
+      {
+        id: 'turn-machine-bg',
+        role: 'system' as const,
+        content: JSON.stringify({
+          kind: CHIEF_TURN_MACHINE_KIND,
+          stepId: 'bg-1',
+          machineId: 'm1',
+          machineName: 'dev',
+        }),
+        createdAt: now + 1,
+      },
+      {
+        id: 'model-restored-bg',
+        role: 'system' as const,
+        content: JSON.stringify({
+          kind: CHIEF_MODEL_RESTORED_KIND,
+          from: 'a/b',
+          to: 'c/d',
+          stepId: 'bg-1',
+        }),
+        createdAt: now + 2,
+      },
+    ];
+    expect(liveQuickReplies(extraRows, { running: false })).toEqual(['就用方案一', '先列出风险']);
+  });
+
+  test('storeQuickReplies honors minCreatedAt so steered turns sort quick replies after bumped reply rows', () => {
+    const bumpedAt = Date.now() + 60_000;
+    const saved = storeQuickReplies({ db: H.s.db }, H.threadId, 'step-steer-ts', ['继续'], {
+      minCreatedAt: bumpedAt,
+    });
+    expect(saved).toEqual(['继续']);
+    const row = H.s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, 'quick-replies-step-steer-ts'))
+      .get();
+    expect(row?.createdAt).toBeGreaterThanOrEqual(bumpedAt);
+  });
+
+  test('repliesInOwnerLanguage keeps Chinese replies for mixed-language technical messages and short English follow-ups', () => {
+    const now = Date.now();
+    H.s.db
+      .insert(chiefMessage)
+      .values({
+        id: 'u-mixed-1',
+        threadId: H.threadId,
+        role: 'user',
+        origin: 'user',
+        content: '看一下 PR #7848 的 CI status 和 vitest-light failure log 详情',
+        createdAt: now,
+      })
+      .run();
+    expect(repliesInOwnerLanguage(H.s.db, H.threadId, ['继续排查', 'Run tests'])).toEqual([
+      '继续排查',
+    ]);
+
+    H.s.db
+      .insert(chiefMessage)
+      .values({
+        id: 'u-short-en-2',
+        threadId: H.threadId,
+        role: 'user',
+        origin: 'user',
+        content: 'ok',
+        createdAt: now + 1000,
+      })
+      .run();
+    expect(repliesInOwnerLanguage(H.s.db, H.threadId, ['继续排查', 'Run tests'])).toEqual([
+      '继续排查',
+    ]);
+  });
+
+  test('preserves reversible archive quick replies end-to-end and logs structured omission metrics', async () => {
+    const warn = vi.fn();
+    const archivedTurn = await runTurn(
+      [
+        ...say(
+          '已帮你确认当前任务状态。\n\n<replies>["把已完成的任务归档","看看剩余任务"]</replies>',
+        ),
+        ended(),
+      ],
+      { warn },
+    );
+    expect(archivedTurn.replies).toEqual(['把已完成的任务归档', '看看剩余任务']);
+
+    const omittedTurn = await runTurn(
+      [...say('这两个任务已经全部处理完，接下来可以继续推进发布。'), ended()],
+      { warn },
+    );
+    expect(omittedTurn.replies).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        threadId: H.threadId,
+        reason: 'omitted_by_model',
+        omittedCount: expect.any(Number),
+      }),
+      'coordinator suggested replies omitted by model',
+    );
+  });
+
+  test('logs a structured warning when all suggested replies are dropped by filtering', async () => {
+    const warn = vi.fn();
+    const turn = await runTurn(
+      [...say('需要确认是否删除。\n\n<replies>["删除生产库","发给 [名字]"]</replies>'), ended()],
+      { warn },
+    );
+    expect(turn.replies).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        threadId: H.threadId,
+        rawCount: 2,
+      }),
+      'coordinator suggested replies dropped after filtering',
+    );
   });
 });

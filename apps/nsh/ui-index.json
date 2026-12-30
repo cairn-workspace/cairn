@@ -19,6 +19,10 @@
       "name": "登录账号"
     },
     {
+      "id": "account-menu",
+      "name": "Account menu"
+    },
+    {
       "id": "add-machine",
       "name": "添加电脑"
     },
@@ -32,7 +36,7 @@
     },
     {
       "id": "auto-switch",
-      "name": "额度用完自动切换"
+      "name": "多账号策略"
     },
     {
       "id": "automations-ledger",
@@ -101,6 +105,10 @@
     {
       "id": "disk-cleanup",
       "name": "清理空间"
+    },
+    {
+      "id": "feedback",
+      "name": "意见反馈"
     },
     {
       "id": "find",
@@ -215,12 +223,24 @@
       "name": "手机 → 对话"
     },
     {
+      "id": "phone-drawer",
+      "name": "手机 → 左侧抽屉"
+    },
+    {
       "id": "phone-home",
       "name": "手机 → 首页"
     },
     {
+      "id": "phone-make",
+      "name": "手机 → Make 产物中心"
+    },
+    {
       "id": "phone-menu",
       "name": "手机 → 菜单"
+    },
+    {
+      "id": "phone-sessions",
+      "name": "手机 → 执行机与任务"
     },
     {
       "id": "phone-settings",
@@ -231,8 +251,20 @@
       "name": "手机 → 设置的一页"
     },
     {
+      "id": "phone-tabs",
+      "name": "手机 → 多标签工作区"
+    },
+    {
+      "id": "phone-tasks",
+      "name": "手机 → Tasks"
+    },
+    {
       "id": "picture",
       "name": "查看图片"
+    },
+    {
+      "id": "project-delete",
+      "name": "设置 → 项目 → 删除确认"
     },
     {
       "id": "project-icon",
@@ -323,10 +355,6 @@
       "name": "右侧面板 → 任务标签页"
     },
     {
-      "id": "task-account",
-      "name": "任务使用的账号"
-    },
-    {
       "id": "task-account-limit",
       "name": "任务的账号到达上限"
     },
@@ -401,6 +429,10 @@
       "file": "src/components/AccountLoginSheet.tsx"
     },
     {
+      "testId": "account-menu-popover",
+      "file": "src/components/AccountMenu.tsx"
+    },
+    {
       "testId": "account-rename-sheet",
       "file": "src/components/ModelsSection.tsx"
     },
@@ -411,10 +443,6 @@
     {
       "testId": "add-repo-sheet",
       "file": "src/components/ProjectRepositories.tsx"
-    },
-    {
-      "testId": "auto-switch-confirm-sheet",
-      "file": "src/components/ModelsSection.tsx"
     },
     {
       "testId": "automation-sheet",
@@ -449,6 +477,10 @@
       "file": "src/components/DiskCleanupSheet.tsx"
     },
     {
+      "testId": "feedback-sheet",
+      "file": "src/components/FeedbackSheet.tsx"
+    },
+    {
       "testId": "file-drop-overlay",
       "file": "src/components/FileDropOverlay.tsx"
     },
@@ -474,7 +506,7 @@
     },
     {
       "testId": "macos-unlock-sheet",
-      "file": "src/components/SettingsWindow.tsx"
+      "file": "src/components/GeneralSection.tsx"
     },
     {
       "testId": "memory-sheet",
@@ -489,10 +521,6 @@
       "file": "src/components/RightPanel.tsx"
     },
     {
-      "testId": "onboarding-overlay",
-      "file": "src/components/OnboardingFlow.tsx"
-    },
-    {
       "testId": "open-key-page",
       "file": "src/components/WebSearchSection.tsx"
     },
@@ -503,6 +531,10 @@
     {
       "testId": "project-base-branch-popover",
       "file": "src/components/ProjectBaseBranchPicker.tsx"
+    },
+    {
+      "testId": "project-delete-sheet",
+      "file": "src/components/ProjectsSection.tsx"
     },
     {
       "testId": "project-icon-popover",
@@ -538,7 +570,7 @@
     },
     {
       "testId": "server-sheet",
-      "file": "src/components/SettingsWindow.tsx"
+      "file": "src/components/GeneralSection.tsx"
     },
     {
       "testId": "settings-page",
@@ -546,7 +578,7 @@
     },
     {
       "testId": "settings-update-popover",
-      "file": "src/components/SettingsWindow.tsx"
+      "file": "src/components/GeneralSection.tsx"
     },
     {
       "testId": "shortcuts-sheet",
@@ -567,10 +599,6 @@
     {
       "testId": "start-page",
       "file": "src/components/StartPage.tsx"
-    },
-    {
-      "testId": "task-account-popover",
-      "file": "src/components/TaskAccountControls.tsx"
     },
     {
       "testId": "task-app-page",
@@ -659,6 +687,7 @@
     ],
     "src/ui/feedback.tsx": [
       "EmptyLine",
+      "InlineActionFeedback",
       "InlineError"
     ],
     "src/ui/fields.tsx": [
@@ -694,6 +723,12 @@
     "src/ui/harness-icons.ts": [
       "HARNESS_BRAND_URIS"
     ],
+    "src/ui/icon-registry.ts": [
+      "ALL_SF_SYMBOLS",
+      "ICON_SPECS",
+      "LUCIDE_FALLBACK_KEYS",
+      "RAYCAST_ICON_KEYS"
+    ],
     "src/ui/icons.tsx": [
       "AppBrandTile",
       "AppMark",
@@ -704,6 +739,7 @@
       "DiskGauge",
       "DocumentShape",
       "EngineMark",
+      "HARDWARE_FALLBACK_KINDS",
       "Icon",
       "MachineMark",
       "Mark",
@@ -732,7 +768,11 @@
       "Skeleton",
       "SkeletonMessages",
       "SkeletonRows",
-      "Spinner"
+      "Spinner",
+      "TaskSkeletonRows"
+    ],
+    "src/ui/markdown.tsx": [
+      "MarkdownBody"
     ],
     "src/ui/marker-text.tsx": [
       "MarkerText"
@@ -743,6 +783,9 @@
     ],
     "src/ui/mention-icon.tsx": [
       "MentionIcon"
+    ],
+    "src/ui/menu-button.tsx": [
+      "MenuButton"
     ],
     "src/ui/moment-field.tsx": [
       "MomentField"
@@ -776,9 +819,6 @@
       "SegmentButton",
       "SegmentedControl"
     ],
-    "src/ui/panel-slide.ts": [
-      "PANEL_SLIDE_MS"
-    ],
     "src/ui/phone-sheet.tsx": [
       "PhoneSheet"
     ],
@@ -791,7 +831,6 @@
       "GlassPillGroup",
       "LocalBadge",
       "MacButton",
-      "NativeMenuButton",
       "NavHistoryPill",
       "PanelToggleButton",
       "PanelToggleGlyph",
@@ -880,6 +919,8 @@
       "ONBOARDING_HERO_BADGE_SHADOW",
       "ONBOARDING_HERO_RING_SHADOW",
       "OPTION_ROW",
+      "PHONE_HIG_DARK",
+      "PHONE_TAB_DOCK_COLORS",
       "READING",
       "REMOVE_SHADOW",
       "SHIMMER_MASK",

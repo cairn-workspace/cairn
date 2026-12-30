@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import {
   attachmentExtOf,
   neutralizeIssueAttachmentTokens,
@@ -6,16 +7,18 @@ import {
   type TodoRecord,
   WORKER_ARTIFACT_CHECK_HEADER,
 } from '@cairn/shared';
-import { and, asc, eq, or } from 'drizzle-orm';
+import { and, asc, eq, gte, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { attachment } from '../../db/schema.js';
+import { containedAttachmentPath } from '../conversations/attachments.js';
 
 export { WORKER_ARTIFACT_CHECK_HEADER };
 
-export const WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER = `${WORKER_ARTIFACT_CHECK_HEADER} status=check_required（本回执未附带自动产物比对结果；回复用户前请核对已附产物类型是否匹配任务性质，若出现误附、类型不符或 Worker 致歉补交，请勿当作正常完工带过，直接用自然人话提醒用户并视需要 steer_task 补交。）`;
+export const WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER = `${WORKER_ARTIFACT_CHECK_HEADER} status=check_required (this receipt carries no automatic comparison. Before you reply, check that the attached files are the kind of thing the task asked for. If a file is wrong, of the wrong kind, or the Worker apologised and sent it again, tell the user in plain words, and use steer_task if the right file is still missing.)`;
 
 export type ArtifactCategory =
   | 'screenshot'
+  | 'video'
   | 'diagram'
   | 'image'
   | 'html'
@@ -29,6 +32,7 @@ export interface ArtifactCheckDeliverable {
   readonly id?: string;
   readonly fileName: string;
   readonly mimeType?: string | null;
+  readonly hasEmbeddedVisualMedia?: boolean | null;
 }
 
 export interface SessionDeliverableRow {
@@ -65,15 +69,16 @@ export interface ArtifactCheckResult {
 }
 
 const CATEGORY_LABEL: Record<ArtifactCategory, string> = {
-  screenshot: '界面截图',
-  diagram: '结构图',
-  image: '图片',
-  html: 'HTML 页面',
-  slides: '幻灯片/PDF',
-  spreadsheet: '表格',
-  document: '文档',
-  data: '数据文件',
-  other: '其他文件',
+  screenshot: 'UI screenshot',
+  video: 'video recording',
+  diagram: 'diagram',
+  image: 'image',
+  html: 'HTML page',
+  slides: 'slides/PDF',
+  spreadsheet: 'spreadsheet',
+  document: 'document',
+  data: 'data file',
+  other: 'other file',
 };
 
 const DIAGRAM_EXTS = new Set(['svg', 'mermaid', 'mmd', 'excalidraw']);
@@ -124,6 +129,20 @@ const EXPLICIT_SCREENSHOT_TASK_RE = /(?:截图|截屏|screenshot|screenshots)/i;
 const UI_GIT_FILE_RE =
   /\.(?:tsx|jsx|css|scss|less|html|htm|vue|svelte|astro)$|(?:^|\/)(?:web|ui|components|styles|pages|views)\//i;
 
+const VIDEO_EXT_RE = /^(?:mp4|webm|mov|m4v)$/;
+const NSH_UI_GIT_FILE_RE =
+  /^apps\/nsh\/(?:src\/(?:components|ui|mobile|store|hooks)\/.+|src\/App\.tsx|App\.tsx)$/;
+const TEST_FILE_RE = /\.(?:test|spec)\.[^/]+$/i;
+const NO_VISUAL_CHANGE_MARKER_RE = /\[no-visual-change:\s*[^\]]+\]/i;
+const EMBEDDED_DATA_MEDIA_RE =
+  /data:(?:image\/(?:png|jpeg|jpg|webp|gif|avif)|video\/(?:mp4|webm|quicktime));base64,[A-Za-z0-9+/=\s]{64,}/i;
+const EVIDENCE_MEDIA_URL_RE =
+  /https?:\/\/[^\s"'<>)]*(?:cairn-evidence|user-attachments\/assets)[^\s"'<>)]*\.(?:png|jpe?g|webp|gif|avif|mp4|webm|mov)(?:[?#][^\s"'<>)]*)?/i;
+const SKIPPED_VISUAL_VERIFY_RE =
+  /(?:未在开发机拉起|未在本地拉起|按仓库隔离要求[^。\n;；]{0,24}(?:未|跳过)|跳过\s*(?:mac\s*mini|真机|原生|实机)?\s*(?:ui\s*)?验收|仅跑了?无头单测[^。\n;；]{0,16}(?:替代|跳过)|skipped\s+(?:the\s+)?(?:mac\s*mini|native|visual|device)\s+verification|unable\s+to\s+launch\s+(?:the\s+app|nsh|ui)\s+on\s+(?:the\s+)?developer\s+workstation)/i;
+const UI_VISUAL_VERIFY_REMEDIATION =
+  'Run the repository’s native UI verification workflow to capture real screenshots/video and attach a self-contained HTML report embedding them via `attach_file` (or document `[no-visual-change: <reason>]` for genuinely non-visual internals).';
+
 const EXPLICIT_WRONG_ATTACHMENT_RE =
   /(?:附错|误附|错附|发错|放错|误传|传错|错传|多附了|多余的截图|不相关的截图|不需要的截图|不是要的截图|错把.{0,12}截图|wrong\s+(?:attachment|deliverable|screenshot|image|file)s?|mistakenly\s+attached|accidentally\s+attached|unintended\s+(?:attachment|screenshot|image)s?|irrelevant\s+(?:attachment|screenshot|image)s?|should\s+not\s+have\s+attached)/i;
 
@@ -156,12 +175,69 @@ function sanitizeInline(text: string, maxLen = 80): string {
   return chars.length > maxLen ? `${chars.slice(0, maxLen).join('')}…` : safe;
 }
 
+export function isNshUiGitFile(filePath: string): boolean {
+  const normalized = filePath.replaceAll('\\', '/').replace(/^\.\//, '');
+  if (TEST_FILE_RE.test(normalized)) return false;
+  return NSH_UI_GIT_FILE_RE.test(normalized);
+}
+
+export function inspectHtmlDeliverableMedia(html: string): boolean {
+  if (typeof html !== 'string' || html.length === 0) return false;
+  return EMBEDDED_DATA_MEDIA_RE.test(html) || EVIDENCE_MEDIA_URL_RE.test(html);
+}
+
+export function detectSkippedVisualVerification(workerReply: string | null | undefined): string[] {
+  if (!workerReply || workerReply.trim() === '') return [];
+  const clauses = workerReply.split(/[。！？!?\n;；]+/);
+  const matches: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of clauses) {
+    const clause = raw.trim();
+    if (clause === '') continue;
+    if (SKIPPED_VISUAL_VERIFY_RE.test(clause)) {
+      const snippet = sanitizeInline(clause, 64);
+      if (snippet !== '' && !seen.has(snippet)) {
+        seen.add(snippet);
+        matches.push(snippet);
+        if (matches.length >= 3) break;
+      }
+    }
+  }
+  return matches;
+}
+
+export function enrichDeliverablesWithVisualInspection<
+  T extends {
+    readonly fileName: string;
+    readonly mimeType?: string | null;
+    readonly storageKey: string;
+  },
+>(
+  attachmentsDir: string | undefined,
+  deliverables: readonly T[],
+): Array<T & { readonly hasEmbeddedVisualMedia?: boolean | null }> {
+  if (!attachmentsDir || deliverables.length === 0) return [...deliverables];
+  return deliverables.map((item) => {
+    if (classifyDeliverableCategory(item.fileName, item.mimeType) !== 'html') {
+      return item;
+    }
+    try {
+      const fullPath = containedAttachmentPath(attachmentsDir, item.storageKey);
+      const html = readFileSync(fullPath, 'utf8');
+      return { ...item, hasEmbeddedVisualMedia: inspectHtmlDeliverableMedia(html) };
+    } catch {
+      return { ...item, hasEmbeddedVisualMedia: null };
+    }
+  });
+}
+
 export function classifyDeliverableCategory(
   fileName: string,
   mimeType?: string | null,
 ): ArtifactCategory {
   const ext = attachmentExtOf(fileName);
   const mime = (mimeType ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+  if (VIDEO_EXT_RE.test(ext) || mime.startsWith('video/')) return 'video';
   if (DIAGRAM_EXTS.has(ext) || mime === 'image/svg+xml') return 'diagram';
   if (HTML_EXTS.has(ext) || mime === 'text/html') return 'html';
   if (SLIDES_EXTS.has(ext) || mime === 'application/pdf') return 'slides';
@@ -186,7 +262,7 @@ export function deliverableCategoryLabel(category: ArtifactCategory): string {
 
 export function formatDeliverableWithCategory(fileName: string, mimeType?: string | null): string {
   const label = deliverableCategoryLabel(classifyDeliverableCategory(fileName, mimeType));
-  return `${sanitizeInline(fileName, 120)}（${label}）`;
+  return `${sanitizeInline(fileName, 120)} (${label})`;
 }
 
 export function requestTextOfTodo(record: Pick<TodoRecord, 'request' | 'spec'>): string {
@@ -204,6 +280,7 @@ export function listSessionDeliverables(
     readonly teamId: string;
     readonly sessionId?: string | null;
     readonly todoId?: string | null;
+    readonly sinceMs?: number;
   },
 ): SessionDeliverableRow[] {
   const filters = [];
@@ -222,7 +299,13 @@ export function listSessionDeliverables(
       storageKey: attachment.storageKey,
     })
     .from(attachment)
-    .where(and(eq(attachment.teamId, args.teamId), or(...filters)))
+    .where(
+      and(
+        eq(attachment.teamId, args.teamId),
+        or(...filters),
+        ...(args.sinceMs !== undefined ? [gte(attachment.createdAt, args.sinceMs)] : []),
+      ),
+    )
     .orderBy(asc(attachment.createdAt))
     .all();
   const seen = new Set<string>();
@@ -261,14 +344,14 @@ function detectWorkerDeliverableApology(workerReply: string | null | undefined):
 function summarizeCategories(
   classified: readonly { readonly category: ArtifactCategory }[],
 ): string {
-  if (classified.length === 0) return '无附件';
+  if (classified.length === 0) return 'no files';
   const counts = new Map<ArtifactCategory, number>();
   for (const item of classified) {
     counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
   }
   return [...counts.entries()]
-    .map(([category, count]) => `${count} 个${CATEGORY_LABEL[category]}`)
-    .join('、');
+    .map(([category, count]) => `${count} x ${CATEGORY_LABEL[category]}`)
+    .join(', ');
 }
 
 function joinNames(
@@ -276,9 +359,11 @@ function joinNames(
 ): string {
   const shown = items.slice(0, 6).map((item) => {
     const name = sanitizeInline(item.fileName, 80);
-    return item.prior ? `${name}（前轮已附）` : name;
+    return item.prior ? `${name} (attached in an earlier turn)` : name;
   });
-  return items.length > 6 ? `${shown.join('、')} 等 ${items.length} 个` : shown.join('、');
+  return items.length > 6
+    ? `${shown.join(', ')} and ${items.length - shown.length} more`
+    : shown.join(', ');
 }
 
 export function evaluateWorkerArtifactCheck(input: ArtifactCheckInput): ArtifactCheckResult {
@@ -294,6 +379,9 @@ export function evaluateWorkerArtifactCheck(input: ArtifactCheckInput): Artifact
       category,
       label: CATEGORY_LABEL[category],
       prior,
+      ...(item.hasEmbeddedVisualMedia !== undefined
+        ? { hasEmbeddedVisualMedia: item.hasEmbeddedVisualMedia }
+        : {}),
     };
   });
 
@@ -321,17 +409,20 @@ export function evaluateWorkerArtifactCheck(input: ArtifactCheckInput): Artifact
 
   const screenshots = classified.filter((item) => item.category === 'screenshot');
   const plainImages = classified.filter((item) => item.category === 'image');
+  const videos = classified.filter((item) => item.category === 'video');
+  const htmlItems = classified.filter((item) => item.category === 'html');
   const hasDiagramOrDoc = classified.some(
     (item) =>
       item.category === 'diagram' || item.category === 'document' || item.category === 'data',
   );
   const hasSlides = classified.some((item) => item.category === 'slides');
   const hasSpreadsheet = classified.some((item) => item.category === 'spreadsheet');
-  const hasHtml = classified.some((item) => item.category === 'html');
+  const hasHtml = htmlItems.length > 0;
   const hasAnyImageOrHtml = classified.some(
     (item) =>
       item.category === 'screenshot' ||
       item.category === 'image' ||
+      item.category === 'video' ||
       item.category === 'diagram' ||
       item.category === 'html',
   );
@@ -341,11 +432,11 @@ export function evaluateWorkerArtifactCheck(input: ArtifactCheckInput): Artifact
   if (expectsStructureOrTree && !expectsUiOrVisual) {
     if (screenshots.length > 0) {
       findings.push(
-        `产物类型与任务性质不符：任务偏向目录重组/目录树/结构图（非界面任务），却附带了 ${screenshots.length} 张界面截图（${joinNames(screenshots)}）${gitTouchesUi ? '' : '，且代码改动未涉及前端界面文件'}。`,
+        `Wrong kind of file: the task is about reorganising folders, a file tree or a diagram, not the UI, but ${screenshots.length} UI screenshot(s) are attached (${joinNames(screenshots)})${gitTouchesUi ? '' : ', and the change touches no UI file'}.`,
       );
     } else if (plainImages.length > 0 && !hasDiagramOrDoc) {
       findings.push(
-        `产物类型可能与任务性质不符：任务要求目录重组/目录树/结构图，当前附件只有 ${plainImages.length} 张普通图片（${joinNames(plainImages)}），未见结构图或文档文件。`,
+        `Possibly the wrong kind of file: the task asks for a folder layout, a file tree or a diagram, but only ${plainImages.length} plain image(s) are attached (${joinNames(plainImages)}), and no diagram or document.`,
       );
     }
   } else if (
@@ -355,7 +446,7 @@ export function evaluateWorkerArtifactCheck(input: ArtifactCheckInput): Artifact
     !hasDiagramOrDoc
   ) {
     findings.push(
-      `产物类型与任务性质不符：任务要求文档/报告/清单，却附带了 ${screenshots.length} 张界面截图（${joinNames(screenshots)}），未见文档或结构图文件。`,
+      `Wrong kind of file: the task asks for a document, a report or a list, but ${screenshots.length} UI screenshot(s) are attached (${joinNames(screenshots)}), and no document or diagram.`,
     );
   } else if (
     !expectsStructureOrTree &&
@@ -366,36 +457,62 @@ export function evaluateWorkerArtifactCheck(input: ArtifactCheckInput): Artifact
     !gitTouchesUi
   ) {
     findings.push(
-      `产物类型可能与任务性质不符：任务未要求界面改动或截图，且${hasGitFiles ? '本次代码改动未涉及前端界面文件' : '无前端界面改动记录'}，却附带了 ${screenshots.length} 张界面截图（${joinNames(screenshots)}）。`,
+      `Possibly the wrong kind of file: the task asks for no UI change and no screenshot, and ${hasGitFiles ? 'the change touches no UI file' : 'no UI change is on record'}, but ${screenshots.length} UI screenshot(s) are attached (${joinNames(screenshots)}).`,
     );
   }
 
   if (classified.length > 0) {
     if (expectsSlides && !hasSlides) {
       findings.push(
-        `任务要求幻灯片/PPT，但已附产物中未见 .pptx/.pdf 文件（当前：${summaryText}）。`,
+        `The task asks for slides, but no .pptx or .pdf file is attached (attached: ${summaryText}).`,
       );
     }
     if (expectsSpreadsheet && !hasSpreadsheet) {
       findings.push(
-        `任务要求表格/CSV/Excel，但已附产物中未见 .xlsx/.xls/.csv/.tsv 文件（当前：${summaryText}）。`,
+        `The task asks for a spreadsheet, but no .xlsx, .xls, .csv or .tsv file is attached (attached: ${summaryText}).`,
       );
     }
     if (expectsHtmlPrototype && !hasHtml) {
       findings.push(
-        `任务要求 HTML/原型文件，但已附产物中未见 .html 文件（当前：${summaryText}）。`,
+        `The task asks for an HTML page or a prototype, but no .html file is attached (attached: ${summaryText}).`,
       );
     }
   }
 
   if (expectsExplicitScreenshots && !hasAnyImageOrHtml) {
-    findings.push('任务明确要求截图，但当前未附带任何图片或 HTML 产物。');
+    findings.push('The task asks for a screenshot, but no image or HTML file is attached.');
+  }
+
+  const nshUiFiles = hasGitFiles ? input.gitFiles.filter(isNshUiGitFile) : [];
+  const hasNoVisualChangeOptOut = NO_VISUAL_CHANGE_MARKER_RE.test(input.workerReply ?? '');
+  if (nshUiFiles.length > 0 && !hasNoVisualChangeOptOut) {
+    const skipSnippets = detectSkippedVisualVerification(input.workerReply);
+    if (skipSnippets.length > 0) {
+      findings.push(
+        `The Worker skipped required native visual verification (${skipSnippets.map((s) => JSON.stringify(s)).join(', ')}) for UI changes (${nshUiFiles.slice(0, 3).join(', ')}). ${UI_VISUAL_VERIFY_REMEDIATION}`,
+      );
+    }
+    const hasDirectMedia = screenshots.length > 0 || plainImages.length > 0 || videos.length > 0;
+    const hasHtmlWithEmbeddedMedia = htmlItems.some((item) => item.hasEmbeddedVisualMedia === true);
+    const allHtmlExplicitlyEmpty =
+      htmlItems.length > 0 && htmlItems.every((item) => item.hasEmbeddedVisualMedia === false);
+    if (!hasDirectMedia && !hasHtmlWithEmbeddedMedia) {
+      if (htmlItems.length === 0) {
+        findings.push(
+          `apps/nsh UI files changed (${nshUiFiles.slice(0, 3).join(', ')}), but no screenshot, video, or self-contained HTML visual report is attached. ${UI_VISUAL_VERIFY_REMEDIATION}`,
+        );
+      } else if (allHtmlExplicitlyEmpty) {
+        findings.push(
+          `apps/nsh UI files changed (${nshUiFiles.slice(0, 3).join(', ')}), but the attached HTML report (${joinNames(htmlItems)}) contains no embedded real screenshots or video. ${UI_VISUAL_VERIFY_REMEDIATION}`,
+        );
+      }
+    }
   }
 
   const apologySnippets = detectWorkerDeliverableApology(input.workerReply);
   if (apologySnippets.length > 0) {
     findings.push(
-      `Worker 回复中出现产物误附/致歉/补交表述（命中：「${apologySnippets.join('」/「')}」），请核对已展示在对话中的附件是否需要澄清或替换。`,
+      `The Worker's reply says a file was wrong, or apologises for one (${apologySnippets.map((s) => JSON.stringify(s)).join(', ')}). Check whether a file already shown in the conversation needs an explanation or a replacement.`,
     );
   }
 
@@ -412,24 +529,24 @@ export function formatWorkerArtifactCheckLines(result: ArtifactCheckResult): str
   if (result.status === 'ok') {
     const detail =
       result.classified.length === 0
-        ? '无附件；未发现产物类型不符或误附迹象'
-        : `已附：${result.summaryText}；未发现产物类型不符或误附迹象`;
-    return [`${WORKER_ARTIFACT_CHECK_HEADER} status=ok（${detail}）`];
+        ? 'no files; nothing looks wrong'
+        : `attached: ${result.summaryText}; nothing looks wrong`;
+    return [`${WORKER_ARTIFACT_CHECK_HEADER} status=ok (${detail})`];
   }
   const list =
     result.classified.length === 0
-      ? '无附件'
+      ? 'none'
       : result.classified
           .map((item) => {
             const name = sanitizeInline(item.fileName, 120);
-            return `${name}（${item.label}${item.prior ? '，前轮已附' : ''}）`;
+            return `${name} (${item.label}${item.prior ? ', attached in an earlier turn' : ''})`;
           })
-          .join('、');
+          .join(', ');
   return [
     `${WORKER_ARTIFACT_CHECK_HEADER} status=warn`,
-    `已附产物（${result.classified.length}）：${list}`,
-    '发现异常：',
+    `Attached files (${result.classified.length}): ${list}`,
+    'Problems found:',
     ...result.findings.map((line) => `- ${line}`),
-    '处理要求：不要把本次回执当作正常完工带过；若错误/无关产物已展示在对话里，必须用自然人话主动提醒用户（说明实际附了什么、与任务要什么不符、是否已补交或需要重出；不要向用户暴露 DEBUGTRACE 标签或内部编号），需要补交正确产物时用 steer_task。',
+    "What to do: if a wrong or unrelated file is already shown in the conversation, tell the user in plain words, in the user's language, what was attached, how it differs from what the task asked for, and whether the right file has been sent or is being made again. Speak of files by name and of the task by its link; this label and the IDs are for your tool calls. If the right file is still missing, ask for it with steer_task.",
   ];
 }

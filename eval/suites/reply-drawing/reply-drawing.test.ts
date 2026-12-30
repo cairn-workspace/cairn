@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { withHtmlGateBrowser } from '../../checks/html-gate/verify-html.js';
 import { DRAWING_CASES, type DrawingCase } from './cases.js';
 import { type DrawingGrade, gradeReply } from './grade.js';
-import { promptOf, turnOf } from './model.js';
 import { type DrawingTrial, summarize, toDrawingResults } from './runner.js';
 
 const { chromium } = createRequire(`${process.cwd()}/package.json`)(
@@ -36,19 +35,8 @@ describe('reply drawing eval', () => {
     expect(DRAWING_CASES.filter((c) => c.split === 'holdout')).toHaveLength(6);
   });
 
-  it('reads tool calls and plain replies from a model turn', () => {
-    expect(turnOf('<tool_call>{"name":"a","arguments":{"b":1}}</tool_call>').tool_calls).toEqual([
-      { name: 'a', arguments: { b: 1 } },
-    ]);
-    expect(turnOf(' hello ')).toEqual({ content: 'hello', tool_calls: [] });
-    expect(
-      promptOf({
-        messages: [
-          { role: 'system', content: 'S' },
-          { role: 'user', content: [{ type: 'text', text: 'U' }] },
-        ],
-      }).conversation,
-    ).toBe('[user] U');
+  it('retires the legacy raw <tool_call> shim parser in favor of production ACP', () => {
+    expect(existsSync(`${process.cwd()}/eval/suites/reply-drawing/model.ts`)).toBe(false);
   });
 
   it('counts a turn that failed as not measured, never as a right or wrong choice', () => {

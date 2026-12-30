@@ -35,57 +35,13 @@ function escapeAdbText(raw: string): string {
   return raw.replaceAll(' ', '%s');
 }
 
-function readOptionalBase64(value: unknown): string | undefined {
+function _readOptionalBase64(value: unknown): string | undefined {
   if (value === null || typeof value !== 'object') return undefined;
   if ('pngBase64' in value) {
     const raw = Reflect.get(value, 'pngBase64');
     if (typeof raw === 'string' && raw.length > 0) return raw;
   }
   return undefined;
-}
-
-export function createIphoneUseAdapter(deps: {
-  callMcp: (tool: string, args: Record<string, unknown>) => Promise<unknown>;
-  openH264Stream: (
-    deviceId: string,
-    onFrame: (frame: MobileRawFrame) => void,
-  ) => Promise<MobileStreamHandle>;
-}): MobileDeviceAdapter {
-  return {
-    backend: 'iphone-use-mcp',
-    openStream: (deviceId, onFrame) => deps.openH264Stream(deviceId, onFrame),
-    async sendInput(deviceId, command): Promise<MobileInputResult> {
-      switch (command.kind) {
-        case 'tap':
-          await deps.callMcp('tap', { deviceId, x: command.x, y: command.y });
-          return { ok: true };
-        case 'swipe':
-          await deps.callMcp('swipe', {
-            deviceId,
-            fromX: command.fromX,
-            fromY: command.fromY,
-            toX: command.toX,
-            toY: command.toY,
-            durationMs: command.durationMs,
-          });
-          return { ok: true };
-        case 'text':
-          await deps.callMcp('type_text', { deviceId, text: command.text });
-          return { ok: true };
-        case 'home':
-          await deps.callMcp('home', { deviceId });
-          return { ok: true };
-        case 'back':
-          await deps.callMcp('back', { deviceId });
-          return { ok: true };
-        case 'screenshot': {
-          const result = await deps.callMcp('screenshot', { deviceId });
-          const screenshotBase64 = readOptionalBase64(result);
-          return screenshotBase64 ? { ok: true, screenshotBase64 } : { ok: true };
-        }
-      }
-    },
-  };
 }
 
 export function createScrcpyAdbAdapter(deps: {

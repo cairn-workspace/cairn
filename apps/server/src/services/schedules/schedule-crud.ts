@@ -6,9 +6,9 @@ import type {
   UserRecord,
 } from '@cairn/shared';
 import { AUTOMATION_PRECHECK_DEFAULT_TIMEOUT_MS, isChiefSideThreadId } from '@cairn/shared';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { chiefThread, project, schedule, todo } from '../../db/schema.js';
+import { chiefThread, machine, project, schedule, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { newWebhookToken, webhookSecretOf } from '../../lib/webhook-token.js';
@@ -18,11 +18,13 @@ import { assertProjectWritable } from '../projects/project-writable.js';
 import { clearManualTriggerKeySql } from './automation-pipeline.js';
 
 import {
+  assertMinimumScheduleInterval,
   assertValidTimezone,
   computeNextRunAt,
   cronExpressionFor,
   isRecurring,
   isTriggerKind,
+  isWorkerSchedule,
   ownerTimeZone,
   type ScheduleDeps,
   type ScheduleRow,
@@ -56,6 +58,10 @@ function buildTodoScheduleRecord(
     projectId: row.projectId,
     todoId: row.todoId,
     chiefThreadId: null,
+    machineId: row.machineId,
+    modelChoice: row.modelChoice ?? null,
+    reportThreadId: row.reportThreadId ?? null,
+    maxRunMs: row.maxRunMs ?? null,
     kind: row.kind,
     cron: row.cron,
     prompt: row.prompt,
@@ -104,6 +110,10 @@ function buildThreadScheduleRecord(
     projectId: row.projectId,
     todoId: null,
     chiefThreadId: row.chiefThreadId,
+    machineId: row.machineId,
+    modelChoice: row.modelChoice ?? null,
+    reportThreadId: row.reportThreadId ?? null,
+    maxRunMs: row.maxRunMs ?? null,
     kind: row.kind,
     cron: row.cron,
     prompt: row.prompt,
@@ -173,6 +183,7 @@ export function listSchedules(deps: ScheduleDeps, teamId: string): ScheduleRecor
     .select()
     .from(schedule)
     .where(and(eq(schedule.teamId, teamId), outsideArchivedProject(deps.db, schedule.projectId)))
+    .orderBy(desc(schedule.lastRunAt), desc(schedule.createdAt), asc(schedule.id))
     .all();
   if (rows.length === 0) return [];
 
@@ -276,7 +287,7 @@ export function assertScheduleProjectWritable(
   if (projectId !== null) assertProjectWritable(db, teamId, projectId);
 }
 
-export function assertScheduleTargetActive(
+function assertScheduleTargetActive(
   db: Db,
   teamId: string,
   target: { todoId: string | null; chiefThreadId: string | null; projectId: string | null },
@@ -298,6 +309,40 @@ export function assertScheduleTargetActive(
     }
   }
   assertScheduleProjectWritable(db, teamId, target);
+}
+
+function assertValidScheduleReportThreadId(
+  db: Db,
+  teamId: string,
+  reportThreadId: string | null,
+): void {
+  if (reportThreadId === null) return;
+  if (isChiefSideThreadId(reportThreadId)) {
+    throw new HttpError(400, 'report thread cannot be a side thread');
+  }
+  const threadRow = db
+    .select({ id: chiefThread.id, teamId: chiefThread.teamId, archivedAt: chiefThread.archivedAt })
+    .from(chiefThread)
+    .where(eq(chiefThread.id, reportThreadId))
+    .get();
+  if (!threadRow || threadRow.teamId !== teamId) {
+    throw new HttpError(404, `report thread ${reportThreadId} not found`);
+  }
+  if (threadRow.archivedAt !== null) {
+    throw new HttpError(400, 'report thread is archived');
+  }
+}
+
+function assertValidScheduleMachineId(db: Db, teamId: string, machineId: string | null): void {
+  if (machineId === null) return;
+  const row = db
+    .select({ id: machine.id, teamId: machine.teamId })
+    .from(machine)
+    .where(eq(machine.id, machineId))
+    .get();
+  if (!row || row.teamId !== teamId) {
+    throw new HttpError(404, `machine ${machineId} not found`);
+  }
 }
 
 export function createSchedule(
@@ -350,6 +395,12 @@ export function createSchedule(
     }
     chiefThreadId = threadRow.id;
   }
+  const machineId = input.machineId ?? null;
+  const modelChoice = input.modelChoice ?? null;
+  const reportThreadId = input.reportThreadId ?? null;
+  const maxRunMs = input.maxRunMs ?? null;
+  assertValidScheduleMachineId(deps.db, input.teamId, machineId);
+  assertValidScheduleReportThreadId(deps.db, input.teamId, reportThreadId);
   assertScheduleTargetActive(deps.db, input.teamId, { todoId, chiefThreadId, projectId });
   const tz = input.tz ?? ownerTimeZone(deps.db, input.teamId);
   assertValidTimezone(tz);
@@ -357,6 +408,9 @@ export function createSchedule(
   const id = newRecordId();
   const at = input.at ?? null;
   const cron = cronExpressionFor(input.kind, at, tz, input.cron ?? null);
+  if (!isWorkerSchedule(input.createdBy)) {
+    assertMinimumScheduleInterval({ kind: input.kind, at, tz, cron }, now);
+  }
   const webhook =
     input.kind === 'webhook'
       ? webhookSecretOf(options.webhookToken ?? newWebhookToken().token)
@@ -376,6 +430,10 @@ export function createSchedule(
     projectId,
     todoId,
     chiefThreadId,
+    machineId,
+    modelChoice,
+    reportThreadId,
+    maxRunMs,
     kind: input.kind,
     at,
     cron,
@@ -460,6 +518,13 @@ export function updateSchedule(
   if (input.projectId !== undefined && input.projectId !== existing.projectId) {
     throw new HttpError(400, 'invalid projectId: target belongs to another project');
   }
+  const machineId = input.machineId !== undefined ? input.machineId : existing.machineId;
+  const modelChoice = input.modelChoice !== undefined ? input.modelChoice : existing.modelChoice;
+  const reportThreadId =
+    input.reportThreadId !== undefined ? input.reportThreadId : existing.reportThreadId;
+  const maxRunMs = input.maxRunMs !== undefined ? input.maxRunMs : existing.maxRunMs;
+  assertValidScheduleMachineId(deps.db, input.teamId, machineId);
+  assertValidScheduleReportThreadId(deps.db, input.teamId, reportThreadId);
   assertScheduleTargetActive(deps.db, input.teamId, existing);
   const nextPrompt = input.prompt ?? existing.prompt;
   if (
@@ -477,6 +542,9 @@ export function updateSchedule(
   const now = nowMs();
   const at = input.at ?? null;
   const cron = cronExpressionFor(input.kind, at, tz, input.cron ?? null);
+  if (!isWorkerSchedule(existing.createdBy)) {
+    assertMinimumScheduleInterval({ kind: input.kind, at, tz, cron }, now);
+  }
   const enabled = input.enabled ?? existing.enabled;
   const isWebhook = input.kind === 'webhook';
   const rotate = isWebhook && input.rotateWebhook === true;
@@ -533,6 +601,10 @@ export function updateSchedule(
     deps.db
       .update(schedule)
       .set({
+        machineId,
+        modelChoice,
+        reportThreadId,
+        maxRunMs,
         kind: input.kind,
         at,
         cron,
@@ -584,11 +656,7 @@ export function deleteSchedule(
   return true;
 }
 
-export function reenableSchedule(
-  deps: ScheduleDeps,
-  id: string,
-  now = nowMs(),
-): ScheduleRow | null {
+function reenableSchedule(deps: ScheduleDeps, id: string, now = nowMs()): ScheduleRow | null {
   const row = deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
   if (row === undefined) return null;
   const nextRunAt = isRecurring(row.kind)

@@ -20,9 +20,9 @@ const CONFIRM_THEN_EXIT = `
 `;
 
 async function setup() {
-  const su = await import('../src/self-update.js');
-  const suState = await import('../src/self-update/state.js');
-  const boot = await import('../src/self-update-bootstrap.js');
+  const su = await import('../src/updater/index.js');
+  const suState = await import('../src/updater/state.js');
+  const boot = await import('../src/updater/bootstrap.js');
   const home = makeTestTempDir('cairn-su-staged-');
   tempDirs.push(home);
   const { versionsDir } = su.selfUpdatePaths(home);

@@ -15,10 +15,9 @@ const INTERNAL_JARGON =
   /\b(parked_offline|warm_idle|live_steer|followup_resume|rate_limited|waiting_approval|waiting_question|needs_attention|disposed|opening|stopping|queued|queue|waiting_merge)\b/i;
 
 describe('dead shipping lock recovery, stop_task guidance, and exhausted-runner catalog filtering', () => {
-  test('archived or dead shipping sessions self-heal on advanceMergeQueues and unblock queued merges', async () => {
+  test('archived or dead shipping sessions self-heal on advanceMergeQueues without a competing serial queue', async () => {
     const t = await board();
     await t.seedTask('note', 2);
-    await t.seedTask('chip', 3);
 
     const from = t.sent.length;
     expect((await t.pressMerge('box')).status).toBe(202);
@@ -26,7 +25,7 @@ describe('dead shipping lock recovery, stop_task guidance, and exhausted-runner 
     await expect.poll(() => t.frameAt(2, 'box')?.clientMessageId).toMatch(/^ship-/);
 
     expect((await t.pressMerge('note')).status).toBe(202);
-    expect(t.task('note').ship).toMatchObject({ state: 'queued', target: 'main', ahead: 1 });
+    expect(t.task('note').ship).toMatchObject({ state: 'shipping', target: 'main' });
 
     t.srv.db
       .update(todo)
@@ -38,45 +37,24 @@ describe('dead shipping lock recovery, stop_task guidance, and exhausted-runner 
       .set({ status: 'needs_attention' })
       .where(eq(session.id, 'sess_box'))
       .run();
-
-    expect(t.task('note').ship).toMatchObject({ state: 'queued', target: 'main' });
-    expect(t.task('note').ship?.ahead ?? 0).toBe(0);
-
-    const beforeAdvance = t.sent.length;
-    advanceMergeQueues(oarWorkerDispatchOf(t.srv.ctx));
-    expect(t.sessionRow('box')?.ship?.state).toBe('failed');
-
-    await t.answerTestMerge(CLEAN_A, beforeAdvance, 'note');
-    await expect.poll(() => t.frameAt(2, 'note')?.clientMessageId).toMatch(/^ship-/);
-    expect(t.task('note').ship).toMatchObject({ state: 'shipping', target: 'main' });
-
-    expect((await t.pressMerge('chip')).status).toBe(202);
-    expect(t.task('chip').ship).toMatchObject({ state: 'queued', target: 'main', ahead: 1 });
-
     t.srv.db
       .update(session)
       .set({ status: 'interrupted' })
       .where(eq(session.id, 'sess_note'))
       .run();
 
-    expect(t.task('chip').ship).toMatchObject({ state: 'queued', target: 'main' });
-    expect(t.task('chip').ship?.ahead ?? 0).toBe(0);
-
-    const beforeSecondAdvance = t.sent.length;
     advanceMergeQueues(oarWorkerDispatchOf(t.srv.ctx));
+    expect(t.sessionRow('box')?.ship?.state).toBe('failed');
     expect(t.sessionRow('note')?.ship?.state).toBe('failed');
-
-    await t.answerTestMerge(CLEAN_A, beforeSecondAdvance, 'chip');
-    await expect.poll(() => t.frameAt(2, 'chip')?.clientMessageId).toMatch(/^ship-/);
   });
 
-  test('stop_task on an ended waiting_merge task cancels queued merge and guides Coordinator to archive_tasks without jargon', async () => {
+  test('stop_task on an ended waiting_merge task settles active shipping merge and guides Coordinator to archive_tasks without jargon', async () => {
     const t = await board();
     t.srv.db
       .update(session)
       .set({
         status: 'disposed',
-        ship: { state: 'queued', target: 'main', at: nowMs() },
+        ship: { state: 'shipping', target: 'main', at: nowMs() },
       })
       .where(eq(session.id, 'sess_box'))
       .run();
@@ -92,7 +70,7 @@ describe('dead shipping lock recovery, stop_task guidance, and exhausted-runner 
 
     expect(result.ok).toBe(true);
     expect(result.status).toBe('disposed');
-    expect(t.sessionRow('box')?.ship).toBeNull();
+    expect(t.sessionRow('box')?.ship?.state).toBe('failed');
     expect(result.summary).toContain('archive_tasks');
     expect(result.summary).toContain('ship_task');
     expect(result.summary).not.toMatch(INTERNAL_JARGON);

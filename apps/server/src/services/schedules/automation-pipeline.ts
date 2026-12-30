@@ -22,6 +22,14 @@ import { automationRun, project, schedule } from '../../db/schema.js';
 import { sha256Hex } from '../../lib/crypto.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { repoDirFor } from '../projects/git.js';
+import {
+  type CoordinatorWakeSnapshot,
+  captureCoordinatorWakeSnapshot,
+  lastCheckedWakeDigest,
+  WAKE_DIGEST_PREFIX,
+  WAKE_DIGEST_UNCHANGED_PREFIX,
+  type WakeMachineConnectivity,
+} from './wake-state-snapshot.js';
 
 export const MANUAL_TRIGGER_KEY_PREFIX = 'manual:';
 
@@ -357,7 +365,7 @@ function insertRun(
 }
 
 export type AutomationAdmission =
-  | { decision: 'wake'; run: AutomationRunRow }
+  | { decision: 'wake'; run: AutomationRunRow; wakeSnapshot?: CoordinatorWakeSnapshot }
   | {
       decision: 'skip';
       status: 'duplicate' | 'skipped_filter' | 'skipped_precheck';
@@ -543,6 +551,7 @@ export async function admitAutomationTrigger(
     workspacesDir?: string;
     runPrecheck?: boolean;
     filterAlreadyEvaluated?: boolean;
+    machineHub?: WakeMachineConnectivity;
   },
 ): Promise<AutomationAdmission> {
   const at = input.now ?? nowMs();
@@ -601,12 +610,69 @@ export async function admitAutomationTrigger(
   const initialStatus: AutomationRunStatus =
     input.triggerKind === 'timeout' ? 'timed_out' : 'accepted';
   const run = insertRun(db, row, { ...input, status: initialStatus, now: at });
+  const wakeSnapshot =
+    row.chiefThreadId !== null
+      ? captureCoordinatorWakeSnapshot(db, {
+          teamId: row.teamId,
+          projectId: row.projectId,
+          ...(input.machineHub !== undefined ? { machineHub: input.machineHub } : {}),
+        })
+      : undefined;
   if (
     input.triggerKind === 'manual' ||
     input.runPrecheck === false ||
     row.precheckCommand === null ||
     row.precheckCommand.trim() === ''
   ) {
+    if (
+      wakeSnapshot !== undefined &&
+      input.triggerKind === 'schedule' &&
+      input.runPrecheck !== false
+    ) {
+      const prevDigest = lastCheckedWakeDigest(db, row.id);
+      if (prevDigest !== null && prevDigest === wakeSnapshot.digest) {
+        const unchangedOutput = `${WAKE_DIGEST_UNCHANGED_PREFIX}${wakeSnapshot.digest}`;
+        db.update(schedule)
+          .set({ lastPrecheckAt: at, lastPrecheckExitCode: 1, lastPrecheckError: null })
+          .where(eq(schedule.id, row.id))
+          .run();
+        finishRun(
+          db,
+          run.id,
+          {
+            status: 'skipped_precheck',
+            precheckExitCode: 1,
+            precheckOutput: unchangedOutput,
+            error: null,
+          },
+          at,
+        );
+        return {
+          decision: 'skip',
+          status: 'skipped_precheck',
+          run: {
+            ...run,
+            status: 'skipped_precheck',
+            precheckExitCode: 1,
+            precheckOutput: unchangedOutput,
+            error: null,
+            finishedAt: at,
+          },
+        };
+      }
+    }
+    if (wakeSnapshot !== undefined) {
+      const digestOutput = `${WAKE_DIGEST_PREFIX}${wakeSnapshot.digest}`;
+      db.update(automationRun)
+        .set({ precheckOutput: digestOutput })
+        .where(eq(automationRun.id, run.id))
+        .run();
+      return {
+        decision: 'wake',
+        run: { ...run, precheckOutput: digestOutput },
+        wakeSnapshot,
+      };
+    }
     return { decision: 'wake', run };
   }
   const cwd = await precheckCwd(db, row, input);
@@ -631,6 +697,7 @@ export async function admitAutomationTrigger(
     return {
       decision: 'wake',
       run: { ...run, precheckExitCode: 0, precheckOutput: result.output },
+      ...(wakeSnapshot !== undefined ? { wakeSnapshot } : {}),
     };
   }
   const infrastructureFailure =
@@ -692,6 +759,7 @@ export function settleAutomationRun(
     sessionId?: string;
     text: string;
     isDirectUserTurn: boolean;
+    explicitSilent?: boolean;
     error?: string | null;
     tokensUsed?: number;
     now?: number;
@@ -709,9 +777,11 @@ export function settleAutomationRun(
     text: input.text,
     isDirectUserTurn: input.isDirectUserTurn,
   });
+  const isSilent =
+    (classification.kind === 'noop' || input.explicitSilent === true) && input.error == null;
   const status: AutomationRunStatus =
-    input.error != null ? 'failed' : classification.kind === 'noop' ? 'no_update' : 'completed';
-  const suppress = classification.kind === 'noop' && input.error == null;
+    input.error != null ? 'failed' : isSilent ? 'no_update' : 'completed';
+  const suppress = isSilent;
   db.update(automationRun)
     .set({
       status,

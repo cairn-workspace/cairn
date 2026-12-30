@@ -1,0 +1,59 @@
+# The verify stack
+
+Starts an isolated server (free loopback port in `<worktree>/.claude/verify-run/ports.json`, fresh scratch SQLite DB, auto-logged-in owner) and writes evidence under the main checkout `.claude/verify-evidence/`. UI probes and screenshots target the real native `apps/nsh` client (`vp.mjs drive nsh-native live` against the isolated stack, or `node scripts/testing/nsh-feature-map.mjs list` for catalog walks).
+
+- Feature entry points and states live in `features/` recipes and `vp-registry.json`.
+
+## Stack & worktree discipline
+
+- Never kill existing stacks (`8787` or another lane's port). A `VERIFY_PORT` pin is refused; scripts validate worktree ownership via `ports.json`.
+- Always run scripts from the worktree being tested (`node <worktree>/scripts/testing/verify-cairn/scripts/...` with `VERIFY_REPO_ROOT=<worktree>`).
+- After server or runner edits, run `cleanup.mjs`, then `launch.mjs`.
+- Shared live-stack slot (`CAIRN_LIVE_STACK_SLOTS`); idle stacks stop after 5 min (`VERIFY_IDLE_TIMEOUT_MS`), max age 15 min, 60 min with `--real-agent` (`VERIFY_MAX_AGE_MS`).
+- `--real-agent` uses one home for server and runner, like the app, and links `~/.cairn-verify/accounts` (`VERIFY_ACCOUNTS_DIR`): accounts added there stay signed in for later runs. Sign-in is done once by the owner; an account change is verified on two accounts from it. Run one such stack at a time.
+- Read logs with `read_file`, not `tail`.
+
+## Commands
+
+Run `node scripts/testing/verify-cairn/scripts/vp.mjs --help` for full option details.
+
+```sh
+node scripts/testing/verify-cairn/scripts/launch.mjs                       # start isolated stack (fresh DB; run in background)
+node scripts/testing/verify-cairn/scripts/launch.mjs --real-agent          # start isolated source-build stack with runner + this computer's host login
+node scripts/testing/verify-cairn/scripts/doctor.mjs                       # read-only health check (/api/user/me, /api/teams, /api/projects)
+node scripts/testing/verify-cairn/scripts/vp.mjs list [feature]            # list registered cases and preconditions
+node scripts/testing/verify-cairn/scripts/vp.mjs drive nsh-native live     # drive native apps/nsh against isolated stack (Light-mode AppKit shots on macOS)
+node scripts/testing/verify-cairn/scripts/vp.mjs drive nsh-native agent-walk --force -- --send="..." # send a message in the real window and walk reply, tools, and tasks
+node scripts/testing/verify-cairn/scripts/vp.mjs drive <feature> [case]    # run registered case (adds --force / --dry-run / -- <args>)
+node scripts/testing/verify-cairn/scripts/cleanup.mjs                      # stop owned stack & residual daemons, keep evidence
+```
+
+Native `apps/nsh` live probes run `nsh test --target macos` without `--foreground` (so verification windows never steal focus) using `testID` selectors and default to Light-mode AppKit screenshots.
+Real-daemon + stub-LLM cases pass `--server http://127.0.0.1:<serverPort>` explicitly so `cleanup.mjs` can reclaim residual daemons safely; never kill processes by generic name (`cli.ts start`, `tsx`).
+Agent passages (`features/agent-passages.md`) and GitHub emulator (`features/github-emulator.md`) run via `vp.mjs drive`.
+
+## Evidence limits & mechanism artifacts
+
+- Never commit evidence (`main` has no `docs/verify/`). Keep artifacts in `.claude/verify-evidence/`.
+- Require real native runtime artifacts only: capture real macOS AppKit Light-mode screenshots from `apps/nsh` (never synthetic HTML or JSON summary cards rendered as fake UI screenshots).
+- State command, tested commit, provider mode (`stub` vs `real`), artifact paths, and limits. Stub/mock-SSE runs never prove live/real-provider behavior and must never be reported as live LLM verification.
+- **Mechanism claims** require compiled or runtime artifacts, never source reads alone:
+  - Zero consumers: grep current tree including dynamic concatenations.
+  - Wire/disk format: run both unit (`apps/daemon/test/`) and integration (`VITEST_PROJECT_SET=integration pnpm test`).
+  - Shared schema: `packages/shared/test/snapshot.test.ts`.
+  - Field runtime value: live-stack `cairn <command>` CLI output + read-only SQLite query (never raw `curl /api/...` or `fetch("/api/...")`, enforced by `scripts/gates/backend-layer3-evidence-gate.mjs`).
+
+## Feature PR edge-case checklist
+
+Mark each category `PASS` or `N/A` (with brief reason) before landing a feature PR:
+
+- **空态** (Empty state): zero records, blank response, or unconfigured state renders cleanly.
+- **超长多语言** (Long / CJK / Unicode): long strings, CJK, emoji, and RTL text avoid truncation/overflow/parse breaks.
+- **断网超时** (Offline / timeout): aborted requests, slow backends, and timeouts recover without hanging.
+- **权限拒** (Auth / permission denied): 401/403, missing token, or cross-team access fails closed.
+- **并发连点** (Concurrency / double-click): duplicate submits and overlapping transitions remain idempotent.
+- **脏输入迁移** (Malformed input / migration): invalid payloads and legacy stored state degrade safely.
+
+## Helpers
+
+`scripts/testing/verify-cairn/scripts/vp.mjs` (CLI entry) | `scripts/testing/verify-cairn/scripts/launch.mjs` | `scripts/testing/verify-cairn/scripts/doctor.mjs` | `scripts/testing/verify-cairn/scripts/drive-nsh-live.mjs` | `scripts/testing/verify-cairn/scripts/drive-agent-passages.mjs` | `scripts/testing/verify-cairn/scripts/cleanup.mjs`.

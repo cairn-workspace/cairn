@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { type ManagedRuntimeLike, probeManagedRuntime } from '../src/managed-install.js';
+import { type ManagedRuntimeLike, probeManagedRuntime } from '../src/harnesses/managed-install.js';
 
 describe('probeManagedRuntime model option details (#6836)', () => {
   test('maps OAR serviceTierDetails (in serviceTiers order) and effortDetails onto runtime models', async () => {

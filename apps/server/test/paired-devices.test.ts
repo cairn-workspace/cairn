@@ -24,7 +24,6 @@ import {
   pairFromGrant,
   redeemPairingGrant,
   revokePairedDevice,
-  revokePairingGrant,
   touchPairedDevice,
 } from '../src/services/machines/paired-devices.js';
 
@@ -65,10 +64,6 @@ describe('paired-devices service', () => {
     expect(last).toBeDefined();
     if (!last) return;
     expect(last.expiresAt).toBe(baseNow + (PAIRING_CODE_CAP + 1) * 100 + PAIRING_CODE_TTL_MS);
-    expect(revokePairingGrant(db, last.id, baseNow + 2000)).toBe(true);
-    expect(revokePairingGrant(db, last.id, baseNow + 2001)).toBe(false);
-    expect(revokePairingGrant(db, 'missing-grant', baseNow + 2001)).toBe(false);
-    expect(redeemPairingGrant(db, last.code, baseNow + 2002)).toBe(false);
   });
 
   test('redeemPairingGrant is single-use and rejects expired or unknown codes', () => {

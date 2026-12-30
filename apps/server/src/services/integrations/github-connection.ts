@@ -159,12 +159,6 @@ export function deleteGithubConnection(deps: GithubConnectionDeps, teamId: strin
   return existed;
 }
 
-export function openGithubToken(deps: GithubConnectionDeps, teamId: string): string | null {
-  const row = getRow(deps.db, teamId);
-  if (!row || row.disconnectedReason !== null) return null;
-  return deps.box.open(row.accessTokenCipher);
-}
-
 const refreshChainsByDb = new WeakMap<Db, Map<string, Promise<GithubTokenAccess>>>();
 
 function refreshChainsOf(db: Db): Map<string, Promise<GithubTokenAccess>> {
@@ -472,14 +466,6 @@ export function refreshingGithubFetch(
       headers: { ...forwarded?.headers, authorization: `Bearer ${access.token}` },
     });
   };
-}
-
-export async function githubTokenOrNull(
-  deps: GithubTokenDeps,
-  teamId: string,
-): Promise<string | null> {
-  const access = await connectionToken(deps, teamId);
-  return 'token' in access ? access.token : null;
 }
 
 export function githubConnectionPin(db: Db, teamId: string): GithubConnectionPin | null {

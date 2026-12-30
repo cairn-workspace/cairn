@@ -14,6 +14,7 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { listReclaimableMachineWorkspaces } from '../src/services/machines/machine-workspaces.js';
+import { buildWorkerHandoffContinuationBrief } from '../src/services/oar/oar-session-handoff.js';
 import { relayOarWorkerInput } from '../src/services/oar/oar-worker-dispatch.js';
 import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
 import { bootServer, machineHeaders, type TestServer } from './helpers.js';
@@ -261,7 +262,7 @@ describe('oar follow-up resume lifecycle', () => {
       await setStatus(s, sessionId, token, 'completed', 2);
 
       const doneTodo = s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get();
-      expect(doneTodo?.phase).toBe('done');
+      expect(doneTodo?.phase).toBe('confirm');
 
       const wakesAfter = s.db.select().from(coordinatorInputTable).all();
       expect(wakesAfter.length).toBeGreaterThan(wakesBefore);
@@ -1853,6 +1854,63 @@ describe('oar follow-up resume lifecycle', () => {
 
       expect(epochs).toEqual([2]);
       expect(coordinatorWakes(ctx.s) - before).toBe(1);
+    });
+
+    test('merges streaming assistant chunks, reads payload.input, and injects continuation handoff when continuity is lost', async () => {
+      const ctx = await openSettledSession('acct-handoff');
+      const streamStore = oarStreamStoreOf(ctx.s.ctx);
+      const prevMeta = streamStore.readSessionMetadata(ctx.sessionId);
+      streamStore.writeSessionMetadata(ctx.sessionId, {
+        ...prevMeta,
+        accountId: 'acct-old',
+        prompt: 'Original task: audit payment webhook retries',
+      });
+      ctx.s.db
+        .update(sessionTable)
+        .set({ status: 'active' })
+        .where(eq(sessionTable.id, ctx.sessionId))
+        .run();
+      await streamStore.append({
+        sessionId: ctx.sessionId,
+        runEpoch: 1,
+        records: [
+          {
+            oarSeq: 0,
+            at: Date.now(),
+            kind: 'user',
+            payload: { input: 'Initial user input via payload.input' },
+          },
+          ...Array.from({ length: 45 }, (_, idx) => ({
+            oarSeq: idx + 1,
+            at: Date.now() + idx,
+            kind: 'assistant' as const,
+            payload: { text: `chunk-${idx} ` },
+          })),
+        ],
+      });
+      ctx.s.db
+        .update(sessionTable)
+        .set({ status: 'completed' })
+        .where(eq(sessionTable.id, ctx.sessionId))
+        .run();
+      const briefResult = await buildWorkerHandoffContinuationBrief(
+        { db: ctx.s.db, store: streamStore, teamId: ctx.s.team.id },
+        { sessionId: ctx.sessionId },
+      );
+      expect(briefResult.brief).toContain('Initial user input via payload.input');
+      expect(briefResult.brief).toContain('chunk-0 chunk-1');
+
+      ctx.s.db
+        .update(sessionTable)
+        .set({ runtimeSessionId: null })
+        .where(eq(sessionTable.id, ctx.sessionId))
+        .run();
+      await postFollowup(ctx.s, ctx.sessionId, 'Continue with step 2', 'cm-acct-handoff');
+      const dispatched = ctx.events.filter((e) => e.type === 'oar.worker').at(-1);
+      const prompt = (dispatched as { prompt?: string } | undefined)?.prompt ?? '';
+      expect(prompt).toContain('Continue with step 2');
+      expect(prompt).toContain('Original task: audit payment webhook retries');
+      expect(prompt).toContain('Initial user input via payload.input');
     });
   });
 });

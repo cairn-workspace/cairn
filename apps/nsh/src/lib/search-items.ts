@@ -1,6 +1,8 @@
+import type { SearchMessageHit } from "../../../../packages/shared/src/protocol/search";
 import type { CairnProject, CairnTodo } from "../api/types";
 import { type I18nKey, t } from "../i18n";
 import { phaseLabel, phaseTone } from "./format";
+import { sortTodosByRecencyDesc } from "./recency-order";
 import { taskStanding, taskTone } from "./task-standing";
 
 export type SearchScope = "all" | "tasks" | "projects" | "actions";
@@ -17,7 +19,8 @@ export type SearchTarget =
   | { kind: "project"; projectId: string }
   | { kind: "task"; todoId: string; projectId: string | null }
   | { kind: "action"; actionId: string }
-  | { kind: "tab"; tabId: string };
+  | { kind: "tab"; tabId: string }
+  | { kind: "message"; messageId: string; threadId: string; projectId: string | null; query: string };
 
 export interface SearchItem {
   id: string;
@@ -100,11 +103,6 @@ export const SEARCH_ACTIONS: readonly SearchAction[] = [
 const RECENT_LIMIT = 6;
 const waitingGroup = () => t("search.waitingGroup");
 
-function lastActive(todo: CairnTodo): number {
-  const at = todo.lastRunAt ? new Date(todo.lastRunAt).getTime() : 0;
-  return Number.isFinite(at) ? at : 0;
-}
-
 function needsOwner(todo: CairnTodo): boolean {
   return todo.section === "needs_input" || (!todo.section && phaseTone(todo.phase) === "waiting");
 }
@@ -123,9 +121,11 @@ export function buildSearchItems(input: {
   includeDevActions?: boolean;
   onPhone?: boolean;
   inConversation?: boolean;
+  messageHits?: readonly SearchMessageHit[];
+  query?: string;
 }): SearchItem[] {
   const projectMap = new Map(input.projects.map((p) => [p.id, p]));
-  const byRecency = [...input.todos].sort((a, b) => lastActive(b) - lastActive(a));
+  const byRecency = sortTodosByRecencyDesc(input.todos);
 
   const task = (todo: CairnTodo, group: string): SearchItem => {
     const project = todo.projectId ? projectMap.get(todo.projectId) : undefined;
@@ -201,5 +201,30 @@ export function buildSearchItems(input: {
   if (input.scope === "tasks") return [...waiting, ...rest];
   if (input.scope === "projects") return projects;
   if (input.scope === "actions") return [...here, ...general];
-  return input.searching ? [...waiting, ...rest, ...projects, ...here, ...general] : [...here, ...waiting, ...rest, ...general];
+  const queryTerm = input.query?.trim() ?? "";
+  const messageItems: SearchItem[] =
+    input.searching && input.messageHits?.length
+      ? input.messageHits.map((hit) => {
+          const project = hit.projectId ? projectMap.get(hit.projectId) : undefined;
+          const place = project?.name ?? hit.projectName ?? t("search.mainSession");
+          return {
+            id: `message:${hit.id}`,
+            label: hit.snippet,
+            group: t("search.messagesGroup"),
+            detail: place,
+            icon: "message",
+            projectIcon: project?.icon ?? undefined,
+            projectColor: project?.color ?? null,
+            keywords: [queryTerm, hit.snippet, place].filter(Boolean),
+            target: {
+              kind: "message",
+              messageId: hit.id,
+              threadId: hit.threadId,
+              projectId: hit.projectId,
+              query: queryTerm,
+            },
+          };
+        })
+      : [];
+  return input.searching ? [...waiting, ...rest, ...projects, ...messageItems, ...here, ...general] : [...here, ...waiting, ...rest, ...general];
 }

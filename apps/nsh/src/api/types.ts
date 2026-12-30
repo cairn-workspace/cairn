@@ -1,5 +1,5 @@
-import type { TaskApp } from "../../../../packages/shared/src/records/task-app";
-import type { GitSettings as SharedGitSettings } from "../../../../packages/shared/src/git-settings";
+import type { TaskApp } from "../../../../packages/shared/src/protocol/task-app";
+import type { GitSettings as SharedGitSettings } from "../../../../packages/shared/src/tools/git-settings";
 import type { ComputerRecord as SharedComputerRecord } from "../../../../packages/shared/src/protocol/computer";
 import type { PendingMachineEnrollment } from "../../../../packages/shared/src/protocol/machine-wire";
 import type { MachineWorktree } from "../../../../packages/shared/src/protocol/worktrees-wire";
@@ -7,12 +7,12 @@ import type {
   ConversationUsage,
   ConversationUsageEntry,
   ConversationUsageModel,
-} from "../../../../packages/shared/src/records/conversation-usage";
+} from "../../../../packages/shared/src/models/conversation-usage";
 import type {
   DailyUsage,
   DailyUsageDay as SharedDailyUsageDay,
   DailyUsageModel,
-} from "../../../../packages/shared/src/records/daily-usage";
+} from "../../../../packages/shared/src/models/daily-usage";
 import type {
   MachineAccountEntry as SharedMachineAccountEntry,
   MachineAccountUsageWindow as SharedMachineAccountUsageWindow,
@@ -20,30 +20,32 @@ import type {
   MachineSpeechModel,
   MachineTtsModel,
   MachineVendorAccounts as SharedMachineVendorAccounts,
-} from "../../../../packages/shared/src/records/machine-capabilities";
+} from "../../../../packages/shared/src/protocol/machine-capabilities";
 import type {
   GithubReposResponse,
   GithubRepoSummary,
-} from "../../../../packages/shared/src/records/github";
+} from "../../../../packages/shared/src/protocol/github";
 import type {
   ProjectBranchesResponse,
   ProjectRepository,
-} from "../../../../packages/shared/src/records/project";
-import type { SkillRecord } from "../../../../packages/shared/src/records/skill";
-import type { QuotaWait } from "../../../../packages/shared/src/records/step";
+} from "../../../../packages/shared/src/protocol/project";
+import type { SkillRecord } from "../../../../packages/shared/src/tools/skill";
+import type { QuotaWait } from "../../../../packages/shared/src/protocol/step";
 import type {
   OarPreparing,
   StreamRecord,
   StreamRecordKind,
   TaskMergeConflict,
   TaskShip,
-} from "../../../../packages/shared/src/records/stream";
-import type { PrPanelRow } from "../../../../packages/shared/src/records/thread-pr";
-import type { TodoWaitingOn } from "../../../../packages/shared/src/records/todo";
-import type { ChiefPendingMessage, HoldingUpdatesState } from "../../../../packages/shared/src/records/chief";
-import type { MessageArrival } from "../../../../packages/shared/src/records/common";
-import type { MessageTokenUsage } from "../../../../packages/shared/src/records/token-usage";
-import type { InstallProgress, LimitReset, LimitResets, OptionDetail } from "./oar-runtime-types";
+} from "../../../../packages/shared/src/protocol/stream";
+import type { PrPanelRow } from "../../../../packages/shared/src/protocol/thread-pr";
+import type { TodoWaitingOn } from "../../../../packages/shared/src/protocol/todo";
+import type { ChiefPendingMessage, HoldingUpdatesState } from "../../../../packages/shared/src/protocol/chief";
+import type { MessageArrival } from "../../../../packages/shared/src/protocol/common";
+import type { MessageTokenUsage } from "../../../../packages/shared/src/models/token-usage";
+import type { ModelOptionDetail as OptionDetail } from "../../../../packages/shared/src/models/fast-mode";
+import type { OarRuntimeInstallProgress as InstallProgress } from "../../../../packages/shared/src/contracts/oar-install-progress";
+import type { MachineAccountLimitResetEntry as LimitReset, MachineAccountLimitResets as LimitResets } from "../../../../packages/shared/src/models/account-limit-resets";
 export type { ChiefPendingMessage, HoldingUpdatesState, InstallProgress, LimitReset, LimitResets, MessageArrival, OptionDetail };
 export interface OarQueuedInput {
   clientMessageId: string;
@@ -154,6 +156,7 @@ export interface CairnTodo {
   projectId?: string | null;
   section?: string | null;
   phase?: string | null;
+  mode?: "plan" | "execute" | "lookup" | null;
   latestBuildId?: string | null;
   oarSessionId?: string | null;
   archivedAt?: string | number | null;
@@ -163,7 +166,9 @@ export interface CairnTodo {
   v?: number;
   output?: unknown;
   lastRunAt?: string | number | null;
+  phaseAt?: string | number | null;
   seqNum?: number | null;
+  orderIndex?: number | null;
   sourceTodo?: string | null;
   sourceKind?: string | null;
   sourceRef?: string | null;
@@ -185,7 +190,14 @@ export type MachineAccountEntry = Pick<SharedMachineAccountEntry, "id"> & {
   state?: string;
   plan?: string | null;
   hostLogin?: boolean;
-  usage?: { windows?: MachineAccountWindow[] } | null;
+  usage?: { windows?: MachineAccountWindow[]; updatedAt?: number } | null;
+  quotaSync?: {
+    refreshing?: boolean;
+    lastAttemptAt?: number;
+    nextRetryAt?: number;
+    lastError?: string;
+    partial?: boolean;
+  } | null;
   limitResets?: LimitResets | null;
 };
 
@@ -193,8 +205,12 @@ export type MachineVendorAccounts = Pick<SharedMachineVendorAccounts, "canSignIn
   activeAccountId?: string | null;
   accounts: MachineAccountEntry[];
   detected?: { identity?: string | null } | null;
+  routingMode?: AccountRoutingMode;
 };
 
+export type { MachineOfflineReason } from "../../../../packages/shared/src/protocol/machine";
+import type { AccountRoutingMode } from "../../../../packages/shared/src/models/account-weight";
+import type { MachineOfflineReason } from "../../../../packages/shared/src/protocol/machine";
 export type CleanupGroup = MachineCleanupGroup;
 
 export interface CairnMachine {
@@ -203,6 +219,7 @@ export interface CairnMachine {
   hostname?: string | null;
   kind?: string | null;
   online?: boolean;
+  offlineReason?: MachineOfflineReason | null;
   running?: { threadId: string; title: string }[];
   queued?: unknown[];
   starting?: boolean;
@@ -222,12 +239,20 @@ export interface CairnMachine {
     hostname?: string;
     osPlatform?: string;
     osDistribution?: string;
-    desktop?: { ready: boolean; reason?: string; screenLocked?: boolean };
+    desktop?: {
+      ready: boolean;
+      reason?: string;
+      detail?: string;
+      nextStep?: string | null;
+      install?: { auto: boolean; command?: string };
+      screenLocked?: boolean;
+    };
     arch?: string;
     hardware?: { cpuCores: number; memoryTotalMb?: number; diskFreeMb: number };
     cleanup?: CleanupGroup[];
     workspaceDisk?: { freeMb: number; location?: { volume?: string; totalMb?: number } };
-    runtimes?: { runtime: string; installState: string; version?: string; authState: string; progress?: InstallProgress | null }[];
+    runtimes?: { runtime: string; installState: string; version?: string; authState: string; error?: string | null; progress?: InstallProgress | null }[];
+    acp?: { agents?: { id: string; name?: string; status?: string; authState?: string; error?: string | null; models?: { id: string; name?: string }[] }[] };
     accounts?: Record<string, MachineVendorAccounts | undefined>;
     transcribe?: {
       supported: true;
@@ -271,6 +296,8 @@ export interface CairnModelChoice {
   source?: string;
   thinkingLevel?: string | null;
   serviceTier?: string | null;
+  roleNote?: string | null;
+  tags?: string[];
 }
 
 export interface CairnModelSourceModel {
@@ -282,6 +309,7 @@ export interface CairnModelSourceModel {
   thinkingLevels?: string[];
   thinkingDefault?: string;
   supportsFastMode?: boolean;
+  free?: boolean;
   thinkingDetails?: OptionDetail[];
   serviceTierDetails?: OptionDetail[];
 }
@@ -322,6 +350,13 @@ export interface CairnContextUsage {
 
 export type CairnSkill = Partial<SkillRecord>;
 
+export interface CairnArchivedSkill {
+  id: string;
+  name: string;
+  description?: string | null;
+  archivedAt: number;
+}
+
 export interface CairnProvider {
   id?: string;
   providerId?: string;
@@ -331,7 +366,7 @@ export interface CairnProvider {
   baseUrl?: string;
   api?: string;
   enabled?: boolean;
-  models?: { id: string; name?: string }[];
+  models?: { id: string; name?: string; free?: boolean }[];
 }
 
 export interface CairnTeam {
@@ -339,6 +374,35 @@ export interface CairnTeam {
   name?: string | null;
   automaticAccountSwitching?: boolean;
 }
+
+export interface CairnBootstrapTaskTodoEntry {
+  kind: "todo";
+  id: string;
+  question?: {
+    requestId: string;
+    threadId: string;
+    projectId: string | null;
+    text: string;
+    content?: unknown;
+  };
+  [k: string]: unknown;
+}
+
+export interface CairnBootstrapTaskQuestionEntry {
+  kind: "question";
+  requestId: string;
+  threadId: string;
+  projectId: string | null;
+  title: string;
+  section: "needs_input";
+  createdAt: number;
+  content: unknown;
+  [k: string]: unknown;
+}
+
+export type CairnBootstrapTaskEntry =
+  | CairnBootstrapTaskTodoEntry
+  | CairnBootstrapTaskQuestionEntry;
 
 export interface CairnBootstrap {
   teamId: string;
@@ -348,9 +412,11 @@ export interface CairnBootstrap {
   teams?: CairnTeam[];
   projects: CairnProject[];
   todos: CairnTodo[];
+  tasks?: { entries: CairnBootstrapTaskEntry[] } | null;
   prs?: CairnThreadPr[];
   archivedTodos?: CairnTodo[];
   machines: CairnMachine[];
+  defaultMachineId?: string | null;
   chiefThreads: CairnChiefThread[];
   coordinatorChief?: {
     threadId: string;
@@ -437,6 +503,7 @@ export interface CairnArtifact {
   fileName: string;
   attachmentId: string;
   seq: number;
+  createdAt?: number;
 }
 
 export type OarStreamRecordKind = StreamRecordKind;
@@ -583,6 +650,7 @@ export interface OutputPreviewItem {
   title: string;
   subtitle: string;
   html: string;
+  markdown?: string;
 }
 
 export interface ModelCatalogItem {
@@ -593,6 +661,7 @@ export interface ModelCatalogItem {
   thinkingLevels?: string[];
   thinkingDefault?: string;
   supportsFastMode?: boolean;
+  free?: boolean;
   thinkingDetails?: OptionDetail[];
   serviceTierDetails?: OptionDetail[];
   runnable?: boolean;
@@ -610,6 +679,7 @@ export interface ProviderModelGroup {
 export interface CairnSchedule {
   id: string;
   projectId: string | null;
+  machineId?: string | null;
   todoId: string | null;
   chiefThreadId: string | null;
   kind: string;
@@ -623,20 +693,29 @@ export interface CairnSchedule {
   lastRunStatus: string | null;
   lastRunError?: string | null;
   pausedReason: string | null;
+  createdAt?: number | null;
   todo: { title: string; projectName: string } | null;
   thread: { title: string; projectName: string } | null;
   webhookUrl?: string | null;
   webhookToken?: string | null;
   sourceKind?: string | null;
   sourceFile?: string | null;
+  modelChoice?: { provider: string; modelId: string; thinkingLevel: string | null } | null;
+  reportThreadId?: string | null;
+  maxRunMs?: number | null;
 }
 
 export interface CreateScheduleInput {
   kind: "cron" | "once" | "webhook";
   cron?: string;
   at?: number;
-  chiefThreadId: string;
+  chiefThreadId?: string;
+  todoId?: string;
   projectId?: string | null;
+  machineId?: string | null;
+  modelChoice?: { provider: string; modelId: string; thinkingLevel: string | null } | null;
+  reportThreadId?: string | null;
+  maxRunMs?: number | null;
   tz: string;
   prompt: string;
 }

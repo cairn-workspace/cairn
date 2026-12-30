@@ -1,3 +1,4 @@
+import type { PopupItems } from "../lib/popup-menu";
 import { Clipboard, type ContextMenuEvent, signal } from "nsh";
 import { AlertDialog } from "nsh/base";
 import type { ActiveView, CairnTodo } from "../api/types";
@@ -65,37 +66,40 @@ export function quotaResumeMenuItems(todo: CairnTodo) {
   ];
 }
 
-export function openTaskMenu(todo: CairnTodo, e?: Pick<ContextMenuEvent, "pagePosition">, opts?: { inTaskTab?: boolean }) {
-  openNativeMenu(
-    [
-      {
-        label: t("ui.taskMenu.openDetails"),
-        symbol: "arrow.up.right.square",
-        onSelect: () =>
-          opts?.inTaskTab
-            ? selectView({ kind: "worker", todoId: todo.id, projectId: todo.projectId ?? null })
-            : openTask(todo),
-      },
-      { label: t("ui.taskMenu.renameEllipsis"), symbol: "pencil", onSelect: () => renamingTask.set(todo) },
-      {
-        label: isTodoManualUnread(todo.id) ? t("taskMenu.markRead") : t("taskMenu.markUnread"),
-        symbol: isTodoManualUnread(todo.id) ? "envelope.open" : "envelope.badge",
-        onSelect: () => toggleTodoManualUnread(todo.id),
-      },
-      ...quotaResumeMenuItems(todo),
-      {
-        label: t("ui.taskMenu.stopAndDone"),
-        symbol: "checkmark.circle",
-        onSelect: () => void runTodoAction(todo.id, "stop-and-done"),
-      },
-      { label: t("ui.taskMenu.archive"), symbol: "archivebox", onSelect: () => void runTodoAction(todo.id, "archive") },
-      { type: "separator" },
-      { label: t("ui.taskMenu.copyLink"), symbol: "link", onSelect: () => copyThreadLink({ kind: "worker", todoId: todo.id }) },
-      { label: t("ui.taskMenu.copyTitle"), symbol: "doc.on.doc", onSelect: () => void Clipboard.writeText(todo.title) },
-      { label: t("ui.taskMenu.copyId"), symbol: "number", onSelect: () => void Clipboard.writeText(todo.id) },
-      { type: "separator" },
-      { label: t("ui.taskMenu.deleteEllipsis"), symbol: "trash", destructive: true, onSelect: () => void confirmAndDelete(todo) },
-    ],
-    e?.pagePosition,
-  );
+export function taskMenuItems(todo: CairnTodo, opts?: { inTaskTab?: boolean }): PopupItems {
+  return [
+    {
+      label: t("ui.taskMenu.openDetails"),
+      symbol: "arrow.up.right.square",
+      onSelect: () =>
+        opts?.inTaskTab
+          ? selectView({ kind: "worker", todoId: todo.id, projectId: todo.projectId ?? null })
+          : openTask(todo),
+    },
+    { label: t("ui.taskMenu.renameEllipsis"), symbol: "pencil", onSelect: () => renamingTask.set(todo) },
+    {
+      label: isTodoManualUnread(todo.id) ? t("taskMenu.markRead") : t("taskMenu.markUnread"),
+      symbol: isTodoManualUnread(todo.id) ? "envelope.open" : "envelope.badge",
+      onSelect: () => toggleTodoManualUnread(todo.id),
+    },
+    ...quotaResumeMenuItems(todo),
+    {
+      label: t("ui.taskMenu.stopAndDone"),
+      symbol: "checkmark.circle",
+      onSelect: () => void runTodoAction(todo.id, "stop-and-done"),
+    },
+    todo.archivedAt != null
+      ? { label: t("ui.taskMenu.restore"), symbol: "arrow.uturn.backward", onSelect: () => void runTodoAction(todo.id, "unarchive") }
+      : { label: t("ui.taskMenu.archive"), symbol: "archivebox", onSelect: () => void runTodoAction(todo.id, "archive") },
+    { type: "separator" },
+    { label: t("ui.taskMenu.copyLink"), symbol: "link", onSelect: () => copyThreadLink({ kind: "worker", todoId: todo.id }) },
+    { label: t("ui.taskMenu.copyTitle"), symbol: "doc.on.doc", onSelect: () => void Clipboard.writeText(todo.title) },
+    { label: t("ui.taskMenu.copyId"), symbol: "number", onSelect: () => void Clipboard.writeText(todo.id) },
+    { type: "separator" },
+    { label: t("ui.taskMenu.deleteEllipsis"), symbol: "trash", destructive: true, onSelect: () => void confirmAndDelete(todo) },
+  ];
+}
+
+export function openTaskMenu(todo: CairnTodo, e?: Pick<ContextMenuEvent, "pagePosition">) {
+  openNativeMenu(taskMenuItems(todo), e?.pagePosition ?? { x: 0, y: 0 });
 }

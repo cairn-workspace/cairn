@@ -51,6 +51,10 @@ export const LOGIN_SHELL_ENV_NAMES = [
   'HTTPS_PROXY',
   'ALL_PROXY',
   'NO_PROXY',
+  'http_proxy',
+  'https_proxy',
+  'all_proxy',
+  'no_proxy',
 ] as const;
 
 const LOGIN_SHELL_ENV_SET = new Set<string>(LOGIN_SHELL_ENV_NAMES);
@@ -256,7 +260,7 @@ export async function applyLoginShellEnv(
   return true;
 }
 
-import { isReservedSecretEnvName } from '../records/secret.js';
+import { isReservedSecretEnvName } from '../protocol/secret.js';
 
 const PRESERVED_WORKER_ENV_NAMES = new Set(['OAR_SUBAGENT_DEPTH', 'SSH_AUTH_SOCK']);
 

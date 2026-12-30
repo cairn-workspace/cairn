@@ -11,8 +11,8 @@ const proxyMocks = vi.hoisted(() => ({
   lazyStdioMcp: vi.fn(),
 }));
 
-vi.mock('../src/mcp.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/mcp.js')>();
+vi.mock('../src/mcp/mcp.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/mcp/mcp.js')>();
   return {
     ...actual,
     startHostToolsBridge: vi.fn(async () => ({
@@ -26,11 +26,11 @@ vi.mock('../src/mcp.js', async (importOriginal) => {
   };
 });
 
-vi.mock('../src/stdio-mcp-proxy.js', () => ({
+vi.mock('../src/mcp/stdio-mcp-proxy.js', () => ({
   lazyStdioMcp: proxyMocks.lazyStdioMcp,
 }));
 
-import { type OarRuntimeClient, runOarWorkerSession } from '../src/adapter.js';
+import { type OarRuntimeClient, runOarWorkerSession } from '../src/engine/adapter.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',

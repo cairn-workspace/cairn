@@ -5,14 +5,14 @@ import { type HarnessRuntime, OAR_HARNESS_CATALOG } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { openDbWithHandle } from '../src/db/client.js';
 import { session, team } from '../src/db/schema.js';
+import { maybeRunAutoDreamForTeamAsync } from '../src/services/memory/memory-autodream.js';
+import { maybeRunAutoDreamAsync } from '../src/services/memory/memory-autodream-async.js';
 import {
   AUTODREAM_MAX_INDEX_BYTES,
   AUTODREAM_MAX_INDEX_LINES,
   AUTODREAM_MIN_INTERVAL_MS,
   AUTODREAM_MIN_NEW_SESSIONS,
-  maybeRunAutoDream,
-  maybeRunAutoDreamForTeam,
-} from '../src/services/memory/memory-autodream.js';
+} from '../src/services/memory/memory-autodream-state.js';
 import {
   MEMORY_REMOVED_FILE,
   memoryVersions,
@@ -83,7 +83,7 @@ function insertSessions(
 }
 
 describe('autoDream background memory consolidation', () => {
-  test('enforces dual gate (>= 24h elapsed AND >= 5 new sessions) with injectable clock', () => {
+  test('enforces dual gate (>= 24h elapsed AND >= 5 new sessions) with injectable clock', async () => {
     const f = fixture();
     writeMemoryDocumentAtomic(f.deps, {
       scope: f.scope,
@@ -93,7 +93,7 @@ describe('autoDream background memory consolidation', () => {
     });
 
     insertSessions(f, AUTODREAM_MIN_NEW_SESSIONS - 1, f.baseTime);
-    const tooFewSessions = maybeRunAutoDream(f.deps, {
+    const tooFewSessions = await maybeRunAutoDreamAsync(f.deps, {
       scope: f.scope,
       now: f.baseTime + AUTODREAM_MIN_INTERVAL_MS + 1_000,
     });
@@ -101,7 +101,7 @@ describe('autoDream background memory consolidation', () => {
     expect(tooFewSessions.skippedReason).toBe('insufficient_sessions');
 
     insertSessions(f, 1, f.baseTime + 10_000);
-    const tooSoon = maybeRunAutoDream(f.deps, {
+    const tooSoon = await maybeRunAutoDreamAsync(f.deps, {
       scope: f.scope,
       now: f.baseTime + AUTODREAM_MIN_INTERVAL_MS - 60_000,
     });
@@ -109,7 +109,7 @@ describe('autoDream background memory consolidation', () => {
     expect(tooSoon.skippedReason).toBe('interval_not_elapsed');
 
     const consolidatedAt = f.baseTime + AUTODREAM_MIN_INTERVAL_MS;
-    const ran = maybeRunAutoDream(f.deps, {
+    const ran = await maybeRunAutoDreamAsync(f.deps, {
       scope: f.scope,
       now: consolidatedAt,
     });
@@ -117,7 +117,7 @@ describe('autoDream background memory consolidation', () => {
     expect(ran.newSessionCount).toBe(AUTODREAM_MIN_NEW_SESSIONS);
     expect(ran.duplicatesMerged).toBeGreaterThanOrEqual(1);
 
-    const immediateRetry = maybeRunAutoDream(f.deps, {
+    const immediateRetry = await maybeRunAutoDreamAsync(f.deps, {
       scope: f.scope,
       now: consolidatedAt + 1_000,
     });
@@ -125,7 +125,7 @@ describe('autoDream background memory consolidation', () => {
     expect(immediateRetry.skippedReason).toBe('interval_not_elapsed');
   });
 
-  test('merges duplicates, prunes contradicted and stale entries, respects owner protection, bounds MEMORY.md to <=200 lines / <=25KB, and retains full memoryVersions history', () => {
+  test('merges duplicates, prunes contradicted and stale entries, respects owner protection, bounds MEMORY.md to <=200 lines / <=25KB, and retains full memoryVersions history', async () => {
     const f = fixture();
     writeMemoryDocumentAtomic(f.deps, {
       scope: f.scope,
@@ -161,7 +161,7 @@ describe('autoDream background memory consolidation', () => {
     }).document;
 
     insertSessions(f, 5, f.baseTime);
-    const result = maybeRunAutoDream(f.deps, {
+    const result = await maybeRunAutoDreamAsync(f.deps, {
       scope: f.scope,
       now: f.baseTime + AUTODREAM_MIN_INTERVAL_MS + 5_000,
     });
@@ -202,9 +202,9 @@ describe('autoDream background memory consolidation', () => {
     expect(restored.document.sha256).toBe(beforeDoc.sha256);
   });
 
-  test('counts sessions uniformly across all 24 OAR harnesses without vendor whitelists', () => {
+  test('counts sessions uniformly across all 24 OAR harnesses without vendor whitelists', async () => {
     const f = fixture('team-all-harnesses');
-    expect(ALL_HARNESSES.length).toBeGreaterThanOrEqual(24);
+    expect(ALL_HARNESSES.length).toBeGreaterThanOrEqual(22);
     writeMemoryDocumentAtomic(f.deps, {
       scope: f.scope,
       relPath: 'MEMORY.md',
@@ -213,7 +213,7 @@ describe('autoDream background memory consolidation', () => {
     });
 
     insertSessions(f, ALL_HARNESSES.length, f.baseTime, { runtimes: ALL_HARNESSES });
-    const results = maybeRunAutoDreamForTeam({
+    const results = await maybeRunAutoDreamForTeamAsync({
       db: f.db,
       dataDir: f.dataDir,
       teamId: f.teamId,
@@ -225,7 +225,7 @@ describe('autoDream background memory consolidation', () => {
     expect(teamResult?.newSessionCount).toBe(ALL_HARNESSES.length);
   });
 
-  test('preserves active Chinese supersession rules while pruning genuinely stale entries (#7023)', () => {
+  test('preserves active Chinese supersession rules while pruning genuinely stale entries (#7023)', async () => {
     const f = fixture('team-active-supersession');
     writeMemoryDocumentAtomic(f.deps, {
       scope: f.scope,
@@ -241,7 +241,7 @@ describe('autoDream background memory consolidation', () => {
     });
 
     insertSessions(f, AUTODREAM_MIN_NEW_SESSIONS, f.baseTime);
-    const result = maybeRunAutoDream(f.deps, {
+    const result = await maybeRunAutoDreamAsync(f.deps, {
       scope: f.scope,
       now: f.baseTime + AUTODREAM_MIN_INTERVAL_MS,
     });

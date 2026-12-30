@@ -1,5 +1,6 @@
-import { effect, platform, signal, Text, untracked, View } from "nsh";
-import { TextView } from "nsh/base";
+import { effect, signal, Text, untracked, View } from "nsh";
+import { currentPlatformOs, usesMacWindowChrome } from "../lib/platform/index";
+import { MarkdownBody } from "../ui/markdown";
 import { Window } from "nsh/desktop";
 import { TYPE } from "../ui/typography-tokens";
 import { getLocale, t } from "../i18n";
@@ -7,8 +8,11 @@ import {
   type ChannelReleasesMap,
   fetchAllChannelReleases,
   formatReleaseNoteItemMarkdown,
+  nonEmptyNotes,
   parseReleaseMeta,
   parseStructuredReleaseNotes,
+  RELEASE_CHANNEL_LABELS,
+  RELEASE_CHANNELS,
   type ReleaseChannelId,
   type ReleaseNoteKind,
   releasePageUrlForChannel,
@@ -23,12 +27,14 @@ import {
   configuredUpdaterManifestUrls,
   getAppVersionInfo,
   updatedMeta,
+  updatedNotesLoading,
   updatedTo,
 } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
 import { AppSheet } from "../ui/app-sheet";
 import { Icon } from "../ui/icons";
-import { TEXT_SELECTION_CLASS } from "../ui/surface-tokens";
+import { useFallibleAction } from "../ui/fallible-action";
+import { InlineError } from "../ui/feedback";
 import { Spinner } from "../ui/loading";
 import { NoticePill } from "../ui/notice-pill";
 import { TooltipZoom } from "../ui/native-tooltip";
@@ -44,19 +50,9 @@ const SECTION_ICON: Record<ReleaseNoteKind, string> = {
   other: "layers",
 };
 
-const CHANNEL_OPTIONS: readonly { id: ReleaseChannelId; label: string }[] = [
-  { id: "preview", label: "Preview" },
-  { id: "canary", label: "Canary" },
-  { id: "stable", label: "Stable" },
-];
+const CHANNEL_OPTIONS = RELEASE_CHANNELS.map((id) => ({ id, label: RELEASE_CHANNEL_LABELS[id] }));
 
-const CHANNEL_DISPLAY: Record<ReleaseChannelId, string> = {
-  preview: "Preview",
-  canary: "Canary",
-  stable: "Stable",
-};
-
-const EMPTY_RELEASES: ChannelReleasesMap = { preview: [], canary: [], stable: [] };
+const EMPTY_RELEASES: ChannelReleasesMap = { stable: [], canary: [] };
 
 export function ReleaseNotesBody(props: {
   title: string;
@@ -109,10 +105,10 @@ export function ReleaseNotesBody(props: {
                     {(item) => (
                       <View class="flex-row items-start gap-2">
                         <Text class="mt-[1px] text-[13px] leading-[20px] text-foreground/70">•</Text>
-                        <TextView
-                          selectable
+                        <MarkdownBody
+                          compact
                           markdown={formatReleaseNoteItemMarkdown(item())}
-                          class={`min-w-0 flex-1 text-[13px] leading-[20px] text-foreground ${TEXT_SELECTION_CLASS}`}
+                          class="min-w-0 flex-1 text-[13px] leading-[20px] text-foreground"
                         />
                       </View>
                     )}
@@ -136,6 +132,8 @@ export function UpdatedNotice() {
   const rawNotesZh = () => updatedMeta()?.notesZh ?? null;
   const activeNotes = () => resolveLocalizedReleaseNotes(rawNotes(), rawNotesZh(), locale());
   const meta = () => parseReleaseMeta(activeNotes());
+  const waitingForZhNotes = () =>
+    locale().trim().toLowerCase().startsWith("zh") && !nonEmptyNotes(rawNotesZh()) && updatedNotesLoading();
 
   const openChangelog = () => {
     sheetOpen.set(true);
@@ -160,27 +158,38 @@ export function UpdatedNotice() {
           <AppSheet
             testID="changelog-sheet"
             open={sheetOpen()}
-            label={meta().headline ?? t("updatedNotice.updatedTo", { version: version() })}
+            label={waitingForZhNotes() ? t("updatedNotice.updatedTo", { version: version() }) : (meta().headline ?? t("updatedNotice.updatedTo", { version: version() }))}
             width={540}
             onClose={dismissAll}
           >
             <View class="gap-4">
               <AppScroll testID="changelog-scroll" style={{ maxHeight: 420 }} class="pr-1">
-                <ReleaseNotesBody
-                  title={meta().headline ?? t("updatedNotice.updatedTo", { version: version() })}
-                  version={version()}
-                  channel={channel()}
-                  date={meta().date}
-                  notes={rawNotes()}
-                  notesZh={rawNotesZh()}
-                  locale={locale()}
-                />
+                <If
+                  when={waitingForZhNotes()}
+                  else={
+                    <ReleaseNotesBody
+                      title={meta().headline ?? t("updatedNotice.updatedTo", { version: version() })}
+                      version={version()}
+                      channel={channel()}
+                      date={meta().date}
+                      notes={rawNotes()}
+                      notesZh={rawNotesZh()}
+                      locale={locale()}
+                    />
+                  }
+                >
+                  <View testID="changelog-sheet-loading" class="items-center justify-center gap-2 py-12">
+                    <Spinner size={18} />
+                    <Text class="text-[13px] text-muted-foreground">{t("updatedNotice.loading")}</Text>
+                  </View>
+                </If>
               </AppScroll>
 
               <View class="border-t-[0.5px] border-hairline">
                 <SheetFooter
                   testID="changelog-sheet"
                   confirm={t("updatedNotice.gotIt")}
+                  enterMode="ack"
                   onConfirm={dismissAll}
                   leading={
                     <GithubLinkButton
@@ -202,17 +211,17 @@ export function UpdatedNotice() {
 
 export function ChangelogWindow() {
   const defaultChannel = (): ReleaseChannelId =>
-    appReleaseChannel() === "Canary" ? "canary" : "preview";
+    appReleaseChannel() === "Canary" ? "canary" : "stable";
   const selectedChannel = signal<ReleaseChannelId>(defaultChannel());
   const releases = signal<ChannelReleasesMap>(EMPTY_RELEASES);
-  const loading = signal(false);
+  const loadAction = useFallibleAction();
+  const loading = () => loadAction.pending();
   const loaded = signal(false);
   const usedFallback = signal(false);
 
   const loadReleases = async (force = false) => {
     if (loading() || (loaded() && !force)) return;
-    loading.set(true);
-    try {
+    await loadAction.run(async () => {
       const local = updatedMeta();
       const result = await fetchAllChannelReleases(fetch, {
         channel: defaultChannel(),
@@ -224,9 +233,7 @@ export function ChangelogWindow() {
       releases.set(result.releases);
       usedFallback.set(result.usedFallback);
       loaded.set(true);
-    } finally {
-      loading.set(false);
-    }
+    });
   };
 
   let wasOpen = false;
@@ -260,8 +267,8 @@ export function ChangelogWindow() {
       title={t("updatedNotice.changelogTitle")}
       defaultSize={{ width: 620, height: 680 }}
       minSize={{ width: 460, height: 400 }}
-      backdrop={platform.os === "macos" ? "sidebar" : "none"}
-      titleBar={desktopWindowTitleBar(platform.os)}
+      backdrop={usesMacWindowChrome() ? "sidebar" : "none"}
+      titleBar={desktopWindowTitleBar(currentPlatformOs())}
     >
       <TooltipZoom.Provider value={() => 1}>
         <View testID="changelog-window" class="flex-1 bg-background">
@@ -296,13 +303,13 @@ export function ChangelogWindow() {
                   const date = () =>
                     entry().publishedAt ? entry().publishedAt!.slice(0, 10) : (meta().date ?? null);
                   const title = () =>
-                    meta().headline ?? `Cairn ${CHANNEL_DISPLAY[entry().channel]} ${entry().version}`;
+                    meta().headline ?? `Cairn ${RELEASE_CHANNEL_LABELS[entry().channel]} ${entry().version}`;
                   return (
                     <View class={idx() > 0 ? "border-t-[0.5px] border-hairline pt-6" : ""}>
                       <ReleaseNotesBody
                         title={title()}
                         version={entry().version}
-                        channel={CHANNEL_DISPLAY[entry().channel]}
+                        channel={RELEASE_CHANNEL_LABELS[entry().channel]}
                         date={date()}
                         notes={entry().notes}
                         notesZh={entry().notesZh}
@@ -314,41 +321,26 @@ export function ChangelogWindow() {
               </Each>
             </If>
 
-            <If when={!loading() && activeEntries().length === 0}>
-              <If
-                when={selectedChannel() === "stable"}
-                else={
-                  <View testID="changelog-window-empty" class="items-center justify-center gap-3 py-16">
-                    <Text class="text-[14px] font-medium text-foreground">{t("updatedNotice.emptyTitle")}</Text>
-                    <Text class="text-center text-[13px] leading-[20px] text-muted-foreground">
-                      {t("updatedNotice.emptyDetail")}
-                    </Text>
-                    <MacButton testID="changelog-window-retry" label={t("updatedNotice.reload")} onPress={() => void loadReleases(true)} />
-                  </View>
-                }
-              >
-                <View testID="changelog-window-stable-empty" class="items-center justify-center gap-3 py-16">
-                  <View class="h-10 w-10 items-center justify-center rounded-full bg-foreground/[0.06]">
-                    <Icon name="layers" size={18} tone="muted" />
-                  </View>
-                  <Text class="text-[15px] font-semibold text-foreground">{t("updatedNotice.stableEmptyTitle")}</Text>
-                  <Text class="max-w-[340px] text-center text-[13px] leading-[20px] text-muted-foreground">
-                    {t("updatedNotice.stableEmptyDetail")}
-                  </Text>
-                  <View class="flex-row items-center gap-2 pt-1">
-                    <MacButton
-                      testID="changelog-goto-preview"
-                      label={t("updatedNotice.viewPreview")}
-                      onPress={() => selectedChannel.set("preview")}
-                    />
-                    <MacButton
-                      testID="changelog-goto-canary"
-                      label={t("updatedNotice.viewCanary")}
-                      onPress={() => selectedChannel.set("canary")}
-                    />
-                  </View>
-                </View>
-              </If>
+            <If when={loading() ? null : loadAction.error()}>
+              {(err) => (
+                <InlineError
+                  testID="changelog-window-error"
+                  message={err()}
+                  retryLabel={t("updatedNotice.reload")}
+                  onRetry={() => void loadReleases(true)}
+                  onDismiss={loadAction.clearError}
+                />
+              )}
+            </If>
+
+            <If when={!loading() && !loadAction.error() && activeEntries().length === 0}>
+              <View testID="changelog-window-empty" class="items-center justify-center gap-3 py-16">
+                <Text class="text-[14px] font-medium text-foreground">{t("updatedNotice.emptyTitle")}</Text>
+                <Text class="text-center text-[13px] leading-[20px] text-muted-foreground">
+                  {t("updatedNotice.emptyDetail")}
+                </Text>
+                <MacButton testID="changelog-window-retry" label={t("updatedNotice.reload")} onPress={() => void loadReleases(true)} />
+              </View>
             </If>
           </AppScroll>
 

@@ -12,7 +12,7 @@ import type {
   Runtime,
   SessionOptions,
 } from '@cairn/oar-runtime';
-import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
+import { chiefAutomationThreadId, RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { otlpStepSpanIdOfBuild, otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -30,8 +30,7 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { createOarStreamRoutes } from '../src/routes/oar-streams.js';
-import { flushRuntimeOtel, shutdownRuntimeOtel } from '../src/runtime-otel.js';
+import { createOarStreamRoutes, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
 import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
@@ -50,18 +49,25 @@ import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordi
 import {
   enqueueChiefStep,
   extractText,
+  promoteSilentResultReply,
   scheduleChiefThreadTurn,
   sendChiefMessage,
   sendChiefMessageFromComposer,
 } from '../src/services/coordinator/service.js';
+import {
+  FAILURE_WAKE_FALLBACK_NOTICE,
+  readTurnOutcomeKind,
+} from '../src/services/coordinator/turn-outcome.js';
 import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
 import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { disposeWarmWorkersWithoutRunner } from '../src/services/oar/oar-worker-dispatch.js';
+import { getModelLiveness } from '../src/services/providers/model-liveness.js';
 import { ProviderCredentialStateMachine } from '../src/services/providers/provider-state-machine.js';
 import { latestAutomationRun } from '../src/services/schedules/automation-pipeline.js';
 import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { createSchedule } from '../src/services/schedules/schedules.js';
+import { flushRuntimeOtel, shutdownRuntimeOtel } from '../src/system/runtime-otel.js';
 import { insertConnector } from './fake-mcp-connector.js';
 import { bootServer, insertMachine, machineToken, seedRoute, type TestServer } from './helpers.js';
 
@@ -361,7 +367,7 @@ describe('OAR Coordinator Supervisor', () => {
       prompt: 'Worker finished build',
     });
     expect(wakeResult.assistantText).toContain('[worker_completion]');
-    expect(wakeResult.assistantText).toContain('<noop/>');
+    expect(wakeResult.assistantText).toContain('no_action_needed');
   });
 
   test('mounts all 8 Coordinator MCP tools over 0600 Unix socket and invokes them end-to-end via cairn-oar-mcp-bridge', async () => {
@@ -1133,6 +1139,58 @@ describe('OAR Coordinator Supervisor', () => {
     const stillLatched = stateMachine.read('anthropic', 'cred-fp-1');
     expect(stillLatched.state).toBe('credential_terminal');
     expect(stillLatched.appealUrl).toBe('https://example.com/appeal');
+  });
+
+  test.each([
+    [{ failure: 'provider', status: 404, reason: 'model_not_found' }, 'dead'],
+    [{ failure: 'provider', status: 529, reason: 'overloaded' }, 'unknown'],
+    [
+      { failure: 'auth', credential: 'rejected', status: 401, reason: 'invalid api key' },
+      'unknown',
+    ],
+    [{ failure: 'quota', status: 429, reason: 'usage limit reached' }, 'unknown'],
+  ])('a turn that failed with %j leaves its model %s', async (failed, liveness) => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const streamsDir = join(s.dataDir, 'streams');
+    const fake = createFakeOarRuntime({
+      onPrompt: async (_input, emit, { sessionId, seq }) => {
+        emit({
+          kind: 'frame',
+          seq: seq(),
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: {
+            type: 'turn_ended',
+            events: [{ kind: 'turn_ended', outcome: { kind: 'failed', ...failed } }],
+          },
+        } as unknown as RawEvent);
+        return { kind: 'accepted' } as unknown as ControlOutcome;
+      },
+    });
+    const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
+      db: s.db,
+      store: new OarStreamStore({ db: s.db, streamsDir }),
+      streamsDir,
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      stateMachine: new ProviderCredentialStateMachine(s.db),
+      registry: createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } }),
+    });
+    disposables.push(() => supervisor.disposeAll());
+    const result = await supervisor.runTurn({
+      teamId: s.team.id,
+      threadId: seedChiefThread(s, 'chief-model-gone'),
+      kind: 'user',
+      prompt: 'hello',
+      provider: 'relay',
+      model: 'relay/vendor/old-model',
+    });
+    expect(result.status).toBe('failed');
+    expect(getModelLiveness(s.team.id, 'relay', 'vendor/old-model')).toBe(liveness);
+    expect(getModelLiveness(s.team.id, 'relay', 'vendor/new-model')).toBe('unknown');
   });
 
   test('memory text containing a timestamp does not block the Coordinator and the discipline reminder lands on turn 9 only', async () => {
@@ -2050,13 +2108,14 @@ describe('OAR Coordinator Supervisor', () => {
     ).toEqual([]);
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toContain('[automation_wake]');
-    expect(prompts[0]).toContain('reply with exact `<noop/>`');
+    expect(prompts[0]).toContain('no_action_needed');
+    expect(prompts[0]).not.toContain('<noop/>');
     expect(prompts[0]).toContain('declarative sentences');
     expect(
       s.db
         .select()
         .from(chiefMessage)
-        .where(eq(chiefMessage.threadId, threadId))
+        .where(eq(chiefMessage.threadId, chiefAutomationThreadId(created.id)))
         .all()
         .some((row) => row.role === 'user' && extractText(row.content) === prompt),
     ).toBe(true);
@@ -2093,6 +2152,474 @@ describe('OAR Coordinator Supervisor', () => {
         .where(eq(chiefMessage.id, `chief-msg-${userStepId}`))
         .get(),
     ).toBeDefined();
+  });
+
+  test('automation_wake stays silent on plain prose without reply_to_owner and delivers explicit reply_to_owner outcomes (#7972)', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => {
+      s.dispose();
+    });
+    const threadId = seedChiefThread(s, 'chief-wake-notify-owner');
+    seedInServerCoordinatorProvider(s, 'wake-notify-owner');
+
+    let turnIndex = 0;
+    let notifyRunThreadId = '';
+    let alertTurnIdForTool: string | null = null;
+    const fake = createFakeOarRuntime({
+      onPrompt: async (_input, emit, { sessionId, seq }) => {
+        turnIndex += 1;
+        if (turnIndex === 2 && alertTurnIdForTool !== null) {
+          const replyTool = buildCoordinatorMcpTools({
+            db: s.db,
+            teamId: s.team.id,
+            user: s.user,
+            hub: s.hub,
+            convHub: s.convHub,
+            machineHub: s.machineHub,
+            secretBox: s.secretBox,
+            store: oarWorkerDispatchOf(s.ctx).store,
+            sessionId: 'wake-notify-reply-tool',
+            threadId: notifyRunThreadId,
+            turnId: () => alertTurnIdForTool,
+            dataDir: s.dataDir,
+            attachmentsDir: s.dataDir,
+          }).find((tool) => tool.name === 'reply_to_owner');
+          await replyTool?.invoke({ text: 'Runner mac-mini went offline.' });
+        }
+        emit({
+          kind: 'frame',
+          seq: seq(),
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: {
+            type: 'assistant',
+            events: [
+              {
+                kind: 'text_delta',
+                text: turnIndex === 1 ? 'Checked all tasks, nothing new.' : 'Internal reasoning.',
+              },
+              { kind: 'turn_ended', outcome: { kind: 'completed' } },
+            ],
+          },
+        } as unknown as RawEvent);
+        return { kind: 'accepted' } as unknown as ControlOutcome;
+      },
+    });
+
+    const silentSched = createSchedule(s.svc, {
+      teamId: s.team.id,
+      chiefThreadId: threadId,
+      kind: 'once',
+      at: Date.now() + 60_000,
+      tz: 'UTC',
+      prompt: 'Check status silently.',
+      createdBy: s.user.id,
+    });
+    const alertSched = createSchedule(s.svc, {
+      teamId: s.team.id,
+      chiefThreadId: threadId,
+      kind: 'once',
+      at: Date.now() + 60_000,
+      tz: 'UTC',
+      prompt: 'Alert on runner offline.',
+      createdBy: s.user.id,
+    });
+    notifyRunThreadId = chiefAutomationThreadId(alertSched.id);
+
+    const dueAt = Date.now() - 1;
+    s.db
+      .update(scheduleTable)
+      .set({ nextRunAt: dueAt })
+      .where(eq(scheduleTable.id, silentSched.id))
+      .run();
+    const scheduler = createScheduler(s.svc, { tickMs: 60_000 });
+    await scheduler.tick(dueAt + 1);
+
+    const coordinator = startInServerCoordinator(s, fake);
+    disposables.push(async () => {
+      await coordinator.close();
+    });
+    await coordinator.idle();
+
+    const silentStepId = s.db
+      .select()
+      .from(scheduleTable)
+      .where(eq(scheduleTable.id, silentSched.id))
+      .get()?.lastRunStepId;
+    expect(silentStepId).toBeTruthy();
+    if (!silentStepId) return;
+    expect(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `chief-msg-${silentStepId}`))
+        .get(),
+    ).toBeUndefined();
+    expect(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `chief-msg-${silentStepId}:report`))
+        .get(),
+    ).toBeUndefined();
+    expect(latestAutomationRun(s.db, { sessionId: silentStepId })?.status).toBe('no_update');
+
+    s.db
+      .update(scheduleTable)
+      .set({ nextRunAt: dueAt })
+      .where(eq(scheduleTable.id, alertSched.id))
+      .run();
+    await scheduler.tick(dueAt + 2);
+    alertTurnIdForTool =
+      s.db.select().from(scheduleTable).where(eq(scheduleTable.id, alertSched.id)).get()
+        ?.lastRunStepId ?? null;
+    coordinator.tick();
+    await coordinator.idle();
+
+    const alertStepId = s.db
+      .select()
+      .from(scheduleTable)
+      .where(eq(scheduleTable.id, alertSched.id))
+      .get()?.lastRunStepId;
+    expect(alertStepId).toBeTruthy();
+    if (!alertStepId) return;
+    const relayed = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `chief-msg-${alertStepId}:report`))
+      .get();
+    expect(extractText(relayed?.content)).toBe('Runner mac-mini went offline.');
+    expect(latestAutomationRun(s.db, { sessionId: alertStepId })?.status).toBe('completed');
+  });
+
+  test('no_action_needed suppresses trailing prose and silent-result promotion on OAR wake turns (#7972)', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => {
+      s.dispose();
+    });
+    const threadId = seedChiefThread(s, 'chief-wake-no-action-needed');
+    seedInServerCoordinatorProvider(s, 'wake-no-action-provider');
+
+    let runThreadId = '';
+    let targetTurnId: string | null = null;
+    const fake = createFakeOarRuntime({
+      onPrompt: async (_input, emit, { sessionId, seq }) => {
+        if (targetTurnId !== null) {
+          const silentTool = buildCoordinatorMcpTools({
+            db: s.db,
+            teamId: s.team.id,
+            user: s.user,
+            hub: s.hub,
+            convHub: s.convHub,
+            machineHub: s.machineHub,
+            secretBox: s.secretBox,
+            store: oarWorkerDispatchOf(s.ctx).store,
+            sessionId: 'wake-no-action-tool',
+            threadId: runThreadId,
+            turnId: () => targetTurnId,
+            dataDir: s.dataDir,
+            attachmentsDir: s.dataDir,
+          }).find((tool) => tool.name === 'no_action_needed');
+          await silentTool?.invoke({ reason: 'nothing_new' });
+        }
+        emit({
+          kind: 'frame',
+          seq: seq(),
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: {
+            type: 'assistant',
+            events: [
+              { kind: 'text_delta', text: 'I am writing leftover prose that must stay silent.' },
+              { kind: 'turn_ended', outcome: { kind: 'completed' } },
+            ],
+          },
+        } as unknown as RawEvent);
+        return { kind: 'accepted' } as unknown as ControlOutcome;
+      },
+    });
+
+    const sched = createSchedule(s.svc, {
+      teamId: s.team.id,
+      chiefThreadId: threadId,
+      kind: 'once',
+      at: Date.now() + 60_000,
+      tz: 'UTC',
+      prompt: 'Background check that finishes silent.',
+      createdBy: s.user.id,
+    });
+    runThreadId = chiefAutomationThreadId(sched.id);
+    const dueAt = Date.now() - 1;
+    s.db
+      .update(scheduleTable)
+      .set({ nextRunAt: dueAt })
+      .where(eq(scheduleTable.id, sched.id))
+      .run();
+    const scheduler = createScheduler(s.svc, { tickMs: 60_000 });
+    await scheduler.tick(dueAt + 1);
+    targetTurnId =
+      s.db.select().from(scheduleTable).where(eq(scheduleTable.id, sched.id)).get()
+        ?.lastRunStepId ?? null;
+
+    const coordinator = startInServerCoordinator(s, fake);
+    disposables.push(async () => {
+      await coordinator.close();
+    });
+    await coordinator.idle();
+
+    expect(targetTurnId).toBeTruthy();
+    if (!targetTurnId) return;
+    expect(readTurnOutcomeKind(s.db, targetTurnId)).toBe('no_action');
+    expect(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `chief-msg-${targetTurnId}`))
+        .get(),
+    ).toBeUndefined();
+    expect(latestAutomationRun(s.db, { sessionId: targetTurnId })?.status).toBe('no_update');
+
+    s.db
+      .insert(chiefMessage)
+      .values({
+        id: `control-assistant-${targetTurnId}`,
+        threadId: runThreadId,
+        role: 'assistant',
+        content: [{ type: 'text', text: 'Control turn text eligible for silent promotion.' }],
+        createdAt: Date.now() - 1_000,
+      })
+      .run();
+    const controlStepId = `control-step-${targetTurnId}`;
+    promoteSilentResultReply(s.svc, {
+      id: controlStepId,
+      buildId: runThreadId,
+      prompt: '[wake:settle] control worker done',
+      claimedAt: Date.now() - 10_000,
+      createdAt: Date.now() - 20_000,
+    });
+    expect(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `notice-result-${controlStepId}`))
+        .get(),
+    ).toBeDefined();
+
+    promoteSilentResultReply(s.svc, {
+      id: targetTurnId,
+      buildId: runThreadId,
+      prompt: '[wake:settle] worker done',
+      claimedAt: Date.now() - 10_000,
+      createdAt: Date.now() - 20_000,
+    });
+    expect(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `notice-result-${targetTurnId}`))
+        .get(),
+    ).toBeUndefined();
+  });
+
+  test('failure wake without closing disposition surfaces exactly one fallback notice while no_action stays silent (B-02)', async () => {
+    {
+      const s = bootServer({ authToken: OWNER_TOKEN });
+      disposables.push(() => {
+        s.dispose();
+      });
+      const threadId = seedChiefThread(s, 'chief-b02-silent-fail-wake');
+      seedInServerCoordinatorProvider(s, 'b02-silent-fail-provider');
+      const queuedId = enqueueChiefStep(s.svc, threadId, {
+        trigger: 'failed',
+        provenance: 'watch:todo-b02-silent',
+        prompt: 'Task failed once.',
+        ownerMessageIds: [],
+      });
+      const fake = createFakeOarRuntime({
+        onPrompt: async (_input, emit, { sessionId, seq }) => {
+          const silentTool = buildCoordinatorMcpTools({
+            db: s.db,
+            teamId: s.team.id,
+            user: s.user,
+            hub: s.hub,
+            convHub: s.convHub,
+            machineHub: s.machineHub,
+            secretBox: s.secretBox,
+            store: oarWorkerDispatchOf(s.ctx).store,
+            sessionId: 'b02-silent-tool-session',
+            threadId,
+            turnId: () => queuedId,
+            dataDir: s.dataDir,
+            attachmentsDir: s.dataDir,
+          }).find((tool) => tool.name === 'no_action_needed');
+          await silentTool?.invoke({ reason: 'already_reported' });
+          emit({
+            kind: 'frame',
+            seq: seq(),
+            receivedAt: Date.now(),
+            sessionId,
+            agentPath: [],
+            body: {
+              type: 'assistant',
+              events: [
+                { kind: 'text_delta', text: 'leftover silent prose' },
+                { kind: 'turn_ended', outcome: { kind: 'completed' } },
+              ],
+            },
+          } as unknown as RawEvent);
+          return { kind: 'accepted' } as unknown as ControlOutcome;
+        },
+      });
+      const coordinator = startInServerCoordinator(s, fake);
+      disposables.push(async () => {
+        await coordinator.close();
+      });
+      coordinator.tick();
+      await coordinator.idle();
+
+      expect(readTurnOutcomeKind(s.db, queuedId)).toBe('no_action');
+      const msgs = s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.threadId, threadId))
+        .all();
+      expect(msgs.some((m) => m.id === `chief-msg-${queuedId}`)).toBe(false);
+      expect(msgs.some((m) => m.id === `notice-result-${queuedId}`)).toBe(false);
+      expect(msgs.filter((m) => extractText(m.content) === 'leftover silent prose')).toHaveLength(
+        0,
+      );
+    }
+
+    {
+      const s = bootServer({ authToken: OWNER_TOKEN });
+      disposables.push(() => {
+        s.dispose();
+      });
+      const threadId = seedChiefThread(s, 'chief-b02-none-fail-wake');
+      seedInServerCoordinatorProvider(s, 'b02-none-fail-provider');
+      const queuedId = enqueueChiefStep(s.svc, threadId, {
+        trigger: 'failed',
+        provenance: 'watch:todo-b02-none',
+        prompt: 'Task failed without handler disposition.',
+        ownerMessageIds: [],
+      });
+      const fake = createFakeOarRuntime({
+        onPrompt: (_input, emit, { sessionId, seq }) => {
+          emit({
+            kind: 'frame',
+            seq: seq(),
+            receivedAt: Date.now(),
+            sessionId,
+            agentPath: [],
+            body: {
+              type: 'assistant',
+              events: [{ kind: 'turn_ended', outcome: { kind: 'completed' } }],
+            },
+          } as unknown as RawEvent);
+          return { kind: 'accepted' } as unknown as ControlOutcome;
+        },
+      });
+      const coordinator = startInServerCoordinator(s, fake);
+      disposables.push(async () => {
+        await coordinator.close();
+      });
+      coordinator.tick();
+      await coordinator.idle();
+
+      expect(readTurnOutcomeKind(s.db, queuedId)).toBe('none');
+      const fallbackRow = s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `chief-msg-${queuedId}`))
+        .get();
+      expect(extractText(fallbackRow?.content)).toBe(FAILURE_WAKE_FALLBACK_NOTICE);
+      expect(
+        s.db
+          .select()
+          .from(chiefMessage)
+          .where(eq(chiefMessage.id, `notice-result-${queuedId}`))
+          .get(),
+      ).toBeUndefined();
+      const noticeCount = s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.threadId, threadId))
+        .all()
+        .filter((m) => extractText(m.content) === FAILURE_WAKE_FALLBACK_NOTICE);
+      expect(noticeCount).toHaveLength(1);
+    }
+  });
+
+  test('reply_to_owner text is delivered instead of raw trailing assistant prose (#7972)', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => {
+      s.dispose();
+    });
+    const threadId = seedChiefThread(s, 'chief-reply-tool-e2e');
+    queueInServerUserTurn(s, threadId, '请告诉我结论');
+    const inputRows = s.db
+      .select()
+      .from(coordinatorInput)
+      .where(eq(coordinatorInput.threadId, threadId))
+      .all();
+    const turnId = inputRows[inputRows.length - 1]?.stepId ?? '';
+    expect(turnId).not.toBe('');
+    const fake = createFakeOarRuntime({
+      onPrompt: async (_input, emit, { sessionId, seq }) => {
+        const replyTool = buildCoordinatorMcpTools({
+          db: s.db,
+          teamId: s.team.id,
+          user: s.user,
+          hub: s.hub,
+          convHub: s.convHub,
+          machineHub: s.machineHub,
+          secretBox: s.secretBox,
+          store: oarWorkerDispatchOf(s.ctx).store,
+          sessionId: 'reply-tool-e2e-session',
+          threadId,
+          turnId: () => turnId,
+          dataDir: s.dataDir,
+          attachmentsDir: s.dataDir,
+        }).find((tool) => tool.name === 'reply_to_owner');
+        await replyTool?.invoke({ text: '结构化回复：已完成三项检查，支付回调正常。' });
+        emit({
+          kind: 'frame',
+          seq: seq(),
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: {
+            type: 'assistant',
+            events: [
+              { kind: 'text_delta', text: 'RAW_PROSE_SHOULD_NOT_BE_DELIVERED' },
+              { kind: 'turn_ended', outcome: { kind: 'completed' } },
+            ],
+          },
+        } as unknown as RawEvent);
+        return { kind: 'accepted' } as unknown as ControlOutcome;
+      },
+    });
+    const coordinator = startInServerCoordinator(s, fake);
+    disposables.push(async () => {
+      await coordinator.close();
+    });
+    await coordinator.idle();
+
+    const delivered = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `chief-msg-${turnId}`))
+      .get();
+    expect(extractText(delivered?.content)).toBe('结构化回复：已完成三项检查，支付回调正常。');
+    const rawDelivered = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, threadId))
+      .all()
+      .filter((m) => extractText(m.content) === 'RAW_PROSE_SHOULD_NOT_BE_DELIVERED');
+    expect(rawDelivered).toHaveLength(0);
   });
 
   test('a recurring schedule starts the next wake after the prior coordinator turn finishes', async () => {
@@ -2164,6 +2691,17 @@ describe('OAR Coordinator Supervisor', () => {
     ).toBeNull();
     if (secondNextRunAt === null) throw new Error('recurring schedule did not advance');
 
+    s.db
+      .insert(machineTable)
+      .values({
+        id: newRecordId(),
+        teamId: s.team.id,
+        name: 'recurring-wake-runner',
+        online: true,
+        kind: 'remote',
+      })
+      .run();
+
     await scheduler.tick(secondNextRunAt + 1);
     coordinator.tick();
     await coordinator.idle();
@@ -2215,7 +2753,7 @@ describe('OAR Coordinator Supervisor', () => {
       .get()?.lastRunStepId;
     expect(firstStepId).not.toBeNull();
 
-    expect(fire(firstNextRunAt + dayMs)).toBe('busy-advanced');
+    expect(fire(firstNextRunAt + dayMs)).toBe('busy-wait');
 
     if (firstStepId === null || firstStepId === undefined)
       throw new Error('first schedule fire did not record its step');
@@ -2226,7 +2764,19 @@ describe('OAR Coordinator Supervisor', () => {
       .run();
     consumeCoordinatorInput(s.db, firstStepId);
 
-    expect(fire(firstNextRunAt + 2 * dayMs)).toBe('busy-advanced');
+    expect(
+      scheduleChiefThreadTurn(s.svc, {
+        scheduleId: created.id,
+        teamId: s.team.id,
+        threadId,
+        prompt: 'Check the bulletin every day.',
+        createdBy: s.user.id,
+        now: firstNextRunAt + 2 * dayMs,
+        expectedNextRunAt: firstNextRunAt + dayMs,
+        nextRunAt: firstNextRunAt + 3 * dayMs,
+        recurring: true,
+      }),
+    ).toBe('busy-wait');
     expect(
       s.db
         .select({ lastRunStepId: scheduleTable.lastRunStepId })
@@ -2312,7 +2862,7 @@ describe('OAR Coordinator Supervisor', () => {
     const fake = createFakeOarRuntime({
       onOpen: (options) => {
         lockFilePath = options.env?.CAIRN_TURN_LOCK_FILE ?? undefined;
-        const cairnMcp = options.mcpServers?.find((srv) => srv.name === 'cairn');
+        const cairnMcp = options.mcpServers?.find((srv) => srv.name === 'cairn-coordinator');
         const args = cairnMcp && 'args' in cairnMcp ? (cairnMcp.args ?? []) : [];
         const socketFlagIdx = args.indexOf('--socket');
         bridgeSocketPath = socketFlagIdx >= 0 ? args[socketFlagIdx + 1] : undefined;

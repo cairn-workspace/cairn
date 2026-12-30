@@ -1,11 +1,11 @@
 import { Hono } from 'hono';
-import type { AppContext } from '../../context.js';
 import {
   buildDesensitizedAgentSnapshot,
   patchAgentToolGroupsBodySchema,
   readAgentToolSettings,
   updateAgentToolGroups,
 } from '../../services/coordinator/agent-settings-control-plane.js';
+import type { AppContext } from '../../system/context.js';
 import { requireTeam, zodJson } from '../helpers.js';
 
 export function createAgentSettingsResourceRoutes(ctx: AppContext) {

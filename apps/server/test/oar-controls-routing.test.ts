@@ -1,6 +1,5 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import type { AppContext } from '../src/context.js';
 import {
   chiefMessage,
   machine as machineTable,
@@ -16,6 +15,7 @@ import { oarApprovalCardId } from '../src/services/oar/oar-control-plane-hooks.j
 import { quotaWaitForSession, sweepQuotaWaitSteps } from '../src/services/providers/quota-wait.js';
 import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { recordClientPresence } from '../src/services/tasks/thread-presence.js';
+import type { AppContext } from '../src/system/context.js';
 import {
   bootServer,
   insertMachine,

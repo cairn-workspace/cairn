@@ -34,7 +34,6 @@ import type {
   OarWorkerSessionRunner,
 } from '../../apps/daemon/src/runtime/oar/worker-stream.js';
 import { startOarWorkerMachineStream } from '../../apps/daemon/src/runtime/oar/worker-stream.js';
-import type { AppContext } from '../../apps/server/src/context.js';
 import {
   chiefMessage,
   notification,
@@ -47,7 +46,8 @@ import {
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
 } from '../../apps/server/src/services/oar/oar-worker-dispatch.js';
-import type { OarStreamRecordPart } from '../../packages/oar-runtime/src/stream-mapper.js';
+import type { AppContext } from '../../apps/server/src/system/context.js';
+import type { OarStreamRecordPart } from '../../packages/oar-runtime/src/engine/stream-mapper.js';
 import { makeTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 import { bootRealServer, type RealServer, waitFor } from './helpers.js';
 

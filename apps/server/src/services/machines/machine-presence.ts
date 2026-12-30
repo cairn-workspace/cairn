@@ -2,6 +2,7 @@ import type { ClaudeCodeReport, MachineCapabilities, MachinePresenceBody } from 
 import {
   accountNeedsSignIn,
   isChiefSideThreadId,
+  type MachineOfflineReason,
   machineStrain,
   mergeReportedCapabilities,
   parseStoredCapabilities,
@@ -12,6 +13,7 @@ import { chiefThread, machine } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { KeyedWakeup } from '../../lib/wait-signal.js';
 import { prewarmCoordinator } from '../coordinator/coordinator-context.js';
+import { reconcileSharedIdentityCooldownsOnPresence } from '../providers/shared-identity-cooldown.js';
 import type { MachinePresenceFacet } from '../system/events.js';
 import { NotFoundError } from '../tasks/builds.js';
 import { syncAgentBrowserComputers } from './agent-browser-computer.js';
@@ -90,9 +92,17 @@ export function markPresence(
       previousLogin?.expiresAt !== reportedLogin?.expiresAt);
   const capabilities = parseCapabilitiesField(body.capabilities);
   const previousCapabilities = parseStoredCapabilities(row.capabilities) ?? null;
-  const merged =
+  const presenceNow = nowMs();
+  const baseMerged =
     capabilities !== undefined
-      ? mergeReportedCapabilities(previousCapabilities, capabilities, nowMs())
+      ? mergeReportedCapabilities(previousCapabilities, capabilities, presenceNow)
+      : undefined;
+  const merged =
+    baseMerged !== undefined
+      ? reconcileSharedIdentityCooldownsOnPresence(
+          { db, hub, machineHub: deps.machineHub },
+          { teamId: row.teamId, machineId, merged: baseMerged, now: presenceNow },
+        )
       : undefined;
   const reportedHostKey = body.hostKey ?? null;
   const legacyHostKeys = body.legacyHostKeys ?? [];
@@ -116,7 +126,7 @@ export function markPresence(
         : undefined;
     db.update(machine)
       .set({
-        ...(admitOnline ? { online: true } : {}),
+        ...(admitOnline ? { online: true, offlineReason: null } : {}),
         ...(backfilledHostKey !== undefined ? { hostKey: backfilledHostKey } : {}),
         lastSeenAt: nowMs(),
         ...(body.cliVersion !== undefined ? { latestCliVersion: body.cliVersion } : {}),
@@ -223,7 +233,7 @@ export function markConnected(deps: Pick<MachineDeps, 'db' | 'hub'>, machineId: 
   const row = db.select().from(machine).where(eq(machine.id, machineId)).get();
   if (!row) return;
   db.update(machine)
-    .set({ online: true, lastSeenAt: nowMs() })
+    .set({ online: true, offlineReason: null, lastSeenAt: nowMs() })
     .where(eq(machine.id, machineId))
     .run();
   machineOnlineWakeups.notify(machineId);
@@ -232,20 +242,29 @@ export function markConnected(deps: Pick<MachineDeps, 'db' | 'hub'>, machineId: 
       type: SSE_EVENT_TYPES.machinePresence,
       machineId,
       online: true,
+      offlineReason: null,
       facets: ['online'] satisfies MachinePresenceFacet[],
     }));
   }
 }
 
-export function markOffline(deps: Pick<MachineDeps, 'db' | 'hub'>, machineId: string): void {
+export function markOffline(
+  deps: Pick<MachineDeps, 'db' | 'hub'>,
+  machineId: string,
+  reason: MachineOfflineReason = 'connection_lost',
+): void {
   const { db, hub } = deps;
   const row = db.select().from(machine).where(eq(machine.id, machineId)).get();
   if (!row?.online) return;
-  db.update(machine).set({ online: false }).where(eq(machine.id, machineId)).run();
+  db.update(machine)
+    .set({ online: false, offlineReason: reason })
+    .where(eq(machine.id, machineId))
+    .run();
   hub.publish(row.teamId, () => ({
     type: SSE_EVENT_TYPES.machinePresence,
     machineId,
     online: false,
+    offlineReason: reason,
     facets: ['online'] satisfies MachinePresenceFacet[],
   }));
 }
@@ -266,7 +285,7 @@ export function sweepStaleMachines(
       .get();
     if (row === undefined) continue;
     if (row.online) {
-      markOffline(deps, machineId);
+      markOffline(deps, machineId, 'connection_lost');
       continue;
     }
     deps.hub.publish(row.teamId, () => ({
@@ -289,6 +308,6 @@ export function sweepStaleMachines(
     .all();
   for (const row of stale) {
     deps.machineHub?.cancelGrace(row.id);
-    markOffline(deps, row.id);
+    markOffline(deps, row.id, 'connection_lost');
   }
 }

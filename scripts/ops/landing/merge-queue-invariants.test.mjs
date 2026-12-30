@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -161,13 +163,19 @@ test('merge invariant: a non-draft pull request gets verify-core, vitest-light a
   );
   assert.match(
     ci,
-    /ops_tests=false\n\s+if printf '%s\\n' "\$changed" \| grep -qE '\^\(scripts\/\|\\\.github\/\|package\\\.json\$\|pnpm-lock\\\.yaml\$\|AGENTS\\\.md\$\|docs\/tla\/\)'; then/,
-    'ops tests are chosen by the changed files alone: in a pull request as in the queue, and for a change to AGENTS.md or docs/tla too',
+    /ops_tests=false\n\s+if printf '%s\\n' "\$changed" \| grep -qE '\^\(\\\.github\/\|package\\\.json\$\|pnpm-lock\\\.yaml\$\|docs\/tla\/\)'/,
+    'ops tests trigger on infra, lockfile, scripts code, and docs/tla without pulling in pure docs or AGENTS.md',
   );
-  for (const job of ['ops-tests', 'vitest-integration', 'pack-smoke']) {
+  for (const job of ['ops-tests', 'pack-smoke']) {
     const block = ci.split(`\n  ${job}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
     assert.match(block, /if: needs\.changes\.outputs\.(heavy == 'true'|ops-tests == 'true')/, job);
   }
+  const integrationBlock =
+    ci.split('\n  vitest-integration:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(
+    integrationBlock,
+    /if: \(needs\.changes\.outputs\.heavy == 'true' && needs\.changes\.outputs\.needs-integration != 'false'\) \|\| needs\.changes\.outputs\.pr-integration == 'true'/,
+  );
   const checkBlock = ci.split('\n  check:')[1] ?? '';
   assert.match(
     checkBlock,
@@ -175,9 +183,13 @@ test('merge invariant: a non-draft pull request gets verify-core, vitest-light a
   );
   assert.match(
     checkBlock,
-    /pull request: verify-core \+ vitest-light \+ ops-tests \+ native-client only/,
+    /pull request: verify-core \+ vitest-light \+ ops-tests \+ native-client \+ pr-integration only/,
   );
-  assert.match(checkBlock, /\[ "\$result" = skipped \]/);
+  assert.match(
+    checkBlock,
+    /case "\$VITEST_INTEGRATION_RESULT\/\$PR_INTEGRATION_ENABLED" in success\/true \| skipped\/false\) ;; \*\) exit 1 ;; esac/,
+  );
+  assert.match(checkBlock, /\[ "\$PACK_SMOKE_RESULT" = skipped \]/);
   const onPullRequest = checkBlock.slice(0, checkBlock.indexOf('exit 0'));
   assert.match(
     onPullRequest,
@@ -186,10 +198,18 @@ test('merge invariant: a non-draft pull request gets verify-core, vitest-light a
   );
   assert.doesNotMatch(onPullRequest, /for result in "\$OPS_TESTS_RESULT"/);
   assert.match(ci, /grep -qE '\^\(apps\/nsh\/\|packages\/shared\/\|/);
+  const nshBuildBlock = ci.split('\n  nsh-build:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(nshBuildBlock, /if: needs\.changes\.outputs\.native-client == 'true'/);
+  assert.match(nshBuildBlock, /run: nsh check\n/);
   const nativeBlock = ci.split('\n  native-client:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(nativeBlock, /needs: \[changes, nsh-build\]/);
   assert.match(nativeBlock, /if: needs\.changes\.outputs\.native-client == 'true'/);
-  assert.match(nativeBlock, /run: nsh check\n[\s\S]*run: nsh test /);
-  assert.match(checkBlock, /needs: \[[^\]]*native-client\]/);
+  assert.match(nativeBlock, /run: nsh test /);
+  assert.match(checkBlock, /needs: \[[^\]]*nsh-build, native-client\]/);
+  assert.match(
+    checkBlock,
+    /case "\$NSH_BUILD_RESULT\/\$NATIVE_CLIENT_ENABLED" in success\/true \| skipped\/false\) ;; \*\) exit 1 ;; esac/,
+  );
   assert.match(
     checkBlock,
     /case "\$NATIVE_CLIENT_RESULT\/\$NATIVE_CLIENT_ENABLED" in success\/true \| skipped\/false\) ;; \*\) exit 1 ;; esac/,
@@ -202,12 +222,12 @@ test('merge invariant: a non-draft pull request gets verify-core, vitest-light a
   );
 });
 
-test('efficiency invariant: native-client restores the directory nsh builds in, and only main-scoped runs save it', () => {
-  const nativeBlock =
+test('efficiency invariant: nsh-build restores the directory nsh builds in, and only main-scoped runs save it', () => {
+  const nshBuildBlock =
     read('.github/workflows/ci.yml')
-      .split('\n  native-client:')[1]
+      .split('\n  nsh-build:')[1]
       ?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
-  assert.match(nativeBlock, /uses: \.\/\.github\/actions\/nsh-rust-cache\n(?! +with:)/);
+  assert.match(nshBuildBlock, /uses: \.\/\.github\/actions\/nsh-rust-cache\n(?! +with:)/);
   const action = read('.github/actions/nsh-rust-cache/action.yml');
   assert.equal(action.match(/^ {10}apps\/nsh\/target$/gm)?.length, 2);
   const warm = read('.github/workflows/nsh-cache.yml');
@@ -238,4 +258,245 @@ test('security invariant: self-hosted or tw-dev runner routing only executes on 
       assert.match(line, /github\.event_name == 'push'/);
     }
   }
+});
+
+test('efficiency invariant: destroyed merge_group entries cancel superseded active merge_group runs safely', () => {
+  const wf = read('.github/workflows/cancel-destroyed-merge-group.yml');
+  assert.match(wf, /on:\n {2}merge_group:\n {4}types: \[destroyed\]/);
+  assert.match(wf, /permissions:\n {2}actions: write\n/);
+  const runBlock = wf.split('\n        run: |\n')[1] ?? '';
+  assert.ok(runBlock.length > 0, 'cancel workflow must use a block run script');
+  assert.doesNotMatch(runBlock, /\$\{\{/);
+  assert.match(wf, /HEAD_SHA: \$\{\{ github\.event\.merge_group\.head_sha \}\}/);
+  assert.match(runBlock, /\^\[0-9a-f\]\{40\}\$/);
+  assert.match(runBlock, /event=merge_group/);
+  assert.match(runBlock, /!= \$self/);
+  assert.match(
+    runBlock,
+    /\.status == "queued" or \.status == "in_progress" or \.status == "waiting" or \.status == "pending"/,
+  );
+});
+
+test('tiered layout invariant: cross-os and windows checks fold into ci.yml and overlapping PR workflows are retired', () => {
+  assert.equal(existsSync(join(ROOT, '.github/workflows/cross-os-ci.yml')), false);
+  assert.equal(existsSync(join(ROOT, '.github/workflows/windows-test.yml')), false);
+  const ci = read('.github/workflows/ci.yml');
+  const crossOsBlock = ci.split('\n  cross-os:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(crossOsBlock, /if: needs\.changes\.outputs\.cross-os == 'true'/);
+  assert.match(crossOsBlock, /macos-latest/);
+  assert.match(crossOsBlock, /windows-latest/);
+  assert.match(crossOsBlock, /test\/shell-env\.test\.ts/);
+  assert.match(crossOsBlock, /test\/env-proxy\.test\.ts/);
+  assert.match(crossOsBlock, /nsh check/);
+  assert.match(crossOsBlock, /test\/workspace-hooks\.test\.ts/);
+  assert.match(crossOsBlock, /test\/skills-mcp-sync\.test\.ts/);
+  assert.match(crossOsBlock, /test\/codebuddy-windows-compat\.test\.ts/);
+  assert.match(crossOsBlock, /test\/doubao-managed-runtime\.test\.ts/);
+  const checkBlock = ci.split('\n  check:')[1] ?? '';
+  assert.match(checkBlock, /CROSS_OS_RESULT: \$\{\{ needs\.cross-os\.result \}\}/);
+  assert.match(checkBlock, /CROSS_OS_ENABLED: \$\{\{ needs\.changes\.outputs\.cross-os \}\}/);
+  assert.match(
+    checkBlock,
+    /case "\$CROSS_OS_RESULT\/\$CROSS_OS_ENABLED" in success\/true \| skipped\/false\) ;; \*\) exit 1 ;; esac/,
+  );
+});
+
+test('efficiency invariant: cross-os nsh-native, merge_group fail-fast, nsh-cache PR skip', () => {
+  const ci = read('.github/workflows/ci.yml');
+  const crossOsBlock = ci.split('\n  cross-os:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(
+    crossOsBlock,
+    /Verify nsh check across desktop OSes\n\s+if: needs\.changes\.outputs\.nsh-native == 'true'/,
+  );
+  assert.match(
+    crossOsBlock,
+    /Native client Rust unit tests on Windows\n\s+if: matrix\.os == 'windows-latest' && needs\.changes\.outputs\.nsh-native == 'true'/,
+  );
+  for (const jobName of ['vitest-light', 'vitest-integration', 'native-client', 'cross-os']) {
+    const block = ci.split(`\n  ${jobName}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+    assert.match(
+      block,
+      /fail-fast:\s*\$\{\{\s*github\.event_name == 'merge_group'\s*\}\}/,
+      jobName,
+    );
+  }
+  const verifyCoreBlock = ci.split('\n  verify-core:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(verifyCoreBlock, /if: failure\(\) && github\.event_name == 'merge_group'/);
+  assert.match(verifyCoreBlock, /PREPUSH_BASE_SHA: \$\{\{ needs\.changes\.outputs\.base-sha \}\}/);
+  const nshCache = read('.github/workflows/nsh-cache.yml');
+  assert.doesNotMatch(nshCache, /^ {2}pull_request:/m);
+});
+
+function runClassifySnippet(
+  ci,
+  changedFiles,
+  { eventName = 'pull_request', isDraft = false } = {},
+) {
+  const marker =
+    '          if [ -z "$base_ref" ]; then\n            changed=\'package.json\'\n          else\n            changed=$(git diff --name-only "$base_ref" HEAD)\n          fi\n';
+  const start = ci.indexOf(marker);
+  assert.notEqual(start, -1, 'classify changed block must exist in ci.yml');
+  const end = ci.indexOf('\n  verify-core:', start);
+  assert.notEqual(end, -1, 'verify-core job must follow changes job');
+  const snippet = ci
+    .slice(start + marker.length, end)
+    .split('\n')
+    .map((line) => line.replace(/^ {10}/, ''))
+    .join('\n');
+  const dir = mkdtempSync(join(tmpdir(), 'cairn-ci-classify-'));
+  const outputPath = join(dir, 'github-output');
+  try {
+    const script = [
+      'set -euo pipefail',
+      'base_ref="deadbeef"',
+      'changed="$CHANGED_FILES"',
+      snippet,
+    ].join('\n');
+    execFileSync('bash', ['-ec', script], {
+      env: {
+        ...process.env,
+        CHANGED_FILES: changedFiles.join('\n'),
+        EVENT_NAME: eventName,
+        IS_DRAFT: String(isDraft),
+        GITHUB_OUTPUT: outputPath,
+      },
+      stdio: 'pipe',
+    });
+    const out = {};
+    for (const line of readFileSync(outputPath, 'utf8').split('\n')) {
+      const idx = line.indexOf('=');
+      if (idx > 0) out[line.slice(0, idx)] = line.slice(idx + 1);
+    }
+    return out;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('efficiency invariant: pure docs and AGENTS.md fast path skips heavy suites while preserving code, prompt, and TLA+ coverage', () => {
+  const ci = read('.github/workflows/ci.yml');
+  const changesBlock = ci.split('\n  changes:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(changesBlock, /docs-only:\s*\$\{\{\s*steps\.classify\.outputs\.docs-only\s*\}\}/);
+  assert.doesNotMatch(changesBlock, /needs\.changes/);
+  assert.equal(changesBlock.match(/filter:\s*blob:none/g)?.length, 1);
+
+  for (const eventName of ['pull_request', 'merge_group']) {
+    for (const files of [
+      ['docs/architecture/01-overview.md'],
+      ['AGENTS.md'],
+      [
+        'apps/nsh/AGENTS.md',
+        'apps/daemon/AGENTS.md',
+        'packages/shared/AGENTS.md',
+        'scripts/README.md',
+      ],
+    ]) {
+      const out = runClassifySnippet(ci, files, { eventName });
+      assert.equal(out['has-code'], 'false', `${eventName} ${files.join(',')}`);
+      assert.equal(out['docs-only'], 'true', `${eventName} ${files.join(',')}`);
+      assert.equal(out['ops-tests'], 'false', `${eventName} ${files.join(',')}`);
+      assert.equal(out['vitest-light'], 'false', `${eventName} ${files.join(',')}`);
+      assert.equal(out['native-client'], 'false', `${eventName} ${files.join(',')}`);
+      assert.equal(out['cross-os'], 'false', `${eventName} ${files.join(',')}`);
+      assert.equal(out['tla-tlc'], 'false', `${eventName} ${files.join(',')}`);
+      assert.equal(out.heavy, 'false', `${eventName} ${files.join(',')}`);
+    }
+  }
+
+  const mixed = runClassifySnippet(ci, ['apps/server/src/index.ts', 'apps/nsh/AGENTS.md']);
+  assert.equal(mixed['has-code'], 'true');
+  assert.equal(mixed['docs-only'], 'false');
+  assert.equal(mixed['vitest-light'], 'true');
+  assert.equal(mixed['native-client'], 'false');
+  assert.equal(mixed['cross-os'], 'false');
+  assert.equal(mixed['ops-tests'], 'false');
+
+  const tla = runClassifySnippet(ci, ['docs/tla/runtime/AccountPoolRotation.tla']);
+  assert.equal(tla['docs-only'], 'false');
+  assert.equal(tla['tla-tlc'], 'true');
+  assert.equal(tla['ops-tests'], 'true');
+
+  const promptMd = runClassifySnippet(ci, ['packages/shared/src/prompts/task.md']);
+  assert.equal(promptMd['has-code'], 'true');
+  assert.equal(promptMd['docs-only'], 'false');
+  assert.equal(promptMd['eval-overfit'], 'true');
+  assert.equal(promptMd['vitest-light'], 'true');
+
+  const serverPromptMd = runClassifySnippet(ci, ['apps/server/src/prompts/worker.md']);
+  assert.equal(serverPromptMd['has-code'], 'true');
+  assert.equal(serverPromptMd['docs-only'], 'false');
+  assert.equal(serverPromptMd['eval-overfit'], 'true');
+
+  const workflow = runClassifySnippet(ci, ['.github/workflows/ci.yml']);
+  assert.equal(workflow['has-code'], 'true');
+  assert.equal(workflow['docs-only'], 'false');
+  assert.equal(workflow['ops-tests'], 'true');
+  assert.equal(workflow['native-client'], 'true');
+  assert.equal(workflow['cross-os'], 'true');
+
+  const nshTs = runClassifySnippet(ci, ['apps/nsh/src/App.tsx']);
+  assert.equal(nshTs['has-code'], 'true');
+  assert.equal(nshTs['native-client'], 'true');
+  assert.equal(nshTs['nsh-native'], 'false');
+  assert.equal(nshTs['cross-os'], 'false');
+
+  const nshRust = runClassifySnippet(ci, ['apps/nsh/native/src/lib.rs']);
+  assert.equal(nshRust['has-code'], 'true');
+  assert.equal(nshRust['native-client'], 'true');
+  assert.equal(nshRust['nsh-native'], 'true');
+  assert.equal(nshRust['cross-os'], 'true');
+
+  const draftCode = runClassifySnippet(ci, ['apps/server/src/index.ts'], {
+    eventName: 'pull_request',
+    isDraft: true,
+  });
+  assert.equal(draftCode['has-code'], 'true');
+  assert.equal(draftCode['vitest-light'], 'false');
+  assert.equal(draftCode['native-client'], 'false');
+
+  const verifyCoreBlock = ci.split('\n  verify-core:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(verifyCoreBlock, /filter: blob:none/);
+  assert.match(verifyCoreBlock, /governance invariant: AGENTS\.md/);
+  assert.match(verifyCoreBlock, /sync-agents-topology\.mjs --check/);
+  assert.match(verifyCoreBlock, /public-content-gate\.mjs/);
+  assert.match(verifyCoreBlock, /arch-doc-sync-gate\.mjs/);
+  assert.match(verifyCoreBlock, /readme-hero-locale\.test\.mjs/);
+});
+
+test('efficiency invariant: nsh-build skips artifact upload on non-native cache hits and native-client restores cache directly', () => {
+  const ci = read('.github/workflows/ci.yml');
+  const nshBuildBlock = ci.split('\n  nsh-build:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(
+    nshBuildBlock,
+    /artifact-uploaded:\s*\$\{\{\s*needs\.changes\.outputs\.nsh-native == 'true' \|\| steps\.rust-cache\.outputs\.cache-hit != 'true'\s*\}\}/,
+  );
+  assert.match(
+    nshBuildBlock,
+    /id: rust-cache\n\s+uses: \.\/\.github\/actions\/nsh-rust-cache\n(?! +with:)/,
+  );
+  assert.match(
+    nshBuildBlock,
+    /Prebuild native test runner\n\s+if: needs\.changes\.outputs\.nsh-native == 'true' \|\| steps\.rust-cache\.outputs\.cache-hit != 'true'/,
+  );
+  assert.match(
+    nshBuildBlock,
+    /Pack native build artifact\n\s+if: needs\.changes\.outputs\.nsh-native == 'true' \|\| steps\.rust-cache\.outputs\.cache-hit != 'true'/,
+  );
+  assert.match(
+    nshBuildBlock,
+    /uses: actions\/upload-artifact@[^\n]+\n\s+if: needs\.changes\.outputs\.nsh-native == 'true' \|\| steps\.rust-cache\.outputs\.cache-hit != 'true'/,
+  );
+  const nativeBlock = ci.split('\n  native-client:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(
+    nativeBlock,
+    /if: needs\.nsh-build\.outputs\.artifact-uploaded != 'true'\n\s+uses: \.\/\.github\/actions\/nsh-rust-cache/,
+  );
+  assert.match(
+    nativeBlock,
+    /uses: actions\/download-artifact@[^\n]+\n\s+if: needs\.nsh-build\.outputs\.artifact-uploaded == 'true'/,
+  );
+  assert.match(
+    nativeBlock,
+    /Extract native build artifact\n\s+if: needs\.nsh-build\.outputs\.artifact-uploaded == 'true'/,
+  );
 });

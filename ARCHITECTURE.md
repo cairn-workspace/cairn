@@ -80,6 +80,7 @@ flowchart TD
 13. [13. Failure Modes, Recovery & FMEA Matrix](./docs/architecture/13-failure-modes-and-fmea.md)
 14. [14. Domain Events & State Transition Catalog](./docs/architecture/14-domain-events-and-state-catalog.md)
 15. [15. Contributor & Local Engineering Guide](./docs/architecture/15-contributor-engineering-guide.md)
+16. [16. Agent Settings Control Plane](./docs/architecture/16-agent-settings-control-plane.md)
 
 ## Where to read next
 

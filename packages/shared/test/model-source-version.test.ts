@@ -4,7 +4,7 @@ import {
   claudeCodeUpdateRequired,
   compareManagedVersions,
   isNewerManagedVersion,
-} from '../src/records/model-source-version.js';
+} from '../src/models/model-source-version.js';
 
 describe('model-source-version', () => {
   test('compareManagedVersions orders semver and numeric non-semver strings', () => {

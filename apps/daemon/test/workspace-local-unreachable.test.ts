@@ -2,9 +2,8 @@ import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LocalRepoUnreachableError } from '@cairn/shared';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { commitEnv, runGit } from '../src/git.js';
-import { localRepoUnreachableMessage } from '../src/workspace/paths.js';
-import { WorkspaceManager } from '../src/workspace.js';
+import { commitEnv, runGit } from '../src/workspace/git/index.js';
+import { WorkspaceManager } from '../src/workspace/index.js';
 import { fakeLogger } from './fake-logger.js';
 import { testTempDir } from './test-temp-dir.js';
 
@@ -98,20 +97,4 @@ describe('local-shape execution surface fail-loud (#1210 C fallback)', () => {
     expect(err).toBeInstanceOf(Error);
     expect(err).not.toBeInstanceOf(LocalRepoUnreachableError);
   }, 30_000);
-
-  test('L5 wording: names machine + path + human-readable cause + two remedies', () => {
-    const err = new LocalRepoUnreachableError('/Users/dev/code/cairn', 'not_found');
-    const msg = localRepoUnreachableMessage('mea', err);
-    expect(msg).toContain('mea');
-    expect(msg).toContain('/Users/dev/code/cairn');
-    expect(msg).toContain('路径不存在');
-    expect(msg).toContain('钉选');
-    expect(msg).toContain('GitHub 形态');
-    expect(msg).not.toMatch(/token|password|x-access/i);
-    const notGit = localRepoUnreachableMessage(
-      'mea',
-      new LocalRepoUnreachableError('/srv/plain', 'not_git'),
-    );
-    expect(notGit).toContain('不是 git 仓库');
-  });
 });

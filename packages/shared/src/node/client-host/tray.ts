@@ -6,7 +6,7 @@ import {
   type NativeTrayMenu,
   type NativeTrayMenuParseResult,
   parseNativeTrayMenu,
-} from '../../desktop-shell.js';
+} from '../../protocol/desktop-shell.js';
 import type { SidecarLifecycleManager, SidecarSnapshot } from './sidecar.js';
 
 export type TrayLocale = 'zh' | 'en';

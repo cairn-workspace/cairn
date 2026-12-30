@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [string]$ManifestUrl = 'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json',
+    [string]$ManifestUrl = 'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json',
+    [string]$Channel = '',
     [string]$InstallDir = '',
     [switch]$CreateDesktopShortcut,
     [switch]$DryRun
@@ -11,6 +12,22 @@ $ErrorActionPreference = 'Stop'
 
 if ($PSVersionTable.PSVersion.Major -lt 6) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+}
+
+$resolvedChannel = 'stable'
+if (-not $PSBoundParameters.ContainsKey('ManifestUrl')) {
+    if (-not [string]::IsNullOrWhiteSpace($Channel)) {
+        $resolvedChannel = $Channel.Trim().ToLowerInvariant()
+    } elseif (-not [string]::IsNullOrWhiteSpace($env:CAIRN_CHANNEL)) {
+        $resolvedChannel = $env:CAIRN_CHANNEL.Trim().ToLowerInvariant()
+    }
+    if ($resolvedChannel -eq 'stable') {
+        $ManifestUrl = 'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json'
+    } elseif ($resolvedChannel -eq 'canary') {
+        $ManifestUrl = 'https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json'
+    } else {
+        throw "cairn install error: unsupported channel '$resolvedChannel' (expected stable or canary)"
+    }
 }
 
 if ([string]::IsNullOrWhiteSpace($InstallDir)) {
@@ -56,6 +73,8 @@ if ([string]::IsNullOrWhiteSpace($expectedSha256)) {
 $targetExe = Join-Path $InstallDir $appExeName
 
 if ($DryRun) {
+    Write-Host "dry-run: channel=$resolvedChannel"
+    Write-Host "dry-run: manifest=$ManifestUrl"
     Write-Host "dry-run: platform=$platformKey"
     Write-Host "dry-run: version=$version"
     Write-Host "dry-run: url=$downloadUrl"

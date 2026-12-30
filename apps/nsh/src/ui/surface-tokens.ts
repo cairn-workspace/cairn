@@ -1,11 +1,12 @@
 import { isPhone } from "../lib/phone";
+import { hasDesktopWindowMaterial, isApplePlatform, usesMacWindowChrome } from "../lib/platform/index";
 import type { ToastTone } from "../lib/toast";
-import { colorScheme, platform, token, type ViewStyle } from "nsh";
+import { colorScheme, token, type ViewStyle } from "nsh";
 import type { Backdrop } from "nsh/desktop";
 import { TYPE } from "./typography-tokens";
 
-const isMac = platform.os === "macos";
-const hasGlass = isMac || platform.os === "ios";
+const isMac = usesMacWindowChrome();
+const hasGlass = isApplePlatform();
 
 export const OPTION_ROW = {
   heightPx: isPhone ? 44 : 36,
@@ -77,6 +78,7 @@ export const TAKEOVER_COLORS = {
 } as const;
 export const DOT_VIEWPORT_GROUND = "#484a4d";
 export const DOT_VIEWPORT_SHADOW = "0 1px 2px #0f172a0a, 0 8px 24px #0f172a12";
+export const PREVIEW_PHONE_SHADOW = "0 4px 12px #0f172a0f, 0 20px 44px -10px #0f172a24";
 export const MOBILE_BEZEL_COLORS = {
   chassisTop: "#52535a",
   chassisMid: "#2c2d33",
@@ -121,7 +123,7 @@ export const TALK_GLOW: ViewStyle = {
 
 export const noticeInk = (tone: NoticeTone): string => NOTICE_INK[tone][colorScheme() === "dark" ? "dark" : "light"];
 
-const hasWindowMaterial = platform.os === "macos" || platform.os === "windows";
+const hasWindowMaterial = hasDesktopWindowMaterial();
 export const WINDOW_BACKDROP: Backdrop = hasWindowMaterial ? "sidebar" : "none";
 export const SIDEBAR_GROUND = hasWindowMaterial ? "bg-sidebar-tint" : "bg-sidebar";
 

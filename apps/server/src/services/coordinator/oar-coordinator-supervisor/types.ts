@@ -2,6 +2,11 @@ import type { HarnessDegradation, RawEvent } from '@cairn/oar-runtime';
 import type { MessageTokenUsage, SecretBox, UserRecord } from '@cairn/shared';
 import type { Logger } from 'pino';
 import type { Db } from '../../../db/client.js';
+import type {
+  ShadowCompactionSlot,
+  ShadowIncrementalTurn,
+  WrittenSummary,
+} from '../../conversations/shadow-compaction.js';
 import type { createSubdirAgentsSessionTracker } from '../../memory/subdir-agents-lazyload.js';
 import type { OarStreamStore } from '../../oar/oar-stream-store.js';
 import type { ProviderCredentialStateMachine } from '../../providers/provider-state-machine.js';
@@ -15,11 +20,6 @@ import type {
   LiveCoordinatorSession,
 } from '../oar-coordinator-runtime.js';
 import type { PromptReanchorTracker } from '../prompt-split.js';
-import type {
-  ShadowCompactionSlot,
-  ShadowIncrementalTurn,
-  WrittenSummary,
-} from '../shadow-compaction.js';
 import type { createTtftMetricsTracker } from '../ttft-metrics.js';
 
 export interface ScratchSession {
@@ -65,6 +65,7 @@ export interface CoordinatorTurnResult {
   readonly assistantText: string;
   readonly sealedSegments?: readonly string[];
   readonly suggestedReplies?: readonly string[];
+  readonly droppedSuggestedRepliesCount?: number;
   readonly minReplyCreatedAt?: number;
   readonly tokenUsage?: MessageTokenUsage;
   readonly error?: string;
@@ -113,6 +114,8 @@ export interface OarCoordinatorSupervisorDeps {
   readonly shadowCompactionTimeoutMs?: number;
   readonly askUserParkMs?: number;
   readonly spuriousInterruptAbortRetryDelayMs?: number;
+  readonly busyPromptRetryBudgetMs?: number;
+  readonly busyPromptRetryDelayMs?: number;
   readonly logger?: Pick<Logger, 'warn'> & Partial<Pick<Logger, 'info'>>;
   readonly loadAppendSystemPrompt?: AppendSystemPromptLoader;
   readonly mcpPorts?: Pick<
@@ -120,6 +123,7 @@ export interface OarCoordinatorSupervisorDeps {
     'memorySearch' | 'memoryWrite' | 'automations' | 'externalMcpServers'
   >;
   readonly connectorBroker?: CoordinatorMcpDeps['connectorBroker'];
+  readonly onMcpToolCall?: CoordinatorMcpDeps['onMcpToolCall'];
 }
 
 export interface QueuedTurn {
@@ -133,7 +137,7 @@ export interface QueuedTurn {
 }
 
 export interface CoordinatorCompactionRecord {
-  readonly route: 'native' | 'handoff';
+  readonly route: 'handoff';
   readonly trigger: 'context_overflow' | 'context_threshold' | 'idle_pre_ttl';
   readonly flush: 'done' | 'failed' | 'skipped_overflow';
 }
@@ -158,6 +162,8 @@ export interface ManagedThreadSession {
   credentialFingerprint: string;
   toolsFingerprint: string;
   accountId?: string;
+  accountMachineId?: string;
+  manualPinnedAccountId?: string;
   accountEnv?: Readonly<Record<string, string>>;
   env?: Readonly<Record<string, string>>;
   readonly turnLockFile?: string;
@@ -181,13 +187,13 @@ export interface ManagedThreadSession {
   backgroundCompactTimer: ReturnType<typeof setTimeout> | null;
   live: LiveCoordinatorSession;
   pendingHandoff: { readonly since: number | null } | null;
-  pendingSystemPreamble: string | null;
   pendingToolsChangedNotice: string | null;
   currentToolSnapshot: readonly string[];
   compactDue: boolean;
   shadowCompactDue: boolean;
   shadowCompaction: ShadowCompactionSlot<LiveCoordinatorSession> | null;
   pendingShadowIncrementalTurns: readonly ShadowIncrementalTurn[];
+  lastSettledDecisionAt?: number;
   readonly compactions: CoordinatorCompactionRecord[];
   mcpMount: CoordinatorMcpMount;
   readonly rawEventListeners: Set<(record: RawEvent) => void>;

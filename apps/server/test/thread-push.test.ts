@@ -5,15 +5,7 @@ import * as webpush from 'web-push';
 
 vi.mock('web-push', { spy: true });
 
-import {
-  build,
-  plan,
-  project,
-  pushDigestItem,
-  pushSubscription,
-  schedule,
-  todo,
-} from '../src/db/schema.js';
+import { build, plan, project, pushSubscription, schedule, todo } from '../src/db/schema.js';
 import { upsertMessage } from '../src/services/machines/machine-deps.js';
 import { createTodo, getTodo, setTodoPhase } from '../src/services/tasks/todos.js';
 import { bootServer, req } from './helpers.js';
@@ -103,7 +95,6 @@ describe('terminal thread push routing (#1784: push only when a human is needed)
       setTodoPhase(s.svc, s.record.id, 'failed');
       setTodoPhase(s.svc, s.record.id, 'failed');
       expect(send).not.toHaveBeenCalled();
-      expect(s.db.select().from(pushDigestItem).all()).toHaveLength(0);
     },
   );
 
@@ -120,7 +111,6 @@ describe('terminal thread push routing (#1784: push only when a human is needed)
     setTodoPhase(s.svc, s.record.id, 'failed');
     expect(getTodo(s.svc, s.record.id)?.retry?.state).toBe('scheduled');
     expect(send).not.toHaveBeenCalled();
-    expect(s.db.select().from(pushDigestItem).all()).toHaveLength(0);
   });
 });
 

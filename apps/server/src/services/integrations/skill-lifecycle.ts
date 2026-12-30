@@ -14,15 +14,11 @@ import { HttpError, NotFoundError } from '../../lib/errors.js';
 import { normalizeTeamMachineIds } from '../machines/team-machines.js';
 import {
   DEFAULT_REFLEXION_STALE_MS,
-  distillReflexionCandidate,
   type EvaluateReflexionReplayOptions,
-  evaluateReflexionReplay,
-  gateAndPromoteReflexion,
   isReflexionSkillDir,
   type PruneReflexionOptions,
   type PruneReflexionOutcome,
   pruneReflexionSkillsWithArchiver,
-  REFLEXION_ORIGIN_MARKER,
   type ReflexionCandidate,
   type ReflexionDistillInput,
   type ReflexionGateOutcome,
@@ -55,15 +51,7 @@ export type {
   RunReflexionCycleInput,
   RunReflexionCycleOutcome,
 };
-export {
-  DEFAULT_REFLEXION_STALE_MS,
-  distillReflexionCandidate,
-  evaluateReflexionReplay,
-  gateAndPromoteReflexion,
-  isReflexionSkillDir,
-  REFLEXION_ORIGIN_MARKER,
-  runReflexionCycle,
-};
+export { DEFAULT_REFLEXION_STALE_MS, isReflexionSkillDir, runReflexionCycle };
 
 const ARCHIVE_SUFFIX_SEP = '@';
 
@@ -91,26 +79,6 @@ export function recordSkillUses(db: Db, skillIds: readonly string[], at: number)
       })
       .run();
   }
-}
-
-export function recordLocalSkillUses(
-  db: Db,
-  skillsDir: string,
-  loaded: readonly { name: string; denied: boolean }[],
-  at: number,
-): void {
-  const names = loaded.filter((fact) => !fact.denied).map((fact) => fact.name);
-  if (names.length === 0) return;
-  const skills = scanLocalSkills(skillsDir);
-  const ids = new Map([
-    ...skills.map((skill) => [skill.dirName, skill.id] as const),
-    ...skills.map((skill) => [skill.id, skill.id] as const),
-  ]);
-  recordSkillUses(
-    db,
-    names.flatMap((name) => ids.get(name) ?? []),
-    at,
-  );
 }
 
 export function setSkillLocked(

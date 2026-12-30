@@ -1,4 +1,4 @@
-import { isChiefSideThreadId, type ScheduleRecord } from '@cairn/shared';
+import { chiefAutomationThreadId, isChiefSideThreadId, type ScheduleRecord } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { chiefThread, project, schedule, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
@@ -44,7 +44,7 @@ export function runScheduleNow(deps: BuildDeps, teamId: string, id: string): Sch
             throw new HttpError(409, 'This schedule belongs to an archived project');
           }
         }
-        activeTargetId = threadRow.id;
+        activeTargetId = chiefAutomationThreadId(row.id);
       } else if (row.todoId !== null) {
         const todoRow = tx.select().from(todo).where(eq(todo.id, row.todoId)).get();
         if (!todoRow || todoRow.teamId !== teamId) {

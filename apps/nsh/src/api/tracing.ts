@@ -1,9 +1,9 @@
-import { tracingPath } from "../../../../packages/shared/src/client-api/index";
-import type { TracingConnection, TracingSettings, TracingTestResponse, TracingUpdateBody } from "../../../../packages/shared/src/tracing-settings";
+import { tracingPath } from "../../../../packages/shared/src/protocol/client-api/index";
+import type { TracingConnection, TracingSettings, TracingTestResponse, TracingUpdateBody } from "../../../../packages/shared/src/tools/tracing-settings";
 import { cairnFetch } from "./http";
 import type { HostConfig } from "./types";
 
-export type { TracingConnection, TracingService, TracingSettings, TracingUpdateBody } from "../../../../packages/shared/src/tracing-settings";
+export type { TracingConnection, TracingService, TracingSettings, TracingUpdateBody } from "../../../../packages/shared/src/tools/tracing-settings";
 
 export function fetchTracing(host: HostConfig, teamId: string): Promise<TracingSettings> {
   return cairnFetch(host, tracingPath(teamId));

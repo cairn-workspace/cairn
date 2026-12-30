@@ -17,8 +17,6 @@ import { onTestFinished } from 'vitest';
 import * as webpush from 'web-push';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/testing/test-tmpdir.mjs';
-import { createApp } from '../src/app.js';
-import type { AppContext } from '../src/context.js';
 import { type Db, MIGRATIONS_FOLDER, openMemoryDb, warmMemoryDbImage } from '../src/db/client.js';
 import {
   apiKey,
@@ -30,15 +28,11 @@ import {
   workPolicy,
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
+import type { VapidKeys } from '../src/integrations/notifications/push.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import {
-  type CapturePage,
-  createPageThumbnails,
-} from '../src/services/conversations/page-thumbnails.js';
-import { createPreviewTokenBook } from '../src/services/conversations/preview-tokens.js';
 import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
 import { createStreamTicketBook } from '../src/services/machines/browser-session.js';
 import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
@@ -49,11 +43,12 @@ import {
   registerServerAccountsForDb,
   ServerAccountsManager,
 } from '../src/services/machines/server-host-accounts.js';
-import type { VapidKeys } from '../src/services/notifications/push.js';
 import { ProviderCredentialStateMachine } from '../src/services/providers/provider-state-machine.js';
 import { createProvider } from '../src/services/providers/providers.js';
 import { writeTopModels } from '../src/services/providers/top-models.js';
 import { ConversationStreamHub, TeamStreamHub } from '../src/services/system/events.js';
+import { createApp } from '../src/system/app.js';
+import type { AppContext } from '../src/system/context.js';
 import { offlineIconFetch, rejectingGithubFetch } from './network-guard.js';
 import { registerServerFileHooks } from './tmpdir-cleanup-setup.js';
 
@@ -162,6 +157,9 @@ export function bootServer(
     oauthClient?: AppContext['oauthClient'];
     oauthFetch?: AppContext['oauthFetch'];
     providerTestFetch?: AppContext['providerTestFetch'];
+    feedbackEndpoint?: AppContext['feedbackEndpoint'];
+    feedbackFetch?: AppContext['feedbackFetch'];
+    feedbackSyncTimeoutMs?: AppContext['feedbackSyncTimeoutMs'];
     webSearchFetch?: AppContext['webSearchFetch'];
     providerTestTimeoutMs?: number;
     authToken?: string | null;
@@ -177,11 +175,9 @@ export function bootServer(
     mcpIconFetch?: AppContext['mcpIconFetch'];
     mcpDnsLookupFn?: AppContext['mcpDnsLookupFn'];
     mcpGithubApp?: AppContext['mcpGithubApp'];
-    oauthRelayFetch?: AppContext['oauthRelayFetch'];
     deployRecordPath?: string;
     hostUpdate?: AppContext['hostUpdate'];
     releaseWatcher?: AppContext['releaseWatcher'];
-    capturePage?: CapturePage;
     remote?: Partial<NonNullable<AppContext['remote']>>;
     im?: AppContext['im'];
     machineHub?: MachineWakeHub;
@@ -275,7 +271,6 @@ export function bootServer(
       pingIntervalMs: opts.pingIntervalMs ?? 3_600_000,
       claimHoldMs: opts.claimHoldMs ?? 250,
       streamTickets: createStreamTicketBook(),
-      previewTokens: createPreviewTokenBook(),
       manualShells: manualShellsOf({
         db,
         machineHub,
@@ -283,8 +278,6 @@ export function bootServer(
       }),
       enrollments: new Map(),
       oauthStates,
-      mcpOAuthRelayFlows: new Map(),
-      ...(opts.oauthRelayFetch !== undefined ? { oauthRelayFetch: opts.oauthRelayFetch } : {}),
       githubConnectionDeviceStates,
       mcpOAuthState,
       oauthClient: opts.oauthClient ?? null,
@@ -297,6 +290,11 @@ export function bootServer(
         ? {}
         : { providerTestTimeoutMs: opts.providerTestTimeoutMs }),
       githubFetch: opts.githubFetch ?? rejectingGithubFetch,
+      feedbackEndpoint: opts.feedbackEndpoint !== undefined ? opts.feedbackEndpoint : null,
+      ...(opts.feedbackFetch !== undefined ? { feedbackFetch: opts.feedbackFetch } : {}),
+      ...(opts.feedbackSyncTimeoutMs !== undefined
+        ? { feedbackSyncTimeoutMs: opts.feedbackSyncTimeoutMs }
+        : {}),
       ...(opts.githubBaseFetch !== undefined ? { githubBaseFetch: opts.githubBaseFetch } : {}),
       ...(opts.githubAppTokenSocket !== undefined
         ? { githubAppTokenSocket: opts.githubAppTokenSocket }
@@ -312,7 +310,6 @@ export function bootServer(
       ...(opts.skillTrash !== undefined ? { skillTrash: opts.skillTrash } : {}),
       reposDir,
       attachmentsDir,
-      pageThumbnails: createPageThumbnails({ attachmentsDir, capture: opts.capturePage }),
       ...(opts.deployRecordPath !== undefined ? { deployRecordPath: opts.deployRecordPath } : {}),
       ...(opts.hostUpdate !== undefined ? { hostUpdate: opts.hostUpdate } : {}),
       ...(opts.releaseWatcher !== undefined ? { releaseWatcher: opts.releaseWatcher } : {}),
@@ -383,8 +380,6 @@ export function bootServer(
       dataDir,
       workspacesDir,
       oauthStates,
-      mcpOAuthRelayFlows: new Map(),
-      ...(opts.oauthRelayFetch !== undefined ? { oauthRelayFetch: opts.oauthRelayFetch } : {}),
       githubConnectionDeviceStates,
       mcpOAuthState,
       discloseLocalPath: true,

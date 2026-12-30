@@ -89,7 +89,14 @@ describe('sweepStaleMachines (#1136 machine row staleness judgment)', () => {
 
     expect(machineRowOf(w).online).toBe(false);
     expect(events).toEqual([
-      { type: 'machine_presence', machineId: w.machineId, online: false, facets: ['online'] },
+      {
+        type: 'machine_presence',
+        machineId: w.machineId,
+        online: false,
+        offlineReason: 'connection_lost',
+        facets: ['online'],
+        teamSeq: expect.any(Number),
+      },
     ]);
   });
 
@@ -131,7 +138,13 @@ describe('sweepStaleMachines (#1136 machine row staleness judgment)', () => {
     sweepStaleMachines(w.s.svc, Date.now());
     expect(machineRowOf(w).online).toBe(true);
     expect(events).toEqual([
-      { type: 'machine_presence', machineId: w.machineId, online: true, facets: ['online'] },
+      {
+        type: 'machine_presence',
+        machineId: w.machineId,
+        online: true,
+        facets: ['online'],
+        teamSeq: expect.any(Number),
+      },
     ]);
   });
 });

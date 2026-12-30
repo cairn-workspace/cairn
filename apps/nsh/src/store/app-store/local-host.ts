@@ -1,5 +1,7 @@
 import { computed, signal } from "nsh";
+import { requestQuotaEnsureFresh } from "./quota-ensure";
 import {
+  type BootState,
   canUseThisComputer,
   clearMacosUnlock,
   type DesktopPresenceState,
@@ -7,6 +9,7 @@ import {
   type DiscoverLanQueryOptions,
   discoverLanHosts,
   fetchHostAwake,
+  fetchHostBootState,
   fetchHostTrayState,
   fetchMacosUnlockStatus,
   type HostTrayState,
@@ -15,6 +18,7 @@ import {
   type MacosUnlockStatus,
   pushHostPresence,
   saveMacosUnlock,
+  setBootStateListener,
   setHostAwake,
   setHostRunnerEnabled,
   subscribeHostEvents,
@@ -23,6 +27,7 @@ import {
 import { flushHoldingUpdates, postClientPresence } from "../../api/projects-and-conversations";
 import { t } from "../../i18n";
 import { applyKeepAwakeSnapshot, configureKeepAwakeBridge } from "../../lib/keep-awake";
+import { notifyClientTechnicalFailure } from "../../lib/client-error-report";
 import { showToast } from "../../lib/toast";
 import {
   activeView,
@@ -35,9 +40,26 @@ import {
   holdingUpdates,
   hostConfig,
   notificationPermission,
+  sessionBridge,
 } from "./state";
 
+export const hostBootState = signal<BootState | null>(null);
 export const hostTrayState = signal<HostTrayState | null>(null);
+function handleBootStateUpdate(boot: BootState): void {
+  hostBootState.set(boot);
+  const current = hostConfig();
+  const nextOrigin = boot.origin?.trim().replace(/\/+$/, "");
+  if (
+    boot.serverRunning &&
+    nextOrigin &&
+    current?.source === "this-computer" &&
+    current.url.trim().replace(/\/+$/, "") !== nextOrigin
+  ) {
+    void sessionBridge.reattachLocalHost?.(current);
+  }
+}
+
+setBootStateListener(handleBootStateUpdate);
 export const togglingLocalRunner = signal(false);
 export const localRunnerError = signal<string | null>(null);
 
@@ -87,7 +109,25 @@ export const selfMachineId = computed(() => {
   return bootstrapData()?.machines?.some((m) => m.id === id) ? (id ?? null) : null;
 });
 
-export const localRunnerManaged = computed(() => localHostBridgeActive() && hostTrayState() !== null);
+export const localRunnerState = computed<LocalRunnerState | undefined>(() => {
+  const tray = hostTrayState()?.runner;
+  const boot = hostBootState();
+  if (tray) {
+    if (boot?.runnerStarting && tray !== "on" && tray !== "served" && tray !== "failed") return "starting";
+    return tray;
+  }
+  if (boot?.runnerStarting) return "starting";
+  if (boot?.runnerRunning) return "on";
+  if (boot?.runnerDisabledByUser) return "off";
+  if (boot?.lastBootError) return "failed";
+  return undefined;
+});
+
+export const localRunnerStarting = computed(() => localRunnerState() === "starting");
+
+export const localRunnerManaged = computed(
+  () => localHostBridgeActive() && (hostTrayState() !== null || hostBootState() !== null),
+);
 
 export function runnerStateLabel(state: LocalRunnerState | undefined): string {
   switch (state) {
@@ -124,6 +164,17 @@ configureKeepAwakeBridge({
     return { mode: next.mode, active: next.active };
   },
 });
+
+export async function refreshHostBootState(): Promise<BootState | null> {
+  if (!localHostBridgeActive()) return null;
+  try {
+    const next = await fetchHostBootState();
+    hostBootState.set(next);
+    return next;
+  } catch {
+    return null;
+  }
+}
 
 export async function refreshHostTrayState(): Promise<HostTrayState | null> {
   if (!localHostBridgeActive()) return null;
@@ -162,6 +213,13 @@ export async function toggleLocalRunner(enabled?: boolean): Promise<boolean> {
     hostTrayState.set(prev);
     const msg = errorText(err);
     localRunnerError.set(msg);
+    if (target) {
+      void notifyClientTechnicalFailure({
+        source: "local-host",
+        errorSummary: `Local host runner failed to start: ${msg}`,
+        technicalDetail: msg,
+      });
+    }
     showToast(t("localHost.toast.toggleRunnerFailed", { message: msg }), { tone: "error" });
     return false;
   } finally {
@@ -235,6 +293,9 @@ export async function syncDesktopPresence(
   };
   if (userActivity || (!prev.windowFocused && next.windowFocused)) {
     lastPresenceActivityAt = Date.now();
+  }
+  if (!prev.windowFocused && next.windowFocused && next.mainWindowOpen) {
+    requestQuotaEnsureFresh("foreground", "workbench_visible");
   }
   desktopPresence.set(next);
   const host = hostConfig();
@@ -357,10 +418,13 @@ export function startHostEventStream() {
   eventStreamRunning = true;
   const controller = new AbortController();
   eventStreamAbort = controller;
+  void refreshHostBootState();
   void refreshHostTrayState();
   void syncKeepAwakeStatus();
   void subscribeHostEvents((event, data) => {
-    if (event === "tray" && data && typeof data === "object") {
+    if (event === "boot" && data && typeof data === "object") {
+      handleBootStateUpdate(data as BootState);
+    } else if (event === "tray" && data && typeof data === "object") {
       hostTrayState.set(data as HostTrayState);
     } else if (event === "awake" && data && typeof data === "object") {
       const payload = data as { mode?: LocalAwakeMode; active?: boolean };
@@ -396,6 +460,7 @@ export async function scanLanHosts(options?: DiscoverLanQueryOptions): Promise<D
 
 export function resetLocalHostState() {
   stopHostEventStream();
+  hostBootState.set(null);
   hostTrayState.set(null);
   localRunnerError.set(null);
   togglingLocalRunner.set(false);

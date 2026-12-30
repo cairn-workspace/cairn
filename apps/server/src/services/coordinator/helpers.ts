@@ -41,6 +41,8 @@ export function taskLink(todoId: string, title: string): string {
   return `[${label.replace(/[\\[\]]/g, '\\$&')}](todo:${todoId})`;
 }
 
+export const DIRECT_MESSAGES_HEAD = '[Since your last turn the user wrote to these tasks directly.';
+
 export function safeTaskLink(
   row: {
     id: string;
@@ -295,11 +297,11 @@ export function directThreadMessagesSinceLastTurn(db: Db, threadId: string): str
       );
       return parsed.success && (parsed.data.by ?? 'user') === 'user'
         ? [
-            `- ${taskLink(parsed.data.todoId, '任务')}：${tidyText(redactSecrets(parsed.data.excerpt).value as string)}`,
+            `- ${taskLink(parsed.data.todoId, 'task')}: ${tidyText(redactSecrets(parsed.data.excerpt).value as string)}`,
           ]
         : [];
     });
   return lines.length === 0
     ? null
-    : `【你上一轮之后，用户直接对这些 thread 说了话（已送达，不用转述）】\n${lines.join('\n')}\n\n`;
+    : `${DIRECT_MESSAGES_HEAD} Those tasks already have the messages.]\n${lines.join('\n')}\n\n`;
 }

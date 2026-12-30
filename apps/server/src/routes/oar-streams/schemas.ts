@@ -1,4 +1,5 @@
 import {
+  askUserAttachmentIdsSchema,
   askUserQuestionSchema,
   nonBlankText,
   oarWorkerDispatchRequestSchema,
@@ -37,6 +38,7 @@ export const oarHostToolQuestionBodySchema = z.object({
   questions: z.array(askUserQuestionSchema).min(1).max(4),
   provenance: z.string().max(200).optional(),
   askedFor: z.array(z.string().max(256)).max(20).optional(),
+  attachmentIds: askUserAttachmentIdsSchema.optional(),
 });
 
 export const oarHostToolApprovalBodySchema = z.object({
@@ -80,13 +82,6 @@ export const oarHostToolConnectorCallBodySchema = z.object({
   arguments: z.record(z.string(), z.unknown()).default({}),
 });
 
-export const coordinatorRecordsQuerySchema = z
-  .object({
-    afterSeq: z.coerce.number().int().min(0).optional(),
-    beforeSeq: z.coerce.number().int().positive().optional(),
-    limit: z.coerce.number().int().positive().max(1000).default(200),
-  })
-  .refine((query) => query.afterSeq === undefined || query.beforeSeq === undefined, {
-    message: 'afterSeq and beforeSeq are exclusive windows',
-    path: ['beforeSeq'],
-  });
+export const oarSessionShipBodySchema = z.object({
+  headSha: z.string().trim().min(1).max(64).optional(),
+});

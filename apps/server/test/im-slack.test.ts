@@ -12,32 +12,32 @@ import {
   imTurnOrigin,
   notification,
 } from '../src/db/schema.js';
-import { nowMs } from '../src/lib/ids.js';
-import {
-  drainEffects,
-  effectRegistry,
-  recordEffect,
-} from '../src/services/actions/external-effects.js';
-import {
-  askQuestionContentOf,
-  writeQuestion,
-} from '../src/services/coordinator/coordinator-question-store.js';
-import { announceQuestion } from '../src/services/coordinator/coordinator-questions.js';
-import { createImService } from '../src/services/im/core.js';
-import { ImSendError } from '../src/services/im/errors.js';
-import { setImRuntime } from '../src/services/im/runtime.js';
+import { createImService } from '../src/integrations/im/core.js';
+import { ImSendError } from '../src/integrations/im/errors.js';
+import { setImRuntime } from '../src/integrations/im/runtime.js';
 import {
   createSlackAdapter,
   type SlackBoltDeps,
   type SlackMessageEvent,
   slackCardBlocks,
-} from '../src/services/im/slack.js';
+} from '../src/integrations/im/slack.js';
 import type {
   ImConnectionHandlers,
   ImEnv,
   ImInboundAction,
   ImInboundMessage,
-} from '../src/services/im/types.js';
+} from '../src/integrations/im/types.js';
+import { nowMs } from '../src/lib/ids.js';
+import {
+  drainEffects,
+  effectRegistry,
+  recordEffect,
+} from '../src/runtime/actions/external-effects.js';
+import {
+  askQuestionContentOf,
+  writeQuestion,
+} from '../src/services/coordinator/coordinator-question-store.js';
+import { announceQuestion } from '../src/services/coordinator/coordinator-questions.js';
 import { turnProvenance } from '../src/services/oar/turn-provenance.js';
 import { bootServer } from './helpers.js';
 

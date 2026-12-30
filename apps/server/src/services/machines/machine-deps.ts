@@ -5,7 +5,7 @@ import type {
   UserRecord,
 } from '@cairn/shared';
 import { isChiefConversationId, redactPostContent, stripSystemReminder } from '@cairn/shared';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
   type CommitEffects,
@@ -13,25 +13,13 @@ import {
   type ScheduleEffect,
   withCommitEffects,
 } from '../../db/commit-effects.js';
-import {
-  build,
-  chiefThread,
-  coordinatorInput,
-  type MessageFileSource,
-  mcpConnector,
-  message,
-  type StepStallMeta,
-  todo,
-} from '../../db/schema.js';
-import { NotFoundError } from '../../lib/errors.js';
+import { build, chiefThread, type MessageFileSource, message, todo } from '../../db/schema.js';
+import type { VapidKeys } from '../../integrations/notifications/push.js';
 import type { FetchLike } from '../../lib/github.js';
-import { nowMs } from '../../lib/ids.js';
 import type { KeySecretBox } from '../../lib/secret-box.js';
-import { coordinatorTurnRow } from '../coordinator/coordinator-inputs.js';
 import { upsertChiefMessage } from '../coordinator/coordinator-store.js';
 import type { DnsLookupFn } from '../integrations/connector-url-safety.js';
 import type { McpOAuthState } from '../integrations/mcp-servers.js';
-import type { VapidKeys } from '../notifications/push.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch-deps.js';
 import { publicFileSourceRow, resolveFileSource } from '../projects/file-source.js';
 import type { OAuthClientConfig } from '../providers/oauth.js';
@@ -132,61 +120,6 @@ export function publishStepStatus(deps: MachineDeps, stepId: string): void {
   void stepId;
 }
 
-export function ownedStepRow(deps: MachineDeps, machineId: string | null, stepId: string): StepRow {
-  deps.assertClaim?.();
-  if (machineId !== null) {
-    // Remote worker claims still used the legacy `step` table, which is retired.
-    throw new NotFoundError(`step ${stepId}`);
-  }
-  // In-server Coordinator turns live on the `coordinator_input` queue. Resolve the
-  // current attempt: the latest `initial` row for this step that is still live —
-  // `pending` until its receipt lands, `consumed` after the user entry commits
-  // (which is the normal mid-turn state, so consumed must stay allowed). A
-  // `released` row is terminal (failed, aborted, or steered away), and an older
-  // attempt for the same step is superseded, so neither may authorize a
-  // tool / ask / workspace relay once the turn is gone.
-  const input = deps.db
-    .select()
-    .from(coordinatorInput)
-    .where(
-      and(
-        eq(coordinatorInput.stepId, stepId),
-        eq(coordinatorInput.kind, 'initial'),
-        inArray(coordinatorInput.state, ['pending', 'consumed']),
-      ),
-    )
-    .orderBy(desc(coordinatorInput.createdAt), sql`rowid desc`)
-    .get();
-  if (input === undefined) throw new NotFoundError(`step ${stepId}`);
-  const thread = deps.db
-    .select({ projectId: chiefThread.projectId, teamId: chiefThread.teamId })
-    .from(chiefThread)
-    .where(eq(chiefThread.id, input.threadId))
-    .get();
-  // The claim's connector grant lived on the retired step row; the live turn row
-  // derives it from the team's connected HTTP connectors, like `claimHead` does.
-  const mcpGrant =
-    thread === undefined
-      ? null
-      : deps.db
-          .select({ slug: mcpConnector.slug })
-          .from(mcpConnector)
-          .where(and(eq(mcpConnector.teamId, thread.teamId), eq(mcpConnector.transport, 'http')))
-          .all()
-          .map((row) => row.slug);
-  return coordinatorTurnRow(input, thread, {
-    status: 'claimed',
-    claimedAt: input.createdAt,
-    mcpGrant,
-  });
-}
-
-export function ownedStep(deps: MachineDeps, machineId: string | null, stepId: string) {
-  const row = ownedStepRow(deps, machineId, stepId);
-  if (row.status !== 'claimed') throw new NotFoundError(`step ${stepId} (not running)`);
-  return row;
-}
-
 export function stepTeamId(
   deps: Pick<MachineDeps, 'db'>,
   stepRow: Pick<StepRow, 'buildId'>,
@@ -271,7 +204,7 @@ export function upsertMessage(
     origin?: TranscriptUserOrigin | null;
     fileSource?: MessageFileSource | null;
   },
-  runSettled?: boolean,
+  _runSettled?: boolean,
 ): void {
   const sanitizedRow = {
     ...row,
@@ -336,54 +269,4 @@ export function upsertChiefRow(
     undefined,
     runSettled,
   );
-}
-
-export const PROGRESS_WRITE_INTERVAL_MS = 30_000;
-
-export function stepMessageCreatedAt(
-  stepRow: Pick<StepRow, 'buildId' | 'claimedAt' | 'createdAt'>,
-  rawCreatedAt: number,
-): number {
-  if (isChiefConversation(stepRow.buildId)) return rawCreatedAt;
-  return Math.max(rawCreatedAt, stepRow.claimedAt ?? stepRow.createdAt);
-}
-
-export function clearedStallMeta(meta: StepStallMeta | null | undefined): {
-  changed: boolean;
-  value: StepStallMeta | null;
-} {
-  if (!meta) return { changed: false, value: null };
-  if (
-    meta.activity === undefined &&
-    meta.reportedAt === undefined &&
-    meta.reportedFingerprint === undefined
-  ) {
-    return { changed: false, value: meta };
-  }
-  const next: StepStallMeta = {};
-  if (meta.recoveryCount !== undefined) next.recoveryCount = meta.recoveryCount;
-  if (meta.lastCause !== undefined) next.lastCause = meta.lastCause;
-  if (meta.lastRecoveredAt !== undefined) next.lastRecoveredAt = meta.lastRecoveredAt;
-  if (meta.lastRecoveredFromMachineId !== undefined)
-    next.lastRecoveredFromMachineId = meta.lastRecoveredFromMachineId;
-  if (meta.liveActivity !== undefined) next.liveActivity = meta.liveActivity;
-  return { changed: true, value: Object.keys(next).length > 0 ? next : null };
-}
-
-export function markStepProgress(
-  db: Db,
-  row: Pick<StepRow, 'id' | 'status' | 'lastProgressAt' | 'stallState'>,
-  now: number = nowMs(),
-): void {
-  // The legacy `step` table is retired; progress no longer persists anywhere.
-  void db;
-  void row;
-  void now;
-}
-
-export function touchStepProgress(db: Db, stepId: string, now: number = nowMs()): void {
-  // The legacy `step` table is retired; progress no longer persists anywhere.
-  void db;
-  void stepId;
-  void now;
 }

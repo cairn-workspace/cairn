@@ -45,6 +45,94 @@ test('never drops the build and package caches of main', () => {
   );
 });
 
+test('deduplicates older nsh-screenshots, nsh-release, and playwright caches', () => {
+  const caches = [
+    {
+      key: 'nsh-screenshots-Windows-X64-old',
+      ref: MAIN,
+      created_at: '2026-12-26T01:00:00Z',
+      size_in_bytes: 1e9,
+    },
+    {
+      key: 'nsh-screenshots-Windows-X64-new',
+      ref: MAIN,
+      created_at: '2026-12-26T02:00:00Z',
+      size_in_bytes: 1e9,
+    },
+    {
+      key: 'nsh-release-macOS-ARM64-old',
+      ref: MAIN,
+      created_at: '2026-12-26T01:00:00Z',
+      size_in_bytes: 8e8,
+    },
+    {
+      key: 'nsh-release-macOS-ARM64-new',
+      ref: MAIN,
+      created_at: '2026-12-26T02:00:00Z',
+      size_in_bytes: 8e8,
+    },
+    {
+      key: 'playwright-chromium-ubuntu26-old',
+      ref: MAIN,
+      created_at: '2026-12-26T01:00:00Z',
+      size_in_bytes: 3e8,
+    },
+    {
+      key: 'playwright-chromium-ubuntu26-new',
+      ref: MAIN,
+      created_at: '2026-12-26T02:00:00Z',
+      size_in_bytes: 3e8,
+    },
+  ];
+  assert.deepEqual(keys(caches), [
+    'nsh-screenshots-Windows-X64-old',
+    'nsh-release-macOS-ARM64-old',
+    'playwright-chromium-ubuntu26-old',
+  ]);
+});
+
+test('trims oldest non-protected caches when total exceeds 6.5 GB while protecting newest main nsh-build and node-cache', () => {
+  const caches = [
+    {
+      key: 'nsh-build-ubuntu24-latest',
+      ref: MAIN,
+      created_at: '2026-12-26T00:01:00Z',
+      size_in_bytes: 1.4e9,
+    },
+    {
+      key: 'node-cache-Linux-x64-pnpm-latest',
+      ref: MAIN,
+      created_at: '2026-12-26T00:02:00Z',
+      size_in_bytes: 0.3e9,
+    },
+    {
+      key: 'nsh-screenshots-Windows-X64-abc',
+      ref: MAIN,
+      created_at: '2026-12-26T01:00:00Z',
+      size_in_bytes: 1.8e9,
+    },
+    {
+      key: 'nsh-screenshots-macOS-ARM64-def',
+      ref: MAIN,
+      created_at: '2026-12-26T02:00:00Z',
+      size_in_bytes: 1.8e9,
+    },
+    {
+      key: 'nsh-release-Windows-X64-ghi',
+      ref: MAIN,
+      created_at: '2026-12-26T03:00:00Z',
+      size_in_bytes: 1.8e9,
+    },
+    {
+      key: 'nsh-release-macOS-ARM64-jkl',
+      ref: MAIN,
+      created_at: '2026-12-26T04:00:00Z',
+      size_in_bytes: 1.0e9,
+    },
+  ];
+  assert.deepEqual(keys(caches), ['nsh-screenshots-Windows-X64-abc']);
+});
+
 test('the native build cache is checked every hour, after the trim', () => {
   const workflow = readFileSync(
     new URL('../../../.github/workflows/nsh-cache.yml', import.meta.url),
@@ -53,4 +141,80 @@ test('the native build cache is checked every hour, after the trim', () => {
   assert.match(workflow, /cron: '17 \* \* \* \*'/);
   assert.match(workflow, /trim-caches\.mjs --delete/);
   assert.match(workflow, /warm:\n\s+needs: trim\n\s+if: \$\{\{ !cancelled\(\) \}\}/);
+});
+
+test('protects newest main nsh-release cache per platform even when older than non-protected caches', () => {
+  const caches = [
+    {
+      key: 'nsh-release-Windows-X64-old',
+      ref: MAIN,
+      created_at: '2026-12-26T00:01:00Z',
+      size_in_bytes: 0.9e9,
+    },
+    {
+      key: 'nsh-release-Windows-X64-latest',
+      ref: MAIN,
+      created_at: '2026-12-26T00:05:00Z',
+      size_in_bytes: 0.9e9,
+    },
+    {
+      key: 'nsh-build-ubuntu24-latest',
+      ref: MAIN,
+      created_at: '2026-12-26T01:00:00Z',
+      size_in_bytes: 1.4e9,
+    },
+    {
+      key: 'nsh-screenshots-Windows-X64-abc',
+      ref: MAIN,
+      created_at: '2026-12-26T02:00:00Z',
+      size_in_bytes: 2.5e9,
+    },
+    {
+      key: 'nsh-screenshots-macOS-ARM64-def',
+      ref: MAIN,
+      created_at: '2026-12-26T03:00:00Z',
+      size_in_bytes: 2.5e9,
+    },
+  ];
+  assert.deepEqual(keys(caches), [
+    'nsh-screenshots-Windows-X64-abc',
+    'nsh-release-Windows-X64-old',
+  ]);
+});
+
+test('nsh release workflows pin rustc cachekey, share cross-tier restore-keys, and parallelize canary Windows upgrade smoke', () => {
+  for (const name of ['nsh-canary.yml', 'nsh-build.yml']) {
+    const workflow = readFileSync(
+      new URL(`../../../.github/workflows/${name}`, import.meta.url),
+      'utf8',
+    );
+    assert.equal(
+      workflow.match(/id: rust-toolchain\n\s+uses: dtolnay\/rust-toolchain@/g)?.length,
+      5,
+      `${name} should expose rust-toolchain cachekey on all 5 Rust jobs`,
+    );
+    assert.equal(
+      workflow.match(/steps\.rust-toolchain\.outputs\.cachekey/g)?.length >= 10,
+      true,
+      `${name} should include rustc cachekey in release and screenshot cache keys`,
+    );
+    assert.match(
+      workflow,
+      /nsh-release-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\n\s+nsh-screenshots-/,
+    );
+    assert.match(
+      workflow,
+      /nsh-screenshots-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\n\s+nsh-release-/,
+    );
+    assert.match(workflow, /nsh-cross-os-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-/);
+  }
+  const canary = readFileSync(
+    new URL('../../../.github/workflows/nsh-canary.yml', import.meta.url),
+    'utf8',
+  );
+  const upgradeBlock =
+    canary.split('\n  verify-windows-upgrade:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(upgradeBlock, /matrix:\n\s+mode:\s*\[both,\s*busy-host\]/);
+  const releaseBlock = canary.split('\n  release:')[1] ?? '';
+  assert.doesNotMatch(releaseBlock, /needs:\s*\[[^\]]*screenshots-windows/);
 });

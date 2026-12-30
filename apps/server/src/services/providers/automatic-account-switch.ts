@@ -5,10 +5,14 @@ import {
   accountVendorOfHarnessRuntime,
   parseStoredCapabilities,
 } from '@cairn/shared';
-import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
-import type { AppContext } from '../../context.js';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { machine, session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import type { AppContext } from '../../system/context.js';
+import {
+  isModelConfirmationMismatchError,
+  markAccountModelIneligible,
+} from '../machines/account-model-ineligibility.js';
 import { machineRowDisplayName } from '../machines/machine-display.js';
 import {
   isRunnerVendorAccountSwitchDestination,
@@ -22,17 +26,40 @@ import {
   type OarWorkerDispatchDeps,
   resolveFollowupEpochRestartInTransaction,
 } from '../oar/oar-worker-dispatch.js';
+import { writeSessionStatus } from '../oar/session-writers.js';
+import {
+  currentManualSelectionSeq,
+  currentSettingDisableSeq,
+  noteAutomaticSwitchingDisabled,
+  noteManualAccountSelection,
+  recordTurnAccountFailure,
+  recordTurnAccountSwitchCommit,
+  recordVendorRateLimitFailure,
+  revalidateSwitchDestination,
+} from './account-circuit-breaker.js';
+
+export { noteManualAccountSelection };
+
+import {
+  buildWorkerHandoffContinuationBrief,
+  composeHandoffPromptWithOrigin,
+  coordinatorHandoffSummarizer,
+} from '../oar/oar-session-handoff.js';
 import {
   isTeamAutomaticAccountSwitchingEnabled,
   retireRunnerAccountOnQuota,
-  writeCoordinatorAccountSwitchedNotice,
 } from './account-switch-effects.js';
 import {
-  buildAccountSwitchContinuationPrompt,
   evaluateSessionAccountSwitchEligibility,
   sessionProjectId,
   withOarSessionAccount,
 } from './automatic-account-switch-eligibility.js';
+import {
+  confirmPendingAccountSwitchNotice,
+  emitConfirmedAccountSwitchNotice,
+  registerPendingConfirmedAccountSwitchNotice,
+  takePendingConfirmedAccountSwitchNotice,
+} from './automatic-account-switch-notice.js';
 import {
   appendAccountSwitchStreamRecord,
   holdAccountUntilQuotaReset,
@@ -42,11 +69,14 @@ import {
   resolveSessionFromAccountId,
   suspendAccountOnProviderVerdict,
 } from './automatic-account-switch-records.js';
-import { type QuotaWaitDeps, releaseOarQuotaWaitForHandoff } from './quota-wait.js';
+import {
+  isQuotaOrRateLimitError,
+  type QuotaWaitDeps,
+  releaseOarQuotaWaitForHandoff,
+} from './quota-wait.js';
 
 export {
   accountVendorOfHarnessRuntime,
-  buildAccountSwitchContinuationPrompt,
   evaluateSessionAccountSwitchEligibility,
   holdAccountUntilQuotaReset,
   suspendAccountOnProviderVerdict,
@@ -67,30 +97,12 @@ interface PendingAutomaticAccountSwitch {
   readonly baselineSettingDisableSeq: number;
   readonly resetsAt: number | null;
   readonly errorPayload: Record<string, unknown>;
+  readonly failoverKind?: 'quota' | 'model_mismatch' | undefined;
 }
 
 const pendingAutomaticSwitches = new Map<string, PendingAutomaticAccountSwitch>();
-const manualSelectionSeqByScope = new Map<string, number>();
-const settingDisableSeqByTeam = new Map<string, number>();
-
-function selectionScopeKey(teamId: string, machineId: string, vendor: AccountVendor): string {
-  return `${teamId}:${machineId}:${vendor}`;
-}
-
 function pendingSwitchKey(sessionId: string, runEpoch: number): string {
   return `${sessionId}:${runEpoch}`;
-}
-
-function currentManualSelectionSeq(
-  teamId: string,
-  machineId: string,
-  vendor: AccountVendor,
-): number {
-  return manualSelectionSeqByScope.get(selectionScopeKey(teamId, machineId, vendor)) ?? 0;
-}
-
-function currentSettingDisableSeq(teamId: string): number {
-  return settingDisableSeqByTeam.get(teamId) ?? 0;
 }
 
 function hasOtherAccountFor(
@@ -99,27 +111,22 @@ function hasOtherAccountFor(
   caps: ReturnType<typeof parseStoredCapabilities>,
   vendor: AccountVendor,
   fromAccountId: string,
+  machineId: string,
 ): boolean {
   const scope = { vendor, model: store.readSessionMetadata(sessionId)?.model };
   return (
-    resolveNextRunnerVendorAccount(caps?.accounts?.[vendor], fromAccountId, nowMs(), scope) !== null
+    resolveNextRunnerVendorAccount(caps?.accounts?.[vendor], fromAccountId, nowMs(), scope, {
+      machineId,
+      role: 'worker',
+    }) !== null
   );
 }
 
 /** Record an explicit owner active-account selection change so in-flight automatic switches abort. */
-export function noteManualAccountSelection(
-  teamId: string,
-  machineId: string,
-  vendor: AccountVendor,
-): void {
-  const key = selectionScopeKey(teamId, machineId, vendor);
-  manualSelectionSeqByScope.set(key, (manualSelectionSeqByScope.get(key) ?? 0) + 1);
-}
-
 /** Record an owner change to `automaticAccountSwitching` (Orca setting disable floor). */
 export function noteAutomaticAccountSwitchingChanged(teamId: string, enabled: boolean): void {
   if (!enabled) {
-    settingDisableSeqByTeam.set(teamId, (settingDisableSeqByTeam.get(teamId) ?? 0) + 1);
+    noteAutomaticSwitchingDisabled(teamId);
   }
 }
 
@@ -158,7 +165,9 @@ export function noteConfirmedQuotaLimitOnAppend(
     .get();
   const caps = parseStoredCapabilities(machineRow?.capabilities);
   const fromAccountId = resolveSessionFromAccountId(input.store, input.row.id, caps, vendor);
-  if (!hasOtherAccountFor(input.store, input.row.id, caps, vendor, fromAccountId)) {
+  if (
+    !hasOtherAccountFor(input.store, input.row.id, caps, vendor, fromAccountId, input.row.machineId)
+  ) {
     return { handledByAutomaticSwitch: false };
   }
   pendingAutomaticSwitches.set(key, {
@@ -190,6 +199,79 @@ export function noteConfirmedQuotaLimitOnAppend(
   return { handledByAutomaticSwitch: true };
 }
 
+export function noteModelMismatchOnAppend(
+  ctx: AppContext,
+  input: {
+    row: SessionRow;
+    runEpoch: number;
+    store: OarStreamStore;
+    payload: Record<string, unknown>;
+  },
+): { handledByAutomaticSwitch: boolean } {
+  if (input.row.kind !== 'worker' || input.row.machineId === null) {
+    return { handledByAutomaticSwitch: false };
+  }
+  const vendor = accountVendorOfHarnessRuntime(input.row.runtime);
+  if (vendor === null || !isModelConfirmationMismatchError(input.payload)) {
+    return { handledByAutomaticSwitch: false };
+  }
+  const machineRow = ctx.db
+    .select()
+    .from(machine)
+    .where(and(eq(machine.id, input.row.machineId), eq(machine.teamId, input.row.teamId)))
+    .get();
+  const caps = parseStoredCapabilities(machineRow?.capabilities);
+  const fromAccountId = resolveSessionFromAccountId(input.store, input.row.id, caps, vendor);
+  const model = input.store.readSessionMetadata(input.row.id)?.model;
+  if (fromAccountId) {
+    markAccountModelIneligible({
+      machineId: input.row.machineId,
+      vendor,
+      accountId: fromAccountId,
+      model,
+    });
+  }
+  if (!isTeamAutomaticAccountSwitchingEnabled(ctx, input.row.teamId)) {
+    return { handledByAutomaticSwitch: false };
+  }
+  const key = pendingSwitchKey(input.row.id, input.runEpoch);
+  if (pendingAutomaticSwitches.has(key)) {
+    return { handledByAutomaticSwitch: true };
+  }
+  if (
+    !hasOtherAccountFor(input.store, input.row.id, caps, vendor, fromAccountId, input.row.machineId)
+  ) {
+    return { handledByAutomaticSwitch: false };
+  }
+  pendingAutomaticSwitches.set(key, {
+    sessionId: input.row.id,
+    runEpoch: input.runEpoch,
+    teamId: input.row.teamId,
+    machineId: input.row.machineId,
+    vendor,
+    fromAccountId,
+    baselineManualSelectionSeq: currentManualSelectionSeq(
+      input.row.teamId,
+      input.row.machineId,
+      vendor,
+    ),
+    baselineSettingDisableSeq: currentSettingDisableSeq(input.row.teamId),
+    resetsAt: null,
+    errorPayload: input.payload,
+    failoverKind: 'model_mismatch',
+  });
+  publishTeamAccountSwitchEvent(ctx, {
+    teamId: input.row.teamId,
+    machineId: input.row.machineId,
+    vendor,
+    fromAccountId,
+    state: 'switching',
+    automatic: true,
+    sessionIds: [input.row.id],
+  });
+  return { handledByAutomaticSwitch: true };
+}
+
 /**
  * Settles a pending (or direct `status === 'rate_limited'`) automatic account switch at the
  * turn-end boundary (`/api/machine/oar/sessions/:id/status`). Returns `null` when no automatic
@@ -209,7 +291,13 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
   },
 ): Promise<{ kind: 'switched' | 'parked_rate_limited'; session: SessionRow } | null> {
   if (input.row.kind !== 'worker') return null;
-  // Only act when the turn actually ends (not on initial 'active' / 'waiting_*' heartbeats).
+  if (input.reportedStatus === 'warm_idle') {
+    const key = pendingSwitchKey(input.row.id, input.runEpoch);
+    if (!pendingAutomaticSwitches.has(key)) {
+      confirmPendingAccountSwitchNotice(ctx, input.row.id, input.runEpoch);
+    }
+    return null;
+  }
   if (
     input.reportedStatus !== 'failed' &&
     input.reportedStatus !== 'rate_limited' &&
@@ -222,14 +310,46 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
   const key = pendingSwitchKey(input.row.id, input.runEpoch);
   let pending = pendingAutomaticSwitches.get(key);
   pendingAutomaticSwitches.delete(key);
+  const priorPendingNotice = takePendingConfirmedAccountSwitchNotice(
+    ctx,
+    input.row.id,
+    input.runEpoch,
+  );
 
   if (pending === undefined) {
+    if (input.reportedStatus === 'completed' && priorPendingNotice !== undefined) {
+      emitConfirmedAccountSwitchNotice(ctx, priorPendingNotice);
+    }
     if (
-      input.reportedStatus !== 'rate_limited' ||
+      (input.reportedStatus !== 'rate_limited' && input.reportedStatus !== 'failed') ||
       input.row.machineId === null ||
       !isTeamAutomaticAccountSwitchingEnabled(ctx, input.row.teamId)
     ) {
       return null;
+    }
+    let failedPayload: Record<string, unknown> = {};
+    let failedKind: 'quota' | 'model_mismatch' = 'quota';
+    if (input.reportedStatus === 'failed') {
+      const recs = input.store.readAll(input.row.id);
+      let matched = false;
+      for (let i = recs.length - 1; i >= 0; i -= 1) {
+        const rec = recs[i];
+        if (rec?.kind !== 'error' || !rec.payload || typeof rec.payload !== 'object') continue;
+        const p = rec.payload as Record<string, unknown>;
+        if (isModelConfirmationMismatchError(p)) {
+          failedPayload = p;
+          failedKind = 'model_mismatch';
+          matched = true;
+          break;
+        }
+        if (isQuotaOrRateLimitError(p)) {
+          failedPayload = p;
+          failedKind = 'quota';
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) return null;
     }
     const vendor = accountVendorOfHarnessRuntime(input.row.runtime);
     if (vendor === null) return null;
@@ -240,7 +360,17 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       .get();
     const caps = parseStoredCapabilities(machineRow?.capabilities);
     const fromAccountId = resolveSessionFromAccountId(input.store, input.row.id, caps, vendor);
-    if (!hasOtherAccountFor(input.store, input.row.id, caps, vendor, fromAccountId)) return null;
+    if (
+      !hasOtherAccountFor(
+        input.store,
+        input.row.id,
+        caps,
+        vendor,
+        fromAccountId,
+        input.row.machineId,
+      )
+    )
+      return null;
     pending = {
       sessionId: input.row.id,
       runEpoch: input.runEpoch,
@@ -255,7 +385,11 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       ),
       baselineSettingDisableSeq: currentSettingDisableSeq(input.row.teamId),
       resetsAt: null,
-      errorPayload: { failure: 'rate_limited', reason: 'rate limited' },
+      errorPayload:
+        Object.keys(failedPayload).length > 0
+          ? failedPayload
+          : { failure: 'rate_limited', reason: 'rate limited' },
+      failoverKind: failedKind,
     };
   }
 
@@ -362,46 +496,109 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     return abortOrBlock('blocked', 'no-account');
   }
 
-  // 4. Resolve next eligible account in owner's order (not paused, not in 5h cooldown, signed-in with quota).
   const now = nowMs();
+  const turnKey = currentRow.id;
+  const turnAttempt = recordTurnAccountFailure(turnKey, fromAccountId);
+  const isModelMismatch = pending.failoverKind === 'model_mismatch';
+  const breaker = isModelMismatch
+    ? { tripped: false, openUntil: null }
+    : recordVendorRateLimitFailure({
+        teamId,
+        vendor,
+        model: quotaScope.model,
+        accountId: fromAccountId,
+        errorPayload: pending.errorPayload,
+        now,
+      });
+  if (turnAttempt.capReached || breaker.tripped) {
+    return abortOrBlock('blocked', 'no-account');
+  }
   const vendorAccounts = caps?.accounts?.[vendor];
   const currentActiveEntry =
     vendorAccounts?.activeAccountId !== null &&
     vendorAccounts?.activeAccountId !== undefined &&
-    vendorAccounts.activeAccountId !== fromAccountId
+    vendorAccounts.activeAccountId !== fromAccountId &&
+    !turnAttempt.triedAccountIds.has(vendorAccounts.activeAccountId)
       ? vendorAccounts.accounts.find((a) => a.id === vendorAccounts.activeAccountId)
       : undefined;
-  const nextAccount =
+  const candidateAccount =
     currentActiveEntry !== undefined &&
     isRunnerVendorAccountSwitchDestination(currentActiveEntry, now, quotaScope, fromAccountId)
       ? currentActiveEntry
-      : resolveNextRunnerVendorAccount(vendorAccounts, fromAccountId, now, quotaScope);
+      : resolveNextRunnerVendorAccount(vendorAccounts, fromAccountId, now, quotaScope, {
+          role: 'worker',
+          machineId: machineRow.id,
+          excludeAccountIds: turnAttempt.triedAccountIds,
+        });
 
-  if (nextAccount === null) {
+  if (candidateAccount === null) {
     return abortOrBlock('blocked', 'no-account');
   }
-
-  // 5. Put old account into 5h cooldown + limited; only the owner changes the active account.
-  retireRunnerAccountOnQuota(ctx, {
-    machineRow,
-    caps,
+  const validated = revalidateSwitchDestination({
+    db: ctx.db,
+    machineId: machineRow.id,
     vendor,
-    fromAccountId,
-    nextAccount,
-    model: quotaScope.model,
-    resetsAt: pending.resetsAt,
+    accountId: candidateAccount.id,
     now,
+    scope: quotaScope,
+    isAutomaticSwitchingEnabled: isTeamAutomaticAccountSwitchingEnabled(ctx, teamId),
+    baselineSettingDisableSeq: pending.baselineSettingDisableSeq,
+    currentSettingDisableSeq: currentSettingDisableSeq(teamId),
+    baselineManualSelectionSeq: pending.baselineManualSelectionSeq,
+    currentManualSelectionSeq: currentManualSelectionSeq(teamId, machineId, vendor),
   });
+  if (!validated.ok) {
+    if (validated.reason === 'setting-disabled' || validated.reason === 'owner-changed-selection') {
+      return abortOrBlock('aborted', validated.reason);
+    }
+    return abortOrBlock('blocked', 'no-account');
+  }
+  const nextAccount = validated.account;
+  recordTurnAccountSwitchCommit(turnKey, nextAccount.id);
+
+  if (!isModelMismatch) {
+    retireRunnerAccountOnQuota(ctx, {
+      machineRow,
+      caps,
+      vendor,
+      fromAccountId,
+      nextAccount,
+      model: quotaScope.model,
+      resetsAt: pending.resetsAt,
+      now,
+    });
+  }
 
   // 6. Restart and resume the rate-limited session (plus any idle/parked sibling sessions on fromAccountId).
+  let primarySummary: string | undefined;
   const restartSessionOnNewAccount = async (
     targetRow: SessionRow,
     settledEpoch: number,
   ): Promise<SessionRow | null> => {
     const priorMeta = input.store.readSessionMetadata(targetRow.id);
-    const priorRecords = input.store.readAll(targetRow.id);
     const projectId = sessionProjectId(ctx, targetRow, priorMeta);
-    const continuationPrompt = buildAccountSwitchContinuationPrompt(priorRecords, priorMeta);
+    const handoff = await buildWorkerHandoffContinuationBrief(
+      {
+        db: ctx.db,
+        store: input.store,
+        teamId,
+        logger: ctx.logger,
+        summarize:
+          ctx.oarHandoffSummarize ??
+          coordinatorHandoffSummarizer({
+            db: ctx.db,
+            box: input.dispatchDeps.secretBox,
+          }),
+      },
+      {
+        sessionId: targetRow.id,
+        runtime: targetRow.runtime,
+        targetAccountId: nextAccount.id,
+      },
+    );
+    const continuationPrompt = handoff.brief;
+    if (targetRow.id === currentRow.id && primarySummary === undefined)
+      primarySummary = handoff.brief;
     const nextEpoch = settledEpoch + 1;
 
     await appendAccountSwitchStreamRecord(input.store, targetRow.id, settledEpoch, {
@@ -416,30 +613,34 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     const updatedAt = nowMs();
     const committed = ctx.db.transaction(
       () => {
-        const claimed = ctx.db
-          .update(session)
-          .set({ status: 'opening', runEpoch: nextEpoch, closedAt: null, updatedAt })
-          .where(
-            and(
-              eq(session.id, targetRow.id),
-              eq(session.runEpoch, settledEpoch),
-              notInArray(session.status, ['disposed', 'stopping']),
-            ),
-          )
-          .run();
-        if (claimed.changes !== 1) return null;
+        const claimed = writeSessionStatus(ctx.db, {
+          sessionId: targetRow.id,
+          status: 'opening',
+          expectedRunEpoch: settledEpoch,
+          excludedFromStatuses: ['disposed', 'stopping'],
+          closedAt: null,
+          updatedAt,
+          extra: { runEpoch: nextEpoch },
+        });
+        if (claimed !== 1) return null;
         const epochRestart = resolveFollowupEpochRestartInTransaction(input.dispatchDeps, {
           sessionId: targetRow.id,
           fromEpoch: settledEpoch,
           nextEpoch,
         });
+        const composedPrompt = composeHandoffPromptWithOrigin(
+          continuationPrompt,
+          epochRestart,
+          'verbatim',
+        );
         const workerEventPlan = buildOarWorkerEventPlan(input.dispatchDeps, {
           sessionId: targetRow.id,
           runtime: targetRow.runtime,
           runEpoch: nextEpoch,
           clientMessageId:
             epochRestart?.clientMessageId ?? `oar-autoswitch-${targetRow.id}-${nextEpoch}`,
-          prompt: epochRestart?.prompt ?? continuationPrompt,
+          prompt: composedPrompt.prompt,
+          promptOrigin: composedPrompt.promptOrigin,
           projectId,
           runner: machineRow,
           ...(typeof priorMeta?.model === 'string' ? { model: priorMeta.model } : {}),
@@ -529,12 +730,14 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     });
     if (!siblingElig.ok) continue;
     if (sibling.status === 'warm_idle') {
-      ctx.machineHub.sendToMachine(machineRow.id, {
-        type: 'oar.worker.dispose',
-        sessionId: sibling.id,
-        runEpoch: sibling.runEpoch,
+      input.store.writeSessionMetadata(sibling.id, {
+        ...(siblingMeta ?? {}),
+        pendingAccountSwitchEpoch: sibling.runEpoch,
+        pendingAccountSwitchToId: nextAccount.id,
       });
-    } else if (sibling.status === 'rate_limited') {
+      continue;
+    }
+    if (sibling.status === 'rate_limited') {
       try {
         releaseOarQuotaWaitForHandoff(input.quotaDeps, sibling.id);
       } catch (err) {
@@ -549,37 +752,35 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
   }
 
   const fromLabel =
-    vendorAccounts?.accounts.find((a) => a.id === fromAccountId)?.label ?? fromAccountId;
+    priorPendingNotice?.fromLabel ??
+    vendorAccounts?.accounts.find((a) => a.id === fromAccountId)?.label ??
+    fromAccountId;
+  const originFromAccountId = priorPendingNotice?.fromAccountId ?? fromAccountId;
   const toLabel = nextAccount.label || nextAccount.id;
+  const limitReason =
+    typeof pending.errorPayload.reason === 'string' && pending.errorPayload.reason.trim() !== ''
+      ? pending.errorPayload.reason.trim().slice(0, 300)
+      : typeof pending.errorPayload.message === 'string' &&
+          pending.errorPayload.message.trim() !== ''
+        ? pending.errorPayload.message.trim().slice(0, 300)
+        : undefined;
 
-  publishTeamAccountSwitchEvent(ctx, {
+  registerPendingConfirmedAccountSwitchNotice(ctx, restartedPrimary.id, restartedPrimary.runEpoch, {
     teamId,
     machineId: machineRow.id,
+    machineName: machineRowDisplayName(machineRow),
     vendor,
-    fromAccountId,
+    fromAccountId: originFromAccountId,
+    fromLabel,
     toAccountId: nextAccount.id,
-    state: 'switched',
-    automatic: true,
-    sessionIds: movedSessionIds,
+    toLabel,
+    movedSessionIds,
+    machineRow,
+    nextAccount,
+    ...(primarySummary !== undefined ? { summary: primarySummary } : {}),
+    ...(quotaScope.model !== undefined ? { limitedModel: quotaScope.model } : {}),
+    ...(limitReason !== undefined ? { limitReason } : {}),
   });
-
-  try {
-    writeCoordinatorAccountSwitchedNotice(ctx, {
-      teamId,
-      machineId: machineRow.id,
-      machineName: machineRowDisplayName(machineRow),
-      vendor,
-      fromLabel,
-      toLabel,
-      automatic: true,
-      moved: movedSessionIds.length,
-      fromAccountId,
-      machineRow,
-      nextAccount,
-    });
-  } catch (err) {
-    ctx.logger?.warn({ err, machineId: machineRow.id }, 'failed to write account_switched notice');
-  }
 
   return { kind: 'switched', session: restartedPrimary };
 }

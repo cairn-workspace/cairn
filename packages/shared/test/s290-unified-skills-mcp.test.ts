@@ -212,16 +212,5 @@ describe('s290 unified skills & mcp shared contracts', () => {
       ],
     });
     expect(record.conflicts).toHaveLength(1);
-
-    const resolveBody = shared.resolveGlobalInstructionsConflictBodySchema.parse({
-      resolution: 'use_machine',
-      conflictId: 'c-1',
-    });
-    expect(resolveBody.resolution).toBe('use_machine');
-
-    const cleanEvent = shared.machineStreamEventSchema.parse({
-      type: 'machine.sync.clean_broken_symlinks',
-    });
-    expect(cleanEvent.type).toBe('machine.sync.clean_broken_symlinks');
   });
 });

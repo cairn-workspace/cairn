@@ -15,7 +15,7 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"HowTo","name":"Set Up Tailscale Serve for Cairn Mobile Access","step":[{"@type":"HowToStep","name":"Enable MagicDNS and HTTPS","text":"Enable MagicDNS and HTTPS certificates in the Tailscale admin console and confirm both Mac and phone are on the same tailnet."},{"@type":"HowToStep","name":"Expose loopback via Tailscale Serve","text":"Check the Mac desktop menu bar port (or 8787 for npx) and run tailscale serve --bg http://127.0.0.1:<port>, avoiding Funnel."},{"@type":"HowToStep","name":"Pair your phone","text":"Create a one-time pairing code under Settings -> Remote access and enter it on https://<machine>.<tailnet>.ts.net/app."}]}'
+    content: '{"@context":"https://schema.org","@type":"HowTo","name":"Set Up Tailscale Serve for Cairn Mobile Access","step":[{"@type":"HowToStep","name":"Enable MagicDNS and HTTPS","text":"Enable MagicDNS and HTTPS certificates in the Tailscale admin console and confirm both Mac and phone are on the same tailnet."},{"@type":"HowToStep","name":"Expose loopback via Tailscale Serve","text":"Check the Mac desktop menu bar port (or 8787 for npx) and run tailscale serve --bg http://127.0.0.1:<port>, avoiding Funnel."},{"@type":"HowToStep","name":"Pair your phone","text":"Install the native Cairn iOS app, create a one-time pairing code under Settings -> Remote access, and connect to https://<machine>.<tailnet>.ts.net."}]}'
 ---
 
 Tailscale Serve lets you open your Mac or home-server Cairn instance from your iPhone or Android device over private HTTPS without exposing any port to the public internet. Tailscale handles encrypted tailnet transport while Cairn still enforces single-use device pairing codes and `HttpOnly` session cookies.
@@ -38,10 +38,10 @@ tailscale serve status
 
 If Serve prints an enablement URL, visit it once to enable Serve for your tailnet, then run the command again. Copy the printed HTTPS hostname, such as `https://<machine>.<tailnet>.ts.net`. Do **not** run `tailscale funnel`, which publishes your endpoint to the public internet, and avoid `tailscale serve reset` if you have other Serve routes.
 
-## Step 3: Pair your phone and enable Web Push
+## Step 3: Pair the native iOS app
 
 1. On your Cairn desktop owner session, open **Settings -> Remote access** and mint a one-time pairing code.
-2. Open `https://<machine>.<tailnet>.ts.net/app` on your phone and enter the code.
+2. Open the native Cairn app on your iPhone, enter `https://<machine>.<tailnet>.ts.net`, and enter the pairing code.
 3. On iPhone, install the native Cairn app via [SideStore](https://docs.sidestore.io/docs/installation/prerequisites) (`iloader` over USB once, **Developer Mode**, and `LocalDevVPN` for 7-day refreshes). Use Slack or WeChat if you need instant push alerts on a free Apple ID.
 
 Note: a lost paired phone can still approve Runners until revoked; remove it immediately from **Settings -> Remote access** on your owner machine if lost.

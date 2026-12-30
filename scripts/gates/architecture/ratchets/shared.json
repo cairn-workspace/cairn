@@ -1,0 +1,8 @@
+{
+  "slice": "shared",
+  "issue": 8199,
+  "root": "packages/shared/src",
+  "locked": true,
+  "unplacedRootFiles": [],
+  "legacyDirs": []
+}

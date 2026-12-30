@@ -1,6 +1,11 @@
 import { join } from 'node:path';
 import type { RawEvent, Runtime } from '@cairn/oar-runtime';
-import { formatGitReceiptLine, type GitReceipt, type TaskShip } from '@cairn/shared';
+import {
+  formatGitReceiptLine,
+  type GitReceipt,
+  gitReceiptStreamPayload,
+  type TaskShip,
+} from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -25,6 +30,8 @@ import {
   classifyDeliverableCategory,
   evaluateWorkerArtifactCheck,
   formatWorkerArtifactCheckLines,
+  inspectHtmlDeliverableMedia,
+  isNshUiGitFile,
   WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER,
   WORKER_ARTIFACT_CHECK_HEADER,
 } from '../src/services/oar/worker-artifact-check.js';
@@ -183,7 +190,7 @@ function makeFakeEchoRuntime(capturedPrompts: string[]): Runtime {
   };
 }
 
-describe('worker artifact DEBUGTRACE self-check', () => {
+describe('worker artifact self-check', () => {
   test('classifies deliverable categories accurately', () => {
     expect(classifyDeliverableCategory('desktop-1440-light.png', 'image/png')).toBe('screenshot');
     expect(classifyDeliverableCategory('mobile-390-dark.png', 'image/png')).toBe('screenshot');
@@ -214,14 +221,14 @@ describe('worker artifact DEBUGTRACE self-check', () => {
     });
 
     expect(result.status).toBe('warn');
-    expect(result.findings.some((f) => f.includes('目录重组'))).toBe(true);
-    expect(result.findings.some((f) => f.includes('4 张界面截图'))).toBe(true);
-    expect(result.findings.some((f) => f.includes('误附'))).toBe(true);
+    expect(result.findings.some((f) => f.includes('reorganising folders'))).toBe(true);
+    expect(result.findings.some((f) => f.includes('4 UI screenshot(s)'))).toBe(true);
+    expect(result.findings.some((f) => f.includes('says a file was wrong'))).toBe(true);
 
     const lines = formatWorkerArtifactCheckLines(result).join('\n');
     expect(lines).toContain(`${WORKER_ARTIFACT_CHECK_HEADER} status=warn`);
-    expect(lines).toContain('desktop-light.png（界面截图）');
-    expect(lines).toContain('用自然人话主动提醒用户');
+    expect(lines).toContain('desktop-light.png (UI screenshot)');
+    expect(lines).toContain('tell the user in plain words');
   });
 
   test('catches non-UI tasks with screenshots, explicit format mismatches, and missing screenshots without false positives', () => {
@@ -326,7 +333,7 @@ describe('worker artifact DEBUGTRACE self-check', () => {
     ).toBe('warn');
   });
 
-  test('syncOarWorkerTodoStatus emits DEBUGTRACE before truncated output and retains prior wrong attachments on turn 2', async () => {
+  test('syncOarWorkerTodoStatus emits the self-check before truncated output and retains prior wrong attachments on turn 2', async () => {
     const s = bootServer({ authToken: 'owner-token-artifact-check' });
     disposables.push(() => s.dispose());
     seedThread(s);
@@ -413,12 +420,12 @@ describe('worker artifact DEBUGTRACE self-check', () => {
     const turn1Rendered = renderWakeState(s.db, turn1Raw ?? '');
 
     const debugIdx = turn1Rendered.indexOf(`${WORKER_ARTIFACT_CHECK_HEADER} status=warn`);
-    const replyIdx = turn1Rendered.indexOf('Worker 最终回复');
+    const replyIdx = turn1Rendered.indexOf('final reply (data');
     expect(debugIdx).toBeGreaterThan(-1);
     expect(replyIdx).toBeGreaterThan(debugIdx);
-    expect(turn1Rendered).toContain('desktop-light.png（界面截图）');
-    expect(turn1Rendered).toContain('4 张界面截图');
-    expect(turn1Rendered).toContain('严禁当作正常完工一笔带过');
+    expect(turn1Rendered).toContain('desktop-light.png (UI screenshot)');
+    expect(turn1Rendered).toContain('4 UI screenshot(s)');
+    expect(turn1Rendered).toContain('Use steer_task if the right file is still missing');
 
     s.db
       .update(sessionTable)
@@ -462,8 +469,8 @@ describe('worker artifact DEBUGTRACE self-check', () => {
       .at(-1)?.content;
     const turn2Rendered = renderWakeState(s.db, turn2Raw ?? '');
     expect(turn2Rendered).toContain(`${WORKER_ARTIFACT_CHECK_HEADER} status=warn`);
-    expect(turn2Rendered).toContain('前轮已附');
-    expect(turn2Rendered).toContain('4 张界面截图');
+    expect(turn2Rendered).toContain('attached in an earlier turn');
+    expect(turn2Rendered).toContain('4 UI screenshot(s)');
     expect(turn2Rendered).toContain('截图发错了');
   });
 
@@ -539,17 +546,17 @@ describe('worker artifact DEBUGTRACE self-check', () => {
     if (record === null) throw new Error('todo missing');
     const renderedSettle = renderWakeState(s.db, settleWakePrompt(s.db, record));
     expect(renderedSettle).toContain(`${WORKER_ARTIFACT_CHECK_HEADER} status=warn`);
-    expect(renderedSettle).toContain('mobile-dark.png（界面截图）');
+    expect(renderedSettle).toContain('mobile-dark.png (UI screenshot)');
 
     const renderedClosing = renderWakeState(
       s.db,
       wakeStateToken('closing', 'todo-art-1', { sessionId: 'sess-art-1' }),
     );
-    expect(renderedClosing).toContain('产物自检已检出产物类型不符或误附风险');
-    expect(renderedClosing).toContain('严禁当作正常完工一笔带过');
+    expect(renderedClosing).toContain('[artifact check] above found a wrong or mismatched file');
+    expect(renderedClosing).toContain('Use steer_task if the right file is still missing');
   });
 
-  test('formatTurnPrompt appends fallback DEBUGTRACE reminder only when missing from worker_completion', async () => {
+  test('formatTurnPrompt appends fallback self-check reminder only when missing from worker_completion', async () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     seedThread(s, 'thread-fallback-check');
@@ -582,10 +589,12 @@ describe('worker artifact DEBUGTRACE self-check', () => {
       teamId: s.team.id,
       threadId: 'thread-fallback-check',
       kind: 'worker_completion',
-      prompt: `${WORKER_ARTIFACT_CHECK_HEADER} status=ok（无附件）\nWorker finished`,
+      prompt: `${WORKER_ARTIFACT_CHECK_HEADER} status=ok (no files)\nWorker finished`,
     });
     expect(capturedPrompts.at(-1)).not.toContain('status=check_required');
-    expect(capturedPrompts.at(-1)).toContain(`${WORKER_ARTIFACT_CHECK_HEADER} status=ok（无附件）`);
+    expect(capturedPrompts.at(-1)).toContain(
+      `${WORKER_ARTIFACT_CHECK_HEADER} status=ok (no files)`,
+    );
   });
 
   test('redacts secrets and strips brackets/newlines in artifact names and reply snippets', () => {
@@ -597,5 +606,208 @@ describe('worker artifact DEBUGTRACE self-check', () => {
     const text = formatWorkerArtifactCheckLines(result).join('\n');
     expect(text).not.toContain('sk-ant-api03-1234567890abcdefghijklmnop');
     expect(text).not.toContain('desktop[1]\nfake.png');
+  });
+
+  test('detects apps/nsh UI files, embedded HTML visual media, and video category accurately', () => {
+    expect(isNshUiGitFile('apps/nsh/src/components/TaskThreadTab.tsx')).toBe(true);
+    expect(isNshUiGitFile('apps/nsh/src/ui/floating-primitives.tsx')).toBe(true);
+    expect(isNshUiGitFile('apps/nsh/src/store/app-store/models.ts')).toBe(true);
+    expect(isNshUiGitFile('apps/nsh/App.tsx')).toBe(true);
+    expect(isNshUiGitFile('apps/nsh/src/components/TaskThreadTab.test.tsx')).toBe(false);
+    expect(isNshUiGitFile('apps/nsh/test/foo.test.tsx')).toBe(false);
+    expect(isNshUiGitFile('apps/server/src/index.ts')).toBe(false);
+
+    expect(classifyDeliverableCategory('demo.mp4', 'video/mp4')).toBe('video');
+    expect(classifyDeliverableCategory('clip.webm', null)).toBe('video');
+
+    const fakePayload = 'A'.repeat(80);
+    expect(inspectHtmlDeliverableMedia('<html><body><div>fake mockup</div></body></html>')).toBe(
+      false,
+    );
+    expect(
+      inspectHtmlDeliverableMedia(
+        '<html><body><svg><rect width="10" height="10"/></svg></body></html>',
+      ),
+    ).toBe(false);
+    expect(inspectHtmlDeliverableMedia('<img src="data:image/png;base64," />')).toBe(false);
+    expect(inspectHtmlDeliverableMedia(`<img src="data:image/png;base64,${fakePayload}" />`)).toBe(
+      true,
+    );
+    expect(
+      inspectHtmlDeliverableMedia(`<video src="data:video/mp4;base64,${fakePayload}"></video>`),
+    ).toBe(true);
+  });
+
+  test('warns on apps/nsh UI changes lacking real visual media or citing skipped Mac mini verification', () => {
+    const textOnlyWithExcuse = evaluateWorkerArtifactCheck({
+      title: 'Fix streaming scroll yank',
+      gitFiles: ['apps/nsh/src/components/TaskThreadTab.tsx'],
+      deliverables: [
+        { fileName: 'report.html', mimeType: 'text/html', hasEmbeddedVisualMedia: false },
+      ],
+      workerReply: '按仓库隔离要求未在开发机拉起 Mac mini 验收，已附上纯文字报告。',
+    });
+    expect(textOnlyWithExcuse.status).toBe('warn');
+    expect(
+      textOnlyWithExcuse.findings.some((f) => f.includes('native UI verification workflow')),
+    ).toBe(true);
+    expect(textOnlyWithExcuse.findings.some((f) => f.includes('attach_file'))).toBe(true);
+    expect(textOnlyWithExcuse.findings.some((f) => f.includes('no embedded real'))).toBe(true);
+
+    const zeroAttachments = evaluateWorkerArtifactCheck({
+      title: 'Unify favorite models',
+      gitFiles: ['apps/nsh/src/components/FavoriteModelsGroup.tsx'],
+      deliverables: [],
+      workerReply: '已完成修改并通过单测。',
+    });
+    expect(zeroAttachments.status).toBe('warn');
+    expect(
+      zeroAttachments.findings.some((f) => f.includes('native UI verification workflow')),
+    ).toBe(true);
+
+    const embeddedHtmlOk = evaluateWorkerArtifactCheck({
+      title: 'Fix streaming scroll yank',
+      gitFiles: ['apps/nsh/src/components/TaskThreadTab.tsx'],
+      deliverables: [
+        { fileName: 'report.html', mimeType: 'text/html', hasEmbeddedVisualMedia: true },
+      ],
+      workerReply: '已在 Mac mini 完成实机截图验收并附上自包含 HTML 报告。',
+    });
+    expect(embeddedHtmlOk.status).toBe('ok');
+
+    const mediaAttachmentOk = evaluateWorkerArtifactCheck({
+      title: 'Fix streaming scroll yank',
+      gitFiles: ['apps/nsh/src/components/TaskThreadTab.tsx'],
+      deliverables: [{ fileName: 'after.mp4', mimeType: 'video/mp4' }],
+      workerReply: '已在 Mac mini 录制交互视频。',
+    });
+    expect(mediaAttachmentOk.status).toBe('ok');
+
+    const optOutOk = evaluateWorkerArtifactCheck({
+      title: 'Internal store cleanup',
+      gitFiles: ['apps/nsh/src/store/internal.ts'],
+      deliverables: [],
+      workerReply: '[no-visual-change: pure internal state helper rename]',
+    });
+    expect(optOutOk.status).toBe('ok');
+
+    const nonUiAndTestFilesOk = evaluateWorkerArtifactCheck({
+      title: 'Update tests and backend',
+      gitFiles: ['apps/nsh/test/foo.test.tsx', 'apps/server/src/foo.ts'],
+      deliverables: [],
+      workerReply: '按仓库隔离要求未在开发机拉起。',
+    });
+    expect(nonUiAndTestFilesOk.status).toBe('ok');
+  });
+
+  test('syncOarWorkerTodoStatus flags text-only HTML for apps/nsh UI diff and preserves warnPrefix in renderWakeState while passing embedded PNG HTML', async () => {
+    const s = bootServer({ authToken: 'owner-token-nsh-visual-check' });
+    disposables.push(() => s.dispose());
+    seedThread(s, 'thread-nsh-visual-check');
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.homeDir, 'streams') });
+    const project = seedResearchProject(s.db, s.team.id);
+    const now = nowMs();
+
+    const makeRun = async (suffix: string, html: string) => {
+      const workerSession = await store.createSession({
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'pi',
+      });
+      const todoId = `todo-nsh-vis-${suffix}-${newRecordId()}`;
+      s.db
+        .insert(todoTable)
+        .values({
+          id: todoId,
+          teamId: s.team.id,
+          projectId: project.id,
+          title: `Worker UI fix ${suffix}`,
+          spec: 'Fix TaskThreadTab scroll behavior',
+          phase: 'building',
+          phaseAt: now,
+          seqNum: suffix === 'plain' ? 51 : 52,
+          latestBuildId: workerSession.id,
+        })
+        .run();
+      attachOarWorkerFile(
+        { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
+        {
+          sessionId: workerSession.id,
+          requestId: `req-html-${suffix}`,
+          todoId,
+          fileName: `report-${suffix}.html`,
+          contentBase64: Buffer.from(html, 'utf8').toString('base64'),
+        },
+      );
+      const receipt: GitReceipt = {
+        branch: `cairn/task-vis-${suffix}`,
+        headSha: suffix === 'plain' ? '1'.repeat(40) : '2'.repeat(40),
+        ahead: 1,
+        files: ['apps/nsh/src/components/TaskThreadTab.tsx'],
+        pushed: false,
+        reason: null,
+      };
+      await store.append({
+        sessionId: workerSession.id,
+        runEpoch: 1,
+        records: [
+          {
+            oarSeq: 0,
+            at: now + 1,
+            kind: 'tool',
+            payload: gitReceiptStreamPayload(receipt),
+          },
+          {
+            oarSeq: 1,
+            at: now + 2,
+            kind: 'assistant',
+            payload: {
+              text:
+                suffix === 'plain'
+                  ? '按仓库隔离要求未在开发机拉起，已附纯文字 HTML。'
+                  : '已在 Mac mini 完成实机截图验收并附上自包含 HTML。',
+            },
+          },
+        ],
+      });
+      await syncOarWorkerTodoStatus(
+        {
+          db: s.db,
+          hub: s.hub,
+          convHub: s.convHub,
+          user: s.user,
+          store,
+          attachmentsDir: s.attachmentsDir,
+          wakeCoalesceMs: 0,
+        },
+        {
+          id: workerSession.id,
+          teamId: s.team.id,
+          kind: 'worker',
+          parentChiefThreadId: 'thread-nsh-visual-check',
+        },
+        'completed',
+      );
+      const raw = s.db
+        .select()
+        .from(coordinatorInput)
+        .where(eq(coordinatorInput.threadId, 'thread-nsh-visual-check'))
+        .all()
+        .at(-1)?.content;
+      return renderWakeState(s.db, raw ?? '');
+    };
+
+    const plainRendered = await makeRun('plain', '<html><body><p>Text only</p></body></html>');
+    expect(plainRendered).toContain(`${WORKER_ARTIFACT_CHECK_HEADER} status=warn`);
+    expect(plainRendered).toContain('[artifact check] above found a wrong or mismatched file');
+    expect(plainRendered).toContain('Use steer_task if the right file is still missing');
+
+    const embeddedPng =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const richRendered = await makeRun(
+      'rich',
+      `<html><body><img src="data:image/png;base64,${embeddedPng}" /></body></html>`,
+    );
+    expect(richRendered).toContain(`${WORKER_ARTIFACT_CHECK_HEADER} status=ok`);
   });
 });

@@ -26,7 +26,7 @@ describe('routes-oar-streams worker status sync and quota exit', () => {
     { reported: 'interrupted', expectedPhase: 'failed', expectsCooldown: false, closesCard: true },
     { reported: 'disposed', expectedPhase: 'stopped', expectsCooldown: false, closesCard: true },
     { reported: 'failed', expectedPhase: 'failed', expectsCooldown: false, closesCard: true },
-    { reported: 'completed', expectedPhase: 'done', expectsCooldown: false, closesCard: true },
+    { reported: 'completed', expectedPhase: 'confirm', expectsCooldown: false, closesCard: true },
     {
       reported: 'waiting_question',
       expectedPhase: 'needs_input',

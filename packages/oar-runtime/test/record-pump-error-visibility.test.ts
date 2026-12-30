@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { OarStreamRecordPump } from '../src/record-pump.js';
+import { OarStreamRecordPump } from '../src/engine/record-pump.js';
 
 describe('OarStreamRecordPump terminal failure callback error visibility (#6365)', () => {
   afterEach(() => {

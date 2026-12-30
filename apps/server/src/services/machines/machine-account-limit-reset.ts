@@ -1,16 +1,10 @@
+import { ACCOUNT_CHANGE_ERRORS, type AccountVendor } from '@cairn/shared';
+import { HttpError } from '../../lib/errors.js';
+import type { AppContext } from '../../system/context.js';
 import {
-  ACCOUNT_CHANGE_ERRORS,
-  ACCOUNT_CHANGE_REPLY_MIN_RUNNER_PROTOCOL,
-  type AccountVendor,
-  parseStoredCapabilities,
-  runnerProtocolOf,
-} from '@cairn/shared';
-import { and, eq, isNull } from 'drizzle-orm';
-import type { AppContext } from '../../context.js';
-import { machine } from '../../db/schema.js';
-import { HttpError, notFound } from '../../lib/errors.js';
-import { requestRunnerAccountChange } from './runner-account-changes.js';
-import { isServerHostMachineId } from './server-host-accounts.js';
+  requestRunnerAccountChange,
+  requireAccountChangeRunner,
+} from './runner-account-changes.js';
 
 interface HubIdempotencyStore {
   readonly done: Set<string>;
@@ -38,37 +32,13 @@ export async function redeemMachineVendorAccountLimitReset(
     readonly resetId?: string;
   },
 ): Promise<{ ok: true }> {
-  if (isServerHostMachineId(input.machineId)) {
-    if (ctx.serverAccounts === undefined) throw notFound('server accounts');
-    throw new HttpError(
-      409,
-      'Limit resets are only available on connected runner computers.',
-      ACCOUNT_CHANGE_ERRORS.noReset,
-    );
-  }
-  const row = ctx.db
-    .select()
-    .from(machine)
-    .where(
-      and(
-        eq(machine.id, input.machineId),
-        eq(machine.teamId, input.teamId),
-        isNull(machine.retiredAt),
-      ),
-    )
-    .get();
-  if (!row) throw notFound(`machine ${input.machineId}`);
-
-  if (
-    runnerProtocolOf(parseStoredCapabilities(row.capabilities)) <
-    ACCOUNT_CHANGE_REPLY_MIN_RUNNER_PROTOCOL
-  ) {
-    throw new HttpError(
-      409,
-      'Update Cairn on this runner before redeeming a limit reset.',
-      ACCOUNT_CHANGE_ERRORS.runnerOutdated,
-    );
-  }
+  const row = requireAccountChangeRunner(ctx, {
+    teamId: input.teamId,
+    machineId: input.machineId,
+    serverHostMessage: 'Limit resets are only available on connected runner computers.',
+    serverHostErrorCode: ACCOUNT_CHANGE_ERRORS.noReset,
+    outdatedMessage: 'Update Cairn on this runner before redeeming a limit reset.',
+  });
 
   const store = storeForHub(ctx.machineHub);
   const key = `${input.teamId}:${input.machineId}:${input.vendor}:${input.accountId}:${input.idempotencyKey}`;

@@ -34,12 +34,18 @@ export function StateSign(props: { state: SignState; tone: BrandToneKey }) {
   const settled = signal(isRing(untracked(() => props.state)) ? 0 : 1);
   effect(() => {
     if (isRing(props.state)) {
-      settled.set(0);
+      if (untracked(settled) !== 0) {
+        queueMicrotask(() => {
+          if (isRing(untracked(() => props.state))) settled.set(0);
+        });
+      }
       return;
     }
     if (untracked(settled) === 1) return;
     if (reduceMotion()) {
-      settled.set(1);
+      queueMicrotask(() => {
+        if (!isRing(untracked(() => props.state))) settled.set(1);
+      });
       return;
     }
     const began = Date.now();
@@ -118,8 +124,11 @@ export function StateSign(props: { state: SignState; tone: BrandToneKey }) {
 }
 
 export function signOf(todo: CairnTodo): { state: SignState; tone: BrandToneKey } {
+  if (todo.archivedAt != null || todo.section === "archived" || todo.section === "closed") {
+    return { state: "minus-circle", tone: "muted" };
+  }
   const tone = taskTone(todo);
-  if (todo.waitingOn || todo.quotaWait || mergeState(todo) === "queued") return { state: "still", tone: "muted" };
+  if (todo.waitingOn || todo.quotaWait) return { state: "still", tone: "muted" };
   if (tone === "running" || mergeState(todo) === "shipping") return { state: "turning", tone: "muted" };
   if (tone === "waiting") return { state: "help", tone };
   if (tone === "error") return { state: "x-circle", tone };

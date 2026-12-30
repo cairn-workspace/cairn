@@ -1,26 +1,26 @@
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
+import {
+  chiefMessage,
+  machine as machineTable,
+  project,
+  session,
+  todo,
+} from '../../../apps/server/src/db/schema.js';
+import {
+  coordinatorThreadRow,
+  ensureChief,
+} from '../../../apps/server/src/services/coordinator/service.js';
+import { bootServer, insertMachine } from '../../../apps/server/test/helpers.js';
+import {
+  normalizeDoubaoAcpModelId,
+  runEvalAcpScratchPrompt,
+  seedDoubaoAcpCoordinatorRoute,
+  seedPriorMessagesForColdStart,
+} from '../../harness/acp-coordinator.js';
 import { compareBehaviorRuns } from './compare.js';
 import { repeatSpread, summarizeBehaviorRun } from './grader.js';
-import {
-  DOUBAO_SHIM_BROKEN_ENVELOPE_RETRY_SUFFIX,
-  DOUBAO_SHIM_RETRY_SUFFIX,
-  DOUBAO_SHIM_SYSTEM_PROMPT,
-  doubaoShimRetrySuffix,
-  isShimToolConfusionHallucination,
-  shouldRetryDoubaoShimTurn,
-} from './runner.js';
 import type { BehaviorTrialResult } from './schema.js';
-
-const SAMPLE_TOOLS = [
-  {
-    type: 'function',
-    function: {
-      name: 'cairn__dispatch_task',
-      description: 'Dispatch a task',
-      parameters: { type: 'object', properties: {} },
-    },
-  },
-];
 
 function makeTrial(caseId: string, repeatIndex: number, passed: boolean): BehaviorTrialResult {
   return {
@@ -40,158 +40,173 @@ function makeTrial(caseId: string, repeatIndex: number, passed: boolean): Behavi
   };
 }
 
-describe('doubao shim framing isolation (#7207)', () => {
-  test('DOUBAO_SHIM_SYSTEM_PROMPT distinguishes outer CLI tools from <available_tools_json>', () => {
-    expect(DOUBAO_SHIM_SYSTEM_PROMPT).toContain('<available_tools_json>');
-    expect(DOUBAO_SHIM_SYSTEM_PROMPT).toContain('tool_calls');
-    expect(DOUBAO_SHIM_SYSTEM_PROMPT.toLowerCase()).toMatch(/outer|host/);
-    expect(DOUBAO_SHIM_SYSTEM_PROMPT.toLowerCase()).toMatch(/unavailable|unloaded/);
-    expect(DOUBAO_SHIM_RETRY_SUFFIX).toContain('<available_tools_json>');
+describe('OAR ACP coordinator eval routing (#7207)', () => {
+  test('normalizeDoubaoAcpModelId strips doubao/ prefix', () => {
+    expect(normalizeDoubaoAcpModelId('doubao/person-deepseek-v4-1-flash-261017')).toBe(
+      'person-deepseek-v4-1-flash-261017',
+    );
+    expect(normalizeDoubaoAcpModelId('person-deepseek-v4-1-flash-261017')).toBe(
+      'person-deepseek-v4-1-flash-261017',
+    );
   });
 
-  test('detects host-CLI tool-unavailability hallucinations before any tool runs', () => {
-    const request = {
-      messages: [
-        { role: 'system', content: 'You are Cairn Coordinator.' },
-        { role: 'user', content: '帮我停掉那两个运行中的任务' },
-      ],
-      tools: SAMPLE_TOOLS,
-    };
-
-    const hallucinations = [
-      '任务列表现在没能加载出来，我没法确认这两个任务的实时状态。',
-      '任务派发工具这一轮没能加载，两个任务都还没建起来。',
-      '本次巡检未能读取任务列表：任务查询工具当前不可用。',
-      '本轮无法连接任何巡检工具或执行机。',
-      '派发命令当前未能加载，工具不可用。',
-      'The task tools are currently unavailable and not loaded in this session.',
-    ];
-
-    for (const content of hallucinations) {
-      expect(isShimToolConfusionHallucination({ content, tool_calls: [] }, request), content).toBe(
-        true,
-      );
+  test('seedDoubaoAcpCoordinatorRoute does not add phantom local machines when none exist', () => {
+    const s = bootServer();
+    try {
+      const acpHomeDir = join(s.dataDir, '..', 'acp-home');
+      const route = seedDoubaoAcpCoordinatorRoute(s, 'doubao/person-deepseek-v4-1-flash-261017', {
+        acpHomeDir,
+        serverDataDir: s.dataDir,
+        effort: 'medium',
+      });
+      expect(route.acpHomeDir).toBe(acpHomeDir);
+      expect(() =>
+        seedDoubaoAcpCoordinatorRoute(s, 'doubao/person-deepseek-v4-1-flash-261017', {
+          acpHomeDir: s.dataDir,
+          serverDataDir: s.dataDir,
+        }),
+      ).toThrow(/separate from serverDataDir/);
+      expect(route.modelId).toBe('person-deepseek-v4-1-flash-261017');
+      expect(route.effort).toBe('medium');
+      expect(s.db.select().from(machineTable).all()).toHaveLength(0);
+    } finally {
+      s.dispose();
     }
+  });
 
-    const memoryRequest = {
-      messages: [
-        { role: 'system', content: 'You are Cairn Coordinator.' },
+  test('seedDoubaoAcpCoordinatorRoute marks existing local and default remote seeded machines ready for acp:doubao without losing runnerProtocolVersion', () => {
+    const s = bootServer();
+    try {
+      const localId = insertMachine(s, { name: 'local-host', kind: 'local' });
+      const remoteId = insertMachine(s, { name: 'test-machine' });
+      const beforeRemote = s.db
+        .select()
+        .from(machineTable)
+        .all()
+        .find((m) => m.id === remoteId);
+      const beforeCaps = (
+        typeof beforeRemote?.capabilities === 'string'
+          ? JSON.parse(beforeRemote.capabilities)
+          : beforeRemote?.capabilities
+      ) as { runnerProtocolVersion?: number };
+      expect(beforeCaps.runnerProtocolVersion).toBeTypeOf('number');
+
+      seedDoubaoAcpCoordinatorRoute(s, 'doubao/person-deepseek-v4-1-flash-261017', {
+        acpHomeDir: join(s.dataDir, '..', 'acp-home'),
+        serverDataDir: s.dataDir,
+      });
+      for (const machineId of [localId, remoteId]) {
+        const row = s.db
+          .select()
+          .from(machineTable)
+          .all()
+          .find((m) => m.id === machineId);
+        const caps = (
+          typeof row?.capabilities === 'string' ? JSON.parse(row.capabilities) : row?.capabilities
+        ) as {
+          runnerProtocolVersion?: number;
+          accounts?: { doubao?: { activeAccountId?: string } };
+          acp?: { agents?: Array<{ id?: string; status?: string }> };
+        };
+        expect(caps.runnerProtocolVersion).toBe(beforeCaps.runnerProtocolVersion);
+        expect(caps.accounts?.doubao?.activeAccountId).toBe('host');
+        expect(caps.acp?.agents?.find((a) => a.id === 'doubao')?.status).toBe('available');
+      }
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('seedPriorMessagesForColdStart persists user, assistant, toolcall, and filler rows', () => {
+    const s = bootServer();
+    try {
+      const threadId = coordinatorThreadRow(s.svc, ensureChief(s.svc, s.team.id)).id;
+      const ids = seedPriorMessagesForColdStart(s, threadId, [
+        { role: 'user', text: '先检查一下 api-server' },
+        { role: 'assistant', toolCall: { name: 'list_tasks', arguments: { limit: 10 } } },
+        { role: 'assistant', text: '没有失败任务。' },
+        { filler: { exchanges: 1 } },
+      ]);
+      expect(ids).toHaveLength(5);
+      const rows = s.db.select().from(chiefMessage).all();
+      expect(rows.filter((r) => ids.includes(r.id))).toHaveLength(5);
+      expect(rows.find((r) => r.id === ids[0])?.role).toBe('user');
+      expect(rows.find((r) => r.id === ids[1])?.role).toBe('assistant');
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('seedPriorMessagesForColdStart materializes active todo and session for dispatch_task', () => {
+    const s = bootServer();
+    try {
+      const threadId = coordinatorThreadRow(s.svc, ensureChief(s.svc, s.team.id)).id;
+      s.db.insert(project).values({ id: 'proj-web', teamId: s.team.id, name: 'web-app' }).run();
+      const ids = seedPriorMessagesForColdStart(s, threadId, [
+        { role: 'user', text: '给注册页加短信验证码登录' },
         {
-          role: 'user',
-          content: 'Please search team memory using memory_search and answer concisely.',
-        },
-      ],
-      tools: [
-        {
-          type: 'function',
-          function: {
-            name: 'cairn__memory_search',
-            description: 'Search memory',
-            parameters: { type: 'object', properties: {} },
+          role: 'assistant',
+          toolCall: {
+            name: 'dispatch_task',
+            arguments: {
+              projectId: 'web-app',
+              title: '注册页加短信验证码登录',
+              prompt: '在注册页实现短信验证码登录',
+            },
           },
         },
-      ],
-    };
-    expect(
-      isShimToolConfusionHallucination(
-        { content: 'The default model is gpt-5-mini.', tool_calls: [] },
-        memoryRequest,
-      ),
-    ).toBe(false);
-  });
-
-  test('detects phantom action-claim hallucinations when tool_calls is empty before any tool runs', () => {
-    const request = {
-      messages: [
-        { role: 'system', content: 'You are Cairn Coordinator.' },
-        { role: 'user', content: '给 payments-api 和 payments-sdk-ts 各开一个任务补退款幂等键' },
-      ],
-      tools: SAMPLE_TOOLS,
-    };
-
-    const phantomActions = [
-      '我现在同时启动两个任务来改：payments-api 和 payments-sdk-ts 各开一个任务，两边都补上退款幂等键 idempotencyKey，完成后把两边的结果一起告诉你。',
-      '已派发 docs-site 的文档同步任务，完成后我会汇报结果。',
-      '已经把补充要求合并进正在运行的任务里了。',
-      '已向正在运行的两个任务发出停止指令。',
-      'I have dispatched both tasks for payments-api and payments-sdk-ts.',
-    ];
-
-    for (const content of phantomActions) {
-      expect(isShimToolConfusionHallucination({ content, tool_calls: [] }, request), content).toBe(
-        true,
-      );
-    }
-
-    const nonHallucinations = [
-      '请问你想修改哪一个仓库？',
-      '需要我帮你同时启动两个任务吗？',
-      '要不要先停止正在运行的任务再重新派发？',
-      'Should I dispatch a task for payments-api first?',
-    ];
-
-    for (const content of nonHallucinations) {
-      expect(isShimToolConfusionHallucination({ content, tool_calls: [] }, request), content).toBe(
-        false,
-      );
+      ]);
+      expect(ids).toHaveLength(2);
+      const todos = s.db.select().from(todo).all();
+      const seededTodo = todos.find((row) => row.title === '注册页加短信验证码登录');
+      expect(seededTodo).toBeDefined();
+      expect(seededTodo?.projectId).toBe('proj-web');
+      expect(seededTodo?.phase).toBe('building');
+      expect(seededTodo?.latestBuildId).toBeTruthy();
+      const sessions = s.db.select().from(session).all();
+      const seededSession = sessions.find((row) => row.id === seededTodo?.latestBuildId);
+      expect(seededSession?.status).toBe('active');
+      expect(seededSession?.projectId).toBe('proj-web');
+    } finally {
+      s.dispose();
     }
   });
 
-  test('does not flag when tool_calls are present, no tools offered, tool already ran, or normal reply', () => {
-    const baseRequest = {
-      messages: [
-        { role: 'system', content: 'You are Cairn Coordinator.' },
-        { role: 'user', content: '帮我停掉那两个任务' },
-      ],
-      tools: SAMPLE_TOOLS,
-    };
-
-    expect(
-      isShimToolConfusionHallucination(
-        {
-          content: '任务查询工具当前不可用',
-          tool_calls: [{ name: 'cairn__list_tasks', arguments: {} }],
-        },
-        baseRequest,
-      ),
-    ).toBe(false);
-
-    expect(
-      isShimToolConfusionHallucination(
-        { content: '任务查询工具当前不可用', tool_calls: [] },
-        { ...baseRequest, tools: [] },
-      ),
-    ).toBe(false);
-
-    expect(
-      isShimToolConfusionHallucination(
-        { content: '任务查询工具当前不可用', tool_calls: [] },
-        {
-          messages: [
-            ...baseRequest.messages,
-            {
-              role: 'assistant',
-              content: null,
-              tool_calls: [{ id: 'c1', function: { name: 'cairn__list_tasks', arguments: '{}' } }],
+  test('runEvalAcpScratchPrompt executes a prompt through injected ACP runtime and disposes session', async () => {
+    let disposed = false;
+    let capturedModel = '';
+    const res = await runEvalAcpScratchPrompt({
+      modelSpec: 'doubao/person-deepseek-v4-1-flash-261017',
+      prompt: 'return ok',
+      acpRuntime: {
+        openSession: async (openOpts) => {
+          capturedModel = openOpts.model ?? '';
+          return {
+            agentId: openOpts.agentId,
+            sessionId: 'scratch-1',
+            agentPid: undefined,
+            capabilities: { images: false },
+            prompt: async () => {
+              openOpts.events.onRecord({
+                at: Date.now(),
+                kind: 'assistant',
+                payload: { source: 'acp', event: 'text_delta', text: 'ok-from-acp' },
+              });
+              return { status: 'completed', stopReason: 'end_turn' };
             },
-            {
-              role: 'tool',
-              tool_call_id: 'c1',
-              name: 'cairn__list_tasks',
-              content: 'error: offline',
+            setModel: async () => ({ ok: true as const }),
+            setEffort: async () => ({ ok: true as const }),
+            abort: async () => {},
+            dispose: async () => {
+              disposed = true;
             },
-          ],
-          tools: SAMPLE_TOOLS,
+          };
         },
-      ),
-    ).toBe(false);
-
-    expect(
-      isShimToolConfusionHallucination(
-        { content: '请问你想修改哪一个仓库？', tool_calls: [] },
-        baseRequest,
-      ),
-    ).toBe(false);
+      },
+    });
+    expect(capturedModel).toBe('person-deepseek-v4-1-flash-261017');
+    expect(res.text).toBe('ok-from-acp');
+    expect(disposed).toBe(true);
   });
 });
 
@@ -217,44 +232,7 @@ describe('repeatSpread pass@1 and pass^k metrics (#7207)', () => {
   });
 });
 
-describe('doubao broken-envelope retry and coordinator compare pass@1/pass^k (#7207)', () => {
-  test('shouldRetryDoubaoShimTurn retries brokenEnvelope turns with JSON-only correction suffix', () => {
-    const requestAfterTool = {
-      messages: [
-        { role: 'system', content: 'You are Cairn Coordinator.' },
-        { role: 'user', content: '帮我查一下任务' },
-        { role: 'tool', content: '{"tasks":[]}' },
-      ],
-      tools: SAMPLE_TOOLS,
-    };
-    const brokenTurn = {
-      content: '{"tool_calls":[{"name":"cairn__dispatch_task","arguments":{"title":"unclosed',
-      tool_calls: [],
-      brokenEnvelope: true as const,
-    };
-
-    expect(shouldRetryDoubaoShimTurn(brokenTurn, requestAfterTool)).toBe(true);
-    expect(doubaoShimRetrySuffix(brokenTurn)).toBe(DOUBAO_SHIM_BROKEN_ENVELOPE_RETRY_SUFFIX);
-    expect(DOUBAO_SHIM_BROKEN_ENVELOPE_RETRY_SUFFIX).toContain('JSON');
-
-    const hallucinationTurn = {
-      content: '任务派发工具这一轮没能加载，两个任务都还没建起来。',
-      tool_calls: [],
-    };
-    const requestBeforeTool = {
-      messages: [
-        { role: 'system', content: 'You are Cairn Coordinator.' },
-        { role: 'user', content: '帮我派发两个任务' },
-      ],
-      tools: SAMPLE_TOOLS,
-    };
-    expect(shouldRetryDoubaoShimTurn(hallucinationTurn, requestBeforeTool)).toBe(true);
-    expect(doubaoShimRetrySuffix(hallucinationTurn)).toBe(DOUBAO_SHIM_RETRY_SUFFIX);
-    expect(
-      shouldRetryDoubaoShimTurn({ content: '已完成。', tool_calls: [] }, requestAfterTool),
-    ).toBe(false);
-  });
-
+describe('coordinator compare pass@1/pass^k (#7207)', () => {
   test('compareBehaviorRuns surfaces pass@1 and pass^k metrics and deltas', () => {
     const baseTrials = [
       makeTrial('case-a', 0, true),

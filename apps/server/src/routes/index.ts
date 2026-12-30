@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import type { AppContext } from '../context.js';
+import type { AppContext } from '../system/context.js';
 import { createArtifactNoteRoutes } from './artifact-notes.js';
 import { registerArtifactRoutes } from './artifacts.js';
 import { createBootstrapRoutes } from './bootstrap.js';
@@ -10,10 +10,10 @@ import { createChiefRoutes } from './coordinator.js';
 import { createCoreRoutes } from './core.js';
 import { createDeployRoutes } from './deploy.js';
 import { createDraftRoutes } from './drafts.js';
+import { createFeedbackRoutes } from './feedback.js';
 import { createImRoutes } from './im.js';
 import { createMemoryRoutes } from './memories.js';
 import { createMessageFileRoutes } from './message-files.js';
-import { createOarRuntimeRoutes } from './oar-runtimes.js';
 import { createOarStreamRoutes } from './oar-streams.js';
 import { createProjectRoutes } from './projects.js';
 import { createPushRoutes } from './push.js';
@@ -29,6 +29,7 @@ export function createRoutes(ctx: AppContext) {
   const app = new Hono()
     .route('/', createBootstrapRoutes(ctx))
     .route('/', createCoreRoutes(ctx))
+    .route('/', createFeedbackRoutes(ctx))
     .route('/', createDeployRoutes(ctx))
     .route('/', createBrowserRoutes(ctx))
     .route('/', createProjectRoutes(ctx))
@@ -46,7 +47,6 @@ export function createRoutes(ctx: AppContext) {
     .route('/', createPushRoutes(ctx))
     .route('/', createImRoutes(ctx))
     .route('/', createOarStreamRoutes(ctx))
-    .route('/', createOarRuntimeRoutes(ctx))
     .route('/', createScheduleWebhookRoutes(ctx))
     .route('/', createTranscriptionRoutes(ctx))
     .route('/', createVoiceRoutes(ctx));
@@ -55,7 +55,3 @@ export function createRoutes(ctx: AppContext) {
 }
 
 export type AppType = ReturnType<typeof createRoutes>;
-
-export function registerRoutes(app: Hono, ctx: AppContext): void {
-  app.route('/', createRoutes(ctx));
-}

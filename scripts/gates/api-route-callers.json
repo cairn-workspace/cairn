@@ -1,0 +1,34 @@
+{
+  "kept": {
+    "DELETE /api/teams/:id/push/apns/devices": "The iPhone app signs off here once push for a locked phone is built (#6832).",
+    "POST /api/teams/:id/push/apns/devices": "The iPhone app signs up here once push for a locked phone is built (#6832).",
+    "POST /api/webhook/events/:source": "Other services send their events here."
+  },
+  "unused": [
+    "DELETE /api/server/host-migration/local-data",
+    "DELETE /api/teams/:id/github/connection",
+    "DELETE /api/teams/:id/github/connection/device/:attempt",
+    "GET /api/actions/journal",
+    "GET /api/actions/proposals",
+    "GET /api/teams/:id/github/connection",
+    "GET /api/teams/:id/memories/autodream/snapshots",
+    "GET /api/teams/:id/memory-edits/current",
+    "GET /api/todos/:id/model",
+    "PATCH /api/teams/:id/work-policies/:use",
+    "POST /api/actions/journal/:id/undo",
+    "POST /api/actions/proposals/:id/answer",
+    "POST /api/oar/sessions/:id/ship",
+    "POST /api/oar/sessions/:id/side-question",
+    "POST /api/server/host-migration/export",
+    "POST /api/teams/:id/chief/threads/:tid/handoff",
+    "POST /api/teams/:id/chief/threads/:tid/side-question",
+    "POST /api/teams/:id/github/connection/device",
+    "POST /api/teams/:id/github/connection/device/:attempt",
+    "POST /api/teams/:id/github/oauth/authorize",
+    "POST /api/teams/:id/memories/autodream/undo",
+    "POST /api/teams/:id/memory-edits/:eid/stop",
+    "POST /api/teams/:id/notifications/:entityId/read",
+    "POST /api/teams/:id/notifications/:entityId/unread",
+    "PUT /api/todos/:id/model"
+  ]
+}

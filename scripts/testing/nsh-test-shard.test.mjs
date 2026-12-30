@@ -109,7 +109,8 @@ test('ci.yml uses blobless clone in changes and sharded native-client', () => {
   const changesBlock = ci.split('\n  changes:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
   assert.match(changesBlock, /filter:\s*blob:none/);
   const nativeBlock = ci.split('\n  native-client:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
-  assert.match(nativeBlock, /shard:\s*\[1,\s*2,\s*3,\s*4,\s*5,\s*6,\s*7,\s*8\]/);
+  assert.match(nativeBlock, /needs:\s*\[changes,\s*nsh-build\]/);
+  assert.match(nativeBlock, /shard:\s*\[1,\s*2,\s*3,\s*4,\s*5,\s*6\]/);
   assert.match(nativeBlock, /nsh-test-shard\.mjs/);
   assert.match(nativeBlock, /--shard1-overhead-ms\s+\d+/);
 });

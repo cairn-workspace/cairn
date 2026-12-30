@@ -82,16 +82,6 @@ export function projectRunningWork(db: ProjectReader, projectId: string): string
           'rate_limited',
           'parked_offline'
         )
-      union all
-      select 'oar-session ' || session.id || ' live-runner' as line,
-        4 as kind, session.id as sortKey
-      from session
-      left join todo on todo.latestBuildId = session.id
-      inner join machine on machine.id = session.machineId
-      where (todo.projectId = ${projectId} or session.projectId = ${projectId})
-        and session.kind = 'worker'
-        and session.status = 'disposed'
-        and machine.online = 1
     )
     order by kind, sortKey
   `);
@@ -169,14 +159,19 @@ export function normalizeLocalMachineId(raw: string | null | undefined): string 
   return typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : null;
 }
 
-export function assertLocalMachineExists(db: Db, teamId: string, machineId: string): void {
+export function assertLocalMachineExists(
+  db: Db,
+  teamId: string,
+  machineId: string,
+  field = 'localMachineId',
+): void {
   const owner = db
     .select({ id: machine.id })
     .from(machine)
     .where(and(eq(machine.id, machineId), eq(machine.teamId, teamId), isNull(machine.retiredAt)))
     .get();
   if (owner === undefined) {
-    throw new HttpError(400, `invalid body at localMachineId: machine "${machineId}" not found`);
+    throw new HttpError(400, `invalid body at ${field}: machine "${machineId}" not found`);
   }
 }
 

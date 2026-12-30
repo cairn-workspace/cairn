@@ -76,7 +76,7 @@ describe('Issue #6839: Session.configure and InstallProgress contracts', () => {
     expect(calls).toEqual([{ model: 'gpt-5', effort: 'medium' }]);
   });
 
-  test('PUT /api/oar/sessions/:id/model returns applied: now on live configure accept, next_turn on reject', async () => {
+  test('PUT /api/oar/sessions/:id/model defers to next_turn without blocking on synchronous configure RPC', async () => {
     const s = bootServer();
     const machineId = insertMachine(s, { name: 'live-cfg-machine' });
     let nextOk = true;
@@ -145,9 +145,8 @@ describe('Issue #6839: Session.configure and InstallProgress contracts', () => {
     });
     expect(resNow.status).toBe(200);
     const bodyNow = (await resNow.json()) as { applied?: string; fromNextTurn: boolean };
-    expect(bodyNow.applied).toBe('now');
-    expect(bodyNow.fromNextTurn).toBe(false);
-    expect(received.some((e) => e.type === 'oar.worker.control')).toBe(true);
+    expect(bodyNow.applied).toBe('next_turn');
+    expect(received.some((e) => e.type === 'oar.worker.control')).toBe(false);
 
     nextOk = false;
     const resNext = await s.app.request(`/api/oar/sessions/${sessionId}/model`, {

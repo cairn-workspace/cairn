@@ -11,12 +11,12 @@ import {
   antigravityOwnStoreDir,
   probeEnvScopeKeyFromEnv,
   vendorHasAccountDirectoryEnv,
-} from '../src/account-env.js';
+} from '../src/harnesses/account-env.js';
 import {
   isOarHarnessRuntimeId,
   OAR_CREDENTIAL_STORE_PATCHES,
   resolveOarHarnessRuntime,
-} from '../src/harness-registry.js';
+} from '../src/harnesses/harness-registry.js';
 
 const tempDirs: string[] = [];
 

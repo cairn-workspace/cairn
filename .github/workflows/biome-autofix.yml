@@ -1,14 +1,13 @@
 name: biome-autofix
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
+  workflow_dispatch: {}
 
 permissions:
   contents: read
 
 concurrency:
-  group: biome-autofix-pr-${{ github.event.pull_request.number }}
+  group: biome-autofix-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

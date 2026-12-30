@@ -2,7 +2,39 @@
 set -eu
 
 REPO="cairn-workspace/cairn"
-RELEASE_TAG="nsh-preview"
+CHANNEL="${CAIRN_CHANNEL:-stable}"
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --channel|-c)
+      [ $# -ge 2 ] || { printf 'cairn install error: missing value for %s\n' "$1" >&2; exit 1; }
+      CHANNEL="$2"
+      shift 2
+      ;;
+    --channel=*)
+      CHANNEL="${1#--channel=}"
+      shift
+      ;;
+    *)
+      printf 'cairn install error: unknown option: %s\n' "$1" >&2
+      exit 1
+      ;;
+  esac
+done
+
+case "${CHANNEL}" in
+  stable)
+    RELEASE_TAG="nsh-stable"
+    ;;
+  canary)
+    RELEASE_TAG="nsh-canary"
+    ;;
+  *)
+    printf 'cairn install error: unsupported channel: %s (expected stable or canary)\n' "${CHANNEL}" >&2
+    exit 1
+    ;;
+esac
+
 LATEST_JSON_URL="https://github.com/${REPO}/releases/download/${RELEASE_TAG}/latest.json"
 INSTALL_DIR="${CAIRN_INSTALL_DIR:-/Applications}"
 APP_NAME="Cairn.app"
@@ -84,7 +116,12 @@ console.log(entry.sha256 || '');
       exit 2
     fi
   '
-)" || fail "could not parse release metadata for ${platform_key} (python3 or node is required)"
+)" || {
+  if [ "${CHANNEL}" = "canary" ] && [ "${platform_key}" = "macos-x86_64" ]; then
+    fail "Canary builds are currently available for Apple silicon only; Intel Macs can install Stable with: curl -fsSL https://cairne.org/install.sh | sh"
+  fi
+  fail "could not parse release metadata for ${platform_key} on ${CHANNEL} (python3 or node is required)"
+}
 
 version="$(printf '%s\n' "${parsed}" | sed -n '1p')"
 download_url="$(printf '%s\n' "${parsed}" | sed -n '2p')"
@@ -93,6 +130,8 @@ expected_sha256="$(printf '%s\n' "${parsed}" | sed -n '3p')"
 [ -n "${download_url}" ] || fail "missing download URL for ${platform_key}"
 
 if [ "${DRY_RUN}" = "1" ]; then
+  say "dry-run: channel=${CHANNEL}"
+  say "dry-run: manifest=${LATEST_JSON_URL}"
   say "dry-run: platform=${platform_key}"
   say "dry-run: version=${version}"
   say "dry-run: url=${download_url}"

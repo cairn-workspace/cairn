@@ -41,15 +41,18 @@ test('an installed app downloads only what changed since the published version',
 
 test('every platform ships its own server and Runner inside the app', () => {
   const workflow = read('.github/workflows/nsh-build.yml');
-  for (const step of ['stage-local-host.mjs', 'nsh-bundle-local-host.mjs']) {
-    assert.equal(workflow.split(step).length - 1, 2, step);
-  }
+  assert.equal(workflow.split('stage-local-host.mjs').length - 1, 3, 'stage-local-host.mjs');
+  assert.equal(
+    workflow.split('nsh-bundle-local-host.mjs').length - 1,
+    2,
+    'nsh-bundle-local-host.mjs',
+  );
 });
 
 test('a dry run builds the dispatched ref and a release builds the decided main tip', () => {
   const workflow = read('.github/workflows/nsh-build.yml');
   const dryRunRef = 'inputs.publish_release == false) && github.sha || needs.decide.outputs.sha';
-  assert.equal(workflow.split(dryRunRef).length - 1, 5);
+  assert.equal(workflow.split(dryRunRef).length - 1, 7);
 });
 
 test('the app trusts one updater source with the release public key and an icon per platform', () => {
@@ -58,6 +61,7 @@ test('the app trusts one updater source with the release public key and an icon 
   assert.match(config.updater.url, /\/releases\/download\/nsh-[a-z0-9-]+\/latest\.json$/);
   assert.equal(config.icon.macos, 'assets/icon.png');
   assert.equal(config.icon.windows, 'assets/icon.png');
+  assert.equal(config.icon.linux, 'assets/icon.png');
 });
 
 test('the retired desktop-host updater chain is gone', () => {
@@ -69,11 +73,12 @@ test('the retired desktop-host updater chain is gone', () => {
   assert.doesNotMatch(read('apps/daemon/src/desktop-host/paths.ts'), /updaterStateFile|updatesDir/);
 });
 
-test('the nsh canary workflow coalesces main pushes without cancelling in-flight builds for arm64 macOS and Windows', () => {
+test('nsh-canary batches hourly without cancelling in-flight macOS arm64 / Windows builds', () => {
   const workflow = read('.github/workflows/nsh-canary.yml');
   assert.match(workflow, /group:\s*nsh-canary\b/);
   assert.match(workflow, /cancel-in-progress:\s*false/);
-  assert.match(workflow, /push:\s*\n\s*branches:\s*\n\s*-\s*main\b/);
+  assert.match(workflow, /schedule:\s*\n\s*-\s*cron:\s*'([1-9]|[1-5]\d) \* \* \* \*'/);
+  assert.doesNotMatch(workflow, /schedule:\s*\n\s*-\s*cron:\s*'0 \* \* \* \*'/);
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /NSH_CHANNEL:\s*canary/);
   assert.match(workflow, /nsh_arch:\s*arm64/);
@@ -93,7 +98,7 @@ test('the nsh canary workflow coalesces main pushes without cancelling in-flight
   assert.match(workflow, /"macos-aarch64"/);
   assert.doesNotMatch(workflow, /"macos-x86_64"/);
   assert.match(workflow, /"windows-x86_64"/);
-  assert.equal(workflow.split('node scripts/release/stage-local-host.mjs').length - 1, 2);
+  assert.equal(workflow.split('node scripts/release/stage-local-host.mjs').length - 1, 3);
   assert.equal(workflow.split('node scripts/release/nsh-bundle-local-host.mjs').length - 1, 2);
   assert.equal(workflow.split('dist/nsh-manifest/*.patch').length - 1, 2);
 });
@@ -123,16 +128,20 @@ test('nsh release workflows capture and upload separate macOS arm64 and Windows 
     return next === -1 ? rest : rest.slice(0, next + 1);
   };
 
-  for (const [path, macArtifact, winArtifact] of [
+  for (const [path, macArtifact, winArtifact, winBlocking, releaseNeeds] of [
     [
       '.github/workflows/nsh-canary.yml',
       /name:\s*cairn-screenshots-canary-darwin-arm64/,
       /name:\s*cairn-screenshots-canary-windows-x86_64/,
+      false,
+      /needs:\s*\[decide, build-macos, build-windows, build-linux, verify-windows-upgrade\]/,
     ],
     [
       '.github/workflows/nsh-build.yml',
       /name:\s*cairn-screenshots-\$\{\{\s*inputs\.channel \|\| 'stable'\s*\}\}-darwin-arm64/,
       /name:\s*cairn-screenshots-\$\{\{\s*inputs\.channel \|\| 'stable'\s*\}\}-windows-x86_64/,
+      true,
+      /needs:\s*\[decide, build-macos, build-windows, build-linux, verify-windows-upgrade, screenshots-windows\]/,
     ],
   ]) {
     const workflow = read(path);
@@ -147,8 +156,13 @@ test('nsh release workflows capture and upload separate macOS arm64 and Windows 
 
     for (const block of [shotMac, shotWin]) {
       assert.match(block, /needs:\s*\[decide\]/, path);
-      assert.match(block, /continue-on-error:\s*true/, path);
       assert.match(block, /timeout-minutes:\s*60/, path);
+    }
+    assert.match(shotMac, /continue-on-error:\s*true/, path);
+    if (winBlocking) {
+      assert.doesNotMatch(shotWin, /continue-on-error:\s*true/, path);
+    } else {
+      assert.match(shotWin, /continue-on-error:\s*true/, path);
     }
 
     assert.match(shotMac, /nsh test scripts\/_release-screenshots\.test\.tsx --target macos/, path);
@@ -160,7 +174,7 @@ test('nsh release workflows capture and upload separate macOS arm64 and Windows 
     );
     assert.match(shotWin, winArtifact, path);
 
-    assert.match(release, /needs:\s*\[decide, build-macos, build-windows\]/, path);
+    assert.match(release, releaseNeeds, path);
     assert.doesNotMatch(workflow, /name:\s*cairn-nsh-.*screenshots-/, path);
   }
 });
@@ -168,9 +182,9 @@ test('nsh release workflows capture and upload separate macOS arm64 and Windows 
 test('nsh release workflows cache apps/nsh/target and cargo build-dir for release and screenshot jobs', () => {
   for (const path of ['.github/workflows/nsh-canary.yml', '.github/workflows/nsh-build.yml']) {
     const workflow = read(path);
-    assert.match(workflow, /actions\/cache@caa296126883cff596d87d8935842f9db880ef25/, path);
-    assert.equal(workflow.split('apps/nsh/target').length - 1, 4, path);
-    assert.equal(workflow.split('~/.cargo/cairn-nsh-build').length - 1, 4, path);
+    assert.match(workflow, /actions\/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9/, path);
+    assert.equal(workflow.split('apps/nsh/target').length - 1, 5, path);
+    assert.equal(workflow.split('~/.cargo/cairn-nsh-build').length - 1, 5, path);
     assert.doesNotMatch(workflow, /apps\/nsh\/\.nsh\/rust\n/, path);
   }
 });
@@ -183,7 +197,7 @@ test('nsh release workflows prune old rolling release assets after upload', () =
     assert.notEqual(uploadIdx, -1, path);
     assert.notEqual(pruneIdx, -1, path);
     assert.ok(pruneIdx > uploadIdx, `${path} must prune after upload`);
-    assert.match(workflow, /--keep 5/, path);
+    assert.match(workflow, /--keep 2/, path);
   }
 });
 
@@ -277,4 +291,14 @@ test('the stable release workflow runs daily with a 24h soak and nsh.json declar
     config.updater.channels['canary-mirror'],
     'https://dl.cairne.org/nsh-canary/latest.json',
   );
+});
+
+test('nsh-release-contract.test.mjs is wired into verify-core in ci.yml', () => {
+  const ci = read('.github/workflows/ci.yml');
+  const start = ci.indexOf('\n  verify-core:\n');
+  assert.notEqual(start, -1, 'missing verify-core job');
+  const rest = ci.slice(start + 1);
+  const next = rest.slice(1).search(/\n {2}[a-z][a-z0-9-]*:\n/);
+  const verifyCore = next === -1 ? rest : rest.slice(0, next + 1);
+  assert.ok(verifyCore.includes('scripts/release/nsh-release-contract.test.mjs'));
 });

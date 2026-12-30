@@ -1,6 +1,5 @@
 import { githubReposResponseSchema, registerSecretValue } from '@cairn/shared';
 import { Hono } from 'hono';
-import type { AppContext } from '../../context.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import {
@@ -35,6 +34,7 @@ import {
   OAuthFlowError,
   startGithubConnectionAuthorize,
 } from '../../services/providers/oauth.js';
+import type { AppContext } from '../../system/context.js';
 import { githubAppOf, requestOrigin, requireTeam } from '../helpers.js';
 import { connectionDeviceDepsOf, oauthDepsOf } from './deps.js';
 

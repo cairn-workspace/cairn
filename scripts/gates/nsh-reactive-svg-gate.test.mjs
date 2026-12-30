@@ -18,6 +18,7 @@ const ALLOWED_SVG_URI_FUNCTIONS = {
   'ui/icons.tsx': new Set([
     'svgUri',
     'Icon',
+    'resolveIconRender',
     'NoticeSeal',
     'SendArrow',
     'ComposerMark',

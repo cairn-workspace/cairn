@@ -19,8 +19,8 @@ import {
   type OarRuntimeClient,
   type OarRuntimeSession,
   runOarWorkerSession,
-} from '../src/adapter.js';
-import { supportsHttpMcpHostTools } from '../src/mcp.js';
+} from '../src/engine/adapter.js';
+import { supportsHttpMcpHostTools } from '../src/mcp/mcp.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',

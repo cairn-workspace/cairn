@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { ENV_VARS } from '../src/brand.js';
 import { runLocalApiCommand } from '../src/node/local-api-command.js';
+import { ENV_VARS } from '../src/ui-tokens/brand.js';
 
 const tempDirs: string[] = [];
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -69,6 +69,27 @@ describe('runLocalApiCommand', () => {
     expect(err).toContain('Local scripts API is not running');
     expect(err).not.toContain('Settings > Account');
     expect(err).toContain(`${ENV_VARS.localApi}=0`);
+  });
+
+  test('help flags and help subcommand print usage to stdout and exit 0 without a running server', async () => {
+    const dir = tempDir('local-api-cmd-help-');
+    for (const args of [['--help'], ['-h'], ['help'], ['status', '--help']]) {
+      let out = '';
+      let err = '';
+      const code = await runLocalApiCommand(args, {
+        command: 'cairn',
+        env: { [ENV_VARS.localApiDir]: dir },
+        writeOut: (t) => {
+          out += t;
+        },
+        writeErr: (t) => {
+          err += t;
+        },
+      });
+      expect(code, args.join(' ')).toBe(0);
+      expect(out, args.join(' ')).toContain('cairn local-api status [--json]');
+      expect(err, args.join(' ')).toBe('');
+    }
   });
 
   test('usage block names the command the caller invoked', async () => {
@@ -218,4 +239,27 @@ describe('runLocalApiCommand', () => {
       expect(req.auth).toBe(`Bearer ${token}`);
     }
   });
+
+  test.each([['--help'], ['-h'], ['help'], ['status', '--help']])(
+    'prints usage to stdout and exits 0 for %j without requiring a running server',
+    async (...argv) => {
+      const dir = tempDir('local-api-cmd-help-');
+      let out = '';
+      let err = '';
+      const code = await runLocalApiCommand(argv, {
+        command: 'cairn',
+        env: { [ENV_VARS.localApiDir]: dir },
+        writeOut: (t) => {
+          out += t;
+        },
+        writeErr: (t) => {
+          err += t;
+        },
+      });
+      expect(code).toBe(0);
+      expect(out).toContain('Usage:');
+      expect(out).toContain('cairn local-api status');
+      expect(err).toBe('');
+    },
+  );
 });

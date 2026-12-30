@@ -3,7 +3,7 @@ import {
   CLAUDE_TOOL_SEARCH_MODE,
   DEFAULT_OAR_RETAINED_BYTES,
   oarWorkerSessionOptions,
-} from '../src/session-options.js';
+} from '../src/engine/session-options.js';
 
 describe('oarWorkerSessionOptions', () => {
   test('always tombstones OLDPWD and PWD so worker shells never inherit runner launch directories', () => {
@@ -112,5 +112,17 @@ describe('oarWorkerSessionOptions', () => {
     expect(opts.fork).toBe(fork);
     expect(opts.retainedBytes).toBe(4096);
     expect(opts.telemetry).toEqual({ onOpenStep });
+  });
+
+  test('prefers ownedPromptGuidance over appendSystemPrompt when provided', () => {
+    const opts = oarWorkerSessionOptions(
+      {
+        cwd: '/tmp/ws',
+        appendSystemPrompt: 'base context',
+        ownedPromptGuidance: 'base context\n\nUse Cairn outputs.',
+      },
+      undefined,
+    );
+    expect(opts.appendSystemPrompt).toBe('base context\n\nUse Cairn outputs.');
   });
 });

@@ -1,16 +1,21 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { machine, session } from '../src/db/schema.js';
+import { sha256Hex } from '../src/lib/crypto.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import {
   CATALOG_CACHE_TTL_MS,
   getModelLiveness,
   invalidateRelayCatalogCache,
   markModelDead,
+  noteModelFailure,
   refreshAllRelayCatalogs,
   refreshRelayCatalog,
 } from '../src/services/providers/model-liveness.js';
 import { updateProvider } from '../src/services/providers/providers.js';
-import { bootServer, req } from './helpers.js';
+import { bootServer, insertMachine, machineHeaders, req } from './helpers.js';
 
 let server: Server;
 let origin = '';
@@ -213,4 +218,77 @@ test('refreshAllRelayCatalogs respects CATALOG_CACHE_TTL_MS, deduplicates concur
     nowSpy.mockRestore();
     s.dispose();
   }
+});
+
+test.each([
+  ['claude', 'claude-old', 'claude', 'claude-old'],
+  ['pi', 'relay/vendor/old', 'relay', 'vendor/old'],
+] as const)(
+  'a %s worker refused for %s turns that model dead',
+  async (runtime, model, provider, modelId) => {
+    const s = bootServer();
+    try {
+      const token = `worker-${runtime}`;
+      const machineId = insertMachine(s, { name: 'runner', kind: 'remote' });
+      s.db
+        .update(machine)
+        .set({ tokenHash: sha256Hex(token) })
+        .where(eq(machine.id, machineId))
+        .run();
+      const created = await s.app.request('/api/machine/oar/sessions', {
+        method: 'POST',
+        headers: machineHeaders(token),
+        body: JSON.stringify({
+          teamId: s.team.id,
+          kind: 'worker',
+          runtime,
+          runtimeSessionId: 'r1',
+        }),
+      });
+      const sessionId = ((await created.json()) as { session: { id: string } }).session.id;
+      s.db.update(session).set({ machineId }).where(eq(session.id, sessionId)).run();
+      oarStreamStoreOf(s.ctx).writeSessionMetadata(sessionId, { model });
+      const appended = await s.app.request(`/api/machine/oar/sessions/${sessionId}/append`, {
+        method: 'POST',
+        headers: machineHeaders(token),
+        body: JSON.stringify({
+          sessionId,
+          runEpoch: 1,
+          records: [
+            {
+              oarSeq: 0,
+              at: Date.now(),
+              kind: 'error',
+              payload: {
+                event: 'turn_ended',
+                outcome: 'failed',
+                failure: 'provider',
+                status: 404,
+                reason: `model ${modelId} not found`,
+              },
+            },
+          ],
+        }),
+      });
+      expect(appended.status).toBe(200);
+      expect(getModelLiveness(s.team.id, provider, modelId)).toBe('unknown');
+      const ended = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+        method: 'POST',
+        headers: machineHeaders(token),
+        body: JSON.stringify({ sessionId, runEpoch: 1, status: 'failed' }),
+      });
+      expect(ended.status).toBe(200);
+      expect(getModelLiveness(s.team.id, provider, modelId)).toBe('dead');
+    } finally {
+      s.dispose();
+    }
+  },
+);
+
+test('a failure without a model marks nothing', () => {
+  const evidence = { failure: 'model_unavailable' };
+  noteModelFailure({ teamId: 'team-none', provider: 'relay', modelId: null }, evidence);
+  expect(getModelLiveness('team-none', 'relay', '')).toBe('unknown');
+  noteModelFailure({ teamId: 'team-none', provider: 'relay', modelId: 'm' }, evidence);
+  expect(getModelLiveness('team-none', 'relay', 'm')).toBe('dead');
 });

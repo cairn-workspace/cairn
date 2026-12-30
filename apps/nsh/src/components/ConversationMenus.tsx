@@ -1,3 +1,4 @@
+import { MenuButton } from "../ui/menu-button";
 import { isPhone } from "../lib/phone";
 import { cleanup, Clipboard, createMotion, Easing, effect, keymap, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
@@ -21,7 +22,6 @@ import {
   inspectHelper,
   loadCurrentMessages,
   nativeAgents,
-  openNativeMenu,
   openPhoneDrawer,
   openSettings,
   pickAndUploadFiles,
@@ -55,8 +55,7 @@ import { PhoneBack, TopBar } from "../ui/top-bar";
 import { hostWindow } from "../ui/host-window";
 import { OarRecordRow } from "./ConversationMessageParts";
 import { COLLAPSED_ACTIONS_RIGHT } from "./Sidebar";
-import { TaskAccountPopover } from "./TaskAccountControls";
-import { TraceReconnecting, traceText } from "./WorkTrace";
+import { traceText } from "./WorkTrace";
 
 interface ComposerAction {
   id: string;
@@ -83,16 +82,28 @@ export function ComposerPlusMenu(props: {
   popupWidth: number;
   composer: () => ViewRef | undefined;
   leave?: RoundLeave | null;
+  open?: () => boolean;
+  onOpenChange?: (open: boolean) => void;
+  popoverTestID?: string;
+  triggerTestID?: string;
 }) {
-  const open = signal(false);
+  const internalOpen = signal(false);
+  const open = () => (props.open ? props.open() : internalOpen());
+  const setOpen = (next: boolean) => {
+    if (props.onOpenChange) props.onOpenChange(next);
+    else internalOpen.set(next);
+  };
   const query = signal("");
   const highlighted = signal(0);
   const glyph = createMotion();
   const crossed = () => open() || Boolean(props.leave);
   let glyphOpen = false;
+  let lastQuery = untracked(query);
   effect(() => {
-    void query();
-    highlighted.set(0);
+    const next = query();
+    if (next === lastQuery) return;
+    lastQuery = next;
+    if (untracked(highlighted) !== 0) queueMicrotask(() => highlighted.set(0));
   });
   effect(() => {
     const next = crossed();
@@ -130,19 +141,19 @@ export function ComposerPlusMenu(props: {
   };
 
   const run = (a: ComposerAction) => {
-    open.set(false);
+    setOpen(false);
     query.set("");
     a.run();
   };
 
   return (
     <NativePopover
-      testID="composer-plus-popover"
+      testID={props.popoverTestID ?? "composer-plus-popover"}
       zoom={appZoom()}
       placeAgainst={props.composer}
       open={open()}
       onOpenChange={(next) => {
-        open.set(next);
+        setOpen(next);
         if (!next) query.set("");
       }}
       width={props.popupWidth}
@@ -157,7 +168,7 @@ export function ComposerPlusMenu(props: {
           testID="tooltip-composer-plus"
         >
           <NativePressButton
-            testID={props.leave ? props.leave.id : "composer-plus-btn"}
+            testID={props.leave ? props.leave.id : (props.triggerTestID ?? "composer-plus-btn")}
             active={open()}
             onHover={warmAnchor}
             onPressDown={() => {
@@ -225,19 +236,17 @@ export function WorkerHelpersMenu() {
   const sessions = () => childrenOf(currentTodo()?.oarSessionId ?? "", helperSessions());
   return (
     <If when={sessions().length > 0 || nativeAgents().length > 0}>
-      <Button
+      <MenuButton
         testID="show-helpers"
         style={glassCapsuleStyle}
         class="group h-7 px-2.5 flex-row items-center gap-1 hover:bg-foreground/[0.055]"
-        onPress={() =>
-          openNativeMenu([
-            ...sessions().map((h) => ({
-              label: h.runtime + " · " + helperState(h.status) + " · " + h.id.slice(-6),
-              onSelect: () => void inspectHelper(h),
-            })),
-            ...nativeAgents().map((path) => ({ label: t("convMenu.builtinPrefix", { path: path.join(" / ") }), disabled: true })),
-          ])
-        }
+        items={() => [
+          ...sessions().map((h) => ({
+            label: h.runtime + " · " + helperState(h.status) + " · " + h.id.slice(-6),
+            onSelect: () => void inspectHelper(h),
+          })),
+          ...nativeAgents().map((path) => ({ label: t("convMenu.builtinPrefix", { path: path.join(" / ") }), disabled: true })),
+        ]}
       >
         <GlassFill corner={999} pressable />
         <Text class="text-[12px] font-medium text-muted-foreground">
@@ -246,7 +255,7 @@ export function WorkerHelpersMenu() {
             ...(nativeAgents().length ? [t("convMenu.builtinCount", { count: nativeAgents().length })] : []),
           ].join(" · ")}
         </Text>
-      </Button>
+      </MenuButton>
     </If>
   );
 }
@@ -254,6 +263,7 @@ export function WorkerHelpersMenu() {
 export function HelperTrace(props?: {
   view?: () => ReturnType<typeof helperView>;
   onClose?: () => void;
+  onAssistantView?: (key: string, view: ViewRef | null) => void;
 }) {
   const h = () => (props?.view ? props.view() : helperView());
   return (
@@ -282,11 +292,16 @@ export function HelperTrace(props?: {
           of={groupOarRecords(h()?.records ?? [], h()?.session.status === "active")}
           key={(r) => r.key}
         >
-          {(item) => <OarRecordRow item={item()} />}
+          {(item) => (
+            <View
+              ref={(el) => {
+                if (item().kind === "assistant") props?.onAssistantView?.(item().key, el ?? null);
+              }}
+            >
+              <OarRecordRow item={item()} />
+            </View>
+          )}
         </Each>
-        <If when={h()?.reconnecting}>
-          <TraceReconnecting />
-        </If>
       </View>
     </If>
   );
@@ -294,14 +309,14 @@ export function HelperTrace(props?: {
 
 export function ThreadTitleMenu(props: { title: string; onCopyConversation: () => void }) {
   return (
-    <Button
+    <MenuButton
       testID="thread-title-trigger"
-      onPress={() => {
+      items={() => {
         const v = activeView();
         const convId = currentConversationId();
         const project = currentProject();
         const todo = currentTodo();
-        openNativeMenu([
+        return [
           {
             label: t("convMenu.refresh"),
             symbol: "arrow.clockwise",
@@ -317,11 +332,17 @@ export function ThreadTitleMenu(props: { title: string; onCopyConversation: () =
               }
             : false,
           v.kind === "worker" && todo
-            ? {
-                label: t("convMenu.archiveTask"),
-                symbol: "archivebox",
-                onSelect: () => void runTodoAction(todo.id, "archive"),
-              }
+            ? todo.archivedAt != null
+              ? {
+                  label: t("convMenu.restoreTask"),
+                  symbol: "arrow.uturn.backward",
+                  onSelect: () => void runTodoAction(todo.id, "unarchive"),
+                }
+              : {
+                  label: t("convMenu.archiveTask"),
+                  symbol: "archivebox",
+                  onSelect: () => void runTodoAction(todo.id, "archive"),
+                }
             : false,
           v.kind === "worker" && todo ? { label: t("convMenu.renameTask"), symbol: "pencil", onSelect: () => renamingTask.set(todo) } : false,
           { label: t("convMenu.copyLink"), symbol: "link", onSelect: () => copyThreadLink(v) },
@@ -342,7 +363,7 @@ export function ThreadTitleMenu(props: { title: string; onCopyConversation: () =
                 onSelect: () => selectView({ kind: "project", projectId: project.id }),
               }
             : false,
-        ]);
+        ];
       }}
       style={isPhone ? { ...SURFACE_PRESETS.capsule, minHeight: 44 } : undefined}
       class={
@@ -359,7 +380,7 @@ export function ThreadTitleMenu(props: { title: string; onCopyConversation: () =
         {props.title}
       </Text>
       <Icon name="chevron-down" size={16} tone="muted" />
-    </Button>
+    </MenuButton>
   );
 }
 
@@ -379,7 +400,7 @@ function TaskStateButton(props: { todo: CairnTodo }) {
   );
 }
 
-export function ConversationTopBar(props: { title: () => string; taskAccount: () => TaskAccountState; onCopyConversation: () => void }) {
+export function ConversationTopBar(props: { title: () => string; onCopyConversation: () => void }) {
   if (isPhone) {
     const back = PhoneBack();
     return (
@@ -396,9 +417,6 @@ export function ConversationTopBar(props: { title: () => string; taskAccount: ()
         <View class="min-w-0 flex-1 flex-row items-center justify-center px-2">
           <ThreadTitleMenu title={props.title()} onCopyConversation={props.onCopyConversation} />
         </View>
-        <If when={activeView().kind === "worker" && !helperView() && currentTodo()}>
-          <TaskAccountPopover state={props.taskAccount} />
-        </If>
         <If when={activeView().kind === "worker" && currentTodo()}>
           <WorkerHelpersMenu />
         </If>
@@ -418,15 +436,15 @@ export function ConversationTopBar(props: { title: () => string; taskAccount: ()
             <Icon name="search" size={18} tone="fg" />
           </Button>
           <View class="h-5 w-[0.5px] bg-foreground/[0.14]" />
-          <Button
+          <MenuButton
             testID="phone-panels"
             accessibilityLabel={t("phone.panelsLabel")}
-            onPress={() => openNativeMenu(PHONE_PANELS.map((id) => ({ label: RIGHT_TAB_LABELS[id], onSelect: () => setRightTab(id) })))}
+            items={() => PHONE_PANELS.map((id) => ({ label: RIGHT_TAB_LABELS[id], onSelect: () => setRightTab(id) }))}
             style={{ width: 44, height: 44 }}
             class="items-center justify-center rounded-r-full active:bg-foreground/[0.12]"
           >
             <Icon name="ellipsis-vertical" size={18} tone="fg" />
-          </Button>
+          </MenuButton>
         </View>
       </TopBar>
     );
@@ -463,9 +481,6 @@ export function ConversationTopBar(props: { title: () => string; taskAccount: ()
           </If>
         </View>
         <View class="flex-row items-center gap-1.5 shrink-0" style={rightSlide.rider(RIGHT_TOGGLE_ROOM - rightWidth())}>
-          <If when={activeView().kind === "worker" && !helperView() && currentTodo()}>
-            <TaskAccountPopover state={props.taskAccount} />
-          </If>
           <If when={activeView().kind === "worker" && currentTodo()}>
             <WorkerHelpersMenu />
           </If>

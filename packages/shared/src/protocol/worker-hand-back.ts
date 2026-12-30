@@ -3,7 +3,7 @@ import {
   HAND_BACK_LABEL,
   HAND_BACK_LABELS,
   HAND_BACK_SCOPE_LABEL,
-} from './prompt-protocol-markers.js';
+} from './markers.js';
 import {
   classifyFences,
   type LabeledField,

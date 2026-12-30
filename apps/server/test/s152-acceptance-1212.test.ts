@@ -2,6 +2,7 @@ import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MachineOarWorkerEvent } from '@cairn/shared';
 import { formatGitReceiptLine, type GitReceipt } from '@cairn/shared';
+import { runGit } from '@cairn/shared/git';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
@@ -17,7 +18,6 @@ import {
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { runGit } from '../src/lib/git.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
@@ -490,7 +490,7 @@ describe('s152 #5: Coordinator wake carries merge outcome after ship and owner f
     expect(wakes.length).toBeGreaterThan(0);
     const content = renderWakeState(s.db, wakes[wakes.length - 1]!.content);
     // Must carry both the settled merge outcome and the owner's follow-up instruction!
-    expect(content).toContain('已合并到 main');
+    expect(content).toContain('merged into main');
     expect(content).toContain('5e09274');
     expect(content).toContain('再在 README.md 里加一行「第二轮」，提交即可。');
   });

@@ -8,10 +8,8 @@ import {
   ensureWebTools,
   readScrapling,
   runAgentReach,
-  ScraplingProbe,
   setAgentReachEnabled,
   uvArchive,
-  WEB_TOOLS_REFRESH_MS,
   webToolsBin,
 } from '../src/web-tools.js';
 import { testTempDir } from './test-temp-dir.js';
@@ -95,31 +93,5 @@ describe('default web tools', () => {
     expect(uvArchive('linux', 'x64').target).toBe('x86_64-unknown-linux-gnu');
     expect(uvArchive('linux', 'arm64').target).toBe('aarch64-unknown-linux-gnu');
     expect(() => uvArchive('win32', 'x64')).toThrow('do not support');
-  });
-
-  it('refreshes HTTP readiness once per window and removes stale capability on failure', async () => {
-    let clock = 0;
-    let available = true;
-    let runs = 0;
-    const probe = new ScraplingProbe(
-      async () => {
-        runs++;
-        if (!available) throw new Error('Python removed');
-        return { version: '0.5.1' };
-      },
-      () => clock,
-    );
-    expect(probe.current()).toBeUndefined();
-    await probe.settled();
-    expect(probe.current()).toEqual({ version: '0.5.1' });
-    clock = WEB_TOOLS_REFRESH_MS - 1;
-    probe.current();
-    expect(runs).toBe(1);
-    available = false;
-    clock++;
-    probe.current();
-    await probe.settled();
-    expect(probe.current()).toBeUndefined();
-    expect(runs).toBe(2);
   });
 });

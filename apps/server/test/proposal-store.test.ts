@@ -13,7 +13,6 @@ import {
 } from '../src/db/schema.js';
 import {
   addSubscriber,
-  CARD_ENDINGS,
   cardDigest,
   cardRow,
   closeProposal,
@@ -22,7 +21,7 @@ import {
   proposalCardId,
   proposeAction,
   settlePendingProposal,
-} from '../src/services/actions/proposal-store.js';
+} from '../src/runtime/actions/proposal-store.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import { bootServer } from './helpers.js';
 
@@ -74,8 +73,8 @@ function rowOf(s: ReturnType<typeof setupWorld>, proposalId: string) {
 describe('proposal-store', () => {
   test('endingText returns empty string only for pending status', () => {
     expect(endingText('zh', 'pending')).toBe('');
-    expect(endingText('zh', 'executed')).toBe(CARD_ENDINGS.executed);
-    expect(endingText('zh', 'refused')).toBe(CARD_ENDINGS.refused);
+    expect(endingText('zh', 'executed')).toBe('已按你的批准执行。');
+    expect(endingText('zh', 'refused')).toBe('你选择了不执行，没有执行。');
     expect(endingText('en', 'expired')).toBe(uiText('en', 'card.ending.expired'));
     expect(endingText('zh', 'superseded')).toBe(uiText('zh', 'card.ending.superseded'));
     expect(endingText('zh', 'failed')).toBe(uiText('zh', 'card.ending.failed'));

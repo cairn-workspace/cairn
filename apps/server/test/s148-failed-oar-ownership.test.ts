@@ -6,12 +6,11 @@ import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { reconcileOpeningWorkerSessions } from '../src/services/oar/oar-worker-todo-sync.js';
 import {
-  COORDINATOR_TURN_DEADLINE_MS,
   handoffUnclaimedOwnershipWake,
   ownershipHandoffEventId,
-  ownershipOf,
   reconcileOwners,
 } from '../src/services/system/owner.js';
+import { COORDINATOR_TURN_DEADLINE_MS, ownershipOf } from '../src/services/system/owner-state.js';
 import { listNeedsYou } from '../src/services/tasks/needs-you.js';
 import { getTodo } from '../src/services/tasks/todos.js';
 import { H, registerChiefHarness } from './chief-harness.js';

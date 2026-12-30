@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decodeScreenVideoFrame, selectScreenStreamMode } from '@cairn/shared';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   createDesktopController,
   probeDesktop,
@@ -10,13 +10,10 @@ import {
 } from '../src/desktop/desktop-stream.js';
 import { connectDesktopScreen } from '../src/desktop/desktop-stream-transport.js';
 import {
-  buildWindowsCapturePowerShellScript,
-  buildWindowsSendInputPowerShellScript,
   captureWindowsDesktopFrame,
-  dispatchWindowsInput,
   frameWindowsH264AccessUnit,
   negotiateWindowsScreenCapture,
-  runWindowsInputSmoke,
+  WINDOWS_POWERSHELL_CAPTURE_TIMEOUT_MS,
 } from '../src/desktop/windows-screen-capture.js';
 
 const tempDirs: string[] = [];
@@ -206,27 +203,28 @@ describe('Windows desktop live capture and input control (#6716)', () => {
     conn.close();
   });
 
-  it('dispatches Windows input via cua-driver first and falls back to SendInput when unavailable', async () => {
-    const callTool = vi.fn().mockResolvedValue({ ok: true });
-    const execFallback = vi.fn().mockResolvedValue({ stdout: 'OK', stderr: '' });
-    const viaCua = await dispatchWindowsInput(
-      { type: 'click', x: 120, y: 240, button: 'left' },
-      { cuaCallTool: callTool, execPowerShell: execFallback },
-    );
-    expect(viaCua.backend).toBe('cua-driver');
-    expect(callTool).toHaveBeenCalledWith('click', { x: 120, y: 240, button: 'left' });
-    expect(execFallback).not.toHaveBeenCalled();
+  it('uses >= 30s default PowerShell capture timeout and forwards custom timeoutMs (#8193)', async () => {
+    expect(WINDOWS_POWERSHELL_CAPTURE_TIMEOUT_MS).toBeGreaterThanOrEqual(30_000);
+    const seenTimeouts: number[] = [];
+    const fakePng = Buffer.alloc(24);
+    fakePng.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+    fakePng.writeUInt32BE(1280, 16);
+    fakePng.writeUInt32BE(720, 20);
+    const writeFakePng = async (script: string, timeoutMs: number) => {
+      seenTimeouts.push(timeoutMs);
+      const match = /\$bmp\.Save\('([^']+)'/.exec(script);
+      expect(match?.[1]).toBeTruthy();
+      writeFileSync(match![1]!, fakePng);
+      return { stdout: '1280x720:True\n', stderr: '' };
+    };
 
-    const viaFallback = await dispatchWindowsInput(
-      { type: 'click', x: 120, y: 240, button: 'left' },
-      { execPowerShell: execFallback },
-    );
-    expect(viaFallback.backend).toBe('send-input');
-    expect(execFallback).toHaveBeenCalledTimes(1);
-    expect(buildWindowsCapturePowerShellScript('C:\\temp\\frame.png')).toContain('CopyFromScreen');
-    expect(buildWindowsSendInputPowerShellScript({ type: 'move', x: 50, y: 60 })).toContain(
-      'SendInput',
-    );
+    const defaultFrame = await captureWindowsDesktopFrame({ execPowerShell: writeFakePng });
+    expect(defaultFrame.width).toBe(1280);
+    expect(defaultFrame.height).toBe(720);
+    expect(defaultFrame.nonBlank).toBe(true);
+
+    await captureWindowsDesktopFrame({ execPowerShell: writeFakePng, timeoutMs: 60_000 });
+    expect(seenTimeouts).toEqual([WINDOWS_POWERSHELL_CAPTURE_TIMEOUT_MS, 60_000]);
   });
 
   describe.runIf(process.platform === 'win32')('real Windows host CI smoke (#6716)', () => {
@@ -236,8 +234,6 @@ describe('Windows desktop live capture and input control (#6716)', () => {
       expect(frame.height).toBeGreaterThan(0);
       expect(frame.pngBytes.byteLength).toBeGreaterThan(100);
       expect(frame.nonBlank).toBe(true);
-      const inputResult = await runWindowsInputSmoke();
-      expect(inputResult.ok).toBe(true);
-    });
+    }, 60_000);
   });
 });

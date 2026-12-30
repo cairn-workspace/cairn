@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DetachedStdioTransport } from '../src/stdio-mcp-proxy.js';
+import { DetachedStdioTransport } from '../src/mcp/stdio-mcp-proxy.js';
 
 function isPidAlive(pid: number): boolean {
   try {

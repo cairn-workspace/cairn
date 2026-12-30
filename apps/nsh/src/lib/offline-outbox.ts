@@ -17,6 +17,7 @@ export interface OfflineOutboxItem {
   content: string;
   arrival?: MessageArrival;
   replyUiContext?: string;
+  deferQuestions?: boolean;
   createdAt: number;
   status: OutboxItemStatus;
   error?: string | null;
@@ -183,9 +184,10 @@ export async function drainOutboxQueue(opts: DrainOutboxOptions): Promise<void> 
         opts.onItemFailed?.(current, message, true);
         continue;
       }
+      const retryError = message.trim() || null;
       opts.setItems(
         opts.getItems().map((i) =>
-          i.clientMessageId === current.clientMessageId ? { ...i, status: "offline" } : i,
+          i.clientMessageId === current.clientMessageId ? { ...i, status: "offline", error: retryError } : i,
         ),
       );
       if (opts.onlyClientMessageId) {
@@ -194,4 +196,53 @@ export async function drainOutboxQueue(opts: DrainOutboxOptions): Promise<void> 
       break;
     }
   }
+}
+
+export const ONLINE_OUTBOX_BACKOFF_MS = [2_000, 5_000, 15_000] as const;
+
+export interface OnlineOutboxAutoFlusherOptions<H> {
+  isOnline: () => boolean;
+  hasOfflineItems: (hostKey: string) => boolean;
+  flush: (host: H) => Promise<void>;
+  backoffMs?: readonly number[];
+  setTimer?: (fn: () => void, delayMs: number) => ReturnType<typeof setTimeout>;
+  clearTimer?: (handle: ReturnType<typeof setTimeout>) => void;
+}
+
+export function createOnlineOutboxAutoFlusher<H>(opts: OnlineOutboxAutoFlusherOptions<H>) {
+  const delays = opts.backoffMs ?? ONLINE_OUTBOX_BACKOFF_MS;
+  const setTimerFn = opts.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  const clearTimerFn = opts.clearTimer ?? ((handle: ReturnType<typeof setTimeout>) => clearTimeout(handle));
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  const cancel = (hostKey: string) => {
+    const handle = timers.get(hostKey);
+    if (handle !== undefined) {
+      clearTimerFn(handle);
+      timers.delete(hostKey);
+    }
+  };
+
+  const scheduleAttempt = (hostKey: string, host: H, attempt: number) => {
+    if (attempt >= delays.length) return;
+    if (!opts.isOnline() || !opts.hasOfflineItems(hostKey)) return;
+    if (timers.has(hostKey)) return;
+    const delayMs = delays[attempt];
+    if (delayMs === undefined) return;
+    const handle = setTimerFn(() => {
+      timers.delete(hostKey);
+      if (!opts.isOnline() || !opts.hasOfflineItems(hostKey)) return;
+      void opts.flush(host).finally(() => {
+        if (opts.isOnline() && opts.hasOfflineItems(hostKey)) {
+          scheduleAttempt(hostKey, host, attempt + 1);
+        }
+      });
+    }, delayMs);
+    timers.set(hostKey, handle);
+  };
+
+  return {
+    schedule: (hostKey: string, host: H) => scheduleAttempt(hostKey, host, 0),
+    cancel,
+  };
 }

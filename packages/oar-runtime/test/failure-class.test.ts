@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { classifyOarFailureClass } from '../src/stream-mapper.js';
+import { classifyOarFailureClass } from '../src/engine/stream-mapper.js';
 
 describe('classifyOarFailureClass', () => {
   test('preserves concrete FailureClass verbatim', () => {

@@ -14,7 +14,7 @@ import {
 } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { worktreeAddBranchArgs, worktreeRemoveForceArgs } from '../../../git/worktree.js';
+import { worktreeAddBranchArgs, worktreeRemoveForceArgs } from '../../../workspace/git/worktree.js';
 import { hasGitEntry } from '../../../workspace/paths.js';
 import type {
   CapturedPathSnapshot,

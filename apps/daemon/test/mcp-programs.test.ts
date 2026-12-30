@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { probeStdioMcpServer } from '@cairn/oar-runtime/stdio-mcp-proxy';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { withRunnerProgram } from '../src/mcp-programs.js';
+import { withRunnerProgram } from '../src/sync/mcp-programs.js';
 
 const FAKE_CUA_DRIVER = `#!/usr/bin/env node
 const readline = require('node:readline');

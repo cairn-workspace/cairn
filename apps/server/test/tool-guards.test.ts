@@ -12,11 +12,9 @@ import { newRecordId } from '../src/lib/ids.js';
 import {
   conversationTeamId,
   ownsConversation,
-  requireProjectRow,
   requireTeamBuild,
   requireTeamConversation,
   requireTeamTodo,
-  teamProjectRow,
 } from '../src/services/tasks/tool-guards.js';
 import { bootServer } from './helpers.js';
 
@@ -87,12 +85,6 @@ describe('tool-guards service', () => {
         updatedAt: now,
       })
       .run();
-
-    expect(teamProjectRow(s.db, projectId, s.team.id)?.id).toBe(projectId);
-    expect(teamProjectRow(s.db, projectId, 'other-team')).toBeUndefined();
-    expect(requireProjectRow(s.db, projectId, s.team.id).id).toBe(projectId);
-    expect(() => requireProjectRow(s.db, projectId, 'other-team')).toThrow(HttpError);
-    expect(() => requireProjectRow(s.db, 'missing-proj', s.team.id)).toThrow(HttpError);
 
     expect(requireTeamTodo(s.db, todoId, s.team.id).id).toBe(todoId);
     expect(() => requireTeamTodo(s.db, todoId, 'other-team')).toThrow(HttpError);

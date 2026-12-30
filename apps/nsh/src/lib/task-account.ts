@@ -1,12 +1,12 @@
 import { t } from "../i18n";
 import {
   ACCOUNT_SWITCH_EVENT,
+  accountVendorOfProvider,
   accountVendorSignsInOncePerRunner,
   type AccountSwitchRecord,
   accountSwitchRecordSchema,
-  isAccountVendor,
   isQuotaOrRateLimitError,
-} from "../../../../packages/shared/src/records/runner-accounts";
+} from "../../../../packages/shared/src/models/runner-accounts";
 import type {
   CairnMachine,
   CairnOarSession,
@@ -15,6 +15,7 @@ import type {
   MachineVendorAccounts,
   OarStreamRecord,
 } from "../api/types";
+import { selectAccountHostById } from "./accounts";
 import { deviceName, providerName } from "./format";
 
 export type TaskAccountStatus = "unsupported" | "offline" | "no-other-account" | "switchable";
@@ -110,8 +111,7 @@ export function resolveTaskAccountState(input: {
 }): TaskAccountState {
   const sessionId = input.session?.id ?? input.todo?.oarSessionId ?? null;
   const runtime = input.session?.runtime ?? input.todo?.execution?.runtime ?? null;
-  const vendor =
-    input.session?.account?.vendor ?? (isAccountVendor(runtime) ? runtime : null);
+  const vendor = input.session?.account?.vendor ?? accountVendorOfProvider(runtime);
   const vendorLabel = vendor ? providerName(vendor) : "";
   const latestSwitch = latestAccountSwitch(input.records);
   const rateLimited = isSessionRateLimited(input.session, input.records);
@@ -140,8 +140,7 @@ export function resolveTaskAccountState(input: {
   }
 
   const hostId = input.session?.machineId ?? input.todo?.execution?.machineId ?? null;
-  const hosts = input.serverHost ? [...input.machines, input.serverHost] : [...input.machines];
-  const host = hostId ? (hosts.find((m) => m.id === hostId) ?? null) : null;
+  const host = selectAccountHostById(input.machines, input.serverHost, hostId);
   const hostName = host ? deviceName(host) : (hostId ?? t("taskAccount.runnerFallback"));
   const online = Boolean(host?.online);
   const slot = host?.capabilities?.accounts?.[vendor] ?? null;

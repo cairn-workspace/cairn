@@ -19,12 +19,14 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 
 ## 接上手机
 
+在 iPhone 上安装前，请先准备好 Cairn 的 IPA 安装包。Mac 版的 DMG 文件无法在 iPhone 上使用。
+
 <Steps>
 
 1. 在服务端那台电脑和手机上都装好 Tailscale，登录同一个账号。
 2. 在服务端那台电脑上运行 `tailscale serve --bg http://127.0.0.1:8787`。用桌面应用的话，端口不是 8787，请换成 **访问地址** 里显示的那个。
-3. 在 Cairn 里打开 **设置 → 远程访问**，用手机相机扫 **配对新设备** 下面的二维码，也可以 **复制链接**。
-4. iPhone 上通过 [SideStore](https://docs.sidestore.io/docs/installation/prerequisites) 安装原生 Cairn 客户端（首次在 Mac / Windows / Linux 用 `iloader` 插线安装并开启 **开发者模式** 重启一次，后续每 7 天在 Wi-Fi 下用 `LocalDevVPN` 无线续签）。自动续签可直接用 [`NRG-Wardog/sidestore-auto-refresh`](https://github.com/NRG-Wardog/sidestore-auto-refresh) 或 RoutineHub `@dlshad` 的 **SideStore refresh** 快捷指令。免费 Apple ID 不支持 APNs 推送通知，实时审批提醒建议走微信或 Slack。
+3. iPhone 上通过 [SideStore](https://docs.sidestore.io/docs/installation/prerequisites) 安装原生 Cairn 客户端（首次在 Mac / Windows / Linux 用 `iloader` 插线安装并开启 **开发者模式** 重启一次，后续每 7 天在 Wi-Fi 下用 `LocalDevVPN` 无线续签）。自动续签可直接用 [`NRG-Wardog/sidestore-auto-refresh`](https://github.com/NRG-Wardog/sidestore-auto-refresh) 或 RoutineHub `@dlshad` 的 **SideStore refresh** 快捷指令。免费 Apple ID 不支持 APNs 推送通知，实时审批提醒建议走微信或 Slack。
+4. 在 Cairn 里打开 **设置 → 远程访问**，用手机相机扫 **配对新设备** 下面的二维码，也可以 **复制链接**。
 
 </Steps>
 
@@ -47,7 +49,7 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 在要收通知的那台设备上打开 **设置 → 账号 → 推送通知**，选 **开启锁屏推送**，并允许通知。
 
 - **有问题要你回答**：立刻推送。
-- **其他的**，比如任务完成或失败：攒起来，每天服务端时间 09:00 和 18:00 各发一次。时间可以用 `CAIRN_PUSH_DIGEST_TIMES` 改。
+- **任务完成或失败**：不推送，在 Cairn 里看。
 - 你正开着 Cairn 在用时，那台设备不会收到推送。
 
 自己跑服务端的话，把 `CAIRN_WEB_ORIGIN` 设成手机上用的 `https://` 地址，通知里的链接才会打开对的地方。见[配置项](/zh-cn/docs/configuration/)。
@@ -60,6 +62,6 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 | **手机尚无法连接这台电脑** | 这台电脑既不在局域网，也没开 Tailscale。连上其中一个，再点 **重新检查**。 |
 | 配对码不能用 | 过期了或已经用过，换一个新的。 |
 | 浏览器拒绝了通知权限 | 到浏览器的站点设置里重新允许。 |
-| iPhone 收不到推送 | 要从主屏幕图标打开，不是 Safari 标签页；而且地址必须是 `https://`。 |
+| iPhone 收不到推送 | 免费 Apple ID 侧载不支持 APNs 推送，请连接微信或 Slack 接收实时审批提醒。 |
 
 更详细的步骤见[手机远程访问](/zh-cn/guides/shouji-tailscale-yuancheng-shenpi/)。

@@ -1,5 +1,9 @@
 import {
   ACTIVE_WORKER_SLOT_STATUSES,
+  automationTriggerName,
+  automationTriggerRule,
+  buildAutomationTriggerMessageContent,
+  chiefAutomationThreadId,
   INPUT_ACCEPTING_OAR_WORKER_STATUSES,
   machineOarWorkerInputEventSchema,
   WAITING_PHASES,
@@ -8,11 +12,14 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { build, chiefThread, schedule, session, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import { liveCoordinatorInputs } from '../coordinator/coordinator-inputs.js';
 import { scheduleChiefThreadTurn } from '../coordinator/service.js';
 import { dispatchOarWorker } from '../oar/oar-worker-dispatch.js';
 import { projectOfTodo } from '../projects/git.js';
 import { BuildContinuationPhaseError, type BuildDeps, sendBuildSteer } from '../tasks/builds.js';
 import { PhaseTransitionError } from '../tasks/phase.js';
+import { writeTodoPhase } from '../tasks/todo-writers.js';
+import { resolveAutomationModelChoice } from './automation-conversation.js';
 import {
   admitAutomationTrigger,
   latestAutomationRun,
@@ -45,6 +52,7 @@ import {
   WORKER_SCHEDULE_MIN_INTERVAL_MS,
   workerScheduleRunHistory,
 } from './schedules.js';
+import { injectCoordinatorWakeSnapshot } from './wake-state-snapshot.js';
 import { shouldDisableScheduleAfterFire } from './wake-tools.js';
 
 export const MISFIRE_COALESCE_WINDOW_MS = 12 * 60 * 60_000;
@@ -225,10 +233,11 @@ export function createScheduleRunner(deps: SchedulerDeps): {
 
   function targetIsBusy(row: DueScheduleRow): boolean {
     if (row.chiefThreadId !== null) {
+      const runThreadId = chiefAutomationThreadId(row.id);
       const thread = deps.db
         .select({ activeRun: chiefThread.activeRun })
         .from(chiefThread)
-        .where(eq(chiefThread.id, row.chiefThreadId))
+        .where(eq(chiefThread.id, runThreadId))
         .get();
       return thread?.activeRun != null;
     }
@@ -291,6 +300,13 @@ export function createScheduleRunner(deps: SchedulerDeps): {
       notifyScheduleClock(deps.db);
       return;
     }
+    if (
+      row.chiefThreadId !== null &&
+      liveCoordinatorInputs(deps.db, chiefAutomationThreadId(row.id)).length > 0
+    ) {
+      updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, now);
+      return;
+    }
     const wsDir =
       (deps as { workspacesDir?: string; workspacesDirOf?: () => string }).workspacesDir ??
       (deps as { workspacesDirOf?: () => string }).workspacesDirOf?.();
@@ -312,6 +328,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
       ...(typeof dataDirValue === 'string' ? { dataDir: dataDirValue } : {}),
       ...(deps.reposDir !== undefined ? { reposDir: deps.reposDir } : {}),
       ...(wsDir !== undefined ? { workspacesDir: wsDir } : {}),
+      ...(deps.machineHub !== undefined ? { machineHub: deps.machineHub } : {}),
       now,
     });
     clearManualTriggerKey(deps, row.id, row.lastTriggerKey);
@@ -335,13 +352,19 @@ export function createScheduleRunner(deps: SchedulerDeps): {
       notifyScheduleClock(deps.db);
       return;
     }
+    const resolvedModel = resolveAutomationModelChoice(deps.db, row.teamId, row.modelChoice);
     if (row.chiefThreadId !== null) {
       const formattedChief = formatScheduleWakePrompt(row, triggerKind, row.prompt);
+      const chiefTurnPrompt = injectCoordinatorWakeSnapshot(
+        formattedChief.prompt,
+        admission.wakeSnapshot,
+      );
       const outcome = scheduleChiefThreadTurn(deps, {
         scheduleId: row.id,
         teamId: row.teamId,
         threadId: row.chiefThreadId,
         prompt: formattedChief.prompt,
+        turnPrompt: chiefTurnPrompt,
         createdBy: row.createdBy,
         now,
         expectedNextRunAt: row.nextRunAt,
@@ -350,11 +373,15 @@ export function createScheduleRunner(deps: SchedulerDeps): {
           isRecurring(row.kind) ||
           row.triggerSpec?.prSubscription !== undefined ||
           (triggerKind === 'manual' && (row.kind === 'event' || row.kind === 'webhook')),
+        triggerKind,
       });
       if (outcome === 'fired') {
         finalizePrSubscriptionAfterFire(deps, row, formattedChief.prBatch);
         const stepped = deps.db.select().from(schedule).where(eq(schedule.id, row.id)).get();
         markAutomationRunStarted(deps.db, admission.run.id, stepped?.lastRunStepId ?? null, now);
+        if (resolvedModel.fallbackNotice !== null) {
+          notifyScheduleTarget(deps, row, null, resolvedModel.fallbackNotice);
+        }
       } else {
         markAutomationRunWakeFailed(
           deps.db,
@@ -463,6 +490,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
       worker.machineId !== null &&
       machineHub !== undefined &&
       (INPUT_ACCEPTING_OAR_WORKER_STATUSES as readonly string[]).includes(worker.status) &&
+      (row.machineId === null || worker.machineId === row.machineId) &&
       machineHub.isConnected(worker.machineId);
     if (buildId !== null && !freshAtConfirm && workerLive) {
       if (worker === undefined || worker.machineId === null || machineHub === undefined) {
@@ -486,27 +514,26 @@ export function createScheduleRunner(deps: SchedulerDeps): {
       });
       markAutomationRunStarted(deps.db, admission.run.id, worker.id, now);
     } else if (oar !== undefined) {
-      const targetMachineId = todoRow.routeOverride?.machineId ?? worker?.machineId ?? undefined;
+      const targetMachineId =
+        row.machineId ?? todoRow.routeOverride?.machineId ?? worker?.machineId ?? undefined;
       const dispatched = await dispatchOarWorker(oar, {
         prompt,
         ...(targetMachineId !== undefined ? { machineId: targetMachineId } : {}),
         clientMessageId: `schedule-${row.id}-${now}`,
         projectId: row.projectId,
         grantAttachmentTexts: [todoRow.spec],
-        routeOverrideModel: todoRow.routeOverride?.model ?? null,
+        routeOverrideModel:
+          resolvedModel.effectiveModelChoice ?? todoRow.routeOverride?.model ?? null,
       });
       deps.db.transaction(() => {
-        deps.db
-          .update(todo)
-          .set({
-            latestBuildId: dispatched.workerSessionId,
-            phase: 'building',
-            phaseAt: now,
-            lastRunAt: now,
-            v: todoRow.v + 1,
-          })
-          .where(eq(todo.id, todoRow.id))
-          .run();
+        writeTodoPhase(deps.db, {
+          target: { todoId: todoRow.id },
+          phase: 'building',
+          phaseAt: now,
+          lastRunAt: now,
+          latestBuildId: dispatched.workerSessionId,
+          nextVersion: todoRow.v + 1,
+        });
         recordDispatchedScheduleRun(deps.db, row.id, row.nextRunAt, {
           lastRunAt: now,
           lastRunStepId: dispatched.workerSessionId,
@@ -521,12 +548,24 @@ export function createScheduleRunner(deps: SchedulerDeps): {
         }
       });
       markAutomationRunStarted(deps.db, admission.run.id, dispatched.workerSessionId, now);
+      if (resolvedModel.fallbackNotice !== null) {
+        notifyScheduleTarget(deps, row, null, resolvedModel.fallbackNotice);
+      }
       buildId = dispatched.workerSessionId;
     } else if (buildId !== null && !freshAtConfirm) {
       await sendBuildSteer(
         deps,
         buildId,
-        { content: prompt },
+        {
+          content: prompt,
+          displayContent: buildAutomationTriggerMessageContent({
+            scheduleId: row.id,
+            name: automationTriggerName(row.prompt),
+            rule: automationTriggerRule(row),
+            triggerKind,
+            prompt,
+          }),
+        },
         { afterTurn: true, human: false, schedule: wake },
       );
       if (row.lastWebhookPayload !== null) {

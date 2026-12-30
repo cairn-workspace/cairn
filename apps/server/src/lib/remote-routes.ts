@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import type { NetworkInterfaceInfo } from 'node:os';
 import type { RemoteRoute, RemoteRoutesResponse, TailscaleAccess } from '@cairn/shared';
-import { isLoopbackHost } from '../config.js';
+import { isLoopbackHost } from '../system/config.js';
 
 const WILDCARD_HOSTS = new Set(['0.0.0.0', '::', '[::]', '*', '']);
 const IPV4_PATTERN = /^\d{1,3}(\.\d{1,3}){3}$/;

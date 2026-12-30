@@ -1,0 +1,1417 @@
+//! Native bridge for #7934 C3: stage verified downloads into immutable generations,
+//! atomically switch `state/current.json`, prepare `pending-boot.json` and hand off to
+//! the outer launcher (never NSH's `installOnQuit` / `installAndRestart` exit-hook swap).
+
+use std::{
+    fs,
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+    process::Command,
+    sync::Mutex,
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use nsh_core::prelude::*;
+use nsh_updater::install::Installation;
+
+use crate::version_migration::{activate_generation, stage_generation};
+use crate::version_store::{
+    BootDecision, BootSignal, CurrentPointer, PendingBoot, UpdateOutcome, UpdateResultRecord,
+    begin_pending_boot, format_generation_id, plan_boot_decision, read_pointer,
+    retry_on_windows_lock, should_back_off_auto_retry, write_pointer_atomic,
+};
+
+const DEFAULT_BOOT_TIMEOUT_MS: u64 = 20_000;
+static NEXT_SCRATCH_SEQ: AtomicU64 = AtomicU64::new(1);
+static STAGE_LOCK: Mutex<()> = Mutex::new(());
+static HANDOFF_INTENT_LOCK: Mutex<()> = Mutex::new(());
+
+fn next_scratch_seq() -> u64 {
+    NEXT_SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed)
+}
+
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct VersionStageInfo {
+    pub generation: String,
+    pub root: String,
+    pub outer: String,
+    pub inner: String,
+}
+
+fn invalid_data(msg: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, msg)
+}
+
+fn io_other(err: impl std::fmt::Display) -> io::Error {
+    io::Error::other(err.to_string())
+}
+
+fn io_err_message(err: &io::Error) -> String {
+    match err.raw_os_error() {
+        Some(code) => format!("{err} (os error {code})"),
+        None => err.to_string(),
+    }
+}
+
+fn now_unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn install_root_from_exe_path(exe: &Path) -> Option<PathBuf> {
+    let dir = exe.parent()?;
+    if dir
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+        == Some("versions")
+    {
+        return dir.parent().and_then(Path::parent).map(Path::to_path_buf);
+    }
+    Some(dir.to_path_buf())
+}
+
+fn resolve_root_or_current(install_root_arg: &str) -> io::Result<PathBuf> {
+    if !install_root_arg.trim().is_empty() {
+        return Ok(PathBuf::from(install_root_arg));
+    }
+    let exe = std::env::current_exe()?;
+    install_root_from_exe_path(&exe).ok_or_else(|| invalid_data("cannot resolve install root"))
+}
+
+fn write_atomic_text(path: &Path, content: &str) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("state.json");
+    let tmp = path.with_file_name(format!(
+        ".{file_name}.tmp-{}-{}-{}",
+        std::process::id(),
+        now_unix_ms(),
+        next_scratch_seq()
+    ));
+    {
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
+        f.write_all(content.as_bytes())?;
+        f.sync_all()?;
+    }
+    if let Err(err) = retry_on_windows_lock(|| fs::rename(&tmp, path)) {
+        let _ = fs::remove_file(&tmp);
+        return Err(err);
+    }
+    Ok(())
+}
+
+fn write_update_result(install_root: &Path, record: &UpdateResultRecord) -> io::Result<()> {
+    write_atomic_text(
+        &install_root.join("state").join("update-result.json"),
+        &record.to_json_string(),
+    )
+}
+
+fn read_update_result(install_root: &Path) -> io::Result<Option<UpdateResultRecord>> {
+    let path = install_root.join("state").join("update-result.json");
+    match fs::read_to_string(&path) {
+        Ok(text) => UpdateResultRecord::from_json_str(&text).map(Some),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
+fn write_pending_boot_file(
+    install_root: &Path,
+    pending: &PendingBoot,
+    archive_path: &Path,
+    timeout_ms: u64,
+) -> io::Result<()> {
+    let body = serde_json::json!({
+        "candidate": pending.candidate,
+        "rollbackTo": pending.rollback_to,
+        "startedAtUnixMs": pending.started_at_unix_ms,
+        "archivePath": archive_path.to_string_lossy(),
+        "timeoutMs": timeout_ms,
+    });
+    write_atomic_text(
+        &install_root.join("state").join("pending-boot.json"),
+        &body.to_string(),
+    )
+}
+
+fn read_pending_boot_entry(install_root: &Path) -> io::Result<Option<(PendingBoot, PathBuf, u64)>> {
+    let path = install_root.join("state").join("pending-boot.json");
+    let text = match fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    let v: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| invalid_data(&format!("bad pending-boot.json: {e}")))?;
+    let candidate = v
+        .get("candidate")
+        .and_then(|x| x.as_str())
+        .ok_or_else(|| invalid_data("pending-boot missing candidate"))?
+        .to_string();
+    let rollback_to = v
+        .get("rollbackTo")
+        .and_then(|x| x.as_str())
+        .ok_or_else(|| invalid_data("pending-boot missing rollbackTo"))?
+        .to_string();
+    let started_at_unix_ms = v
+        .get("startedAtUnixMs")
+        .and_then(|x| x.as_u64())
+        .unwrap_or(0);
+    let timeout_ms = v
+        .get("timeoutMs")
+        .and_then(|x| x.as_u64())
+        .unwrap_or(DEFAULT_BOOT_TIMEOUT_MS);
+    let archive_path = v
+        .get("archivePath")
+        .and_then(|x| x.as_str())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| install_root.join("state"));
+    Ok(Some((
+        PendingBoot {
+            candidate,
+            rollback_to,
+            started_at_unix_ms,
+        },
+        archive_path,
+        timeout_ms,
+    )))
+}
+
+fn mark_boot_healthy_core(install_root: &Path, now_ms: u64) -> io::Result<bool> {
+    let Some((pending, archive_path, timeout_ms)) = read_pending_boot_entry(install_root)? else {
+        return Ok(false);
+    };
+    let current_pointer = match read_pointer(install_root)? {
+        Some(p) => p,
+        None => return Ok(false),
+    };
+    if current_pointer.generation != pending.candidate {
+        return Ok(false);
+    }
+    let decision = plan_boot_decision(
+        &pending,
+        BootSignal::Ready,
+        now_ms,
+        timeout_ms,
+        &archive_path,
+    )?;
+    if let BootDecision::Commit { pointer, result } = decision {
+        write_pointer_atomic(install_root, &pointer)?;
+        write_update_result(install_root, &result)?;
+        let _ = fs::remove_file(install_root.join("state").join("pending-boot.json"));
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+fn is_complete_downloaded_archive_name(name: &str) -> bool {
+    let is_full_download = name.starts_with("download-")
+        && name.len() > "download-".len()
+        && !name.ends_with(".part")
+        && !name.ends_with(".part.lock");
+    let is_delta_tar =
+        name.starts_with("delta-") && name.ends_with(".tar") && name.len() > "delta-.tar".len();
+    is_full_download || is_delta_tar
+}
+
+fn find_downloaded_archive(updates_dir: &Path) -> io::Result<PathBuf> {
+    let mut candidates: Vec<(SystemTime, String, PathBuf)> = Vec::new();
+    for entry in fs::read_dir(updates_dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !is_complete_downloaded_archive_name(&name) {
+            continue;
+        }
+        let ft = entry.file_type()?;
+        if !ft.is_file() {
+            continue;
+        }
+        let meta = match fs::metadata(entry.path()) {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        if meta.len() == 0 {
+            continue;
+        }
+        let modified = meta.modified().unwrap_or(UNIX_EPOCH);
+        candidates.push((modified, name, entry.path()));
+    }
+    candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    candidates.pop().map(|(_, _, p)| p).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "no complete downloaded update archive",
+        )
+    })
+}
+
+fn unpack_archive(archive: &Path, dest: &Path) -> io::Result<()> {
+    fs::create_dir_all(dest)?;
+    let mut header = [0u8; 512];
+    let mut f = fs::File::open(archive)?;
+    let n = f.read(&mut header)?;
+    let h = &header[..n];
+    if h.starts_with(b"PK") {
+        let file = fs::File::open(archive)?;
+        let mut zip = zip::ZipArchive::new(file).map_err(io_other)?;
+        zip.extract(dest).map_err(io_other)?;
+        return Ok(());
+    }
+    if h.starts_with(&[0x1f, 0x8b]) {
+        let file = fs::File::open(archive)?;
+        let mut ar = tar::Archive::new(flate2::read::GzDecoder::new(file));
+        ar.unpack(dest)?;
+        return Ok(());
+    }
+    if h.len() > 262 && &h[257..262] == b"ustar" {
+        let file = fs::File::open(archive)?;
+        let mut ar = tar::Archive::new(file);
+        ar.unpack(dest)?;
+        return Ok(());
+    }
+    Err(invalid_data(
+        "unrecognized update archive format (not zip, tar.gz or tar)",
+    ))
+}
+
+fn has_payload_shape(dir: &Path) -> bool {
+    dir.join("Cairn.exe").is_file() && dir.join("nsh").is_dir()
+}
+
+fn find_payload_root(unpack_root: &Path) -> io::Result<PathBuf> {
+    if has_payload_shape(unpack_root) {
+        return Ok(unpack_root.to_path_buf());
+    }
+    let mut matches = Vec::new();
+    for entry in fs::read_dir(unpack_root)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') || name == "__MACOSX" || !entry.file_type()?.is_dir() {
+            continue;
+        }
+        if has_payload_shape(&entry.path()) {
+            matches.push(entry.path());
+        }
+    }
+    match matches.len() {
+        1 => Ok(matches.pop().expect("len checked")),
+        0 => Err(invalid_data(
+            "update archive contains no Cairn.exe + nsh/ payload",
+        )),
+        _ => Err(invalid_data(
+            "update archive contains multiple payload roots",
+        )),
+    }
+}
+
+fn hash_file_hex(path: &Path) -> io::Result<String> {
+    let bytes = fs::read(path)?;
+    Ok(nsh_updater::sha256(&bytes))
+}
+
+fn collect_payload_hashes(
+    dir: &Path,
+    base: &Path,
+    out: &mut Vec<(String, String)>,
+) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let ft = entry.file_type()?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if ft.is_symlink() {
+            return Err(invalid_data("payload must not contain symlinks"));
+        }
+        let path = entry.path();
+        if ft.is_dir() {
+            if base == dir && matches!(name.as_str(), "state" | "versions" | "retired") {
+                continue;
+            }
+            collect_payload_hashes(&path, base, out)?;
+        } else if ft.is_file() {
+            let rel = path
+                .strip_prefix(base)
+                .map_err(|_| invalid_data("bad relative path"))?
+                .to_string_lossy()
+                .replace('\\', "/");
+            out.push((rel, hash_file_hex(&path)?));
+        }
+    }
+    Ok(())
+}
+
+fn content_hash_payload(payload_root: &Path) -> io::Result<String> {
+    let mut items = Vec::new();
+    collect_payload_hashes(payload_root, payload_root, &mut items)?;
+    items.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut combined = String::new();
+    for (rel, hash) in items {
+        combined.push_str(&format!("{rel}:{hash}\n"));
+    }
+    Ok(nsh_updater::sha256(combined.as_bytes()))
+}
+
+fn copy_tree_no_symlinks(src: &Path, dst: &Path) -> io::Result<()> {
+    let ft = fs::symlink_metadata(src)?.file_type();
+    if ft.is_symlink() {
+        return Err(invalid_data("refusing to copy symlink in snapshot"));
+    }
+    if ft.is_file() {
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        retry_on_windows_lock(|| fs::copy(src, dst))?;
+        return Ok(());
+    }
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        copy_tree_no_symlinks(&entry.path(), &dst.join(entry.file_name()))?;
+    }
+    Ok(())
+}
+
+struct TempScratch(PathBuf);
+
+impl Drop for TempScratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn ensure_flat_base_snapshot(install_root: &Path, now_ms: u64) -> io::Result<CurrentPointer> {
+    if let Some(existing) = read_pointer(install_root)? {
+        return Ok(existing);
+    }
+    if !has_payload_shape(install_root) {
+        return Err(invalid_data(
+            "flat install root is missing Cairn.exe or nsh/",
+        ));
+    }
+    let scratch = TempScratch(std::env::temp_dir().join(format!(
+        "cairn-flat-snap-{}-{}-{}",
+        std::process::id(),
+        now_ms,
+        next_scratch_seq()
+    )));
+    fs::create_dir_all(&scratch.0)?;
+    copy_tree_no_symlinks(
+        &install_root.join("Cairn.exe"),
+        &scratch.0.join("Cairn.exe"),
+    )?;
+    copy_tree_no_symlinks(&install_root.join("nsh"), &scratch.0.join("nsh"))?;
+    if install_root.join("local-host").is_dir() {
+        copy_tree_no_symlinks(
+            &install_root.join("local-host"),
+            &scratch.0.join("local-host"),
+        )?;
+    }
+    let hash = content_hash_payload(&scratch.0)?;
+    let old_generation = format_generation_id("flat", &hash)?;
+    let staged = stage_generation(install_root, &scratch.0, "flat", &hash)?;
+    if staged.generation != old_generation {
+        return Err(invalid_data("staged flat snapshot generation mismatch"));
+    }
+    write_pointer_atomic(
+        install_root,
+        &CurrentPointer {
+            generation: old_generation.clone(),
+            previous: None,
+            switched_at_unix_ms: now_ms,
+        },
+    )?;
+    Ok(CurrentPointer {
+        generation: old_generation,
+        previous: None,
+        switched_at_unix_ms: now_ms,
+    })
+}
+
+fn stage_and_activate_core(
+    install_root: &Path,
+    version: &str,
+    archive_path_arg: &str,
+    updates_dir_opt: Option<&Path>,
+    timeout_ms: u64,
+) -> io::Result<(CurrentPointer, PathBuf)> {
+    let _stage_guard = STAGE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let archive_path = if !archive_path_arg.trim().is_empty() {
+        PathBuf::from(archive_path_arg)
+    } else if let Some(dir) = updates_dir_opt {
+        find_downloaded_archive(dir)?
+    } else {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "no archive path supplied and no app updates dir available",
+        ));
+    };
+
+    let mut failed_generation = version.to_string();
+    let mut failed_phase = "stage";
+    let attempt = (|| -> io::Result<(CurrentPointer, PathBuf)> {
+        if !archive_path.is_file() {
+            failed_phase = "input";
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!(
+                    "verified archive does not exist: {}",
+                    archive_path.display()
+                ),
+            ));
+        }
+        let base_pointer = ensure_flat_base_snapshot(install_root, now_unix_ms())?;
+        failed_phase = "unpack";
+        let unpack = TempScratch(std::env::temp_dir().join(format!(
+            "cairn-gen-unpack-{}-{}-{}",
+            std::process::id(),
+            now_unix_ms(),
+            next_scratch_seq()
+        )));
+        unpack_archive(&archive_path, &unpack.0)?;
+        let payload_root = find_payload_root(&unpack.0)?;
+        let hash = content_hash_payload(&payload_root)?;
+        failed_generation = format_generation_id(version, &hash)?;
+        failed_phase = "stage";
+        let staged = stage_generation(install_root, &payload_root, version, &hash)?;
+        drop(payload_root);
+
+        failed_phase = "switch";
+        let archive_keep = archive_path.clone();
+        let pointer = activate_generation(install_root, &staged.generation, now_unix_ms())?;
+        let pending = begin_pending_boot(&pointer, &base_pointer.generation, now_unix_ms())?;
+        write_pending_boot_file(install_root, &pending, &archive_keep, timeout_ms)?;
+        write_update_result(
+            install_root,
+            &UpdateResultRecord {
+                outcome: UpdateOutcome::Activated,
+                generation: pointer.generation.clone(),
+                phase: "pointer-switched".to_string(),
+                reason: None,
+                os_error_code: None,
+                archive_path: archive_keep.clone(),
+                recorded_at_unix_ms: now_unix_ms(),
+            },
+        )?;
+        Ok((pointer, archive_keep))
+    })();
+
+    match attempt {
+        Ok(ok) => Ok(ok),
+        Err(err) => {
+            let rec = UpdateResultRecord::failed(
+                failed_generation,
+                failed_phase,
+                &err.to_string(),
+                err.raw_os_error().map(|c| c as u32),
+                &archive_path,
+                now_unix_ms(),
+            );
+            let _ = write_update_result(install_root, &rec);
+            Err(err)
+        }
+    }
+}
+
+fn is_versioned_outer_installed(install_root: &Path) -> bool {
+    install_root
+        .join("launcher")
+        .join("manifest.json")
+        .is_file()
+}
+
+fn write_embedded_bootstrap_exe_bytes(install_root: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
+    if bytes.is_empty() {
+        return Err(invalid_data(
+            "embedded outer launcher is empty on non-Windows builds",
+        ));
+    }
+    let dir = install_root.join("state");
+    fs::create_dir_all(&dir)?;
+    let out = dir.join(format!(
+        ".bootstrap-outer-{}-{}.exe",
+        std::process::id(),
+        next_scratch_seq()
+    ));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&out)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    Ok(out)
+}
+
+fn write_embedded_bootstrap_exe(install_root: &Path) -> io::Result<PathBuf> {
+    let bytes: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cairn-outer-launcher.exe"));
+    write_embedded_bootstrap_exe_bytes(install_root, bytes)
+}
+
+fn backoff_matches(
+    last: Option<&UpdateResultRecord>,
+    query: &str,
+    now_ms: u64,
+    cooldown_ms: u64,
+) -> bool {
+    let q = query.trim().trim_start_matches('v');
+    if q.is_empty() {
+        return false;
+    }
+    if should_back_off_auto_retry(last, q, now_ms, cooldown_ms) {
+        return true;
+    }
+    let Some(rec) = last else {
+        return false;
+    };
+    if !matches!(
+        rec.outcome,
+        UpdateOutcome::Failed | UpdateOutcome::RolledBack
+    ) {
+        return false;
+    }
+    let prefix = format!("{q}-");
+    rec.generation.starts_with(&prefix)
+        && now_ms.saturating_sub(rec.recorded_at_unix_ms) < cooldown_ms
+}
+
+fn next_handoff_intent(existing: Option<&str>, requested_launch: bool) -> &'static str {
+    if requested_launch || existing.map(|t| t.trim() == "1").unwrap_or(false) {
+        "1"
+    } else {
+        "0"
+    }
+}
+
+fn write_handoff_launch_intent(install_root: &Path, requested_launch: bool) -> io::Result<()> {
+    let _guard = HANDOFF_INTENT_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let path = install_root.join("state").join("handoff-launch");
+    let existing = fs::read_to_string(&path).ok();
+    let next = next_handoff_intent(existing.as_deref(), requested_launch);
+    write_atomic_text(&path, next)
+}
+
+/// Bridge for immutable generation staging, activation and boot health (#7934 C3).
+#[module]
+pub struct VersionUpdater;
+
+#[module]
+impl VersionUpdater {
+    /// Absolute `<install>` root of the running Cairn process (`state/` parent).
+    pub fn current_install_root() -> Result<String, JsError> {
+        let exe = std::env::current_exe().map_err(|e| JsError::Error(e.to_string()))?;
+        install_root_from_exe_path(&exe)
+            .map(|p| p.to_string_lossy().into_owned())
+            .ok_or_else(|| JsError::Error("cannot resolve install root".to_string()))
+    }
+
+    /// Returns raw `state/update-result.json` content, or `""` when none exists.
+    pub fn last_update_result_json(install_root: String) -> String {
+        resolve_root_or_current(&install_root)
+            .ok()
+            .and_then(|root| fs::read_to_string(root.join("state/update-result.json")).ok())
+            .filter(|text| UpdateResultRecord::from_json_str(text).is_ok())
+            .unwrap_or_default()
+    }
+
+    /// Whether automatic retry of this generation should back off after a failure/rollback.
+    pub fn should_back_off(install_root: String, generation: String, cooldown_ms: f64) -> bool {
+        let root = match resolve_root_or_current(&install_root) {
+            Ok(r) => r,
+            Err(_) => return false,
+        };
+        let last = match read_update_result(&root) {
+            Ok(r) => r,
+            Err(_) => return false,
+        };
+        backoff_matches(
+            last.as_ref(),
+            &generation,
+            now_unix_ms(),
+            cooldown_ms.max(0.0) as u64,
+        )
+    }
+
+    /// Unpacks the verified downloaded archive into an immutable generation and switches
+    /// `current.json` atomically (snapshotting flat payload first on initial migration).
+    pub async fn stage_and_activate(
+        install_root: String,
+        version: String,
+        archive_path: String,
+        timeout_ms: f64,
+    ) -> Result<VersionStageInfo, JsError> {
+        let updates_dir = nsh_core::data_dir().map(|d| d.join("updates"));
+        let tmo = if timeout_ms.is_finite() && timeout_ms >= 1000.0 {
+            timeout_ms as u64
+        } else {
+            DEFAULT_BOOT_TIMEOUT_MS
+        };
+        let info: Result<(PathBuf, CurrentPointer, PathBuf), String> = blocking(move || {
+            let root = resolve_root_or_current(&install_root).map_err(|e| e.to_string())?;
+            let (pointer, archive) = stage_and_activate_core(
+                &root,
+                &version,
+                &archive_path,
+                updates_dir.as_deref(),
+                tmo,
+            )
+            .map_err(|e| io_err_message(&e))?;
+            Ok((root, pointer, archive))
+        })
+        .await
+        .map_err(|e| JsError::Error(e.to_string()))?;
+        let (root, pointer, _) = info.map_err(JsError::Error)?;
+        let inner = root
+            .join("versions")
+            .join(&pointer.generation)
+            .join("Cairn.exe");
+        let outer = root.join("Cairn.exe");
+        Ok(VersionStageInfo {
+            generation: pointer.generation,
+            root: root.to_string_lossy().into_owned(),
+            outer: outer.to_string_lossy().into_owned(),
+            inner: inner.to_string_lossy().into_owned(),
+        })
+    }
+
+    /// Starts the outer launcher (or versioned outer directly for already-versioned installs),
+    /// or on non-Windows installs the verified archive via `nsh_updater` and starts the new binary.
+    /// Caller invokes app quit after this resolves.
+    pub async fn launch_staged(
+        install_root: String,
+        generation: String,
+        archive_path: String,
+    ) -> Result<(), JsError> {
+        let updates_dir = nsh_core::data_dir().map(|d| d.join("updates"));
+        let work: Result<(), String> = blocking(move || {
+            let root = resolve_root_or_current(&install_root).map_err(|e| e.to_string())?;
+            let bridge = crate::platform::current_bridge();
+            if bridge.uses_windows_update_handoff() {
+                let spawn_result = if is_versioned_outer_installed(&root) {
+                    let outer_exe = root.join("Cairn.exe");
+                    retry_on_windows_lock(|| Command::new(&outer_exe).current_dir(&root).spawn())
+                } else {
+                    write_handoff_launch_intent(&root, true).map_err(|e| e.to_string())?;
+                    let bootstrap =
+                        write_embedded_bootstrap_exe(&root).map_err(|e| e.to_string())?;
+                    let pid_arg = std::process::id().to_string();
+                    retry_on_windows_lock(|| {
+                        Command::new(&bootstrap)
+                            .arg("--handoff")
+                            .arg("--install-root")
+                            .arg(&root)
+                            .arg("--parent-pid")
+                            .arg(&pid_arg)
+                            .arg("--launch")
+                            .arg("1")
+                            .spawn()
+                    })
+                };
+                spawn_result.map_err(|e| format!("failed to spawn outer launcher: {e}"))?;
+                return Ok(());
+            }
+
+            // Non-Windows (macOS/Linux): install the verified NSH archive into the directory
+            // bundle via nsh-updater's own installation primitive (no exit-hook callback).
+            let archive = if !archive_path.trim().is_empty() {
+                PathBuf::from(&archive_path)
+            } else if let Some(dir) = updates_dir.as_deref() {
+                find_downloaded_archive(dir).map_err(|e| e.to_string())?
+            } else {
+                return Err("no archive available for non-Windows update".to_string());
+            };
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let dir_root = bridge.update_install_root(&exe, &root);
+            let exe_for_inst = bridge.update_install_exe(&exe, &dir_root);
+            let inst = Installation::directory(&dir_root, &exe_for_inst)
+                .ok_or_else(|| "executable is not inside app root".to_string())?;
+            let _ = generation;
+            let new_exe = inst
+                .install(&archive)
+                .map_err(|e| format!("install failed: {e}"))?;
+            Command::new(&new_exe)
+                .spawn()
+                .map_err(|e| format!("relaunch failed: {e}"))?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| JsError::Error(e.to_string()))?;
+        work.map_err(JsError::Error)
+    }
+
+    /// For flat installs with a staged generation (outer not yet promoted), schedules the
+    /// out-of-process `--handoff` promoter after normal app quit without relaunching.
+    pub async fn schedule_quit_handoff(install_root: String) -> Result<(), JsError> {
+        if !crate::platform::current_bridge().uses_windows_update_handoff() {
+            return Ok(());
+        }
+        let work: io::Result<()> = (move || {
+            let root = resolve_root_or_current(&install_root)?;
+            if is_versioned_outer_installed(&root) || !root.join("state/current.json").is_file() {
+                return Ok(());
+            }
+            let bootstrap = write_embedded_bootstrap_exe(&root)?;
+            write_handoff_launch_intent(&root, false)?;
+            let pid_arg = std::process::id().to_string();
+            retry_on_windows_lock(|| {
+                Command::new(&bootstrap)
+                    .arg("--handoff")
+                    .arg("--install-root")
+                    .arg(&root)
+                    .arg("--parent-pid")
+                    .arg(&pid_arg)
+                    .arg("--launch")
+                    .arg("0")
+                    .spawn()
+            })
+            .map_err(|e| io::Error::other(e.to_string()))?;
+            Ok(())
+        })();
+        let _ = work.map_err(|e| JsError::Error(e.to_string()))?;
+        Ok(())
+    }
+
+    pub async fn verify_downloaded_archive() -> Result<String, JsError> {
+        let updates_dir = nsh_core::data_dir().map(|d| d.join("updates"));
+        let path: Result<String, String> = blocking(move || {
+            let dir = updates_dir
+                .as_deref()
+                .ok_or_else(|| "no app updates dir available".to_string())?;
+            let archive = find_downloaded_archive(dir).map_err(|e| e.to_string())?;
+            Ok(archive.to_string_lossy().into_owned())
+        })
+        .await
+        .map_err(|e| JsError::Error(e.to_string()))?;
+        path.map_err(JsError::Error)
+    }
+
+    /// Commits candidate boot as healthy (`update-result.json` outcome `ok`, `previous`
+    /// preserved for rollback, `pending-boot.json` removed so outer stops rollback watch).
+    pub async fn mark_boot_healthy(install_root: String) -> Result<bool, JsError> {
+        let res: io::Result<bool> = blocking(move || {
+            let root = resolve_root_or_current(&install_root)?;
+            mark_boot_healthy_core(&root, now_unix_ms())
+        })
+        .await
+        .map_err(|e| JsError::Error(e.to_string()))?;
+        res.map_err(|e| JsError::Error(e.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, SystemTime};
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!(
+            "cairn-c3-test-{tag}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    fn make_flat_install(root: &Path) {
+        fs::create_dir_all(root.join("nsh")).unwrap();
+        fs::create_dir_all(root.join("local-host/1")).unwrap();
+        fs::write(root.join("Cairn.exe"), b"OLD_INNER_EXE").unwrap();
+        fs::write(root.join("nsh/app.js"), b"OLD_PAYLOAD").unwrap();
+        fs::write(root.join("unins000.exe"), b"INNO_UNINS").unwrap();
+    }
+
+    fn make_zip_archive(path: &Path, inner_payload: &str) {
+        let file = fs::File::create(path).unwrap();
+        let mut zw = zip::ZipWriter::new(file);
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        zw.start_file("Cairn.exe", opts).unwrap();
+        zw.write_all(format!("NEW_INNER:{inner_payload}").as_bytes())
+            .unwrap();
+        zw.add_directory("nsh/", opts).unwrap();
+        zw.start_file("nsh/app.js", opts).unwrap();
+        zw.write_all(inner_payload.as_bytes()).unwrap();
+        zw.finish().unwrap();
+    }
+
+    #[test]
+    fn flat_to_versioned_switch_keeps_snapshot_previous_and_commits_healthy() {
+        let root = temp_dir("switch");
+        make_flat_install(&root);
+        let archive = root.join("download-abc123");
+        make_zip_archive(&archive, "NEW_PAYLOAD_V2");
+
+        let (ptr, archived_out) =
+            stage_and_activate_core(&root, "0.1.2", archive.to_str().unwrap(), None, 20_000)
+                .unwrap();
+        assert_eq!(archived_out, archive);
+        let prev = ptr
+            .previous
+            .clone()
+            .expect("flat snapshot must be previous generation");
+        assert_ne!(ptr.generation, prev);
+        assert!(
+            root.join("versions")
+                .join(&prev)
+                .join("Cairn.exe")
+                .is_file()
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("versions").join(&prev).join("nsh/app.js")).unwrap(),
+            "OLD_PAYLOAD"
+        );
+        assert_eq!(
+            fs::read_to_string(
+                root.join("versions")
+                    .join(&ptr.generation)
+                    .join("nsh/app.js")
+            )
+            .unwrap(),
+            "NEW_PAYLOAD_V2"
+        );
+        // Root old exe untouched before handoff; Inno uninstaller untouched.
+        assert_eq!(
+            fs::read_to_string(root.join("Cairn.exe")).unwrap(),
+            "OLD_INNER_EXE"
+        );
+        assert!(root.join("unins000.exe").is_file());
+        assert!(root.join("state/pending-boot.json").is_file());
+
+        // Idempotent re-stage of same payload reuses generation directory.
+        let again =
+            stage_and_activate_core(&root, "0.1.2", archive.to_str().unwrap(), None, 20_000)
+                .unwrap()
+                .0;
+        assert_eq!(again.generation, ptr.generation);
+
+        assert!(mark_boot_healthy_core(&root, now_unix_ms()).unwrap());
+        assert!(!root.join("state/pending-boot.json").exists());
+        let committed = read_update_result(&root).unwrap().unwrap();
+        assert_eq!(committed.outcome, UpdateOutcome::Ok);
+        assert_eq!(committed.archive_path, archive);
+        assert!(archive.exists(), "archive is retained for diagnosis");
+        assert!(!mark_boot_healthy_core(&root, now_unix_ms()).unwrap());
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn second_switch_sets_previous_to_last_good_generation() {
+        let root = temp_dir("second");
+        make_flat_install(&root);
+        let a1 = root.join("archive1.zip");
+        make_zip_archive(&a1, "V2");
+        let p1 = stage_and_activate_core(&root, "0.1.2", a1.to_str().unwrap(), None, 20_000)
+            .unwrap()
+            .0;
+        mark_boot_healthy_core(&root, now_unix_ms()).unwrap();
+        let a2 = root.join("archive2.zip");
+        make_zip_archive(&a2, "V3");
+        let p2 = stage_and_activate_core(&root, "0.1.3", a2.to_str().unwrap(), None, 20_000)
+            .unwrap()
+            .0;
+        assert_eq!(p1.generation, p2.previous.unwrap());
+        assert_ne!(p1.generation, p2.generation);
+        assert_eq!(
+            read_pointer(&root).unwrap().unwrap().generation,
+            p2.generation
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn failed_unpack_retains_archive_keeps_pointer_and_sets_backoff() {
+        let root = temp_dir("fail");
+        make_flat_install(&root);
+        let bad = root.join("download-corrupt");
+        fs::write(&bad, b"this is not a zip or tar archive").unwrap();
+
+        let err = stage_and_activate_core(&root, "0.1.99", bad.to_str().unwrap(), None, 20_000)
+            .unwrap_err();
+        assert!(bad.exists(), "corrupt archive must be retained on failure");
+        // Base pointer unchanged: current.json still points to old flat snapshot, not failed candidate.
+        let cur = read_pointer(&root).unwrap().unwrap();
+        assert!(!cur.generation.contains("0.1.99"));
+
+        let last = read_update_result(&root)
+            .unwrap()
+            .expect("failed result recorded");
+        let text = fs::read_to_string(root.join("state/update-result.json")).unwrap();
+        let reparsed = UpdateResultRecord::from_json_str(&text).unwrap();
+        assert_eq!(reparsed.outcome, UpdateOutcome::Failed);
+        assert_eq!(last.archive_path, bad);
+        assert!(last.reason.is_some());
+        assert!(should_back_off_auto_retry(
+            Some(&last),
+            &last.generation,
+            last.recorded_at_unix_ms + 5_000,
+            60_000
+        ));
+        assert!(!should_back_off_auto_retry(
+            Some(&last),
+            &last.generation,
+            last.recorded_at_unix_ms + 61_000,
+            60_000
+        ));
+        assert!(!should_back_off_auto_retry(
+            Some(&last),
+            "other-gen",
+            last.recorded_at_unix_ms + 5_000,
+            60_000
+        ));
+        assert!(err.kind() == io::ErrorKind::InvalidData || err.kind() == io::ErrorKind::Other);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn missing_archive_records_failure_and_leaves_pointer() {
+        let root = temp_dir("missing");
+        make_flat_install(&root);
+        let missing = root.join("does-not-exist.zip");
+        assert!(
+            stage_and_activate_core(&root, "0.1.5", missing.to_str().unwrap(), None, 20_000)
+                .is_err()
+        );
+        assert_eq!(
+            read_pointer(&root).unwrap(),
+            None,
+            "pointer never created on missing input"
+        );
+        let last = read_update_result(&root).unwrap().unwrap();
+        assert_eq!(last.outcome, UpdateOutcome::Failed);
+        assert_eq!(last.archive_path, missing);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn find_downloaded_archive_ignores_part_files_and_picks_newest_complete() {
+        let dir = temp_dir("updates");
+        let updates = dir.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        assert!(find_downloaded_archive(&updates).is_err());
+
+        fs::write(updates.join("download-aaa"), b"FIRST").unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        fs::write(updates.join("download-ccc.part"), b"INCOMPLETE_PART").unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        fs::write(updates.join("download-zzz.part.lock"), b"LOCK").unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        fs::write(updates.join("download-bbb"), b"SECOND_COMPLETE").unwrap();
+        let found = find_downloaded_archive(&updates).unwrap();
+        assert!(found.file_name().unwrap() == "download-bbb");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn find_downloaded_archive_accepts_delta_tar_and_ignores_delta_partials() {
+        let dir = temp_dir("delta-updates");
+        let updates = dir.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        fs::write(updates.join("delta-abc.base"), b"BASE").unwrap();
+        fs::write(updates.join("delta-abc.patch"), b"PATCH").unwrap();
+        fs::write(updates.join("delta-abc.patch.part"), b"PART").unwrap();
+        fs::write(updates.join("delta-abc.patch.part.lock"), b"LOCK").unwrap();
+        fs::write(updates.join("delta-abc.tar"), b"").unwrap();
+        assert!(find_downloaded_archive(&updates).is_err());
+
+        fs::write(updates.join("delta-abc.tar"), b"DELTA_TAR_ARCHIVE").unwrap();
+        let found = find_downloaded_archive(&updates).unwrap();
+        assert_eq!(found.file_name().unwrap(), "delta-abc.tar");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn find_downloaded_archive_prefers_newest_between_download_and_delta_tar() {
+        let dir = temp_dir("delta-order");
+        let updates = dir.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        let download_old = updates.join("download-old");
+        let delta_new = updates.join("delta-new.tar");
+        let download_newer = updates.join("download-newer");
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let write_at = |p: &Path, data: &[u8], secs: u64| {
+            let f = fs::File::create(p).unwrap();
+            let mut f = f;
+            f.write_all(data).unwrap();
+            f.set_modified(t0 + Duration::from_secs(secs)).unwrap();
+        };
+        write_at(&download_old, b"OLD_FULL", 10);
+        write_at(&delta_new, b"NEW_DELTA", 20);
+        assert_eq!(
+            find_downloaded_archive(&updates).unwrap().file_name().unwrap(),
+            "delta-new.tar"
+        );
+        write_at(&download_newer, b"NEWER_FULL", 30);
+        assert_eq!(
+            find_downloaded_archive(&updates).unwrap().file_name().unwrap(),
+            "download-newer"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn stage_and_activate_unpacks_delta_tar_archive() {
+        let root = temp_dir("delta-stage");
+        make_flat_install(&root);
+        let updates = root.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        let archive = updates.join("delta-deadbeef.tar");
+        let f = fs::File::create(&archive).unwrap();
+        let mut tb = tar::Builder::new(f);
+        let mut hdr1 = tar::Header::new_ustar();
+        hdr1.set_path("Cairn.exe").unwrap();
+        hdr1.set_size(9);
+        hdr1.set_mode(0o755);
+        hdr1.set_cksum();
+        tb.append(&hdr1, &b"DELTA_EXE"[..]).unwrap();
+        let mut hdr2 = tar::Header::new_ustar();
+        hdr2.set_path("nsh/app.js").unwrap();
+        hdr2.set_size(11);
+        hdr2.set_mode(0o644);
+        hdr2.set_cksum();
+        tb.append(&hdr2, &b"DELTA_JS_V2"[..]).unwrap();
+        let mut inner_file = tb.into_inner().unwrap();
+        inner_file.flush().unwrap();
+        drop(inner_file);
+
+        let (ptr, picked) =
+            stage_and_activate_core(&root, "0.1.10168", "", Some(&updates), 20_000).unwrap();
+        assert_eq!(picked, archive);
+        assert_eq!(
+            fs::read_to_string(
+                root.join("versions")
+                    .join(&ptr.generation)
+                    .join("nsh/app.js")
+            )
+            .unwrap(),
+            "DELTA_JS_V2"
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn unpack_tar_gz_and_single_top_level_dir_payload() {
+        let root = temp_dir("targz");
+        make_flat_install(&root);
+        let archive = root.join("pkg.tar.gz");
+        let f = fs::File::create(&archive).unwrap();
+        let enc = flate2::write::GzEncoder::new(f, flate2::Compression::default());
+        let mut tb = tar::Builder::new(enc);
+        let mut hdr1 = tar::Header::new_gnu();
+        hdr1.set_path("Cairn-0.1.2/Cairn.exe").unwrap();
+        hdr1.set_size(3);
+        hdr1.set_mode(0o755);
+        hdr1.set_cksum();
+        tb.append(&hdr1, &b"EXE"[..]).unwrap();
+        let mut hdr2 = tar::Header::new_gnu();
+        hdr2.set_path("Cairn-0.1.2/nsh/app.js").unwrap();
+        hdr2.set_size(4);
+        hdr2.set_mode(0o644);
+        hdr2.set_cksum();
+        tb.append(&hdr2, &b"main"[..]).unwrap();
+        let enc2 = tb.into_inner().unwrap();
+        enc2.finish().unwrap();
+
+        let unpack_to = root.join("unpacked");
+        unpack_archive(&archive, &unpack_to).unwrap();
+        let payload = find_payload_root(&unpack_to).unwrap();
+        assert_eq!(payload, unpack_to.join("Cairn-0.1.2"));
+        assert!(has_payload_shape(&payload));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn c1_plan_boot_decision_rollback_restores_previous_pointer_on_disk() {
+        let root = temp_dir("rollback");
+        make_flat_install(&root);
+        let a1 = root.join("good.zip");
+        make_zip_archive(&a1, "GOOD_LAST");
+        let p_good = stage_and_activate_core(&root, "0.1.2", a1.to_str().unwrap(), None, 20_000)
+            .unwrap()
+            .0;
+        mark_boot_healthy_core(&root, now_unix_ms()).unwrap();
+
+        let a2 = root.join("bad-candidate.zip");
+        make_zip_archive(&a2, "BAD_CANDIDATE");
+        let p_cand = stage_and_activate_core(&root, "0.1.3", a2.to_str().unwrap(), None, 20_000)
+            .unwrap()
+            .0;
+        assert_eq!(p_cand.previous.as_deref(), Some(p_good.generation.as_str()));
+        assert_eq!(
+            read_pointer(&root).unwrap().unwrap().generation,
+            p_cand.generation
+        );
+
+        // Outer supervisor observes candidate exited before pending-boot.json cleared:
+        let (_, archive_keep, _) = read_pending_boot_entry(&root).unwrap().unwrap();
+        let pend = crate::version_store::PendingBoot {
+            candidate: p_cand.generation.clone(),
+            rollback_to: p_good.generation.clone(),
+            started_at_unix_ms: now_unix_ms(),
+        };
+        let decision = plan_boot_decision(
+            &pend,
+            BootSignal::ProcessExited,
+            now_unix_ms(),
+            20_000,
+            &archive_keep,
+        )
+        .unwrap();
+        if let BootDecision::Rollback {
+            pointer,
+            mut result,
+        } = decision
+        {
+            result.outcome = UpdateOutcome::RolledBack;
+            write_pointer_atomic(&root, &pointer).unwrap();
+            write_update_result(&root, &result).unwrap();
+        } else {
+            panic!("expected C1 Rollback decision on ProcessExited");
+        }
+        fs::remove_file(root.join("state/pending-boot.json")).unwrap();
+
+        assert_eq!(
+            read_pointer(&root).unwrap().unwrap().generation,
+            p_good.generation
+        );
+        assert_eq!(
+            fs::read_to_string(
+                root.join("versions")
+                    .join(&p_good.generation)
+                    .join("nsh/app.js")
+            )
+            .unwrap(),
+            "GOOD_LAST"
+        );
+        let last = read_update_result(&root).unwrap().unwrap();
+        assert_eq!(last.outcome, UpdateOutcome::RolledBack);
+        assert_eq!(last.generation, p_cand.generation);
+        assert_eq!(last.archive_path, a2);
+        assert!(should_back_off_auto_retry(
+            Some(&last),
+            &p_cand.generation,
+            now_unix_ms() + 1000,
+            60_000
+        ));
+        assert!(a2.exists(), "failed candidate archive retained");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn backoff_matches_version_prefix_for_failed_and_rolled_back_generation() {
+        let now = now_unix_ms();
+        let rec = UpdateResultRecord {
+            outcome: UpdateOutcome::RolledBack,
+            generation: "0.1.3-9f86d081884c".to_string(),
+            phase: "boot-health".to_string(),
+            reason: Some("candidate-exited-before-healthy".to_string()),
+            os_error_code: None,
+            archive_path: PathBuf::from("/tmp/archive.zip"),
+            recorded_at_unix_ms: now,
+        };
+        assert!(backoff_matches(Some(&rec), "0.1.3", now + 10_000, 60_000));
+        assert!(backoff_matches(Some(&rec), "v0.1.3", now + 10_000, 60_000));
+        assert!(backoff_matches(
+            Some(&rec),
+            "0.1.3-9f86d081884c",
+            now + 10_000,
+            60_000
+        ));
+        assert!(!backoff_matches(Some(&rec), "0.1.30", now + 10_000, 60_000));
+        assert!(!backoff_matches(Some(&rec), "0.1.4", now + 10_000, 60_000));
+        assert!(!backoff_matches(Some(&rec), "0.1.3", now + 61_000, 60_000));
+        let ok_rec = UpdateResultRecord {
+            outcome: UpdateOutcome::Ok,
+            reason: None,
+            ..rec
+        };
+        assert!(!backoff_matches(
+            Some(&ok_rec),
+            "0.1.3",
+            now + 10_000,
+            60_000
+        ));
+    }
+
+    #[test]
+    fn windows_outer_launcher_restores_pointer_and_relaunches_good_generation_on_early_exit() {
+        if !crate::platform::current_bridge().uses_windows_update_handoff() {
+            return;
+        }
+        let root = temp_dir("outer-e2e");
+        let good_gen = "0.1.1-goodgen001";
+        let bad_gen = "0.1.2-badgen002";
+        let good_dir = root.join("versions").join(good_gen);
+        let bad_dir = root.join("versions").join(bad_gen);
+        fs::create_dir_all(&good_dir).unwrap();
+        fs::create_dir_all(bad_dir.as_path()).unwrap();
+        fs::create_dir_all(root.join("state")).unwrap();
+
+        // hostname.exe ships in System32 on every Windows host and exits immediately with code 0.
+        let system32 = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
+        let stand_in_exe = PathBuf::from(system32)
+            .join("System32")
+            .join("hostname.exe");
+        assert!(
+            stand_in_exe.is_file(),
+            "expected hostname.exe at {}",
+            stand_in_exe.display()
+        );
+        fs::copy(&stand_in_exe, good_dir.join("Cairn.exe")).unwrap();
+        fs::copy(&stand_in_exe, bad_dir.join("Cairn.exe")).unwrap();
+
+        let archive = root.join("download-candidate.zip");
+        fs::write(&archive, b"KEEP_ME_ARCHIVE").unwrap();
+
+        write_pointer_atomic(
+            &root,
+            &CurrentPointer {
+                generation: bad_gen.to_string(),
+                previous: Some(good_gen.to_string()),
+                switched_at_unix_ms: now_unix_ms(),
+            },
+        )
+        .unwrap();
+        write_pending_boot_file(
+            &root,
+            &PendingBoot {
+                candidate: bad_gen.to_string(),
+                rollback_to: good_gen.to_string(),
+                started_at_unix_ms: now_unix_ms(),
+            },
+            &archive,
+            20_000,
+        )
+        .unwrap();
+
+        let outer_exe = PathBuf::from(env!("OUT_DIR")).join("cairn-outer-launcher.exe");
+        assert!(
+            outer_exe.is_file(),
+            "embedded outer launcher must be built by build.rs"
+        );
+        // Outer resolves install root from its location under versions/<gen>/, so run a copy there.
+        let outer_in_version = bad_dir.join("outer-supervisor.exe");
+        fs::copy(&outer_exe, &outer_in_version).unwrap();
+
+        let mut child = Command::new(&outer_in_version)
+            .spawn()
+            .expect("spawn outer supervisor");
+        let start = std::time::Instant::now();
+        let status = loop {
+            if let Some(st) = child.try_wait().unwrap() {
+                break st;
+            }
+            if start.elapsed() > std::time::Duration::from_secs(30) {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("outer supervisor did not finish after rolling back early-exit candidate");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        };
+        assert!(
+            status.success(),
+            "fallback generation should exit 0, outer returned {status:?}"
+        );
+
+        let cur = read_pointer(&root).unwrap().unwrap();
+        assert_eq!(
+            cur.generation, good_gen,
+            "outer must restore current.json to rollbackTo"
+        );
+        assert!(
+            !root.join("state/pending-boot.json").exists(),
+            "pending-boot.json removed on rollback"
+        );
+        let last = read_update_result(&root).unwrap().unwrap();
+        assert_eq!(last.outcome, UpdateOutcome::RolledBack);
+        assert_eq!(last.generation, bad_gen);
+        assert_eq!(last.archive_path, archive);
+        assert_eq!(
+            last.reason.as_deref(),
+            Some("candidate-exited-before-healthy")
+        );
+        assert!(
+            archive.is_file(),
+            "candidate archive retained for retry/diagnosis"
+        );
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn handoff_intent_concurrent_writers_never_downgrade_from_one_to_zero() {
+        let base = std::env::temp_dir().join(format!(
+            "cairn-handoff-race-{}-{}",
+            std::process::id(),
+            now_unix_ms()
+        ));
+        let _guard = TempScratch(base.clone());
+        let mut downgraded = 0usize;
+        for round in 0..200usize {
+            let root = base.join(format!("r{round}"));
+            fs::create_dir_all(root.join("state")).expect("mkdir state");
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let r1 = root.clone();
+            let b1 = barrier.clone();
+            let t1 = std::thread::spawn(move || {
+                b1.wait();
+                write_handoff_launch_intent(&r1, true).expect("write true");
+            });
+            let r2 = root.clone();
+            let b2 = barrier.clone();
+            let t2 = std::thread::spawn(move || {
+                b2.wait();
+                write_handoff_launch_intent(&r2, false).expect("write false");
+            });
+            t1.join().expect("join t1");
+            t2.join().expect("join t2");
+            let final_val = fs::read_to_string(root.join("state/handoff-launch"))
+                .expect("read handoff-launch");
+            if final_val.trim() != "1" {
+                downgraded += 1;
+            }
+        }
+        assert_eq!(downgraded, 0, "concurrent quit handoff downgraded launch intent from 1 to 0 in {downgraded}/200 rounds");
+    }
+
+    #[test]
+    fn handoff_intent_is_monotonic_zero_to_one_never_downgrade() {
+        assert_eq!(next_handoff_intent(None, false), "0");
+        assert_eq!(next_handoff_intent(Some("0"), false), "0");
+        assert_eq!(next_handoff_intent(Some("0"), true), "1");
+        assert_eq!(next_handoff_intent(Some("1"), false), "1");
+        assert_eq!(next_handoff_intent(Some("1"), true), "1");
+    }
+
+    #[test]
+    fn embedded_bootstrap_exe_uses_distinct_paths_across_consecutive_calls() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-bootstrap-distinct-{}-{}",
+            std::process::id(),
+            next_scratch_seq()
+        ));
+        let first = write_embedded_bootstrap_exe_bytes(&root, b"MZ-first").unwrap();
+        let second = write_embedded_bootstrap_exe_bytes(&root, b"MZ-second").unwrap();
+        assert_ne!(first, second);
+        assert_eq!(fs::read(&first).unwrap(), b"MZ-first");
+        assert_eq!(fs::read(&second).unwrap(), b"MZ-second");
+        fs::remove_dir_all(&root).unwrap();
+    }
+}

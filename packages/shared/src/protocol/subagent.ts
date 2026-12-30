@@ -1,4 +1,4 @@
-import { replaceDelimitedSpans } from '../linear-text.js';
+import { replaceDelimitedSpans } from '../tools/linear-text.js';
 import type { RemoteToolDef } from './chief-tools.js';
 import { TOOL_NAMES } from './tool-names.js';
 

@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
-import { startHostToolsBridge, startHttpHostToolsBridge } from '../src/mcp.js';
-import { runStdioMcpBridge } from '../src/mcp-bridge.js';
-import { McpResultGate, McpResultGateError, utf8SliceByBytes } from '../src/mcp-result-gate.js';
+import { startHostToolsBridge, startHttpHostToolsBridge } from '../src/mcp/mcp.js';
+import { runStdioMcpBridge } from '../src/mcp/mcp-bridge.js';
+import { McpResultGate, McpResultGateError, utf8SliceByBytes } from '../src/mcp/mcp-result-gate.js';
 
 interface JsonRpcMessage {
   jsonrpc: '2.0';

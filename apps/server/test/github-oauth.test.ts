@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import type { AppContext } from '../src/context.js';
 import { githubConnection } from '../src/db/schema.js';
-import { openGithubToken } from '../src/services/integrations/github-connection.js';
+import type { AppContext } from '../src/system/context.js';
 import { type GithubAuthFake, githubAuthFake } from './fakes/github-auth.js';
+import { openStoredGithubToken } from './github-connection-helpers.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const CLIENT = { clientId: 'cid-test', clientSecret: 'cs-test' };
@@ -128,7 +128,7 @@ describe('GET /api/oauth/callback (github-connection family branch)', () => {
       const userCall = gh.calls.find((c) => c.url.endsWith('/user'));
       expect(userCall?.auth).toBe(`Bearer ${grant}`);
       expect(userCall?.url).not.toContain(String(grant));
-      expect(openGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).toBe(grant);
+      expect(openStoredGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).toBe(grant);
       const status = (await (await statusOf(s)).json()) as Record<string, unknown>;
       expect(status.login).toBe('octocat');
       expect(status.scope).toBe('read:user,repo');
@@ -228,7 +228,7 @@ describe('GET /api/oauth/callback (github-connection family branch)', () => {
       const res = await callback(s, `code=${encodeURIComponent(code)}&state=${state}`);
       expect(res.status).toBe(200);
       const second = [...gh.grants.keys()].at(-1);
-      expect(openGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).toBe(second);
+      expect(openStoredGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).toBe(second);
       const status = (await (await statusOf(s)).json()) as Record<string, unknown>;
       expect(status).toEqual({ connected: true, login: 'octocat2', scope: 'repo' });
     } finally {
@@ -259,7 +259,7 @@ describe('DELETE /api/teams/:id/github/connection (disconnect)', () => {
       const res = await req(s.app, 'DELETE', `/api/teams/${s.team.id}/github/connection`);
       expect(res.status).toBe(204);
       expect(await (await statusOf(s)).json()).toEqual({ connected: false });
-      expect(openGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).toBeNull();
+      expect(openStoredGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).toBeNull();
     } finally {
       s.dispose();
     }

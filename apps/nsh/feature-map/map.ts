@@ -44,7 +44,7 @@ export interface Feature {
   code: readonly string[];
 }
 
-const ADVANCED_SETTINGS_SECTIONS = new Set(["web-search", "im", "remote", "secrets", "voice", "automations", "tracing", "git"]);
+const ADVANCED_SETTINGS_SECTIONS = new Set(["web-search", "im", "secrets", "voice", "automations", "tracing", "git"]);
 
 const settings = (section: string, title: string, shows: string, use: string, code: readonly string[], also: readonly string[] = []): Feature => ({
   id: `settings-${section}`, title: `设置 → ${title}`, after: "settings", window: "settings",
@@ -161,7 +161,7 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "task", title: "右侧面板 → 任务标签页", enter: [{ press: "worker-row-t-merge" }], shows: "oar-work-group", optional: ["helper-inspector"],
     use: "A tab in the right panel, one per task, beside the conversation. A message sent here goes to that agent; `task-thread-menu-btn` renames, copies the link, archives.",
-    code: ["src/components/TaskThreadTab.tsx", "src/components/TaskPages.tsx", "src/components/TaskThreadBanners.tsx", "src/components/SharedComposerShell.tsx", "src/ui/task-menu.ts"],
+    code: ["src/components/TaskThreadTab.tsx", "src/lib/task-artifact-anchors.ts", "src/components/TaskThreadBanners.tsx", "src/components/SharedComposerShell.tsx", "src/ui/task-menu.ts"],
   },
   {
     id: "task-steps", title: "任务的每一步", after: "task", enter: [{ press: "trace-turn" }, { press: "work-tool-row >> nth=0" }], shows: "work-tool-card",
@@ -191,10 +191,6 @@ export const FEATURES: readonly Feature[] = [
     id: "question", title: "问题卡", enter: [{ press: "project-open-p2" }], shows: "question-panel",
     use: "Pick with 1–9 or a click, or type another answer in the message box. ↩ goes to the next question and sends after the last; Esc dismisses.",
     code: ["src/components/QuestionPanel.tsx", "src/lib/pending-question.ts"],
-  },
-  {
-    id: "task-account", title: "任务使用的账号", after: "task", enter: [{ press: "task-thread-menu-btn" }, { choose: "打开任务详情" }, { press: "task-account-trigger" }], shows: "task-account-popover",
-    use: "Moves a running task to another account of the same vendor on its computer.", code: ["src/components/TaskAccountControls.tsx", "src/lib/task-account.ts"],
   },
   {
     id: "rename-task", title: "重命名任务", after: "task", enter: [{ key: "mod+alt+r" }], shows: "rename-task-sheet",
@@ -293,6 +289,15 @@ export const FEATURES: readonly Feature[] = [
     use: "Choose what the tab shows. The + button lists the same kinds as a menu.", code: ["src/components/RightPanel.tsx"],
   },
   {
+    id: "account-menu", title: "Account menu", enter: [{ press: "open-settings-btn" }], shows: "account-menu-popover",
+    use: "Avatar menu in the sidebar footer with Settings, Shortcuts (⌘/), Documentation, Feedback, Onboarding, and Changelog.", code: ["src/components/AccountMenu.tsx", "src/components/Sidebar.tsx"],
+  },
+  {
+    id: "feedback", title: "意见反馈", after: "account-menu", enter: [{ press: "account-menu-feedback" }], shows: "feedback-sheet",
+    use: "Describe the problem and optionally attach redacted local logs. ⌘↩ submits with the button spinner, keeps the draft in InlineError on failure for retry, and settles to a clear acknowledgement with a link to the GitHub issue.",
+    code: ["src/components/FeedbackSheet.tsx", "src/api/feedback.ts", "src/components/AccountMenu.tsx"],
+  },
+  {
     id: "shortcuts", title: "快捷键", enter: [{ key: "mod+/" }], shows: "shortcuts-sheet",
     use: "Every keyboard shortcut.", code: ["src/components/ShortcutsSheet.tsx"],
   },
@@ -306,7 +311,7 @@ export const FEATURES: readonly Feature[] = [
     use: "Compact update popover with channel badge, single status line, progress bar when downloading, and one action button.", code: ["src/components/SettingsWindow.tsx", "src/lib/app-update.ts"],
   },
   {
-    id: "switch-server", title: "切换服务器", after: "settings-general", window: "settings", enter: [{ press: "switch-server-btn" }], shows: "server-sheet",
+    id: "switch-server", title: "切换服务器", after: "settings-remote", window: "settings", enter: [{ press: "switch-server-btn" }], shows: "server-sheet",
     use: "Saved servers and the sign-in form for another one.", code: ["src/components/SettingsWindow.tsx", "src/components/SignInForm.tsx"],
   },
   {
@@ -325,6 +330,11 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/components/ProjectDetails.tsx", "src/components/ProjectRepositories.tsx", "src/components/ProjectIconPicker.tsx", "src/components/Memories.tsx"],
   },
   {
+    id: "project-delete", title: "设置 → 项目 → 删除确认", after: "settings-projects", window: "settings", enter: [{ press: "project-delete-permanent-p-old" }], shows: "project-delete-sheet",
+    use: "Confirms permanent deletion of an archived project; `project-delete-sheet-cancel` closes it and `project-delete-sheet-confirm` deletes.",
+    code: ["src/components/ProjectsSection.tsx"],
+  },
+  {
     id: "add-repository", title: "添加仓库", after: "project-page", window: "settings", enter: [{ press: "project-repo-add" }], shows: "add-repo-sheet",
     use: "A second GitHub repository for this project.", code: ["src/components/ProjectRepositories.tsx"],
   },
@@ -338,8 +348,8 @@ export const FEATURES: readonly Feature[] = [
     use: "Subscription, API key, OpenAI-compatible service or a local model.", code: ["src/components/ProviderChoices.tsx", "src/components/ProviderSubscriptionTab.tsx"],
   },
   {
-    id: "auto-switch", title: "额度用完自动切换", after: "settings-models", window: "settings", enter: [{ switchOn: "auto-switch-toggle" }], shows: "auto-switch-confirm-sheet",
-    use: "Asks once before it is on. A task then moves to the next account of the same vendor after its current turn.", code: ["src/components/ModelsSection.tsx"],
+    id: "auto-switch", title: "多账号策略", after: "settings-models", window: "settings", enter: [], shows: "multi-account-policy-menu",
+    use: "On by default. Toggling saves directly without a confirmation dialog; a task moves to the next account of the same vendor after its current turn.", code: ["src/components/ModelsSection.tsx", "src/components/MultiAccountPolicyRow.tsx"],
   },
   {
     id: "account-login", title: "登录账号", after: "settings-models", window: "settings", enter: [{ press: "source-codex" }, { press: "account-add" }, { choose: "网页登录" }], shows: "account-login-sheet",
@@ -392,7 +402,7 @@ export const FEATURES: readonly Feature[] = [
     id: "speaker-service", title: "设置朗读服务", after: "settings-voice", window: "settings", enter: [{ press: "speaker-config-gemini" }], shows: "speaker-sheet",
     use: "API key, voice picker, key refusal check, and removal.", code: ["src/components/SpeakerSettings.tsx", "src/lib/reply-speaker.ts"],
   },
-  settings("automations", "自动化", "settings-automations-section", "Scheduled messages. `automation-new` or a template opens the form.", ["src/components/AutomationsSection.tsx", "src/components/AutomationLedgerPanel.tsx", "src/lib/automation-ledger.ts", "src/data/automation-templates.ts"]),
+  settings("automations", "自动化", "settings-automations-section", "Scheduled messages. `automation-new` or a template opens the form.", ["src/components/AutomationsSection.tsx", "src/components/AutomationLedgerPanel.tsx", "src/lib/automation-ledger.ts", "src/lib/automation-templates.ts"]),
   {
     id: "automations-ledger", title: "自动化运行台账", after: "settings-automations", window: "settings", enter: [{ press: "automations-tab-ledger" }], shows: "automations-ledger-panel",
     use: "Inspect recent automation runs and webhook deliveries, expand failure reasons and payload summaries, and retry.", code: ["src/components/AutomationLedgerPanel.tsx", "src/lib/automation-ledger.ts"],
@@ -441,7 +451,7 @@ export const FEATURES: readonly Feature[] = [
     id: "connect-wechat", title: "连接微信", given: "nothing-connected", after: "settings-im", window: "settings", enter: [{ press: "im-connect-wechat" }], shows: "wechat-sheet",
     use: "Scan the code with WeChat; an expired one is replaced with a button.", code: ["src/components/ConnectSheets.tsx"],
   },
-  settings("remote", "远程访问", "pairing-new", "Addresses of this server and the paired devices.", ["src/components/SettingsWindow.tsx", "src/lib/paired-devices.ts"]),
+  settings("remote", "连接与迁移", "pairing-new", "Unified server connection, migration wizard with target discovery, reachable addresses, and paired devices.", ["src/components/RemoteSection.tsx", "src/components/ServerConnectionSheet.tsx", "src/lib/paired-devices.ts"]),
   {
     id: "pair-device", title: "配对新设备", after: "settings-remote", window: "settings", enter: [{ press: "pairing-new" }, { choose: "配对新设备" }], shows: "pairing-sheet",
     use: "A one-time code for the other device.", code: ["src/components/ConnectSheets.tsx"],
@@ -462,52 +472,72 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "phone-home", title: "手机 → 首页", on: "phone", enter: [], shows: "phone-home", also: ["phone-tab-dock", "phone-tab-chat", "phone-tab-tasks", "phone-tab-tabs", "phone-sessions", "phone-drawer-btn", "conversation-pane"],
     use: "Everything the desktop sidebar lists, as the first page. The box at the foot opens the Coordinator with the keyboard up.",
-    code: ["src/mobile/PhoneShell.tsx", "src/mobile/PhoneHome.tsx", "src/mobile/PhoneTabDock.tsx", "src/mobile/phone-nav.ts"],
+    code: ["src/features/shell/PhoneShell.mobile.tsx", "src/features/shell/PhoneHome.mobile.tsx", "src/features/shell/PhoneTabDock.mobile.tsx", "src/lib/phone-nav.ts"],
   },
   {
     id: "phone-drawer", title: "手机 → 左侧抽屉", on: "phone", after: "phone-home", enter: [{ press: "phone-drawer-btn" }], shows: "phone-drawer", also: ["phone-drawer-runners-btn", "phone-drawer-coordinator", "phone-drawer-all-threads", "phone-drawer-new-folder", "open-settings-btn"],
     use: "Slide-over workspace drawer matching desktop Sidebar with runner/search actions, Coordinator, collapsible folder/project tree, and account footer.",
-    code: ["src/mobile/PhoneDrawer.tsx", "src/mobile/PhoneShell.tsx"],
+    code: ["src/features/shell/PhoneDrawer.mobile.tsx", "src/features/shell/PhoneShell.mobile.tsx"],
   },
   {
     id: "phone-tasks", title: "手机 → Tasks", on: "phone", after: "phone-home", enter: [{ press: "phone-tab-tasks" }], shows: "phone-tasks", also: ["phone-tasks-title", "phone-tasks-actions", "phone-tasks-new"],
     use: "Standalone Tasks top-level tab with centered title, dual action capsule, grouped task stream, and dark skeleton rows.",
-    code: ["src/mobile/PhoneTasks.tsx", "src/ui/loading.tsx", "src/mobile/PhoneHome.tsx"],
+    code: ["src/features/tasks/PhoneTasks.mobile.tsx", "src/ui/loading.tsx", "src/features/shell/PhoneHome.mobile.tsx"],
   },
   {
     id: "phone-tabs", title: "手机 → 多标签工作区", on: "phone", after: "phone-home", enter: [{ press: "phone-tab-tabs" }], shows: "phone-tabs", also: ["phone-tabs-add", "phone-tab-view-tabs"],
     use: "Desktop-parity RightPanel multi-tab workspace with +, tab switcher, close controls, and shared RightTabBody.",
-    code: ["src/mobile/PhoneTabs.tsx", "src/components/RightPanel.tsx", "src/mobile/PhoneTabDock.tsx"],
+    code: ["src/features/shell/PhoneTabs.mobile.tsx", "src/components/RightPanel.tsx", "src/features/shell/PhoneTabDock.mobile.tsx"],
   },
   {
     id: "phone-make", title: "手机 → Make 产物中心", on: "phone", after: "phone-tabs", enter: [{ press: "nav-make" }], shows: "phone-make", also: ["phone-make-filters", "phone-make-list"],
     use: "Cross-session artifact and output center with dismissible warm Hero card, category pills, featured card, and action sheet.",
-    code: ["src/mobile/PhoneMake.tsx", "src/lib/outputs.ts", "src/mobile/phone-nav.ts"],
+    code: ["src/features/tasks/PhoneMake.mobile.tsx", "src/lib/outputs.ts", "src/lib/phone-nav.ts"],
   },
   {
     id: "phone-sessions", title: "手机 → 执行机与任务", on: "phone", after: "phone-home", enter: [{ press: "phone-sessions" }], shows: "phone-sessions-sheet", also: ["phone-sessions-close", "phone-sessions-refresh", "phone-sessions-new-folder", "phone-sessions-add-repo"],
     use: "Full-height dark modal listing cross-machine coding sessions, folder session creation, and repository binding.",
-    code: ["src/mobile/PhoneSessionsSheet.tsx", "src/ui/phone-sheet.tsx", "src/mobile/PhoneHome.tsx"],
+    code: ["src/features/shell/PhoneSessionsSheet.mobile.tsx", "src/ui/phone-sheet.tsx", "src/features/shell/PhoneHome.mobile.tsx"],
   },
   {
     id: "phone-conversation", title: "手机 → 对话", on: "phone", after: "phone-home", enter: [{ press: "phone-drawer-btn" }, { press: "phone-drawer-project-p3" }], shows: "conversation-scroll", also: ["phone-back", "phone-panels"],
     use: "Swipe from the left edge or `phone-back` returns. `phone-panels` lists the pages the desktop keeps in its right panel.",
-    code: ["src/mobile/PhoneShell.tsx", "src/components/ConversationMenus.tsx"],
+    code: ["src/features/shell/PhoneShell.mobile.tsx", "src/components/ConversationMenus.tsx"],
   },
   {
     id: "phone-menu", title: "手机 → 菜单", on: "phone", after: "phone-conversation", enter: [{ press: "phone-panels" }], shows: "phone-menu",
     use: "Every native menu of the desktop is this sheet on a phone. A press outside closes it.",
-    code: ["src/mobile/PhoneMenu.tsx", "src/lib/popup-menu.ts", "src/ui/phone-sheet.tsx"],
+    code: ["src/features/shell/PhoneMenu.mobile.tsx", "src/lib/popup-menu.ts", "src/ui/phone-sheet.tsx"],
   },
   {
     id: "phone-settings", title: "手机 → 设置", on: "phone", after: "phone-drawer", enter: [{ press: "open-settings-btn" }], shows: "phone-settings",
     use: "One row per settings page, `settings-nav-<id>`.",
-    code: ["src/mobile/PhoneSettings.tsx"],
+    code: ["src/features/settings/PhoneSettings.mobile.tsx"],
+  },
+  {
+    id: "stage-coordinator-portal",
+    title: "放大阅读态总管灵动舱",
+    after: "panel-tasks",
+    enter: [{ press: "right-expand-btn" }],
+    shows: "stage-portal-composer",
+    also: ["stage-portal-history-pill"],
+    optional: [
+      "stage-portal-tail-popover",
+      "stage-plus-popover",
+      "stage-portal-compact-pill",
+      "stage-portal-whisper",
+    ],
+    use: "Liquid Glass Coordinator dock over expanded HTML previews, TaskApp tabs, and MediaViewer. Auto-morphs to a slim pill on scroll down when no pin guard holds; hover, click, scroll up, or `⌘L` expands it. `⇧⌘L` toggles the floating conversation tail, and `Esc` dismisses layers in LIFO order.",
+    code: [
+      "src/components/StageCoordinatorPortal.tsx",
+      "src/lib/stage-portal.ts",
+      "src/lib/stage-portal-actions.ts",
+    ],
   },
   {
     id: "phone-settings-page", title: "手机 → 设置的一页", on: "phone", after: "phone-settings", enter: [{ press: "settings-nav-general" }], shows: "settings-page",
     use: "The same page as on the desktop; `phone-back` returns to the list.",
-    code: ["src/mobile/PhoneSettings.tsx", "src/components/SettingsWindow.tsx"],
+    code: ["src/features/settings/PhoneSettings.mobile.tsx", "src/components/SettingsWindow.tsx"],
   },
 ];
 

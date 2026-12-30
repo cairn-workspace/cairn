@@ -1,3 +1,6 @@
+import { InlineActionFeedback } from "./feedback";
+import type { PopupItems } from "../lib/popup-menu";
+import { MenuButton } from "./menu-button";
 import { LITERAL_TEXT } from "./literal-text";
 import { isPhone } from "../lib/phone";
 import { cleanup, type InputRef, type JSX, keymap, openUrl, reduceMotion, signal, Text, View } from "nsh";
@@ -11,8 +14,8 @@ import { KeyCaps } from "./key-cap";
 import { NativeTooltip } from "./native-tooltip";
 import { CONTROL_FILL, TOOLBAR_ICON_SIZE } from "./primitives";
 import { AppScroll } from "./app-scroll";
+import { type Edge, MASK, topFootMask } from "./scroll-edge";
 import { AppSheet } from "./app-sheet";
-import { footMask } from "./scroll-edge";
 import { SWITCH_THUMB_SHADOW } from "./surface-tokens";
 import { hasNativeControls, NativeSwitch } from "./native-controls";
 import { dimmedBehind } from "./app-focus";
@@ -20,7 +23,7 @@ import { GlassFill } from "./glass-fill";
 import { FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
 function EscapeKey(props: { onEscape: () => void }) {
-  cleanup(keymap.bind({ escape: props.onEscape }, { when: "always" }));
+  cleanup(keymap.bind({ escape: props.onEscape }, { when: "always", overFocused: true }));
   return null;
 }
 
@@ -156,16 +159,16 @@ export function ToggleSwitch(props: ToggleProps) {
   );
 }
 
-export function RowMenuButton(props: { testID?: string; accessibilityLabel: string; onPress: () => void }) {
+export function RowMenuButton(props: { testID?: string; accessibilityLabel: string; menu: () => PopupItems }) {
   return (
-    <Button
+    <MenuButton
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
-      onPress={props.onPress}
+      items={props.menu}
       class={`h-6 w-6 shrink-0 items-center justify-center rounded-[7px] ${FILL.idle} active:bg-foreground/[0.14]`}
     >
       <Icon name="ellipsis-vertical" size={16} tone="muted" />
-    </Button>
+    </MenuButton>
   );
 }
 
@@ -199,17 +202,31 @@ export function SheetButton(props: {
       </Text>
       <If when={chip()}>
         {(shown) => (
-          <If when={!props.busy} else={<View class="h-5 w-5 items-center justify-center"><Spinner size={12} tone="primary-foreground" /></View>}>
-            <KeyCaps keys={shown()} tone={live() ? "primary-fg" : "muted"} />
-          </If>
+          <View class="relative items-center justify-center">
+            <View style={{ opacity: props.busy ? 0 : 1 }}>
+              <KeyCaps keys={shown()} tone={live() ? "primary-fg" : "muted"} />
+            </View>
+            <If when={props.busy}>
+              <View class="absolute inset-0 items-center justify-center">
+                <Spinner size={12} tone="primary-foreground" />
+              </View>
+            </If>
+          </View>
         )}
       </If>
     </Button>
   );
 }
 
-function ConfirmKey(props: { onConfirm: () => void }) {
-  cleanup(keymap.bind({ "mod+enter": props.onConfirm }, { when: "always" }));
+export type SheetEnterMode = "ack" | "submit" | "multiline";
+
+function ConfirmKey(props: { mode?: SheetEnterMode; onConfirm: () => void }) {
+  const mode = props.mode ?? "multiline";
+  const bindings: Record<string, () => void> =
+    mode === "multiline"
+      ? { "mod+enter": props.onConfirm }
+      : { enter: props.onConfirm, "mod+enter": props.onConfirm };
+  cleanup(keymap.bind(bindings, { when: "always", overFocused: true }));
   return null;
 }
 
@@ -217,15 +234,18 @@ export function SheetFooter(props: {
   testID: string;
   leading?: JSX.Element;
   confirm?: string;
+  enterMode?: SheetEnterMode;
   busy?: boolean;
   disabled?: boolean;
   onConfirm?: () => void;
   onCancel?: () => void;
 }) {
+  const keys = () => ((props.enterMode ?? "multiline") === "multiline" ? ["⌘", "↵"] : ["↵"]);
   return (
     <View class="flex-row items-center justify-end gap-2 pt-5">
       <If when={props.confirm}>
         <ConfirmKey
+          mode={props.enterMode}
           onConfirm={() => {
             if (!props.disabled && !props.busy) props.onConfirm?.();
           }}
@@ -242,7 +262,7 @@ export function SheetFooter(props: {
           testID={`${props.testID}-confirm`}
           label={props.confirm ?? ""}
           primary
-          keys={["⌘", "↵"]}
+          keys={keys()}
           busy={props.busy}
           disabled={props.disabled && !props.busy}
           onPress={() => props.onConfirm?.()}
@@ -253,27 +273,59 @@ export function SheetFooter(props: {
 }
 
 const SHEET_INSET = 20;
-const ACTIONS_HEIGHT = 30 + SHEET_INSET;
+const HEADER_HEIGHT = 40;
+const ACTIONS_HEIGHT = 50;
+const SHEET_TOP_MASK: Edge = { height: HEADER_HEIGHT + 28, middle: MASK.middle, through: MASK.through };
 
 function ListUnderActions(props: { testID: string; height: number; actions?: JSX.Element; children?: JSX.Element }) {
-  const content = signal(0);
   const offset = signal(0);
-  const below = () => Math.max(0, content() - props.height - offset());
+  const extent = signal(0);
+  const viewHeight = signal(props.height + HEADER_HEIGHT + SHEET_INSET);
+  const below = () => Math.max(0, extent() - viewHeight() - offset());
   return (
-    <View style={{ height: props.height, marginBottom: -SHEET_INSET }}>
+    <View
+      class="relative"
+      style={{
+        height: props.height + HEADER_HEIGHT + SHEET_INSET,
+        marginTop: -HEADER_HEIGHT,
+        marginBottom: -SHEET_INSET,
+      }}
+    >
       <AppScroll
         testID={`${props.testID}-list`}
         class="flex-1"
-        style={{ maskImage: footMask(below(), ACTIONS_HEIGHT) }}
-        onScroll={(e) => offset.set(e.offset.y)}
+        scrollbarInset={{ top: HEADER_HEIGHT, bottom: ACTIONS_HEIGHT }}
+        style={{ maskImage: topFootMask(offset(), SHEET_TOP_MASK, below(), ACTIONS_HEIGHT, viewHeight()) }}
+        onLayout={(e) => {
+          const next = e.bounds.size.height;
+          if (next > 0 && viewHeight() !== next) viewHeight.set(next);
+        }}
+        onScroll={(e) => {
+          extent.set(e.contentSize.height);
+          if (e.size.height > 0) viewHeight.set(e.size.height);
+          offset.set(e.offset.y);
+        }}
       >
-        <View class="shrink-0 gap-4 pr-1" style={{ paddingBottom: ACTIONS_HEIGHT + 12 }} onLayout={(e) => content.set(e.bounds.size.height)}>
+        <View
+          class="gap-4 pr-1"
+          style={{ paddingTop: HEADER_HEIGHT, paddingBottom: ACTIONS_HEIGHT + 12 }}
+          onLayout={(e) => {
+            const next = e.bounds.size.height;
+            if (extent() !== next) extent.set(next);
+          }}
+        >
           {props.children}
         </View>
       </AppScroll>
-      <View class="absolute right-0 flex-row items-center gap-2" style={{ bottom: SHEET_INSET }}>
-        {props.actions}
-      </View>
+      <If when={props.actions}>
+        <View
+          testID={`${props.testID}-footer`}
+          class="flex-row items-center justify-end gap-2"
+          style={{ position: "absolute", right: 0, bottom: SHEET_INSET, zIndex: 1 }}
+        >
+          {props.actions}
+        </View>
+      </If>
     </View>
   );
 }
@@ -289,8 +341,13 @@ export function FormSheet(props: {
   glass?: boolean;
   closeOnBackdropPress?: boolean;
   confirm?: string;
+  enterMode?: SheetEnterMode;
   busy?: boolean;
   disabled?: boolean;
+  error?: string | null;
+  onDismissError?: () => void;
+  onRetryError?: () => void;
+  retryErrorLabel?: string;
   settled?: boolean;
   ownFooter?: boolean;
   onConfirm?: () => void;
@@ -310,7 +367,7 @@ export function FormSheet(props: {
       keepOnBackdropPress={!props.closeOnBackdropPress}
       onClose={props.onClose}
     >
-      <View class="flex-row items-center gap-3 pb-4">
+      <View class="flex-row items-center gap-3 pb-4" style={props.listHeight ? { zIndex: 1 } : undefined}>
         <If when={props.icon}>{props.icon}</If>
         <Text class={`flex-1 text-[16px] ${props.named ? "text-foreground" : "text-muted-foreground"}`}>{props.title}</Text>
         <If when={props.headerAccessory}>{props.headerAccessory}</If>
@@ -322,6 +379,27 @@ export function FormSheet(props: {
           </ListUnderActions>
         )}
       </If>
+      <If when={props.error !== undefined}>
+        <View class="mt-3 h-[40px] justify-center">
+          <InlineActionFeedback
+            compact
+            testID={props.testID}
+            pending={false}
+            error={props.error ?? null}
+            onRetry={props.onRetryError}
+            retryLabel={props.retryErrorLabel}
+            onDismiss={props.onDismissError}
+          />
+        </View>
+      </If>
+      <If when={props.open && props.actions && props.enterMode && props.onConfirm}>
+        <ConfirmKey
+          mode={props.enterMode}
+          onConfirm={() => {
+            if (!props.disabled && !props.busy) props.onConfirm?.();
+          }}
+        />
+      </If>
       <If when={props.actions && !props.listHeight}>
         <View class="flex-row items-center justify-end gap-2 pt-5">{props.actions}</View>
       </If>
@@ -330,6 +408,7 @@ export function FormSheet(props: {
           testID={props.testID}
           leading={props.footer}
           confirm={props.confirm}
+          enterMode={props.enterMode}
           busy={props.busy}
           disabled={props.disabled}
           onConfirm={props.onConfirm}

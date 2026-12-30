@@ -1,16 +1,15 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { commitEnv, runGit, runGitOk } from '../src/git.js';
 import { createDaemonLogger } from '../src/log.js';
 import { MachineApiError } from '../src/machine-client.js';
+import { commitEnv, runGit, runGitOk } from '../src/workspace/git/index.js';
 import {
   appendAtNextOarSeq,
-  customShipDetail,
   listRemoteHeadRefs,
   workspaceGitReceipt,
-} from '../src/oar-git-receipt.js';
-import { WorkspaceManager } from '../src/workspace.js';
+} from '../src/workspace/git-receipt/index.js';
+import { WorkspaceManager } from '../src/workspace/index.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
 
@@ -291,38 +290,13 @@ describe('appendAtNextOarSeq under typed rejections', () => {
   });
 });
 
-async function writeShipOutcome(
+async function _writeShipOutcome(
   cwd: string,
   payload: { exitCode: number; at: number; tail: string },
 ): Promise<void> {
   const gitDir = (await runGitOk(['rev-parse', '--absolute-git-dir'], { cwd })).trim();
   writeFileSync(join(gitDir, 'cairn-ship-outcome.json'), JSON.stringify(payload));
 }
-
-describe('customShipDetail', () => {
-  test('returns missing-outcome message when no ship outcome file exists', async () => {
-    const cwd = await prepareWorktree();
-    expect(await customShipDetail(cwd, Date.now() - 1_000)).toBe(
-      '没有找到合并指令的执行结果：指令没有被运行，或运行的脚本没有留下退出码。',
-    );
-  });
-
-  test('formats non-zero, blank-tail, and zero-exit ship outcomes', async () => {
-    const cwd = await prepareWorktree();
-    const startedAt = Date.now() - 1_000;
-
-    await writeShipOutcome(cwd, { exitCode: 1, at: startedAt + 1, tail: 'gate failed' });
-    expect(await customShipDetail(cwd, startedAt)).toBe('合并指令退出码 1：\ngate failed');
-
-    await writeShipOutcome(cwd, { exitCode: 1, at: startedAt + 1, tail: '   ' });
-    expect(await customShipDetail(cwd, startedAt)).toBe('合并指令退出码 1');
-
-    await writeShipOutcome(cwd, { exitCode: 0, at: startedAt + 1, tail: 'no ref moved' });
-    expect(await customShipDetail(cwd, startedAt)).toBe(
-      '合并指令退出码 0，但远端目标分支没有变化：\nno ref moved',
-    );
-  });
-});
 
 async function prepareRemoteShipFixture(): Promise<{
   remoteBare: string;
@@ -429,6 +403,59 @@ describe('remote ship receipts via workspaceGitReceipt', () => {
     expect(receipt.ship?.state).toBe('failed');
   });
 
+  test('reports shipped when targetBranch absorbs the task via squash merge', async () => {
+    const { remoteBare, cwd, beforeRefs } = await prepareRemoteShipFixture();
+    await commitFile(cwd, 'squash-work.txt', 'squash change\n');
+
+    const merger = join(root, 'squash-merger');
+    await runGitOk(['clone', remoteBare, merger], { cwd: root });
+    await runGitOk(['checkout', 'main'], { cwd: merger });
+    await runGitOk(['fetch', cwd, 'HEAD'], { cwd: merger });
+    await runGitOk(['merge', '--squash', 'FETCH_HEAD'], { cwd: merger });
+    await runGitOk(['commit', '-m', 'squash: squash-work'], {
+      cwd: merger,
+      env: commitEnv(IDENTITY),
+    });
+    const squashSha = (await runGitOk(['rev-parse', 'HEAD'], { cwd: merger })).trim();
+    await runGitOk(['push', 'origin', 'HEAD:refs/heads/main'], { cwd: merger });
+
+    const receipt = await workspaceGitReceipt({
+      ...receiptInput(cwd, manager),
+      ship: {
+        spec: { shipId: 's-squash', targetBranch: 'main', customInstruction: false },
+        beforeRefs,
+        startedAt: Date.now(),
+      },
+    });
+
+    expect(receipt).toMatchObject({
+      branch: 'main',
+      pushed: true,
+      ship: { state: 'shipped', target: 'main', headSha: squashSha },
+    });
+  });
+
+  test('reports failed when only an empty commit exists on task branch and main moves with unrelated commit', async () => {
+    const { seedDir, cwd, beforeRefs } = await prepareRemoteShipFixture();
+    await runGitOk(['commit', '--allow-empty', '-m', 'empty noop'], {
+      cwd,
+      env: commitEnv(IDENTITY),
+    });
+    await commitFile(seedDir, 'other.txt', 'other\n');
+    await runGitOk(['push', 'origin', 'HEAD:refs/heads/main'], { cwd: seedDir });
+
+    const receipt = await workspaceGitReceipt({
+      ...receiptInput(cwd, manager),
+      ship: {
+        spec: { shipId: 's-empty-move', targetBranch: 'main', customInstruction: false },
+        beforeRefs,
+        startedAt: Date.now(),
+      },
+    });
+
+    expect(receipt.ship?.state).toBe('failed');
+  });
+
   test('reports shipped when custom instruction lands on non-target branch shipped/custom', async () => {
     const { cwd, beforeRefs } = await prepareRemoteShipFixture();
     const headSha = await commitFile(cwd, 'custom.txt', 'custom\n');
@@ -471,5 +498,23 @@ describe('remote ship receipts via workspaceGitReceipt', () => {
 
     expect(receipt.ship?.state).toBe('failed');
     expect(receipt.ship?.target).toBe(BRANCH);
+  });
+
+  test('emits reason no_changes for zero-file commits ahead of base while keeping real-change sibling untouched', async () => {
+    const emptyCwd = await prepareWorktree();
+    await runGitOk(['commit', '--allow-empty', '-m', 'empty checkpoint'], {
+      cwd: emptyCwd,
+      env: commitEnv(IDENTITY),
+    });
+    const emptyReceipt = await workspaceGitReceipt(receiptInput(emptyCwd, manager));
+    expect(emptyReceipt.ahead).toBeGreaterThan(0);
+    expect(emptyReceipt.files).toEqual([]);
+    expect(emptyReceipt.reason).toBe('no_changes');
+    expect(emptyReceipt.pushed).toBe(false);
+    writeFileSync(join(emptyCwd, 'real.txt'), 'real change\n');
+    const changedReceipt = await workspaceGitReceipt(receiptInput(emptyCwd, manager));
+    expect(changedReceipt.files).toEqual(['real.txt']);
+    expect(changedReceipt.reason).toBeNull();
+    expect(changedReceipt.pushed).toBe(true);
   });
 });

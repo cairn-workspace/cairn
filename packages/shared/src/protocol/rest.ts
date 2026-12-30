@@ -11,21 +11,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   { method: 'GET', path: '/api/teams/{id}/members', note: 'Agent 列表实际走此端点（r5 §1）' },
   { method: 'GET', path: '/api/teams/{id}/machines' },
   {
-    method: 'GET',
-    path: '/api/teams/{team}/machines/runner-update-all',
-    note: 'multi-runner Update All batch status',
-  },
-  {
-    method: 'POST',
-    path: '/api/teams/{team}/machines/runner-update-all',
-    note: 'trigger multi-runner Update All with graceful drain',
-  },
-  {
-    method: 'POST',
-    path: '/api/machines/{id}/runner-update',
-    note: 'trigger single-runner update with graceful drain',
-  },
-  {
     method: 'POST',
     path: '/api/teams/{id}/machines/{mid}/accounts/{vendor}/login',
     note: 'owner-only unified runner account login relay start (returns 202 { loginId })',
@@ -51,6 +36,11 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'owner-only ask every connected runner to look for CLI logins again (returns 202 { asked })',
   },
   {
+    method: 'POST',
+    path: '/api/teams/{id}/accounts/quota/ensure-fresh',
+    note: 'owner-only fan-out asking connected runners to ensure Antigravity and Doubao account quota freshness via the event refresher (optional vendor antigravity|doubao; omitted fans out to both) (returns 202 { ok, dispatched, machineIds })',
+  },
+  {
     method: 'GET',
     path: '/api/teams/{id}/account-syncs',
     note: 'owner-only syncs of a signed-in account to other runners, with per-runner state',
@@ -59,26 +49,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     method: 'POST',
     path: '/api/teams/{id}/account-syncs',
     note: 'owner-only start syncing an account from one runner to others (returns 202 { syncId })',
-  },
-  {
-    method: 'PATCH',
-    path: '/api/teams/{id}/account-syncs/{syncId}',
-    note: 'owner-only turn adding later runners automatically on or off',
-  },
-  {
-    method: 'POST',
-    path: '/api/teams/{id}/account-syncs/{syncId}/retry',
-    note: 'owner-only retry the named runners that failed',
-  },
-  {
-    method: 'POST',
-    path: '/api/teams/{id}/account-syncs/{syncId}/code',
-    note: 'owner-only relay the pasted authorization code to the authorizing runner',
-  },
-  {
-    method: 'POST',
-    path: '/api/teams/{id}/account-syncs/{syncId}/cancel',
-    note: 'owner-only end a pending authorization; its waiting runners need authorizing again',
   },
   { method: 'GET', path: '/api/computers', note: 'the team computers (D75 P8a)' },
   {
@@ -112,9 +82,9 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'build version, short commit, busy flag and host updater status',
   },
   {
-    method: 'POST',
-    path: '/api/server/update',
-    note: 'asks the host updater to update the server when safe',
+    method: 'GET',
+    path: '/api/server/drain-status',
+    note: 'exact zero-cooldown counts of active coordinator turns, worker sessions, and computer calls',
   },
   {
     method: 'GET',
@@ -148,11 +118,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: "MCP entries found in runners' host harness configs, not yet added",
   },
   {
-    method: 'POST',
-    path: '/api/teams/{id}/mcp-connectors/local/import',
-    note: 'add one found entry to the team MCP list',
-  },
-  {
     method: 'GET',
     path: '/api/teams/{id}/mcp-connectors/directory',
     note: 'curated remote MCP directory and Composio key status',
@@ -176,11 +141,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     method: 'POST',
     path: '/api/teams/{id}/mcp-connectors/composio/connect',
     note: 'connect or initiate OAuth for a Composio toolkit',
-  },
-  {
-    method: 'POST',
-    path: '/api/teams/{id}/mcp-connectors/composio/{cid}/complete',
-    note: 'complete Composio OAuth and verify connector tools',
   },
   { method: 'GET', path: '/api/teams/{id}/models' },
   { method: 'GET', path: '/api/teams/{id}/model-routing' },
@@ -288,11 +248,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   },
   {
     method: 'GET',
-    path: '/api/teams/{id}/chief/memory-usage',
-    note: '{usage|null}: the newest chief step carrying a memoryTrace, with stepId, threadId, createdAt and the injected/recalled id lists',
-  },
-  {
-    method: 'GET',
     path: '/api/teams/{id}/runs',
     query: ['thread', 'limit', 'before', 'problems'],
     note: 'RunListPage: Coordinator turns of one thread (thread=) or of every team thread merged with task builds, newest first, 20 a page, with a cursor; problems=1 keeps failed, stopped and quota runs',
@@ -304,11 +259,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'RunTrace of one Coordinator turn or task build, redacted; the page caps long values, download=1 returns the whole run as a JSON file',
   },
   {
-    method: 'GET',
-    path: '/api/teams/{id}/chief/memory-corrections',
-    note: '{corrections}: recorded user corrections, newest first, at most 200, each with the user words, the saved rule the agent pointed at, whether the turn memory index held it, and the turn',
-  },
-  {
     method: 'POST',
     path: '/api/teams/{id}/chief/channels/{projectId}',
     note: 'find or create the project channel thread; 201 with a greeting turn queued when created, 200 when it exists; 404 for a project outside the team, 409 when archived',
@@ -316,26 +266,9 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   { method: 'GET', path: '/api/projects', query: ['teamId'] },
   { method: 'GET', path: '/api/projects/{id}/todos' },
   { method: 'GET', path: '/api/projects/{id}/branches' },
-  { method: 'GET', path: '/api/projects/{id}/builds' },
-  {
-    method: 'GET',
-    path: '/api/projects/{id}/preview-token',
-    query: ['ref'],
-    note: 'mints a short-lived preview token and strict-CSP preview URL (/preview/projects/{projectId}[/versions/{versionId}])',
-  },
-  {
-    method: 'POST',
-    path: '/api/projects/{id}/preview-token',
-    note: 'mints a short-lived preview token and strict-CSP preview URL (body: optional versionId, ref, ttlMs)',
-  },
   { method: 'GET', path: '/api/todos', query: ['teamId'] },
   { method: 'GET', path: '/api/tasks', query: ['teamId', 'sectioned'] },
   { method: 'GET', path: '/api/todos/{id}' },
-  {
-    method: 'POST',
-    path: '/api/todos/{id}/runner',
-    note: 'body {machineId}; runs a waiting task on that Runner this time; 409 once claimed, after a session, for a local-path project or when the Runner fails a hard gate',
-  },
   {
     method: 'POST',
     path: '/api/todos/{id}/messages',
@@ -393,16 +326,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     path: '/api/design/versions/{versionId}/page',
     note: 'the version HTML under the Open Design sandbox CSP; ?print=1 adds allow-modals and print()',
   },
-  {
-    method: 'GET',
-    path: '/api/attachments/{id}/document-preview',
-    note: 'docx, pptx, xlsx text sections (borrowed from Open Design)',
-  },
-  {
-    method: 'GET',
-    path: '/api/attachments/{id}/thumbnail',
-    note: 'JPEG of the first screen of a ready deliverable page, captured once by the desktop app; 404 without it',
-  },
   { method: 'POST', path: '/api/projects/{id}/archive', note: 'sets project.archivedAt' },
   { method: 'POST', path: '/api/projects/{id}/unarchive', note: 'clears project.archivedAt' },
   { method: 'GET', path: '/api/conversations/{id}/messages', note: 'chief 会话同族（r5 §3.6）' },
@@ -416,11 +339,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     method: 'PUT',
     path: '/api/streams/{connectionId}/conversations',
     note: '设定团队流连接订阅的会话集合，见 protocol/sse.ts',
-  },
-  {
-    method: 'GET',
-    path: '/api/documents/{id}/diff',
-    note: 'plan.md unified diff（02 §4.2/r5 §4）',
   },
   { method: 'GET', path: '/api/schedules', query: ['team'] },
   { method: 'POST', path: '/api/webhook/schedule/{token}' },
@@ -452,20 +370,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'clears readAt; creates the row for an existing todo',
   },
   { method: 'POST', path: '/api/teams/{id}/providers' },
-  {
-    method: 'GET',
-    path: '/api/teams/{id}/push/key',
-    note: '#1686: VAPID public-key endpoint for pushManager.subscribe applicationServerKey',
-  },
-  {
-    method: 'POST',
-    path: '/api/teams/{id}/push/subscriptions',
-    note: '#1686: Web Push subscription upload with shared validation and endpoint upsert',
-  },
-  {
-    method: 'DELETE',
-    path: '/api/teams/{id}/push/subscriptions',
-  },
   { method: 'POST', path: '/api/teams/{id}/push/receipts' },
   { method: 'POST', path: '/api/teams/{id}/push/test' },
   { method: 'GET', path: '/api/teams/{id}/push/test/{deliveryId}' },

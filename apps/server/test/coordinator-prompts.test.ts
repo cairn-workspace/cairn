@@ -15,8 +15,7 @@ import {
 } from '../src/db/schema.js';
 import { COORDINATOR_PROTOCOL_PROMPT } from '../src/prompts/coordinator.js';
 import { coordinatorToolDefs } from '../src/services/coordinator/coordinator-tool-defs.js';
-import { settleWakePrompt } from '../src/services/coordinator/prompts.js';
-import { wakeFacts } from '../src/services/coordinator/service.js';
+import { settleWakePrompt, wakeFacts } from '../src/services/coordinator/prompts.js';
 import { renderWakeState } from '../src/services/coordinator/wake-state.js';
 import { bootServer } from './helpers.js';
 
@@ -59,15 +58,14 @@ describe('wakeFacts text', () => {
 
   test('settle distinguishes task completion from merging and failed restricts Coordinator planning', () => {
     const settle = wakeFacts('settle', todo({ phase: 'done' }), null);
-    expect(settle).toContain('done 本身不代表分支或 PR 已合并');
+    expect(settle).toContain('done describes the task, not the branch or PR');
     expect(settle).not.toContain('confirm_builds');
 
     const failed = wakeFacts('failed', todo(), 'ENOENT: no such file');
-    expect(failed).toContain('运行失败');
+    expect(failed).toContain('failed');
     expect(failed).toContain('inspect_task');
     expect(failed).toContain('steer_task');
-    expect(failed).toContain('不要替线程拍板实现方案');
-    expect(failed).not.toContain('或换做法');
+    expect(failed).toContain('the technical choice is theirs');
     expect(failed).not.toContain('confirm_builds');
 
     const answerDesc = describeTool('answer_question');
@@ -101,9 +99,9 @@ describe('Coordinator protocol prompt, plain words, and tool rules', () => {
 
   test('forbids raw machine and runner names in the dispatch reply', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('Omit machine names on dispatch');
-    for (const leak of ['IDs', 'verify-mac-*', '*.local', 'tw-dev'])
+    for (const leak of ['IDs', 'raw hostnames', '*.local'])
       expect(COORDINATOR_PROTOCOL_PROMPT).toContain(leak);
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('Mac mini only if asked');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('a display name only if asked');
   });
 
   test('settleWakePrompt warns explicitly when hasChanges is false so Coordinator never claims a PR or commit', () => {
@@ -138,16 +136,17 @@ describe('Coordinator protocol prompt, plain words, and tool rules', () => {
         todo({ teamId: s.team.id, latestBuildId: 'b-empty-1', hasChanges: false }),
       ),
     );
-    expect(text).toContain('无代码分支改动，未生成提交或 PR');
-    expect(text).toContain('不要声称已修改代码、已提交或已合并');
+    expect(text).toContain('no code changes, no commit and no PR');
   });
 
   test('a finished task whose owner fixed the deliverable shape is relayed as that deliverable, with no wrapper line', () => {
     const settle = wakeFacts('settle', todo({ phase: 'done' }), null);
-    expect(settle).toContain('回复就只是交付物本身');
-    expect(settle).toContain('第一个字符就是他规定的第一行');
-    expect(settle).toContain('不加任务链接、前言');
-    expect(settle.indexOf('回复就只是交付物本身')).toBeLessThan(settle.indexOf('像同事口头汇报'));
+    expect(settle).toContain('your reply is the result itself');
+    expect(settle).toContain('its first character is the first character of that format');
+    expect(settle).toContain('The task card already carries the link');
+    expect(settle.indexOf('your reply is the result itself')).toBeLessThan(
+      settle.indexOf('report it as a colleague would'),
+    );
   });
 
   describe('settleWakePrompt delivery fact comes from the ship record', () => {
@@ -203,26 +202,26 @@ describe('Coordinator protocol prompt, plain words, and tool rules', () => {
       const text = settleText({
         ship: { state: 'shipped', target: 'main', headSha: MAIN_SHA, at: 1 },
       });
-      expect(text).toContain('已完成（done）');
-      expect(text).toContain(`已合并到 main (${MAIN_SHA.slice(0, 12)})`);
-      expect(text).not.toContain('无代码分支改动');
+      expect(text).toContain('is done.');
+      expect(text).toContain(`merged into main (${MAIN_SHA.slice(0, 12)})`);
+      expect(text).not.toContain('no code changes');
     });
 
     test('commits only on a task branch: says unmerged on that branch, never no-code-change', () => {
       const text = settleText({
         ship: { state: 'shipped', target: 'cairn/task-b-1', headSha: BRANCH_SHA, at: 1 },
       });
-      expect(text).toContain('未合并到 main');
-      expect(text).toContain(`分支 cairn/task-b-1 (${BRANCH_SHA.slice(0, 12)})`);
-      expect(text).not.toContain('已合并到 main');
-      expect(text).not.toContain('无代码分支改动');
+      expect(text).toContain('not merged into main');
+      expect(text).toContain(`branch cairn/task-b-1 (${BRANCH_SHA.slice(0, 12)})`);
+      expect(text).not.toMatch(/(?<!not )merged into main/);
+      expect(text).not.toContain('no code changes');
     });
 
     test('changed but never shipped: unmerged work branch, never no-code-change', () => {
       const text = settleText({ ship: null });
-      expect(text).toContain('工作分支 cairn/task-b-1');
-      expect(text).toContain('尚未合并到 main');
-      expect(text).not.toContain('无代码分支改动');
+      expect(text).toContain('work branch cairn/task-b-1');
+      expect(text).toContain('not yet merged into main');
+      expect(text).not.toContain('no code changes');
     });
 
     test('headline states the todo real phase and never says 完成 for a stopped todo', () => {
@@ -230,14 +229,14 @@ describe('Coordinator protocol prompt, plain words, and tool rules', () => {
         phase: 'stopped',
         ship: { state: 'shipping', target: 'main', at: 1 },
       });
-      expect(text).toContain('当前状态是 stopped，不是 done');
-      expect(text).not.toContain('已完成（done）');
-      expect(text).toContain('正在合并到 main，尚未完成');
+      expect(text).toContain('is in state stopped, which is not done');
+      expect(text).not.toContain('is done.');
+      expect(text).toContain('merging into main, not finished yet');
     });
 
     test('no commits and no ship: genuinely no code change', () => {
       const text = settleText({ hasChanges: false, ship: null });
-      expect(text).toContain('无代码分支改动，未生成提交或 PR');
+      expect(text).toContain('no code changes, no commit and no PR');
     });
 
     test('failed wake facts forbid appending trailing offer questions when reporting root cause', () => {
@@ -246,8 +245,7 @@ describe('Coordinator protocol prompt, plain words, and tool rules', () => {
         todo({ title: 'Migrate orders index', phase: 'failed' }),
         'duplicate key idx_orders_uid',
       );
-      expect(text).toContain('陈述句');
-      expect(text).toContain('不要在结尾追问');
+      expect(text).toContain('say in statements');
     });
   });
 });

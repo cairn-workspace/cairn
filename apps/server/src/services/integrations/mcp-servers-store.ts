@@ -12,13 +12,13 @@ import {
   registerSecretValues,
   type SecretBox,
 } from '@cairn/shared';
+import { envProxyPlan } from '@cairn/shared/env-proxy';
 import { isPrivateAddress } from '@cairn/shared/private-address';
 import type { OAuthClientInformationFull, OAuthTokens } from '@modelcontextprotocol/client';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { Agent, EnvHttpProxyAgent, fetch as undiciFetch } from 'undici';
 import type { Db } from '../../db/client.js';
 import { machine, mcpConnector } from '../../db/schema.js';
-import { envProxyOf } from '../../lib/env-proxy.js';
 import { conflict, HttpError, notFound } from '../../lib/errors.js';
 import type { FetchLike } from '../../lib/github.js';
 import { nowMs } from '../../lib/ids.js';
@@ -34,7 +34,7 @@ import {
 } from './connector-url-safety.js';
 import { githubAppRegistration } from './github-app-registration.js';
 import { connectionToken, readGithubConnectionStatus } from './github-connection.js';
-import { assertSafeStdioCommand } from './mcp-paste-parser.js';
+import { assertSafeStdioCommand } from './mcp-paste-shell.js';
 
 export type GithubConnectorTarget =
   { kind: 'new'; slug: string } | { kind: 'reconnect'; connectorId: string; authRevision: number };
@@ -438,7 +438,7 @@ const requirePublicHost = (hostname: string) =>
   );
 
 export function createPublicOAuthFetch(env: NodeJS.ProcessEnv): typeof fetch {
-  const proxy = envProxyOf(env);
+  const { proxy } = envProxyPlan(env);
   const connect = { lookup: publicLookup };
   const dispatcher =
     proxy === null ? new Agent({ connect }) : new EnvHttpProxyAgent({ ...proxy, connect });

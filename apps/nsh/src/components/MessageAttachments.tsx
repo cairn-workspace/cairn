@@ -6,11 +6,12 @@ import type { PendingAttachment } from "../api/types"; import { t } from "../i18
 import type { OutboxItemStatus } from "../lib/offline-outbox";
 import { formatMessageTime } from "../lib/format";
 import { fitImage } from "../lib/image-layout";
+import { notifyTranscriptMediaLoaded } from "../lib/transcript-follow";
 import { type Attachment, fileTypeName, isPageFile, isVideoFile, LOCAL_IMAGE, localImageSrc, type MessageFile, type MessageImage, splitMessageAttachments, splitQuote } from "../lib/message-attachments";
 import { mentionsAsText } from "../lib/mentions";
-import { type Output } from "../lib/outputs";
+import { dispatchOpenOutput, type Output } from "../lib/outputs";
 import { pageThumbnailDocument } from "../lib/output-preview";
-import { annotating, hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, pageHtml, openInDefaultApp, removePendingAttachment, retryPendingAttachment } from "../store/app-store";
+import { annotating, hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, openInDefaultApp, openReplyFile, openTaskApp, pageHtml, removePendingAttachment, retryPendingAttachment } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
 import { CopyButton, MessageActions } from "../ui/copy-button";
 import { DocumentShape, Icon } from "../ui/icons";
@@ -36,7 +37,7 @@ export function AttachmentImage(props: {
       onPress={() => void openAttachment(props.image)}
       class={`${props.align === "end" ? "self-end" : "self-start"} hover:opacity-90`}
     >
-      <LoadedImage outlined image={props.image} radius={14} box={(size) => fitImage(size, { width: Math.min(420, props.maxWidth ?? 420), height: 320 })} />
+      <LoadedImage outlined image={props.image} radius={14} box={(size) => fitImage(size, { width: Math.min(420, props.maxWidth ?? 420), height: 320 })} onNatural={notifyTranscriptMediaLoaded} />
     </Button>
   );
 }
@@ -152,11 +153,7 @@ function PageThumbnail(props: { attachmentId: string; width: number }) {
 }
 
 export function openOutput(output: Output) {
-  if (output.artifact) {
-    void openArtifact(output.artifact);
-    return;
-  }
-  if (output.item) void openAttachment(output.item);
+  dispatchOpenOutput(output, { openTaskApp, openArtifact, openReplyFile, openAttachment });
 }
 
 export function OutputCard(props: { output: Output; among: readonly Output[]; width: number; thumbnail: boolean }) {
@@ -377,7 +374,7 @@ function FileTile(props: { name: string; ext: string; detail: string; busy: bool
   );
 }
 
-function PendingTile(props: { file: PendingAttachment }) {
+function PendingTile(props: { file: PendingAttachment; scope?: string }) {
   const ext = () => extOf(props.file.fileName);
   const failed = () => Boolean(props.file.error);
   const image = () =>
@@ -392,7 +389,7 @@ function PendingTile(props: { file: PendingAttachment }) {
   };
   const note = () => (props.file.note ? { ...props.file, note: props.file.note } : null);
   const press = () => {
-    if (failed()) return void retryPendingAttachment(props.file.id);
+    if (failed()) return void retryPendingAttachment(props.file.id, props.scope);
     if (props.file.note) return openPendingNote(props.file);
     const ready = item();
     if (ready) void openAttachment(ready);
@@ -427,7 +424,7 @@ function PendingTile(props: { file: PendingAttachment }) {
       <Button
         testID={`remove-${props.file.id}`}
         accessibilityLabel={t("attachments.removeNamed", { name: props.file.fileName })}
-        onPress={() => removePendingAttachment(props.file.id)}
+        onPress={() => removePendingAttachment(props.file.id, props.scope)}
         style={{ position: "absolute", top: -REMOVE_OVERHANG, right: -REMOVE_OVERHANG, boxShadow: REMOVE_SHADOW }}
         class={`h-5 w-5 items-center justify-center rounded-full bg-background focus-visible:opacity-100 active:bg-muted ${failed() ? "" : "opacity-0 group-hover:opacity-100"}`}
       >
@@ -437,12 +434,12 @@ function PendingTile(props: { file: PendingAttachment }) {
   );
 }
 
-export function PendingAttachments(props: { files: readonly PendingAttachment[] }) {
+export function PendingAttachments(props: { files: readonly PendingAttachment[]; scope?: string; testID?: string }) {
   let row: ScrollRef | undefined;
   let known = untracked(() => props.files.length);
   return (
     <AppScroll
-      testID="pending-attachments"
+      testID={props.testID ?? "pending-attachments"}
       ref={(r: ScrollRef) => {
         row = r;
       }}
@@ -461,7 +458,7 @@ export function PendingAttachments(props: { files: readonly PendingAttachment[] 
         }}
       >
         <Each of={props.files} key={(file) => file.id}>
-          {(file) => <PendingTile file={file()} />}
+          {(file) => <PendingTile file={file()} scope={props.scope} />}
         </Each>
       </View>
     </AppScroll>
@@ -470,9 +467,9 @@ export function PendingAttachments(props: { files: readonly PendingAttachment[] 
 
 export function QuoteBlock(props: { text: string; lines?: number }) {
   return (
-    <View testID="quote-block" class="flex-row gap-2.5">
+    <View testID="quote-block" class="flex-row min-w-0 max-w-full gap-2.5">
       <View class="w-[2px] shrink-0 rounded-full bg-foreground/[0.18]" />
-      <Text class="shrink text-[13px] text-muted-foreground leading-[20px]" style={{ numberOfLines: props.lines ?? 4 }}>
+      <Text class="min-w-0 shrink text-[13px] text-muted-foreground leading-[20px]" style={{ numberOfLines: props.lines ?? 4 }}>
         {props.text}
       </Text>
     </View>
@@ -582,6 +579,7 @@ export const userWords = (text: string) => wordsOf(splitQuote(splitMessageAttach
 
 export function UserBubble(props: {
   text: string;
+  briefing?: string;
   at?: string | number | null;
   findKey?: string;
   origin?: { label: string; testID?: string; onPress?: () => void } | null;
@@ -623,18 +621,38 @@ export function UserBubble(props: {
       <If when={parts().attachments.length > 1}>
         <AttachmentStack items={parts().attachments} />
       </If>
-      <If when={parts().text.length > 0 || notes().length > 0 || parts().attachments.length === 0}>
+      <If when={parts().text.length > 0 || notes().length > 0 || Boolean(props.briefing) || parts().attachments.length === 0}>
         <View
           testID="user-bubble"
-          class={`gap-2 ${cornerClass()} bg-bubble-user px-3 py-1.5 ${props.queued || props.offlineStatus ? "opacity-50" : ""}`}
+          class={`max-w-full min-w-0 gap-2 ${cornerClass()} bg-bubble-user px-3 py-1.5 ${props.queued || props.offlineStatus ? "opacity-50" : ""}`}
           style={{ borderCurve: "continuous" }}
         >
           <If when={quoted().quote}>{(quote) => <QuoteBlock text={mentionsAsText(quote())} />}</If>
           <If when={notes().length > 0}>
             <SentNotes notes={notes()} onOpen={(note) => void openAttachment(note)} />
           </If>
-          <If when={quoted().body.length > 0 || (!quoted().quote && notes().length === 0)}>
+          <If when={quoted().body.length > 0 || (!quoted().quote && notes().length === 0 && !props.briefing)}>
             <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class={`${READING} ${TEXT_SELECTION_CLASS} text-bubble-user-foreground/85`} />
+          </If>
+          <If when={props.briefing}>
+            {(briefing) => (
+              <View
+                testID="coordinator-briefing-block"
+                class={`min-w-0 max-w-full gap-1 ${quoted().body.length > 0 || quoted().quote || notes().length > 0 ? "border-t border-foreground/[0.08] pt-1.5" : ""}`}
+              >
+                <View class="flex-row items-center gap-1">
+                  <Icon name="message" size={12} tone="muted" />
+                  <Text class="text-[11px] font-medium text-muted-foreground" style={{ numberOfLines: 1 }}>
+                    {t("attachments.coordinatorBriefing")}
+                  </Text>
+                </View>
+                <FindableText
+                  findKey={props.findKey ? `${props.findKey}:briefing` : undefined}
+                  plain={wordsOf(briefing())}
+                  class={`min-w-0 shrink text-[13px] leading-[20px] ${TEXT_SELECTION_CLASS} text-muted-foreground`}
+                />
+              </View>
+            )}
           </If>
         </View>
       </If>
@@ -653,10 +671,10 @@ export function UserBubble(props: {
       <If when={!props.hideFooter && !props.queued && !props.offlineStatus ? props.origin : null}>
         {(origin) => (
           <View class="h-6 flex-row items-center gap-1 -mb-2 pr-1">
-            <If when={parts().text.length > 0}>
+            <If when={parts().text.length > 0 || Boolean(props.briefing)}>
               <CopyButton
                 testID="copy-message"
-                text={() => mentionsAsText(parts().text)}
+                text={() => [mentionsAsText(parts().text), props.briefing ?? ""].filter(Boolean).join("\n\n")}
                 label={traceText().copyMessage}
                 copiedLabel={traceText().copied}
                 revealOnHover
@@ -751,6 +769,8 @@ function ViewerVideo(props: { file: MessageFile; width: number; height: number }
   );
 }
 
+import { notifyStageCanvasPress, stagePortalCapturingKeys, stagePortalTailOpen, tuckStagePortalTail } from "../lib/stage-portal";
+
 export function MediaViewer(props: { width: number; height: number }) {
   const shown = () => mediaViewer();
   const current = () => shown()?.items[shown()!.index] ?? null;
@@ -764,7 +784,7 @@ export function MediaViewer(props: { width: number; height: number }) {
     void motion.play({ duration: 120, easing: Easing.out(Easing.cubic), keyframes: { opacity: [0, 1] } });
   });
   effect(() => {
-    if (!shown() || annotating() === current()?.attachmentId) return;
+    if (!shown() || annotating() === current()?.attachmentId || stagePortalCapturingKeys()) return;
     cleanup(keymap.bind({ escape: close, left: () => step(-1), right: () => step(1), space: close }, { when: "always", overFocused: true }));
   });
   const arrow = (side: "left" | "right") => (
@@ -790,7 +810,12 @@ export function MediaViewer(props: { width: number; height: number }) {
           testID="media-viewer"
           class="items-center justify-center bg-viewer"
           style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, ...motion.style }}
-          onPress={() => (annotating() === item().attachmentId ? annotating.set(null) : close())}
+          onPress={() => {
+            if (stagePortalTailOpen()) return tuckStagePortalTail();
+            if (stagePortalCapturingKeys()) return notifyStageCanvasPress();
+            if (annotating() === item().attachmentId) return annotating.set(null);
+            close();
+          }}
         >
           <Each of={[item()]} key={(it) => it.attachmentId}>
             {(it) => {

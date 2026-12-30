@@ -3,8 +3,8 @@ import {
   classifyOarSessionError,
   isTransientConnectionError,
   verifierDisallowedToolsForRuntime,
-} from '../src/adapter-helpers.js';
-import { buildInterruptDeliverOptions, mergeDeliveredInputs } from '../src/cut-in.js';
+} from '../src/engine/adapter-helpers.js';
+import { buildInterruptDeliverOptions, mergeDeliveredInputs } from '../src/engine/cut-in.js';
 
 describe('adapter-helpers', () => {
   it('classifies transient connection errors and merges delivered inputs', () => {

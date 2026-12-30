@@ -9,7 +9,7 @@ import {
 import { OAR_HARNESS_ACCOUNT_VENDORS, type OarHarnessAccountVendor } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
-import { convergeSkillsAndMcp } from '../src/skills-mcp-sync.js';
+import { convergeSkillsAndMcp } from '../src/sync/index.js';
 
 const tempDirs: string[] = [];
 
@@ -75,7 +75,7 @@ function resolveEffectiveSurface(
     case 'antigravity': {
       const base = env.GEMINI_HOME ?? join(fakeHostHome, '.gemini');
       return {
-        skillDirs: [join(base, 'antigravity', 'skills'), join(base, 'skills')],
+        skillDirs: [join(base, 'skills')],
         instructionPaths: [join(base, 'GEMINI.md'), join(base, 'AGENTS.md')],
         historyDir: join(base, 'antigravity-cli', 'conversations'),
         hostHistoryDir: join(

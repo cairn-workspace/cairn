@@ -15,11 +15,9 @@ export const zhCNLibWorkspace = {
   "notify.chief_message": "Coordinator 有新消息",
   "notify.quota_wait": "额度用完，已暂停",
   "notify.model_fallback": "已换用备用模型",
-  "notify.no_machine": "没有在线的电脑",
   "notify.todo_done": "任务已完成",
   "notify.todo_failed": "任务失败",
   "notify.schedule_run": "自动化已运行",
-  "notify.watchdog_flag": "任务可能卡住了",
   "notify.bodyWithSnippet": "{headline}：{snippet}",
 
   "outputs.type.app": "应用",
@@ -27,6 +25,8 @@ export const zhCNLibWorkspace = {
   "outputs.type.image": "图片",
   "outputs.type.video": "视频",
   "outputs.type.file": "文件",
+  "outputs.badge.publicLink": "公开链接",
+  "outputs.meta.publicLink": "公开外部链接",
 
   "paired.unnamedDevice": "未命名设备",
   "paired.webBrowser": "网页浏览器",

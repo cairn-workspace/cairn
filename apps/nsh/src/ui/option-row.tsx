@@ -119,7 +119,7 @@ export function SegmentButton(props: {
         borderCurve: "continuous",
         ...(props.minWidth !== undefined ? { minWidth: props.minWidth } : {}),
       }}
-      class={`${props.fullWidth ? "flex-1 min-w-0 " : ""}${size().height} ${radius()} ${size().px} flex-row gap-1.5 items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : FILL.idle}`}
+      class={`${props.fullWidth ? "flex-1 min-w-0 " : ""}${size().height} ${radius()} ${size().px} flex-row gap-1.5 items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : "hover:bg-foreground/[0.055]"}`}
     >
       <If when={props.icon}>{(name) => <Icon name={name()} size={12} tone={props.selected ? "fg" : "muted"} />}</If>
       <Text
@@ -146,6 +146,7 @@ export function SegmentedControl(props: {
   onDragOver?: (id: string) => void;
 }) {
   const spans = signal<Record<string, { left: number; width: number }>>({});
+  const knownSpans: Record<string, { left: number; width: number }> = {};
   const chosen = () => spans()[props.value];
   const sizeKey = () => props.size ?? "md";
   const shapeKey = () => props.shape ?? "rounded";
@@ -197,8 +198,19 @@ export function SegmentedControl(props: {
       </If>
       <Each of={props.options} key={(o) => o.id}>
         {(opt) => {
-          const place = (bounds: Bounds) =>
-            spans.update((all) => ({ ...all, [opt().id]: { left: bounds.origin.x, width: bounds.size.width } }));
+          const place = (bounds: Bounds) => {
+            const id = opt().id;
+            const left = bounds.origin.x;
+            const width = bounds.size.width;
+            const current = knownSpans[id];
+            if (current && current.left === left && current.width === width) return;
+            knownSpans[id] = { left, width };
+            queueMicrotask(() => {
+              const latest = knownSpans[id];
+              if (!latest || latest.left !== left || latest.width !== width) return;
+              spans.update((all) => ({ ...all, [id]: { left, width } }));
+            });
+          };
           const segment = (onLayout?: (bounds: Bounds) => void) => (
             <SegmentButton
               testID={opt().testID ?? (props.testIDPrefix ? `${props.testIDPrefix}-${opt().id}` : undefined)}

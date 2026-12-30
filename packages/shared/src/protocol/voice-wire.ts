@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { nonBlankText } from '../records/common.js';
+import { nonBlankText } from './common.js';
 
 export const VOICE_CLOUD_TTS_PROVIDERS = ['fish-audio', 'gemini'] as const;
 export const voiceCloudTtsProviderSchema = z.enum(VOICE_CLOUD_TTS_PROVIDERS);
@@ -46,13 +46,6 @@ export const voiceSynthesisRequestSchema = z.object({
   allowLocalFallback: z.boolean().default(true),
 });
 export type VoiceSynthesisRequest = z.infer<typeof voiceSynthesisRequestSchema>;
-
-export const voiceSpokenSummaryRequestSchema = z.object({
-  text: nonBlankText.max(VOICE_MAX_TEXT_CHARS),
-  maxSentences: z.number().int().min(1).max(5).optional(),
-  maxChars: z.number().int().min(60).max(1200).optional(),
-});
-export type VoiceSpokenSummaryRequest = z.infer<typeof voiceSpokenSummaryRequestSchema>;
 
 export const voiceSpokenSummarySchema = z.object({
   spokenText: z.string(),

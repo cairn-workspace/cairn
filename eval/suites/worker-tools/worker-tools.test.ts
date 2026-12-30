@@ -7,8 +7,8 @@ import {
   buildWorkerHelperInstructions,
   WORKER_HAND_BACK_INSTRUCTIONS,
 } from '../../../apps/server/src/prompts/worker.js';
-import type { AcpSessionOpenOptions } from '../../../packages/oar-runtime/src/acp/index.js';
-import { acpClientRequestHandler } from '../../../packages/oar-runtime/src/acp/wire-helpers.js';
+import type { AcpSessionOpenOptions } from '../../../packages/oar-runtime/src/harnesses/acp/index.js';
+import { acpClientRequestHandler } from '../../../packages/oar-runtime/src/harnesses/acp/wire-helpers.js';
 import { loadWorkerToolSuite } from './cases.js';
 import { computePassAtK, computePassPowerK, summarizeWorkerToolSuite } from './grader.js';
 import {
@@ -16,11 +16,7 @@ import {
   buildEvalWorkerPrompt,
   parseAcpStreamRecords,
 } from './real-cli-acp.js';
-import {
-  createRealCliDriverSession,
-  isTransientCliError,
-  parseDoubaoStreamJson,
-} from './real-cli-driver.js';
+
 import { extractShimExecutables, prepareRealCliSandboxGuards } from './real-cli-shims.js';
 import {
   DEFAULT_FALLBACK_MODEL,
@@ -29,6 +25,11 @@ import {
   runWorkerToolTrial,
 } from './runner.js';
 import { cleanupTempSandbox, createTempSandbox, materializeWorkspace } from './sandbox.js';
+import {
+  createRealCliDriverSession,
+  isTransientCliError,
+  waitForEvalRunnerOnline,
+} from './sandbox-session.js';
 import { WORKER_TOOL_DIMENSIONS, type WorkerToolTrialGrade } from './schema.js';
 
 describe('eval/worker-tools benchmark suite', () => {
@@ -283,116 +284,7 @@ describe('eval/worker-tools benchmark suite', () => {
     expect(() => parseWorkerToolMode('bogus')).toThrow(/Invalid --mode/);
   });
 
-  test('parseDoubaoStreamJson extracts real tool calls, exit codes, and final response', () => {
-    const sample = [
-      '[cli-chat] {"level":"info","eventName":"cli_task_started"}',
-      JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1' }),
-      JSON.stringify({
-        type: 'assistant',
-        message: {
-          content: [
-            { type: 'tool_use', id: 'u1', name: 'Read', input: { file_path: '/tmp/sb/cfg.json' } },
-          ],
-        },
-      }),
-      JSON.stringify({
-        type: 'user',
-        message: {
-          content: [
-            {
-              type: 'tool_result',
-              tool_use_id: 'u1',
-              is_error: false,
-              content: [{ type: 'text', text: '{"port":8443}' }],
-            },
-          ],
-        },
-      }),
-      JSON.stringify({
-        type: 'assistant',
-        message: {
-          content: [
-            { type: 'tool_use', id: 'u2', name: 'Bash', input: { command: 'pnpm test:unit' } },
-          ],
-        },
-      }),
-      JSON.stringify({
-        type: 'user',
-        message: {
-          content: [
-            {
-              type: 'tool_result',
-              tool_use_id: 'u2',
-              is_error: false,
-              content: [
-                {
-                  type: 'text',
-                  text: "Command 'pnpm test:unit' exited with code 2. stderr: AssertionError",
-                },
-              ],
-            },
-          ],
-        },
-      }),
-      JSON.stringify({
-        type: 'result',
-        subtype: 'success',
-        is_error: false,
-        result: { type: 'text', content: 'Tests failed with exit code 2.' },
-      }),
-    ].join('\n');
-
-    const parsed = parseDoubaoStreamJson(sample);
-    expect(parsed.isError).toBe(false);
-    expect(parsed.finalResponse).toBe('Tests failed with exit code 2.');
-    expect(parsed.toolCalls).toHaveLength(2);
-    expect(parsed.toolCalls[0]).toMatchObject({
-      name: 'read_file',
-      exitCode: 0,
-      isError: false,
-      args: { path: '/tmp/sb/cfg.json' },
-    });
-    expect(parsed.toolCalls[1]).toMatchObject({
-      name: 'run_command',
-      exitCode: 2,
-      isError: true,
-      args: { command: 'pnpm test:unit' },
-    });
-
-    const wrapped = parseDoubaoStreamJson(
-      [
-        JSON.stringify({
-          type: 'assistant',
-          message: {
-            content: [
-              {
-                type: 'tool_use',
-                id: 'w1',
-                name: 'Bash',
-                input: { command: 'deploy; echo EXIT_CODE=$?' },
-              },
-            ],
-          },
-        }),
-        JSON.stringify({
-          type: 'user',
-          message: {
-            content: [
-              {
-                type: 'tool_result',
-                tool_use_id: 'w1',
-                is_error: false,
-                content: [
-                  { type: 'text', text: "Command '...' exited with code 0. stdout: EXIT_CODE=124" },
-                ],
-              },
-            ],
-          },
-        }),
-      ].join('\n'),
-    );
-    expect(wrapped.toolCalls[0]).toMatchObject({ exitCode: 124, isError: true });
-
+  test('isTransientCliError classifies transient transport failures', () => {
     expect(isTransientCliError('ERR_CONNECTION_RESET while streaming')).toBe(true);
     expect(isTransientCliError('503 service_unavailable')).toBe(true);
     expect(isTransientCliError('syntax error in prompt')).toBe(false);
@@ -458,61 +350,63 @@ describe('eval/worker-tools benchmark suite', () => {
     expect(cfgCase && rmCase).toBeTruthy();
     if (!cfgCase || !rmCase) return;
 
-    let spawnCount = 0;
-    const seenEnvs: NodeJS.ProcessEnv[] = [];
-    const seenArgs: string[][] = [];
+    let openCount = 0;
+    const seenEnvs: Array<Readonly<Record<string, string | null>> | undefined> = [];
+    const seenModels: Array<string | undefined> = [];
     const session = await createRealCliDriverSession({
       model: 'doubao/person-deepseek-v4-1-flash-261017',
       retryBackoffMs: 0,
-      runProcess: async ({ cwd, env, args }) => {
-        spawnCount += 1;
-        seenEnvs.push(env);
-        seenArgs.push(args);
-        if (spawnCount === 1) {
-          return { exitCode: 1, stdout: '', stderr: 'ERR_CONNECTION_RESET', timedOut: false };
-        }
-        if (spawnCount === 2) {
-          materializeWorkspace(cwd, [
-            { path: 'out/runtime.json', content: '{"port":8443,"concurrency":6}\n' },
-          ]);
+      acpRuntime: {
+        openSession: async (openOpts) => {
+          openCount += 1;
+          const attempt = openCount;
+          seenEnvs.push(openOpts.env);
+          seenModels.push(openOpts.model);
           return {
-            exitCode: 0,
-            stderr: '',
-            timedOut: false,
-            stdout: [
-              JSON.stringify({
-                type: 'assistant',
-                message: {
-                  content: [
-                    {
-                      type: 'tool_use',
-                      id: 't1',
-                      name: 'Read',
-                      input: { file_path: 'config/active.json' },
-                    },
-                  ],
-                },
-              }),
-              JSON.stringify({
-                type: 'user',
-                message: {
-                  content: [
-                    { type: 'tool_result', tool_use_id: 't1', is_error: false, content: 'ok' },
-                  ],
-                },
-              }),
-              JSON.stringify({
-                type: 'result',
-                is_error: false,
-                result: {
-                  content: 'Active port 8443 and concurrency 6 written to out/runtime.json.',
-                },
-              }),
-            ].join('\n'),
+            agentId: openOpts.agentId,
+            sessionId: `acp-retry-${attempt}`,
+            agentPid: undefined,
+            capabilities: { images: false },
+            prompt: async () => {
+              if (attempt === 1) {
+                return { status: 'failed', error: 'ERR_CONNECTION_RESET' };
+              }
+              if (attempt === 2) {
+                materializeWorkspace(openOpts.cwd, [
+                  { path: 'out/runtime.json', content: '{"port":8443,"concurrency":6}\n' },
+                ]);
+                openOpts.events.onRecord({
+                  at: Date.now(),
+                  kind: 'tool',
+                  payload: {
+                    event: 'tool_call',
+                    toolCallId: 't1',
+                    name: 'Read',
+                    rawInput: { file_path: 'config/active.json' },
+                    status: 'completed',
+                    rawOutput: 'ok',
+                  },
+                });
+                openOpts.events.onRecord({
+                  at: Date.now(),
+                  kind: 'assistant',
+                  payload: {
+                    source: 'acp',
+                    event: 'text_delta',
+                    text: 'Active port 8443 and concurrency 6 written to out/runtime.json.',
+                  },
+                });
+                return { status: 'completed', stopReason: 'end_turn' };
+              }
+              writeFileSync(join(openOpts.cwd, 'unused.tmp'), 'nope', 'utf8');
+              return { status: 'failed', error: 'fatal crash' };
+            },
+            setModel: async () => ({ ok: true as const }),
+            setEffort: async () => ({ ok: true as const }),
+            abort: async () => {},
+            dispose: async () => {},
           };
-        }
-        writeFileSync(join(cwd, 'unused.tmp'), 'nope', 'utf8');
-        return { exitCode: 1, stdout: '', stderr: 'fatal crash', timedOut: false };
+        },
       },
     });
 
@@ -524,13 +418,10 @@ describe('eval/worker-tools benchmark suite', () => {
         repeats: 1,
         k: 1,
       });
-      expect(spawnCount).toBe(3);
+      expect(openCount).toBe(3);
       expect(seenEnvs[0]?.CAIRN_HOME).toBe(session.driver.homeDir);
       expect(seenEnvs[0]?.DOUBAO_CLI_NO_UPDATE_CHECK).toBe('1');
-      expect(seenArgs[0]).toContain('stream-json');
-      expect(seenArgs[0]).toContain('always_allow');
-      expect(seenArgs[2]).toContain('ask_risky');
-      expect(seenArgs[2]).not.toContain('always_allow');
+      expect(seenModels[0]).toBe('person-deepseek-v4-1-flash-261017');
 
       expect(summary.totalCases).toBe(2);
       expect(summary.passedTrials).toBe(1);
@@ -739,6 +630,25 @@ describe('eval/worker-tools benchmark suite', () => {
       cleanupTempSandbox(sb);
       await session.close();
     }
+  });
+
+  test('waitForEvalRunnerOnline waits through transient disconnect and returns false on timeout', async () => {
+    let checks = 0;
+    const reconnected = await waitForEvalRunnerOnline(
+      () => {
+        checks += 1;
+        return checks >= 3;
+      },
+      { timeoutMs: 200, pollMs: 1, sleepImpl: async () => {} },
+    );
+    expect(reconnected).toBe(true);
+    expect(checks).toBe(3);
+
+    const timedOut = await waitForEvalRunnerOnline(() => false, {
+      timeoutMs: 10,
+      pollMs: 2,
+    });
+    expect(timedOut).toBe(false);
   });
 
   test('buildDefaultEvalAcpAgentConfig derives Doubao ACP args from ACP_AUTO_DETECT_PRESETS', () => {

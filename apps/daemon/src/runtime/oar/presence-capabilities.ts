@@ -5,16 +5,16 @@ import {
   type AvailableInstallation,
   antigravityRuntime,
   codexRuntime,
-  devinRuntime,
-  type InstallationSnapshot,
-  type Runtime,
-} from '@botiverse/oar';
-import {
   defaultRuntimeProbeTimeoutMs,
+  devinRuntime,
   discoverRuntimeSkills,
   ensureStandardCliPathsInEnv,
+  type InstallationSnapshot,
+  isCoreStartupCatalogRuntime,
   OAR_HARNESS_RUNTIME_IDS,
   probeEnvScopeKeyFromEnv,
+  probeSafeEnv,
+  type Runtime,
   resolveOarHarnessRuntime,
   singleFlightRuntimeProbe,
 } from '@cairn/oar-runtime';
@@ -24,8 +24,10 @@ import {
   type AntigravityReport,
   type DevinReport,
   isAccountVendor,
+  isFreeModel,
   isRunnerOnlyAccountVendor,
   type MachineCapabilities,
+  type ManagedInstallRuntime,
   normalizeModelDisplayName,
   type OarRuntimeInventoryEntry,
   reportedThinking,
@@ -92,19 +94,87 @@ export interface OarPresenceCapabilitiesOptions {
   readonly log?: (line: string) => void;
 }
 
+function isOnDemandWithoutModels(entry: OarRuntimeInventoryEntry): boolean {
+  if (isAccountVendor(entry.runtime) && isRunnerOnlyAccountVendor(entry.runtime)) return true;
+  return !isCoreStartupCatalogRuntime(entry.runtime as ManagedInstallRuntime);
+}
+
+function isUnsupportedAuthUnknown(entry: OarRuntimeInventoryEntry): boolean {
+  return (
+    entry.authState === 'unknown' &&
+    typeof entry.reason === 'string' &&
+    entry.reason.toLowerCase().includes('unsupported')
+  );
+}
+
+export function incompleteRuntimeIds(value: OarPresenceCapabilities): string[] {
+  const ids = new Set<string>();
+  for (const e of value.runtimes ?? []) {
+    const incomplete =
+      e.installState === 'failed' ||
+      (e.installState === 'available' &&
+        ((e.authState === 'unknown' && !isUnsupportedAuthUnknown(e)) ||
+          (e.authState === 'logged_in' && e.models === undefined && !isOnDemandWithoutModels(e))));
+    if (incomplete) ids.add(e.runtime);
+  }
+  return [...ids].sort();
+}
+
 export function presenceProbeIncomplete(value: OarPresenceCapabilities): boolean {
   const agy = value.antigravity;
   if (agy?.installed === true && agy.authenticated === undefined) return true;
-  if (value.devin?.installed === true && value.devin.models === undefined) return true;
-  return (value.runtimes ?? []).some(
-    (e) =>
-      e.installState === 'failed' ||
-      (e.installState === 'available' &&
-        (e.authState === 'unknown' ||
-          (e.authState === 'logged_in' &&
-            e.models === undefined &&
-            !(isAccountVendor(e.runtime) && isRunnerOnlyAccountVendor(e.runtime))))),
-  );
+  return incompleteRuntimeIds(value).length > 0;
+}
+
+function deriveAntigravityFromInventory(
+  entry: OarRuntimeInventoryEntry | undefined,
+): AntigravityReport {
+  if (entry === undefined || entry.installState !== 'available') {
+    return { installed: false };
+  }
+  const version = boundedVersion(entry.version);
+  const authenticated =
+    entry.authState === 'logged_in' ? true : entry.authState === 'logged_out' ? false : undefined;
+  return {
+    installed: true,
+    ...(version !== undefined ? { version } : {}),
+    ...(authenticated !== undefined ? { authenticated } : {}),
+    source: 'local',
+    ...(entry.models !== undefined
+      ? { models: entry.models.slice(0, MAX_ANTIGRAVITY_MODELS) }
+      : {}),
+  };
+}
+
+function deriveCodexLoginFromInventory(
+  entry: OarRuntimeInventoryEntry | undefined,
+): NonNullable<MachineCapabilities['codexLogin']> {
+  if (entry === undefined || entry.installState === 'not_found') {
+    return { state: 'absent' };
+  }
+  if (entry.authState === 'logged_in') return { state: 'ok' };
+  if (entry.authState === 'logged_out') return { state: 'absent' };
+  return { state: 'unknown' };
+}
+
+function deriveDevinFromInventory(entry: OarRuntimeInventoryEntry | undefined): DevinReport {
+  if (entry === undefined || entry.installState !== 'available') {
+    return { installed: false };
+  }
+  const version = boundedVersion(entry.version);
+  return {
+    installed: true,
+    ...(version !== undefined ? { version } : {}),
+    ...(entry.models !== undefined ? { models: entry.models.slice(0, MAX_DEVIN_MODELS) } : {}),
+  };
+}
+
+function hasHydratedCoreEntries(
+  runtimes: readonly OarRuntimeInventoryEntry[] | undefined,
+): boolean {
+  if (runtimes === undefined || runtimes.length === 0) return false;
+  const ids = new Set(runtimes.map((e) => e.runtime));
+  return ids.has('antigravity') && ids.has('codex') && ids.has('devin');
 }
 
 export type OarPresenceCapabilitiesCollector = (() => Promise<OarPresenceCapabilities>) & {
@@ -147,9 +217,15 @@ function mapModels(
     if (mapped.length >= cap) break;
     const id = model.id.trim().slice(0, MAX_MODEL_TEXT_LENGTH);
     if (id === '') continue;
+    const free = isFreeModel(id, model.displayName, model);
     const name =
-      normalizeModelDisplayName(id, model.displayName).slice(0, MAX_MODEL_TEXT_LENGTH) || id;
-    mapped.push({ id, name, ...reportedThinking(model) });
+      normalizeModelDisplayName(id, model.displayName, model).slice(0, MAX_MODEL_TEXT_LENGTH) || id;
+    mapped.push({
+      id,
+      name,
+      ...(free ? { free: true as const } : {}),
+      ...reportedThinking(model),
+    });
   }
   return mapped;
 }
@@ -355,7 +431,7 @@ async function probeAuthWithInstallation(
               installation: AvailableInstallation,
               options?: { signal?: AbortSignal; env?: Record<string, string>; timeoutMs?: number },
             ) => Promise<unknown>
-          )(inst, { signal, timeoutMs: ctx.timeoutMs, ...(env !== undefined ? { env } : {}) }),
+          )(inst, { signal, timeoutMs: ctx.timeoutMs, env: probeSafeEnv(runtime.id ?? '', env) }),
         {
           forceRefresh: ctx.forceRefresh,
           maxInFlightMs: ctx.timeoutMs,
@@ -418,7 +494,7 @@ async function probeModelsWithInstallation(
               installation: AvailableInstallation,
               options?: { signal?: AbortSignal; env?: Record<string, string>; timeoutMs?: number },
             ) => Promise<unknown>
-          )(inst, { signal, timeoutMs: ctx.timeoutMs, ...(env !== undefined ? { env } : {}) }),
+          )(inst, { signal, timeoutMs: ctx.timeoutMs, env: probeSafeEnv(runtime.id ?? '', env) }),
         {
           forceRefresh: ctx.forceRefresh,
           maxInFlightMs: ctx.timeoutMs,
@@ -442,6 +518,7 @@ async function probeModelsWithInstallation(
 async function probeAntigravity(
   runtime: SessionlessRuntime,
   ctx: ProbeCtx,
+  prev?: AntigravityReport,
 ): Promise<AntigravityReport> {
   const { raw, summary: installation } = await resolveOnceInstallation(runtime, 'antigravity', ctx);
   if (raw === undefined || raw.kind !== 'available') {
@@ -477,7 +554,21 @@ async function probeAntigravity(
         })
       : probeModelsWithInstallation(runtime, raw, ctx, env),
   ]);
-  return mapAntigravityInventory({ installation, auth, models });
+  const report = mapAntigravityInventory({ installation, auth, models });
+  if (
+    models.kind === 'unavailable' &&
+    report.installed &&
+    report.authenticated !== false &&
+    report.models === undefined &&
+    prev?.models !== undefined &&
+    prev.models.length > 0 &&
+    (prev.accountName == null ||
+      report.accountName == null ||
+      prev.accountName === report.accountName)
+  ) {
+    return { ...report, models: prev.models };
+  }
+  return report;
 }
 
 async function probeCodex(
@@ -498,14 +589,49 @@ async function probeCodex(
   return mapCodexLogin(installation, auth, now());
 }
 
-async function probeDevin(runtime: SessionlessRuntime, ctx: ProbeCtx): Promise<DevinReport> {
+async function probeDevin(
+  runtime: SessionlessRuntime,
+  ctx: ProbeCtx,
+  prev?: DevinReport,
+): Promise<DevinReport> {
   const { raw, summary: installation } = await resolveOnceInstallation(runtime, 'devin', ctx);
   if (raw === undefined || raw.kind !== 'available') {
     return mapDevinReport(installation, unsupportedResult('listModels', 'not_found'));
   }
   const env = ctx.envForRuntime?.('devin');
   const models = await probeModelsWithInstallation(runtime, raw, ctx, env);
-  return mapDevinReport(installation, models);
+  const report = mapDevinReport(installation, models);
+  if (
+    models.kind === 'unavailable' &&
+    report.installed &&
+    report.models === undefined &&
+    prev?.models !== undefined &&
+    prev.models.length > 0
+  ) {
+    return { ...report, models: prev.models };
+  }
+  return report;
+}
+
+export function mergeAcpReportPreservingLastGood(
+  prev: AcpReport | undefined,
+  next: AcpReport,
+): AcpReport {
+  if (!prev || prev.agents.length === 0) return next;
+  const prevById = new Map(prev.agents.map((a) => [a.id, a]));
+  return {
+    agents: next.agents.map((agent) => {
+      if (agent.status !== 'unavailable') return agent;
+      if (agent.authState === 'not_logged_in' || agent.authState === 'keychain_locked') {
+        return agent;
+      }
+      const prior = prevById.get(agent.id);
+      if (prior && prior.status === 'available' && (prior.models?.length ?? 0) > 0) {
+        return prior;
+      }
+      return agent;
+    }),
+  };
 }
 
 async function probeAcp(
@@ -521,7 +647,9 @@ async function probeAcp(
     ctx.signal,
     (error) => ctx.log(`presence acp catalog probe failed: ${formatError(error)}`),
   );
-  return !snapshot ? prev : snapshot.agents.length ? acpPresenceReport(snapshot.agents) : undefined;
+  if (!snapshot) return prev;
+  if (snapshot.agents.length === 0) return undefined;
+  return mergeAcpReportPreservingLastGood(prev, acpPresenceReport(snapshot.agents));
 }
 
 async function probeInstalledSkills(
@@ -538,7 +666,11 @@ async function probeInstalledSkills(
       const getInstall = runtime.installation;
       if (typeof runtime.skills !== 'function' || typeof getInstall !== 'function') return;
       const inst = await withAbortableTimeout(
-        async () => await getInstall(),
+        async () =>
+          await singleFlightRuntimeProbe(runtime, 'installation', () => getInstall(), {
+            forceRefresh: ctx.forceRefresh,
+            maxInFlightMs: ctx.timeoutMs,
+          }),
         ctx.timeoutMs,
         ctx.signal,
       );
@@ -681,6 +813,10 @@ export function createOarPresenceCapabilitiesCollector(
     });
   };
 
+  const hasExplicitRuntimeStubs =
+    options.antigravity !== undefined || options.codex !== undefined || options.devin !== undefined;
+  const singleOwnerFromRuntimes = !hasExplicitRuntimeStubs && options.probeRuntimes !== undefined;
+
   const probeAll = async (forceRefresh?: boolean): Promise<OarPresenceCapabilities> => {
     ensureStandardCliPathsInEnv();
     startRuntimesProbe(forceRefresh);
@@ -693,12 +829,32 @@ export function createOarPresenceCapabilitiesCollector(
       ...(options.envForRuntime !== undefined ? { envForRuntime: options.envForRuntime } : {}),
       ...(options.catalogCache !== undefined ? { catalogCache: options.catalogCache } : {}),
     };
+    const hydratedColdSkip = !forceRefresh && discovery.wasHydratedFromCache();
+    if (singleOwnerFromRuntimes || (hydratedColdSkip && hasHydratedCoreEntries(cachedRuntimes))) {
+      await runtimesInFlight;
+      const byId = new Map((cachedRuntimes ?? []).map((entry) => [entry.runtime, entry]));
+      const [acp, skills] = await Promise.all([
+        options.acp === undefined ? undefined : probeAcp(options.acp, ctx, cached?.value.acp),
+        hydratedColdSkip ? cached?.value.skills : probeInstalledSkills(skillRuntimes, ctx),
+      ]);
+      return {
+        antigravity: deriveAntigravityFromInventory(byId.get('antigravity')),
+        codexLogin: deriveCodexLoginFromInventory(byId.get('codex')),
+        devin: deriveDevinFromInventory(byId.get('devin')),
+        ...(acp !== undefined ? { acp } : {}),
+        ...(skills !== undefined ? { skills } : {}),
+        ...(cachedRuntimes !== undefined && cachedRuntimes.length > 0
+          ? { runtimes: cachedRuntimes }
+          : {}),
+        probeSpawnsLastHour: countProbeSpawnsLastHour(),
+      };
+    }
     const [antigravity, codexLogin, devin, acp, skills] = await Promise.all([
-      probeAntigravity(antigravityRt, ctx),
+      probeAntigravity(antigravityRt, ctx, cached?.value.antigravity),
       probeCodex(codexRt, now, ctx),
-      probeDevin(devinRt, ctx),
+      probeDevin(devinRt, ctx, cached?.value.devin),
       options.acp === undefined ? undefined : probeAcp(options.acp, ctx, cached?.value.acp),
-      probeInstalledSkills(skillRuntimes, ctx),
+      hydratedColdSkip ? cached?.value.skills : probeInstalledSkills(skillRuntimes, ctx),
     ]);
     return {
       antigravity,
@@ -731,7 +887,8 @@ export function createOarPresenceCapabilitiesCollector(
       ...cached.value,
       ...(cachedRuntimes !== undefined ? { runtimes: cachedRuntimes } : {}),
     };
-    if (!presenceProbeIncomplete(latest)) {
+    const ids = incompleteRuntimeIds(latest);
+    if (ids.length === 0 && !presenceProbeIncomplete(latest)) {
       incompleteRetryAttempt = 0;
       return;
     }
@@ -741,7 +898,33 @@ export function createOarPresenceCapabilitiesCollector(
     if (incompleteRetryTimer !== undefined) clearTimeout(incompleteRetryTimer);
     incompleteRetryTimer = setTimeout(() => {
       incompleteRetryTimer = undefined;
-      if (!signal?.aborted) void startProbe(true);
+      if (signal?.aborted) return;
+      const probeOne = options.probeOneRuntime;
+      if (probeOne !== undefined && ids.length > 0) {
+        const retryTask = discovery.retryIncomplete(ids, {
+          probeOneRuntime: (id) => probeOne(id),
+          timeoutMs: probeTimeoutMs,
+          ...(signal ? { signal } : {}),
+          recordSpawn,
+          withTimeout: withAbortableTimeout,
+          formatError,
+        });
+        if (retryTask !== undefined) {
+          runtimesInFlight = retryTask.finally(() => {
+            runtimesInFlight = undefined;
+            void scheduleIncompleteRetry();
+          });
+        }
+        return;
+      }
+      if (probeOne === undefined && options.probeRuntimes !== undefined) {
+        startRuntimesProbe(true);
+        if (runtimesInFlight !== undefined) {
+          void runtimesInFlight.finally(() => {
+            void scheduleIncompleteRetry();
+          });
+        }
+      }
     }, delayMs);
     incompleteRetryTimer.unref?.();
   };

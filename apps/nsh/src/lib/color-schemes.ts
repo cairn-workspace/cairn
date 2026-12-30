@@ -1,4 +1,5 @@
-import { platform, type Theme } from "nsh";
+import type { Theme } from "nsh";
+import { currentPlatformOs } from "./platform/index";
 import baseTheme from "../../tokens.json";
 import { t } from "../i18n";
 
@@ -82,7 +83,7 @@ const PHONE_DARK_OVERRIDES: Record<string, string> = {
   "bubble-assistant": "#181818",
 };
 
-export function colorSchemeTheme(id: ColorSchemeId, os = platform.os): Theme {
+export function colorSchemeTheme(id: ColorSchemeId, os = currentPlatformOs()): Theme {
   const scheme = COLOR_SCHEMES.find((s) => s.id === id) ?? COLOR_SCHEMES[0]!;
   const vars = (baseTheme as Theme).cssVars;
   const themeVars = os === "windows" ? { ...vars.theme, "font-sans": WINDOWS_FONT_SANS } : vars.theme;

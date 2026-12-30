@@ -1,6 +1,15 @@
+import { sweepIdleChiefUnread } from '../../integrations/notifications/notifications.js';
+import { sweepPendingPushAlerts } from '../../integrations/notifications/push-alerts.js';
 import { nowMs } from '../../lib/ids.js';
-import { dispatchActionWakes, sweepExpiredActionProposals } from '../actions/action-proposals.js';
-import { drainEffects, effectRegistry, reconcileEffects } from '../actions/external-effects.js';
+import {
+  dispatchActionWakes,
+  sweepExpiredActionProposals,
+} from '../../runtime/actions/action-proposals.js';
+import {
+  drainEffects,
+  effectRegistry,
+  reconcileEffects,
+} from '../../runtime/actions/external-effects.js';
 import {
   ATTACHMENT_GC_INTERVAL_MS,
   type GcLogger,
@@ -14,26 +23,21 @@ import { sweepOverlongChiefTurns } from '../coordinator/coordinator-turns.js';
 import { fireDueChiefWakes, sweepAbandonedChiefSteps } from '../coordinator/service.js';
 import { MACHINE_STALE_OFFLINE_MS, sweepStaleMachines } from '../machines/machines.js';
 import { sweepOfflineRunners } from '../machines/runner-offline.js';
-import { purgeExpiredMemoryVersions } from '../memory/memory.js';
-import { sweepIdleChiefUnread } from '../notifications/notifications.js';
-import { digestSlotDueAt, digestSlotsDue, sweepPushDigest } from '../notifications/push.js';
-import { sweepPendingPushAlerts } from '../notifications/push-alerts.js';
 import { expireStalledStops } from '../oar/oar-stop-timeout.js';
 import { dispatchHostedCleanup } from '../projects/hosted-cleanup.js';
 import { sweepWaitingTaskTests } from '../projects/main-catch-up.js';
 import { sweepQuotaWaitSteps } from '../providers/quota-wait.js';
 import { retireSupersededWorkerSessions } from '../tasks/build-stop.js';
-import { sweepZombieQueuedTodos } from '../tasks/builds.js';
 import { sweepFailedRetries } from '../tasks/needs-you.js';
 import { repairStrandedWorkerTodos } from '../tasks/stranded-todo-repair.js';
 import { advanceMergeQueues } from '../tasks/task-ship.js';
+import { sweepOverlongAutomationRuns } from './automation-run-limit.js';
 import type { DueClock } from './due-events.js';
 import type { DueScheduleRow, SchedulerDeps } from './scheduler-fire.js';
 import { dueSchedules } from './schedules.js';
 
 export interface SchedulerOptions {
   tickMs: number;
-  pushDigestTimes?: readonly string[];
   clock?: DueClock;
   logger?: {
     info?: (obj: object, msg?: string) => void;
@@ -59,8 +63,6 @@ export function createTickRunner(
   tick: (now?: number) => Promise<void>;
   stopGc: () => void;
 } {
-  const lastDigestRun = new Map<string, number>();
-  let digestSweeping = false;
   let alertsSweeping = false;
   let effectsSweeping = false;
   let quotaWaitsSweeping = false;
@@ -136,10 +138,10 @@ export function createTickRunner(
     sweepCoordinatorQuotaRetries(deps, now);
     if (!hostSettling) sweepStaleMachines(deps);
     sweepOverlongChiefTurns(deps, now, sleptSince);
+    sweepOverlongAutomationRuns(deps, now, sleptSince);
     if (!hostSettling) {
       sweepAbandonedChiefSteps(deps, now);
     }
-    sweepZombieQueuedTodos(deps, now);
     const oarWorkers = deps.oarWorkers?.();
     if (oarWorkers !== undefined) {
       advanceMergeQueues(oarWorkers);
@@ -188,22 +190,6 @@ export function createTickRunner(
     if (!hostSettling) sweepOfflineRunners(deps, now);
     expireStalledStops(deps.db, { now });
     void sweepFailedRetries(deps).catch(() => {});
-    const digestTimes = opts.pushDigestTimes ?? [];
-    if (digestTimes.length > 0 && !digestSweeping) {
-      const due = digestSlotsDue(now, digestTimes, lastDigestRun);
-      if (due.length > 0) {
-        for (const slot of due) {
-          const at = digestSlotDueAt(now, slot);
-          if (at !== null) lastDigestRun.set(slot, at);
-        }
-        digestSweeping = true;
-        void sweepPushDigest(deps.db, deps.vapidKeys ?? null)
-          .catch(() => {})
-          .finally(() => {
-            digestSweeping = false;
-          });
-      }
-    }
     if (
       gc !== undefined &&
       gc !== null &&
@@ -217,7 +203,6 @@ export function createTickRunner(
           now,
         );
         sweepIdleComposerDrafts(deps.db, now);
-        purgeExpiredMemoryVersions(deps.db, now);
         advanceGc();
         sweepStepSessions(
           { db: deps.db, attachmentsDir: gc.attachmentsDir, logger: gc.logger },

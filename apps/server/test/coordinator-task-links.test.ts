@@ -19,7 +19,7 @@ import {
   normalizeTeamCoordinatorTaskLinks,
 } from '../src/services/coordinator/coordinator-task-links.js';
 import { describeDispatchOutcome } from '../src/services/coordinator/coordinator-tool-summary.js';
-import { taskLink } from '../src/services/coordinator/service.js';
+import { taskLink } from '../src/services/coordinator/helpers.js';
 import { bootServer, insertMachine, seedResearchProject, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 

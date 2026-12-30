@@ -7,19 +7,13 @@ import {
   parseStoredCapabilities,
   runnerProtocolOf,
   runnerRunsVendor,
-  type SubscriptionModelsRecord,
   turnErrorKind,
-  type UpstreamModelsResult,
 } from '@cairn/shared';
 import { machineDisplayName } from '@cairn/shared/machine-display-name';
 import type { Db } from '../../db/client.js';
 import { coordinatorHarnessForVendor } from '../coordinator/host-runtime-block.js';
 import { type RunnerReplyHub, requestRunnerReply } from '../machines/runner-replies.js';
-import {
-  listActiveTeamMachines,
-  listVendorModelSources,
-  readSubscriptionModels,
-} from './providers.js';
+import { listActiveTeamMachines } from './providers.js';
 
 const MODEL_CHECK_REPLY_MS = 120_000;
 
@@ -27,46 +21,6 @@ type CheckOutcome = MachineModelCheckResult | { status: 'offline' } | { status: 
 
 function runsOnRunners(vendor: AccountVendor): boolean {
   return (OAR_RUNNER_ACCOUNT_VENDORS as readonly string[]).includes(vendor);
-}
-
-function discoveredModels(db: Db, teamId: string, vendor: AccountVendor) {
-  const catalog = new Map<string, { id: string; name: string }>();
-  const hosts = new Set<string>();
-  for (const listed of listVendorModelSources({ db }, teamId, { subscriptionModels: {} })) {
-    if (listed.vendor !== vendor) continue;
-    for (const model of listed.source.models) {
-      if (!catalog.has(model.id)) catalog.set(model.id, { id: model.id, name: model.name });
-    }
-    if (listed.source.models.length > 0) hosts.add(listed.source.hostname);
-  }
-  return { catalog, hosts: [...hosts] };
-}
-
-export function subscriptionModelsRecord(
-  db: Db,
-  teamId: string,
-  vendor: AccountVendor,
-): SubscriptionModelsRecord {
-  const { catalog, hosts } = discoveredModels(db, teamId, vendor);
-  const stored = readSubscriptionModels(db, teamId)[vendor];
-  const ids = stored?.models ?? [...catalog.keys()];
-  return {
-    vendor,
-    models: ids.map((id) => catalog.get(id) ?? { id, name: id }),
-    chosen: stored !== undefined,
-    missing: ids.filter((id) => !catalog.has(id)),
-    hosts,
-    testable: runsOnRunners(vendor),
-    updatedAt: stored?.updatedAt ?? 0,
-  };
-}
-
-export function subscriptionUpstreamModels(
-  db: Db,
-  teamId: string,
-  vendor: AccountVendor,
-): UpstreamModelsResult {
-  return { status: 'ok', models: [...discoveredModels(db, teamId, vendor).catalog.values()] };
 }
 
 function checkRunner(db: Db, teamId: string, vendor: AccountVendor, hub: RunnerReplyHub) {

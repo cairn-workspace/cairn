@@ -10,7 +10,7 @@ import { batch, computed, signal } from "nsh";
 import type { CairnTodo, HostConfig, OarHandoffTarget, OarQueuedInput, OarStreamRecord } from "../../api/types";
 import { phaseTone } from "../../lib/format";
 import { changesSessionStatus, joinNewestPage, mergeRecords, openRecordStream } from "../../lib/record-stream";
-import { hostConfig, activeView, helperSessions, nativeAgents, helperView, oarReconnecting, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, earlierLoading, handoffTargets, handoffTargetsLoading, handoffTargetsError, handoffBusyMachineId, handoffError, currentTodo, currentConversationId, sessionBridge, messages } from "./state";
+import { hostConfig, activeView, helperSessions, nativeAgents, helperView, oarReconnecting, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, earlierLoading, earlierError, handoffTargets, handoffTargetsLoading, handoffTargetsError, handoffBusyMachineId, handoffError, currentTodo, currentConversationId, sessionBridge, messages } from "./state";
 
 interface FollowedSession {
   sessionId: string;
@@ -151,6 +151,7 @@ export async function loadWorkerRecords(host: HostConfig, id: string) {
   if (workerSessionId !== id) {
     oarRecords.set([]);
     currentOarSession.set(null);
+    earlierError.set(null);
   }
   workerSessionId = id;
   void loadChildren(host, id, request);
@@ -203,25 +204,73 @@ export function closeCoordinatorStream() {
   coordinatorSessions.set([]);
 }
 
+const COORDINATOR_THINKING_BATCH_MS = 80;
+
+const isBatchableCoordinatorRecord = (rec: OarStreamRecord): boolean =>
+  rec.kind === "thinking" || rec.kind === "usage" || rec.kind === "raw";
+
+export function createCoordinatorChunkBatcher(
+  onFlush: (records: OarStreamRecord[]) => void,
+  delayMs = COORDINATOR_THINKING_BATCH_MS,
+) {
+  let pending: OarStreamRecord[] = [];
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const flush = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (pending.length === 0) return;
+    const records = pending;
+    pending = [];
+    onFlush(records);
+  };
+  return {
+    push(records: OarStreamRecord[]) {
+      if (records.length === 0) return;
+      for (const rec of records) pending.push(rec);
+      if (records.every(isBatchableCoordinatorRecord)) {
+        if (!timer) timer = setTimeout(flush, delayMs);
+        return;
+      }
+      flush();
+    },
+    close: flush,
+  };
+}
+
 function followCoordinatorSession(host: HostConfig, threadId: string, sessionId: string, afterSeq: number) {
   coordinatorStream?.close();
+  const batcher = createCoordinatorChunkBatcher((records) => {
+    coordinatorSessions.update((all) => [...all.slice(0, -1), mergeRecords(all.at(-1) ?? [], records)]);
+  });
   const stream = openRecordStream(host, sessionId, afterSeq, {
-    onRecords: (records) =>
-      coordinatorSessions.update((all) => [...all.slice(0, -1), mergeRecords(all.at(-1) ?? [], records)]),
+    onRecords: (records) => batcher.push(records),
     onReconnecting: () => {},
     onExpired: () => {
       closeCoordinatorStream();
       void loadCoordinatorRecords(host, threadId);
     },
   });
-  coordinatorStream = { threadId, sessionId, hostUrl: host.url, close: stream.close };
+  coordinatorStream = {
+    threadId,
+    sessionId,
+    hostUrl: host.url,
+    close: () => {
+      batcher.close();
+      stream.close();
+    },
+  };
 }
 
 export async function loadCoordinatorRecords(host: HostConfig, threadId: string) {
   const request = ++coordinatorRequest;
   const stale = () => request !== coordinatorRequest || currentConversationId() !== threadId;
   try {
-    const { sessions } = await cairnFetch<{ sessions?: ChildSession[] }>(host, "/api/oar/sessions?kind=coordinator&limit=1000");
+    const { sessions } = await cairnFetch<{ sessions?: ChildSession[] }>(
+      host,
+      `/api/oar/sessions?kind=coordinator&parentChiefThreadId=${encodeURIComponent(threadId)}&limit=100`,
+    );
     if (stale() || !Array.isArray(sessions)) return;
     const own = sessions.filter((s) => s.parentChiefThreadId === threadId);
     const newest = own[0];
@@ -257,7 +306,7 @@ async function loadChildren(host: HostConfig, parent: string, request: number, q
   try {
     const { sessions } = await cairnFetch<{ sessions: ChildSession[] }>(
       host,
-      "/api/oar/sessions?kind=helper&limit=1000",
+      `/api/oar/sessions?kind=helper&parentSessionId=${encodeURIComponent(parent)}&limit=200`,
     );
     if (recordRequest !== request || currentTodo()?.oarSessionId !== parent || !Array.isArray(sessions))
       return;
@@ -348,18 +397,26 @@ export async function runMachineHandoff(
 
 export const hasEarlierRecords = () => (oarRecords()[0]?.globalSeq ?? 1) > 1;
 
-export async function loadEarlierRecords() {
+export async function loadEarlierRecords(): Promise<boolean> {
   const host = hostConfig();
   const id = workerSessionId;
   const first = oarRecords()[0]?.globalSeq ?? 1;
-  if (!host || !id || first <= 1 || earlierLoading()) return;
+  if (!host || !id || first <= 1 || earlierLoading()) return false;
   earlierLoading.set(true);
+  earlierError.set(null);
   try {
     const page = await fetchOarRecords(host, id, 200, first);
-    if (workerSessionId === id && oarRecords()[0]?.globalSeq === first)
+    if (workerSessionId === id && oarRecords()[0]?.globalSeq === first) {
       oarRecords.update((prev) => mergeRecords(page.records, prev));
-  } catch {
-    showToast(t("storeOar.earlierLoadFailed"));
+      earlierError.set(null);
+      return true;
+    }
+    return false;
+  } catch (err) {
+    if (workerSessionId === id) {
+      earlierError.set(errorText(err) || t("storeOar.earlierLoadFailed"));
+    }
+    return false;
   } finally {
     earlierLoading.set(false);
   }
@@ -372,6 +429,7 @@ export function getWorkerSessionId(): string | null {
 export function resetWorkerRecordState() {
   recordRequest++;
   workerSessionId = null;
+  earlierError.set(null);
 }
 
 export const taskSteps = signal<Record<string, string>>({});

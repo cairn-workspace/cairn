@@ -3,6 +3,8 @@ import { Button, Input } from "nsh/base";
 import { t } from "../i18n";
 import type { ProjectCreateCardContent } from "../lib/code-card";
 import { approveCreateProject, declineCreateProject } from "../store/app-store";
+import { useFallibleAction } from "../ui/fallible-action";
+import { InlineError } from "../ui/feedback";
 import { SHEET_INPUT } from "../ui/fields";
 import { BrandMark, Icon } from "../ui/icons";
 import { CARD_ROW } from "../ui/notice-card";
@@ -40,28 +42,36 @@ function Receipt(props: { card: ProjectCreateCardContent }) {
 
 export function CreateProjectCard(props: { card: ProjectCreateCardContent }) {
   const name = signal(props.card.proposedName);
-  const source = new CodeSource(() => problem.set(""));
-  const problem = signal("");
-  const busy = signal<"create" | "decline" | null>(null);
+  const action = useFallibleAction<"create" | "decline">({ resetOn: () => props.card.requestId });
+  const lastAction = signal<"create" | "decline">("create");
+  const source = new CodeSource(() => action.clearError());
   const asking = () => props.card.status === "waiting";
 
-  const approve = async () => {
+  const approve = () => {
     const trimmed = name().trim();
-    if (!trimmed || busy()) return;
-    problem.set("");
-    busy.set("create");
+    if (!trimmed) return;
+    lastAction.set("create");
     const repo = source.choice() ?? undefined;
-    problem.set((await approveCreateProject(props.card.requestId, trimmed, repo)) ?? "");
-    busy.set(null);
+    return action.run(
+      async () => {
+        const err = await approveCreateProject(props.card.requestId, trimmed, repo);
+        return err ? { ok: false, error: err } : { ok: true };
+      },
+      { key: "create" },
+    );
   };
 
-  const leave = async () => {
-    if (busy()) return;
+  const leave = () => {
+    if (action.pending()) return;
     source.clear();
-    problem.set("");
-    busy.set("decline");
-    await declineCreateProject(props.card.requestId);
-    busy.set(null);
+    action.clearError();
+    lastAction.set("decline");
+    return action.run(() => declineCreateProject(props.card.requestId), { key: "decline" });
+  };
+
+  const retry = () => {
+    if (lastAction() === "decline") void leave();
+    else void approve();
   };
 
   return (
@@ -89,18 +99,18 @@ export function CreateProjectCard(props: { card: ProjectCreateCardContent }) {
             placeholder={t("createProjectCard.namePlaceholder")}
             onChange={(e) => {
               name.set(e.value);
-              if (problem()) problem.set("");
+              if (action.error()) action.clearError();
             }}
             onSubmit={() => void approve()}
             class={SHEET_INPUT}
           />
           <View class="min-w-0">
-            <CodeSourceField source={source} wrong={problem().length > 0} onSubmit={() => void approve()} />
+            <CodeSourceField source={source} wrong={Boolean(action.error())} onSubmit={() => void approve()} />
           </View>
           <View class="flex-row items-center justify-end gap-2">
             <Button
               testID="create-project-decline"
-              disabled={busy() !== null}
+              disabled={action.pending()}
               onPress={() => void leave()}
               class={`h-[30px] items-center justify-center rounded-full px-3 ${FILL.idle} active:bg-foreground/[0.14]`}
             >
@@ -111,15 +121,15 @@ export function CreateProjectCard(props: { card: ProjectCreateCardContent }) {
               label={t("createProjectCard.create")}
               primary
               keys={["↵"]}
-              busy={busy() === "create"}
-              disabled={!name().trim() || busy() !== null}
+              busy={action.pendingKey() === "create"}
+              disabled={!name().trim() || action.pending()}
               onPress={() => void approve()}
             />
           </View>
-          <If when={problem()}>
-            <Text testID="create-project-problem" role="alert" class="text-[12px] leading-[17px] text-status-error">
-              {problem()}
-            </Text>
+          <If when={action.error()}>
+            {(message) => (
+              <InlineError testID="create-project-problem" message={message()} onRetry={retry} onDismiss={action.clearError} />
+            )}
           </If>
         </View>
       </If>

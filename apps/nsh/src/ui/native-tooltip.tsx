@@ -1,5 +1,5 @@
 import type { Bounds, JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
-import { cleanup, context, effect, signal, Text, View } from "nsh";
+import { cleanup, context, effect, signal, untracked, Text, View } from "nsh";
 import { isPhone } from "../lib/phone";
 import { KeyCaps } from "./key-cap";
 import { isAvailable, type WindowRef } from "nsh/desktop";
@@ -198,15 +198,21 @@ export function NativeTooltip(props: {
 
   effect(() => {
     if (!isOpen()) {
-      placed.set(false);
       lastAppliedOrigin = undefined;
+      if (untracked(placed)) queueMicrotask(() => { if (!untracked(isOpen)) placed.set(false); });
       return;
     }
     const cached = lastTooltipSizes.get(cacheKey());
-    if (cached && (measured().width === 0 || measured().height === 0)) {
-      measured.set(cached);
+    const curMeasured = untracked(measured);
+    const needMeasured = Boolean(cached && (curMeasured.width === 0 || curMeasured.height === 0));
+    const needResetPlaced = untracked(placed);
+    if (needMeasured || needResetPlaced) {
+      queueMicrotask(() => {
+        if (!untracked(isOpen)) return;
+        if (needMeasured && cached) measured.set(cached);
+        if (needResetPlaced) placed.set(false);
+      });
     }
-    placed.set(false);
     void place();
   });
 

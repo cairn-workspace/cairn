@@ -8,7 +8,7 @@ import {
   downloadAndVerifyArchive,
   extractRunnerArchive,
   readSlotVerifiedMarker,
-} from '../src/self-update/archive.js';
+} from '../src/updater/archive.js';
 
 const tempDirs: string[] = [];
 

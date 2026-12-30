@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import * as helpersMod from '../src/routes/helpers.js';
 import * as credentialsMod from '../src/services/providers/credentials.js';
 
 function mulberry32(seed: number): () => number {
@@ -12,11 +13,12 @@ function mulberry32(seed: number): () => number {
 }
 
 describe('s118 dead step-era credential code removal & StepGitKeyScope invariants', () => {
-  test('removes resolveChiefStepCredentials while preserving step git auth exports', () => {
+  test('removes retired git HTTP basic auth exports while preserving issueStepGitCredential', () => {
+    expect('verifyGitBasicAuth' in helpersMod).toBe(false);
     expect('resolveChiefStepCredentials' in credentialsMod).toBe(false);
+    expect('resolveGitAuth' in credentialsMod).toBe(false);
+    expect('stepIdOfGitKey' in credentialsMod).toBe(false);
     expect(typeof credentialsMod.issueStepGitCredential).toBe('function');
-    expect(typeof credentialsMod.resolveGitAuth).toBe('function');
-    expect(typeof credentialsMod.stepIdOfGitKey).toBe('function');
   });
 
   test('satisfies StepGitKeyScope TLA+ invariants across 50 deterministic PRNG trajectories', () => {

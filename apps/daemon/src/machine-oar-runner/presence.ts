@@ -14,23 +14,25 @@ import { type LanDirectServer, startLanDirectServer } from '../desktop/lan-direc
 import type { DaemonLogger } from '../log.js';
 import type { MachineClient } from '../machine-client.js';
 import type { MachineToolService } from '../machine-tools/service.js';
-import { createStdioMcpChecker, type StdioMcpChecker } from '../mcp-checks.js';
-import { withRunnerProgram } from '../mcp-programs.js';
 import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,
 } from '../runtime/oar/presence-capabilities.js';
+import { isRunnerAccountVendor, type RunnerAccountVendor } from '../runtime/oar/runner-accounts.js';
+import { createRunnerInventoryProbe } from '../runtime/oar/runner-inventory-probe.js';
+import type { StatePaths } from '../state.js';
 import {
-  cleanBrokenSymlinks,
   computeLocalSkillsMcpFingerprint,
   convergeSkillsAndMcp,
   discoverLocalSkillsAndMcp,
-} from '../skills-mcp-sync.js';
-import type { StatePaths } from '../state.js';
+} from '../sync/index.js';
+import { createStdioMcpChecker, type StdioMcpChecker } from '../sync/mcp-checks.js';
+import { withRunnerProgram } from '../sync/mcp-programs.js';
 import { DAEMON_VERSION } from '../version.js';
+import type { WorkspaceDiskGuard } from '../workspace/disk.js';
 import { measureDiskCleanupGroups } from '../workspace/disk-cleanup.js';
-import type { WorkspaceManager } from '../workspace.js';
-import type { WorkspaceDiskGuard } from '../workspace-disk.js';
+import type { WorkspaceManager } from '../workspace/index.js';
+import { WorktreeSizeCache } from '../workspace/worktree-catalog.js';
 import {
   buildOarRunnerPresenceCapabilities,
   probeComputerName,
@@ -46,13 +48,13 @@ import {
   type OarRunnerSelfUpdateWiring,
   type PendingSyncHealth,
   type PresenceController,
-  type SyncHealthSummary,
 } from './types.js';
 
 export type { PresenceController } from './types.js';
 
 const DEFAULT_PRESENCE_INTERVAL_MS = 30_000;
 const DEFAULT_PRESENCE_TIMEOUT_MS = 20_000;
+export const DEFAULT_CLEANUP_PROBE_TTL_MS = 10 * 60 * 1000;
 
 export function createPresenceController(options: {
   readonly paths: StatePaths;
@@ -76,12 +78,16 @@ export function createPresenceController(options: {
   readonly mcpChecker?: StdioMcpChecker | undefined;
   readonly presenceIntervalMs?: number | undefined;
   readonly presenceTimeoutMs?: number | undefined;
+  readonly cleanupProbeTtlMs?: number | undefined;
+  readonly now?: (() => number) | undefined;
 }): PresenceController {
   const host = probeHostIdentity(options.paths.home);
   const hostKey = host?.hostKey;
   const legacyHostKeys = collectLegacyHostKeys(hostKey, host?.legacyHostKeys ?? []);
   const presenceIntervalMs = options.presenceIntervalMs ?? DEFAULT_PRESENCE_INTERVAL_MS;
   const presenceTimeoutMs = options.presenceTimeoutMs ?? DEFAULT_PRESENCE_TIMEOUT_MS;
+  const cleanupProbeTtlMs = options.cleanupProbeTtlMs ?? DEFAULT_CLEANUP_PROBE_TTL_MS;
+  const now = options.now ?? Date.now;
   const bootId = randomUUID();
   const computerName = probeComputerName();
   const osDistribution = probeOsDistribution();
@@ -92,17 +98,14 @@ export function createPresenceController(options: {
   let lastSyncedRevision: string | null = null;
   let lastLocalFingerprint: string | null = null;
   let desiredMcpCount = 0;
-  let lastSyncHealthSummary: SyncHealthSummary = {
-    syncedSkillsCount: 0,
-    syncedMcpCount: 0,
-    globalInstructionsStatus: 'none',
-    warnings: [],
-  };
   let lastReportedSyncHealthKey: string | null = null;
   let pendingSyncHealth: PendingSyncHealth | undefined;
   let cachedCleanup: MachineCapabilities['cleanup'] | undefined;
   let cachedCleanupKey: string | undefined;
   let cleanupRefreshInFlight = false;
+  let cleanupRefreshGeneration = 0;
+  let lastCleanupRefreshAt: number | undefined;
+  const cleanupSizeCache = new WorktreeSizeCache(cleanupProbeTtlMs);
   let pendingSyncHealthKey: string | undefined;
   let activeConnectionId: string | undefined;
   let presenceTimer: ReturnType<typeof setInterval> | undefined;
@@ -132,11 +135,20 @@ export function createPresenceController(options: {
     presenceTimer = undefined;
   };
 
-  const runtimeSignInChanged = (runtimes: OarPresenceCapabilities['runtimes']): boolean => {
-    let changed = false;
+  const changedRuntimeAuthVendors = (
+    runtimes: OarPresenceCapabilities['runtimes'],
+  ): RunnerAccountVendor[] => {
+    const changed: RunnerAccountVendor[] = [];
     for (const entry of runtimes ?? []) {
+      if (!isRunnerAccountVendor(entry.runtime)) continue;
       const previous = reportedRuntimeAuth.get(entry.runtime);
-      if (previous !== undefined && previous !== entry.authState) changed = true;
+      if (entry.authState === 'unknown') {
+        if (previous === undefined) reportedRuntimeAuth.set(entry.runtime, 'unknown');
+        continue;
+      }
+      if (previous !== undefined && previous !== entry.authState) {
+        changed.push(entry.runtime);
+      }
       reportedRuntimeAuth.set(entry.runtime, entry.authState);
     }
     return changed;
@@ -190,7 +202,13 @@ export function createPresenceController(options: {
     })
       .then((res) => {
         verifiedHarnesses = { ...verifiedHarnesses, ...res.verified };
-        if (res.repaired.length > 0) options.accountProber.markDirty();
+        const repairedVendors: RunnerAccountVendor[] = [];
+        for (const runtime of res.repaired) {
+          if (isRunnerAccountVendor(runtime)) repairedVendors.push(runtime);
+        }
+        if (repairedVendors.length > 0) {
+          options.accountProber.markDirty({ vendors: repairedVendors });
+        }
         if (res.repaired.length > 0 && activeConnectionId !== undefined) {
           void sendPresence(activeConnectionId);
         }
@@ -223,25 +241,33 @@ export function createPresenceController(options: {
     attemptController: AbortController,
   ): Promise<void> => {
     try {
-      const probeRuntimes = async (): Promise<OarPresenceCapabilities> => {
-        try {
+      const inventoryProbe = createRunnerInventoryProbe({
+        collectCapabilities: async () => {
           const probe = options.probeCapabilities().catch((error: unknown) => {
             options.logger.machine(`runtime probe failed: ${messageOf(error)}`);
             return {};
           });
           return (await withOarPresenceProbeGrace(probe)) ?? {};
-        } catch (error) {
-          options.logger.machine(`runtime probe failed: ${messageOf(error)}`);
-          return {};
-        }
-      };
-      const probeAccounts = (): Promise<MachineCapabilities['accounts']> =>
-        options.accountProber.probe(() => {
-          if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
-        });
+        },
+        collectAccounts: () =>
+          options.accountProber.probe(() => {
+            if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+          }),
+        onError: (source, error) => {
+          options.logger.machine(`${source} probe failed: ${messageOf(error)}`);
+        },
+      });
       const refreshCleanupInBackground = (): void => {
         const workspaces = options.workspaces;
         if (workspaces === undefined || cleanupRefreshInFlight) return;
+        const startedAt = now();
+        if (
+          lastCleanupRefreshAt !== undefined &&
+          startedAt - lastCleanupRefreshAt < cleanupProbeTtlMs
+        ) {
+          return;
+        }
+        const generation = cleanupRefreshGeneration;
         cleanupRefreshInFlight = true;
         void (async () => {
           try {
@@ -259,6 +285,8 @@ export function createPresenceController(options: {
               paths: options.paths,
               reclaimableConversationIds,
               activeSessionIds: options.activeSessionIds ?? new Set<string>(),
+              sizeCache: cleanupSizeCache,
+              now: startedAt,
               signal: options.signal,
             });
             const nextKey = JSON.stringify(next);
@@ -272,21 +300,26 @@ export function createPresenceController(options: {
           } catch (error) {
             options.logger.machine(`disk cleanup probe failed: ${messageOf(error)}`);
           } finally {
+            if (generation === cleanupRefreshGeneration) {
+              lastCleanupRefreshAt = now();
+            }
             cleanupRefreshInFlight = false;
           }
         })();
       };
       refreshCleanupInBackground();
       const cleanup = cachedCleanup;
-      const [disk, runtimes, desktopState, reportedAccounts, openBrowsers] = await Promise.all([
+      const [disk, inventory, desktopState, openBrowsers] = await Promise.all([
         options.diskGuard.check(),
-        probeRuntimes(),
+        inventoryProbe.collect(),
         options.desktop.refresh(),
-        probeAccounts(),
         openAgentBrowserSessions(),
       ]);
-      if (runtimeSignInChanged(runtimes.runtimes)) {
-        options.accountProber.markDirty();
+      const runtimes = inventory.capabilities;
+      const reportedAccounts = inventory.accounts;
+      const changedAuthVendors = changedRuntimeAuthVendors(runtimes.runtimes);
+      if (changedAuthVendors.length > 0) {
+        options.accountProber.markDirty({ vendors: changedAuthVendors });
         presenceQueuedConnectionId = connectionId;
       }
       if (desktopState.ready && lanDirectServer === undefined) {
@@ -404,12 +437,6 @@ export function createPresenceController(options: {
             warnings: converged.warnings,
             brokenSymlinks: converged.brokenSymlinks,
           };
-          lastSyncHealthSummary = {
-            syncedSkillsCount: converged.syncedSkillsCount,
-            syncedMcpCount: desiredMcpCount,
-            globalInstructionsStatus: converged.globalInstructionsStatus,
-            warnings: converged.warnings,
-          };
           const needsImmediateFollowup = bundle.globalInstructions?.forceApply === true;
           if (needsImmediateFollowup) {
             const postConverge =
@@ -501,6 +528,12 @@ export function createPresenceController(options: {
     if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
   };
 
+  const invalidateCleanupCache = (): void => {
+    cleanupRefreshGeneration += 1;
+    lastCleanupRefreshAt = undefined;
+    cleanupSizeCache.prune(new Set());
+  };
+
   const flushPresence = async (): Promise<void> => {
     while (!options.signal.aborted && !serverShutdown && activeConnectionId !== undefined) {
       if (inFlightPresence !== undefined) {
@@ -542,32 +575,10 @@ export function createPresenceController(options: {
     triggerPresenceIfConnected();
   };
 
-  const handleCleanBrokenSymlinks = async (): Promise<void> => {
-    const fingerprintOpts =
-      options.skillsSyncHomeDir !== undefined ? { homeDir: options.skillsSyncHomeDir } : {};
-    try {
-      const cleaned = cleanBrokenSymlinks(fingerprintOpts);
-      options.logger.machine(
-        `cleaned ${cleaned.removed.length} broken symlinks (remaining: ${cleaned.remaining.length})`,
-      );
-      const cleanedHealth: PendingSyncHealth = {
-        ...lastSyncHealthSummary,
-        syncedAt: Date.now(),
-        brokenSymlinks: cleaned.remaining,
-      };
-      pendingSyncHealth = cleanedHealth;
-      pendingSyncHealthKey = JSON.stringify(cleanedHealth);
-      lastLocalFingerprint = null;
-    } catch (error: unknown) {
-      options.logger.machine(`clean broken symlinks failed: ${messageOf(error)}`);
-    } finally {
-      triggerPresenceIfConnected();
-    }
-  };
-
   return {
     sendPresence,
     triggerPresenceIfConnected,
+    invalidateCleanupCache,
     flushPresence,
     stopPresenceTimer,
     abortInFlightPresence,
@@ -575,7 +586,6 @@ export function createPresenceController(options: {
     handleDisconnected,
     handleShutdown,
     handleRuntimeReconcile,
-    handleCleanBrokenSymlinks,
     recordRuntimeInstallProgress,
     getActiveConnectionId: () => activeConnectionId,
     clearActiveConnectionId: () => {

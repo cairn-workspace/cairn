@@ -1,12 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createAcpOarRuntime, createHomeAcpRuntime } from '@cairn/oar-runtime';
-import {
-  ACP_AUTO_DETECT_PRESETS,
-  acpProviderId,
-  DOUBAO_ACP_AGENT_ID,
-  type MachineCapabilities,
-} from '@cairn/shared';
+import { acpProviderId, DOUBAO_ACP_AGENT_ID, type MachineCapabilities } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -28,7 +23,6 @@ import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oa
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { sendChiefMessage } from '../src/services/coordinator/service.js';
 import { machineRuntimeAvailable } from '../src/services/machines/runtime-availability.js';
-import { AcpRegistryService } from '../src/services/oar/acp-registry.js';
 import {
   dispatchOarWorker,
   resolveOarWorkerRunner,
@@ -37,7 +31,7 @@ import {
   loadTeamModelCatalog,
   resolveTeamModelEntry,
 } from '../src/services/providers/model-catalog.js';
-import { getModelSources, taskModelCandidates } from '../src/services/providers/providers.js';
+import { getModelSources, taskRunnableSources } from '../src/services/providers/providers.js';
 import { listRoutingSettings } from '../src/services/providers/routing-rules.js';
 import {
   harnessRuntimeForProvider,
@@ -240,10 +234,14 @@ describe('Doubao ACP catalog, worker dispatch, and Coordinator execution', () =>
     const a = add('mac-a', true, ['9', '5', '4']);
     const b = add('mac-b', true, ['9', 'seed-2-2-preview']);
     add('offline', false, ['old']);
-    const options = taskModelCandidates({ db: s.db }, s.team.id).filter(
-      (m) => m.provider === 'acp:doubao',
-    );
-    expect.soft(options.map((m) => m.modelId).sort()).toEqual(['4', '5', '9', 'seed-2-2-preview']);
+    const options = [
+      ...new Set(
+        taskRunnableSources({ db: s.db }, s.team.id)
+          .filter((src) => src.provider === 'acp:doubao')
+          .flatMap((src) => src.models.map((m) => m.id)),
+      ),
+    ];
+    expect.soft(options.sort()).toEqual(['4', '5', '9', 'seed-2-2-preview']);
     const deps = { db: s.db, machineHub: s.machineHub, teamId: s.team.id };
     const target = { runtime: 'acp' as const, model: 'doubao/seed-2-2-preview' };
     expect.soft(() => resolveOarWorkerRunner(deps, a, target)).toThrow(/seed-2-2-preview/);
@@ -304,7 +302,16 @@ describe('Doubao ACP catalog, worker dispatch, and Coordinator execution', () =>
       runnable: true,
       machineId: goodRunnerId,
     });
-    expect(taskModelCandidates({ db: s.db }, s.team.id)).toContainEqual({
+    expect(
+      taskRunnableSources({ db: s.db }, s.team.id).flatMap((src) =>
+        src.models.map((m) => ({
+          provider: src.provider ?? src.runtime,
+          providerLabel: src.providerLabel,
+          modelId: m.id,
+          modelName: m.name,
+        })),
+      ),
+    ).toContainEqual({
       provider: 'acp:doubao',
       providerLabel: '豆包 (Doubao)',
       modelId: 'doubao-seed-2.0',
@@ -359,33 +366,6 @@ describe('Doubao ACP catalog, worker dispatch, and Coordinator execution', () =>
       (src) => src.provider === acpProviderId('doubao'),
     );
     expect(afterOffline?.runnable).toBe(false);
-
-    const regDir = makeTestTempDir('acp-reg-doubao-');
-    disposables.push(() => rmSync(regDir, { recursive: true, force: true }));
-    const regSvc = new AcpRegistryService({
-      registryUrl: 'https://registry.test/registry.json',
-      cachePath: join(regDir, 'cache.json'),
-      matrixPath: join(regDir, 'matrix.json'),
-      extraPresets: ACP_AUTO_DETECT_PRESETS,
-      fetchFn: async () =>
-        new Response(
-          JSON.stringify({
-            version: '2.0.0',
-            agents: [
-              {
-                id: 'other-agent',
-                name: 'Other Agent',
-                distribution: { npx: { package: '@example/other-acp' } },
-              },
-            ],
-          }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        ),
-    });
-    const regSnap = await regSvc.getSnapshot({ forceRefresh: true });
-    expect(regSnap.presets[0]?.id).toBe('doubao');
-    expect(regSnap.presets[0]?.command).toBe('doubao');
-    expect(regSnap.presets[0]?.args).toEqual(['acp', 'serve']);
   });
 
   test('routes Coordinator default and explicit rules to acp:doubao, runs turns end-to-end, hot-switches models, and cold-reopens across ACP agents', async () => {
@@ -439,7 +419,9 @@ describe('Doubao ACP catalog, worker dispatch, and Coordinator execution', () =>
     disposables.push(() => rmSync(dir, { recursive: true, force: true }));
     const acpHome = join(dir, 'acp-home');
     mkdirSync(acpHome, { recursive: true });
-    const rpcLogPath = join(dir, 'rpc.jsonl');
+    const rpcLogDir = makeTestTempDir('acp-coord-rpc-log-');
+    disposables.push(() => rmSync(rpcLogDir, { recursive: true, force: true }));
+    const rpcLogPath = join(rpcLogDir, 'rpc.jsonl');
     const scriptPath = writeFakeAcpAgentScript(dir, rpcLogPath);
     writeFileSync(
       join(acpHome, 'acp.json'),

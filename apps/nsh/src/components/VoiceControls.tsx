@@ -1,3 +1,4 @@
+import type { ContextMenuEvent } from "nsh";
 import { cleanup, computed, createMotion, effect, type JSX, keymap, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
@@ -8,6 +9,8 @@ import type { VoiceConversation } from "../lib/voice-conversation";
 import { bootstrapData, openNativeMenu, openSettings } from "../store/app-store";
 import { Icon } from "../ui/icons";
 import { Spinner } from "../ui/loading";
+import { SHORTCUTS } from "../lib/shortcuts";
+import { KeyCaps } from "../ui/key-cap";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { CARD_ROW } from "../ui/notice-card";
 import { MacButton } from "../ui/primitives";
@@ -32,12 +35,12 @@ export function VoiceButton(props: { voice: VoiceInput; testID?: string }) {
 
   cleanup(clearHold);
 
-  const openEngineMenu = () => {
+  const openEngineMenu = (e: ContextMenuEvent) => {
     openNativeMenu([
       ...voiceEngineItems(bootstrapData()?.machines ?? []),
       null,
       { label: t("voiceControls.settings"), onSelect: () => openSettings("voice") },
-    ]);
+    ], e.pagePosition);
   };
 
   const handleMouseDown = () => {
@@ -79,11 +82,16 @@ export function VoiceButton(props: { voice: VoiceInput; testID?: string }) {
 
   return (
     <NativeTooltip
+      testID="tooltip-voice-input"
+      class="shrink-0"
       content={
         <View class="gap-0.5 py-0.5">
-          <Text class="text-[12px] font-medium leading-[17px] text-popover-foreground">
-            {t("voiceControls.tipHold")}
-          </Text>
+          <View class="flex-row items-center gap-1.5">
+            <Text class="text-[12px] font-medium leading-[17px] text-popover-foreground">
+              {t("voiceControls.tipHold")}
+            </Text>
+            <KeyCaps keys={SHORTCUTS.voiceInput.keys} />
+          </View>
           <Text class="text-[12px] leading-[16px] text-muted-foreground">
             {t("voiceControls.tipSwitch")}
           </Text>
@@ -142,7 +150,7 @@ export function DictateButton(props: { testID: string; voice: VoiceInput }) {
     else if (untracked(voicePrefs).triggerMode !== "hold") props.voice.start();
   };
   const action = (): RoundAction => {
-    if (!props.voice.active()) return { id: props.testID, label: t("voiceControls.label"), mark: "dictate", onPress: press };
+    if (!props.voice.active()) return { id: props.testID, label: t("voiceControls.label"), mark: "dictate", keys: SHORTCUTS.voiceInput.keys, onPress: press };
     const finishing = props.voice.phase() === "finishing";
     return {
       id: "voice-done",
@@ -160,12 +168,12 @@ export function DictateButton(props: { testID: string; voice: VoiceInput }) {
       tooltip={props.voice.active() ? undefined : `${t("voiceControls.tipHold")} · ${t("voiceControls.tipSwitch")}`}
       onPressDown={pressDown}
       onPressUp={pressUp}
-      onContextMenu={() =>
+      onContextMenu={(e) =>
         openNativeMenu([
           ...voiceEngineItems(bootstrapData()?.machines ?? []),
           null,
           { label: t("voiceControls.settings"), onSelect: () => openSettings("voice") },
-        ])
+        ], e.pagePosition)
       }
     />
   );
@@ -196,7 +204,7 @@ export function TalkMicButton(props: { talk: VoiceConversation }) {
         id: "talk-mic",
         label: off() ? t("voiceControls.talkUnmute") : t("voiceControls.talkMute"),
         mark: off() ? "muted" : "dictate",
-        keys: ["⇧", "⌘", "D"],
+        keys: SHORTCUTS.voiceInput.keys,
         onPress: press,
       }}
       onPressDown={pressDown}

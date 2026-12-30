@@ -4,12 +4,10 @@ import {
   type AccountVendor,
   accountSwitchedContentSchema,
   DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS,
-  everyQuotaGroupHeld,
   type MachineAccountEntry,
   type MachineCapabilities,
   type MachineStreamEvent,
   QUOTA_EXHAUSTED_KIND,
-  type QuotaGroup,
   type QuotaUsageRecap,
   quotaExhaustedContentSchema,
   quotaGroupOfModel,
@@ -23,6 +21,12 @@ import { newRecordId, nowMs } from '../../lib/ids.js';
 import { coordinatorThreadRow, ensureChief } from '../coordinator/coordinator-store.js';
 import type { MachinePresenceFacet, TeamStreamHub } from '../system/events.js';
 import { buildAccountQuotaRecap } from './quota-usage-recap.js';
+import {
+  applyQuotaHoldToAccount,
+  normalizeAccountIdentity,
+  propagateSharedIdentityHold,
+  sharedCooldownKey,
+} from './shared-identity-cooldown.js';
 
 type MachineRow = typeof machine.$inferSelect;
 
@@ -42,26 +46,6 @@ export function isTeamAutomaticAccountSwitchingEnabled(
     .where(eq(team.id, teamId))
     .get();
   return row?.enabled === true;
-}
-
-function heldAccount(
-  acc: MachineAccountEntry,
-  quotaGroup: QuotaGroup | null,
-  limitedUntil: number,
-  cooldownUntil: number,
-  now: number,
-): MachineAccountEntry {
-  const held: MachineAccountEntry =
-    quotaGroup === null
-      ? { ...acc, limitedUntil, cooldownUntil, heldAt: now }
-      : {
-          ...acc,
-          groupHolds: {
-            ...acc.groupHolds,
-            [quotaGroup]: { limitedUntil, cooldownUntil, heldAt: now },
-          },
-        };
-  return everyQuotaGroupHeld(held, now) ? { ...held, state: 'limited' } : held;
 }
 
 function publishRunnerAccounts(
@@ -132,12 +116,13 @@ export function retireRunnerAccountOnQuota(
     fromAccountId: string;
     nextAccount: MachineAccountEntry | null;
     model: string | undefined;
+    quotaGroup?: ReturnType<typeof quotaGroupOfModel>;
     resetsAt: number | null;
     now: number;
   },
 ): void {
   const { machineRow, caps, vendor, fromAccountId, nextAccount, resetsAt, now } = input;
-  const quotaGroup = quotaGroupOfModel(vendor, input.model);
+  const quotaGroup = input.quotaGroup ?? quotaGroupOfModel(vendor, input.model);
   const hasExplicitReset = resetsAt !== null && resetsAt > now;
   const limitedUntil = hasExplicitReset ? resetsAt : now + DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS;
   const cooldownUntil =
@@ -153,14 +138,43 @@ export function retireRunnerAccountOnQuota(
     });
   }
   const existingVendor = caps?.accounts?.[vendor];
+  const sourceEntry = existingVendor?.accounts.find((acc) => acc.id === fromAccountId);
+  if (nextAccount !== null) {
+    ctx.machineHub.sendToMachine(machineRow.id, {
+      type: 'machine.account.set_active',
+      vendor,
+      accountId: nextAccount.id,
+    });
+  }
   if (caps !== undefined && caps !== null && existingVendor !== undefined) {
     publishRunnerAccounts(ctx, machineRow, caps, vendor, {
       ...existingVendor,
+      ...(nextAccount !== null ? { activeAccountId: nextAccount.id } : {}),
       accounts: existingVendor.accounts.map((acc) =>
         acc.id === fromAccountId
-          ? heldAccount(acc, quotaGroup, limitedUntil, cooldownUntil, now)
+          ? applyQuotaHoldToAccount(acc, quotaGroup, limitedUntil, cooldownUntil, now)
           : acc,
       ),
+    });
+  }
+  const cooldownKey = sharedCooldownKey({
+    vendor,
+    identity: sourceEntry?.identity,
+    machineId: machineRow.id,
+    accountId: fromAccountId,
+    quotaGroup,
+  });
+  const normalizedIdentity = normalizeAccountIdentity(sourceEntry?.identity);
+  if (cooldownKey.startsWith('id:') && normalizedIdentity !== null) {
+    propagateSharedIdentityHold(ctx, {
+      teamId: machineRow.teamId,
+      sourceMachineId: machineRow.id,
+      vendor,
+      normalizedIdentity,
+      quotaGroup,
+      limitedUntil,
+      cooldownUntil,
+      now,
     });
   }
 }
@@ -183,6 +197,9 @@ export function writeCoordinatorAccountSwitchedNotice(
     machineRow?: Pick<MachineRow, 'id' | 'name' | 'capabilities'> | null;
     nextAccount?: MachineAccountEntry | null;
     recap?: QuotaUsageRecap;
+    summary?: string;
+    limitedModel?: string;
+    limitReason?: string;
   },
 ): void {
   const recap =
@@ -194,6 +211,8 @@ export function writeCoordinatorAccountSwitchedNotice(
           accountIds: [input.fromAccountId],
           machineRow: input.machineRow ?? null,
           nextAccount: input.nextAccount ?? null,
+          ...(input.limitedModel !== undefined ? { limitedModel: input.limitedModel } : {}),
+          ...(input.limitReason !== undefined ? { limitReason: input.limitReason } : {}),
         })
       : undefined);
   const content = accountSwitchedContentSchema.parse({
@@ -206,6 +225,15 @@ export function writeCoordinatorAccountSwitchedNotice(
     automatic: input.automatic,
     moved: input.moved,
     ...(recap !== undefined ? { recap } : {}),
+    ...(input.summary !== undefined && input.summary.trim() !== ''
+      ? { summary: input.summary.trim() }
+      : {}),
+    ...(input.limitedModel !== undefined && input.limitedModel.trim() !== ''
+      ? { limitedModel: input.limitedModel.trim() }
+      : {}),
+    ...(input.limitReason !== undefined && input.limitReason.trim() !== ''
+      ? { limitReason: input.limitReason.trim() }
+      : {}),
   });
   const threadId =
     input.threadId ??

@@ -19,28 +19,28 @@ import {
   schedule,
   user,
 } from '../src/db/schema.js';
-import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import {
-  drainEffects,
-  effectRegistry,
-  reconcileEffects,
-} from '../src/services/actions/external-effects.js';
-import {
-  announceQuestion,
-  createOrGetQuestion,
-} from '../src/services/coordinator/coordinator-questions.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
-import { createImService } from '../src/services/im/core.js';
-import { ImSendError } from '../src/services/im/errors.js';
-import { imSendAwayNotice, setImRuntime } from '../src/services/im/runtime.js';
-import type { ImAdapter, ImOutboundMessage } from '../src/services/im/types.js';
+import { createImService } from '../src/integrations/im/core.js';
+import { ImSendError } from '../src/integrations/im/errors.js';
+import { imSendAwayNotice, setImRuntime } from '../src/integrations/im/runtime.js';
+import type { ImAdapter, ImOutboundMessage } from '../src/integrations/im/types.js';
 import {
   markNotificationRead,
   notifyChiefMessage,
   notifyScheduleRun,
   notifyTodo,
   sweepIdleChiefUnread,
-} from '../src/services/notifications/notifications.js';
+} from '../src/integrations/notifications/notifications.js';
+import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
+import {
+  drainEffects,
+  effectRegistry,
+  reconcileEffects,
+} from '../src/runtime/actions/external-effects.js';
+import {
+  announceQuestion,
+  createOrGetQuestion,
+} from '../src/services/coordinator/coordinator-questions.js';
+import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
 import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { createSchedule } from '../src/services/schedules/schedules.js';
 import { evaluatePresenceRouting } from '../src/services/tasks/thread-presence.js';

@@ -1,4 +1,4 @@
-import { BRAND, type MachineTokenResponse, type McpConnectorEndpoint } from '@cairn/shared';
+import { BRAND, type McpConnectorEndpoint } from '@cairn/shared';
 import { SdkHttpError, UnauthorizedError } from '@modelcontextprotocol/client';
 import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -49,32 +49,6 @@ async function deliverableConnector(
     transport: 'http',
     url: current.url,
     headers: { ...openHeaders(deps, current), Authorization: `Bearer ${secrets.accessToken}` },
-  };
-}
-
-export async function stepConnectorEndpoints(
-  deps: McpConnectorDeps,
-  teamId: string,
-  grant: readonly string[],
-): Promise<Pick<MachineTokenResponse, 'mcpConnectors' | 'withheldMcp'>> {
-  const granted = new Set(grant.map((slug) => slug.toLowerCase()));
-  if (granted.size === 0) return {};
-  const rows = deps.db
-    .select()
-    .from(mcpConnector)
-    .where(and(eq(mcpConnector.teamId, teamId), eq(mcpConnector.transport, 'http')))
-    .all()
-    .filter((row) => granted.has(row.slug));
-  const mcpConnectors: McpConnectorEndpoint[] = [];
-  const withheldMcp: string[] = [];
-  for (const row of rows) {
-    const endpoint = await deliverableConnector(deps, teamId, row).catch(() => null);
-    if (endpoint === null) withheldMcp.push(row.slug);
-    else mcpConnectors.push(endpoint);
-  }
-  return {
-    ...(mcpConnectors.length > 0 ? { mcpConnectors } : {}),
-    ...(withheldMcp.length > 0 ? { withheldMcp } : {}),
   };
 }
 

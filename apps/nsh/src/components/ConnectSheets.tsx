@@ -3,8 +3,8 @@ import { fieldWidth } from "../lib/phone";
 import { Image, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t, type I18nKey } from "../i18n";
-import { encodeQr, qrPathData } from "../../../../packages/shared/src/qr-code";
-import { buildHostPairingLink } from "../../../../packages/shared/src/e2ee-relay/relay-protocol";
+import { encodeQr, qrPathData } from "../../../../packages/shared/src/ui-tokens/qr-code";
+import { buildHostPairingLink } from "../../../../packages/shared/src/protocol/e2ee-relay/relay-protocol";
 import {
   addSecret,
   addSlack,
@@ -405,12 +405,15 @@ function InstructionsSheet() {
   );
 }
 
+import { ServerConnectionSheet } from "./ServerConnectionSheet";
+
 export function ConnectSheets() {
   return (
     <>
       <SecretSheet />
       <SecretValueSheet />
       <PairingSheet />
+      <ServerConnectionSheet />
       <SlackSheet />
       <WechatSheet />
       <InstructionsSheet />

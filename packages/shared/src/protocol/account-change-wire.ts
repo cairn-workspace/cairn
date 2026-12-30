@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { accountVendorSchema } from '../records/machine-capabilities.js';
+import { accountVendorSchema } from './machine-capabilities.js';
 
 export const ACCOUNT_CHANGE_REPLY_MIN_RUNNER_PROTOCOL = 8;
 
@@ -10,6 +10,9 @@ export const RUNNER_ACCOUNT_CHANGE_REFUSALS = [
   'not-applied',
   'no-reset',
   'consent-required',
+  'quota-rate-limited',
+  'quota-timeout',
+  'quota-probe-failed',
 ] as const;
 export type RunnerAccountChangeRefusal = (typeof RUNNER_ACCOUNT_CHANGE_REFUSALS)[number];
 
@@ -42,6 +45,9 @@ export const ACCOUNT_CHANGE_ERRORS = {
   notApplied: 'account-change-not-applied',
   noReset: 'account-limit-reset-unavailable',
   consentRequired: 'account-limit-reset-consent-required',
+  quotaRateLimited: 'account-quota-rate-limited',
+  quotaTimeout: 'account-quota-timeout',
+  quotaProbeFailed: 'account-quota-probe-failed',
 } as const;
 
 export const machineAccountChangeStreamEventSchemas = [
@@ -64,6 +70,12 @@ export const machineAccountChangeStreamEventSchemas = [
     accountId: z.string().min(1).max(64),
     idempotencyKey: z.string().min(1).max(128),
     resetId: z.string().min(1).max(128).optional(),
+    requestId: accountChangeRequestIdSchema.optional(),
+  }),
+  z.object({
+    type: z.literal('machine.account.refresh_quota'),
+    vendor: accountVendorSchema,
+    accountId: z.string().min(1).max(64),
     requestId: accountChangeRequestIdSchema.optional(),
   }),
 ] as const;

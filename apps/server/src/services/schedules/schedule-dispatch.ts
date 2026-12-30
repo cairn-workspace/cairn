@@ -1,3 +1,4 @@
+import { scheduleIdFromAutomationThreadId } from '@cairn/shared';
 import { and, eq, isNotNull, isNull, like, lte, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../../db/commit-effects.js';
@@ -12,13 +13,7 @@ import {
   MANUAL_TRIGGER_KEY_PREFIX,
 } from './automation-pipeline.js';
 
-import {
-  computeNextRunAt,
-  isRecurring,
-  type ScheduleDeps,
-  type ScheduledStepRef,
-  type ScheduleRow,
-} from './schedule-cadence.js';
+import type { ScheduleDeps, ScheduledStepRef, ScheduleRow } from './schedule-cadence.js';
 
 export function dueSchedules(deps: ScheduleDeps, nowMsValue: number): ScheduleRow[] {
   return deps.db
@@ -55,6 +50,31 @@ export function clearScheduleDueEvent(db: Db, id: string): void {
   db.delete(dueEvent)
     .where(eq(dueEvent.id, `schedule:${id}`))
     .run();
+}
+
+export function wakeDeferredChiefSchedules(db: Db, threadId: string): void {
+  const now = nowMs();
+  const autoScheduleId = scheduleIdFromAutomationThreadId(threadId);
+  const waiting = db
+    .select({ id: schedule.id })
+    .from(schedule)
+    .where(
+      and(
+        autoScheduleId !== null
+          ? eq(schedule.id, autoScheduleId)
+          : eq(schedule.chiefThreadId, threadId),
+        eq(schedule.enabled, true),
+        isNull(schedule.pausedReason),
+        isNotNull(schedule.nextRunAt),
+        lte(schedule.nextRunAt, now),
+      ),
+    )
+    .all();
+  if (waiting.length === 0) return;
+  for (const row of waiting) {
+    clearScheduleDueEvent(db, row.id);
+  }
+  notifyScheduleClock(db);
 }
 
 export function clearManualTriggerKey(
@@ -94,11 +114,6 @@ export function repairStuckManualTriggerKeys(db: Db): number {
     repaired += 1;
   }
   return repaired;
-}
-
-export function updateNextRunAt(deps: ScheduleDeps, id: string, nextRunAt: number | null): void {
-  deps.db.update(schedule).set({ nextRunAt }).where(eq(schedule.id, id)).run();
-  notifyScheduleClock(deps.db, deps);
 }
 
 export function updateNextRunAtIfUnmoved(
@@ -162,35 +177,6 @@ export function pauseTodoSchedule(deps: ScheduleDeps, todoId: string, reason: st
     .where(eq(schedule.todoId, todoId))
     .run();
   notifyScheduleClock(deps.db, deps);
-}
-
-export const MISSED_RUN_WINDOW_MS = 12 * 60 * 60_000;
-
-export function applyMissedRunWindow(deps: ScheduleDeps, row: ScheduleRow, now: number): boolean {
-  if (row.nextRunAt === null) return false;
-  const armedAt = Math.max(row.nextRunAt, row.createdAt ?? row.nextRunAt);
-  if (now - armedAt <= (row.missedRunWindowMs ?? MISSED_RUN_WINDOW_MS)) return false;
-  let nextRunAt: number | null = null;
-  if (isRecurring(row.kind)) {
-    try {
-      nextRunAt = computeNextRunAt(row.kind, row.at, row.tz, now, row.cron);
-    } catch (err) {
-      pauseSchedule(deps, row.id, err instanceof Error ? err.message : String(err));
-      return true;
-    }
-  }
-  deps.db
-    .update(schedule)
-    .set({
-      lastRunStatus: 'skipped',
-      lastRunError: 'missed the run window',
-      retryNotBefore: null,
-    })
-    .where(eq(schedule.id, row.id))
-    .run();
-  clearManualTriggerKey(deps, row.id, row.lastTriggerKey);
-  updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, nextRunAt);
-  return true;
 }
 
 export function dispatchEventScheduleClaims(

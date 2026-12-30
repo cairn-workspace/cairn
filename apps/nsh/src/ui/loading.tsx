@@ -1,4 +1,5 @@
-import { cleanup, colorScheme, createMotion, Easing, effect, Image, reduceMotion, signal, Text, type TextStyle, token, View } from "nsh";
+import { cleanup, colorScheme, createMotion, Easing, effect, Image, reduceMotion, signal, Text, type TextStyle, token, untracked, View } from "nsh";
+import { isWindowsDesktop } from "../lib/platform/index";
 import { hasNativeControls, NativeSpinner } from "./native-controls";
 import { SHIMMER_MASK } from "./surface-tokens";
 
@@ -37,6 +38,15 @@ const GLINT_TRAVEL = 720;
 const GLINT_MS = 1500;
 
 export function ShimmerText(props: { children: string; class: string; style?: TextStyle; testID?: string }) {
+  if (isWindowsDesktop()) {
+    return (
+      <View class="relative overflow-hidden">
+        <Text testID={props.testID} class={`${props.class} text-foreground/65`} style={props.style}>
+          {props.children}
+        </Text>
+      </View>
+    );
+  }
   const width = signal(0);
   const glint = createMotion({ initial: { translateX: -GLINT } });
   const words = createMotion({ initial: { translateX: GLINT } });
@@ -52,12 +62,13 @@ export function ShimmerText(props: { children: string; class: string; style?: Te
     });
   });
   return (
-    <View class="relative overflow-hidden" onLayout={(e) => width.set(e.bounds.size.width)}>
+    <View class="relative overflow-hidden" onLayout={(e) => { const next = e.bounds.size.width; if (untracked(width) !== next) width.set(next); }}>
       <Text testID={props.testID} class={`${props.class} text-foreground/45`} style={props.style}>
         {props.children}
       </Text>
       <If when={width() > 0 && !reduceMotion()}>
         <View
+          testID="shimmer-overlay"
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           class="absolute bottom-0 left-0 top-0 overflow-hidden"

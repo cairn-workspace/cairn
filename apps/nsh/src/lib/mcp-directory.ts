@@ -1,11 +1,11 @@
-import remoteMcpDirectoryJson from "../../../../packages/shared/src/data/remote-mcp-directory.json";
+import remoteMcpDirectoryJson from "../../../../packages/shared/src/tools/remote-mcp-directory.json";
 import {
   type DirectoryCategory,
   FLAGSHIP_APP_ORDER,
   INLINE_DIRECTORY_CATEGORIES,
-} from "../../../../packages/shared/src/records/connector-directory";
-import composioToolkitsJson from "../data/composio-toolkits.json";
-import { type I18nKey, t } from "../i18n";
+} from "../../../../packages/shared/src/tools/connector-directory";
+import composioToolkitsJson from "./composio-toolkits.json";
+import { type AppLocale, getLocale, type I18nKey, t } from "../i18n";
 
 export type { DirectoryCategory };
 
@@ -390,6 +390,45 @@ export function mergeDirectoryCatalog(
 }
 
 const DEFAULT_MERGED = mergeDirectoryCatalog(DEFAULT_COMPOSIO_TOOLKITS);
+const COMPOSIO_MERGED_CACHE = new WeakMap<readonly RawComposioToolkit[], DirectoryAppEntry[]>();
+
+interface SearchIndexEntry {
+  readonly nameLower: string;
+  readonly idLower: string;
+  descLocale: AppLocale | null;
+  descLower: string;
+}
+
+const SEARCH_INDEX_CACHE = new WeakMap<DirectoryAppEntry, SearchIndexEntry>();
+
+function searchIndexOf(item: DirectoryAppEntry, locale: AppLocale): SearchIndexEntry {
+  let cached = SEARCH_INDEX_CACHE.get(item);
+  if (!cached) {
+    cached = {
+      nameLower: item.name.toLowerCase(),
+      idLower: item.id.toLowerCase(),
+      descLocale: locale,
+      descLower: item.description.toLowerCase(),
+    };
+    SEARCH_INDEX_CACHE.set(item, cached);
+    return cached;
+  }
+  if (cached.descLocale !== locale) {
+    cached.descLocale = locale;
+    cached.descLower = item.description.toLowerCase();
+  }
+  return cached;
+}
+
+function mergedCatalogFor(composio?: readonly RawComposioToolkit[] | null): DirectoryAppEntry[] {
+  if (!composio || composio.length === 0) return DEFAULT_MERGED;
+  let cached = COMPOSIO_MERGED_CACHE.get(composio);
+  if (!cached) {
+    cached = mergeDirectoryCatalog(composio);
+    COMPOSIO_MERGED_CACHE.set(composio, cached);
+  }
+  return cached;
+}
 
 export function aboutApp(slug: string, name: string): DirectoryAppEntry | undefined {
   const keys = [normalizeAppKey(slug), normalizeAppKey(name)];
@@ -404,10 +443,7 @@ export function buildMcpDirectory(
     composio?: readonly RawComposioToolkit[] | null;
   },
 ): DirectoryAppEntry[] {
-  const base =
-    options?.composio && options.composio.length > 0
-      ? mergeDirectoryCatalog(options.composio)
-      : DEFAULT_MERGED;
+  const base = mergedCatalogFor(options?.composio);
 
   const usedKeys = new Set<string>();
   const usedIds = new Set<string>();
@@ -422,15 +458,13 @@ export function buildMcpDirectory(
 
   const q = (options?.query ?? "").trim().toLowerCase();
   const cat = options?.category ?? "all";
+  const locale = q ? getLocale() : null;
 
-  return base
-    .filter((item) => !usedIds.has(item.id.toLowerCase()) && !usedKeys.has(item.key))
-    .filter((item) => cat === "all" || item.categories.includes(cat))
-    .filter(
-      (item) =>
-        !q ||
-        item.name.toLowerCase().includes(q) ||
-        item.id.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q),
-    );
+  return base.filter((item) => {
+    if (usedIds.has(item.id.toLowerCase()) || usedKeys.has(item.key)) return false;
+    if (cat !== "all" && !item.categories.includes(cat)) return false;
+    if (!q) return true;
+    const idx = searchIndexOf(item, locale!);
+    return idx.nameLower.includes(q) || idx.idLower.includes(q) || idx.descLower.includes(q);
+  });
 }

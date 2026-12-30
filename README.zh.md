@@ -4,11 +4,11 @@
     <img src="docs/assets/readme/cairn-wordmark-light.svg" alt="Cairn" height="84">
   </picture>
 
-  <p>开源的个人编程 Agent 工作台。</p>
+  <p>一个助手，调度所有 agents。</p>
 
   <p>
     <a href="https://cairne.org/zh-cn/"><b>官网</b></a> ·
-    <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview"><b>下载</b></a> ·
+    <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-stable"><b>下载</b></a> ·
     <a href="https://cairne.org/zh-cn/changelog/"><b>更新日志</b></a> ·
     <a href="./docs/getting-started.md">文档</a> ·
     <a href="./README.md">English</a> | <b>简体中文</b>
@@ -17,14 +17,14 @@
   <br>
 
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.webp">
-    <img alt="Cairn 原生 macOS 桌面端：Coordinator 对话、并行任务与右侧面板" src="docs/assets/readme/hero-light.webp" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-zh-dark.webp">
+    <img alt="Cairn 原生 macOS 桌面端中文界面：Coordinator 对话、并行任务拆分与右侧任务面板" src="docs/assets/readme/hero-zh-light.webp" width="100%">
   </picture>
 </div>
 
 <br>
 
-Cairn 让你把已有的电脑（Mac、Windows 或 Linux 服务器）和已有的 AI 订阅连成一个个人工作台。你只需要跟一个 **Coordinator** 说清目标；它在后台拆成独立任务、在隔离的 git worktree 里查先例并写代码、记住你纠正过的规则，只在需要你拍板或撤不回的动作前停下来问你。
+你只跟一个助手说话，不用在一堆编程 agent 和账号之间来回切。Cairn 是开源的，这个助手叫 **Coordinator**：你说清目标，它拆成独立任务，派给你已有的 agent，用你已有的 AI 订阅，在你自己的 Mac、Windows 或 Linux 服务器上运行。只在需要你拍板，或动作撤不回之前，才停下来问你。
 
 ## 安装
 
@@ -60,7 +60,7 @@ irm https://cairne.org/install.ps1 | iex
 
 ### 直接下载
 
-从 [GitHub Releases](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview) 下载安装包：
+从 [GitHub Releases](https://github.com/cairn-workspace/cairn/releases/tag/nsh-stable) 下载安装包：
 
 | 平台 | 安装包 |
 |---|---|
@@ -95,25 +95,19 @@ Linux 常驻与 Docker 部署详见 [docs/getting-started.md](./docs/getting-sta
 
 | 能力 | 实际体验 |
 |---|---|
-| **记住你纠正过的事** | 值得留下的纠正会变成记忆，之后相关的时候会被带回来；失败那一轮的教训会写进下一次重试。 <!-- claim: memory --> |
-| **同一个错再犯，就加一道检查** | 同一个错第二次出现时，agent 会指回那条规则，提议建一个仓库检查任务。你不点头，它不会自己装。 <!-- claim: repeat-check --> |
-| **先研究，再动手** | 动手之前，thread 先看几个强的开源项目是怎么解决的，细节自己定。 <!-- claim: research-first --> |
-| **你的机器，你的订阅** | 每台机器一个 Runner，每件事在自己的 git worktree 里跑；ChatGPT / Codex 订阅、Claude Code、OpenCode、Devin、Antigravity、Pi 或任意 API key 直接用。Cairn 不转售算力，代码和凭据留在你自己的机器上。 <!-- claim: own-machines --> |
+| **只跟一个助手说话** | 目标说一次，Coordinator 拆成任务，分给合适的 agent。常规细节它自己定，需要你拍板时才来找你。 <!-- claim: one-assistant --> |
 | **撤不回的事，先停下来问你** | 合并、发送、删除和改凭据，都等你点头。 <!-- claim: irreversible-approval --> |
+| **你的机器，你的订阅** | 每台机器一个 Runner，每件事在自己的 git worktree 里跑；ChatGPT / Codex 订阅、Claude Code、OpenCode、Devin、Antigravity、Pi 或任意 API key 直接用。Cairn 不转售算力，代码和凭据留在你自己的机器上。 <!-- claim: own-machines --> |
+| **先研究，再动手** | 动手之前，thread 先看几个强的开源项目是怎么解决的，细节自己定。 <!-- claim: research-first --> |
 
-> **当前已上线 vs. 规划中：** 记忆沉淀、重复犯错检查提议、失败重试教训、多机 Runner 与审批门控均已可用；邮件、日程、求职这类不挂仓库的个人项目仍在计划里，尚未上线。
+> **当前已上线 vs. 规划中：** 派活给多个 agent、多机 Runner 与审批门控均已可用；邮件、日程、求职这类不挂仓库的个人项目仍在计划里，尚未上线。
 
 ## 工作方式
 
 1. **说清目标。** 在桌面端、微信或 Slack 里用自然语言交代目标。
 2. **后台隔离执行。** 每件任务在在线 Runner 的独立 git worktree 里运行，不碰你正在改的分支。
 3. **只把真要拍板的推给你。** 常规细节它自己定；撤不回的动作会单独停下来等你确认。
-
-| 信号 | Cairn 怎么处理 |
-|---|---|
-| **纠正一次** | 写入记忆，下次碰到相关工作自动召回 |
-| **同一错纠正第二次** | 指回原规则并提议新增仓库检查任务 |
-| **某一轮失败** | 把失败教训自动带入下次重试上下文 |
+4. **纠正过一次的事，不用再说第二遍。**
 
 ## 架构
 

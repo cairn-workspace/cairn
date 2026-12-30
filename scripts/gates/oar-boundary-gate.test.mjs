@@ -25,7 +25,7 @@ function writeRel(root, rel, content) {
 describe('oar-boundary-gate', () => {
   it('stays aligned with every non-null cliCommand in OAR_HARNESS_CATALOG', () => {
     const catalogSource = readFileSync(
-      join(REPO_ROOT, 'packages/shared/src/oar-harnesses.ts'),
+      join(REPO_ROOT, 'packages/shared/src/contracts/oar-harnesses.ts'),
       'utf8',
     );
     const catalogCommands = extractCatalogCliCommands(catalogSource);
@@ -45,7 +45,7 @@ describe('oar-boundary-gate', () => {
     try {
       writeRel(
         root,
-        'packages/shared/src/oar-harnesses.ts',
+        'packages/shared/src/contracts/oar-harnesses.ts',
         "export const OAR_HARNESS_CATALOG = Object.freeze({\n  newharness: Object.freeze({ id: 'newharness', cliCommand: 'newharness-cli' }),\n});\nexport function nativeInstructionFilesForHarness() { return []; }\n",
       );
       writeRel(

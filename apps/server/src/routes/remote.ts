@@ -1,7 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
 import {
-  feedbackSubmitBodySchema,
   LOCAL_PROOF_PATH,
   LOCAL_PROOF_PREFIX,
   localProofBodySchema,
@@ -9,13 +8,10 @@ import {
   REMOTE_DESCRIPTOR_VERSION,
   type RemoteDescriptor,
   type TailscaleAccess,
-  tailnetBootstrapRetryBodySchema,
   tailnetBootstrapStartBodySchema,
 } from '@cairn/shared';
 import { buildRelayPairingLink } from '@cairn/shared/e2ee-relay';
 import { Hono } from 'hono';
-import { resolveRelayUrl } from '../config.js';
-import type { AppContext } from '../context.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError, parseWith } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
@@ -37,10 +33,10 @@ import {
   listPairingGrants,
   pairFromGrant,
   revokePairedDevice,
-  revokePairingGrant,
 } from '../services/machines/paired-devices.js';
-import { submitFeedbackReport } from '../services/system/feedback.js';
 import { createPasswordAttempts } from '../services/system/owner-password.js';
+import { resolveRelayUrl } from '../system/config.js';
+import type { AppContext } from '../system/context.js';
 import { jsonBody, zodJson } from './helpers.js';
 
 export function createRemoteRoutes(ctx: AppContext) {
@@ -56,9 +52,6 @@ export function createRemoteRoutes(ctx: AppContext) {
     }
   };
 
-  const FEEDBACK_WINDOW_MS = 60_000;
-  const FEEDBACK_MAX_PER_WINDOW = 10;
-  const feedbackHits = new Map<string, number[]>();
   const pairAttempts = createPasswordAttempts();
   const tailscaleServeReader = createCachedTailscaleServeReader(
     remote?.tailscaleServeStatus ?? readTailscaleServeStatus,
@@ -174,21 +167,6 @@ export function createRemoteRoutes(ctx: AppContext) {
       const body = c.req.valid('json');
       return c.json(await r.runnerBootstrap.start(body), 201);
     })
-    .post('/api/remote/tailnet/jobs/:id/retry', async (c) => {
-      const r = reqRemote();
-      requireTokenAuthEnabled();
-      c.header('cache-control', 'no-store');
-      if (r.runnerBootstrap === undefined) throw new HttpError(404, 'runner bootstrap unavailable');
-      const body = parseWith(tailnetBootstrapRetryBodySchema, (await jsonBody(c)) ?? {}, 'body');
-      return c.json(await r.runnerBootstrap.retry(c.req.param('id'), body));
-    })
-    .post('/api/remote/tailnet/jobs/:id/cancel', async (c) => {
-      const r = reqRemote();
-      requireTokenAuthEnabled();
-      c.header('cache-control', 'no-store');
-      if (r.runnerBootstrap === undefined) throw new HttpError(404, 'runner bootstrap unavailable');
-      return c.json(await r.runnerBootstrap.cancel(c.req.param('id')));
-    })
     .get('/api/remote/pairing', (c) => {
       requireTokenAuthEnabled();
       c.header('cache-control', 'no-store');
@@ -226,34 +204,6 @@ export function createRemoteRoutes(ctx: AppContext) {
         },
         201,
       );
-    })
-    .delete('/api/remote/pairing/:id', (c) => {
-      requireTokenAuthEnabled();
-      if (!revokePairingGrant(ctx.db, c.req.param('id'))) {
-        throw new HttpError(404, 'pairing code not found');
-      }
-      return c.body(null, 204);
-    })
-    .post('/api/feedback', zodJson(feedbackSubmitBodySchema), async (c) => {
-      c.header('cache-control', 'no-store');
-      const callerKey = pairedDeviceIdOf(c) ?? ctx.user.id;
-      const now = Date.now();
-      const recent = (feedbackHits.get(callerKey) ?? []).filter(
-        (ts) => now - ts < FEEDBACK_WINDOW_MS,
-      );
-      if (recent.length >= FEEDBACK_MAX_PER_WINDOW) {
-        return c.json({ error: 'too many feedback submissions' }, 429);
-      }
-      const body = c.req.valid('json');
-      recent.push(now);
-      feedbackHits.set(callerKey, recent);
-      const result = await submitFeedbackReport({
-        body,
-        homeDir: ctx.homeDir,
-        dataDir: ctx.dataDir ?? ctx.homeDir,
-        extraSecrets: typeof ctx.authToken === 'string' ? [ctx.authToken] : [],
-      });
-      return c.json(result, 201);
     })
     .post('/api/remote/pair', async (c) => {
       c.header('cache-control', 'no-store');

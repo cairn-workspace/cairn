@@ -1,13 +1,10 @@
-import { imSlackConnectBodySchema, nonBlankText } from '@cairn/shared';
+import { imSlackConnectBodySchema } from '@cairn/shared';
 import { Hono } from 'hono';
-import { z } from 'zod';
-import type { AppContext } from '../context.js';
+import type { ImService } from '../integrations/im/core.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError } from '../lib/errors.js';
-import type { ImService } from '../services/im/core.js';
+import type { AppContext } from '../system/context.js';
 import { requireTeam, zodJson } from './helpers.js';
-
-const imPairingCodeBodySchema = z.object({ code: nonBlankText.max(64) }).strict();
 
 function requireIm(ctx: AppContext): ImService {
   if (ctx.im === undefined) throw new HttpError(503, 'im service is not available');
@@ -52,27 +49,6 @@ export function createImRoutes(ctx: AppContext) {
       requireTeam(ctx, c.req.param('id'));
       return c.json({ requests: requireIm(ctx).listPairingRequests(ctx.team.id) });
     })
-    .get('/api/teams/:id/im/diagnostics', conditionalGet(), (c) => {
-      requireTeam(ctx, c.req.param('id'));
-      const connId = c.req.query('connId');
-      const rawLimit = c.req.query('limit');
-      const limit = rawLimit === undefined ? undefined : Number(rawLimit);
-      return c.json({
-        events: requireIm(ctx).listDiagnostics(ctx.team.id, { connId, limit }),
-      });
-    })
-    .post(
-      '/api/teams/:id/im/pairing-requests/approve-code',
-      zodJson(imPairingCodeBodySchema),
-      async (c) => {
-        requireTeam(ctx, c.req.param('id'));
-        const record = await requireIm(ctx).approvePairingCode(
-          ctx.team.id,
-          c.req.valid('json').code,
-        );
-        return c.json({ request: record });
-      },
-    )
     .post('/api/teams/:id/im/pairing-requests/:requestId/approve', async (c) => {
       requireTeam(ctx, c.req.param('id'));
       const record = await requireIm(ctx).decidePairingRequest(

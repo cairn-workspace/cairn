@@ -1,9 +1,9 @@
 import { signal, View } from "nsh";
 import { Input } from "nsh/base";
-import type { ProjectIcon } from "../../../../packages/shared/src/records/project-icons";
+import type { ProjectIcon } from "../../../../packages/shared/src/protocol/project-icons";
 import { t } from "../i18n";
 import type { ProjectColorName } from "../lib/project-colors";
-import { createNewProject, createProjectOpen, selectView } from "../store/app-store";
+import { createNewProjectResult, createProjectOpen, selectView } from "../store/app-store";
 import { FieldFrame, SHEET_INPUT } from "../ui/fields";
 import { SettingsIconBadge } from "../ui/primitives";
 import { FormSheet, SheetCard, SheetRow } from "../ui/settings-parts";
@@ -17,6 +17,7 @@ export function CreateProjectSheet(props?: { open?: boolean; onClose?: () => voi
   const color = signal<ProjectColorName | null>(null);
   const description = signal("");
   const saving = signal(false);
+  const error = signal<string | null>(null);
   const code = new CodeSource((candidate) => {
     if (!candidate || (name().trim() && name().trim() !== autoNamed())) return;
     name.set(candidate);
@@ -27,6 +28,7 @@ export function CreateProjectSheet(props?: { open?: boolean; onClose?: () => voi
     for (const field of [name, autoNamed, description]) field.set("");
     icon.set("folder");
     color.set(null);
+    error.set(null);
     code.clear();
     if (props?.onClose) props.onClose();
     else createProjectOpen.set(false);
@@ -36,18 +38,25 @@ export function CreateProjectSheet(props?: { open?: boolean; onClose?: () => voi
 
   const submit = async () => {
     if (!ready() || saving()) return;
+    error.set(null);
     saving.set(true);
-    const created = await createNewProject({
-      name: name(),
-      icon: icon(),
-      color: color() ?? undefined,
-      description: description().trim() || undefined,
-      ...code.choice(),
-    });
-    saving.set(false);
-    if (!created) return;
-    close();
-    if (!props?.onClose) selectView({ kind: "project", projectId: created });
+    try {
+      const result = await createNewProjectResult({
+        name: name(),
+        icon: icon(),
+        color: color() ?? undefined,
+        description: description().trim() || undefined,
+        ...code.choice(),
+      });
+      if (!result.ok) {
+        error.set(result.error);
+        return;
+      }
+      close();
+      if (!props?.onClose) selectView({ kind: "project", projectId: result.id });
+    } finally {
+      saving.set(false);
+    }
   };
 
   return (
@@ -59,6 +68,8 @@ export function CreateProjectSheet(props?: { open?: boolean; onClose?: () => voi
       confirm={saving() ? t("createProject.confirmBusy") : t("createProject.confirm")}
       busy={saving()}
       disabled={!ready()}
+      error={error()}
+      onDismissError={() => error.set(null)}
       onConfirm={() => void submit()}
       onClose={close}
     >
@@ -69,7 +80,7 @@ export function CreateProjectSheet(props?: { open?: boolean; onClose?: () => voi
               testID="project-name"
               autoFocus
               value={name()}
-              onChange={(e) => name.set(e.value)}
+              onChange={(e) => { error.set(null); name.set(e.value); }}
               onSubmit={() => void submit()}
               placeholder={t("createProject.namePlaceholder")}
               class="h-7 min-w-0 flex-1 text-[13px] text-foreground"

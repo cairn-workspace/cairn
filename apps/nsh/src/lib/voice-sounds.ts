@@ -1,11 +1,14 @@
-import { cleanup, effect, Sound, untracked } from "nsh";
-import { voicePrefs } from "./voice-prefs";
+import { cleanup, effect, Sound } from "nsh";
+import dictationEndUrl from "../../assets/sounds/dictation-end.wav?url";
+import dictationStartUrl from "../../assets/sounds/dictation-start.wav?url";
+import talkEndUrl from "../../assets/sounds/talk-end.wav?url";
+import talkStartUrl from "../../assets/sounds/talk-start.wav?url";
 
 const SOUNDS = {
-  "dictation-start": "assets/sounds/dictation-start.wav",
-  "dictation-end": "assets/sounds/dictation-end.wav",
-  "talk-start": "assets/sounds/talk-start.wav",
-  "talk-end": "assets/sounds/talk-end.wav",
+  "dictation-start": dictationStartUrl,
+  "dictation-end": dictationEndUrl,
+  "talk-start": talkStartUrl,
+  "talk-end": talkEndUrl,
 } as const;
 
 export type VoiceUse = "dictation" | "talk" | null;
@@ -30,7 +33,7 @@ export function createVoiceSounds(input: { talking: () => boolean; hearing: () =
     );
   }
   const play = (name: keyof typeof SOUNDS) => {
-    if (untracked(voicePrefs).sounds) loaded.get(name)?.play();
+    loaded.get(name)?.play();
   };
   let use: VoiceUse = null;
   effect(() => {

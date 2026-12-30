@@ -3,15 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { createDb } from '../src/db/client.js';
 import { machine } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
-import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import { createVoiceRoutes } from '../src/routes/voice.js';
-import { createSecret } from '../src/services/integrations/secrets.js';
-import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
 import {
   CLOUD_TTS_PROVIDER_SPECS,
   streamSpokenSummaryTts,
   synthesizeCloudChunk,
-} from '../src/services/voice/tts-adapters.js';
+} from '../src/integrations/voice/tts-adapters.js';
+import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
+import { createVoiceRoutes } from '../src/routes/voice.js';
+import { createSecret } from '../src/services/integrations/secrets.js';
+import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
 
 function parseSseEvents(raw: string): Array<{ event: string; data: unknown }> {
   const blocks = raw.split('\n\n').filter((b) => b.trim().length > 0);
@@ -405,32 +405,6 @@ describe('voice two-way TTS backend', () => {
     expect(
       statusJson.cloudProviders.find((entry) => entry.provider === 'fish-audio')?.configured,
     ).toBe(true);
-
-    const bySentencesRes = await routes.request(`/api/teams/${s.team.id}/voice/spoken-summary`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        text: 'Short one. Short two. Short three.',
-        maxSentences: 1,
-      }),
-    });
-    expect(bySentencesRes.status).toBe(200);
-    const bySentencesJson = (await bySentencesRes.json()) as { sentences: string[] };
-    expect(bySentencesJson.sentences).toHaveLength(1);
-
-    const byCharsRes = await routes.request(`/api/teams/${s.team.id}/voice/spoken-summary`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        text: 'First sentence takes about forty characters. Second sentence pushes total way over sixty characters.',
-        maxSentences: 3,
-        maxChars: 60,
-      }),
-    });
-    expect(byCharsRes.status).toBe(200);
-    const byCharsJson = (await byCharsRes.json()) as { sentences: string[]; spokenText: string };
-    expect(byCharsJson.sentences).toHaveLength(1);
-    expect(byCharsJson.spokenText.length).toBeLessThanOrEqual(60);
 
     const speakRes = await routes.request(`/api/teams/${s.team.id}/voice/speak`, {
       method: 'POST',

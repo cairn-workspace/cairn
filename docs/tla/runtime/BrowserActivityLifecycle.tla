@@ -2,7 +2,11 @@
 \* Formal lifecycle model for Cairn browser:<chiefId> live tool activity leases
 \* (apps/server/src/services/agent-browser-computer.ts).
 
+\* Negative controls (Mut): "dropTodoOnUntaggedOverlap", "keepTimerOnSettle", "keepLeaseOnRepin".
+
 EXTENDS Integers
+
+CONSTANT Mut
 
 Machines == {"m1", "m2"}
 LeaseStates == {"none", "active", "idle_grace", "settled"}
@@ -49,7 +53,7 @@ BeginUntagged ==
   /\ leaseMachine' = pinnedMachine
   /\ activeCalls' = IF CanReuseLease THEN activeCalls + 1 ELSE 1
   /\ hasTitle' = IF CanReuseLease THEN hasTitle ELSE FALSE
-  /\ hasTodo' = IF CanReuseLease THEN hasTodo ELSE FALSE
+  /\ hasTodo' = IF CanReuseLease /\ Mut # "dropTodoOnUntaggedOverlap" THEN hasTodo ELSE FALSE
   /\ timerArmed' = FALSE
   /\ UNCHANGED pinnedMachine
 
@@ -70,18 +74,20 @@ IdleTimerExpire ==
   /\ timerArmed = TRUE
   /\ activeCalls = 0
   /\ leaseState' = "settled"
-  /\ timerArmed' = FALSE
+  /\ timerArmed' = IF Mut = "keepTimerOnSettle" THEN TRUE ELSE FALSE
   /\ UNCHANGED <<pinnedMachine, leaseMachine, activeCalls, hasTitle, hasTodo>>
 
 RepinMachine ==
   \E nextMachine \in (Machines \ {pinnedMachine}) :
     /\ pinnedMachine' = nextMachine
-    /\ leaseState' = "none"
-    /\ leaseMachine' = "none"
-    /\ activeCalls' = 0
-    /\ hasTitle' = FALSE
-    /\ hasTodo' = FALSE
-    /\ timerArmed' = FALSE
+    /\ IF Mut = "keepLeaseOnRepin"
+         THEN UNCHANGED <<leaseState, leaseMachine, activeCalls, hasTitle, hasTodo, timerArmed>>
+         ELSE /\ leaseState' = "none"
+              /\ leaseMachine' = "none"
+              /\ activeCalls' = 0
+              /\ hasTitle' = FALSE
+              /\ hasTodo' = FALSE
+              /\ timerArmed' = FALSE
 
 Next ==
   \/ BeginTagged

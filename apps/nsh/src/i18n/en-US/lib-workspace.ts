@@ -17,11 +17,9 @@ export const enUSLibWorkspace: Record<keyof typeof zhCNLibWorkspace, string> = {
   "notify.chief_message": "New message from Coordinator",
   "notify.quota_wait": "Quota exhausted, paused",
   "notify.model_fallback": "Switched to fallback model",
-  "notify.no_machine": "No online computer available",
   "notify.todo_done": "Task completed",
   "notify.todo_failed": "Task failed",
   "notify.schedule_run": "Automation ran",
-  "notify.watchdog_flag": "Task may be stuck",
   "notify.bodyWithSnippet": "{headline}: {snippet}",
 
   "outputs.type.app": "App",
@@ -29,6 +27,8 @@ export const enUSLibWorkspace: Record<keyof typeof zhCNLibWorkspace, string> = {
   "outputs.type.image": "Image",
   "outputs.type.video": "Video",
   "outputs.type.file": "File",
+  "outputs.badge.publicLink": "Public link",
+  "outputs.meta.publicLink": "Public external link",
 
   "paired.unnamedDevice": "Unnamed device",
   "paired.webBrowser": "Web browser",

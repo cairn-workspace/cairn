@@ -4,12 +4,13 @@ import type { RawEvent } from '@cairn/oar-runtime';
 import {
   type AccountVendor,
   canonicalHarnessWireModel,
+  compactionThresholdsForRole,
   type MachineAccountEntry,
 } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { chiefTurnUsage, session } from '../../../db/schema.js';
 import { nowMs } from '../../../lib/ids.js';
-import { compactionWindow } from '../../conversations/compaction-window.js';
+import { abortShadowCompactionSlot } from '../../conversations/shadow-compaction.js';
 import { connectorToolDefsForTeam } from '../../integrations/connector-broker.js';
 import { activeServerPiProviders } from '../../machines/server-host-accounts.js';
 import { clearSessionMemoryPrefix } from '../../memory/memory-prefix-cache.js';
@@ -47,12 +48,12 @@ import {
   type LiveCoordinatorSession,
   openCoordinatorOarSession,
 } from '../oar-coordinator-runtime.js';
-import { abortShadowCompactionSlot, shadowCompactionThreshold } from '../shadow-compaction.js';
 import {
   bindThreadAccount,
   boundThreadAccount,
   noteHandoffOwed,
   owedHandoff,
+  recordNativeSessionAccount,
   threadAccountId,
   threadSessionId,
 } from '../thread-account.js';
@@ -60,10 +61,10 @@ import {
   formatToolsChangedNotice,
   freezeMemoryPrefix,
   readToolSnapshot,
-  systemPreambleOf,
   toolSnapshotPath,
   writeToolSnapshot,
 } from './prompts.js';
+import { runManagedTitleRefine } from './title-oneshot.js';
 import type {
   CoordinatorSessionInput,
   CoordinatorTurnInput,
@@ -103,8 +104,11 @@ export function mountMcpServers(
     | 'turnId'
     | 'turnProjectId'
     | 'turnAbortSignal'
+    | 'runtimeBinding'
   > & { readonly projectId: string | null; readonly socketDirectory: string },
 ): Promise<CoordinatorMcpMount> {
+  const threadIdForTitle =
+    typeof input.threadId === 'string' && input.threadId !== '' ? input.threadId : null;
   return mountCoordinatorMcpServers({
     db: state.deps.db,
     store: state.deps.store,
@@ -126,6 +130,16 @@ export function mountMcpServers(
     ...(state.deps.mcpPorts ?? {}),
     ...(state.deps.connectorBroker !== undefined
       ? { connectorBroker: state.deps.connectorBroker }
+      : {}),
+    ...(state.deps.onMcpToolCall !== undefined ? { onMcpToolCall: state.deps.onMcpToolCall } : {}),
+    ...(threadIdForTitle !== null
+      ? {
+          refineTaskTitle: async (requestText, options) => {
+            const managed = state.threads.get(threadIdForTitle);
+            if (managed === undefined || state.disposingAll) return null;
+            return runManagedTitleRefine(state, managed, requestText, options);
+          },
+        }
       : {}),
     ...input,
   });
@@ -181,6 +195,7 @@ export function selectAccount(
   thread: { readonly teamId: string; readonly threadId: string },
   runtime: CoordinatorHarnessRuntime,
   model: string | undefined,
+  options?: { readonly dropStickiness?: boolean | undefined },
 ) {
   return selectCoordinatorAccount(
     {
@@ -191,11 +206,9 @@ export function selectAccount(
       teamId: thread.teamId,
       runtime,
       model,
-      boundAccountId: threadAccountId(
-        state.deps.store,
-        thread,
-        coordinatorHarnessKey(runtime, model),
-      ),
+      boundAccountId: options?.dropStickiness
+        ? undefined
+        : threadAccountId(state.deps.store, thread, coordinatorHarnessKey(runtime, model)),
     },
   );
 }
@@ -517,6 +530,23 @@ export async function openManagedSession(
     turnId: () => turnIdRef.current,
     turnProjectId: () => turnProjectIdRef.current,
     turnAbortSignal: () => turnAbortControllerRef.current?.signal,
+    runtimeBinding: () => {
+      const liveManaged = state.threads.get(input.threadId);
+      if (liveManaged !== undefined) {
+        return {
+          runtime: liveManaged.runtime,
+          model: liveManaged.model,
+          accountId: liveManaged.accountId,
+          machineId: liveManaged.accountMachineId,
+        };
+      }
+      return {
+        runtime,
+        model: wireModel,
+        accountId: account.kind === 'selected' ? account.account.id : undefined,
+        machineId: account.kind === 'selected' ? account.machineId : undefined,
+      };
+    },
   });
 
   const threadRawListeners = new Set<(record: RawEvent) => void>();
@@ -547,12 +577,13 @@ export async function openManagedSession(
         : {}),
       ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
       mcpServers: mcpMount.mcpServers,
+      hostToolsBridge: mcpMount.bridge,
       ...(state.deps.keepaliveTtlMs !== undefined
         ? { keepaliveTtlMs: state.deps.keepaliveTtlMs }
         : {}),
       ...(change.returnTo !== null
         ? { resumeNativeSessionId: change.returnTo.nativeSessionId }
-        : change.switched
+        : change.switched || change.accountChanged
           ? { forceFreshNativeSession: true }
           : {}),
       onRawEvent: (record) => {
@@ -585,7 +616,10 @@ export async function openManagedSession(
       change,
       returned ? change.returnTo.seenUntil : null,
     );
-    if (live.recoveredFreshNative === true || (change.switched && !returned)) {
+    if (
+      live.recoveredFreshNative === true ||
+      ((change.switched || change.accountChanged) && !returned)
+    ) {
       noteHandoffOwed(state.deps.store, sessionId, true);
     }
     if (account.kind === 'selected') {
@@ -595,6 +629,11 @@ export async function openManagedSession(
         { vendor: account.vendor, account: account.account, model: wireModel, sessionId },
       );
     }
+    recordNativeSessionAccount(
+      state.deps.store,
+      sessionId,
+      account.kind === 'selected' ? account.account.id : undefined,
+    );
     const activeManaged: ManagedThreadSession = {
       teamId: input.teamId,
       threadId: input.threadId,
@@ -608,7 +647,11 @@ export async function openManagedSession(
       credentialFingerprint,
       toolsFingerprint,
       ...(account.kind === 'selected'
-        ? { accountId: account.account.id, accountEnv: account.env }
+        ? {
+            accountId: account.account.id,
+            accountMachineId: account.machineId,
+            accountEnv: account.env,
+          }
         : {}),
       ...(piEnv !== undefined ? { env: piEnv } : {}),
       ...(turnLockFile !== undefined ? { turnLockFile } : {}),
@@ -621,7 +664,6 @@ export async function openManagedSession(
       backgroundCompactTimer: null,
       live,
       pendingHandoff: owedHandoff(state.deps.store, sessionId),
-      pendingSystemPreamble: systemPreambleOf(live, appendSystemPrompt),
       pendingToolsChangedNotice,
       currentToolSnapshot,
       compactDue: false,
@@ -663,9 +705,11 @@ export async function openManagedSession(
 export function resolveFreshSessionCredentials(
   state: SupervisorState,
   managed: ManagedThreadSession,
+  options?: { readonly dropStickiness?: boolean | undefined },
 ): {
   readonly env: Record<string, string> | undefined;
   readonly accountId: string | undefined;
+  readonly accountMachineId: string | undefined;
   readonly accountEnv: Record<string, string> | undefined;
   readonly credentialFingerprint: string;
 } {
@@ -691,11 +735,13 @@ export function resolveFreshSessionCredentials(
   }
   let account: ReturnType<typeof selectAccount> | undefined;
   let accountId = managed.accountId;
+  let accountMachineId = managed.accountMachineId;
   let accountEnv = managed.accountEnv;
   if (managed.runtime !== 'pi') {
-    account = selectAccount(state, managed, managed.runtime, managed.model);
+    account = selectAccount(state, managed, managed.runtime, managed.model, options);
     if (account.kind === 'selected') {
       accountId = account.account.id;
+      accountMachineId = account.machineId;
       accountEnv = assertCoordinatorAccountLaunchEnv(account);
       moveThreadToAccount(
         state,
@@ -714,7 +760,7 @@ export function resolveFreshSessionCredentials(
     managed.teamId,
     account,
   ).credentialFingerprint;
-  return { env, accountId, accountEnv, credentialFingerprint };
+  return { env, accountId, accountMachineId, accountEnv, credentialFingerprint };
 }
 
 export async function openFreshManagedLiveSession(
@@ -761,6 +807,7 @@ export function oweHandoff(state: SupervisorState, managed: ManagedThreadSession
 export async function reopenFreshSession(
   state: SupervisorState,
   managed: ManagedThreadSession,
+  options?: { readonly dropStickiness?: boolean | undefined },
 ): Promise<void> {
   clearIdleCompactionTimer(state, managed);
   clearBackgroundCompactionTimer(state, managed);
@@ -779,9 +826,10 @@ export async function reopenFreshSession(
     runtime: managed.runtime,
     cwd: managed.cwd,
   });
-  const fresh = resolveFreshSessionCredentials(state, managed);
+  const fresh = resolveFreshSessionCredentials(state, managed, options);
   managed.env = fresh.env;
   managed.accountId = fresh.accountId;
+  managed.accountMachineId = fresh.accountMachineId;
   managed.accountEnv = fresh.accountEnv;
   managed.credentialFingerprint = fresh.credentialFingerprint;
   try {
@@ -795,7 +843,7 @@ export async function reopenFreshSession(
     await disposeManagedSession(state, managed.threadId, managed).catch(() => undefined);
     throw error;
   }
-  managed.pendingSystemPreamble = systemPreambleOf(managed.live, appendSystemPrompt);
+  recordNativeSessionAccount(state.deps.store, managed.sessionId, managed.accountId);
   managed.compactDue = false;
   oweHandoff(state, managed);
 }
@@ -936,12 +984,12 @@ export function recordCoordinatorUsage(
     managed.lastTurnCacheWrite = deltaCw;
     managed.lastTurnCacheWrite1h = deltaCw1h;
   }
-  const compactAt =
-    ctxWindow !== null && ctxWindow > 0 ? compactionWindow(ctxWindow, model).backgroundAt : null;
-  const shadowAt =
-    ctxWindow !== null && ctxWindow > 0 && compactAt !== null
-      ? shadowCompactionThreshold(ctxWindow, compactAt)
-      : compactAt;
+  const roleThresholds =
+    ctxWindow !== null && ctxWindow > 0
+      ? compactionThresholdsForRole('coordinator', ctxWindow, { modelId: model })
+      : null;
+  const compactAt = roleThresholds !== null ? roleThresholds.backgroundAt : null;
+  const shadowAt = roleThresholds !== null ? roleThresholds.shadowAt : null;
   if (ctxTokens !== undefined && compactAt !== null && ctxTokens >= compactAt) {
     managed.compactDue = true;
   } else if (ctxTokens !== undefined && shadowAt !== null && ctxTokens >= shadowAt) {

@@ -11,11 +11,16 @@ import {
   session,
   todo,
 } from '../../db/schema.js';
+import { type ChatOrigin, imChatOfTodo } from '../../integrations/im/task-origin.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { wakeCoordinator } from '../coordinator/coordinator-context.js';
 import type { ChiefDeps } from '../coordinator/coordinator-store.js';
-import { directThreadMessagesSinceLastTurn, getChiefThread } from '../coordinator/helpers.js';
+import {
+  DIRECT_MESSAGES_HEAD,
+  directThreadMessagesSinceLastTurn,
+  getChiefThread,
+} from '../coordinator/helpers.js';
 import {
   activeChatQuietRemainingMs,
   CONCURRENT_WORKERS_HOLD_CAP_MS,
@@ -24,7 +29,7 @@ import {
   getThreadHoldingUpdates,
   registerHeldWorkerWake,
 } from '../coordinator/holding-updates.js';
-import { type ChatOrigin, imChatOfTodo } from '../im/task-origin.js';
+import { activeWatchTodoIds } from '../coordinator/watch-store.js';
 import { WAKE_PROMPT_PREFIX } from './turn-provenance.js';
 
 export const OAR_COALESCED_WAKE_MAX_CHARS = 24_000;
@@ -80,7 +85,8 @@ function parseExistingWatchWake(content: string): {
   let rest = content.slice(match[0].length);
 
   let directNote = '';
-  if (rest.startsWith('【')) {
+  // A wake stored before an update can still carry the Chinese heading.
+  if (rest.startsWith(DIRECT_MESSAGES_HEAD) || rest.startsWith('【')) {
     const markerEnd = rest.indexOf('\n\n');
     if (markerEnd >= 0) {
       directNote = rest.slice(0, markerEnd + 2);
@@ -198,7 +204,8 @@ function hasOtherActiveWatchedSibling(db: Db, threadId: string, currentTodoId: s
       }
     }
   }
-  if (watchedTodoIds.length === 0) return false;
+  const activeIds = [...activeWatchTodoIds(db, watchedTodoIds)];
+  if (activeIds.length === 0) return false;
   const todos = db
     .select({
       id: todo.id,
@@ -206,7 +213,7 @@ function hasOtherActiveWatchedSibling(db: Db, threadId: string, currentTodoId: s
       latestBuildId: todo.latestBuildId,
     })
     .from(todo)
-    .where(inArray(todo.id, watchedTodoIds))
+    .where(inArray(todo.id, activeIds))
     .all();
   const sessionIds = todos
     .map((t) => t.latestBuildId)

@@ -6,11 +6,16 @@ import { normalizeGithubRepoInput } from "../lib/git-settings";
 import { isNotFound } from "../lib/request-error";
 import {
   bootstrapData,
+  cancelGithubAuth,
   connectGithubAccount,
   connectingAppId,
+  githubCode,
   loadGithubRepos,
 } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
+import { CopyButton } from "../ui/copy-button";
+import { useFallibleAction } from "../ui/fallible-action";
+import { InlineError } from "../ui/feedback";
 import { FieldFrame } from "../ui/fields";
 import { BrandMark, Icon } from "../ui/icons";
 import { LITERAL_TEXT } from "../ui/literal-text";
@@ -35,9 +40,10 @@ export interface GithubRepoFieldProps {
 export function GithubRepoField(props: GithubRepoFieldProps) {
   const repos = signal<GithubRepoSummary[]>([]);
   const grantReposUrl = signal<string | null>(null);
-  const loading = signal(false);
+  const fetchAction = useFallibleAction();
+  const loading = () => fetchAction.pending();
   const settled = signal(false);
-  const loadError = signal<string | null>(null);
+  const loadError = () => fetchAction.error();
   const serverDisconnected = signal(false);
   const listOpen = signal(false);
   const browsingAll = signal(false);
@@ -50,29 +56,27 @@ export function GithubRepoField(props: GithubRepoFieldProps) {
 
   const fetchRepos = async () => {
     const seq = ++requestSeq;
-    loading.set(true);
-    loadError.set(null);
     serverDisconnected.set(false);
-    try {
-      const data = await loadGithubRepos();
-      if (seq !== requestSeq) return;
-      repos.set(data.repos);
-      grantReposUrl.set(data.grantReposUrl ?? null);
-      settled.set(true);
-    } catch (err) {
-      if (seq !== requestSeq) return;
-      if (isNotFound(err)) {
-        serverDisconnected.set(true);
-        repos.set([]);
-        grantReposUrl.set(null);
+    await fetchAction.run(async () => {
+      try {
+        const data = await loadGithubRepos();
+        if (seq !== requestSeq) return;
+        repos.set(data.repos);
+        grantReposUrl.set(data.grantReposUrl ?? null);
         settled.set(true);
-        return;
+      } catch (err) {
+        if (seq !== requestSeq) return;
+        if (isNotFound(err)) {
+          serverDisconnected.set(true);
+          repos.set([]);
+          grantReposUrl.set(null);
+          settled.set(true);
+          return;
+        }
+        settled.set(true);
+        throw err;
       }
-      loadError.set(err instanceof Error ? err.message : String(err));
-      settled.set(true);
-    } finally {
-      if (seq === requestSeq) loading.set(false);
-    }
+    });
   };
 
   effect(() => {
@@ -182,15 +186,19 @@ export function GithubRepoField(props: GithubRepoFieldProps) {
             </View>
           </If>
 
-          <If when={!loading() && loadError()}>
-            <View testID="github-repo-error" class="flex-row items-center gap-2 px-3 py-2.5">
-              <Text class="min-w-0 flex-1 text-[12px] text-status-error">{loadError()}</Text>
-              <MacButton
-                testID="github-repo-retry"
-                label={t("githubRepo.retry")}
-                onPress={() => void fetchRepos()}
-              />
-            </View>
+          <If when={loading() ? null : loadError()}>
+            {(err) => (
+              <View class="px-3 py-2.5">
+                <InlineError
+                  testID="github-repo-error"
+                  compact
+                  message={err()}
+                  retryTestID="github-repo-retry"
+                  retryLabel={t("githubRepo.retry")}
+                  onRetry={() => void fetchRepos()}
+                />
+              </View>
+            )}
           </If>
 
           <If when={!loading() && !loadError() && settled()}>
@@ -270,19 +278,57 @@ export function GithubRepoField(props: GithubRepoFieldProps) {
         <View
           testID="github-repo-connect-row"
           style={{ borderCurve: "continuous" }}
-          class={`flex-row items-center gap-2.5 rounded-[12px] border-[0.5px] border-hairline px-3 py-2 ${props.inCard ? "bg-background" : "bg-card"}`}
+          class={`gap-2 rounded-[12px] border-[0.5px] border-hairline px-3 py-2 ${props.inCard ? "bg-background" : "bg-card"}`}
         >
-          <BrandMark vendor="github" size={16} />
-          <Text class="min-w-0 flex-1 text-[12px] text-muted-foreground">
-            {t("githubRepo.connectHint")}
-          </Text>
-          <MacButton
-            testID="github-repo-connect-btn"
-            label={t("githubRepo.connectButton")}
-            busy={connecting()}
-            disabled={connecting()}
-            onPress={() => void connectGithubAccount()}
-          />
+          <View class="flex-row items-center gap-2.5">
+            <BrandMark vendor="github" size={16} />
+            <Text class="min-w-0 flex-1 text-[12px] text-muted-foreground">
+              {t("githubRepo.connectHint")}
+            </Text>
+            <If when={connecting()}>
+              <MacButton
+                testID="github-repo-connect-cancel"
+                label={t("githubRepo.cancel")}
+                onPress={cancelGithubAuth}
+              />
+            </If>
+            <MacButton
+              testID="github-repo-connect-btn"
+              label={t("githubRepo.connectButton")}
+              busy={connecting()}
+              disabled={connecting()}
+              onPress={() => void connectGithubAccount()}
+            />
+          </View>
+          <If when={githubCode()}>
+            {(pending) => (
+              <View
+                testID="github-repo-device-panel"
+                class="flex-row flex-wrap items-center justify-between gap-2 rounded-[9px] bg-foreground/[0.045] px-3 py-2"
+              >
+                <View class="flex-row items-center gap-2">
+                  <Text
+                    testID="github-repo-device-code"
+                    class="font-mono text-[16px] font-semibold tracking-[0.06em] text-foreground"
+                    style={{ userSelect: "text" }}
+                  >
+                    {pending().code}
+                  </Text>
+                  <CopyButton
+                    testID="github-repo-device-copy"
+                    text={() => pending().code}
+                    label={t("githubRepo.copyCode")}
+                    copiedLabel={t("githubRepo.copiedCode")}
+                  />
+                </View>
+                <MacButton
+                  testID="github-repo-device-open"
+                  label={t("githubRepo.openBrowser")}
+                  onPress={() => void openUrl(pending().url)}
+                />
+              </View>
+            )}
+          </If>
         </View>
       </If>
     </View>

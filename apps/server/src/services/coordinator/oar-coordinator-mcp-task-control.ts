@@ -11,6 +11,8 @@ import {
 import { stopOarWorker } from '../tasks/build-stop.js';
 import { isEndedOarSessionStatus } from '../tasks/queued-send.js';
 import { endMergeOfStoppedSession, startOarSessionShip } from '../tasks/task-ship.js';
+import { writeTodoPhase } from '../tasks/todo-writers.js';
+import { closeMergeCardsForSession, hasPendingTaskCard } from './coordinator-question-store.js';
 import { linkedTaskRefForSession, resolveTaskSessionId } from './coordinator-task-list.js';
 import { describeSteerOutcome, describeStopOutcome } from './coordinator-tool-summary.js';
 import { mergeAuthority, quotedOwnerMessage, recordMergeRequest } from './merge-authority.js';
@@ -58,11 +60,14 @@ export function createCoordinatorDispatchRuntime(
         'title',
         'prompt',
         'briefing',
+        'scopeQuote',
         'projectId',
         'todoId',
         'sourceTodoId',
         'supersedesTodoId',
         'model',
+        'effort',
+        'thinkingLevel',
         'machineId',
         'accountId',
       ]
@@ -87,6 +92,7 @@ export function createCoordinatorDispatchRuntime(
       .get();
     if (!linked) return;
     if (
+      linked.phase === 'confirm' ||
       linked.phase === 'done' ||
       linked.phase === 'needs_input' ||
       linked.phase === 'waiting_merge' ||
@@ -94,11 +100,13 @@ export function createCoordinatorDispatchRuntime(
       linked.phase === 'failed'
     ) {
       const at = Date.now();
-      deps.db
-        .update(todo)
-        .set({ phase: 'building', phaseAt: at, v: linked.v + 1 })
-        .where(eq(todo.id, linked.id))
-        .run();
+      writeTodoPhase(deps.db, {
+        target: { todoId: linked.id },
+        phase: 'building',
+        phaseAt: at,
+        nextVersion: linked.v + 1,
+        ...(linked.phase === 'confirm' ? { extra: { mergeRequestMessageId: null } } : {}),
+      });
       deps.hub?.publish(deps.teamId, () => ({ type: 'todo.updated', todoId: linked.id }));
     }
   };
@@ -128,6 +136,20 @@ export async function handleSteerTask(
   const text = str(args, 'text');
   if (!text) throw new HttpError(400, 'steer_task requires text');
   const target = sessionOrTodo(args);
+  if (target.sessionId !== undefined && target.todoId !== undefined) {
+    const explicitTodo = deps.db
+      .select({ latestBuildId: todo.latestBuildId })
+      .from(todo)
+      .where(and(eq(todo.teamId, deps.teamId), eq(todo.id, target.todoId)))
+      .get();
+    if (!explicitTodo) throw notFound(`task ${target.todoId}`);
+    if (explicitTodo.latestBuildId !== target.sessionId) {
+      throw new HttpError(
+        400,
+        'todoId and sessionId do not refer to the same task; pass only one identifier or a matching pair',
+      );
+    }
+  }
   const targetSessionId = resolveTaskSessionId(deps.db, deps.teamId, target, 'steer_task');
   const row = deps.db
     .select()
@@ -135,6 +157,30 @@ export async function handleSteerTask(
     .where(and(eq(session.id, targetSessionId), eq(session.teamId, deps.teamId)))
     .get();
   if (!row) throw notFound(`OAR session ${targetSessionId}`);
+  const linkedTodos = deps.db
+    .select({ id: todo.id, archivedAt: todo.archivedAt })
+    .from(todo)
+    .where(
+      and(
+        eq(todo.teamId, deps.teamId),
+        target.todoId !== undefined
+          ? eq(todo.id, target.todoId)
+          : eq(todo.latestBuildId, targetSessionId),
+      ),
+    )
+    .all();
+  const linkedBySession = deps.db
+    .select({ id: todo.id, archivedAt: todo.archivedAt })
+    .from(todo)
+    .where(and(eq(todo.teamId, deps.teamId), eq(todo.latestBuildId, targetSessionId)))
+    .all();
+  const allLinked = [...linkedTodos, ...linkedBySession];
+  if (allLinked.some((item) => item.archivedAt !== null)) {
+    throw new HttpError(
+      409,
+      'Task is archived and steer_task never resumes archived tasks. To continue it, call list_tasks with includeArchived: true to find it and dispatch_task with sourceTodoId to hand it off (or unarchive first via archive_tasks with restore: true).',
+    );
+  }
   const clientMessageId = str(args, 'clientMessageId');
   const mergeRequest = quotedOwnerMessage(deps, args, 'mergeRequestQuote');
 
@@ -241,12 +287,13 @@ export async function handleShipTask(
   args: Record<string, unknown>,
 ) {
   const { dispatchDeps, reopenSteeredTodo } = runtime;
-  const targetSessionId = str(args, 'sessionId');
-  if (!targetSessionId) throw new HttpError(400, 'ship_task requires sessionId');
-  const ownerMessageId = mergeAuthority(deps, args, targetSessionId);
-  if (ownerMessageId === null) {
+  const target = sessionOrTodo(args);
+  if (!target.sessionId && !target.todoId) throw new HttpError(400, 'ship_task requires sessionId');
+  const targetSessionId = resolveTaskSessionId(deps.db, deps.teamId, target, 'ship_task');
+  const headSha = str(args, 'headSha');
+  const askMergeCard = async () => {
     const locale = resolveCoordinatorUser(deps).locale ?? 'zh';
-    const card = await handleAskUser(
+    return handleAskUser(
       deps,
       { dispatchDeps },
       {
@@ -260,10 +307,42 @@ export async function handleShipTask(
         ],
       },
     );
-    return { confirmationRequired: true, ...card };
+  };
+  const ownerMessageId = mergeAuthority(deps, args, targetSessionId);
+  if (ownerMessageId === null) {
+    return { confirmationRequired: true, ...(await askMergeCard()) };
   }
-  const result = startOarSessionShip(dispatchDeps, targetSessionId, { ownerMessageId });
-  if (!result.queued) reopenSteeredTodo(targetSessionId);
+  let result: { shipId: string };
+  try {
+    result = startOarSessionShip(dispatchDeps, targetSessionId, {
+      ownerMessageId,
+      ...(headSha !== undefined ? { headSha } : {}),
+    });
+  } catch (error) {
+    if (error instanceof HttpError && error.reason === 'head-moved') {
+      const locale = resolveCoordinatorUser(deps).locale ?? 'zh';
+      closeMergeCardsForSession(
+        { db: deps.db, ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}) },
+        targetSessionId,
+        serverText(locale, 'merge_card_head_moved'),
+        'replaced',
+      );
+      return {
+        confirmationRequired: true,
+        headMoved: true,
+        conflictReason: 'head-moved',
+        ...(await askMergeCard()),
+      };
+    }
+    throw error;
+  }
+  closeMergeCardsForSession(
+    { db: deps.db, ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}) },
+    targetSessionId,
+    'The merge has already started.',
+    'task_ended',
+  );
+  reopenSteeredTodo(targetSessionId);
   restoreChiefWatchForWorkerSession(
     { db: deps.db },
     { teamId: deps.teamId, sessionId: targetSessionId, threadId: deps.threadId },
@@ -274,13 +353,8 @@ export async function handleShipTask(
     ok: true,
     shipId: result.shipId,
     sessionId: targetSessionId,
-    queued: result.queued,
     ...(linkedTask ?? {}),
-    summary: result.queued
-      ? result.ahead > 0
-        ? `Queued ${taskRef} to merge after ${result.ahead} task(s) of the same project ahead of it; its merge turn starts by itself when they finish. End your turn to wait.`
-        : `Queued ${taskRef} to merge; its merge turn starts by itself when its runner is back online. End your turn to wait.`
-      : `Started ship/merge turn (${result.shipId}) for ${taskRef}; end your turn to wait for completion.`,
+    summary: `Started ship/merge turn (${result.shipId}) for ${taskRef}; end your turn to wait for completion.`,
   };
 }
 export async function handleStopTask(
@@ -336,6 +410,97 @@ export async function handleStopTask(
     delivered: stopped.delivered,
     status: stopped.status,
     ...(alreadyFinished ? { alreadyFinished: true } : {}),
+    summary,
+  };
+}
+
+export async function handleCompleteTask(
+  deps: CoordinatorMcpDeps,
+  _runtime: CoordinatorDispatchRuntime,
+  args: Record<string, unknown>,
+) {
+  const todoId = str(args, 'todoId');
+  if (!todoId) throw new HttpError(400, 'complete_task requires todoId');
+  const summary = str(args, 'summary')?.trim() ?? '';
+  if (summary === '') {
+    throw new HttpError(409, 'complete_task requires a non-empty summary');
+  }
+  const row = deps.db
+    .select()
+    .from(todo)
+    .where(and(eq(todo.teamId, deps.teamId), eq(todo.id, todoId)))
+    .get();
+  if (!row) throw notFound(`task ${todoId}`);
+  if (
+    row.archivedAt !== null ||
+    row.supersededBy !== null ||
+    row.phase === 'stopped' ||
+    row.phase === 'closed'
+  ) {
+    throw new HttpError(409, 'Cannot complete an archived, superseded, stopped, or closed task');
+  }
+  if (row.phase === 'waiting_merge') {
+    throw new HttpError(
+      409,
+      'Cannot complete a task with unmerged changes; merge or archive it instead',
+    );
+  }
+  if (row.hasChanges) {
+    const workerSession =
+      row.latestBuildId !== null
+        ? deps.db
+            .select({ ship: session.ship })
+            .from(session)
+            .where(and(eq(session.id, row.latestBuildId), eq(session.teamId, deps.teamId)))
+            .get()
+        : undefined;
+    const shipState = workerSession?.ship?.state;
+    if (shipState !== 'shipped') {
+      throw new HttpError(
+        409,
+        'Cannot complete a task with unmerged changes; merge or archive it instead',
+      );
+    }
+  }
+  if (row.latestBuildId !== null && hasPendingTaskCard(deps.db, row.latestBuildId)) {
+    throw new HttpError(
+      409,
+      'Cannot complete a task while an ask_user or approval card is still pending',
+    );
+  }
+  if (row.mode === 'plan') {
+    let ownerQuoteId: string | null = null;
+    try {
+      ownerQuoteId = quotedOwnerMessage(deps, args, 'ownerQuote');
+    } catch {
+      throw new HttpError(
+        409,
+        'Cannot complete a plan task without a verified ownerQuote from the current turn',
+      );
+    }
+    if (ownerQuoteId === null) {
+      throw new HttpError(
+        409,
+        'Cannot complete a plan task without a verified ownerQuote from the current turn',
+      );
+    }
+  }
+  const at = Date.now();
+  if (row.phase !== 'done') {
+    writeTodoPhase(deps.db, {
+      target: { todoId: row.id },
+      phase: 'done',
+      phaseAt: at,
+      lastRunAt: at,
+      nextVersion: row.v + 1,
+    });
+    deps.hub?.publish(deps.teamId, () => ({ type: 'todo.updated', todoId: row.id }));
+  }
+  return {
+    ok: true,
+    todoId: row.id,
+    phase: 'done' as const,
+    mode: row.mode,
     summary,
   };
 }

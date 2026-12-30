@@ -1,12 +1,12 @@
 import { sql } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
-import { isCorrectionTask } from '../src/services/memory/correction.js';
 import { deleteProject } from '../src/services/projects/projects.js';
 import {
   createAutonomousTodo,
   deleteTodo,
   getTodo,
+  isCorrectionTask,
   updateAutonomousTodo,
 } from '../src/services/tasks/todos.js';
 import { bootServer, postProject, req } from './helpers.js';

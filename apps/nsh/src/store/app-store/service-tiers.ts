@@ -1,4 +1,4 @@
-import { isFastModeServiceTier } from "../../../../../packages/shared/src/fast-mode";
+import { isFastModeServiceTier } from "../../../../../packages/shared/src/models/fast-mode";
 import type { ModelCatalogItem, OptionDetail, ProviderModelGroup } from "../../api/types";
 import type { ModelChoiceView } from "./state";
 
@@ -6,10 +6,12 @@ export function mergeCatalogItem(cur: ModelCatalogItem, item: ModelCatalogItem, 
   const mergedThinking = cur.thinkingLevels && cur.thinkingLevels.length > 0 ? cur.thinkingLevels : item.thinkingLevels;
   const mergedDefault = cur.thinkingDefault ?? item.thinkingDefault;
   const supportsFastMode = cur.supportsFastMode || item.supportsFastMode;
+  const free = cur.free || item.free;
   const merged = {
     thinkingLevels: mergedThinking,
     thinkingDefault: mergedDefault,
     supportsFastMode,
+    free,
     thinkingDetails: cur.thinkingDetails ?? item.thinkingDetails,
     serviceTierDetails: cur.serviceTierDetails ?? item.serviceTierDetails,
   };
@@ -21,7 +23,8 @@ export function mergeCatalogItem(cur: ModelCatalogItem, item: ModelCatalogItem, 
     mergedDefault !== cur.thinkingDefault ||
     merged.thinkingDetails !== cur.thinkingDetails ||
     merged.serviceTierDetails !== cur.serviceTierDetails ||
-    supportsFastMode !== cur.supportsFastMode
+    supportsFastMode !== cur.supportsFastMode ||
+    free !== cur.free
   ) {
     return { ...cur, ...merged };
   }

@@ -12,6 +12,7 @@ import {
   slackFormOpen,
 } from "../store/app-store";
 import { AppBrandTile } from "../ui/icons";
+import { useFallibleAction } from "../ui/fallible-action";
 import { InlineError } from "../ui/feedback";
 import { SkeletonRows } from "../ui/loading";
 import {
@@ -34,6 +35,9 @@ const imStatusLabel = (status: string) => IM_STATUS_LABELS[status] ?? status;
 export function ImSection() {
   const entry = () => settingsCache().im;
   const managedKey = signal("");
+  const action = useFallibleAction<string>();
+  const runImAction = (key: string, work: () => Promise<{ ok: true } | { ok: false; error: string }>) =>
+    action.run(work, { key });
   const connections = () => {
     const arr = (entry()?.data as { connections?: unknown[] } | undefined)?.connections ?? [];
     return arr.map((item, i) => {
@@ -69,8 +73,20 @@ export function ImSection() {
             {(r) => (
               <SettingsRow label={r().name} description={t("settings.im.from", { platform: r().platform === "wechat" ? t("settings.im.wechat") : "Slack" })}>
                 <View class="flex-row gap-2">
-                  <MacButton label={t("settings.im.reject")} onPress={() => void answerImRequest(r().id, "reject")} />
-                  <MacButton testID={`im-approve-${r().id}`} label={t("settings.im.approve")} onPress={() => void answerImRequest(r().id, "approve")} />
+                  <MacButton
+                    testID={`im-reject-${r().id}`}
+                    label={t("settings.im.reject")}
+                    busy={action.pendingKey() === `reject:${r().id}`}
+                    disabled={action.pending()}
+                    onPress={() => void runImAction(`reject:${r().id}`, () => answerImRequest(r().id, "reject"))}
+                  />
+                  <MacButton
+                    testID={`im-approve-${r().id}`}
+                    label={t("settings.im.approve")}
+                    busy={action.pendingKey() === `approve:${r().id}`}
+                    disabled={action.pending()}
+                    onPress={() => void runImAction(`approve:${r().id}`, () => answerImRequest(r().id, "approve"))}
+                  />
                 </View>
               </SettingsRow>
             )}
@@ -144,15 +160,22 @@ export function ImSection() {
                               <Text class="text-[11px] text-muted-foreground">{imStatusLabel(c().status)}</Text>
                             </View>
                             <If when={c().status !== "ready"}>
-                              <MacButton label={t("settings.im.reconnect")} onPress={() => void retryIm(c().id)} />
+                              <MacButton
+                                testID={`im-reconnect-${c().id}`}
+                                label={t("settings.im.reconnect")}
+                                busy={action.pendingKey() === `retry:${c().id}`}
+                                disabled={action.pending()}
+                                onPress={() => void runImAction(`retry:${c().id}`, () => retryIm(c().id))}
+                              />
                             </If>
                             <MacButton
                               testID={`im-remove-${c().id}`}
-                             
                               label={t("settings.im.disconnect")}
+                              busy={action.pendingKey() === `remove:${c().id}`}
+                              disabled={action.pending()}
                               onPress={() => {
                                 managedKey.set("");
-                                void confirmThen(t("settings.im.disconnectTitle", { label: c().label }), t("settings.im.disconnectDesc"), t("settings.im.disconnect"), () => removeIm(c().id));
+                                void confirmThen(t("settings.im.disconnectTitle", { label: c().label }), t("settings.im.disconnectDesc"), t("settings.im.disconnect"), () => runImAction(`remove:${c().id}`, () => removeIm(c().id)));
                               }}
                             />
                           </View>
@@ -175,6 +198,19 @@ export function ImSection() {
           }}
         </Each>
       </SettingsGroup>
+
+      <View class="h-[40px] justify-center">
+        <If when={action.error()}>
+          {(message) => (
+            <InlineError
+              compact
+              testID="im-action-error"
+              message={message()}
+              onDismiss={action.clearError}
+            />
+          )}
+        </If>
+      </View>
     </View>
   );
 }

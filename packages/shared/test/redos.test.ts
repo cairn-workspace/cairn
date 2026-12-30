@@ -1,34 +1,33 @@
 import { describe, expect, test } from 'vitest';
-import { parseAgentTodoText, stripAgentTodoText } from '../src/agent-todo.js';
-import { renderAttachmentTokensToLabels } from '../src/attachment-token.js';
-import { repairBrowserToolInput, repairOwnBrowserCommands } from '../src/browser-tool-input.js';
-import { shortEvent } from '../src/chief-event.js';
+import { selectSkillsForTask } from '../src/contracts/skill-inject.js';
 import { otelErrorMessage } from '../src/node/genai-conventions.js';
 import { parseOtlpTarget } from '../src/node/otel.js';
 import { discoverShellEnvironment } from '../src/node/shell-env.js';
-import { notificationPlainText } from '../src/notification-text.js';
+import { renderAttachmentTokensToLabels } from '../src/protocol/attachment-token.js';
+import { shortEvent } from '../src/protocol/chief-event.js';
+import { notificationPlainText } from '../src/protocol/notification-text.js';
 import { ownComputerHardlineRefusal } from '../src/protocol/own-computer.js';
+import { planVerificationItems } from '../src/protocol/plan.js';
+import { mailSharedTranscript, orchestratedTodoIdOf } from '../src/protocol/prompts.js';
 import { sanitizeSubagentSummary } from '../src/protocol/subagent.js';
-import { publicUrl } from '../src/public-url.js';
-import { planVerificationItems } from '../src/records/plan.js';
-import { mailSharedTranscript, orchestratedTodoIdOf } from '../src/records/prompts.js';
-import { systemRowOf } from '../src/records/system-row.js';
-import { selectSkillsForTask } from '../src/skill-inject.js';
-import { suggestSkillsForMessage } from '../src/skill-route.js';
+import { systemRowOf } from '../src/protocol/system-row.js';
 import {
   classifyStepFailure,
   isUnansweredFetch,
   missingSetupCommand,
-} from '../src/task-failure.js';
-import { normalizeCairnToolName } from '../src/tool-call.js';
+} from '../src/protocol/task-failure.js';
+import {
+  repairBrowserToolInput,
+  repairOwnBrowserCommands,
+} from '../src/tools/browser-tool-input.js';
+import { publicUrl } from '../src/tools/public-url.js';
+import { normalizeCairnToolName } from '../src/tools/tool-call.js';
 
 const BOUND_MS = 1_500;
 const N = 80_000;
 const LONG = N * 2;
 
 const hostile: [string, () => unknown][] = [
-  ['todo line', () => parseAgentTodoText(`- [x] ${'\t'.repeat(LONG)}a\rb`)],
-  ['todo header', () => stripAgentTodoText(`计划${'\t'.repeat(LONG)}x\n- [x] a`)],
   ['dotted host', () => isUnansweredFetch(`failed to fetch ${'a.'.repeat(N)}!`)],
   ['bare not found, newlines', () => missingSetupCommand(`${'\n'.repeat(N)}x`)],
   ['bare not found, dashes', () => missingSetupCommand(`${'-!'.repeat(N)}x`)],
@@ -92,7 +91,6 @@ const hostile: [string, () => unknown][] = [
   ['notification bracket link', () => notificationPlainText(`[${'[\\'.repeat(40_000)}`)],
   ['url scheme run', () => publicUrl('a'.repeat(LONG))],
   ['url query', () => publicUrl(`${'?'.repeat(LONG)}\n`)],
-  ['skill time expression', () => suggestSkillsForMessage('1'.repeat(LONG), [])],
   ['legacy failure row', () => systemRowOf(`构建步兜底报告：\n- 已知改动：${'（'.repeat(LONG)}x`)],
   ['error message address', () => otelErrorMessage('a.'.repeat(N))],
   [

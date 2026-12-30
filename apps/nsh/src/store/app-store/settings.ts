@@ -3,11 +3,11 @@ import { t } from "../../i18n";
 import { showToast } from "../../lib/toast";
 import { batch, openUrl, Storage } from "nsh";
 import { Window } from "nsh/desktop";
-import { connectApp, createSchedule, createStdioMcpConnector, type CreateStdioMcpInput, deleteConnector, deleteSchedule, deleteSkill, fetchSchedules, fetchSkillText, importSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
+import { connectApp, createSchedule, createStdioMcpConnector, type CreateStdioMcpInput, deleteConnector, deleteSchedule, deleteSkill, fetchArchivedSkills, fetchSchedules, fetchSkillText, importSkill, restoreArchivedSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
 import type { ConnectAppInput, HostConfig, SettingsSectionId } from "../../api/types";
 import type { RawComposioToolkit } from "../../lib/mcp-directory";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
-import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsRequest, settingsSection, pendingAddProvider, settingsMachineId, settingsSkillId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, withHost, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, globalInstructions, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsRequest, settingsSection, pendingAddProvider, settingsMachineId, settingsSkillId, settingsAutomationId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, type HostActionResult, withHost, withHostResult, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, archivedSkills, globalInstructions, sessionBridge } from "./state";
 
 let artifactRequest = 0;
 const WECHAT_POLL_INTERVAL_MS = 5_000;
@@ -21,6 +21,11 @@ export function openMachineSettings(machineId: string) {
 export function openSkillSettings(skillId: string) {
   settingsSkillId.set(skillId);
   openSettings("skills");
+}
+
+export function openAutomationSettings(scheduleId: string) {
+  settingsAutomationId.set(scheduleId);
+  openSettings("automations");
 }
 
 const KNOWN_SETTINGS_SECTIONS = new Set<SettingsSectionId>([
@@ -58,6 +63,8 @@ function triggerSectionLoad(sec: SettingsSectionId) {
     void loadSchedules();
   } else if (sec === "git") {
     void sessionBridge.refreshBootstrapQuiet();
+  } else if (sec === "skills") {
+    void loadArchivedSkills();
   } else if (sec === "apps" || sec === "secrets" || sec === "remote" || sec === "im") {
     void loadSettingsSection(sec);
   }
@@ -120,32 +127,36 @@ export async function saveMemoryEdit(
   memoryId: string,
   content: string,
   title?: string,
-): Promise<boolean> {
+): Promise<HostActionResult> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) return false;
+  if (!host || !teamId) return { ok: false, error: t("storeModels.saveFailed", { message: "" }) };
   try {
     await patchMemory(host, teamId, memoryId, { title, content });
     await loadMemories();
-    return true;
+    return { ok: true };
   } catch (err) {
-    showToast(t("storeModels.saveFailed", { message: errorText(err) }));
-    return false;
+    return { ok: false, error: t("storeModels.saveFailed", { message: errorText(err) }) };
+  }
+}
+
+export async function removeMemoryResult(memoryId: string): Promise<HostActionResult> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return { ok: false, error: t("storeSettings.deleteFailed", { message: "" }) };
+  try {
+    await deleteMemory(host, teamId, memoryId);
+    await loadMemories();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: t("storeSettings.deleteFailed", { message: errorText(err) }) };
   }
 }
 
 export async function removeMemory(memoryId: string): Promise<boolean> {
-  const host = hostConfig();
-  const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) return false;
-  try {
-    await deleteMemory(host, teamId, memoryId);
-    await loadMemories();
-    return true;
-  } catch (err) {
-    showToast(t("storeSettings.deleteFailed", { message: errorText(err) }));
-    return false;
-  }
+  const res = await removeMemoryResult(memoryId);
+  if (!res.ok) showToast(res.error);
+  return res.ok;
 }
 
 export async function loadDailyUsage() {
@@ -279,6 +290,12 @@ export interface AutomationDraft {
   id?: string;
   todoId?: string | null;
   projectId: string | null;
+  machineId?: string | null;
+  modelChoice?: { provider: string; modelId: string; thinkingLevel: string | null } | null;
+  reportThreadId?: string | null;
+  reportProjectId?: string | null;
+  reportToCoordinator?: boolean;
+  maxRunMs?: number | null;
   prompt: string;
   kind?: "cron" | "once" | "webhook";
   cron?: string;
@@ -288,13 +305,31 @@ export interface AutomationDraft {
 
 export async function saveAutomation(draft: AutomationDraft): Promise<boolean> {
   const saved = await withHost(t("storeSettings.saveAutomationFailed"), async (host, teamId) => {
+    let reportThreadId: string | null = null;
+    if (!draft.todoId) {
+      if (draft.reportProjectId) {
+        reportThreadId = await ensureProjectChannel(host, teamId, draft.reportProjectId).then((ch) => ch.threadId ?? ch.id ?? null);
+      } else if (draft.reportToCoordinator) {
+        reportThreadId = bootstrapData()?.coordinatorChief?.threadId ?? null;
+      } else {
+        reportThreadId = draft.reportThreadId ?? null;
+      }
+    }
     const base = {
       ...(draft.kind === "webhook" ? { kind: "webhook" as const } : draft.at === undefined ? { kind: "cron" as const, cron: draft.cron } : { kind: "once" as const, at: draft.at }),
       projectId: draft.projectId,
+      machineId: draft.machineId ?? null,
+      modelChoice: draft.modelChoice ?? null,
+      reportThreadId,
+      maxRunMs: draft.maxRunMs ?? null,
       tz: draft.tz ?? deviceZone(),
       prompt: draft.prompt.trim(),
     };
-    if (draft.id && draft.todoId) return updateSchedule(host, draft.id, { ...base, todoId: draft.todoId });
+    if (draft.todoId) {
+      return draft.id
+        ? updateSchedule(host, draft.id, { ...base, todoId: draft.todoId })
+        : createSchedule(host, { ...base, todoId: draft.todoId });
+    }
     const thread = draft.projectId
       ? await ensureProjectChannel(host, teamId, draft.projectId).then((ch) => ch.threadId ?? ch.id)
       : bootstrapData()?.coordinatorChief?.threadId;
@@ -325,28 +360,50 @@ export async function runAutomation(id: string) {
   }
 }
 
+let githubAuthController: AbortController | null = null;
+let githubAuthGen = 0;
+
+export function cancelGithubAuth() {
+  githubAuthGen += 1;
+  githubAuthController?.abort();
+  githubAuthController = null;
+  githubCode.set(null);
+  if (connectingAppId() === "github") connectingAppId.set("");
+}
+
 export async function addApp(app: ConnectAppInput) {
   if (connectingAppId()) return;
   connectingAppId.set(app.id);
-  await withHost(t("storeSettings.connectAppFailed", { name: app.name }), async (host, teamId) => {
-    const result = await connectApp(host, teamId, app);
-    if (result.status === "needs-composio-key") {
-      composioKeyFor.set(app);
-      return;
-    }
-    if (result.status === "authorize") {
-      if (result.code && result.attemptId) {
-        githubCode.set({ code: result.code, url: result.url });
-        await openUrl(result.url);
-        await waitForGithub(host, teamId, result.attemptId);
+  const isGithub = app.id === "github";
+  const gen = isGithub ? ++githubAuthGen : 0;
+  const controller = isGithub ? new AbortController() : null;
+  if (controller) githubAuthController = controller;
+  try {
+    await withHost(t("storeSettings.connectAppFailed", { name: app.name }), async (host, teamId) => {
+      const result = await connectApp(host, teamId, app);
+      if (isGithub && gen !== githubAuthGen) return;
+      if (result.status === "needs-composio-key") {
+        composioKeyFor.set(app);
         return;
       }
-      await openUrl(result.url);
-      return;
+      if (result.status === "authorize") {
+        if (result.code && result.attemptId) {
+          githubCode.set({ code: result.code, url: result.url });
+          await openUrl(result.url);
+          await waitForGithub(host, teamId, result.attemptId, controller?.signal, gen);
+          return;
+        }
+        await openUrl(result.url);
+        return;
+      }
+      await loadSettingsSection("apps", { force: true });
+    });
+  } finally {
+    if (!isGithub || gen === githubAuthGen) {
+      if (isGithub && githubAuthController === controller) githubAuthController = null;
+      if (connectingAppId() === app.id) connectingAppId.set("");
     }
-    await loadSettingsSection("apps", { force: true });
-  });
-  connectingAppId.set("");
+  }
 }
 
 export function connectGithubAccount() {
@@ -359,11 +416,33 @@ export function connectGithubAccount() {
   });
 }
 
-async function waitForGithub(host: HostConfig, teamId: string, attemptId: string) {
-  while (githubCode()) {
-    await new Promise((resolve) => setTimeout(resolve, WECHAT_POLL_INTERVAL_MS));
-    if (!githubCode()) return;
+function abortableSleep(ms: number, abortSignal?: AbortSignal): Promise<boolean> {
+  if (abortSignal?.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      abortSignal?.removeEventListener("abort", onAbort);
+      resolve(true);
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    abortSignal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function waitForGithub(
+  host: HostConfig,
+  teamId: string,
+  attemptId: string,
+  abortSignal?: AbortSignal,
+  gen?: number,
+) {
+  while (githubCode() && !abortSignal?.aborted && (gen === undefined || gen === githubAuthGen)) {
+    const alive = await abortableSleep(WECHAT_POLL_INTERVAL_MS, abortSignal);
+    if (!alive || !githubCode() || (gen !== undefined && gen !== githubAuthGen)) return;
     const { status } = await pollGithubDevice(host, teamId, attemptId);
+    if (abortSignal?.aborted || (gen !== undefined && gen !== githubAuthGen)) return;
     if (status === "pending") continue;
     githubCode.set(null);
     if (status !== "complete") throw new Error(t("storeSettings.githubAuthIncomplete"));
@@ -387,29 +466,65 @@ export async function removeApp(connectorId: string) {
   if (await withHost(t("storeSettings.removeFailed"), (host, teamId) => deleteConnector(host, teamId, connectorId))) await loadSettingsSection("apps", { force: true });
 }
 
-export async function connectLocalMcp(input: CreateStdioMcpInput): Promise<boolean> {
-  const ok = await withHost(t("storeSettings.connectMcpFailed", { label: input.label }), (host, teamId) =>
+export async function connectLocalMcp(input: CreateStdioMcpInput): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.connectMcpFailed", { label: input.label }), (host, teamId) =>
     createStdioMcpConnector(host, teamId, input),
   );
-  if (ok) {
+  if (res.ok) {
     showToast(t("storeSettings.connectedMcp", { label: input.label }));
     await loadSettingsSection("apps", { force: true });
   }
-  return ok;
+  return res;
 }
 
 export async function toggleSkill(skillId: string, enabled: boolean) {
   if (await withHost(t("storeSettings.saveFailedShort"), (host, teamId) => setSkillEnabled(host, teamId, skillId, enabled))) await sessionBridge.refreshBootstrapQuiet();
 }
 
-export async function removeSkill(skillId: string) {
-  if (await withHost(t("storeSettings.removeFailed"), (host, teamId) => deleteSkill(host, teamId, skillId))) await sessionBridge.refreshBootstrapQuiet();
+export async function loadArchivedSkills() {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return;
+  try {
+    const list = await fetchArchivedSkills(host, teamId);
+    archivedSkills.set(Array.isArray(list) ? list : []);
+  } catch {
+    archivedSkills.set([]);
+  }
 }
 
-export async function addSkill(source: { url: string } | { localPath: string }): Promise<boolean> {
-  const added = await withHost(t("storeSettings.importFailed"), (host, teamId) => importSkill(host, teamId, source));
-  if (added) await sessionBridge.refreshBootstrapQuiet();
-  return added;
+export async function removeSkill(skillId: string, name: string) {
+  if (await withHost(t("storeSettings.removeFailed"), (host, teamId) => deleteSkill(host, teamId, skillId))) {
+    showToast(t("storeProjSet.archived", { name }), {
+      tone: "ok",
+      action: {
+        label: t("storeProjSet.undo"),
+        testID: "skill-archive-undo",
+        onPress: () =>
+          void restoreSkill(skillId).then((res) => {
+            if (!res.ok) showToast(res.error);
+          }),
+      },
+    });
+    await Promise.all([sessionBridge.refreshBootstrapQuiet(), loadArchivedSkills()]);
+  }
+}
+
+export async function restoreSkill(skillId: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.restoreSkillFailed"), (host, teamId) =>
+    restoreArchivedSkill(host, teamId, skillId),
+  );
+  if (res.ok) {
+    showToast(t("storeSettings.skillRestored"), { tone: "ok" });
+    await Promise.all([sessionBridge.refreshBootstrapQuiet(), loadArchivedSkills()]);
+  }
+  return res;
+}
+
+export async function addSkill(source: { url: string } | { localPath: string }): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.importFailed"), (host, teamId) => importSkill(host, teamId, source));
+  if (res.ok) await sessionBridge.refreshBootstrapQuiet();
+  return res;
 }
 
 export async function readSkill(skillId: string): Promise<string | null> {
@@ -473,16 +588,22 @@ async function waitForWechat(host: HostConfig, teamId: string, loginId: string) 
   }
 }
 
-export async function removeIm(id: string) {
-  if (await withHost(t("storeSettings.disconnectFailed"), (host, teamId) => deleteImConnection(host, teamId, id))) await loadSettingsSection("im", { force: true });
+export async function removeIm(id: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.disconnectFailed"), (host, teamId) => deleteImConnection(host, teamId, id));
+  if (res.ok) await loadSettingsSection("im", { force: true });
+  return res;
 }
 
-export async function retryIm(id: string) {
-  if (await withHost(t("storeSettings.reconnectFailed"), (host, teamId) => reconnectIm(host, teamId, id))) await loadSettingsSection("im", { force: true });
+export async function retryIm(id: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.reconnectFailed"), (host, teamId) => reconnectIm(host, teamId, id));
+  if (res.ok) await loadSettingsSection("im", { force: true });
+  return res;
 }
 
-export async function answerImRequest(id: string, decision: "approve" | "reject") {
-  if (await withHost(t("storeSettings.handleRequestFailed"), (host, teamId) => decideImRequest(host, teamId, id, decision))) await loadSettingsSection("im", { force: true });
+export async function answerImRequest(id: string, decision: "approve" | "reject"): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.handleRequestFailed"), (host, teamId) => decideImRequest(host, teamId, id, decision));
+  if (res.ok) await loadSettingsSection("im", { force: true });
+  return res;
 }
 
 export async function openGlobalInstructions() {

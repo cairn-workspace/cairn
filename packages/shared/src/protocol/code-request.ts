@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { recordId } from '../records/common.js';
 import type { RemoteToolDef } from './chief-tools.js';
+import { recordId } from './common.js';
 import { TOOL_NAMES } from './tool-names.js';
 
 export const REQUEST_CODE_TOOL = TOOL_NAMES.requestCode;
@@ -50,6 +50,13 @@ export function codeCardOf(content: unknown): CodeCardContent | null {
     } catch {
       return null;
     }
+  }
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    (value as Record<string, unknown>).kind !== REQUEST_CODE_TOOL
+  ) {
+    return null;
   }
   const card = codeCardContentSchema.safeParse(value);
   return card.success ? card.data : null;

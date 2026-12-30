@@ -4,9 +4,9 @@ import {
   DEVICE_ID_PATTERN,
   MACHINE_DEVICE_KEY_PATTERN,
   MACHINE_TOKEN_PATTERN,
-} from '../brand.js';
-import { recordId } from '../records/common.js';
-import { hostKeySchema } from '../records/machine.js';
+} from '../ui-tokens/brand.js';
+import { recordId } from './common.js';
+import { hostKeySchema } from './machine.js';
 
 export const CLI_COMMANDS = [
   'start',
@@ -132,8 +132,6 @@ export const STREAM_TIMEOUTS_MS = {
 export const MACHINE_CUSTOM_TOOLS = ['push_branch'] as const;
 
 export const RELAY_TOOLS = ['push_credential', 'open_repo'] as const;
-
-export const PROXY_ENV_VARS = ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY'] as const;
 
 export const PROXY_PROBE_LOG_CANON = `[${BRAND.runnerCommandName}] Proxy: <url>`;
 

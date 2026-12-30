@@ -5,12 +5,14 @@ import {
   sendTodoMessage,
   startConversation,
 } from "../../api/cairn-client";
-import type { HostConfig, MessageArrival } from "../../api/types";
+import { type HostConfig, isReadyHostConfig, type MessageArrival } from "../../api/types";
 import { t } from "../../i18n";
 import { hostCacheKey } from "../../lib/offline-cache";
 import { showToast } from "../../lib/toast";
 import {
+  createOnlineOutboxAutoFlusher,
   drainOutboxQueue,
+  ONLINE_OUTBOX_BACKOFF_MS,
   extractCreatedConversationId,
   hasPendingOutboxItemsForScope,
   type OfflineOutboxItem,
@@ -22,12 +24,18 @@ import {
   reconcileOutboxAfterRestart,
   writeOfflineOutbox,
 } from "../../lib/offline-outbox";
-import { hostConfig } from "./state";
+import { connectionState, hostConfig } from "./state";
 
 export const offlineOutbox = signal<OfflineOutboxItem[]>([]);
 
 let hydrated = false;
 const activeFlushes = new Map<string, { promise: Promise<void>; targeted: boolean }>();
+const onlineAutoFlusher = createOnlineOutboxAutoFlusher<HostConfig>({
+  isOnline: () => connectionState() === "connected",
+  hasOfflineItems: (hostKey) => offlineOutbox().some((i) => i.hostKey === hostKey && i.status === "offline"),
+  flush: (host) => flushOfflineOutboxForHost(host),
+  backoffMs: ONLINE_OUTBOX_BACKOFF_MS,
+});
 let onFlushedItemCallback: ((item: OfflineOutboxItem) => void) | null = null;
 let onWithdrawnItemCallback: ((item: OfflineOutboxItem) => void) | null = null;
 
@@ -66,8 +74,10 @@ export function enqueueOfflineMessage(input: {
   content: string;
   arrival?: MessageArrival;
   replyUiContext?: string;
+  deferQuestions?: boolean;
   createdAt?: number;
   noteIds?: readonly string[];
+  error?: string | null;
 }): OfflineOutboxItem {
   const hostKey = hostCacheKey(input.host);
   const scopeKey = outboxScopeKey(input.scope);
@@ -79,20 +89,35 @@ export function enqueueOfflineMessage(input: {
     content: input.content,
     ...(input.arrival ? { arrival: input.arrival } : {}),
     ...(input.replyUiContext ? { replyUiContext: input.replyUiContext } : {}),
+    ...(input.deferQuestions === true ? { deferQuestions: true } : {}),
     ...(input.noteIds && input.noteIds.length > 0 ? { noteIds: [...input.noteIds] } : {}),
     createdAt: input.createdAt ?? Date.now(),
     status: "offline",
-    error: null,
+    error: input.error?.trim() ? input.error.trim() : null,
   };
   const next = [...offlineOutbox().filter((i) => i.clientMessageId !== item.clientMessageId), item];
   updateOutbox(next);
+  if (connectionState() === "connected") {
+    const activeHost = hostConfig();
+    const flushHost =
+      activeHost && hostCacheKey(activeHost) === hostKey && isReadyHostConfig(activeHost)
+        ? activeHost
+        : isReadyHostConfig(input.host as HostConfig)
+          ? (input.host as HostConfig)
+          : null;
+    if (flushHost) onlineAutoFlusher.schedule(hostKey, flushHost);
+  }
   return item;
 }
 
 export function withdrawOfflineMessage(clientMessageId: string): void {
   const removed = offlineOutbox().find((i) => i.clientMessageId === clientMessageId);
   if (!removed || removed.status === "sending") return;
-  updateOutbox(offlineOutbox().filter((i) => i.clientMessageId !== clientMessageId));
+  const remaining = offlineOutbox().filter((i) => i.clientMessageId !== clientMessageId);
+  updateOutbox(remaining);
+  if (!remaining.some((i) => i.hostKey === removed.hostKey && i.status === "offline")) {
+    onlineAutoFlusher.cancel(removed.hostKey);
+  }
   onWithdrawnItemCallback?.(removed);
 }
 
@@ -132,6 +157,7 @@ async function deliverOutboxItem(host: HostConfig, item: OfflineOutboxItem): Pro
     projectId: item.scope.projectId,
     ...(item.arrival ? { arrival: item.arrival } : {}),
     ...(item.replyUiContext ? { replyUiContext: item.replyUiContext } : {}),
+    ...(item.deferQuestions === true ? { deferQuestions: true } : {}),
   };
   if (item.scope.conversationId) {
     await sendConversationMessage(host, item.scope.conversationId, message);
@@ -192,5 +218,6 @@ export async function clearHostOutbox(hostKey: string): Promise<void> {
   if (!hostKey) return;
   await hydrateOfflineOutbox();
   const next = offlineOutbox().filter((item) => item.hostKey !== hostKey);
+  onlineAutoFlusher.cancel(hostKey);
   if (next.length !== offlineOutbox().length) updateOutbox(next);
 }

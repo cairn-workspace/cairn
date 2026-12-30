@@ -2,9 +2,13 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { BRIEF_BACKEND_IDS, BRIEF_CANDIDATES, type BriefBackendId } from '../src/brief-file.js';
-import { computeMachineHarnessDrift } from '../src/harness-desired-state.js';
-import { OAR_MANAGED_HARNESSES } from '../src/oar-harnesses.js';
+import { computeMachineHarnessDrift } from '../src/contracts/harness-desired-state.js';
+import { OAR_MANAGED_HARNESSES } from '../src/contracts/oar-harnesses.js';
+import {
+  BRIEF_BACKEND_IDS,
+  BRIEF_CANDIDATES,
+  type BriefBackendId,
+} from '../src/protocol/brief-file.js';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -14,11 +18,11 @@ const MANAGED_HARNESS_ID_SET = new Set<string>([
 ]);
 
 const CANONICAL_REGISTRY_FILES = new Set<string>([
-  'packages/shared/src/oar-harnesses.ts',
-  'packages/shared/src/records/stream.ts',
-  'packages/shared/src/records/model-source.ts',
-  'packages/shared/src/records/runner-accounts.ts',
-  'packages/oar-runtime/src/harness-registry.ts',
+  'packages/shared/src/contracts/oar-harnesses.ts',
+  'packages/shared/src/protocol/stream.ts',
+  'packages/shared/src/models/model-source.ts',
+  'packages/shared/src/models/runner-accounts.ts',
+  'packages/oar-runtime/src/harnesses/harness-registry.ts',
 ]);
 
 const S292_AUDITED_FILES: readonly string[] = [
@@ -27,12 +31,11 @@ const S292_AUDITED_FILES: readonly string[] = [
   'apps/server/src/services/machines/runtime-availability.ts',
   'apps/server/src/services/tasks/dispatch-eligibility.ts',
   'apps/server/src/services/coordinator/coordinator-steps.ts',
-  'apps/server/src/services/machines/machine-routing.ts',
-  'packages/shared/src/brief-file.ts',
+  'packages/shared/src/protocol/brief-file.ts',
   'apps/daemon/src/runtime/oar/presence-capabilities.ts',
   'apps/server/src/services/oar/oar-worker-dispatch.ts',
   'apps/server/src/services/providers/providers.ts',
-  'packages/shared/src/harness-desired-state.ts',
+  'packages/shared/src/contracts/harness-desired-state.ts',
 ];
 
 function collectSourceFiles(dir: string, out: string[] = []): string[] {

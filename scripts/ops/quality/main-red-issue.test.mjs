@@ -4,7 +4,15 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
-import { bodyOf, errorLines, planOf, standingOf } from './main-red-issue.mjs';
+import {
+  bodyOf,
+  errorLines,
+  labelsOf,
+  PRIORITIES,
+  planOf,
+  priorityOf,
+  standingOf,
+} from './main-red-issue.mjs';
 
 const WORKFLOWS = fileURLToPath(new URL('../../../.github/workflows/', import.meta.url));
 
@@ -28,6 +36,7 @@ test('every workflow that runs on main or on a schedule is watched', () => {
   const { workflows } = all.find(({ name }) => name === 'main-red').on.workflow_run;
   assert.ok(unattended.includes('site-deploy'));
   assert.deepEqual([...workflows].sort(), unattended.sort());
+  assert.deepEqual(Object.keys(PRIORITIES).sort(), unattended.sort());
 });
 
 test('a red workflow names its first failure, its last good run and how often it failed', () => {
@@ -96,4 +105,14 @@ test('a long output keeps its beginning and its end', () => {
   const shown = errorLines(log.join('\n'));
   assert.equal(shown.length, 31);
   assert.deepEqual([shown[0], shown[15], shown.at(-1)], ['line 0', '\u2026', 'line 99']);
+});
+
+test('what users receive comes first, and a workflow red for three days moves up one level', () => {
+  const first = { created_at: '2026-12-20T00:00:00Z' };
+  const after = (days) => Date.parse(first.created_at) + days * 24 * 60 * 60 * 1000;
+  assert.equal(priorityOf('site-deploy', first, after(0)), 'P0');
+  assert.equal(priorityOf('OAR drift', first, after(2.9)), 'P2');
+  assert.equal(priorityOf('OAR drift', first, after(3)), 'P1');
+  assert.equal(priorityOf('site-deploy', first, after(30)), 'P0');
+  assert.deepEqual(labelsOf(['main-red', 'by:codex']), ['main-red', 'by:codex', 'ready-for-agent']);
 });

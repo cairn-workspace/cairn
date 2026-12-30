@@ -1,5 +1,5 @@
 import { OwnPopoverWindows } from "./anchored-popover";
-import { type JSX, signal, View } from "nsh";
+import { cleanup, type JSX, keymap, signal, View } from "nsh";
 import { Dialog } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { isPhone } from "../lib/phone";
@@ -34,6 +34,11 @@ function markGate(onSettled: () => void): MarkGate & { settle: () => void } {
       };
     },
   };
+}
+
+function SheetEscapeKey(props: { onClose: () => void }) {
+  cleanup(keymap.bind({ escape: () => props.onClose() }, { when: "always", overFocused: true }));
+  return null;
 }
 
 function SheetBody(props: { testID: string; label: string; width: number; children?: JSX.Element }) {
@@ -103,11 +108,11 @@ export function AppSheet(props: {
           titleBar={{ style: "hidden", controls: "app" }}
           resizable={false}
           sizeToContent
-          closeOnEscape
           onOpenChange={(e) => {
             if (!e.open) props.onClose();
           }}
         >
+          <SheetEscapeKey onClose={props.onClose} />
           <SheetBody testID={props.testID} label={props.label} width={width()}>
             {props.children}
           </SheetBody>

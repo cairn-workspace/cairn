@@ -1,4 +1,4 @@
-import { createMotion, reduceMotion, View } from "nsh";
+import { type ContextMenuEvent, createMotion, reduceMotion, View } from "nsh";
 import { Button } from "nsh/base";
 import { ComposerMark } from "./icons";
 import { Spinner } from "./loading";
@@ -39,7 +39,7 @@ export function RoundButton(props: {
   tooltip?: string;
   onPressDown?: () => void;
   onPressUp?: () => void;
-  onContextMenu?: () => void;
+  onContextMenu?: (e: ContextMenuEvent) => void;
 }) {
   const filled = () => props.action.filled === true;
   const disabled = () => props.action.disabled === true;

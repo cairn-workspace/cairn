@@ -3,12 +3,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { capabilitiesResponseSchema } from '@cairn/shared';
+import { runGit } from '@cairn/shared/git';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import * as schema from '../src/db/schema.js';
 import { chiefMessage, machine } from '../src/db/schema.js';
-import { runGit } from '../src/lib/git.js';
 import { githubBranches } from '../src/lib/github-branches.js';
 import {
   type AppToken,
@@ -17,7 +17,6 @@ import {
   registerAppToken,
 } from '../src/lib/github-token.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { searchMemoryEntries } from '../src/services/memory/memory.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { bootServer, insertMachine, issueApiKey, req, type TestServer } from './helpers.js';
 import { seedOwnerMessage } from './owner-message.js';
@@ -57,16 +56,6 @@ describe('IDs, capabilities, machines, memory search, and owner checks', () => {
       mcpServers: [],
       skills: [],
     });
-  });
-
-  test('searchMemoryEntries needs every term, case and width folded', () => {
-    const entries = [
-      { title: 'Deploy', content: 'Use the Queue' },
-      { title: 'Other', content: 'queue only' },
-    ];
-    expect(searchMemoryEntries(entries, 'deploy QUEUE')).toEqual([entries[0]]);
-    expect(searchMemoryEntries(entries, '   ')).toHaveLength(2);
-    expect(searchMemoryEntries(entries, 'absent')).toEqual([]);
   });
 
   test('GET /api/capabilities returns 200 envelope and reflects githubOAuth config', async () => {

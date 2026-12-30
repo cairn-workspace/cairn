@@ -1,6 +1,5 @@
 import {
   BRAND,
-  type MemoryRecord,
   nonBlankText,
   phaseSchema,
   routeOverrideInputSchema,
@@ -14,18 +13,14 @@ import { eq } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { validator } from 'hono/validator';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
-import { type agentMemory, project, team } from '../db/schema.js';
-import { sha256Hex } from '../lib/crypto.js';
+import { project, team } from '../db/schema.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { assertDeviceActive } from '../services/machines/paired-devices.js';
 import { oarWorkerDispatchOf } from '../services/oar/oar-worker-dispatch-context.js';
 import { isPersonalSpace } from '../services/projects/project-scope.js';
-import { type ResolvedGitAuth, resolveGitAuth } from '../services/providers/credentials.js';
+import type { AppContext } from '../system/context.js';
 
 export const SESSION_COOKIE = BRAND.sessionCookieName;
-
-export const GIT_AUTH_REALM = 'cairn-git';
 
 export const SINGLETON_INSTANCE_ALIASES = new Set(['default', 'self', 'local', 'singleton']);
 
@@ -73,28 +68,6 @@ export const patchSecretBodySchema = z.object({
   delivery: secretDeliverySchema.optional(),
   http: secretHttpPolicySchema.optional(),
 });
-
-export function toMemoryRecord(row: typeof agentMemory.$inferSelect): MemoryRecord {
-  return {
-    id: row.id,
-    agentId: row.agentId,
-    teamId: row.teamId,
-    title: row.title,
-    content: row.content,
-    projectId: row.projectId,
-    sourceTodoId: row.sourceTodoId,
-    sourceBuildId: row.sourceBuildId,
-    source: row.source,
-    layer: row.layer,
-    threadId: row.threadId,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-    invalidAt: row.invalidAt,
-    supersededBy: row.supersededBy,
-    lastInjectedAt: row.lastInjectedAt,
-    history: row.history,
-  };
-}
 
 export async function jsonBody(c: Context): Promise<unknown> {
   const body = await c.req.json().catch(() => null);
@@ -150,18 +123,6 @@ export async function formDataBody(c: Context): Promise<FormData> {
 
 export function requestOrigin(c: Context): string {
   return new URL(c.req.url).origin;
-}
-
-export function verifyGitBasicAuth(ctx: AppContext, header: string): ResolvedGitAuth | null {
-  const match = /^Basic\s+(.+)$/i.exec(header);
-  if (!match) return null;
-  const decoded = Buffer.from(match[1] ?? '', 'base64').toString('utf8');
-  const sep = decoded.indexOf(':');
-  if (sep < 0) return null;
-  const secret = decoded.slice(sep + 1);
-  if (secret === '') return null;
-  const hash = Buffer.from(sha256Hex(secret));
-  return resolveGitAuth(ctx.db, hash);
 }
 
 export function githubAppOf(ctx: AppContext) {

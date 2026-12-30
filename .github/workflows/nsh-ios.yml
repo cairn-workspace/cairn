@@ -1,11 +1,6 @@
 name: nsh-ios
 
 on:
-  pull_request:
-    paths:
-      - 'apps/nsh/**'
-      - 'scripts/ops/release/nsh-ios-package.mjs'
-      - '.github/workflows/nsh-ios.yml'
   workflow_dispatch:
     inputs:
       version:
@@ -14,7 +9,7 @@ on:
         default: ''
         type: string
       publish_release:
-        description: Attach unsigned IPA to the nsh-preview GitHub Release
+        description: Attach unsigned IPA to the nsh-stable GitHub Release
         required: false
         default: false
         type: boolean
@@ -24,20 +19,44 @@ permissions:
 
 concurrency:
   group: nsh-ios-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   ios-simulator-test:
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install nsh (sha256-verified)
+        run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          targets: aarch64-apple-ios-sim
+
+      - name: Cache nsh Rust build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            apps/nsh/target
+            ~/.cargo/cairn-nsh-build
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: nsh-ios-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
+          restore-keys: nsh-ios-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Stamp iOS version and build number
         run: |
@@ -52,14 +71,15 @@ jobs:
 
       - name: Build iOS simulator package and run Phone.test.tsx
         run: |
+          set -euo pipefail
           if ! command -v nsh >/dev/null 2>&1; then
-            echo "nsh CLI not preinstalled on runner; skipping native simulator build"
-            exit 0
+            echo "::error::nsh CLI is missing after install-nsh.mjs"
+            exit 1
           fi
-          nsh package apps/nsh --target ios-simulator
-          if [ -f apps/nsh/Phone.test.tsx ]; then
-            nsh test apps/nsh/Phone.test.tsx --target ios
-          fi
+          nsh --version
+          nsh package apps/nsh --target ios-simulator --out dist/ios-sim
+          test -f apps/nsh/test/mobile/Phone.test.tsx
+          (cd apps/nsh && nsh test test/mobile/Phone.test.tsx < /dev/null)
 
   package-unsigned-ipa:
     needs: [ios-simulator-test]
@@ -68,17 +88,46 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install nsh (sha256-verified)
+        run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          targets: aarch64-apple-ios-sim
+
+      - name: Cache nsh Rust build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            apps/nsh/target
+            ~/.cargo/cairn-nsh-build
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: nsh-ios-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
+          restore-keys: nsh-ios-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Stamp version and assemble unsigned IPA for SideStore/AltStore
         id: ipa
         run: |
+          set -euo pipefail
+          if ! command -v nsh >/dev/null 2>&1; then
+            echo "::error::nsh CLI is missing after install-nsh.mjs"
+            exit 1
+          fi
           VERSION="${{ inputs.version }}"
           if [ -z "$VERSION" ]; then
             VERSION="0.1.${GITHUB_RUN_NUMBER}"
@@ -87,21 +136,20 @@ jobs:
             --manifest apps/nsh/nsh.json \
             --version "$VERSION" \
             --build "${GITHUB_RUN_NUMBER}"
-          if command -v nsh >/dev/null 2>&1; then
-            nsh package apps/nsh --target ios-simulator
-            APP_BUNDLE="$(find apps/nsh -maxdepth 4 -name '*.app' -type d | head -n 1)"
-            if [ -n "$APP_BUNDLE" ]; then
-              node scripts/ops/release/nsh-ios-package.mjs ipa \
-                --app "$APP_BUNDLE" \
-                --out dist/ios \
-                --version "$VERSION"
-            fi
+          nsh package apps/nsh --target ios-simulator --out dist/ios-sim
+          APP_BUNDLE="$(find dist/ios-sim -maxdepth 3 -name '*.app' -type d | head -n 1)"
+          if [ -z "$APP_BUNDLE" ]; then
+            echo "::error::no .app bundle produced by nsh package --target ios-simulator"
+            exit 1
           fi
+          node scripts/ops/release/nsh-ios-package.mjs ipa \
+            --app "$APP_BUNDLE" \
+            --out dist/ios \
+            --version "$VERSION"
 
       - name: Upload unsigned IPA artifact
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: cairn-ios-unsigned-ipa
           path: dist/ios/*.ipa
-          if-no-files-found: ignore
+          if-no-files-found: error
