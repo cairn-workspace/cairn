@@ -38,7 +38,7 @@ export function runTopModelsAutoOrganizeTick(deps: TopModelsAutoOrganizeSchedule
     if (row.lastOrganizedAt !== null && now - row.lastOrganizedAt < intervalMs) {
       continue;
     }
-    if (getActiveTopModelsOrganizeJob(row.teamId) !== null) {
+    if (getActiveTopModelsOrganizeJob(deps.db, row.teamId) !== null) {
       continue;
     }
     const ctx = computeTeamOrganizeContext(deps, row.teamId, 'zh-CN', now);

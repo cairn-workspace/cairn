@@ -138,7 +138,7 @@ function ModelsStep() {
         >
           <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
             <View class="h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-foreground/[0.06]">
-              <Icon name="sparkles" size={14} tone="fg" />
+              <Icon name="sparkles" size={15} tone="fg" />
             </View>
             <View class="min-w-0 flex-1 gap-0.5">
               <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>

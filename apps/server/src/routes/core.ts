@@ -649,7 +649,7 @@ export function createCoreRoutes(ctx: AppContext) {
       const id = requireTeam(ctx, c.req.param('id'));
       return c.json({
         ...readTopModels(ctx.db, id, ctx.logger),
-        activeOrganizeJob: getActiveTopModelsOrganizeJob(id),
+        activeOrganizeJob: getActiveTopModelsOrganizeJob(ctx.db, id),
       });
     })
     .patch('/api/teams/:id/top-models/settings', zodJson(patchTopModelsSettingsBodySchema), (c) => {
@@ -665,7 +665,7 @@ export function createCoreRoutes(ctx: AppContext) {
       ctx.hub.publish(id, () => ({ type: 'reconcile', teamId: id }));
       return c.json({
         ...updated,
-        activeOrganizeJob: getActiveTopModelsOrganizeJob(id),
+        activeOrganizeJob: getActiveTopModelsOrganizeJob(ctx.db, id),
       });
     })
     .put('/api/teams/:id/top-models', zodJson(putTopModelsBodySchema), (c) => {
@@ -743,7 +743,7 @@ export function createCoreRoutes(ctx: AppContext) {
         );
       }
       const body = c.req.valid('json');
-      const active = getActiveTopModelsOrganizeJob(id);
+      const active = getActiveTopModelsOrganizeJob(ctx.db, id);
       if (active !== null) {
         return c.json(active, 202);
       }
@@ -790,7 +790,7 @@ export function createCoreRoutes(ctx: AppContext) {
     })
     .get('/api/teams/:id/top-models/organize/status', (c) => {
       const id = requireTeam(ctx, c.req.param('id'));
-      return c.json({ job: getTopModelsOrganizeJob(id) });
+      return c.json({ job: getTopModelsOrganizeJob(ctx.db, id) });
     })
     .patch('/api/teams/:id/routing-rules/:use', zodJson(patchRoutingRuleBodySchema), (c) => {
       const id = requireTeam(ctx, c.req.param('id'));

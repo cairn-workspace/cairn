@@ -443,7 +443,7 @@ export async function buildBootstrapPayload(
     routingSettings: readTeamRoutingSettings(ctx, teamId, routingSnapshot),
     topModels: {
       ...readTopModels(ctx.db, teamId, ctx.logger),
-      activeOrganizeJob: getActiveTopModelsOrganizeJob(teamId),
+      activeOrganizeJob: getActiveTopModelsOrganizeJob(ctx.db, teamId),
     },
     skills: listTeamSkills(ctx, teamId),
     claudeSubscriptions: [],

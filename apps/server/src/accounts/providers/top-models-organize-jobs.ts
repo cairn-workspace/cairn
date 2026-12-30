@@ -5,6 +5,7 @@ import {
   type TopModelsOrganizeJobSummary,
   type TopModelsOrganizeTrigger,
 } from '@cairn/shared';
+import type { Db } from '../../db/client.js';
 import type { TeamStreamHub } from '../../system/events.js';
 import { type OrganizeTopModelsDeps, organizeTeamTopModels } from './top-models-organizer.js';
 
@@ -13,14 +14,29 @@ interface TeamJobRecord {
   promise: Promise<TopModelsOrganizeJobSummary>;
 }
 
-const jobsByTeam = new Map<string, TeamJobRecord>();
+const jobsByDb = new WeakMap<Db, Map<string, TeamJobRecord>>();
 
-export function getTopModelsOrganizeJob(teamId: string): TopModelsOrganizeJobSummary | null {
-  return jobsByTeam.get(teamId)?.summary ?? null;
+function jobsFor(db: Db): Map<string, TeamJobRecord> {
+  let jobs = jobsByDb.get(db);
+  if (!jobs) {
+    jobs = new Map<string, TeamJobRecord>();
+    jobsByDb.set(db, jobs);
+  }
+  return jobs;
 }
 
-export function getActiveTopModelsOrganizeJob(teamId: string): TopModelsOrganizeJobSummary | null {
-  const job = jobsByTeam.get(teamId)?.summary;
+export function getTopModelsOrganizeJob(
+  db: Db,
+  teamId: string,
+): TopModelsOrganizeJobSummary | null {
+  return jobsByDb.get(db)?.get(teamId)?.summary ?? null;
+}
+
+export function getActiveTopModelsOrganizeJob(
+  db: Db,
+  teamId: string,
+): TopModelsOrganizeJobSummary | null {
+  const job = jobsByDb.get(db)?.get(teamId)?.summary;
   return job && job.status === 'running' ? job : null;
 }
 
@@ -40,7 +56,8 @@ export function startTopModelsOrganizeJob(
     skipIfUnchanged?: boolean;
   },
 ): { job: TopModelsOrganizeJobSummary; reused: boolean } {
-  const existing = jobsByTeam.get(input.teamId);
+  const jobs = jobsFor(deps.db);
+  const existing = jobs.get(input.teamId);
   if (existing && existing.summary.status === 'running') {
     return { job: existing.summary, reused: true };
   }
@@ -138,7 +155,7 @@ export function startTopModelsOrganizeJob(
     }
   })();
 
-  jobsByTeam.set(input.teamId, record);
+  jobs.set(input.teamId, record);
   publish(initialSummary, false);
   return { job: initialSummary, reused: false };
 }

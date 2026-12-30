@@ -307,6 +307,7 @@ export function FavoriteModelsPane(
         </View>
         <ToggleSwitch
           testID="favorite-models-auto-organize-toggle"
+          accessibilityLabel={t("models.autoOrganizeLabel")}
           checked={topModelsAutoOrganize()}
           disabled={autoOrganizeSaving()}
           onChange={(next) => void toggleAutoOrganize(next)}

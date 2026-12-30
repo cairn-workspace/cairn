@@ -1,7 +1,16 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { accountDirFor, UnsupportedOptionError } from '@cairn/oar-runtime';
+import {
+  type AvailableInstallation,
+  accountDirFor,
+  type ControlOutcome,
+  type RawEvent,
+  type Runtime,
+  type Session,
+  type SessionOptions,
+  UnsupportedOptionError,
+} from '@cairn/oar-runtime';
 import { WORKSPACE_MARKERS } from '@cairn/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -12,10 +21,14 @@ import {
 import { getTopModelsOrganizeJob } from '../src/accounts/providers/top-models-organize-jobs.js';
 import { runTopModelsAutoOrganizeTick } from '../src/accounts/providers/top-models-organize-scheduler.js';
 import { organizeTeamTopModels } from '../src/accounts/providers/top-models-organizer.js';
+import type { Db } from '../src/db/client.js';
 import { machine, project, routingRule } from '../src/db/schema.js';
 import { writeMemoryDocumentAtomic } from '../src/memory/memory-files.js';
-import { runStandaloneOarOneShot } from '../src/services/coordinator/oar-coordinator-supervisor/scratch-session.js';
-import type { SupervisorState } from '../src/services/coordinator/oar-coordinator-supervisor/types.js';
+import {
+  type CoordinatorHarnessRuntime,
+  createCoordinatorRuntimeRegistry,
+} from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { buildOarAppendSystemPrompt } from '../src/services/oar/oar-control-plane-hooks.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, type TestServer } from './helpers.js';
@@ -25,9 +38,9 @@ afterEach(() => {
   while (disposables.length > 0) disposables.pop()?.();
 });
 
-async function waitForOrganizeSettled(teamId: string) {
+async function waitForOrganizeSettled(db: Db, teamId: string) {
   return vi.waitFor(() => {
-    const job = getTopModelsOrganizeJob(teamId);
+    const job = getTopModelsOrganizeJob(db, teamId);
     expect(job).not.toBeNull();
     expect(job?.status).not.toBe('running');
     return job;
@@ -436,7 +449,7 @@ describe('AI top-models organizer and role-note routing', () => {
     ]);
 
     releaseOneShot();
-    const settled = await waitForOrganizeSettled(s.team.id);
+    const settled = await waitForOrganizeSettled(s.db, s.team.id);
     expect(settled?.status).toBe('completed');
     expect(runOneShot).toHaveBeenCalledTimes(1);
 
@@ -525,7 +538,7 @@ describe('AI top-models organizer and role-note routing', () => {
       now: () => now + 8 * 24 * 3600_000,
     });
     expect(firstTick).toEqual([s.team.id]);
-    await waitForOrganizeSettled(s.team.id);
+    await waitForOrganizeSettled(s.db, s.team.id);
     expect(runOneShot).toHaveBeenCalledTimes(1);
 
     // Later tick after interval with identical inputs skips LLM (0 extra calls).
@@ -558,7 +571,7 @@ describe('AI top-models organizer and role-note routing', () => {
       now: () => now + 20 * 24 * 3600_000,
     });
     expect(rerunTick).toEqual([s.team.id]);
-    await waitForOrganizeSettled(s.team.id);
+    await waitForOrganizeSettled(s.db, s.team.id);
     expect(runOneShot).toHaveBeenCalledTimes(2);
   });
 
@@ -649,134 +662,149 @@ describe('AI top-models organizer and role-note routing', () => {
         .run();
     };
 
-    const capturedOpens: Array<{ runtime: string; opts: Record<string, unknown> }> = [];
-    const fakeRuntime = (runtimeName: string) => ({
-      id: runtimeName,
-      probeInstallation: async () => ({
-        kind: 'available' as const,
-        binary: '/usr/bin/true',
+    const capturedOpens: Array<{ runtime: CoordinatorHarnessRuntime; opts: SessionOptions }> = [];
+    const baseRegistry = createCoordinatorRuntimeRegistry();
+    const fakeRuntime = (runtimeName: CoordinatorHarnessRuntime): Runtime => {
+      const base = baseRegistry.get(runtimeName);
+      const installation: AvailableInstallation = {
+        kind: 'available',
+        via: 'executable',
+        command: runtimeName,
         version: '1.0.0',
-      }),
-      session: async (_installation: unknown, opts: Record<string, unknown>) => {
-        capturedOpens.push({ runtime: runtimeName, opts });
-        if (
-          runtimeName === 'codex' &&
-          Array.isArray(opts.disallowedTools) &&
-          opts.disallowedTools.length > 0
-        ) {
-          throw new UnsupportedOptionError(
-            'disallowedTools',
-            'codex only filters MCP tools qualified as mcp__server__tool',
-          );
-        }
-        let handler: ((record: unknown) => void) | undefined;
-        return {
-          id: `native-${runtimeName}`,
-          nativeSessionId: `native-${runtimeName}`,
-          rawEvents: (cb: (record: unknown) => void) => {
-            handler = cb;
-            return () => {};
-          },
-          prompt: async () => {
-            handler?.({
-              kind: 'frame',
-              seq: 0,
-              receivedAt: Date.now(),
-              sessionId: `native-${runtimeName}`,
-              agentPath: [],
-              body: {
-                type: 'assistant',
-                events: [
-                  { kind: 'text_delta', text: '{"models":[]}' },
-                  { kind: 'turn_ended', outcome: { kind: 'completed' } },
-                ],
-              },
-            });
-            return { kind: 'accepted' as const };
-          },
-          deliver: async () => ({ kind: 'accepted' as const }),
-          abort: async () => {},
-          close: async () => {},
-          dispose: async () => {},
-        };
-      },
-    });
+      };
+      return {
+        ...base,
+        async installation() {
+          return installation;
+        },
+        async session(
+          _installation: AvailableInstallation,
+          opts: SessionOptions,
+        ): Promise<Session> {
+          capturedOpens.push({ runtime: runtimeName, opts });
+          if (
+            runtimeName === 'codex' &&
+            Array.isArray(opts.disallowedTools) &&
+            opts.disallowedTools.length > 0
+          ) {
+            throw new UnsupportedOptionError(
+              'disallowedTools',
+              'codex only filters MCP tools qualified as mcp__server__tool',
+            );
+          }
+          let handler: ((record: RawEvent) => void) | undefined;
+          const accepted: ControlOutcome = Object.assign(Object.create(null), {
+            kind: 'accepted',
+          });
+          const stub = {
+            id: `native-${runtimeName}`,
+            nativeSessionId: `native-${runtimeName}`,
+            rawEvents: (cb: (record: RawEvent) => void) => {
+              handler = cb;
+              return () => {};
+            },
+            prompt: async (): Promise<ControlOutcome> => {
+              handler?.({
+                kind: 'frame',
+                seq: 0,
+                receivedAt: Date.now(),
+                sessionId: `native-${runtimeName}`,
+                agentPath: [],
+                body: {
+                  type: 'assistant',
+                  native: {},
+                  events: [
+                    { kind: 'text_delta', text: '{"models":[]}' },
+                    { kind: 'turn_ended', outcome: { kind: 'completed' } },
+                  ],
+                },
+              });
+              return accepted;
+            },
+            deliver: async (): Promise<ControlOutcome> => accepted,
+            abort: async () => {},
+            close: async () => {},
+            dispose: async () => {},
+          };
+          return Object.assign(Object.create(null), stub);
+        },
+      };
+    };
 
     const store = new OarStreamStore({ db: s.db, streamsDir });
-    const state = {
-      deps: {
-        db: s.db,
-        store,
-        streamsDir,
-        attachmentsDir: join(tmpRoot, 'attachments'),
-        machineHub: {} as never,
-        box: s.secretBox,
-        homeDir,
-      },
-      registry: {
-        get: (runtime: string) => fakeRuntime(runtime) as never,
-        has: () => true,
-        list: () => ['acp', 'antigravity', 'codex'],
-      },
-      lifecycleStore: {
-        load: () => undefined,
-        save: () => {},
-      },
-      scratchSessions: new Set(),
-    } as unknown as SupervisorState;
-
-    insertMachineWithAccount(false);
-    const agRes = await runStandaloneOarOneShot(state, {
-      teamId: s.team.id,
-      purpose: 'organize-top-models',
-      runtime: 'antigravity',
-      provider: 'antigravity',
-      modelId: 'gemini-pro-orchestrator-neon',
-      thinkingLevel: null,
-      prompt: 'hi',
+    const supervisor = new OarCoordinatorSupervisor({
+      db: s.db,
+      store,
+      streamsDir,
+      attachmentsDir: join(tmpRoot, 'attachments'),
+      machineHub: s.machineHub,
+      box: s.secretBox,
+      homeDir,
+      registry: createCoordinatorRuntimeRegistry({
+        overrides: {
+          acp: fakeRuntime('acp'),
+          antigravity: fakeRuntime('antigravity'),
+          codex: fakeRuntime('codex'),
+        },
+      }),
     });
-    expect(agRes?.accountId).toBe('ag-iso');
-    expect(capturedOpens[0]?.opts.cwd).toBe(join(streamsDir, 'workspaces', 'oneshot'));
-    expect(capturedOpens[0]?.opts.cwd).not.toBe(process.cwd());
-    expect(existsSync(String(capturedOpens[0]?.opts.cwd))).toBe(true);
-    const envPassed = (capturedOpens[0]?.opts.env ?? {}) as Record<string, string>;
-    expect(Object.values(envPassed).some((v) => String(v).includes('ag-iso'))).toBe(true);
 
-    await runStandaloneOarOneShot(state, {
-      teamId: s.team.id,
-      purpose: 'organize-top-models',
-      runtime: 'acp',
-      provider: 'acp:doubao',
-      modelId: 'person-kimi-k3-2-flash',
-      thinkingLevel: null,
-      prompt: 'hi',
-    });
-    expect(capturedOpens[1]?.opts.model).toBe('doubao/person-kimi-k3-2-flash');
+    try {
+      insertMachineWithAccount(false);
+      const agRes = await supervisor.runOneShot({
+        teamId: s.team.id,
+        purpose: 'organize-top-models',
+        runtime: 'antigravity',
+        provider: 'antigravity',
+        modelId: 'gemini-pro-orchestrator-neon',
+        thinkingLevel: null,
+        prompt: 'hi',
+      });
+      expect(agRes?.accountId).toBe('ag-iso');
+      expect(capturedOpens[0]?.opts.cwd).toBe(join(streamsDir, 'workspaces', 'oneshot'));
+      expect(capturedOpens[0]?.opts.cwd).not.toBe(process.cwd());
+      expect(existsSync(String(capturedOpens[0]?.opts.cwd))).toBe(true);
+      const envPassed = (capturedOpens[0]?.opts.env ?? {}) as Record<string, string>;
+      expect(Object.values(envPassed).some((v) => String(v).includes('ag-iso'))).toBe(true);
 
-    insertMachineWithAccount(true);
-    const exhaustedRes = await runStandaloneOarOneShot(state, {
-      teamId: s.team.id,
-      purpose: 'organize-top-models',
-      runtime: 'antigravity',
-      provider: 'antigravity',
-      modelId: 'gemini-pro-orchestrator-neon',
-      thinkingLevel: null,
-      prompt: 'hi',
-    });
-    expect(exhaustedRes).toBeNull();
-    expect(capturedOpens).toHaveLength(2);
+      await supervisor.runOneShot({
+        teamId: s.team.id,
+        purpose: 'organize-top-models',
+        runtime: 'acp',
+        provider: 'acp:doubao',
+        modelId: 'person-kimi-k3-2-flash',
+        thinkingLevel: null,
+        prompt: 'hi',
+      });
+      expect(capturedOpens[1]?.opts.model).toBe('doubao/person-kimi-k3-2-flash');
 
-    const codexRes = await runStandaloneOarOneShot(state, {
-      teamId: s.team.id,
-      purpose: 'organize-top-models',
-      runtime: 'codex',
-      provider: 'codex',
-      modelId: 'gpt-6.1-sol',
-      thinkingLevel: null,
-      prompt: 'hi',
-    });
-    expect(codexRes?.text).toBe('{"models":[]}');
-    expect(capturedOpens.length).toBeGreaterThanOrEqual(4);
-    expect(capturedOpens[capturedOpens.length - 1]?.opts.disallowedTools).toBeUndefined();
+      insertMachineWithAccount(true);
+      const exhaustedRes = await supervisor.runOneShot({
+        teamId: s.team.id,
+        purpose: 'organize-top-models',
+        runtime: 'antigravity',
+        provider: 'antigravity',
+        modelId: 'gemini-pro-orchestrator-neon',
+        thinkingLevel: null,
+        prompt: 'hi',
+      });
+      expect(exhaustedRes).toBeNull();
+      expect(capturedOpens).toHaveLength(2);
+
+      const codexRes = await supervisor.runOneShot({
+        teamId: s.team.id,
+        purpose: 'organize-top-models',
+        runtime: 'codex',
+        provider: 'codex',
+        modelId: 'gpt-6.1-sol',
+        thinkingLevel: null,
+        prompt: 'hi',
+      });
+      expect(codexRes?.text).toBe('{"models":[]}');
+      expect(capturedOpens.length).toBeGreaterThanOrEqual(4);
+      expect(capturedOpens[capturedOpens.length - 1]?.opts.disallowedTools).toBeUndefined();
+    } finally {
+      await supervisor.disposeAll();
+    }
   });
 });
