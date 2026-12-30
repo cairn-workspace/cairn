@@ -22,7 +22,6 @@ import {
   SECRET_REQUEST_POSTED,
   SLICE1_ACTIONS,
   TOOL_NAMES,
-  type UserRecord,
   WORKSPACE_MARKERS,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
@@ -76,6 +75,7 @@ import {
   type AutomationsInput,
   bool,
   type CoordinatorMcpDeps,
+  FALLBACK_COORDINATOR_USER,
   findTeamProjectByIdOrName,
   type MemorySearchHandler,
   type MemorySearchInput,
@@ -587,13 +587,7 @@ export async function handleArchiveTodos(
     db: deps.db,
     hub: deps.hub ?? new TeamStreamHub(),
     ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
-    user:
-      deps.user ??
-      ({
-        id: 'system',
-        displayName: 'Coordinator',
-        email: 'coordinator@local',
-      } as unknown as UserRecord),
+    user: deps.user ?? FALLBACK_COORDINATOR_USER,
   };
   const archived: Array<{ id: string; title: string; link: string }> = [];
   const missing: string[] = [];
@@ -640,13 +634,7 @@ function restoreTodos(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
   const archiveDeps = {
     db: deps.db,
     hub: deps.hub ?? new TeamStreamHub(),
-    user:
-      deps.user ??
-      ({
-        id: 'system',
-        displayName: 'Coordinator',
-        email: 'coordinator@local',
-      } as unknown as UserRecord),
+    user: deps.user ?? FALLBACK_COORDINATOR_USER,
   };
   const unarchived: Array<{ id: string; title: string; link: string }> = [];
   const missing: string[] = [];

@@ -487,13 +487,14 @@ function archiveOn(
   projectId: string,
   teamId: string,
   archived: boolean,
-): { projectId: string; archivedAt: number | null } {
+): { projectId: string; archivedAt: number | null; droppedTodoIds: string[] } {
   const row = requireOwnedProject(tx, projectId, teamId);
   if ((row.archivedAt !== null) === archived) {
-    return { projectId: row.id, archivedAt: row.archivedAt };
+    return { projectId: row.id, archivedAt: row.archivedAt, droppedTodoIds: [] };
   }
   const archivedAt = archived ? nowMs() : null;
   tx.update(project).set({ archivedAt }).where(eq(project.id, row.id)).run();
+  const droppedTodoIds: string[] = [];
   if (archivedAt !== null) {
     const sids = new Set<string>();
     for (const s of tx
@@ -502,20 +503,18 @@ function archiveOn(
       .where(eq(session.projectId, row.id))
       .all())
       sids.add(s.id);
-    const projectTodoIds: string[] = [];
     for (const t of tx
       .select({ id: todo.id, latestBuildId: todo.latestBuildId })
       .from(todo)
       .where(eq(todo.projectId, row.id))
       .all()) {
-      projectTodoIds.push(t.id);
+      droppedTodoIds.push(t.id);
       if (t.latestBuildId !== null) sids.add(t.latestBuildId);
     }
     for (const sid of sids) cancelQuotaWaitControl(tx, sid, archivedAt);
     removeChiefWatchesForProject(tx, teamId, row.id);
-    if (projectTodoIds.length > 0) dropHeldUpdatesForTodos(tx as unknown as Db, projectTodoIds);
   }
-  return { projectId: row.id, archivedAt };
+  return { projectId: row.id, archivedAt, droppedTodoIds };
 }
 
 export function executeAction(
@@ -597,14 +596,17 @@ export function executeAction(
     throw new HttpError(400, `unknown action ${entry.id}`);
   }
   const row = journalRow(request, entry.id, targetId, hash);
+  let droppedTodoIds: string[] = [];
   const output = deps.db.transaction(
     (tx) => {
       const next = archiveOn(tx, targetId, request.teamId, archived);
+      droppedTodoIds = next.droppedTodoIds;
       tx.insert(actionJournal).values(row).run();
-      return entry.outputSchema.parse(next);
+      return entry.outputSchema.parse({ projectId: next.projectId, archivedAt: next.archivedAt });
     },
     { behavior: 'immediate' },
   );
+  if (droppedTodoIds.length > 0) dropHeldUpdatesForTodos(deps.db, droppedTodoIds);
   if (archived) {
     stopProjectChiefTurns(
       { db: deps.db, machineHub: deps.machineHub, convHub: deps.convHub },

@@ -93,10 +93,10 @@ export const enUSCore: Record<keyof typeof zhCNCore, string> = {
   "devices.mcp.mobileMcpDescription": "Control connected iOS / Android devices and simulators (tap, type, screenshot)",
   "devices.mcp.mobileMcpAndroidDescription": "Control connected Android devices and emulators (tap, type, screenshot)",
   "devices.mcp.mobileMcpGithub": "View Mobile MCP on GitHub",
-  "devices.mcp.mobileMcpHint": "Runs via npx; requires Node.js and platform tools (Xcode / adb) on this machine.",
-  "devices.mcp.iphoneUseDescription": "Native UI automation and live screen control for physical iPhones (USB / Wi-Fi, macOS only)",
+  "devices.mcp.mobileMcpHint": "Runs via npx; requires Node.js and Xcode / adb.",
+  "devices.mcp.iphoneUseDescription": "Physical iOS UI automation and live control (USB / Wi-Fi, macOS only)",
   "devices.mcp.iphoneUseGithub": "View iPhone Use on GitHub",
-  "devices.mcp.iphoneUseHint": "macOS only; drives physical iPhones via its own XCTest runner. Run the install command above in Terminal first.",
+  "devices.mcp.iphoneUseHint": "macOS only. Run the install command above in Terminal first.",
 
   "mobile.sectionTitle": "Phones & Simulators",
   "mobile.sectionCount": "{count}",

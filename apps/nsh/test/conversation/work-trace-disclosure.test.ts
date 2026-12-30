@@ -1,9 +1,16 @@
 import { expect, test } from "nsh/test";
+import { stepLine } from "../../src/lib/trace-text";
 import {
+  deriveWorkTraceDisclosure,
   formatTurnTitle,
+  INITIAL_WORK_TRACE_UI_STATE,
   isSingleQuietStep,
   partitionSettledSteps,
+  reactivateWorkTrace,
+  setWorkTracePeeking,
+  toggleWorkTraceTurn,
   type MinimalWorkStep,
+  type WorkTraceDisclosureInputs,
 } from "../../src/lib/work-trace-disclosure";
 
 const hasMutatingMark = (step: MinimalWorkStep) =>
@@ -137,4 +144,140 @@ test("formatTurnTitle suppresses duration wording on paused/stopped turns", () =
   expect(/用时\s+46\s+秒/.test(formatTurnTitle(false, 46_000, zhLabels, false))).toBe(true);
   expect(formatTurnTitle(false, 46_000, enLabels, false)).toBe("Worked for 46s");
   expect(formatTurnTitle(true, 46_000, zhLabels, false)).toBe("处理失败");
+});
+
+test("stepLine renders settled thinking duration instead of forcing underway shimmer text", () => {
+  const underwayThought = {
+    key: "t1",
+    kind: "thinking" as const,
+    title: "Thinking",
+    detail: "Checking files",
+    icon: "sparkles" as const,
+    durationMs: 3_000,
+    underway: true,
+  };
+  const settledThought = { ...underwayThought, underway: false };
+  expect(stepLine(underwayThought, "zh")).toBe("思考中");
+  expect(stepLine(underwayThought, "en")).toBe("Thinking");
+  expect(stepLine(settledThought, "zh")).toBe("思考了 3\u00a0秒");
+  expect(stepLine(settledThought, "en")).toBe("Thought for 3s");
+});
+
+test("WorkTraceDisclosure enables smooth reveal on live settle while keeping historical mount quiet", () => {
+  const historyView = deriveWorkTraceDisclosure(
+    {
+      state: undefined,
+      hasHeader: false,
+      hasLabel: false,
+      stepCount: 4,
+      didWork: true,
+      singleQuietStep: false,
+      everActive: false,
+    },
+    INITIAL_WORK_TRACE_UI_STATE,
+  );
+  expect(historyView.open).toBe(false);
+  expect(historyView.reveal).toBe(false);
+  expect(historyView.fadeTrigger).toBe(false);
+
+  const liveSettledView = deriveWorkTraceDisclosure(
+    {
+      state: undefined,
+      hasHeader: false,
+      hasLabel: false,
+      stepCount: 4,
+      didWork: true,
+      singleQuietStep: false,
+      everActive: true,
+    },
+    INITIAL_WORK_TRACE_UI_STATE,
+  );
+  expect(liveSettledView.open).toBe(false);
+  expect(liveSettledView.reveal).toBe(true);
+  expect(liveSettledView.fadeTrigger).toBe(true);
+});
+
+test("WorkTraceDisclosure state machine preserves all Layer 1 TLA+ invariants across seeded interleavings", () => {
+  let seed = 0x8642_2026;
+  const nextRand = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed;
+  };
+
+  for (let trial = 0; trial < 200; trial += 1) {
+    const startHistorical = trial % 4 === 0;
+    let phase: "active" | "settled" | "stopped" | "failed" = startHistorical ? "settled" : "active";
+    let shape: "empty" | "thinking" | "burst" | "multi_section" = startHistorical ? "burst" : "empty";
+    let everActive = !startHistorical;
+    let ui = { ...INITIAL_WORK_TRACE_UI_STATE };
+
+    const toInputs = (): WorkTraceDisclosureInputs => ({
+      state: phase === "settled" ? undefined : phase,
+      hasHeader: false,
+      hasLabel: false,
+      stepCount: shape === "empty" ? 0 : shape === "thinking" ? 1 : 4,
+      didWork: shape === "burst" || shape === "multi_section",
+      singleQuietStep: phase === "settled" && shape === "thinking",
+      everActive,
+    });
+
+    for (let step = 0; step < 18; step += 1) {
+      const action = nextRand() % 8;
+      const beforeView = deriveWorkTraceDisclosure(toInputs(), ui);
+
+      if (action <= 2 && phase === "active") {
+        shape = action === 0 ? "thinking" : action === 1 ? "burst" : "multi_section";
+      } else if (action === 3 && phase === "active" && shape !== "empty") {
+        ui = setWorkTracePeeking(ui, !ui.peeking);
+      } else if (action === 4 && phase === "active" && shape !== "empty") {
+        const wasPeeking = ui.peeking;
+        const wasUserExpanded = ui.userExpanded;
+        phase = "settled";
+        const afterView = deriveWorkTraceDisclosure(toInputs(), ui);
+        const autoCollapse = !afterView.hideTrigger && !wasPeeking && !wasUserExpanded;
+        // Invariant 1 (NoDoubleSnapOnSettle): auto-collapse closes atomically on frame 0
+        if (autoCollapse) {
+          expect(afterView.open).toBe(false);
+          // Invariant 2 (SmoothRevealOnLiveSettle): live auto-collapse uses smooth reveal animation
+          expect(afterView.reveal).toBe(true);
+        }
+        // Invariant 3 (PeekingPreservedOnSettle): peeking stays open across settle
+        if (wasPeeking) {
+          expect(afterView.open).toBe(true);
+        }
+        // Invariant 4 (UnifiedTreePreservesThought): lone thought remains pinned without trigger teardown
+        if (shape === "thinking") {
+          expect(afterView.pinned).toBe(true);
+          expect(afterView.hideTrigger).toBe(true);
+          expect(afterView.open).toBe(true);
+        }
+      } else if (action === 5 && (phase === "settled" || phase === "failed") && !beforeView.hideTrigger) {
+        ui = toggleWorkTraceTurn(beforeView.open);
+        const afterView = deriveWorkTraceDisclosure(toInputs(), ui);
+        expect(afterView.open).toBe(!beforeView.open);
+        expect(afterView.reveal).toBe(true);
+      } else if (action === 6 && phase === "settled") {
+        phase = "active";
+        everActive = true;
+        ui = reactivateWorkTrace(ui);
+        const afterView = deriveWorkTraceDisclosure(toInputs(), ui);
+        expect(afterView.open).toBe(true);
+        expect(afterView.hideTrigger).toBe(true);
+      } else if (action === 7 && phase === "active") {
+        phase = nextRand() % 2 === 0 ? "stopped" : "failed";
+      }
+
+      const view = deriveWorkTraceDisclosure(toInputs(), ui);
+      if (phase === "active" || phase === "stopped") {
+        expect(view.open).toBe(true);
+        expect(view.hideTrigger).toBe(true);
+      }
+      if (phase === "settled" && !everActive && !ui.userToggled) {
+        expect(view.reveal).toBe(false);
+      }
+      if (phase === "settled" && ui.peeking) {
+        expect(view.open).toBe(true);
+      }
+    }
+  }
 });

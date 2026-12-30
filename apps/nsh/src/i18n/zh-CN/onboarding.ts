@@ -28,7 +28,7 @@ export const zhCNOnboarding = {
   "onboarding.back": "上一步",
   "onboarding.jumpToStep": "跳到第 {step} 步",
   "onboarding.start.title": "准备就绪",
-  "onboarding.start.detail": "Cairn 已在这台电脑上准备就绪。之后随时可以在「设置」里调整模型、工具或权限。",
+  "onboarding.start.detail": "Cairn 已就绪，随时可在「设置」调整模型与权限。",
   "onboarding.start.hostLabel": "工作区连接",
   "onboarding.start.hostLocal": "在本机运行",
   "onboarding.start.hostRemote": "已连接远程服务器",

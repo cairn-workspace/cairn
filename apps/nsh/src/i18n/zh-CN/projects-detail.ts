@@ -102,7 +102,7 @@ export const zhCNProjectsDetail = {
   "worktrees.removeOnlyHereDesc": "有未推送的改动，移除后无法恢复。",
   "worktrees.removeOnePronoun": "这份",
   "worktrees.removeManyPronoun": "这些",
-  "worktrees.removeCleanDesc": "从电脑上删掉{pronoun}代码，腾出磁盘空间。改动已经推送，任务和对话都保留。",
+  "worktrees.removeCleanDesc": "删除本地{pronoun}代码释放空间，已推送改动和对话保留。",
   "worktrees.cancel": "取消",
   "worktrees.remove": "移除",
   "worktrees.lastUsed": "{age}用过",

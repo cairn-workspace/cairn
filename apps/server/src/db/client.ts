@@ -20,6 +20,25 @@ import type { Db } from './types.js';
 
 export type { Db } from './types.js';
 
+const sqliteClients = new WeakMap<Db, Database.Database>();
+
+function isSqliteDatabase(value: unknown): value is Database.Database {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof Reflect.get(value, 'prepare') === 'function' &&
+    typeof Reflect.get(value, 'exec') === 'function'
+  );
+}
+
+export function sqliteClientOf(db: Db): Database.Database {
+  const registered = sqliteClients.get(db);
+  if (registered !== undefined) return registered;
+  const raw: unknown = Reflect.get(db, '$client');
+  if (isSqliteDatabase(raw)) return raw;
+  throw new Error('sqlite client unavailable');
+}
+
 function resolveMigrationsFolder(): string {
   const here = dirname(fileURLToPath(import.meta.url));
   const srcForm = resolve(here, '../../drizzle');
@@ -104,6 +123,7 @@ export function openDbWithHandle(dbPath: string): OpenedDb {
     createSilentDbSnapshot({ dbPath, sqlite, reason: 'migration' });
   }
   const db = drizzle(sqlite, { schema });
+  sqliteClients.set(db, sqlite);
   migrateDatabase(db, sqlite);
   return { db, sqlite, close: () => sqlite.close() };
 }
@@ -137,7 +157,10 @@ function migratedImage(): Buffer {
 }
 
 export function openMemoryDb(): Db {
-  return drizzle(openConnection(migratedImage()), { schema });
+  const sqlite = openConnection(migratedImage());
+  const db = drizzle(sqlite, { schema });
+  sqliteClients.set(db, sqlite);
+  return db;
 }
 
 export function warmMemoryDbImage(): void {

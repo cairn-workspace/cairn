@@ -1,4 +1,4 @@
-import { computed, type JSX, View, type ViewRef } from "nsh";
+import { cleanup, computed, type JSX, View, type ViewRef } from "nsh";
 import type { CairnArtifact, CairnTodo } from "../../api/types";
 import { t } from "../../i18n";
 import { imageFileNameOf, LOCAL_IMAGE, readReply } from "../../lib/message-attachments";
@@ -24,8 +24,8 @@ import { OfflineOutboxList } from "../shell/OfflineOutboxList";
 import { TaskAppCards } from "../tasks/TaskApp";
 import { TaskLimitNotice } from "../tasks/TaskLimitNotice";
 import { QueuedOarInputsList, TaskBranchAndPending, TaskFirstRequestMeta } from "../tasks/TaskOriginLink";
-import { extractChangedFiles, extractTurnOutputs } from "../../lib/turn-summary";
-import { FilesChangedCard, TurnOutputsCard } from "./TurnSummaryCards";
+import { extractChangedFiles } from "../../lib/turn-summary";
+import { FilesChangedCard } from "./TurnSummaryCards";
 import { anchorTaskArtifacts } from "../../lib/task-artifact-anchors";
 import { PageCard } from "./MessageAttachments";
 import { traceText } from "./WorkTrace";
@@ -63,6 +63,11 @@ export interface OarTranscriptProps {
 }
 
 export function OarTranscript(props: OarTranscriptProps) {
+  let mounted = false;
+  const mountedTimer = setTimeout(() => {
+    mounted = true;
+  }, 120);
+  cleanup(() => clearTimeout(mountedTimer));
   const anchoredArtifacts = computed(() =>
     anchorTaskArtifacts(props.groupedOar(), props.artifacts(), props.taskReplies()),
   );
@@ -80,7 +85,6 @@ export function OarTranscript(props: OarTranscriptProps) {
         nextInlineImgs: ReadonlySet<string> | undefined;
         prevTokenUsage: StepTokenUsage | undefined;
         prevChangedFiles: ReturnType<typeof extractChangedFiles>;
-        prevTurnOutputs: ReturnType<typeof extractTurnOutputs>;
         group: ReturnType<typeof oarEntryGroupState>;
       }
     >();
@@ -109,7 +113,6 @@ export function OarTranscript(props: OarTranscriptProps) {
         nextInlineImgs,
         prevTokenUsage: entry.kind === "assistant" ? prevWork?.tokenUsage : undefined,
         prevChangedFiles: settledAssistant && prevWork ? extractChangedFiles(prevWork.steps ?? []) : [],
-        prevTurnOutputs: settledAssistant && prevWork ? extractTurnOutputs(prevWork.steps ?? []) : [],
         group: oarEntryGroupState(list, i, hasOrigin, firstIdx),
       });
     }
@@ -165,7 +168,6 @@ export function OarTranscript(props: OarTranscriptProps) {
                   meta()?.group ??
                   oarEntryGroupState(props.groupedOar(), idx(), props.taskOrigin() !== null, firstUserIdx());
                 const prevChangedFiles = () => meta()?.prevChangedFiles ?? [];
-                const prevTurnOutputs = () => meta()?.prevTurnOutputs ?? [];
                 return (
                   <View
                     ref={(el) => {
@@ -185,10 +187,7 @@ export function OarTranscript(props: OarTranscriptProps) {
                       coordinatorOrigin={props.taskOrigin()}
                     />
                     <If when={prevChangedFiles().length > 0}>
-                      <FilesChangedCard files={prevChangedFiles()} />
-                    </If>
-                    <If when={prevTurnOutputs().length > 0}>
-                      <TurnOutputsCard outputs={prevTurnOutputs()} />
+                      <FilesChangedCard files={prevChangedFiles()} fresh={mounted} />
                     </If>
                     <TaskFirstRequestMeta
                       show={() => group().isFirstUser && !hasCheckoutInWork()}

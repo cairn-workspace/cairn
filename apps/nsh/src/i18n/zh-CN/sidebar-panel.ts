@@ -61,7 +61,7 @@ export const zhCNSidebarPanel = {
   "sidebar.needsRelogin": "需重新登录",
   "sidebar.collapse": "收起侧边栏",
   "sidebar.expand": "展开侧边栏",
-  "sidebar.openCoordinator": "打开总管对话",
+  "sidebar.openCoordinator": "打开 Coordinator 对话",
   "rightPanel.completedCount": "已完成 · {count}",
   "rightPanel.archivedCount": "已归档 · {count}",
   "sidebar.upNextCount": "待开始 · {count}",

@@ -3,7 +3,6 @@ import { resolveRunningArrival } from "../../src/lib/running-arrival";
 import {
   classifyChangedFile,
   extractChangedFiles,
-  extractTurnOutputs,
   type TurnSummaryStepInput,
 } from "../../src/lib/turn-summary";
 
@@ -63,41 +62,6 @@ test("extractChangedFiles aggregates repeated edits, counts diff lines, and sort
   expect(files[0]?.diffLines.length).toBe(4);
   expect(files[1]?.additions).toBe(2);
   expect(files[1]?.deletions).toBe(0);
-});
-
-test("extractTurnOutputs classifies attachFile tool records", () => {
-  const outputs = extractTurnOutputs([
-    makeStep({
-      key: "a1",
-      tool: "attachFile",
-      input: "file_path: outputs/demo.mp4",
-      detail: "1080p recording",
-    }),
-    makeStep({
-      key: "a2",
-      tool: "attachFile",
-      command: "outputs/audit.md",
-      detail: "Regression notes",
-    }),
-    makeStep({
-      key: "a3",
-      tool: "attachFile",
-      command: "outputs/report.html",
-    }),
-    makeStep({
-      key: "a4",
-      tool: "attachFile",
-      command: "outputs/bundle.zip",
-    }),
-    makeStep({ key: "r1", tool: "read", command: "README.md" }),
-  ]);
-
-  expect(outputs.map((o) => ({ title: o.title, kind: o.kind, subtitle: o.subtitle }))).toEqual([
-    { title: "demo.mp4", kind: "video", subtitle: "1080p recording" },
-    { title: "audit.md", kind: "markdown", subtitle: "Regression notes" },
-    { title: "report.html", kind: "html", subtitle: "outputs" },
-    { title: "bundle.zip", kind: "file", subtitle: "outputs" },
-  ]);
 });
 
 test("resolveRunningArrival steers before prose, interrupts mid-prose, and honors explicit queue", () => {
