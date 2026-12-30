@@ -1,7 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { githubConnection, team } from '../src/db/schema.js';
-import { type FetchLike, githubAppUserRepos, githubUserRepos } from '../src/lib/github.js';
 import {
   hasGithubConnection,
   markGithubConnectionDisconnected,
@@ -10,7 +9,8 @@ import {
   saveRefreshedTokens,
   teamGithubToken,
   upsertGithubConnection,
-} from '../src/services/integrations/github-connection.js';
+} from '../src/integrations/github-connection.js';
+import { type FetchLike, githubAppUserRepos, githubUserRepos } from '../src/lib/github.js';
 import { type GithubAuthFake, githubAuthFake } from './fakes/github-auth.js';
 import { openStoredGithubToken } from './github-connection-helpers.js';
 import { bootServer, req, type TestServer } from './helpers.js';

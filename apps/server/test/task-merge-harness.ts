@@ -16,12 +16,15 @@ import {
   session,
   todo,
 } from '../src/db/schema.js';
+import { HttpError } from '../src/lib/errors.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import {
   coordinatorThreadRow,
   ensureChief,
 } from '../src/services/coordinator/coordinator-store.js';
+import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
+import { startOarSessionShip } from '../src/services/tasks/task-ship.js';
 import { getTodo } from '../src/services/tasks/todo-read.js';
 import { bootServer } from './helpers.js';
 
@@ -237,8 +240,24 @@ export async function board(
     expect(reply.status).toBe(200);
     return request;
   };
-  const pressMerge = async (key = 'box') =>
-    srv.app.request(`/api/oar/sessions/sess_${key}/ship`, { method: 'POST' });
+  const pressMerge = async (key = 'box') => {
+    try {
+      const body = startOarSessionShip(oarWorkerDispatchOf(srv.ctx), `sess_${key}`);
+      return { status: 202, json: async () => body };
+    } catch (err) {
+      if (err instanceof HttpError) {
+        return {
+          status: err.status,
+          json: async () => ({
+            error: err.message,
+            ...(err.reason ? { reason: err.reason } : {}),
+            ...err.fields,
+          }),
+        };
+      }
+      throw err;
+    }
+  };
   const pressStop = async (key = 'box') =>
     srv.app.request(`/api/oar/sessions/sess_${key}/stop`, { method: 'POST' });
   const postStatus = async (runEpoch: number, status: string, key = 'box') => {

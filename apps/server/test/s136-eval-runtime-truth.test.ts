@@ -5,7 +5,7 @@ import {
   checkMcpConnector,
   createMcpConnector,
   mcpConnectorDepsOf,
-} from '../src/services/integrations/mcp-servers.js';
+} from '../src/integrations/mcp-servers.js';
 import { resolveWorkerRoute } from '../src/services/oar/oar-worker-dispatch.js';
 import { writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, req, type TestServer } from './helpers.js';

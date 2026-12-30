@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto';
 import { builtinMcpConflictKind, type DetectedMcpEntry } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { machine, mcpConnector } from '../src/db/schema/machines.js';
+import { normalizeLocalSlug } from '../src/integrations/local-slug.js';
+import type { LocalMcpDeps } from '../src/integrations/mcp-local.js';
+import { assertSafeStdioCommand } from '../src/integrations/mcp-paste-shell.js';
 import { HttpError, notFound } from '../src/lib/errors.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { normalizeLocalSlug } from '../src/services/integrations/local-slug.js';
-import type { LocalMcpDeps } from '../src/services/integrations/mcp-local.js';
-import { assertSafeStdioCommand } from '../src/services/integrations/mcp-paste-shell.js';
 
 function portableLaunch(entry: Pick<DetectedMcpEntry, 'command' | 'args'>) {
   try {

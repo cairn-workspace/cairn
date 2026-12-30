@@ -8,7 +8,7 @@ export const SINGLE_WRITER_OWNERS = {
   'chief.watches': 'apps/server/src/services/coordinator/watch-store.ts',
   plannedScopes: 'apps/server/src/services/oar/worker-scope-leases.ts',
   deleteTodo: 'apps/server/src/services/tasks/todo-writers.ts',
-  deleteProject: 'apps/server/src/services/projects/projects.ts',
+  deleteProject: 'apps/server/src/state/projects/projects.ts',
 };
 
 function walkAst(node, visit, ancestors = []) {

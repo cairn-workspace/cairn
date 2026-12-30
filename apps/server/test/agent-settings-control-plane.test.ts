@@ -2,6 +2,7 @@ import { CAIRN_API_OPS, DEFAULT_AGENT_TOOL_GROUPS } from '@cairn/shared/client-a
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { actionProposal, machine, provider, secret } from '../src/db/schema.js';
+import { createSecret } from '../src/integrations/secrets.js';
 import { HttpError } from '../src/lib/errors.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import {
@@ -12,7 +13,6 @@ import {
 } from '../src/services/coordinator/agent-settings-control-plane.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
-import { createSecret } from '../src/services/integrations/secrets.js';
 import { bootServer, req } from './helpers.js';
 
 const servers: Array<ReturnType<typeof bootServer>> = [];

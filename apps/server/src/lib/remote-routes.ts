@@ -306,6 +306,65 @@ export function resolveTailscaleAccess(
   return { state: 'not-installed', url: null, consentUrl: null };
 }
 
+const PLACEHOLDER_PAIRING_HOST = 'cairn.local';
+
+function normalizeReachablePairingOrigin(rawUrl: string | null | undefined): string | null {
+  if (typeof rawUrl !== 'string' || rawUrl.trim() === '') return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === '' ||
+    isLoopbackHost(host) ||
+    WILDCARD_HOSTS.has(host) ||
+    host === PLACEHOLDER_PAIRING_HOST
+  ) {
+    return null;
+  }
+  return parsed.origin.replace(/\/+$/, '');
+}
+
+export function pickPreferredPairingOrigin(
+  routes: readonly RemoteRoute[],
+  callerOrigin?: string | null,
+): string | null {
+  const caller = normalizeReachablePairingOrigin(callerOrigin);
+  if (caller?.startsWith('https://')) return caller;
+
+  const usable = routes
+    .map((route) => {
+      const origin = normalizeReachablePairingOrigin(route.url);
+      return origin === null
+        ? null
+        : { kind: route.kind, origin, isHttps: origin.startsWith('https://') };
+    })
+    .filter(
+      (entry): entry is { kind: RemoteRoute['kind']; origin: string; isHttps: boolean } =>
+        entry !== null,
+    );
+
+  const httpsTailnet = usable.find((entry) => entry.isHttps && entry.kind === 'tailnet');
+  if (httpsTailnet !== undefined) return httpsTailnet.origin;
+
+  const httpsLan = usable.find((entry) => entry.isHttps && entry.kind === 'lan');
+  if (httpsLan !== undefined) return httpsLan.origin;
+
+  if (caller !== null) return caller;
+
+  const httpTailnet = usable.find((entry) => !entry.isHttps && entry.kind === 'tailnet');
+  if (httpTailnet !== undefined) return httpTailnet.origin;
+
+  const httpLan = usable.find((entry) => !entry.isHttps && entry.kind === 'lan');
+  if (httpLan !== undefined) return httpLan.origin;
+
+  return null;
+}
+
 export function buildRemoteRoutes(
   environmentId: string,
   inputs: RouteInputs,

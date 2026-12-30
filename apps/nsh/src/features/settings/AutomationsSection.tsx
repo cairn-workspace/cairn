@@ -50,7 +50,7 @@ import {
 import { AutomationLedgerPanel, WebhookEditorBlock } from "./AutomationLedgerPanel";
 import { AutomationTargetCard, type AutomationTargetFields } from "./AutomationWhereSection";
 import { ClippedText } from "../../ui/clipped-text";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { CairnMark, Icon, projectIconName } from "../../ui/icons";
 import { SkeletonRows } from "../../ui/loading";
 import { MomentField, nextFullHour } from "../../ui/moment-field";
@@ -480,14 +480,12 @@ export function AutomationsSection() {
       <If when={schedulesStatus() === "loading"}>
         <SkeletonRows label={t("automations.loading")} />
       </If>
-      <If when={schedulesStatus() === "error"}>
-        <InlineError
-          testID="automations-load-error"
-          message={t("automations.loadError")}
-          detail={schedulesError()}
-          onRetry={() => void loadSchedules()}
-        />
-      </If>
+      <InlineErrorSlot
+        testID="automations-load-error"
+        message={schedulesStatus() === "error" ? t("automations.loadError") : null}
+        detail={schedulesError()}
+        onRetry={() => void loadSchedules()}
+      />
       <If when={mine().length > 0}>
         <View>
           <SectionHeader title={t("automations.mineHeading")} />

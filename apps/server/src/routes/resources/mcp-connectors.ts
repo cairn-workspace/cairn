@@ -9,21 +9,19 @@ import {
   startMcpConnectorOAuthBodySchema,
 } from '@cairn/shared';
 import { Hono } from 'hono';
-import { conditionalGet } from '../../lib/conditional-get.js';
-import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import {
   deleteComposioKey,
   readComposioKey,
   saveComposioKey,
   verifyComposioKey,
-} from '../../services/integrations/composio.js';
+} from '../../integrations/composio.js';
 import {
   connectComposioApp,
   listComposioApps,
   removeComposioApp,
-} from '../../services/integrations/composio-connectors.js';
-import { hasGithubConnection } from '../../services/integrations/github-connection.js';
-import { adoptGithubProfile } from '../../services/integrations/github-profile.js';
+} from '../../integrations/composio-connectors.js';
+import { hasGithubConnection } from '../../integrations/github-connection.js';
+import { adoptGithubProfile } from '../../integrations/github-profile.js';
 import {
   bindGithubConnector,
   cancelGithubConnectorDevice,
@@ -31,8 +29,8 @@ import {
   githubConnectorTarget,
   pollGithubConnectorDevice,
   startGithubConnectorDevice,
-} from '../../services/integrations/mcp-github-connector.js';
-import { localMcpEntries } from '../../services/integrations/mcp-local.js';
+} from '../../integrations/mcp-github-connector.js';
+import { localMcpEntries } from '../../integrations/mcp-local.js';
 import {
   checkMcpConnector,
   connectorRow,
@@ -41,7 +39,9 @@ import {
   listMcpConnectors,
   toConnectorRecord,
   updateMcpConnector,
-} from '../../services/integrations/mcp-servers.js';
+} from '../../integrations/mcp-servers.js';
+import { conditionalGet } from '../../lib/conditional-get.js';
+import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import { startMcpConnectorAuthorize } from '../../services/providers/oauth.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody, requestOrigin, requireTeam, zodJson } from '../helpers.js';

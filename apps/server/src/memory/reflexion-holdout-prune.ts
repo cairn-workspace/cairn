@@ -3,8 +3,8 @@ import { join, resolve } from 'node:path';
 import { SKILL_ENTRY_FILE } from '@cairn/shared';
 import { parseSkillFrontmatter, splitSkillEntry } from '@cairn/shared/skill-frontmatter';
 import type { Db } from '../db/client.js';
-import { pruneReflexionSkills } from '../services/integrations/skill-lifecycle.js';
-import { scanLocalSkills } from '../services/integrations/skills.js';
+import { pruneReflexionSkills } from '../integrations/skill-lifecycle.js';
+import { scanLocalSkills } from '../integrations/skills.js';
 import {
   isInfraOrTransientFailureTrace,
   isReflexionSkillDir,

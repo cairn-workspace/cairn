@@ -2,12 +2,12 @@ import { TASK_CLOSED } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { build, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import { assertTodoWritable } from '../../state/projects/project-writable.js';
 import {
   coalesceClientMessage,
   findClientMessage,
   removedFromQueue,
 } from '../conversations/client-message.js';
-import { assertTodoWritable } from '../projects/project-writable.js';
 import { type BuildDeps, type BuildSteerResult, sendBuildSteer } from './builds.js';
 import {
   markAsQueuedSend,

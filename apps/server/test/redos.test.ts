@@ -1,6 +1,6 @@
 import { canonicalModelId, PICKED_PROJECT_OPEN } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { pickedProjectIdOf } from '../src/services/projects/picked-project.js';
+import { pickedProjectIdOf } from '../src/state/projects/picked-project.js';
 import { hasCheckPointerText } from './memory-corrections-harness.js';
 
 const BOUND_MS = 1_500;

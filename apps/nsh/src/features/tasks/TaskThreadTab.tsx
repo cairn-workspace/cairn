@@ -46,6 +46,8 @@ import {
   usePaneArea,
 } from "../../lib/transcript-pane";
 import { TranscriptQuoteContext } from "../../lib/transcript-quote";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { createScopedComposer } from "../../lib/use-scoped-composer";
 import { createVoiceInput } from "../../lib/voice-input";
 import {
@@ -259,6 +261,9 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     }
     return Math.max(0, pendingTaskQueue().length - 1);
   };
+  const sendAction = useFallibleAction<"send" | "quote" | "approval">({ resetOn: () => props.todoId });
+  let lastFailedSend: { body: string; arrival?: MessageArrival; sideChat?: string; key: "send" | "quote" } | null = null;
+
   const taskQuestion = computed<QuestionSession | null>(() => {
     const ask = askedApproval();
     if (ask) {
@@ -271,7 +276,11 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
         const latest = untracked(askedApproval);
         if (!latest || latest.requestId !== ask.requestId) return;
         const option = latest.options.find((one) => one.label === answers[0]?.choices?.[0]);
-        if (option) await answerTaskApproval(latest.sessionId, latest.requestId, option.optionId, answers);
+        if (!option) return;
+        await sendAction.run(
+          () => answerTaskApproval(latest.sessionId, latest.requestId, option.optionId, answers),
+          { key: "approval", fallbackError: tr("taskThread.messagesError") },
+        );
       });
     }
     const pending = pendingTaskCard();
@@ -309,6 +318,22 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     }
   };
 
+  const dispatchThreadMessage = async (
+    body: string,
+    arrival: MessageArrival | undefined,
+    key: "send" | "quote",
+  ): Promise<boolean> => {
+    const ok = await sendAction.run(
+      async () => {
+        const sent = await sendTaskThreadMessage(props.todoId, body, arrival);
+        return sent ? { ok: true } : { ok: false, error: tr("taskThread.messagesError") };
+      },
+      { key, fallbackError: tr("taskThread.messagesError") },
+    );
+    lastFailedSend = ok ? null : { body, arrival, key };
+    return ok;
+  };
+
   const sendDraft = async (mode?: MessageArrival) => {
     const waiting = untracked(activeTaskQuestion);
     if (waiting) {
@@ -317,12 +342,19 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     }
     const words = untracked(composer.text);
     const quote = untracked(quoted);
-    if (!untracked(() => scopedComposer.canSend(words)) || untracked(thread).sending) return;
+    if (!untracked(() => scopedComposer.canSend(words)) || untracked(thread).sending || sendAction.pending()) return;
     const sideChat = parseSideChatCommand(words);
     if (sideChat.isSideChat) {
       sendingWords = words;
       composer.setText("");
-      const ok = await openSideChatTab({ initialPrompt: sideChat.question, scope });
+      const ok = await sendAction.run(
+        async () => {
+          const opened = await openSideChatTab({ initialPrompt: sideChat.question, scope });
+          return opened ? { ok: true } : { ok: false, error: tr("btw.failedFallback") };
+        },
+        { key: "send", fallbackError: tr("btw.failedFallback") },
+      );
+      lastFailedSend = ok ? null : { body: words, sideChat: sideChat.question, key: "send" };
       sendingWords = null;
       const afterSend = { ok, currentText: untracked(composer.text) };
       if (shouldClearPersistedDraft(afterSend)) void draftManager.clear(scope);
@@ -344,7 +376,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     if (quote) quoted.set(null);
     sendingWords = words;
     composer.setText("");
-    const ok = await sendTaskThreadMessage(props.todoId, body, arrival);
+    const ok = await dispatchThreadMessage(body, arrival, "send");
     sendingWords = null;
     const afterSend = { ok, currentText: untracked(composer.text) };
     if (shouldClearPersistedDraft(afterSend)) {
@@ -358,11 +390,35 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     }
   };
 
+  const retryFailedSend = async () => {
+    if (untracked(thread).sending || sendAction.pending()) return;
+    if (untracked(composer.text).trim().length > 0) {
+      await sendDraft();
+      return;
+    }
+    const failed = lastFailedSend;
+    if (!failed) return;
+    if (failed.sideChat !== undefined) {
+      const ok = await sendAction.run(
+        async () => {
+          const opened = await openSideChatTab({ initialPrompt: failed.sideChat ?? "", scope });
+          return opened ? { ok: true } : { ok: false, error: tr("btw.failedFallback") };
+        },
+        { key: "send", fallbackError: tr("btw.failedFallback") },
+      );
+      if (ok) lastFailedSend = null;
+      return;
+    }
+    scrollCtrl.onSend();
+    await dispatchThreadMessage(failed.body, failed.arrival, failed.key);
+  };
+
   const sendQuotedFollowup = async (quotedText: string, note: string): Promise<boolean> => {
+    if (untracked(thread).sending || sendAction.pending()) return false;
     const body = quotedComposerBody(quotedText, note);
     const arrival: MessageArrival | undefined = running() ? "steer" : undefined;
     scrollCtrl.onSend();
-    return sendTaskThreadMessage(props.todoId, body, arrival);
+    return dispatchThreadMessage(body, arrival, "quote");
   };
 
   const composer = createComposerEditor(
@@ -735,6 +791,17 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       </Reveal>
                     )}
                   </If>
+                  <InlineErrorSlot
+                    testID="task-thread-send-error"
+                    compact
+                    class="mb-1.5"
+                    message={sendAction.error()}
+                    onRetry={() => void retryFailedSend()}
+                    onDismiss={() => {
+                      lastFailedSend = null;
+                      sendAction.clearError();
+                    }}
+                  />
                   <SharedComposerShell
                     testID="task-thread-composer-bar"
                     inputTestID="task-thread-composer-input"
@@ -746,7 +813,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     onPasteFiles={scopedComposer.onPasteFiles}
                     voice={voice}
                     canSend={canSend()}
-                    busy={thread().sending}
+                    busy={thread().sending || sendAction.pending()}
                     running={running()}
                     singleRow={composerSingleRow()}
                     hideSend={activeTaskQuestion() !== null}

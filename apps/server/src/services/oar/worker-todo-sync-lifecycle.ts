@@ -22,6 +22,13 @@ import {
   reconcileWorkerStaleMemoryHints,
 } from '../../memory/memory-conflict.js';
 import { appendWorkerCloseJournal } from '../../memory/memory-journal.js';
+import { githubRepoOfProject, projectOfTodo } from '../../state/projects/git.js';
+import {
+  clearMainCatchUp,
+  isCatchUpTurn,
+  markMainCatchUpStuck,
+  markMainCaughtUp,
+} from '../../state/projects/main-catch-up.js';
 import type { TeamStreamHub } from '../../system/events.js';
 import {
   closeTaskCardsForSession,
@@ -34,13 +41,6 @@ import {
   wakeWatchingThreadsForWorkerCompletion,
 } from '../coordinator/wakes.js';
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
-import { githubRepoOfProject, projectOfTodo } from '../projects/git.js';
-import {
-  clearMainCatchUp,
-  isCatchUpTurn,
-  markMainCatchUpStuck,
-  markMainCaughtUp,
-} from '../projects/main-catch-up.js';
 import { readWaitingQuotaWaits } from '../providers/quota-classifier.js';
 import { canTransitionPhase } from '../tasks/phase.js';
 import { continueMergeAfterCatchUp } from '../tasks/task-ship.js';

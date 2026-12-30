@@ -52,17 +52,16 @@ import {
   settleOarWorkerTodoStopped,
 } from '../../services/oar/oar-worker-todo-sync.js';
 import { writeSessionStatus } from '../../services/oar/session-writers.js';
-import { assertProjectWritable } from '../../services/projects/project-writable.js';
 import { withOarSessionAccount } from '../../services/providers/automatic-account-switch.js';
 import { sendOarWorkerControl } from '../../services/tasks/queued-send.js';
-import { endMergeOfStoppedSession, startOarSessionShip } from '../../services/tasks/task-ship.js';
+import { endMergeOfStoppedSession } from '../../services/tasks/task-ship.js';
 import { markArtifactNotesSent } from '../../state/artifacts/artifact-notes.js';
+import { assertProjectWritable } from '../../state/projects/project-writable.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody, svcOf } from '../helpers.js';
 import { answerOarSessionApproval } from './approval-bridge.js';
 import {
   oarSessionModelBodySchema,
-  oarSessionShipBodySchema,
   oarSideQuestionBodySchema,
   oarWorkerDispatchBodySchema,
 } from './schemas.js';
@@ -131,18 +130,6 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
       }
       ctx.hub.publish(row.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
       return c.json({ ok: true });
-    })
-
-    .post('/api/oar/sessions/:id/ship', async (c) => {
-      const sessionId = c.req.param('id');
-      const raw = await jsonBody(c);
-      const body = raw === null ? null : parseWith(oarSessionShipBodySchema, raw, 'body');
-      const result = startOarSessionShip(
-        oarWorkerDispatchOf(ctx),
-        sessionId,
-        body?.headSha !== undefined ? { headSha: body.headSha } : undefined,
-      );
-      return c.json(result, 202);
     })
 
     .post('/api/oar/sessions/:id/approvals/:requestId', async (c) => {

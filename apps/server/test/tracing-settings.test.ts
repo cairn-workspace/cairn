@@ -4,7 +4,7 @@ import { redactSecrets, type TracingSettings, type TracingTestResponse } from '@
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { secret } from '../src/db/schema.js';
-import { grantedSecretNames } from '../src/services/integrations/secrets.js';
+import { grantedSecretNames } from '../src/integrations/secrets.js';
 import {
   emitLangfuseScore,
   emitSummaryCallSpan,

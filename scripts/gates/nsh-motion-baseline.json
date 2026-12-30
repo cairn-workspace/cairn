@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "description": "Ratchet baseline for animateLayout() / createMotion() calls outside apps/nsh/src/ui/ and apps/nsh/src/lib/animate-layout.ts. Net delta must be <= 0; use shared primitives (Reveal, InlineErrorSlot, PanelSlide) instead of ad-hoc motion.",
+  "files": {
+    "apps/nsh/src/features/conversation/ConversationMenus.tsx": 1,
+    "apps/nsh/src/features/conversation/ConversationPane.tsx": 3,
+    "apps/nsh/src/features/conversation/MessageAttachments.tsx": 2,
+    "apps/nsh/src/features/conversation/QuestionPanel.tsx": 2,
+    "apps/nsh/src/features/conversation/ReplyUi.tsx": 1,
+    "apps/nsh/src/features/conversation/VoiceControls.tsx": 7,
+    "apps/nsh/src/features/conversation/WorkTrace.tsx": 3,
+    "apps/nsh/src/features/preview/OutputPreview.tsx": 6,
+    "apps/nsh/src/features/settings/SecretCard.tsx": 4,
+    "apps/nsh/src/features/shell/OnboardingFlow.tsx": 2,
+    "apps/nsh/src/features/shell/ProductScene.tsx": 1,
+    "apps/nsh/src/features/shell/RightPanel.tsx": 3,
+    "apps/nsh/src/features/shell/Sidebar.tsx": 1,
+    "apps/nsh/src/features/shell/StageCoordinatorPortal.tsx": 1,
+    "apps/nsh/src/features/shell/ToastBanner.tsx": 2,
+    "apps/nsh/src/features/shell/WelcomeScene.tsx": 2,
+    "apps/nsh/src/store/app-store/panels.ts": 15,
+    "apps/nsh/src/store/app-store/projects.ts": 3,
+    "apps/nsh/src/store/app-store/ui-state.ts": 7,
+    "apps/nsh/src/store/app-store/workspace-moves.ts": 1
+  }
+}

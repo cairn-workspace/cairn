@@ -31,7 +31,7 @@ const decoupledFiles = [
   'src/services/providers/providers.ts',
   'src/services/providers/token-usage-cost.ts',
   'src/services/providers/routing-rules.ts',
-  'src/services/projects/source-tiers.ts',
+  'src/state/projects/source-tiers.ts',
   'src/services/providers/provider-test.ts',
   'src/services/providers/provider-catalog.ts',
   'src/services/coordinator/handoff-text.ts',

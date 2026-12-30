@@ -23,7 +23,7 @@ flowchart TD
   Runner --> Pty["交互式 PTY (pty-session-manager.ts)"]
 ```
 
-## 外部集成（`apps/server/src/services/integrations/`）
+## 外部集成（`apps/server/src/integrations/`）
 
 | 能力 | 核心模块 | 安全与行为边界 |
 |---|---|---|

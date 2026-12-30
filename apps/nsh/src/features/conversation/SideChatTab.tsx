@@ -48,7 +48,7 @@ import {
 } from "../../store/app-store";
 import { createComposerEditor } from "../../ui/composer-editor";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { TEXT_SELECTION_CLASS } from "../../ui/surface-tokens";
 import {
   ComposerQuoteChip,
@@ -295,19 +295,17 @@ export function SideChatTab(props: { scope?: string }) {
           voice={voice}
         >
           <>
-            <If when={sendAction.error() !== null}>
-              <InlineError
-                testID="side-chat-send-error"
-                compact
-                class="mb-1.5"
-                message={sendAction.error() ?? ""}
-                onRetry={() => void retryFailedSend()}
-                onDismiss={() => {
-                  lastFailedBody = null;
-                  sendAction.clearError();
-                }}
-              />
-            </If>
+            <InlineErrorSlot
+              testID="side-chat-send-error"
+              compact
+              class="pb-1.5"
+              message={sendAction.error()}
+              onRetry={() => void retryFailedSend()}
+              onDismiss={() => {
+                lastFailedBody = null;
+                sendAction.clearError();
+              }}
+            />
             <SharedComposerShell
               testID="side-chat-composer-bar"
               inputTestID="side-chat-composer-input"

@@ -11,12 +11,12 @@ import {
 import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { todo } from '../../db/schema.js';
+import { runReflexionCycle } from '../../integrations/skill-lifecycle.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import {
   hasPendingParkedOarQuestion,
   parkPendingOarQuestionsForSession,
 } from '../../services/coordinator/coordinator-question-store.js';
-import { runReflexionCycle } from '../../services/integrations/skill-lifecycle.js';
 import { publishLinkedTodo } from '../../services/machines/runner-offline.js';
 import {
   cascadeStopHelpersForParent,
@@ -54,7 +54,6 @@ import {
   workerTurnNeedsOwner,
 } from '../../services/oar/oar-worker-todo-sync.js';
 import { notifyWorkerRoleCompaction } from '../../services/oar/worker-compaction.js';
-import { testWaitingTasksOfProject } from '../../services/projects/main-catch-up.js';
 import {
   holdAccountUntilQuotaReset,
   settleAutomaticAccountSwitchOnTurnEnd,
@@ -71,6 +70,7 @@ import {
   settleOarSessionShipIfPending,
 } from '../../services/tasks/task-ship.js';
 import { oarFailureReasonOf, readOarStreamTail } from '../../services/tasks/todo-read.js';
+import { testWaitingTasksOfProject } from '../../state/projects/main-catch-up.js';
 import type { AppContext } from '../../system/context.js';
 import { emitOarWorkerSessionSpans } from '../../system/runtime-otel.js';
 import { jsonBody } from '../helpers.js';

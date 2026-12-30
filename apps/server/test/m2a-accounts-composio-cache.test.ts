@@ -9,13 +9,13 @@ import {
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { machine, secret } from '../src/db/schema.js';
-import { newRecordId, nowMs } from '../src/lib/ids.js';
 import {
   COMPOSIO_TOOLKIT_CACHE_TTL_MS,
   invalidateComposioToolkitCache,
   listComposioToolkits,
   saveComposioKey,
-} from '../src/services/integrations/composio.js';
+} from '../src/integrations/composio.js';
+import { newRecordId, nowMs } from '../src/lib/ids.js';
 import {
   type PiProviderAuthFactory,
   ServerAccountsManager,

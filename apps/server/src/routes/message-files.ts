@@ -7,9 +7,9 @@ import { pairedDeviceIdOf } from '../lib/token-auth.js';
 import { messageFileReferences } from '../services/conversations/message-file-references.js';
 import { isChiefConversation } from '../services/machines/machine-deps.js';
 import { pairedDeviceExists } from '../services/machines/paired-devices.js';
-import { eligibleFileSource, sameFileSource } from '../services/projects/file-source.js';
 import { requireTeamConversation } from '../services/tasks/tool-guards.js';
 import { requestWorkspaceFile } from '../services/tasks/workspace-file-read.js';
+import { eligibleFileSource, sameFileSource } from '../state/projects/file-source.js';
 import type { AppContext } from '../system/context.js';
 import { zodJson } from './helpers.js';
 

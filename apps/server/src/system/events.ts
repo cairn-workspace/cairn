@@ -8,7 +8,7 @@ import type {
   TodoRecord,
   TranscriptRow,
 } from '@cairn/shared';
-import { publicFileSourceRow } from '../services/projects/file-source.js';
+import { publicFileSourceRow } from '../state/projects/file-source.js';
 
 export type MachinePresenceFacet =
   'online' | 'accounts' | 'desktop' | 'runtimes' | 'tools' | 'speech' | 'strain';

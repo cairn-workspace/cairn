@@ -6,11 +6,11 @@ import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { project as projectTable } from '../src/db/schema.js';
-import type { FetchLike } from '../src/lib/github.js';
 import {
   markGithubConnectionDisconnected,
   upsertGithubConnection,
-} from '../src/services/integrations/github-connection.js';
+} from '../src/integrations/github-connection.js';
+import type { FetchLike } from '../src/lib/github.js';
 import { bootServer, insertMachine, redeemTestPairing, req, type TestServer } from './helpers.js';
 
 const OWNER = 'project-source-owner-token-0123456789abcdef';
