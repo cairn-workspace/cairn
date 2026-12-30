@@ -1,6 +1,6 @@
 import { effect, type JSX, signal, untracked, View, type ViewRef } from "nsh";
 import { Button, type RichEditorPastedFiles } from "nsh/base";
-import { TalkGlow, TalkMicButton, UnderVoice, VoiceButton, VoiceControls, VoiceStrip } from "../../components/VoiceControls";
+import { TalkGlow, TalkMicButton, UnderVoice, VoiceButton, VoiceControls, VoiceStrip } from "./VoiceControls";
 import { t } from "../../i18n";
 import type { VoiceConversation } from "../../lib/voice-conversation";
 import type { VoiceInput } from "../../lib/voice-input";

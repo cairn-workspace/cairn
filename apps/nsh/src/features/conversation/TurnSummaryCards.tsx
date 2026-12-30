@@ -1,6 +1,6 @@
 import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { traceText } from "../../components/WorkTrace";
+import { traceText } from "./WorkTrace";
 import type { ChangedFileEntry, FileChangeCategory, TurnOutputEntry } from "../../lib/turn-summary";
 import { FoldChevron } from "../../ui/fold-chevron";
 import { Icon } from "../../ui/icons";

@@ -1,7 +1,7 @@
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { CairnBootstrap } from "../src/api/types";
-import { OnboardingFlow } from "../src/components/OnboardingFlow";
+import { OnboardingFlow } from "../src/features/shell/OnboardingFlow";
 import {
   bootstrapData,
   connectionState,

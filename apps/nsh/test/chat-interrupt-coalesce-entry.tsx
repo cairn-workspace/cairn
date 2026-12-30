@@ -1,6 +1,6 @@
 import { batch, mount, View } from "nsh";
 import { Button } from "nsh/base";
-import { ConversationPane } from "../src/components/ConversationPane";
+import { ConversationPane } from "../src/features/conversation/ConversationPane";
 import {
   applyIncomingStreamMessage,
   LOCAL_PARTIAL_PREFIX,

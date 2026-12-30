@@ -1,5 +1,5 @@
 import { mount, setColorScheme, signal, View } from "nsh";
-import { ModelPickerControl } from "../src/components/ModelPickerControl";
+import { ModelPickerControl } from "../src/features/conversation/ModelPickerControl";
 import { bootstrapData, connectionState, hostTrayState } from "../src/store/app-store";
 
 setColorScheme("light");

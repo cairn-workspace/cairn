@@ -30,6 +30,6 @@ export const ISSUE_TEXT_OMITTED = '(GitHub issue text left out)';
 
 export const ORCHESTRATE_INTENT = {
   first:
-    'Check the context and what the task depends on, then dispatch it. Split it only when it has several independent results.',
+    'Check the context and what the task depends on, then dispatch it. Split it only when it has several independent results. In the task spec, state the target OS, the observable invariant and the evidence that proves it (such as on-disk state); do not prescribe a code layer or retry mechanism before the root cause is confirmed.',
   failed: 'The last run failed; plan the work again.',
 } as const;

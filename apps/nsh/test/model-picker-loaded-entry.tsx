@@ -1,6 +1,6 @@
 import { mount, setColorScheme, signal, View } from "nsh";
 import type { CairnBootstrap } from "../src/api/types";
-import { ModelPickerControl } from "../src/components/ModelPickerControl";
+import { ModelPickerControl } from "../src/features/conversation/ModelPickerControl";
 import { bootstrapData, connectionState } from "../src/store/app-store";
 
 setColorScheme("light");

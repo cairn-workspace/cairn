@@ -1,7 +1,7 @@
 import { colorScheme, Text, View, windowSize } from "nsh";
 import { Button, Sheet } from "nsh/base";
 import type { SettingsSectionId } from "../../api/types";
-import { accountDetail, PageActions, SettingsSectionBody } from "../../components/SettingsWindow";
+import { accountDetail, PageActions, SettingsSectionBody } from "./SettingsWindow";
 import { t } from "../../i18n";
 import { barTop, footRoom } from "../../lib/phone";
 import { ADVANCED_NAV_ITEM, ADVANCED_NAV_ITEMS, ALL_SETTINGS_NAV_ITEMS, PRIMARY_NAV_ITEMS, type SettingsNavItem } from "../../lib/settings-nav";

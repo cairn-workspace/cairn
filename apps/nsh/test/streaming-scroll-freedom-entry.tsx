@@ -1,6 +1,6 @@
 import { batch, mount, View } from "nsh";
 import { Button } from "nsh/base";
-import { ConversationPane } from "../src/components/ConversationPane";
+import { ConversationPane } from "../src/features/conversation/ConversationPane";
 import { coordinatorSessions } from "../src/store/app-store/oar-streams";
 import {
   activeRun,

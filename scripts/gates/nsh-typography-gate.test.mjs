@@ -56,7 +56,7 @@ test('apps/nsh uses integer type sizes from the declared scale without half-pixe
 });
 
 test('large display Text elements pair size with TYPE tokens or explicit tracking', () => {
-  const roots = [join(APP, 'src/components'), join(APP, 'src/ui')];
+  const roots = [join(APP, 'src/features'), join(APP, 'src/ui')];
   const offenders = roots
     .flatMap((dir) => sources(dir))
     .map((path) => [relative(APP, path), findUntrackedDisplayText(readFileSync(path, 'utf8'))])
@@ -65,17 +65,17 @@ test('large display Text elements pair size with TYPE tokens or explicit trackin
 });
 
 test('reading measure, work trace hierarchy, and markdown typography come from shared tokens', () => {
-  const pane = readFileSync(join(APP, 'src/components/ConversationPane.tsx'), 'utf8');
-  assert.match(pane, /from "\.\.\/ui\/typography-tokens"/);
+  const pane = readFileSync(join(APP, 'src/features/conversation/ConversationPane.tsx'), 'utf8');
+  assert.match(pane, /from "\.\.\/\.\.\/ui\/typography-tokens"/);
   assert.match(pane, /MEASURE\.conversation/);
   assert.doesNotMatch(pane, /max-w-\[(?:880|820)px\]/);
 
-  const trace = readFileSync(join(APP, 'src/components/WorkTrace.tsx'), 'utf8');
-  assert.match(trace, /from "\.\.\/ui\/typography-tokens"/);
+  const trace = readFileSync(join(APP, 'src/features/conversation/WorkTrace.tsx'), 'utf8');
+  assert.match(trace, /from "\.\.\/\.\.\/ui\/typography-tokens"/);
   assert.match(trace, /MEASURE\.workTrace/);
   assert.match(trace, /TYPE\.trace/);
 
-  const replyUi = readFileSync(join(APP, 'src/components/ReplyUi.tsx'), 'utf8');
+  const replyUi = readFileSync(join(APP, 'src/features/conversation/ReplyUi.tsx'), 'utf8');
   assert.match(replyUi, /\bREADING\b/);
   assert.doesNotMatch(replyUi, /\bconst WORDS =/);
 
