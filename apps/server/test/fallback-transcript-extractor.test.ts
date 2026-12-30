@@ -205,3 +205,142 @@ describe('fallback-transcript-extractor direct unit coverage', () => {
     expect(res.lines).toEqual(['abcdefghi…']);
   });
 });
+
+describe('extractFallbackTranscript and sanitizeFallbackTranscriptText direct invariants', () => {
+  test('sanitizeFallbackTranscriptText strips toolcall lines, noop tags, excess blank lines, and secrets', () => {
+    const token = ['ghp_', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890'].join('');
+    const raw = `hello ${token}\n[toolcall:read_file {"path":"a.ts"}]\n<noop />\n\n\n\nworld  `;
+    const cleaned = sanitizeFallbackTranscriptText(raw);
+    expect(cleaned).not.toContain(token);
+    expect(cleaned).not.toContain('[toolcall:');
+    expect(cleaned).not.toContain('<noop');
+    expect(cleaned).not.toContain('\n\n\n');
+    expect(cleaned.startsWith('hello ')).toBe(true);
+    expect(cleaned.endsWith('world')).toBe(true);
+  });
+
+  test('handles empty input, zero budget, 1-char cap, and whitespace preservation vs collapse', () => {
+    expect(extractFallbackTranscript({ lines: [] })).toEqual({
+      lines: [],
+      text: '',
+      truncated: false,
+      preservedGoal: null,
+    });
+    expect(extractFallbackTranscript({ lines: ['alpha', 'beta'], maxChars: 0 })).toEqual({
+      lines: [],
+      text: '',
+      truncated: true,
+      preservedGoal: null,
+    });
+    const oneChar = extractFallbackTranscript({
+      lines: ['abcdef'],
+      maxChars: 1,
+      maxLineChars: 1,
+      preserveGoalOnOverflow: false,
+    });
+    expect(oneChar.lines).toEqual(['a']);
+    expect(oneChar.text).toBe('a');
+    expect(oneChar.truncated).toBe(false);
+
+    const collapsed = extractFallbackTranscript({
+      lines: ['line1\n  line2\tline3'],
+      collapseWhitespace: true,
+    });
+    expect(collapsed.lines).toEqual(['line1 line2 line3']);
+
+    const preserved = extractFallbackTranscript({
+      lines: ['line1\nline2'],
+      collapseWhitespace: false,
+    });
+    expect(preserved.lines).toEqual(['line1\nline2']);
+    expect(FALLBACK_TRANSCRIPT_MAX_CHARS).toBe(120_000);
+    expect(FALLBACK_TRANSCRIPT_LINE_MAX_CHARS).toBe(1_200);
+  });
+
+  test('truncates oldest lines, respects preserveGoalOnOverflow, falls back to first line, and handles tight budgets', () => {
+    const noGoal = extractFallbackTranscript({
+      lines: ['first-line-goal', 'middle-line-12345', 'newest-line-12345'],
+      maxChars: 35,
+      preserveGoalOnOverflow: false,
+    });
+    expect(noGoal.truncated).toBe(true);
+    expect(noGoal.preservedGoal).toBeNull();
+    expect(noGoal.text).toContain('newest-line-12345');
+    expect(noGoal.text).not.toContain('first-line-goal');
+
+    const firstFallback = extractFallbackTranscript({
+      lines: ['FIRST-ANCHOR', 'middle-filler-aaaaaa', 'middle-filler-bbbbbb', 'LAST-LINE'],
+      maxChars: 36,
+      preserveGoalOnOverflow: true,
+    });
+    expect(firstFallback.truncated).toBe(true);
+    expect(firstFallback.preservedGoal).toBe('FIRST-ANCHOR');
+    expect(firstFallback.lines[0]).toBe('FIRST-ANCHOR');
+    expect(firstFallback.text).toContain('LAST-LINE');
+    expect(firstFallback.text.length).toBeLessThanOrEqual(36);
+
+    const explicitGoal = extractFallbackTranscript({
+      lines: ['a'.repeat(60), 'b'.repeat(60), 'TAIL-KEEP'],
+      goal: 'MY-GOAL',
+      maxChars: 100,
+      preserveGoalOnOverflow: true,
+    });
+    expect(explicitGoal.truncated).toBe(true);
+    expect(explicitGoal.preservedGoal).toBe('Original goal: MY-GOAL');
+    expect(explicitGoal.lines[0]).toBe('Original goal: MY-GOAL');
+    expect(explicitGoal.text).toContain('TAIL-KEEP');
+    expect(explicitGoal.text.length).toBeLessThanOrEqual(100);
+
+    const alreadyInTail = extractFallbackTranscript({
+      lines: ['x'.repeat(80), 'Original goal: IN-TAIL', 'tail-end'],
+      goal: 'IN-TAIL',
+      maxChars: 100,
+      preserveGoalOnOverflow: true,
+    });
+    expect(alreadyInTail.truncated).toBe(true);
+    expect(alreadyInTail.lines.filter((l) => l.includes('Original goal: IN-TAIL')).length).toBe(1);
+
+    const ultraTight = extractFallbackTranscript({
+      lines: ['first-very-long-line-xxxx', 'second-very-long-line-yyyy'],
+      goal: 'G',
+      maxChars: 5,
+      preserveGoalOnOverflow: true,
+    });
+    expect(ultraTight.truncated).toBe(true);
+    expect(ultraTight.text.length).toBeLessThanOrEqual(5);
+  });
+});
+
+describe('extractFallbackTranscript boundary and default option contracts', () => {
+  test('kills boundary and default-option mutants cleanly', () => {
+    const exactLine = extractFallbackTranscript({ lines: ['12345'], maxLineChars: 5 });
+    expect(exactLine.lines).toEqual(['12345']);
+
+    const defaultNewline = extractFallbackTranscript({ lines: ['alpha\nbeta'] });
+    expect(defaultNewline.lines).toEqual(['alpha\nbeta']);
+
+    const defaultGoalPreserve = extractFallbackTranscript({
+      lines: ['a'.repeat(60), 'b'.repeat(60), 'TAIL'],
+      goal: 'KEEP-ME',
+      maxChars: 100,
+    });
+    expect(defaultGoalPreserve.truncated).toBe(true);
+    expect(defaultGoalPreserve.preservedGoal).toBe('Original goal: KEEP-ME');
+
+    const exactTwo = extractFallbackTranscript({
+      lines: ['1234', '5678'],
+      maxChars: 9,
+      preserveGoalOnOverflow: false,
+    });
+    expect(exactTwo.lines).toEqual(['1234', '5678']);
+    expect(exactTwo.truncated).toBe(false);
+
+    const tightTwo = extractFallbackTranscript({
+      lines: ['1234', '5678'],
+      maxChars: 8,
+      preserveGoalOnOverflow: false,
+    });
+    expect(tightTwo.lines).toEqual(['5678']);
+    expect(tightTwo.truncated).toBe(true);
+  });
+});
