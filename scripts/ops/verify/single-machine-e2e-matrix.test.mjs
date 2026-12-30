@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import {
   analyzeFrameNonWhite,
+  buildSingleMachineMatrixTemplate,
   evaluateBrowserScreenE2e,
   evaluateSingleMachineMatrix,
   evaluateTaskLifecycleRecovery,
   evaluateThreeTierAccountMatrix,
   evaluateUpdaterSidecarParity,
+  formatSingleMachineMatrixMarkdown,
   SINGLE_MACHINE_MATRIX_IDS,
+  verifyRepoMatrixContracts,
   verifyRepoPresetLabelsAndEndpoints,
 } from './single-machine-e2e-matrix.mjs';
 
@@ -382,6 +385,130 @@ test('verifyRepoPresetLabelsAndEndpoints detects missing MiniMax global label an
     assert.equal(res.ok, false);
     assert.ok(res.failures.some((f) => f.includes('MiniMax')));
     assert.ok(res.failures.some((f) => f.includes('duplicate preset label')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('all four matrix evaluators reject mocked evidence (zero mocks required)', () => {
+  const frame = makeRenderedFrame();
+  assert.equal(
+    evaluateUpdaterSidecarParity({
+      mocked: true,
+      platform: 'win32',
+      appVersion: '0.1.9999',
+      serverVersion: '0.1.9999',
+      runnerVersion: '0.1.9999',
+      leftoverOldProcessCount: 0,
+      leftoverOldDirCount: 0,
+      truncatedArchiveRejected: true,
+      lockedFileRollbackClean: true,
+    }).ok,
+    false,
+  );
+  assert.equal(
+    evaluateBrowserScreenE2e({
+      mocked: true,
+      wsStatus: 101,
+      originNullBlocked: false,
+      firstFramePixels: frame,
+      clickAck: true,
+      cleanClose: true,
+      zombieChromeCount: 0,
+    }).ok,
+    false,
+  );
+  assert.equal(
+    evaluateTaskLifecycleRecovery({
+      mocked: true,
+      completedPhases: [
+        'dispatch',
+        'mid_flight_steer',
+        'ask_user_approval',
+        'restart_recovery',
+        'promote_and_handoff',
+        'archive_readonly',
+        'unarchive_resume',
+      ],
+      steerVerbatimPreserved: true,
+      steerAttachmentPreserved: true,
+      sourceTodoIdPreserved: true,
+      archiveRejectedWrite: true,
+      resumedAfterUnarchive: true,
+    }).ok,
+    false,
+  );
+  assert.equal(
+    evaluateThreeTierAccountMatrix({
+      mocked: true,
+      subscriptionCli: {
+        provider: 'codebuddy',
+        model: 'codebuddy/hy4flash-free',
+        authenticated: true,
+        realResponseOk: true,
+      },
+      apiKey: {
+        provider: 'minimax-cn',
+        baseUrl: 'https://api.minimaxi.com/anthropic',
+        presetLabel: 'MiniMax CN',
+        globalPresetBaseUrl: 'https://api.minimax.io/anthropic',
+        globalPresetLabel: 'MiniMax',
+        presetModelsAvailable: true,
+        keyEditOk: true,
+        keyDeleteOk: true,
+      },
+      combined: {
+        subscriptionReady: true,
+        apiKeyReady: true,
+        configCollisionCount: 0,
+        authCollisionCount: 0,
+      },
+      localModelsDeferred: true,
+      quotaSync: {
+        pendingObserved: true,
+        http429PreservesLimited: true,
+        thrownErrorMapsToProbeFailed: true,
+      },
+      visibleModelNames: ['codebuddy/hy4flash-free', 'MiniMax-M2.7'],
+    }).ok,
+    false,
+  );
+});
+
+test('CLI --init-template, --input --out, markdown formatter, and verifyRepoMatrixContracts', () => {
+  const repoContracts = verifyRepoMatrixContracts(REPO_ROOT);
+  assert.equal(repoContracts.ok, true, repoContracts.failures.join('; '));
+  assert.deepEqual(repoContracts.missingScripts, []);
+
+  const dir = mkdtempSync(join(tmpdir(), 'cairn-e2e-template-'));
+  const scriptPath = resolve(REPO_ROOT, 'scripts/ops/verify/single-machine-e2e-matrix.mjs');
+  try {
+    const tplPath = join(dir, 'nested/rc-template.json');
+    const initRun = spawnSync(process.execPath, [scriptPath, '--init-template', '--out', tplPath], {
+      encoding: 'utf8',
+    });
+    assert.equal(initRun.status, 0, initRun.stderr);
+    const tpl = JSON.parse(readFileSync(tplPath, 'utf8'));
+    assert.equal(tpl.updaterSidecarParity.mocked, false);
+    assert.equal(tpl.liveBrowserScreen.mocked, false);
+    assert.equal(tpl.taskLifecycleRecovery.mocked, false);
+    assert.equal(tpl.threeTierAccountMatrix.mocked, false);
+
+    const reportPath = join(dir, 'out/report.json');
+    const failRun = spawnSync(
+      process.execPath,
+      [scriptPath, '--input', tplPath, '--out', reportPath],
+      { encoding: 'utf8' },
+    );
+    assert.equal(failRun.status, 1);
+    assert.match(failRun.stdout, /Verdict: NO_GO/);
+    const writtenReport = JSON.parse(readFileSync(reportPath, 'utf8'));
+    assert.equal(writtenReport.ok, false);
+    assert.equal(writtenReport.failedMatrices.length, 4);
+
+    const md = formatSingleMachineMatrixMarkdown(writtenReport);
+    assert.match(md, /\| updater-sidecar-parity \| FAIL \|/);
+    assert.equal(buildSingleMachineMatrixTemplate().schemaVersion, 1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
