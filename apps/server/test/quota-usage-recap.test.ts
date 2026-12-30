@@ -9,6 +9,15 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
+  writeCoordinatorAccountSwitchedNotice,
+  writeCoordinatorQuotaExhaustedNotice,
+} from '../src/accounts/providers/account-switch-effects.js';
+import {
+  buildAccountQuotaRecap,
+  formatQuotaRecapNotificationSnippet,
+} from '../src/accounts/providers/quota-usage-recap.js';
+import { applyOarQuotaWait } from '../src/accounts/providers/quota-wait.js';
+import {
   chiefMessage,
   chiefThread,
   chiefTurnUsage,
@@ -21,15 +30,6 @@ import {
   workerUsageMinute,
 } from '../src/db/schema.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import {
-  writeCoordinatorAccountSwitchedNotice,
-  writeCoordinatorQuotaExhaustedNotice,
-} from '../src/services/providers/account-switch-effects.js';
-import {
-  buildAccountQuotaRecap,
-  formatQuotaRecapNotificationSnippet,
-} from '../src/services/providers/quota-usage-recap.js';
-import { applyOarQuotaWait } from '../src/services/providers/quota-wait.js';
 import { bootServer } from './helpers.js';
 
 const HOUR = 3_600_000;

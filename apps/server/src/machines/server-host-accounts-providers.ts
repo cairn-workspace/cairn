@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ProviderApi } from '@cairn/shared';
-import { builtinModelIds } from '../services/providers/provider-catalog.js';
+import { builtinModelIds } from '../accounts/providers/provider-catalog.js';
 import { isStoredEntryConfigured, parseOverrideModels } from './server-host-accounts-store.js';
 import {
   type ActiveServerPiProvider,

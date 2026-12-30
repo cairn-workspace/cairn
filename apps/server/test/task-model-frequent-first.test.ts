@@ -3,12 +3,12 @@ import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
+import { listRoutingSettings } from '../src/accounts/providers/routing-rules.js';
+import { writeTopModels } from '../src/accounts/providers/top-models.js';
 import { migrateDatabase, openDbWithHandle } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
 import { taskModel } from '../src/runtime/conversations/conversation-model.js';
 import { resolveWorkerRoute } from '../src/services/oar/oar-worker-dispatch.js';
-import { listRoutingSettings } from '../src/services/providers/routing-rules.js';
-import { writeTopModels } from '../src/services/providers/top-models.js';
 import {
   bootServer,
   migrationsBefore,

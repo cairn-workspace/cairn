@@ -1,5 +1,6 @@
-import { cleanup, Clipboard, signal, Text, View } from "nsh";
+import { cleanup, Clipboard, type JSX, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { t } from "../i18n";
 import { Icon } from "./icons";
 import { NativeTooltip } from "./native-tooltip";
 import { CONTROL_FILL } from "./primitives";
@@ -46,18 +47,24 @@ export function CopyButton(props: {
     );
   }
   return (
-    <Button
-      testID={props.testID}
-      accessibilityLabel={copied() ? props.copiedLabel : props.label}
-      onPress={() => void copy()}
-      class={`h-6 w-6 shrink-0 rounded-md items-center justify-center hover:bg-foreground/[0.055] active:bg-foreground/[0.14] focus-visible:opacity-100 ${
-        props.revealOnHover && !copied() ? "opacity-0 group-hover:opacity-100" : "opacity-100"
-      } ${props.class ?? ""}`}
+    <NativeTooltip
+      text={copied() ? props.copiedLabel : props.label}
+      testID={props.testID ? `tooltip-${props.testID}` : undefined}
     >
-      <View testID={copied() && props.testID ? `${props.testID}-done` : undefined}>
-        <Icon name={copied() ? "check" : "copy"} size={16} tone={copied() ? "fg" : "muted"} />
-      </View>
-    </Button>
+      <Button
+        testID={props.testID}
+        accessibilityLabel={copied() ? props.copiedLabel : props.label}
+        onPress={() => void copy()}
+        style={{ cursor: "pointer" }}
+        class={`h-6 w-6 shrink-0 rounded-md items-center justify-center hover:bg-foreground/[0.055] active:bg-foreground/[0.14] focus-visible:opacity-100 ${
+          props.revealOnHover && !copied() ? "opacity-0 group-hover:opacity-100" : "opacity-100"
+        } ${props.class ?? ""}`}
+      >
+        <View testID={copied() && props.testID ? `${props.testID}-done` : undefined}>
+          <Icon name={copied() ? "check" : "copy"} size={16} tone={copied() ? "fg" : "muted"} />
+        </View>
+      </Button>
+    </NativeTooltip>
   );
 }
 
@@ -68,29 +75,60 @@ export function MessageActions(props: {
   copiedLabel: string;
   time: string;
   usage?: string;
+  trailing?: JSX.Element;
   class?: string;
 }) {
-  const time = () => (
-    <Text
+  const timeCopied = signal(false);
+  let timeTimer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(timeTimer));
+  const copyTime = async () => {
+    if (!props.time) return;
+    if ((await Clipboard.writeText(props.time)) === "failed") return;
+    timeCopied.set(true);
+    clearTimeout(timeTimer);
+    timeTimer = setTimeout(() => timeCopied.set(false), COPIED_MS);
+  };
+  const timeTooltip = () => {
+    if (timeCopied()) return props.copiedLabel;
+    if (props.usage) return `${props.usage} · ${t("ui.copyButton.copyTime")}`;
+    return t("ui.copyButton.copyTime");
+  };
+  const timeControl = () => (
+    <Button
       testID={`${props.testID}-time`}
-      class="font-mono text-[12px] text-muted-foreground opacity-0 group-hover:opacity-100"
-      style={{ fontVariant: ["tabular-nums"] }}
+      accessibilityLabel={timeCopied() ? props.copiedLabel : props.time ? `${props.time} · ${t("ui.copyButton.copyTime")}` : ""}
+      disabled={!props.time}
+      onPress={() => void copyTime()}
+      style={props.time ? { cursor: "pointer" } : undefined}
+      class={`rounded-md px-1 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14] focus-visible:opacity-100 ${
+        timeCopied() ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+      }`}
     >
-      {props.time}
-    </Text>
+      <Text
+        class={`font-mono text-[12px] ${timeCopied() ? "text-foreground" : "text-muted-foreground"}`}
+        style={{ fontVariant: ["tabular-nums"] }}
+      >
+        {props.time}
+      </Text>
+    </Button>
   );
   return (
-    <View class={`h-6 flex-row items-center gap-2 ${props.class ?? ""}`}>
+    <View class={`h-6 flex-row items-center gap-1.5 ${props.class ?? ""}`}>
       <CopyButton testID={props.testID} text={props.text} label={props.label} copiedLabel={props.copiedLabel} revealOnHover />
-      <If when={props.usage} else={time()}>
-        {(usage) => (
-          <NativeTooltip text={usage()}>
+      <NativeTooltip
+        text={timeTooltip()}
+        disabled={!props.time && !props.usage}
+        testID={`tooltip-${props.testID}-time`}
+      >
+        <If when={props.usage} else={timeControl()}>
+          {(usage) => (
             <View testID={`${props.testID}-usage`} accessibilityLabel={`${props.time}，${usage()}`}>
-              {time()}
+              {timeControl()}
             </View>
-          </NativeTooltip>
-        )}
-      </If>
+          )}
+        </If>
+      </NativeTooltip>
+      <If when={Boolean(props.trailing)}>{props.trailing}</If>
     </View>
   );
 }

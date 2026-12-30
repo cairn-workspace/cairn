@@ -1,9 +1,9 @@
 import type { PairResponse, TopModel } from '@cairn/shared';
 import { sql } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
+import { readTopModels, writeTopModels } from '../src/accounts/providers/top-models.js';
 import { openMemoryDb } from '../src/db/client.js';
 import { team } from '../src/db/schema.js';
-import { readTopModels, writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, redeemTestPairing, req, type TestServer } from './helpers.js';
 
 const OPUS: TopModel = {

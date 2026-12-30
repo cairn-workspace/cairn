@@ -137,8 +137,12 @@ export function resolveQuestionAttachments(
 ): ResolvedQuestionAttachments {
   const { db, teamId } = input;
   const redacted = redactSecrets(input.questions).value as AskUserQuestion[];
-  const explicitIds = [...new Set(input.explicitAttachmentIds ?? [])];
+  const perQuestionExplicitIds = redacted.map((q) => [...new Set(q.attachmentIds ?? [])]);
+  const explicitIds = [
+    ...new Set([...(input.explicitAttachmentIds ?? []), ...perQuestionExplicitIds.flat()]),
+  ];
   const explicitRows: CandidateRow[] = [];
+  const explicitRowById = new Map<string, CandidateRow>();
 
   if (explicitIds.length > 0) {
     const rows = db.select(COLS).from(attachment).where(inArray(attachment.id, explicitIds)).all();
@@ -155,6 +159,7 @@ export function resolveQuestionAttachments(
       if (row.status !== 'ready')
         throw new HttpError(400, `Attachment ${id} is not ready`, 'attachment-not-ready');
       explicitRows.push(row);
+      explicitRowById.set(row.id, row);
     }
   }
 
@@ -266,11 +271,34 @@ export function resolveQuestionAttachments(
   }
 
   const prepared = input.stripUnsafe === false ? redacted : stripUnsafeRecommendations(redacted);
-  const questions = sanitizeAskUserQuestions(prepared, {
+  const sanitized = sanitizeAskUserQuestions(prepared, {
     resolveAttachment: (ref) => {
       const match = inlineLookup.get(ref);
       return match && selectedIds.has(match.id) ? match.id : null;
     },
+  });
+  const questions: AskUserQuestion[] = sanitized.map((q, index) => {
+    const { attachmentIds: _dropIds, files: _dropFiles, attachments: existingAtts, ...rest } = q;
+    const ids = perQuestionExplicitIds[index] ?? [];
+    const resolvedForQuestion: AskUserAttachment[] = [];
+    const seenForQuestion = new Set<string>();
+    for (const id of ids) {
+      const row = explicitRowById.get(id);
+      if (!row || seenForQuestion.has(row.id)) continue;
+      seenForQuestion.add(row.id);
+      resolvedForQuestion.push(toAttachment(row, seqById));
+      if (resolvedForQuestion.length >= ASK_USER_CARD_MAX_ATTACHMENTS) break;
+    }
+    for (const att of existingAtts ?? []) {
+      if (seenForQuestion.has(att.attachmentId)) continue;
+      seenForQuestion.add(att.attachmentId);
+      resolvedForQuestion.push(att);
+      if (resolvedForQuestion.length >= ASK_USER_CARD_MAX_ATTACHMENTS) break;
+    }
+    return {
+      ...rest,
+      ...(resolvedForQuestion.length > 0 ? { attachments: resolvedForQuestion } : {}),
+    };
   });
 
   return {

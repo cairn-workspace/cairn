@@ -2,7 +2,7 @@ import { expect, test } from "nsh/test";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { open } from "../open-app";
 
-test("GitSection AutoFix and WorktreeSettings auto-archive toggles surface inline errors and recover on retry", async () => {
+test("GitSection AutoFix and WorktreeSettings auto-archive toggles surface Toast-only errors without duplicate inline banners", async () => {
   let gitSettings = { branchPrefix: "cairn", autoFixNewPrs: true, autoArchiveMerged: false };
   const counts: Record<string, number> = {};
   const failOnce: Record<string, string> = {
@@ -53,18 +53,17 @@ test("GitSection AutoFix and WorktreeSettings auto-archive toggles surface inlin
   await app.waitFor("git-autofix-toggle");
 
   await app.nativeEvent("git-autofix-toggle", "change", { checked: false });
-  await app.waitFor("git-autofix-error");
+  await app.waitFor("toast-banner");
   expect(app.texts().some((line) => line.includes("AutoFix service unavailable"))).toBe(true);
+  expect(app.count("git-autofix-error")).toBe(0);
 
   await app.nativeEvent("git-auto-archive", "change", { checked: true });
-  await app.waitFor("git-auto-archive-error");
-  expect(app.texts().some((line) => line.includes("Archive setting write timed out"))).toBe(true);
+  await app.waitUntil(() => app.texts().some((line) => line.includes("Archive setting write timed out")));
+  expect(app.count("git-auto-archive-error")).toBe(0);
 
-  await app.press("git-autofix-error-retry");
-  await app.waitUntil(() => app.count("git-autofix-error") === 0);
-  expect(counts.autoFixNewPrs).toBe(2);
+  await app.nativeEvent("git-autofix-toggle", "change", { checked: false });
+  await app.waitUntil(() => counts.autoFixNewPrs === 2);
 
-  await app.press("git-auto-archive-error-retry");
-  await app.waitUntil(() => app.count("git-auto-archive-error") === 0);
-  expect(counts.autoArchiveMerged).toBe(2);
+  await app.nativeEvent("git-auto-archive", "change", { checked: true });
+  await app.waitUntil(() => counts.autoArchiveMerged === 2);
 });

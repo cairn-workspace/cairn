@@ -6,6 +6,7 @@ import {
   summarizePromptCacheAudit,
 } from '@cairn/shared/prompt-cache-audit';
 import { and, desc, eq, inArray, isNull, notLike } from 'drizzle-orm';
+import { ProviderCredentialStateMachine } from '../../accounts/providers/provider-state-machine.js';
 import { chiefThread, coordinatorInput, project, todo } from '../../db/schema.js';
 import {
   CONNECTOR_TOOL_HYDRATE_BOUND_MS,
@@ -24,7 +25,6 @@ import { relayAutomationResultToTarget } from '../../state/schedules/automation-
 import { readDeployLease } from '../../system/deploy-lease.js';
 import { settleCoordinatorTurn } from '../oar/agent-turn-kernel.js';
 import { OarStreamStore } from '../oar/oar-stream-store.js';
-import { ProviderCredentialStateMachine } from '../providers/provider-state-machine.js';
 import { fallbackUnresolvedWakeTodosToConfirm } from '../tasks/todos.js';
 import {
   consumeCoordinatorInput,
@@ -149,17 +149,6 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       homeDir: machine.homeDir,
       ...(machine.dataDir !== undefined ? { dataDir: machine.dataDir } : {}),
       ...(machine.skillsDir !== undefined ? { skillsDir: machine.skillsDir } : {}),
-      connectorBroker: {
-        deps: {
-          db,
-          mcp: mcpConnectorDepsOf(machine),
-          hub: machine.hub,
-          ...(machine.convHub !== undefined ? { convHub: machine.convHub } : {}),
-          user: machine.user,
-          ...(machine.vapidKeys !== undefined ? { vapidKeys: machine.vapidKeys } : {}),
-          reposDir: machine.reposDir,
-        },
-      },
       ...(options.onMcpToolCall !== undefined ? { onMcpToolCall: options.onMcpToolCall } : {}),
       registry,
       stateMachine,

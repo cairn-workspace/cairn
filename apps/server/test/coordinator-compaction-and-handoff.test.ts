@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MachineAccountEntry, MachineVendorAccounts } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
+import { buildAccountQuotaRecap } from '../src/accounts/providers/quota-usage-recap.js';
 import { openDbWithHandle } from '../src/db/client.js';
 import {
   chiefThread,
@@ -17,7 +18,6 @@ import {
 import { shouldForceCoordinatorCompactionHandoff } from '../src/services/coordinator/coordinator-compaction-routing.js';
 import { buildWorkerHandoffContinuationBrief } from '../src/services/oar/oar-session-handoff.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import { buildAccountQuotaRecap } from '../src/services/providers/quota-usage-recap.js';
 
 const NOW = 1_750_000_000_000;
 

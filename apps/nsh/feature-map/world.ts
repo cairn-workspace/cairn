@@ -600,4 +600,14 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
       ...changed({ todos: TODOS.map((one) => (one.id === "t-merge" ? { ...one, app: TASK_APP } : one)) }),
     },
   },
+  "task-archived": {
+    network: {
+      ...changed({
+        todos: [
+          ...TODOS,
+          task("t-arch", "历史回归排查", "p1", "resolved", "done", 240, { archivedAt: iso(ago(3 * DAY)) }),
+        ],
+      }),
+    },
+  },
 };

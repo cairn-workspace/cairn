@@ -5,6 +5,7 @@ import { Share } from "nsh-extra";
 import { pickSavePath } from "nsh/desktop";
 import { fetchWorkspaceMessageFile } from "../../api/projects-and-conversations";
 import { t } from "../../i18n";
+import { pendingQuestions } from "../pending-question";
 import { isPhone } from "../phone";
 import { showToast } from "../toast";
 import {
@@ -16,13 +17,16 @@ import {
   currentConversationId,
   hostConfig,
   loadArtifactsForActiveView,
+  messages,
   openArtifact,
   openTaskApp,
   openTaskTab,
   openWorkspaceFilePreview,
   outputs,
+  settledQuestions,
   submitMessage,
 } from "../../store/app-store";
+import { isQuestionCollapsed } from "../../store/app-store/ui-state";
 import {
   hasControlChars,
   MAX_PREVIEW_FILE_BYTES,
@@ -195,7 +199,14 @@ export function createReplyUiActions(draft: (text: string) => void, opts?: { msg
     draft,
     send: (text: string) => {
       const trimmed = text.trim();
-      if (trimmed) void submitMessage(trimmed, undefined, undefined, { includeComposerAttachments: false });
+      if (!trimmed) return;
+      const deferQuestions = pendingQuestions(messages(), settledQuestions()).some((card) =>
+        isQuestionCollapsed(card.requestId),
+      );
+      void submitMessage(trimmed, undefined, undefined, {
+        includeComposerAttachments: false,
+        ...(deferQuestions ? { deferQuestions: true } : {}),
+      });
     },
     copy: (text: string) => {
       if (!text) return;

@@ -88,31 +88,38 @@ describe('OAR worker dispatch memory and project concurrency guards', () => {
     expect(json.machineId).toBe(healthyId);
   });
 
-  test('auto-dispatch and explicit dispatch return 409 runner_memory_low when runners are low on memory', async () => {
+  test('auto-dispatch and explicit dispatch do not hard-block when the only runner has low estimated memory or high pressure', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
-    const strainedId = insertMachine(s, { name: 'runner-oom-risk' });
+    const strainedId = insertMachine(s, { name: 'runner-swap-backed' });
     setHardware(s, strainedId, {
       cpuCores: 8,
       memoryTotalMb: 16384,
-      memoryAvailableMb: 512,
+      memoryAvailableMb: 256,
+      memoryPressure: 0.98,
       loadAvg1: 2,
       diskFreeMb: 20_000,
+    } as {
+      cpuCores: number;
+      memoryTotalMb?: number;
+      memoryAvailableMb: number;
+      loadAvg1: number;
+      diskFreeMb: number;
     });
     disposables.push(s.machineHub.subscribeMachine(s.team.id, strainedId, () => {}));
 
     const autoRes = await dispatch(s, { clientMessageId: 'mem-all-low-auto' });
-    expect(autoRes.status).toBe(409);
-    const autoJson = (await autoRes.json()) as { reason?: string; error?: string };
-    expect(autoJson.reason ?? autoJson.error).toContain('runner_memory_low');
+    expect(autoRes.status).toBe(200);
+    const autoJson = (await autoRes.json()) as { machineId: string };
+    expect(autoJson.machineId).toBe(strainedId);
 
     const explicitRes = await dispatch(s, {
       machineId: strainedId,
       clientMessageId: 'mem-all-low-explicit',
     });
-    expect(explicitRes.status).toBe(409);
-    const explicitJson = (await explicitRes.json()) as { reason?: string; error?: string };
-    expect(explicitJson.reason ?? explicitJson.error).toContain('runner_memory_low');
+    expect(explicitRes.status).toBe(200);
+    const explicitJson = (await explicitRes.json()) as { machineId: string };
+    expect(explicitJson.machineId).toBe(strainedId);
   });
 
   test('dispatch enforces project.maxConcurrent and rejects with 409 project_max_concurrent', async () => {

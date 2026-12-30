@@ -1,6 +1,8 @@
 import { CHIEF_TURN_ERROR_KIND, type MachineCapabilities } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, onTestFinished, test } from 'vitest';
+import { applyOarQuotaWait, quotaWaitForSession } from '../src/accounts/providers/quota-wait.js';
+import { writeTopModels } from '../src/accounts/providers/top-models.js';
 import {
   chiefMessage,
   chiefThread,
@@ -12,8 +14,6 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import { applyOarQuotaWait, quotaWaitForSession } from '../src/services/providers/quota-wait.js';
-import { writeTopModels } from '../src/services/providers/top-models.js';
 import {
   bootServer,
   insertMachine,

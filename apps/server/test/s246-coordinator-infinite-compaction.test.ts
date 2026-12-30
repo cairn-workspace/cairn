@@ -8,7 +8,7 @@ import type {
 } from '@cairn/oar-runtime';
 import { COMPACTION_ROW_KIND } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { chief, chiefMessage, chiefThread, chiefTurnUsage } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
@@ -286,7 +286,10 @@ describe('s246 Coordinator Infinite Compaction & Session Capabilities', () => {
       messageId: 'msg-s246-2',
     });
     expect(turn2.status).toBe('completed');
-    expect(scripted.prompts.some((p) => p.includes(COORDINATOR_MEMORY_FLUSH_PROMPT))).toBe(true);
+    await vi.waitFor(() => {
+      expect(supervisor.shadowCompactionState('thread-s246')?.state).toBe('idle');
+      expect(scripted.prompts.some((p) => p.includes(COORDINATOR_MEMORY_FLUSH_PROMPT))).toBe(true);
+    });
 
     const threadAfter = db
       .select()

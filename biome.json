@@ -161,9 +161,9 @@
       "includes": [
         "apps/server/src/services/schedules/schedules.ts",
         "apps/server/src/services/schedules/scheduler.ts",
-        "apps/server/src/services/providers/provider-catalog.ts",
-        "apps/server/src/services/providers/provider-probe.ts",
-        "apps/server/src/services/providers/lightweight-model.ts"
+        "apps/server/src/accounts/providers/provider-catalog.ts",
+        "apps/server/src/accounts/providers/provider-probe.ts",
+        "apps/server/src/accounts/providers/lightweight-model.ts"
       ],
       "linter": {
         "rules": {
@@ -195,9 +195,9 @@
         "!apps/server/src/db/client.ts",
         "!apps/server/src/integrations/mcp-servers.ts",
         "!apps/server/src/services/schedules/schedules.ts",
-        "!apps/server/src/services/providers/provider-catalog.ts",
-        "!apps/server/src/services/providers/provider-probe.ts",
-        "!apps/server/src/services/providers/lightweight-model.ts"
+        "!apps/server/src/accounts/providers/provider-catalog.ts",
+        "!apps/server/src/accounts/providers/provider-probe.ts",
+        "!apps/server/src/accounts/providers/lightweight-model.ts"
       ],
       "linter": {
         "rules": {

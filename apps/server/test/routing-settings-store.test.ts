@@ -1,10 +1,10 @@
 import { afterAll, describe, expect, test } from 'vitest';
-import { HttpError } from '../src/lib/errors.js';
 import {
   clearTeamRuleMachinePins,
   listRoutingSettings,
   upsertRoutingRule,
-} from '../src/services/providers/routing-settings-store.js';
+} from '../src/accounts/providers/routing-settings-store.js';
+import { HttpError } from '../src/lib/errors.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

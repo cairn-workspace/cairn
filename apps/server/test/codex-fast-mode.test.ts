@@ -1,8 +1,8 @@
 import { type ModelSourcesEnvelope, modelSourcesEnvelopeSchema } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
+import { getModelSources } from '../src/accounts/providers/providers.js';
 import { oarStreamStoreOf } from '../src/services/oar/oar-worker-dispatch-context.js';
 import { buildOarWorkerEventPlan } from '../src/services/oar/worker-dispatch-event-plan.js';
-import { getModelSources } from '../src/services/providers/providers.js';
 import { bootServer, issueApiKey, req } from './helpers.js';
 
 describe('Codex fast mode server catalog and session persistence', () => {

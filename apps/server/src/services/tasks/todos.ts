@@ -27,6 +27,11 @@ import {
   sortTodosForQueue,
 } from '@cairn/shared/recency-order';
 import { and, asc, eq, inArray, isNotNull, isNull, max, min } from 'drizzle-orm';
+import {
+  cancelQuotaWaitControl,
+  cancelQuotaWaitControlsForTodo,
+  TERMINAL_QUOTA_PHASES,
+} from '../../accounts/providers/quota-classifier.js';
 import type { Db } from '../../db/client.js';
 import { withCommitEffects } from '../../db/commit-effects.js';
 import {
@@ -73,11 +78,6 @@ import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
 import { triggerChiefWakes } from '../coordinator/service.js';
 import { wakeTodoIdsFromPrompt } from '../coordinator/wake-state.js';
 import { removeChiefWatchesForTodos } from '../coordinator/watch-store.js';
-import {
-  cancelQuotaWaitControl,
-  cancelQuotaWaitControlsForTodo,
-  TERMINAL_QUOTA_PHASES,
-} from '../providers/quota-classifier.js';
 import { includingArchived } from './active-records.js';
 import { assertPhaseTransition, canManualMovePhase, canTransitionPhase } from './phase.js';
 import { applyTodoArchiveCleanupInTx } from './todo-archive-cleanup.js';

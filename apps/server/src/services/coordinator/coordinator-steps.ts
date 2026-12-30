@@ -16,6 +16,14 @@ import {
 import type { OtelObservation } from '@cairn/shared/genai-conventions';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { and, asc, desc, eq, inArray, isNull, ne, notLike, or, sql } from 'drizzle-orm';
+import {
+  loadTeamModelCatalog,
+  resolveTeamModelEntry,
+} from '../../accounts/providers/model-catalog.js';
+import { modelKey, ranModel } from '../../accounts/providers/model-fallback.js';
+import { convertProviderSchedules } from '../../accounts/providers/provider-schedule-conversion.js';
+import { coordinatorProfile } from '../../accounts/providers/routing-rules.js';
+import { upsertTokenUsageWithCost } from '../../accounts/providers/token-usage-cost.js';
 import type { Db } from '../../db/client.js';
 import { runAfterCommit } from '../../db/commit-effects.js';
 import {
@@ -43,11 +51,6 @@ import { stepScopeProjectId } from '../../state/projects/picked-project.js';
 import { finishScheduledStep } from '../../state/schedules/schedules.js';
 import { emitLangfuseScore, emitRuntimeStepSpan } from '../../system/runtime-otel.js';
 import { turnProvenance, WAKE_PROMPT_PREFIX } from '../oar/turn-provenance.js';
-import { loadTeamModelCatalog, resolveTeamModelEntry } from '../providers/model-catalog.js';
-import { modelKey, ranModel } from '../providers/model-fallback.js';
-import { convertProviderSchedules } from '../providers/provider-schedule-conversion.js';
-import { coordinatorProfile } from '../providers/routing-rules.js';
-import { upsertTokenUsageWithCost } from '../providers/token-usage-cost.js';
 import { harnessRuntimeForProvider } from '../tasks/dispatch-eligibility.js';
 import { deliverThreadReplyDiagrams } from '../tasks/reply-diagrams.js';
 import { deliverThreadExternalOutputs } from '../tasks/reply-external-outputs.js';

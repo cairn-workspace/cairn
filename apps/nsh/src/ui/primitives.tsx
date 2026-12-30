@@ -484,10 +484,12 @@ export function treeConnectorUri(isLast: boolean, height: number): string {
 export function BranchLineRow(props: {
   isLast: boolean; todo: CairnTodo; title: string; subtitle?: string;
   active?: boolean; unread?: boolean; unreadTestID?: string;
+  selectable?: boolean; selected?: boolean; selectionActive?: boolean; onToggleSelect?: () => void;
   onPress: () => void; onLongPress?: () => void; onContextMenu?: (e: ContextMenuEvent) => void; testID?: string;
 }) {
   const height = () => (props.subtitle ? 52 : 32);
   const runtime = () => props.todo.execution?.runtime;
+  const showCheckbox = () => Boolean(props.selected || props.selectionActive);
   return (
     <View class="flex-row items-center pl-1">
       <Image src={treeConnectorUri(props.isLast, height())} style={{ width: 20, height: height() }} />
@@ -495,13 +497,17 @@ export function BranchLineRow(props: {
         role="button"
         testID={props.testID}
         accessibilityLabel={props.title}
-        onPressDown={props.onLongPress ? undefined : props.onPress}
+        onPressDown={props.onLongPress || props.selectable ? undefined : props.onPress}
         onPress={props.onPress}
         onLongPress={props.onLongPress}
         onContextMenu={props.onContextMenu}
         style={{ height: height() - 2, borderCurve: "continuous", cursor: "default" }}
-        class={`flex-1 min-w-0 flex-row items-center gap-2 rounded-[10px] pl-1.5 pr-2 ${
-          props.active ? FILL.selected : `${HOVER_FADE} hover:bg-foreground/[0.085] active:bg-foreground/[0.14]`
+        class={`group flex-1 min-w-0 flex-row items-center gap-2 rounded-[10px] pl-1.5 pr-2 ${
+          props.selected
+            ? "bg-primary/14"
+            : props.active
+              ? FILL.selected
+              : `${HOVER_FADE} hover:bg-foreground/[0.085] active:bg-foreground/[0.14]`
         }`}
       >
         <View class="h-4 w-4 shrink-0 items-center justify-center">
@@ -520,7 +526,36 @@ export function BranchLineRow(props: {
           <If when={props.subtitle}><Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1, cursor: "default" }}>{props.subtitle}</Text></If>
         </View>
         <If when={props.unread}><View testID={props.unreadTestID} style={{ width: 6, height: 6 }} class="shrink-0 rounded-full bg-accent" /></If>
-        <TaskSign todo={props.todo} />
+        <If when={!props.selectable}>
+          <TaskSign todo={props.todo} />
+        </If>
+        <If when={props.selectable}>
+          <View class="relative h-5 w-5 shrink-0 items-center justify-center">
+            <View class={showCheckbox() ? "opacity-0" : "opacity-100 group-hover:opacity-0"}>
+              <TaskSign todo={props.todo} />
+            </View>
+            <Button
+              testID={`task-select-${props.todo.id}`}
+              accessibilityLabel={t("rightPanel.selectTask")}
+              onPress={() => props.onToggleSelect?.()}
+              style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+              class={`items-center justify-center ${showCheckbox() ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
+            >
+              <View
+                style={{ width: 16, height: 16, borderRadius: 5, borderCurve: "continuous" }}
+                class={`items-center justify-center border ${
+                  props.selected
+                    ? "border-primary bg-primary"
+                    : "border-foreground/35 bg-panel/80 hover:border-foreground/60"
+                }`}
+              >
+                <If when={props.selected}>
+                  <Icon name="check" size={12} tone="primary-fg" />
+                </If>
+              </View>
+            </Button>
+          </View>
+        </If>
       </View>
     </View>
   );

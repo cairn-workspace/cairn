@@ -1,16 +1,16 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
+  backfillTokenUsageCost,
+  ratesForModel,
+  upsertTokenUsageWithCost,
+} from '../src/accounts/providers/token-usage-cost.js';
+import {
   build as buildTable,
   provider as providerTable,
   todo as todoTable,
   tokenUsage,
 } from '../src/db/schema.js';
-import {
-  backfillTokenUsageCost,
-  ratesForModel,
-  upsertTokenUsageWithCost,
-} from '../src/services/providers/token-usage-cost.js';
 import { bootServer, postProject, type TestServer } from './helpers.js';
 
 const RATES = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };

@@ -74,7 +74,9 @@ describe('normalizeModelDisplayName preserves Free identity for free-tier models
     ['hy4flash-free', 'HY4 Flash Free', 'HY4 Flash Free'],
     ['hy4flash-free', 'Hy4 flash (free)', 'Hy4 flash (free)'],
     ['hy4flash-free', 'Hy4 flash 免费', 'Hy4 flash 免费'],
-    ['hy4flash-free', undefined, 'hy4flash-free'],
+    ['hy4flash-free', undefined, 'Hy4 flash Free'],
+    ['hy4flash-free', 'hy4flash-free', 'Hy4 flash Free'],
+    ['hy4.1-flash-paid', 'Hy4.1 flash', 'Hy4.1 flash Paid'],
     ['deepseek/deepseek-r1:free', 'DeepSeek R1', 'DeepSeek R1 Free'],
     ['iceman-contributor-free', 'Iceman Contributor', 'Iceman Contributor Free'],
     ['carefree', 'Carefree', 'Carefree'],
@@ -174,7 +176,8 @@ describe('CodeBuddy x0.00 credits free model metadata (#7721)', () => {
       'Hy4.1 flash Free',
     );
     expect(normalizeModelDisplayName('hy4.1-flash-paid', 'Hy4.1 flash', paidFixture)).toBe(
-      'Hy4.1 flash',
+      'Hy4.1 flash Paid',
     );
+    expect(formatModelDisplayName('hy4.1-flash-paid')).toBe('Hy4.1 flash Paid');
   });
 });

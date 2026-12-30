@@ -6,6 +6,9 @@ import {
   type StreamRecord,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
+import { noteModelFailure } from '../../accounts/providers/model-liveness.js';
+import type { ProviderFailureEvidence } from '../../accounts/providers/provider-state-machine.js';
+import { isQuotaOrRateLimitError, quotaResetsAtOf } from '../../accounts/providers/quota-wait.js';
 import { machine, type session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import {
@@ -19,9 +22,6 @@ import {
   resolveProviderFailurePayload,
 } from '../../services/oar/oar-stream-provider-failure.js';
 import { oarStreamStoreOf } from '../../services/oar/oar-worker-dispatch-context.js';
-import { noteModelFailure } from '../../services/providers/model-liveness.js';
-import type { ProviderFailureEvidence } from '../../services/providers/provider-state-machine.js';
-import { isQuotaOrRateLimitError, quotaResetsAtOf } from '../../services/providers/quota-wait.js';
 import type { AppContext } from '../../system/context.js';
 
 export function providerFailureEvidenceOf(

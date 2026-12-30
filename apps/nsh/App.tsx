@@ -102,6 +102,7 @@ import {
   traceLocale,
   resetZoom,
   stepZoom,
+  mediaViewer,
   modelNeededOpen,
   needsPairing,
   openNewTab,
@@ -247,31 +248,51 @@ function Workspace() {
     const seeded = effectiveZoomedSize(windowSize(), appZoom());
     return seeded.width > 0 ? seeded : { width: 1280, height: 820 };
   };
-  effect(() => {
-    if (needsPairing() || onboardingOpen() || searchOpen()) return;
-    const next = () => switchRightTab(1);
-    const previous = () => switchRightTab(-1);
-    const bindings: Record<string, () => void> = {
-      [SHORTCUTS.findInChat.binding]: openFind,
-      [SHORTCUTS.newRightTab.binding]: openNewTab,
-      [SHORTCUTS.reopenRightTab.binding]: restoreRightTab,
-      [SHORTCUTS.searchTabs.binding]: () => searchOpen.set("tabs"),
-      [SHORTCUTS.tabTerminal.binding]: () => setRightTab("terminal"),
+  const canRunTabShortcuts = () => !needsPairing() && !onboardingOpen() && !searchOpen();
+  const nextRightTab = () => {
+    if (canRunTabShortcuts() && rightOpen()) switchRightTab(1);
+  };
+  const prevRightTab = () => {
+    if (canRunTabShortcuts() && rightOpen()) switchRightTab(-1);
+  };
+  const toggleRightExpandGuarded = () => {
+    if (canRunTabShortcuts() && rightOpen()) toggleRightExpanded();
+  };
+  const numberTabBindings: Record<string, () => void> = {};
+  for (let n = 1; n <= 9; n++) {
+    const num = n;
+    numberTabBindings[`mod+${num}`] = () => {
+      if (canRunTabShortcuts() && rightOpen()) selectRightTabNumber(num);
     };
-    if (rightOpen()) {
-      bindings[SHORTCUTS.closeTab.binding] = closeTabOrWindow;
-      bindings[SHORTCUTS.toggleRightExpand.binding] = () => toggleRightExpanded();
-      for (const key of ["mod+alt+right", "ctrl+tab", "mod+shift+]", "ctrl+pagedown"]) bindings[key] = next;
-      for (const key of ["mod+alt+left", "ctrl+shift+tab", "mod+shift+[", "ctrl+pageup"]) bindings[key] = previous;
-      for (let n = 1; n <= 9; n++) bindings[`mod+${n}`] = () => selectRightTabNumber(n);
-    }
-    cleanup(keymap.bind(bindings, { when: "always", overFocused: true }));
-    if (rightOpen()) {
-      cleanup(registerWindowModShortcutFallbacks({ [SHORTCUTS.toggleRightExpand.binding]: () => toggleRightExpanded() }));
-    }
-  });
+  }
 
   const unbindKeys = keymap.bind({
+    [SHORTCUTS.findInChat.binding]: () => {
+      if (canRunTabShortcuts()) openFind();
+    },
+    [SHORTCUTS.newRightTab.binding]: () => {
+      if (canRunTabShortcuts()) openNewTab();
+    },
+    [SHORTCUTS.reopenRightTab.binding]: () => {
+      if (canRunTabShortcuts()) restoreRightTab();
+    },
+    [SHORTCUTS.searchTabs.binding]: () => {
+      if (canRunTabShortcuts()) searchOpen.set("tabs");
+    },
+    [SHORTCUTS.tabTerminal.binding]: () => {
+      if (canRunTabShortcuts()) setRightTab("terminal");
+    },
+    [SHORTCUTS.closeTab.binding]: closeTabOrWindow,
+    [SHORTCUTS.toggleRightExpand.binding]: toggleRightExpandGuarded,
+    "mod+alt+right": nextRightTab,
+    "ctrl+tab": nextRightTab,
+    "mod+shift+]": nextRightTab,
+    "ctrl+pagedown": nextRightTab,
+    "mod+alt+left": prevRightTab,
+    "ctrl+shift+tab": prevRightTab,
+    "mod+shift+[": prevRightTab,
+    "ctrl+pageup": prevRightTab,
+    ...numberTabBindings,
     [SHORTCUTS.openSettings.binding]: () => openSettings(),
     [SHORTCUTS.shortcutsHelp.binding]: () => shortcutsOpen.update((v) => !v),
     [SHORTCUTS.zoomIn.binding]: () => stepZoom(1),
@@ -310,6 +331,9 @@ function Workspace() {
     [SHORTCUTS.goForward.binding]: goForward,
     [SHORTCUTS.toggleSidebar.binding]: () => toggleSidebar(),
     [SHORTCUTS.toggleRightPanel.binding]: () => toggleRightPanel(),
+    [SHORTCUTS.toggleRightExpand.binding]: toggleRightExpandGuarded,
+    "mod+shift+[": prevRightTab,
+    "mod+shift+]": nextRightTab,
   }));
   cleanup(keymap.bind({ escape: () => searchOpen() && searchOpen.set(false) }));
   cleanup(keymap.bind({ "mod+v": () => void pasteToActiveShortcutTarget() }, { when: "notEditing" }));
@@ -431,7 +455,9 @@ function Workspace() {
           </ResizablePanelGroup>
         </View>
         <TopActionsCapsule />
-        <RightToolbar />
+        <If when={!mediaViewer()}>
+          <RightToolbar />
+        </If>
       </If>
 
       <MediaViewer width={rootSize().width} height={rootSize().height} />
@@ -582,6 +608,13 @@ function App() {
         submenu: [
           { label: t("menubar.toggleSidebar"), shortcut: "mod+\\", onSelect: () => toggleSidebar() },
           { label: t("menubar.togglePanel"), shortcut: "mod+.", onSelect: () => toggleRightPanel() },
+          {
+            label: t("menubar.toggleExpandPanel"),
+            shortcut: "mod+shift+.",
+            onSelect: () => {
+              if (!needsPairing() && !onboardingOpen() && !searchOpen() && rightOpen()) toggleRightExpanded();
+            },
+          },
           { label: t("menubar.statusPanel"), shortcut: "mod+shift+s", onSelect: () => toggleTrayPopover(null) },
           { label: t("menubar.search"), shortcut: "mod+k", onSelect: () => searchOpen.update((v) => (v ? false : "all")) },
           { type: "separator" },
@@ -612,9 +645,56 @@ function App() {
       },
       {
         label: t("menubar.window"),
-        submenu: [{ role: "minimize", label: t("menubar.role.minimize") }, { role: "zoom", label: t("menubar.role.zoom") },
+        submenu: [
+          { role: "minimize", label: t("menubar.role.minimize") },
+          { role: "zoom", label: t("menubar.role.zoom") },
+          { type: "separator" },
+          {
+            label: t("menubar.newTab"),
+            shortcut: "mod+t",
+            onSelect: () => {
+              if (!needsPairing() && !onboardingOpen() && !searchOpen()) openNewTab();
+            },
+          },
+          {
+            label: t("menubar.reopenTab"),
+            shortcut: "mod+shift+t",
+            onSelect: () => {
+              if (!needsPairing() && !onboardingOpen() && !searchOpen()) restoreRightTab();
+            },
+          },
+          {
+            label: t("menubar.previousTab"),
+            shortcut: "mod+shift+[",
+            onSelect: () => {
+              if (!needsPairing() && !onboardingOpen() && !searchOpen() && rightOpen()) switchRightTab(-1);
+            },
+          },
+          {
+            label: t("menubar.nextTab"),
+            shortcut: "mod+shift+]",
+            onSelect: () => {
+              if (!needsPairing() && !onboardingOpen() && !searchOpen() && rightOpen()) switchRightTab(1);
+            },
+          },
+          {
+            label: t("menubar.previousTabAlt"),
+            shortcut: "mod+alt+left",
+            onSelect: () => {
+              if (!needsPairing() && !onboardingOpen() && !searchOpen() && rightOpen()) switchRightTab(-1);
+            },
+          },
+          {
+            label: t("menubar.nextTabAlt"),
+            shortcut: "mod+alt+right",
+            onSelect: () => {
+              if (!needsPairing() && !onboardingOpen() && !searchOpen() && rightOpen()) switchRightTab(1);
+            },
+          },
+          { type: "separator" },
           { label: t("menubar.closeTab"), shortcut: "mod+w", onSelect: closeTabOrWindow },
-          { role: "close", label: t("menubar.closeWindow"), shortcut: "mod+shift+w" }],
+          { role: "close", label: t("menubar.closeWindow"), shortcut: "mod+shift+w" },
+        ],
       },
       {
         label: t("menubar.help"),

@@ -16,11 +16,14 @@ import {
 import { createAcpOarClient, createHomeAcpRuntime } from '@cairn/oar-runtime/acp';
 import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
 import {
+  ASK_USER_CARD_MAX_ATTACHMENTS,
   ASK_USER_TOOL_INPUT_SCHEMA,
   askUserAttachmentIdsSchema,
+  askUserFilesSchema,
   askUserQuestionSchema,
   BRAND,
   CAIRN_WORKER_MCP_SERVER_NAME,
+  filterToolsForMcpTier,
   MACHINE_API_ROUTES,
   OAR_WORKER_ASK_PARKED_REASON,
   TOOL_NAMES,
@@ -287,15 +290,82 @@ export function createOarHostTools(
       name: 'ask_user',
       alwaysLoad: true,
       description:
-        'Ask the owner structured questions; delivered as a compact Needs You card and keeps the task waiting for the owner instead of closing as finished. Use this whenever a prototype, options comparison, or plan awaits the owner’s pick or approval. Keep question text concise plain/inline prose only—never embed ![...](attachment:...) tokens, images, or HTML prototypes inside ask_user (call attach_file first and Cairn surfaces attached files in the chat above the card).',
+        'Ask the owner structured questions; delivered as a compact Needs You card and keeps the task waiting for the owner instead of closing as finished. Use this whenever a prototype, options comparison, or plan awaits the owner’s pick or approval. Pass worktree file/HTML paths directly in questions[i].files (for per-question inline preview) or top-level files instead of a separate attach_file call; keep standalone attach_file for deliverables/proofs without an ask_user card. Keep question text concise plain/inline prose only—never embed ![...](attachment:...) tokens inside ask_user.',
       inputSchema: ASK_USER_TOOL_INPUT_SCHEMA,
       invoke: async (args) => {
         assertRoleCapability(role, 'ask_owner');
+        const baseRequestId = requestIdOf(args);
         const questions = askUserQuestionSchema.array().min(1).max(4).parse(args.questions);
-        const attachmentIds =
+        const topAttachmentIds =
           args.attachmentIds === undefined
-            ? undefined
+            ? []
             : askUserAttachmentIdsSchema.parse(args.attachmentIds);
+        const topFiles = args.files === undefined ? [] : askUserFilesSchema.parse(args.files);
+        const uniqueFilePaths: string[] = [];
+        const seenPaths = new Set<string>();
+        const registerPath = (rawPath: string) => {
+          const trimmed = rawPath.trim();
+          if (!trimmed || seenPaths.has(trimmed)) return;
+          seenPaths.add(trimmed);
+          uniqueFilePaths.push(trimmed);
+        };
+        for (const filePath of topFiles) registerPath(filePath);
+        for (const q of questions) {
+          for (const filePath of q.files ?? []) registerPath(filePath);
+        }
+        if (uniqueFilePaths.length > ASK_USER_CARD_MAX_ATTACHMENTS) {
+          throw new Error(
+            `ask_user accepts at most ${ASK_USER_CARD_MAX_ATTACHMENTS} unique files per card`,
+          );
+        }
+        const uploadedIdByPath = new Map<string, string>();
+        if (uniqueFilePaths.length > 0) {
+          assertRoleCapability(role, 'write_workspace');
+          for (const [i, filePath] of uniqueFilePaths.entries()) {
+            const prepared = prepareFileAttachment(worker.cwd, { path: filePath });
+            const uploaded = await transport.post<{
+              id: string;
+              key: string;
+              token: string;
+              sha256: string;
+            }>(MACHINE_API_ROUTES.oarAttachments, {
+              ...prepared,
+              requestId: `${baseRequestId}:file:${i}`,
+              ...sessionBinding(),
+            });
+            uploadedIdByPath.set(filePath, uploaded.id);
+          }
+        }
+        const dedupeCap = (ids: readonly string[]): string[] => {
+          const out: string[] = [];
+          const seen = new Set<string>();
+          for (const id of ids) {
+            if (!id || seen.has(id)) continue;
+            seen.add(id);
+            out.push(id);
+            if (out.length >= ASK_USER_CARD_MAX_ATTACHMENTS) break;
+          }
+          return out;
+        };
+        const resolvedTopIds = dedupeCap([
+          ...topAttachmentIds,
+          ...topFiles
+            .map((filePath) => uploadedIdByPath.get(filePath.trim()))
+            .filter((id): id is string => id !== undefined),
+        ]);
+        const wireQuestions = questions.map((q) => {
+          const { files: qFiles, attachmentIds: qIds, ...rest } = q;
+          const resolvedQuestionIds = dedupeCap([
+            ...(qIds ?? []),
+            ...(qFiles ?? [])
+              .map((filePath) => uploadedIdByPath.get(filePath.trim()))
+              .filter((id): id is string => id !== undefined),
+          ]);
+          return {
+            ...rest,
+            ...(resolvedQuestionIds.length > 0 ? { attachmentIds: resolvedQuestionIds } : {}),
+          };
+        });
         const result = await transport.post<{
           answer?: string;
           cancelled?: boolean;
@@ -303,9 +373,9 @@ export function createOarHostTools(
           reason?: string;
         }>(MACHINE_API_ROUTES.oarQuestions, {
           ...sessionBinding(),
-          requestId: requestIdOf(args),
-          questions,
-          ...(attachmentIds && attachmentIds.length > 0 ? { attachmentIds } : {}),
+          requestId: baseRequestId,
+          questions: wireQuestions,
+          ...(resolvedTopIds.length > 0 ? { attachmentIds: resolvedTopIds } : {}),
         });
         if (result.parked === true) {
           return result.reason ?? OAR_WORKER_ASK_PARKED_REASON;
@@ -731,5 +801,10 @@ export function createOarHostTools(
     options?.helperCrew === undefined || !roleProfile.supportsSubagents
       ? []
       : buildHelperHostTools(options.helperCrew);
-  return [...permittedCoreTools, ...connectorTools, ...machineHostTools, ...helperTools].map(guard);
+  return filterToolsForMcpTier('worker', [
+    ...permittedCoreTools,
+    ...connectorTools,
+    ...machineHostTools,
+    ...helperTools,
+  ]).map(guard);
 }

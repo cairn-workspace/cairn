@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import type { ProviderLoginInteraction, ProviderLoginOptions } from '@botiverse/oar';
 import type { AccountLoginPayload, MachineAccountsCapabilities } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
+import { getModelSources, taskRunnableSources } from '../src/accounts/providers/providers.js';
+import { defaultCoordinatorChoice } from '../src/accounts/providers/routing-rules.js';
 import { routingRule } from '../src/db/schema.js';
 import { coordinatorRoute } from '../src/services/coordinator/coordinator-route.js';
 import { coordinatorProviders } from '../src/services/coordinator/credentials.js';
@@ -10,8 +12,6 @@ import {
   buildPiAgentCredential,
   syncCoordinatorPiAgentDir,
 } from '../src/services/oar/oar-pi-agent-dir.js';
-import { getModelSources, taskRunnableSources } from '../src/services/providers/providers.js';
-import { defaultCoordinatorChoice } from '../src/services/providers/routing-rules.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 function watchTeamEvents(s: TestServer) {

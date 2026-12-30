@@ -21,6 +21,7 @@ import {
 } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
+import { cancelQuotaWaitControl } from '../../accounts/providers/quota-classifier.js';
 import type { Db } from '../../db/client.js';
 import { actionJournal, actionProposal, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
@@ -38,7 +39,6 @@ import {
   meteredDispatchPlanSchema,
   OAR_METERED_DISPATCH_ACTION,
 } from '../../services/oar/oar-worker-dispatch.js';
-import { cancelQuotaWaitControl } from '../../services/providers/quota-classifier.js';
 import {
   type ProjectWorkerMachineHub,
   stopProjectWorkerSessions,

@@ -67,6 +67,7 @@ export {
   taskAttachmentScope,
   pendingAttachments,
   pendingAttachmentsFor,
+  setPendingAttachmentsFor,
   computerScreenSessions,
   quotedSnippet,
   selectionQuote,
@@ -541,7 +542,7 @@ export {
   dismissQuestion,
   linkCode,
   retryActiveChief,
-  runTodoAction,
+  runTodoAction, runBatchTodoAction,
   saveSecret,
   stopActiveRun,
 } from "./app-store/session-actions";

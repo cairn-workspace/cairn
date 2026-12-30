@@ -8,6 +8,7 @@ import {
   executeCodeModeScript,
   MCP_EXECUTE_JS_DESCRIPTOR,
   MCP_EXECUTE_JS_NAME,
+  shouldEnableCodeModeForTools,
 } from './mcp-codemode.js';
 import type { HostToolDefinition, HostToolsSessionAcl } from './mcp-host-helpers.js';
 import * as hostHelpers from './mcp-host-helpers.js';
@@ -88,7 +89,8 @@ export async function startHttpHostToolsBridge(
   hostHelpers.describeTools(options.tools);
   const serverName = options.serverName ?? hostHelpers.HOST_TOOLS_BRIDGE_NAME;
   const resultGate = new McpResultGate();
-  const codeModeEnabled = options.codeMode?.enabled !== false;
+  const codeModeEnabledFor = (tools: readonly HostToolDefinition[]) =>
+    shouldEnableCodeModeForTools(options.codeMode, tools);
   let currentTools: readonly HostToolDefinition[] = [...options.tools];
   const permittedOf = () =>
     currentTools.filter((tool) => hostHelpers.isToolPermitted(tool, options.acl));
@@ -171,6 +173,9 @@ export async function startHttpHostToolsBridge(
     }
     if (descriptor.name === MCP_EXECUTE_JS_NAME) {
       return async (input) => {
+        if (!codeModeEnabledFor(permittedOf())) {
+          return errRes(`unknown tool: ${MCP_EXECUTE_JS_NAME}`);
+        }
         const v = hostHelpers.validateToolArguments(
           MCP_EXECUTE_JS_NAME,
           MCP_EXECUTE_JS_DESCRIPTOR.inputSchema,
@@ -193,15 +198,16 @@ export async function startHttpHostToolsBridge(
     return async (input) => executeHostTool(descriptor.name, input ?? {});
   };
 
-  const buildOarTools = (): HostTool[] =>
-    buildEconomyToolsList({
-      permittedTools: permittedOf(),
+  const buildOarTools = (): HostTool[] => {
+    const permitted = permittedOf();
+    return buildEconomyToolsList({
+      permittedTools: permitted,
       clientName: options.clientName,
       ...(options.mcpLoadingTier !== undefined ? { mcpLoadingTier: options.mcpLoadingTier } : {}),
       economy: options.toolEconomy,
       queryResultTool: QUERY_RESULT_TOOL_DESCRIPTOR,
       hasStoredResults: resultGate.size > 0,
-      ...(codeModeEnabled ? { codeModeTool: MCP_EXECUTE_JS_DESCRIPTOR } : {}),
+      ...(codeModeEnabledFor(permitted) ? { codeModeTool: MCP_EXECUTE_JS_DESCRIPTOR } : {}),
     }).map((d) => {
       const annotations = toOarAnnotations(d.annotations);
       return {
@@ -213,6 +219,7 @@ export async function startHttpHostToolsBridge(
         handler: makeHandler(d),
       };
     });
+  };
 
   const served = await serveMcpTools({
     name: serverName,

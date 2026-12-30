@@ -442,4 +442,29 @@ describe('question attachments resolver and wiring (#7807)', () => {
     expect(droppedRow).toBeUndefined();
     expect(HttpError).toBeDefined();
   });
+
+  test('resolves per-question attachmentIds onto each question item while keeping card-level union and team checks', async () => {
+    const srv = await bootServer();
+    disposables.push(srv.dispose);
+    const a1 = seedAttachment(srv, { fileName: 'layout.html', mimeType: 'text/html' });
+    const a2 = seedAttachment(srv, { fileName: 'palette.html', mimeType: 'text/html' });
+    const shared = seedAttachment(srv, { fileName: 'notes.md', mimeType: 'text/markdown' });
+
+    const resolved = resolveQuestionAttachments({
+      db: srv.db,
+      teamId: srv.team.id,
+      explicitAttachmentIds: [shared.id],
+      questions: [
+        { ...makeQuestion('Pick layout'), attachmentIds: [a1.id] },
+        { ...makeQuestion('Pick palette'), attachmentIds: [a2.id] },
+        makeQuestion('Any extra notes?'),
+      ],
+    });
+
+    expect(resolved.questions[0]?.attachments?.map((a) => a.attachmentId)).toEqual([a1.id]);
+    expect(resolved.questions[1]?.attachments?.map((a) => a.attachmentId)).toEqual([a2.id]);
+    expect(resolved.questions[2]?.attachments).toBeUndefined();
+    expect('attachmentIds' in (resolved.questions[0] ?? {})).toBe(false);
+    expect(resolved.attachments.map((a) => a.attachmentId)).toEqual([shared.id, a1.id, a2.id]);
+  });
 });

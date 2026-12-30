@@ -1,3 +1,4 @@
+import { sweepQuotaWaitSteps } from '../../accounts/providers/quota-wait.js';
 import { sweepIdleChiefUnread } from '../../integrations/notifications/notifications.js';
 import { sweepPendingPushAlerts } from '../../integrations/notifications/push-alerts.js';
 import { nowMs } from '../../lib/ids.js';
@@ -24,7 +25,6 @@ import { sweepCoordinatorQuotaRetries } from '../../services/coordinator/coordin
 import { sweepOverlongChiefTurns } from '../../services/coordinator/coordinator-turns.js';
 import { fireDueChiefWakes, sweepAbandonedChiefSteps } from '../../services/coordinator/service.js';
 import { expireStalledStops } from '../../services/oar/oar-stop-timeout.js';
-import { sweepQuotaWaitSteps } from '../../services/providers/quota-wait.js';
 import { retireSupersededWorkerSessions } from '../../services/tasks/build-stop.js';
 import { sweepFailedRetries } from '../../services/tasks/needs-you.js';
 import { repairStrandedWorkerTodos } from '../../services/tasks/stranded-todo-repair.js';

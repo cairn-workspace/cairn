@@ -57,6 +57,9 @@ test('all 8 chains match expected positive paths and ignore unrelated or test-on
     ['packages/shared/src/coordination/protocol.ts', 'core-agent-chain'],
     ['packages/oar-runtime/src/mcp/mcp-bridge.ts', 'core-agent-chain'],
     ['apps/server/src/machines/account-pool-routing.ts', 'account-pool-routing'],
+    ['apps/server/src/services/coordinator/coordinator-account.ts', 'account-pool-routing'],
+    ['apps/server/src/services/coordinator/coordinator-account-switch.ts', 'account-pool-routing'],
+    ['apps/server/src/services/oar/worker-dispatch-runner-selection.ts', 'account-pool-routing'],
     ['packages/shared/src/models/account-quota-scope.ts', 'account-pool-routing'],
     ['apps/daemon/src/runner.ts', 'daemon-oar-runtime'],
     ['packages/oar-runtime/src/session.ts', 'daemon-oar-runtime'],
@@ -211,4 +214,34 @@ test('Chain 1 positive controls, draft/merge_group skip, non-core pass, and pars
   const parsed = parseCoreEvalEvidence([validBlock()]);
   assert.equal(parsed.ok, true);
   assert.equal(parsed.data.suite, 'coordinator');
+});
+
+test('deterministic account-selection and runner-selection files route only to account-pool-routing without core-eval-3x3', () => {
+  const matrix = loadChainMatrix(MATRIX_PATH);
+  for (const filePath of [
+    'apps/server/src/services/coordinator/coordinator-account.ts',
+    'apps/server/src/services/coordinator/coordinator-account-switch.ts',
+    'apps/server/src/services/oar/worker-dispatch-runner-selection.ts',
+  ]) {
+    const matched = matchChangedChains([filePath], matrix).map((m) => m.chain.id);
+    assert.deepEqual(matched, ['account-pool-routing'], `${filePath} -> ${matched.join(',')}`);
+    const evaluated = evaluateChainVerification({
+      changedFiles: [filePath],
+      prBody: 'Deterministic routing/admission fix.',
+      matrix,
+    });
+    assert.equal(evaluated.ok, true, `${filePath}: ${evaluated.reason}`);
+  }
+  for (const coreFile of [
+    'apps/server/src/services/coordinator/supervisor.ts',
+    'apps/server/src/services/oar/worker-dispatch.ts',
+  ]) {
+    const evaluated = evaluateChainVerification({
+      changedFiles: [coreFile],
+      prBody: 'Core agent behavior change.',
+      matrix,
+    });
+    assert.equal(evaluated.ok, false, `${coreFile} must still require core-eval-3x3`);
+    assert.match(evaluated.reason, /\[core-eval-3x3\]/);
+  }
 });

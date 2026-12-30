@@ -5,17 +5,17 @@ import { formatRelativeAge } from "../../lib/format";
 import { presentDesktopDevices } from "../../lib/paired-devices";
 import { isLoopbackOrigin } from "../../lib/remote-url";
 import {
-  createPairingCode,
   hostConfig,
   loadSettingsSection,
-  removeDevice,
   removeSavedHost,
   savedHosts,
   settingsCache,
   switchingHostId,
   switchToSavedHost,
 } from "../../store/app-store";
+import { createPairingCodeResult, removeDeviceResult } from "../../store/app-store/settings";
 import { CopyButton } from "../../ui/copy-button";
+import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { FoldChevron } from "../../ui/fold-chevron";
 import { DeviceMark } from "../../ui/icons";
@@ -30,6 +30,7 @@ export const relayGuideOpen = signal(false);
 
 export function RemoteSection() {
   const showWebSessions = signal(false);
+  const remoteAction = useFallibleAction<string>();
   const entry = () => settingsCache().remote;
   const here = () => hostConfig()?.source === "this-computer";
 
@@ -157,8 +158,20 @@ export function RemoteSection() {
                         <MacButton
                           testID={`remove-saved-host-${item().id}`}
                           label={t("settings.account.remove")}
-                          disabled={switchingHostId() !== null}
-                          onPress={() => void removeSavedHost(item().id)}
+                          busy={remoteAction.pendingKey() === `remove-host:${item().id}`}
+                          disabled={switchingHostId() !== null || remoteAction.pending()}
+                          onPress={() =>
+                            void remoteAction.run(
+                              async () => {
+                                await removeSavedHost(item().id);
+                                return { ok: true };
+                              },
+                              {
+                                key: `remove-host:${item().id}`,
+                                fallbackError: t("settings.account.removeHostFailed"),
+                              },
+                            )
+                          }
                         />
                       </View>
                     </If>
@@ -200,7 +213,14 @@ export function RemoteSection() {
           <MacButton
             testID="remote-add-device-btn"
             label={t("settings.remote.pairMenuLabel")}
-            onPress={() => void createPairingCode()}
+            busy={remoteAction.pendingKey() === "pair"}
+            disabled={remoteAction.pending()}
+            onPress={() =>
+              void remoteAction.run(() => createPairingCodeResult(), {
+                key: "pair",
+                fallbackError: t("storeSettings.pairingCodeFailed"),
+              })
+            }
           />
         </SettingsRow>
         <If when={!entry()?.data && !entry()?.error}>
@@ -231,6 +251,7 @@ export function RemoteSection() {
                   menu={() => [
                     {
                       label: t("settings.remote.removeDevice"),
+                      disabled: remoteAction.pending(),
                       onSelect: () =>
                         void confirmThen(
                           t("settings.remote.removeDeviceTitle", { name: d().name }),
@@ -238,7 +259,11 @@ export function RemoteSection() {
                             ? t("settings.remote.removeDeviceMulti", { count: d().pairings })
                             : t("settings.remote.removeDeviceSingle"),
                           t("settings.remote.remove"),
-                          () => removeDevice(d().ids),
+                          () =>
+                            remoteAction.run(() => removeDeviceResult(d().ids), {
+                              key: `remove-device:${d().ids[0]}`,
+                              fallbackError: t("storeSettings.removeDeviceFailed"),
+                            }),
                         ),
                     },
                   ]}
@@ -278,6 +303,13 @@ export function RemoteSection() {
           </If>
         </View>
       </If>
+      <InlineErrorSlot
+        compact
+        slotTestID="remote-action-error-slot"
+        testID="remote-action-error"
+        message={remoteAction.error()}
+        onDismiss={remoteAction.clearError}
+      />
       </View>
     </View>
   );

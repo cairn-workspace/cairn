@@ -3,7 +3,6 @@ import { PassThrough } from 'node:stream';
 import { runStdioMcpBridge } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/testing/test-tmpdir.mjs';
-import { newMcpOAuthState } from '../src/integrations/mcp-servers.js';
 import { mountCoordinatorMcpServers } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { insertConnector } from './fake-mcp-connector.js';
@@ -103,25 +102,6 @@ async function connectPeer(
   };
 }
 
-function makeBroker(s: TestServer) {
-  return {
-    deps: {
-      db: s.db,
-      mcp: {
-        db: s.db,
-        box: s.secretBox,
-        fetch: globalThis.fetch,
-        oauthFetch: globalThis.fetch,
-        oauthState: newMcpOAuthState(),
-      },
-      reposDir: s.reposDir,
-      hub: s.hub,
-      convHub: s.convHub,
-      user: s.user,
-    },
-  };
-}
-
 describe('Coordinator MCP tool list refresh atomicity and reply_to_owner stability', () => {
   test('refreshTools waits for connected client tools/list and never drops reply_to_owner during or after refresh', async () => {
     const s = bootServer({});
@@ -144,7 +124,6 @@ describe('Coordinator MCP tool list refresh atomicity and reply_to_owner stabili
       dataDir: s.dataDir,
       attachmentsDir: s.attachmentsDir,
       socketDirectory,
-      connectorBroker: makeBroker(s),
     });
     cleanups.push(() => mount.close());
 
@@ -215,7 +194,6 @@ describe('Coordinator MCP tool list refresh atomicity and reply_to_owner stabili
       dataDir: s.dataDir,
       attachmentsDir: s.attachmentsDir,
       socketDirectory,
-      connectorBroker: makeBroker(s),
     });
     cleanups.push(() => mount.close());
 

@@ -7,6 +7,7 @@ import {
 } from '@cairn/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { listAccountSyncs, startAccountSync } from '../../accounts/providers/account-sync.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { redeemMachineVendorAccountLimitReset } from '../../machines/machine-account-limit-reset.js';
@@ -27,7 +28,6 @@ import {
   setMachineVendorActiveAccount,
   setMachineVendorRoutingMode,
 } from '../../machines/machine-accounts.js';
-import { listAccountSyncs, startAccountSync } from '../../services/providers/account-sync.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody, requireTeam } from '../helpers.js';
 

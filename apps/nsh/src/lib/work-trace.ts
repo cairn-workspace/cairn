@@ -522,6 +522,29 @@ function thoughtTracker() {
 const TURN_ENDS = ["turn_ended", "turn_aborted"];
 const STOP_LIFECYCLE_EVENTS = ["abort_requested", "turn_aborted", "cancelled", "stopped"];
 
+function isInternalSteerRestart(
+  p: Record<string, unknown>,
+  records: readonly OarStreamRecord[],
+  index: number,
+): boolean {
+  if (p.steerRestart === true || str(p.reason) === "steer_restart") return true;
+  if (str(p.reason) === "owner_abort") return false;
+  const cur = records[index];
+  if (!cur) return false;
+  for (let i = index + 1; i < records.length; i++) {
+    const next = records[i];
+    if (next.sessionId !== cur.sessionId || next.runEpoch !== cur.runEpoch) break;
+    const np = obj(next.payload);
+    if (next.kind === "lifecycle" && str(np.event) === "input_delivery" && str(np.outcome) === "landed") {
+      return true;
+    }
+    if (next.kind === "user") {
+      return str(np.control) === "steer";
+    }
+  }
+  return false;
+}
+
 function extractStreamTokenUsage(p: Data): StepTokenUsage | null {
   const u = obj(p.usage ?? p.tokenUsage ?? p);
   const input = Number(u.input ?? u.inputTokens ?? 0) || 0;
@@ -590,6 +613,16 @@ function resumeReplayFilter(): (rec: OarStreamRecord) => boolean {
   };
 }
 
+export const WORKSPACE_CHECKOUT_STEP_TITLE = "Working dir created";
+
+export function hasCheckoutWorkStep(items: readonly TraceItem[]): boolean {
+  return items.some(
+    (item) =>
+      item.kind === "work" &&
+      Boolean(item.steps?.some((step) => step.title === WORKSPACE_CHECKOUT_STEP_TITLE)),
+  );
+}
+
 export function groupOarRecords(records: OarStreamRecord[], active = false): TraceItem[] {
   const out: TraceItem[] = [];
   const calls = new Map<string, WorkStep>();
@@ -599,19 +632,56 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     turn = 0,
     settled = false,
     startedAt: number | undefined;
+  let pendingCheckoutStep: WorkStep | null = null;
   const elapsed = (at: number) => (startedAt === undefined ? undefined : Math.max(0, at - startedAt));
-  for (const rec of records) {
+  for (const [recIndex, rec] of records.entries()) {
     if (rec.kind === "user" && repeatsShownInput(rec.payload)) continue;
     if (rec.kind === "tool" && rec.payload?.type === GIT_RECEIPT_STREAM_TYPE) continue;
     if (rec.kind === "tool" && rec.payload?.type === WORKSPACE_CHECKOUT_STREAM_TYPE) {
       const checkout = workspaceCheckoutOfStreamPayload(rec.payload);
+      const checkoutKey = `${rec.sessionId}-${rec.runEpoch}-${rec.globalSeq}`;
       if (checkout?.status === "failed") {
         out.push({
-          key: `${rec.sessionId}-${rec.runEpoch}-${rec.globalSeq}`,
+          key: checkoutKey,
           at: rec.at,
           kind: "error",
           text: checkout.reason || str(rec.payload.text) || "Workspace checkout failed",
         });
+      } else if (checkout?.status === "ok" && checkout.branch.trim()) {
+        const checkoutStep: WorkStep = {
+          key: checkoutKey,
+          kind: "tool",
+          icon: "git-branch",
+          title: WORKSPACE_CHECKOUT_STEP_TITLE,
+          command: checkout.branch.trim(),
+          ...(checkout.cwd ? { cwd: shortPath(checkout.cwd) } : {}),
+          detail: [
+            checkout.baseBranch ? `base: ${checkout.baseBranch}` : "",
+            checkout.cwd ? shortPath(checkout.cwd) : "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          status: "done",
+        };
+        const prevItem = out.at(-1);
+        if (
+          prevItem?.kind === "work" &&
+          prevItem.key.startsWith(`${rec.sessionId}-${rec.runEpoch}-`)
+        ) {
+          prevItem.steps!.push(checkoutStep);
+          prevItem.durationMs = elapsed(rec.at);
+        } else if (out.some((item) => item.kind === "user")) {
+          out.push({
+            key: checkoutKey,
+            at: startedAt ?? rec.at,
+            kind: "work",
+            text: "",
+            steps: [checkoutStep],
+            durationMs: elapsed(rec.at),
+          });
+        } else {
+          pendingCheckoutStep = checkoutStep;
+        }
       }
       continue;
     }
@@ -643,7 +713,8 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     }
     if (
       rec.kind === "lifecycle" &&
-      STOP_LIFECYCLE_EVENTS.includes(str(p.event))
+      STOP_LIFECYCLE_EVENTS.includes(str(p.event)) &&
+      !isInternalSteerRestart(p, records, recIndex)
     ) {
       if (underway) underway.state = "stopped";
       if (prev?.kind === "assistant") prev.state = "stopped";
@@ -667,8 +738,11 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       if (prev?.kind === "work" && prev.key.startsWith(rec.sessionId + "-" + rec.runEpoch + "-")) {
         for (const step of steps) appendCoalescedStep(prev.steps!, step);
         prev.durationMs = elapsed(at);
-      } else if (steps.length) out.push({ key, at: startedAt, kind: "work", text: "", steps, durationMs: elapsed(at) });
-      else if (underway) underway.durationMs = elapsed(at);
+      } else if (steps.length) {
+        const mergedSteps = pendingCheckoutStep ? [pendingCheckoutStep, ...steps] : steps;
+        pendingCheckoutStep = null;
+        out.push({ key, at: startedAt, kind: "work", text: "", steps: mergedSteps, durationMs: elapsed(at) });
+      } else if (underway) underway.durationMs = elapsed(at);
       continue;
     }
     if (
@@ -677,7 +751,10 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     ) {
       prev.durationMs = elapsed(at);
       if (rec.kind === "error" && !prev.state) prev.state = "failed";
-      if (["cancelled", "interrupted", "stopped"].includes(str(p.status, p.outcome)))
+      if (
+        ["cancelled", "canceled", "interrupted", "stopped", "aborted"].includes(str(p.status, p.outcome)) &&
+        !isInternalSteerRestart(p, records, recIndex)
+      )
         prev.state = "stopped";
     }
     if (rec.kind === "assistant") {
@@ -808,7 +885,8 @@ export function placeCoordinatorWork(
   };
   let housekeeping = false;
   let boundary = "";
-  for (const rec of records) {
+  for (let recIndex = 0; recIndex < records.length; recIndex++) {
+    const rec = records[recIndex];
     const p = obj(rec.payload);
     const session = `${rec.sessionId}-${rec.runEpoch}`;
     if (endsThought(rec)) thoughts.settle(rec.at);
@@ -828,10 +906,16 @@ export function placeCoordinatorWork(
       else spoken.push({ turn, startedAt: rec.at, text: typeof p.text === "string" ? p.text : "", open: true });
     } else if (speech && ["tool", "thinking", "user"].includes(rec.kind)) speech.open = false;
     if (rec.kind === "lifecycle" && STOP_LIFECYCLE_EVENTS.includes(str(p.event))) {
-      stoppedTurns.add(turn);
-      settleOpen("stopped");
+      if (isInternalSteerRestart(p, records, recIndex)) {
+        settleOpen("done");
+      } else {
+        stoppedTurns.add(turn);
+        settleOpen("stopped");
+      }
     } else if (rec.kind === "lifecycle" && TURN_ENDS.includes(str(p.event))) {
-      const wasStopped = /^(cancelled|canceled|interrupted|stopped|aborted)$/.test(str(p.status, p.outcome));
+      const wasStopped =
+        /^(cancelled|canceled|interrupted|stopped|aborted)$/.test(str(p.status, p.outcome)) &&
+        !isInternalSteerRestart(p, records, recIndex);
       if (wasStopped) stoppedTurns.add(turn);
       settleOpen(wasStopped ? "stopped" : "done");
     }

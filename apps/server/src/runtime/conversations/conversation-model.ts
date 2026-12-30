@@ -9,6 +9,15 @@ import {
   type TopModel,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
+import {
+  stoppedChiefModel,
+  stoppedWorkerSessionModel,
+} from '../../accounts/providers/model-pick.js';
+import { getModelSources } from '../../accounts/providers/providers.js';
+import {
+  coordinatorProfile,
+  type TeamRoutingSnapshot,
+} from '../../accounts/providers/routing-rules.js';
 import type { Db } from '../../db/client.js';
 import { chiefThread, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
@@ -19,15 +28,6 @@ import { installMissingCoordinatorRuntime } from '../../services/coordinator/hos
 import type { ChiefDeps } from '../../services/coordinator/service.js';
 import type { OarStreamStore } from '../../services/oar/oar-stream-store.js';
 import { taskDefaultModel, workerRunModel } from '../../services/oar/oar-worker-dispatch.js';
-import {
-  stoppedChiefModel,
-  stoppedWorkerSessionModel,
-} from '../../services/providers/model-pick.js';
-import { getModelSources } from '../../services/providers/providers.js';
-import {
-  coordinatorProfile,
-  type TeamRoutingSnapshot,
-} from '../../services/providers/routing-rules.js';
 import type { BuildDeps } from '../../services/tasks/builds.js';
 import { isEndedOarSessionStatus } from '../../services/tasks/queued-send.js';
 import { readOarStreamTail } from '../../services/tasks/todo-read.js';

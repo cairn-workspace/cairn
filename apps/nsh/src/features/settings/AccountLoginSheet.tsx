@@ -52,7 +52,10 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
   const asksCode = () => state() === "enter-code";
   const failed = () => state() === "failed";
   const isWebQuota = () => login()?.mode === "web_quota";
-  const spins = () => !outcome() && !failed() && (checking() || state() === "starting" || state() === "open-url");
+  const qrScanned = () =>
+    state() === "scan" && (status()?.identity === "qr:scanned" || status()?.identity === "scanned");
+  const spins = () =>
+    !outcome() && !failed() && (checking() || state() === "starting" || state() === "open-url" || state() === "scan");
   const quotaFollows = () => {
     const key = vendor();
     return outcome()?.kind !== "already-there" && (!isAccountVendor(key) || accountVendorReportsQuota(key));
@@ -70,6 +73,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
       if (parsed?.kind === "google-verify") return t("accountLogin.verifyRequired");
       return t("accountLogin.failed", { error: parsed?.summary ?? status()?.error ?? "" });
     }
+    if (qrScanned()) return t("accountLogin.state.scanned");
     if (state() === "scan" && isWebQuota()) return t("accountLogin.state.webQuotaScan");
     const key = WAITING[state()];
     return checking() ? t("accountLogin.checking") : key ? t(key) : "";
@@ -132,7 +136,9 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
         <View class="gap-3 py-3" style={{ minHeight: 140 }}>
           <View class="min-h-[19px] flex-row items-center gap-2">
             <If when={spins()}>
-              <Spinner size={14} />
+              <View testID="account-login-spinner">
+                <Spinner size={14} />
+              </View>
             </If>
             <If when={outcome()}>
               <Icon name={repeated() ? "info" : "check"} size={16} tone={repeated() ? "waiting" : "fg"} />
@@ -147,6 +153,14 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
               {line()}
             </Text>
           </View>
+          <If when={state() === "scan" && !outcome() && !failed()}>
+            <View testID="account-login-scan-status" class="flex-row items-center justify-center gap-1.5">
+              <Spinner size={11} />
+              <Text class="text-[12px] text-muted-foreground">
+                {qrScanned() ? t("accountLogin.state.scanned") : t("accountLogin.state.waitingScan")}
+              </Text>
+            </View>
+          </If>
           <If when={failed() ? parsedError()?.actionUrl ?? null : null}>
             {(actionUrl) => (
               <View class="gap-2">

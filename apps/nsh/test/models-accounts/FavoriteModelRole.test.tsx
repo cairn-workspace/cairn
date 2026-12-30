@@ -341,7 +341,7 @@ test("unifies unavailable favorites across Settings and ModelPicker and keeps un
   await app.window("settings").screenshot("dist/nsh-screenshots/pr-8019-04-unstar-kept.png").catch(() => undefined);
 });
 
-test("rolls back optimistic roleNote edit and shows inline error on 409 conflict", async () => {
+test("rolls back optimistic roleNote edit and shows Toast-only error on 409 conflict", async () => {
   const app = await openSettingsModels(favoriteRoleBootstrap(), {
     "PUT *api/teams/team-demo/top-models": {
       status: 409,
@@ -354,7 +354,8 @@ test("rolls back optimistic roleNote edit and shows inline error on 409 conflict
   await app.type("favorite-role-note-input-claude-sonnet-4-6", " conflicting");
   await app.press("favorite-role-save-claude-sonnet-4-6");
 
-  await app.waitFor("favorite-role-error-claude-sonnet-4-6");
+  await app.waitFor("toast-banner");
+  expect(app.count("favorite-role-error-claude-sonnet-4-6")).toBe(0);
   await app.press("favorite-role-cancel-claude-sonnet-4-6");
   await app.waitFor("favorite-model-note-claude-sonnet-4-6");
 });

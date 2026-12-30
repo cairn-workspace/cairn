@@ -140,15 +140,17 @@ test("FavoriteModelsGroup and FavoriteStar surface inline error with retry on fa
   await app.waitFor("id:favorite-role-editor-claude-sonnet-4-6");
   await app.type("id:favorite-role-note-input-claude-sonnet-4-6", " + review");
   await app.press("id:favorite-role-save-claude-sonnet-4-6");
-  await app.waitFor("id:favorite-role-error-claude-sonnet-4-6");
-  await app.press("id:favorite-role-error-claude-sonnet-4-6-retry");
+  await app.waitFor("toast-banner");
+  expect(app.count("id:favorite-role-error-claude-sonnet-4-6")).toBe(0);
+  await app.press("id:favorite-role-save-claude-sonnet-4-6");
   await app.waitFor("id:favorite-role-saved-claude-sonnet-4-6");
   expect(putAttempts).toBe(2);
 
   await app.press("id:favorite-group-star-claude-sonnet-4-6");
-  await app.waitFor("id:favorite-star-error-claude-sonnet-4-6");
+  await app.waitFor("toast-banner");
+  expect(app.count("id:favorite-star-error-claude-sonnet-4-6")).toBe(0);
   await app.window("settings").screenshot("dist/nsh-screenshots/pr-7613-p4-02-favorites-error.png").catch(() => undefined);
-  await app.press("id:favorite-star-error-claude-sonnet-4-6-retry");
-  await app.waitUntil(() => putAttempts === 4 && !app.shows("id:favorite-star-error-claude-sonnet-4-6"));
+  await app.press("id:favorite-group-star-claude-sonnet-4-6");
+  await app.waitUntil(() => putAttempts === 4);
   expect(putAttempts).toBe(4);
 });
