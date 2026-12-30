@@ -5,6 +5,7 @@ import {
 } from '@cairn/shared';
 import { eq, inArray } from 'drizzle-orm';
 import type { Hono } from 'hono';
+import pino from 'pino';
 import { afterAll, describe, expect, test } from 'vitest';
 import {
   message as messageTable,
@@ -548,9 +549,21 @@ describe('PATCH /api/projects/{id} -- githubRepo retarget on a github project (#
 
   test('G7 a renamed upstream (probe body full_name differs, the followed 301 case) -> 200 + the server logs the new name once', async () => {
     const logs: { obj: Record<string, unknown>; msg: string }[] = [];
-    const logger = {
-      info: (obj: object, msg: string) => logs.push({ obj: obj as Record<string, unknown>, msg }),
-    } as unknown as AppContext['logger'];
+    const logger = pino({
+      level: 'info',
+      hooks: {
+        logMethod(args, _method, level) {
+          if (
+            level === 30 &&
+            typeof args[0] === 'object' &&
+            args[0] !== null &&
+            typeof args[1] === 'string'
+          ) {
+            logs.push({ obj: args[0] as Record<string, unknown>, msg: args[1] });
+          }
+        },
+      },
+    });
     const { srv } = bootRetargetServer(
       { '/repos/octo/pacman': { body: { id: 3, full_name: 'octo/cairn' } } },
       logger,
