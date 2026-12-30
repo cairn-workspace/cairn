@@ -3,7 +3,9 @@ import { parseSideChatCommand } from "./btw-command";
 import { shouldRestoreClearedQuote, withOptionalQuote } from "./composer-shared-behavior";
 import { consumeDirtyReplyContext } from "./reply-ui/memory";
 import { learnCorrections } from "./voice-vocab";
+import { submitQuestionAnswerWithAttachments } from "./question-answer-attachments";
 import {
+  MAIN_ATTACHMENT_SCOPE,
   activeView,
   openSideChatTab,
   quotedSnippet,
@@ -16,7 +18,7 @@ import {
 } from "../store/app-store";
 
 export interface StagePortalQuestionLike {
-  submit: (typed: string) => boolean;
+  submit: (typed: string, attachments?: readonly string[]) => boolean;
 }
 
 export interface StagePortalVoiceLike {
@@ -59,7 +61,7 @@ async function runSubmitStagePortalDraft(input: {
   onBeforeSend?: () => void;
 }): Promise<void> {
   if (input.question && (!input.quickQuestion || input.canSend)) {
-    if (input.question.submit(input.words)) input.clearDraft();
+    submitQuestionAnswerWithAttachments({ session: input.question, typed: input.words, scope: MAIN_ATTACHMENT_SCOPE, clearDraft: input.clearDraft });
     return;
   }
   if (!input.canSend || input.sending) return;

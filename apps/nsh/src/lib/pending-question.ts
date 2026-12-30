@@ -1,4 +1,4 @@
-import { INLINE_IMAGE_MIME_BY_EXT, isImageAttachmentExt } from "../../../../packages/shared/src/protocol/attachment-token";
+import { INLINE_IMAGE_MIME_BY_EXT, isImageAttachmentExt, parseAttachmentTokenLines } from "../../../../packages/shared/src/protocol/attachment-token";
 import type { CairnBootstrap, CairnMessage, CairnTodo } from "../api/types";
 import { mentionPieces, mentionToken } from "./mentions";
 import type { Attachment } from "./message-attachments";
@@ -34,6 +34,7 @@ export interface QuestionAnswer {
   header: string;
   choices?: string[];
   text?: string;
+  attachments?: string[];
 }
 
 export interface QuestionMergeMeta {
@@ -219,9 +220,8 @@ function sameQuestionPrompt(a: QuestionPrompt, b: QuestionPrompt): boolean {
 
 function sameQuestionAnswer(a: QuestionAnswer, b: QuestionAnswer): boolean {
   if (a.header !== b.header || a.text !== b.text) return false;
-  const ac = a.choices ?? [];
-  const bc = b.choices ?? [];
-  return ac.length === bc.length && ac.every((c, idx) => c === bc[idx]);
+  const ac = a.choices ?? [], bc = b.choices ?? [], aa = a.attachments ?? [], ba = b.attachments ?? [];
+  return ac.length === bc.length && ac.every((c, i) => c === bc[i]) && aa.length === ba.length && aa.every((x, i) => x === ba[i]);
 }
 
 export function sameQuestionCard(a: QuestionCard | null, b: QuestionCard | null): boolean {
@@ -340,9 +340,22 @@ export function reviseOptionOf(card: QuestionCard): QuestionOption | null {
   return null;
 }
 
-export function formatReviseFeedbackAnswer(header: string, reviseLabel: string, feedback: string): QuestionAnswer {
-  const trimmed = feedback.trim();
-  return trimmed ? { header, text: `${reviseLabel}：${trimmed}` } : { header, choices: [reviseLabel] };
+function splitAnswerTokens(tokens: readonly string[] | undefined): { images: string[]; files: string[] } {
+  const images: string[] = [], files: string[] = [];
+  for (const raw of tokens ?? []) {
+    const token = raw.trim();
+    if (!token) continue;
+    const refs = parseAttachmentTokenLines(token);
+    if (refs.length === 1 && refs[0] !== undefined && isImageAttachmentExt(refs[0].ext)) images.push(token);
+    else files.push(token);
+  }
+  return { images, files };
+}
+export function formatReviseFeedbackAnswer(header: string, reviseLabel: string, feedback: string, attachments?: readonly string[]): QuestionAnswer {
+  const { images, files } = splitAnswerTokens(attachments);
+  const trimmed = [feedback.trim(), ...files].filter(Boolean).join("\n\n");
+  const att = images.length > 0 ? { attachments: images } : {};
+  return trimmed ? { header, text: `${reviseLabel}：${trimmed}`, ...att } : { header, choices: [reviseLabel], ...att };
 }
 
 export function cardMatchesTodo(
@@ -494,26 +507,35 @@ export const refusal = (prompt: QuestionPrompt) => prompt.options.find((o) => o.
 
 export const asksApproval = (prompt: QuestionPrompt) => refusal(prompt) !== undefined;
 
-export function answerFor(prompt: QuestionPrompt, input: { typed: string; checked: readonly string[]; highlighted: number }): QuestionAnswer | null {
+export function answerFor(prompt: QuestionPrompt, input: { typed: string; checked: readonly string[]; highlighted: number; attachments?: readonly string[] }): QuestionAnswer | null {
   const typed = input.typed.trim();
+  const { images, files } = splitAnswerTokens(input.attachments);
+  if (images.length > 10 || ((images.length > 0 || files.length > 0) && needsListedChoice(prompt))) return null;
+  const att = images.length > 0 ? { attachments: images } : {};
   const { header, options } = prompt;
-  if (options.length === 0) return typed ? { header, text: typed } : null;
+  if (options.length === 0) {
+    const text = [typed, ...files].filter(Boolean).join("\n\n");
+    return text || images.length > 0 ? { header, ...(text ? { text } : {}), ...att } : null;
+  }
   const ordinal = /^\d{1,2}$/.test(typed) ? options[Number(typed) - 1] : undefined;
   const named = ordinal ?? options.find((o) => o.label.trim().toLowerCase() === typed.toLowerCase());
-  const written = named?.label ?? typed;
+  const base = named?.label ?? typed;
+  const written = files.length > 0 ? [base, ...files].filter(Boolean).join("\n\n") : base;
   if (typed && !named && needsListedChoice(prompt)) return null;
   if (prompt.multiSelect) {
     const choices = [...new Set([...input.checked, ...(written ? [written] : [])])];
-    if (choices.length > 0) return { header, choices };
+    if (choices.length > 0) return { header, choices, ...att };
     const only = options[input.highlighted];
-    return only ? { header, choices: [only.label] } : null;
+    return only ? { header, choices: [only.label], ...att } : images.length > 0 ? { header, ...att } : null;
   }
   const choice = written || options[input.highlighted]?.label;
-  return choice ? { header, choices: [choice] } : null;
+  return choice ? { header, choices: [choice], ...att } : images.length > 0 ? { header, ...att } : null;
 }
 
 export function answerText(answer: QuestionAnswer | undefined): string {
-  return answer?.text ?? answer?.choices?.join("、") ?? "";
+  const body = answer?.text ?? answer?.choices?.join("、") ?? "";
+  const labels = (answer?.attachments ?? []).map((tok) => parseAttachmentTokenLines(tok)[0]?.label ?? tok.trim()).filter(Boolean);
+  return labels.length === 0 ? body : body ? `${body} · ${labels.join("、")}` : labels.join("、");
 }
 
 

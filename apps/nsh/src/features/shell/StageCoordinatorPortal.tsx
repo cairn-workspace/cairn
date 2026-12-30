@@ -43,6 +43,7 @@ import {
   uploadStageDroppedUris,
   uploadStagePastedFiles,
 } from "../../lib/stage-portal-actions";
+import { isApprovalQuestion, readyAttachmentTokensFor, submitQuestionAnswerWithAttachments, takeQuestionAttachmentsForScope } from "../../lib/question-answer-attachments";
 import { createVoiceInput } from "../../lib/voice-input";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../../lib/window-shortcuts";
 import { visibleReply } from "../../lib/work-trace";
@@ -65,6 +66,7 @@ import {
   modelNeededOpen,
   onboardingOpen,
   outboxForConversation,
+  MAIN_ATTACHMENT_SCOPE,
   pendingAttachments,
   quotedSnippet,
   rightExpanded,
@@ -210,7 +212,7 @@ export function StageCoordinatorPortal() {
   );
   const asked = computed(() => {
     const card = pendingCard();
-    return card ? { session: createQuestionSession(card), quick: quickAnswersOf(card) !== null } : null;
+    return card ? { session: createQuestionSession(card, undefined, undefined, { takeAttachments: () => takeQuestionAttachmentsForScope(MAIN_ATTACHMENT_SCOPE) }), quick: quickAnswersOf(card) !== null } : null;
   });
   const question = () => (asked()?.quick ? null : (asked()?.session ?? null));
   const pendingNotesCount = () => pendingAttachments().filter((a) => Boolean(a.note)).length;
@@ -537,8 +539,8 @@ export function StageCoordinatorPortal() {
         pasteFiles: (paste) => uploadStagePastedFiles(paste),
         activeQuestion: () =>
           toWindowQuestionControls(question(), draft(), () => composer.editor.blur(), (session) => {
-            if (session.submit(draft())) clearCurrentDraft();
-          }),
+            submitQuestionAnswerWithAttachments({ session, typed: draft(), scope: MAIN_ATTACHMENT_SCOPE, clearDraft: clearCurrentDraft });
+          }, readyAttachmentTokensFor(pendingAttachments())),
       }),
     );
   });
@@ -825,7 +827,7 @@ export function StageCoordinatorPortal() {
                     composerFocused={Boolean(composer.editor.isFocused)}
                     live={true}
                     onAnswer={() => {
-                      if (session().submit(draft())) clearCurrentDraft();
+                      submitQuestionAnswerWithAttachments({ session: session(), typed: draft(), scope: MAIN_ATTACHMENT_SCOPE, clearDraft: clearCurrentDraft });
                     }}
                     onReturnToOptions={() => composer.editor.blur()}
                   />
@@ -935,7 +937,7 @@ export function StageCoordinatorPortal() {
                   }
                   leading={
                     <ComposerPlusMenu
-                      quiet={question() !== null}
+                      quiet={isApprovalQuestion(question())}
                       popupWidth={composerWidth()}
                       composer={() => composerBarRef}
                       open={plusOpen}
@@ -963,7 +965,7 @@ export function StageCoordinatorPortal() {
                         <QuestionActions
                           session={session()}
                           onAnswer={() => {
-                            if (session().submit(draft())) clearCurrentDraft();
+                            submitQuestionAnswerWithAttachments({ session: session(), typed: draft(), scope: MAIN_ATTACHMENT_SCOPE, clearDraft: clearCurrentDraft });
                           }}
                         />
                       )}

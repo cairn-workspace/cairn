@@ -160,6 +160,7 @@ import { handKeyToCard } from "../settings/SecretCard";
 import { StartPage, startLift } from "../shell/StartPage";
 import { MEASURE } from "../../ui/typography-tokens";
 import { createScopedComposer } from "../../lib/use-scoped-composer";
+import { isApprovalQuestion, readyAttachmentTokensFor, submitQuestionAnswerWithAttachments, takeQuestionAttachmentsForScope } from "../../lib/question-answer-attachments";
 import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
 import { liveQuickReplies } from "../../../../../packages/shared/src/protocol/quick-replies";
 import { MainConversationSurface } from "./ConversationSurface";
@@ -731,7 +732,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         readCard,
         (answers) => answerQuestion(found.card.requestId, answers, found.threadId),
         () => dismissQuestion(found.card.requestId, found.threadId),
-        { onStartRevise: () => focusComposer(), readDraft: () => untracked(draft) },
+        { onStartRevise: () => focusComposer(), readDraft: () => untracked(draft), takeAttachments: () => takeQuestionAttachmentsForScope(scopedComposer.scope()) },
       ),
       quick,
     };
@@ -830,10 +831,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     }
   });
   const answerWithDraft = (session: QuestionSession) => {
-    if (session.submit(draft())) {
-      composer.setText("");
-      void draftManager.clear(currentDraftScope());
-    }
+    submitQuestionAnswerWithAttachments({ session, typed: draft(), scope: scopedComposer.scope(), clearDraft: () => { composer.setText(""); void draftManager.clear(currentDraftScope()); } });
   };
 
   const sendDraft = async (mode?: MessageArrival) => {
@@ -899,7 +897,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       appendText: appendToComposer,
       pasteFiles: (paste) => uploadPastedFiles(paste),
       activeQuestion: () =>
-        toWindowQuestionControls(activeQuestion(), draft(), () => composer.editor.blur(), answerWithDraft),
+        toWindowQuestionControls(activeQuestion(), draft(), () => composer.editor.blur(), answerWithDraft, readyAttachmentTokensFor(scopedComposer.attachments())),
     }),
   );
 
@@ -1150,7 +1148,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                     onSend={() => void sendDraft()}
                     onStop={() => void stopActiveRun()}
                     header={<><ComposerQuoteChip /><If when={scopedComposer.attachmentsCount() > 0}><PendingAttachments files={scopedComposer.attachments()} scope={scopedComposer.scope()} /></If></>}
-                    leading={<ComposerPlusMenu quiet={activeQuestion() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
+                    leading={<ComposerPlusMenu quiet={isApprovalQuestion(activeQuestion())} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
                     collapsedControls={<If when={!activeQuestion()}><ModelPickerPopover iconOnly notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /></If>}
                     expandedControls={<If when={!activeQuestion()}><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If></If>}
                     trailing={<If when={activeQuestion()}>{(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}</If>}
@@ -1180,7 +1178,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                     onQueueSend={() => void sendDraft("queue")}
                     onStop={() => void stopActiveRun()}
                     header={<><ComposerQuoteChip /><If when={scopedComposer.attachmentsCount() > 0}><PendingAttachments files={scopedComposer.attachments()} scope={scopedComposer.scope()} /></If></>}
-                    leading={<ComposerPlusMenu quiet={activeQuestion() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
+                    leading={<ComposerPlusMenu quiet={isApprovalQuestion(activeQuestion())} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
                     controls={<If when={!activeQuestion()}><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If></If>}
                     trailing={<If when={activeQuestion()}>{(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}</If>}
                   />
