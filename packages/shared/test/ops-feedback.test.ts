@@ -74,4 +74,89 @@ describe('feedback.submit ops-feedback params and buildBody', () => {
     expect(parsed.clientContext).toBeUndefined();
     expect(parsed.clientLogs).toBeUndefined();
   });
+
+  test('declares attachments body param, forwards valid attachments, and enforces strict bounds', () => {
+    const params = submitParams();
+    expect(params?.attachments?.in).toBe('body');
+    expect(params?.attachments?.type).toBe('json');
+
+    const attachments = [
+      {
+        attachmentId: 'att_001',
+        fileName: 'screenshot.png',
+        mimeType: 'image/png',
+        sizeBytes: 120_400,
+        kind: 'image' as const,
+        url: 'https://example.com/media/screenshot.png',
+      },
+      {
+        attachmentId: 'att_002',
+        fileName: 'repro.mp4',
+        mimeType: 'video/mp4',
+        sizeBytes: 4_200_000,
+        kind: 'video' as const,
+      },
+    ];
+    const body = buildSubmitBody({
+      message: 'UI glitch with video and screenshot',
+      attachments,
+    });
+    expect(body.attachments).toEqual(attachments);
+    const parsed = feedbackSubmitBodySchema.parse(body);
+    expect(parsed.attachments).toHaveLength(2);
+    expect(parsed.attachments?.[0]?.fileName).toBe('screenshot.png');
+
+    expect(
+      feedbackSubmitBodySchema.safeParse({
+        message: 'too many files',
+        attachments: Array.from({ length: 6 }, (_, i) => ({
+          fileName: `f${i}.png`,
+          mimeType: 'image/png',
+          sizeBytes: 1024,
+          kind: 'image',
+        })),
+      }).success,
+    ).toBe(false);
+
+    expect(
+      feedbackSubmitBodySchema.safeParse({
+        message: 'single file too big',
+        attachments: [
+          {
+            fileName: 'huge.mp4',
+            mimeType: 'video/mp4',
+            sizeBytes: 10 * 1024 * 1024 + 1,
+            kind: 'video',
+          },
+        ],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      feedbackSubmitBodySchema.safeParse({
+        message: 'total bytes too big',
+        attachments: Array.from({ length: 3 }, (_, i) => ({
+          fileName: `clip-${i}.mp4`,
+          mimeType: 'video/mp4',
+          sizeBytes: 9 * 1024 * 1024,
+          kind: 'video',
+        })),
+      }).success,
+    ).toBe(false);
+
+    expect(
+      feedbackSubmitBodySchema.safeParse({
+        message: 'unsafe url',
+        attachments: [
+          {
+            fileName: 'shot.png',
+            mimeType: 'image/png',
+            sizeBytes: 512,
+            kind: 'image',
+            url: 'javascript:alert(1)',
+          },
+        ],
+      }).success,
+    ).toBe(false);
+  });
 });

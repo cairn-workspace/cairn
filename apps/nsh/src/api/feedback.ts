@@ -1,4 +1,4 @@
-import type { FeedbackClientContext } from "../../../../packages/shared/src/tools/remote-access";
+import type { FeedbackAttachment, FeedbackClientContext } from "../../../../packages/shared/src/tools/remote-access";
 import { hostConfig } from "../store/app-store/state";
 import { RequestError, unreachableError } from "../lib/request-error";
 import type { I18nKey } from "../i18n";
@@ -32,6 +32,7 @@ export async function submitFeedbackToServer(input: {
   errorSummary?: string;
   clientContext?: FeedbackClientContext;
   clientLogs?: string;
+  attachments?: readonly FeedbackAttachment[];
 }): Promise<FeedbackSubmitOutcome> {
   const host = hostConfig();
   if (!host) throw unreachableError("");
@@ -44,6 +45,7 @@ export async function submitFeedbackToServer(input: {
     ...(input.errorSummary !== undefined ? { errorSummary: input.errorSummary } : {}),
     ...(input.clientContext !== undefined ? { clientContext: input.clientContext } : {}),
     ...(input.clientLogs !== undefined ? { clientLogs: input.clientLogs } : {}),
+    ...(input.attachments && input.attachments.length > 0 ? { attachments: input.attachments } : {}),
   });
   return {
     reportId: res.reportId ?? input.reportId,

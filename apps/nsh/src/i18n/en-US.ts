@@ -70,4 +70,13 @@ export const enUS: Record<I18nKey, string> = {
   "feedback.errDelivery": "Feedback service unavailable. Retry later.",
   "feedback.errNetwork": "Network error. Draft kept — please retry.",
   "feedback.errRate": "Too many submissions. Please retry shortly.",
+  "feedback.attach": "Attach",
+  "feedback.attachHint": "Drop, paste, or attach screenshots, videos, or files",
+  "feedback.dropHere": "Drop files to attach",
+  "feedback.removeAttachment": "Remove {name}",
+  "feedback.errAttachmentCount": "Up to 5 attachments allowed.",
+  "feedback.errAttachmentSize": "Attachment exceeds size limit (10 MB each, 25 MB total).",
+  "feedback.errAttachmentType": "Unsupported file type.",
+  "feedback.errAttachmentUpload": "Attachment upload failed. Please retry.",
+  "feedback.errAttachmentUnreadable": "Could not read dropped file.",
 };
