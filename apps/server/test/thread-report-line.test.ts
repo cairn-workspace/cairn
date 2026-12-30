@@ -101,8 +101,8 @@ describe('D65 report line on every thread', () => {
 describe('thread-report dedupe', () => {
   test('posts only one report for same todo/build/phase and no fromThreadId mirror duplicate', () => {
     const { todoId } = startSession();
-    const record = getTodo(deps(), todoId);
-    if (!record) throw new Error('expected todo record');
+    const record = getTodo({ db: H.s.db }, todoId);
+    if (record === null) throw new Error('expected todo record');
     const chiefRow = ensureChief(deps(), H.teamId);
 
     // A second coordinator thread for the same project (would previously trigger mirror).

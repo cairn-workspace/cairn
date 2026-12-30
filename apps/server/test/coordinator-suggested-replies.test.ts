@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { InstallationSnapshot, Runtime } from '@cairn/oar-runtime';
+import type { Runtime } from '@cairn/oar-runtime';
 import {
   ASK_USER_QUESTION_KIND,
   CHIEF_MODEL_RESTORED_KIND,
@@ -17,6 +17,7 @@ import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oa
 import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { sendChiefMessage } from '../src/services/coordinator/service.js';
 import { H, registerChiefHarness } from './chief-harness.js';
+import { FAKE_ACCEPTED, makeFakeRuntime, makeFakeSession } from './fake-oar-session.js';
 import { seedRoute } from './helpers.js';
 
 registerChiefHarness();
@@ -30,49 +31,41 @@ const ended = (kind = 'completed') => ({ kind: 'turn_ended', outcome: { kind } }
 
 function scriptedRuntime(turns: object[][]): Runtime {
   let opened = 0;
-  return {
-    ...createCoordinatorRuntimeRegistry().get('pi'),
-    id: 'antigravity',
-    async installation(): Promise<InstallationSnapshot> {
-      return { kind: 'available', via: 'executable', command: '/bin/fake', version: '1.0.0' };
+  return makeFakeRuntime(
+    {
+      id: 'antigravity',
+      async session() {
+        opened += 1;
+        const id = `native-${opened}`;
+        const observers = new Set<(record: never) => void>();
+        let seq = 0;
+        return makeFakeSession({
+          id,
+          rawEvents(observer) {
+            observers.add(observer);
+            return () => observers.delete(observer);
+          },
+          async prompt() {
+            const events = turns.shift() ?? [];
+            queueMicrotask(() => {
+              for (const observer of observers) {
+                observer({
+                  kind: 'frame',
+                  seq: seq++,
+                  receivedAt: Date.now(),
+                  sessionId: id,
+                  agentPath: [],
+                  body: { type: 'assistant', events },
+                } as never);
+              }
+            });
+            return FAKE_ACCEPTED;
+          },
+        });
+      },
     },
-    async session() {
-      opened += 1;
-      const id = `native-${opened}`;
-      const observers = new Set<(record: object) => void>();
-      let seq = 0;
-      return {
-        id,
-        rawEvents(observer: (record: object) => void) {
-          observers.add(observer);
-          return () => observers.delete(observer);
-        },
-        async prompt() {
-          const events = turns.shift() ?? [];
-          queueMicrotask(() => {
-            for (const observer of observers) {
-              observer({
-                kind: 'frame',
-                seq: seq++,
-                receivedAt: Date.now(),
-                sessionId: id,
-                agentPath: [],
-                body: { type: 'assistant', events },
-              });
-            }
-          });
-          return { kind: 'accepted' };
-        },
-        async deliver() {
-          return { landed: 'queued', inputId: 'x', result: { kind: 'accepted' } };
-        },
-        async abort() {
-          return { kind: 'accepted' };
-        },
-        async dispose() {},
-      };
-    },
-  } as unknown as Runtime;
+    { baseId: 'pi' },
+  );
 }
 
 async function runTurn(

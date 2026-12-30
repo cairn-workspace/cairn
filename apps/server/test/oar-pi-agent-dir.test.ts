@@ -11,7 +11,6 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AvailableInstallation, OarRuntimeSession, Runtime } from '@cairn/oar-runtime';
 import { type Model, normalizeContext } from '@earendil-works/pi-ai';
 import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy';
 import { eq } from 'drizzle-orm';
@@ -33,6 +32,13 @@ import {
   syncCoordinatorPiAgentDir,
 } from '../src/services/oar/oar-pi-agent-dir.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import {
+  FAKE_ACCEPTED,
+  makeAvailableInstallation,
+  makeFakeRejected,
+  makeFakeRuntime,
+  makeFakeSession,
+} from './fake-oar-session.js';
 import { bootServer } from './helpers.js';
 
 const tempDirs: string[] = [];
@@ -207,7 +213,7 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
     const store = new OarStreamStore({ db, streamsDir });
 
     const listeners = new Set<(record: never) => void>();
-    const fakeSession: OarRuntimeSession = {
+    const fakeSession = makeFakeSession({
       id: 'native-usage-1',
       async prompt() {
         setTimeout(() => {
@@ -236,7 +242,7 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
             } as never);
           }
         }, 5);
-        return { kind: 'accepted' } as never;
+        return FAKE_ACCEPTED;
       },
       async deliver() {
         return {
@@ -244,27 +250,31 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
           inputId: 'in-1',
           code: 'unsupported',
           reason: 'not needed',
-        } as never;
+          result: makeFakeRejected('unsupported', 'not needed', 'req-deliver'),
+        };
       },
       rawEvents(listener: (record: never) => void) {
         listeners.add(listener);
         return () => listeners.delete(listener);
       },
       async abort() {
-        return { kind: 'accepted' } as never;
+        return FAKE_ACCEPTED;
       },
       async dispose() {},
-    };
+    });
 
-    const fakePiRuntime = {
-      id: 'pi',
-      async installation() {
-        return { kind: 'available', version: '1.8.0' } as unknown as AvailableInstallation;
+    const fakePiRuntime = makeFakeRuntime(
+      {
+        id: 'pi',
+        async installation() {
+          return makeAvailableInstallation({ version: '1.8.0' });
+        },
+        async session() {
+          return fakeSession;
+        },
       },
-      async session() {
-        return fakeSession;
-      },
-    } as unknown as Runtime;
+      { baseId: 'pi' },
+    );
 
     const supervisor = new OarCoordinatorSupervisor({
       box: secretBox,

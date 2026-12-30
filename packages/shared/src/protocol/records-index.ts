@@ -25,6 +25,7 @@ export * from '../models/account-policy.js';
 export * from '../models/account-suspension.js';
 export * from '../models/account-sync.js';
 export * from '../models/account-weight.js';
+export * from '../models/account-weight-calibration.js';
 export * from '../models/acp-config.js';
 export * from '../models/agent.js';
 export * from '../models/api-key.js';
