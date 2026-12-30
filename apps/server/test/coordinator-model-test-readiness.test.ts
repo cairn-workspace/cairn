@@ -12,6 +12,7 @@ import { and, eq, like } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
+import { testSubscriptionModel } from '../src/accounts/providers/subscription-models.js';
 import { chief, chiefMessage, chiefThread } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { acceptRunnerReply, type RunnerReplyHub } from '../src/machines/runner-replies.js';
@@ -20,7 +21,6 @@ import { startCoordinator } from '../src/services/coordinator/index.js';
 import { COORDINATOR_CORE_TOOL_NAMES } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { sendChiefMessage } from '../src/services/coordinator/service.js';
-import { testSubscriptionModel } from '../src/services/providers/subscription-models.js';
 import { bootServer, insertMachine, seedRoute } from './helpers.js';
 
 const MODEL = 'person-deepseek-v4-1-flash-261017';

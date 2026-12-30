@@ -1,7 +1,6 @@
 import { PROVIDER_XAI_PRESET } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { machine, provider } from '../src/db/schema.js';
 import {
   asInServer,
   asTask,
@@ -16,7 +15,8 @@ import {
   providerPresets,
   readProviderOrder,
   writeProviderOrder,
-} from '../src/services/providers/provider-harness-sources.js';
+} from '../src/accounts/providers/provider-harness-sources.js';
+import { machine, provider } from '../src/db/schema.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 describe('provider-harness-sources', () => {

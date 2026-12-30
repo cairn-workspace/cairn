@@ -2,7 +2,7 @@ import { classifyRetryFailure, HTTP_PROBE_TIMEOUT_MS, type SecretBox } from '@ca
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { provider } from '../../db/schema.js';
-import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
+import { harnessRuntimeForTeamProvider } from '../../services/tasks/dispatch-eligibility.js';
 import { openProviderKey } from './provider-store.js';
 
 interface CachedModel {

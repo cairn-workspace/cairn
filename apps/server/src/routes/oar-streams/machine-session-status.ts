@@ -11,6 +11,11 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
+import {
+  holdAccountUntilQuotaReset,
+  settleAutomaticAccountSwitchOnTurnEnd,
+  withOarSessionAccount,
+} from '../../accounts/providers/automatic-account-switch.js';
 import { todo } from '../../db/schema.js';
 import { runReflexionCycle } from '../../integrations/skill-lifecycle.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
@@ -55,11 +60,6 @@ import {
   workerTurnNeedsOwner,
 } from '../../services/oar/oar-worker-todo-sync.js';
 import { notifyWorkerRoleCompaction } from '../../services/oar/worker-compaction.js';
-import {
-  holdAccountUntilQuotaReset,
-  settleAutomaticAccountSwitchOnTurnEnd,
-  withOarSessionAccount,
-} from '../../services/providers/automatic-account-switch.js';
 import { settleFixedTaskApp } from '../../services/tasks/task-apps.js';
 import {
   advanceMergeQueueOfSession,

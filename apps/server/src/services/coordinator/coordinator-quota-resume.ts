@@ -6,9 +6,9 @@ import {
   stepFailureCodeSchema,
 } from '@cairn/shared';
 import { and, eq, gte, isNull, like } from 'drizzle-orm';
+import { rerunProviderFailedChiefTurn } from '../../accounts/providers/model-pick.js';
+import { QUOTA_PROBE_BASE_MS } from '../../accounts/providers/quota-wait.js';
 import { chiefMessage, chiefThread } from '../../db/schema.js';
-import { rerunProviderFailedChiefTurn } from '../providers/model-pick.js';
-import { QUOTA_PROBE_BASE_MS } from '../providers/quota-wait.js';
 import type { ChiefDeps } from './coordinator-store.js';
 import { latestThreadTurnError } from './helpers.js';
 import { retryFailedChiefTurns, TURN_ERROR_ID_PREFIX } from './retry.js';

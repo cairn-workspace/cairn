@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   isProviderFailure,
   recordProviderOutcome,
-} from '../src/services/providers/model-fallback.js';
+} from '../src/accounts/providers/model-fallback.js';
 import {
   AUTH_COOLDOWN_MS,
   DEGRADED_AFTER_FAILURES,
@@ -11,7 +11,7 @@ import {
   PROBE_LEASE_MS,
   ProviderHealthTracker,
   providerHealth,
-} from '../src/services/providers/provider-health.js';
+} from '../src/accounts/providers/provider-health.js';
 
 function tracker(start = 1_000_000): { t: ProviderHealthTracker; clock: { now: number } } {
   const clock = { now: start };

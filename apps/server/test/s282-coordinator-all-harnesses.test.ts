@@ -11,6 +11,7 @@ import { eq } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
+import { createProvider } from '../src/accounts/providers/providers.js';
 import { chief, chiefMessage, chiefThread, coordinatorInput } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
@@ -26,7 +27,6 @@ import {
 import { startCoordinator } from '../src/services/coordinator/index.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { sendChiefMessage } from '../src/services/coordinator/service.js';
-import { createProvider } from '../src/services/providers/providers.js';
 import { bootServer, seedRoute, type TestServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

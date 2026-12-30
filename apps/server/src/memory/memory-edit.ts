@@ -10,6 +10,7 @@ import {
   WORKSPACE_MARKERS,
 } from '@cairn/shared';
 import { and, desc, eq } from 'drizzle-orm';
+import { coordinatorMemoryOwner } from '../accounts/providers/routing-rules.js';
 import type { Db } from '../db/client.js';
 import { chiefThread, memoryEdit, type memoryEditReceipt } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
@@ -17,7 +18,6 @@ import { newRecordId, nowMs } from '../lib/ids.js';
 import { wakeCoordinator } from '../services/coordinator/coordinator-context.js';
 import type { ChiefDeps } from '../services/coordinator/service.js';
 import { enqueueChiefStep, ensureChief } from '../services/coordinator/service.js';
-import { coordinatorMemoryOwner } from '../services/providers/routing-rules.js';
 import { assertProjectWritable } from '../state/projects/project-writable.js';
 import {
   MEMORY_EDIT_CLARIFY_PREFIX,

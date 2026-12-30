@@ -15,6 +15,7 @@ import {
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { withOarSessionAccount } from '../../accounts/providers/automatic-account-switch.js';
 import { todo } from '../../db/schema.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import { switchOarSessionAccount } from '../../machines/machine-accounts.js';
@@ -52,7 +53,6 @@ import {
   settleOarWorkerTodoStopped,
 } from '../../services/oar/oar-worker-todo-sync.js';
 import { writeSessionStatus } from '../../services/oar/session-writers.js';
-import { withOarSessionAccount } from '../../services/providers/automatic-account-switch.js';
 import { sendOarWorkerControl } from '../../services/tasks/queued-send.js';
 import { endMergeOfStoppedSession } from '../../services/tasks/task-ship.js';
 import { markArtifactNotesSent } from '../../state/artifacts/artifact-notes.js';

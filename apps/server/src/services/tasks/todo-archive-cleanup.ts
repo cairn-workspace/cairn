@@ -1,5 +1,6 @@
 import { OAR_TASK_ENDED_REASON } from '@cairn/shared';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { cancelQuotaWaitControlsForTodo } from '../../accounts/providers/quota-classifier.js';
 import type { Db } from '../../db/client.js';
 import type { CommitEffects } from '../../db/commit-effects.js';
 import { todo } from '../../db/schema.js';
@@ -15,7 +16,6 @@ import {
 } from '../coordinator/coordinator-question-store.js';
 import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
 import { removeChiefWatchesForTodos } from '../coordinator/watch-store.js';
-import { cancelQuotaWaitControlsForTodo } from '../providers/quota-classifier.js';
 
 export interface TodoArchiveCleanupDeps extends CommitEffects {
   db: Db;

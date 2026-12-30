@@ -1,6 +1,8 @@
 import type { NetworkInterfaceInfo } from 'node:os';
 import type { GitIdentity, IceServerConfig, TeamRecord, UserRecord } from '@cairn/shared';
 import type { Logger } from 'pino';
+import type { OAuthClientConfig, OAuthStateEntry } from '../accounts/providers/oauth.js';
+import type { ProviderCredentialStateMachine } from '../accounts/providers/provider-state-machine.js';
 import type { Db } from '../db/client.js';
 import type { DnsLookupFn } from '../integrations/connector-url-safety.js';
 import type { GithubConnectionDeviceAttempt } from '../integrations/github-connection-device.js';
@@ -29,8 +31,6 @@ import type { CompactionSummarize } from '../runtime/conversations/compaction-su
 import type { OarCoordinatorSupervisor } from '../services/coordinator/oar-coordinator-supervisor.js';
 import type { OarHandoffSummarize } from '../services/oar/oar-session-handoff.js';
 import type { OarStreamStore } from '../services/oar/oar-stream-store.js';
-import type { OAuthClientConfig, OAuthStateEntry } from '../services/providers/oauth.js';
-import type { ProviderCredentialStateMachine } from '../services/providers/provider-state-machine.js';
 import type { RemoteTaskAppProxy } from '../services/tasks/task-app-preview.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import type { LocalApiController } from './local-api.js';

@@ -1,8 +1,8 @@
 import type { MachineCapabilities } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
+import { getModelSources } from '../src/accounts/providers/providers.js';
 import { openMemoryDb } from '../src/db/client.js';
 import { machine, team } from '../src/db/schema.js';
-import { getModelSources } from '../src/services/providers/providers.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 function seed(capabilities: MachineCapabilities) {

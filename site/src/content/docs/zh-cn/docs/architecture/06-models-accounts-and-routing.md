@@ -35,7 +35,7 @@ flowchart TD
   Stage4 -->|"该机账号全部受阻"| Wait["经 quota-wait.ts 保持 building 等待恢复"]
 ```
 
-1. **第 1 阶段——模型与运行时解析**（`apps/server/src/services/providers/routing-rules.ts`、`apps/server/src/services/providers/model-routing.ts`、`apps/server/src/services/providers/model-pick.ts`）：按显式指定、项目/角色路由规则、团队默认值、厂商与运行时映射的优先级确定目标模型。
+1. **第 1 阶段——模型与运行时解析**（`apps/server/src/accounts/providers/routing-rules.ts`、`apps/server/src/accounts/providers/model-routing.ts`、`apps/server/src/accounts/providers/model-pick.ts`）：按显式指定、项目/角色路由规则、团队默认值、厂商与运行时映射的优先级确定目标模型。
 2. **第 2 阶段——执行机准入门禁**（`apps/server/src/services/oar/worker-dispatch-runner-selection.ts` 中的 `isRunnerEligibleForDispatch`）：仅保留在线且 WebSocket 已连接、协议版本在支持窗口内、磁盘与内存健康、已安装并授权目标运行时/模型、满足所需能力，且通过 `runnerDispatchAccountEligibility`（当前账号可用，或已开启自动切号且存在至少一个未暂停的可用备选账号）的执行机。
 3. **第 3 阶段——执行机排序与平局裁决**（`apps/server/src/services/oar/worker-dispatch-runner-selection.ts` 中的 `pickLeastBusyRunner`）：
    - 请求显式指定了机器（或会话已绑定工作区所在执行机）时，严格留在原机，不做静默跨机漂移。
@@ -45,7 +45,7 @@ flowchart TD
 4. **第 4 阶段——执行机内账号选择**（`apps/server/src/machines/runner-account-eligibility.ts`、`apps/server/src/services/coordinator/coordinator-account.ts`）：
    - 若 `activeAccountId` 对当前模型的额度分组可用（`isRunnerVendorAccountUsable`），优先继续使用。
    - 确认额度耗尽且开启自动切号时，`resolveNextRunnerVendorAccount` 按配置顺序环形推进（`(fromIdx + 1) % list.length`），跳过已暂停或受阻的账号。
-   - `apps/server/src/services/providers/automatic-account-switch.ts` 持久化切换并迁移在途会话；若该机所有同厂商账号均受阻，则由 `apps/server/src/services/providers/quota-wait.ts` 将任务挂起为 `building`，等待最早重置时间点恢复。
+   - `apps/server/src/accounts/providers/automatic-account-switch.ts` 持久化切换并迁移在途会话；若该机所有同厂商账号均受阻，则由 `apps/server/src/accounts/providers/quota-wait.ts` 将任务挂起为 `building`，等待最早重置时间点恢复。
 
 ## 额度耗尽自动用量回顾架构
 
@@ -71,9 +71,9 @@ flowchart LR
 
 ### 投递、防重与原生 UI 稳定性不变量
 
-- **归属与聚合**：`token_usage` 存的是每个会话的累计总量，因此 Worker 用量另按分钟和 `accountId` 记入 `worker_usage_minute`（保留 24 小时，`apps/server/src/services/providers/worker-usage-minutes.ts`），Coordinator 用量取自 `chief_turn_usage`；`apps/server/src/services/providers/quota-usage-recap.ts`（`buildAccountQuotaRecap`、`formatQuotaRecapNotificationSnippet`）按 `(teamId, vendor, accountId)` 聚合滚动五小时窗口内的总 Token、消耗它们的任务和对话数、账号重置信息与 Top-3 消耗方（任务或 Coordinator）及占比。
+- **归属与聚合**：`token_usage` 存的是每个会话的累计总量，因此 Worker 用量另按分钟和 `accountId` 记入 `worker_usage_minute`（保留 24 小时，`apps/server/src/accounts/providers/worker-usage-minutes.ts`），Coordinator 用量取自 `chief_turn_usage`；`apps/server/src/accounts/providers/quota-usage-recap.ts`（`buildAccountQuotaRecap`、`formatQuotaRecapNotificationSnippet`）按 `(teamId, vendor, accountId)` 聚合滚动五小时窗口内的总 Token、消耗它们的任务和对话数、账号重置信息与 Top-3 消耗方（任务或 Coordinator）及占比。
 - **共享契约**：`packages/shared/src/records/runner-accounts.ts` 定义 `quotaUsageRecapSchema`、`accountSwitchedContentSchema.recap` 与 `quotaExhaustedContentSchema`。
-- **防重与通知**：自动切号由 `apps/server/src/services/providers/account-switch-effects.ts` 附带 `recap`；任务挂起由 `apps/server/src/services/providers/quota-wait.ts` 与 `apps/server/src/services/oar/oar-control-plane-hooks.ts` 在首次挂起时写入 `quota_exhausted` 记录，同一机器同一厂商 5 分钟内最多一条。该机还有其他账号有额度时（未开自动切号、账号被暂停或会话无法迁移），用 `exhaustedAccountLabel` 只写明用完的那个账号；否则表示全部用完，开启自动切号时 `earliestResetAt` 取所有账号里最早的重置时间。并由 `apps/server/src/integrations/notifications/notifications.ts` 在通知摘要中追加前两名消耗方。
+- **防重与通知**：自动切号由 `apps/server/src/accounts/providers/account-switch-effects.ts` 附带 `recap`；任务挂起由 `apps/server/src/accounts/providers/quota-wait.ts` 与 `apps/server/src/services/oar/oar-control-plane-hooks.ts` 在首次挂起时写入 `quota_exhausted` 记录，同一机器同一厂商 5 分钟内最多一条。该机还有其他账号有额度时（未开自动切号、账号被暂停或会话无法迁移），用 `exhaustedAccountLabel` 只写明用完的那个账号；否则表示全部用完，开启自动切号时 `earliestResetAt` 取所有账号里最早的重置时间。并由 `apps/server/src/integrations/notifications/notifications.ts` 在通知摘要中追加前两名消耗方。
 - **原生客户端零跳动约束**（`apps/nsh/src/components/QuotaRecapDivider.tsx`）：
   - 在 `EventDivider` 中使用**固定宽度触发按钮**（固定文案配合 `FoldChevron` 旋转），点击展开/收起不会造成居中分隔线的水平位移。
   - 使用原生 `Collapsible`（`reveal`）叠加遵循 `reduceMotion()` 的透明度动画，并将顶部间距放进折叠内容内部，收起时保持零额外纵向空隙。
@@ -86,13 +86,13 @@ flowchart LR
 
 | 关注点 | 权威模块 | 不变量 |
 |---|---|---|
-| 可用订阅模型列表 | `apps/server/src/services/providers/subscription-models.ts`、`provider-model-sources.ts` | 团队 `subscriptionModels` 是执行机发现模型的唯一真源 |
+| 可用订阅模型列表 | `apps/server/src/accounts/providers/subscription-models.ts`、`provider-model-sources.ts` | 团队 `subscriptionModels` 是执行机发现模型的唯一真源 |
 | 账号准入门禁 | `apps/server/src/machines/runner-account-eligibility.ts`、`apps/server/src/services/tasks/dispatch-eligibility.ts` | 派发、`getModelSources`、`getModelRouting` 与 `listLiveModelCatalog` 共用同一判定函数 |
-| 多账号自动切换 | `apps/server/src/services/providers/automatic-account-switch.ts`、`automatic-account-switch-eligibility.ts`、`automatic-account-switch-records.ts`、`account-switch-effects.ts` | 当某账号受限时，在同一执行机上自动切换至其他可用账号 |
-| 限流分类与挂起 | `apps/server/src/services/providers/quota-classifier.ts`、`quota-wait.ts`、`apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts` | 等待恢复的会话保持 `building` 而非直接失败；实时心跳自动治愈过期受限标记 |
-| 耗尽自动用量回顾 | `apps/server/src/services/providers/quota-usage-recap.ts`、`packages/shared/src/records/runner-accounts.ts`、`apps/nsh/src/components/QuotaRecapDivider.tsx` | 基于 `accountId` 的五小时窗口纯 SQL 聚合，零额外模型 Token，原生展开零位移 |
-| 路由规则与回退 | `apps/server/src/services/providers/routing-rules.ts`、`routing-defaults.ts`、`model-routing.ts`、`model-fallback.ts`、`model-pick.ts` | 取代已下线的旧版 Agent 路由，按项目与角色绑定机器与模型 |
-| 用量统计 | `apps/server/src/services/providers/token-usage-cost.ts`、`usage-daily.ts`、`outside-usage.ts` | 记录 Token 消耗与账号归属，支撑每日用量视图与外部 CLI 统计 |
+| 多账号自动切换 | `apps/server/src/accounts/providers/automatic-account-switch.ts`、`automatic-account-switch-eligibility.ts`、`automatic-account-switch-records.ts`、`account-switch-effects.ts` | 当某账号受限时，在同一执行机上自动切换至其他可用账号 |
+| 限流分类与挂起 | `apps/server/src/accounts/providers/quota-classifier.ts`、`quota-wait.ts`、`apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts` | 等待恢复的会话保持 `building` 而非直接失败；实时心跳自动治愈过期受限标记 |
+| 耗尽自动用量回顾 | `apps/server/src/accounts/providers/quota-usage-recap.ts`、`packages/shared/src/records/runner-accounts.ts`、`apps/nsh/src/components/QuotaRecapDivider.tsx` | 基于 `accountId` 的五小时窗口纯 SQL 聚合，零额外模型 Token，原生展开零位移 |
+| 路由规则与回退 | `apps/server/src/accounts/providers/routing-rules.ts`、`routing-defaults.ts`、`model-routing.ts`、`model-fallback.ts`、`model-pick.ts` | 取代已下线的旧版 Agent 路由，按项目与角色绑定机器与模型 |
+| 用量统计 | `apps/server/src/accounts/providers/token-usage-cost.ts`、`usage-daily.ts`、`outside-usage.ts` | 记录 Token 消耗与账号归属，支撑每日用量视图与外部 CLI 统计 |
 
 ## 多账号优先级与额度刷新规则
 

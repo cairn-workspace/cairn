@@ -1,13 +1,13 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
+import { writeTopModels } from '../src/accounts/providers/top-models.js';
 import {
   checkMcpConnector,
   createMcpConnector,
   mcpConnectorDepsOf,
 } from '../src/integrations/mcp-servers.js';
 import { resolveWorkerRoute } from '../src/services/oar/oar-worker-dispatch.js';
-import { writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 describe('s136 product & eval runtime truth fixes', () => {

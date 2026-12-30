@@ -10,6 +10,7 @@ import type {
 import type { MachineAccountEntry, MachineStreamEvent } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { retireRunnerAccountOnQuota } from '../src/accounts/providers/account-switch-effects.js';
 import {
   chief,
   chiefThread,
@@ -21,7 +22,6 @@ import { selectCoordinatorAccount } from '../src/services/coordinator/coordinato
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import { retireRunnerAccountOnQuota } from '../src/services/providers/account-switch-effects.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

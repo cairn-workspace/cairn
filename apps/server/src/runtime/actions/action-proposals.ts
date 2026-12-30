@@ -14,6 +14,7 @@ import {
   type UserRecord,
 } from '@cairn/shared';
 import { and, eq, inArray, lte } from 'drizzle-orm';
+import { releaseOarQuotaWaitForHandoff } from '../../accounts/providers/quota-wait.js';
 import type { Db } from '../../db/client.js';
 import {
   actionProposal,
@@ -46,7 +47,6 @@ import {
   parseMeteredDispatchPlan,
   redispatchMeteredWorker,
 } from '../../services/oar/oar-worker-dispatch.js';
-import { releaseOarQuotaWaitForHandoff } from '../../services/providers/quota-wait.js';
 import { deleteTodo } from '../../services/tasks/todos.js';
 import {
   deleteProjectInTx,

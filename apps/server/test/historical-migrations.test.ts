@@ -5,10 +5,10 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
+import { backfillTokenUsageCost } from '../src/accounts/providers/token-usage-cost.js';
 import { MIGRATIONS_FOLDER, registerStepWriterGeneration } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
 import { SESSION_REWORK_BRIEF } from '../src/runtime/conversations/transcript-origin-stored-texts.js';
-import { backfillTokenUsageCost } from '../src/services/providers/token-usage-cost.js';
 import { insertLegacyUserAndTeam } from './helpers.js';
 import { migrateAll, migrateUpTo, migrationsThrough } from './migrate-helpers.js';
 
