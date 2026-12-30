@@ -39,6 +39,7 @@ import {
   WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER,
   WORKER_ARTIFACT_CHECK_HEADER,
 } from '../../oar/worker-artifact-check.js';
+import { formatWorkspaceProjectsPromptSection } from '../../projects/project-instructions.js';
 import { formatTopModelsPromptSection } from '../../providers/top-models.js';
 import { buildCoordinatorShipPromptSection } from '../../tasks/task-ship.js';
 import { askQuestionContentOf } from '../coordinator-question-store.js';
@@ -416,6 +417,7 @@ export function defaultAppendSystemPromptLoader(
       projectId !== null ? memoryFileStatFingerprint(dataDir, { teamId, projectId }) : 'none';
     const skillsCatalog = formatTeamSkillsCatalog(skillsDir);
     const projDbFp = projectRowFingerprint(db, projectId);
+    const workspaceProjectsSection = formatWorkspaceProjectsPromptSection(db, teamId, projectId);
     const shipRules = buildCoordinatorShipPromptSection(db, teamId, projectId);
     const topModelsSection = formatTopModelsPromptSection(db, teamId, {
       includeRoleMetadata: true,
@@ -426,6 +428,7 @@ export function defaultAppendSystemPromptLoader(
       projMemFp,
       skillsCatalog,
       projDbFp,
+      workspaceProjectsSection,
       shipRules,
       topModelsSection,
       machinesSection,
@@ -477,6 +480,9 @@ export function defaultAppendSystemPromptLoader(
     });
     if (built.appendSystemPrompt !== null) {
       sections.push(built.appendSystemPrompt);
+    }
+    if (workspaceProjectsSection !== '') {
+      sections.push(workspaceProjectsSection);
     }
     if (shipRules !== '') {
       sections.push(shipRules);
