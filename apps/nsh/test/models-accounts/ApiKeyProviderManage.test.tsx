@@ -132,7 +132,7 @@ test("API-key provider card displays masked key, supports edit with stable error
     },
   );
 
-  await app.press("api-key-provider-edit-sheet-retry");
+  await app.press("api-key-provider-edit-sheet-error-retry");
   await app.waitUntil(() => !app.shows("api-key-provider-edit-sheet"));
 
   expect(patches.length).toBe(2);
@@ -163,7 +163,7 @@ test("Add Provider sheet sends authHeader=false for minimax-cn and shows China e
   await app.waitFor("provider-add");
   await app.press("provider-add");
   await app.waitFor("provider-sheet");
-  await app.press("provider-tab-api");
+  await app.press("provider-choice-api");
   await app.waitFor("provider-preset-search");
   await app.type("provider-preset-search", "minimax-cn");
   await app.waitFor("provider-preset-minimax-cn");
