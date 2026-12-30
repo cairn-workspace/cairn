@@ -301,6 +301,7 @@ export interface CairnModelChoice {
   thinkingLevel?: string | null;
   serviceTier?: string | null;
   roleNote?: string | null;
+  roleNoteSource?: "auto" | "manual";
   tags?: string[];
 }
 

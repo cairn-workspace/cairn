@@ -364,6 +364,11 @@ export const FEATURES: readonly Feature[] = [
     use: "How many limit resets this account has and when the nearest one ends. `limit-reset-use-<id>` asks each time, then spends the one that ends first.",
     code: ["src/features/settings/LimitResetRow.tsx", "src/features/settings/ModelsSection.tsx"],
   },
+  {
+    id: "favorite-team-preset", title: "常用模型 → 一键配队", after: "settings-models", window: "settings", enter: [{ press: "favorite-models-auto-pair" }], shows: "favorite-team-preset-sheet",
+    use: "Auto-pairs complementary roles from connected subscriptions, preserves manually edited role notes, and applies via `favorite-team-preset-sheet-confirm`.",
+    code: ["src/features/conversation/FavoriteModelsGroup.tsx", "src/features/conversation/FavoriteTeamPresetSheet.tsx"],
+  },
   settings("machines", "设备", "settings-machines-section", "Connected devices plus unified local capabilities: CuaDriver desktop permissions, Browser / Browser MCP control, and Mobile MCP / iPhone Use stdio presets.", ["src/features/settings/MachinesSection.tsx", "src/ui/cua-permissions-card.tsx", "src/lib/local-capabilities.ts"]),
   {
     id: "machine-page", title: "电脑页", after: "settings-machines", window: "settings", enter: [{ press: "inspect-m1" }], shows: "machine-detail-m1",

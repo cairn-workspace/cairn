@@ -6,10 +6,14 @@ import {
   mergeKeptFavoriteRows,
   type DisplayedFavoriteRow,
   type ResolvedFavoriteModel,
+  type TopModelEntry,
 } from "../../lib/model-settings";
 import {
+  applyFavoriteModelsPresetResult,
   favoriteModelRows,
+  pickableModelGroups,
   reorderFavoriteModelsResult,
+  showToast,
   toggleFavoriteModelResult,
   updateFavoriteModelRole,
 } from "../../store/app-store";
@@ -22,6 +26,7 @@ import { ModelMark } from "../../ui/icons";
 import { MacButton, SettingsGroup, Tag } from "../../ui/primitives";
 import { ELEVATION } from "../../ui/surface-tokens";
 import { FavoriteStar } from "./FavoriteStar";
+import { FavoriteTeamPresetSheet } from "./FavoriteTeamPresetSheet";
 
 function FavoriteModelRow(props: {
   entry: DisplayedFavoriteRow;
@@ -215,6 +220,20 @@ export function FavoriteModelsGroup(props: { onInspectProvider?: (provider: stri
 
   const reorderAction = useFallibleAction();
   const lastReorder = signal<{ draggedKey: string; targetKey: string; edge: DropEdge } | null>(null);
+  const pairOpen = signal(false);
+  const undoSnapshot = signal<TopModelEntry[] | null>(null);
+  const canPair = () => pickableModelGroups().length > 0;
+
+  const undoPair = async () => {
+    const prev = undoSnapshot();
+    if (!prev) return;
+    const res = await applyFavoriteModelsPresetResult(prev);
+    if (res.ok) {
+      kept.set(null);
+      undoSnapshot.set(null);
+      showToast(t("models.autoPairUndone"));
+    }
+  };
 
   const handleReorder = (draggedKey: string, targetKey: string, edge: DropEdge) => {
     kept.set(null);
@@ -225,39 +244,88 @@ export function FavoriteModelsGroup(props: { onInspectProvider?: (provider: stri
   };
 
   return (
-    <If when={rows().length > 0}>
-      <View testID="favorite-models-group">
-        <SettingsGroup title={t("models.favoritesGroup")} note={t("models.favoritesNote")}>
-          <Each of={rows()} key={(m) => m.key}>
-            {(entry, index) => (
-              <FavoriteModelRow
-                entry={entry()}
-                primary={entry().key === firstStarredKey()}
-                canReorder={canReorder()}
-                last={index() === rows().length - 1}
-                onStar={keepRows}
-                onReorder={handleReorder}
-                onInspectProvider={props.onInspectProvider}
+    <>
+      <If when={rows().length === 0 && canPair()}>
+        <View testID="favorite-models-empty-pair">
+          <SettingsGroup title={t("models.favoritesGroup")}>
+            <View class="min-h-[48px] flex-row items-center justify-between gap-3 py-2.5">
+              <View class="min-w-0 flex-1 gap-0.5">
+                <Text class="text-[13px] font-medium text-foreground">{t("models.autoPairEmptyTitle")}</Text>
+                <Text class="text-[12px] text-muted-foreground">{t("models.autoPairEmptyDesc")}</Text>
+              </View>
+              <MacButton
+                testID="favorite-models-auto-pair"
+                variant="primary"
+                label={t("models.autoPair")}
+                onPress={() => pairOpen.set(true)}
+              />
+            </View>
+          </SettingsGroup>
+        </View>
+      </If>
+      <If when={rows().length > 0}>
+        <View testID="favorite-models-group">
+          <SettingsGroup
+            title={t("models.favoritesGroup")}
+            note={t("models.favoritesNote")}
+            action={
+              canPair() ? (
+                <View class="flex-row items-center gap-1.5">
+                  <If when={undoSnapshot() !== null}>
+                    <MacButton
+                      testID="favorite-models-undo-pair"
+                      label={t("models.undoPair")}
+                      onPress={() => void undoPair()}
+                    />
+                  </If>
+                  <MacButton
+                    testID="favorite-models-auto-pair"
+                    label={t("models.autoPair")}
+                    onPress={() => pairOpen.set(true)}
+                  />
+                </View>
+              ) : undefined
+            }
+          >
+            <Each of={rows()} key={(m) => m.key}>
+              {(entry, index) => (
+                <FavoriteModelRow
+                  entry={entry()}
+                  primary={entry().key === firstStarredKey()}
+                  canReorder={canReorder()}
+                  last={index() === rows().length - 1}
+                  onStar={keepRows}
+                  onReorder={handleReorder}
+                  onInspectProvider={props.onInspectProvider}
+                />
+              )}
+            </Each>
+          </SettingsGroup>
+          <If when={reorderAction.error()}>
+            {(err) => (
+              <InlineError
+                testID="favorite-models-reorder-error"
+                message={err()}
+                onRetry={() => {
+                  const req = lastReorder();
+                  if (req) handleReorder(req.draggedKey, req.targetKey, req.edge);
+                }}
+                onDismiss={reorderAction.clearError}
+                compact
+                class="mt-1.5"
               />
             )}
-          </Each>
-        </SettingsGroup>
-        <If when={reorderAction.error()}>
-          {(err) => (
-            <InlineError
-              testID="favorite-models-reorder-error"
-              message={err()}
-              onRetry={() => {
-                const req = lastReorder();
-                if (req) handleReorder(req.draggedKey, req.targetKey, req.edge);
-              }}
-              onDismiss={reorderAction.clearError}
-              compact
-              class="mt-1.5"
-            />
-          )}
-        </If>
-      </View>
-    </If>
+          </If>
+        </View>
+      </If>
+      <FavoriteTeamPresetSheet
+        open={pairOpen()}
+        onClose={() => pairOpen.set(false)}
+        onApplied={(prev) => {
+          kept.set(null);
+          undoSnapshot.set(prev);
+        }}
+      />
+    </>
   );
 }

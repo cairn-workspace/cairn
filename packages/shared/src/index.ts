@@ -31,6 +31,7 @@ export * from './models/devin-local.js';
 export * from './models/devin-subscription.js';
 export * from './models/fast-mode.js';
 export * from './models/local-providers.js';
+export * from './models/model-profiles.js';
 export * from './models/model-routing.js';
 export * from './models/pi-catalog.js';
 export * from './models/pi-images.js';

@@ -1,6 +1,7 @@
 import { effect, type JSX, Text, View } from "nsh";
 import type { CairnTodo } from "../api/types";
-import { t } from "../i18n";
+import { resolveModelProfile } from "../../../../packages/shared/src/models/model-profiles";
+import { getLocale, t } from "../i18n";
 import { executionAccountBadge } from "../lib/accounts";
 import { effortDisplayLabel, formatRelativeAge, machineSpecs, projectSubtitle } from "../lib/format";
 import { aboutApp, CATEGORY_LABELS } from "../lib/mcp-directory";
@@ -71,14 +72,23 @@ function modelCard(id: string): Card {
   if (!entry) return gone(t("hover.unusable"));
   const { group, model } = entry;
   const usable = group.runnable !== false && model.runnable !== false;
+  const profile = resolveModelProfile(model.provider, model.modelId, model.label, getLocale());
   return {
-    tag: usable ? model.thinkingDefault && t("hover.model.default", { level: effortDisplayLabel(model.thinkingDefault) }) : t("hover.unusable"),
+    tag: usable
+      ? profile.source === "builtin"
+        ? t("hover.model.builtin")
+        : t("hover.model.estimated")
+      : t("hover.unusable"),
     rows: [
+      [{ text: profile.tagline }],
+      [{ mark: glyph("check-circle"), text: t("hover.model.pros", { text: profile.strengths.join("；") }) }],
+      [{ mark: glyph("info"), text: t("hover.model.cons", { text: profile.tradeoffs.join("；") }) }],
+      [{ mark: glyph("target"), text: t("hover.model.roles", { text: profile.roleLabels.join(" · ") }) }],
       [
         { mark: <SourceMark provider={group.key} size={14} />, text: group.label },
         { mark: glyph("zap"), text: model.supportsFastMode ? t("hover.model.fast") : null },
+        { mark: glyph("brain"), text: model.thinkingDefault && t("hover.model.default", { level: effortDisplayLabel(model.thinkingDefault) }) },
       ],
-      [{ mark: glyph("brain"), text: model.thinkingLevels?.map(effortDisplayLabel).join(" / ") }],
       [
         { mark: <CairnMark size={14} tone="muted" />, text: choosesNow(id) ? t("hover.model.inUse") : null },
         { mark: glyph("star"), text: isFavoriteModel(bootstrapData()?.topModels?.models, model.provider, model.modelId) ? t("hover.model.favorite") : null },
@@ -263,7 +273,7 @@ function HoverCard(props: { entity: Entity; report?: ThreadReportItem; todos?: r
   });
   const rows = () => card().rows.map((row) => row.filter((fact) => fact.text)).filter((row) => row.length > 0);
   return (
-    <View class="w-[264px] gap-1.5 py-1.5">
+    <View class="w-[288px] gap-1.5 py-1.5">
       <If when={card().state}>
         {(state) => (
           <View class="flex-row items-center justify-between gap-2">

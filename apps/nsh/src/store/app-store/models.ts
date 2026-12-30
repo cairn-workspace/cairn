@@ -20,6 +20,7 @@ import {
   toggleFavoriteModelList,
   updateFavoriteModelMeta,
   type ResolvedFavoriteModel,
+  type TopModelEntry,
 } from "../../lib/model-settings";
 import type { DropEdge } from "../../ui/drag-reorder";
 import { sortByProviderOrder } from "../../lib/provider-order";
@@ -147,6 +148,53 @@ export function reorderFavoriteModels(
   edge: DropEdge,
 ): Promise<boolean> {
   return reorderFavoriteModelsResult(draggedKey, targetKey, edge).then((res) => res.ok);
+}
+
+export function applyFavoriteModelsPresetResult(entries: readonly TopModelEntry[]): Promise<HostActionResult> {
+  const saved = favoriteSaves.then(() => saveFavoritePresetResult(entries));
+  favoriteSaves = saved.then((res) => res.ok);
+  return saved;
+}
+
+async function saveFavoritePresetResult(entries: readonly TopModelEntry[]): Promise<HostActionResult> {
+  const host = hostConfig();
+  const data = bootstrapData();
+  const teamId = data?.teamId;
+  if (!host || !teamId) {
+    const message = t("storeModels.connectFirst");
+    showToast(message);
+    return { ok: false, error: message };
+  }
+  const previous = data.topModels ?? null;
+  const previousUpdatedAt = previous?.updatedAt ?? null;
+  const nextModels = entries.map((item) => ({ ...item }));
+  bootstrapData.update((cur) =>
+    cur
+      ? {
+          ...cur,
+          topModels: {
+            models: nextModels,
+            updatedAt: previousUpdatedAt,
+          },
+        }
+      : cur,
+  );
+  try {
+    const saved = await putTopModels(host, teamId, nextModels, previousUpdatedAt);
+    if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
+      bootstrapData.update((cur) => (cur ? { ...cur, topModels: saved } : cur));
+    }
+    return { ok: true };
+  } catch (err) {
+    if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
+      bootstrapData.update((cur) => (cur ? { ...cur, topModels: previous } : cur));
+    }
+    const moved = isConflict(err);
+    if (moved) await sessionBridge.refreshBootstrapQuiet();
+    const message = moved ? t("storeModels.favConflict") : t("storeModels.favNotSaved");
+    showToast(message);
+    return { ok: false, error: message };
+  }
 }
 
 async function saveFavoriteRole(

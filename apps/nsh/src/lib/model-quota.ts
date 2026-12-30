@@ -1,4 +1,5 @@
 import { quotaWindowMetersModel } from "../../../../packages/shared/src/models/account-quota-scope";
+import type { QuotaHealth } from "../../../../packages/shared/src/models/model-profiles";
 import { isAccountVendor } from "../../../../packages/shared/src/models/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, MachineAccountWindow } from "../api/types";
 
@@ -110,4 +111,60 @@ export function modelQuotaBadgeText(
   });
   if (matched.length === 0) return null;
   return formatWindowsSummary(matched, now);
+}
+
+function resolveHealthVendor(provider: string): string | null {
+  const bare = provider.startsWith("acp:") ? provider.slice(4) : provider;
+  return resolveVendor(bare);
+}
+
+export function modelQuotaHealth(
+  provider: string,
+  modelId: string,
+  machines: readonly CairnMachine[],
+  serverHost: CairnMachine | null,
+  now: number = Date.now(),
+): QuotaHealth {
+  const vendor = resolveHealthVendor(provider);
+  if (!vendor || !isAccountVendor(vendor)) return "unknown";
+  const hosts = serverHost ? [...machines, serverHost] : [...machines];
+  let account: MachineAccountEntry | undefined;
+  for (const host of hosts) {
+    if (!host.online) continue;
+    const slot = host.capabilities?.accounts?.[vendor];
+    if (!slot || slot.accounts.length === 0) continue;
+    const active = slot.activeAccountId
+      ? slot.accounts.find((a) => a.id === slot.activeAccountId && a.state === "signed-in")
+      : undefined;
+    if (active?.usage?.windows?.length) {
+      account = active;
+      break;
+    }
+    const anyWithUsage = slot.accounts.find((a) => a.state === "signed-in" && (a.usage?.windows?.length ?? 0) > 0);
+    if (anyWithUsage) {
+      account = anyWithUsage;
+      break;
+    }
+  }
+  if (!account?.usage?.windows?.length) return "unknown";
+  const matched = account.usage.windows.filter((w) => {
+    const scope =
+      w.scope?.kind === "account"
+        ? ({ kind: "account" } as const)
+        : (w.scope?.kind === "model" || w.scope?.kind === "models") && typeof w.scope.name === "string"
+          ? ({ kind: w.scope.kind, name: w.scope.name } as const)
+          : undefined;
+    return quotaWindowMetersModel(vendor, { id: w.id, scope }, modelId);
+  });
+  if (matched.length === 0) return "unknown";
+  let minLeft: number | null = null;
+  for (const w of matched) {
+    const left = remainingPercentOfWindow(w, now);
+    if (left === null) continue;
+    minLeft = minLeft === null ? left : Math.min(minLeft, left);
+  }
+  if (minLeft === null) return "unknown";
+  if (minLeft <= 5) return "exhausted";
+  if (minLeft <= 15) return "low";
+  return "ok";
 }

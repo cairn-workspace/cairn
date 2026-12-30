@@ -241,6 +241,7 @@ export {
   updateFavoriteModelRole,
   reorderFavoriteModels,
   reorderFavoriteModelsResult,
+  applyFavoriteModelsPresetResult,
   favoriteModelRows,
   resetProjectModelOverride,
   saveCoordinator,
