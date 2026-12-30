@@ -22,7 +22,7 @@ test("cairnFetch auto-reattaches stale this-computer port and retries in-flight 
   selectedHost.set(stale);
 
   const calledUrls: string[] = [];
-  globalThis.fetch = (async (input: unknown) => {
+  globalThis.fetch = async (input) => {
     const url = String(input);
     calledUrls.push(url);
     if (url.startsWith(stale.url)) {
@@ -35,7 +35,7 @@ test("cairnFetch auto-reattaches stale this-computer port and retries in-flight 
       });
     }
     return new Response("not found", { status: 404 });
-  }) as unknown as typeof fetch;
+  };
 
   try {
     let reattachCalls = 0;
@@ -103,9 +103,9 @@ test("fetchBootstrapIfChanged does not reattach paired remote hosts on network f
     token: "tok",
     source: "paired",
   };
-  globalThis.fetch = (async () => {
+  globalThis.fetch = async () => {
     throw new TypeError("network down");
-  }) as unknown as typeof fetch;
+  };
 
   try {
     let caughtStatus: number | null = null;
