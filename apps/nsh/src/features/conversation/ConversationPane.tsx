@@ -161,6 +161,7 @@ import { handKeyToCard } from "../settings/SecretCard";
 import { StartPage, startLift } from "../shell/StartPage";
 import { MEASURE } from "../../ui/typography-tokens";
 import { createScopedComposer } from "../../lib/use-scoped-composer";
+import { readyAttachmentTokensFor, takeQuestionAttachmentsForScope } from "../../lib/question-answer-attachments";
 import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
 import { liveQuickReplies } from "../../../../../packages/shared/src/protocol/quick-replies";
 import { MainConversationSurface } from "./ConversationSurface";
@@ -738,7 +739,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         readCard,
         (answers) => answerQuestion(found.card.requestId, answers, found.threadId),
         () => dismissQuestion(found.card.requestId, found.threadId),
-        { onStartRevise: () => focusComposer(), readDraft: () => untracked(draft) },
+        { onStartRevise: () => focusComposer(), readDraft: () => untracked(draft), takeAttachments: () => takeQuestionAttachmentsForScope(scopedComposer.scope()) },
       ),
       quick,
     };
@@ -919,7 +920,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       pasteFiles: (paste) => uploadPastedFiles(paste),
       activeQuestion: () => {
         const session = activeQuestion();
-        return toWindowQuestionControls(session, session?.draft() ?? "", () => composer.editor.blur(), answerWithDraft);
+        return toWindowQuestionControls(session, session?.draft() ?? "", () => composer.editor.blur(), answerWithDraft, readyAttachmentTokensFor(scopedComposer.attachments()));
       },
     }),
   );

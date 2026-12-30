@@ -51,6 +51,7 @@ import { TranscriptQuoteContext } from "../../lib/transcript-quote";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { createScopedComposer } from "../../lib/use-scoped-composer";
+import { readyAttachmentTokensFor, takeQuestionAttachmentsForScope } from "../../lib/question-answer-attachments";
 import { createVoiceInput } from "../../lib/voice-input";
 import {
   projectConversationTimeline,
@@ -304,7 +305,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       readCard,
       (answers) => answerQuestion(pending.card.requestId, answers, pending.threadId),
       () => dismissQuestion(pending.card.requestId, pending.threadId),
-      { onStartRevise: () => composer.editor.focus(), readDraft: () => untracked(composer.text) },
+      { onStartRevise: () => composer.editor.focus(), readDraft: () => untracked(composer.text), takeAttachments: () => takeQuestionAttachmentsForScope(attachmentScope()) },
     );
   });
   const activeTaskQuestion = () => {
@@ -635,7 +636,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
         const typed = session.draft();
         const canSubmit = Boolean(
           session.reviseLabel() !== null ||
-            answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted() }),
+            answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted(), attachments: readyAttachmentTokensFor(scopedComposer.attachments()) }),
         );
         return {
           busy: session.busy(),

@@ -67,6 +67,7 @@ export {
   taskAttachmentScope,
   pendingAttachments,
   pendingAttachmentsFor,
+  setPendingAttachmentsFor,
   computerScreenSessions,
   quotedSnippet,
   selectionQuote,

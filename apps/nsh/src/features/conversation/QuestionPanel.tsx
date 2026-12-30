@@ -67,7 +67,7 @@ export interface QuestionSession {
   goTo: (step: number) => void;
   move: (by: number) => void;
   pick: (index: number) => void;
-  submit: (typed?: string) => boolean;
+  submit: (typed?: string, attachments?: readonly string[]) => boolean;
   startRevise: (label: string) => void;
   cancelRevise: () => void;
   submitPlainRevise: () => void;
@@ -78,6 +78,7 @@ export interface QuestionSession {
 export interface QuestionSessionHooks {
   onStartRevise?: (label: string) => void;
   readDraft?: () => string;
+  takeAttachments?: () => { ok: true; tokens: string[]; clear: () => void } | { ok: false };
 }
 
 export function createQuestionSession(
@@ -134,20 +135,25 @@ export function createQuestionSession(
     if (!label || busy()) return;
     deliverAnswers([formatReviseFeedbackAnswer(prompt().header, label, "")]);
   };
-  const submit = (typed?: string): boolean => {
+  const submit = (typed?: string, attachments?: readonly string[]): boolean => {
     if (busy()) return false;
     const text = typed ?? draft();
+    const taken = attachments === undefined ? hooks?.takeAttachments?.() : undefined;
+    if (taken && !taken.ok) return false;
+    const attTokens = attachments ?? taken?.tokens;
     const revising = reviseLabel();
     if (revising !== null) {
-      deliverAnswers([formatReviseFeedbackAnswer(prompt().header, revising, text)]);
+      deliverAnswers([formatReviseFeedbackAnswer(prompt().header, revising, text, attTokens)]);
+      taken?.clear();
       draft.set("");
       return true;
     }
-    const answer = answerFor(prompt(), { typed: text, checked: checked(), highlighted: highlighted() });
+    const answer = answerFor(prompt(), { typed: text, checked: checked(), highlighted: highlighted(), attachments: attTokens });
     if (!answer) {
-      if (text.trim() && needsListedChoice(prompt())) showToast(t("question.needsChoice"));
+      if ((text.trim() || (attTokens?.length ?? 0) > 0) && needsListedChoice(prompt())) showToast(t("question.needsChoice"));
       return false;
     }
+    taken?.clear();
     const total = readCard().questions.length;
     while (answers.length < total) answers.push(undefined);
     if (answers.length > total) answers.length = total;
@@ -188,8 +194,12 @@ export function createQuestionSession(
       const reviseOpt = reviseOptionOf(readCard());
       if (reviseOpt && option.label === reviseOpt.label) {
         const currentDraft = (hooks?.readDraft?.().trim() ?? "") || draft().trim();
-        if (currentDraft.length > 0) {
-          deliverAnswers([formatReviseFeedbackAnswer(prompt().header, option.label, currentDraft)]);
+        const taken = hooks?.takeAttachments?.();
+        if (taken && !taken.ok) return;
+        const attTokens = taken?.tokens ?? [];
+        if (currentDraft.length > 0 || attTokens.length > 0) {
+          deliverAnswers([formatReviseFeedbackAnswer(prompt().header, option.label, currentDraft, attTokens)]);
+          taken?.clear();
           draft.set("");
         } else {
           startRevise(option.label);
