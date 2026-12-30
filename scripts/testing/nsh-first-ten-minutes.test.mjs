@@ -174,3 +174,132 @@ test('CLI supports list --json, init-template, and verify exit codes', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('beta-golden-journeys verify --require-single-machine enforces 4-matrix gate fail-closed', () => {
+  const validJourneys = Object.fromEntries(
+    BETA_GOLDEN_JOURNEYS.map((j) => [
+      j.id,
+      { status: 'pass', mocked: false, durationMs: 1200, evidence: [`${j.id}.log`] },
+    ]),
+  );
+
+  const missingMatrix = evaluateBetaGate(validJourneys, BETA_GOLDEN_JOURNEYS, {
+    requireSingleMachine: true,
+  });
+  assert.equal(missingMatrix.decision, 'NO_GO');
+  assert.ok(
+    missingMatrix.blockers.some((b) => b.startsWith('single-machine:updater-sidecar-parity:')),
+  );
+
+  const frame = [];
+  for (let i = 0; i < 64; i += 1) {
+    frame.push((i * 19) % 256, (i * 37) % 256, (i * 53) % 256, 255);
+  }
+  const validSingleMachine = {
+    updaterSidecarParity: {
+      mocked: false,
+      platform: 'darwin',
+      appVersion: '0.1.9999',
+      serverVersion: '0.1.9999',
+      runnerVersion: '0.1.9999',
+      leftoverOldProcessCount: 0,
+      leftoverOldDirCount: 0,
+      truncatedArchiveRejected: true,
+      lockedFileRollbackClean: true,
+      beforeAppInode: 101,
+      afterAppInode: 101,
+    },
+    liveBrowserScreen: {
+      mocked: false,
+      wsStatus: 101,
+      originNullBlocked: false,
+      firstFramePixels: frame,
+      clickAck: true,
+      cleanClose: true,
+      zombieChromeCount: 0,
+    },
+    taskLifecycleRecovery: {
+      mocked: false,
+      completedPhases: [
+        'dispatch',
+        'mid_flight_steer',
+        'ask_user_approval',
+        'restart_recovery',
+        'promote_and_handoff',
+        'archive_readonly',
+        'unarchive_resume',
+      ],
+      steerVerbatimPreserved: true,
+      steerAttachmentPreserved: true,
+      sourceTodoIdPreserved: true,
+      archiveRejectedWrite: true,
+      resumedAfterUnarchive: true,
+    },
+    threeTierAccountMatrix: {
+      mocked: false,
+      subscriptionCli: {
+        provider: 'codebuddy',
+        model: 'codebuddy/hy4flash-free',
+        authenticated: true,
+        realResponseOk: true,
+      },
+      apiKey: {
+        provider: 'minimax-cn',
+        baseUrl: 'https://api.minimaxi.com/anthropic',
+        presetLabel: 'MiniMax CN',
+        globalPresetBaseUrl: 'https://api.minimax.io/anthropic',
+        globalPresetLabel: 'MiniMax',
+        presetModelsAvailable: true,
+        keyEditOk: true,
+        keyDeleteOk: true,
+      },
+      combined: {
+        subscriptionReady: true,
+        apiKeyReady: true,
+        configCollisionCount: 0,
+        authCollisionCount: 0,
+      },
+      localModelsDeferred: true,
+      quotaSync: {
+        pendingObserved: true,
+        http429PreservesLimited: true,
+        thrownErrorMapsToProbeFailed: true,
+      },
+      visibleModelNames: ['codebuddy/hy4flash-free', 'MiniMax-M2.7'],
+    },
+  };
+
+  const passReport = evaluateBetaGate(validJourneys, BETA_GOLDEN_JOURNEYS, {
+    singleMachineMatrix: validSingleMachine,
+    requireSingleMachine: true,
+  });
+  assert.equal(passReport.decision, 'GO');
+  assert.match(formatBetaGateMarkdown(passReport), /## Single-Machine 4-Matrix Gate/);
+
+  const dir = mkdtempSync(join(tmpdir(), 'beta-single-machine-'));
+  try {
+    const cli = join(REPO_ROOT, 'scripts/testing/beta-golden-journeys.mjs');
+    const rcPath = join(dir, 'rc.json');
+    writeFileSync(rcPath, JSON.stringify({ journeys: validJourneys }, null, 2));
+    const failCli = spawnSync(
+      process.execPath,
+      [cli, 'verify', '--input', rcPath, '--require-single-machine'],
+      { encoding: 'utf8' },
+    );
+    assert.equal(failCli.status, 1);
+
+    writeFileSync(
+      rcPath,
+      JSON.stringify({ journeys: validJourneys, singleMachineMatrix: validSingleMachine }, null, 2),
+    );
+    const passCli = spawnSync(
+      process.execPath,
+      [cli, 'verify', '--input', rcPath, '--require-single-machine'],
+      { encoding: 'utf8' },
+    );
+    assert.equal(passCli.status, 0);
+    assert.match(passCli.stdout, /Single-Machine 4-Matrix Gate/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
