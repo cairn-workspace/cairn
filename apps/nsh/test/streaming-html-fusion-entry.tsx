@@ -1,7 +1,7 @@
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { AssistantReply, LiveReply } from "../src/components/ConversationMessageParts";
-import { createQuestionSession, QuestionPanel } from "../src/components/QuestionPanel";
+import { AssistantReply, LiveReply } from "../src/features/conversation/ConversationMessageParts";
+import { createQuestionSession, QuestionPanel } from "../src/features/conversation/QuestionPanel";
 import { artifacts, rightOpen, rightTabs } from "../src/store/app-store";
 
 const mode = signal<"a" | "b1" | "b2" | "c1" | "c2">("a");

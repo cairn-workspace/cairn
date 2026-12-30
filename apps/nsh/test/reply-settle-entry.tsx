@@ -1,6 +1,6 @@
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { AssistantReply, LiveReply } from "../src/components/ConversationMessageParts";
+import { AssistantReply, LiveReply } from "../src/features/conversation/ConversationMessageParts";
 
 const REPLIES = [
   "一行短回复。",

@@ -29,17 +29,19 @@ const filesWith = (pattern) =>
 
 test('every message box on the desktop is the one shared composer', () => {
   assert.deepEqual(filesWith(/<RichEditor\b/), ['src/ui/composer-editor.tsx']);
-  assert.deepEqual(filesWith(/<ComposerEditor\b/), ['src/components/SharedComposerShell.tsx']);
+  assert.deepEqual(filesWith(/<ComposerEditor\b/), [
+    'src/features/conversation/SharedComposerShell.tsx',
+  ]);
   assert.deepEqual(filesWith(/<SharedComposerShell\b/), [
-    'src/components/ConversationPane.tsx',
-    'src/components/InlineComposer.tsx',
-    'src/components/SideChatTab.tsx',
-    'src/components/StageCoordinatorPortal.tsx',
-    'src/components/TaskThreadTab.tsx',
+    'src/features/conversation/ConversationPane.tsx',
+    'src/features/conversation/InlineComposer.tsx',
+    'src/features/conversation/SideChatTab.tsx',
+    'src/features/shell/StageCoordinatorPortal.tsx',
+    'src/features/tasks/TaskThreadTab.tsx',
   ]);
   assert.deepEqual(filesWith(/<InlineComposer\b/), [
-    'src/components/AnnotatedPage.tsx',
-    'src/components/ConversationComposer.tsx',
+    'src/features/conversation/ConversationComposer.tsx',
+    'src/features/preview/AnnotatedPage.tsx',
   ]);
 });
 
@@ -57,15 +59,15 @@ test('the glass, corner and shadow of the composer are the approved ones', () =>
 });
 
 test('the main composer is one row while its words fit and two rows when they do not', () => {
-  const pane = read('src/components/ConversationPane.tsx');
+  const pane = read('src/features/conversation/ConversationPane.tsx');
   assert.match(pane, /const composerSingleRow = \(\) =>\s*!composerNeedsTwoRows\(/);
   assert.match(pane, /singleRow=\{composerSingleRow\(\)\}/);
 });
 
 test('the files that draw the composer, and this test, need the approval of the owner', () => {
   for (const path of [
-    'apps/nsh/src/components/SharedComposerShell.tsx',
-    'apps/nsh/src/components/InlineComposer.tsx',
+    'apps/nsh/src/features/conversation/SharedComposerShell.tsx',
+    'apps/nsh/src/features/conversation/InlineComposer.tsx',
     'apps/nsh/src/ui/composer-editor.tsx',
     'apps/nsh/src/lib/composer-layout.ts',
     'scripts/gates/nsh-composer-lock.test.mjs',

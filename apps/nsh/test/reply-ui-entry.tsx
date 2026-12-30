@@ -1,6 +1,6 @@
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { AssistantReply, LiveReply } from "../src/components/ConversationMessageParts";
+import { AssistantReply, LiveReply } from "../src/features/conversation/ConversationMessageParts";
 import { readableReply } from "../src/lib/reply-ui/readable";
 
 const PARTS = [

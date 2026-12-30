@@ -1,0 +1,280 @@
+import { signal, Text, View } from "nsh";
+import { Button } from "nsh/base";
+import { t } from "../../i18n";
+import { formatRelativeAge } from "../../lib/format";
+import { presentDesktopDevices } from "../../lib/paired-devices";
+import {
+  createPairingCode,
+  hostConfig,
+  loadSettingsSection,
+  removeDevice,
+  removeSavedHost,
+  savedHosts,
+  settingsCache,
+  switchingHostId,
+  switchToSavedHost,
+} from "../../store/app-store";
+import { CopyButton } from "../../ui/copy-button";
+import { InlineError } from "../../ui/feedback";
+import { FoldChevron } from "../../ui/fold-chevron";
+import { DeviceMark } from "../../ui/icons";
+import { SkeletonRows } from "../../ui/loading";
+import { LocalBadge, MacButton, SettingsGroup, SettingsRow, StatusDot } from "../../ui/primitives";
+import { RowMenuButton } from "../../ui/settings-parts";
+import { confirmThen } from "./GeneralSection";
+import { RemoteAccessGuideSheet } from "./RemoteAccessGuideSheet";
+import { openServerConnectionSheet } from "./ServerConnectionSheet";
+
+export const relayGuideOpen = signal(false);
+
+export function RemoteSection() {
+  const showWebSessions = signal(false);
+  const entry = () => settingsCache().remote;
+  const here = () => hostConfig()?.source === "this-computer";
+
+  const isCurrentSavedHost = (item: { id: string; url: string | null; source: string }) => {
+    const active = hostConfig();
+    if (!active) return false;
+    if (active.source === "this-computer" || item.source === "this-computer") {
+      return active.source === item.source;
+    }
+    return active.id === item.id || active.url.replace(/\/+$/, "") === (item.url ?? "").replace(/\/+$/, "");
+  };
+
+  const routes = () => {
+    const raw = (entry()?.data as { routes?: Record<string, unknown> } | undefined)?.routes;
+    if (!raw || typeof raw !== "object") return [];
+    const list: { label: string; url: string }[] = [];
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof v === "string" && v.startsWith("http")) list.push({ label: k, url: v });
+      else if (Array.isArray(v)) {
+        for (const item of v) {
+          if (typeof item === "string" && item.startsWith("http")) list.push({ label: k, url: item });
+          else if (item && typeof item === "object" && typeof (item as { url?: unknown }).url === "string") {
+            const obj = item as { label?: string; kind?: string; url: string };
+            list.push({ label: obj.label ?? obj.kind ?? k, url: obj.url });
+          }
+        }
+      }
+    }
+    if (list.length === 0 && hostConfig()?.url) list.push({ label: t("settings.remote.currentServer"), url: hostConfig()!.url });
+    return list;
+  };
+
+  const presented = () => {
+    const raw = (entry()?.data as { devices?: unknown } | undefined)?.devices;
+    const devs = Array.isArray(raw) ? raw : ((raw as { devices?: unknown[] } | undefined)?.devices ?? []);
+    const records = devs.map((item, i) => {
+      const r = item as Record<string, unknown>;
+      return {
+        id: String(r.id ?? i),
+        name: String(r.name ?? ""),
+        lastSeenAt: typeof r.lastSeenAt === "number" ? r.lastSeenAt : null,
+        current: r.current === true,
+      };
+    });
+    return presentDesktopDevices(records, Date.now());
+  };
+
+  return (
+    <View class="gap-4">
+      <Text testID="remote-access-subtitle" class="px-3.5 text-[12px] text-muted-foreground">
+        {t("settings.remote.subtitle")}
+      </Text>
+      <If when={Boolean(entry()?.error)}>
+        <InlineError
+          testID="remote-load-error"
+          message={t("settings.im.loadError")}
+          detail={entry()?.error ?? ""}
+          onRetry={() => void loadSettingsSection("remote", { force: true })}
+        />
+      </If>
+
+      <SettingsGroup title={t("settings.remote.serverGroup")}>
+        <View testID="connection-current-server" class="min-h-[52px] flex-row items-center gap-3 py-2.5 border-b-[0.5px] border-hairline last:border-b-0">
+          <View class="flex-1 min-w-0 gap-0.5">
+            <View class="flex-row items-center gap-2">
+              <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                {here() ? t("settings.account.dataLocal") : t("settings.remote.currentServer")}
+              </Text>
+              <If when={here()}>
+                <LocalBadge />
+              </If>
+            </View>
+            <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              {here() ? t("settings.account.dataLocalDesc") : (hostConfig()?.url ?? t("settings.account.disconnected"))}
+            </Text>
+          </View>
+          <View class="flex-row items-center gap-2 shrink-0">
+            <If when={here()}>
+              <MacButton
+                testID="move-to-server-btn"
+                label={t("settings.account.moveBtn")}
+                onPress={() => openServerConnectionSheet("move")}
+              />
+            </If>
+            <MacButton
+              testID="switch-server-btn"
+              label={t("settings.account.switchBtn")}
+              onPress={() => openServerConnectionSheet("switch")}
+            />
+          </View>
+        </View>
+        <If when={savedHosts().length > 1}>
+          <View testID="saved-hosts-list">
+            <Each of={savedHosts()} key={(h) => h.id}>
+              {(item) => {
+                const current = () => isCurrentSavedHost(item());
+                return (
+                  <View
+                    testID={`saved-host-${item().id}`}
+                    class="min-h-[46px] flex-row items-center gap-3 py-2 border-b-[0.5px] border-hairline last:border-b-0"
+                  >
+                    <StatusDot tone={current() ? "running" : "neutral"} size={7} />
+                    <View class="flex-1 min-w-0 gap-0.5">
+                      <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+                        {item().name}
+                      </Text>
+                      <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                        {item().source === "this-computer" ? t("settings.account.savedLocal") : item().url}
+                      </Text>
+                    </View>
+                    <If when={current()}>
+                      <Text class="text-[12px] text-muted-foreground">{t("settings.account.current")}</Text>
+                    </If>
+                    <If when={!current()}>
+                      <View class="flex-row items-center gap-2 shrink-0">
+                        <MacButton
+                          testID={`switch-saved-host-${item().id}`}
+                          label={t("settings.account.switch")}
+                          busy={switchingHostId() === item().id}
+                          disabled={switchingHostId() !== null && switchingHostId() !== item().id}
+                          onPress={() => void switchToSavedHost(item().id)}
+                        />
+                        <MacButton
+                          testID={`remove-saved-host-${item().id}`}
+                          label={t("settings.account.remove")}
+                          disabled={switchingHostId() !== null}
+                          onPress={() => void removeSavedHost(item().id)}
+                        />
+                      </View>
+                    </If>
+                  </View>
+                );
+              }}
+            </Each>
+          </View>
+        </If>
+      </SettingsGroup>
+
+      <SettingsGroup title={t("settings.remote.routesGroup")}>
+        <If when={!entry()?.data && !entry()?.error}>
+          <SkeletonRows inGroup label={t("settings.remote.loadingRoutes")} count={1} icon={false} />
+        </If>
+        <If when={Boolean(entry()?.data) && routes().length === 0}>
+          <SettingsRow label={t("settings.remote.noRoutes")} description={t("settings.remote.noRoutesDesc")} />
+        </If>
+        <Each of={entry()?.data ? routes() : []} key={(r) => `${r.label}:${r.url}`}>
+          {(r) => (
+            <SettingsRow label={r().url} description={r().label}>
+              <CopyButton testID={`copy-route-${r().label}`} text={() => r().url} label={t("settings.remote.copyUrl")} copiedLabel={t("settings.remote.copiedUrl")} />
+            </SettingsRow>
+          )}
+        </Each>
+        <SettingsRow label={t("settings.remote.guideRow")} description={t("settings.remote.guideRowDesc")}>
+          <MacButton
+            testID="remote-access-guide-btn"
+            label={t("settings.remote.relayMenuLabel")}
+            onPress={() => relayGuideOpen.set(true)}
+          />
+        </SettingsRow>
+      </SettingsGroup>
+
+      <RemoteAccessGuideSheet open={relayGuideOpen()} onClose={() => relayGuideOpen.set(false)} />
+
+      <SettingsGroup title={entry()?.data ? t("settings.remote.pairedGroupCount", { count: presented().devices.length }) : t("settings.remote.pairedGroup")}>
+        <SettingsRow label={t("settings.remote.addDeviceRow")} description={t("settings.remote.addDeviceDesc")}>
+          <MacButton
+            testID="remote-add-device-btn"
+            label={t("settings.remote.pairMenuLabel")}
+            onPress={() => void createPairingCode()}
+          />
+        </SettingsRow>
+        <If when={!entry()?.data && !entry()?.error}>
+          <SkeletonRows inGroup label={t("settings.remote.loadingDevices")} count={2} />
+        </If>
+        <If when={Boolean(entry()?.data) && presented().devices.length === 0}>
+          <SettingsRow label={t("settings.remote.noDevices")} description={t("settings.remote.noDevicesDesc")} />
+        </If>
+        <Each of={presented().devices} key={(d) => d.name}>
+          {(d) => (
+            <View class="min-h-[48px] flex-row items-center gap-3 py-2 border-b-[0.5px] border-hairline last:border-b-0">
+              <DeviceMark name={d().name} size={28} />
+              <View class="flex-1 min-w-0 gap-0.5">
+                <Text class="text-[13px] font-normal text-foreground" style={{ numberOfLines: 1 }}>
+                  {d().name}
+                </Text>
+                <Text class="text-[12px] text-muted-foreground">
+                  {d().lastSeenAt ? t("settings.remote.lastSeen", { age: formatRelativeAge(d().lastSeenAt) }) : t("settings.remote.neverSeen")}
+                </Text>
+              </View>
+              <Text class="text-[12px] text-muted-foreground">
+                {d().current ? t("settings.remote.currentDevice") : d().activeRecently ? t("settings.remote.activeRecently") : t("settings.remote.idle")}
+              </Text>
+              <If when={!d().current}>
+                <RowMenuButton
+                  testID={`device-menu-${d().ids[0]}`}
+                  accessibilityLabel={t("settings.remote.moreActions", { name: d().name })}
+                  menu={() => [
+                    {
+                      label: t("settings.remote.removeDevice"),
+                      onSelect: () =>
+                        void confirmThen(
+                          t("settings.remote.removeDeviceTitle", { name: d().name }),
+                          d().pairings > 1
+                            ? t("settings.remote.removeDeviceMulti", { count: d().pairings })
+                            : t("settings.remote.removeDeviceSingle"),
+                          t("settings.remote.remove"),
+                          () => removeDevice(d().ids),
+                        ),
+                    },
+                  ]}
+                />
+              </If>
+            </View>
+          )}
+        </Each>
+      </SettingsGroup>
+
+      <If when={presented().webSessions.length > 0}>
+        <View class="gap-1.5">
+          <Button
+            onPress={() => showWebSessions.update((v) => !v)}
+            class="flex-row items-center gap-1.5 px-1.5 py-0.5 self-start"
+          >
+            <FoldChevron open={showWebSessions()} />
+            <Text class="text-[12px] text-muted-foreground">
+              {t("settings.remote.otherWebSessions", { count: presented().webSessions.length })}
+            </Text>
+          </Button>
+          <If when={showWebSessions()}>
+            <SettingsGroup>
+              <Each of={presented().webSessions} key={(d) => d.name}>
+                {(d) => (
+                  <SettingsRow
+                    label={d().name}
+                    description={d().lastSeenAt ? t("settings.remote.lastSeen", { age: formatRelativeAge(d().lastSeenAt) }) : t("settings.remote.neverSeen")}
+                  >
+                    <Text class="text-[12px] text-muted-foreground">
+                      {d().activeRecently ? t("settings.remote.activeRecently") : t("settings.remote.idle")}
+                    </Text>
+                  </SettingsRow>
+                )}
+              </Each>
+            </SettingsGroup>
+          </If>
+        </View>
+      </If>
+    </View>
+  );
+}
