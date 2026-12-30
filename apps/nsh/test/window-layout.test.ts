@@ -9,6 +9,7 @@ import {
   effectiveZoomedSize,
   estimateModelsSplitWidth,
   seedSettingsWidth,
+  settingsTopBarRightInset,
   zoomSurfaceStyle,
 } from "../src/lib/window-layout";
 
@@ -100,5 +101,12 @@ describe("window responsive layout and zoom scaling", () => {
     expect(standardSettingsWidth).toBe(960);
     expect(settingsLayoutMetrics(standardSettingsWidth).sidebarWidth).toBe(212);
     expect(modelsSplitLayout(estimateModelsSplitWidth(standardSettingsWidth), false).stacked).toBe(false);
+  });
+
+  test("settingsTopBarRightInset tracks compact, medium, standard, and centered wide topbars", () => {
+    expect(settingsTopBarRightInset(520)).toBe(14);
+    expect(settingsTopBarRightInset(700)).toBe(20);
+    expect(settingsTopBarRightInset(960)).toBe(24);
+    expect(settingsTopBarRightInset(1232)).toBe(124);
   });
 });

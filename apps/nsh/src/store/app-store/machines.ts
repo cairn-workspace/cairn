@@ -10,8 +10,9 @@ import { accountVendorReportsQuota, idOfAccountIdIdentity, isAccountVendor } fro
 import { batch, computed, openUrl, signal } from "nsh";
 import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, redeemLimitReset, refreshAccountLogins, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
 import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
-import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, settingDefaultMachineId, selectedMachineId, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, type HostActionResult, withHost, withHostResult, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, settingDefaultMachineId, selectedMachineId, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, onboardingOpen, type HostActionResult, withHost, withHostResult, sessionBridge } from "./state";
 import { refreshHostBootState, refreshHostTrayState } from "./local-host";
+import { notifyNewModelSourceAdded } from "./models";
 import { requestQuotaEnsureFresh } from "./quota-ensure";
 import { updateTaskThreadSession } from "./task-threads";
 
@@ -288,7 +289,11 @@ export async function importDetectedAccounts(
       await sessionBridge.refreshBootstrapQuiet();
     }
     if (imported.length > 0 && failed === 0) {
-      showToast(t("addProvider.toastImported", { count: imported.length }), { tone: "ok" });
+      if (onboardingOpen()) {
+        showToast(t("addProvider.toastImported", { count: imported.length }), { tone: "ok" });
+      } else {
+        notifyNewModelSourceAdded();
+      }
     } else if (imported.length > 0 && failed > 0) {
       showToast(t("addProvider.toastImportedPartial", { ok: imported.length, failed }), { tone: "warn" });
     } else if (!interactive && failed > 0) {
