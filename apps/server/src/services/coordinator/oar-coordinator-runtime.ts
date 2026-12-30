@@ -10,13 +10,11 @@ import {
   antigravityRuntime,
   type ContextBreakdown,
   type ContextCompactionPlan,
-  type CutInOptions,
   classifyOarSessionError,
   createAcpOarRuntime,
   createHomeAcpRuntime,
   createOarHarnessRegistry,
   createOarSessionLifecycle,
-  cutIn,
   type DeliverOptions,
   declaredSessionCapabilities,
   ensureHostToolsReadyAfterOpen,
@@ -476,7 +474,6 @@ export interface LiveCoordinatorSession {
   readonly installation?: AvailableInstallation;
   prompt(input: string): Promise<OarControlOutcome>;
   deliver(input: string, options?: DeliverOptions): Promise<OarDeliverResult>;
-  cutIn(input: string, options?: CutInOptions): Promise<OarDeliverResult>;
   abort(): Promise<OarControlOutcome>;
   withdraw?(inputId: string): Promise<OarControlOutcome>;
   compact?(): Promise<{ readonly kind: string; readonly reason?: string }>;
@@ -979,9 +976,6 @@ export async function openCoordinatorOarSession(
     },
     deliver(input: string, options?: DeliverOptions) {
       return activeSession.deliver(input, options);
-    },
-    cutIn(input: string, options?: CutInOptions) {
-      return cutIn(activeSession, input, options);
     },
     abort() {
       return activeSession.abort();

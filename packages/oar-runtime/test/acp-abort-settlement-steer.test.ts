@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cutIn } from '@cairn/oar-runtime';
+import { buildInterruptDeliverOptions } from '@cairn/oar-runtime';
 import {
   type AcpRuntimeSession,
   createAcpOarClient,
@@ -149,7 +149,10 @@ test('cutIn succeeds without busy rejection when acp.prompt settles asynchronous
   expect((await session.prompt('first task')).kind).toBe('accepted');
   expect(harness.turns).toHaveLength(1);
 
-  const steered = await cutIn(session, 'steer now', { maxWaitMs: 200 });
+  const steered = await session.deliver(
+    'steer now',
+    buildInterruptDeliverOptions({ maxWaitMs: 200 }),
+  );
   expect(steered.landed).toBe('prompted');
   expect(harness.abortCalls).toBe(1);
   expect(harness.turns.map((turn) => turn.input)).toEqual(['first task', 'steer now']);
@@ -256,7 +259,10 @@ test('aborting and steering session A leaves sibling session B untouched', async
   expect((await sessionA.prompt('a-1')).kind).toBe('accepted');
   expect((await sessionB.prompt('b-1')).kind).toBe('accepted');
 
-  const steeredA = await cutIn(sessionA, 'a-steer', { maxWaitMs: 200 });
+  const steeredA = await sessionA.deliver(
+    'a-steer',
+    buildInterruptDeliverOptions({ maxWaitMs: 200 }),
+  );
   expect(steeredA.landed).toBe('prompted');
   expect(harnessA.turns.map((turn) => turn.input)).toEqual(['a-1', 'a-steer']);
 
@@ -365,7 +371,10 @@ test.skipIf(process.platform === 'win32')(
     expect((await session.prompt('slow first turn')).kind).toBe('accepted');
     await new Promise((resolve) => setTimeout(resolve, 40));
 
-    const steered = await cutIn(session, 'urgent redirect', { maxWaitMs: 500 });
+    const steered = await session.deliver(
+      'urgent redirect',
+      buildInterruptDeliverOptions({ maxWaitMs: 500 }),
+    );
     expect(steered.landed).toBe('prompted');
 
     await secondEnded;
