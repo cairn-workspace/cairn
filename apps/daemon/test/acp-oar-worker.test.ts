@@ -12,9 +12,9 @@ import type { MachineOarWorkerControlResultBody, StreamAppendRequest } from '@ca
 import { describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { buildOarWorkerRuntime } from '../src/cli.js';
-import { createOarPresenceCapabilitiesCollector } from '../src/runtime/oar/presence-capabilities.js';
-import { runOarWorkerSession } from '../src/runtime/oar/worker-adapter.js';
-import { OarWorkerSessionDispatcher } from '../src/runtime/oar/worker-stream.js';
+import { createOarPresenceCapabilitiesCollector } from '../src/engine/oar/presence-capabilities.js';
+import { runOarWorkerSession } from '../src/engine/oar/worker-adapter.js';
+import { OarWorkerSessionDispatcher } from '../src/engine/oar/worker-stream.js';
 
 const FAKE_AGENT = fileURLToPath(new URL('./acp-fake-agent.mjs', import.meta.url));
 

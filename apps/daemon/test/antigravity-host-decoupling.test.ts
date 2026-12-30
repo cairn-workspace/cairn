@@ -7,13 +7,13 @@ import {
   adoptVendorAccountAsSystemLogin,
   detectVendorHostLogin,
   migrateVendorCopiesToSystemLogin,
-} from '../src/runtime/oar/runner-accounts/host-login.js';
-import { hydrateFastHostLogins } from '../src/runtime/oar/runner-accounts/local-fast-probe.js';
+} from '../src/engine/oar/runner-accounts/host-login.js';
+import { hydrateFastHostLogins } from '../src/engine/oar/runner-accounts/local-fast-probe.js';
 import {
   RUNNER_ACCOUNT_VENDORS,
   type RunnerAccountRuntime,
-} from '../src/runtime/oar/runner-accounts/types.js';
-import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
+} from '../src/engine/oar/runner-accounts/types.js';
+import { RunnerAccountsManager } from '../src/engine/oar/runner-accounts.js';
 
 const dirs: string[] = [];
 const tmp = (p: string) => {

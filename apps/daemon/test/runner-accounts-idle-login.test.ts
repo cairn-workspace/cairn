@@ -6,8 +6,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   type RunnerAccountRuntime,
   RunnerAccountsManager,
-} from '../src/runtime/oar/runner-accounts.js';
-import type { SessionlessRuntime } from '../src/runtime/oar/sessionless.js';
+} from '../src/engine/oar/runner-accounts.js';
+import type { SessionlessRuntime } from '../src/engine/oar/sessionless.js';
 
 const tempDirs: string[] = [];
 afterEach(() => {

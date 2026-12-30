@@ -25,17 +25,17 @@ import type { DaemonConfig } from '../machine/config.js';
 import { RunnerAccess } from '../machine/credential.js';
 import { loadMachineJson, type StatePaths } from '../machine/state.js';
 import type { MachineToolService } from '../machine/tools/service.js';
-import { buildHelperHostTools, type HelperCrewManager } from '../runtime/oar/helper-crew.js';
-import { productionOarLifecycleOptions } from '../runtime/oar/lifecycle-store.js';
-import type { HostToolDefinition } from '../runtime/oar/mcp.js';
-import type { RunnerAccountsManager } from '../runtime/oar/runner-accounts.js';
+import { withRunnerProgram } from '../sync/mcp-programs.js';
+import { buildHelperHostTools, type HelperCrewManager } from './oar/helper-crew.js';
+import { productionOarLifecycleOptions } from './oar/lifecycle-store.js';
+import type { HostToolDefinition } from './oar/mcp.js';
+import type { RunnerAccountsManager } from './oar/runner-accounts.js';
 import {
   createOarRuntimeClientFor,
   type OarWorkerAdapterOptions,
   type OarWorkerHostToolsBridgeOptions,
   runOarWorkerSession,
-} from '../runtime/oar/worker-adapter.js';
-import { withRunnerProgram } from '../sync/mcp-programs.js';
+} from './oar/worker-adapter.js';
 import { createRuntimeEnvResolver, type FetchOarWorkerCredential } from './oar-runtime-env.js';
 
 export interface OarWorkerRuntimeOptions {

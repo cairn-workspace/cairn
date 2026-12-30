@@ -8,7 +8,7 @@ import {
 } from '@cairn/oar-runtime';
 import { OAR_HARNESS_ACCOUNT_VENDORS, type OarHarnessAccountVendor } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
+import { RunnerAccountsManager } from '../src/engine/oar/runner-accounts.js';
 import { convergeSkillsAndMcp } from '../src/sync/index.js';
 
 const tempDirs: string[] = [];
@@ -650,7 +650,7 @@ describe('multi-account surface inheritance across all runner account vendors', 
 });
 
 test('baseVendorProbeEnv strips ambient API keys for P1 Coding Plan and subscription vendors (#6490)', async () => {
-  const { baseVendorProbeEnv } = await import('../src/runtime/oar/runner-accounts/storage.js');
+  const { baseVendorProbeEnv } = await import('../src/engine/oar/runner-accounts/storage.js');
   const ambient = {
     PATH: '/usr/bin',
     CURSOR_API_KEY: 'cur_secret',
