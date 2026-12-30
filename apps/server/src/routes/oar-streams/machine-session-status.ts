@@ -371,11 +371,12 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
       const ownerWaiting = isOwnerWaitingSessionStatus(row.status);
       if (ownerWaiting) {
         parkPendingOarQuestionsForSession(oarControlPlaneDepsOf(ctx), updated.id);
+      } else {
+        const warmIdleDisposed = row.status === 'warm_idle' && updated.status === 'disposed';
+        closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), updated.id, {
+          includeParked: updated.status !== 'completed' && !warmIdleDisposed,
+        });
       }
-      const warmIdleDisposed = row.status === 'warm_idle' && updated.status === 'disposed';
-      closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), updated.id, {
-        includeParked: updated.status !== 'completed' && !warmIdleDisposed && !ownerWaiting,
-      });
       const settledShip = settleOarSessionShipIfPending({
         db: ctx.db,
         store: oarStreamStoreOf(ctx),
@@ -500,6 +501,7 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
       updated.kind === 'worker' &&
       watchedByCoordinator &&
       (updated.status === 'completed' || updated.status === 'failed');
+    let lifecycleNeedsOwnerNotified = false;
     if (
       !parkedForQuestion &&
       !answersNextMessage &&
@@ -525,6 +527,9 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
           }),
           lifecycleOutcome,
         );
+        if (lifecycleOutcome === 'waiting_question') {
+          lifecycleNeedsOwnerNotified = true;
+        }
       } catch (error) {
         ctx.logger?.warn(
           {
@@ -573,7 +578,10 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
           oarWorkerTodoSyncDepsOf(ctx),
           { ...updated, kind: 'worker' },
           updated.status as Parameters<typeof syncOarWorkerTodoStatus>[2],
-          { fromStatus: row.status },
+          {
+            fromStatus: row.status,
+            ...(lifecycleNeedsOwnerNotified ? { skipOwnerNotify: true } : {}),
+          },
         );
       } catch (error) {
         ctx.logger?.warn(

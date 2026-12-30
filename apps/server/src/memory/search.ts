@@ -51,7 +51,7 @@ const IS_CONDITIONS: Record<SearchIsState, SQL> = {
       HAS_PENDING_QUESTION,
     ),
   ) as SQL,
-  running: sql`${todo.phase} IN ('queued', 'planning', 'building')`,
+  running: sql`${todo.phase} IN ('queued', 'building')`,
   done: sql`${todo.phase} IN ('done', 'closed')`,
 };
 

@@ -126,18 +126,23 @@ function notifyPhaseEntry(
     silentSettleThreadId?: string;
     silentNotification?: boolean;
     adoptedWakeStepId?: string;
+    skipOwnerNotify?: boolean;
   } = {},
 ): void {
   if (from === to) return;
   if (to === 'done' && options.silentNotification !== true) {
     notifyTodo(deps, record, 'todo_done');
   }
+  const reconcileOpts = {
+    ...(options.adoptedWakeStepId !== undefined
+      ? { adoptedWakeStepId: options.adoptedWakeStepId }
+      : {}),
+    ...(options.skipOwnerNotify === true ? { skipOwnerNotify: true } : {}),
+  };
   reconcileOwners(
     deps,
     [record.id],
-    options.adoptedWakeStepId !== undefined
-      ? { adoptedWakeStepId: options.adoptedWakeStepId }
-      : undefined,
+    Object.keys(reconcileOpts).length > 0 ? reconcileOpts : undefined,
   );
   triggerChiefWakes(deps, record, to, options);
 }
@@ -644,6 +649,7 @@ export function setTodoPhase(
     silentSettleThreadId?: string;
     silentNotification?: boolean;
     adoptedWakeStepId?: string;
+    skipOwnerNotify?: boolean;
     cause?: 'stop';
   } = {},
 ): TodoRecord | null {
@@ -712,6 +718,7 @@ export function setTodoPhase(
         ...(options.adoptedWakeStepId !== undefined
           ? { adoptedWakeStepId: options.adoptedWakeStepId }
           : {}),
+        ...(options.skipOwnerNotify === true ? { skipOwnerNotify: true } : {}),
       });
     if (to === 'done') settleSplitOnDone(txDeps, id);
     return record;

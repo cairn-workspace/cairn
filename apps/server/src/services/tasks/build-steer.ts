@@ -75,9 +75,7 @@ function continuationTodo(
       options.actor === undefined &&
       row?.phase === 'stopped') ||
     row?.phase === 'needs_input' ||
-    (options.afterTurn === true &&
-      row !== undefined &&
-      ['planning', 'confirm', 'failed'].includes(row.phase));
+    (options.afterTurn === true && row?.phase === 'failed');
   if (row && row.archivedAt === null && row.latestBuildId === buildRow.id && !resumable)
     throw new BuildContinuationPhaseError();
   if (!row || row.archivedAt !== null || !resumable || row.latestBuildId !== buildRow.id) {

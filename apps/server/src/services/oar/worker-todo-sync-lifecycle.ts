@@ -120,7 +120,7 @@ export async function syncOarWorkerTodoStatus(
     parentChiefThreadId?: string | null;
   },
   status: OarWorkerTerminalStatus,
-  options: { fromStatus?: string } = {},
+  options: { fromStatus?: string; skipOwnerNotify?: boolean } = {},
 ): Promise<TodoRecord | null> {
   if (!isWorkspaceTaskRole(sessionRow.kind)) return null;
   if (status !== 'active') {
@@ -156,7 +156,7 @@ async function syncOarWorkerTodoStatusInner(
     parentChiefThreadId?: string | null;
   },
   status: OarWorkerTerminalStatus,
-  options: { fromStatus?: string } = {},
+  options: { fromStatus?: string; skipOwnerNotify?: boolean } = {},
 ): Promise<TodoRecord | null> {
   const row = linkedTodo(deps.db, sessionRow.id);
   if (row === undefined || row.teamId !== sessionRow.teamId) return null;
@@ -458,7 +458,11 @@ async function syncOarWorkerTodoStatusInner(
           currentRecord.id,
           completedPhase,
           { lastRunAt: nowMs() },
-          { silentNotification: true, silentSettleThreadId: threadId },
+          {
+            silentNotification: true,
+            silentSettleThreadId: threadId,
+            ...(options.skipOwnerNotify === true ? { skipOwnerNotify: true } : {}),
+          },
         );
       } else {
         directTerminalPhase(deps, currentRecord, completedPhase);
