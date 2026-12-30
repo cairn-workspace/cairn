@@ -116,6 +116,7 @@ function buildScenario(opts: { colorScheme: "light" | "dark"; locale: "zh" | "en
       open("../../App.tsx", {
         platform: "macos",
         colorScheme: opts.colorScheme,
+        localeSettings: { languages: [opts.locale === "en" ? "en-US" : "zh-CN"] },
         width: 1280,
         height: 920,
         network,
