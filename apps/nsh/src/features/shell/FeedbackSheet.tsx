@@ -1,8 +1,9 @@
-import { openUrl, platform, signal, Text, untracked, View } from "nsh";
+import { openUrl, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 import process from "process";
 import nshConfig from "../../../nsh.json";
 import type { ActiveView } from "../../api/types";
+import { platformSystemSummary } from "../../lib/platform";
 import { activeView, appReleaseChannel, getAppVersionInfo } from "../../store/app-store";
 import {
   feedbackErrorMessageKey,
@@ -31,10 +32,7 @@ const screenNames: Record<ActiveView["kind"], string> = {
 };
 
 export function FeedbackSheet() {
-  const os = platform.os === "windows" ? "Windows" : platform.os === "macos" ? "macOS" : platform.os;
-  const system = [os, platform.version === "0.0" ? "" : platform.version, process.arch]
-    .filter(Boolean)
-    .join(" ");
+  const system = platformSystemSummary(process.arch);
   const version = getAppVersionInfo().version || nshConfig.version;
   const build = `${appReleaseChannel()} ${version}`;
   const route = () => `${screenNames[activeView().kind]} · Cairn ${build} · ${system}`;
