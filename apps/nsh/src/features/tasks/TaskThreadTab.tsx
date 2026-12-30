@@ -101,9 +101,9 @@ import {
   TaskModelPicker,
 } from "../conversation/ConversationComposer";
 import { ConversationSurface } from "../conversation/ConversationSurface";
-import { SubDialogComposerDock } from "./TranscriptOverlays";
-import { createQuestionSession, QuestionActions, QuestionPanel, type QuestionSession } from "./QuestionPanel";
-import { ComposerSuggestionPanel, createComposerSuggestions } from "./ComposerSuggestions";
+import { SubDialogComposerDock } from "../conversation/TranscriptOverlays";
+import { createQuestionSession, QuestionActions, QuestionPanel, type QuestionSession } from "../conversation/QuestionPanel";
+import { ComposerSuggestionPanel, createComposerSuggestions } from "../conversation/ComposerSuggestions";
 import { FileDropOverlay } from "../conversation/FileDropOverlay";
 import { PendingAttachments } from "../conversation/MessageAttachments";
 import { SharedComposerShell } from "../conversation/SharedComposerShell";
