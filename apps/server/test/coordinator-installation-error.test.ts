@@ -7,8 +7,9 @@ import {
 
 describe('Coordinator installation probe error surfacing', () => {
   it('surfaces installationSnapshot.code, reason, and command when unsupported', async () => {
-    const fakeRuntime = {
-      id: 'codebuddy',
+    const base = createCoordinatorRuntimeRegistry().get('codebuddy');
+    const fakeRuntime: Runtime = {
+      ...base,
       installation: async () => ({
         kind: 'unsupported' as const,
         code: 'readiness_failed' as const,
@@ -16,7 +17,7 @@ describe('Coordinator installation probe error surfacing', () => {
         command: '/opt/homebrew/bin/codebuddy',
         reason: '--help failed',
       }),
-    } as unknown as Runtime;
+    };
     const registry = createCoordinatorRuntimeRegistry({
       overrides: { codebuddy: fakeRuntime },
     });
@@ -33,10 +34,11 @@ describe('Coordinator installation probe error surfacing', () => {
   });
 
   it('preserves concise not_found message for missing binaries', async () => {
-    const fakeRuntime = {
-      id: 'codebuddy',
+    const base = createCoordinatorRuntimeRegistry().get('codebuddy');
+    const fakeRuntime: Runtime = {
+      ...base,
       installation: async () => ({ kind: 'not_found' as const }),
-    } as unknown as Runtime;
+    };
     const registry = createCoordinatorRuntimeRegistry({
       overrides: { codebuddy: fakeRuntime },
     });
