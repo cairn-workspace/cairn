@@ -30,7 +30,7 @@ import {
 import { errorText, hostConfig } from "../../store/app-store/state";
 import { computers, computerScreenSessions, connectComputer, disconnectComputer } from "../../store/app-store";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { EmptyState } from "../../ui/search-field";
 import { Spinner } from "../../ui/loading";
 import { DOT_VIEWPORT_GROUND, DOT_VIEWPORT_SHADOW, TAKEOVER_COLORS } from "../../ui/surface-tokens";
@@ -261,20 +261,21 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
           top={stage().seat.y + SEAT.height + COMPUTER_SAY_GAP}
           controlling={controlling()}
         />
-        <If when={controlAction.error() !== null}>
-          <View class="absolute left-3 right-3 top-3">
-            <InlineError
-              testID="computer-live-control-error"
-              compact
-              message={controlAction.error() ?? ""}
-              onRetry={() => {
-                const target = lastControlTarget();
-                if (target !== null) void ask(target);
-              }}
-              onDismiss={controlAction.clearError}
-            />
-          </View>
-        </If>
+        <View
+          class="absolute left-3 right-3 top-3"
+          style={{ pointerEvents: controlAction.error() !== null ? "auto" : "none" }}
+        >
+          <InlineErrorSlot
+            testID="computer-live-control-error"
+            compact
+            message={controlAction.error()}
+            onRetry={() => {
+              const target = lastControlTarget();
+              if (target !== null) void ask(target);
+            }}
+            onDismiss={controlAction.clearError}
+          />
+        </View>
         <Canvas testID="computer-live-pointer" class="absolute inset-0" style={{ pointerEvents: "none" }} draw={paintHand} />
       </View>
     </If>

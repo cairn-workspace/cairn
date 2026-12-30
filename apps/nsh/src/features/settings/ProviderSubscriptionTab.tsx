@@ -597,18 +597,15 @@ export function SubscriptionTabBody(props: {
           </Text>
         </View>
       </If>
-      <If when={Boolean(props.state.importError())}>
-        <View class="pt-2">
-          <InlineActionFeedback
-            compact
-            testID="provider-import"
-            pending={false}
-            error={props.state.importError()}
-            onRetry={props.state.retryImport}
-            onDismiss={props.state.clearImportError}
-          />
-        </View>
-      </If>
+      <InlineActionFeedback
+        compact
+        testID="provider-import"
+        class="pt-2"
+        pending={false}
+        error={props.state.importError()}
+        onRetry={props.state.retryImport}
+        onDismiss={props.state.clearImportError}
+      />
     </View>
   );
 }

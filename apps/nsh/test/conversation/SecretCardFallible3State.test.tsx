@@ -64,6 +64,7 @@ test("SecretCard shows inline error with retry and dismiss on decline failure", 
 
   const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   await app.waitFor("id:secret-card-req-sec-1");
+  expect(app.layout("secret-error-slot")?.height ?? 0).toBe(0);
   const layoutOpts = {
     siblingTestIds: ["secret-note"],
     actionButtonTestIds: ["secret-decline", "secret-save"],

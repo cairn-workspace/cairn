@@ -61,7 +61,7 @@ function BranchPrefixRow(props: { settings: GitSettings }) {
           </If>
         </FieldFrame>
       </SettingsRow>
-      <InlineErrorSlot slotTestID="git-branch-prefix-error-slot" testID="git-branch-prefix-error" compact class="mb-2" message={saveError()?.message} onRetry={() => { const e = saveError(); if (e) void save(e.value); }} onDismiss={() => { saveError.set(null); draft.set(initial()); }} />
+      <InlineErrorSlot slotTestID="git-branch-prefix-error-slot" testID="git-branch-prefix-error" compact class="pb-2" message={saveError()?.message} onRetry={() => { const e = saveError(); if (e) void save(e.value); }} onDismiss={() => { saveError.set(null); draft.set(initial()); }} />
     </>
   );
 }
@@ -93,7 +93,7 @@ export function WorktreeSettings(props: { settings: GitSettings }) {
             onChange={(autoArchiveMerged) => void updateAutoArchive(autoArchiveMerged)}
           />
         </SettingsRow>
-        <InlineErrorSlot slotTestID="git-auto-archive-error-slot" testID="git-auto-archive-error" compact class="mb-2" message={autoArchiveError()?.message} onRetry={() => { const e = autoArchiveError(); if (e) void updateAutoArchive(e.next); }} onDismiss={() => autoArchiveError.set(null)} />
+        <InlineErrorSlot slotTestID="git-auto-archive-error-slot" testID="git-auto-archive-error" compact class="pb-2" message={autoArchiveError()?.message} onRetry={() => { const e = autoArchiveError(); if (e) void updateAutoArchive(e.next); }} onDismiss={() => autoArchiveError.set(null)} />
       </If>
       <SettingsPressRow testID="git-worktrees-open" last onPress={() => worktreesOpen.set(true)}>
         <Text class="flex-1 text-[13px] text-foreground">{t("worktrees.allTitle")}</Text>
