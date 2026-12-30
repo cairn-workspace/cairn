@@ -37,9 +37,6 @@ describe('shared body and query helpers', () => {
     const malformed = await post('{bad json');
     expect(malformed.status).toBe(400);
     expect(((await malformed.json()) as { error: string }).error).toBe('invalid JSON body');
-    const parsed = await post(JSON.stringify({ holdoutAudit: true, repoRoot: '/nonexistent/xyz' }));
-    expect(parsed.status).toBe(400);
-    expect(((await parsed.json()) as { error: string }).error).toContain('repoRoot');
   });
 
   test('formDataBody: wrong content type and broken multipart are 400, real multipart gets through', async () => {
