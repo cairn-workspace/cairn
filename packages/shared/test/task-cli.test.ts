@@ -598,4 +598,66 @@ describe('runTaskCliCommand unit flows', () => {
       });
     }
   });
+
+  test('trims compactionId and formats compaction summary lead or fallback', async () => {
+    const requestedPaths: string[] = [];
+    let summaryLead = '  Shipped CLI validation  ';
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = new URL(typeof input === 'string' ? input : input.toString());
+      requestedPaths.push(url.pathname);
+      if (url.pathname === '/api/instance') {
+        return new Response(JSON.stringify({ instance: { id: 'team_1' } }), { status: 200 });
+      }
+      if (url.pathname === '/api/teams/team_1/chief/threads') {
+        return new Response(JSON.stringify([{ id: 'ct_main', projectId: null, updatedAt: 100 }]), {
+          status: 200,
+        });
+      }
+      if (url.pathname === '/api/teams/team_1/chief/threads/ct_main/compactions/cmp_42') {
+        return new Response(
+          JSON.stringify({
+            markerId: 'cmp_42',
+            empty: false,
+            summary: { lead: summaryLead, decisions: ['d1'], pending: [] },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ error: `unexpected ${url.pathname}` }), { status: 404 });
+    };
+
+    let outWithLead = '';
+    const code1 = await runTaskCliCommand(
+      ['--host', '127.0.0.1:8787', 'memory', 'compaction', '  cmp_42  '],
+      {
+        command: 'cairn',
+        env: {},
+        writeOut: (chunk) => {
+          outWithLead += chunk;
+        },
+        writeErr: () => {},
+        fetchImpl,
+      },
+    );
+    expect(code1).toBe(0);
+    expect(outWithLead).toBe('Shipped CLI validation (decisions=1, pending=0)\n');
+
+    summaryLead = '   ';
+    let outFallback = '';
+    const code2 = await runTaskCliCommand(
+      ['--host', '127.0.0.1:8787', 'memory', 'compaction', '  cmp_42  '],
+      {
+        command: 'cairn',
+        env: {},
+        writeOut: (chunk) => {
+          outFallback += chunk;
+        },
+        writeErr: () => {},
+        fetchImpl,
+      },
+    );
+    expect(code2).toBe(0);
+    expect(outFallback).toBe('Compaction cmp_42 (decisions=1, pending=0)\n');
+    expect(requestedPaths).toContain('/api/teams/team_1/chief/threads/ct_main/compactions/cmp_42');
+  });
 });
