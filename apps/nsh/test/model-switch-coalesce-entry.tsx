@@ -1,5 +1,4 @@
 import { mount, signal, Text, View } from "nsh";
-import type { CairnBootstrap } from "../src/api/types";
 import {
   activeView,
   bootstrapData,
@@ -19,7 +18,6 @@ bootstrapData.set({
   coordinatorChief: {
     threadId: "c1",
     chief: {
-      conversationId: "c1",
       conversationModel: {
         choice: { provider: "antigravity", modelId: "gemini-neon", thinkingLevel: "low" },
       },
