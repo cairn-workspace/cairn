@@ -12,6 +12,7 @@ import {
   CREATE_PROJECT_TOOL_DEF,
   MEMORY_TOOL_CATALOG,
   THINKING_LEVELS,
+  TODO_MODES,
   TOOL_NAMES,
 } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
@@ -201,6 +202,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Optional runner account ID to pin this task to (for multi-account isolation under the same provider). Omit to use the runner active account.',
           },
+          mode: {
+            type: 'string',
+            enum: [...TODO_MODES],
+            description:
+              'Optional task execution mode: "lookup" for read-only investigation/Q&A (no merge card), "plan" for design/planning, or "execute" (default) for implementation.',
+          },
           helperPolicy: {
             type: 'string',
             enum: ['inherit', 'none'],
@@ -255,6 +262,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             items: { type: 'string' },
             description:
               'Optional owner message IDs from this conversation whose verbatim words should be forwarded to the Worker alongside your note. Omit during a normal chat turn to forward the current turn’s owner message(s) automatically.',
+          },
+          mode: {
+            type: 'string',
+            enum: [...TODO_MODES],
+            description:
+              'Optional mode update when steering an unarchived task (e.g. mode: "execute" promotes lookup -> execute or plan -> execute in place).',
           },
           mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
           clientMessageId: { type: 'string' },
