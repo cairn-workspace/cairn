@@ -34,7 +34,7 @@ flowchart TD
 | `stopped` | `resolved` | `status-icon` | `retry`, `archive`, `open` | `open` |
 | `closed` | `resolved` | `status-icon` | `archive`, `open` | `open` |
 
-Always import semantic helpers (`isEndedPhase`, `TODO_PHASE_CONTRACT`) from `packages/shared/src/phase.ts` instead of hand-writing phase string lists.
+Always import semantic helpers (`isEndedPhase`, `TODO_PHASE_CONTRACT`) from `packages/shared/src/phase.ts` instead of hand-writing phase string lists. `PHASE_TRANSITIONS.confirm` permits `building`, `planning`, `needs_input`, `waiting_merge`, `done`, `failed`, `queued`, and `closed`; zero-diff Worker turns do not auto-transition to `done` (task closure belongs to Coordinator `complete_task`).
 
 ## `OarSessionStatus` Semantic Groups (`packages/shared/src/records/stream.ts`)
 
@@ -62,6 +62,7 @@ Before the first transcript record arrives, Runners report progress using `OAR_P
 
 | Enum | Source | States |
 |---|---|---|
+| `TodoMode` | `packages/shared/src/protocol/todo.ts` | `plan`, `execute`, `lookup` |
 | `TaskShipState` | `packages/shared/src/records/stream.ts` | `queued`, `shipping`, `shipped`, `failed` |
 | `AccountLoginState` | `packages/shared/src/protocol/sse.ts` | `starting`, `open-url`, `enter-code`, `scan`, `completed`, `failed`, `cancelled` |
 | `HelperReportOutcome` | `packages/shared/src/records/stream.ts` | `completed`, `failed`, `aborted`, `rate_limited` |

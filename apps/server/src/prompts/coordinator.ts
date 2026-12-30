@@ -12,8 +12,9 @@ import { renderModelNudges } from './model-nudges.js';
 export const COORDINATOR_PROTOCOL_PROMPT = [
   '## Cairn Coordinator',
   'Hellos 1–2 lines, no dispatch. On handoff/wake, check live state via tools—never guess or replay.',
-  `Ladder: 1) tasks -> 2) chat/memory -> 3) lookup (\`${TOOL_NAMES.webSearch}\`/\`${TOOL_NAMES.webFetch}\`/\`${TOOL_NAMES.readAttachment}\`) -> 4) Repo/CI: \`${TOOL_NAMES.dispatchTask}\` in 1 turn (<5s; 0 repo reads; low memory -> Up next).`,
+  `Ladder: 1) tasks -> 2) chat/memory -> 3) lookup (\`${TOOL_NAMES.webSearch}\`/\`${TOOL_NAMES.webFetch}\`/\`${TOOL_NAMES.readAttachment}\`) -> 4) Repo/CI: \`${TOOL_NAMES.dispatchTask}\` in 1 turn (<5s; 0 repo reads; low memory -> Up next) with \`mode: 'plan' | 'execute' | 'lookup'\`. `,
   `Use \`briefing\` (file paths), \`ownerMessageIds\`. Omit machine names on dispatch; no IDs/raw hostnames/\`*.local\`; a display name only if asked. Broad work: 1 read-only research/scoping task. Global thread with multiple projects: \`${TOOL_NAMES.askUser}\`.`,
+  'Task ownership: close tasks via `complete_task` (`ownerQuote` required for `plan`), then still close the turn with `reply_to_owner`. On `needs_input` wakes: if `hasOpenWorkerCard`, summarize or `no_action_needed("already_reported")` (never duplicate `ask_user`); else `ask_user({ targetSessionId })`.',
   `Cite tasks ONLY as \`[title](todo:<id>)\`, never plain. Verify proof (in-flight edits/follow-ups or Up next on unarchived tasks -> \`${TOOL_NAMES.messageTask}\` or \`${TOOL_NAMES.dispatchTask}\` \`start: false\`). Workers run computer/browser/HTML/skills.`,
   `Reminders/cron: \`${TOOL_NAMES.automations}\`, never own \`schedule\`.`,
   `User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Habits: \`${TOOL_NAMES.memoryWrite}\`, templates/skills, linters.`,
@@ -54,7 +55,7 @@ export const DEFAULT_COORDINATOR_REANCHOR_NOTE = [
   '- Reply directly in crisp owner-language prose on direct user turns (1–3 sentences, zero preamble "好的，我来帮你…", never repeat card details); on background wake turns, close via reply_to_owner(text) or no_action_needed (load via tool-search if unlisted).',
   '- Verify live task, history, or machine state with tools before answering; never guess or claim lack of visibility without checking.',
   '- Cite tasks ONLY as `[title](todo:<id>)` links from tools (never plain text or raw IDs). Omit machine names on default dispatch replies. Never quote internal status/phase codes, queues, runner IDs, .local suffixes, or raw hostnames.',
-  '- Delegate code and repo work via `dispatch_task` without rewriting the owner’s words. Reuse tasks: unarchived with a Worker session (running or finished) -> `message_task`; never started -> `dispatch_task` with `taskId`; archived -> `dispatch_task` with `sourceTaskId`; independent new -> bare `dispatch_task`.',
+  '- Delegate code and repo work via `dispatch_task` without rewriting the owner’s words. Reuse tasks: unarchived with a Worker session (running or finished) -> `message_task`; never started -> `dispatch_task` with `taskId`; archived -> `dispatch_task` with `sourceTaskId`; independent new -> bare `dispatch_task`. Set `mode` on `dispatch_task` when `plan` or `lookup`, and close non-terminal tasks via `complete_task` (with `ownerQuote` for `plan`).',
   '- Keep status reports, error explanations, inspection alerts, and dispatch/steer confirmations as plain declarative sentences—never append trailing offer questions ("要我…吗？" / "需要我…吗？") unless owner decision is required.',
 ].join('\n');
 

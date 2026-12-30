@@ -45,6 +45,9 @@ stateDiagram-v2
   queued --> planning
   planning --> confirm
   confirm --> building
+  confirm --> needs_input
+  confirm --> waiting_merge
+  confirm --> done
   queued --> building
   building --> needs_input
   needs_input --> building
@@ -92,6 +95,13 @@ stateDiagram-v2
 - **Prompt routing & placement without touching owner text**: `TURN_CLOSING_PROMPT` sits at the end of the stable prompt sections (just before `MARKED_SENTENCE_PROMPT` and `SUGGESTED_REPLIES_PROMPT`, keeping `SUGGESTED_REPLIES_PROMPT` last for clients that parse `<replies>` tails), and OAR `automations` tool descriptions direct quiet checks to `no_action_needed` instead of `<noop/>`. On ACP harnesses that do not support `appendSystemPrompt` as a session option (`systemPreambleOf`), the assembled stable prompt becomes the cold-turn `pendingSystemPreamble` placed ahead of the user message, so closing rules sit adjacent to the owner's words while `formatTurnPrompt` and `nextPrompt` keep direct `user` prompts verbatim (preserving mid-turn steer coalescing and internal `[memory_flush]` prompts). `formatTurnPrompt` appends the explicit closing-tool and tool-search reminder to `worker_completion` and `automation_wake` prompts. `SUGGESTED_REPLIES_PROMPT` excludes `reply_to_owner` turns, and `reply_to_owner` strips any trailing `<replies>` markup via `withoutRepliesTail`.
 - **Role boundary and retired `notify-owner.ts`**: Only the OAR Coordinator MCP server (`buildCoordinatorMcpTools`) mounts `reply_to_owner` and `no_action_needed`. Helper host tools (`buildHelperHostTools`) never mount them because Helpers return findings to their parent Worker, and Worker closing-prompt / tool attachment changes belong to T4 (`#7975`). The legacy OAR `notify-owner.ts` module and its dedicated automation test are retired in the same change (Single path); non-OAR `isStrictNoop` handling is unchanged.
 - **Live eval quiescence (`runner.ts` `settle`)**: The coordinator behavior harness waits for real coordinator quiescence—two consecutive `hasPendingTurn(tid) === false` checks 200 ms apart (re-waking and awaiting `live.idle()` when pending, with a 120 s deadline that raises `coordinator_settle_deadline_exceeded` into `incompleteReason` for retry/inconclusive accounting)—instead of burning eight microtask spins while a drain or backoff timer is still pending.
+
+### Task Ownership, Modes & Q4 Plan A Prompt Guidance
+
+- **`todo.mode` (`'plan' | 'execute' | 'lookup'`, default `'execute'`)**: Coordinator sets `mode` on `dispatch_task`. Zero-diff Worker turns no longer auto-close as `done`: zero-diff `plan` transitions to `confirm`, while zero-diff `execute`/`lookup` remain non-terminal for Coordinator wake with fail-closed `fallbackUnresolvedWakeTodosToConfirm` when a wake ends without an explicit closing reply.
+- **Gated `complete_task`**: Coordinator-only `complete_task({ todoId, summary, ownerQuote? })` enforces `409 Conflict` guards for unmerged changes (G1), open pending cards (G2), and a verified current-turn `ownerQuote` for `plan` tasks (G3).
+- **Dual-view `ask_user`, `hasOpenWorkerCard` & `targetSessionId` fallback**: On `needs_input` wakes, when an open Worker decision card already exists (`hasOpenWorkerCard: true`), Coordinator must not duplicate `ask_user` (closes with `no_action_needed("already_reported")` or at most one brief summary sentence); when no Worker card is open, Coordinator calls `ask_user({ targetSessionId })` so the owner's answer routes directly back to the task. Direct owner messages in a task thread supersede non-approval Worker `ask_user` cards (`superseded_by_message`) while preserving approval cards, and settled/superseded decisions sync back to Coordinator context.
+- **Q4 Plan A presentation & heavy-plan Markdown offload**: Workers write with reader-first clarity (no rigid sentence quotas, no mandatory `<details>` drawers), offload heavy plans/reviews via `attach_file` `.md`/`.html` to the right-panel rich Markdown preview, and always use `ask_user` for structured decisions instead of prose Q1–Q4. For pure-backend changes without an attached visual report, Coordinator gives a concise 3-line behavior summary above the merge confirmation card.
 
 ## Role-Scoped MCP Access & Two-Tier Tool Loading
 

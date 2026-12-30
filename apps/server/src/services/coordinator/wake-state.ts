@@ -3,6 +3,10 @@ import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefMessage, session, todo } from '../../db/schema.js';
 import {
+  formatNeedsInputWakeInstruction,
+  PURE_BACKEND_MERGE_SUMMARY_RULE,
+} from '../../prompts/coordinator-wakes.js';
+import {
   evaluateWorkerArtifactCheck,
   listSessionDeliverables,
   requestTextOfTodo,
@@ -125,7 +129,8 @@ function closingInstruction(
     if (mergeRequest !== null) {
       return `${report}Then call ship_task (sessionId=${sessionId}): the user already asked for the merge (their words: ${JSON.stringify(mergeRequest.slice(0, MERGE_REQUEST_EXCERPT))}). The merge starts with that call, so describe it as started. If your check found a problem, or the user has since asked to wait, tell the user that instead of calling ship_task.`;
     }
-    return `${report}Then call ask_user to ask whether to merge: mergeSessionId=${sessionId}, one short plain-text question, options as an empty array. Cairn writes the choices, target branch and version into the card, and starts the merge itself when the user agrees. Until then the change is waiting to be merged; describe it that way.`;
+    const backendMergeNote = hasDeliveredFiles ? '' : `${PURE_BACKEND_MERGE_SUMMARY_RULE} `;
+    return `${report}${backendMergeNote}Then call ask_user to ask whether to merge: mergeSessionId=${sessionId}, one short plain-text question, options as an empty array. Cairn writes the choices, target branch and version into the card, and starts the merge itself when the user agrees. Until then the change is waiting to be merged; describe it that way.`;
   }
   if (phase === 'done' || phase === 'building') {
     if (noChange && !artifactWarn && !hasDeliveredFiles) {
@@ -134,10 +139,12 @@ function closingInstruction(
     return `${warnPrefix}${OWNER_SHAPED_DELIVERABLE_RULE}Check the work for the user first: the ${WORKER_ARTIFACT_CHECK_HEADER} result above, whether the files are the kind the task asked for, the evidence that it works, and leftover temporary files (such as summary.json). If the task should have produced a file or evidence (slides, a spreadsheet, a document, a UI change, code that ran) and it is missing, wrong or left temporary files, call message_task to have this session fix it and call no_action_needed with reason "internal_only". Once the work holds up, call reply_to_owner with 1–3 plain sentences in text to tell the user the result and the choices that matter to them. ${TASK_LINK_FIRST} Take the delivery state from the merge result above; where it is unknown, say so.`;
   }
   if (phase === 'needs_input') {
-    if (existingWorkerCardId !== null) {
-      return `${warnPrefix}An open Worker question card (${existingWorkerCardId}) for this task (sessionId=${sessionId}) is already displayed to the user in both this conversation and the task view. Do NOT call ask_user again. Call no_action_needed with reason "already_reported" if you have nothing new to add beyond the card, or send at most 1 brief summary sentence via reply_to_owner. ${TASK_LINK_FIRST}`;
-    }
-    return `${warnPrefix}The Worker is waiting for the user's decision without an open question card. Call ask_user with targetSessionId=${sessionId} to present its question and options so the user's answer routes directly back to this task, or summarize briefly via reply_to_owner. ${TASK_LINK_FIRST}`;
+    return formatNeedsInputWakeInstruction({
+      sessionId,
+      existingWorkerCardId,
+      taskLinkFirst: TASK_LINK_FIRST,
+      warnPrefix,
+    });
   }
   return `${warnPrefix}The task is unfinished, in state ${phase}. From the merge result above, tell the user where it stopped and whether they need to decide something.`;
 }
