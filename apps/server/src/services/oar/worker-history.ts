@@ -1,5 +1,5 @@
 import { redactSecrets, type StreamRecord, type StreamRecordKind } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { session } from '../../db/schema.js';
 import type { Db } from '../../db/types.js';
 import { HttpError } from '../../lib/errors.js';
@@ -207,13 +207,20 @@ function isPreCompaction(
 }
 
 function requireOwnedWorkerSession(db: Db, scope: WorkerHistoryScope) {
-  const row = db.select().from(session).where(eq(session.id, scope.sessionId)).get();
-  if (
-    row === undefined ||
-    row.kind !== 'worker' ||
-    row.teamId !== scope.teamId ||
-    (scope.machineId !== undefined && row.machineId !== scope.machineId)
-  ) {
+  const conditions = [
+    eq(session.id, scope.sessionId),
+    eq(session.kind, 'worker'),
+    eq(session.teamId, scope.teamId),
+  ];
+  if (scope.machineId !== undefined) {
+    conditions.push(eq(session.machineId, scope.machineId));
+  }
+  const row = db
+    .select()
+    .from(session)
+    .where(and(...conditions))
+    .get();
+  if (row === undefined) {
     throw new HttpError(404, `OAR session ${scope.sessionId} not found`);
   }
   return row;
