@@ -13,15 +13,15 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
-import { ensureAutomationChiefThread } from '../src/services/schedules/automation-conversation.js';
-import { admitAutomationTrigger } from '../src/services/schedules/automation-pipeline.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { ensureAutomationChiefThread } from '../src/state/schedules/automation-conversation.js';
+import { admitAutomationTrigger } from '../src/state/schedules/automation-pipeline.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
 import {
   finishScheduledStep,
   recordScheduleFailure,
   setScheduleEnabled,
   updateSchedule,
-} from '../src/services/schedules/schedules.js';
+} from '../src/state/schedules/schedules.js';
 import {
   bootServer,
   insertMachine,

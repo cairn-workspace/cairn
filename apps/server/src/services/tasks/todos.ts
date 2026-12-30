@@ -57,6 +57,10 @@ import { retireTodoDeliverables } from '../../machines/machine-deliverables.js';
 import { projectOfTodo } from '../../state/projects/git.js';
 import { isPersonalSpace } from '../../state/projects/project-scope.js';
 import { assertProjectWritable } from '../../state/projects/project-writable.js';
+import {
+  ARCHIVED_SCHEDULE_PAUSE_REASON,
+  pauseTodoSchedule,
+} from '../../state/schedules/schedules.js';
 import { TeamStreamHub } from '../../system/events.js';
 import { reconcileOwners } from '../../system/owner.js';
 import { insertGateAnnouncement } from '../conversations/transcript.js';
@@ -74,7 +78,6 @@ import {
   cancelQuotaWaitControlsForTodo,
   TERMINAL_QUOTA_PHASES,
 } from '../providers/quota-classifier.js';
-import { ARCHIVED_SCHEDULE_PAUSE_REASON, pauseTodoSchedule } from '../schedules/schedules.js';
 import { includingArchived } from './active-records.js';
 import { assertPhaseTransition, canManualMovePhase, canTransitionPhase } from './phase.js';
 import { applyTodoArchiveCleanupInTx } from './todo-archive-cleanup.js';

@@ -20,11 +20,11 @@ import {
   withFencedTransaction,
 } from '../../machines/machine-deps.js';
 import { stepScopeProjectId } from '../../state/projects/picked-project.js';
+import { relayAutomationResultToTarget } from '../../state/schedules/automation-conversation.js';
 import { readDeployLease } from '../../system/deploy-lease.js';
 import { settleCoordinatorTurn } from '../oar/agent-turn-kernel.js';
 import { OarStreamStore } from '../oar/oar-stream-store.js';
 import { ProviderCredentialStateMachine } from '../providers/provider-state-machine.js';
-import { relayAutomationResultToTarget } from '../schedules/automation-conversation.js';
 import { markEscapedOutputsInReply } from '../tasks/reply-external-outputs.js';
 import { fallbackUnresolvedWakeTodosToConfirm } from '../tasks/todos.js';
 import {

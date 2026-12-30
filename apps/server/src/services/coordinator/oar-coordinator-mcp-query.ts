@@ -36,12 +36,12 @@ import {
 import { proposalCardId } from '../../runtime/actions/action-proposals.js';
 import { executeAction } from '../../runtime/actions/action-registry.js';
 import { assertProjectWritable } from '../../state/projects/project-writable.js';
+import { executeAutomationsTool } from '../../state/schedules/automations-tool.js';
 import { TeamStreamHub } from '../../system/events.js';
 import { resolveQuestionAttachments } from '../conversations/question-attachments.js';
 import { oarQuestionAnswerText } from '../oar/oar-control-plane-hooks.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
 import { listLiveModelCatalog, updateTopModelRoleNote } from '../providers/top-models.js';
-import { executeAutomationsTool } from '../schedules/automations-tool.js';
 import { stopActiveStepsForArchive } from '../tasks/build-stop.js';
 import { mergeCardOf } from '../tasks/merge-confirm.js';
 import { setTodoArchived, setTodoPhase } from '../tasks/todos.js';

@@ -1,5 +1,5 @@
 import { OwnPopoverWindows } from "./anchored-popover";
-import { cleanup, type JSX, keymap, signal, View } from "nsh";
+import { cleanup, type JSX, keymap, signal, colorScheme, View } from "nsh";
 import { Dialog } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { isPhone } from "../lib/phone";
@@ -71,6 +71,7 @@ export function AppSheet(props: {
       </PhoneSheet>
     );
   }
+  const backdropClass = () => (colorScheme() === "dark" ? "bg-black/55" : "bg-black/20");
   const width = () => props.width ?? 568;
   if (props.glass) {
     return (
@@ -83,7 +84,7 @@ export function AppSheet(props: {
         onOpenChange={(e) => {
           if (!e.open) props.onClose();
         }}
-        backdropClass="bg-black/20"
+        backdropClass={backdropClass()}
         style={{ width: width(), backgroundColor: "transparent" }}
         class="my-auto self-center p-0"
       >
@@ -130,7 +131,7 @@ export function AppSheet(props: {
       onOpenChange={(e) => {
         if (!e.open) props.onClose();
       }}
-      backdropClass="bg-black/20"
+      backdropClass={backdropClass()}
       style={{ ...DRAWN_FRAME, width: width() }}
       class="my-auto self-center border-[0.5px] border-foreground/[0.08] bg-background p-5 dark:border-foreground/[0.16] dark:bg-popover"
     >

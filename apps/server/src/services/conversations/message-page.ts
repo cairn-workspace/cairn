@@ -7,8 +7,8 @@ import { and, desc, eq, gt, inArray, lt, lte, or, type SQL, sql } from 'drizzle-
 import type { Db } from '../../db/client.js';
 import { chiefMessage, chiefThread, coordinatorInput, message } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import { quietChiefMessageSql, quietScheduledTurns } from '../../state/schedules/schedules.js';
 import { parseChiefTrigger } from '../coordinator/service.js';
-import { quietChiefMessageSql, quietScheduledTurns } from '../schedules/schedules.js';
 
 export interface MessagePageQuery {
   before?: string;

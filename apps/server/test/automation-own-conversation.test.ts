@@ -14,9 +14,9 @@ import {
 } from '../src/services/coordinator/coordinator-inputs.js';
 import { settleChiefActiveRun } from '../src/services/coordinator/coordinator-turns.js';
 import { listChiefThreads } from '../src/services/coordinator/service.js';
-import { relayAutomationResultToTarget } from '../src/services/schedules/automation-conversation.js';
-import { createScheduleRunner } from '../src/services/schedules/scheduler-fire.js';
-import { createSchedule, finishScheduledStep } from '../src/services/schedules/schedules.js';
+import { relayAutomationResultToTarget } from '../src/state/schedules/automation-conversation.js';
+import { createScheduleRunner } from '../src/state/schedules/scheduler-fire.js';
+import { createSchedule, finishScheduledStep } from '../src/state/schedules/schedules.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

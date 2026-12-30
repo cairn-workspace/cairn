@@ -103,9 +103,9 @@ import { drainThenReleaseStreams } from './services/oar/stream-drain.js';
 import { ProviderCredentialStateMachine } from './services/providers/provider-state-machine.js';
 import { seedDefaultRouting } from './services/providers/routing-migration.js';
 import { backfillTokenUsageCost } from './services/providers/token-usage-cost.js';
-import { createScheduler } from './services/schedules/scheduler.js';
 import { backfillReplyDiagrams } from './services/tasks/reply-diagrams.js';
 import { killInFlightPick } from './state/projects/fs-pick.js';
+import { createScheduler } from './state/schedules/scheduler.js';
 import { createApp } from './system/app.js';
 import { BUNDLED_FORM } from './system/bundle-form.js';
 import {

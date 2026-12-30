@@ -8,8 +8,8 @@ import type { Db } from '../../db/client.js';
 import { chiefThread, schedule } from '../../db/schema.js';
 import { newRecordId } from '../../lib/ids.js';
 import { type MachineDeps, upsertChiefRow } from '../../machines/machine-deps.js';
-import { CHIEF_MSG_ID_PREFIX } from '../coordinator/coordinator-rows.js';
-import { getModelSources } from '../providers/providers.js';
+import { CHIEF_MSG_ID_PREFIX } from '../../services/coordinator/coordinator-rows.js';
+import { getModelSources } from '../../services/providers/providers.js';
 
 export interface ResolvedAutomationModel {
   readonly effectiveModelChoice: TopModel | null;
