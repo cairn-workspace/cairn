@@ -1,5 +1,8 @@
+import { existsSync, readFileSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { DetachedStdioTransport } from '../src/mcp/stdio-mcp-proxy.js';
+import { DetachedStdioTransport, lazyStdioMcp } from '../src/mcp/stdio-mcp-proxy.js';
 
 const cleanupPids: number[] = [];
 
@@ -120,4 +123,58 @@ describe('DetachedStdioTransport process group cleanup (#5882)', () => {
       expect(await waitUntil(() => !isAlive(gcPid))).toBe(true);
     },
   );
+});
+
+describe('lazyStdioMcp close during in-flight connect', () => {
+  test('aborts hung startup handshake promptly and kills child process without waiting for connectTimeoutMs', async () => {
+    const markerFile = join(tmpdir(), `cairn-stdio-pid-${process.pid}-${Date.now()}.txt`);
+    const script = [
+      'const fs = require("node:fs");',
+      `fs.writeFileSync(${JSON.stringify(markerFile)}, String(process.pid));`,
+      'setInterval(() => {}, 10000);',
+    ].join(' ');
+    const proxy = lazyStdioMcp(
+      {
+        slug: 'hung-stdio',
+        command: process.execPath,
+        args: ['-e', script],
+        tools: [{ name: 'ping' }],
+      },
+      { connectTimeoutMs: 15_000 },
+    );
+
+    const pendingCall = proxy.discover().catch((err: unknown) => err);
+    const spawned = await waitUntil(() => existsSync(markerFile), 3_000);
+    expect(spawned).toBe(true);
+    const childPid = Number(readFileSync(markerFile, 'utf8').trim());
+    cleanupPids.push(childPid);
+    try {
+      unlinkSync(markerFile);
+    } catch {}
+    expect(isAlive(childPid)).toBe(true);
+
+    const closeStart = Date.now();
+    const closeResult = await Promise.race([
+      Promise.all([proxy.close(), proxy.close()]).then(() => 'closed' as const),
+      new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 1_500)),
+    ]);
+    const closeElapsed = Date.now() - closeStart;
+    expect(closeResult).toBe('closed');
+    expect(closeElapsed).toBeLessThan(1_500);
+    expect(await waitUntil(() => !isAlive(childPid), 2_000)).toBe(true);
+
+    const err = await pendingCall;
+    expect(err).toBeInstanceOf(Error);
+    await expect(proxy.discover()).rejects.toThrow(/closed/i);
+  });
+
+  test('DetachedStdioTransport rejects start() after close() without spawning', async () => {
+    const transport = new DetachedStdioTransport({
+      command: process.execPath,
+      args: ['-e', 'setInterval(() => {}, 10000)'],
+    });
+    await transport.close();
+    await expect(transport.start()).rejects.toThrow(/closed/i);
+    expect(transport.pid).toBeNull();
+  });
 });

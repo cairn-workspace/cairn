@@ -66,6 +66,8 @@ export class DetachedStdioTransport implements Transport {
   private stderr = '';
   private exit: { code: number | null; signal: NodeJS.Signals | null } | null = null;
   private spawnFailure: NodeJS.ErrnoException | null = null;
+  private closed = false;
+  private pendingStartReject: ((err: Error) => void) | undefined;
 
   constructor(
     private readonly params: { command: string; args: string[]; env?: Record<string, string> },
@@ -104,7 +106,22 @@ export class DetachedStdioTransport implements Transport {
   }
 
   start(): Promise<void> {
+    if (this.closed) return Promise.reject(new Error('Transport is closed'));
     return new Promise((resolve, reject) => {
+      let settled = false;
+      const settleResolve = () => {
+        if (settled) return;
+        settled = true;
+        this.pendingStartReject = undefined;
+        resolve();
+      };
+      const settleReject = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        this.pendingStartReject = undefined;
+        reject(err);
+      };
+      this.pendingStartReject = settleReject;
       const child = spawn(this.params.command, this.params.args, {
         env: { ...getDefaultEnvironment(), ...this.params.env },
         stdio: ['pipe', 'pipe', 'pipe'],
@@ -116,18 +133,23 @@ export class DetachedStdioTransport implements Transport {
       this.processGroupPid = child.pid;
       child.once('error', (err: NodeJS.ErrnoException) => {
         this.spawnFailure = err;
-        reject(err);
+        settleReject(err);
         this.onerror?.(err);
       });
       child.once('spawn', () => {
         if (child.pid !== undefined) this.processGroupPid = child.pid;
-        resolve();
+        if (this.closed) {
+          settleReject(new Error('Transport is closed'));
+          return;
+        }
+        settleResolve();
       });
       child.once('exit', (code, signal) => {
         this.exit = { code, signal };
       });
       child.once('close', () => {
         this.child = undefined;
+        settleReject(new Error('Transport closed before spawn'));
         this.onclose?.();
       });
       child.stderr?.setEncoding('utf8');
@@ -216,6 +238,9 @@ export class DetachedStdioTransport implements Transport {
   }
 
   async close(): Promise<void> {
+    this.closed = true;
+    const rejectStart = this.pendingStartReject;
+    this.pendingStartReject = undefined;
     const child = this.child;
     const pgid = this.processGroupPid ?? child?.pid;
     this.child = undefined;
@@ -223,9 +248,11 @@ export class DetachedStdioTransport implements Transport {
     this.readBuffer.clear();
     child?.stdin?.destroy();
     child?.stdout?.destroy();
+    child?.stderr?.destroy();
     if (pgid !== undefined) {
       defaultKillProcessTree(pgid);
     }
+    rejectStart?.(new Error('Transport is closed'));
   }
 }
 
@@ -280,7 +307,11 @@ async function openConnection(
   spec: StdioMcpServerSpec,
   timeoutMs: number,
   onClosed?: () => void,
+  signal?: AbortSignal,
 ): Promise<StdioMcpConnection> {
+  if (signal?.aborted) {
+    throw new Error(`MCP server ${spec.slug} is closed`);
+  }
   const transport = new DetachedStdioTransport({
     command: spec.command,
     args: [...(spec.args ?? [])],
@@ -288,20 +319,34 @@ async function openConnection(
   });
   transport.onclose = () => onClosed?.();
   const client = new Client({ name: 'cairn-runner-mcp-proxy', version: '0.1.0' });
+  const onAbort = () => {
+    void transport.close().catch(() => {});
+    void client.close().catch(() => {});
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
   try {
-    await client.connect(transport, { timeout: timeoutMs });
+    await client.connect(transport, {
+      timeout: timeoutMs,
+      ...(signal !== undefined ? { signal } : {}),
+    });
+    if (signal?.aborted) {
+      throw new Error(`MCP server ${spec.slug} is closed`);
+    }
     return { client, transport };
   } catch (err) {
     await client.close().catch(() => {});
     await transport.close().catch(() => {});
-    const reason =
-      transport.failureReason() ??
-      (isTimeout(err)
-        ? `no answer within ${Math.round(timeoutMs / 1000)}s`
-        : err instanceof Error && err.message !== ''
-          ? err.message
-          : String(err));
+    const reason = signal?.aborted
+      ? `MCP server ${spec.slug} is closed`
+      : (transport.failureReason() ??
+        (isTimeout(err)
+          ? `no answer within ${Math.round(timeoutMs / 1000)}s`
+          : err instanceof Error && err.message !== ''
+            ? err.message
+            : String(err)));
     throw new Error(reason.slice(0, REASON_MAX_CHARS));
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
   }
 }
 
@@ -358,13 +403,19 @@ export function lazyStdioMcp(
   const callTimeoutMs = options.callTimeoutMs ?? DEFAULT_CALL_TIMEOUT_MS;
   let connection: Promise<StdioMcpConnection> | null = null;
   let closed = false;
+  const closeController = new AbortController();
 
   const connect = (): Promise<StdioMcpConnection> => {
     if (closed) return Promise.reject(new Error(`MCP server ${spec.slug} is closed`));
     if (connection !== null) return connection;
-    const attempt = openConnection(spec, connectTimeoutMs, () => {
-      if (connection === attempt) connection = null;
-    });
+    const attempt = openConnection(
+      spec,
+      connectTimeoutMs,
+      () => {
+        if (connection === attempt) connection = null;
+      },
+      closeController.signal,
+    );
     connection = attempt;
     attempt.catch(() => {
       if (connection === attempt) connection = null;
@@ -414,6 +465,7 @@ export function lazyStdioMcp(
     },
     async close() {
       closed = true;
+      closeController.abort();
       const current = connection;
       connection = null;
       if (current === null) return;
