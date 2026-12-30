@@ -96,11 +96,28 @@ describe('s136 createBrokerFetch loopback/private MCP proxy bypass', () => {
     proxyAgent = new ProxyAgent(`http://127.0.0.1:${proxyPort}`);
     setGlobalDispatcher(proxyAgent);
     const activeProxyAgent = proxyAgent;
-    globalThis.fetch = ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) =>
-      undiciFetch(input as Parameters<typeof undiciFetch>[0], {
-        ...(init as Parameters<typeof undiciFetch>[1]),
+    const proxiedFetch = async (
+      input: Parameters<typeof fetch>[0],
+      init?: Parameters<typeof fetch>[1],
+    ): Promise<Response> => {
+      const target = input instanceof Request ? input.url : input;
+      const headers = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined),
+      );
+      const method = init?.method ?? (input instanceof Request ? input.method : undefined);
+      const res = await undiciFetch(target, {
+        ...(method ? { method } : {}),
+        headers: [...headers.entries()],
         dispatcher: activeProxyAgent,
-      })) as unknown as typeof globalThis.fetch;
+      });
+      const body = res.status === 204 || res.status === 304 ? null : await res.arrayBuffer();
+      return new Response(body, {
+        status: res.status,
+        statusText: res.statusText,
+        headers: new Headers([...res.headers.entries()]),
+      });
+    };
+    globalThis.fetch = proxiedFetch;
   });
 
   afterEach(async () => {
