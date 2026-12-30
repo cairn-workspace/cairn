@@ -15,6 +15,7 @@ import { annotating, hostConfig, localCopyOf, mediaViewer, openArtifact, openAtt
 import { AppScroll } from "../../ui/app-scroll";
 import { CopyButton, MessageActions } from "../../ui/copy-button";
 import { DocumentShape, Icon } from "../../ui/icons";
+import { openImageContextMenu } from "../../ui/image-menu";
 import { Skeleton, Spinner } from "../../ui/loading";
 import { NativeTooltip } from "../../ui/native-tooltip";
 import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW, READING, REMOVE_SHADOW, TEXT_SELECTION_CLASS, VIEWER_CONTROL } from "../../ui/surface-tokens";
@@ -35,6 +36,7 @@ export function AttachmentImage(props: {
       testID={`message-image-${props.image.attachmentId}`}
       accessibilityLabel={t("attachments.viewNamed", { label: props.image.label })}
       onPress={() => void openAttachment(props.image)}
+      onContextMenu={(e) => openImageContextMenu(props.image, e)}
       class={`${props.align === "end" ? "self-end" : "self-start"} hover:opacity-90`}
     >
       <LoadedImage outlined image={props.image} radius={14} box={(size) => fitImage(size, { width: Math.min(420, props.maxWidth ?? 420), height: 320 })} onNatural={notifyTranscriptMediaLoaded} />
@@ -70,6 +72,10 @@ function AttachmentCard(props: {
       testID={`${image() ? "message-image" : "reply-file"}-${props.item.attachmentId}`}
       accessibilityLabel={image() ? t("attachments.viewNamed", { label: props.item.label }) : t("attachments.openNamed", { label: props.item.label })}
       onPress={() => void open()}
+      onContextMenu={(e) => {
+        const value = image();
+        if (value) openImageContextMenu(value, e);
+      }}
       style={{
         ...CARD,
         borderRadius: 14,
@@ -169,7 +175,16 @@ export function OutputCard(props: { output: Output; among: readonly Output[]; wi
     opening.set(false);
   };
   return (
-    <Button testID={`artifact-${props.output.key}`} accessibilityLabel={t("attachments.openNamed", { label: props.output.name })} onPress={() => void open()} class="gap-1.5 hover:opacity-90">
+    <Button
+      testID={`artifact-${props.output.key}`}
+      accessibilityLabel={t("attachments.openNamed", { label: props.output.name })}
+      onPress={() => void open()}
+      onContextMenu={(e) => {
+        const value = image();
+        if (value) openImageContextMenu(value, e);
+      }}
+      class="gap-1.5 hover:opacity-90"
+    >
       <View
         class="overflow-hidden border-[0.5px] border-hairline bg-foreground/[0.05]"
         style={{ width: props.width, height: height(), borderRadius: 12, borderCurve: "continuous" }}
