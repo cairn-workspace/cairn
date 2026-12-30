@@ -103,8 +103,9 @@ function expandHome(target: string): string {
 }
 
 function isOutsideWorkspace(targetPath: string, workspaceCwd: string): boolean {
-  const ws = normalize(resolve(workspaceCwd));
-  const resolved = normalize(resolve(ws, expandHome(targetPath)));
+  const normalizedTarget = targetPath.replaceAll('\\', '/');
+  const ws = normalize(resolve(workspaceCwd)).replaceAll('\\', '/');
+  const resolved = normalize(resolve(ws, expandHome(normalizedTarget))).replaceAll('\\', '/');
   return resolved !== ws && !resolved.startsWith(`${ws}/`);
 }
 
@@ -113,6 +114,8 @@ function isSensitiveSystemOrHomePath(targetPath: string): boolean {
   if (
     expanded.startsWith('/etc/') ||
     expanded === '/etc' ||
+    expanded.startsWith('/root/') ||
+    expanded === '/root' ||
     expanded.includes('/.ssh/') ||
     expanded.endsWith('/.ssh') ||
     expanded.includes('/.aws/') ||
@@ -170,7 +173,7 @@ function extractInlinePathTokens(commands: readonly string[]): string[] {
   const out: string[] = [];
   for (const cmd of commands) {
     const matches = cmd.matchAll(
-      /(?:^|\s)(~\/[^\s;&|"']+|\/(?:etc|root|home|Users)\/[^\s;&|"']+|\.\.\/[^\s;&|"']+)/g,
+      /(?:^|[\s"'`(=,[\]{}:])(~\/[^\s;&|"'`),[\]{}]+|\/(?:etc|root|home|Users)(?:\/[^\s;&|"'`),[\]{}]*)?|\.\.(?:\/|\\)[^\s;&|"'`),[\]{}]+)/g,
     );
     for (const m of matches) {
       const token = stripQuotes(m[1] ?? '');
