@@ -19,8 +19,29 @@ const PURE_NON_VISUAL_LINE_RE =
 const VISUAL_LINE_PATTERNS = [
   /\b(?:class|className|style)\s*=/,
   /<\/?(?:View|Text|Button|Image|Video|WebView|ScrollView|TextInput|Icon|Spinner|Skeleton|div|span|p|h[1-6]|button|input|img|svg|path)\b/,
+  /(?:^|[=(?:{,\s])<\/?[A-Z][A-Za-z0-9_.]*(?:\s|\/?>|$)/,
   /\b(?:backgroundColor|background|borderColor|borderRadius|borderWidth|fontSize|fontWeight|lineHeight|letterSpacing|padding|paddingTop|paddingBottom|paddingLeft|paddingRight|paddingHorizontal|paddingVertical|margin|marginTop|marginBottom|marginLeft|marginRight|marginHorizontal|marginVertical|gap|rowGap|columnGap|opacity|shadow|zIndex|flexDirection|justifyContent|alignItems|alignSelf|aspectRatio)\s*:/,
   /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(/,
+];
+const FALLIBLE_UI_PATH_RE = /^apps\/nsh\/src\/.+\.tsx$/i;
+const NSH_TEST_TSX_RE = /^apps\/nsh\/test\/.+\.test\.tsx$/i;
+const FALLIBLE_PRIMITIVE_RE =
+  /\b(?:useFallibleAction|InlineError|InlineErrorSlot|InlineActionFeedback)\b/;
+const CLS_ASSERT_RE = /\b(?:assertZeroLayoutShift|assertStableAcrossTransition)\b/;
+const COMPARE_URL_RE =
+  /(?:\/compare-[^/?#]+\.(?:png|jpe?g|webp|mp4|webm|mov)|compare-before-after)/i;
+const BEFORE_MARKER_RE = /\b(?:before|baseline|pre-fix)\b|改前/i;
+const AFTER_MARKER_RE = /\b(?:after|post-fix)\b|改后/i;
+const ZERO_DIFF_SIGNALS = [
+  { re: /\bdiffPct\s*[:=]\s*0(?:\.0+)?%/i, label: 'diffPct=0% (zero visual change)' },
+  { re: /\bmaxDiffPct\s*[:=]\s*0(?:\.0+)?%?\b/i, label: 'maxDiffPct=0 (zero visual change)' },
+  { re: /\b0(?:\.0+)?%\s+pixel\s+diff\b/i, label: '0% pixel diff (zero visual change)' },
+];
+const FLICKER_FAILURE_SIGNALS = [
+  { re: /\blayout_shift_flicker\b/i, label: 'layout_shift_flicker detected' },
+  { re: /\bempty_flash_frame\b/i, label: 'empty_flash_frame detected' },
+  { re: /\bflicker_failed\b/i, label: 'flicker_failed detected' },
+  { re: /\b(?:after)?[Ff]licker\.ok\s*[:=]\s*false\b/, label: 'flicker probe failed (ok=false)' },
 ];
 const VIDEO_PR_REF_RE = /(?:\/pr-(\d+)\/|recording-(\d+)\.(?:mp4|webm|mov))/gi;
 const STATIC_VIDEO_SIGNALS = [
@@ -48,12 +69,13 @@ const VIDEO_TAG_SRC_RE = /<video\b[^>]*\bsrc\s*=\s*["'](https?:\/\/[^"'\s>]+)["'
 const VERIFICATION_MARKER_RE = /\[(?:nsh-screenshot-verified|video-self-verified)\]/i;
 const VIDEO_VERIFICATION_MARKER_RE = /\[video-self-verified\]/i;
 const NO_VISUAL_CHANGE_RE = /\[no-visual-change:\s*([^\]]*?)\s*\]/i;
+const NEW_SURFACE_RE = /\[new-surface:\s*([^\]]*?)\s*\]/i;
 const STATIC_UI_ONLY_RE = /\[static-ui-only:\s*([^\]]*?)\s*\]/i;
 const DOC_POINTERS = 'docs/ops/verification-3-layer.md, apps/nsh/AGENTS.md';
 const VIDEO_REMEDIATION =
-  'Remediation: record macOS desktop video via `node scripts/ops/verify/macmini-nsh-verify.mjs record <test-relpath>` (repo-local, no PR required) or external fleet `$HOME/cairn-qa/macmini-nsh-record.sh <PR> <test-relpath>` / `$HOME/cairn-qa/ios-nsh-record.sh <PR> <test-relpath>`, attach the `.mp4`/`.webm`/`.mov` (or `<video src=...>`) URL plus `[video-self-verified]`, or add `[static-ui-only: <reason>]` (with screenshot + `[nsh-screenshot-verified]`) / `[no-visual-change: <reason>]`.';
+  'Remediation: capture paired before/after macOS evidence via `node scripts/ops/verify/macmini-nsh-verify.mjs compare <test-relpath> --base origin/main` (repo-local, no PR required) or external fleet `$HOME/cairn-qa/macmini-nsh-compare.sh <PR> <test-relpath>` (legacy single-run: `$HOME/cairn-qa/macmini-nsh-record.sh` / `$HOME/cairn-qa/ios-nsh-record.sh`), attach `compare-before-after.mp4` (or paired before+after URLs) plus `[video-self-verified]`, or add `[new-surface: <reason>]` for brand-new screens / `[static-ui-only: <reason>]` (with paired screenshot + `[nsh-screenshot-verified]`).';
 const VISUAL_REMEDIATION =
-  'Remediation: capture screenshots via `node scripts/ops/verify/macmini-nsh-verify.mjs screenshot <test-relpath>` (repo-local, no PR required) or external fleet `$HOME/cairn-qa/macmini-nsh-screenshot.sh <PR> <test-relpath>` / `$HOME/cairn-qa/ios-nsh-screenshot.sh <PR> <test-relpath>`, attach the evidence URL plus `[nsh-screenshot-verified]` (or `[video-self-verified]`), or document `[no-visual-change: <reason>]`.';
+  'Remediation: capture paired before/after macOS screenshots via `node scripts/ops/verify/macmini-nsh-verify.mjs compare <test-relpath> --base origin/main` (repo-local, no PR required) or external fleet `$HOME/cairn-qa/macmini-nsh-compare.sh <PR> <test-relpath>` (or `$HOME/cairn-qa/macmini-nsh-screenshot.sh` / `$HOME/cairn-qa/ios-nsh-screenshot.sh`), attach `compare-*.png` or paired before+after URLs plus `[nsh-screenshot-verified]` (or `[video-self-verified]`), or add `[new-surface: <reason>]` for brand-new screens.';
 
 function runGit(rootDir, args) {
   return execFileSync('git', args, {
@@ -146,14 +168,27 @@ export function evaluateVideoQuality({
   texts = [],
   prNumber = '',
   videoProbe = null,
+  allowZeroDiff = false,
 } = {}) {
   const issues = [];
   for (const text of texts) {
     if (typeof text !== 'string' || text.length === 0) continue;
-    const sanitized = text.replace(STATIC_UI_ONLY_RE, '');
+    const sanitized = text.replace(STATIC_UI_ONLY_RE, '').replace(NEW_SURFACE_RE, '');
     for (const signal of STATIC_VIDEO_SIGNALS) {
       if (signal.re.test(sanitized)) {
         issues.push(signal.label);
+      }
+    }
+    for (const signal of FLICKER_FAILURE_SIGNALS) {
+      if (signal.re.test(sanitized)) {
+        issues.push(signal.label);
+      }
+    }
+    if (!allowZeroDiff) {
+      for (const signal of ZERO_DIFF_SIGNALS) {
+        if (signal.re.test(sanitized)) {
+          issues.push(signal.label);
+        }
       }
     }
   }
@@ -185,8 +220,60 @@ export function evaluateVideoQuality({
     if (typeof videoProbe.durationSec === 'number' && videoProbe.durationSec <= 0) {
       issues.push(`video probe reported invalid durationSec=${videoProbe.durationSec}`);
     }
+    if (videoProbe.flickerOk === false) {
+      issues.push('video probe reported flickerOk=false');
+    }
+    if (!allowZeroDiff && videoProbe.maxDiffPct === 0) {
+      issues.push('video probe reported maxDiffPct=0 (zero visual change)');
+    }
   }
   return { ok: issues.length === 0, issues: [...new Set(issues)] };
+}
+
+export function evaluateFallibleLayoutStability({
+  diffText = '',
+  testDiffText = '',
+  testFilesContent = [],
+} = {}) {
+  if (typeof diffText !== 'string' || diffText.length === 0) {
+    return { ok: true, files: [] };
+  }
+  const matchedFiles = [];
+  const sections = diffText.split(/^diff --git /m).slice(1);
+  for (const section of sections) {
+    const headerEnd = section.indexOf('\n');
+    const header = headerEnd === -1 ? section : section.slice(0, headerEnd);
+    const headerMatch = /^a\/(.+?)\s+b\/(.+)$/.exec(header.trim());
+    if (!headerMatch) continue;
+    const filePath = headerMatch[2].replaceAll('\\', '/').replace(/^\.\//, '');
+    if (TEST_FILE_RE.test(filePath) || !FALLIBLE_UI_PATH_RE.test(filePath)) continue;
+    if (/^deleted file mode\b/m.test(section)) continue;
+    const lines = section.split('\n');
+    for (const line of lines) {
+      if (!line.startsWith('+') || line.startsWith('+++')) continue;
+      const content = line.slice(1);
+      if (PURE_NON_VISUAL_LINE_RE.test(content)) continue;
+      if (FALLIBLE_PRIMITIVE_RE.test(content)) {
+        matchedFiles.push(filePath);
+        break;
+      }
+    }
+  }
+  if (matchedFiles.length === 0) {
+    return { ok: true, files: [] };
+  }
+  const hasClsInDiff = typeof testDiffText === 'string' && CLS_ASSERT_RE.test(testDiffText);
+  const hasClsInContent =
+    Array.isArray(testFilesContent) &&
+    testFilesContent.some((content) => typeof content === 'string' && CLS_ASSERT_RE.test(content));
+  if (hasClsInDiff || hasClsInContent) {
+    return { ok: true, files: matchedFiles };
+  }
+  return {
+    ok: false,
+    files: matchedFiles,
+    reason: `fallible 3-state UI edited in ${matchedFiles.join(', ')} without layout-stability assertions. Add \`assertZeroLayoutShift\` or \`assertStableAcrossTransition\` (from \`apps/nsh/test/assert-layout-stability.ts\`) to a changed \`apps/nsh/test/**/*.test.tsx\`. Docs: ${DOC_POINTERS}.`,
+  };
 }
 
 export function findEvidenceUrls(texts = []) {
@@ -236,6 +323,33 @@ export function findNoVisualChangeReason(texts = []) {
   return null;
 }
 
+export function findNewSurfaceReason(texts = []) {
+  for (const text of texts) {
+    if (typeof text !== 'string' || text.length === 0) continue;
+    const match = NEW_SURFACE_RE.exec(text);
+    if (match && match[1].trim().length > 0) {
+      return match[1].trim();
+    }
+  }
+  return null;
+}
+
+export function hasPairedBeforeAfterEvidence({
+  texts = [],
+  evidenceUrls = [],
+  videoUrls = [],
+} = {}) {
+  const distinctUrls = [...new Set([...evidenceUrls, ...videoUrls])];
+  if (distinctUrls.some((url) => COMPARE_URL_RE.test(url))) {
+    return true;
+  }
+  if (distinctUrls.length < 2) {
+    return false;
+  }
+  const combined = [...texts, ...distinctUrls].join('\n');
+  return BEFORE_MARKER_RE.test(combined) && AFTER_MARKER_RE.test(combined);
+}
+
 export function findStaticUiOnlyReason(texts = []) {
   for (const text of texts) {
     if (typeof text !== 'string' || text.length === 0) continue;
@@ -274,6 +388,8 @@ export function parseCommentsContent(raw) {
 export function evaluateVisualEvidence({
   changedFiles = [],
   diffText = '',
+  testDiffText = '',
+  testFilesContent = [],
   prNumber = '',
   prTitle = '',
   prBody = '',
@@ -292,6 +408,17 @@ export function evaluateVisualEvidence({
   const uiFiles = listChangedUiFiles(changedFiles);
   if (uiFiles.length === 0) {
     return { ok: true, skipped: false, uiFiles, reason: 'no apps/nsh UI files changed' };
+  }
+
+  const clsCheck = evaluateFallibleLayoutStability({ diffText, testDiffText, testFilesContent });
+  if (!clsCheck.ok) {
+    return {
+      ok: false,
+      skipped: false,
+      uiFiles,
+      fallibleFiles: clsCheck.files,
+      reason: clsCheck.reason,
+    };
   }
 
   const texts = [prBody, ...prComments];
@@ -317,6 +444,17 @@ export function evaluateVisualEvidence({
     };
   }
 
+  if (diffText.trim().length > 0 && visualDiffFiles.length === 0) {
+    return {
+      ok: true,
+      skipped: true,
+      uiFiles,
+      visualDiffFiles,
+      reason: 'auto-skipped non-visual apps/nsh diff (no JSX/style/token edits detected)',
+    };
+  }
+
+  const newSurfaceReason = findNewSurfaceReason(texts);
   const interactiveUiFiles = listChangedInteractiveUiFiles(changedFiles);
   const staticUiOnlyReason = findStaticUiOnlyReason(texts);
   const requiresInteractiveVideo =
@@ -324,6 +462,7 @@ export function evaluateVisualEvidence({
 
   if (requiresInteractiveVideo) {
     const videoUrls = findVideoUrls(texts);
+    const evidenceUrls = findEvidenceUrls(texts);
     const hasVideoMarker = hasVideoVerificationMarker(texts);
     const missing = [];
     if (videoUrls.length === 0) {
@@ -333,7 +472,13 @@ export function evaluateVisualEvidence({
       missing.push('[video-self-verified]');
     }
     if (missing.length === 0) {
-      const videoQuality = evaluateVideoQuality({ videoUrls, texts, prNumber, videoProbe });
+      const videoQuality = evaluateVideoQuality({
+        videoUrls,
+        texts,
+        prNumber,
+        videoProbe,
+        allowZeroDiff: Boolean(newSurfaceReason),
+      });
       if (!videoQuality.ok) {
         return {
           ok: false,
@@ -343,7 +488,18 @@ export function evaluateVisualEvidence({
           videoUrls,
           hasVideoMarker: true,
           videoQuality,
-          reason: `rejected static/unrelated PR video (${videoQuality.issues.join('; ')}). Docs: ${DOC_POINTERS}. ${VIDEO_REMEDIATION}`,
+          reason: `rejected invalid visual/video evidence (${videoQuality.issues.join('; ')}). Docs: ${DOC_POINTERS}. ${VIDEO_REMEDIATION}`,
+        };
+      }
+      if (!newSurfaceReason && !hasPairedBeforeAfterEvidence({ texts, evidenceUrls, videoUrls })) {
+        return {
+          ok: false,
+          skipped: false,
+          uiFiles,
+          interactiveUiFiles,
+          videoUrls,
+          hasVideoMarker: true,
+          reason: `missing paired before/after or compare- evidence artifact (or [new-surface: <reason>]). Docs: ${DOC_POINTERS}. ${VIDEO_REMEDIATION}`,
         };
       }
       return {
@@ -353,7 +509,10 @@ export function evaluateVisualEvidence({
         interactiveUiFiles,
         videoUrls,
         hasVideoMarker: true,
-        reason: 'interactive UI video URL and [video-self-verified] marker found',
+        newSurfaceReason,
+        reason: newSurfaceReason
+          ? `interactive UI video URL and [video-self-verified] marker found (new-surface: ${newSurfaceReason})`
+          : 'interactive UI paired before/after video URL and [video-self-verified] marker found',
       };
     }
     return {
@@ -381,20 +540,34 @@ export function evaluateVisualEvidence({
 
   if (missing.length === 0) {
     const videoUrls = findVideoUrls(texts);
-    if (videoUrls.length > 0 || videoProbe) {
-      const videoQuality = evaluateVideoQuality({ videoUrls, texts, prNumber, videoProbe });
-      if (!videoQuality.ok) {
-        return {
-          ok: false,
-          skipped: false,
-          uiFiles,
-          evidenceUrls,
-          videoUrls,
-          hasMarker: true,
-          videoQuality,
-          reason: `rejected static/unrelated PR video (${videoQuality.issues.join('; ')}). Docs: ${DOC_POINTERS}. ${VIDEO_REMEDIATION}`,
-        };
-      }
+    const quality = evaluateVideoQuality({
+      videoUrls,
+      texts,
+      prNumber,
+      videoProbe,
+      allowZeroDiff: Boolean(newSurfaceReason),
+    });
+    if (!quality.ok) {
+      return {
+        ok: false,
+        skipped: false,
+        uiFiles,
+        evidenceUrls,
+        videoUrls,
+        hasMarker: true,
+        videoQuality: quality,
+        reason: `rejected invalid visual/video evidence (${quality.issues.join('; ')}). Docs: ${DOC_POINTERS}. ${VISUAL_REMEDIATION}`,
+      };
+    }
+    if (!newSurfaceReason && !hasPairedBeforeAfterEvidence({ texts, evidenceUrls, videoUrls })) {
+      return {
+        ok: false,
+        skipped: false,
+        uiFiles,
+        evidenceUrls,
+        hasMarker: true,
+        reason: `missing paired before/after or compare- evidence artifact (or [new-surface: <reason>]). Docs: ${DOC_POINTERS}. ${VISUAL_REMEDIATION}`,
+      };
     }
     return {
       ok: true,
@@ -403,9 +576,10 @@ export function evaluateVisualEvidence({
       evidenceUrls,
       hasMarker: true,
       staticUiOnlyReason,
+      newSurfaceReason,
       reason: staticUiOnlyReason
-        ? `visual evidence URL and verification marker found (static-ui-only: ${staticUiOnlyReason})`
-        : 'visual evidence URL and verification marker found',
+        ? `paired visual evidence URL and verification marker found (static-ui-only: ${staticUiOnlyReason})`
+        : 'paired visual evidence URL and verification marker found',
     };
   }
 
@@ -534,6 +708,26 @@ export function runNshVisualEvidenceGate({
     diffText = '';
   }
 
+  const changedNshTestFiles = changedFiles.filter((filePath) =>
+    NSH_TEST_TSX_RE.test(filePath.replaceAll('\\', '/').replace(/^\.\//, '')),
+  );
+  let testDiffText = '';
+  const testFilesContent = [];
+  if (changedNshTestFiles.length > 0) {
+    try {
+      testDiffText = runGit(rootDir, ['diff', '-U0', '-M', range, '--', ...changedNshTestFiles]);
+    } catch {
+      testDiffText = '';
+    }
+    for (const relPath of changedNshTestFiles) {
+      try {
+        testFilesContent.push(readFileSync(resolve(rootDir, relPath), 'utf8'));
+      } catch {
+        // Deleted test file in diff.
+      }
+    }
+  }
+
   let titleText = prTitle;
   let bodyText = prBodyFile ? readFileSync(prBodyFile, 'utf8') : prBody;
   let prComments = [];
@@ -556,6 +750,8 @@ export function runNshVisualEvidenceGate({
   const result = evaluateVisualEvidence({
     changedFiles,
     diffText,
+    testDiffText,
+    testFilesContent,
     prNumber,
     prTitle: titleText,
     prBody: bodyText,
