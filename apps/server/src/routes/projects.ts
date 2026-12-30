@@ -27,10 +27,10 @@ import {
   createProject,
   updateProject,
 } from '../services/projects/projects.js';
-import { listTeamProjects } from '../services/system/bootstrap.js';
-import { runDataMigrationOnce } from '../services/system/data-migrations.js';
 import { listTodos } from '../services/tasks/todos.js';
+import { listTeamProjects } from '../system/bootstrap.js';
 import type { AppContext } from '../system/context.js';
+import { runDataMigrationOnce } from '../system/data-migrations.js';
 import {
   githubAppOf,
   jsonBody,

@@ -4,7 +4,7 @@ import type { Db } from '../../db/client.js';
 import { databaseIdentity } from '../../db/identity.js';
 import { chiefThread, coordinatorInput } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
-import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
+import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import { wakeCoordinator } from './coordinator-context.js';
 import {
   classifyBatchItemsFromDb,

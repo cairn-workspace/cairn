@@ -29,7 +29,7 @@
         "apps/server/src/prompts/**",
         "packages/shared/src/prompts/**",
         "apps/server/src/services/coordinator/**",
-        "apps/server/src/services/memory/**",
+        "apps/server/src/memory/**",
         "apps/server/src/services/oar/worker-dispatch*",
         "apps/server/src/services/oar/*compaction*",
         "packages/shared/src/coordination/**",

@@ -9,18 +9,18 @@ import {
   user,
 } from '../../../apps/server/src/db/schema.js';
 import {
-  type CompactionSummarize,
-  readCompactionSummary,
-} from '../../../apps/server/src/services/conversations/compaction-summary.js';
-import {
   consolidateDocumentContent,
   consolidateDocumentSemanticDeterministic,
-} from '../../../apps/server/src/services/memory/memory-autodream-consolidate.js';
+} from '../../../apps/server/src/memory/memory-autodream-consolidate.js';
 import {
   MEMORY_INDEX_MAX_BYTES,
   MEMORY_INDEX_MAX_LINES,
   type MemoryDiskFile,
-} from '../../../apps/server/src/services/memory/memory-file-layout.js';
+} from '../../../apps/server/src/memory/memory-file-layout.js';
+import {
+  type CompactionSummarize,
+  readCompactionSummary,
+} from '../../../apps/server/src/services/conversations/compaction-summary.js';
 import { parsePersistedItems, scoreWriteCuration, type WriteCurationScore } from './grader.js';
 import type { CompactionSpec, MemoryEvalCase, WriteCurationSpec } from './schema.js';
 

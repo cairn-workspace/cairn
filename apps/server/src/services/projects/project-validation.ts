@@ -8,6 +8,7 @@ import type { FetchLike, GithubRepoProbe } from '../../lib/github.js';
 import { githubRepoReachable } from '../../lib/github.js';
 import { githubAppGrantHint, isGithubAppScopedToken } from '../../lib/github-access-hint.js';
 import type { CairnSourceRoots } from '../../lib/local-source.js';
+import type { ConversationStreamHub } from '../../system/events.js';
 import { githubAppRegistration } from '../integrations/github-app-registration.js';
 import {
   assertGithubConnectionCurrent,
@@ -20,7 +21,6 @@ import {
 import { githubConnectionInstallUrl } from '../integrations/github-connection-device.js';
 import { pairedDeviceExists } from '../machines/paired-devices.js';
 import type { OAuthClientConfig } from '../providers/oauth.js';
-import type { ConversationStreamHub } from '../system/events.js';
 import { expandHomePath, validateLocalRepoPath, validateRemoteLocalRepoPath } from './git.js';
 
 export type ProjectRow = typeof project.$inferSelect;

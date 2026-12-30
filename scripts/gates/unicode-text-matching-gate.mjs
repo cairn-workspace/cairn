@@ -15,7 +15,7 @@ export const ALLOWLISTED_IDENTIFIER_FILES = new Map([
   ['apps/server/src/services/providers/oauth.ts', 'OAuth tokens and schemes'],
   ['apps/server/src/services/machines/manual-shell-gateway.ts', 'shell gateway identifiers'],
   ['apps/server/src/lib/local-source.ts', 'local source path slugs'],
-  ['apps/server/src/services/memory/memory-file-layout.ts', 'memory filename slugs'],
+  ['apps/server/src/memory/memory-file-layout.ts', 'memory filename slugs'],
   ['apps/server/src/services/machines/browser-screen.ts', 'browser screen identifiers'],
   ['apps/server/src/services/integrations/composio.ts', 'Composio slug identifiers'],
   ['apps/server/src/services/providers/upstream-models.ts', 'upstream model IDs'],

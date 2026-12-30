@@ -2,7 +2,7 @@ import { gzipSync } from 'node:zlib';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { todo } from '../src/db/schema.js';
-import { TASKS_RECENT_MS } from '../src/services/system/owner.js';
+import { TASKS_RECENT_MS } from '../src/system/owner.js';
 import { bootServer, insertMachine, postProject, req } from './helpers.js';
 
 const ETAG_RE = /^W\/"[0-9a-f]{40}"$/;

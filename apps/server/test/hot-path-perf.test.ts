@@ -48,8 +48,8 @@ import { newUuidv7 } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import { buildBootstrapPayload } from '../src/services/system/bootstrap.js';
 import { toTodoRecords } from '../src/services/tasks/todo-read.js';
+import { buildBootstrapPayload } from '../src/system/bootstrap.js';
 import { bootServer, insertMachine, req } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-hot-path-perf';

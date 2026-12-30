@@ -34,15 +34,15 @@ import {
   sendChiefMessage,
   sendChiefMessageFromComposer,
 } from '../src/services/coordinator/service.js';
-import { handoffUnclaimedOwnershipWake, reconcileOwners } from '../src/services/system/owner.js';
+import { DEAD_TURN_MS } from '../src/services/tasks/dispatch-timeouts.js';
+import { handoffUnclaimedOwnershipWake, reconcileOwners } from '../src/system/owner.js';
 import {
   activeOrchestrationTodoIds,
   adoptWakeStepId,
   COORDINATOR_TURN_DEADLINE_MS,
   ownershipHandoffEventId,
   ownershipOf,
-} from '../src/services/system/owner-state.js';
-import { DEAD_TURN_MS } from '../src/services/tasks/dispatch-timeouts.js';
+} from '../src/system/owner-state.js';
 import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 
 registerChiefHarness();

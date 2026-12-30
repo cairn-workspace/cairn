@@ -9,14 +9,14 @@ import {
   project,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { submitChiefMessage } from '../src/services/coordinator/messages.js';
-import { refuseRestrictedTurnTool } from '../src/services/coordinator/report-turn.js';
-import { listChiefThreads, retryFailedChiefTurns } from '../src/services/coordinator/service.js';
-import { stopMemoryEdit, submitMemoryEdit } from '../src/services/memory/memory-edit.js';
+import { stopMemoryEdit, submitMemoryEdit } from '../src/memory/memory-edit.js';
 import {
   MEMORY_EDIT_CLARIFY_PREFIX,
   settleMemoryEditTurn,
-} from '../src/services/memory/memory-edit-turns.js';
+} from '../src/memory/memory-edit-turns.js';
+import { submitChiefMessage } from '../src/services/coordinator/messages.js';
+import { refuseRestrictedTurnTool } from '../src/services/coordinator/report-turn.js';
+import { listChiefThreads, retryFailedChiefTurns } from '../src/services/coordinator/service.js';
 import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 import { req } from './helpers.js';
 

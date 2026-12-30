@@ -9,11 +9,11 @@ import {
   notification as notificationTable,
   todo as todoTable,
 } from '../src/db/schema.js';
+import { readMemoryDocument } from '../src/memory/memory-files.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { attachOarWorkerFile } from '../src/services/conversations/agent-attachments.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { renderWakeState } from '../src/services/coordinator/wake-state.js';
-import { readMemoryDocument } from '../src/services/memory/memory-files.js';
 import { forwardOarQuestion } from '../src/services/oar/oar-control-plane-hooks.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { drainOarSessionFollowups } from '../src/services/oar/oar-worker-dispatch.js';

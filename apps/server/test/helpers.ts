@@ -46,9 +46,9 @@ import {
 import { ProviderCredentialStateMachine } from '../src/services/providers/provider-state-machine.js';
 import { createProvider } from '../src/services/providers/providers.js';
 import { writeTopModels } from '../src/services/providers/top-models.js';
-import { ConversationStreamHub, TeamStreamHub } from '../src/services/system/events.js';
 import { createApp } from '../src/system/app.js';
 import type { AppContext } from '../src/system/context.js';
+import { ConversationStreamHub, TeamStreamHub } from '../src/system/events.js';
 import { offlineIconFetch, rejectingGithubFetch } from './network-guard.js';
 import { registerServerFileHooks } from './tmpdir-cleanup-setup.js';
 

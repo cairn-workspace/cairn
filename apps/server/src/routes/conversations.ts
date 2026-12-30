@@ -22,9 +22,9 @@ import { getChiefThread } from '../services/coordinator/service.js';
 import { isChiefConversation } from '../services/machines/machines.js';
 import { deviceStreamsOf, pairedDeviceExists } from '../services/machines/paired-devices.js';
 import { workspaceFileLinksOf } from '../services/projects/file-source.js';
-import { createSerialConnection } from '../services/system/events.js';
 import { requireTeamConversation } from '../services/tasks/tool-guards.js';
 import type { AppContext } from '../system/context.js';
+import { createSerialConnection } from '../system/events.js';
 import { svcOf, zodQuery } from './helpers.js';
 
 function chiefPageContent(content: unknown): unknown {

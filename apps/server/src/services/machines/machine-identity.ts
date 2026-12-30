@@ -16,7 +16,7 @@ import { machine, team } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { newMachineToken } from '../../lib/keys.js';
-import type { MachinePresenceFacet } from '../system/events.js';
+import type { MachinePresenceFacet } from '../../system/events.js';
 import {
   hostKeyHeldByOther,
   mergeMachineRowInTx,

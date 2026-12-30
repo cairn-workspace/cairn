@@ -10,7 +10,7 @@ import type { Db } from '../../db/client.js';
 import { sha256Hex } from '../../lib/crypto.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId } from '../../lib/ids.js';
-import type { TeamStreamHub } from '../system/events.js';
+import type { TeamStreamHub } from '../../system/events.js';
 import {
   authorizeEnrollmentMachine,
   localEnrollmentRefusal,

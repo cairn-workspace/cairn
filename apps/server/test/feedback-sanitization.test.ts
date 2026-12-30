@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { sanitizeFeedbackText } from '../src/services/system/feedback.js';
+import { sanitizeFeedbackText } from '../src/system/feedback.js';
 import { bootServer, ownerHeaders } from './helpers.js';
 
 const AUTH_TOKEN = 'fb-sanitize-test-token-abcdef1234567890';
@@ -134,7 +134,7 @@ describe('feedback sanitization', () => {
     );
     symlinkSync(join(nativeDir, 'mcp-helper.log'), join(dataDir, 'linked.log'));
 
-    const { collectSanitizedDiagnostics } = await import('../src/services/system/feedback.js');
+    const { collectSanitizedDiagnostics } = await import('../src/system/feedback.js');
     const out = collectSanitizedDiagnostics({ homeDir: home, dataDir, localAppDataDir });
     expect(out).toContain('mcp-helper.log');
     expect(out).toContain('HELPER_UNAVAILABLE');

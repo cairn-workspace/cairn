@@ -10,13 +10,13 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import { chiefMessage, chiefTurnUsage, coordinatorInput } from '../../../db/schema.js';
 import { HttpError } from '../../../lib/errors.js';
 import { newRecordId, nowMs } from '../../../lib/ids.js';
+import { markSessionMemoryDelivered } from '../../../memory/memory-prefix-cache.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../../../prompts/coordinator.js';
 import {
   type CoordinatorTurnSpanRecord,
   emitCoordinatorTurnSpans,
   emitLangfuseScore,
 } from '../../../system/runtime-otel.js';
-import { markSessionMemoryDelivered } from '../../memory/memory-prefix-cache.js';
 import { writeTurnLockFile } from '../../oar/oar-pi-turn-lock-extension.js';
 import { noteModelFailure } from '../../providers/model-liveness.js';
 import { isQuotaOrRateLimitError, quotaResetsAtOf } from '../../providers/quota-classifier.js';

@@ -6,11 +6,11 @@ import {
   clearSessionMemoryPrefix,
   freezeSessionMemoryPrefix,
   resolveSessionMemoryPrompt,
-} from '../src/services/memory/memory-prefix-cache.js';
+} from '../src/memory/memory-prefix-cache.js';
 import {
   createSubdirAgentsLazyLoader,
   formatSubdirAgentsTailDelta,
-} from '../src/services/memory/subdir-agents-lazyload.js';
+} from '../src/memory/subdir-agents-lazyload.js';
 
 const tempDirs: string[] = [];
 
@@ -148,7 +148,7 @@ describe('subdir AGENTS.md / CLAUDE.md lazy-loader (#5989)', () => {
 import {
   createSubdirAgentsSessionTracker,
   extractFileAccessPath,
-} from '../src/services/memory/subdir-agents-lazyload.js';
+} from '../src/memory/subdir-agents-lazyload.js';
 
 describe('subdir agents session tracker and tool-path extractor (#5989)', () => {
   test('extracts file paths from read/write tools and ignores unrelated tools', () => {

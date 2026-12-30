@@ -18,12 +18,12 @@ import {
 import { eq } from 'drizzle-orm';
 import { session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import type { ReconcileStaleMemoryHintsResult } from '../../memory/memory-conflict.js';
 import { handBackInstruction } from '../../prompts/worker.js';
 import type { ChiefDeps } from '../coordinator/coordinator-store.js';
 import { baseBranchOf, shipLandedOnBase } from '../coordinator/delivery-fact.js';
 import { safeTaskLink } from '../coordinator/service.js';
 import { wakeStateToken } from '../coordinator/wake-state.js';
-import type { ReconcileStaleMemoryHintsResult } from '../memory/memory-conflict.js';
 import { escapedOutputsNoticeForReply } from '../tasks/reply-external-outputs.js';
 import { getTodo } from '../tasks/todo-read.js';
 import { setTodoPhase } from '../tasks/todos.js';

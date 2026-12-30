@@ -26,19 +26,22 @@ import { and, eq } from 'drizzle-orm';
 import { project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import { newRecordId } from '../../lib/ids.js';
+import { readMemoryDocument } from '../../memory/memory-files.js';
+import {
+  executeMemorySearchTool,
+  executeMemoryWriteTool,
+} from '../../memory/memory-tools-vnext.js';
 import { proposalCardId } from '../../runtime/actions/action-proposals.js';
 import { executeAction } from '../../runtime/actions/action-registry.js';
+import { TeamStreamHub } from '../../system/events.js';
 import { resolveQuestionAttachments } from '../conversations/question-attachments.js';
 import { listSkillFiles, readSkillFile, scanLocalSkills } from '../integrations/skills.js';
 import { listMachinesHealth } from '../machines/machine-health.js';
-import { readMemoryDocument } from '../memory/memory-files.js';
-import { executeMemorySearchTool, executeMemoryWriteTool } from '../memory/memory-tools-vnext.js';
 import { oarQuestionAnswerText } from '../oar/oar-control-plane-hooks.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
 import { assertProjectWritable } from '../projects/project-writable.js';
 import { listLiveModelCatalog, updateTopModelRoleNote } from '../providers/top-models.js';
 import { executeAutomationsTool } from '../schedules/automations-tool.js';
-import { TeamStreamHub } from '../system/events.js';
 import { stopActiveStepsForArchive } from '../tasks/build-stop.js';
 import { mergeCardOf } from '../tasks/merge-confirm.js';
 import { setTodoArchived, setTodoPhase } from '../tasks/todos.js';

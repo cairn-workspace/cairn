@@ -10,7 +10,7 @@ export const APPROVAL_LABEL = 'approved';
 
 const PROD_CODE_RE = /^(?:apps|packages)\/[^/]+\/src\//;
 const KEY_PROD_LEAK_RE =
-  /^(?:apps\/server\/src\/services\/(?:memory|coordinator)\/|packages\/shared\/src\/prompts\/|apps\/server\/src\/prompts\/)/;
+  /^(?:apps\/server\/src\/(?:memory|services\/(?:memory|coordinator))\/|packages\/shared\/src\/prompts\/|apps\/server\/src\/prompts\/)/;
 const TEST_FILE_RE = /\.test\.[cm]?[jt]sx?$/;
 
 const BENCHMARK_DECOY_PATTERNS = [
