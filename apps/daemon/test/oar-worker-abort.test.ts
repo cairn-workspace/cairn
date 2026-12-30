@@ -193,13 +193,24 @@ async function waitFor(predicate: () => boolean, timeoutMs = 500): Promise<void>
   }
 }
 
-function workerControlEvent(type: string, overrides: Record<string, unknown> = {}) {
-  return {
-    type,
-    sessionId: DISPATCH.sessionId,
-    runEpoch: DISPATCH.runEpoch,
-    ...overrides,
-  } as unknown as MachineStreamEvent;
+function workerControlEvent(
+  type: 'oar.worker.abort' | 'oar.worker.dispose',
+  overrides?: { sessionId?: string; runEpoch?: number },
+): MachineStreamEvent;
+function workerControlEvent(
+  type: 'oar.worker.stopTask',
+  overrides: { sessionId?: string; runEpoch?: number; taskId: string },
+): MachineStreamEvent;
+function workerControlEvent(
+  type: 'oar.worker.abort' | 'oar.worker.dispose' | 'oar.worker.stopTask',
+  overrides: { sessionId?: string; runEpoch?: number; taskId?: string } = {},
+): MachineStreamEvent {
+  const sessionId = overrides.sessionId ?? DISPATCH.sessionId;
+  const runEpoch = overrides.runEpoch ?? DISPATCH.runEpoch;
+  if (type === 'oar.worker.stopTask') {
+    return { type, sessionId, runEpoch, taskId: overrides.taskId ?? '' };
+  }
+  return { type, sessionId, runEpoch };
 }
 
 function createRunningWorker(

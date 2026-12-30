@@ -5,7 +5,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { type AddressInfo, createConnection, createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
+import { type Duplex, PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   createDesktopController,
@@ -50,7 +50,8 @@ const linux = {
 };
 
 function asSocket(stream: PassThrough): Socket {
-  return stream as unknown as Socket;
+  const duplex: Duplex = stream;
+  return duplex as Socket;
 }
 
 function fakeChild() {

@@ -692,41 +692,52 @@ describe('OAR worker input delivery confirmation (b03)', () => {
   test('rejected delivery does not strand later queued inputs and writes confirmation records', async () => {
     const harness = createHarness();
     const delivered: string[] = [];
-    const session = harness.session as unknown as {
-      deliver: (input: string, options?: DeliverOptions) => Promise<DeliverResult>;
-    };
-    session.deliver = async (input: string, options?: DeliverOptions): Promise<DeliverResult> => {
-      delivered.push(input);
-      const inputId = options?.inputId ?? `in-${delivered.length}`;
-      if (input === 'first') {
-        return {
-          landed: 'rejected',
-          inputId,
-          code: 'turn_ended',
-          reason: 'turn ended',
-          result: {
+    vi.spyOn(harness.session, 'deliver').mockImplementation(
+      async (input: string, options?: DeliverOptions): Promise<DeliverResult> => {
+        delivered.push(input);
+        const inputId = options?.inputId ?? `in-${delivered.length}`;
+        if (input === 'first') {
+          const req = harness.session.request('r1', 'toRuntime', { kind: 'prompt', input });
+          const res = harness.session.respond(req.id, {
             kind: 'rejected',
-            seq: 0,
-            requestId: 'r1',
-            code: 'turn_ended',
+            code: 'no_active_turn',
             reason: 'turn ended',
-            request: {},
-            response: {},
+          });
+          return {
+            landed: 'rejected',
+            inputId,
+            code: 'no_active_turn',
+            reason: 'turn ended',
+            result: {
+              kind: 'rejected',
+              seq: req.seq,
+              requestId: req.id,
+              code: 'no_active_turn',
+              reason: 'turn ended',
+              request: req,
+              response: res,
+            },
+          };
+        }
+        const req = harness.session.request('r2', 'toRuntime', { kind: 'prompt', input });
+        const res = harness.session.respond(req.id, { kind: 'accepted' });
+        harness.session.frame([
+          { kind: 'text_delta', text: `ok:${input}`, messageId: `m-${input}` },
+          { kind: 'turn_ended', outcome: { kind: 'completed' } },
+        ]);
+        return {
+          landed: 'prompted',
+          inputId,
+          result: {
+            kind: 'accepted',
+            seq: req.seq,
+            requestId: req.id,
+            request: req,
+            response: res,
           },
-        } as unknown as DeliverResult;
-      }
-      const req = harness.session.request('r2', 'toRuntime', { kind: 'prompt', input });
-      const res = harness.session.respond(req.id, { kind: 'accepted' });
-      harness.session.frame([
-        { kind: 'text_delta', text: `ok:${input}`, messageId: `m-${input}` },
-        { kind: 'turn_ended', outcome: { kind: 'completed' } },
-      ]);
-      return {
-        landed: 'prompted',
-        inputId,
-        result: { kind: 'accepted', seq: req.seq, requestId: req.id, request: req, response: res },
-      };
-    };
+        };
+      },
+    );
 
     harness.session.prompt = async (input: string) => {
       harness.session.promptCalls.push(input);

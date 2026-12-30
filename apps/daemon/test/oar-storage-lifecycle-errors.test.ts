@@ -52,19 +52,32 @@ describe('OAR storage, lifecycle-store, and stream-dispatcher error visibility (
     expect(allLogs).toContain('sess-unreadable');
   });
 
-  it('warns when worker-stream-dispatcher onError handler itself throws', () => {
+  it('warns when worker-stream-dispatcher onError handler itself throws', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const dispatcher = new OarWorkerSessionDispatcher({
-      runSession: vi.fn() as never,
+      runSession: async () => {
+        throw new Error('root failure');
+      },
+      append: async () => ({
+        sessionId: 'sess-err-1',
+        runEpoch: 1,
+        accepted: 0,
+        duplicates: 0,
+        lastGlobalSeq: 0,
+      }),
+      reportStatus: async () => ({ ok: true }),
       onError: () => {
         throw new Error('onError sink exploded');
       },
-    } as never);
-    const emitError = (
-      dispatcher as unknown as { emitError: (error: unknown, sessionId: string) => void }
-    ).emitError.bind(dispatcher);
-
-    emitError(new Error('root failure'), 'sess-err-1');
+    });
+    dispatcher.enqueue({
+      type: 'oar.worker',
+      sessionId: 'sess-err-1',
+      runEpoch: 1,
+      runtime: 'codex',
+      prompt: 'hi',
+    });
+    await dispatcher.dispose();
 
     expect(warnSpy).toHaveBeenCalledTimes(1);
     const logged = String(warnSpy.mock.calls[0]?.[0] ?? '');

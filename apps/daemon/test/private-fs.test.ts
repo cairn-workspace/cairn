@@ -142,7 +142,8 @@ describe('writePrivateFile', () => {
     const target = join(dir, 'step.json');
     writePrivateFile(target, '{"state":"claimed"}\n');
 
-    expect(() => writePrivateFile(target, null as unknown as string)).toThrow();
+    const invalidContents: string = JSON.parse('null');
+    expect(() => writePrivateFile(target, invalidContents)).toThrow();
     expect(readFileSync(target, 'utf8')).toBe('{"state":"claimed"}\n');
     expect(readdirSync(dir)).toEqual(['step.json']);
   });
