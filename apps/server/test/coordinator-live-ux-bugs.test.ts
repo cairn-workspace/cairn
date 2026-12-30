@@ -11,6 +11,7 @@ import {
 import { asc, eq, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread, coordinatorInput } from '../src/db/schema.js';
+import { lastAssistantText, unsentFinalAssistantText } from '../src/integrations/im/formatting.js';
 import { nowMs } from '../src/lib/ids.js';
 import {
   claimPendingChiefStep,
@@ -20,7 +21,6 @@ import { chiefPendingMessages } from '../src/services/coordinator/coordinator-tu
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { sendChiefMessageFromComposer } from '../src/services/coordinator/service.js';
-import { lastAssistantText, unsentFinalAssistantText } from '../src/services/im/formatting.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, seedRoute } from './helpers.js';
 

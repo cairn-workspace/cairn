@@ -100,7 +100,7 @@ import {
   SelectionCommentOverlay,
   TaskModelPicker,
 } from "./ConversationComposer";
-import { OarTranscript } from "./ConversationOarTranscript";
+import { ConversationSurface } from "./ConversationSurface";
 import { SubDialogComposerDock } from "./TranscriptOverlays";
 import { createQuestionSession, QuestionActions, QuestionPanel, type QuestionSession } from "./QuestionPanel";
 import { ComposerSuggestionPanel, createComposerSuggestions } from "./ComposerSuggestions";
@@ -113,7 +113,6 @@ import {
   TaskThreadHelperTrace,
 } from "./TaskThreadBanners";
 import { taskOriginConversation } from "../lib/task-origin";
-import { TaskBeforeLogSection } from "./TaskOriginLink";
 import { LegacyTaskMessagesBody, TranscriptList } from "./TranscriptList";
 
 export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
@@ -626,35 +625,37 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                 contentStyle={{ paddingTop: 8 }}
                 spacerHeight={Math.max(0, composerHeight() - 8)}
               >
-                <If when={helper() || isOar()}>
-                  <OarTranscript
-                    todo={todo}
-                    groupedOar={groupedOar}
-                    taskOrigin={taskOrigin}
-                    checkoutBranch={checkoutBranch}
-                    unechoedInputs={unechoedInputs}
-                    queuedOarInputs={queuedOarInputs}
-                    offlineWorkerMessages={offlineWorkerMessages}
-                    artifacts={() => thread().artifacts}
-                    taskReplies={taskReplies}
-                    drawnPages={taskDrawnPages}
-                    taskAccount={taskAccount}
-                    taskRequest={taskRequest}
-                    recordsLoading={() => !helper() && isOar() && thread().recordsLoading}
-                    recordsError={() => (!helper() && isOar() ? thread().recordsError : null)}
-                    onReload={() => void reloadTaskThread(props.todoId)}
-                    earlierLoading={() => !helper() && isOar() && thread().earlierLoading}
-                    earlierError={() => (!helper() && isOar() ? thread().earlierError : null)}
-                    onRetryEarlier={() => triggerEarlierLoad(true)}
-                    selectionSource={selectionSource}
-                    onQuoteSelection={(text) => handleQuote({ msgId: "menu", text })}
-                    onSelectionRefresh={() => void pane.refresh()}
-                    onAssistantView={(key, view) => {
+                <ConversationSurface
+                  surface="drawer"
+                  mode={() => (helper() || isOar() ? "worker" : "chief")}
+                  worker={{
+                    todo,
+                    groupedOar,
+                    taskOrigin,
+                    checkoutBranch,
+                    unechoedInputs,
+                    queuedOarInputs,
+                    offlineWorkerMessages,
+                    artifacts: () => thread().artifacts,
+                    taskReplies,
+                    drawnPages: taskDrawnPages,
+                    taskAccount,
+                    taskRequest,
+                    recordsLoading: () => !helper() && isOar() && thread().recordsLoading,
+                    recordsError: () => (!helper() && isOar() ? thread().recordsError : null),
+                    onReload: () => void reloadTaskThread(props.todoId),
+                    earlierLoading: () => !helper() && isOar() && thread().earlierLoading,
+                    earlierError: () => (!helper() && isOar() ? thread().earlierError : null),
+                    onRetryEarlier: () => triggerEarlierLoad(true),
+                    selectionSource,
+                    onQuoteSelection: (text) => handleQuote({ msgId: "menu", text }),
+                    onSelectionRefresh: () => void pane.refresh(),
+                    onAssistantView: (key, view) => {
                       if (view) assistantViews.set(key, view);
                       else assistantViews.delete(key);
-                    }}
-                    helperShown={() => Boolean(helper())}
-                    helperNode={
+                    },
+                    helperShown: () => Boolean(helper()),
+                    helperNode: () => (
                       <TaskThreadHelperTrace
                         todoId={props.todoId}
                         onAssistantView={(key, view) => {
@@ -662,38 +663,36 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                           else assistantViews.delete(key);
                         }}
                       />
-                    }
-                    handoffNode={<TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />}
-                    onSendQueued={(q) => void sendQueuedTaskThreadInput(props.todoId, q)}
-                    onWithdrawQueued={(id) => void withdrawQueuedTaskThreadInput(props.todoId, id)}
-                  />
-                </If>
-
-                <If when={!helper() && showBeforeLog()}>
-                  <TaskBeforeLogSection
-                    show={() => !helper() && showBeforeLog()}
-                    request={taskRequest}
-                    origin={taskOrigin}
-                    todo={todo}
-                  />
-                </If>
-
-                <If when={!helper() && !isOar() && Boolean(t().latestBuildId)}>
-                  <LegacyTaskMessagesBody
-                    messages={visibleMessages}
-                    loading={() => thread().messagesLoading}
-                    error={() => thread().messagesError}
-                    onRetry={() => void reloadTaskThread(props.todoId)}
-                    firstUserIdx={firstUserIdx}
-                    taskOrigin={taskOrigin}
-                    drawnPages={taskDrawnPages}
-                    selectionHandlers={selectionHandlers}
-                    onAssistantView={(key, el) => {
-                      if (el) assistantViews.set(key, el);
-                      else assistantViews.delete(key);
-                    }}
-                  />
-                </If>
+                    ),
+                    handoffNode: () => <TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />,
+                    onSendQueued: (q) => void sendQueuedTaskThreadInput(props.todoId, q),
+                    onWithdrawQueued: (id) => void withdrawQueuedTaskThreadInput(props.todoId, id),
+                  }}
+                  beforeLog={{
+                    show: () => !helper() && showBeforeLog(),
+                    request: taskRequest,
+                    origin: taskOrigin,
+                    todo,
+                  }}
+                  legacySlot={
+                    <If when={!helper() && !isOar() && Boolean(t().latestBuildId)}>
+                      <LegacyTaskMessagesBody
+                        messages={visibleMessages}
+                        loading={() => thread().messagesLoading}
+                        error={() => thread().messagesError}
+                        onRetry={() => void reloadTaskThread(props.todoId)}
+                        firstUserIdx={firstUserIdx}
+                        taskOrigin={taskOrigin}
+                        drawnPages={taskDrawnPages}
+                        selectionHandlers={selectionHandlers}
+                        onAssistantView={(key, el) => {
+                          if (el) assistantViews.set(key, el);
+                          else assistantViews.delete(key);
+                        }}
+                      />
+                    </If>
+                  }
+                />
               </TranscriptList>
 
               <If when={!helper()}>

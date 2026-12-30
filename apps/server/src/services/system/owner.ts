@@ -3,12 +3,12 @@ import { and, asc, eq, inArray, isNull, ne, or, sql, TransactionRollbackError } 
 import type { Db } from '../../db/client.js';
 import type { CommitEffects } from '../../db/commit-effects.js';
 import { coordinatorInput, dueEvent, todo } from '../../db/schema.js';
+import { notifyOwnership } from '../../integrations/notifications/notifications.js';
+import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { nowMs } from '../../lib/ids.js';
 import type { ChiefDeps } from '../coordinator/coordinator-store.js';
 import { settleChiefActiveRun } from '../coordinator/coordinator-turns.js';
 import { enqueueOwnershipWake } from '../coordinator/service.js';
-import { notifyOwnership } from '../notifications/notifications.js';
-import type { VapidKeys } from '../notifications/push.js';
 import { getTodo } from '../tasks/todo-read.js';
 import {
   adoptWakeStepId,

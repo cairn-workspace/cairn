@@ -689,7 +689,7 @@ export const DEFAULT_FALLBACK_UPDATE_CHECK_TIMEOUT_MS = 20_000;
 export const UPDATE_CHECK_FAST_RETRY_DELAYS_MS = [15_000, 30_000, 60_000] as const;
 
 const TRANSIENT_UPDATE_CHECK_ERROR_RE =
-  /(?:update check timed out|timed?\s*out|\btimeout\b|\bETIMEDOUT\b|\bECONNRESET\b|\bECONNREFUSED\b|\bENOTFOUND\b|\bEAI_AGAIN\b|\bEPIPE\b|\bENETUNREACH\b|\bEHOSTUNREACH\b|network(?:\s+error)?|failed\s+to\s+fetch|fetch\s+failed|socket\s+hang\s+up|dns\s+error|error\s+sending\s+request|connection\s+(?:reset|closed|refused|aborted|timed?\s*out)|temporarily\s+unavailable|\b(?:502|503|504)\b)/i;
+  /(?:update check timed out|timed?\s*out|\btimeout\b|\bETIMEDOUT\b|\bECONNRESET\b|\bECONNREFUSED\b|\bENOTFOUND\b|\bEAI_AGAIN\b|\bEPIPE\b|\bENETUNREACH\b|\bEHOSTUNREACH\b|network(?:\s+error)?|failed\s+to\s+fetch|fetch\s+failed|socket\s+hang\s+up|dns\s+error|error\s+sending\s+request|connection\s+(?:reset|closed|refused|aborted|timed?\s*out)|temporarily\s+unavailable|rate[\s-]*limit(?:ed|ing)?|too\s+many\s+requests|(?:HTTP(?:\/\d(?:\.\d)?)?\s+|status(?:\s+code)?\s*[:=]?\s*)(?:403|408|429|500|502|503|504|52[0-6])\b|\b(?:502|503|504)\b)/i;
 
 export function resolveUpdateCheckTimeoutMs(
   sourceIndex: number,

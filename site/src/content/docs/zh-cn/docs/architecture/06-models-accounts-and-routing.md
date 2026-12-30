@@ -73,7 +73,7 @@ flowchart LR
 
 - **归属与聚合**：`token_usage` 存的是每个会话的累计总量，因此 Worker 用量另按分钟和 `accountId` 记入 `worker_usage_minute`（保留 24 小时，`apps/server/src/services/providers/worker-usage-minutes.ts`），Coordinator 用量取自 `chief_turn_usage`；`apps/server/src/services/providers/quota-usage-recap.ts`（`buildAccountQuotaRecap`、`formatQuotaRecapNotificationSnippet`）按 `(teamId, vendor, accountId)` 聚合滚动五小时窗口内的总 Token、消耗它们的任务和对话数、账号重置信息与 Top-3 消耗方（任务或 Coordinator）及占比。
 - **共享契约**：`packages/shared/src/records/runner-accounts.ts` 定义 `quotaUsageRecapSchema`、`accountSwitchedContentSchema.recap` 与 `quotaExhaustedContentSchema`。
-- **防重与通知**：自动切号由 `apps/server/src/services/providers/account-switch-effects.ts` 附带 `recap`；任务挂起由 `apps/server/src/services/providers/quota-wait.ts` 与 `apps/server/src/services/oar/oar-control-plane-hooks.ts` 在首次挂起时写入 `quota_exhausted` 记录，同一机器同一厂商 5 分钟内最多一条。该机还有其他账号有额度时（未开自动切号、账号被暂停或会话无法迁移），用 `exhaustedAccountLabel` 只写明用完的那个账号；否则表示全部用完，开启自动切号时 `earliestResetAt` 取所有账号里最早的重置时间。并由 `apps/server/src/services/notifications/notifications.ts` 在通知摘要中追加前两名消耗方。
+- **防重与通知**：自动切号由 `apps/server/src/services/providers/account-switch-effects.ts` 附带 `recap`；任务挂起由 `apps/server/src/services/providers/quota-wait.ts` 与 `apps/server/src/services/oar/oar-control-plane-hooks.ts` 在首次挂起时写入 `quota_exhausted` 记录，同一机器同一厂商 5 分钟内最多一条。该机还有其他账号有额度时（未开自动切号、账号被暂停或会话无法迁移），用 `exhaustedAccountLabel` 只写明用完的那个账号；否则表示全部用完，开启自动切号时 `earliestResetAt` 取所有账号里最早的重置时间。并由 `apps/server/src/integrations/notifications/notifications.ts` 在通知摘要中追加前两名消耗方。
 - **原生客户端零跳动约束**（`apps/nsh/src/components/QuotaRecapDivider.tsx`）：
   - 在 `EventDivider` 中使用**固定宽度触发按钮**（固定文案配合 `FoldChevron` 旋转），点击展开/收起不会造成居中分隔线的水平位移。
   - 使用原生 `Collapsible`（`reveal`）叠加遵循 `reduceMotion()` 的透明度动画，并将顶部间距放进折叠内容内部，收起时保持零额外纵向空隙。

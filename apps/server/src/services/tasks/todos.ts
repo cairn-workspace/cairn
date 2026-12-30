@@ -39,6 +39,11 @@ import {
   todoGithubLabel,
   todoTransition,
 } from '../../db/schema.js';
+import {
+  notifyTodo,
+  retireEntityNotifications,
+} from '../../integrations/notifications/notifications.js';
+import { retireTodoPushState } from '../../integrations/notifications/push.js';
 import { conflict, HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { t } from '../../lib/ui.js';
@@ -59,8 +64,6 @@ import {
   todoGithubLabelIds,
 } from '../integrations/github-labels.js';
 import { retireTodoDeliverables } from '../machines/machine-deliverables.js';
-import { notifyTodo, retireEntityNotifications } from '../notifications/notifications.js';
-import { retireTodoPushState } from '../notifications/push.js';
 import { projectOfTodo } from '../projects/git.js';
 import { isPersonalSpace } from '../projects/project-scope.js';
 import { assertProjectWritable } from '../projects/project-writable.js';

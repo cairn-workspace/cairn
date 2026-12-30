@@ -1335,3 +1335,56 @@ test("prepareGeneration rejection fails before ready and relaunch failure clears
   expect(controller.state().phase).toBe("failed");
   expect(controller.state().error).toContain("no complete downloaded update archive");
 });
+
+test("isTransientUpdateCheckError and shouldReportAppUpdateFailure handle GitHub/CDN HTTP 403 and 429 rate-limit responses", () => {
+  const gh403 = "https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json: HTTP 403";
+  expect(isTransientUpdateCheckError(gh403)).toBe(true);
+  expect(isTransientUpdateCheckError("https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json: HTTP 429")).toBe(true);
+  expect(isTransientUpdateCheckError("HTTP/2 500 Internal Server Error")).toBe(true);
+  expect(isTransientUpdateCheckError("HTTP 408 Request Timeout")).toBe(true);
+  expect(isTransientUpdateCheckError("HTTP 522 Connection Timed Out")).toBe(true);
+  expect(isTransientUpdateCheckError("API rate limit exceeded")).toBe(true);
+  expect(isTransientUpdateCheckError("Too Many Requests")).toBe(true);
+  expect(isTransientUpdateCheckError("https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json: HTTP 404")).toBe(false);
+  expect(isTransientUpdateCheckError("Update to 0.1.403 failed: disk full")).toBe(false);
+
+  expect(
+    shouldReportAppUpdateFailure({
+      phase: "failed",
+      prevPhase: "checking",
+      version: null,
+      error: gh403,
+      manual: false,
+    }),
+  ).toBe(false);
+
+  expect(
+    shouldReportAppUpdateFailure({
+      phase: "failed",
+      prevPhase: "checking",
+      version: null,
+      error: gh403,
+      manual: true,
+    }),
+  ).toBe(true);
+
+  expect(
+    shouldReportAppUpdateFailure({
+      phase: "failed",
+      prevPhase: "downloading",
+      version: "0.1.10284",
+      error: gh403,
+      manual: false,
+    }),
+  ).toBe(true);
+
+  expect(
+    shouldReportAppUpdateFailure({
+      phase: "failed",
+      prevPhase: "checking",
+      version: null,
+      error: "https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json: HTTP 404",
+      manual: false,
+    }),
+  ).toBe(true);
+});

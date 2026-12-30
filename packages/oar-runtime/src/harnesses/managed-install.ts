@@ -32,8 +32,8 @@ import {
   reportedThinking,
 } from '@cairn/shared';
 import { readEnvValue } from '@cairn/shared/shell-env';
-import { augmentPathEnv } from '../acp/platform.js';
 import { probeEnvScopeKeyFromEnv } from './account-directory-env.js';
+import { augmentPathEnv } from './acp/platform.js';
 import { doubaoRuntime } from './doubao-runtime.js';
 import { resolveOarHarnessRuntime } from './harness-registry.js';
 import { mapServiceTierDetails, mapThinkingDetails } from './model-option-details.js';

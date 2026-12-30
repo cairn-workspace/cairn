@@ -3,6 +3,8 @@ import { Button, Input } from "nsh/base";
 import { t } from "../i18n";
 import { deviceName } from "../lib/format";
 import { bootstrapData, browseProjectFolder } from "../store/app-store";
+import { useFallibleAction } from "../ui/fallible-action";
+import { InlineError } from "../ui/feedback";
 import { FieldFrame } from "../ui/fields";
 import { BrandMark, Icon } from "../ui/icons";
 import { CONTROL_FILL, PopUpButton } from "../ui/primitives";
@@ -19,7 +21,8 @@ export class CodeSource {
   readonly kind = signal<"local" | "github" | null>(null);
   readonly target = signal("");
   readonly machineId = signal<string | null>(null);
-  readonly picking = signal(false);
+  readonly browseAction = useFallibleAction();
+  readonly picking = () => this.browseAction.pending();
   readonly #onName: (name: string) => void;
 
   constructor(onName: (name: string) => void = () => {}) {
@@ -51,17 +54,17 @@ export class CodeSource {
     this.kind.set(null);
     this.target.set("");
     this.machineId.set(null);
+    this.browseAction.clearError();
   };
 
   browse = async () => {
-    if (this.picking()) return;
-    this.picking.set(true);
-    const path = await browseProjectFolder();
-    this.picking.set(false);
-    if (path) {
-      this.kind.set("local");
-      this.put(path);
-    } else if (this.machines().length > 1) this.kind.set("local");
+    await this.browseAction.run(async () => {
+      const path = await browseProjectFolder();
+      if (path) {
+        this.kind.set("local");
+        this.put(path);
+      } else if (this.machines().length > 1) this.kind.set("local");
+    });
   };
 }
 
@@ -84,7 +87,7 @@ export function CodeSourceField(props: { source: CodeSource; hint?: string; wron
   const source = props.source;
   const local = () => source.kind() === "local";
   return (
-    <View testID="code-source">
+    <View testID="code-source" class="gap-1.5">
       <If when={source.kind() === null}>
         <View class="flex-row items-center gap-2">
           <SourceButton
@@ -170,6 +173,9 @@ export function CodeSourceField(props: { source: CodeSource; hint?: string; wron
             </If>
           </View>
         </If>
+      </If>
+      <If when={source.browseAction.error()}>
+        {(err) => <InlineError testID="code-source-error" compact message={err()} onDismiss={source.browseAction.clearError} />}
       </If>
     </View>
   );

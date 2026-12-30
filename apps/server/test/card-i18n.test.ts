@@ -2,9 +2,9 @@ import { uiText } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread, project as projectTable } from '../src/db/schema.js';
-import { answerProposal } from '../src/services/actions/action-proposals.js';
-import { executeAction } from '../src/services/actions/action-registry.js';
-import { endingText, proposeAction } from '../src/services/actions/proposal-store.js';
+import { answerProposal } from '../src/runtime/actions/action-proposals.js';
+import { executeAction } from '../src/runtime/actions/action-registry.js';
+import { endingText, proposeAction } from '../src/runtime/actions/proposal-store.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import { bootServer } from './helpers.js';
 

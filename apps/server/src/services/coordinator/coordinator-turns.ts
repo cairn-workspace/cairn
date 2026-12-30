@@ -13,9 +13,9 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, max, sql } from 'drizzle-or
 import type { Db } from '../../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../../db/commit-effects.js';
 import { chiefMessage, chiefThread, coordinatorInput, todo } from '../../db/schema.js';
+import { imTurnFinished } from '../../integrations/im/runtime.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
-import { imTurnFinished } from '../im/runtime.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import { wakeDeferredChiefSchedules } from '../schedules/schedule-dispatch.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';

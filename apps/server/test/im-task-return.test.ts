@@ -9,18 +9,18 @@ import {
   project,
   todo,
 } from '../src/db/schema.js';
-import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { finishCoordinatorTurn } from '../src/services/coordinator/coordinator-steps.js';
-import { addChiefWatch, triggerChiefWakes } from '../src/services/coordinator/service.js';
-import { enqueueOwnershipWake } from '../src/services/coordinator/wakes.js';
-import { createImService, type ImService } from '../src/services/im/core.js';
-import { setImRuntime } from '../src/services/im/runtime.js';
+import { createImService, type ImService } from '../src/integrations/im/core.js';
+import { setImRuntime } from '../src/integrations/im/runtime.js';
 import type {
   ImAdapter,
   ImConnectionHandlers,
   ImInboundMessage,
   ImOutboundMessage,
-} from '../src/services/im/types.js';
+} from '../src/integrations/im/types.js';
+import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { finishCoordinatorTurn } from '../src/services/coordinator/coordinator-steps.js';
+import { addChiefWatch, triggerChiefWakes } from '../src/services/coordinator/service.js';
+import { enqueueOwnershipWake } from '../src/services/coordinator/wakes.js';
 import { createAutonomousTodo, getTodo } from '../src/services/tasks/todos.js';
 import { bootServer, type TestServer } from './helpers.js';
 

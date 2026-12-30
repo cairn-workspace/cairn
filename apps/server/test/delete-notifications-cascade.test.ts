@@ -7,12 +7,12 @@ import {
   dueEvent as dueEventTable,
   notification as notificationTable,
 } from '../src/db/schema.js';
-import { newRecordId } from '../src/lib/ids.js';
-import { notificationAwayEventId } from '../src/services/notifications/notification-router.js';
+import { notificationAwayEventId } from '../src/integrations/notifications/notification-router.js';
 import {
   listUnreadEntityIds,
   notifyChiefMessage,
-} from '../src/services/notifications/notifications.js';
+} from '../src/integrations/notifications/notifications.js';
+import { newRecordId } from '../src/lib/ids.js';
 import { canDeliverNotification } from '../src/services/projects/project-visibility.js';
 import { bootServer, postProject, req } from './helpers.js';
 

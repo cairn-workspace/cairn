@@ -26,7 +26,7 @@ import { z } from 'zod';
 import type { Db } from '../../db/client.js';
 import { machine, provider, session, team } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { proposeAction } from '../actions/proposal-store.js';
+import { proposeAction } from '../../runtime/actions/proposal-store.js';
 import { coordinatorProfile } from '../providers/routing-rules.js';
 import { localeOfTeam } from '../system/user-locale.js';
 import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';

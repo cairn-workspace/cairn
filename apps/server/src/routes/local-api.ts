@@ -12,11 +12,12 @@ import { bodyLimit } from 'hono/body-limit';
 import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
 import { actionProposal, chiefMessage, chiefThread, project } from '../db/schema.js';
+import type { VapidKeys } from '../integrations/notifications/push.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
 import type { KeySecretBox } from '../lib/secret-box.js';
 import { matchesAuthToken } from '../lib/token-auth.js';
-import { type Decision, proposalCardId } from '../services/actions/action-proposals.js';
+import { type Decision, proposalCardId } from '../runtime/actions/action-proposals.js';
 import { findClientMessage } from '../services/conversations/client-message.js';
 import { existingCoordinatorThread } from '../services/coordinator/coordinator-rows.js';
 import { settleInteractionCard } from '../services/coordinator/interaction-card-settlement.js';
@@ -26,7 +27,6 @@ import {
   sendChiefMessageFromComposer,
 } from '../services/coordinator/service.js';
 import type { MachineWakeHub } from '../services/machines/machine-wake-hub.js';
-import type { VapidKeys } from '../services/notifications/push.js';
 import type { OarApprovalSettlement } from '../services/oar/oar-control-plane-hooks.js';
 import type { OarWorkerDispatchDeps } from '../services/oar/oar-worker-dispatch.js';
 import { toProjectRecord } from '../services/projects/git.js';

@@ -1,8 +1,8 @@
 import { imSlackConnectBodySchema } from '@cairn/shared';
 import { Hono } from 'hono';
+import type { ImService } from '../integrations/im/core.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError } from '../lib/errors.js';
-import type { ImService } from '../services/im/core.js';
 import type { AppContext } from '../system/context.js';
 import { requireTeam, zodJson } from './helpers.js';
 

@@ -9,7 +9,7 @@ flowchart LR
   Server["apps/server"] --> Seam["packages/oar-runtime"]
   Daemon["apps/daemon"] --> Seam
   Seam --> Oar["@botiverse/oar"]
-  Seam --> Acp["ACP Adapters (packages/oar-runtime/src/acp)"]
+  Seam --> Acp["ACP Adapters (packages/oar-runtime/src/harnesses/acp)"]
   Seam --> Install["Managed Install (managed-install.ts)"]
   Seam --> McpGate["8 KB MCP Result Gate (mcp-result-gate.ts)"]
   Seam --> Catalog["Harness Catalog (packages/shared/src/oar-harnesses.ts)"]
@@ -50,7 +50,7 @@ Runner capability discovery follows Paseo (`getpaseo/paseo`: `provider-snapshot-
 
 ## The 8 KB MCP Result Gate
 
-Unbounded tool outputs silently degrade coding-agent reasoning and burn context budgets. `packages/oar-runtime/src/mcp-result-gate.ts` intercepts gated MCP tool outputs and enforces a uniform contract:
+Unbounded tool outputs silently degrade coding-agent reasoning and burn context budgets. `packages/oar-runtime/src/mcp/mcp-result-gate.ts` intercepts gated MCP tool outputs and enforces a uniform contract:
 
 1. **Compact default**: Responses exceeding 8 KB are truncated deterministically with diagnostic metadata pointing to the exact query/cursor parameters.
 2. **Lossless drill-down**: Callers can pass JMESPath expressions, line ranges, substring searches, or `offset` / `nextOffset` cursors to inspect any slice without losing bytes.
@@ -69,7 +69,7 @@ Role-scoped Cairn MCP server names (`cairn-coordinator`, `cairn-worker`, `cairn-
 
 ## Coordinator ACP Tool Policy
 
-ACP v1 has no `disallowedTools` or `appendSystemPrompt` session option (`ACP_REFUSED_SESSION_OPTIONS`), so `Coordinator` tool boundaries on ACP runtimes are enforced inside `packages/oar-runtime/src/acp/` rather than by passing `disallowedTools` to the agent CLI:
+ACP v1 has no `disallowedTools` or `appendSystemPrompt` session option (`ACP_REFUSED_SESSION_OPTIONS`), so `Coordinator` tool boundaries on ACP runtimes are enforced inside `packages/oar-runtime/src/harnesses/acp/` rather than by passing `disallowedTools` to the agent CLI:
 
 1. **Mounted-MCP allowlist on `session/request_permission`**: `prepareCoordinatorNativeOpen` (`apps/server/src/services/coordinator/oar-coordinator-runtime.ts`) attaches `toolPermissionPolicy` (`{ kind: 'mcp-server-allowlist', allowedServerNames }`) via `withAcpToolPermissionPolicy` to the ACP `SessionOptions`. `allowedServerNames` comes from the exact `mcpServers` mounted for that session and rides through `openKernelAcpSession` (`oar-client.ts`) into `AcpSessionRuntime.openSession` (`adapter.ts`) for initial opens, native resumes (`session/load`), and append-fallback reopens; the internal field is never sent in ACP RPC params. `acpClientRequestHandler` (`wire-helpers.ts`) approves (`allow_once`) only `toolCall.title` values matching `<allowedServer> / <toolToken>` exactly (`isAllowedAcpMcpToolTitle`: non-empty single-token tool segment, no whitespace or nested `/`). It answers `reject_once` (`cancelled` if no reject option exists) to everything else: native `Write`/`Edit`, lookalike server prefixes, or unmounted tools. Denial returns a `permission_denied` tool result to the model inside the same turn so it can delegate via `dispatch_task`; Cairn never calls `session/cancel` for policy denials because `session/cancel` aborts the whole turn. When `toolPermissionPolicy` is omitted (Worker ACP sessions), `evaluateWorkerActionSafety` and `permissionPolicy` behave exactly as before.
 2. **Permission mode floor (`default`)**: In Doubao ACP, `bypass_permissions` unmounts the tool guard entirely and `plan` blocks non-read-only actions such as `dispatch_task`. When `toolPermissionPolicy` is active, `openAcpLiveSession` enforces `currentModeId === 'default'` (`_permissions: 'ask_always'`) after both `session/new` and `session/load` (tracked live via `current_mode_update` notifications), switching mode via `session/set_config_option` / `session/set_mode` if needed and throwing `AcpOpenError` if the agent refuses to leave `bypass_permissions` or `plan`. Mode-switch RPCs have a 5s timeout and fail closed to `AcpOpenError`. Because ACP `modes` is optional, an agent that never reports a `currentModeId` is treated as modeless (only `request_permission` callbacks govern its tools, which the allowlist still gates); Cairn never sends `session/set_mode` to a modeless agent so mock/minimal ACP clients cannot hang session open.

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ACP_RPC_ERROR_CODE, AcpRequestRejectError } from '../src/acp/process.js';
+import { ACP_RPC_ERROR_CODE, AcpRequestRejectError } from '../src/harnesses/acp/process.js';
 import {
   isSessionMissingRpcError,
   mergeAgentEnv,
   messageOf,
   serializeAcpMcpServers,
   toPromptContentBlocks,
-} from '../src/acp/wire-helpers.js';
+} from '../src/harnesses/acp/wire-helpers.js';
 
 describe('acp wire-helpers', () => {
   it('merges agent and session env while preserving null unset tombstones', () => {

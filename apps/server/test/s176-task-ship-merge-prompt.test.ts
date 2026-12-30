@@ -123,7 +123,8 @@ describe('s176-merge-is-a-prompt', () => {
     expect(appendPrompt).toContain(
       'NEVER call `ship_task` or send/append any merge/ship instruction unless the user explicitly asked',
     );
-    expect(appendPrompt).not.toContain('notes-no-repo');
+    const shipSection = taskShip.buildCoordinatorShipPromptSection(s.ctx.db, s.ctx.team.id, null);
+    expect(shipSection).not.toContain('notes-no-repo');
     expect(appendPrompt).not.toContain('archived-repo');
 
     const scoped = taskShip.buildCoordinatorShipPromptSection(

@@ -4,7 +4,7 @@ import * as webpush from 'web-push';
 vi.mock('web-push', { spy: true });
 
 import { externalEffect, pushSubscription } from '../src/db/schema.js';
-import { isSilencedTodoPush, pushToUserSafely } from '../src/services/notifications/push.js';
+import { isSilencedTodoPush, pushToUserSafely } from '../src/integrations/notifications/push.js';
 import { entityIdFromHref } from '../src/services/tasks/thread-presence.js';
 import { createTodo } from '../src/services/tasks/todos.js';
 import { bootServer, postProject, req } from './helpers.js';

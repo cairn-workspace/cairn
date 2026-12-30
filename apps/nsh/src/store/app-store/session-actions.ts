@@ -209,9 +209,12 @@ export async function saveSecret(requestId: string, value: string): Promise<{ re
   return null;
 }
 
-export async function declineSecret(requestId: string) {
-  await withHost(t("storeSessions.skipFailed"), (host, teamId) => answerSecretRequest(host, teamId, { decision: "cancel", requestId }));
-  await loadCurrentMessages();
+export async function declineSecret(requestId: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSessions.skipFailed"), (host, teamId) =>
+    answerSecretRequest(host, teamId, { decision: "cancel", requestId }),
+  );
+  if (res.ok) await loadCurrentMessages();
+  return res;
 }
 
 export async function linkCode(requestId: string, repository: Extract<CodeRequestAnswer, { decision: "link" }>["repository"]): Promise<string | null> {

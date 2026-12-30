@@ -14,6 +14,8 @@ import {
 } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
 import { CopyButton } from "../ui/copy-button";
+import { useFallibleAction } from "../ui/fallible-action";
+import { InlineError } from "../ui/feedback";
 import { FieldFrame } from "../ui/fields";
 import { BrandMark, Icon } from "../ui/icons";
 import { LITERAL_TEXT } from "../ui/literal-text";
@@ -38,9 +40,10 @@ export interface GithubRepoFieldProps {
 export function GithubRepoField(props: GithubRepoFieldProps) {
   const repos = signal<GithubRepoSummary[]>([]);
   const grantReposUrl = signal<string | null>(null);
-  const loading = signal(false);
+  const fetchAction = useFallibleAction();
+  const loading = () => fetchAction.pending();
   const settled = signal(false);
-  const loadError = signal<string | null>(null);
+  const loadError = () => fetchAction.error();
   const serverDisconnected = signal(false);
   const listOpen = signal(false);
   const browsingAll = signal(false);
@@ -53,29 +56,27 @@ export function GithubRepoField(props: GithubRepoFieldProps) {
 
   const fetchRepos = async () => {
     const seq = ++requestSeq;
-    loading.set(true);
-    loadError.set(null);
     serverDisconnected.set(false);
-    try {
-      const data = await loadGithubRepos();
-      if (seq !== requestSeq) return;
-      repos.set(data.repos);
-      grantReposUrl.set(data.grantReposUrl ?? null);
-      settled.set(true);
-    } catch (err) {
-      if (seq !== requestSeq) return;
-      if (isNotFound(err)) {
-        serverDisconnected.set(true);
-        repos.set([]);
-        grantReposUrl.set(null);
+    await fetchAction.run(async () => {
+      try {
+        const data = await loadGithubRepos();
+        if (seq !== requestSeq) return;
+        repos.set(data.repos);
+        grantReposUrl.set(data.grantReposUrl ?? null);
         settled.set(true);
-        return;
+      } catch (err) {
+        if (seq !== requestSeq) return;
+        if (isNotFound(err)) {
+          serverDisconnected.set(true);
+          repos.set([]);
+          grantReposUrl.set(null);
+          settled.set(true);
+          return;
+        }
+        settled.set(true);
+        throw err;
       }
-      loadError.set(err instanceof Error ? err.message : String(err));
-      settled.set(true);
-    } finally {
-      if (seq === requestSeq) loading.set(false);
-    }
+    });
   };
 
   effect(() => {
@@ -185,15 +186,19 @@ export function GithubRepoField(props: GithubRepoFieldProps) {
             </View>
           </If>
 
-          <If when={!loading() && loadError()}>
-            <View testID="github-repo-error" class="flex-row items-center gap-2 px-3 py-2.5">
-              <Text class="min-w-0 flex-1 text-[12px] text-status-error">{loadError()}</Text>
-              <MacButton
-                testID="github-repo-retry"
-                label={t("githubRepo.retry")}
-                onPress={() => void fetchRepos()}
-              />
-            </View>
+          <If when={loading() ? null : loadError()}>
+            {(err) => (
+              <View class="px-3 py-2.5">
+                <InlineError
+                  testID="github-repo-error"
+                  compact
+                  message={err()}
+                  retryTestID="github-repo-retry"
+                  retryLabel={t("githubRepo.retry")}
+                  onRetry={() => void fetchRepos()}
+                />
+              </View>
+            )}
           </If>
 
           <If when={!loading() && !loadError() && settled()}>

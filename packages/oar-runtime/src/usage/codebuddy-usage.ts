@@ -7,7 +7,7 @@ import {
   type UtcInstant,
   utcInstantFromDate,
 } from '@botiverse/oar';
-import { resolveAcpSpawnCommand, terminateChildProcessTree } from '../acp/platform.js';
+import { resolveAcpSpawnCommand, terminateChildProcessTree } from '../harnesses/acp/platform.js';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const KILL_GRACE_MS = 2_000;

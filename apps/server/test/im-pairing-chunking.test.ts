@@ -7,12 +7,8 @@ import {
   imPairingRequest,
   notification,
 } from '../src/db/schema.js';
-import { hashCredential } from '../src/lib/hash.js';
-import { nowMs } from '../src/lib/ids.js';
-import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
-import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
-import { chunkMarkdownCodeFenceSafe } from '../src/services/im/chunking.js';
-import { createImService } from '../src/services/im/core.js';
+import { chunkMarkdownCodeFenceSafe } from '../src/integrations/im/chunking.js';
+import { createImService } from '../src/integrations/im/core.js';
 import {
   generatePairingCode,
   isPairingExpired,
@@ -20,15 +16,19 @@ import {
   PAIRING_CODE_ALPHABET,
   PAIRING_CODE_TTL_MS,
   PAIRING_MAX_PENDING,
-} from '../src/services/im/pairing.js';
-import { setImRuntime } from '../src/services/im/runtime.js';
+} from '../src/integrations/im/pairing.js';
+import { setImRuntime } from '../src/integrations/im/runtime.js';
 import type {
   ImAdapter,
   ImConnectionHandlers,
   ImEnv,
   ImLiveSession,
   ImOutboundMessage,
-} from '../src/services/im/types.js';
+} from '../src/integrations/im/types.js';
+import { hashCredential } from '../src/lib/hash.js';
+import { nowMs } from '../src/lib/ids.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
 import { bootServer } from './helpers.js';
 
 function fakeImEnv(): ImEnv {

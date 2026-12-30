@@ -25,6 +25,7 @@ use crate::version_store::{
 const DEFAULT_BOOT_TIMEOUT_MS: u64 = 20_000;
 static NEXT_SCRATCH_SEQ: AtomicU64 = AtomicU64::new(1);
 static STAGE_LOCK: Mutex<()> = Mutex::new(());
+static HANDOFF_INTENT_LOCK: Mutex<()> = Mutex::new(());
 
 fn next_scratch_seq() -> u64 {
     NEXT_SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed)
@@ -399,9 +400,10 @@ fn ensure_flat_base_snapshot(install_root: &Path, now_ms: u64) -> io::Result<Cur
         ));
     }
     let scratch = TempScratch(std::env::temp_dir().join(format!(
-        "cairn-flat-snap-{}-{}",
+        "cairn-flat-snap-{}-{}-{}",
         std::process::id(),
-        now_ms
+        now_ms,
+        next_scratch_seq()
     )));
     fs::create_dir_all(&scratch.0)?;
     copy_tree_no_symlinks(
@@ -473,9 +475,10 @@ fn stage_and_activate_core(
         let base_pointer = ensure_flat_base_snapshot(install_root, now_unix_ms())?;
         failed_phase = "unpack";
         let unpack = TempScratch(std::env::temp_dir().join(format!(
-            "cairn-gen-unpack-{}-{}",
+            "cairn-gen-unpack-{}-{}-{}",
             std::process::id(),
-            now_unix_ms()
+            now_unix_ms(),
+            next_scratch_seq()
         )));
         unpack_archive(&archive_path, &unpack.0)?;
         let payload_root = find_payload_root(&unpack.0)?;
@@ -592,6 +595,9 @@ fn next_handoff_intent(existing: Option<&str>, requested_launch: bool) -> &'stat
 }
 
 fn write_handoff_launch_intent(install_root: &Path, requested_launch: bool) -> io::Result<()> {
+    let _guard = HANDOFF_INTENT_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let path = install_root.join("state").join("handoff-launch");
     let existing = fs::read_to_string(&path).ok();
     let next = next_handoff_intent(existing.as_deref(), requested_launch);
@@ -759,16 +765,19 @@ impl VersionUpdater {
             }
             let bootstrap = write_embedded_bootstrap_exe(&root)?;
             write_handoff_launch_intent(&root, false)?;
-            Command::new(&bootstrap)
-                .arg("--handoff")
-                .arg("--install-root")
-                .arg(&root)
-                .arg("--parent-pid")
-                .arg(std::process::id().to_string())
-                .arg("--launch")
-                .arg("0")
-                .spawn()
-                .map_err(|e| io::Error::other(e.to_string()))?;
+            let pid_arg = std::process::id().to_string();
+            retry_on_windows_lock(|| {
+                Command::new(&bootstrap)
+                    .arg("--handoff")
+                    .arg("--install-root")
+                    .arg(&root)
+                    .arg("--parent-pid")
+                    .arg(&pid_arg)
+                    .arg("--launch")
+                    .arg("0")
+                    .spawn()
+            })
+            .map_err(|e| io::Error::other(e.to_string()))?;
             Ok(())
         })();
         let _ = work.map_err(|e| JsError::Error(e.to_string()))?;
@@ -1344,6 +1353,42 @@ mod tests {
         );
 
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn handoff_intent_concurrent_writers_never_downgrade_from_one_to_zero() {
+        let base = std::env::temp_dir().join(format!(
+            "cairn-handoff-race-{}-{}",
+            std::process::id(),
+            now_unix_ms()
+        ));
+        let _guard = TempScratch(base.clone());
+        let mut downgraded = 0usize;
+        for round in 0..200usize {
+            let root = base.join(format!("r{round}"));
+            fs::create_dir_all(root.join("state")).expect("mkdir state");
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let r1 = root.clone();
+            let b1 = barrier.clone();
+            let t1 = std::thread::spawn(move || {
+                b1.wait();
+                write_handoff_launch_intent(&r1, true).expect("write true");
+            });
+            let r2 = root.clone();
+            let b2 = barrier.clone();
+            let t2 = std::thread::spawn(move || {
+                b2.wait();
+                write_handoff_launch_intent(&r2, false).expect("write false");
+            });
+            t1.join().expect("join t1");
+            t2.join().expect("join t2");
+            let final_val = fs::read_to_string(root.join("state/handoff-launch"))
+                .expect("read handoff-launch");
+            if final_val.trim() != "1" {
+                downgraded += 1;
+            }
+        }
+        assert_eq!(downgraded, 0, "concurrent quit handoff downgraded launch intent from 1 to 0 in {downgraded}/200 rounds");
     }
 
     #[test]
