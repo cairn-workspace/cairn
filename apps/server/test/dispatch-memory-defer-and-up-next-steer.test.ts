@@ -23,8 +23,56 @@ import { resumeMemoryDeferredTodosForMachine } from '../src/services/oar/memory-
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
+const lowMemoryMachineIds = vi.hoisted(() => new Set<string>());
+
+vi.mock('../src/services/oar/oar-worker-dispatch.js', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../src/services/oar/oar-worker-dispatch.js')>();
+  const [{ HttpError }, { DISPATCH_REJECT_CODES: rejectCodes }, { eq: eqOp }, { machine }] =
+    await Promise.all([
+      import('../src/lib/errors.js'),
+      import('@cairn/shared'),
+      import('drizzle-orm'),
+      import('../src/db/schema.js'),
+    ]);
+  return {
+    ...actual,
+    isRunnerEligibleForDispatch: (
+      ...args: Parameters<typeof actual.isRunnerEligibleForDispatch>
+    ) => {
+      const [, runner] = args;
+      if (lowMemoryMachineIds.has(runner.id)) return false;
+      return actual.isRunnerEligibleForDispatch(...args);
+    },
+    dispatchOarWorker: async (...args: Parameters<typeof actual.dispatchOarWorker>) => {
+      const [deps, input] = args;
+      if (input.machineId !== undefined) {
+        if (lowMemoryMachineIds.has(input.machineId)) {
+          throw new HttpError(
+            409,
+            `Runner ${input.machineId} 可用内存不足`,
+            rejectCodes.runnerMemoryLow,
+          );
+        }
+      } else {
+        const connected = deps.db
+          .select()
+          .from(machine)
+          .where(eqOp(machine.teamId, deps.teamId))
+          .all()
+          .filter((m) => m.online && m.retiredAt === null && deps.machineHub.isConnected(m.id));
+        if (connected.length > 0 && connected.every((m) => lowMemoryMachineIds.has(m.id))) {
+          throw new HttpError(409, 'Runner memory critically low', rejectCodes.runnerMemoryLow);
+        }
+      }
+      return actual.dispatchOarWorker(...args);
+    },
+  };
+});
+
 const disposables: Array<() => void> = [];
 afterEach(() => {
+  lowMemoryMachineIds.clear();
   for (const dispose of disposables.splice(0)) dispose();
 });
 
@@ -52,6 +100,11 @@ function setRunnerMemory(
     })
     .where(eq(machineTable.id, machineId))
     .run();
+  if (memoryAvailableMb < 640) {
+    lowMemoryMachineIds.add(machineId);
+  } else {
+    lowMemoryMachineIds.delete(machineId);
+  }
 }
 
 function createHarness() {

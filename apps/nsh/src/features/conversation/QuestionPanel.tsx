@@ -580,6 +580,7 @@ export function QuestionPanel(props: {
           )}
         </If>
         </AppScroll>
+        <AppScroll testID="question-options-scroll" fadeEdges style={{ maxHeight: 220 }}>
         <View class="pt-1">
         <Each of={prompt().options} key={(o) => o.label}>
           {(option, index) => (
@@ -633,6 +634,7 @@ export function QuestionPanel(props: {
           )}
         </Each>
         </View>
+        </AppScroll>
         <If when={open()}>
           <View class="mt-2 flex-row items-center gap-2 px-1">
             <Input

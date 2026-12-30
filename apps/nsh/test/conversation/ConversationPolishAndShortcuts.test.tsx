@@ -20,6 +20,7 @@ import {
   visitedRightTabIds,
 } from "../../src/store/app-store";
 import { open } from "../open-app";
+import { createRichTimelineFixture } from "./rich-timeline-fixture";
 
 const T0 = 1_798_270_000_000;
 
@@ -482,4 +483,26 @@ test("B13: SideChat focus routing prioritizes side-chat when unfocused, respects
   await app.wait(100);
   expect(app.accessibility("question-option-1")?.selected).toBe(true);
   expect(app.accessibility("question-option-2")?.selected).toBe(false);
+});
+
+test("B1/B2/B4: richTimelineFixture renders ConversationOarTranscript and WorkTrace cleanly", async () => {
+  const fixture = createRichTimelineFixture();
+  const app = await open("../../App.tsx", {
+    platform: "macos",
+    colorScheme: "light",
+    width: 1180,
+    height: 760,
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
+    network: { ...fixture.network },
+  });
+
+  await app.waitFor("conversation-surface-main");
+  await app.waitFor("Queued steer bar and AskUserQuestion approval card are active in the Worker timeline.");
+  expect(app.shows("conversation-surface-main")).toBe(true);
+
+  await app.press("worker-row-t1");
+  await app.waitFor("conversation-surface-drawer");
+  await app.waitFor("ConversationSurface rendered cleanly for Worker mode with rich timeline states.");
+  expect(app.shows("conversation-surface-drawer")).toBe(true);
+  expect(app.shows("trace-group-count")).toBe(false);
 });
