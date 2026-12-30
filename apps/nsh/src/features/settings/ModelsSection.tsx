@@ -79,6 +79,7 @@ import { FavoriteModelsGroup } from "../conversation/FavoriteModelsGroup";
 import { FavoriteStar } from "../conversation/FavoriteStar";
 import { LimitResetRow } from "./LimitResetRow";
 import { ModelPickerControl } from "../conversation/ModelPickerControl";
+import { ApiKeyProviderCard } from "./ApiKeyProviderCard";
 import { AddProviderSheet } from "./ProviderChoices";
 import { AppScroll } from "../../ui/app-scroll";
 
@@ -821,6 +822,15 @@ export function ModelsSection() {
                 />
               </If>
               <If when={current()?.vendor}>{(vendor) => <VendorAccounts vendor={vendor()} />}</If>
+              <If
+                when={(() => {
+                  const src = current();
+                  if (!src || src.vendor) return null;
+                  return (bootstrapData()?.providers?.providers ?? []).find((p) => (p.providerId ?? p.id) === src.key) ?? null;
+                })()}
+              >
+                {(provider) => <ApiKeyProviderCard provider={provider()} onDeleted={() => picked.set(null)} />}
+              </If>
               <If when={current()}>
                 {(source) => (
                   <>

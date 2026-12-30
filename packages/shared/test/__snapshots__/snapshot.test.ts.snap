@@ -29890,6 +29890,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > pro
       ],
       "type": "string",
     },
+    "apiKeyMask": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
     "authHeader": {
       "type": "boolean",
     },

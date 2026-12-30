@@ -78,7 +78,7 @@ function listVendorModelSources(
       .where(eq(provider.teamId, teamId))
       .orderBy(asc(provider.createdAt), sql`rowid`)
       .all();
-  const allProviders = providerRows.map(toProviderRecord);
+  const allProviders = providerRows.map((row) => toProviderRecord(row));
   const piProviders = allProviders.filter((p) => stepRuntimeFor(p.providerId) === 'pi');
   const configuredPiProviderIds = new Set(piProviders.map((p) => p.providerId));
   const piSources = [

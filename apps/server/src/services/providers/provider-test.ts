@@ -15,7 +15,11 @@ import {
   publicProviderCompat,
 } from './provider-configuration.js';
 import { probeProvider } from './provider-probe.js';
-import { openProviderKey, type ProviderDeps } from './providers.js';
+import {
+  normalizeProviderAuthHeader,
+  openProviderKey,
+  type ProviderDeps,
+} from './provider-store.js';
 import { failureForStatus, redactedUpstreamDetail } from './upstream-models.js';
 
 const MODEL_TEST_WINDOW_MS = 10_000;
@@ -120,7 +124,7 @@ export async function testProviderConnection(
           label: row.label,
           baseUrl: row.baseUrl,
           api: row.api,
-          authHeader: row.authHeader,
+          authHeader: normalizeProviderAuthHeader(row),
           compat: publicProviderCompat(row.compat),
           models: activeModels,
         },
@@ -131,13 +135,19 @@ export async function testProviderConnection(
       });
       latencyMs = Math.round(performance.now() - started);
       if (probe !== null) {
-        reason = probe.reason;
         failure =
           probe.failure === 'upstream' && httpStatus !== null && httpStatus >= 400
             ? failureForStatus(httpStatus)
             : httpStatus === null && probe.failure === 'upstream'
               ? 'network'
               : probe.failure;
+        reason = actionableProviderFailureReason({
+          providerId: row.providerId,
+          baseUrl: row.baseUrl,
+          httpStatus,
+          detail: errorBody,
+          fallback: probe.reason,
+        });
       }
     }
   } catch {
@@ -159,4 +169,40 @@ export async function testProviderConnection(
       failure === null || errorBody === null ? null : redactedUpstreamDetail(errorBody, secrets),
     latencyMs: failure === null ? latencyMs : null,
   });
+}
+
+export function actionableProviderFailureReason(input: {
+  providerId: string;
+  baseUrl: string;
+  httpStatus: number | null;
+  detail: string | null;
+  fallback: string;
+}): string {
+  const detailText = (input.detail ?? '').toLowerCase();
+  const baseLower = input.baseUrl.toLowerCase();
+  const isMiniMaxCn = input.providerId === 'minimax-cn' || baseLower.includes('minimaxi.com');
+  const isMiniMaxIntl =
+    !isMiniMaxCn && (input.providerId === 'minimax' || baseLower.includes('minimax.io'));
+  const isInsufficientBalance =
+    input.httpStatus === 402 ||
+    /insufficient balance|\b1008\b|insufficient_quota/i.test(detailText);
+  if (isInsufficientBalance) {
+    if (isMiniMaxCn || isMiniMaxIntl) {
+      return 'MiniMax rejected the request with insufficient balance (1008). Check your account balance or switch between MiniMax CN (China / Coding Plan, api.minimaxi.com) and MiniMax (International, api.minimax.io) to match your key plan.';
+    }
+    return 'Provider account has insufficient balance or quota (402). Check your billing plan and credits.';
+  }
+  const isInvalidKey =
+    input.httpStatus === 401 ||
+    /invalid api key|authentication_error|invalid x-api-key|unauthorized/i.test(detailText);
+  if (isInvalidKey) {
+    if (isMiniMaxCn) {
+      return 'Invalid MiniMax CN API key (401). Confirm you are using a China / Coding Plan key for api.minimaxi.com (international keys belong on MiniMax / api.minimax.io) with x-api-key auth.';
+    }
+    if (isMiniMaxIntl) {
+      return 'Invalid MiniMax API key (401). Confirm you are using an international key for api.minimax.io (China / Coding Plan keys belong on MiniMax CN / api.minimaxi.com) with x-api-key auth.';
+    }
+    return 'The provider rejected the API key (HTTP 401). Check your API key, endpoint URL, and auth header mode.';
+  }
+  return input.fallback;
 }

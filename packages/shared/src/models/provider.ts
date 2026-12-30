@@ -48,6 +48,7 @@ export const providerRecordSchema = z.object({
   baseUrl: z.string(),
   api: providerApiSchema,
   authHeader: z.boolean(),
+  apiKeyMask: z.string().nullable().optional(),
   compat: providerCompatSchema,
   configurationFingerprint: providerConfigurationFingerprintSchema.optional(),
   models: z.array(providerModelSchema),

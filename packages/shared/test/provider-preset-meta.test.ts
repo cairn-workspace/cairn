@@ -4,6 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { PROVIDER_PRESET_DEFAULTS } from '../src/models/provider-preset-data.js';
 import {
+  defaultAuthHeaderForProvider,
+  isPresetAnthropicAuthHeaderMismatch,
+  maskProviderApiKey,
   OAUTH_FAMILIES,
   PROVIDER_CODEX_PRESET,
   PROVIDER_OAUTH_PRESET_IDS,
@@ -97,5 +100,49 @@ describe('provider-preset-meta browser-safe entrypoint', () => {
     for (const key of ['constructor', 'toString', '__proto__', 'valueOf', 'hasOwnProperty']) {
       expect(PROVIDER_PRESET_META[key], key).toBeUndefined();
     }
+  });
+
+  test('excludes DeepSeek-Flash from minimax and minimax-cn picks', () => {
+    expect(PROVIDER_PRESET_META.minimax?.picks).not.toContain('DeepSeek-Flash');
+    expect(PROVIDER_PRESET_META['minimax-cn']?.picks).not.toContain('DeepSeek-Flash');
+    expect(PROVIDER_PRESET_DEFAULTS.minimax?.picks).not.toContain('DeepSeek-Flash');
+    expect(PROVIDER_PRESET_DEFAULTS['minimax-cn']?.picks).not.toContain('DeepSeek-Flash');
+  });
+
+  test('resolves authHeader defaults, detects anthropic preset mismatch, and masks API keys', () => {
+    expect(defaultAuthHeaderForProvider('minimax-cn', 'anthropic-messages')).toBe(false);
+    expect(defaultAuthHeaderForProvider('minimax', 'anthropic-messages')).toBe(false);
+    expect(defaultAuthHeaderForProvider('anthropic', 'anthropic-messages')).toBe(false);
+    expect(defaultAuthHeaderForProvider('custom-anthropic', 'anthropic-messages')).toBe(false);
+    expect(defaultAuthHeaderForProvider('custom-openai', 'openai-completions')).toBe(true);
+
+    expect(
+      isPresetAnthropicAuthHeaderMismatch({
+        providerId: 'minimax-cn',
+        api: 'anthropic-messages',
+        baseUrl: 'https://api.minimaxi.com/anthropic',
+        authHeader: true,
+      }),
+    ).toBe(true);
+    expect(
+      isPresetAnthropicAuthHeaderMismatch({
+        providerId: 'minimax-cn',
+        api: 'anthropic-messages',
+        baseUrl: 'https://custom-proxy.example/anthropic',
+        authHeader: true,
+      }),
+    ).toBe(false);
+    expect(
+      isPresetAnthropicAuthHeaderMismatch({
+        providerId: 'minimax-cn',
+        api: 'anthropic-messages',
+        baseUrl: 'https://api.minimaxi.com/anthropic',
+        authHeader: false,
+      }),
+    ).toBe(false);
+
+    expect(maskProviderApiKey('sk-cp-1234567890abcdef')).toBe('sk-c••••cdef');
+    expect(maskProviderApiKey('short')).toBe('••••rt');
+    expect(maskProviderApiKey('')).toBeNull();
   });
 });

@@ -232,6 +232,8 @@ export {
   chooseTaskServiceTier,
   batchImportProvidersFromOnboarding,
   saveProviderFromOnboarding,
+  updateProviderFromSettings,
+  deleteProviderFromSettings,
   testModelConnection,
   reorderProviders,
   catalogLabel,

@@ -216,6 +216,7 @@ export interface CreateProviderInput {
   label: string;
   baseUrl: string;
   api: "anthropic-messages" | "openai-completions" | "openai-responses";
+  authHeader?: boolean;
   apiKey?: string | null;
   models?: { id: string; name: string }[];
 }
@@ -251,6 +252,16 @@ export function updateCairnProvider(
   return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/providers/${encodeURIComponent(id)}`, {
     method: "PATCH",
     body,
+  });
+}
+
+export function deleteCairnProvider(
+  host: HostConfig,
+  teamId: string,
+  id: string,
+): Promise<unknown> {
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/providers/${encodeURIComponent(id)}`, {
+    method: "DELETE",
   });
 }
 
