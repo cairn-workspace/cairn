@@ -10,7 +10,7 @@ export const zhCNAccounts = {
   "accountLogin.webQuotaTitle": "同步{provider}网页额度",
   "accountLogin.webQuotaOutcome": "网页额度已授权，正在同步额度…",
   "accountLogin.outcome.added": "{name} 已添加",
-  "accountLogin.outcome.alreadyThere": "本机已有 {name}。添加新账号请先在网页切换登录。",
+  "accountLogin.outcome.alreadyThere": "重复登录：本机已有 {name}，请先在网页切换账号。",
   "accountLogin.outcome.signedInAgain": "{name} 已重新登录",
   "accountLogin.unnamed": "{provider} 账号",
   "accountLogin.failed": "没有登录成功，账号没有变化。{error}",

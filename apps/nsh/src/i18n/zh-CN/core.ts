@@ -94,7 +94,7 @@ export const zhCNCore = {
   "devices.mcp.mobileMcpHint": "通过 npx 启动，需本机安装 Node.js 与 Xcode / adb。",
   "devices.mcp.iphoneUseDescription": "iOS 真机 UI 自动化与实时控制（USB / Wi-Fi，仅 macOS）",
   "devices.mcp.iphoneUseGithub": "在 GitHub 查看 iPhone Use",
-  "devices.mcp.iphoneUseHint": "仅 macOS；首次使用先在终端运行上方安装命令。",
+  "devices.mcp.iphoneUseHint": "仅 macOS；通过 XCTest runner 驱动，先运行上方安装命令。",
 
   "mobile.sectionTitle": "手机与模拟器",
   "mobile.sectionCount": "{count} 台",

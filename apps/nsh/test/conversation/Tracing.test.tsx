@@ -141,7 +141,7 @@ test("what the server environment sets can only be looked at", async () => {
   await app.waitFor("tracing-enabled");
   expect(app.enabled("tracing-enabled")).toBe(false);
   expect(app.shows("tracing-connect")).toBe(false);
-  expect(app.shows("由服务端的环境变量 CAIRN_OTEL_ENDPOINT 设置，去掉它才能在这里改")).toBe(true);
+  expect(app.shows("由 CAIRN_OTEL_ENDPOINT 控制，移除后可在此修改")).toBe(true);
 });
 
 test("an older server says it does not know the page yet", async () => {
