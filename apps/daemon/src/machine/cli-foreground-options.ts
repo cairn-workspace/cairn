@@ -25,8 +25,7 @@ import {
   nodeCliArgv,
   type WorkerConnectorToolDescriptor,
   workerToolTransport,
-} from '../cli-worker-tools.js';
-import { createDesktopController } from '../desktop/desktop-stream.js';
+} from '../engine/cli-worker-tools.js';
 import {
   OUTSIDE_USAGE_COMMAND,
   scanOutsideUsageInProcess,
@@ -54,6 +53,7 @@ import {
   readRunnerReleaseVersion,
 } from '../updater/index.js';
 import type { DaemonConfig } from './config.js';
+import { createDesktopController } from './desktop/desktop-stream.js';
 import type { DaemonLogger } from './log.js';
 import type { StatePaths } from './state.js';
 import { createMachineToolService, type MachineToolServiceOptions } from './tools/service.js';

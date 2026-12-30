@@ -4,8 +4,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   connectDesktopScreen,
   createWarmDesktopStreamPool,
-} from '../src/desktop/desktop-stream-transport.js';
-import { DEFAULT_WARM_VNC_IDLE_TTL_MS } from '../src/desktop/desktop-stream-types.js';
+} from '../src/machine/desktop/desktop-stream-transport.js';
+import { DEFAULT_WARM_VNC_IDLE_TTL_MS } from '../src/machine/desktop/desktop-stream-types.js';
 
 function fakeChild(): ChildProcess {
   const child = new ChildProcess();

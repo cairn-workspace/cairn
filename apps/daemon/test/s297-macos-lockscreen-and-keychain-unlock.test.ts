@@ -4,23 +4,26 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { createDesktopController, probeDesktop } from '../src/desktop/desktop-stream.js';
-import { connectDesktopScreen } from '../src/desktop/desktop-stream-transport.js';
-import { parseCgSessionDictionary, probeMacLockscreen } from '../src/desktop/mac-lockscreen.js';
+import { createDesktopController, probeDesktop } from '../src/machine/desktop/desktop-stream.js';
+import { connectDesktopScreen } from '../src/machine/desktop/desktop-stream-transport.js';
+import {
+  parseCgSessionDictionary,
+  probeMacLockscreen,
+} from '../src/machine/desktop/mac-lockscreen.js';
 import {
   clearMacUnlockCredentials,
   getMacUnlockStatus,
   hasMacUnlockCredentials,
   loadMacUnlockCredentials,
   saveMacUnlockCredentials,
-} from '../src/desktop/mac-vnc-credentials.js';
+} from '../src/machine/desktop/mac-vnc-credentials.js';
 import {
   connectMacVncStream,
   SECURITY_TYPE_ARD,
   SECURITY_TYPE_NONE,
   SECURITY_TYPE_VNC_AUTH,
   selectMacVncSecurityType,
-} from '../src/desktop/mac-vnc-stream.js';
+} from '../src/machine/desktop/mac-vnc-stream.js';
 
 const tempDirs: string[] = [];
 const cleanups: Array<() => Promise<void> | void> = [];

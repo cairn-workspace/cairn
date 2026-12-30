@@ -4,8 +4,14 @@ import path from 'node:path';
 import { connect as tlsConnect } from 'node:tls';
 import { LAN_DIRECT_PROTOCOL_PREFIX } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { type LanDirectServer, startLanDirectServer } from '../src/desktop/lan-direct-server.js';
-import { buildLanDirectTlsContexts, provisionLanDirectTls } from '../src/desktop/lan-direct-tls.js';
+import {
+  type LanDirectServer,
+  startLanDirectServer,
+} from '../src/machine/desktop/lan-direct-server.js';
+import {
+  buildLanDirectTlsContexts,
+  provisionLanDirectTls,
+} from '../src/machine/desktop/lan-direct-tls.js';
 
 const servers: LanDirectServer[] = [];
 

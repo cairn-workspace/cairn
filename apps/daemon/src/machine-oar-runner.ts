@@ -17,6 +17,7 @@ import {
   workspaceCheckoutStreamPayload,
 } from '@cairn/shared';
 import { MemoryHold } from './backend/memory-hold.js';
+import type { FetchOarWorkerCredential } from './engine/oar-runtime-env.js';
 import { loadOptionalRunnerCapabilities } from './inventory/capabilities/runner-loader.js';
 import { probeDarwinMemoryPressureLevel } from './inventory/memory-probe.js';
 import { startLocalSessionAutoIndex } from './inventory/sessions/local-session-auto-index.js';
@@ -51,7 +52,6 @@ import {
   SCRATCH_NO_REPO_WORKER_NOTE,
 } from './machine-oar-runner/types.js';
 import { createWorkspaceReclaimer } from './machine-oar-runner/workspace-reclaim.js';
-import type { FetchOarWorkerCredential } from './oar-runtime-env.js';
 import { isRunnerAccountVendor, RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
 import {
   type OarWorkerAdapterOptions,

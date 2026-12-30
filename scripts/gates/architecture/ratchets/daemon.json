@@ -3,6 +3,6 @@
   "issue": 8186,
   "root": "apps/daemon/src",
   "locked": false,
-  "unplacedRootFiles": ["cli-worker-tools.ts", "machine-oar-runner.ts", "oar-runtime-env.ts"],
-  "legacyDirs": ["browser", "desktop", "machine-oar-runner", "runtime"]
+  "unplacedRootFiles": ["machine-oar-runner.ts"],
+  "legacyDirs": ["machine-oar-runner", "runtime"]
 }

@@ -29,15 +29,7 @@ import {
   type OarWorkerRuntimeOptions,
   type OarWorkerRuntimeWiring,
   type WorkerConnectorToolDescriptor,
-} from './cli-worker-tools.js';
-import {
-  clearLocalVncPassword,
-  clearMacUnlockCredentials,
-  getMacUnlockStatus,
-  hasLocalVncPassword,
-  saveLocalVncPassword,
-  saveMacUnlockCredentials,
-} from './desktop/mac-vnc-credentials.js';
+} from './engine/cli-worker-tools.js';
 import { realDoctorEnv, runDoctorCommand } from './inventory/doctor.js';
 import { browseLanCairnHosts } from './inventory/mdns-discovery.js';
 import { registerSessionSearchCommand } from './inventory/sessions/cli-command.js';
@@ -52,6 +44,14 @@ import {
   loadDaemonConfig,
   WorkspacesDirError,
 } from './machine/config.js';
+import {
+  clearLocalVncPassword,
+  clearMacUnlockCredentials,
+  getMacUnlockStatus,
+  hasLocalVncPassword,
+  saveLocalVncPassword,
+  saveMacUnlockCredentials,
+} from './machine/desktop/mac-vnc-credentials.js';
 import { startDesktopHostServer } from './machine/desktop-host/service.js';
 import { machineNameSuffix, pendingEnrollment, readPendingApproval } from './machine/enroll.js';
 import { migrateLegacyRunnerWrapper } from './machine/legacy-wrapper.js';

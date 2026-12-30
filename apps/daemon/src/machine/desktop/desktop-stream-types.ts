@@ -9,9 +9,9 @@ import type {
   MachineDesktop,
   MachineDesktopGrantTarget,
 } from '@cairn/shared';
-import { isMuslLinux } from '../backend/managed-runtime.js';
+import { isMuslLinux } from '../../backend/managed-runtime.js';
 import type { ComputerScreenConnection } from '../browser/agent-browser-stream.js';
-import { ensurePrivateDir } from '../machine/private-fs.js';
+import { ensurePrivateDir } from '../private-fs.js';
 import type { CuaDriverMcpClient } from './cua-driver-mcp.js';
 import { type LinuxDesktopDeps, resolveLinuxDisplay } from './linux-desktop-install.js';
 import type { MacLockscreenState } from './mac-lockscreen.js';

@@ -1,4 +1,4 @@
-import type { DesktopController } from '../../desktop/desktop-stream-types.js';
+import type { DesktopController } from '../../machine/desktop/desktop-stream-types.js';
 import type { SpeechLibrary } from '../../machine/transcribe/speech-library.js';
 import type { LocalTranscribeService } from '../../machine/transcribe/transcribe-service.js';
 import type { OarMachineRunnerOptions } from '../../machine-oar-runner/types.js';
@@ -21,7 +21,7 @@ export async function loadOptionalRunnerCapabilities(
   const desktop =
     options.desktop ??
     (await capabilities.loadIfEnabled('cua', async () => {
-      const mod = await import('../../desktop/desktop-stream.js');
+      const mod = await import('../../machine/desktop/desktop-stream.js');
       return mod.createDesktopController({
         cairnHome: options.paths.home,
         ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),

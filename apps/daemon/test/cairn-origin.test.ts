@@ -13,7 +13,7 @@ vi.mock('node:dns/promises', () => ({
   lookup: lookupMock,
 }));
 
-import { isCairnPage } from '../src/browser/cairn-origin.js';
+import { isCairnPage } from '../src/machine/browser/cairn-origin.js';
 
 describe('isCairnPage', () => {
   const origins = ['http://127.0.0.1:8787', 'https://cairn.example.com', '   ', 'app.local:8080'];

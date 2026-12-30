@@ -23,7 +23,7 @@ import {
   probeLinuxDesktop,
   resolveLinuxDisplay,
   x11SocketPath,
-} from '../src/desktop/linux-desktop-install.js';
+} from '../src/machine/desktop/linux-desktop-install.js';
 
 interface HarnessOptions {
   socket?: boolean;

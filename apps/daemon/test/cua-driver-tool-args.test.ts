@@ -3,7 +3,7 @@ import {
   formatMcpToolResult,
   prepareCuaToolArguments,
   sessionLabelOf,
-} from '../src/desktop/cua-driver-tool-args.js';
+} from '../src/machine/desktop/cua-driver-tool-args.js';
 
 describe('cua-driver-tool-args', () => {
   it('derives deterministic session labels', () => {

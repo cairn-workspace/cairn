@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { machineStreamEventSchema } from '@cairn/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createOarRuntimeClientFor } from '../../../packages/oar-runtime/src/engine/adapter.js';
-import { createRuntimeEnvResolver } from '../src/oar-runtime-env.js';
+import { createRuntimeEnvResolver } from '../src/engine/oar-runtime-env.js';
 import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
 
 const temps: string[] = [];
