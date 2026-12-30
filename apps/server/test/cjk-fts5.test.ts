@@ -1,7 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type BetterSqlite3 from 'better-sqlite3';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   buildBigramMatchQuery,
@@ -20,6 +19,7 @@ import {
   removeMemoryFileFromFts,
   searchMemoryFts,
 } from '../src/memory/memory-index.js';
+import { sqliteClientOf } from './helpers.js';
 import { openMemoryDb } from './test-db.js';
 
 const cleanups: Array<() => void> = [];
@@ -30,7 +30,7 @@ afterEach(() => {
 describe('P2-6 cjk-fts5 dual index', () => {
   test('a fresh database opened through migrations already has the dual FTS tables', () => {
     const db = openMemoryDb();
-    const sqlite = (db as unknown as { $client: BetterSqlite3.Database }).$client;
+    const sqlite = sqliteClientOf(db);
     cleanups.push(() => sqlite.close());
 
     const names = sqlite
@@ -64,7 +64,7 @@ describe('P2-6 cjk-fts5 dual index', () => {
 
   test('dual index creates contentless_delete=1 bigram + compact trigram tables and supports 2-char CJK search & delete', () => {
     const db = openMemoryDb();
-    const sqlite = (db as unknown as { $client: BetterSqlite3.Database }).$client;
+    const sqlite = sqliteClientOf(db);
     cleanups.push(() => sqlite.close());
 
     const tables = dualFtsTableNames();
@@ -107,7 +107,7 @@ describe('P2-6 cjk-fts5 dual index', () => {
   test('dual search filters hits to the requested team', () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'cairn-cjk-fts-team-'));
     const db = openMemoryDb();
-    const sqlite = (db as unknown as { $client: BetterSqlite3.Database }).$client;
+    const sqlite = sqliteClientOf(db);
     cleanups.push(() => {
       sqlite.close();
       rmSync(dataDir, { recursive: true, force: true });
@@ -143,7 +143,7 @@ describe('P2-6 cjk-fts5 dual index', () => {
   test('memory search hydrates dual-index hits without per-hit lookup queries', () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'cairn-cjk-fts-bulk-'));
     const db = openMemoryDb();
-    const sqlite = (db as unknown as { $client: BetterSqlite3.Database }).$client;
+    const sqlite = sqliteClientOf(db);
     cleanups.push(() => {
       sqlite.close();
       rmSync(dataDir, { recursive: true, force: true });
@@ -183,7 +183,7 @@ describe('P2-6 cjk-fts5 dual index', () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'cairn-cjk-fts-'));
     const db = openMemoryDb();
     cleanups.push(() => {
-      (db as unknown as { $client: { close(): void } }).$client.close();
+      sqliteClientOf(db).close();
       rmSync(dataDir, { recursive: true, force: true });
     });
 
@@ -243,7 +243,7 @@ describe('P2-6 cjk-fts5 dual index', () => {
     expect(longTrigramClause.slice(1, -1).split(' AND ')).toHaveLength(64);
 
     const db = openMemoryDb();
-    const sqlite = (db as unknown as { $client: BetterSqlite3.Database }).$client;
+    const sqlite = sqliteClientOf(db);
     cleanups.push(() => sqlite.close());
 
     upsertCjkDualFts(sqlite, {

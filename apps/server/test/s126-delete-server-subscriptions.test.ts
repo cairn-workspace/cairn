@@ -12,7 +12,14 @@ import * as schema from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
-import { bootServer, insertMachine, req, seedTaskModel, type TestServer } from './helpers.js';
+import {
+  bootServer,
+  insertMachine,
+  req,
+  seedTaskModel,
+  sqliteClientOf,
+  type TestServer,
+} from './helpers.js';
 import { createEphemeralSecretBox } from './test-secret-box.js';
 
 describe('s126: delete server-side subscription tables, routes, and credential leaks', () => {
@@ -146,7 +153,7 @@ describe('s126: delete server-side subscription tables, routes, and credential l
     servers.push(s);
     seedTaskModel(s, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
 
-    const sqlite = (s.db as unknown as { $client: Database.Database }).$client;
+    const sqlite = sqliteClientOf(s.db);
     const hasLegacyClaudeTable = Boolean(
       sqlite
         .prepare(

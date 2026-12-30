@@ -50,7 +50,7 @@ import { toTodoRecords } from '../src/runtime/tasks/todo-read.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { buildBootstrapPayload } from '../src/system/bootstrap.js';
-import { bootServer, insertMachine, req } from './helpers.js';
+import { bootServer, insertMachine, req, sqliteClientOf } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-hot-path-perf';
 const disposables: Array<() => void> = [];
@@ -458,8 +458,7 @@ describe('server hot-path performance contracts (#8106)', () => {
     expect(put.status).toBe(200);
 
     // Count SQL queries issued for chiefOrchestration (coordinator_input join chief_thread).
-    const sqliteClient = (s.db as unknown as { $client: { prepare: (sql: string) => unknown } })
-      .$client;
+    const sqliteClient = sqliteClientOf(s.db);
     let orchestrationQueries = 0;
     const origPrepare = sqliteClient.prepare.bind(sqliteClient);
     sqliteClient.prepare = ((sqlText: string) => {
