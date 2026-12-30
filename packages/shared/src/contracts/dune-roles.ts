@@ -1,8 +1,13 @@
 import { COORDINATOR_ROLE_PROFILE } from '../roles/coordinator.js';
-import { HELPER_ROLE_PROFILE } from '../roles/helper.js';
 import { ONESHOT_ROLE_PROFILE } from '../roles/oneshot.js';
 import { SIDE_CHAT_ROLE_PROFILE } from '../roles/side-chat.js';
-import { WORKER_ROLE_PROFILE } from '../roles/worker.js';
+import {
+  CHILD_WORKER_ROLE_PROFILE,
+  canWorkerSpawnSubworker,
+  READONLY_CHILD_WORKER_ROLE_PROFILE,
+  resolveWorkerRoleProfile,
+  WORKER_ROLE_PROFILE,
+} from '../roles/worker.js';
 import type { DuneRole, DuneToolTrustTier, RoleProfile } from './dune-role-types.js';
 
 export {
@@ -14,15 +19,23 @@ export {
   duneToolTrustTierSchema,
   type RoleProfile,
   roleProfileSchema,
+  WORKER_MAX_SUBWORKER_DEPTH,
 } from './dune-role-types.js';
 
+export {
+  CHILD_WORKER_ROLE_PROFILE,
+  canWorkerSpawnSubworker,
+  READONLY_CHILD_WORKER_ROLE_PROFILE,
+  resolveWorkerRoleProfile,
+  WORKER_ROLE_PROFILE,
+};
+
 export type RoleCapability =
-  'write_workspace' | 'dispatch_tasks' | 'ask_owner' | 'mutate_durable_state';
+  'write_workspace' | 'dispatch_tasks' | 'ask_owner' | 'mutate_durable_state' | 'spawn_subworker';
 
 export const DUNE_ROLE_PROFILES: Readonly<Record<DuneRole, RoleProfile>> = Object.freeze({
   coordinator: COORDINATOR_ROLE_PROFILE,
   worker: WORKER_ROLE_PROFILE,
-  helper: HELPER_ROLE_PROFILE,
   side_chat: SIDE_CHAT_ROLE_PROFILE,
   oneshot: ONESHOT_ROLE_PROFILE,
 });
@@ -42,6 +55,8 @@ export function roleHasCapability(role: DuneRole, capability: RoleCapability): b
       return profile.canAskOwner;
     case 'mutate_durable_state':
       return profile.canMutateDurableState;
+    case 'spawn_subworker':
+      return profile.canSpawnSubworker;
   }
 }
 

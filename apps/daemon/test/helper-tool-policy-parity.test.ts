@@ -61,7 +61,8 @@ describe('issue #8184: helper runtime tool policy parity via resolveRuntimeToolP
       parentSessionId: 'parent-1',
     });
     expect(agySharedOpts.disallowedTools).toBeUndefined();
-    expect(getRoleProfile('helper').role).toBe('helper');
+    expect(getRoleProfile('worker', { depth: 1 }).role).toBe('worker');
+    expect(getRoleProfile('worker', { depth: 1 }).canSpawnSubworker).toBe(false);
   });
 
   test('wrapRuntimesForReadOnlyHelpers applies owned disallowedTools to write helpers and falls back cleanly on UnsupportedOptionError', async () => {

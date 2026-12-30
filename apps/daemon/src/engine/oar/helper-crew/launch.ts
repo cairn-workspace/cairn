@@ -1,4 +1,4 @@
-import { CLIENT_ERROR_CODES } from '@cairn/shared';
+import { CLIENT_ERROR_CODES, canWorkerSpawnSubworker } from '@cairn/shared';
 import { cleanupHelperWorktree, createHelperWorktree } from './git-workspace.js';
 import { buildHelperSpawnOptions } from './readonly-runtime.js';
 import {
@@ -206,7 +206,7 @@ export async function callHelperImpl(
       reason: 'Helper crew manager is already closed.',
     };
   }
-  if (ctx.depth >= ctx.maxDepth) {
+  if (!canWorkerSpawnSubworker(ctx.depth, ctx.maxDepth)) {
     return {
       ok: false,
       refused: true,

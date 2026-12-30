@@ -233,7 +233,8 @@ export function registerHelperSession(
       `OAR session ${input.parentSessionId} not found`,
     );
   }
-  if (!supportsSubagentsForRole(parent.kind)) {
+  const parentDepth = parent.parentSessionId !== null ? 1 : 0;
+  if (!supportsSubagentsForRole(parent.kind, parentDepth)) {
     refuseHelper('helper_depth_limit', 'only a worker can start helpers');
   }
   if ((STOPPED_PARENT_OAR_STATUSES as readonly string[]).includes(parent.status)) {

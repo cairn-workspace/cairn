@@ -148,9 +148,13 @@ describe('s158 P2: HelperCrewManager and Worker HostTools', () => {
     expect(spawned.ok).toBe(true);
     expect(fake.spawned[0]?.task).toContain(SHARED_READONLY_HELPER_CONSTRAINT);
     expect(fake.spawned[0]?.disallowedTools).toEqual(
-      resolveRuntimeToolPolicy('claude', getRoleProfile('helper'), undefined, true, {
-        readOnly: true,
-      }).sessionDisallowedTools,
+      resolveRuntimeToolPolicy(
+        'claude',
+        getRoleProfile('worker', { depth: 1, readOnly: true }),
+        undefined,
+        true,
+        { readOnly: true },
+      ).sessionDisallowedTools,
     );
 
     const agySpawned = await manager.callHelper({
@@ -360,7 +364,7 @@ describe('s158 P2: HelperCrewManager and Worker HostTools', () => {
     expect(spawned.branch).toBeDefined();
     expect(fake.spawned[0]?.cwd).not.toBe(repo);
     expect(fake.spawned[0]?.disallowedTools).toEqual(
-      resolveRuntimeToolPolicy('claude', getRoleProfile('helper'), undefined, true)
+      resolveRuntimeToolPolicy('claude', getRoleProfile('worker', { depth: 1 }), undefined, true)
         .sessionDisallowedTools,
     );
 

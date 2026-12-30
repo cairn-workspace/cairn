@@ -36,7 +36,7 @@ describe('RoleProfile single source of truth (#8542)', () => {
     expect(worker.permissions.canAskOwner).toBe(true);
     expect(worker.permissions.canMutateDurableState).toBe(false);
 
-    for (const restricted of ['helper', 'side_chat', 'oneshot'] as const) {
+    for (const restricted of ['side_chat', 'oneshot'] as const) {
       const policy = resolveRuntimeToolPolicy('claude', getRoleProfile(restricted));
       expect(policy.permissions).toBe(DUNE_ROLE_PROFILES[restricted]);
       expect(policy.permissions.canWriteWorkspace).toBe(false);
@@ -51,7 +51,7 @@ describe('RoleProfile single source of truth (#8542)', () => {
       resolve(REPO_ROOT, 'apps/daemon/src/engine/oar/helper-crew/readonly-runtime.ts'),
       'utf8',
     );
-    expect(helperRuntime).toContain("getRoleProfile('helper')");
+    expect(helperRuntime).toContain("getRoleProfile('worker',");
     expect(helperRuntime).toContain('resolveRuntimeToolPolicy(');
 
     const adapterOpen = readFileSync(
@@ -65,7 +65,7 @@ describe('RoleProfile single source of truth (#8542)', () => {
       resolve(REPO_ROOT, 'apps/daemon/src/engine/cli-worker-tools.ts'),
       'utf8',
     );
-    expect(daemonHostTools).toContain('getRoleProfile(role)');
+    expect(daemonHostTools).toContain('getRoleProfile(');
     expect(daemonHostTools).toContain("roleHasCapability(role, 'ask_owner')");
     expect(daemonHostTools).toContain("roleHasCapability(role, 'write_workspace')");
     expect(daemonHostTools).toContain("roleAllowsTrustTier(role, 'workspace_exec')");

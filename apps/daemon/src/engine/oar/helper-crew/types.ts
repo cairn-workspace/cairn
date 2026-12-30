@@ -1,5 +1,5 @@
 import type { HostToolDefinition, SpawnOptions, SubagentsOptions } from '@cairn/oar-runtime';
-import { SHARED_HELPER_CONSTRAINT_OPEN } from '@cairn/shared';
+import { SHARED_HELPER_CONSTRAINT_OPEN, WORKER_MAX_SUBWORKER_DEPTH } from '@cairn/shared';
 import type {
   HelperRegistrationResult,
   HelperUpload,
@@ -7,7 +7,7 @@ import type {
 } from '../helper-upload.js';
 import type { HelperAccountManagerLike } from './account-inheritance.js';
 
-export const MAX_HELPER_DEPTH = 1;
+export const MAX_HELPER_DEPTH = WORKER_MAX_SUBWORKER_DEPTH;
 
 export const SHARED_READONLY_HELPER_CONSTRAINT = [
   SHARED_HELPER_CONSTRAINT_OPEN,
