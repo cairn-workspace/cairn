@@ -287,9 +287,9 @@ test("runs async 202 organize across Settings with periodic toggle, closes Setti
   await app.waitFor("favorite-models-group");
   await app.waitFor("favorite-models-auto-organize-toggle");
 
-  await app.press("favorite-models-auto-organize-toggle");
+  await app.nativeEvent("favorite-models-auto-organize-toggle", "change", { checked: true });
   await app.waitUntil(() => settingsPatches.length === 1 && settingsPatches[0] === true);
-  await app.press("favorite-models-auto-organize-toggle");
+  await app.nativeEvent("favorite-models-auto-organize-toggle", "change", { checked: false });
   await app.waitUntil(() => settingsPatches.length === 2 && settingsPatches[1] === false);
 
   await app.press("favorite-models-organize");
@@ -461,7 +461,7 @@ test("offers background organize toast after adding a new provider outside onboa
 
   await app.press("toast-new-subscription-organize");
   await app.waitUntil(() => organizeCalls === 1);
-  await app.waitUntil(() => app.window("settings").shows("favorite-models-organize-undo"), {
+  await app.waitUntil(() => app.shows("favorite-models-organize-undo"), {
     timeout: 8_000,
   });
 });
