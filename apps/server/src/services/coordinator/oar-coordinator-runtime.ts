@@ -634,9 +634,11 @@ export function coordinatorDisallowedToolsForRuntime(
 ): readonly string[] | undefined {
   if (runtime?.refusedSessionOptions?.disallowedTools !== undefined) {
     if (runtimeName === 'acp' || runtime.id === 'acp') return undefined;
-    throw new Error(
-      `Coordinator runtime ${runtimeName ?? runtime.id ?? 'unknown'} refuses disallowedTools without ACP mcp-server-allowlist enforcement`,
+    const resolvedName = runtimeName ?? runtime.id ?? 'unknown';
+    console.info(
+      `[coordinator-runtime] ${resolvedName} refuses disallowedTools; relying on isolated workspace cwd, zero external connector MCP tools, and role prompt`,
     );
+    return undefined;
   }
   return candidateDisallowedTools;
 }

@@ -1358,7 +1358,7 @@ describe('OAR worker dispatch', () => {
     }
   });
 
-  test('OarCoordinatorSupervisor keeps its own scratch defaultCwd while dispatch_task sends workspace and never the scratch path', async () => {
+  test('OarCoordinatorSupervisor always resolves isolated workspace cwd even when repo defaultCwd/input.cwd is passed', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 'runner-sup-ws-1' });
@@ -1461,14 +1461,25 @@ describe('OAR worker dispatch', () => {
       defaultCwd: scratchDir,
     });
     try {
+      await supervisor.checkReadiness({
+        teamId: s.team.id,
+        runtime: 'pi' as never,
+        provider: 'pi',
+        model: 'test-model',
+      });
+      expect(openedOptions[0]?.cwd).toBe(join(streamsDir, 'workspaces', 'readiness'));
+      expect(openedOptions[0]?.cwd).not.toBe(scratchDir);
+
       await supervisor.runTurn({
         teamId: s.team.id,
         threadId: 'chief-thread-sup-ws',
         kind: 'user',
         prompt: 'hello',
+        cwd: scratchDir,
       });
-      expect(openedOptions[0]?.cwd).toBe(scratchDir);
-      const mcp = openedOptions[0]?.mcpServers?.[0];
+      expect(openedOptions[1]?.cwd).toBe(join(streamsDir, 'workspaces', 'chief-thread-sup-ws'));
+      expect(openedOptions[1]?.cwd).not.toBe(scratchDir);
+      const mcp = openedOptions[1]?.mcpServers?.[0];
       const args = mcp && 'args' in mcp ? (mcp.args ?? []) : [];
       const socketIdx = args.indexOf('--socket');
       const socketPath = socketIdx >= 0 ? args[socketIdx + 1] : undefined;

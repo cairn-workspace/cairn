@@ -150,12 +150,12 @@ describe('s298 DuskBot fast dispatch & s181 chat UX fixes', () => {
     expect(coordinatorDisallowedToolsForRuntime({ refusedSessionOptions: {} })).toEqual(
       COORDINATOR_DISALLOWED_HOST_TOOLS,
     );
-    expect(() =>
+    expect(
       coordinatorDisallowedToolsForRuntime({
         id: 'codex',
         refusedSessionOptions: { disallowedTools: 'not supported' },
       }),
-    ).toThrow(/refuses disallowedTools/i);
+    ).toBeUndefined();
     expect(
       coordinatorDisallowedToolsForRuntime(
         {

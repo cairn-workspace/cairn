@@ -2,10 +2,11 @@ import { join } from 'node:path';
 import type { Runtime, SessionOptions } from '@cairn/oar-runtime';
 import type { HarnessRuntime } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { chief, chiefMessage, chiefThread } from '../src/db/schema.js';
 import { compactionMarkerOf } from '../src/services/conversations/compaction-state.js';
 import {
+  COORDINATOR_DISALLOWED_HOST_TOOLS,
   coordinatorDisallowedToolsForRuntime,
   createCoordinatorRuntimeRegistry,
 } from '../src/services/coordinator/oar-coordinator-runtime.js';
@@ -149,17 +150,114 @@ test('the list below is every harness a Coordinator can run on', () => {
   expect(new Set(HARNESSES).size).toBe(HARNESSES.length);
 });
 
-test('non-ACP runtimes declaring refusedSessionOptions.disallowedTools fail closed', () => {
-  for (const harness of HARNESSES) {
-    const rt = real.get(harness);
-    if (rt.refusedSessionOptions?.disallowedTools === undefined) continue;
-    if (harness === 'acp') {
+test('runtimes declaring refusedSessionOptions.disallowedTools fall back cleanly while supported runtimes enforce disallowedTools', () => {
+  const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
+  try {
+    let refusedNonAcp = 0;
+    let supported = 0;
+    for (const harness of HARNESSES) {
+      const rt = real.get(harness);
+      if (rt.refusedSessionOptions?.disallowedTools === undefined) {
+        supported += 1;
+        expect(coordinatorDisallowedToolsForRuntime(rt, harness)).toEqual(
+          COORDINATOR_DISALLOWED_HOST_TOOLS,
+        );
+        continue;
+      }
       expect(coordinatorDisallowedToolsForRuntime(rt, harness)).toBeUndefined();
-    } else {
-      expect(() => coordinatorDisallowedToolsForRuntime(rt, harness)).toThrow(
-        /refuses disallowedTools/i,
-      );
+      if (harness !== 'acp') {
+        refusedNonAcp += 1;
+        expect(infoSpy).toHaveBeenCalledWith(
+          expect.stringContaining(`${harness} refuses disallowedTools`),
+        );
+      }
     }
+    expect(supported).toBeGreaterThan(0);
+    expect(refusedNonAcp).toBeGreaterThan(0);
+  } finally {
+    infoSpy.mockRestore();
+  }
+});
+
+test('antigravity opens a Coordinator session cleanly with isolated workspace cwd and zero connector_* tools', async () => {
+  const server = bootServer({});
+  disposables.push(() => server.dispose());
+  const at = Date.now() - 10_000;
+  server.db
+    .insert(chief)
+    .values({ id: 'chief-agy', teamId: server.team.id, userId: server.user.id, createdAt: at })
+    .run();
+  server.db
+    .insert(chiefThread)
+    .values({
+      id: 'thread-agy',
+      chiefId: 'chief-agy',
+      teamId: server.team.id,
+      userId: server.user.id,
+      sessionId: 'sess-agy',
+      sessionOpenedAt: at,
+      title: 'thread-agy',
+      createdAt: at,
+      updatedAt: at,
+    })
+    .run();
+  const baseAgy = real.get('antigravity');
+  const seenOptions: SessionOptions[] = [];
+  const agyFake: Runtime = {
+    ...baseAgy,
+    async installation() {
+      return { kind: 'available', via: 'executable', command: '/bin/fake-agy', version: '1.0.0' };
+    },
+    async session(_installation, options: SessionOptions) {
+      seenOptions.push(options);
+      return createFakeCoordinatorSession({
+        id: 'native-agy-1',
+        onPrompt: (_text, emit) => {
+          queueMicrotask(() =>
+            emit([
+              { kind: 'text_delta', text: 'ok' },
+              { kind: 'turn_ended', outcome: { kind: 'completed' } },
+            ]),
+          );
+        },
+      });
+    },
+  };
+  const streamsDir = join(server.dataDir, 'streams');
+  const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
+  const supervisor = new OarCoordinatorSupervisor({
+    db: server.db,
+    store: new OarStreamStore({ db: server.db, streamsDir }),
+    streamsDir,
+    attachmentsDir: server.attachmentsDir,
+    machineHub: server.machineHub,
+    box: server.secretBox,
+    user: server.user,
+    homeDir: server.dataDir,
+    defaultCwd: '/repos/should-never-be-used',
+    registry: createCoordinatorRuntimeRegistry({ overrides: { antigravity: agyFake } }),
+    loadAppendSystemPrompt: () => null,
+  });
+  disposables.push(() => supervisor.disposeAll());
+  try {
+    const turn = await supervisor.runTurn({
+      teamId: server.team.id,
+      threadId: 'thread-agy',
+      runtime: 'antigravity',
+      provider: 'antigravity',
+      model: 'model',
+      kind: 'user',
+      prompt: 'hi',
+    });
+    expect(turn.status).toBe('completed');
+    expect(seenOptions).toHaveLength(1);
+    expect(seenOptions[0]?.cwd).toBe(join(streamsDir, 'workspaces', 'thread-agy'));
+    expect(seenOptions[0]?.disallowedTools).toBeUndefined();
+    expect(infoSpy).toHaveBeenCalledWith(
+      expect.stringContaining('antigravity refuses disallowedTools'),
+    );
+  } finally {
+    infoSpy.mockRestore();
   }
 });
 
