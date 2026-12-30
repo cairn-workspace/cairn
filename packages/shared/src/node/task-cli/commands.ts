@@ -284,6 +284,18 @@ export async function executeTaskSubcommand(
     case 'api':
       return executeApiSubcommand(positional, flags, client, io);
     case 'run': {
+      const waitFlag = flagBool(flags, '--wait');
+      const noWaitFlag = flagBool(flags, '--no-wait');
+      if (waitFlag && noWaitFlag) {
+        throw new TaskCliError(
+          'Cannot specify both --wait and --no-wait.',
+          TASK_CLI_EXIT.usage,
+          'INVALID_OPTION',
+        );
+      }
+      const pollMs = parsePositiveInt(flagStr(flags, '--poll-ms'), '--poll-ms') ?? DEFAULT_POLL_MS;
+      const timeoutMs =
+        parsePositiveInt(flagStr(flags, '--timeout'), '--timeout') ?? DEFAULT_WAIT_TIMEOUT_MS;
       const schemaFlag = flagStr(flags, '--output-schema');
       const schema = schemaFlag !== undefined ? parseOutputSchema(schemaFlag) : null;
       const harness = flagStr(flags, '--harness') ?? flagStr(flags, '--provider');
@@ -332,7 +344,7 @@ export async function executeTaskSubcommand(
       if (harness !== undefined) createBody.harness = harness;
       if (helperPolicy !== undefined) createBody.helperPolicy = helperPolicy;
       const todo = await api.todos.create<TodoSummary>(projectId, createBody);
-      if (flagBool(flags, '--no-wait')) {
+      if (noWaitFlag) {
         if (quiet) io.writeOut(`${todo.id}\n`);
         else if (json) io.writeOut(`${JSON.stringify({ ok: true, taskId: todo.id, todo })}\n`);
         else io.writeOut(`${todo.id}\t${todo.phase}\t${todo.title}\n`);
@@ -342,9 +354,8 @@ export async function executeTaskSubcommand(
         client,
         todo.id,
         {
-          pollMs: parsePositiveInt(flagStr(flags, '--poll-ms'), '--poll-ms') ?? DEFAULT_POLL_MS,
-          timeoutMs:
-            parsePositiveInt(flagStr(flags, '--timeout'), '--timeout') ?? DEFAULT_WAIT_TIMEOUT_MS,
+          pollMs,
+          timeoutMs,
           schema,
           json,
           quiet,

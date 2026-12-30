@@ -29,10 +29,10 @@ sequenceDiagram
 |---|---|
 | `apps/daemon/src/oar-git-receipt.ts`, `apps/daemon/src/oar-git-receipt/` | Collects verifiable git state (`build-receipt.ts`, `remote-git.ts`, `remote-landing.ts`, `custom-ship.ts`) |
 | `apps/server/src/services/coordinator/merge-authority.ts` | Verifies owner approval quote (`ownerQuote`) before authorizing landing |
-| `apps/server/src/services/tasks/merge-confirm.ts` | Builds commit-bound merge cards (`mergeCardOf`) and validates approvals (`startConfirmedMerge`) |
-| `apps/server/src/services/tasks/task-ship.ts` | Validates exact `headSha` (`409 head-moved` on drift), dispatches repo-owned landing instructions to the owning worker, and runs idempotent restart/stop reconciliation (`advanceMergeQueues`) |
+| `apps/server/src/runtime/tasks/merge-confirm.ts` | Builds commit-bound merge cards (`mergeCardOf`) and validates approvals (`startConfirmedMerge`) |
+| `apps/server/src/runtime/tasks/task-ship.ts` | Validates exact `headSha` (`409 head-moved` on drift), dispatches repo-owned landing instructions to the owning worker, and runs idempotent restart/stop reconciliation (`advanceMergeQueues`) |
 | `apps/server/src/services/projects/main-catch-up.ts` | Runs test merges against moved base branches and detects conflicts before landing |
-| `apps/server/src/services/tasks/pr-autofix.ts`, `build-pr-probe.ts`, `thread-pr.ts` | Tracks external GitHub PRs and settles `waiting_merge` / `needs_input` tasks on objective `merged: true` truth |
+| `apps/server/src/runtime/tasks/pr-autofix.ts`, `build-pr-probe.ts`, `thread-pr.ts` | Tracks external GitHub PRs and settles `waiting_merge` / `needs_input` tasks on objective `merged: true` truth |
 | `apps/server/src/services/integrations/autonomous-merge.ts` | Optional scoped autonomous merge path when explicitly configured on a project |
 
 ## Invariants

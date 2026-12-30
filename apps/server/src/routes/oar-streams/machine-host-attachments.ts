@@ -10,6 +10,7 @@ import { listSkillFiles, readSkillFile, resolveLocalSkill } from '../../integrat
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { attachOarWorkerFile } from '../../runtime/conversations/agent-attachments.js';
 import { normalizeAttachmentIdRef } from '../../runtime/conversations/attachment-authorization.js';
+import { getTodo } from '../../runtime/tasks/todo-read.js';
 import { resolveOarTargetThread } from '../../services/oar/oar-control-plane-hooks.js';
 import { grantWorkerAttachments } from '../../services/oar/oar-worker-dispatch.js';
 import { oarStreamStoreOf } from '../../services/oar/oar-worker-dispatch-context.js';
@@ -17,7 +18,6 @@ import {
   surfaceWorkerSessionAttachments,
   wakeThreadOf,
 } from '../../services/oar/oar-worker-todo-sync.js';
-import { getTodo } from '../../services/tasks/todo-read.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody } from '../helpers.js';
 import {

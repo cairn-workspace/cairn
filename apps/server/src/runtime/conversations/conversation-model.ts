@@ -28,11 +28,11 @@ import { installMissingCoordinatorRuntime } from '../../services/coordinator/hos
 import type { ChiefDeps } from '../../services/coordinator/service.js';
 import type { OarStreamStore } from '../../services/oar/oar-stream-store.js';
 import { taskDefaultModel, workerRunModel } from '../../services/oar/oar-worker-dispatch.js';
-import type { BuildDeps } from '../../services/tasks/builds.js';
-import { isEndedOarSessionStatus } from '../../services/tasks/queued-send.js';
-import { readOarStreamTail } from '../../services/tasks/todo-read.js';
-import { getTodo } from '../../services/tasks/todos.js';
 import { assertTodoWritable } from '../../state/projects/project-writable.js';
+import type { BuildDeps } from '../tasks/builds.js';
+import { isEndedOarSessionStatus } from '../tasks/queued-send.js';
+import { readOarStreamTail } from '../tasks/todo-read.js';
+import { getTodo } from '../tasks/todos.js';
 import { saveTaskModel, saveThreadModel, type TodoRow } from './conversation-model-store.js';
 
 type ThreadRow = typeof chiefThread.$inferSelect;

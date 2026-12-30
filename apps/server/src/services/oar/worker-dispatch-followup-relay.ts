@@ -17,13 +17,13 @@ import type { Db } from '../../db/client.js';
 import { type FollowupState, machine, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import { writeTodoPhase } from '../../runtime/tasks/todo-writers.js';
 import { assertProjectWritable } from '../../state/projects/project-writable.js';
 import {
   ASK_CLOSED_BY_MESSAGE_REASON,
   closeTaskCardsForSession,
 } from '../coordinator/coordinator-question-store.js';
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
-import { writeTodoPhase } from '../tasks/todo-writers.js';
 import { collectHandoffFacts, deterministicHandoffBrief } from './oar-handoff-facts.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import type {

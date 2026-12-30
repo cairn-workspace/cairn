@@ -99,9 +99,9 @@ import {
   startTeamStreamSession,
   streamSessionsOf,
 } from '../runtime/conversations/team-stream-session.js';
+import { conversationTeamId } from '../runtime/tasks/tool-guards.js';
 import { runCoordinatorOneShot } from '../services/coordinator/coordinator-oneshot.js';
 import { installMissingCoordinatorRuntime } from '../services/coordinator/host-runtime-block.js';
-import { conversationTeamId } from '../services/tasks/tool-guards.js';
 import { readTeamRoutingSettings } from '../system/bootstrap.js';
 import type { AppContext } from '../system/context.js';
 import { readDeployStatus } from '../system/deploy-status.js';

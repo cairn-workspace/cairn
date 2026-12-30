@@ -94,7 +94,9 @@ describe('PR subscriptions for comments, reviews, and failed checks (#7148)', ()
     const { workerId } = await setupTask(s, machineId, 'acme/cairn');
     const dispatchedPrompts = captureDispatchedPrompts(s);
 
-    const subRes = await postMachine(s, token, MACHINE_API_ROUTES.oarSubscribePr, {
+    const subRes = await postMachine(s, token, MACHINE_API_ROUTES.oarWatch, {
+      action: 'create',
+      kind: 'pr',
       sessionId: workerId,
       runEpoch: 1,
       prNumber: 42,
@@ -244,7 +246,9 @@ describe('PR subscriptions for comments, reviews, and failed checks (#7148)', ()
     const { workerId } = await setupTask(s, machineId, 'acme/cairn');
     const dispatchedPrompts = captureDispatchedPrompts(s);
 
-    const subRes = await postMachine(s, token, MACHINE_API_ROUTES.oarSubscribePr, {
+    const subRes = await postMachine(s, token, MACHINE_API_ROUTES.oarWatch, {
+      action: 'create',
+      kind: 'pr',
       sessionId: workerId,
       runEpoch: 1,
       prNumber: 77,
@@ -493,7 +497,9 @@ describe('PR subscriptions for comments, reviews, and failed checks (#7148)', ()
     const { s, machineId, token } = boot();
     const { workerId } = await setupTask(s, machineId, 'acme/cairn');
 
-    const sub1Res = await postMachine(s, token, MACHINE_API_ROUTES.oarSubscribePr, {
+    const sub1Res = await postMachine(s, token, MACHINE_API_ROUTES.oarWatch, {
+      action: 'create',
+      kind: 'pr',
       sessionId: workerId,
       runEpoch: 1,
       prNumber: 88,
@@ -532,7 +538,9 @@ describe('PR subscriptions for comments, reviews, and failed checks (#7148)', ()
     const afterClose = s.db.select().from(schedule).where(eq(schedule.id, sub1.id)).get();
     expect(afterClose?.enabled).toBe(false);
 
-    const sub2Res = await postMachine(s, token, MACHINE_API_ROUTES.oarSubscribePr, {
+    const sub2Res = await postMachine(s, token, MACHINE_API_ROUTES.oarWatch, {
+      action: 'create',
+      kind: 'pr',
       sessionId: workerId,
       runEpoch: 1,
       prNumber: 89,

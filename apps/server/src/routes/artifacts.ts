@@ -1,6 +1,6 @@
 import { artifactUserVersionSchema } from '@cairn/shared';
 import { Hono } from 'hono';
-import { listTeamArtifacts } from '../services/tasks/artifact-list.js';
+import { listTeamArtifacts } from '../runtime/tasks/artifact-list.js';
 import {
   artifactOfAttachment,
   artifactScopeKey,
@@ -10,7 +10,7 @@ import {
   readDesignVersionHtml,
   requireDesignVersion,
   saveUserVersion,
-} from '../services/tasks/artifact-versions.js';
+} from '../runtime/tasks/artifact-versions.js';
 import type { AppContext } from '../system/context.js';
 import { zodJson } from './helpers.js';
 

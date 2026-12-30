@@ -3,8 +3,8 @@ import { eq } from 'drizzle-orm';
 import { chiefThread, project, schedule, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
-import type { BuildDeps } from '../../services/tasks/builds.js';
-import { hasActiveStep } from '../../services/tasks/builds.js';
+import type { BuildDeps } from '../../runtime/tasks/builds.js';
+import { hasActiveStep } from '../../runtime/tasks/builds.js';
 import {
   clearScheduleDueEvent,
   MANUAL_TRIGGER_KEY_PREFIX,

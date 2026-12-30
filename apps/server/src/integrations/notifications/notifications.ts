@@ -14,7 +14,7 @@ import { chiefMessage, chiefThread, notification, todo as todoTable } from '../.
 import { notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { isStrictNoop } from '../../lib/noop.js';
-import { includingArchived } from '../../services/tasks/active-records.js';
+import { includingArchived } from '../../runtime/tasks/active-records.js';
 import {
   activeNotificationProject,
   canDeliverNotification,

@@ -11,7 +11,7 @@ import {
   missingCapabilityItems,
   runnerVendorSignedIn,
   stepRuntimeFor,
-} from '../src/services/tasks/dispatch-eligibility.js';
+} from '../src/runtime/tasks/dispatch-eligibility.js';
 
 describe('s292: server harness unification across all 24 OAR_MANAGED_HARNESSES', () => {
   test('machineRuntimeAvailable recognizes all 24 harnesses uniformly via capabilities.runtimes[]', () => {

@@ -23,6 +23,12 @@ import {
 import { nowMs } from '../src/lib/ids.js';
 import { machineRuntimeAvailable } from '../src/machines/runtime-availability.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import {
+  harnessRuntimeForProvider,
+  missingCapabilityItems,
+  runnerVendorSignedIn,
+  stepRuntimeFor,
+} from '../src/runtime/tasks/dispatch-eligibility.js';
 import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
 import { coordinatorRouteVerdict } from '../src/services/coordinator/coordinator-route.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
@@ -33,12 +39,6 @@ import {
   dispatchOarWorker,
   resolveOarWorkerRunner,
 } from '../src/services/oar/oar-worker-dispatch.js';
-import {
-  harnessRuntimeForProvider,
-  missingCapabilityItems,
-  runnerVendorSignedIn,
-  stepRuntimeFor,
-} from '../src/services/tasks/dispatch-eligibility.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const silentLogger = pino({ level: 'silent' });

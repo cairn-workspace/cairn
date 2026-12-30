@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { todo } from '../src/db/schema.js';
-import { PhaseTransitionError } from '../src/services/tasks/phase.js';
-import { setTodoPhase } from '../src/services/tasks/todos.js';
+import { PhaseTransitionError } from '../src/runtime/tasks/phase.js';
+import { setTodoPhase } from '../src/runtime/tasks/todos.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

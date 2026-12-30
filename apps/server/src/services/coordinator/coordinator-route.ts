@@ -9,7 +9,7 @@ import {
 } from '../../accounts/providers/routing-rules.js';
 import type { Db } from '../../db/client.js';
 import { routingRule } from '../../db/schema.js';
-import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
+import { harnessRuntimeForTeamProvider } from '../../runtime/tasks/dispatch-eligibility.js';
 
 export type CoordinatorRouteRefusal =
   'no-api-key-provider' | 'rule-provider-missing' | 'rule-provider-has-no-key';

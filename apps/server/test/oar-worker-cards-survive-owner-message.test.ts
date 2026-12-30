@@ -10,6 +10,9 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { stopActiveStepsForArchive } from '../src/runtime/tasks/build-stop.js';
+import { listTasks } from '../src/runtime/tasks/tasks.js';
+import { createTodo } from '../src/runtime/tasks/todos.js';
 import {
   ASK_CLOSED_BY_MESSAGE_REASON,
   askQuestionContentOf,
@@ -28,9 +31,6 @@ import {
   relayOarWorkerInput,
 } from '../src/services/oar/oar-worker-dispatch.js';
 import { parkOarWorkerTodoForQuestion } from '../src/services/oar/oar-worker-todo-sync.js';
-import { stopActiveStepsForArchive } from '../src/services/tasks/build-stop.js';
-import { listTasks } from '../src/services/tasks/tasks.js';
-import { createTodo } from '../src/services/tasks/todos.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { insertMachine, req } from './helpers.js';
 

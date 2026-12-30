@@ -17,7 +17,7 @@ import {
 import { stdioConnectorStatus } from '../integrations/mcp-servers.js';
 import { hashCredential } from '../lib/hash.js';
 import { nowMs } from '../lib/ids.js';
-import { includingArchived } from '../services/tasks/active-records.js';
+import { includingArchived } from '../runtime/tasks/active-records.js';
 import type { MachinePresenceFacet } from '../system/events.js';
 import type { MachineDeps } from './machine-deps.js';
 

@@ -21,13 +21,13 @@ import { imChatOfTodo } from '../src/integrations/im/task-origin.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { setTodoPhase } from '../src/runtime/tasks/todos.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import {
   appendTaskDecisionsOnce,
   mergeCoordinatorBriefings,
 } from '../src/services/oar/dispatch-request-lineage.js';
 import { handoffOarSession } from '../src/services/oar/oar-session-handoff.js';
-import { setTodoPhase } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const PNG_BYTES = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);

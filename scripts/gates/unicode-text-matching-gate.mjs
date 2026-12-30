@@ -19,7 +19,7 @@ export const ALLOWLISTED_IDENTIFIER_FILES = new Map([
   ['apps/server/src/machines/browser-screen.ts', 'browser screen identifiers'],
   ['apps/server/src/integrations/composio.ts', 'Composio slug identifiers'],
   ['apps/server/src/accounts/providers/upstream-models.ts', 'upstream model IDs'],
-  ['apps/server/src/services/tasks/retry-parking.ts', 'retry parking keys'],
+  ['apps/server/src/runtime/tasks/retry-parking.ts', 'retry parking keys'],
   ['apps/server/src/services/oar/oar-control-plane-hooks.ts', 'hook identifiers'],
   ['apps/server/src/services/oar/oar-pi-agent-dir.ts', 'agent directory filenames'],
   ['apps/daemon/src/machine/pty/pty-session-manager.ts', 'PTY session identifiers'],

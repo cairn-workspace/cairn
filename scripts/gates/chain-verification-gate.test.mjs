@@ -65,7 +65,7 @@ test('all 8 chains match expected positive paths and ignore unrelated or test-on
     ['packages/oar-runtime/src/session.ts', 'daemon-oar-runtime'],
     ['apps/server/src/services/oar/session-compaction.ts', 'daemon-oar-runtime'],
     ['apps/server/src/services/oar/session-compaction.ts', 'core-agent-chain'],
-    ['apps/server/src/services/tasks/phase.ts', 'state-machines'],
+    ['apps/server/src/runtime/tasks/phase.ts', 'state-machines'],
     ['docs/tla/runtime/MergeSettle.tla', 'state-machines'],
     ['apps/server/src/db/schema/todos.ts', 'db-schema-migrations'],
     ['apps/server/drizzle/0099_add_col.sql', 'db-schema-migrations'],

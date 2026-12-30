@@ -11,9 +11,9 @@ import type { Db } from '../../db/client.js';
 import { build, chiefMessage, message, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
+import { coordinatorThreadRow, ensureChief } from '../../services/coordinator/coordinator-store.js';
+import { taskDefaultModel } from '../../services/oar/oar-worker-dispatch.js';
 import { reconcileOwners } from '../../system/owner.js';
-import { coordinatorThreadRow, ensureChief } from '../coordinator/coordinator-store.js';
-import { taskDefaultModel } from '../oar/oar-worker-dispatch.js';
 import type { BuildDeps } from './build-core.js';
 import {
   assertPermanentRefusalCleared,

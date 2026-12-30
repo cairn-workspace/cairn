@@ -78,10 +78,10 @@ test('gate fails when schedule-crud.ts regresses to asc(schedule.createdAt)', ()
 test('gate fails when canonical surfaces omit the shared recency-order helper', () => {
   const root = makeTempRepo();
   try {
-    mkdirSync(join(root, 'apps/server/src/services/tasks'), { recursive: true });
+    mkdirSync(join(root, 'apps/server/src/runtime/tasks'), { recursive: true });
     mkdirSync(join(root, 'apps/nsh/src/store/app-store'), { recursive: true });
     writeFileSync(
-      join(root, 'apps/server/src/services/tasks/todos.ts'),
+      join(root, 'apps/server/src/runtime/tasks/todos.ts'),
       'export const listTodos = () => [];\n',
     );
     writeFileSync(
@@ -94,7 +94,7 @@ test('gate fails when canonical surfaces omit the shared recency-order helper', 
     assert.equal(
       result.violations.some(
         (v) =>
-          v.kind === 'missing-ssot-import' && v.file === 'apps/server/src/services/tasks/todos.ts',
+          v.kind === 'missing-ssot-import' && v.file === 'apps/server/src/runtime/tasks/todos.ts',
       ),
       true,
     );

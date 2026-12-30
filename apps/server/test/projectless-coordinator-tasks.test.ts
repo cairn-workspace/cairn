@@ -1,13 +1,13 @@
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { notification, project, todo } from '../src/db/schema.js';
+import { getTodo } from '../src/runtime/tasks/todo-read.js';
+import { listTodos, setTodoArchived } from '../src/runtime/tasks/todos.js';
 import {
   linkWorkerTodoAndWatch,
   recordTodoWithoutStarting,
 } from '../src/services/coordinator/oar-coordinator-mcp-todo-link.js';
 import { listRuns } from '../src/services/oar/run-trace-list.js';
-import { getTodo } from '../src/services/tasks/todo-read.js';
-import { listTodos, setTodoArchived } from '../src/services/tasks/todos.js';
 import { canDeliverNotification } from '../src/state/projects/project-visibility.js';
 import { assertTodoWritable } from '../src/state/projects/project-writable.js';
 import { TeamStreamHub } from '../src/system/events.js';

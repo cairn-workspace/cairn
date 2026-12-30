@@ -7,7 +7,7 @@ import {
   notifyRetiredMachines,
   retireHostnameDuplicatesInTx,
 } from '../src/machines/machine-dedup.js';
-import { createTodo } from '../src/services/tasks/todos.js';
+import { createTodo } from '../src/runtime/tasks/todos.js';
 import { bootServer, insertMachine, postProject } from './helpers.js';
 
 describe('machine-dedup', () => {

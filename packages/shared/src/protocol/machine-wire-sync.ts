@@ -135,30 +135,14 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
-    path: '/api/machine/oar/send-later',
-    reason: '[design] OAR runner host-tool send_later one-shot automation for its owned session',
-  },
-  {
-    method: 'POST',
     path: '/api/machine/oar/app',
     reason: '[design] #7205 OAR runner host-tool offer_app names the web app its task made',
   },
   {
     method: 'POST',
-    path: '/api/machine/oar/subscribe-pr',
+    path: '/api/machine/oar/watch',
     reason:
-      '[design] OAR runner host-tool subscribe_pr GitHub merged event trigger for its owned session',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/oar/watch-url',
-    reason: '[design] OAR runner host-tool watch_url webhook inbox creation for its owned session',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/oar/unwatch-url',
-    reason:
-      '[design] OAR runner host-tool unwatch_url webhook inbox cancellation for its owned session',
+      '[design] OAR runner host-tool unified watch (timer/pr/webhook create/cancel) for its owned session',
   },
   {
     method: 'POST',

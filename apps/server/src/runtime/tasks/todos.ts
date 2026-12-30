@@ -59,7 +59,15 @@ import { conflict, HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { t } from '../../lib/ui.js';
 import { retireTodoDeliverables } from '../../machines/machine-deliverables.js';
-import { insertGateAnnouncement } from '../../runtime/conversations/transcript.js';
+import {
+  closeMergeCardsForSession,
+  closeTaskCardsForSession,
+  hasPendingTaskCard,
+} from '../../services/coordinator/coordinator-question-store.js';
+import { dropHeldUpdatesForTodos } from '../../services/coordinator/holding-updates.js';
+import { triggerChiefWakes } from '../../services/coordinator/service.js';
+import { wakeTodoIdsFromPrompt } from '../../services/coordinator/wake-state.js';
+import { removeChiefWatchesForTodos } from '../../services/coordinator/watch-store.js';
 import { projectOfTodo } from '../../state/projects/git.js';
 import { isPersonalSpace } from '../../state/projects/project-scope.js';
 import { assertProjectWritable } from '../../state/projects/project-writable.js';
@@ -69,15 +77,7 @@ import {
 } from '../../state/schedules/schedules.js';
 import { TeamStreamHub } from '../../system/events.js';
 import { reconcileOwners } from '../../system/owner.js';
-import {
-  closeMergeCardsForSession,
-  closeTaskCardsForSession,
-  hasPendingTaskCard,
-} from '../coordinator/coordinator-question-store.js';
-import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
-import { triggerChiefWakes } from '../coordinator/service.js';
-import { wakeTodoIdsFromPrompt } from '../coordinator/wake-state.js';
-import { removeChiefWatchesForTodos } from '../coordinator/watch-store.js';
+import { insertGateAnnouncement } from '../conversations/transcript.js';
 import { includingArchived } from './active-records.js';
 import { assertPhaseTransition, canManualMovePhase, canTransitionPhase } from './phase.js';
 import { applyTodoArchiveCleanupInTx } from './todo-archive-cleanup.js';

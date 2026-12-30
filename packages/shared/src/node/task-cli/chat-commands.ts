@@ -203,6 +203,10 @@ export async function executeChatSubcommand(
           'INVALID_OPTION',
         );
       }
+      const pollMs =
+        parsePositiveInt(flagStr(flags, '--poll-ms'), '--poll-ms') ?? DEFAULT_CHAT_POLL_MS;
+      const timeoutMs =
+        parsePositiveInt(flagStr(flags, '--timeout'), '--timeout') ?? DEFAULT_CHAT_TIMEOUT_MS;
       const wantsDash = positional.includes('-');
       const inlineText = positional
         .filter((part) => part !== '-')
@@ -259,10 +263,6 @@ export async function executeChatSubcommand(
           'MISSING_THREAD_ID',
         );
       }
-      const pollMs =
-        parsePositiveInt(flagStr(flags, '--poll-ms'), '--poll-ms') ?? DEFAULT_CHAT_POLL_MS;
-      const timeoutMs =
-        parsePositiveInt(flagStr(flags, '--timeout'), '--timeout') ?? DEFAULT_CHAT_TIMEOUT_MS;
       const latestThread = await waitForCoordinatorTurn(
         client,
         teamId,

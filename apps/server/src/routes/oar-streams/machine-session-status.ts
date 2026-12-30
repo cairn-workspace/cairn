@@ -20,6 +20,12 @@ import { todo } from '../../db/schema.js';
 import { runReflexionCycle } from '../../integrations/skill-lifecycle.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { publishLinkedTodo } from '../../machines/runner-offline.js';
+import { settleFixedTaskApp } from '../../runtime/tasks/task-apps.js';
+import {
+  advanceMergeQueueOfSession,
+  settleOarSessionShipIfPending,
+} from '../../runtime/tasks/task-ship.js';
+import { oarFailureReasonOf, readOarStreamTail } from '../../runtime/tasks/todo-read.js';
 import {
   hasPendingParkedOarQuestion,
   parkPendingOarQuestionsForSession,
@@ -60,12 +66,6 @@ import {
   workerTurnNeedsOwner,
 } from '../../services/oar/oar-worker-todo-sync.js';
 import { notifyWorkerRoleCompaction } from '../../services/oar/worker-compaction.js';
-import { settleFixedTaskApp } from '../../services/tasks/task-apps.js';
-import {
-  advanceMergeQueueOfSession,
-  settleOarSessionShipIfPending,
-} from '../../services/tasks/task-ship.js';
-import { oarFailureReasonOf, readOarStreamTail } from '../../services/tasks/todo-read.js';
 import { testWaitingTasksOfProject } from '../../state/projects/main-catch-up.js';
 import { settleAutomationRun } from '../../state/schedules/automation-pipeline.js';
 import {

@@ -32,6 +32,7 @@ import { HttpError, parseWith } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { proposalCardId } from '../../runtime/actions/action-proposals.js';
 import { resolveQuestionAttachments } from '../../runtime/conversations/question-attachments.js';
+import { isEndedOarSessionStatus } from '../../runtime/tasks/queued-send.js';
 import {
   chiefQuestionWakeups,
   publishQuestion,
@@ -67,7 +68,6 @@ import {
   surfaceWorkerSessionAttachments,
 } from '../../services/oar/oar-worker-todo-sync.js';
 import { writeSessionStatus } from '../../services/oar/session-writers.js';
-import { isEndedOarSessionStatus } from '../../services/tasks/queued-send.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody } from '../helpers.js';
 import {

@@ -11,9 +11,9 @@ import {
 } from '../src/db/schema.js';
 import { sweepOfflineRunners } from '../src/machines/runner-offline.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { recordClientPresence } from '../src/runtime/tasks/thread-presence.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import { oarApprovalCardId } from '../src/services/oar/oar-control-plane-hooks.js';
-import { recordClientPresence } from '../src/services/tasks/thread-presence.js';
 import { createScheduler } from '../src/state/schedules/scheduler.js';
 import type { AppContext } from '../src/system/context.js';
 import {

@@ -5,7 +5,7 @@ vi.mock('web-push', { spy: true });
 
 import { externalEffect, pushSubscription } from '../src/db/schema.js';
 import { effectDedupeKey, recordEffect } from '../src/runtime/actions/external-effects.js';
-import { createTodo } from '../src/services/tasks/todos.js';
+import { createTodo } from '../src/runtime/tasks/todos.js';
 import { bootServer, postProject, req } from './helpers.js';
 
 afterEach(() => vi.restoreAllMocks());

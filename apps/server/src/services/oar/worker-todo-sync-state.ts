@@ -13,6 +13,9 @@ import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chief, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import { advanceMergeQueueOfSession, endMerge } from '../../runtime/tasks/task-ship.js';
+import { getTodo } from '../../runtime/tasks/todo-read.js';
+import { writeTodoPhase } from '../../runtime/tasks/todo-writers.js';
 import { settleLandedWaitingMergeTodo } from '../../state/projects/main-catch-up.js';
 import type { TeamStreamHub } from '../../system/events.js';
 import {
@@ -23,9 +26,6 @@ import {
 import { baseBranchOf, shipLandedOnBase } from '../coordinator/delivery-fact.js';
 import { getChiefThread } from '../coordinator/helpers.js';
 import { postThreadReport, removeChiefWatches } from '../coordinator/service.js';
-import { advanceMergeQueueOfSession, endMerge } from '../tasks/task-ship.js';
-import { getTodo } from '../tasks/todo-read.js';
-import { writeTodoPhase } from '../tasks/todo-writers.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
 import { enqueueCoalescedWorkerWake } from './oar-worker-wake-coalesce.js';

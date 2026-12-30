@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { asc, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { attachment, build, designVersion } from '../../db/schema.js';
-import { recordDesignVersion } from '../tasks/artifact-versions.js';
+import { recordDesignVersion } from '../../runtime/tasks/artifact-versions.js';
 
 function readLegacyReportSha(
   attachmentsDir: string | undefined,

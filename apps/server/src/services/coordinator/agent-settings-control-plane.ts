@@ -28,8 +28,8 @@ import type { Db } from '../../db/client.js';
 import { machine, provider, session, team } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { proposeAction } from '../../runtime/actions/proposal-store.js';
+import { harnessRuntimeForTeamProvider } from '../../runtime/tasks/dispatch-eligibility.js';
 import { localeOfTeam } from '../../system/user-locale.js';
-import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
 import type { CoordinatorMcpDeps } from './oar-coordinator-mcp-validation.js';
 
 export const SETTINGS_SNAPSHOT_TOOL_NAME = 'get_settings_snapshot';

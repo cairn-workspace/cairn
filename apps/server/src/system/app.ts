@@ -22,8 +22,8 @@ import { createMachineRoutes, registerMachineAuth } from '../routes/machine.js';
 import { createMobileRoutes } from '../routes/mobile.js';
 import { createRemoteRoutes } from '../routes/remote.js';
 import { createRunnerInstallRoutes } from '../routes/runner-install.js';
-import { NotFoundError } from '../services/tasks/builds.js';
-import { PhaseTransitionError } from '../services/tasks/phase.js';
+import { NotFoundError } from '../runtime/tasks/builds.js';
+import { PhaseTransitionError } from '../runtime/tasks/phase.js';
 import type { AppContext } from './context.js';
 
 export function createApiRoutes(ctx: AppContext, diagnostics?: ErrorDiagnosticsRing) {

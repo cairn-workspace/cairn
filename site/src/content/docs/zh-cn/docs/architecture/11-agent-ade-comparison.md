@@ -31,7 +31,7 @@ flowchart TD
 | **执行拓扑** | 单 SQLite 控制面（`apps/server`）+ 纯出站执行机（`apps/daemon`），跨 Mac / Linux / Windows | 本机 CLI + 可选 T3 Connect | 托管云端 / orb 工作区线程 | 本机 Mac / 云端工作区 | 本地 `npx` 服务 | 本地优先单机工作区 |
 | **Harness 适配层** | 单一边界（`packages/oar-runtime`）收口内置 `pi`、Claude Code、Codex 与 ACP | 直接按线程驱动本机已装 CLI | Amp 运行时与托管模型 | Claude Code、Codex、Cursor、OpenCode | 10+ CLI Harness | 基于 Worktree 的会话隔离 |
 | **工作区隔离** | Git Worktree + CoW / 依赖复用 | 每线程独立工作区 | 托管工作区线程 | 每工作区独立分支 | 每任务分支 + 预览服务 | 每会话 Git Worktree |
-| **合并与安全门禁** | 绑定 Commit SHA 的合并确认卡（`apps/server/src/services/tasks/task-ship.ts`）、回执与 CI 检查 | 线程内交互式 Diff / PR 操作 | Spaces 内团队评审 | 内置 Diff 查看器与 PR 检查 | 内置 Diff 评论与预览 | 编辑器内实时流式审阅 |
+| **合并与安全门禁** | 绑定 Commit SHA 的合并确认卡（`apps/server/src/runtime/tasks/task-ship.ts`）、回执与 CI 检查 | 线程内交互式 Diff / PR 操作 | Spaces 内团队评审 | 内置 Diff 查看器与 PR 检查 | 内置 Diff 评论与预览 | 编辑器内实时流式审阅 |
 | **长期记忆与规范** | 持久记忆 + AutoDream 整合 + Skills/MCP 全局同步 | 线程级上下文 | 工作区级共享指令 | 工作区上下文 | 看板历史记录 | 文档与画布状态 |
 | **离席与远程控制** | Tailscale Serve、WebRTC 远程、Slack/微信、原生 `apps/nsh` | 独立桌面、Web、iOS 与 Android 应用 | 团队 Slack `@Amp` 频道 | 桌面/云端工作区 UI | 本地浏览器预览 | 桌面画布为主 |
 | **计费与凭证** | Cairn 本体免费；自带订阅与密钥本地加密 | 自带本机 CLI 订阅 | 团队工作区统一计费 | 商业产品 + 自带 Agent | 自带本机 CLI | 编辑器产品计费模式 |

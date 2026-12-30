@@ -16,7 +16,7 @@ import {
   listDesignPages,
   listDesignVersions,
   recordDesignVersion,
-} from '../src/services/tasks/artifact-versions.js';
+} from '../src/runtime/tasks/artifact-versions.js';
 import { bootServer } from './helpers.js';
 
 type TestServer = ReturnType<typeof bootServer>;

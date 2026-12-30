@@ -15,8 +15,8 @@ import {
 import { costFromRates, ratesForModel } from '../../accounts/providers/token-usage-cost.js';
 import type { Db } from '../../db/client.js';
 import { chiefThread, todo, tokenUsage } from '../../db/schema.js';
-import { activeThreadScope, activeTodoScope } from '../../services/tasks/active-records.js';
-import { TASK_USAGE_OWNERS } from '../../services/tasks/task-usage-owners.js';
+import { activeThreadScope, activeTodoScope } from '../tasks/active-records.js';
+import { TASK_USAGE_OWNERS } from '../tasks/task-usage-owners.js';
 
 interface UsageSum {
   buildId: string;

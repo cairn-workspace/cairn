@@ -24,6 +24,11 @@ import {
   reconcileWorkerStaleMemoryHints,
 } from '../../memory/memory-conflict.js';
 import { appendWorkerCloseJournal } from '../../memory/memory-journal.js';
+import { canTransitionPhase } from '../../runtime/tasks/phase.js';
+import { continueMergeAfterCatchUp } from '../../runtime/tasks/task-ship.js';
+import { getTodo } from '../../runtime/tasks/todo-read.js';
+import { writeTodoPhase } from '../../runtime/tasks/todo-writers.js';
+import { setTodoPhase } from '../../runtime/tasks/todos.js';
 import { githubRepoOfProject, projectOfTodo } from '../../state/projects/git.js';
 import {
   clearMainCatchUp,
@@ -43,11 +48,6 @@ import {
   wakeWatchingThreadsForWorkerCompletion,
 } from '../coordinator/wakes.js';
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
-import { canTransitionPhase } from '../tasks/phase.js';
-import { continueMergeAfterCatchUp } from '../tasks/task-ship.js';
-import { getTodo } from '../tasks/todo-read.js';
-import { writeTodoPhase } from '../tasks/todo-writers.js';
-import { setTodoPhase } from '../tasks/todos.js';
 import { reconcileHelperSessions } from './hierarchical-workers.js';
 import { expireStalledStops } from './oar-stop-timeout.js';
 import {

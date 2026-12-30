@@ -27,6 +27,10 @@ import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import * as workerPrompts from '../../prompts/worker.js';
 import { mergeQuestionAttachments } from '../../runtime/conversations/question-attachments.js';
+import {
+  evaluatePresenceRouting,
+  type PresenceRoutingDecision,
+} from '../../runtime/tasks/thread-presence.js';
 import { projectTurnContextTraced } from '../../state/projects/project-instructions.js';
 import type { TeamStreamHub } from '../../system/events.js';
 import {
@@ -44,7 +48,6 @@ import {
   validateAnswers,
 } from '../coordinator/coordinator-questions.js';
 import { coordinatorThreadRow, ensureChief } from '../coordinator/coordinator-store.js';
-import { evaluatePresenceRouting, type PresenceRoutingDecision } from '../tasks/thread-presence.js';
 import { buildForwardApprovalCardFields } from './oar-approval-fields.js';
 import {
   isReservedCardMarker,

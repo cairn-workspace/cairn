@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { createTodo } from '../src/services/tasks/todos.js';
+import { createTodo } from '../src/runtime/tasks/todos.js';
 import { bootServer, seedResearchProject } from './helpers.js';
 import { testCoordinatorMcpTools } from './oar-coordinator-mcp-tools.js';
 
