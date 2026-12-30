@@ -40,12 +40,15 @@ function fixture(t) {
   const bin = join(root, 'bin');
   mkdirSync(bin);
   const argsFile = join(root, 'args');
-  const scan = (env = {}) =>
-    spawnSync(process.execPath, [SCRIPT], {
+  const scan = (env = {}) => {
+    const baseEnv = { ...process.env };
+    delete baseEnv.GITHUB_EVENT_NAME;
+    return spawnSync(process.execPath, [SCRIPT], {
       cwd: repo,
       encoding: 'utf8',
-      env: { ...process.env, ...env },
+      env: { ...baseEnv, ...env },
     });
+  };
   const stubbed = ({ exit, log = '', drain = 'cat > /dev/null' }) => {
     writeFileSync(
       join(bin, 'gitleaks'),
