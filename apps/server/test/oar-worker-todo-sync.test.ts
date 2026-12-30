@@ -1148,7 +1148,7 @@ ${handBackText}`,
       ])
       .run();
 
-    const fakeStore = Object.assign(new OarStreamStore(s.dataDir), {
+    const fakeStore = Object.assign(new OarStreamStore({ db: s.db, streamsDir: s.dataDir }), {
       read: async () => ({
         records: [
           {

@@ -4,12 +4,14 @@ import { buildWorkerHandoffContinuationBrief } from '../src/services/oar/oar-ses
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 
 function makeRecords() {
-  const records: Array<{ id: string; kind: string; at: number; payload: Record<string, unknown> }> =
-    [];
+  const records: ReturnType<OarStreamStore['readAll']> = [];
   for (let i = 0; i < 120; i += 1) {
     const kind = i % 2 === 0 ? 'assistant' : 'user';
     records.push({
-      id: `r-${i}`,
+      globalSeq: i + 1,
+      sessionId: 's-long',
+      runEpoch: 1,
+      oarSeq: i + 1,
       kind,
       at: 1_700_000_000_000 + i * 1_000,
       payload: {
@@ -19,19 +21,28 @@ function makeRecords() {
   }
   // Owner constraint placed before the final 40-record window.
   records[70] = {
-    id: 'r-constraint',
+    globalSeq: 71,
+    sessionId: 's-long',
+    runEpoch: 1,
+    oarSeq: 71,
     kind: 'user',
     at: 1_700_000_000_070 * 1_000,
     payload: { text: 'Owner constraint: always bind PORT-CONSTRAINT-49152 on the runner.' },
   };
   records.push({
-    id: 'r-latest',
+    globalSeq: 121,
+    sessionId: 's-long',
+    runEpoch: 1,
+    oarSeq: 121,
     kind: 'assistant',
     at: 1_700_000_000_200_000,
     payload: { text: 'FINAL-LATEST-PROGRESS-MARKER just finished step 120' },
   });
   records.push({
-    id: 'r-usage',
+    globalSeq: 122,
+    sessionId: 's-long',
+    runEpoch: 1,
+    oarSeq: 122,
     kind: 'assistant',
     at: 1_700_000_000_201_000,
     payload: {
@@ -46,10 +57,10 @@ function makeRecords() {
 describe('Single summary handoff regressions (behavioral red on parent)', () => {
   test('handoff facts keep newest steps and recent owner constraints instead of 40-record/4K head truncation', async () => {
     const records = makeRecords();
-    const store = Object.assign(new OarStreamStore('/tmp/handoff-test-unused'), {
+    const store: Pick<OarStreamStore, 'readAll' | 'readSessionMetadata'> = {
       readAll: () => records,
       readSessionMetadata: () => ({ prompt: 'Build the export dashboard' }),
-    });
+    };
 
     const facts = await collectHandoffFacts({ store }, { sessionId: 's-long' });
 
@@ -64,7 +75,7 @@ describe('Single summary handoff regressions (behavioral red on parent)', () => 
 
   test('brief assembly calls one summary model channel even below half of a 500K window (no direct tier skip)', async () => {
     const records = makeRecords();
-    const store = Object.assign(new OarStreamStore('/tmp/handoff-test-unused'), {
+    const store = Object.assign(new OarStreamStore({ db: {} as never, streamsDir: '.' }), {
       readAll: () => records,
       readSessionMetadata: () => ({ prompt: 'Build the export dashboard' }),
     });
