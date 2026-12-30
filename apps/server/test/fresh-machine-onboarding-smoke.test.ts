@@ -6,7 +6,7 @@ import {
   runFreshMachineOnboardingSmoke,
 } from '../../../scripts/ops/verify/fresh-machine-onboarding-smoke.mjs';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { openDb } from '../src/db/client.js';
+import { openDbWithHandle } from '../src/db/client.js';
 import { bootServer } from './helpers.js';
 
 describe('fresh-machine onboarding smoke (#6566)', () => {
@@ -20,7 +20,7 @@ describe('fresh-machine onboarding smoke (#6566)', () => {
 
     writeOwnerPassword(homeDir, 'fresh-machine-smoke-password-6566');
 
-    const db = openDb(dbPath);
+    const db = openDbWithHandle(dbPath).db;
     const srv = bootServer({
       db,
       homeDir,
