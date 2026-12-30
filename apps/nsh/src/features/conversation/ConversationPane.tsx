@@ -54,7 +54,14 @@ import { placeStartedTasks } from "../../lib/started-tasks";
 import { taskOriginConversation } from "../../lib/task-origin";
 import { resolveTaskAccountState } from "../../lib/task-account";
 import { createVoiceInput, type VoiceInput } from "../../lib/voice-input";
-import { createVoiceConversation, type VoiceConversation } from "../../lib/voice-conversation";
+import {
+  createVoiceConversation,
+  latestSpokenReplyFromTranscript,
+  latestWritingFromTranscript,
+  resolveVoiceHost,
+  unspokenMessageKey,
+  type VoiceConversation,
+} from "../../lib/voice-conversation";
 import { createVoiceSounds } from "../../lib/voice-sounds";
 import { learnCorrections } from "../../lib/voice-vocab";
 import { openMacPermissionPane } from "../../api/auth-and-machines";
@@ -211,6 +218,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const paneHeight = signal(0);
   const composerHeight = signal(68);
   const narrow = () => paneWidth() < 520;
+  const surfaceMode = (): ConversationSurfaceMode => (activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId) ? "worker" : "chief");
   const { composer, draftManager, currentDraftScope, sendAndEmpty } = createManagedComposer(
     () => {
       if (untracked(talk.active)) talk.saidIt();
@@ -247,25 +255,21 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     stop: () => stopActiveRun(),
     sending: sendingMessage,
     running: () => isRunningNow(),
-    reply: () => {
-      const last = messages().findLast((m) => m.role === "assistant" && extractMessageText(visibleReply(m.content)).trim().length > 0);
-      return last ? { id: last.id, text: extractMessageText(visibleReply(last.content)) } : null;
-    },
-    writing: liveStreamText,
-    host: () => {
-      const host = hostConfig();
-      const teamId = bootstrapData()?.teamId;
-      return host && teamId ? { host, teamId } : null;
-    },
-    onUnspoken: (why) => {
-      const key =
-        why === "stand-in"
-          ? "voiceControls.talkStandIn"
-          : why === "no-voice"
-            ? "voiceControls.talkNoVoice"
-            : "voiceControls.talkFailed";
-      showToast(t(key), { tone: "warn" });
-    },
+    reply: () =>
+      latestSpokenReplyFromTranscript({
+        isOar: surfaceMode() === "worker",
+        oarItems: groupedOar(),
+        messages: messages(),
+        extractText: (raw) => extractMessageText(visibleReply(raw)),
+      }),
+    writing: () =>
+      latestWritingFromTranscript({
+        isOar: surfaceMode() === "worker",
+        oarItems: groupedOar(),
+        streamText: liveStreamText(),
+      }),
+    host: () => resolveVoiceHost(hostConfig, () => bootstrapData()?.teamId),
+    onUnspoken: (why) => showToast(t(unspokenMessageKey(why)), { tone: "warn" }),
   });
   composerTalk = talk;
   createVoiceSounds({ talking: talk.active, hearing: voice.active });
@@ -680,8 +684,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     const id = currentTodo()?.id;
     if (id !== undefined) void ensureTodoDetail(id);
   });
-  const surfaceMode = (): ConversationSurfaceMode => (activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId) ? "worker" : "chief");
-
   const taskReplies = computed(() => (surfaceMode() === "worker" ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : [])) : []));
   effect(() => {
     const next = drawnPagesOf(
@@ -853,25 +855,25 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     session.submit();
   };
 
-  const sendDraft = async (mode?: MessageArrival) => {
+  const sendDraft = async (mode?: MessageArrival): Promise<boolean> => {
     const waiting = asked();
     if (waiting && waiting.quick && canSend()) {
       if (waiting.session.submit(draft())) {
         composer.setText("");
         void draftManager.clear(currentDraftScope());
+        return true;
       }
-      return;
+      return false;
     }
-    if (!canSend() || sendingMessage() || keptFromSending()) return;
+    if (!canSend() || sendingMessage() || keptFromSending()) return false;
     const deferQuestions = Boolean(question());
     const quote = quotedSnippet();
     const words = draft();
     const sideChat = parseSideChatCommand(words);
     if (sideChat.isSideChat) {
-      await sendAndEmpty(() =>
+      return sendAndEmpty(() =>
         openSideChatTab({ initialPrompt: sideChat.question, scope: currentDraftScope() }),
       );
-      return;
     }
     const lastVoice = voice.consumeLastVoiceText();
     if (lastVoice) learnCorrections(lastVoice, words);
@@ -888,6 +890,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     );
     if (quote && shouldRestoreClearedQuote({ ok: sent, currentQuotePresent: Boolean(quotedSnippet()) }))
       quotedSnippet.set(quote);
+    return sent;
   };
 
   const blockingOverlayOpen = () =>

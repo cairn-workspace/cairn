@@ -362,3 +362,28 @@ test("a chosen service that does not answer is stood in for by the downloaded vo
   expect(requests).toMatchObject([{ provider: "fish-audio", allowLocalFallback: true }]);
   await app.waitUntil(() => playedFiles(app, "open").length === 1);
 });
+
+test("server TTS HTTP 500 with auto speaker falls back to local SystemVoice and speaks", async () => {
+  const recorded: string[][] = [];
+  const { app, sent } = await start(
+    { status: 500, body: JSON.stringify({ error: "tts backend error" }) },
+    0.1,
+    {
+      native: {
+        "SystemVoice.record": async (text: string, voice: string, path: string) => {
+          recorded.push([text, voice, path]);
+          return true;
+        },
+      },
+    },
+  );
+  await app.press("composer-talk-btn");
+  await app.waitFor("talk-say");
+  await hear(app, "什么时候能好");
+  await app.waitUntil(() => sent.length === 1 && playedFiles(app, "open").length === 1);
+  expect(playedFiles(app, "open")).toEqual(["wav"]);
+  expect(recorded.map(([text, voice]) => [text, voice])).toEqual([["周五之前能好，我先改付款页。", "zh.tingting"]]);
+  await app.endAudio();
+  await app.waitFor("talk-say");
+});
+

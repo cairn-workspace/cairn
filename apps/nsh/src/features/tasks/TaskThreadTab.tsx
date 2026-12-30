@@ -55,6 +55,14 @@ import { createScopedComposer } from "../../lib/use-scoped-composer";
 import { readyAttachmentTokensFor, takeQuestionAttachmentsForScope } from "../../lib/question-answer-attachments";
 import { createVoiceInput } from "../../lib/voice-input";
 import {
+  createVoiceConversation,
+  latestSpokenReplyFromTranscript,
+  latestWritingFromTranscript,
+  resolveVoiceHost,
+  unspokenMessageKey,
+} from "../../lib/voice-conversation";
+import { createVoiceSounds } from "../../lib/voice-sounds";
+import {
   projectConversationTimeline,
   taskCheckoutBranch,
   visibleReply,
@@ -348,11 +356,11 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     return ok;
   };
 
-  const sendDraft = async (mode?: MessageArrival) => {
-    if (untracked(archived)) return;
+  const sendDraft = async (mode?: MessageArrival): Promise<boolean> => {
+    if (untracked(archived)) return false;
     const words = untracked(composer.text);
     const quote = untracked(quoted);
-    if (!untracked(() => scopedComposer.canSend(words)) || untracked(thread).sending || sendAction.pending()) return;
+    if (!untracked(() => scopedComposer.canSend(words)) || untracked(thread).sending || sendAction.pending()) return false;
     const sideChat = parseSideChatCommand(words);
     if (sideChat.isSideChat) {
       sendingWords = words;
@@ -372,7 +380,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
         composer.setText(words);
         draftManager.edit(scope, words);
       }
-      return;
+      return ok;
     }
     const body = withOptionalQuote(quote?.text, words);
     const workerStreamingProse = () => {
@@ -398,6 +406,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
         quoted.set(quote);
       }
     }
+    return ok;
   };
 
   const retryFailedSend = async () => {
@@ -433,7 +442,8 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
 
   const composer = createComposerEditor(
     () => {
-      if (untracked(voice.active)) voice.finish();
+      if (untracked(talk.active)) talk.saidIt();
+      else if (untracked(voice.active)) voice.finish();
       else void sendDraft();
     },
     (next) => {
@@ -441,7 +451,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       draftManager.edit(scope, next);
     },
     () => {
-      if (!untracked(voice.active)) void sendDraft("queue");
+      if (!untracked(voice.active) && !untracked(talk.active)) void sendDraft("queue");
     },
     () => {
       const last = untracked(() =>
@@ -482,6 +492,31 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       }),
   });
   cleanup(voice.leave);
+  const talk = createVoiceConversation({
+    voice,
+    words: composer.text,
+    send: () => sendDraft("steer"),
+    stop: () => stopTaskThreadRun(props.todoId),
+    sending: () => thread().sending || sendAction.pending(),
+    running,
+    reply: () =>
+      latestSpokenReplyFromTranscript({
+        isOar: isOar(),
+        oarItems: groupedOar(),
+        messages: visibleMessages(),
+        extractText: (raw) => extractMessageText(visibleReply(raw)),
+      }),
+    writing: () =>
+      latestWritingFromTranscript({
+        isOar: isOar(),
+        oarItems: groupedOar(),
+        streamText: "",
+      }),
+    host: () => resolveVoiceHost(hostConfig, () => bootstrapData()?.teamId),
+    onUnspoken: (why) => showToast(tr(unspokenMessageKey(why)), { tone: "warn" }),
+  });
+  createVoiceSounds({ talking: talk.active, hearing: voice.active });
+  cleanup(talk.end);
 
   effect(() => {
     const host = hostConfig();
@@ -577,8 +612,18 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
 
   const taskChoice = () => taskModelChoiceOf(props.todoId);
   const taskMeta = () => modelMetaOf(taskChoice());
-  const taskPlaceholder = () =>
-    voice.active() ? tr("convPane.placeholderListening") : tr("taskThread.placeholder");
+  const canTalk = () => !archived() && !running() && !canSend() && voice.available();
+  const taskPlaceholder = () => {
+    if (talk.active()) {
+      if (talk.phase() === "speaking") {
+        return talk.canCutIn()
+          ? tr("voiceControls.talkCutInPlaceholder")
+          : tr("voiceControls.talkButtonBreakInPlaceholder");
+      }
+      return talk.phase() === "listening" && voice.active() ? tr("convPane.placeholderListening") : "";
+    }
+    return voice.active() ? tr("convPane.placeholderListening") : tr("taskThread.placeholder");
+  };
   const composerSingleRow = () =>
     !composerNeedsTwoRows({
       draft: mentionsAsText(composer.text()),
@@ -836,10 +881,13 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     sendTestID="task-thread-send-btn"
                     stopTestID="task-thread-stop-btn"
                     micTestID="task-thread-mic-btn"
+                    talkTestID="task-thread-talk-btn"
                     session={composer}
                     placeholder={taskPlaceholder()}
                     onPasteFiles={scopedComposer.onPasteFiles}
                     voice={voice}
+                    talk={talk}
+                    canTalk={canTalk()}
                     canSend={canSend()}
                     busy={thread().sending || sendAction.pending()}
                     running={running()}

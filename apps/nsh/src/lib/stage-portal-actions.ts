@@ -41,8 +41,8 @@ export function submitStagePortalDraft(input: {
   clearDraft: () => void;
   sendAndEmpty: (submit: () => Promise<boolean>) => Promise<boolean>;
   onBeforeSend?: () => void;
-}): void {
-  void runSubmitStagePortalDraft(input);
+}): Promise<boolean> {
+  return runSubmitStagePortalDraft(input);
 }
 
 async function runSubmitStagePortalDraft(input: {
@@ -60,7 +60,7 @@ async function runSubmitStagePortalDraft(input: {
   clearDraft: () => void;
   sendAndEmpty: (submit: () => Promise<boolean>) => Promise<boolean>;
   onBeforeSend?: () => void;
-}): Promise<void> {
+}): Promise<boolean> {
   const questionCollapsed = Boolean(input.question?.collapsed?.());
   if (input.question && !questionCollapsed && (!input.quickQuestion || input.canSend)) {
     submitQuestionAnswerWithAttachments({
@@ -69,15 +69,14 @@ async function runSubmitStagePortalDraft(input: {
       scope: MAIN_ATTACHMENT_SCOPE,
       clearDraft: input.clearDraft,
     });
-    return;
+    return true;
   }
-  if (!input.canSend || input.sending) return;
+  if (!input.canSend || input.sending) return false;
   const sideChat = parseSideChatCommand(input.words);
   if (sideChat.isSideChat) {
-    await input.sendAndEmpty(() =>
+    return input.sendAndEmpty(() =>
       openSideChatTab({ initialPrompt: sideChat.question, scope: input.draftScope }),
     );
-    return;
   }
   const lastVoice = input.voice.consumeLastVoiceText();
   if (lastVoice) learnCorrections(lastVoice, input.words);
@@ -105,6 +104,7 @@ async function runSubmitStagePortalDraft(input: {
   if (sent && rightExpanded() && !sameView(input.targetView, activeView())) {
     selectView(input.targetView);
   }
+  return sent;
 }
 
 export function syncViewForStageTail(targetView: ActiveView): void {

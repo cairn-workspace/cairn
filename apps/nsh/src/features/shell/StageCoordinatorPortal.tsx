@@ -48,6 +48,13 @@ import {
 } from "../../lib/stage-portal-actions";
 import { readyAttachmentTokensFor, takeQuestionAttachmentsForScope } from "../../lib/question-answer-attachments";
 import { createVoiceInput } from "../../lib/voice-input";
+import {
+  createVoiceConversation,
+  latestSpokenReplyFromTranscript,
+  resolveVoiceHost,
+  unspokenMessageKey,
+} from "../../lib/voice-conversation";
+import { createVoiceSounds } from "../../lib/voice-sounds";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../../lib/window-shortcuts";
 import { visibleReply } from "../../lib/work-trace";
 import {
@@ -283,6 +290,26 @@ export function StageCoordinatorPortal() {
       }),
   });
   cleanup(voice.leave);
+  const talk = createVoiceConversation({
+    voice,
+    words: composer.text,
+    send: () => submitDraft("interrupt"),
+    stop: () => stopActiveRun(),
+    sending: sendingMessage,
+    running: () => targetRunning(),
+    reply: () =>
+      latestSpokenReplyFromTranscript({
+        isOar: false,
+        oarItems: [],
+        messages: messages(),
+        extractText: (raw) => extractMessageText(visibleReply(raw)),
+      }),
+    writing: liveStreamText,
+    host: () => resolveVoiceHost(hostConfig, () => bootstrapData()?.teamId),
+    onUnspoken: (why) => showToast(t(unspokenMessageKey(why)), { tone: "warn" }),
+  });
+  createVoiceSounds({ talking: talk.active, hearing: voice.active });
+  cleanup(talk.end);
 
   const draft = composer.text;
   const canSend = () =>
@@ -401,10 +428,10 @@ export function StageCoordinatorPortal() {
     swipeStart = null;
   };
 
-  const submitDraft = (mode?: MessageArrival) => {
+  const submitDraft = (mode?: MessageArrival): Promise<boolean> => {
     const s = untracked(surface);
-    if (!s) return;
-    submitStagePortalDraft({
+    if (!s) return Promise.resolve(false);
+    return submitStagePortalDraft({
       targetView: untracked(targetView),
       draftScope: untracked(currentDraftScope),
       words: untracked(draft),
@@ -422,7 +449,16 @@ export function StageCoordinatorPortal() {
     });
   };
 
+  const canTalk = () => !targetRunning() && !canSend() && voice.available();
   const composerPlaceholder = () => {
+    if (talk.active()) {
+      if (talk.phase() === "speaking") {
+        return talk.canCutIn()
+          ? t("voiceControls.talkCutInPlaceholder")
+          : t("voiceControls.talkButtonBreakInPlaceholder");
+      }
+      return talk.phase() === "listening" && voice.active() ? t("convPane.placeholderListening") : "";
+    }
     if (voice.active()) return t("convPane.placeholderListening");
     const v = targetView();
     if (v.kind === "worker") return t("stagePortal.placeholderWorker");
@@ -973,6 +1009,7 @@ export function StageCoordinatorPortal() {
                   sendTestID="stage-portal-send-btn"
                   stopTestID="stage-portal-stop-btn"
                   micTestID="stage-portal-mic-btn"
+                  talkTestID="stage-portal-talk-btn"
                   surfaceRef={(r) => {
                     composerBarRef = r;
                   }}
@@ -980,6 +1017,8 @@ export function StageCoordinatorPortal() {
                   placeholder={composerPlaceholder()}
                   onPasteFiles={(paste) => uploadStagePastedFiles(paste)}
                   voice={voice}
+                  talk={talk}
+                  canTalk={canTalk()}
                   canSend={canSend()}
                   busy={sendingMessage()}
                   running={targetRunning()}
