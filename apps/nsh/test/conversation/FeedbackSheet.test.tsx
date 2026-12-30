@@ -460,9 +460,9 @@ test("account menu exposes feedback entry next to docs and release notes in en-U
     await app.waitFor("feedback-sheet");
     expect(app.texts().some((line) => line.includes(nshConfig.version))).toBe(true);
     await app.type("feedback-message", "Draft only, do not submit");
-    await app.press("feedback-include-logs");
+    await app.nativeEvent("feedback-include-logs", "change", { checked: false });
     await app.press("feedback-sheet-cancel");
-    await pause(150);
+    await app.waitUntil(() => !app.shows("feedback-sheet"));
 
     expect(submitCalls).toBe(0);
   }
