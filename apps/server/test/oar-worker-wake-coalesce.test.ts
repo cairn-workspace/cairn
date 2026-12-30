@@ -10,14 +10,14 @@ import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();
 
-function deps() {
+function deps(): Parameters<typeof enqueueCoalescedWorkerWake>[0] {
   return {
     db: H.s.db,
     hub: H.s.hub,
     machineHub: H.s.machineHub,
     convHub: H.s.convHub,
     user: H.s.user,
-  } as unknown as Parameters<typeof enqueueCoalescedWorkerWake>[0];
+  };
 }
 
 function stepRowFromInput(row: {
@@ -25,7 +25,7 @@ function stepRowFromInput(row: {
   threadId: string;
   content: string;
   createdAt: number;
-}) {
+}): Parameters<typeof claimPendingChiefStep>[1] {
   return {
     id: row.stepId,
     buildId: row.threadId,
@@ -60,7 +60,7 @@ function stepRowFromInput(row: {
     routedFromMachineId: null,
     routedReason: null,
     createdAt: row.createdAt,
-  } as unknown as Parameters<typeof claimPendingChiefStep>[1];
+  };
 }
 
 function pendingInitialRows(threadId: string) {

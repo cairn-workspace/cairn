@@ -1,5 +1,6 @@
 import { EventEmitter, once } from 'node:events';
-import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { createServer, IncomingMessage, type Server } from 'node:http';
+import { Socket } from 'node:net';
 import { PassThrough } from 'node:stream';
 import { type ComputerScreenRequest, chiefIdFormat, type MachineStreamEvent } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -74,7 +75,11 @@ function fakeSocket() {
 }
 
 function upgrade(server: EventEmitter, url: string, socket: PassThrough) {
-  const request = { url, headers: {}, method: 'GET', socket } as unknown as IncomingMessage;
+  const request = Object.assign(new IncomingMessage(new Socket()), {
+    url,
+    headers: {},
+    method: 'GET',
+  });
   server.emit('upgrade', request, socket, Buffer.alloc(0));
 }
 

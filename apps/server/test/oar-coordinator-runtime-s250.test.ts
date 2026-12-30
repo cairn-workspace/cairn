@@ -14,6 +14,12 @@ import {
   createCoordinatorRuntimeRegistry,
   openCoordinatorOarSession,
 } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import {
+  FAKE_ACCEPTED,
+  FAKE_COMPACTED,
+  makeFakeRuntime,
+  makeFakeSession,
+} from './fake-oar-session.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];
@@ -28,43 +34,29 @@ function fakeRuntime(opts: {
   readonly native?: boolean;
 }): { runtime: Runtime; compacts: () => number } {
   let compacts = 0;
-  const runtime = {
+  const runtime = makeFakeRuntime({
     id: opts.id,
     ...(opts.manualCompaction !== undefined ? { manualCompaction: opts.manualCompaction } : {}),
-    async installation() {
-      return { kind: 'available', via: 'executable', command: '/bin/fake', version: '1.0.0' };
-    },
     async session(_installation: AvailableInstallation, options: SessionOptions) {
       for (const option of opts.refuse ?? []) {
         if (option in options) throw new UnsupportedOptionError(option as never, `no ${option}`);
       }
-      return {
+      return makeFakeSession({
         id: 'native-s250-runtime',
-        rawEvents: () => () => {},
-        async prompt() {
-          return { kind: 'accepted' };
-        },
-        async deliver() {
-          return { landed: 'queued', inputId: 'x', result: { kind: 'accepted' } };
-        },
         ...(opts.native === true
           ? {
               async steer() {
-                return { kind: 'accepted' };
+                return FAKE_ACCEPTED;
               },
               async compact() {
                 compacts += 1;
-                return { kind: 'completed' };
+                return FAKE_COMPACTED;
               },
             }
           : {}),
-        async abort() {
-          return { kind: 'accepted' };
-        },
-        async dispose() {},
-      };
+      });
     },
-  } as unknown as Runtime;
+  });
   return { runtime, compacts: () => compacts };
 }
 

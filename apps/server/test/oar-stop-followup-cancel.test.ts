@@ -45,7 +45,7 @@ function registerMachine(s: TestServer, machineId: string): string {
 function connectMachine(s: TestServer, machineId: string) {
   const events: Array<Record<string, unknown>> = [];
   const unsub = s.machineHub.subscribeMachine(s.team.id, machineId, (ev) => {
-    events.push(ev as unknown as Record<string, unknown>);
+    events.push({ ...ev });
   });
   unsubscribers.push(unsub);
   return {

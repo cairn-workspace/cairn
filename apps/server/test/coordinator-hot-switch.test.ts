@@ -1,12 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type {
-  AvailableInstallation,
-  OarRuntimeSession,
-  RawEvent,
-  Runtime,
-  SessionOptions,
-} from '@cairn/oar-runtime';
+import type { AvailableInstallation, RawEvent, Runtime, SessionOptions } from '@cairn/oar-runtime';
 import type { MachineCapabilities } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -22,6 +16,7 @@ import {
   openCoordinatorOarSession,
 } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { FAKE_ACCEPTED, makeFakeSession } from './fake-oar-session.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 
 function machineDepsOf(s: TestServer) {
@@ -83,45 +78,46 @@ function createConfigureOnlyRuntime(opts?: {
           });
         }
       };
-      const accepted = () => ({ kind: 'accepted' as const });
-      const makeSession = (): OarRuntimeSession => ({
-        id: sessionId,
-        rawEvents(observer) {
-          observers.add(observer);
-          return () => observers.delete(observer);
-        },
-        async configure(config) {
-          configures.push(config);
-          if (opts?.delayConfigureMs) {
-            await new Promise((r) => setTimeout(r, opts.delayConfigureMs));
-          }
-          if (config.model !== undefined) liveModel = config.model;
-          if (config.effort !== undefined) liveEffort = config.effort ?? undefined;
-          return accepted();
-        },
-        async prompt() {
-          emit([{ kind: 'turn_started', prompt: 'run' } as never]);
-          if (opts?.holdTurnGate) {
-            await opts.holdTurnGate.promise;
-          }
-          emit([
-            { kind: 'text_delta', text: `reply:${liveModel}:${liveEffort}` } as never,
-            { kind: 'turn_ended', outcome: { kind: 'completed' } } as never,
-          ]);
-          return accepted();
-        },
-        async deliver() {
-          return { landed: 'prompted' as const, inputId: 'in-1', result: accepted() };
-        },
-        async abort() {
-          emit([{ kind: 'turn_ended', outcome: { kind: 'exited' } } as never]);
-          return accepted();
-        },
-        async dispose() {
-          disposedCount += 1;
-        },
-      });
-      return makeSession() as unknown as ReturnType<Runtime['session']>;
+      const accepted = () => FAKE_ACCEPTED;
+      const makeSession = () =>
+        makeFakeSession({
+          id: sessionId,
+          rawEvents(observer) {
+            observers.add(observer);
+            return () => observers.delete(observer);
+          },
+          async configure(config) {
+            configures.push(config);
+            if (opts?.delayConfigureMs) {
+              await new Promise((r) => setTimeout(r, opts.delayConfigureMs));
+            }
+            if (config.model !== undefined) liveModel = config.model;
+            if (config.effort !== undefined) liveEffort = config.effort ?? undefined;
+            return accepted();
+          },
+          async prompt() {
+            emit([{ kind: 'turn_started', prompt: 'run' } as never]);
+            if (opts?.holdTurnGate) {
+              await opts.holdTurnGate.promise;
+            }
+            emit([
+              { kind: 'text_delta', text: `reply:${liveModel}:${liveEffort}` } as never,
+              { kind: 'turn_ended', outcome: { kind: 'completed' } } as never,
+            ]);
+            return accepted();
+          },
+          async deliver() {
+            return { landed: 'prompted' as const, inputId: 'in-1', result: accepted() };
+          },
+          async abort() {
+            emit([{ kind: 'turn_ended', outcome: { kind: 'exited' } } as never]);
+            return accepted();
+          },
+          async dispose() {
+            disposedCount += 1;
+          },
+        });
+      return makeSession();
     },
   };
 
@@ -475,20 +471,17 @@ describe('Coordinator live hot-switch, coalescing, split-brain guard, resume tim
         await new Promise<void>((resolve) => {
           releaseLateResume = resolve;
         });
-        return {
+        return makeFakeSession({
           id: 'stale-native-slow',
-          rawEvents: () => () => {},
-          prompt: async () => ({ kind: 'accepted' as const }),
           deliver: async () => ({
             landed: 'prompted' as const,
             inputId: 'in',
-            result: { kind: 'accepted' as const },
+            result: FAKE_ACCEPTED,
           }),
-          abort: async () => ({ kind: 'accepted' as const }),
           dispose: async () => {
             lateResumeDisposed();
           },
-        } as unknown as OarRuntimeSession;
+        });
       },
     });
     disposables.push(() => live.dispose());

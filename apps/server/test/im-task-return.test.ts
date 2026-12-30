@@ -116,20 +116,42 @@ type TurnInput = typeof coordinatorInput.$inferSelect;
 const latestTurnInput = (): TurnInput =>
   s.db.select().from(coordinatorInput).orderBy(desc(coordinatorInput.createdAt)).get()!;
 
-function turnStepRow(row: TurnInput) {
+function turnStepRow(row: TurnInput): Parameters<typeof finishCoordinatorTurn>[1] {
   return {
     id: row.id,
     buildId: row.threadId,
     kind: 'chief',
     status: 'claimed',
     machineId: null,
+    archiveStop: null,
+    stallState: null,
+    sessionId: null,
+    checkpointCommit: null,
+    lastHeartbeatAt: null,
+    lastProgressAt: null,
     prompt: row.content,
+    turnOrigin: null,
+    promptOrigin: null,
+    scopeProjectId: null,
     ownerMessageIds: row.ownerMessageIds,
+    ownerSaid: null,
+    byPerson: false,
+    freshSession: false,
     claimedAt: row.createdAt,
     createdAt: row.createdAt,
     finishedAt: null,
     holdReason: null,
-  } as unknown as Parameters<typeof finishCoordinatorTurn>[1];
+    holdUntil: null,
+    holdCount: 0,
+    claimCount: 1,
+    failureCode: null,
+    mcpGrant: null,
+    claimedRepo: null,
+    claimedRepoId: null,
+    targetMachineId: null,
+    routedFromMachineId: null,
+    routedReason: null,
+  };
 }
 
 function finishTurn(turnId: string): void {

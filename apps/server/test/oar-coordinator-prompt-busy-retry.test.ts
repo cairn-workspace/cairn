@@ -6,6 +6,12 @@ import { nowMs } from '../src/lib/ids.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import {
+  FAKE_ACCEPTED,
+  makeFakeRejected,
+  makeFakeRuntime,
+  makeFakeSession,
+} from './fake-oar-session.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];
@@ -21,66 +27,57 @@ function createBusyRaceRuntime(
   onPrompt: (input: string, callIndex: number, emit: (events: unknown[]) => void) => PromptOutcome,
 ): { readonly runtime: Runtime; readonly promptCalls: () => number } {
   let calls = 0;
-  const runtime = {
-    id: 'claude',
-    async installation() {
-      return { kind: 'available', via: 'executable', command: '/bin/fake', version: '1.0.0' };
+  const runtime = makeFakeRuntime(
+    {
+      id: 'claude',
+      async session(_installation: AvailableInstallation, options: SessionOptions) {
+        const sessionId = options.resume ?? 'native-busy-race-1';
+        const observers = new Set<(record: never) => void>();
+        let seq = 0;
+        const emit = (events: unknown[]) => {
+          for (const observer of observers) {
+            observer({
+              kind: 'frame',
+              seq: seq++,
+              receivedAt: Date.now(),
+              sessionId,
+              agentPath: [],
+              body: { type: 'assistant', events },
+            } as never);
+          }
+        };
+        return makeFakeSession({
+          id: sessionId,
+          async prompt(input: string) {
+            const callIndex = calls;
+            calls += 1;
+            const res = onPrompt(input, callIndex, emit);
+            if (res.kind === 'accepted') {
+              return FAKE_ACCEPTED;
+            }
+            return makeFakeRejected(res.code as never, res.reason, `req-${callIndex}`);
+          },
+          async deliver() {
+            return {
+              landed: 'rejected',
+              inputId: 'in-1',
+              code: 'unsupported',
+              reason: 'no deliver',
+              result: makeFakeRejected('unsupported', 'no deliver', 'req-deliver'),
+            };
+          },
+          rawEvents(observer) {
+            observers.add(observer);
+            return () => observers.delete(observer);
+          },
+          async dispose() {
+            observers.clear();
+          },
+        });
+      },
     },
-    async session(_installation: AvailableInstallation, options: SessionOptions) {
-      const sessionId = options.resume ?? 'native-busy-race-1';
-      const observers = new Set<(record: object) => void>();
-      let seq = 0;
-      const emit = (events: unknown[]) => {
-        for (const observer of observers) {
-          observer({
-            kind: 'frame',
-            seq: seq++,
-            receivedAt: Date.now(),
-            sessionId,
-            agentPath: [],
-            body: { type: 'assistant', events },
-          });
-        }
-      };
-      return {
-        id: sessionId,
-        capabilities: {
-          prompt: 'native',
-          queue: 'none',
-          steer: 'none',
-          interrupt: 'none',
-          abort: 'native',
-          fork: 'none',
-          compact: 'none',
-          withdraw: 'none',
-          answerQuestion: 'none',
-          setModel: 'none',
-          setEffort: 'none',
-          inputImages: 'none',
-        },
-        async prompt(input: string) {
-          const callIndex = calls;
-          calls += 1;
-          return onPrompt(input, callIndex, emit);
-        },
-        async deliver() {
-          return { kind: 'rejected', code: 'unsupported', reason: 'no deliver' };
-        },
-        async abort() {
-          return { kind: 'accepted' };
-        },
-        rawEvents(observer: (record: object) => void) {
-          observers.add(observer);
-          return () => observers.delete(observer);
-        },
-        records: () => [],
-        graph: () => ({ nodes: [], edges: [] }),
-        async dispose() {
-          observers.clear();
-        },
-      };
-    },
-  } as unknown as Runtime;
+    { baseId: 'claude' },
+  );
   return { runtime, promptCalls: () => calls };
 }
 

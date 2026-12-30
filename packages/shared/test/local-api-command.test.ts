@@ -472,4 +472,91 @@ describe('runLocalApiCommand', () => {
     expect(ansCode).toBe(2);
     expect(ansErr).toContain('cannot be empty');
   });
+
+  test('rejects whitespace-only space-separated option values and blank resource IDs with EXIT.usage', async () => {
+    const dir = tempDir('local-api-cmd-blank-inputs-');
+    const cases: Array<{ argv: string[]; expectedError: string }> = [
+      { argv: ['send', 'hi', '--thread', '   '], expectedError: '--thread requires a value.' },
+      { argv: ['send', 'hi', '--project', '	'], expectedError: '--project requires a value.' },
+      { argv: ['send', 'hi', '--id', ''], expectedError: '--id requires a value.' },
+      { argv: ['send', 'hi', '--tz', '   '], expectedError: '--tz requires a value.' },
+      { argv: ['schedule-run', '   '], expectedError: 'Usage:' },
+      { argv: ['answer', '   ', 'yes'], expectedError: 'Usage:' },
+      { argv: ['respond', '   ', 'accept'], expectedError: 'Usage:' },
+    ];
+    for (const { argv, expectedError } of cases) {
+      let out = '';
+      let err = '';
+      const code = await runLocalApiCommand(argv, {
+        command: 'cairn',
+        env: { [ENV_VARS.localApiDir]: dir },
+        writeOut: (t) => {
+          out += t;
+        },
+        writeErr: (t) => {
+          err += t;
+        },
+      });
+      expect(code, argv.join(' ')).toBe(2);
+      expect(out, argv.join(' ')).toBe('');
+      expect(err, argv.join(' ')).toContain(expectedError);
+    }
+  });
+
+  test('rejects blank or whitespace-only multiSelect answer entries with EXIT.usage', async () => {
+    const dir = tempDir('local-api-cmd-multiselect-blank-');
+    let submitted = false;
+    const stub = await startStubServer((req, _body, res) => {
+      res.setHeader('content-type', 'application/json');
+      if (req.url === '/v1/pending') {
+        res.end(
+          JSON.stringify({
+            questions: [
+              {
+                requestId: 'ask-ms',
+                threadId: 't-1',
+                projectId: null,
+                parked: true,
+                createdAt: 1,
+                questions: [
+                  {
+                    header: 'Pick',
+                    question: 'Choose options',
+                    multiSelect: true,
+                    options: [{ label: 'Alpha' }, { label: 'Beta' }],
+                  },
+                ],
+              },
+            ],
+            approvals: [],
+          }),
+        );
+        return;
+      }
+      submitted = true;
+      res.end(JSON.stringify({ ok: true }));
+    });
+    cleanups.push(stub.close);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'url'), stub.url);
+    writeFileSync(join(dir, 'token'), 'tok-ms');
+
+    for (const argv of [
+      ['answer', 'ask-ms', '   '],
+      ['answer', 'ask-ms', 'Alpha', '   '],
+    ]) {
+      let err = '';
+      const code = await runLocalApiCommand(argv, {
+        command: 'cairn',
+        env: { [ENV_VARS.localApiDir]: dir },
+        writeOut: () => {},
+        writeErr: (t) => {
+          err += t;
+        },
+      });
+      expect(code, argv.join(' ')).toBe(2);
+      expect(err, argv.join(' ')).toContain('cannot be empty');
+    }
+    expect(submitted).toBe(false);
+  });
 });

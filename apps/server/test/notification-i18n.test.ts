@@ -209,14 +209,14 @@ describe('server notice localization', () => {
             createdAt: claimedAt + 10,
           })
           .run();
-        const stepRow = {
+        const stepRow: Parameters<typeof convertProviderSchedules>[1] = {
           id: stepId,
           buildId: threadRow.id,
           kind: 'chief',
           claimedAt,
           createdAt: claimedAt - 1000,
           scopeProjectId: null,
-        } as unknown as Parameters<typeof convertProviderSchedules>[1];
+        };
         convertProviderSchedules(deps, stepRow, 'devin', claimedAt + 20);
         return String(
           s.db

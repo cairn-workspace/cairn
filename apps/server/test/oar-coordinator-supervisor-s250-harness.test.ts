@@ -12,6 +12,12 @@ import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { buildCoordinatorDiagnostics } from '../src/services/coordinator/coordinator-diagnostics.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import {
+  FAKE_ACCEPTED,
+  FAKE_COMPACTED,
+  makeFakeRuntime,
+  makeFakeSession,
+} from './fake-oar-session.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];
@@ -39,12 +45,9 @@ function scriptedRuntime(opts: {
   const prompts: string[] = [];
   let compacts = 0;
   let sessions = 0;
-  const runtime = {
+  const runtime = makeFakeRuntime({
     id: opts.id ?? 'pi',
     ...(opts.manualCompaction !== undefined ? { manualCompaction: opts.manualCompaction } : {}),
-    async installation() {
-      return { kind: 'available', via: 'executable', command: '/bin/fake', version: '1.0.0' };
-    },
     async session(_installation: AvailableInstallation, options: SessionOptions) {
       if (opts.refuseAppend === true && options.appendSystemPrompt !== undefined) {
         throw new UnsupportedOptionError('appendSystemPrompt', 'no append support');
@@ -52,7 +55,7 @@ function scriptedRuntime(opts: {
       opened.push(options);
       sessions += 1;
       const sessionId = options.resume ?? `native-s250-${sessions}`;
-      const observers = new Set<(record: object) => void>();
+      const observers = new Set<(record: never) => void>();
       let seq = 0;
       const emit = (events: unknown[]) => {
         for (const observer of observers) {
@@ -63,12 +66,12 @@ function scriptedRuntime(opts: {
             sessionId,
             agentPath: [],
             body: { type: 'assistant', events },
-          });
+          } as never);
         }
       };
-      return {
+      return makeFakeSession({
         id: sessionId,
-        rawEvents(observer: (record: object) => void) {
+        rawEvents(observer) {
           observers.add(observer);
           return () => observers.delete(observer);
         },
@@ -101,26 +104,19 @@ function scriptedRuntime(opts: {
               ]);
             }
           });
-          return { kind: 'accepted' };
-        },
-        async deliver() {
-          return { landed: 'queued', inputId: 'x', result: { kind: 'accepted' } };
+          return FAKE_ACCEPTED;
         },
         ...(opts.withCompact === true
           ? {
               async compact() {
                 compacts += 1;
-                return { kind: 'completed' };
+                return FAKE_COMPACTED;
               },
             }
           : {}),
-        async abort() {
-          return { kind: 'accepted' };
-        },
-        async dispose() {},
-      };
+      });
     },
-  } as unknown as Runtime;
+  });
   return { runtime, opened, prompts, compactCalls: () => compacts };
 }
 

@@ -53,11 +53,7 @@ describe('OAR attach_file & Coordinator MCP hostile-input regression', () => {
         attachmentsDir: s.attachmentsDir,
         socketDirectory,
         externalMcpServers: [
-          {
-            name: 'bad-env',
-            command: 'echo',
-            env: { SECRET: 'nope' },
-          } as unknown as { name: string; command: string },
+          Object.assign({ name: 'bad-env', command: 'echo' }, { env: { SECRET: 'nope' } }),
         ],
       }),
     ).rejects.toThrow(/credential-free MCP config cannot carry env/);

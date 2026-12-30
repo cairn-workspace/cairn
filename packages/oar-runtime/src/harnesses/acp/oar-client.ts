@@ -110,7 +110,37 @@ function modelsOf(entry: Extract<AcpAgentCatalogEntry, { status: 'available' }>)
   return models.length > 0 ? { models } : {};
 }
 
+function agentExitDetailsOf(
+  part: AcpStreamRecordPart,
+): { readonly code: number | null; readonly reason: string } | null {
+  const payload = (part.payload ?? {}) as Record<string, unknown>;
+  if (payload.event !== 'agent_exited') return null;
+  const code = typeof payload.code === 'number' ? payload.code : null;
+  const signal =
+    typeof payload.signal === 'string' && payload.signal !== '' ? payload.signal : null;
+  const spawnError =
+    typeof payload.spawnError === 'string' && payload.spawnError !== ''
+      ? payload.spawnError
+      : undefined;
+  const reason =
+    spawnError !== undefined
+      ? spawnError
+      : signal !== null
+        ? `signal ${signal}`
+        : code !== null
+          ? `exit code ${code}`
+          : 'process exited unexpectedly';
+  return { code, reason };
+}
+
 function terminalOf(part: AcpStreamRecordPart): OarSessionTerminal | undefined {
+  const exit = agentExitDetailsOf(part);
+  if (exit !== null) {
+    return {
+      status: 'failed',
+      error: `the acp agent process exited unexpectedly (${exit.reason})`,
+    };
+  }
   const payload = (part.payload ?? {}) as Record<string, unknown>;
   if (payload.event !== 'turn_ended') return undefined;
   if (payload.outcome === 'completed') return { status: 'completed' };
@@ -273,6 +303,7 @@ function createKernelAcpSession(
   let inFlightTurnEnded = false;
   let waitingPrompts = 0;
   let disposed = false;
+  let processExitedRecorded = false;
   const settleCancelWaiters = new Set<() => void>();
 
   const cancelSettleWaits = (): void => {
@@ -314,6 +345,15 @@ function createKernelAcpSession(
       inFlightTurnEnded = true;
     }
     kernel.frame({ type: 'acp/record', native: part, events }, { receivedAt: part.at });
+    const exit = agentExitDetailsOf(part);
+    if (exit !== null) {
+      held.length = 0;
+      cancelSettleWaits();
+      if (!processExitedRecorded) {
+        processExitedRecorded = true;
+        kernel.processExited(exit.code, exit.reason);
+      }
+    }
   };
   for (const part of initialParts) pushRecord(part);
 
@@ -431,13 +471,24 @@ function createKernelAcpSession(
     records: () => kernel.records(),
     graph: () => kernel.graph(),
     dispose: () =>
-      kernel.dispose(async () => {
-        disposed = true;
-        held.length = 0;
-        cancelSettleWaits();
-        await acp.dispose();
-        kernel.processExited(0);
-      }),
+      kernel.dispose(
+        async () => {
+          disposed = true;
+          held.length = 0;
+          cancelSettleWaits();
+          await acp.dispose();
+          if (!processExitedRecorded) {
+            processExitedRecorded = true;
+            kernel.processExited(0);
+          }
+        },
+        async () => {
+          disposed = true;
+          held.length = 0;
+          cancelSettleWaits();
+          await acp.dispose();
+        },
+      ),
   };
 
   const sealed = sealSession(adapterSession);
