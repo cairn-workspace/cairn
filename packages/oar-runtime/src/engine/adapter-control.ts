@@ -26,6 +26,7 @@ import {
   type WorkerSessionHandle,
 } from './lifecycle.js';
 import type { OarStreamRecordPart } from './stream-mapper.js';
+import { isNoActiveTurnRejection } from './stream-mapper.js';
 
 export const VERIFIER_DISALLOWED_TOOLS = [
   'Write',
@@ -423,7 +424,17 @@ export class OarWorkerControl {
     if (!this.abortRequested || this.abortStarted || this.session === undefined) return;
     this.abortStarted = true;
     try {
-      void this.session.abort().then(this.abortDeferred.resolve, this.abortDeferred.reject);
+      void this.session
+        .abort()
+        .then(
+          (outcome) =>
+            this.abortDeferred.resolve(
+              outcome.kind === 'rejected' && isNoActiveTurnRejection(outcome.code)
+                ? { kind: 'accepted' }
+                : outcome,
+            ),
+          this.abortDeferred.reject,
+        );
     } catch (error) {
       this.abortDeferred.reject(error);
     }

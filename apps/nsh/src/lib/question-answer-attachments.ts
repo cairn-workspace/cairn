@@ -2,7 +2,6 @@ import { isImageAttachmentExt, parseAttachmentTokenLines } from "../../../../pac
 import type { PendingAttachment } from "../api/types";
 import { t } from "../i18n";
 import { pendingAttachmentsFor, setPendingAttachmentsFor, showToast } from "../store/app-store";
-import { needsListedChoice, type QuestionCard } from "./pending-question";
 
 export const QUESTION_ANSWER_MAX_IMAGES = 10;
 
@@ -21,12 +20,6 @@ export function splitQuestionAttachmentTokens(tokens: readonly string[]): { imag
 
 export function readyAttachmentTokensFor(attachments: readonly PendingAttachment[]): string[] {
   return attachments.filter((a) => !a.uploading && !a.error && Boolean(a.token)).map((a) => a.token!);
-}
-
-export function isApprovalQuestion(session: { card: QuestionCard; step: () => number } | null): boolean {
-  if (!session) return false;
-  const prompt = session.card.questions[session.step()];
-  return prompt ? needsListedChoice(prompt) : false;
 }
 
 export function takeQuestionAttachmentsForScope(

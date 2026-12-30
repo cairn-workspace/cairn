@@ -5,6 +5,7 @@ export * from './contracts/coordinator-identity.js';
 export * from './contracts/coordinator-responsiveness.js';
 export * from './contracts/dune-slots.js';
 export * from './contracts/harness-desired-state.js';
+export * from './contracts/mcp-tiering.js';
 export * from './contracts/oar-approvals.js';
 export * from './contracts/oar-harnesses.js';
 export * from './contracts/oar-install-progress.js';

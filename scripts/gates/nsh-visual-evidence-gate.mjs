@@ -71,6 +71,9 @@ const VIDEO_VERIFICATION_MARKER_RE = /\[video-self-verified\]/i;
 const NO_VISUAL_CHANGE_RE = /\[no-visual-change:\s*([^\]]*?)\s*\]/i;
 const NEW_SURFACE_RE = /\[new-surface:\s*([^\]]*?)\s*\]/i;
 const STATIC_UI_ONLY_RE = /\[static-ui-only:\s*([^\]]*?)\s*\]/i;
+const TIMELINE_UI_PATH_RE =
+  /^apps\/nsh\/src\/features\/conversation\/(?:(?:ConversationSurface|ConversationChiefTranscript|ConversationOarTranscript|WorkTrace)\.tsx|conversation-timeline\.ts)$/i;
+const RICH_TIMELINE_FIXTURE_RE = /\b(?:richTimelineFixture|createRichTimelineFixture)\b/;
 const DOC_POINTERS = 'docs/ops/verification-3-layer.md, apps/nsh/AGENTS.md';
 const VIDEO_REMEDIATION =
   'Remediation: capture paired before/after macOS evidence via `node scripts/ops/verify/macmini-nsh-verify.mjs compare <test-relpath> --base origin/main` (repo-local, no PR required) or external fleet `$HOME/cairn-qa/macmini-nsh-compare.sh <PR> <test-relpath>` (legacy single-run: `$HOME/cairn-qa/macmini-nsh-record.sh` / `$HOME/cairn-qa/ios-nsh-record.sh`), attach `compare-before-after.mp4` (or paired before+after URLs) plus `[video-self-verified]`, or add `[new-surface: <reason>]` for brand-new screens / `[static-ui-only: <reason>]` (with paired screenshot + `[nsh-screenshot-verified]`).';
@@ -276,6 +279,36 @@ export function evaluateFallibleLayoutStability({
   };
 }
 
+export function listChangedTimelineUiFiles(changedFiles = []) {
+  return changedFiles.filter((filePath) => TIMELINE_UI_PATH_RE.test(filePath));
+}
+
+export function evaluateTimelineVisualCoverage({
+  changedFiles = [],
+  testDiffText = '',
+  testFilesContent = [],
+} = {}) {
+  const timelineFiles = listChangedTimelineUiFiles(changedFiles);
+  if (timelineFiles.length === 0) {
+    return { ok: true, files: [] };
+  }
+  const hasFixtureInDiff =
+    typeof testDiffText === 'string' && RICH_TIMELINE_FIXTURE_RE.test(testDiffText);
+  const hasFixtureInContent =
+    Array.isArray(testFilesContent) &&
+    testFilesContent.some(
+      (content) => typeof content === 'string' && RICH_TIMELINE_FIXTURE_RE.test(content),
+    );
+  if (hasFixtureInDiff || hasFixtureInContent) {
+    return { ok: true, files: timelineFiles };
+  }
+  return {
+    ok: false,
+    files: timelineFiles,
+    reason: `timeline rendering UI edited in ${timelineFiles.join(', ')} without richTimelineFixture coverage. Wire \`richTimelineFixture\` or \`createRichTimelineFixture\` (from \`apps/nsh/test/conversation/rich-timeline-fixture.ts\`) into a changed \`apps/nsh/test/**/*.test.tsx\` instead of a text-only stub. Docs: ${DOC_POINTERS}.`,
+  };
+}
+
 export function findEvidenceUrls(texts = []) {
   const found = [];
   for (const text of texts) {
@@ -451,6 +484,21 @@ export function evaluateVisualEvidence({
       uiFiles,
       visualDiffFiles,
       reason: 'auto-skipped non-visual apps/nsh diff (no JSX/style/token edits detected)',
+    };
+  }
+
+  const timelineCheck = evaluateTimelineVisualCoverage({
+    changedFiles,
+    testDiffText,
+    testFilesContent,
+  });
+  if (!timelineCheck.ok) {
+    return {
+      ok: false,
+      skipped: false,
+      uiFiles,
+      timelineFiles: timelineCheck.files,
+      reason: timelineCheck.reason,
     };
   }
 

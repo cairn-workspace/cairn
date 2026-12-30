@@ -241,6 +241,7 @@ export const zhCNConversation = {
   "stagePortal.emptyTail": "发送消息即可开始与总管对话。",
   "stagePortal.openTailLabel": "展开总管对话",
   "stagePortal.expandDockLabel": "展开输入框",
+  "stagePortal.collapseDockLabel": "向下拖动收起",
   "stagePortal.placeholderDefault": "直接发给总管，@ 提及或 / 命令…",
   "stagePortal.placeholderProject": "发给 {name}，@ 提及或 / 命令…",
   "stagePortal.placeholderWorker": "发给当前任务，@ 提及或 / 命令…",

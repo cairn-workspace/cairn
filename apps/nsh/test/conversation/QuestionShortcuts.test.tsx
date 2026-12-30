@@ -63,11 +63,11 @@ test("unfocused QuestionPanel supports 1-9 selection, Enter submit, truthful opt
   await app.wait(300);
   await app.screenshot("dist/nsh-screenshots/01-option1-highlighted.png").catch(() => {});
 
-  await app.type("composer-input", "先只发给内部");
+  await app.type("question-input", "先只发给内部");
   await app.wait(250);
   await app.screenshot("dist/nsh-screenshots/02-typing-suppresses-highlight.png").catch(() => {});
 
-  await app.clear("composer-input");
+  await app.clear("question-input");
   await app.keyboard.press("down");
   await app.wait(250);
   await app.screenshot("dist/nsh-screenshots/03-return-restores-highlight.png").catch(() => {});

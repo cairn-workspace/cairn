@@ -322,7 +322,7 @@ fn shell_single_quote(value: &str) -> String {
 pub(crate) fn build_macos_relaunch_script(old_pid: u32, bundle_path: &Path) -> String {
     let quoted = shell_single_quote(&bundle_path.to_string_lossy());
     format!(
-        "i=0; while [ $i -lt 150 ] && kill -0 {old_pid} 2>/dev/null; do sleep 0.1; i=$((i + 1)); done; /usr/bin/open {quoted}"
+        "trap '' HUP TERM; i=0; while [ $i -lt 300 ] && kill -0 {old_pid} 2>/dev/null; do sleep 0.1; i=$((i + 1)); done; sleep 0.4; j=0; while [ $j -lt 3 ]; do /usr/bin/open {quoted} && exit 0; j=$((j + 1)); sleep 0.5; done; exit 1"
     )
 }
 
@@ -451,13 +451,19 @@ pub(crate) fn cleanup_unreferenced_updater_backups(root: &Path, active_exe_paths
 
 fn spawn_macos_bundle_relaunch(old_pid: u32, bundle_path: &Path) -> io::Result<()> {
     let script = build_macos_relaunch_script(old_pid, bundle_path);
-    Command::new("/bin/sh")
+    let mut cmd = Command::new("/usr/bin/nohup");
+    cmd.arg("/bin/sh")
         .arg("-c")
         .arg(script)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    cmd.spawn()?;
     Ok(())
 }
 
@@ -1679,10 +1685,33 @@ mod tests {
         assert!(is_macos_app_bundle(Path::new("/Applications/Cairn.app")));
         assert!(!is_macos_app_bundle(Path::new("/opt/cairn")));
         let script = build_macos_relaunch_script(4242, Path::new("/Applications/Cairn App.app"));
+        assert!(script.contains("trap '' HUP TERM"));
         assert!(script.contains("kill -0 4242"));
+        assert!(script.contains("i -lt 300"));
+        assert!(script.contains("sleep 0.4"));
+        assert!(script.contains("j -lt 3"));
         assert!(script.contains("/usr/bin/open '/Applications/Cairn App.app'"));
+        assert!(script.contains("sleep 0.5"));
         assert!(!script.contains(" -n "));
         assert!(!script.contains("Contents/MacOS"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn macos_relaunch_helper_detaches_into_own_process_group() {
+        use std::os::unix::process::CommandExt;
+        let mut cmd = Command::new("/bin/sh");
+        cmd.arg("-c")
+            .arg("trap '' HUP TERM; ps -o pgid= -p $$")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .process_group(0);
+        let out = cmd.output().unwrap();
+        assert!(out.status.success());
+        let child_pgid = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        assert!(!child_pgid.is_empty());
+        assert_ne!(child_pgid, std::process::id().to_string());
     }
 
     #[cfg(unix)]

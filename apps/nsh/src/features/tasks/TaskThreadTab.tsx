@@ -49,7 +49,7 @@ import { TranscriptQuoteContext } from "../../lib/transcript-quote";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { createScopedComposer } from "../../lib/use-scoped-composer";
-import { readyAttachmentTokensFor, submitQuestionAnswerWithAttachments, takeQuestionAttachmentsForScope } from "../../lib/question-answer-attachments";
+import { readyAttachmentTokensFor, takeQuestionAttachmentsForScope } from "../../lib/question-answer-attachments";
 import { createVoiceInput } from "../../lib/voice-input";
 import {
   projectConversationTimeline,
@@ -105,7 +105,7 @@ import {
 } from "../conversation/ConversationComposer";
 import { ConversationSurface } from "../conversation/ConversationSurface";
 import { SubDialogComposerDock } from "../conversation/TranscriptOverlays";
-import { createQuestionSession, QuestionActions, QuestionPanel, type QuestionSession } from "../conversation/QuestionPanel";
+import { createQuestionSession, QuestionPanel, type QuestionSession } from "../conversation/QuestionPanel";
 import { ComposerSuggestionPanel, createComposerSuggestions } from "../conversation/ComposerSuggestions";
 import { FileDropOverlay } from "../conversation/FileDropOverlay";
 import { PendingAttachments } from "../conversation/MessageAttachments";
@@ -313,7 +313,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     if (justCollapsed) focusTaskComposer();
   });
   const answerTaskQuestion = (session: QuestionSession) => {
-    submitQuestionAnswerWithAttachments({ session, typed: untracked(composer.text), scope: attachmentScope(), clearDraft: () => { composer.setText(""); void draftManager.clear(scope); } });
+    session.submit();
   };
 
   const dispatchThreadMessage = async (
@@ -333,11 +333,6 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   };
 
   const sendDraft = async (mode?: MessageArrival) => {
-    const waiting = untracked(activeTaskQuestion);
-    if (waiting) {
-      answerTaskQuestion(waiting);
-      return;
-    }
     const words = untracked(composer.text);
     const quote = untracked(quoted);
     if (!untracked(() => scopedComposer.canSend(words)) || untracked(thread).sending || sendAction.pending()) return;
@@ -546,15 +541,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const taskChoice = () => taskModelChoiceOf(props.todoId);
   const taskMeta = () => modelMetaOf(taskChoice());
   const taskPlaceholder = () =>
-    voice.active()
-      ? tr("convPane.placeholderListening")
-      : activeTaskQuestion()?.reviseLabel()
-        ? tr("convPane.placeholderRevise")
-        : activeTaskQuestion()
-          ? askedApproval()
-            ? tr("approval.placeholder")
-            : tr("convPane.placeholderQuestionOptions")
-          : tr("taskThread.placeholder");
+    voice.active() ? tr("convPane.placeholderListening") : tr("taskThread.placeholder");
   const composerSingleRow = () =>
     !composerNeedsTwoRows({
       draft: mentionsAsText(composer.text()),
@@ -563,7 +550,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       controlsWidth: composerBottomControlsWidth({
         hasContextRing: false,
         hasVoiceButton: voice.available(),
-        question: activeTaskQuestion(),
+        question: null,
         modelLabel: taskChoice()?.label || tr("composer.selectModel"),
         hasModelChoice: Boolean(taskChoice()),
         thinkingLevel:
@@ -613,7 +600,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
         const session = activeTaskQuestion();
         if (!session) return null;
         const prompt = session.card.questions[session.step()]!;
-        const typed = composer.text();
+        const typed = session.draft();
         const canSubmit = Boolean(
           session.reviseLabel() !== null ||
             answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted(), attachments: readyAttachmentTokensFor(scopedComposer.attachments()) }),
@@ -777,13 +764,9 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                         <View class="pb-2">
                           <QuestionPanel
                             session={session()}
-                            typing={composer.text().trim().length > 0}
-                            composerFocused={composer.editor.isFocused}
                             live={props.active !== false && activeTaskQuestion() !== null}
                             inTaskView
                             queuedCount={taskQueuedCount()}
-                            onAnswer={() => answerTaskQuestion(session())}
-                            onReturnToOptions={() => composer.editor.blur()}
                           />
                         </View>
                       </Reveal>
@@ -814,7 +797,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     busy={thread().sending || sendAction.pending()}
                     running={running()}
                     singleRow={composerSingleRow()}
-                    hideSend={activeTaskQuestion() !== null}
+                    hideSend={false}
                     stopLabel={tr("taskThread.stopLabel")}
                     onSend={() => void sendDraft()}
                     onQueueSend={() => void sendDraft("queue")}
@@ -832,22 +815,10 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       </>
                     }
                     controls={
-                      <If when={!activeTaskQuestion()}>
-                        <TaskModelPicker
-                          todoId={props.todoId}
-                          notice={() => limitSignIn(taskAccount())}
-                        />
-                      </If>
-                    }
-                    trailing={
-                      <If when={activeTaskQuestion()}>
-                        {(session) => (
-                          <QuestionActions
-                            session={session()}
-                            onAnswer={() => answerTaskQuestion(session())}
-                          />
-                        )}
-                      </If>
+                      <TaskModelPicker
+                        todoId={props.todoId}
+                        notice={() => limitSignIn(taskAccount())}
+                      />
                     }
                     leading={
                       <NativeTooltip
