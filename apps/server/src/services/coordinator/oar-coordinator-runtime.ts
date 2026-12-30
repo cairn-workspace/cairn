@@ -145,7 +145,11 @@ export function createOarRuntimeClient(
   return {
     async probeInstallation(): Promise<InstallationSnapshot> {
       if (!runtime.installation) {
-        return { kind: 'available', version: null } as unknown as AvailableInstallation;
+        return {
+          kind: 'available',
+          via: 'executable',
+          command: label,
+        } satisfies AvailableInstallation;
       }
       const env = probeSafeEnv(label, probeEnv ?? process.env);
       return runtime.installation({ env });
@@ -283,7 +287,7 @@ export function extractProviderFailureFromRawEvent(
   if (record.kind === 'frame' && record.agentPath.length === 0) {
     for (const event of record.body.events) {
       if (event.kind === 'turn_ended' && event.outcome.kind === 'failed') {
-        const outcome = event.outcome as unknown as Record<string, unknown>;
+        const outcome: Record<string, unknown> = Object.fromEntries(Object.entries(event.outcome));
         const credentialRaw = stringField(outcome, 'credential');
         const credential =
           credentialRaw === 'missing' || credentialRaw === 'rejected' ? credentialRaw : undefined;

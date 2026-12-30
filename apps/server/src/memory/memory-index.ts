@@ -1,5 +1,5 @@
 import type BetterSqlite3 from 'better-sqlite3';
-import type { Db } from '../db/client.js';
+import { type Db, sqliteClientOf } from '../db/client.js';
 import {
   buildBigramMatchQuery,
   clearCjkDualFts,
@@ -106,7 +106,7 @@ export interface MemoryFtsHit {
 }
 
 function sqliteOf(db: Db): BetterSqlite3.Database {
-  return (db as unknown as { $client: BetterSqlite3.Database }).$client;
+  return sqliteClientOf(db);
 }
 
 function ftsTableState(sqlite: BetterSqlite3.Database): 'missing' | 'fts5' | 'wrong' {

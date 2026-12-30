@@ -10,7 +10,7 @@ import {
 } from '@cairn/shared';
 import type BetterSqlite3 from 'better-sqlite3';
 import { and, eq } from 'drizzle-orm';
-import type { Db } from '../../db/client.js';
+import { type Db, sqliteClientOf } from '../../db/client.js';
 import { session, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { oarStreamPath, readOarStreamFileRecords } from '../oar/oar-stream-file-io.js';
@@ -44,9 +44,7 @@ interface WorkerDialogueTurn {
 }
 
 function sqliteOf(db: Db): BetterSqlite3.Database {
-  const raw = (db as unknown as { $client?: BetterSqlite3.Database }).$client;
-  if (raw === undefined) throw new Error('sqlite client unavailable');
-  return raw;
+  return sqliteClientOf(db);
 }
 
 function ensureWorkerSearchTables(sqlite: BetterSqlite3.Database): void {
