@@ -393,6 +393,24 @@ export type RunnerOfflineContent = z.infer<typeof runnerOfflineContentSchema>;
 
 export const ASK_USER_QUESTION_KIND = 'ask_user_question';
 
+export const ASK_USER_CARD_MAX_ATTACHMENTS = 8;
+
+export const askUserAttachmentSchema = z.object({
+  attachmentId: z.string().min(1),
+  key: z.string().min(1),
+  label: z.string().min(1),
+  ext: z.string().min(1),
+  mimeType: z.string().min(1).optional(),
+  seq: z.number().int().positive().optional(),
+});
+export type AskUserAttachment = z.infer<typeof askUserAttachmentSchema>;
+
+export const askUserAttachmentIdsSchema = z
+  .array(z.string().min(1))
+  .max(ASK_USER_CARD_MAX_ATTACHMENTS);
+
+export const askUserFilesSchema = z.array(z.string().min(1)).max(ASK_USER_CARD_MAX_ATTACHMENTS);
+
 export const askUserQuestionSchema = z.object({
   header: z.string().min(1),
   question: z.string().min(1),
@@ -409,6 +427,9 @@ export const askUserQuestionSchema = z.object({
     .max(8),
   multiSelect: z.boolean().optional(),
   command: z.string().optional(),
+  files: askUserFilesSchema.optional(),
+  attachmentIds: askUserAttachmentIdsSchema.optional(),
+  attachments: z.array(askUserAttachmentSchema).max(ASK_USER_CARD_MAX_ATTACHMENTS).optional(),
 });
 export type AskUserQuestion = z.infer<typeof askUserQuestionSchema>;
 
@@ -505,21 +526,6 @@ export function sanitizeAskUserQuestions(
     };
   });
 }
-export const ASK_USER_CARD_MAX_ATTACHMENTS = 8;
-
-export const askUserAttachmentSchema = z.object({
-  attachmentId: z.string().min(1),
-  key: z.string().min(1),
-  label: z.string().min(1),
-  ext: z.string().min(1),
-  mimeType: z.string().min(1).optional(),
-  seq: z.number().int().positive().optional(),
-});
-export type AskUserAttachment = z.infer<typeof askUserAttachmentSchema>;
-
-export const askUserAttachmentIdsSchema = z
-  .array(z.string().min(1))
-  .max(ASK_USER_CARD_MAX_ATTACHMENTS);
 
 export const ASK_USER_ANSWER_MAX_ATTACHMENTS = 10;
 

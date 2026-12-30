@@ -14,7 +14,7 @@ import {
   quotaExhaustedHeadline,
 } from "../../lib/format";
 import {
-  questionAttachmentsUncitedAcrossCard,
+  questionAttachmentsForPrompt,
   questionCardOf,
   questionTextWithInlineAttachments,
 } from "../../lib/pending-question";
@@ -102,11 +102,10 @@ export function buildConversationFindBlocks(input: {
     if (compaction) return replyFindBlocks(m.id, compactionHeadline());
     const asked = questionCardOf(m.content);
     if (asked) {
-      const uncited = questionAttachmentsUncitedAcrossCard(asked);
       return asked.questions.map((q, idx) => ({
         key: `question-${asked.requestId}-${idx}`,
         text: plainFindText(
-          withLatinSpaces(questionTextWithInlineAttachments(q.question, idx === 0 ? uncited : [])),
+          withLatinSpaces(questionTextWithInlineAttachments(q.question, questionAttachmentsForPrompt(asked, idx))),
         ),
       }));
     }
