@@ -100,11 +100,16 @@ describe('auto-probed quotaSync exposure and structured 429 backoff', () => {
       claudeUsage: async () => {
         usageCalls += 1;
         if (mode === 'rate_limited') {
-          return {
+          const payload: Extract<AccountUsageSnapshot, { kind: 'unavailable' }> & {
+            detail: string;
+            headers: Record<string, string>;
+          } = {
             kind: 'unavailable',
-            reason: 'HTTP 429 Too Many Requests',
+            reason: 'access_token_expired',
+            detail: 'HTTP 429 Too Many Requests',
             headers: { 'RETRY-AFTER': '900' },
-          } as unknown as AccountUsageSnapshot;
+          };
+          return payload;
         }
         return {
           kind: 'available',
