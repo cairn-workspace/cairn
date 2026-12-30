@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { waitHelpersImpl } from '../src/runtime/oar/helper-crew/status-sync.js';
-import type { HelperCrewContext, TrackedHelper } from '../src/runtime/oar/helper-crew/types.js';
+import { waitHelpersImpl } from '../src/engine/oar/helper-crew/status-sync.js';
+import type { HelperCrewContext, TrackedHelper } from '../src/engine/oar/helper-crew/types.js';
 
 function makeContext(helpers: readonly TrackedHelper[]): HelperCrewContext {
   return {

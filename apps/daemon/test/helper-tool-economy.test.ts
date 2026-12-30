@@ -12,13 +12,11 @@ import {
 import { TOOL_NAMES } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { createOarHostTools } from '../src/engine/cli-worker-tools.js';
-import type { DaemonConfig } from '../src/machine/config.js';
-import type { StatePaths } from '../src/machine/state.js';
-import { buildHelperHostTools } from '../src/runtime/oar/helper-crew/host-tools.js';
+import { buildHelperHostTools } from '../src/engine/oar/helper-crew/host-tools.js';
 import {
   filterHelperHostTools,
   startHelperMcpBridge,
-} from '../src/runtime/oar/helper-crew/mcp-mount.js';
+} from '../src/engine/oar/helper-crew/mcp-mount.js';
 import {
   HelperCrewManager,
   type HelperSendMode,
@@ -26,7 +24,9 @@ import {
   type HelperSubagentInfo,
   type HelperSubagentReport,
   type HelperSubagents,
-} from '../src/runtime/oar/helper-crew.js';
+} from '../src/engine/oar/helper-crew.js';
+import type { DaemonConfig } from '../src/machine/config.js';
+import type { StatePaths } from '../src/machine/state.js';
 
 const EXPECTED_HELPER_L1_TOOLS = [
   'list_helper_options',
