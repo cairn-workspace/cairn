@@ -1,6 +1,6 @@
 import { existsSync, rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import type { CreateProjectBody, ProjectRepository } from '@cairn/shared';
+import { type CreateProjectBody, isTaskAppLive, type ProjectRepository } from '@cairn/shared';
 import { eq, inArray, or, sql } from 'drizzle-orm';
 import {
   agentMemory,
@@ -154,11 +154,17 @@ export async function createProject(
   );
 }
 
+export interface LiveProjectTaskApp {
+  readonly todoId: string;
+  readonly machineId: string;
+}
+
 export function deleteProjectInTx(
   deps: ProjectDeps,
   tx: ProjectTx,
   id: string,
   beforeCommit?: (tx: ProjectTx, row: ProjectRow) => void,
+  onLiveTaskApps?: (apps: readonly LiveProjectTaskApp[]) => void,
 ): ProjectRow | null {
   const row = tx.select().from(project).where(eq(project.id, id)).get();
   if (!row) return null;
@@ -170,12 +176,19 @@ export function deleteProjectInTx(
       'project-running',
     );
   }
-  const todoIds = tx
-    .select({ id: todo.id })
+  const todoRows = tx
+    .select({ id: todo.id, app: todo.app })
     .from(todo)
     .where(eq(todo.projectId, id))
-    .all()
-    .map((r) => r.id);
+    .all();
+  const todoIds = todoRows.map((r) => r.id);
+  const liveApps: LiveProjectTaskApp[] = [];
+  for (const r of todoRows) {
+    if (r.app !== null && isTaskAppLive(r.app.status)) {
+      liveApps.push({ todoId: r.id, machineId: r.app.machineId });
+    }
+  }
+  if (liveApps.length > 0) onLiveTaskApps?.(liveApps);
   const buildIds =
     todoIds.length > 0
       ? tx
@@ -242,7 +255,14 @@ export function deleteProjectInTx(
 export function finalizeProjectDelete(
   deps: ProjectDeps,
   removed: Pick<ProjectRow, 'id' | 'teamId'>,
+  liveTaskApps: readonly LiveProjectTaskApp[] = [],
 ): void {
+  for (const app of liveTaskApps) {
+    deps.machineHub?.sendToMachine?.(app.machineId, {
+      type: 'machine.app.stop',
+      todoId: app.todoId,
+    });
+  }
   cleanupProjectMemoryDir(deps.dataDir ?? dirname(deps.reposDir), removed.teamId, removed.id);
   dispatchHostedCleanup(deps.db, deps.reposDir);
 }
@@ -252,11 +272,18 @@ export function deleteProject(
   id: string,
   beforeCommit?: (tx: ProjectTx, row: ProjectRow) => void,
 ): boolean {
-  const removed = deps.db.transaction((tx) => deleteProjectInTx(deps, tx, id, beforeCommit), {
-    behavior: 'immediate',
-  });
+  let liveTaskApps: readonly LiveProjectTaskApp[] = [];
+  const removed = deps.db.transaction(
+    (tx) =>
+      deleteProjectInTx(deps, tx, id, beforeCommit, (apps) => {
+        liveTaskApps = apps;
+      }),
+    {
+      behavior: 'immediate',
+    },
+  );
   if (removed === null) return false;
-  finalizeProjectDelete(deps, removed);
+  finalizeProjectDelete(deps, removed, liveTaskApps);
   return true;
 }
 

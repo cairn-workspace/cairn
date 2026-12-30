@@ -30,6 +30,12 @@ export interface ProjectDeps {
   db: Db;
   reposDir: string;
   dataDir?: string;
+  machineHub?: {
+    sendToMachine?: (
+      machineId: string,
+      event: { type: 'machine.app.stop'; todoId: string },
+    ) => boolean;
+  };
 }
 
 export interface ProjectPatchDeps {
