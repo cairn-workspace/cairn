@@ -262,4 +262,39 @@ describe('runLocalApiCommand', () => {
       expect(err).toBe('');
     },
   );
+
+  test.each([
+    [['unknown-subcmd'], 'Usage:'],
+    [['status', 'extra'], 'Usage:'],
+    [['projects', 'extra'], 'Usage:'],
+    [['schedules', 'extra'], 'Usage:'],
+    [['pending', 'extra'], 'Usage:'],
+    [['send'], 'Usage:'],
+    [['send', 'a', 'b'], 'Usage:'],
+    [['schedule-run'], 'Usage:'],
+    [['answer'], 'Usage:'],
+    [['answer', 'q-1'], 'Usage:'],
+    [['respond', 'req-1'], 'Usage:'],
+    [['respond', 'req-1', 'maybe'], 'Decision must be accept or decline.'],
+  ])(
+    'rejects invalid subcommand or arguments %j with exit 2 before probing local API connection',
+    async (argv, expectedErr) => {
+      const dir = tempDir('local-api-cmd-usage-');
+      let out = '';
+      let err = '';
+      const code = await runLocalApiCommand(argv, {
+        command: 'cairn',
+        env: { [ENV_VARS.localApiDir]: dir },
+        writeOut: (t) => {
+          out += t;
+        },
+        writeErr: (t) => {
+          err += t;
+        },
+      });
+      expect(code).toBe(2);
+      expect(out).toBe('');
+      expect(err).toContain(expectedErr);
+    },
+  );
 });

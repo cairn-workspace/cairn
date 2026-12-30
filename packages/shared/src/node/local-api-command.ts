@@ -214,11 +214,12 @@ async function execute(
   if (!sub) {
     throw new CliError(usage, EXIT.usage);
   }
-  const target = await readConnection(localApiStateDir(io.env));
+  const connect = () => readConnection(localApiStateDir(io.env));
 
   switch (sub) {
     case 'status': {
       if (rest.length > 0) throw new CliError(usage, EXIT.usage);
+      const target = await connect();
       const data = await requestLocalApi<{ ok: boolean; teamId: string; port: number }>(
         target,
         'GET',
@@ -228,6 +229,7 @@ async function execute(
     }
     case 'projects': {
       if (rest.length > 0) throw new CliError(usage, EXIT.usage);
+      const target = await connect();
       const projects = await requestLocalApi<Array<{ id: string; name: string }>>(
         target,
         'GET',
@@ -240,6 +242,7 @@ async function execute(
     }
     case 'schedules': {
       if (rest.length > 0) throw new CliError(usage, EXIT.usage);
+      const target = await connect();
       const schedules = await requestLocalApi<
         Array<{ id: string; kind: string; enabled: boolean; prompt: string }>
       >(target, 'GET', '/v1/schedules');
@@ -256,6 +259,7 @@ async function execute(
     case 'send': {
       const [rawText, ...extra] = rest;
       if (!rawText || extra.length > 0) throw new CliError(usage, EXIT.usage);
+      const target = await connect();
       const text = rawText === '-' ? await readStdinText(io.stdin) : rawText;
       const threadId = flags.get('--thread');
       const projectId = flags.get('--project');
@@ -282,6 +286,7 @@ async function execute(
     case 'schedule-run': {
       const [scheduleId, ...extra] = rest;
       if (!scheduleId || extra.length > 0) throw new CliError(usage, EXIT.usage);
+      const target = await connect();
       const data = await requestLocalApi<{ ok: boolean; schedule: { id: string } }>(
         target,
         'POST',
@@ -291,6 +296,7 @@ async function execute(
     }
     case 'pending': {
       if (rest.length > 0) throw new CliError(usage, EXIT.usage);
+      const target = await connect();
       const data = await requestLocalApi<LocalApiPendingResponse>(target, 'GET', '/v1/pending');
       const lines = [
         ...data.questions.map(
@@ -310,6 +316,7 @@ async function execute(
     case 'answer': {
       const [questionId, ...answerArgs] = rest;
       if (!questionId || answerArgs.length === 0) throw new CliError(usage, EXIT.usage);
+      const target = await connect();
       const pending = await requestLocalApi<LocalApiPendingResponse>(target, 'GET', '/v1/pending');
       const answers = buildAnswers(pending, questionId, answerArgs);
       const data = await requestLocalApi<{ ok: boolean }>(
@@ -331,6 +338,7 @@ async function execute(
       ) {
         throw new CliError('Decision must be accept or decline.', EXIT.usage);
       }
+      const target = await connect();
       const data = await requestLocalApi<{ ok: boolean; status: string }>(
         target,
         'POST',
