@@ -26,6 +26,8 @@ export function attachSessionStreamObserver(params: {
   readonly enqueueParts: (parts: readonly OarStreamRecordPart[]) => void;
   readonly observeTerminal: (record: RawEvent) => void;
   readonly signalRuntimeTerminal: (state: TerminalState) => void;
+  readonly isWarmHolding?: () => boolean;
+  readonly onWarmSessionEnded?: () => void;
   readonly onError: (error: unknown) => void;
 }): {
   readonly unsubscribe: () => void;
@@ -39,6 +41,8 @@ export function attachSessionStreamObserver(params: {
     enqueueParts,
     observeTerminal,
     signalRuntimeTerminal,
+    isWarmHolding,
+    onWarmSessionEnded,
     onError,
   } = params;
 
@@ -76,7 +80,10 @@ export function attachSessionStreamObserver(params: {
         enqueueParts(parts);
         const controlTerminal = options.control?.terminalState;
         if (controlTerminal !== undefined) signalRuntimeTerminal(controlTerminal);
-        else if (terminal !== undefined) signalRuntimeTerminal(terminal);
+        else if (terminal !== undefined) {
+          if (isWarmHolding?.() === true) onWarmSessionEnded?.();
+          else signalRuntimeTerminal(terminal);
+        }
       } catch (error) {
         onError(error);
       }
