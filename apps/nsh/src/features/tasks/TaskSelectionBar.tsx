@@ -10,7 +10,8 @@ import {
 import { runBatchTodoAction } from "../../store/app-store";
 import { GlassFill } from "../../ui/glass-fill";
 import { Icon } from "../../ui/icons";
-import { HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "../../ui/surface-tokens";
+import { CONTROL_FILL } from "../../ui/primitives";
+import { FILL, SURFACE_PRESETS, surfaceShellClass } from "../../ui/surface-tokens";
 
 const ACTION_META: Record<
   TaskSelectionAction,
@@ -77,10 +78,8 @@ export function TaskSelectionBar(props: { selected: CairnTodo[]; onClear: () => 
                 disabled={busy()}
                 onPress={() => void runAction(action())}
                 style={{ borderCurve: "continuous" }}
-                class={`h-7 flex-row items-center gap-1 rounded-full px-2.5 disabled:opacity-45 ${HOVER_FADE} ${
-                  meta().destructive
-                    ? "bg-destructive/12 hover:bg-destructive/20 active:bg-destructive/28"
-                    : "bg-foreground/[0.08] hover:bg-foreground/[0.14] active:bg-foreground/[0.2]"
+                class={`h-7 flex-row items-center gap-1 rounded-full px-2.5 disabled:opacity-45 ${
+                  meta().destructive ? `${FILL.idle} bg-destructive/10` : CONTROL_FILL
                 }`}
               >
                 <If when={meta().icon}>
@@ -103,7 +102,7 @@ export function TaskSelectionBar(props: { selected: CairnTodo[]; onClear: () => 
           testID="task-batch-clear-btn"
           accessibilityLabel={t("rightPanel.clearSelection")}
           onPress={props.onClear}
-          class={`h-7 w-7 items-center justify-center rounded-full ${HOVER_FADE} hover:bg-foreground/[0.1] active:bg-foreground/[0.16]`}
+          class={`h-7 w-7 items-center justify-center rounded-full ${FILL.idle}`}
         >
           <Icon name="close" size={13} tone="muted" />
         </Button>
