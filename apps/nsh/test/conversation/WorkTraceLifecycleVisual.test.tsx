@@ -1,7 +1,7 @@
 import { expect, test, type StubResponse } from "nsh/test";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { assertZeroLayoutShift, captureLayoutSnapshot } from "../assert-layout-stability";
-import { captureStep, getCapturePhase } from "../capture-steps";
+import { captureStep, getCapturePhase, resolveActiveHandshake } from "../capture-steps";
 import { createFakeTeamWs } from "../fake-team-ws";
 import { open } from "../open-app";
 import { createRichTimelineFixture } from "./rich-timeline-fixture";
@@ -35,7 +35,8 @@ const sse = (parts: { delay: number; body: string }[]): StubResponse => ({
 });
 
 test("visual acceptance: copy restraint, zero runtime trace icons, and smooth multi-burst WorkTrace lifecycle", async () => {
-  const isBeforeCapture = getCapturePhase() === "before";
+  const isBeforeCapture =
+    (await resolveActiveHandshake())?.phase === "before" || getCapturePhase() === "before";
   const rich = createRichTimelineFixture({ now: T0 });
 
   const bootstrap = {
