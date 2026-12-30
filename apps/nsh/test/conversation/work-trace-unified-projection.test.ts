@@ -1,4 +1,5 @@
 import { expect, test } from "nsh/test";
+import { buildAppsAfterByMessage, placedWorkEqual, placedWorkMapEqual } from "../../src/features/conversation/conversation-timeline";
 import {
   OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
@@ -147,4 +148,76 @@ test("projectConversationTimeline exposes a single projection entry point for bo
   const empty = projectConversationTimeline({ mode: "coordinator", messages: [], records: [], running: false });
   expect(empty.before.size).toBe(0);
   expect(empty.trailing).toBeUndefined();
+});
+
+test("placedWorkEqual and placedWorkMapEqual detect structural equality and step drift", () => {
+  const base = projectConversationTimeline({
+    mode: "coordinator",
+    messages: [msg("m-u1", "user", 1000, "hi"), msg("m-a1", "assistant", 1500, "done")],
+    records: [
+      rec(1, "user", 1000, { text: "hi" }),
+      rec(2, "tool", 1200, { toolCallId: "c1", toolName: "bash", arguments: { command: "ls" }, status: "completed", output: "ok" }),
+      rec(3, "assistant", 1500, { text: "done" }),
+    ],
+    running: false,
+  });
+  const copy = projectConversationTimeline({
+    mode: "coordinator",
+    messages: [msg("m-u1", "user", 1000, "hi"), msg("m-a1", "assistant", 1500, "done")],
+    records: [
+      rec(1, "user", 1000, { text: "hi" }),
+      rec(2, "tool", 1200, { toolCallId: "c1", toolName: "bash", arguments: { command: "ls" }, status: "completed", output: "ok" }),
+      rec(3, "assistant", 1500, { text: "done" }),
+    ],
+    running: false,
+  });
+  expect(placedWorkMapEqual(base.before, copy.before)).toBe(true);
+
+  const w1 = base.before.get("m-a1")!;
+  const mutated = { ...w1, durationMs: w1.durationMs + 50 };
+  expect(placedWorkEqual(w1, mutated)).toBe(false);
+  expect(placedWorkMapEqual(base.before, new Map([["m-a1", mutated]]))).toBe(false);
+
+  const appsMap = buildAppsAfterByMessage(
+    [msg("m-1", "assistant", 1000, "a"), msg("m-2", "assistant", 2000, "b")],
+    {
+      forReply: new Map([["m-1", [{ todoId: "t-1" }]], ["m-2", [{ todoId: "t-1" }]]]),
+      standaloneBefore: new Map([["m-1", [{ todoId: "t-2" }]]]),
+    },
+  );
+  expect(appsMap.get("m-1")).toEqual(["t-2"]);
+  expect(appsMap.get("m-2")).toEqual(["t-1"]);
+});
+
+test("keeps prior turn non-stopped across Coordinator and Worker on internal ACP steer restart (#8546)", () => {
+  const records: OarStreamRecord[] = [
+    rec(1, "user", 1000, { text: "inspect build" }),
+    rec(2, "tool", 1200, {
+      toolCallId: "c-acp-1",
+      toolName: "bash",
+      arguments: { command: "pnpm test" },
+      status: "running",
+    }),
+    rec(3, "lifecycle", 1500, { event: "abort_requested", reason: "steer_restart", steerRestart: true }),
+    rec(4, "lifecycle", 1550, { event: "turn_ended", outcome: "aborted", reason: "steer_restart", steerRestart: true }),
+    rec(5, "user", 1600, { text: "focus on unit tests only", control: "steer" }),
+    rec(6, "tool", 1700, {
+      toolCallId: "c-acp-2",
+      toolName: "bash",
+      arguments: { command: "pnpm test:unit" },
+      status: "running",
+    }),
+  ];
+  const messages: CairnMessage[] = [
+    msg("m-u1", "user", 1000, "inspect build"),
+    msg("m-u2", "user", 1600, "focus on unit tests only"),
+  ];
+
+  const workerWork = groupOarRecords(records, true).filter((i) => i.kind === "work");
+  const coord = placeCoordinatorWork(messages, records, true);
+
+  expect(workerWork.length).toBeGreaterThan(0);
+  expect(workerWork.some((w) => w.state === "stopped")).toBe(false);
+  expect(coord.trailing?.state).not.toBe("stopped");
+  expect([...coord.before.values()].some((w) => w.state === "stopped")).toBe(false);
 });

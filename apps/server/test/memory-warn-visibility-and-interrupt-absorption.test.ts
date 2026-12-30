@@ -8,7 +8,7 @@ import type {
   Session,
   SessionOptions,
 } from '@cairn/oar-runtime';
-import { workStateOfPhase } from '@cairn/shared';
+import { businessStateFromPhase } from '@cairn/shared';
 import { asc, eq, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -21,6 +21,7 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { listMachinesHealth } from '../src/machines/machine-health.js';
 import { handleListMachines } from '../src/services/coordinator/oar-coordinator-mcp-query.js';
 import {
   createCoordinatorLifecycleStore,
@@ -28,7 +29,6 @@ import {
 } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { isShortNonSubstantiveOpeningDraft } from '../src/services/coordinator/oar-coordinator-supervisor/turn-execution.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { listMachinesHealth } from '../src/services/machines/machine-health.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { listTasks } from '../src/services/tasks/tasks.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
@@ -259,8 +259,22 @@ describe('#8335 non-blocking WARN(2) dispatch, zero Coordinator WARN disclosure,
             resolvePrompted();
             return Promise.resolve(ACCEPTED);
           },
-          deliver(input: string): Promise<DeliverResult> {
+          deliver(input: string, options?: { when?: string }): Promise<DeliverResult> {
             delivered.push(input);
+            if (options?.when === 'interrupt') {
+              emit({
+                kind: 'frame',
+                seq: nextSeq(),
+                receivedAt: Date.now(),
+                sessionId: sid,
+                agentPath: [],
+                body: {
+                  type: 'assistant',
+                  native: {},
+                  events: [{ kind: 'turn_ended', outcome: { kind: 'aborted' } }],
+                },
+              });
+            }
             return Promise.resolve({
               landed: 'prompted',
               inputId: 'in-1',
@@ -396,9 +410,9 @@ describe('#8335 non-blocking WARN(2) dispatch, zero Coordinator WARN disclosure,
   });
 
   test('semantic workState maps todo to unstarted and is emitted on listTasks entries', () => {
-    expect(workStateOfPhase('todo')).toBe('unstarted');
-    expect(workStateOfPhase('building')).toBe('building');
-    expect(workStateOfPhase('done')).toBe('done');
+    expect(businessStateFromPhase('todo').lifecycle).toBe('pending');
+    expect(businessStateFromPhase('building').lifecycle).toBe('running');
+    expect(businessStateFromPhase('done').lifecycle).toBe('done');
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const now = nowMs();
@@ -418,6 +432,6 @@ describe('#8335 non-blocking WARN(2) dispatch, zero Coordinator WARN disclosure,
       .run();
     const tasks = listTasks({ db: s.db }, s.team.id);
     const entry = tasks.entries.find((e) => e.kind === 'todo' && e.id === 'todo_unstarted_8335');
-    expect(entry?.kind === 'todo' ? entry.workState : undefined).toBe('unstarted');
+    expect(entry?.kind === 'todo' ? entry.lifecycle : undefined).toBe('pending');
   });
 });

@@ -1,26 +1,30 @@
 import { LITERAL_TEXT } from "../../ui/literal-text";
 import { fieldWidth } from "../../lib/phone";
+import { collectPairingOrigins } from "../../lib/remote-url";
 import { Image, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t, type I18nKey } from "../../i18n";
 import { encodeQr, qrPathData } from "../../../../../packages/shared/src/ui-tokens/qr-code";
 import { buildHostPairingLink } from "../../../../../packages/shared/src/protocol/e2ee-relay/relay-protocol";
 import {
-  addSecret,
-  addSlack,
-  changeSecretValue,
-  createPairingCode,
   globalInstructions,
   hostConfig,
-  openWechatLogin,
   pairingCode,
   secretBeingChanged,
   secretFormOpen,
   slackFormOpen,
-  storeGlobalInstructions,
   wechatLogin,
 } from "../../store/app-store";
+import {
+  addSecretResult,
+  addSlackResult,
+  changeSecretValueResult,
+  createPairingCodeResult,
+  openWechatLoginResult,
+  storeGlobalInstructionsResult,
+} from "../../store/app-store/settings";
 import { CopyButton } from "../../ui/copy-button";
+import { useFallibleAction } from "../../ui/fallible-action";
 import { AppBrandTile, Icon } from "../../ui/icons";
 import { PopUpButton, SettingsIconBadge } from "../../ui/primitives";
 import { SHEET_INPUT } from "../../ui/fields";
@@ -43,13 +47,16 @@ function SecretSheet() {
   const origin = signal("");
   const header = signal("Authorization");
   const template = signal("Bearer {secret}");
-  const saving = signal(false);
+  const saveAction = useFallibleAction({
+    resetOn: () => [secretFormOpen(), name(), value(), delivery(), origin(), header(), template(), description()],
+  });
 
   const close = () => {
     for (const field of [name, value, description, origin]) field.set("");
     header.set("Authorization");
     template.set("Bearer {secret}");
     delivery.set("plaintext");
+    saveAction.clearError();
     secretFormOpen.set(false);
   };
   const ready = () =>
@@ -58,18 +65,20 @@ function SecretSheet() {
     (delivery() === "plaintext" ||
       (origin().trim().startsWith("https://") && header().trim().length > 0 && template().includes("{secret}")));
   const submit = async () => {
-    if (!ready() || saving()) return;
-    saving.set(true);
-    const saved = await addSecret({
-      name: name(),
-      value: value(),
-      description: description().trim() || undefined,
-      delivery: delivery(),
-      ...(delivery() === "http"
-        ? { http: { origin: origin().trim().replace(/\/+$/, ""), header: header().trim(), template: template() } }
-        : {}),
-    });
-    saving.set(false);
+    if (!ready()) return;
+    const saved = await saveAction.run(
+      () =>
+        addSecretResult({
+          name: name(),
+          value: value(),
+          description: description().trim() || undefined,
+          delivery: delivery(),
+          ...(delivery() === "http"
+            ? { http: { origin: origin().trim().replace(/\/+$/, ""), header: header().trim(), template: template() } }
+            : {}),
+        }),
+      { fallbackError: t("storeSettings.saveSecretFailed") },
+    );
     if (saved) close();
   };
 
@@ -79,9 +88,11 @@ function SecretSheet() {
       open={secretFormOpen()}
       icon={<SettingsIconBadge icon="key" size={24} />}
       title={t("connect.secretAddTitle")}
-      confirm={saving() ? t("connect.saving") : t("connect.save")}
-      busy={saving()}
+      confirm={saveAction.pending() ? t("connect.saving") : t("connect.save")}
+      busy={saveAction.pending()}
       disabled={!ready()}
+      error={saveAction.error()}
+      onDismissError={saveAction.clearError}
       onConfirm={() => void submit()}
       onClose={close}
     >
@@ -157,17 +168,18 @@ function SecretSheet() {
 
 function SecretValueSheet() {
   const value = signal("");
-  const saving = signal(false);
+  const saveAction = useFallibleAction({ resetOn: () => [secretBeingChanged()?.id, value()] });
   const close = () => {
     value.set("");
+    saveAction.clearError();
     secretBeingChanged.set(null);
   };
   const submit = async () => {
     const target = secretBeingChanged();
-    if (!target || !value() || saving()) return;
-    saving.set(true);
-    const saved = await changeSecretValue(target.id, value());
-    saving.set(false);
+    if (!target || !value()) return;
+    const saved = await saveAction.run(() => changeSecretValueResult(target.id, value()), {
+      fallbackError: t("storeSettings.saveSecretFailed"),
+    });
     if (saved) close();
   };
   return (
@@ -176,9 +188,11 @@ function SecretValueSheet() {
       open={secretBeingChanged() !== null}
       icon={<SettingsIconBadge icon="key" size={24} />}
       title={t("connect.secretReplaceTitle", { name: secretBeingChanged()?.name ?? "" })}
-      confirm={saving() ? t("connect.saving") : t("connect.save")}
-      busy={saving()}
+      confirm={saveAction.pending() ? t("connect.saving") : t("connect.save")}
+      busy={saveAction.pending()}
       disabled={!value()}
+      error={saveAction.error()}
+      onDismissError={saveAction.clearError}
       onConfirm={() => void submit()}
       onClose={close}
     >
@@ -201,11 +215,31 @@ function SecretValueSheet() {
 }
 
 function PairingSheet() {
+  const regenAction = useFallibleAction({ resetOn: () => pairingCode()?.code });
+  const pickedOrigin = signal("");
   const minutes = () => Math.max(1, Math.round(((pairingCode()?.expiresAt ?? 0) - Date.now()) / 60_000));
+  const candidates = () => {
+    const info = pairingCode();
+    return collectPairingOrigins({
+      serverUrl: info?.serverUrl,
+      routes: info?.routes,
+      hostUrl: hostConfig()?.url,
+    });
+  };
+  const activeCandidate = () =>
+    candidates().find((c) => c.origin === pickedOrigin()) ?? candidates()[0] ?? null;
+  const activeUrl = () => activeCandidate()?.origin ?? "";
   const pairLink = () => {
     const info = pairingCode();
-    const url = hostConfig()?.url?.trim() ?? "";
+    const url = activeUrl();
     if (!info || !url) return "";
+    if (
+      info.hostPairingLink &&
+      info.serverUrl &&
+      url === info.serverUrl.trim().replace(/\/+$/, "")
+    ) {
+      return info.hostPairingLink;
+    }
     try {
       return buildHostPairingLink({
         url,
@@ -217,6 +251,17 @@ function PairingSheet() {
       return "";
     }
   };
+  const regenerate = () => {
+    pickedOrigin.set("");
+    void regenAction.run(() => createPairingCodeResult(), {
+      fallbackError: t("storeSettings.pairingCodeFailed"),
+    });
+  };
+  const close = () => {
+    regenAction.clearError();
+    pickedOrigin.set("");
+    pairingCode.set(null);
+  };
   return (
     <FormSheet
       testID="pairing-sheet"
@@ -224,8 +269,11 @@ function PairingSheet() {
       icon={<SettingsIconBadge icon="globe" size={24} />}
       title={t("connect.addDeviceTitle")}
       confirm={t("connect.regenerate")}
-      onConfirm={() => void createPairingCode()}
-      onClose={() => pairingCode.set(null)}
+      busy={regenAction.pending()}
+      error={regenAction.error()}
+      onDismissError={regenAction.clearError}
+      onConfirm={regenerate}
+      onClose={close}
     >
       <View class="gap-3">
         <If when={pairLink() !== ""}>
@@ -247,13 +295,42 @@ function PairingSheet() {
             </View>
           </SheetCard>
         </If>
+        <If when={activeUrl() === ""}>
+          <SheetCard>
+            <View testID="pairing-no-remote-url" class="gap-1 py-3">
+              <Text class="text-[13px] font-medium text-foreground">{t("connect.pairNoRemoteUrl")}</Text>
+              <Text class="text-[12px] leading-[17px] text-muted-foreground">{t("connect.pairNoRemoteUrlHint")}</Text>
+            </View>
+          </SheetCard>
+        </If>
         <SheetCard>
-          <SheetRow label={t("connect.serverUrlLabel")}>
-            <Text class="font-mono text-[12px] text-foreground" style={{ userSelect: "text" }}>
-              {hostConfig()?.url ?? ""}
-            </Text>
-            <CopyButton text={() => hostConfig()?.url ?? ""} label={t("connect.copyUrl")} copiedLabel={t("connect.copiedUrl")} />
-          </SheetRow>
+          <If when={activeUrl() !== ""}>
+            <SheetRow label={t("connect.serverUrlLabel")}>
+              <If
+                when={candidates().length > 1}
+                else={
+                  <Text testID="pairing-server-url" class="font-mono text-[12px] text-foreground" style={{ userSelect: "text" }}>
+                    {activeUrl()}
+                  </Text>
+                }
+              >
+                <PopUpButton
+                  testID="pairing-origin-picker"
+                  accessibilityLabel={t("connect.pairOriginPickerLabel")}
+                  look="field"
+                  value={activeUrl()}
+                  items={() =>
+                    candidates().map((c) => ({
+                      label: `${c.label} · ${c.origin}`,
+                      checked: c.origin === activeUrl(),
+                      onSelect: () => pickedOrigin.set(c.origin),
+                    }))
+                  }
+                />
+              </If>
+              <CopyButton text={() => activeUrl()} label={t("connect.copyUrl")} copiedLabel={t("connect.copiedUrl")} />
+            </SheetRow>
+          </If>
           <If when={Boolean(pairingCode()?.relayUrl)}>
             <SheetRow label={t("connect.relayUrlLabel")}>
               <Text testID="pairing-relay-url" class="font-mono text-[12px] text-foreground" style={{ userSelect: "text" }}>
@@ -276,18 +353,20 @@ function PairingSheet() {
 function SlackSheet() {
   const appToken = signal("");
   const botToken = signal("");
-  const saving = signal(false);
+  const connectAction = useFallibleAction({ resetOn: () => [slackFormOpen(), appToken(), botToken()] });
   const close = () => {
     appToken.set("");
     botToken.set("");
+    connectAction.clearError();
     slackFormOpen.set(false);
   };
   const ready = () => appToken().trim().length > 0 && botToken().trim().length > 0;
   const submit = async () => {
-    if (!ready() || saving()) return;
-    saving.set(true);
-    const saved = await addSlack({ appToken: appToken().trim(), botToken: botToken().trim() });
-    saving.set(false);
+    if (!ready()) return;
+    const saved = await connectAction.run(
+      () => addSlackResult({ appToken: appToken().trim(), botToken: botToken().trim() }),
+      { fallbackError: t("storeSettings.connectSlackFailed") },
+    );
     if (saved) close();
   };
   return (
@@ -296,9 +375,11 @@ function SlackSheet() {
       open={slackFormOpen()}
       icon={<AppBrandTile slug="slack" name="Slack" size={24} />}
       title={t("connect.slackTitle")}
-      confirm={saving() ? t("connect.connecting") : t("connect.connect")}
-      busy={saving()}
+      confirm={connectAction.pending() ? t("connect.connecting") : t("connect.connect")}
+      busy={connectAction.pending()}
       disabled={!ready()}
+      error={connectAction.error()}
+      onDismissError={connectAction.clearError}
       onConfirm={() => void submit()}
       onClose={close}
     >
@@ -323,6 +404,12 @@ function qrImage(text: string): string {
 }
 
 function WechatSheet() {
+  const refreshAction = useFallibleAction({ resetOn: () => wechatLogin()?.loginId });
+  const refreshQr = () => {
+    void refreshAction.run(() => openWechatLoginResult(), {
+      fallbackError: t("storeSettings.wechatQrFailed"),
+    });
+  };
   return (
     <FormSheet
       testID="wechat-sheet"
@@ -330,8 +417,14 @@ function WechatSheet() {
       icon={<AppBrandTile slug="wechat" name={t("connect.wechatName")} size={24} />}
       title={t("connect.wechatTitle")}
       confirm={t("connect.wechatRefresh")}
-      onConfirm={() => void openWechatLogin()}
-      onClose={() => wechatLogin.set(null)}
+      busy={refreshAction.pending()}
+      error={refreshAction.error()}
+      onDismissError={refreshAction.clearError}
+      onConfirm={refreshQr}
+      onClose={() => {
+        refreshAction.clearError();
+        wechatLogin.set(null);
+      }}
     >
       <SheetCard>
         <View class="items-center gap-3 py-5">
@@ -357,17 +450,17 @@ function WechatSheet() {
 
 function InstructionsSheet() {
   const edited = signal<string | null>(null);
-  const saving = signal(false);
+  const saveAction = useFallibleAction({ resetOn: () => [globalInstructions()?.text, edited()] });
   const text = () => edited() ?? globalInstructions()?.text ?? "";
   const close = () => {
     edited.set(null);
+    saveAction.clearError();
     globalInstructions.set(null);
   };
   const submit = async () => {
-    if (saving()) return;
-    saving.set(true);
-    const saved = await storeGlobalInstructions(text());
-    saving.set(false);
+    const saved = await saveAction.run(() => storeGlobalInstructionsResult(text()), {
+      fallbackError: t("storeSettings.saveGlobalFailed"),
+    });
     if (saved) close();
   };
   return (
@@ -377,9 +470,11 @@ function InstructionsSheet() {
       width={640}
       icon={<SettingsIconBadge icon="file-text" size={24} />}
       title={t("connect.globalInstructionsTitle")}
-      confirm={saving() ? t("connect.saving") : t("connect.save")}
-      busy={saving()}
+      confirm={saveAction.pending() ? t("connect.saving") : t("connect.save")}
+      busy={saveAction.pending()}
       disabled={edited() === null || edited() === globalInstructions()?.text}
+      error={saveAction.error()}
+      onDismissError={saveAction.clearError}
       onConfirm={() => void submit()}
       onClose={close}
     >

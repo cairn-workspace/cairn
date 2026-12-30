@@ -2,8 +2,8 @@ import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { githubConnection, project as projectTable, todo as todoTable } from '../src/db/schema.js';
+import { upsertGithubConnection } from '../src/integrations/github-connection.js';
 import { nowMs } from '../src/lib/ids.js';
-import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const REPO = 'octo/alpha';

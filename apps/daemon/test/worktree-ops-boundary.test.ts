@@ -22,7 +22,7 @@ const BOUNDARY_RULES: readonly BoundaryRule[] = [
     allowlist: new Set([
       'workspace/git/inspect.ts',
       'workspace/base-branch-guard.ts',
-      'machine-oar-runner.ts',
+      'engine/machine-oar-runner.ts',
     ]),
   },
   {

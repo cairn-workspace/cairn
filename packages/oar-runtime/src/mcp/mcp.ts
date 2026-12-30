@@ -22,6 +22,7 @@ import {
   executeCodeModeScript,
   MCP_EXECUTE_JS_DESCRIPTOR,
   MCP_EXECUTE_JS_NAME,
+  shouldEnableCodeModeForTools,
 } from './mcp-codemode.js';
 import {
   assertSecretAcl,
@@ -116,6 +117,10 @@ export function buildCredentialFreeMcpServers(
   });
 }
 
+export interface SetHostToolsOptions {
+  readonly waitForToolsListMs?: number;
+}
+
 export interface HostToolsBridge {
   readonly socketPath: string;
   readonly serverName: string;
@@ -123,7 +128,7 @@ export interface HostToolsBridge {
   readonly resources:
     | readonly HostResourceDefinition[]
     | (() => readonly HostResourceDefinition[] | Promise<readonly HostResourceDefinition[]>);
-  setTools(nextTools: readonly HostToolDefinition[]): Promise<void>;
+  setTools(nextTools: readonly HostToolDefinition[], options?: SetHostToolsOptions): Promise<void>;
   resetOpenReadiness?(): void;
   lastToolsListCompletedAt?(): number | null;
   close(): Promise<void>;
@@ -229,9 +234,22 @@ class UnixSocketServerTransport implements Transport {
   }
 }
 
+interface HostToolSnapshot {
+  readonly tools: readonly HostToolDefinition[];
+  readonly byName: ReadonlyMap<string, HostToolDefinition>;
+}
+
+function buildHostToolSnapshot(tools: readonly HostToolDefinition[]): HostToolSnapshot {
+  describeTools(tools);
+  const frozenTools = Object.freeze([...tools]);
+  const byName = new Map<string, HostToolDefinition>();
+  for (const tool of frozenTools) byName.set(tool.name, tool);
+  return { tools: frozenTools, byName };
+}
+
 function createSessionMcpServer(
   serverName: string,
-  getTools: () => readonly HostToolDefinition[],
+  getSnapshot: () => HostToolSnapshot,
   acl: HostToolsSessionAcl | undefined,
   resources:
     | readonly HostResourceDefinition[]
@@ -245,8 +263,10 @@ function createSessionMcpServer(
   onToolsListCompleted?: (at: number) => void,
   toolsListDelayMs?: number,
 ): Server {
+  const getTools = () => getSnapshot().tools;
   const permittedOf = () => getTools().filter((tool) => isToolPermitted(tool, acl));
-  const codeModeEnabled = codeMode?.enabled !== false;
+  const codeModeEnabledFor = (tools: readonly HostToolDefinition[]) =>
+    shouldEnableCodeModeForTools(codeMode, tools);
   const isDynamicResources = typeof resources === 'function';
   const staticResources = isDynamicResources ? [] : resources;
   const hasResources = isDynamicResources || staticResources.length > 0;
@@ -314,14 +334,15 @@ function createSessionMcpServer(
     if (delayMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
+    const permitted = permittedOf();
     const tools = buildEconomyToolsList({
-      permittedTools: permittedOf(),
+      permittedTools: permitted,
       clientName: server.getClientVersion()?.name,
       ...(mcpLoadingTier !== undefined ? { mcpLoadingTier } : {}),
       economy: toolEconomy,
       queryResultTool: QUERY_RESULT_TOOL_DESCRIPTOR,
       hasStoredResults: resultGate.size > 0,
-      ...(codeModeEnabled ? { codeModeTool: MCP_EXECUTE_JS_DESCRIPTOR } : {}),
+      ...(codeModeEnabledFor(permitted) ? { codeModeTool: MCP_EXECUTE_JS_DESCRIPTOR } : {}),
     });
     onToolsListCompleted?.(Date.now());
     return { tools };
@@ -352,7 +373,7 @@ function createSessionMcpServer(
       }
     }
 
-    const tool = getTools().find((candidate) => candidate.name === name);
+    const tool = getSnapshot().byName.get(name);
     if (tool === undefined) {
       throw new ProtocolError(ProtocolErrorCode.InvalidParams, `unknown tool: ${name}`);
     }
@@ -439,7 +460,7 @@ function createSessionMcpServer(
     }
 
     if (name === MCP_EXECUTE_JS_NAME) {
-      if (!codeModeEnabled || permittedOf().length === 0) {
+      if (!codeModeEnabledFor(permittedOf())) {
         throw new ProtocolError(ProtocolErrorCode.InvalidParams, `unknown tool: ${name}`);
       }
       const validated = validateToolArguments(
@@ -555,7 +576,7 @@ export async function startHostToolsBridge(
       ? options.signal.reason
       : new Error('host-tools bridge aborted before open');
   }
-  describeTools(options.tools);
+  let currentSnapshot = buildHostToolSnapshot(options.tools);
   const serverName = options.serverName ?? HOST_TOOLS_BRIDGE_NAME;
   const resourcesOpt = options.resources ?? CAIRN_BUILTIN_SKILL_RESOURCES;
   const hasResCap = typeof resourcesOpt === 'function' ? true : resourcesOpt.length > 0;
@@ -584,17 +605,26 @@ export async function startHostToolsBridge(
   if (socketDir !== undefined) ensurePrivateDir(socketDir);
   if (!isNamedPipe) removeStaleSocket(socketPath);
 
-  let currentTools: readonly HostToolDefinition[] = [...options.tools];
   const activeServers = new Set<Server>();
   const connections = new Set<Socket>();
   const resultGate = new McpResultGate();
   let toolsListCompletedAt: number | null = null;
+  let toolsListSeq = 0;
+  const toolsListWaiters = new Set<{ readonly targetSeq: number; readonly resolve: () => void }>();
+  const flushToolsListWaiters = (force = false): void => {
+    for (const waiter of [...toolsListWaiters]) {
+      if (force || toolsListSeq >= waiter.targetSeq) {
+        toolsListWaiters.delete(waiter);
+        waiter.resolve();
+      }
+    }
+  };
   const server: NetServer = createServer((socket) => {
     connections.add(socket);
     const transport = new UnixSocketServerTransport(socket);
     const mcpServer = createSessionMcpServer(
       serverName,
-      () => currentTools,
+      () => currentSnapshot,
       options.acl,
       resourcesOpt,
       instructions,
@@ -605,6 +635,8 @@ export async function startHostToolsBridge(
       options.mcpLoadingTier,
       (at) => {
         toolsListCompletedAt = at;
+        toolsListSeq += 1;
+        flushToolsListWaiters(false);
       },
       options.toolsListDelayMs,
     );
@@ -619,6 +651,7 @@ export async function startHostToolsBridge(
   });
 
   const cleanupMidOpen = async (): Promise<void> => {
+    flushToolsListWaiters(true);
     for (const mcpServer of activeServers) await mcpServer.close().catch(() => {});
     activeServers.clear();
     for (const socket of connections) socket.destroy();
@@ -680,14 +713,49 @@ export async function startHostToolsBridge(
     socketPath,
     serverName,
     get tools() {
-      return currentTools;
+      return currentSnapshot.tools;
     },
     resources: resourcesOpt,
-    async setTools(nextTools: readonly HostToolDefinition[]): Promise<void> {
-      describeTools(nextTools);
-      currentTools = [...nextTools];
+    async setTools(
+      nextTools: readonly HostToolDefinition[],
+      setOptions?: SetHostToolsOptions,
+    ): Promise<void> {
+      const nextSnapshot = buildHostToolSnapshot(nextTools);
+      const targetSeq = toolsListSeq + 1;
+      currentSnapshot = nextSnapshot;
       if (closed) return;
-      await Promise.allSettled([...activeServers].map((srv) => srv.sendToolListChanged()));
+      const servers = [...activeServers];
+      if (servers.length === 0) return;
+      const waitMs = setOptions?.waitForToolsListMs ?? 0;
+      let waitPromise: Promise<void> | undefined;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let waiterEntry: { readonly targetSeq: number; readonly resolve: () => void } | undefined;
+      if (Number.isFinite(waitMs) && waitMs > 0) {
+        waitPromise = new Promise<void>((resolve) => {
+          const done = () => {
+            if (timer !== undefined) {
+              clearTimeout(timer);
+              timer = undefined;
+            }
+            if (waiterEntry !== undefined) {
+              toolsListWaiters.delete(waiterEntry);
+              waiterEntry = undefined;
+            }
+            resolve();
+          };
+          waiterEntry = { targetSeq, resolve: done };
+          toolsListWaiters.add(waiterEntry);
+          timer = setTimeout(done, waitMs);
+          timer.unref?.();
+        });
+      }
+      await Promise.allSettled(servers.map((srv) => srv.sendToolListChanged()));
+      if (waitPromise !== undefined && !closed && toolsListSeq < targetSeq) {
+        await waitPromise;
+      } else if (waiterEntry !== undefined) {
+        if (timer !== undefined) clearTimeout(timer);
+        toolsListWaiters.delete(waiterEntry);
+      }
     },
     resetOpenReadiness(): void {
       toolsListCompletedAt = null;

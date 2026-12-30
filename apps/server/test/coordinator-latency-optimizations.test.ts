@@ -19,6 +19,7 @@ import {
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
+import { updateAgentToolGroups } from '../src/services/coordinator/agent-settings-control-plane.js';
 import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
@@ -30,7 +31,6 @@ import {
   sendChiefMessageFromComposer,
 } from '../src/services/coordinator/service.js';
 import { wakeProvenance } from '../src/services/coordinator/steps.js';
-import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import {
   type AssistantFrameEvent,
@@ -743,22 +743,6 @@ describe('coordinator latency optimizations', () => {
       convHub: s.convHub,
       hub: s.hub,
       registry: createCoordinatorRuntimeRegistry({ overrides: { pi: runtime } }),
-      connectorBroker: {
-        deps: {
-          db: s.db,
-          mcp: {
-            db: s.db,
-            box: s.secretBox,
-            fetch: globalThis.fetch,
-            oauthFetch: globalThis.fetch,
-            oauthState: newMcpOAuthState(),
-          },
-          reposDir: s.reposDir,
-          hub: s.hub,
-          convHub: s.convHub,
-          user: s.user,
-        },
-      },
     });
     disposables.push(() => supervisor.disposeAll());
 
@@ -789,6 +773,7 @@ describe('coordinator latency optimizations', () => {
       ],
     });
 
+    updateAgentToolGroups(s.db, s.team.id, { 'read-settings': false });
     await supervisor.runTurn({
       teamId: s.team.id,
       threadId,
@@ -797,8 +782,9 @@ describe('coordinator latency optimizations', () => {
       messageId: 'step-tools-2',
     });
     expect(openedOptions).toHaveLength(1);
-    expect(prompts[1]).toContain('connector_github__get_issue');
+    expect(prompts[1]).not.toContain('connector_github__get_issue');
     expect(prompts[1]).not.toContain('connector_github__push_files');
+    expect(prompts[1]).toContain('[Tools updated]');
   });
 
   test('deduplicates concurrent prewarm and turn open and honors prewarmMainThreads on startup', async () => {

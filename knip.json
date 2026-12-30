@@ -73,7 +73,7 @@
     "apps/server/src/lib/github-feedback.ts": [
       "files"
     ],
-    "apps/server/src/services/integrations/connector-broker.ts": [
+    "apps/server/src/integrations/connector-broker.ts": [
       "files"
     ]
   }

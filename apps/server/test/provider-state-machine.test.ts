@@ -11,6 +11,7 @@ import type {
 import { OAR_MANAGED_HARNESSES } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { ProviderCredentialStateMachine } from '../src/accounts/providers/provider-state-machine.js';
 import { openMemoryDb } from '../src/db/client.js';
 import {
   chief,
@@ -24,8 +25,7 @@ import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { sendChiefMessage } from '../src/services/coordinator/service.js';
-import { providerQuotaCooldownUntil } from '../src/services/oar/worker-dispatch-runner-selection.js';
-import { ProviderCredentialStateMachine } from '../src/services/providers/provider-state-machine.js';
+import { teamWideProviderQuotaCooldownUntil } from '../src/services/oar/worker-dispatch-runner-selection.js';
 import { bootServer, insertMachine, machineToken, seedRoute, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-provider-state-machine';
@@ -878,9 +878,10 @@ describe('provider credential state machine', () => {
       });
       expect(row.state, `${provider} state`).toBe('usage_limit');
       expect(row.detail?.failure, `${provider} detail.failure`).toBe('billing');
-      expect(providerQuotaCooldownUntil(db, 'team-1', provider, now), `${provider} cooldown`).toBe(
-        now + 60_000,
-      );
+      expect(
+        teamWideProviderQuotaCooldownUntil(db, 'team-1', provider, now),
+        `${provider} cooldown`,
+      ).toBe(now + 60_000);
     }
   });
 

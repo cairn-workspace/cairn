@@ -120,24 +120,15 @@ describe('decoupled landing authorization and retired Cairn merge-queue (#8100)'
     });
   });
 
-  test('POST /api/oar/sessions/:id/ship enforces optional headSha binding with 409 head-moved', async () => {
+  test('retired POST /api/oar/sessions/:id/ship route returns 404 while startOarSessionShip stays active', async () => {
     const t = await board();
-    const staleRes = await t.srv.app.request('/api/oar/sessions/sess_box/ship', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ headSha: '0'.repeat(40) }),
-    });
-    expect(staleRes.status).toBe(409);
-    expect(await staleRes.json()).toMatchObject({ reason: 'head-moved' });
-    expect(t.sessionRow('box')?.ship).toBeNull();
-
-    const okRes = await t.srv.app.request('/api/oar/sessions/sess_box/ship', {
+    const res = await t.srv.app.request('/api/oar/sessions/sess_box/ship', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ headSha: HEAD }),
     });
-    expect(okRes.status).toBe(202);
-    expect(t.sessionRow('box')?.ship).toMatchObject({ state: 'shipping', headSha: HEAD });
+    expect(res.status).toBe(404);
+    expect(t.sessionRow('box')?.ship).toBeNull();
   });
 
   test('ship_task accepts todoId and headSha, retiring stale merge cards and issuing a fresh card on head-moved', async () => {

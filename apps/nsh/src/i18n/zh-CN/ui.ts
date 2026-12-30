@@ -1,5 +1,6 @@
 export const zhCNUi = {
   "ui.composer.messageLabel": "消息",
+  "ui.copyButton.copyTime": "复制时间",
   "ui.connTest.failed": "没有测成",
   "ui.connTest.testConnection": "测试连接",
   "ui.connTest.test": "测试",

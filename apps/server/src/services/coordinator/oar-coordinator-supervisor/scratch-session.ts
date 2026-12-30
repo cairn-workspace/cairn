@@ -5,8 +5,8 @@ import {
   parseStoredCapabilities,
 } from '@cairn/shared';
 import { nowMs } from '../../../lib/ids.js';
-import type { CompactionSummarize } from '../../conversations/compaction-summary.js';
-import { isRunnerVendorAccountUsable } from '../../machines/runner-account-eligibility.js';
+import { isRunnerVendorAccountUsable } from '../../../machines/runner-account-eligibility.js';
+import type { CompactionSummarize } from '../../../runtime/conversations/compaction-summary.js';
 import { uncachedTokenTotals } from '../../oar/oar-token-totals.js';
 import {
   assertCoordinatorAccountLaunchEnv,
@@ -28,6 +28,83 @@ import type { ManagedThreadSession, ScratchSession, SupervisorState } from './ty
 const SCRATCH_ANSWER_TIMEOUT_MS = 120_000;
 
 export type { ScratchSession };
+
+export async function openForkedScratchSession(
+  state: SupervisorState,
+  managed: ManagedThreadSession,
+  purpose: string,
+): Promise<ScratchSession | null> {
+  let forked: Awaited<ReturnType<typeof managed.live.forkSession>>;
+  try {
+    forked = await managed.live.forkSession();
+  } catch (error) {
+    state.deps.logger?.warn?.(
+      { event: 'oar_coordinator_shadow_fork_failed', threadId: managed.threadId, purpose, error },
+      'shadow compaction fork failed; falling back to scratch session',
+    );
+    return null;
+  }
+  if (!forked.ok) return null;
+  const session = forked.session;
+  let text = '';
+  let settle: ((answer: string | null) => void) | null = null;
+  const unsubscribe = session.rawEvents((record: RawEvent) => {
+    if (record.kind !== 'frame' || record.agentPath.length > 0) return;
+    for (const event of record.body.events) {
+      if (event.kind === 'text_delta') text += event.text;
+      else if (event.kind === 'tool_call_started') text = '';
+      else if (event.kind === 'usage' && event.usage.tokens !== undefined) {
+        const raw = event.usage.tokens;
+        recordChiefTurnUsageDelta(state.deps.db, {
+          teamId: managed.teamId,
+          threadId: managed.threadId,
+          stepId: `${session.id}:${purpose}`,
+          model: managed.model ?? managed.runtime,
+          accountId: managed.accountId ?? '',
+          usage: {
+            input: raw.input,
+            output: raw.output,
+            cacheRead: raw.cacheRead ?? 0,
+            cacheWrite: raw.cacheWrite ?? 0,
+          },
+        });
+      } else if (event.kind === 'turn_ended') {
+        settle?.(event.outcome.kind === 'completed' ? text.trim() : null);
+      }
+    }
+  });
+  let closed: Promise<void> | null = null;
+  const scratch: ScratchSession = {
+    async ask(prompt) {
+      if (closed !== null) return null;
+      text = '';
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const answer = new Promise<string | null>((resolve) => {
+        settle = resolve;
+        timer = setTimeout(() => resolve(null), SCRATCH_ANSWER_TIMEOUT_MS);
+        timer.unref?.();
+      });
+      try {
+        const outcome = await session.prompt(prompt);
+        return outcome.kind === 'rejected' ? null : await answer;
+      } finally {
+        clearTimeout(timer);
+        settle = null;
+      }
+    },
+    close() {
+      closed ??= (async () => {
+        state.scratchSessions.delete(scratch);
+        settle?.(null);
+        unsubscribe();
+        await session.dispose().catch(() => {});
+      })();
+      return closed;
+    },
+  };
+  state.scratchSessions.add(scratch);
+  return scratch;
+}
 
 export async function openScratchSession(
   state: SupervisorState,
@@ -199,10 +276,11 @@ export async function runStandaloneOarOneShot(
   const live = await openCoordinatorOarSession({
     sessionId: created.session.id,
     runtime,
+    role: 'oneshot',
     registry: state.registry,
     store: state.deps.store,
     lifecycleStore: state.lifecycleStore,
-    cwd: state.deps.defaultCwd ?? ensureCoordinatorWorkspace(state.deps.streamsDir, req.purpose),
+    cwd: ensureCoordinatorWorkspace(state.deps.streamsDir, 'oneshot'),
     model: wireModel,
     ...(accountEnv !== undefined ? { accountEnv } : {}),
     mcpServers: [],

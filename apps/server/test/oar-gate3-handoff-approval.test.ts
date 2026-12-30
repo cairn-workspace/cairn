@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { gitReceiptStreamPayload } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import * as quotaWaitService from '../src/accounts/providers/quota-wait.js';
+import { quotaWaitForSession } from '../src/accounts/providers/quota-wait.js';
 import {
   chiefMessage,
   machine as machineTable,
@@ -13,8 +15,8 @@ import {
   todo as todoTable,
   workPolicy,
 } from '../src/db/schema.js';
+import { createSecret } from '../src/integrations/secrets.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
-import { createSecret } from '../src/services/integrations/secrets.js';
 import { oarApprovalCardId } from '../src/services/oar/oar-control-plane-hooks.js';
 import {
   deterministicHandoffBrief,
@@ -22,8 +24,6 @@ import {
   type HandoffFacts,
 } from '../src/services/oar/oar-session-handoff.js';
 import { readOarStreamFileRecords } from '../src/services/oar/oar-stream-file-io.js';
-import * as quotaWaitService from '../src/services/providers/quota-wait.js';
-import { quotaWaitForSession } from '../src/services/providers/quota-wait.js';
 import {
   bootServer,
   insertMachine,

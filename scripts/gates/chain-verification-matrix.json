@@ -3,13 +3,18 @@
   "docPointer": "docs/ops/verification-3-layer.md",
   "coreEvalPolicy": {
     "minRepeats": 3,
-    "allowedModelPatterns": ["^doubao/[a-z0-9._-]+$"],
+    "allowedModelPatterns": [
+      "^doubao/[a-z0-9._-]+$",
+      "^codebuddy/[a-z0-9._-]*free[a-z0-9._-]*$",
+      "^opencode/[a-z0-9._-]*free[a-z0-9._-]*$"
+    ],
     "forbiddenModelPatterns": [
       "mock",
       "stub",
       "fake",
       "synthetic",
       "prompt-only",
+      "paid",
       "claude",
       "gpt-4",
       "gpt-5",
@@ -35,6 +40,11 @@
         "packages/shared/src/coordination/**",
         "packages/oar-runtime/src/mcp/**"
       ],
+      "ignorePaths": [
+        "apps/server/src/services/coordinator/coordinator-account.ts",
+        "apps/server/src/services/coordinator/coordinator-account-switch.ts",
+        "apps/server/src/services/oar/worker-dispatch-runner-selection.ts"
+      ],
       "gates": [
         "scripts/gates/chain-verification-gate.mjs",
         "scripts/gates/eval-cli-only-gate.mjs",
@@ -50,8 +60,11 @@
       "paths": [
         "packages/shared/src/models/account-weight.ts",
         "packages/shared/src/models/account-quota-scope.ts",
-        "apps/server/src/services/machines/account-pool-routing.ts",
-        "apps/server/src/services/machines/runner-account-eligibility.ts",
+        "apps/server/src/machines/account-pool-routing.ts",
+        "apps/server/src/machines/runner-account-eligibility.ts",
+        "apps/server/src/services/coordinator/coordinator-account.ts",
+        "apps/server/src/services/coordinator/coordinator-account-switch.ts",
+        "apps/server/src/services/oar/worker-dispatch-runner-selection.ts",
         "packages/oar-runtime/src/**/quota*"
       ],
       "gates": [
@@ -125,19 +138,19 @@
         "apps/server/src/lib/clerk-auth.ts",
         "apps/server/src/lib/owner-channel.ts",
         "apps/server/src/lib/attachments-token.ts",
-        "apps/server/src/services/integrations/secrets.ts",
-        "apps/server/src/services/providers/credentials.ts",
-        "apps/server/src/services/providers/oauth.ts",
-        "apps/server/src/services/integrations/github-connection*.ts",
-        "apps/server/src/services/integrations/github-device-core.ts",
+        "apps/server/src/integrations/secrets.ts",
+        "apps/server/src/accounts/providers/credentials.ts",
+        "apps/server/src/accounts/providers/oauth.ts",
+        "apps/server/src/integrations/github-connection*.ts",
+        "apps/server/src/integrations/github-device-core.ts",
         "apps/server/src/services/coordinator/credentials.ts",
         "apps/server/src/services/coordinator/codex-login.ts",
         "apps/daemon/src/machine/client.ts",
-        "apps/server/src/services/integrations/mcp-servers.ts",
-        "apps/server/src/services/integrations/composio*.ts",
-        "apps/server/src/services/integrations/connector-broker.ts",
+        "apps/server/src/integrations/mcp-servers.ts",
+        "apps/server/src/integrations/composio*.ts",
+        "apps/server/src/integrations/connector-broker.ts",
         "apps/server/src/lib/webhook-token.ts",
-        "apps/server/src/services/schedules/schedule-webhook.ts",
+        "apps/server/src/state/schedules/schedule-webhook.ts",
         "apps/server/src/routes/schedule-webhook.ts",
         "**/remote*.ts",
         "**/sidecar.ts"

@@ -16,6 +16,8 @@ import { chiefAutomationThreadId, RUNNER_PROTOCOL_VERSION } from '@cairn/shared'
 import { otlpStepSpanIdOfBuild, otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { getModelLiveness } from '../src/accounts/providers/model-liveness.js';
+import { ProviderCredentialStateMachine } from '../src/accounts/providers/provider-state-machine.js';
 import {
   chief,
   chiefMessage,
@@ -30,7 +32,9 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { sweepOfflineRunners } from '../src/machines/runner-offline.js';
 import { createOarStreamRoutes, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { updateAgentToolGroups } from '../src/services/coordinator/agent-settings-control-plane.js';
 import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
 import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
@@ -58,15 +62,11 @@ import {
   FAILURE_WAKE_FALLBACK_NOTICE,
   readTurnOutcomeKind,
 } from '../src/services/coordinator/turn-outcome.js';
-import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
-import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { disposeWarmWorkersWithoutRunner } from '../src/services/oar/oar-worker-dispatch.js';
-import { getModelLiveness } from '../src/services/providers/model-liveness.js';
-import { ProviderCredentialStateMachine } from '../src/services/providers/provider-state-machine.js';
-import { latestAutomationRun } from '../src/services/schedules/automation-pipeline.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
-import { createSchedule } from '../src/services/schedules/schedules.js';
+import { latestAutomationRun } from '../src/state/schedules/automation-pipeline.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
+import { createSchedule } from '../src/state/schedules/schedules.js';
 import { flushRuntimeOtel, shutdownRuntimeOtel } from '../src/system/runtime-otel.js';
 import { insertConnector } from './fake-mcp-connector.js';
 import { bootServer, insertMachine, machineToken, seedRoute, type TestServer } from './helpers.js';
@@ -1281,23 +1281,6 @@ describe('OAR Coordinator Supervisor', () => {
     });
     const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
     const threadId = seedChiefThread(s);
-    const connectorBroker = {
-      deps: {
-        db: s.db,
-        mcp: {
-          db: s.db,
-          box: s.secretBox,
-          fetch: globalThis.fetch,
-          oauthFetch: globalThis.fetch,
-          oauthState: newMcpOAuthState(),
-        },
-        reposDir: s.reposDir,
-        hub: s.hub,
-        convHub: s.convHub,
-        user: s.user,
-      },
-    };
-
     const supervisor1 = new OarCoordinatorSupervisor({
       db: s.db,
       store,
@@ -1306,7 +1289,6 @@ describe('OAR Coordinator Supervisor', () => {
       machineHub: s.machineHub,
       box: s.secretBox,
       registry,
-      connectorBroker,
     });
     disposables.push(() => supervisor1.disposeAll());
     const epoch1Result = await supervisor1.runTurn({
@@ -1329,7 +1311,6 @@ describe('OAR Coordinator Supervisor', () => {
       machineHub: s.machineHub,
       box: s.secretBox,
       registry,
-      connectorBroker,
     });
     disposables.push(() => supervisor2.disposeAll());
     const epoch2Turn1 = await supervisor2.runTurn({
@@ -1361,6 +1342,7 @@ describe('OAR Coordinator Supervisor', () => {
         },
       ],
     });
+    updateAgentToolGroups(s.db, s.team.id, { 'read-settings': false });
 
     const supervisor3 = new OarCoordinatorSupervisor({
       db: s.db,
@@ -1370,7 +1352,6 @@ describe('OAR Coordinator Supervisor', () => {
       machineHub: s.machineHub,
       box: s.secretBox,
       registry,
-      connectorBroker,
     });
     disposables.push(() => supervisor3.disposeAll());
     const epoch3Turn1 = await supervisor3.runTurn({
@@ -1381,8 +1362,7 @@ describe('OAR Coordinator Supervisor', () => {
     });
     expect(epoch3Turn1.status).toBe('completed');
     expect(epoch3Turn1.runEpoch).toBe(3);
-    expect(prompts[2]).toContain('[Tools updated]');
-    expect(prompts[2]).toContain('connector_github__get_issue');
+    expect(prompts[2]).not.toContain('connector_github__get_issue');
     expect(prompts[2]).not.toContain('connector_github__push_files');
 
     const epoch3Turn2 = await supervisor3.runTurn({

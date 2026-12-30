@@ -67,6 +67,13 @@ const RETIRED_RUNTIME_DEPS = [
   /coordinator\/runtime/g,
 ];
 
+const RETIRED_TERMINOLOGY = [
+  /\bproviders\.summary\b/g,
+  /\blightweight-model\b/g,
+  /\blightweight(?:\s*\*\s*|\s+)(?:compaction\s+)?(?:model|summarizer)\b/gi,
+  /\bcutIn\b/g,
+];
+
 const RETIRED_TABLES = [
   'step',
   'step_quota',
@@ -153,6 +160,7 @@ const DETECTORS = [
   ['stepTableDefinitions', 'step table definitions'],
   ['legacyCoordinatorSymbols', 'legacy coordinator symbols'],
   ['retiredRuntimeDeps', 'retired runtime deps'],
+  ['retiredTerminology', 'retired terminology'],
 ];
 
 const PATH_INTEGRITY_KINDS = [
@@ -215,6 +223,11 @@ const STRICT_CHECKS = [
   { area: 'eval', detector: 'legacyCoordinatorSymbols' },
   { area: 'eval', detector: 'retiredRuntimeDeps' },
   { area: 'packages/oar-runtime/src', detector: 'retiredRuntimeDeps' },
+  { area: 'apps/server/src', detector: 'retiredTerminology' },
+  { area: 'apps/daemon/src', detector: 'retiredTerminology' },
+  { area: 'integration', detector: 'retiredTerminology' },
+  { area: 'eval', detector: 'retiredTerminology' },
+  { area: 'packages/oar-runtime/src', detector: 'retiredTerminology' },
 ];
 
 function normalizePath(root, fullPath) {
@@ -282,6 +295,7 @@ function scanArea(root, area) {
     bySymbol: Object.fromEntries(COORDINATOR_LEGACY_SYMBOLS.map((symbol) => [symbol, 0])),
   };
   const retiredRuntimeDeps = emptyBucket();
+  const retiredTerminology = emptyBucket();
 
   for (const full of files) {
     const file = normalizePath(root, full);
@@ -320,6 +334,10 @@ function scanArea(root, area) {
     for (const pattern of RETIRED_RUNTIME_DEPS) {
       addHits(retiredRuntimeDeps, file, text.match(pattern)?.length ?? 0);
     }
+
+    for (const pattern of RETIRED_TERMINOLOGY) {
+      addHits(retiredTerminology, file, text.match(pattern)?.length ?? 0);
+    }
   }
 
   const finalize = (bucket) => ({
@@ -343,6 +361,7 @@ function scanArea(root, area) {
       bySymbol: legacyCoordinatorSymbols.bySymbol,
     },
     retiredRuntimeDeps: finalize(retiredRuntimeDeps),
+    retiredTerminology: finalize(retiredTerminology),
   };
 }
 
@@ -684,6 +703,7 @@ export function scanZeroStale(root = ROOT) {
       0,
     ),
     retiredRuntimeDeps: areas.reduce((sum, area) => sum + area.retiredRuntimeDeps.count, 0),
+    retiredTerminology: areas.reduce((sum, area) => sum + area.retiredTerminology.count, 0),
   };
   const pathIntegrity = scanPathIntegrity(root);
   return { areas, totals, pathIntegrity, strict: evaluateStrict(areas, pathIntegrity) };
@@ -704,7 +724,7 @@ function printText(result) {
     `total: ${totals.filesScanned} files scanned | endpoints ${totals.retiredEndpoints} | ` +
       `legacy symbols ${totals.legacyStepSymbols} | step imports ${totals.stepTableImports} | ` +
       `step queries ${totals.stepTableQueries} | step definitions ${totals.stepTableDefinitions} | ` +
-      `coordinator symbols ${totals.legacyCoordinatorSymbols} | retired deps ${totals.retiredRuntimeDeps}`,
+      `coordinator symbols ${totals.legacyCoordinatorSymbols} | retired deps ${totals.retiredRuntimeDeps} | retired terms ${totals.retiredTerminology}`,
   );
   if (result.pathIntegrity.ok) {
     lines.push(`path integrity: ${PATH_INTEGRITY_KINDS.length} check(s) hold`);

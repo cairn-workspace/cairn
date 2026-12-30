@@ -13,8 +13,8 @@ import {
   routeOarLifecycleOutcome,
   settleOarApproval,
 } from '../src/services/oar/oar-control-plane-hooks.js';
-import { projectTurnContextTraced } from '../src/services/projects/project-instructions.js';
 import { recordClientPresence } from '../src/services/tasks/thread-presence.js';
+import { projectTurnContextTraced } from '../src/state/projects/project-instructions.js';
 import { bootServer } from './helpers.js';
 
 const QUESTIONS = [{ header: 'Scope', question: 'Which branch should this run on?', options: [] }];

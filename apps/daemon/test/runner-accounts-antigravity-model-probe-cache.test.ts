@@ -2,13 +2,13 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { createProviderCatalogCache } from '../src/runtime/oar/provider-catalog-cache.js';
+import { createProviderCatalogCache } from '../src/engine/oar/provider-catalog-cache.js';
 import {
   RUNNER_ACCOUNT_VENDORS,
   type RunnerAccountRuntime,
   type RunnerAccountVendor,
-} from '../src/runtime/oar/runner-accounts/types.js';
-import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
+} from '../src/engine/oar/runner-accounts/types.js';
+import { RunnerAccountsManager } from '../src/engine/oar/runner-accounts.js';
 
 const tempDirs: string[] = [];
 

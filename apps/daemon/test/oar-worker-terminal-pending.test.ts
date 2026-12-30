@@ -1,6 +1,6 @@
 import type { MachineOarSessionStatusBody } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { OarWorkerSessionDispatcher } from '../src/runtime/oar/worker-stream.js';
+import { OarWorkerSessionDispatcher } from '../src/engine/oar/worker-stream.js';
 
 const DISPATCH = {
   type: 'oar.worker' as const,

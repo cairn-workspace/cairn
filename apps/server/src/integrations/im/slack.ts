@@ -63,6 +63,26 @@ export interface SlackBlockActionPayload {
   message?: { ts?: string; text?: string };
 }
 
+type SlackBlocks = Extract<
+  Parameters<InstanceType<typeof webApi.WebClient>['chat']['postMessage']>[0],
+  { blocks?: unknown }
+>['blocks'];
+
+export interface SlackChatPostMessageArgs {
+  channel: string;
+  text: string;
+  blocks?: SlackBlocks;
+  parse?: 'none' | 'full';
+  link_names?: boolean;
+  mrkdwn?: boolean;
+  unfurl_links?: boolean;
+  unfurl_media?: boolean;
+}
+
+export interface SlackChatUpdateArgs extends SlackChatPostMessageArgs {
+  ts: string;
+}
+
 export interface SlackWebClientLike {
   auth: {
     test(): Promise<{
@@ -84,8 +104,8 @@ export interface SlackWebClientLike {
     }>;
   };
   chat: {
-    postMessage(args: Record<string, unknown>): Promise<{ ts?: string }>;
-    update(args: Record<string, unknown>): Promise<unknown>;
+    postMessage(args: SlackChatPostMessageArgs): Promise<{ ts?: string }>;
+    update(args: SlackChatUpdateArgs): Promise<unknown>;
     delete(args: { channel: string; ts: string }): Promise<unknown>;
   };
   reactions: {
@@ -219,7 +239,7 @@ function buttonText(label: string): string {
   return text;
 }
 
-function actionBlocks(buttons: ImOutboundMessage['buttons']): Record<string, unknown>[] {
+function actionBlocks(buttons: ImOutboundMessage['buttons']): NonNullable<SlackBlocks> {
   if (buttons === undefined || buttons.length === 0) return [];
   return buttons.map((row, rowIndex) => ({
     type: 'actions',
@@ -257,7 +277,10 @@ function* plainPieces(text: string, limit: number): Generator<string> {
   if (piece !== '') yield piece;
 }
 
-function plainSection(text: string): Record<string, unknown> {
+function plainSection(text: string): {
+  type: 'section';
+  text: { type: 'plain_text'; text: string };
+} {
   return { type: 'section', text: { type: 'plain_text', text } };
 }
 
@@ -274,32 +297,35 @@ function fallbackText(text: string): string {
 const HTTP_DESTINATION = /^https?:\/\//i;
 const LINK_NODE_TYPES = new Set(['link', 'image', 'definition']);
 
-interface MarkdownNode {
-  type: string;
-  url?: unknown;
-  children?: MarkdownNode[];
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object';
 }
 
 function markdownSafe(text: string): boolean {
-  let root: MarkdownNode;
+  let root: unknown;
   try {
     root = fromMarkdown(text, {
       extensions: [gfm()],
       mdastExtensions: [gfmFromMarkdown()],
-    }) as unknown as MarkdownNode;
+    });
   } catch {
     return false;
   }
-  const stack: MarkdownNode[] = [...(root.children ?? [])];
+  const stack: unknown[] = [];
+  if (isRecord(root) && Array.isArray(root.children)) {
+    stack.push(...root.children);
+  }
   while (stack.length > 0) {
-    const node = stack.pop() as MarkdownNode;
+    const node = stack.pop();
+    if (!isRecord(node)) continue;
     if (
+      typeof node.type === 'string' &&
       LINK_NODE_TYPES.has(node.type) &&
       (typeof node.url !== 'string' || !HTTP_DESTINATION.test(node.url))
     ) {
       return false;
     }
-    if (node.children !== undefined) stack.push(...node.children);
+    if (Array.isArray(node.children)) stack.push(...node.children);
   }
   return true;
 }
@@ -321,7 +347,7 @@ export function shortenedSlackCard({
   buttons,
 }: Pick<ImOutboundMessage, 'text' | 'buttons'>): {
   text: string;
-  blocks: Record<string, unknown>[];
+  blocks: NonNullable<SlackBlocks>;
 } | null {
   const actions = actionBlocks(buttons);
   if (actions.length === 0 || actions.length >= MESSAGE_MAX_BLOCKS) return null;
@@ -345,11 +371,65 @@ export function shortenedSlackCard({
   };
 }
 
+function wrapSlackWebClient(client: InstanceType<typeof webApi.WebClient>): SlackWebClientLike {
+  return {
+    auth: { test: () => client.auth.test() },
+    users: { info: (args) => client.users.info(args) },
+    chat: {
+      postMessage: (args) =>
+        client.chat.postMessage(
+          args.blocks !== undefined
+            ? {
+                channel: args.channel,
+                text: args.text,
+                blocks: args.blocks,
+              }
+            : {
+                channel: args.channel,
+                text: args.text,
+                ...(args.parse !== undefined ? { parse: args.parse } : {}),
+                ...(args.link_names !== undefined ? { link_names: args.link_names } : {}),
+                ...(args.mrkdwn !== undefined ? { mrkdwn: args.mrkdwn } : {}),
+                ...(args.unfurl_links !== undefined ? { unfurl_links: args.unfurl_links } : {}),
+                ...(args.unfurl_media !== undefined ? { unfurl_media: args.unfurl_media } : {}),
+              },
+        ),
+      update: (args) =>
+        client.chat.update(
+          args.blocks !== undefined
+            ? {
+                channel: args.channel,
+                ts: args.ts,
+                text: args.text,
+                blocks: args.blocks,
+              }
+            : {
+                channel: args.channel,
+                ts: args.ts,
+                text: args.text,
+                ...(args.parse !== undefined ? { parse: args.parse } : {}),
+                ...(args.link_names !== undefined ? { link_names: args.link_names } : {}),
+                ...(args.mrkdwn !== undefined ? { mrkdwn: args.mrkdwn } : {}),
+                ...(args.unfurl_links !== undefined ? { unfurl_links: args.unfurl_links } : {}),
+                ...(args.unfurl_media !== undefined ? { unfurl_media: args.unfurl_media } : {}),
+              },
+        ),
+      delete: (args) => client.chat.delete(args),
+    },
+    reactions: {
+      add: (args) => client.reactions.add(args),
+      remove: (args) => client.reactions.remove(args),
+    },
+  };
+}
+
 function defaultCreateClient(botToken: string): SlackWebClientLike {
-  return new webApi.WebClient(botToken, {
-    logLevel: LogLevel.ERROR,
-    retryConfig: { retries: 0 },
-  }) as unknown as SlackWebClientLike;
+  return wrapSlackWebClient(
+    new webApi.WebClient(botToken, {
+      logLevel: LogLevel.ERROR,
+      retryConfig: { retries: 0 },
+    }),
+  );
 }
 
 function defaultCreateApp(opts: { appToken: string; botToken: string }): {
@@ -367,8 +447,34 @@ function defaultCreateApp(opts: { appToken: string; botToken: string }): {
     clientOptions: { retryConfig: { retries: 0 } },
   });
   return {
-    app: app as unknown as SlackBoltAppLike,
-    receiverClient: receiver.client as unknown as SlackReceiverClientLike,
+    app: {
+      client: wrapSlackWebClient(app.client),
+      event: (eventName, handler) => {
+        app.event(eventName, async (args) => {
+          await handler({ event: args.event as SlackMessageEvent });
+        });
+      },
+      action: (actionId, handler) => {
+        app.action(actionId, async (args) => {
+          const actionObj: Record<string, unknown> = isRecord(args.action) ? args.action : {};
+          await handler({
+            ack: args.ack,
+            body: isRecord(args.body) ? (args.body as SlackBlockActionPayload) : {},
+            action: {
+              ...(typeof actionObj.action_id === 'string'
+                ? { action_id: actionObj.action_id }
+                : {}),
+              ...(typeof actionObj.value === 'string' ? { value: actionObj.value } : {}),
+            },
+          });
+        });
+      },
+      start: () => app.start(),
+      stop: () => app.stop(),
+    },
+    receiverClient: {
+      on: (event, listener) => receiver.client.on(event, listener),
+    },
   };
 }
 
@@ -574,7 +680,7 @@ export function createSlackAdapter(boltDeps: SlackBoltDeps = {}): ImAdapter {
         }
       })();
 
-      const singleTextBody = (chatKey: string, text: string): Record<string, unknown> | null => {
+      const singleTextBody = (chatKey: string, text: string): SlackChatPostMessageArgs | null => {
         const escaped = escapeText(text);
         if (
           escaped.length <= MESSAGE_MAX_BLOCK_CHARS &&
@@ -620,7 +726,7 @@ export function createSlackAdapter(boltDeps: SlackBoltDeps = {}): ImAdapter {
                   ),
                 }),
           };
-          const post = async (body: Record<string, unknown>): Promise<void> => {
+          const post = async (body: SlackChatPostMessageArgs): Promise<void> => {
             try {
               await app.client.chat.postMessage(body);
             } catch (err) {

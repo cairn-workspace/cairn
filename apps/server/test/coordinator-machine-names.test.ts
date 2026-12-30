@@ -3,12 +3,12 @@ import { resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefThread, machine as machineTable } from '../src/db/schema.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import { sanitizeDisplayMachineName } from '../src/services/coordinator/coordinator-tool-summary.js';
 import {
   formatMachinesRoutingPromptSection,
   listMachinesHealth,
-} from '../src/services/machines/machine-health.js';
+} from '../src/machines/machine-health.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { sanitizeDisplayMachineName } from '../src/services/coordinator/coordinator-tool-summary.js';
 import { bootServer, insertMachine, seedResearchProject, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 

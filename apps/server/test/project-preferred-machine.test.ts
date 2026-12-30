@@ -1,7 +1,7 @@
 import type { MachineCapabilities } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { openDb } from '../src/db/client.js';
+import { openDbWithHandle } from '../src/db/client.js';
 import {
   machine as machineTable,
   project as projectTable,
@@ -9,7 +9,7 @@ import {
   team as teamTable,
 } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { deleteMachineRecord } from '../src/services/machines/machine-revoke.js';
+import { deleteMachineRecord } from '../src/machines/machine-revoke.js';
 import { tryWorkerDispatchRunner } from '../src/services/oar/worker-dispatch-runner-selection.js';
 import { TeamStreamHub } from '../src/system/events.js';
 import { bootServer, insertMachine } from './helpers.js';
@@ -79,7 +79,7 @@ function setupDispatchFixture(opts: {
   preferredLoad?: number;
   defaultCached?: string[];
 }) {
-  const db = openDb(':memory:');
+  const db = openDbWithHandle(':memory:').db;
   db.insert(teamTable)
     .values({
       id: 'team-1',

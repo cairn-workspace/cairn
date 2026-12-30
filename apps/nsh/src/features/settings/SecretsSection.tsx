@@ -6,11 +6,12 @@ import {
   loadSettingsSection,
   settingsQuery,
   settingsCache,
-  removeSecret,
   secretBeingChanged,
 } from "../../store/app-store";
+import { removeSecretResult } from "../../store/app-store/settings";
+import { useFallibleAction } from "../../ui/fallible-action";
 import { Icon } from "../../ui/icons";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { SkeletonRows } from "../../ui/loading";
 import {
   MacButton,
@@ -22,6 +23,7 @@ import {
 
 export function SecretsSection() {
   const inspectedId = signal("");
+  const deleteAction = useFallibleAction<string>();
   const entry = () => settingsCache().secrets;
   const rows = () => {
     const data = entry()?.data;
@@ -52,13 +54,11 @@ export function SecretsSection() {
         <If when={!entry()?.data && !entry()?.error}>
           <SkeletonRows inGroup label={t("settings.secrets.loading")} icon={false} />
         </If>
-        <If when={Boolean(entry()?.error)}>
-          <InlineError
-            testID="secrets-load-error"
-            message={t("settings.secrets.loadError", { error: entry()?.error ?? "" })}
-            onRetry={() => void loadSettingsSection("secrets", { force: true })}
-          />
-        </If>
+        <InlineErrorSlot
+          testID="secrets-load-error"
+          message={entry()?.error ? t("settings.secrets.loadError", { error: entry()?.error ?? "" }) : null}
+          onRetry={() => void loadSettingsSection("secrets", { force: true })}
+        />
         <If when={Boolean(entry()?.data) && rows().length === 0}>
           <View class="py-10 items-center gap-1.5">
             <Icon name="key" size={18} tone="muted" />
@@ -116,11 +116,21 @@ export function SecretsSection() {
                   <View class="flex-row justify-end gap-2">
                     <MacButton
                       testID="secret-delete"
-                     
                       label={t("settings.secrets.delete")}
+                      busy={deleteAction.pendingKey() === r().id}
+                      disabled={deleteAction.pending()}
                       onPress={() => {
                         inspectedId.set("");
-                        void confirmThen(t("settings.secrets.deleteTitle", { name: r().name }), t("settings.secrets.deleteDesc"), t("settings.secrets.deleteConfirm"), () => removeSecret(r().id));
+                        void confirmThen(
+                          t("settings.secrets.deleteTitle", { name: r().name }),
+                          t("settings.secrets.deleteDesc"),
+                          t("settings.secrets.deleteConfirm"),
+                          () =>
+                            deleteAction.run(() => removeSecretResult(r().id), {
+                              key: r().id,
+                              fallbackError: t("settings.secrets.deleteFailed"),
+                            }),
+                        );
                       }}
                     />
                     <MacButton
@@ -139,6 +149,14 @@ export function SecretsSection() {
           }}
         </Each>
       </SettingsGroup>
+      <InlineErrorSlot
+        compact
+        slotHeight={40}
+        slotTestID="secrets-action-error-slot"
+        testID="secrets-action-error"
+        message={deleteAction.error()}
+        onDismiss={deleteAction.clearError}
+      />
     </View>
   );
 }

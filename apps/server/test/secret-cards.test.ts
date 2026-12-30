@@ -2,11 +2,11 @@ import { REQUEST_SECRET_TOOL, type SecretCardContent, secretCardOf } from '@cair
 import { asc, eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, coordinatorInput, secret } from '../src/db/schema.js';
+import { createSecret } from '../src/integrations/secrets.js';
+import { readWebSearchConfig } from '../src/integrations/web-search.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { compactionStateBlock } from '../src/services/conversations/compaction-state.js';
+import { compactionStateBlock } from '../src/runtime/conversations/compaction-state.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { createSecret } from '../src/services/integrations/secrets.js';
-import { readWebSearchConfig } from '../src/services/integrations/web-search.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { postProject } from './helpers.js';
 

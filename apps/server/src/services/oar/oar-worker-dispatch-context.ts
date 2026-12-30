@@ -1,11 +1,14 @@
 import { join } from 'node:path';
 import type { GitIdentity, SecretBox, UserRecord } from '@cairn/shared';
 import type { Logger } from 'pino';
+import {
+  applyOarQuotaWait,
+  releaseOarQuotaWaitForHandoff,
+} from '../../accounts/providers/quota-wait.js';
 import type { Db } from '../../db/client.js';
 import { nowMs } from '../../lib/ids.js';
+import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
-import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
-import { applyOarQuotaWait, releaseOarQuotaWaitForHandoff } from '../providers/quota-wait.js';
 import { getTodo } from '../tasks/todo-read.js';
 import {
   coordinatorHandoffSummarizer,
@@ -16,6 +19,7 @@ import {
 import { OarStreamStore } from './oar-stream-store.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch.js';
 import type { TestMergeHub } from './oar-worker-dispatch-deps.js';
+import { createWorkerForkSummarizer } from './worker-compaction.js';
 
 export interface OarWorkerDispatchContext {
   db: Db;
@@ -84,6 +88,7 @@ export function oarHandoffDepsOf(
     teamId: ctx.team.id,
     hub: ctx.hub,
     user: ctx.user,
+    forkSummarize: createWorkerForkSummarizer({ resolveTarget: async () => null }),
     summarize:
       ctx.oarHandoffSummarize ??
       (() => {

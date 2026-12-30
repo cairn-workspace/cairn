@@ -691,6 +691,18 @@ test('task row surfaces keep default arrow cursor instead of pointing hand', () 
   }
 });
 
+test('media surfaces use shared INTERACTION_CURSOR.media token', () => {
+  const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
+  assert.match(tokens, /export const INTERACTION_CURSOR\s*=\s*\{/);
+  assert.match(tokens, /media:\s*"pointer"/);
+  const attachments = readFileSync(
+    join(APP, 'src/features/conversation/MessageAttachments.tsx'),
+    'utf8',
+  );
+  assert.match(attachments, /INTERACTION_CURSOR\.media/);
+  assert.match(attachments, /<LoadedImage\b[^>]*cursor=\{INTERACTION_CURSOR\.media\}/);
+});
+
 test('RightTabPill activates synchronously on press down without FILL.idle fade lag', () => {
   const text = readFileSync(join(APP, 'src/features/shell/RightPanel.tsx'), 'utf8');
   const start = text.indexOf('function RightTabPill(');

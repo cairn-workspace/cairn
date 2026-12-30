@@ -5,8 +5,8 @@ import { type Db, openMemoryDb } from '../src/db/client.js';
 import { automationRun, chiefThread, project, schedule, team, todo } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { createScheduleWebhookRoutes } from '../src/routes/schedule-webhook.js';
-import { fireScheduleWebhook } from '../src/services/schedules/schedule-webhook.js';
-import { setScheduleClockListener } from '../src/services/schedules/schedules.js';
+import { fireScheduleWebhook } from '../src/state/schedules/schedule-webhook.js';
+import { setScheduleClockListener } from '../src/state/schedules/schedules.js';
 import { TeamStreamHub } from '../src/system/events.js';
 
 function setupFixture() {

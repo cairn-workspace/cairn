@@ -1,21 +1,10 @@
 import { canBoardDrop, type Phase } from '@cairn/shared';
 
 export const PHASE_TRANSITIONS: Readonly<Record<Phase, readonly Phase[]>> = {
-  todo: ['queued', 'confirm', 'closed'],
-  queued: ['planning', 'building', 'needs_input', 'failed', 'closed'],
-  planning: ['confirm', 'needs_input', 'failed', 'closed'],
-  confirm: [
-    'building',
-    'planning',
-    'needs_input',
-    'waiting_merge',
-    'done',
-    'failed',
-    'queued',
-    'closed',
-  ],
-  building: ['needs_input', 'waiting_merge', 'confirm', 'failed', 'done', 'closed'],
-  needs_input: ['building', 'planning', 'queued', 'waiting_merge', 'failed', 'done', 'closed'],
+  todo: ['queued', 'needs_input', 'closed'],
+  queued: ['building', 'needs_input', 'failed', 'closed'],
+  building: ['needs_input', 'waiting_merge', 'failed', 'done', 'closed'],
+  needs_input: ['building', 'queued', 'waiting_merge', 'failed', 'done', 'closed'],
   waiting_merge: ['building', 'needs_input', 'queued', 'failed', 'done', 'closed'],
   done: ['queued', 'waiting_merge', 'closed', 'failed'],
   failed: ['queued', 'waiting_merge', 'closed', 'done'],
@@ -25,13 +14,7 @@ export const PHASE_TRANSITIONS: Readonly<Record<Phase, readonly Phase[]>> = {
 
 const STOP_SETTLED_PHASES: readonly Phase[] = ['todo', 'done', 'stopped', 'closed'];
 
-const STOP_RETURN_PHASES: readonly Phase[] = [
-  'confirm',
-  'waiting_merge',
-  'done',
-  'failed',
-  'stopped',
-];
+const STOP_RETURN_PHASES: readonly Phase[] = ['waiting_merge', 'done', 'failed', 'stopped'];
 
 export function canStopTransitionPhase(from: Phase, to: Phase): boolean {
   return !STOP_SETTLED_PHASES.includes(from) && STOP_RETURN_PHASES.includes(to);

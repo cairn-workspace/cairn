@@ -7,16 +7,17 @@ import {
 } from '@cairn/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { listAccountSyncs, startAccountSync } from '../../accounts/providers/account-sync.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
-import { redeemMachineVendorAccountLimitReset } from '../../services/machines/machine-account-limit-reset.js';
+import { redeemMachineVendorAccountLimitReset } from '../../machines/machine-account-limit-reset.js';
 import {
   cancelMachineAccountLogin,
   getMachineAccountLogin,
   startMachineAccountLogin,
   submitMachineAccountLoginCode,
-} from '../../services/machines/machine-account-login.js';
-import { ensureFreshAntigravityQuota } from '../../services/machines/machine-account-quota-ensure-fresh.js';
+} from '../../machines/machine-account-login.js';
+import { ensureFreshAntigravityQuota } from '../../machines/machine-account-quota-ensure-fresh.js';
 import {
   deleteMachineVendorAccount,
   getMachineAccountsSnapshot,
@@ -26,8 +27,7 @@ import {
   reorderMachineVendorAccounts,
   setMachineVendorActiveAccount,
   setMachineVendorRoutingMode,
-} from '../../services/machines/machine-accounts.js';
-import { listAccountSyncs, startAccountSync } from '../../services/providers/account-sync.js';
+} from '../../machines/machine-accounts.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody, requireTeam } from '../helpers.js';
 

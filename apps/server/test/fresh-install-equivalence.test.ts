@@ -1,9 +1,9 @@
 import { AGENT_TOOL_DEFAULTS, missingMergeTools } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, expect, test } from 'vitest';
+import { seedDefaultRouting } from '../src/accounts/providers/routing-migration.js';
+import { workPolicyFor } from '../src/accounts/providers/routing-rules.js';
 import { todo } from '../src/db/schema.js';
-import { seedDefaultRouting } from '../src/services/providers/routing-migration.js';
-import { workPolicyFor } from '../src/services/providers/routing-rules.js';
 import {
   bootServer,
   insertClaudeSubscription,

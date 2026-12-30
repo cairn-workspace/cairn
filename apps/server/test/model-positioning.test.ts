@@ -1,12 +1,12 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { modelFactCache } from '../src/db/schema.js';
 import {
   positioningModelKey,
   promoteCurrentGenPrimary,
   resolveCandidatePositioningFacts,
-} from '../src/services/providers/model-positioning.js';
-import { mapHarnessSourceModels } from '../src/services/providers/provider-harness-sources.js';
+} from '../src/accounts/providers/model-positioning.js';
+import { mapHarnessSourceModels } from '../src/accounts/providers/provider-harness-sources.js';
+import { modelFactCache } from '../src/db/schema.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

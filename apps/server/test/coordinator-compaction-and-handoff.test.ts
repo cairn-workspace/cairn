@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MachineAccountEntry, MachineVendorAccounts } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { openDb } from '../src/db/client.js';
+import { buildAccountQuotaRecap } from '../src/accounts/providers/quota-usage-recap.js';
+import { openDbWithHandle } from '../src/db/client.js';
 import {
   chiefThread,
   chiefTurnUsage,
@@ -17,7 +18,6 @@ import {
 import { shouldForceCoordinatorCompactionHandoff } from '../src/services/coordinator/coordinator-compaction-routing.js';
 import { buildWorkerHandoffContinuationBrief } from '../src/services/oar/oar-session-handoff.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import { buildAccountQuotaRecap } from '../src/services/providers/quota-usage-recap.js';
 
 const NOW = 1_750_000_000_000;
 
@@ -155,7 +155,7 @@ describe('unified worker handoff brief with git diff --stat and dual-account rec
       execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: dir });
       writeFileSync(join(dir, 'app.ts'), 'export const x = 2;\nexport const y = 3;\n');
 
-      const db = openDb(':memory:');
+      const db = openDbWithHandle(':memory:').db;
       const store = new OarStreamStore({ db, streamsDir: dataDir });
       db.insert(team)
         .values({
@@ -218,7 +218,7 @@ describe('unified worker handoff brief with git diff --stat and dual-account rec
   });
 
   test('scopes 5h AccountSwitchedDivider recap strictly to fromAccountId without leaking nextAccount summary tokens', () => {
-    const db = openDb(':memory:');
+    const db = openDbWithHandle(':memory:').db;
     db.insert(team)
       .values({
         id: 't1',

@@ -1,12 +1,13 @@
 import { t } from "../../i18n";
-import { choosesMergeOption, questionCardOf, questionTaskOf, settledAnswersSummary, type QuestionAnswer, type SettledQuestion, type SettledQuestionReceipt } from "../../lib/pending-question";
+import { choosesMergeOption, questionCardOf, questionTaskOf, type QuestionAnswer, type SettledQuestion } from "../../lib/pending-question";
 import { showToast } from "../../lib/toast";
 import { enqueueOptimisticMutation } from "./mutation-outbox";
 import type { CodeRequestAnswer } from "../../../../../packages/shared/src/protocol/code-request";
 import type { ProjectCreateAnswer } from "../../../../../packages/shared/src/protocol/project-create-request";
-import { answerChiefQuestion, answerCodeRequest, answerProjectCreateRequest, answerSecretRequest, cancelChiefQuestion, deleteTodo, retryChiefThread, stopAndDoneTodo, stopChiefThread, stopOarSession } from "../../api/cairn-client";
+import { answerChiefQuestion, answerCodeRequest, answerProjectCreateRequest, answerSecretRequest, cancelChiefQuestion, deleteTodo, nshApiClient, retryChiefThread, stopAndDoneTodo, stopChiefThread, stopOarSession } from "../../api/cairn-client";
+import type { TaskSelectionAction } from "../../lib/task-selection";
 import type { HostConfig } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, activeRun, liveActivity, liveStreamText, liveStreamThinking, activeTodos, allTodos, currentTodo, currentConversationId, errorText, type HostActionResult, withHost, withHostResult, messages, settledQuestions, recentSettledReceipts } from "./state";
+import { hostConfig, bootstrapData, activeView, activeRun, liveActivity, liveStreamText, liveStreamThinking, activeTodos, allTodos, currentTodo, currentConversationId, errorText, type HostActionResult, withHost, withHostResult, messages, settledQuestions } from "./state";
 import { closeTaskTabByTodoId } from "./panels";
 import { loadCurrentMessages } from "./session-messages";
 import { refreshBootstrapQuiet, scheduleBootstrapRefresh, selectView } from "./sessions";
@@ -18,9 +19,27 @@ function restoreTodo(todoId: string, title: string) {
   showToast(t("storeSessions.restored", { title }), { tone: "ok" });
 }
 
+export async function startUpNextTodo(todoId: string): Promise<HostActionResult> {
+  const host = hostConfig();
+  if (!host) {
+    const error = t("taskMenu.startUpNextFailed", { message: t("storeSessions.notConnected") });
+    showToast(error, { tone: "error" });
+    return { ok: false, error };
+  }
+  try {
+    await nshApiClient(host).todos.orchestrate(todoId);
+    await refreshBootstrapQuiet();
+    return { ok: true };
+  } catch (err) {
+    const error = t("taskMenu.startUpNextFailed", { message: errorText(err) });
+    showToast(error, { tone: "error" });
+    return { ok: false, error };
+  }
+}
+
 export async function runTodoAction(
   todoId: string,
-  action: "archive" | "unarchive" | "stop-and-done" | "delete",
+  action: "start" | "archive" | "unarchive" | "stop-and-done" | "delete",
 ) {
   const host = hostConfig();
   if (!host) return;
@@ -37,6 +56,8 @@ export async function runTodoAction(
       const title = allTodos().find((todo) => todo.id === todoId)?.title ?? t("storeSessions.taskFallback");
       restoreTodo(todoId, title);
       return;
+    } else if (action === "start") {
+      await nshApiClient(host).todos.orchestrate(todoId);
     } else if (action === "stop-and-done") {
       await stopAndDoneTodo(host, todoId);
     } else if (action === "delete") {
@@ -50,6 +71,13 @@ export async function runTodoAction(
     await refreshBootstrapQuiet();
   } catch (err) {
     showToast(t("storeSessions.actionFailed", { message: errorText(err) }));
+  }
+}
+
+export async function runBatchTodoAction(todoIds: string[], action: TaskSelectionAction) {
+  const mapped = action === "stop" ? "stop-and-done" : action === "restore" ? "unarchive" : action;
+  for (const todoId of todoIds) {
+    await runTodoAction(todoId, mapped);
   }
 }
 
@@ -136,26 +164,7 @@ async function settleQuestion(
     .find((c) => c?.requestId === requestId) ?? null;
   const linkedTodo = card ? questionTaskOf(card, activeTodos()) : null;
   const merging = card !== null && choosesMergeOption(card, settled);
-  const receipt: SettledQuestionReceipt = {
-    threadId,
-    requestId,
-    question: card?.questions[0]?.question ?? "",
-    answer: settledAnswersSummary(settled, t("question.unanswered")),
-    dismissed: settled === "dismissed",
-    ...(linkedTodo?.id || card?.todoId ? { todoId: linkedTodo?.id ?? card?.todoId } : {}),
-    ...(linkedTodo?.title ? { taskTitle: linkedTodo.title } : {}),
-    ...(merging
-      ? { statusLabel: t("question.receiptMerging") }
-      : linkedTodo && settled !== "dismissed"
-        ? { statusLabel: t("question.receiptResumed") }
-        : {}),
-    settledAt: Date.now(),
-  };
   settledQuestions.set(new Map(settledQuestions()).set(requestId, settled));
-  recentSettledReceipts.set([
-    ...recentSettledReceipts().filter((r) => !(r.threadId === threadId && r.requestId === requestId)),
-    receipt,
-  ]);
   const optimistic =
     linkedTodo && settled !== "dismissed"
       ? applyOptimisticTodoSettlement(linkedTodo.id, merging)
@@ -165,11 +174,14 @@ async function settleQuestion(
     const left = new Map(settledQuestions());
     left.delete(requestId);
     settledQuestions.set(left);
-    recentSettledReceipts.set(
-      recentSettledReceipts().filter((r) => !(r.threadId === threadId && r.requestId === requestId)),
-    );
     if (optimistic && bootstrapData() === optimistic.next) {
       bootstrapData.set(optimistic.prev);
+    }
+  } else if (settled !== "dismissed") {
+    if (merging) {
+      showToast(t("question.receiptMerging"), { tone: "ok" });
+    } else if (linkedTodo) {
+      showToast(t("question.receiptResumed"), { tone: "ok" });
     }
   }
   await Promise.all([loadCurrentMessages(), refreshBootstrapQuiet()]);

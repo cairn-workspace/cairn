@@ -5,8 +5,6 @@ import {
   COORDINATOR_CORE_TOOL_NAMES,
   coordinatorToolNames,
 } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import type { ConnectorBrokerDeps } from '../src/services/integrations/connector-broker.js';
-import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
 import { fakeMcp, insertConnector } from './fake-mcp-connector.js';
 import { bootServer, insertMachine } from './helpers.js';
 
@@ -81,22 +79,6 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
       ],
     });
 
-    const connectorBrokerDeps: ConnectorBrokerDeps = {
-      db: s.db,
-      mcp: {
-        db: s.db,
-        box: s.secretBox,
-        fetch: mcp.fetch,
-        oauthFetch: mcp.fetch,
-        oauthState: newMcpOAuthState(),
-        dnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
-      },
-      reposDir: s.reposDir,
-      hub: s.hub,
-      convHub: s.convHub,
-      user: s.user,
-    };
-
     const tools = buildCoordinatorMcpTools({
       db: s.db,
       teamId: s.team.id,
@@ -110,10 +92,6 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
       threadId: 'chief-readonly-test',
       dataDir: s.dataDir,
       attachmentsDir: s.dataDir,
-      connectorBroker: {
-        deps: connectorBrokerDeps,
-        mcpGrant: ['github'],
-      },
     });
 
     const names = tools.map((tool) => tool.name);
@@ -121,18 +99,9 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
     expect(names).not.toContain('create_skill');
     expect(names.some((name) => name.startsWith('machine_'))).toBe(false);
 
-    expect(names).toContain('connector_github__get_issue');
-    expect(names).toContain('connector_github__list_pull_requests');
-    expect(names).not.toContain('connector_github__push_files');
-    expect(names).not.toContain('connector_github__create_or_update_file');
-    expect(names).not.toContain('connector_github__merge_pull_request');
-
-    for (const connectorName of [
-      'connector_github__get_issue',
-      'connector_github__list_pull_requests',
-    ]) {
-      expect(tools.find((t) => t.name === connectorName)?.alwaysLoad).toBe(false);
-    }
+    expect(names.some((name) => name.startsWith('connector_'))).toBe(false);
+    expect(names).not.toContain('browser_navigate');
+    expect(names).not.toContain('run_script');
 
     expect([...COORDINATOR_CORE_TOOL_NAMES].sort()).toEqual([
       'archive_tasks',

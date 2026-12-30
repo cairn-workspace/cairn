@@ -5,7 +5,7 @@ import {
   saveTracingSettings,
   storedTracingTarget,
   testTracingConnection,
-} from '../../services/integrations/tracing.js';
+} from '../../integrations/tracing.js';
 import type { AppContext } from '../../system/context.js';
 import { provideStoredTarget } from '../../system/runtime-otel-target.js';
 import { requireTeam, zodJson } from '../helpers.js';

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { normalizeBrowserSecretOrigin } from '../src/services/machines/browser-vault.js';
+import { normalizeBrowserSecretOrigin } from '../src/machines/browser-vault.js';
 
 describe('normalizeBrowserSecretOrigin', () => {
   test.each([

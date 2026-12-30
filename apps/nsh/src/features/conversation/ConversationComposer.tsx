@@ -14,12 +14,13 @@ import { Button } from "nsh/base";
 import { t } from "../../i18n";
 import { openMacPermissionPane } from "../../api/auth-and-machines";
 import { fetchComposerDraft, saveComposerDraft } from "../../api/cairn-client";
+import { hasMarkdownList } from "../../lib/composer-doc";
 import { ComposerDraftManager, draftScopeForView } from "../../lib/composer-drafts";
 import { composerNeedsTwoRows } from "../../lib/composer-layout";
 import { composerBottomControlsWidth } from "../../lib/composer-shared-behavior";
 import { defaultEffortFor } from "../../lib/format";
 import { mentionsAsText } from "../../lib/mentions";
-import { answerFor } from "../../lib/pending-question";
+import { answerFor, pendingQuestions } from "../../lib/pending-question";
 import { createVoiceInput } from "../../lib/voice-input";
 import type { WindowQuestionControls } from "../../lib/window-shortcuts";
 import {
@@ -37,6 +38,7 @@ import {
   coordinatorModelChoice,
   currentModelMeta,
   hostConfig,
+  messages,
   modelMetaOf,
   openSettings,
   pendingAttachments,
@@ -47,13 +49,17 @@ import {
   selectionQuote,
   sendingMessage,
   setSideChatModelOverride,
+  settledQuestions,
   showToast,
   sideChatModelOverrideOf,
   submitMessage,
   taskModelChoiceOf,
 } from "../../store/app-store";
+import { isQuestionCollapsed } from "../../store/app-store/ui-state";
 import type { QuestionSession } from "./QuestionPanel";
 import { type ComposerEditorSession, createComposerEditor } from "../../ui/composer-editor";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { FILL } from "../../ui/surface-tokens";
 import { InlineComposer } from "./InlineComposer";
@@ -90,12 +96,13 @@ export function toWindowQuestionControls(
   typed: string,
   blur: () => void,
   onAnswer: (session: QuestionSession) => void,
+  attachments?: readonly string[],
 ): WindowQuestionControls | null {
   if (!session) return null;
   const prompt = session.card.questions[session.step()]!;
   const canSubmit = Boolean(
     session.reviseLabel() !== null ||
-      answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted() }),
+      answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted(), attachments }),
   );
   return {
     busy: session.busy(),
@@ -176,7 +183,9 @@ export function appendToComposer(text: string) {
     return;
   }
   if (!composerSession) return;
-  composerSession.setText(`${composerSession.text()}${text}`);
+  const existing = composerSession.text();
+  const sep = existing.length > 0 && !existing.endsWith("\n") && hasMarkdownList(text) ? "\n" : "";
+  composerSession.setText(`${existing}${sep}${text}`);
   composerSession.editor.focus();
 }
 
@@ -495,21 +504,35 @@ export function SelectionCommentOverlay(props: {
 }) {
   const source = () => props.source ?? "main";
   const commentTarget = signal<{ source: string; text: string; pageBounds?: Bounds } | null>(null);
+  const sendAction = useFallibleAction({ resetOn: () => commentTarget()?.text ?? "" });
   const close = () => {
     commentEditor.setText("");
     commentTarget.set(null);
+    sendAction.clearError();
   };
   const sendSelectionComment = async () => {
     const target = commentTarget();
     const note = commentEditor.text().trim();
-    const isBusy = props.busy ? props.busy() : sendingMessage();
+    const isBusy = (props.busy ? props.busy() : sendingMessage()) || sendAction.pending();
     if (!target || !note || isBusy) return;
-    close();
     if (selectionQuote()?.source === target.source) selectionQuote.set(null);
-    const ok = props.onSend
-      ? await props.onSend(target.text, note)
-      : await submitMessage(`> ${target.text.replace(/\n/g, "\n> ")}\n\n${note}`, undefined, undefined, { includeComposerAttachments: false });
-    if (!ok && !untracked(commentTarget)) {
+    const deferQuestions = pendingQuestions(messages(), settledQuestions()).some((card) =>
+      isQuestionCollapsed(card.requestId),
+    );
+    const sent = await sendAction.run(
+      async () => {
+        const ok = props.onSend
+          ? await props.onSend(target.text, note)
+          : await submitMessage(`> ${target.text.replace(/\n/g, "\n> ")}\n\n${note}`, undefined, undefined, {
+              includeComposerAttachments: false,
+              ...(deferQuestions ? { deferQuestions: true } : {}),
+            });
+        return ok ? { ok: true } : { ok: false, error: t("attachments.sendFailedOffline") };
+      },
+      { fallbackError: t("attachments.sendFailedOffline") },
+    );
+    if (sent) close();
+    else if (!untracked(commentTarget)) {
       commentTarget.set(target);
       commentEditor.setText(note);
     }
@@ -571,18 +594,29 @@ export function SelectionCommentOverlay(props: {
   return (
     <If when={commentTarget()?.pageBounds ? commentTarget() : null}>
       {(sel) => (
-        <InlineComposer
-          testID={props.testID ?? "selection-comment"}
-          session={commentEditor}
-          at={sel().pageBounds!}
-          area={props.area}
-          placement="top"
-          placeholder={voice.active() ? t("convPane.placeholderListening") : t("composer.quotePlaceholder")}
-          busy={props.busy ? props.busy() : sendingMessage()}
-          voice={voice}
-          onSend={() => void sendSelectionComment()}
-          onClose={close}
-        />
+        <>
+          <InlineComposer
+            testID={props.testID ?? "selection-comment"}
+            session={commentEditor}
+            at={sel().pageBounds!}
+            area={props.area}
+            placement="top"
+            placeholder={voice.active() ? t("convPane.placeholderListening") : t("composer.quotePlaceholder")}
+            busy={(props.busy ? props.busy() : sendingMessage()) || sendAction.pending()}
+            voice={voice}
+            onSend={() => void sendSelectionComment()}
+            onClose={close}
+          />
+          <View style={{ position: "absolute", left: props.area.left, width: props.area.width, bottom: 16, pointerEvents: "box-none" }} class="items-center px-4">
+            <InlineErrorSlot
+              testID="selection-comment-error"
+              compact
+              message={sendAction.error()}
+              onRetry={() => void sendSelectionComment()}
+              onDismiss={sendAction.clearError}
+            />
+          </View>
+        </>
       )}
     </If>
   );

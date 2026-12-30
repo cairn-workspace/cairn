@@ -4,7 +4,7 @@ import {
   connectionToken,
   type GithubConnectionDeps,
   type GithubTokenDeps,
-} from '../src/services/integrations/github-connection.js';
+} from '../src/integrations/github-connection.js';
 
 export function openStoredGithubToken(deps: GithubConnectionDeps, teamId: string): string | null {
   const row = deps.db

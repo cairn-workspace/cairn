@@ -12,7 +12,7 @@ import {
   COORDINATOR_PROTOCOL_PROMPT,
   DEFAULT_COORDINATOR_REANCHOR_NOTE,
 } from '../src/prompts/coordinator.js';
-import { compactionStateBlock } from '../src/services/conversations/compaction-state.js';
+import { compactionStateBlock } from '../src/runtime/conversations/compaction-state.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import {
   normalizeCoordinatorTaskLinks,

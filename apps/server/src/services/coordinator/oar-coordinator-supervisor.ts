@@ -10,7 +10,7 @@ import { and, eq } from 'drizzle-orm';
 import { session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { createSubdirAgentsSessionTracker } from '../../memory/subdir-agents-lazyload.js';
-import type { ShadowCompactionInspection } from '../conversations/shadow-compaction.js';
+import type { ShadowCompactionInspection } from '../../runtime/conversations/shadow-compaction.js';
 import type { OarOneShotOutput, OarOneShotRequest } from './coordinator-oneshot.js';
 import {
   type CoordinatorHarnessRuntime,
@@ -252,37 +252,11 @@ export class OarCoordinatorSupervisor {
       if (managed.inFlight === null && !managed.processingQueue) {
         applyReadyShadowSwap(this.state, managed);
       }
-      if (managed.shadowCompactDue && managed.shadowCompaction === null) {
+      if ((managed.shadowCompactDue || managed.compactDue) && managed.shadowCompaction === null) {
         clearBackgroundCompactionTimer(this.state, managed);
         managed.shadowCompactDue = false;
-        startShadowCompaction(this.state, managed, 'context_threshold');
-      } else if (
-        managed.compactDue &&
-        managed.shadowCompaction === null &&
-        managed.inFlight === null &&
-        !managed.processingQueue
-      ) {
-        clearBackgroundCompactionTimer(this.state, managed);
         managed.compactDue = false;
-        await compactThread(this.state, input.threadId, 'context_threshold').catch(
-          (error: unknown) => {
-            this.state.deps.logger?.warn(
-              { event: 'oar_coordinator_compaction_failed', threadId: input.threadId, error },
-              'context-threshold compaction failed; continuing on the current session',
-            );
-          },
-        );
-        if (openingState.aborted) {
-          await disposeThreadSession(this.state, input.threadId);
-          return {
-            sessionId: managed.sessionId,
-            runtimeSessionId: managed.live.runtimeSessionId,
-            runEpoch: managed.live.runEpoch,
-            status: 'aborted',
-            assistantText: '',
-            ...(openingState.reason !== undefined ? { error: openingState.reason } : {}),
-          };
-        }
+        startShadowCompaction(this.state, managed, 'context_threshold');
       }
       if (managed.inFlight !== null || managed.processingQueue) {
         if (this.state.openingTurns.get(input.threadId) === openingState) {

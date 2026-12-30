@@ -1,8 +1,14 @@
+import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { CredentialStore } from '@botiverse/oar';
+import { promisify } from 'node:util';
+import type {
+  CredentialStore,
+  InstallationProbeOptions,
+  InstallationSnapshot,
+} from '@botiverse/oar';
 import { OAR_MANAGED_HARNESSES, type OarManagedHarnessRuntime } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { readCodebuddyAccountUsage } from '../usage/codebuddy-usage.js';
@@ -10,6 +16,7 @@ import {
   cleanupNewEmptyAntigravityBrainDirs,
   snapshotAntigravityBrainDirs,
 } from './acp/antigravity-brain-cleanup.js';
+import { probeSafeEnv } from './probe-env.js';
 import {
   antigravityRuntime,
   bubRuntime,
@@ -174,8 +181,78 @@ export const antigravityPerAccountRuntime: Runtime = withAntigravityFileTokenQue
   withCredentialStorePatch('antigravity', antigravityRuntime),
 );
 
+const execFileAsync = promisify(execFile);
+const CODEBUDDY_SEMVER_RE = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
+
+async function probeCodebuddyVersionFallback(
+  command: string,
+  env: Record<string, string>,
+  timeoutMs?: number,
+): Promise<InstallationSnapshot | null> {
+  try {
+    const { stdout } = await execFileAsync(command, ['--version'], {
+      env,
+      timeout: Math.min(timeoutMs ?? 10_000, 10_000),
+      windowsHide: true,
+    });
+    const firstLine = stdout.trim().split(/\r?\n/u)[0]?.trim() ?? '';
+    if (!CODEBUDDY_SEMVER_RE.test(firstLine)) return null;
+    return {
+      kind: 'available',
+      via: 'executable',
+      command,
+      version: firstLine,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function mergeProbeEnv(
+  overlay?: Readonly<Record<string, string | null>>,
+): Record<string, string | undefined> {
+  const merged: Record<string, string | undefined> = { ...process.env };
+  if (overlay !== undefined) {
+    for (const [key, value] of Object.entries(overlay)) {
+      if (value === null) {
+        delete merged[key];
+      } else {
+        merged[key] = value;
+      }
+    }
+  }
+  return merged;
+}
+
+async function probeCodebuddyInstallation(
+  options?: InstallationProbeOptions,
+): Promise<InstallationSnapshot> {
+  const safeEnv = probeSafeEnv('codebuddy', mergeProbeEnv(options?.env));
+  const probeOptions: InstallationProbeOptions = {
+    ...(options ?? {}),
+    env: safeEnv,
+  };
+  const snapshot = await codebuddyRuntime.installation(probeOptions);
+  if (
+    snapshot.kind === 'unsupported' &&
+    snapshot.code === 'readiness_failed' &&
+    snapshot.via === 'executable' &&
+    typeof snapshot.command === 'string' &&
+    snapshot.command.length > 0
+  ) {
+    const fallback = await probeCodebuddyVersionFallback(
+      snapshot.command,
+      safeEnv,
+      options?.timeoutMs,
+    );
+    if (fallback !== null) return fallback;
+  }
+  return snapshot;
+}
+
 const codebuddyWithUsageRuntime: Runtime = {
   ...codebuddyRuntime,
+  installation: probeCodebuddyInstallation,
   accountUsage: readCodebuddyAccountUsage,
 };
 

@@ -18,7 +18,7 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { attachOarWorkerFile } from '../src/services/conversations/agent-attachments.js';
+import { attachOarWorkerFile } from '../src/runtime/conversations/agent-attachments.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';

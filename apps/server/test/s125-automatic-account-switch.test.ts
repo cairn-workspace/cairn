@@ -1,18 +1,18 @@
 import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { evaluateSessionAccountSwitchEligibility } from '../src/accounts/providers/automatic-account-switch.js';
 import {
   chiefMessage,
   machine as machineTable,
   type session as sessionTable,
 } from '../src/db/schema.js';
-import { createSecret } from '../src/services/integrations/secrets.js';
-import { acceptRunnerAccountChange } from '../src/services/machines/runner-account-changes.js';
+import { createSecret } from '../src/integrations/secrets.js';
+import { acceptRunnerAccountChange } from '../src/machines/runner-account-changes.js';
 import {
   isRunnerVendorAccountSwitchDestination,
   resolveNextRunnerVendorAccount,
-} from '../src/services/machines/runner-account-eligibility.js';
-import { evaluateSessionAccountSwitchEligibility } from '../src/services/providers/automatic-account-switch.js';
+} from '../src/machines/runner-account-eligibility.js';
 import {
   bootServer,
   insertMachine,

@@ -524,8 +524,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
                     "enum": [
                       "todo",
                       "queued",
-                      "planning",
-                      "confirm",
                       "building",
                       "needs_input",
                       "waiting_merge",
@@ -1531,8 +1529,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
                             "enum": [
                               "todo",
                               "queued",
-                              "planning",
-                              "confirm",
                               "building",
                               "needs_input",
                               "waiting_merge",
@@ -9015,8 +9011,6 @@ exports[`body/envelope schema snapshots > conversationStreamEvent > conversation
                         "enum": [
                           "todo",
                           "queued",
-                          "planning",
-                          "confirm",
                           "building",
                           "needs_input",
                           "waiting_merge",
@@ -11720,8 +11714,6 @@ exports[`body/envelope schema snapshots > searchResponse > searchResponse.json 1
             "enum": [
               "todo",
               "queued",
-              "planning",
-              "confirm",
               "building",
               "needs_input",
               "waiting_merge",
@@ -12023,8 +12015,6 @@ exports[`body/envelope schema snapshots > stepJournalRow > stepJournalRow.json 1
                 "enum": [
                   "todo",
                   "queued",
-                  "planning",
-                  "confirm",
                   "building",
                   "needs_input",
                   "waiting_merge",
@@ -13208,6 +13198,16 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 "null",
               ],
             },
+            "lifecycle": {
+              "enum": [
+                "pending",
+                "running",
+                "done",
+                "failed",
+                "stopped",
+              ],
+              "type": "string",
+            },
             "mergeConflict": {
               "anyOf": [
                 {
@@ -13344,8 +13344,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
               "enum": [
                 "todo",
                 "queued",
-                "planning",
-                "confirm",
                 "building",
                 "needs_input",
                 "waiting_merge",
@@ -13866,6 +13864,41 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 {
                   "additionalProperties": false,
                   "properties": {
+                    "deferredStart": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "accountId": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        "message": {
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        "reason": {
+                          "const": "runner_memory_low",
+                          "type": "string",
+                        },
+                        "requestedAt": {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer",
+                        },
+                        "threadId": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "reason",
+                        "message",
+                        "requestedAt",
+                      ],
+                      "type": "object",
+                    },
                     "effort": {
                       "enum": [
                         "off",
@@ -14187,6 +14220,14 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
             "verified": {
               "type": "boolean",
             },
+            "waitReason": {
+              "enum": [
+                "none",
+                "owner",
+                "system",
+              ],
+              "type": "string",
+            },
             "waitingOn": {
               "additionalProperties": false,
               "properties": {
@@ -14293,22 +14334,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
               ],
               "type": "object",
             },
-            "workState": {
-              "enum": [
-                "unstarted",
-                "queued",
-                "planning",
-                "confirm",
-                "building",
-                "needs_input",
-                "waiting_merge",
-                "done",
-                "failed",
-                "stopped",
-                "closed",
-              ],
-              "type": "string",
-            },
           },
           "required": [
             "id",
@@ -14411,8 +14436,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                   "enum": [
                     "todo",
                     "queued",
-                    "planning",
-                    "confirm",
                     "building",
                     "needs_input",
                     "waiting_merge",
@@ -15555,8 +15578,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                                     "enum": [
                                       "todo",
                                       "queued",
-                                      "planning",
-                                      "confirm",
                                       "building",
                                       "needs_input",
                                       "waiting_merge",
@@ -16938,11 +16959,9 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > phase values + se
   "PHASE_SEMANTICS": {
     "building": "在改",
     "closed": "未完成即搁置",
-    "confirm": "计划就绪等你",
     "done": "已接受，若选了则已合并",
     "failed": "run 停在错误上",
     "needs_input": "agent 问了问题，等按 requestId 回答",
-    "planning": "读仓库写计划",
     "queued": "已启动，等待空闲执行机",
     "stopped": "你在它交付前停下了",
     "todo": "已建档未开始",
@@ -16951,8 +16970,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > phase values + se
   "PHASE_VALUES": [
     "todo",
     "queued",
-    "planning",
-    "confirm",
     "building",
     "needs_input",
     "waiting_merge",
@@ -17747,11 +17764,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/oar/sessions/{id}/handoff-targets",
   },
   {
-    "method": "POST",
-    "note": "s133 (Amp Ship): resumes a finished project task session in its own worktree and branch with the project shipInstruction (or default rebase+push prompt) -> 202 {shipId} or 409 {reason}",
-    "path": "/api/oar/sessions/{id}/ship",
-  },
-  {
     "method": "GET",
     "note": "#231 [设计]：收码 → token 密封落 provider 行（02 §8）→ 302 回 providers 页",
     "path": "/api/oauth/callback",
@@ -18036,8 +18048,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > bui
           "enum": [
             "todo",
             "queued",
-            "planning",
-            "confirm",
             "building",
             "needs_input",
             "waiting_merge",
@@ -30333,6 +30343,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > pro
       ],
       "type": "string",
     },
+    "apiKeyMask": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
     "authHeader": {
       "type": "boolean",
     },
@@ -30820,8 +30836,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
               "enum": [
                 "todo",
                 "queued",
-                "planning",
-                "confirm",
                 "building",
                 "needs_input",
                 "waiting_merge",
@@ -31781,6 +31795,16 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         "null",
       ],
     },
+    "lifecycle": {
+      "enum": [
+        "pending",
+        "running",
+        "done",
+        "failed",
+        "stopped",
+      ],
+      "type": "string",
+    },
     "mergeConflict": {
       "anyOf": [
         {
@@ -31917,8 +31941,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
       "enum": [
         "todo",
         "queued",
-        "planning",
-        "confirm",
         "building",
         "needs_input",
         "waiting_merge",
@@ -32439,6 +32461,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         {
           "additionalProperties": false,
           "properties": {
+            "deferredStart": {
+              "additionalProperties": false,
+              "properties": {
+                "accountId": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "message": {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "reason": {
+                  "const": "runner_memory_low",
+                  "type": "string",
+                },
+                "requestedAt": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer",
+                },
+                "threadId": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string",
+                },
+              },
+              "required": [
+                "reason",
+                "message",
+                "requestedAt",
+              ],
+              "type": "object",
+            },
             "effort": {
               "enum": [
                 "off",
@@ -32760,6 +32817,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
     "verified": {
       "type": "boolean",
     },
+    "waitReason": {
+      "enum": [
+        "none",
+        "owner",
+        "system",
+      ],
+      "type": "string",
+    },
     "waitingOn": {
       "additionalProperties": false,
       "properties": {
@@ -32865,22 +32930,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         "retryAt",
       ],
       "type": "object",
-    },
-    "workState": {
-      "enum": [
-        "unstarted",
-        "queued",
-        "planning",
-        "confirm",
-        "building",
-        "needs_input",
-        "waiting_merge",
-        "done",
-        "failed",
-        "stopped",
-        "closed",
-      ],
-      "type": "string",
     },
   },
   "required": [

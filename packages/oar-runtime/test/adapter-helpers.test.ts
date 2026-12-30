@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildInterruptDeliverOptions,
   classifyOarSessionError,
   isTransientConnectionError,
+  mergeDeliveredInputs,
   verifierDisallowedToolsForRuntime,
 } from '../src/engine/adapter-helpers.js';
-import { buildInterruptDeliverOptions, mergeDeliveredInputs } from '../src/engine/cut-in.js';
 
 describe('adapter-helpers', () => {
   it('classifies transient connection errors and merges delivered inputs', () => {

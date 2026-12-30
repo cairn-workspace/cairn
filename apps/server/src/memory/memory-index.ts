@@ -638,16 +638,21 @@ export function searchMemoryFts(
     : scored;
   const ranked: MemoryFtsHit[] = pruned.map((entry) => entry.row);
   if (temporalRelation && first !== undefined && !first.superseded && !first.nonAuth) {
-    ranked.push(
-      ...fetchTemporalNeighbors(sqlite, {
-        teamId: input.teamId,
-        query: input.query,
-        anchorUpdatedAt: first.row.updatedAt,
-        existingDocKeys: new Set(byDocKey.keys()),
-        scopeSql,
-        scopeParams,
-      }),
-    );
+    const neighbors = fetchTemporalNeighbors(sqlite, {
+      teamId: input.teamId,
+      query: input.query,
+      anchorUpdatedAt: first.row.updatedAt,
+      existingDocKeys: new Set(byDocKey.keys()),
+      scopeSql,
+      scopeParams,
+    });
+    if (neighbors.length > 0) {
+      ranked.push(...neighbors);
+      ranked.sort(
+        (a, b) =>
+          a.score - b.score || b.updatedAt - a.updatedAt || a.relPath.localeCompare(b.relPath),
+      );
+    }
   }
   const rawOffset = input.offset ?? 0;
   const rawLimit = input.limit ?? 20;

@@ -283,6 +283,41 @@ test("assistant markdown replies render inline mention chips inside mark tags, a
   await app.waitUntil(() => app.texts().includes("studio-mini"));
 });
 
+test("MentionChip renders live todo title instead of stale message label", async () => {
+  const app = await open("../../App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    network: {
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen", email: "alex@example.com", locale: "zh" },
+          projects: [{ id: "p1", name: "cairn", icon: "cloud", color: "rose", githubRepo: "acme/cairn", group: "项目", baseBranch: "main" }],
+          todos: [{ id: "t1", title: "任务弹框支持下滑收成圆球", projectId: "p1", seqNum: 12, phase: "backlog" }],
+          machines: [],
+          chiefThreads: [{ id: "coord-1", title: "Coordinator" }],
+          coordinatorChief: { threadId: "coord-1", chief: {} },
+        },
+      },
+      "GET *api/conversations/*": {
+        status: 200,
+        body: {
+          messages: [
+            { id: "u1", role: "user", content: "看看 [在我的 HTML 中会弹出这个来自任务](todo:t1)", createdAt: 1000 },
+          ],
+        },
+      },
+      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+    },
+  });
+  await app.waitFor("open-mention-t1");
+  const text = app.texts().join(" ");
+  expect(text).toContain("任务弹框支持下滑收成圆球");
+  expect(text).not.toContain("在我的 HTML 中会弹出这个来自任务");
+});
+
 test("a long mention in a table cell ends inside the table", async () => {
   const app = await open("../mention-in-table-entry.tsx", { platform: "macos", width: 520, height: 400 });
   await app.waitFor("sent-mention");

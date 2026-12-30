@@ -873,3 +873,49 @@ test('enforces assertZeroLayoutShift / assertStableAcrossTransition when editing
   });
   assert.equal(gatePassesWithClsAndCompareVideo.ok, true);
 });
+
+test('requires richTimelineFixture coverage when editing timeline rendering files (#8580)', () => {
+  const timelineDiff = [
+    'diff --git a/apps/nsh/src/features/conversation/ConversationSurface.tsx b/apps/nsh/src/features/conversation/ConversationSurface.tsx',
+    '--- a/apps/nsh/src/features/conversation/ConversationSurface.tsx',
+    '+++ b/apps/nsh/src/features/conversation/ConversationSurface.tsx',
+    '@@ -10,1 +10,1 @@',
+    '-  return <View class="flex-1" />;',
+    '+  return <View class="flex-1 bg-background" />;',
+  ].join('\n');
+
+  const trivialStubTest = [
+    'import { test } from "nsh/test";',
+    'test("stub", async () => {',
+    '  const msg = "All checks are green on main.";',
+    '});',
+  ].join('\n');
+
+  const blocksTrivialStub = evaluateVisualEvidence({
+    changedFiles: [
+      'apps/nsh/src/features/conversation/ConversationSurface.tsx',
+      'apps/nsh/test/conversation/ConversationSurface.test.tsx',
+    ],
+    diffText: timelineDiff,
+    testFilesContent: [trivialStubTest],
+    prTitle: 'fix(nsh): polish ConversationSurface timeline spacing',
+    prBody: 'https://example.test/compare-before-after.mp4\n[video-self-verified]',
+  });
+  assert.equal(blocksTrivialStub.ok, false);
+  assert.match(blocksTrivialStub.reason, /richTimelineFixture/);
+
+  const passesWithRichFixture = evaluateVisualEvidence({
+    changedFiles: [
+      'apps/nsh/src/features/conversation/ConversationSurface.tsx',
+      'apps/nsh/test/conversation/ConversationSurface.test.tsx',
+    ],
+    diffText: timelineDiff,
+    testFilesContent: [
+      'import { createRichTimelineFixture } from "./rich-timeline-fixture";',
+      'const fixture = createRichTimelineFixture();',
+    ],
+    prTitle: 'fix(nsh): polish ConversationSurface timeline spacing',
+    prBody: 'https://example.test/compare-before-after.mp4\n[video-self-verified]',
+  });
+  assert.equal(passesWithRichFixture.ok, true);
+});

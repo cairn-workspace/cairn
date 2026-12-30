@@ -15,9 +15,9 @@ import { validator } from 'hono/validator';
 import { z } from 'zod';
 import { project, team } from '../db/schema.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
-import { assertDeviceActive } from '../services/machines/paired-devices.js';
+import { assertDeviceActive } from '../machines/paired-devices.js';
 import { oarWorkerDispatchOf } from '../services/oar/oar-worker-dispatch-context.js';
-import { isPersonalSpace } from '../services/projects/project-scope.js';
+import { isPersonalSpace } from '../state/projects/project-scope.js';
 import type { AppContext } from '../system/context.js';
 
 export const SESSION_COOKIE = BRAND.sessionCookieName;

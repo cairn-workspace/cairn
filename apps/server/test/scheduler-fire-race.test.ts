@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { schedule, session, todo } from '../src/db/schema.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
 import {
   bootServer,
   insertMachine,

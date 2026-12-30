@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -16,6 +17,7 @@ import {
   DEFAULT_KEEP_PER_CRATE,
   DEFAULT_PREVIEW_MAX_AGE_MS,
   DEFAULT_STALE_PROCESS_MAX_AGE_MS,
+  loadPrStatesByBranch,
   pruneCargoBuildDir,
   prunePreviewDir,
   pruneStaleTempDirs,
@@ -406,5 +408,117 @@ test('pruneStaleTempDirs removes only aged idle directories, skips symlinks and 
   } finally {
     rmSync(root, { recursive: true, force: true });
     rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('loadPrStatesByBranch falls back gracefully on gh HTTP 401 and reclaimMergedWorktrees refreshes origin/main for ancestor-only cleanup', () => {
+  const warnings = [];
+  const byBranch = loadPrStatesByBranch('cairn-workspace/cairn', {
+    execFileSyncFn: () => {
+      throw new Error('HTTP 401: Requires authentication');
+    },
+    warn: (msg) => warnings.push(msg),
+  });
+  assert.equal(byBranch.size, 0);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /ancestor-only/);
+  assert.match(warnings[0], /HTTP 401/);
+
+  const root = mkdtempSync(join(tmpdir(), 'cairn-gc-fallback-'));
+  const repoDir = join(root, 'repo');
+  const worktreesDir = join(root, 'wts');
+  const wtDir = join(worktreesDir, 'merged-wt');
+  mkdirSync(repoDir, { recursive: true });
+  mkdirSync(worktreesDir, { recursive: true });
+  const spawned = [];
+  const removed = [];
+  try {
+    execFileSync('git', ['init', '-b', 'main', repoDir], { stdio: 'ignore' });
+    execFileSync('git', ['-C', repoDir, 'config', 'user.email', 'test@example.com']);
+    execFileSync('git', ['-C', repoDir, 'config', 'user.name', 'Test']);
+    writeFileSync(join(repoDir, 'a.txt'), 'hello\n');
+    execFileSync('git', ['-C', repoDir, 'add', 'a.txt']);
+    execFileSync('git', ['-C', repoDir, 'commit', '-m', 'init'], { stdio: 'ignore' });
+    execFileSync('git', ['-C', repoDir, 'update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    execFileSync('git', ['-C', repoDir, 'worktree', 'add', '-b', 'fix/old', wtDir, 'HEAD'], {
+      stdio: 'ignore',
+    });
+
+    const res = reclaimMergedWorktrees({
+      repoRoot: repoDir,
+      worktreesDir,
+      dryRun: false,
+      loadPrStatesFn: () => new Map(),
+      spawnSyncFn: (cmd, args) => {
+        spawned.push([cmd, ...args].join(' '));
+        return { status: 0 };
+      },
+      removeFn: (wt) => removed.push(wt.name),
+    });
+    assert.equal(
+      spawned.some((line) => line.includes('fetch origin main --quiet')),
+      true,
+    );
+    assert.deepEqual(removed, ['merged-wt']);
+    assert.deepEqual(
+      res.reclaimed.map((wt) => wt.name),
+      ['merged-wt'],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('pruneCargoBuildDir enforces maxBytes cap by evicting oldest incremental and deps entries while preserving CACHEDIR.TAG (#8624)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cairn-gc-cap-'));
+  try {
+    const now = Date.now();
+    const debugDir = join(root, 'debug');
+    const incOld = join(debugDir, 'incremental', 'old-inc');
+    const incNew = join(debugDir, 'incremental', 'new-inc');
+    const depsDir = join(debugDir, 'deps');
+    mkdirSync(incOld, { recursive: true });
+    mkdirSync(incNew, { recursive: true });
+    mkdirSync(depsDir, { recursive: true });
+
+    writeFileSync(join(root, 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
+    const payload = Buffer.alloc(4096, 65);
+    writeFileSync(join(incOld, 'data.bin'), payload);
+    writeFileSync(join(incNew, 'data.bin'), payload);
+    writeFileSync(join(depsDir, 'libold.rlib'), payload);
+    writeFileSync(join(depsDir, 'libnew.rlib'), payload);
+
+    const setAge = (p, secAgo) => {
+      const t = new Date(now - secAgo * 1000);
+      utimesSync(p, t, t);
+    };
+    setAge(join(incOld, 'data.bin'), 600);
+    setAge(incOld, 600);
+    setAge(join(incNew, 'data.bin'), 100);
+    setAge(incNew, 100);
+    setAge(join(depsDir, 'libold.rlib'), 500);
+    setAge(join(depsDir, 'libnew.rlib'), 50);
+
+    const dry = pruneCargoBuildDir(root, {
+      dryRun: true,
+      nowMs: now,
+      maxBytes: 6000,
+    });
+    assert.ok(dry.removedCount >= 2);
+    assert.ok(dry.remainingBytes <= 6000);
+    assert.equal(existsSync(incOld), true);
+
+    const applied = pruneCargoBuildDir(root, {
+      dryRun: false,
+      nowMs: now,
+      maxBytes: 6000,
+    });
+    assert.ok(applied.removedCount >= 2);
+    assert.ok(applied.remainingBytes <= 6000);
+    assert.equal(existsSync(incOld), false);
+    assert.equal(existsSync(join(depsDir, 'libnew.rlib')), true);
+    assert.equal(existsSync(join(root, 'CACHEDIR.TAG')), true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

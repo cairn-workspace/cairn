@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { openDb } from '../src/db/client.js';
+import { openDbWithHandle } from '../src/db/client.js';
 import { session, team } from '../src/db/schema.js';
-import { HttpError } from '../src/lib/errors.js';
 import {
   approveProtectedPullRequest,
   assertHumanOwnerApprovalActor,
@@ -10,7 +9,8 @@ import {
   type ProtectedApprovalAuditEvent,
   type ProtectedApprovalDeps,
   parseGithubPullUrl,
-} from '../src/services/integrations/pr-protected-approval.js';
+} from '../src/integrations/pr-protected-approval.js';
+import { HttpError } from '../src/lib/errors.js';
 
 type RecordedCall = {
   method: string;
@@ -304,7 +304,7 @@ describe('issue #8157: GitHub App owner-authorized protected-file PR approval', 
   });
 
   test('L3 SQLite session lookup binds owner approval to session ship.prUrl and exact headSha', async () => {
-    const db = openDb(':memory:');
+    const db = openDbWithHandle(':memory:').db;
     const now = 1_750_000_000_000;
     const sha = 'e'.repeat(40);
     db.insert(team).values({ id: 't1', name: 'Team 1', createdAt: now }).run();

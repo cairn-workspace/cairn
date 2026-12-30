@@ -324,7 +324,7 @@ export async function updateProjectGitSettingsResult(
       );
     }
     const message = errorText(err);
-    showToast(t("storeProjects.gitSaveFailed"));
+    showToast(message ? t("storeGit.notSaved", { message }) : t("storeProjects.gitSaveFailed"), { tone: "error" });
     return { ok: false, error: message };
   }
 }

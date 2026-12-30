@@ -3,7 +3,7 @@ import {
   createAccountSyncKeyPair,
   openAccountSync,
   sealAccountSync,
-} from '../src/runtime/oar/account-sync-crypto.js';
+} from '../src/engine/oar/account-sync-crypto.js';
 
 const CONTEXT = {
   transferId: 'transfer_0123456789abcdef',

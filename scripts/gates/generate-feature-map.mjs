@@ -477,7 +477,7 @@ export function scanCoordinatorTools(cwd) {
 }
 
 export function scanHostTools(cwd) {
-  const candidates = ['apps/daemon/src/cli.ts', 'apps/daemon/src/runtime/oar/helper-crew.ts'];
+  const candidates = ['apps/daemon/src/cli.ts', 'apps/daemon/src/engine/oar/helper-crew.ts'];
   const found = new Map();
   for (const rel of candidates) {
     const raw = readTextIfExists(path.join(cwd, rel));
@@ -590,7 +590,7 @@ export function extractInventory(cwd) {
 
 const VERIFIED_FEATURE_CODE_ANCHORS = {
   'agent-computer': ['apps/server/src/services/coordinator/oar-coordinator-mcp.ts'],
-  composer: ['apps/server/src/services/conversations/composer-drafts.ts'],
+  composer: ['apps/server/src/runtime/conversations/composer-drafts.ts'],
   'coordinator-context': [
     'apps/server/src/services/coordinator/oar-coordinator-supervisor.ts',
     'apps/server/src/services/coordinator/prompts.ts',
@@ -605,10 +605,10 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
     'apps/server/src/services/tasks/artifact-versions.ts',
     'apps/server/src/services/coordinator/prompts.ts',
   ],
-  'git-hosting': ['apps/server/src/services/projects/git.ts'],
+  'git-hosting': ['apps/server/src/state/projects/git.ts'],
   'local-scripts-api': ['apps/server/src/system/local-api.ts'],
-  'machine-enrollment': ['apps/server/src/services/machines/machine-enrollment.ts'],
-  'mail-connector': ['apps/server/src/services/integrations/connector-broker.ts'],
+  'machine-enrollment': ['apps/server/src/machines/machine-enrollment.ts'],
+  'mail-connector': ['apps/server/src/integrations/connector-broker.ts'],
   'merge-gate': [
     'apps/server/src/services/tasks/task-ship.ts',
     'scripts/ops/landing/ship-cairn-task.mjs',
@@ -623,14 +623,14 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
     'apps/server/src/routes/push.ts',
   ],
   'quota-wait': [
-    'apps/server/src/services/providers/provider-state-machine.ts',
+    'apps/server/src/accounts/providers/provider-state-machine.ts',
     'apps/server/src/services/oar/oar-worker-dispatch.ts',
   ],
   'research-loop': [
     'apps/server/src/services/oar/agent-turn-kernel.ts',
     'apps/server/src/services/coordinator/report-turn.ts',
   ],
-  routing: ['apps/server/src/services/providers/routing-rules.ts'],
+  routing: ['apps/server/src/accounts/providers/routing-rules.ts'],
   search: [
     'apps/server/src/memory/memory-index.ts',
     'packages/oar-runtime/src/mcp/mcp-tool-economy.ts',

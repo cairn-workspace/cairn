@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'vitest';
+import { DEFAULT_CONTEXT_WINDOW } from '../src/accounts/providers/provider-catalog.js';
 import {
   build as buildTable,
   chiefMessage,
@@ -12,8 +13,7 @@ import {
 } from '../src/db/schema.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
 import { getChiefEnvelope } from '../src/services/coordinator/service.js';
-import { projectRepoRef, toProjectRecord } from '../src/services/projects/git.js';
-import { DEFAULT_CONTEXT_WINDOW } from '../src/services/providers/provider-catalog.js';
+import { projectRepoRef, toProjectRecord } from '../src/state/projects/git.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

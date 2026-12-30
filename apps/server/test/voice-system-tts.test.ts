@@ -1,16 +1,16 @@
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
-import { createDb } from '../src/db/client.js';
+import { openDbWithHandle } from '../src/db/client.js';
 import { seed } from '../src/db/seed.js';
+import { createSecret } from '../src/integrations/secrets.js';
 import { detectSystemTtsEngine } from '../src/integrations/voice/system-tts.js';
 import { getVoiceStatus, streamSpokenSummaryTts } from '../src/integrations/voice/tts-adapters.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
+import { MachineWakeHub } from '../src/machines/machine-wake-hub.js';
 import { createVoiceRoutes } from '../src/routes/voice.js';
-import { createSecret } from '../src/services/integrations/secrets.js';
-import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
 
 function setupFixture() {
-  const db = createDb(':memory:');
+  const db = openDbWithHandle(':memory:').db;
   const seeded = seed(db);
   const machineHub = new MachineWakeHub();
   const secretBox = createEphemeralSecretBox();

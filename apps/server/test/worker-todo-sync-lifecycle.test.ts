@@ -383,4 +383,70 @@ describe('worker-todo-sync-lifecycle', () => {
       { numRuns: 32 },
     );
   });
+
+  test('syncOarWorkerTodoStatus preserves waiting_merge todo across all cold worker process statuses', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.dataDir, 'oar-streams') });
+    const threadId = 'thread-sync-cold-waiting-merge';
+    seedThread(s, threadId);
+    const deps = {
+      db: s.db,
+      store,
+      hub: s.hub,
+      user: s.user,
+      machineHub: s.machineHub,
+      convHub: s.convHub,
+    };
+    const now = Date.now();
+    const project = seedResearchProject(s.db, s.team.id);
+
+    for (const [idx, coldStatus] of (
+      ['disposed', 'interrupted', 'failed', 'rate_limited'] as const
+    ).entries()) {
+      const sessionId = `sess-cold-${coldStatus}`;
+      const todoId = `todo-cold-${coldStatus}`;
+      s.db
+        .insert(session)
+        .values({
+          id: sessionId,
+          teamId: s.team.id,
+          kind: 'worker',
+          runtime: 'codex',
+          status: coldStatus,
+          parentChiefThreadId: threadId,
+          epochCursors: {},
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      s.db
+        .insert(todoTable)
+        .values({
+          id: todoId,
+          teamId: s.team.id,
+          projectId: project.id,
+          title: `Waiting merge ${coldStatus}`,
+          spec: '',
+          phase: 'waiting_merge',
+          phaseAt: now,
+          seqNum: idx + 1,
+          hasChanges: true,
+          latestBuildId: sessionId,
+        })
+        .run();
+
+      const res = await syncOarWorkerTodoStatus(
+        deps,
+        { id: sessionId, teamId: s.team.id, kind: 'worker' },
+        coldStatus,
+        { fromStatus: 'running' },
+      );
+      expect(res?.phase).toBe('waiting_merge');
+      expect(res?.v).toBe(1);
+      expect(s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()?.phase).toBe(
+        'waiting_merge',
+      );
+    }
+  });
 });

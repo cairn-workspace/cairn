@@ -19,11 +19,11 @@ import {
   startAccountLoginBodySchema,
 } from '@cairn/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { defaultRunnerAccountRuntime } from '../src/runtime/oar/runner-accounts/types.js';
+import { defaultRunnerAccountRuntime } from '../src/engine/oar/runner-accounts/types.js';
 import {
   type RunnerAccountRuntime,
   RunnerAccountsManager,
-} from '../src/runtime/oar/runner-accounts.js';
+} from '../src/engine/oar/runner-accounts.js';
 
 const tempDirs: string[] = [];
 const managers: RunnerAccountsManager[] = [];

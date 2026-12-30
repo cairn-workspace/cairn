@@ -30,6 +30,11 @@ import {
   type OarWorkerRuntimeWiring,
   type WorkerConnectorToolDescriptor,
 } from './engine/cli-worker-tools.js';
+import {
+  connectOarMachineRunner,
+  type OarMachineRunnerOptions,
+} from './engine/machine-oar-runner.js';
+import { runStdioMcpBridge } from './engine/oar/mcp-bridge.js';
 import { realDoctorEnv, runDoctorCommand } from './inventory/doctor.js';
 import { browseLanCairnHosts } from './inventory/mdns-discovery.js';
 import { registerSessionSearchCommand } from './inventory/sessions/cli-command.js';
@@ -88,8 +93,6 @@ import {
   runAgentReach,
   setAgentReachEnabled,
 } from './machine/web-tools.js';
-import { connectOarMachineRunner, type OarMachineRunnerOptions } from './machine-oar-runner.js';
-import { runStdioMcpBridge } from './runtime/oar/mcp-bridge.js';
 import { runStdioMcpProxyCli } from './sync/mcp-proxy-cli.js';
 import { runSelfUpdateBootstrap } from './updater/bootstrap.js';
 import {

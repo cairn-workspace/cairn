@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compactionWindow } from '../../src/services/conversations/compaction-window.js';
+import { compactionWindow } from '../../src/runtime/conversations/compaction-window.js';
 import { fairSectionBudgets } from '../../src/services/coordinator/handoff-text.js';
 
 describe('compaction policy', () => {

@@ -13,6 +13,7 @@ import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chief, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import { settleLandedWaitingMergeTodo } from '../../state/projects/main-catch-up.js';
 import type { TeamStreamHub } from '../../system/events.js';
 import {
   type ChiefDeps,
@@ -22,7 +23,6 @@ import {
 import { baseBranchOf, shipLandedOnBase } from '../coordinator/delivery-fact.js';
 import { getChiefThread } from '../coordinator/helpers.js';
 import { postThreadReport, removeChiefWatches } from '../coordinator/service.js';
-import { settleLandedWaitingMergeTodo } from '../projects/main-catch-up.js';
 import { advanceMergeQueueOfSession, endMerge } from '../tasks/task-ship.js';
 import { getTodo } from '../tasks/todo-read.js';
 import { writeTodoPhase } from '../tasks/todo-writers.js';
@@ -360,7 +360,7 @@ export function ownerFollowupTextOf(
 export function directTerminalPhase(
   deps: OarWorkerTodoSyncDeps,
   record: TodoRecord,
-  to: 'needs_input' | 'waiting_merge' | 'confirm' | 'done' | 'building' | 'failed' | 'stopped',
+  to: 'needs_input' | 'waiting_merge' | 'done' | 'building' | 'failed' | 'stopped',
 ): TodoRecord | null {
   const at = nowMs();
   writeTodoPhase(deps.db, {

@@ -35,17 +35,17 @@ flowchart TD
   Stage4 -->|"该机账号全部受阻"| Wait["经 quota-wait.ts 保持 building 等待恢复"]
 ```
 
-1. **第 1 阶段——模型与运行时解析**（`apps/server/src/services/providers/routing-rules.ts`、`apps/server/src/services/providers/model-routing.ts`、`apps/server/src/services/providers/model-pick.ts`）：按显式指定、项目/角色路由规则、团队默认值、厂商与运行时映射的优先级确定目标模型。
+1. **第 1 阶段——模型与运行时解析**（`apps/server/src/accounts/providers/routing-rules.ts`、`apps/server/src/accounts/providers/model-routing.ts`、`apps/server/src/accounts/providers/model-pick.ts`）：按显式指定、项目/角色路由规则、团队默认值、厂商与运行时映射的优先级确定目标模型。
 2. **第 2 阶段——执行机准入门禁**（`apps/server/src/services/oar/worker-dispatch-runner-selection.ts` 中的 `isRunnerEligibleForDispatch`）：仅保留在线且 WebSocket 已连接、协议版本在支持窗口内、磁盘与内存健康、已安装并授权目标运行时/模型、满足所需能力，且通过 `runnerDispatchAccountEligibility`（当前账号可用，或已开启自动切号且存在至少一个未暂停的可用备选账号）的执行机。
 3. **第 3 阶段——执行机排序与平局裁决**（`apps/server/src/services/oar/worker-dispatch-runner-selection.ts` 中的 `pickLeastBusyRunner`）：
    - 请求显式指定了机器（或会话已绑定工作区所在执行机）时，严格留在原机，不做静默跨机漂移。
    - 否则按实时活跃 Worker 数量排序。
    - **热项目亲和（Warm Project Affinity）**：`capabilities.cachedProjectIds` 包含当前 `projectId` 的执行机会优先承接，直到满足 `warmLoad < WARM_RUNNER_SPILL_LOAD`（`4`）且 `warmLoad - overallLoad < WARM_AFFINITY_SPILL_DELTA`（`2`）不再成立时，才溢出到全局最空闲的可用执行机。
    - 负载相同时优先选择 `defaultMachineId`。
-4. **第 4 阶段——执行机内账号选择**（`apps/server/src/services/machines/runner-account-eligibility.ts`、`apps/server/src/services/coordinator/coordinator-account.ts`）：
+4. **第 4 阶段——执行机内账号选择**（`apps/server/src/machines/runner-account-eligibility.ts`、`apps/server/src/services/coordinator/coordinator-account.ts`）：
    - 若 `activeAccountId` 对当前模型的额度分组可用（`isRunnerVendorAccountUsable`），优先继续使用。
    - 确认额度耗尽且开启自动切号时，`resolveNextRunnerVendorAccount` 按配置顺序环形推进（`(fromIdx + 1) % list.length`），跳过已暂停或受阻的账号。
-   - `apps/server/src/services/providers/automatic-account-switch.ts` 持久化切换并迁移在途会话；若该机所有同厂商账号均受阻，则由 `apps/server/src/services/providers/quota-wait.ts` 将任务挂起为 `building`，等待最早重置时间点恢复。
+   - `apps/server/src/accounts/providers/automatic-account-switch.ts` 持久化切换并迁移在途会话；若该机所有同厂商账号均受阻，则由 `apps/server/src/accounts/providers/quota-wait.ts` 将任务挂起为 `building`，等待最早重置时间点恢复。
 
 ## 额度耗尽自动用量回顾架构
 
@@ -71,28 +71,28 @@ flowchart LR
 
 ### 投递、防重与原生 UI 稳定性不变量
 
-- **归属与聚合**：`token_usage` 存的是每个会话的累计总量，因此 Worker 用量另按分钟和 `accountId` 记入 `worker_usage_minute`（保留 24 小时，`apps/server/src/services/providers/worker-usage-minutes.ts`），Coordinator 用量取自 `chief_turn_usage`；`apps/server/src/services/providers/quota-usage-recap.ts`（`buildAccountQuotaRecap`、`formatQuotaRecapNotificationSnippet`）按 `(teamId, vendor, accountId)` 聚合滚动五小时窗口内的总 Token、消耗它们的任务和对话数、账号重置信息与 Top-3 消耗方（任务或 Coordinator）及占比。
+- **归属与聚合**：`token_usage` 存的是每个会话的累计总量，因此 Worker 用量另按分钟和 `accountId` 记入 `worker_usage_minute`（保留 24 小时，`apps/server/src/accounts/providers/worker-usage-minutes.ts`），Coordinator 用量取自 `chief_turn_usage`；`apps/server/src/accounts/providers/quota-usage-recap.ts`（`buildAccountQuotaRecap`、`formatQuotaRecapNotificationSnippet`）按 `(teamId, vendor, accountId)` 聚合滚动五小时窗口内的总 Token、消耗它们的任务和对话数、账号重置信息与 Top-3 消耗方（任务或 Coordinator）及占比。
 - **共享契约**：`packages/shared/src/records/runner-accounts.ts` 定义 `quotaUsageRecapSchema`、`accountSwitchedContentSchema.recap` 与 `quotaExhaustedContentSchema`。
-- **防重与通知**：自动切号由 `apps/server/src/services/providers/account-switch-effects.ts` 附带 `recap`；任务挂起由 `apps/server/src/services/providers/quota-wait.ts` 与 `apps/server/src/services/oar/oar-control-plane-hooks.ts` 在首次挂起时写入 `quota_exhausted` 记录，同一机器同一厂商 5 分钟内最多一条。该机还有其他账号有额度时（未开自动切号、账号被暂停或会话无法迁移），用 `exhaustedAccountLabel` 只写明用完的那个账号；否则表示全部用完，开启自动切号时 `earliestResetAt` 取所有账号里最早的重置时间。并由 `apps/server/src/integrations/notifications/notifications.ts` 在通知摘要中追加前两名消耗方。
+- **防重与通知**：自动切号由 `apps/server/src/accounts/providers/account-switch-effects.ts` 附带 `recap`；任务挂起由 `apps/server/src/accounts/providers/quota-wait.ts` 与 `apps/server/src/services/oar/oar-control-plane-hooks.ts` 在首次挂起时写入 `quota_exhausted` 记录，同一机器同一厂商 5 分钟内最多一条。该机还有其他账号有额度时（未开自动切号、账号被暂停或会话无法迁移），用 `exhaustedAccountLabel` 只写明用完的那个账号；否则表示全部用完，开启自动切号时 `earliestResetAt` 取所有账号里最早的重置时间。并由 `apps/server/src/integrations/notifications/notifications.ts` 在通知摘要中追加前两名消耗方。
 - **原生客户端零跳动约束**（`apps/nsh/src/components/QuotaRecapDivider.tsx`）：
   - 在 `EventDivider` 中使用**固定宽度触发按钮**（固定文案配合 `FoldChevron` 旋转），点击展开/收起不会造成居中分隔线的水平位移。
   - 使用原生 `Collapsible`（`reveal`）叠加遵循 `reduceMotion()` 的透明度动画，并将顶部间距放进折叠内容内部，收起时保持零额外纵向空隙。
   - 账号标题/复制按钮与额度/消耗元数据拆成两行并在窄窗下自动换行；耗尽账号改为独立圆角小卡，避免多行换行时出现多余左边框；可点击任务行显示 `chevron-right` 并与不可点击的 Coordinator 行保持百分比列严格对齐。
 
 
-  - **总管与 Worker 单一真源压缩模型与角色阈值公开接口**（`packages/shared/src/compaction-policy.ts`、`services/conversations/shadow-compaction.ts`、`services/conversations/role-compaction.ts`、`services/conversations/compaction-window.ts`、`services/oar/worker-compaction.ts`、`services/oar/oar-session-handoff.ts`，TLA 模型 `docs/tla/runtime/AccountSwitchHandoffCompaction.tla`）：总管和 Worker 共用同一套压缩与交接模型，仅通过公开函数 `compactionThresholdsForRole(role, contextWindow, { modelId, overrides })` 按角色读取阈值。总管保持原有公式（`backgroundAt` 取 `compactAtForModel(kind: 'coordinator')`，`shadowAt = min(backgroundAt, floor(0.68 × W))`）；Worker 影子预交接阈值 `shadowAt = floor(0.70 × W)`（500K 窗口即 350K），`backgroundAt` 为 80% 窗口，角色比值可通过 `overrides` 公开设定。`idle_pre_ttl` 闲时压缩对**两个角色默认同时开启**，TTL 统一经共享 `modelCacheTtlMs` 计算（Worker 通过 `estimateLastTurnCacheUsage` 按与总管相同的相邻 usage 差值取单轮缓存读/写），并由同一个 `armRoleIdlePreTtlCompaction` 与 `evaluatePreTtlIdleCompaction` 定时调度（默认 `ttlMs >= 1h`、`contextTokens >= 60K`、温热 `cacheRead > 0`、提前 6 分钟）。两侧共用同一个 `ShadowCompactionSlot` 状态机：摘要统一在服务端压缩摘要模型通道（`ctx.oarHandoffSummarize ?? coordinatorHandoffSummarizer`）上生成，绝不在已耗尽旧 Worker 账号上跑总结；增量轮次在提交压缩应用时通过 `collectIncrementalTurnsSince` 与 `appendIncrementalTurnsToBrief` 终采追加（准备完成到应用之间新完成的轮次也不会丢）；Brief 统一由 `composeRoleHandoffBrief` 输出（保留 `Original task request:` 目标段与 20,000 字符上限，失败回退单一 `deterministicHandoffBrief`）。原 `handoff-compaction-policy.ts` 三档（`direct` / `resume_then_idle_compact` / `summary`）已删除，`assembleHandoffBrief` 对所有 runtime 统一走同一摘要通道，不再按 `<50%` 跳过摘要；`automatic-account-switch.ts` 对非 Antigravity 也注入同一 `summarize`。`collectHandoffFacts` 不再按 40 条/4,000 字头部截断，改为最新优先按预算选入再按时间顺序输出（兜底 `stepLines` 8K、摘要输入 `summaryTail` 24K 且单行上限 1,200 字），保留近期口头约束。Worker 影子与 `idle_pre_ttl` 压缩（`WorkerCompactionEngine`，由 `machine-session-status.ts` 上报状态触发且不反向 import `context.ts`）后台准备摘要，仅在会话行仍为 `warm_idle` 且 `runEpoch` 等于 `baseRunEpoch`、无 `pendingShip`/切号进行中、未被取代时经 `applyWorkerShadowHandoff` 原子 CAS 递增 `runEpoch`、清空 `runtimeSessionId` 开启压缩后的新会话（当前号仍可用则沿用当前号，否则 `workerAccountOnRunner` 选健康兄弟号），排队用户 follow-up 经 `resolveFollowupEpochRestartInTransaction` 原样保留，并写入 `metadata.compaction` 与 10 分钟防循环冷却。原生 `resume` 机制本身保留：真实 `direct-resumed` 收到统一的 `SYSTEM_QUOTA_CONTINUE_PROMPT` 短指令，跨账号或冷开仍收完整 Brief。手动 `handoffOarSession` 仍仅在 `rate_limited` 状态可发起，并沿用当前健康号或健康兄弟号。
+  - **总管与 Worker 单一真源压缩模型与角色阈值公开接口**（`packages/shared/src/compaction-policy.ts`、`runtime/conversations/shadow-compaction.ts`、`runtime/conversations/role-compaction.ts`、`runtime/conversations/compaction-window.ts`、`services/oar/worker-compaction.ts`、`services/oar/oar-session-handoff.ts`，TLA 模型 `docs/tla/runtime/AccountSwitchHandoffCompaction.tla`）：总管和 Worker 共用同一套压缩与交接模型，仅通过公开函数 `compactionThresholdsForRole(role, contextWindow, { modelId, overrides })` 按角色读取阈值。总管保持原有公式（`backgroundAt` 取 `compactAtForModel(kind: 'coordinator')`，`shadowAt = min(backgroundAt, floor(0.68 × W))`）；Worker 影子预交接阈值 `shadowAt = floor(0.70 × W)`（500K 窗口即 350K），`backgroundAt` 为 80% 窗口，角色比值可通过 `overrides` 公开设定。`idle_pre_ttl` 闲时压缩对**两个角色默认同时开启**，TTL 统一经共享 `modelCacheTtlMs` 计算（Worker 通过 `estimateLastTurnCacheUsage` 按与总管相同的相邻 usage 差值取单轮缓存读/写），并由同一个 `armRoleIdlePreTtlCompaction` 与 `evaluatePreTtlIdleCompaction` 定时调度（默认 `ttlMs >= 1h`、`contextTokens >= 60K`、温热 `cacheRead > 0`、提前 6 分钟）。两侧共用同一个 `ShadowCompactionSlot` 状态机：摘要统一在服务端压缩摘要模型通道（`ctx.oarHandoffSummarize ?? coordinatorHandoffSummarizer`）上生成，绝不在已耗尽旧 Worker 账号上跑总结；增量轮次在提交压缩应用时通过 `collectIncrementalTurnsSince` 与 `appendIncrementalTurnsToBrief` 终采追加（准备完成到应用之间新完成的轮次也不会丢）；Brief 统一由 `composeRoleHandoffBrief` 输出（保留 `Original task request:` 目标段与 20,000 字符上限，失败回退单一 `deterministicHandoffBrief`）。原 `handoff-compaction-policy.ts` 三档（`direct` / `resume_then_idle_compact` / `summary`）已删除，`assembleHandoffBrief` 对所有 runtime 统一走同一摘要通道，不再按 `<50%` 跳过摘要；`automatic-account-switch.ts` 对非 Antigravity 也注入同一 `summarize`。`collectHandoffFacts` 不再按 40 条/4,000 字头部截断，改为最新优先按预算选入再按时间顺序输出（兜底 `stepLines` 8K、摘要输入 `summaryTail` 24K 且单行上限 1,200 字），保留近期口头约束。Worker 影子与 `idle_pre_ttl` 压缩（`WorkerCompactionEngine`，由 `machine-session-status.ts` 上报状态触发且不反向 import `context.ts`）后台准备摘要，仅在会话行仍为 `warm_idle` 且 `runEpoch` 等于 `baseRunEpoch`、无 `pendingShip`/切号进行中、未被取代时经 `applyWorkerShadowHandoff` 原子 CAS 递增 `runEpoch`、清空 `runtimeSessionId` 开启压缩后的新会话（当前号仍可用则沿用当前号，否则 `workerAccountOnRunner` 选健康兄弟号），排队用户 follow-up 经 `resolveFollowupEpochRestartInTransaction` 原样保留，并写入 `metadata.compaction` 与 10 分钟防循环冷却。原生 `resume` 机制本身保留：真实 `direct-resumed` 收到统一的 `SYSTEM_QUOTA_CONTINUE_PROMPT` 短指令，跨账号或冷开仍收完整 Brief。手动 `handoffOarSession` 仍仅在 `rate_limited` 状态可发起，并沿用当前健康号或健康兄弟号。
 
 ## 单一真源契约
 
 | 关注点 | 权威模块 | 不变量 |
 |---|---|---|
-| 可用订阅模型列表 | `apps/server/src/services/providers/subscription-models.ts`、`provider-model-sources.ts` | 团队 `subscriptionModels` 是执行机发现模型的唯一真源 |
-| 账号准入门禁 | `apps/server/src/services/machines/runner-account-eligibility.ts`、`apps/server/src/services/tasks/dispatch-eligibility.ts` | 派发、`getModelSources`、`getModelRouting` 与 `listLiveModelCatalog` 共用同一判定函数 |
-| 多账号自动切换 | `apps/server/src/services/providers/automatic-account-switch.ts`、`automatic-account-switch-eligibility.ts`、`automatic-account-switch-records.ts`、`account-switch-effects.ts` | 当某账号受限时，在同一执行机上自动切换至其他可用账号 |
-| 限流分类与挂起 | `apps/server/src/services/providers/quota-classifier.ts`、`quota-wait.ts`、`apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts` | 等待恢复的会话保持 `building` 而非直接失败；实时心跳自动治愈过期受限标记 |
-| 耗尽自动用量回顾 | `apps/server/src/services/providers/quota-usage-recap.ts`、`packages/shared/src/records/runner-accounts.ts`、`apps/nsh/src/components/QuotaRecapDivider.tsx` | 基于 `accountId` 的五小时窗口纯 SQL 聚合，零额外模型 Token，原生展开零位移 |
-| 路由规则与回退 | `apps/server/src/services/providers/routing-rules.ts`、`routing-defaults.ts`、`model-routing.ts`、`model-fallback.ts`、`model-pick.ts` | 取代已下线的旧版 Agent 路由，按项目与角色绑定机器与模型 |
-| 用量统计 | `apps/server/src/services/providers/token-usage-cost.ts`、`usage-daily.ts`、`outside-usage.ts` | 记录 Token 消耗与账号归属，支撑每日用量视图与外部 CLI 统计 |
+| 可用订阅模型列表 | `apps/server/src/accounts/providers/subscription-models.ts`、`provider-model-sources.ts` | 团队 `subscriptionModels` 是执行机发现模型的唯一真源 |
+| 账号准入门禁 | `apps/server/src/machines/runner-account-eligibility.ts`、`apps/server/src/services/tasks/dispatch-eligibility.ts` | 派发、`getModelSources`、`getModelRouting` 与 `listLiveModelCatalog` 共用同一判定函数 |
+| 多账号自动切换 | `apps/server/src/accounts/providers/automatic-account-switch.ts`、`automatic-account-switch-eligibility.ts`、`automatic-account-switch-records.ts`、`account-switch-effects.ts` | 当某账号受限时，在同一执行机上自动切换至其他可用账号 |
+| 限流分类与挂起 | `apps/server/src/accounts/providers/quota-classifier.ts`、`quota-wait.ts`、`apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts` | 等待恢复的会话保持 `building` 而非直接失败；实时心跳自动治愈过期受限标记 |
+| 耗尽自动用量回顾 | `apps/server/src/accounts/providers/quota-usage-recap.ts`、`packages/shared/src/records/runner-accounts.ts`、`apps/nsh/src/components/QuotaRecapDivider.tsx` | 基于 `accountId` 的五小时窗口纯 SQL 聚合，零额外模型 Token，原生展开零位移 |
+| 路由规则与回退 | `apps/server/src/accounts/providers/routing-rules.ts`、`routing-defaults.ts`、`model-routing.ts`、`model-fallback.ts`、`model-pick.ts` | 取代已下线的旧版 Agent 路由，按项目与角色绑定机器与模型 |
+| 用量统计 | `apps/server/src/accounts/providers/token-usage-cost.ts`、`usage-daily.ts`、`outside-usage.ts` | 记录 Token 消耗与账号归属，支撑每日用量视图与外部 CLI 统计 |
 
 ## 多账号优先级与额度刷新规则
 
@@ -144,7 +144,7 @@ flowchart LR
 
 ## 服务端本机账号
 
-当服务端主机同时承担执行机或执行 OAuth / 设备码登录时，相关逻辑收口在 `apps/server/src/services/machines/server-host-accounts.ts` 及同目录拆分模块（`server-host-accounts-auth.ts`、`server-host-accounts-login.ts`、`server-host-accounts-providers.ts`、`server-host-accounts-store.ts`、`server-host-accounts-types.ts`）。
+当服务端主机同时承担执行机或执行 OAuth / 设备码登录时，相关逻辑收口在 `apps/server/src/machines/server-host-accounts.ts` 及同目录拆分模块（`server-host-accounts-auth.ts`、`server-host-accounts-login.ts`、`server-host-accounts-providers.ts`、`server-host-accounts-store.ts`、`server-host-accounts-types.ts`）。
 
 ## 相关决策
 

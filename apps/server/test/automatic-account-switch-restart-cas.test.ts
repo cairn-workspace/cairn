@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { settleAutomaticAccountSwitchOnTurnEnd } from '../src/accounts/providers/automatic-account-switch.js';
 import { session as sessionTable, team as teamTable } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { settleAutomaticAccountSwitchOnTurnEnd } from '../src/services/providers/automatic-account-switch.js';
 import { bootServer, insertMachine, runnerConfirmingAccountChanges } from './helpers.js';
 
 const disposables: Array<() => void> = [];

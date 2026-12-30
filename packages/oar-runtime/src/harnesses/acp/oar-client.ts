@@ -4,6 +4,7 @@ import {
   defineRuntime,
   type InstallationSnapshot,
   type RawEvent,
+  type ReadinessFailedInstallation,
   type Runtime,
   type RuntimeEventBody,
   type Session,
@@ -258,6 +259,8 @@ function kernelEventsOf(part: AcpStreamRecordPart): RuntimeEventBody[] {
   return [{ kind: 'turn_ended', outcome: { kind: 'failed', failure, reason } }];
 }
 
+const ACP_ABORT_SETTLE_TIMEOUT_MS = 5_000;
+
 function createKernelAcpSession(
   acp: AcpRuntimeSession,
   initialParts: readonly AcpStreamRecordPart[],
@@ -265,6 +268,39 @@ function createKernelAcpSession(
   const kernel = createSessionKernel(acp.sessionId);
   const held: AcpHeldInput[] = [];
   let turnInFlight = false;
+  let inFlightPrompt: Promise<void> | null = null;
+  let inFlightAbortRequested = false;
+  let inFlightTurnEnded = false;
+  let waitingPrompts = 0;
+  let disposed = false;
+  const settleCancelWaiters = new Set<() => void>();
+
+  const cancelSettleWaits = (): void => {
+    for (const wake of settleCancelWaiters) wake();
+    settleCancelWaiters.clear();
+  };
+
+  const waitForInFlightSettlement = async (
+    target: Promise<void> | null,
+    timeoutMs = ACP_ABORT_SETTLE_TIMEOUT_MS,
+  ): Promise<void> => {
+    if (target === null || disposed || kernel.unreachable() !== null) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let wakeCancel: (() => void) | undefined;
+    try {
+      await Promise.race([
+        target,
+        new Promise<void>((resolve) => {
+          wakeCancel = resolve;
+          settleCancelWaiters.add(resolve);
+          timer = setTimeout(resolve, timeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      if (wakeCancel !== undefined) settleCancelWaiters.delete(wakeCancel);
+    }
+  };
 
   const capabilities: SessionCapabilities = {
     queue: { durable: false },
@@ -273,29 +309,60 @@ function createKernelAcpSession(
   };
 
   const pushRecord = (part: AcpStreamRecordPart): void => {
-    kernel.frame(
-      { type: 'acp/record', native: part, events: kernelEventsOf(part) },
-      { receivedAt: part.at },
-    );
+    const events = kernelEventsOf(part);
+    if (inFlightPrompt !== null && events.some((event) => event.kind === 'turn_ended')) {
+      inFlightTurnEnded = true;
+    }
+    kernel.frame({ type: 'acp/record', native: part, events }, { receivedAt: part.at });
   };
   for (const part of initialParts) pushRecord(part);
 
   const startTurn = (input: string, images?: readonly LoadedImage[]): void => {
     turnInFlight = true;
+    inFlightAbortRequested = false;
+    inFlightTurnEnded = false;
     const promptImages = images?.map((image) => ({
       path: image.path,
       mediaType: image.mediaType,
       data: image.data,
     }));
-    void acp.prompt(input, promptImages).finally(() => {
-      turnInFlight = false;
-      if (kernel.unreachable() !== null) {
-        held.length = 0;
-        return;
-      }
-      const next = held.shift();
-      if (next !== undefined) startTurn(next.input, next.images);
+    let settled = false;
+    let resolveSettled: (() => void) | undefined;
+    const settlement = new Promise<void>((resolve) => {
+      resolveSettled = resolve;
     });
+    const finishTurn = (): void => {
+      if (settled) return;
+      settled = true;
+      if (inFlightPrompt === settlement) {
+        turnInFlight = false;
+        inFlightPrompt = null;
+        inFlightAbortRequested = false;
+        inFlightTurnEnded = false;
+      }
+      resolveSettled?.();
+    };
+    inFlightPrompt = settlement;
+    let promptPromise: Promise<unknown>;
+    try {
+      promptPromise = Promise.resolve(acp.prompt(input, promptImages));
+    } catch {
+      promptPromise = Promise.resolve(undefined);
+    }
+    void promptPromise
+      .catch(() => undefined)
+      .finally(() => {
+        const wasAborted = inFlightPrompt === settlement && inFlightAbortRequested;
+        finishTurn();
+        if (disposed || kernel.unreachable() !== null) {
+          held.length = 0;
+          return;
+        }
+        if (!wasAborted && waitingPrompts === 0 && !turnInFlight) {
+          const next = held.shift();
+          if (next !== undefined) startTurn(next.input, next.images);
+        }
+      });
   };
 
   const adapterSession: AdapterSession = {
@@ -304,7 +371,18 @@ function createKernelAcpSession(
     prompt: (input, options) =>
       kernel.control(
         { kind: 'prompt', input, ...(options?.inputId ? { inputId: options.inputId } : {}) },
-        () => {
+        async () => {
+          if (turnInFlight && (inFlightAbortRequested || inFlightTurnEnded)) {
+            waitingPrompts += 1;
+            try {
+              await waitForInFlightSettlement(inFlightPrompt);
+            } finally {
+              waitingPrompts -= 1;
+            }
+          }
+          if (disposed) return { kind: 'rejected', code: 'disposed', reason: 'session disposed' };
+          const unreachable = kernel.unreachable();
+          if (unreachable !== null) return unreachable;
           if (turnInFlight) {
             return { kind: 'rejected', code: 'busy', reason: new AcpTurnConflictError().message };
           }
@@ -335,7 +413,18 @@ function createKernelAcpSession(
       kernel.control({ kind: 'withdraw', inputId }, () => withdrawHeld(held, inputId)),
     abort: () =>
       kernel.control({ kind: 'abort' }, async () => {
-        await acp.abort();
+        const target = inFlightPrompt;
+        if (target !== null) inFlightAbortRequested = true;
+        try {
+          await acp.abort();
+        } catch (error) {
+          if (inFlightPrompt === target) inFlightAbortRequested = false;
+          throw error;
+        }
+        await waitForInFlightSettlement(target);
+        if (disposed) return { kind: 'rejected', code: 'disposed', reason: 'session disposed' };
+        const unreachable = kernel.unreachable();
+        if (unreachable !== null) return unreachable;
         return { kind: 'accepted' };
       }),
     rawEvents: (observer, cursor) => kernel.rawEvents(observer, cursor),
@@ -343,7 +432,9 @@ function createKernelAcpSession(
     graph: () => kernel.graph(),
     dispose: () =>
       kernel.dispose(async () => {
+        disposed = true;
         held.length = 0;
+        cancelSettleWaits();
         await acp.dispose();
         kernel.processExited(0);
       }),
@@ -462,22 +553,41 @@ async function openKernelAcpSession(
 }
 
 export function createAcpOarClient(runtime: HomeAcpRuntime): OarRuntimeClient {
-  const usableAgent = async () =>
-    (await runtime.catalog()).agents.find((entry) => entry.status === 'available');
   return {
     async probeInstallation(): Promise<InstallationSnapshot> {
-      let usable = await usableAgent();
+      let catalog = await runtime.catalog();
+      let usable = catalog.agents.find((entry) => entry.status === 'available');
       if (usable === undefined) {
         runtime.invalidate();
-        usable = await usableAgent();
+        catalog = await runtime.catalog();
+        usable = catalog.agents.find((entry) => entry.status === 'available');
       }
-      if (usable === undefined) return { kind: 'not_found' };
+      if (usable !== undefined) {
+        return {
+          kind: 'available',
+          via: 'executable',
+          command: usable.name,
+          ...(usable.agentInfo?.version ? { version: usable.agentInfo.version } : {}),
+        } satisfies AvailableInstallation;
+      }
+      if (catalog.agents.length === 0) {
+        return { kind: 'not_found' };
+      }
+      const first = catalog.agents[0];
+      const reason = catalog.agents
+        .map((entry) => {
+          const detail =
+            entry.status === 'unavailable' && entry.error ? entry.error : 'unavailable';
+          return `${entry.agentId}: ${detail}`;
+        })
+        .join('; ');
       return {
-        kind: 'available',
+        kind: 'unsupported',
+        code: 'readiness_failed',
         via: 'executable',
-        command: usable.name,
-        ...(usable.agentInfo?.version ? { version: usable.agentInfo.version } : {}),
-      } satisfies AvailableInstallation;
+        command: first?.agentId ?? 'acp',
+        reason,
+      } satisfies ReadinessFailedInstallation;
     },
     async openSession(_installation, options: SessionOptions): Promise<OarRuntimeSession> {
       return await openKernelAcpSession(runtime, options);

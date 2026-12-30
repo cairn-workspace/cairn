@@ -370,6 +370,8 @@ export interface CairnProvider {
   kind?: string;
   baseUrl?: string;
   api?: string;
+  authHeader?: boolean;
+  apiKeyMask?: string | null;
   enabled?: boolean;
   models?: { id: string; name?: string; free?: boolean }[];
 }

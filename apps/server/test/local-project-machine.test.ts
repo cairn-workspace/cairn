@@ -323,7 +323,7 @@ describe('s121 local project records its machine', () => {
       },
     });
 
-    const { backfillLocalProjectMachineIds } = await import('../src/services/projects/projects.js');
+    const { backfillLocalProjectMachineIds } = await import('../src/state/projects/projects.js');
     const updatedCount = backfillLocalProjectMachineIds(s.db, store);
     expect(updatedCount).toBe(1);
 
@@ -366,9 +366,7 @@ describe('s121 local project records its machine', () => {
       s.db.select().from(sessionTable).where(eq(sessionTable.id, ws.id)).get()?.projectId,
     ).toBeNull();
 
-    const { backfillWorkerSessionProjectIds } = await import(
-      '../src/services/projects/projects.js'
-    );
+    const { backfillWorkerSessionProjectIds } = await import('../src/state/projects/projects.js');
     expect(backfillWorkerSessionProjectIds(s.db, store)).toBe(1);
     expect(
       s.db.select().from(sessionTable).where(eq(sessionTable.id, ws.id)).get()?.projectId,

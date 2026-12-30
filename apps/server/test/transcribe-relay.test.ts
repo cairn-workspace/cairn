@@ -3,19 +3,19 @@ import { getRequestListener } from '@hono/node-server';
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { createDb } from '../src/db/client.js';
+import { openDbWithHandle } from '../src/db/client.js';
 import { machine, project } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import { createTranscriptionRoutes } from '../src/routes/transcriptions.js';
-import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
+import { MachineWakeHub } from '../src/machines/machine-wake-hub.js';
 import {
   collectVocabularyHints,
   createTranscribeGateway,
-} from '../src/services/machines/transcribe-gateway.js';
+} from '../src/machines/transcribe-gateway.js';
+import { createTranscriptionRoutes } from '../src/routes/transcriptions.js';
 
 function createHarness() {
-  const db = createDb(':memory:');
+  const db = openDbWithHandle(':memory:').db;
   const seeded = seed(db);
   const machineHub = new MachineWakeHub();
   const secretBox = createEphemeralSecretBox();

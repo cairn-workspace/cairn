@@ -1,6 +1,7 @@
-import { serverText } from '@cairn/shared';
+import { type AgentRole, assertRoleCapability, assertRoleTrustTier } from '@cairn/oar-runtime';
+import { serverText, TODO_MODES, type TodoMode } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
-import { oarSessionFollowup, session, todo } from '../../db/schema.js';
+import { oarSessionFollowup, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId } from '../../lib/ids.js';
 import {
@@ -17,9 +18,11 @@ import { linkedTaskRefForSession, resolveTaskSessionId } from './coordinator-tas
 import { describeSteerOutcome, describeStopOutcome } from './coordinator-tool-summary.js';
 import { mergeAuthority, quotedOwnerMessage, recordMergeRequest } from './merge-authority.js';
 import { handleAskUser } from './oar-coordinator-mcp-query.js';
+import { updateRecordedTodoWithoutStarting } from './oar-coordinator-mcp-todo-link.js';
 import {
   buildCoordinatorDispatchDeps,
   type CoordinatorMcpDeps,
+  parseOwnerMessageIds,
   resolveCoordinatorMachineName,
   resolveCoordinatorUser,
   resolveSteerOwnerAttachments,
@@ -55,8 +58,11 @@ export function createCoordinatorDispatchRuntime(
       turnDispatches.turnId = turnId;
       turnDispatches.calls = new Map();
     }
-    const key = JSON.stringify(
-      [
+    const ownerMessageIdsKey = Array.isArray(args.ownerMessageIds)
+      ? args.ownerMessageIds.map((id) => (typeof id === 'string' ? id.trim() : String(id)))
+      : null;
+    const key = JSON.stringify([
+      ...[
         'title',
         'prompt',
         'briefing',
@@ -65,15 +71,17 @@ export function createCoordinatorDispatchRuntime(
         'todoId',
         'sourceTodoId',
         'supersedesTodoId',
+        'mode',
         'model',
         'effort',
         'thinkingLevel',
         'machineId',
         'accountId',
-      ]
-        .map((name) => str(args, name) ?? null)
-        .concat(args.start === false ? ['record'] : []),
-    );
+        'clientMessageId',
+      ].map((name) => str(args, name) ?? null),
+      ownerMessageIdsKey,
+      ...(args.start === false ? ['record'] : []),
+    ]);
     const earlier = turnDispatches.calls.get(key);
     if (earlier !== undefined) return earlier;
     const pending = Promise.resolve(run());
@@ -92,7 +100,6 @@ export function createCoordinatorDispatchRuntime(
       .get();
     if (!linked) return;
     if (
-      linked.phase === 'confirm' ||
       linked.phase === 'done' ||
       linked.phase === 'needs_input' ||
       linked.phase === 'waiting_merge' ||
@@ -105,7 +112,7 @@ export function createCoordinatorDispatchRuntime(
         phase: 'building',
         phaseAt: at,
         nextVersion: linked.v + 1,
-        ...(linked.phase === 'confirm' ? { extra: { mergeRequestMessageId: null } } : {}),
+        ...(linked.phase === 'needs_input' ? { extra: { mergeRequestMessageId: null } } : {}),
       });
       deps.hub?.publish(deps.teamId, () => ({ type: 'todo.updated', todoId: linked.id }));
     }
@@ -131,11 +138,68 @@ export async function handleSteerTask(
   deps: CoordinatorMcpDeps,
   runtime: CoordinatorDispatchRuntime,
   args: Record<string, unknown>,
+  role: AgentRole = 'coordinator',
 ) {
+  assertRoleCapability(role, 'mutate_durable_state');
+  assertRoleTrustTier(role, 'state_mutation');
   const { dispatchDeps, machineNameOf, reopenSteeredTodo, addChiefWatchForResumedTodo } = runtime;
   const text = str(args, 'text');
   if (!text) throw new HttpError(400, 'steer_task requires text');
+  const rawMode = args.mode;
+  let explicitMode: TodoMode | undefined;
+  if (rawMode !== undefined) {
+    if (typeof rawMode !== 'string' || !(TODO_MODES as readonly string[]).includes(rawMode)) {
+      throw new HttpError(400, `mode must be one of: ${TODO_MODES.join(', ')}`);
+    }
+    explicitMode = rawMode as TodoMode;
+  }
   const target = sessionOrTodo(args);
+  if (target.todoId !== undefined && target.sessionId === undefined) {
+    const targetTodoRow = deps.db
+      .select()
+      .from(todo)
+      .where(and(eq(todo.teamId, deps.teamId), eq(todo.id, target.todoId)))
+      .get();
+    if (targetTodoRow !== undefined) {
+      if (targetTodoRow.archivedAt !== null) {
+        throw new HttpError(
+          409,
+          'Task is archived and steer_task never resumes archived tasks. To continue it, call list_tasks with includeArchived: true to find it and dispatch_task with sourceTodoId to hand it off (or unarchive first via archive_tasks with restore: true).',
+        );
+      }
+      if (targetTodoRow.latestBuildId === null && targetTodoRow.phase === 'todo') {
+        const explicitOwnerMessageIds = parseOwnerMessageIds(args);
+        const mergeRequest = quotedOwnerMessage(deps, args, 'mergeRequestQuote');
+        const promotedFrom: TodoMode | null =
+          explicitMode !== undefined && targetTodoRow.mode !== explicitMode
+            ? targetTodoRow.mode
+            : null;
+        const effectiveTaskMode: TodoMode | undefined = explicitMode ?? targetTodoRow.mode;
+        const updated = updateRecordedTodoWithoutStarting(deps, targetTodoRow, {
+          rawBriefing: text,
+          ...(explicitOwnerMessageIds !== undefined ? { explicitOwnerMessageIds } : {}),
+          ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
+        });
+        if (mergeRequest !== null) {
+          recordMergeRequest(deps, { todoId: targetTodoRow.id }, mergeRequest);
+        }
+        return {
+          ok: true,
+          started: false,
+          mode: 'up_next_updated' as const,
+          id: updated.id,
+          todoId: updated.todoId,
+          seqNum: updated.seqNum,
+          title: updated.title,
+          link: updated.link,
+          projectId: updated.projectId,
+          ...(effectiveTaskMode !== undefined ? { taskMode: effectiveTaskMode } : {}),
+          ...(promotedFrom !== null ? { promotedFrom } : {}),
+          summary: updated.summary,
+        };
+      }
+    }
+  }
   if (target.sessionId !== undefined && target.todoId !== undefined) {
     const explicitTodo = deps.db
       .select({ latestBuildId: todo.latestBuildId })
@@ -187,15 +251,52 @@ export async function handleSteerTask(
   if (row.status === 'stopping') {
     throw new HttpError(409, 'Worker is stopping');
   }
-  let explicitOwnerMessageIds: string[] | undefined;
-  if (args.ownerMessageIds !== undefined) {
-    if (
-      !Array.isArray(args.ownerMessageIds) ||
-      args.ownerMessageIds.some((id) => typeof id !== 'string' || id.trim() === '')
-    ) {
-      throw new HttpError(400, 'ownerMessageIds must be an array of non-empty message ids');
+  const explicitOwnerMessageIds = parseOwnerMessageIds(args);
+  const targetTodoForMode = deps.db
+    .select()
+    .from(todo)
+    .where(
+      and(
+        eq(todo.teamId, deps.teamId),
+        target.todoId !== undefined
+          ? eq(todo.id, target.todoId)
+          : eq(todo.latestBuildId, targetSessionId),
+      ),
+    )
+    .get();
+  let promotedFrom: TodoMode | null = null;
+  let effectiveTaskMode: TodoMode | undefined = targetTodoForMode?.mode;
+  if (explicitMode !== undefined && targetTodoForMode) {
+    if (targetTodoForMode.mode !== explicitMode) {
+      promotedFrom = targetTodoForMode.mode;
+      let nextOutput = targetTodoForMode.output;
+      if (
+        explicitMode === 'execute' &&
+        targetTodoForMode.output === 'info' &&
+        targetTodoForMode.projectId
+      ) {
+        const proj = deps.db
+          .select({ repoKind: project.repoKind })
+          .from(project)
+          .where(and(eq(project.id, targetTodoForMode.projectId), eq(project.teamId, deps.teamId)))
+          .get();
+        if (proj?.repoKind) nextOutput = 'code';
+      }
+      deps.db
+        .update(todo)
+        .set({
+          mode: explicitMode,
+          output: nextOutput,
+          v: targetTodoForMode.v + 1,
+        })
+        .where(and(eq(todo.id, targetTodoForMode.id), eq(todo.teamId, deps.teamId)))
+        .run();
+      deps.hub?.publish(deps.teamId, () => ({
+        type: 'todo.updated',
+        todoId: targetTodoForMode.id,
+      }));
     }
-    explicitOwnerMessageIds = args.ownerMessageIds.map((id) => id.trim());
+    effectiveTaskMode = explicitMode;
   }
   const steerForward = resolveSteerOwnerAttachments(
     deps,
@@ -203,12 +304,16 @@ export async function handleSteerTask(
     targetSessionId,
     explicitOwnerMessageIds,
   );
+  const forwardedText =
+    promotedFrom !== null && explicitMode !== undefined
+      ? `[mode promoted: ${promotedFrom} -> ${explicitMode}]\n\n${steerForward.text}`
+      : steerForward.text;
   const inputClientMessageId = clientMessageId ?? `steer-followup-${row.id}-${newRecordId()}`;
   const liveBefore = isLiveOarInputStatus(row.status);
   await relayOarWorkerInput(
     dispatchDeps,
     targetSessionId,
-    { text: steerForward.text, clientMessageId: inputClientMessageId },
+    { text: forwardedText, clientMessageId: inputClientMessageId },
     {
       origin: 'coordinator',
       ...(steerForward.grantAttachmentIds.length > 0
@@ -236,6 +341,10 @@ export async function handleSteerTask(
   }
   reopenSteeredTodo(targetSessionId);
   const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, targetSessionId, target.todoId);
+  const modeFields = {
+    ...(effectiveTaskMode !== undefined ? { taskMode: effectiveTaskMode } : {}),
+    ...(promotedFrom !== null ? { promotedFrom } : {}),
+  };
   const machineId = freshRow?.machineId ?? row.machineId;
   if (liveBefore && followupRow?.state === 'relayed' && followupRow.targetEpoch === row.runEpoch) {
     return {
@@ -243,6 +352,7 @@ export async function handleSteerTask(
       mode: 'live_steer',
       sessionId: targetSessionId,
       ...(linkedTask ?? {}),
+      ...modeFields,
       summary: describeSteerOutcome({
         mode: 'live_steer',
         machineName: machineNameOf(machineId),
@@ -260,6 +370,7 @@ export async function handleSteerTask(
       mode: 'followup_resume',
       sessionId: row.id,
       ...(linkedTask ?? {}),
+      ...modeFields,
       runEpoch: freshRow.runEpoch,
       ...(machineId !== null ? { machineId } : {}),
       summary: describeSteerOutcome({
@@ -273,6 +384,7 @@ export async function handleSteerTask(
     mode: 'followup_queued',
     sessionId: row.id,
     ...(linkedTask ?? {}),
+    ...modeFields,
     ...(machineId !== null ? { machineId } : {}),
     summary: describeSteerOutcome({
       mode: 'followup_queued',
@@ -285,7 +397,10 @@ export async function handleShipTask(
   deps: CoordinatorMcpDeps,
   runtime: CoordinatorDispatchRuntime,
   args: Record<string, unknown>,
+  role: AgentRole = 'coordinator',
 ) {
+  assertRoleCapability(role, 'mutate_durable_state');
+  assertRoleTrustTier(role, 'state_mutation');
   const { dispatchDeps, reopenSteeredTodo } = runtime;
   const target = sessionOrTodo(args);
   if (!target.sessionId && !target.todoId) throw new HttpError(400, 'ship_task requires sessionId');
@@ -361,7 +476,10 @@ export async function handleStopTask(
   deps: CoordinatorMcpDeps,
   runtime: CoordinatorDispatchRuntime,
   args: Record<string, unknown>,
+  role: AgentRole = 'coordinator',
 ) {
+  assertRoleCapability(role, 'mutate_durable_state');
+  assertRoleTrustTier(role, 'state_mutation');
   const { dispatchDeps } = runtime;
   const target = sessionOrTodo(args);
   const targetSessionId = resolveTaskSessionId(deps.db, deps.teamId, target, 'stop_task');
@@ -418,7 +536,10 @@ export async function handleCompleteTask(
   deps: CoordinatorMcpDeps,
   _runtime: CoordinatorDispatchRuntime,
   args: Record<string, unknown>,
+  role: AgentRole = 'coordinator',
 ) {
+  assertRoleCapability(role, 'mutate_durable_state');
+  assertRoleTrustTier(role, 'state_mutation');
   const todoId = str(args, 'todoId');
   if (!todoId) throw new HttpError(400, 'complete_task requires todoId');
   const summary = str(args, 'summary')?.trim() ?? '';

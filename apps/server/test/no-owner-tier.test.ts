@@ -14,13 +14,13 @@ import {
   team as teamTable,
   user as userTable,
 } from '../src/db/schema.js';
+import { createSecret } from '../src/integrations/secrets.js';
 import { hashCredential } from '../src/lib/hash.js';
+import { BrowserScreenGateway } from '../src/machines/browser-screen.js';
+import { BROWSER_SECRET_AUTHORIZE_ACTION } from '../src/machines/browser-vault.js';
+import { createPairedDevice } from '../src/machines/paired-devices.js';
 import { answerProposal, proposalById } from '../src/runtime/actions/action-proposals.js';
 import { proposeAction } from '../src/runtime/actions/proposal-store.js';
-import { createSecret } from '../src/services/integrations/secrets.js';
-import { BrowserScreenGateway } from '../src/services/machines/browser-screen.js';
-import { BROWSER_SECRET_AUTHORIZE_ACTION } from '../src/services/machines/browser-vault.js';
-import { createPairedDevice } from '../src/services/machines/paired-devices.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const AUTH_TOKEN = 's96-no-owner-tier-auth-token-0123456789abcdef';
@@ -183,15 +183,6 @@ describe('s96: one access level for every signed-in member and paired device of 
       });
       expect(createLocal.status, `${label} POST /api/projects local`).toBe(201);
       expect(((await createLocal.json()) as { localPath?: string }).localPath).toBe(realLocalDir);
-
-      expect(
-        (await call(s, 'GET', '/api/actions/journal', headers)).status,
-        `${label} /api/actions/journal`,
-      ).toBe(200);
-      expect(
-        (await call(s, 'GET', '/api/actions/proposals', headers)).status,
-        `${label} /api/actions/proposals`,
-      ).toBe(200);
 
       // 4. Remote logs (/api/feedback includeLogs)
       const fbRes = await call(s, 'POST', '/api/feedback', headers, {

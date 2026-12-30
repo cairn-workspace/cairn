@@ -19,19 +19,19 @@ import type { OarStreamRecordPart } from '@cairn/oar-runtime';
 import { runnerPlatformKey } from '@cairn/shared';
 import { afterAll, afterEach, describe, expect, onTestFinished, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
+import { createOarLifecycleStore } from '../src/engine/oar/lifecycle-store.js';
+import {
+  type OarBufferedRecord,
+  OarWorkerLifecycle,
+  type WorkerPersistedState,
+  type WorkerSessionHandle,
+} from '../src/engine/oar/worker-lifecycle.js';
 import {
   ProcessTree,
   SESSION_TREE_ENV,
   StepReaper,
   type TreeMarker,
 } from '../src/machine/process-tree.js';
-import { createOarLifecycleStore } from '../src/runtime/oar/lifecycle-store.js';
-import {
-  type OarBufferedRecord,
-  OarWorkerLifecycle,
-  type WorkerPersistedState,
-  type WorkerSessionHandle,
-} from '../src/runtime/oar/worker-lifecycle.js';
 import { runSelfUpdateBootstrap } from '../src/updater/bootstrap.js';
 import {
   createRunnerSelfUpdater,

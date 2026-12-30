@@ -24,7 +24,8 @@ import {
 } from "../../lib/model-settings";
 import type { DropEdge } from "../../ui/drag-reorder";
 import { sortByProviderOrder } from "../../lib/provider-order";
-import { cairnFetch, batchImportCairnProviders, createCairnProvider, updateCairnProvider, patchProject, organizeTopModels, fetchTopModelsOrganizeStatus, patchTopModelsSettings, putTopModels, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput, type TopModelsOrganizeJobResponse } from "../../api/cairn-client";
+import { teamCoordinatorRoutingRulePath } from "../../../../../packages/shared/src/protocol/client-api/index";
+import { cairnFetch, batchImportCairnProviders, createCairnProvider, updateCairnProvider, deleteCairnProvider, patchProject, organizeTopModels, fetchTopModelsOrganizeStatus, patchTopModelsSettings, putTopModels, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput, type TopModelsOrganizeJobResponse } from "../../api/cairn-client";
 import { batch, computed, signal } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, OptionDetail, ProviderModelGroup } from "../../api/types";
 import { fastTierInCatalog, mergeCatalogItem, tierPayloadForCatalog } from "./service-tiers";
@@ -65,6 +66,42 @@ export async function saveProviderFromOnboarding(input: CreateProviderInput, exi
     return false;
   } finally {
     providerSaving.set(false);
+  }
+}
+
+export async function updateProviderFromSettings(
+  id: string,
+  patch: Partial<CreateProviderInput>,
+): Promise<HostActionResult> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) {
+    return { ok: false, error: t("storeModels.connectBeforeSave") };
+  }
+  providerSaving.set(true);
+  try {
+    await updateCairnProvider(host, teamId, id, patch);
+    await sessionBridge.refreshBootstrapQuiet();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: errorText(err) };
+  } finally {
+    providerSaving.set(false);
+  }
+}
+
+export async function deleteProviderFromSettings(id: string): Promise<HostActionResult> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) {
+    return { ok: false, error: t("storeModels.connectBeforeSave") };
+  }
+  try {
+    await deleteCairnProvider(host, teamId, id);
+    await sessionBridge.refreshBootstrapQuiet();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: errorText(err) };
   }
 }
 
@@ -643,7 +680,7 @@ export async function saveCoordinator(
   if (!host || !teamId) throw new Error(t("storeModels.connectFirst"));
   const saved = await cairnFetch<NonNullable<CairnBootstrap["routingSettings"]>["rules"][number]>(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/routing-rules/coordinator`,
+    teamCoordinatorRoutingRulePath(teamId),
     { method: "PATCH", body: { provider, modelId, thinkingLevel, expectedUpdatedAt, ...tierToSend({ provider, modelId, label: "", serviceTier }) } },
   );
   if (host !== hostConfig() || teamId !== bootstrapData()?.teamId) return;

@@ -1,9 +1,9 @@
 ---- MODULE ConversationAccountChoice ----
 \* Each conversation and task owns its account choice (Issue #7315 PR 3):
-\*   apps/server/src/services/machines/runner-account-eligibility.ts
+\*   apps/server/src/machines/runner-account-eligibility.ts
 \*   apps/server/src/services/coordinator/coordinator-account.ts
 \*   apps/server/src/services/coordinator/coordinator-account-switch.ts
-\*   apps/server/src/services/providers/account-switch-effects.ts
+\*   apps/server/src/accounts/providers/account-switch-effects.ts
 \*
 \* `active` is the account the owner picked for the whole computer. `bound` is the account
 \* a conversation keeps between turns; `turnAcct` is the one its running turn was opened on.

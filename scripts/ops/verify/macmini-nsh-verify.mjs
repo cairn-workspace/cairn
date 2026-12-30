@@ -27,10 +27,16 @@ import {
 export const DEFAULT_SSH_HOST = 'macmini';
 export const DEFAULT_REMOTE_REPO_DIR = '$HOME/Code/cairn';
 export const DEFAULT_LOCK_DIR = '/tmp/cairn-qa-macmini-nsh.lock';
+export const DEFAULT_SLOT_PREFIX = '/tmp/cairn-nsh-slot-';
+export const DEFAULT_SLOT_COUNT = 2;
+export const DEFAULT_SCCACHE_CACHE_SIZE = '10G';
+export const DEFAULT_CARGO_TARGET_MAX_BYTES = 16 * 1024 * 1024 * 1024;
 export const LOCK_STALE_SECONDS = 900;
 export const MIN_AUTO_GC_FREE_KB = 10 * 1024 * 1024;
 export const MIN_HARD_FREE_KB = 4 * 1024 * 1024;
 export const DEFAULT_RECORD_DURATION_SEC = 12;
+export const RECORD_COMPILE_TIMEOUT_SECONDS = 900;
+export const RECORD_WINDOW_DETECT_TIMEOUT_SECONDS = 45;
 export const DEFAULT_COMPARE_BASE_REF = 'origin/main';
 export const DEFAULT_STEP_HOLD_MS = 900;
 export const MIN_RECORD_DURATION_SEC = 2;
@@ -294,14 +300,19 @@ export function inspectCapturedLog(logText) {
   return { ok: true };
 }
 
-export function buildIsolationPaths(tag) {
+export function buildIsolationPaths(tag, options = {}) {
   const safeTag = slugify(tag);
+  const slotIndex =
+    Number.isInteger(options.slotIndex) && options.slotIndex >= 1 ? options.slotIndex : 1;
+  const worktreeDir = `${DEFAULT_SLOT_PREFIX}${slotIndex}`;
   return {
     lockDir: DEFAULT_LOCK_DIR,
-    worktreeDir: `/tmp/cairn-qa-nsh-verify-${safeTag}`,
+    slotLockDir: `${worktreeDir}.lock`,
+    worktreeDir,
     tarPath: `/tmp/cairn-qa-nsh-verify-src-${safeTag}.tar`,
     shotDir: `/tmp/cairn-qa-nsh-verify-shots-${safeTag}`,
     logPath: `/tmp/cairn-qa-nsh-verify-log-${safeTag}.txt`,
+    gcScriptPath: `/tmp/cairn-qa-nsh-verify-gc-${safeTag}.mjs`,
     movPath: `/tmp/cairn-qa-nsh-verify-rec-${safeTag}.mov`,
     mp4Path: `/tmp/cairn-qa-nsh-verify-rec-${safeTag}.mp4`,
     trimMp4Path: `/tmp/cairn-qa-nsh-verify-rec-${safeTag}-trim.mp4`,
@@ -319,8 +330,13 @@ function buildLockAndWorktreePrelude({ paths, repoDirExpr }) {
   return `
 REPO_DIR=${repoDirExpr}
 LOCK_DIR=${shQuote(paths.lockDir)}
+SLOT_PREFIX=${shQuote(DEFAULT_SLOT_PREFIX)}
+SLOT_COUNT=${DEFAULT_SLOT_COUNT}
+SLOT_LOCK_DIR=${shQuote(paths.slotLockDir)}
 WORKTREE=${shQuote(paths.worktreeDir)}
+CARGO_TARGET_MAX_BYTES=${DEFAULT_CARGO_TARGET_MAX_BYTES}
 SRC_TAR=${shQuote(paths.tarPath)}
+GC_SCRIPT=${shQuote(paths.gcScriptPath)}
 STALE_SECS=${LOCK_STALE_SECONDS}
 MIN_AUTO_GC_FREE_KB=${MIN_AUTO_GC_FREE_KB}
 MIN_HARD_FREE_KB=${MIN_HARD_FREE_KB}
@@ -340,7 +356,7 @@ ensure_disk_headroom() {
     echo "[macmini-nsh-verify] Low disk space (\${avail_kb} KB free < \${MIN_AUTO_GC_FREE_KB} KB); running auto GC" >&2
     for p in /tmp/cairn-qa-nsh-verify-*; do
       [[ -e "$p" ]] || continue
-      if [[ "$p" == "$LOCK_DIR" || "$p" == "$WORKTREE" || "$p" == "$SRC_TAR" || "$p" == "$NSH_LOG" ]]; then
+      if [[ "$p" == "$LOCK_DIR" || "$p" == "$WORKTREE" || "$p" == "$SRC_TAR" || "$p" == "$NSH_LOG" || "$p" == "\${GC_SCRIPT:-}" ]]; then
         continue
       fi
       if [[ -n "\${SHOT_DIR:-}" && "$p" == "$SHOT_DIR" ]]; then continue; fi
@@ -356,14 +372,24 @@ ensure_disk_headroom() {
       fi
     done
     git -C "$REPO_DIR" worktree prune >/dev/null 2>&1 || true
-    if [[ -f "$REPO_DIR/scripts/ops/landing/dev-disk-gc.mjs" ]]; then
-      node "$REPO_DIR/scripts/ops/landing/dev-disk-gc.mjs" --apply --cargo-only --repo-root "$REPO_DIR" >&2 || true
+    git -C "$REPO_DIR" fetch origin main --quiet >/dev/null 2>&1 || true
+    local gc_bin=""
+    if [[ -s "$SRC_TAR" ]] && (tar -xOf "$SRC_TAR" scripts/ops/landing/dev-disk-gc.mjs > "$GC_SCRIPT" 2>/dev/null || tar -xOf "$SRC_TAR" ./scripts/ops/landing/dev-disk-gc.mjs > "$GC_SCRIPT" 2>/dev/null) && [[ -s "$GC_SCRIPT" ]]; then
+      gc_bin="$GC_SCRIPT"
+    elif [[ -f "$REPO_DIR/scripts/ops/landing/dev-disk-gc.mjs" ]]; then
+      gc_bin="$REPO_DIR/scripts/ops/landing/dev-disk-gc.mjs"
+    else
+      rm -f "$GC_SCRIPT"
+    fi
+    if [[ -n "$gc_bin" ]]; then
+      node "$gc_bin" --apply --cargo-only --repo-root "$REPO_DIR" --max-cargo-bytes "$CARGO_TARGET_MAX_BYTES" >&2 || true
       avail_kb=$(free_kb_for_tmp || echo 0)
       [[ -z "$avail_kb" ]] && avail_kb=0
       if (( avail_kb < MIN_AUTO_GC_FREE_KB )); then
-        node "$REPO_DIR/scripts/ops/landing/dev-disk-gc.mjs" --apply --repo-root "$REPO_DIR" >&2 || true
+        node "$gc_bin" --apply --repo-root "$REPO_DIR" --max-cargo-bytes "$CARGO_TARGET_MAX_BYTES" >&2 || true
       fi
     fi
+    rm -f "$GC_SCRIPT"
     avail_kb=$(free_kb_for_tmp || echo 0)
     [[ -z "$avail_kb" ]] && avail_kb=0
   fi
@@ -371,6 +397,45 @@ ensure_disk_headroom() {
     echo "[macmini-nsh-verify] ERROR: insufficient disk space on host (\${avail_kb} KB available, require >= \${MIN_HARD_FREE_KB} KB)" >&2
     exit 28
   fi
+}
+
+configure_cargo_cache() {
+  if command -v sccache >/dev/null 2>&1; then
+    export SCCACHE_CACHE_SIZE="\${SCCACHE_CACHE_SIZE:-${DEFAULT_SCCACHE_CACHE_SIZE}}"
+    export RUSTC_WRAPPER="\${RUSTC_WRAPPER:-$(command -v sccache)}"
+  fi
+}
+
+acquire_slot() {
+  local idx candidate lock_dir now mtime age
+  local waited=0
+  while true; do
+    for (( idx=1; idx<=SLOT_COUNT; idx++ )); do
+      candidate="\${SLOT_PREFIX}\${idx}"
+      lock_dir="\${candidate}.lock"
+      if mkdir "$lock_dir" 2>/dev/null; then
+        WORKTREE="$candidate"
+        SLOT_LOCK_DIR="$lock_dir"
+        echo "$$" > "$SLOT_LOCK_DIR/pid"
+        date -u +%Y-%m-%dT%H:%M:%SZ > "$SLOT_LOCK_DIR/created"
+        return 0
+      fi
+      if [[ -d "$lock_dir" ]]; then
+        now=$(date +%s)
+        mtime=$(stat -f %m "$lock_dir" 2>/dev/null || echo "$now")
+        age=$((now - mtime))
+        if (( age >= STALE_SECS )); then
+          rm -rf "$lock_dir"
+        fi
+      fi
+    done
+    if (( waited >= 300 )); then
+      echo "[macmini-nsh-verify] Timed out waiting for verify slot" >&2
+      exit 75
+    fi
+    sleep 5
+    waited=$((waited + 5))
+  done
 }
 
 acquire_lock() {
@@ -407,7 +472,9 @@ prepare_worktree_from_tar() {
     echo "[macmini-nsh-verify] Missing source archive at $SRC_TAR" >&2
     exit 1
   fi
+  git -C "$REPO_DIR" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || true
   rm -rf "$WORKTREE"
+  git -C "$REPO_DIR" worktree prune >/dev/null 2>&1 || true
   git -C "$REPO_DIR" worktree add --detach "$WORKTREE" HEAD --quiet
   find "$WORKTREE" -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
   tar -xf "$SRC_TAR" -C "$WORKTREE"
@@ -434,16 +501,18 @@ ${buildLockAndWorktreePrelude({ paths, repoDirExpr })}
 
 cleanup() {
   local ec=$?
-  rm -f "$SRC_TAR" "$NSH_LOG"
+  rm -f "$SRC_TAR" "$NSH_LOG" "\${GC_SCRIPT:-}"
   if [[ -d "$WORKTREE" ]]; then
     git -C "$REPO_DIR" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || rm -rf "$WORKTREE"
   fi
-  rm -rf "$LOCK_DIR"
+  rm -rf "$SLOT_LOCK_DIR" "$LOCK_DIR"
   exit $ec
 }
 
 acquire_lock
+acquire_slot
 trap cleanup EXIT INT TERM
+configure_cargo_cache
 ensure_disk_headroom
 rm -rf "$SHOT_DIR"
 mkdir -p "$SHOT_DIR"
@@ -545,16 +614,18 @@ cleanup() {
     kill "$TEST_PID" 2>/dev/null || true
     wait "$TEST_PID" 2>/dev/null || true
   fi
-  rm -rf "$SRC_TAR" "$NSH_LOG" "$HANDSHAKE_DIR"
+  rm -rf "$SRC_TAR" "$NSH_LOG" "$HANDSHAKE_DIR" "\${GC_SCRIPT:-}"
   if [[ -d "$WORKTREE" ]]; then
     git -C "$REPO_DIR" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || rm -rf "$WORKTREE"
   fi
-  rm -rf "$LOCK_DIR"
+  rm -rf "$SLOT_LOCK_DIR" "$LOCK_DIR"
   exit $ec
 }
 
 acquire_lock
+acquire_slot
 trap cleanup EXIT INT TERM
+configure_cargo_cache
 ensure_disk_headroom
 rm -rf "$REMOTE_MP4" "$REMOTE_FRAMES" "$SHOT_DIR" "$NSH_LOG"
 mkdir -p "$REMOTE_FRAMES" "$SHOT_DIR"
@@ -618,7 +689,7 @@ mkdir -p dist/nsh-screenshots
 IS_RUN_ENTRY=0
 if [[ "$TEST_REL" == *-entry.tsx || "$TEST_REL" == *entry.tsx ]]; then
   IS_RUN_ENTRY=1
-  CAIRN_NSH_NATIVE=1 CAIRN_SHOT_DIR="$SHOT_DIR" NSH_SHOT_DIR="$SHOT_DIR" CAIRN_CAPTURE_PHASE="$CAPTURE_PHASE" CAIRN_RECORD_STEP_HOLD_MS="$STEP_HOLD_MS" CAIRN_CAPTURE_HANDSHAKE_DIR="$HANDSHAKE_DIR" nsh run --target macos --display 1 --foreground "$TEST_REL" </dev/null >"$NSH_LOG" 2>&1 &
+  CAIRN_NSH_NATIVE=1 CAIRN_SHOT_DIR="$SHOT_DIR" NSH_SHOT_DIR="$SHOT_DIR" CAIRN_CAPTURE_PHASE="$CAPTURE_PHASE" CAIRN_RECORD_STEP_HOLD_MS="$STEP_HOLD_MS" CAIRN_CAPTURE_HANDSHAKE_DIR="$HANDSHAKE_DIR" nsh run --target macos --display 1 "$TEST_REL" </dev/null >"$NSH_LOG" 2>&1 &
   TEST_PID=$!
 else
   CAIRN_NSH_NATIVE=1 CAIRN_SHOT_DIR="$SHOT_DIR" NSH_SHOT_DIR="$SHOT_DIR" CAIRN_CAPTURE_PHASE="$CAPTURE_PHASE" CAIRN_RECORD_STEP_HOLD_MS="$STEP_HOLD_MS" CAIRN_CAPTURE_HANDSHAKE_DIR="$HANDSHAKE_DIR" nsh test --target macos --display 1 --foreground "$TEST_REL" </dev/null >"$NSH_LOG" 2>&1 &
@@ -643,17 +714,21 @@ while kill -0 "$TEST_PID" 2>/dev/null; do
   if (( HOST_BUILT_AT == 0 )) && [[ -f "$NSH_LOG" ]] && grep -q "Built the development host" "$NSH_LOG" 2>/dev/null; then
     HOST_BUILT_AT=$NOW_TS
   fi
-  if (( HOST_BUILT_AT > 0 && NOW_TS - HOST_BUILT_AT >= 45 )); then
+  if (( HOST_BUILT_AT > 0 && NOW_TS - HOST_BUILT_AT >= ${RECORD_WINDOW_DETECT_TIMEOUT_SECONDS} )); then
     break
   fi
-  if (( NOW_TS - POLL_START >= 300 )); then
+  if (( HOST_BUILT_AT == 0 && NOW_TS - POLL_START >= ${RECORD_COMPILE_TIMEOUT_SECONDS} )); then
     break
   fi
   sleep 0.1
 done
 
 if [[ -z "$WIN_LINE" ]]; then
-  echo "[macmini-nsh-verify] ERROR: no nsh test window detected; refusing to record empty desktop" >&2
+  if (( HOST_BUILT_AT == 0 )); then
+    echo "[macmini-nsh-verify] ERROR: no nsh test window detected; refusing to record empty desktop (host build did not finish within ${RECORD_COMPILE_TIMEOUT_SECONDS}s or exited early)" >&2
+  else
+    echo "[macmini-nsh-verify] ERROR: no nsh test window detected; refusing to record empty desktop (no window within ${RECORD_WINDOW_DETECT_TIMEOUT_SECONDS}s after host build)" >&2
+  fi
   [[ -f "$NSH_LOG" ]] && cat "$NSH_LOG" >&2 || true
   exit 1
 fi

@@ -16,6 +16,15 @@ import {
 } from '@cairn/shared';
 import { sortArchivedTodosDesc, sortByTimestampDesc } from '@cairn/shared/recency-order';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { getModelRouting } from '../accounts/providers/model-routing.js';
+import { getModelSources, getProvidersEnvelope } from '../accounts/providers/providers.js';
+import { routingRuleIssues } from '../accounts/providers/routing-rule-issues.js';
+import {
+  listRoutingSettings,
+  type TeamRoutingSnapshot,
+} from '../accounts/providers/routing-rules.js';
+import { readTopModels } from '../accounts/providers/top-models.js';
+import { getActiveTopModelsOrganizeJob } from '../accounts/providers/top-models-organize-jobs.js';
 import type { Db } from '../db/client.js';
 import {
   machine,
@@ -28,37 +37,25 @@ import {
   todo,
 } from '../db/schema.js';
 import { toTeamRecord } from '../db/seed.js';
+import { githubLoginOf } from '../integrations/github-connection.js';
 import { listUnreadEntityIds } from '../integrations/notifications/notifications.js';
+import { skillSourceStatus } from '../integrations/skill-import.js';
+import { skillLifecycles } from '../integrations/skill-lifecycle.js';
+import { readAllSkillSources, type SkillSourceRecord } from '../integrations/skill-source-store.js';
+import { scanTeamSkillsWithMeta } from '../integrations/skills.js';
 import { nowMs } from '../lib/ids.js';
+import { getTeamDesiredHarnessVersions } from '../machines/desired-harness-versions.js';
+import { selectActiveTeamMachines } from '../machines/machine-display.js';
+import { machineRunningCounts, toMachineRecord } from '../machines/machines.js';
 import { svcOf } from '../routes/helpers.js';
 import { bootstrapChiefEnvelopes } from '../services/coordinator/coordinator-envelope.js';
 import { listChiefThreads } from '../services/coordinator/service.js';
-import { githubLoginOf } from '../services/integrations/github-connection.js';
-import { skillSourceStatus } from '../services/integrations/skill-import.js';
-import { skillLifecycles } from '../services/integrations/skill-lifecycle.js';
-import {
-  readAllSkillSources,
-  type SkillSourceRecord,
-} from '../services/integrations/skill-source-store.js';
-import { scanTeamSkillsWithMeta } from '../services/integrations/skills.js';
-import { getTeamDesiredHarnessVersions } from '../services/machines/desired-harness-versions.js';
-import { selectActiveTeamMachines } from '../services/machines/machine-display.js';
-import { machineRunningCounts, toMachineRecord } from '../services/machines/machines.js';
-import { toProjectRecord } from '../services/projects/git.js';
-import { listedProjects } from '../services/projects/project-scope.js';
-import { getModelRouting } from '../services/providers/model-routing.js';
-import { getModelSources, getProvidersEnvelope } from '../services/providers/providers.js';
-import { routingRuleIssues } from '../services/providers/routing-rule-issues.js';
-import {
-  listRoutingSettings,
-  type TeamRoutingSnapshot,
-} from '../services/providers/routing-rules.js';
-import { readTopModels } from '../services/providers/top-models.js';
-import { getActiveTopModelsOrganizeJob } from '../services/providers/top-models-organize-jobs.js';
 import { includingArchived } from '../services/tasks/active-records.js';
 import { listTasks } from '../services/tasks/tasks.js';
 import { listThreadPrs } from '../services/tasks/thread-pr.js';
 import { toTodoRecords } from '../services/tasks/todos.js';
+import { toProjectRecord } from '../state/projects/git.js';
+import { listedProjects } from '../state/projects/project-scope.js';
 import type { AppContext } from './context.js';
 
 export function listTeamProjects(

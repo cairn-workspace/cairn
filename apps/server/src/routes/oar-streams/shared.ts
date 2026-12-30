@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { getRoleProfile } from '@cairn/oar-runtime';
 import {
   CLIENT_ERROR_CODES,
   isHarnessRuntime,
@@ -165,6 +166,9 @@ export function hostToolWorkerSession(
   runner: { id: string; teamId: string },
   body: { sessionId: string; runEpoch: number },
 ) {
+  if (!getRoleProfile('worker').supportsHostTools) {
+    throw new HttpError(403, 'Role "worker" does not support host tools');
+  }
   const row = sessionRow(ctx, body.sessionId);
   if (row?.kind !== 'worker' || row.teamId !== runner.teamId || row.machineId !== runner.id) {
     throw new HttpError(404, `OAR session ${body.sessionId} not found`, undefined, {

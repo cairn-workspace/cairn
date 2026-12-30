@@ -6,6 +6,13 @@ import {
 import { eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
 import {
+  applyOarQuotaWait,
+  quotaWaitForSession,
+  releaseParkedSteps,
+  setQuotaResume,
+  sweepQuotaWaitSteps,
+} from '../src/accounts/providers/quota-wait.js';
+import {
   build as buildTable,
   chiefMessage,
   chiefThread,
@@ -19,19 +26,11 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { sweepOfflineRunners } from '../src/machines/runner-offline.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
 import { expireStalledStops } from '../src/services/oar/oar-stop-timeout.js';
-import {
-  applyOarQuotaWait,
-  quotaWaitForSession,
-  releaseParkedSteps,
-  setQuotaResume,
-  sweepQuotaWaitSteps,
-} from '../src/services/providers/quota-wait.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { restartFailedBuild } from '../src/services/tasks/build-restart.js';
 import { sendBuildSteer } from '../src/services/tasks/build-steer.js';
 import { applyBuildStepAction } from '../src/services/tasks/build-step-action.js';
@@ -40,6 +39,7 @@ import { sendOarWorkerControl } from '../src/services/tasks/queued-send.js';
 import { automaticRetryOwed } from '../src/services/tasks/retry-policy.js';
 import { queueTaskMessage } from '../src/services/tasks/task-message-queue.js';
 import { getTodo } from '../src/services/tasks/todos.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
 import { bootServer, insertMachine, machineToken, req, type TestServer } from './helpers.js';
 
 function insertOarTask(
@@ -49,8 +49,8 @@ function insertOarTask(
     phase:
       | 'todo'
       | 'queued'
-      | 'planning'
-      | 'confirm'
+      | 'building'
+      | 'needs_input'
       | 'building'
       | 'needs_input'
       | 'done'
@@ -864,7 +864,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
     }
   });
 
-  test.each(['confirm', 'stopped'] as const)(
+  test.each(['needs_input', 'stopped'] as const)(
     'a follow-up to a %s task with a warm-idle OAR worker opens a new epoch',
     async (phase) => {
       const s = bootServer();
@@ -926,7 +926,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
   test('a retired revision action is rejected instead of falling through to confirm', async () => {
     const s = bootServer();
     const buildId = 'build-retired-revision-guard';
-    const task = insertOarTask(s, { buildId, phase: 'confirm', sessionStatus: 'completed' });
+    const task = insertOarTask(s, { buildId, phase: 'needs_input', sessionStatus: 'completed' });
     s.db
       .insert(todoTable)
       .values({
@@ -955,7 +955,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
           'person',
         ),
       ).rejects.toThrow('Unsupported build action');
-      expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'confirm' });
+      expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'needs_input' });
     } finally {
       task.release();
       s.dispose();
@@ -965,7 +965,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
   test('a follow-up to a task waiting at confirm resumes its OAR worker session', async () => {
     const s = bootServer();
     const buildId = 'build-confirm-followup';
-    const task = insertOarTask(s, { buildId, phase: 'confirm', sessionStatus: 'completed' });
+    const task = insertOarTask(s, { buildId, phase: 'needs_input', sessionStatus: 'completed' });
     try {
       const res = await req(s.app, 'POST', `/api/todos/${task.todoId}/messages`, {
         content: 'Split the migration into its own commit',

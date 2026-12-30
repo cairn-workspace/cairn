@@ -13,33 +13,33 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { clearTeamRuleMachinePins } from '../../accounts/providers/routing-rules.js';
 import { machine, provider, team, todo } from '../../db/schema.js';
+import { githubConnectionInstallUrl } from '../../integrations/github-connection-device.js';
+import { githubAppOfDeps } from '../../integrations/mcp-servers.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { pairedDeviceIdOf } from '../../lib/token-auth.js';
 import { newWebhookToken } from '../../lib/webhook-token.js';
-import { search } from '../../memory/search.js';
-import { githubConnectionInstallUrl } from '../../services/integrations/github-connection-device.js';
-import { githubAppOfDeps } from '../../services/integrations/mcp-servers.js';
-import { requestMachineDiskCleanup } from '../../services/machines/machine-disk-cleanup.js';
+import { requestMachineDiskCleanup } from '../../machines/machine-disk-cleanup.js';
 import {
   listPendingEnrollments,
   publishEnrollmentsChanged,
   rejectEnrollment,
-} from '../../services/machines/machine-enrollment.js';
-import { deleteMachineRecord } from '../../services/machines/machine-revoke.js';
-import { machineRunningCount, toMachineRecord } from '../../services/machines/machines.js';
-import { probeGuiSession } from '../../services/projects/fs-pick.js';
-import { outsideArchivedProject } from '../../services/projects/project-visibility.js';
-import { clearTeamRuleMachinePins } from '../../services/providers/routing-rules.js';
-import { runScheduleNow } from '../../services/schedules/schedule-run.js';
+} from '../../machines/machine-enrollment.js';
+import { deleteMachineRecord } from '../../machines/machine-revoke.js';
+import { machineRunningCount, toMachineRecord } from '../../machines/machines.js';
+import { search } from '../../memory/search.js';
+import { probeGuiSession } from '../../state/projects/fs-pick.js';
+import { outsideArchivedProject } from '../../state/projects/project-visibility.js';
+import { runScheduleNow } from '../../state/schedules/schedule-run.js';
 import {
   createSchedule,
   deleteSchedule,
   listSchedules,
   setScheduleEnabled,
   updateSchedule,
-} from '../../services/schedules/schedules.js';
+} from '../../state/schedules/schedules.js';
 import { listTeamMachines } from '../../system/bootstrap.js';
 import type { AppContext } from '../../system/context.js';
 import type { MachinePresenceFacet } from '../../system/events.js';

@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { EmptyLine, InlineError } from "../../src/ui/feedback";
+import * as feedback from "../../src/ui/feedback";
 import { open } from "../open-app";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 
@@ -15,9 +15,12 @@ function emptyBootstrap() {
   };
 }
 
-test("InlineError and EmptyLine primitives are exported", () => {
-  expect(typeof InlineError).toBe("function");
-  expect(typeof EmptyLine).toBe("function");
+test("feedback exports predictable primitives and hides raw InlineError and LoadErrorState", () => {
+  expect(typeof feedback.InlineErrorSlot).toBe("function");
+  expect(typeof feedback.InlineActionFeedback).toBe("function");
+  expect(typeof feedback.EmptyLine).toBe("function");
+  expect("InlineError" in feedback).toBe(false);
+  expect("LoadErrorState" in feedback).toBe(false);
 });
 
 test("Sidebar and ModelsSection render EmptyLine for compact empty states", async () => {

@@ -8,6 +8,7 @@ import {
 import { and, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { build, message, project, session, team, threadPr, todo } from '../../db/schema.js';
+import { githubReadToken } from '../../integrations/github-autonomous-token.js';
 import {
   type FetchLike,
   type GithubCheckRun,
@@ -19,15 +20,14 @@ import { parseGithubPrUrl } from '../../lib/github-pr-url.js';
 import type { AppToken, UserToken } from '../../lib/github-token.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { safeParseJson } from '../../lib/safe-json.js';
-import { hasPendingTaskCard } from '../coordinator/coordinator-question-store.js';
-import { shipLandedOnBase } from '../coordinator/delivery-fact.js';
-import { githubReadToken } from '../integrations/github-autonomous-token.js';
 import {
   archiveCleanWorktreesForBuild,
   readTeamGitSettings,
-} from '../machines/machine-worktrees.js';
-import { githubRepoOfProject } from '../projects/git.js';
-import { settleLandedWaitingMergeTodo } from '../projects/main-catch-up.js';
+} from '../../machines/machine-worktrees.js';
+import { githubRepoOfProject } from '../../state/projects/git.js';
+import { settleLandedWaitingMergeTodo } from '../../state/projects/main-catch-up.js';
+import { hasPendingTaskCard } from '../coordinator/coordinator-question-store.js';
+import { shipLandedOnBase } from '../coordinator/delivery-fact.js';
 import type { BuildDeps } from './build-core.js';
 import { sendBuildSteer } from './build-steer.js';
 import {

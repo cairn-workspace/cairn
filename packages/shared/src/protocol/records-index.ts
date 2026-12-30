@@ -40,7 +40,13 @@ export * from '../models/provider.js';
 export * from '../models/provider-model-input.js';
 export * from '../models/provider-preset-data.js';
 export * from '../models/provider-preset-labels.js';
-export { PROVIDER_PRESET_META, type ProviderPresetMeta } from '../models/provider-preset-meta.js';
+export {
+  defaultAuthHeaderForProvider,
+  isPresetAnthropicAuthHeaderMismatch,
+  maskProviderApiKey,
+  PROVIDER_PRESET_META,
+  type ProviderPresetMeta,
+} from '../models/provider-preset-meta.js';
 export * from '../models/provider-presets.js';
 export * from '../models/routing-rule.js';
 export * from '../models/runner-accounts.js';

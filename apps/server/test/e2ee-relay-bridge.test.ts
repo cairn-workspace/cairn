@@ -15,7 +15,7 @@ import {
   type RelaySocketLike,
   relayKeyPathOf,
   relayRoomIdOf,
-} from '../src/services/machines/e2ee-relay-bridge.js';
+} from '../src/machines/e2ee-relay-bridge.js';
 import { bootServer } from './helpers.js';
 
 const OWNER = 'owner-secret-token-7225';

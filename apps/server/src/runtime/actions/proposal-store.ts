@@ -26,7 +26,7 @@ import {
   APPROVAL_CARD_ID_PREFIX,
   askQuestionContentOf,
 } from '../../services/coordinator/coordinator-question-store.js';
-import type { ProjectTx } from '../../services/projects/projects.js';
+import type { ProjectTx } from '../../state/projects/projects.js';
 import { localeOfTeam } from '../../system/user-locale.js';
 
 export type Decision = ApprovalDecision;
@@ -261,6 +261,7 @@ function insertCard(
     status: 'pending',
     questions: stripAllRecommendations(questions),
     answers: null,
+    origin: { kind: 'coordinator' },
     parkedAt: now,
     askedFor: [`${ACTION_PROPOSAL_CARD_MARKER}${proposalId}`],
   };

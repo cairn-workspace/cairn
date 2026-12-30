@@ -6,8 +6,8 @@ import {
   coalesceClientMessage,
   findClientMessage,
   removedFromQueue,
-} from '../conversations/client-message.js';
-import { assertTodoWritable } from '../projects/project-writable.js';
+} from '../../runtime/conversations/client-message.js';
+import { assertTodoWritable } from '../../state/projects/project-writable.js';
 import { type BuildDeps, type BuildSteerResult, sendBuildSteer } from './builds.js';
 import {
   markAsQueuedSend,

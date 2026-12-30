@@ -4,10 +4,10 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CLAUDE_STRIPPED_ENV_KEYS } from '../src/engine/oar/runner-accounts/types.js';
+import { RunnerAccountsManager } from '../src/engine/oar/runner-accounts.js';
+import type { SessionlessRuntime } from '../src/engine/oar/sessionless.js';
 import { createRuntimeEnvResolver } from '../src/engine/oar-runtime-env.js';
-import { CLAUDE_STRIPPED_ENV_KEYS } from '../src/runtime/oar/runner-accounts/types.js';
-import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
-import type { SessionlessRuntime } from '../src/runtime/oar/sessionless.js';
 
 const antigravityNotInstalled: SessionlessRuntime = {
   installation: async () => ({ kind: 'not_found' }),

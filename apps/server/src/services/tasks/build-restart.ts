@@ -12,13 +12,16 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { build } from '../../db/schema.js';
+import { runReflexionCycle } from '../../integrations/skill-lifecycle.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, newUuidv7, nowMs } from '../../lib/ids.js';
 import { t } from '../../lib/ui.js';
-import { claimClientMessage, completeClientMessage } from '../conversations/client-message.js';
-import { insertMessageRow } from '../conversations/transcript.js';
+import {
+  claimClientMessage,
+  completeClientMessage,
+} from '../../runtime/conversations/client-message.js';
+import { insertMessageRow } from '../../runtime/conversations/transcript.js';
 import { rewatchCreatingThread } from '../coordinator/service.js';
-import { runReflexionCycle } from '../integrations/skill-lifecycle.js';
 import { type BuildDeps, publishBuild } from './build-core.js';
 import { githubPrOf } from './build-lookups.js';
 import { latestPrBuild, probeReworkTargetPr } from './build-pr-probe.js';

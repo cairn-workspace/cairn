@@ -245,6 +245,8 @@ struct ScrollBar {
     bar: Retained<ScrollBarView>,
     extent: Retained<Extent>,
     following: Rc<Cell<bool>>,
+    last_clip_y: Rc<Cell<f64>>,
+    last_clip_size: Rc<Cell<(f64, f64)>>,
     offset: f64,
     moved: Retained<Action>,
 }
@@ -266,13 +268,34 @@ impl ScrollBar {
         bar.setDocumentView(Some(&extent));
         let clip = bar.contentView();
         clip.setPostsBoundsChangedNotifications(true);
+        let initial_bounds = clip.bounds();
         let following = Rc::new(Cell::new(false));
+        let last_clip_y = Rc::new(Cell::new(initial_bounds.origin.y));
+        let last_clip_size = Rc::new(Cell::new((initial_bounds.size.width, initial_bounds.size.height)));
         let moved = {
-            let (clip, following) = (clip.clone(), following.clone());
+            let (clip, following, last_clip_y, last_clip_size) =
+                (clip.clone(), following.clone(), last_clip_y.clone(), last_clip_size.clone());
             Action::new(mtm, move || {
-                if !following.get() {
-                    context.emit("drag", json!({ "offset": clip.bounds().origin.y }));
+                let bounds = clip.bounds();
+                let origin_y = bounds.origin.y;
+                let size = (bounds.size.width, bounds.size.height);
+                if following.get() {
+                    last_clip_y.set(origin_y);
+                    last_clip_size.set(size);
+                    return;
                 }
+                let prev_size = last_clip_size.get();
+                if (size.0 - prev_size.0).abs() >= 0.5 || (size.1 - prev_size.1).abs() >= 0.5 {
+                    last_clip_size.set(size);
+                    last_clip_y.set(origin_y);
+                    return;
+                }
+                let prev_y = last_clip_y.get();
+                if (origin_y - prev_y).abs() < 0.5 {
+                    return;
+                }
+                last_clip_y.set(origin_y);
+                context.emit("drag", json!({ "offset": origin_y }));
             })
         };
         unsafe {
@@ -283,19 +306,29 @@ impl ScrollBar {
                 Some(&clip),
             );
         }
-        ScrollBar { bar, extent, following, offset: 0.0, moved }
+        ScrollBar { bar, extent, following, last_clip_y, last_clip_size, offset: 0.0, moved }
     }
 
-    fn follow(&self) {
+    fn sync_clip_snapshot(&self) {
+        let bounds = self.bar.contentView().bounds();
+        self.last_clip_y.set(bounds.origin.y);
+        self.last_clip_size.set((bounds.size.width, bounds.size.height));
+    }
+
+    fn follow(&self, flash: bool) {
         let clip = self.bar.contentView();
         if (clip.bounds().origin.y - self.offset).abs() < 0.5 {
+            self.sync_clip_snapshot();
             return;
         }
         self.following.set(true);
         clip.scrollToPoint(NSPoint::new(0.0, self.offset));
         self.bar.reflectScrolledClipView(&clip);
-        self.bar.flashScrollers();
-        self.bar.ivars().shown.set(Some(Instant::now()));
+        self.sync_clip_snapshot();
+        if flash {
+            self.bar.flashScrollers();
+            self.bar.ivars().shown.set(Some(Instant::now()));
+        }
         self.following.set(false);
     }
 }
@@ -316,13 +349,23 @@ impl NativeComponent for ScrollBar {
             "extent" => {
                 self.following.set(true);
                 self.extent.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1.0, number(value))));
+                self.sync_clip_snapshot();
                 self.following.set(false);
-                self.follow();
+                self.follow(false);
             }
-            "inset" => self.bar.setScrollerInsets(NSEdgeInsets { top: number(value), left: 0.0, bottom: 0.0, right: 0.0 }),
+            "inset" => {
+                self.following.set(true);
+                self.bar.setScrollerInsets(NSEdgeInsets { top: number(value), left: 0.0, bottom: 0.0, right: 0.0 });
+                self.sync_clip_snapshot();
+                self.following.set(false);
+            }
             "offset" => {
-                self.offset = number(value);
-                self.follow();
+                let next = number(value);
+                let changed = (next - self.offset).abs() >= 0.5;
+                self.offset = next;
+                if changed {
+                    self.follow(true);
+                }
             }
             _ => {}
         }

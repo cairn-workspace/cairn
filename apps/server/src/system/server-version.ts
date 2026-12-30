@@ -25,7 +25,7 @@ import { pidAlive } from '@cairn/shared/parent-watch';
 import { and, eq, exists, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { chiefMessage, chiefThread, computerCall, coordinatorInput } from '../db/schema.js';
-import { outsideArchivedProject } from '../services/projects/project-visibility.js';
+import { outsideArchivedProject } from '../state/projects/project-visibility.js';
 import { SERVER_BUILD_COMMIT, SERVER_BUILD_VERSION } from './build-info.js';
 import { readDeployStatus } from './deploy-status.js';
 import { isLaunchdManaged } from './server-owner.js';
@@ -423,7 +423,14 @@ async function defaultTriggerHostUpdate(
   request: HostUpdateRequest,
   env: NodeJS.ProcessEnv,
 ): Promise<void> {
-  const parentPort = (process as unknown as { parentPort?: ParentPortLike }).parentPort;
+  const rawParentPort: unknown =
+    'parentPort' in process ? Reflect.get(process, 'parentPort') : undefined;
+  const parentPort =
+    typeof rawParentPort === 'object' &&
+    rawParentPort !== null &&
+    typeof Reflect.get(rawParentPort, 'postMessage') === 'function'
+      ? (rawParentPort as ParentPortLike)
+      : undefined;
   if (parentPort !== undefined) {
     parentPort.postMessage({
       type: HOST_UPDATE_REQUEST_MESSAGE,

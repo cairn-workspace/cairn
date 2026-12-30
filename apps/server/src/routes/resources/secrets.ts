@@ -5,19 +5,16 @@ import {
   setSecretBodySchema,
 } from '@cairn/shared';
 import { Hono } from 'hono';
-import { notFound } from '../../lib/errors.js';
-import { settleInteractionCard } from '../../services/coordinator/interaction-card-settlement.js';
-import {
-  invalidateComposioToolkitCache,
-  readComposioKey,
-} from '../../services/integrations/composio.js';
+import { invalidateComposioToolkitCache, readComposioKey } from '../../integrations/composio.js';
 import {
   createSecret,
   deleteSecret,
   listSecretAudits,
   listSecretsWithEnvValues,
   updateSecret,
-} from '../../services/integrations/secrets.js';
+} from '../../integrations/secrets.js';
+import { notFound } from '../../lib/errors.js';
+import { settleInteractionCard } from '../../services/coordinator/interaction-card-settlement.js';
 import type { AppContext } from '../../system/context.js';
 import { patchSecretBodySchema, requireTeam, svcOf, zodJson } from '../helpers.js';
 import { composioDepsOf } from './deps.js';

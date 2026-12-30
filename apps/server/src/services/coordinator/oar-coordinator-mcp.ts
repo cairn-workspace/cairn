@@ -10,23 +10,23 @@ import {
 import {
   CAIRN_COORDINATOR_MCP_SERVER_NAME,
   CREATE_PROJECT_TOOL_DEF,
+  filterToolsForMcpTier,
   MEMORY_TOOL_CATALOG,
   THINKING_LEVELS,
+  TODO_MODES,
   TOOL_NAMES,
 } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import type { Db } from '../../db/client.js';
 import { BUNDLED_FORM } from '../../system/bundle-form.js';
 import {
-  connectorToolDefsForTeam,
-  executeConnectorToolCall,
-} from '../integrations/connector-broker.js';
-import { connectorSlugs } from '../integrations/mcp-servers.js';
-import {
   buildAgentSettingsControlPlaneTools,
   FORBIDDEN_COORDINATOR_TOOL_NAMES,
 } from './agent-settings-control-plane.js';
-import { buildCoordinatorCommunicationTools } from './communication-tools.js';
+import {
+  buildCoordinatorCommunicationTools,
+  COORDINATOR_COMMUNICATION_TOOL_NAMES,
+} from './communication-tools.js';
 import { coordinatorAttachmentTool } from './coordinator-attachment-tool.js';
 import { TASK_LIST_MAX_LIMIT, TASK_LIST_SECTIONS } from './coordinator-task-list.js';
 import { coordinatorCardTools } from './oar-coordinator-card-tools.js';
@@ -74,7 +74,7 @@ import {
   TODO_ID_PARAM_DESCRIPTION,
 } from './oar-coordinator-mcp-validation.js';
 import { coordinatorWakeTools } from './oar-coordinator-mcp-wake-tools.js';
-import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
+import { refuseRestrictedTurnTool } from './report-turn.js';
 
 export type {
   AutomationsHandler,
@@ -145,7 +145,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.dispatchTask,
       description:
-        'Delegate a repository, coding, prototyping, or verification deliverable asynchronously to a fresh isolated Worker on an online Runner; returns at once, so end your turn for Cairn to wake you on completion. Route each task (find prior ones via list_tasks, includeArchived: true for archived): unarchived with a Worker session (running or finished) -> steer_task; never started -> dispatch_task with todoId; archived -> dispatch_task with sourceTodoId (inherits its requirement and decisions into a linked new task); bare dispatch_task is only for genuinely independent new deliverables (distinct title per parallel task). If a multi-project thread and the owner name no project, ask via ask_user rather than guessing. An @-named app (`[name](app:<slug>)`) reaches the Worker; for read-only questions use its connector_<slug>__* tools yourself.',
+        'Delegate coding, prototyping, or verification asynchronously to a fresh isolated Worker; returns at once, so end your turn to wait for completion. Route each task (via list_tasks, includeArchived: true for archived): unarchived with a Worker session -> steer_task; never started -> dispatch_task with todoId (pass start: false to update Up next without starting); archived -> dispatch_task with sourceTodoId; bare dispatch_task is only for genuinely independent new deliverables (distinct title per task). Low runner memory saves/updates under Up next for recovery auto-start. Multi-project thread naming no project -> ask via ask_user. An @-named app (`[name](app:<slug>)`) reaches the Worker; use connector_<slug>__* yourself for read-only checks.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -201,6 +201,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Optional runner account ID to pin this task to (for multi-account isolation under the same provider). Omit to use the runner active account.',
           },
+          mode: {
+            type: 'string',
+            enum: [...TODO_MODES],
+            description:
+              'Optional task execution mode: "lookup" for read-only investigation/Q&A (no merge card), "plan" for design/planning, or "execute" (default) for implementation.',
+          },
           helperPolicy: {
             type: 'string',
             enum: ['inherit', 'none'],
@@ -225,7 +231,13 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           start: {
             type: 'boolean',
             description:
-              'Default true. Pass false only when the owner asks to record the task for later without running it now (e.g. "先记下来，先别开始"): the task is saved under Up next with no Worker. Start it later with dispatch_task and its todoId.',
+              'Default true. Pass false to save a new task or append to an unstarted todoId under Up next without starting a Worker (e.g. "先记下来，先别开始"). Start later with dispatch_task and its todoId.',
+          },
+          ownerMessageIds: {
+            type: 'array',
+            items: { type: 'string' },
+            description:
+              'Optional owner message IDs from this conversation whose verbatim words and attachments should be included in the task alongside any current-turn owner message.',
           },
           ...DISPATCH_SCOPE_TOOL_PROPERTIES,
           mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
@@ -239,7 +251,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.steerTask,
       description:
-        'Steer an in-flight OAR Worker (mid-run adjustments or added constraints, pre-landing verification rework on a just-finished task, or continue a task the owner explicitly named): unarchived tasks with a session (running, done, failed, stopped, needs_input, or waiting_merge) resume in place via followup_resume. Never steer unrelated work into an in-flight task, never-started tasks, or archived tasks.',
+        'Steer an in-flight OAR Worker (mid-run adjustments or added constraints, pre-landing verification rework on a just-finished task, or continue a task the owner explicitly named): unarchived tasks with a session (running, done, failed, stopped, needs_input, or waiting_merge) resume in place via followup_resume; unstarted Up next tasks (todoId) append the note and ownerMessageIds in place without starting a Worker. Never steer unrelated work into an in-flight task or archived tasks.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -255,6 +267,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             items: { type: 'string' },
             description:
               'Optional owner message IDs from this conversation whose verbatim words should be forwarded to the Worker alongside your note. Omit during a normal chat turn to forward the current turn’s owner message(s) automatically.',
+          },
+          mode: {
+            type: 'string',
+            enum: [...TODO_MODES],
+            description:
+              'Optional mode update when steering an unarchived task (e.g. mode: "execute" promotes lookup -> execute or plan -> execute in place).',
           },
           mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
           clientMessageId: { type: 'string' },
@@ -576,48 +594,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     ...coordinatorCardTools(deps),
   ];
 
-  const connectorTools: HostToolDefinition[] = [];
-  if (deps.connectorBroker !== undefined) {
-    const broker = deps.connectorBroker;
-    const connectorDefs = connectorToolDefsForTeam(deps.db, deps.teamId, { readOnlyOnly: true });
-    for (const def of connectorDefs) {
-      const rawParams = def.parameters;
-      const inputSchema = (
-        rawParams !== null &&
-        rawParams !== undefined &&
-        typeof rawParams === 'object' &&
-        !Array.isArray(rawParams)
-          ? rawParams
-          : { type: 'object', properties: {} }
-      ) as HostToolDefinition['inputSchema'];
-      connectorTools.push({
-        name: def.name,
-        description: def.description,
-        inputSchema,
-        alwaysLoad: false,
-        invoke: (args) => {
-          const prompt = deps.turnPrompt?.() ?? null;
-          const untrustedTurn = prompt !== null && turnForcesOutboundApproval(deps.db, prompt);
-          return executeConnectorToolCall(
-            broker.deps,
-            {
-              teamId: deps.teamId,
-              threadId: deps.threadId ?? deps.sessionId,
-              scopeProjectId: deps.projectId ?? null,
-              untrustedTurn,
-              mcpGrant: broker.mcpGrant ?? connectorSlugs(deps.db, deps.teamId),
-              ...(broker.assertTurnClaim !== undefined
-                ? { assertTurnClaim: broker.assertTurnClaim }
-                : {}),
-            },
-            def.name,
-            args,
-          );
-        },
-      });
-    }
-  }
-
   const guardTool = (tool: HostToolDefinition): HostToolDefinition => ({
     ...tool,
     invoke: async (args) => {
@@ -666,8 +642,19 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       alwaysLoad: true,
     };
   });
-  return [...builtInTools, ...connectorTools]
-    .filter((tool) => !FORBIDDEN_COORDINATOR_TOOL_NAMES.has(tool.name))
+  const requiredNames = new Set<string>([
+    ...COORDINATOR_CORE_TOOL_NAMES,
+    ...COORDINATOR_COMMUNICATION_TOOL_NAMES,
+  ]);
+  const seenNames = new Set<string>();
+  const combinedTools: HostToolDefinition[] = [];
+  for (const tool of builtInTools) {
+    if (FORBIDDEN_COORDINATOR_TOOL_NAMES.has(tool.name) && !requiredNames.has(tool.name)) continue;
+    if (seenNames.has(tool.name)) continue;
+    seenNames.add(tool.name);
+    combinedTools.push(tool);
+  }
+  return filterToolsForMcpTier('coordinator', combinedTools)
     .map((tool) =>
       tool.name === 'dispatch_task'
         ? {
@@ -692,15 +679,30 @@ export interface CoordinatorMcpMount {
  * Start the `0600` Unix socket HostTools bridge via `@cairn/oar-runtime` and build
  * the credential-free `cairn-oar-mcp-bridge` MCP server list for the Coordinator session.
  */
+const COORDINATOR_TOOLS_REFRESH_ACK_MS = 1_500;
+
+function assertRequiredCoordinatorTools(tools: readonly HostToolDefinition[]): void {
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  for (const name of [...COORDINATOR_CORE_TOOL_NAMES, ...COORDINATOR_COMMUNICATION_TOOL_NAMES]) {
+    const tool = byName.get(name);
+    if (tool === undefined || tool.alwaysLoad !== true) {
+      throw new Error(`coordinator MCP tool set is missing required tool: ${name}`);
+    }
+  }
+}
+
 export async function mountCoordinatorMcpServers(
   deps: CoordinatorMcpDeps & {
     readonly socketDirectory: string;
     readonly serverName?: string;
     readonly runnerCommand?: string;
     readonly runnerArgs?: readonly string[];
+    readonly refreshAckTimeoutMs?: number;
   },
 ): Promise<CoordinatorMcpMount> {
-  let tools = buildCoordinatorMcpTools(deps);
+  const initialTools = buildCoordinatorMcpTools(deps);
+  assertRequiredCoordinatorTools(initialTools);
+  const tools = initialTools;
   const serverName = deps.serverName ?? CAIRN_COORDINATOR_MCP_SERVER_NAME;
   const bridge = await startHostToolsBridge({
     directory: deps.socketDirectory,
@@ -721,17 +723,23 @@ export async function mountCoordinatorMcpServers(
       name: serverName,
     });
 
+    let refreshQueue: Promise<unknown> = Promise.resolve();
+    const refreshAckTimeoutMs = deps.refreshAckTimeoutMs ?? COORDINATOR_TOOLS_REFRESH_ACK_MS;
     return {
       bridge,
       get tools() {
-        return tools;
+        return bridge.tools;
       },
       mcpServers: [bridgeEntry, ...externalServers],
-      async refreshTools() {
-        const nextTools = buildCoordinatorMcpTools(deps);
-        await bridge.setTools(nextTools);
-        tools = nextTools;
-        return nextTools;
+      refreshTools() {
+        const run = refreshQueue.then(async () => {
+          const nextTools = buildCoordinatorMcpTools(deps);
+          assertRequiredCoordinatorTools(nextTools);
+          await bridge.setTools(nextTools, { waitForToolsListMs: refreshAckTimeoutMs });
+          return bridge.tools;
+        });
+        refreshQueue = run.catch(() => {});
+        return run;
       },
       close: () => bridge.close(),
     };

@@ -1,6 +1,9 @@
 export * from './engine/adapter.js';
 export {
+  buildInterruptDeliverOptions,
+  DEFAULT_INTERRUPT_STEER_MAX_WAIT_MS,
   formatSystemPromptPreamble,
+  mergeDeliveredInputs,
   resetSystemPromptPreambleStateForTests,
 } from './engine/adapter-helpers.js';
 export {
@@ -8,7 +11,6 @@ export {
   type HostToolsReadinessProbe,
   HostToolsUnavailableError,
 } from './engine/adapter-host-tools-readiness.js';
-export * from './engine/cut-in.js';
 export * from './engine/harness-runtime-env.js';
 export * from './engine/lifecycle.js';
 export * from './engine/owned-capabilities.js';
@@ -67,6 +69,7 @@ export type {
   HostToolsBridge,
   HostToolsBridgeMcpServerOptions,
   HttpHostToolsBridge,
+  SetHostToolsOptions,
   StartHostToolsBridgeOptions,
   StartHttpHostToolsBridgeOptions,
 } from './mcp/mcp.js';
@@ -87,6 +90,7 @@ export {
   executeCodeModeScript,
   MCP_EXECUTE_JS_DESCRIPTOR,
   MCP_EXECUTE_JS_NAME,
+  shouldEnableCodeModeForTools,
 } from './mcp/mcp-codemode.js';
 export type {
   GatedResultOutput,

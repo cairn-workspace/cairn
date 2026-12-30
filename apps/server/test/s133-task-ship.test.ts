@@ -13,10 +13,11 @@ import {
   team,
   todo,
 } from '../src/db/schema.js';
+import { HttpError } from '../src/lib/errors.js';
 import { nowMs } from '../src/lib/ids.js';
+import { moveMachineVendorSessions } from '../src/machines/machine-accounts.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { renderWakeState } from '../src/services/coordinator/wake-state.js';
-import { moveMachineVendorSessions } from '../src/services/machines/machine-accounts.js';
 import { handoffOarSession } from '../src/services/oar/oar-session-handoff.js';
 import {
   redispatchMeteredWorker,
@@ -24,6 +25,7 @@ import {
   resumeQuotaParkedWorker,
 } from '../src/services/oar/oar-worker-dispatch.js';
 import { sendBuildSteer } from '../src/services/tasks/build-steer.js';
+import { startOarSessionShip } from '../src/services/tasks/task-ship.js';
 import { bootServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
@@ -254,6 +256,26 @@ function workerFrameAtEpoch(
   ) as WorkerFrame | undefined;
 }
 
+async function callShip(srv: TestServer, sessionId: string) {
+  try {
+    const body = startOarSessionShip(oarWorkerDispatchOf(srv.ctx), sessionId);
+    await new Promise((resolve) => setImmediate(resolve));
+    return { status: 202, json: async () => body };
+  } catch (err) {
+    if (err instanceof HttpError) {
+      return {
+        status: err.status,
+        json: async () => ({
+          error: err.message,
+          ...(err.reason ? { reason: err.reason } : {}),
+          ...err.fields,
+        }),
+      };
+    }
+    throw err;
+  }
+}
+
 async function seedShipInEpoch2(
   srv: TestServer,
   input: { machineId: string; sessionId: string; projectId: string; todoId: string },
@@ -264,9 +286,7 @@ async function seedShipInEpoch2(
     sessionId: input.sessionId,
     machineId: input.machineId,
   });
-  const shipRes = await srv.app.request(`/api/oar/sessions/${input.sessionId}/ship`, {
-    method: 'POST',
-  });
+  const shipRes = await callShip(srv, input.sessionId);
   expect(shipRes.status).toBe(202);
   return ((await shipRes.json()) as { shipId: string }).shipId;
 }
@@ -349,7 +369,7 @@ async function postRawMachinePresence(
   });
 }
 
-describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () => {
+describe('s133: project shipInstruction & startOarSessionShip', () => {
   it('accepts shipInstruction on project PATCH and returns it from project GET (null by default)', async () => {
     const srv = bootServer();
     const { machineId, unsubscribe } = seedMachine(srv, 'mach_proj_patch');
@@ -394,7 +414,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
     }
   });
 
-  it('enforces all five 409 conflict reasons on POST /api/oar/sessions/:id/ship', async () => {
+  it('enforces all five 409 conflict reasons on startOarSessionShip', async () => {
     const srv = bootServer();
     const { machineId, unsubscribe } = seedMachine(srv, 'mach_409');
     try {
@@ -408,9 +428,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         withWorkspace: false,
         personalProject: true,
       });
-      const rNotProj = await srv.app.request('/api/oar/sessions/sess_not_proj_0000001/ship', {
-        method: 'POST',
-      });
+      const rNotProj = await callShip(srv, 'sess_not_proj_0000001');
       expect(rNotProj.status).toBe(409);
       expect(((await rNotProj.json()) as { reason?: string }).reason).toBe('not-a-project-task');
 
@@ -423,9 +441,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         repoKind: null,
         withWorkspace: false,
       });
-      const rNoGit = await srv.app.request('/api/oar/sessions/sess_no_git_000000001/ship', {
-        method: 'POST',
-      });
+      const rNoGit = await callShip(srv, 'sess_no_git_000000001');
       expect(rNoGit.status).toBe(409);
       expect(((await rNoGit.json()) as { reason?: string }).reason).toBe('no-git-workspace');
 
@@ -438,9 +454,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         ahead: 0,
         receiptReason: 'no_changes',
       });
-      const rNothing = await srv.app.request('/api/oar/sessions/sess_no_diff_00000001/ship', {
-        method: 'POST',
-      });
+      const rNothing = await callShip(srv, 'sess_no_diff_00000001');
       expect(rNothing.status).toBe(409);
       expect(((await rNothing.json()) as { reason?: string }).reason).toBe('nothing-to-ship');
 
@@ -452,9 +466,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         machineId,
         status: 'active',
       });
-      const rRunning = await srv.app.request('/api/oar/sessions/sess_running_00000001/ship', {
-        method: 'POST',
-      });
+      const rRunning = await callShip(srv, 'sess_running_00000001');
       expect(rRunning.status).toBe(409);
       expect(((await rRunning.json()) as { reason?: string }).reason).toBe('session-running');
 
@@ -465,13 +477,9 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         sessionId: 'sess_shipping_0000001',
         machineId,
       });
-      const rFirst = await srv.app.request('/api/oar/sessions/sess_shipping_0000001/ship', {
-        method: 'POST',
-      });
+      const rFirst = await callShip(srv, 'sess_shipping_0000001');
       expect(rFirst.status).toBe(202);
-      const rSecond = await srv.app.request('/api/oar/sessions/sess_shipping_0000001/ship', {
-        method: 'POST',
-      });
+      const rSecond = await callShip(srv, 'sess_shipping_0000001');
       expect(rSecond.status).toBe(409);
       expect(((await rSecond.json()) as { reason?: string }).reason).toBe('already-shipping');
     } finally {
@@ -496,9 +504,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         machineId,
       });
 
-      const shipRes = await srv.app.request('/api/oar/sessions/sess_lifecycle_000001/ship', {
-        method: 'POST',
-      });
+      const shipRes = await callShip(srv, 'sess_lifecycle_000001');
       expect(shipRes.status).toBe(202);
       const { shipId } = (await shipRes.json()) as { shipId: string };
       expect(typeof shipId).toBe('string');
@@ -646,9 +652,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         status: 'warm_idle',
       });
 
-      const shipRes = await srv.app.request('/api/oar/sessions/sess_warm_ship_000001/ship', {
-        method: 'POST',
-      });
+      const shipRes = await callShip(srv, 'sess_warm_ship_000001');
       expect(shipRes.status).toBe(202);
       const { shipId } = (await shipRes.json()) as { shipId: string };
       expect(
@@ -731,9 +735,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         })
         .run();
 
-      const shipRes = await srv.app.request(`/api/oar/sessions/${sessionId}/ship`, {
-        method: 'POST',
-      });
+      const shipRes = await callShip(srv, sessionId);
       expect(shipRes.status).toBe(202);
       const { shipId } = (await shipRes.json()) as { shipId: string };
       expect(
@@ -823,9 +825,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         sessionId,
         machineId,
       });
-      const shipRes = await srv.app.request(`/api/oar/sessions/${sessionId}/ship`, {
-        method: 'POST',
-      });
+      const shipRes = await callShip(srv, sessionId);
       expect(shipRes.status).toBe(202);
       const { shipId } = (await shipRes.json()) as { shipId: string };
       const authHeader = ['Bea', 'rer ', rawToken].join('');
@@ -1728,9 +1728,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
           updatedAt: at,
         })
         .run();
-      const shipRes = await srv.app.request(`/api/oar/sessions/${sessionId}/ship`, {
-        method: 'POST',
-      });
+      const shipRes = await callShip(srv, sessionId);
       expect(shipRes.status).toBe(202);
 
       const authHeader = ['Bea', 'rer ', rawToken].join('');
@@ -1797,9 +1795,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         })
         .run();
 
-      const shipRes = await srv.app.request(`/api/oar/sessions/${sessionId}/ship`, {
-        method: 'POST',
-      });
+      const shipRes = await callShip(srv, sessionId);
       expect(shipRes.status).toBe(202);
 
       const firstStart = sent.find((ev) => (ev as { type?: string }).type === 'oar.worker') as
@@ -1849,9 +1845,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       // Set custom shipInstruction too to verify custom prompt propagation
       srv.db.update(project).set({ name: 'Proj PR' }).where(eq(project.id, 'proj_pr_1')).run();
 
-      const shipRes = await srv.app.request('/api/oar/sessions/sess_pr_ship_00000001/ship', {
-        method: 'POST',
-      });
+      const shipRes = await callShip(srv, 'sess_pr_ship_00000001');
       expect(shipRes.status).toBe(202);
 
       const prUrl = `${SCHEME}${FORGE_HOST}/acme/board/pull/42`;
@@ -1947,9 +1941,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       });
       srv.db.update(project).set({ name: 'Proj PR' }).where(eq(project.id, 'proj_detail_1')).run();
 
-      const shipRes = await srv.app.request('/api/oar/sessions/sess_detail_ship_0001/ship', {
-        method: 'POST',
-      });
+      const shipRes = await callShip(srv, 'sess_detail_ship_0001');
       expect(shipRes.status).toBe(202);
 
       const store = oarStreamStoreOf(srv.ctx);

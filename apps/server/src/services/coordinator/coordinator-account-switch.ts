@@ -7,13 +7,6 @@ import {
   type UserRecord,
 } from '@cairn/shared';
 import type { Logger } from 'pino';
-import { nowMs } from '../../lib/ids.js';
-import { machineRowDisplayName } from '../machines/machine-display.js';
-import {
-  isRunnerVendorAccountSwitchDestination,
-  isRunnerVendorAccountUsable,
-  resolveNextRunnerVendorAccount,
-} from '../machines/runner-account-eligibility.js';
 import {
   currentManualSelectionSeq,
   currentSettingDisableSeq,
@@ -22,13 +15,20 @@ import {
   recordVendorRateLimitFailure,
   revalidateSwitchDestination,
   vendorCircuitBreakerOpenUntil,
-} from '../providers/account-circuit-breaker.js';
+} from '../../accounts/providers/account-circuit-breaker.js';
 import {
   type AccountSwitchHost,
   isTeamAutomaticAccountSwitchingEnabled,
   retireRunnerAccountOnQuota,
   writeCoordinatorAccountSwitchedNotice,
-} from '../providers/account-switch-effects.js';
+} from '../../accounts/providers/account-switch-effects.js';
+import { nowMs } from '../../lib/ids.js';
+import { machineRowDisplayName } from '../../machines/machine-display.js';
+import {
+  isRunnerVendorAccountSwitchDestination,
+  isRunnerVendorAccountUsable,
+  resolveNextRunnerVendorAccount,
+} from '../../machines/runner-account-eligibility.js';
 import { earliestResumeAt, localMachineRow } from './coordinator-account.js';
 
 export type CoordinatorQuotaSettlement =

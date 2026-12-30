@@ -1,6 +1,6 @@
 import { isPhone } from "../../lib/phone";
 import { writeFile } from "fs/promises";
-import { Clipboard, effect, type JSX, Scroll, signal, Text, View, WebView, type WebViewRef } from "nsh";
+import { cleanup, Clipboard, effect, type JSX, linkedSignal, Scroll, signal, Text, View, WebView, type WebViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { pickSavePath } from "nsh/desktop";
 import { t } from "../../i18n";
@@ -33,6 +33,7 @@ import {
   dailyUsageError,
   dailyUsageLoading,
   loadDailyUsage,
+  settingsSection,
   showToast,
 } from "../../store/app-store";
 import { EngineMark, Icon, MachineMark, ModelMark, SourceMark } from "../../ui/icons";
@@ -121,7 +122,7 @@ function UsageBars(props: { bars: readonly UsageBar[]; hovered: string | null; o
 function UsageHeatmap(props: { grid: UsageGrid; onHover: (date: string | null) => void }) {
   return (
     <Scroll horizontal contentClass="pb-0.5">
-      <View testID="usage-heatmap-grid" class="flex-row gap-1.5">
+      <View testID="usage-heatmap-grid" class="flex-row gap-1.5" onMouseLeave={() => props.onHover(null)}>
         <View class="pt-[15px]" style={{ gap: CELL_GAP }}>
           <Each of={[t("usage.weekday.mon"), "", t("usage.weekday.wed"), "", t("usage.weekday.fri"), "", ""]} key={(l, i) => `${i}:${l}`}>
             {(label) => (
@@ -214,8 +215,15 @@ function BreakdownRow(props: { label: string; note?: string; tokens: number; pea
 export function UsageSection() {
   const range = signal<UsageRange>("30d");
   const breakdown = signal<Breakdown>("models");
-  const hovered = signal<string | null>(null);
   const shareOpen = signal(false);
+  const hovered = linkedSignal<string | null>(() => {
+    shareOpen();
+    settingsSection();
+    return null;
+  });
+  cleanup(() => {
+    hovered.set(null);
+  });
   const shareTheme = signal<"dark" | "light">("dark");
   const hideProjects = signal(true);
   const initialShareHtml = signal("");
@@ -334,6 +342,7 @@ export function UsageSection() {
       shareOpen.set(false);
       return;
     }
+    hovered.set(null);
     initialShareHtml.set(buildUsageShareCardHtml(sharePayload()));
     pngDataUrl.set(null);
     shareOpen.set(true);
@@ -395,6 +404,7 @@ export function UsageSection() {
           testID="usage-share-popover"
           open={shareOpen()}
           onOpenChange={(next) => {
+            if (next) hovered.set(null);
             shareOpen.set(next);
             if (!next) shareWebView = undefined;
           }}
@@ -467,12 +477,12 @@ export function UsageSection() {
               />
             </View>
 
-            <InlineErrorSlot slotTestID="usage-share-error-slot" testID="usage-share-error" message={shareAction.error()} onRetry={() => void (lastShareOp() === "copy" ? copySharePng() : saveSharePng())} onDismiss={shareAction.clearError} compact />
             <View class="flex-row items-center gap-2">
               <View class="flex-1" />
               <MacButton testID="usage-export-copy-png" label={t("usage.copyImage")} busy={shareAction.pendingKey() === "copy"} disabled={!pngDataUrl() || shareAction.pending()} onPress={() => void copySharePng()} />
               <MacButton testID="usage-export-save-png" label={t("usage.savePng")} variant="primary" busy={shareAction.pendingKey() === "save"} disabled={!pngDataUrl() || shareAction.pending()} onPress={() => void saveSharePng()} />
             </View>
+            <InlineErrorSlot slotTestID="usage-share-error-slot" testID="usage-share-error" message={shareAction.error()} onRetry={() => void (lastShareOp() === "copy" ? copySharePng() : saveSharePng())} onDismiss={shareAction.clearError} compact class="pt-1.5" />
           </View>
         </NativePopover>
       </View>

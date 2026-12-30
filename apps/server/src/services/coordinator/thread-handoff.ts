@@ -14,7 +14,7 @@ import type { Db } from '../../db/client.js';
 import { chief, chiefMessage, chiefThread, schedule, session, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, newUuidv7, nowMs } from '../../lib/ids.js';
-import { isValidTimezone } from '../schedules/schedules.js';
+import { isValidTimezone } from '../../state/schedules/schedules.js';
 import {
   type ChiefDeps,
   chiefToolDefHashes,

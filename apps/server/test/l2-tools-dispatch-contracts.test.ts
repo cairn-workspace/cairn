@@ -2,7 +2,16 @@ import { createHash } from 'node:crypto';
 import { RUNNER_PROTOCOL_VERSION, THINKING_LEVELS } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { writeTopModels } from '../src/accounts/providers/top-models.js';
 import { machine, session, todo } from '../src/db/schema.js';
+import {
+  type ConnectorBrokerDeps,
+  type ConnectorCallContext,
+  connectorToolDescriptorsForTeam,
+  type DnsLookupFn,
+  executeConnectorToolCall,
+} from '../src/integrations/connector-broker.js';
+import { newMcpOAuthState } from '../src/integrations/mcp-servers.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { listCoordinatorTasks } from '../src/services/coordinator/coordinator-task-list.js';
@@ -11,15 +20,6 @@ import {
   createCoordinatorDispatchRuntime,
   handleDispatchTask,
 } from '../src/services/coordinator/oar-coordinator-mcp-dispatch.js';
-import {
-  type ConnectorBrokerDeps,
-  type ConnectorCallContext,
-  connectorToolDefsForTeam,
-  type DnsLookupFn,
-  executeConnectorToolCall,
-} from '../src/services/integrations/connector-broker.js';
-import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
-import { writeTopModels } from '../src/services/providers/top-models.js';
 import { fakeMcp, insertConnector } from './fake-mcp-connector.js';
 import { bootServer, insertMachine, postProject, type TestServer } from './helpers.js';
 
@@ -425,8 +425,8 @@ describe('#10 Connector Schema single source of truth & field-level validation e
       ],
     });
 
-    const defs = connectorToolDefsForTeam(s.db, s.team.id);
-    const params = defs[0]?.parameters as Record<string, unknown>;
+    const defs = connectorToolDescriptorsForTeam(s.db, s.team.id);
+    const params = defs[0]?.inputSchema as Record<string, unknown>;
     expect(params).toEqual({
       type: 'object',
       required: ['label'],

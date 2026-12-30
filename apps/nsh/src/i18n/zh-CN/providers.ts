@@ -62,6 +62,8 @@ export const zhCNProviders = {
 
   "question.needsChoice": "这个问题只能从上面选一项",
   "question.needsAnswer": "需要你回答",
+  "question.originCoordinator": "总管",
+  "question.originWorker": "任务：{task}",
   "question.fromTask": "来自任务：{task}",
   "question.mergeTitle": "确认合并",
   "question.mergeFromTask": "确认合并：{task}",
@@ -85,7 +87,6 @@ export const zhCNProviders = {
   "question.pending": "等你回答",
   "question.replaced": "已换成新的确认",
   "question.unanswered": "没有回答",
-  "question.receiptOpenTask": "查看任务",
   "question.receiptMerging": "正在合并",
   "question.receiptResumed": "已继续",
 

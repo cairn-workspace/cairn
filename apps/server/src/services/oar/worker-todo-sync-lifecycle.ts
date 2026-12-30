@@ -2,6 +2,7 @@ import { isWorkspaceTaskRole } from '@cairn/oar-runtime';
 import {
   type GitReceipt,
   isEndedPhase,
+  isOwnerWaitingTodoPhase,
   isSettledTodoPhase as isSharedSettledTodoPhase,
   LIVE_OR_WARM_OAR_SESSION_STATUSES,
   OAR_QUESTION_SESSION_PREFIX,
@@ -13,6 +14,7 @@ import {
   taskShipSchema,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
+import { readWaitingQuotaWaits } from '../../accounts/providers/quota-classifier.js';
 import type { Db } from '../../db/client.js';
 import { session, todo } from '../../db/schema.js';
 import { findMatchingGithubPrUrl } from '../../lib/github-pr-url.js';
@@ -22,6 +24,13 @@ import {
   reconcileWorkerStaleMemoryHints,
 } from '../../memory/memory-conflict.js';
 import { appendWorkerCloseJournal } from '../../memory/memory-journal.js';
+import { githubRepoOfProject, projectOfTodo } from '../../state/projects/git.js';
+import {
+  clearMainCatchUp,
+  isCatchUpTurn,
+  markMainCatchUpStuck,
+  markMainCaughtUp,
+} from '../../state/projects/main-catch-up.js';
 import type { TeamStreamHub } from '../../system/events.js';
 import {
   closeTaskCardsForSession,
@@ -34,14 +43,6 @@ import {
   wakeWatchingThreadsForWorkerCompletion,
 } from '../coordinator/wakes.js';
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
-import { githubRepoOfProject, projectOfTodo } from '../projects/git.js';
-import {
-  clearMainCatchUp,
-  isCatchUpTurn,
-  markMainCatchUpStuck,
-  markMainCaughtUp,
-} from '../projects/main-catch-up.js';
-import { readWaitingQuotaWaits } from '../providers/quota-classifier.js';
 import { canTransitionPhase } from '../tasks/phase.js';
 import { continueMergeAfterCatchUp } from '../tasks/task-ship.js';
 import { getTodo } from '../tasks/todo-read.js';
@@ -119,7 +120,7 @@ export async function syncOarWorkerTodoStatus(
     parentChiefThreadId?: string | null;
   },
   status: OarWorkerTerminalStatus,
-  options: { fromStatus?: string } = {},
+  options: { fromStatus?: string; skipOwnerNotify?: boolean } = {},
 ): Promise<TodoRecord | null> {
   if (!isWorkspaceTaskRole(sessionRow.kind)) return null;
   if (status !== 'active') {
@@ -155,7 +156,7 @@ async function syncOarWorkerTodoStatusInner(
     parentChiefThreadId?: string | null;
   },
   status: OarWorkerTerminalStatus,
-  options: { fromStatus?: string } = {},
+  options: { fromStatus?: string; skipOwnerNotify?: boolean } = {},
 ): Promise<TodoRecord | null> {
   const row = linkedTodo(deps.db, sessionRow.id);
   if (row === undefined || row.teamId !== sessionRow.teamId) return null;
@@ -197,10 +198,20 @@ async function syncOarWorkerTodoStatusInner(
     (LIVE_OR_WARM_OAR_SESSION_STATUSES as readonly string[]).includes(options.fromStatus);
   const warmIdleDisposal =
     status === 'disposed' &&
-    (options.fromStatus === 'warm_idle' || options.fromStatus === 'completed');
+    (options.fromStatus === 'warm_idle' ||
+      options.fromStatus === 'completed' ||
+      options.fromStatus === 'waiting_question');
+  const isProcessColdStatus =
+    status === 'disposed' ||
+    status === 'interrupted' ||
+    status === 'failed' ||
+    status === 'rate_limited';
   const isSettledTodoPhase = (phase: string) =>
-    isSharedSettledTodoPhase(phase) || (phase === 'needs_input' && warmIdleDisposal);
-  const disposalAfterSettled = status === 'disposed' && isSettledTodoPhase(record.phase);
+    isSharedSettledTodoPhase(phase) ||
+    (phase === 'needs_input' &&
+      (warmIdleDisposal || hasPendingParkedOarQuestion(deps.db, sessionRow.id))) ||
+    (isProcessColdStatus && isOwnerWaitingTodoPhase(phase));
+  const disposalAfterSettled = isProcessColdStatus && isSettledTodoPhase(record.phase);
   const duplicateCompleted =
     status === 'completed' &&
     !resumedFromLive &&
@@ -239,7 +250,7 @@ async function syncOarWorkerTodoStatusInner(
     latestRecord === null ||
     latestRecord.archivedAt !== null ||
     latestRecord.phase === 'closed' ||
-    (status === 'disposed' && isSettledTodoPhase(latestRecord.phase)) ||
+    (isProcessColdStatus && isSettledTodoPhase(latestRecord.phase)) ||
     (status === 'completed' &&
       !resumedFromLive &&
       (latestRecord.phase === 'waiting_merge' || latestRecord.phase === 'needs_input')) ||
@@ -350,7 +361,7 @@ async function syncOarWorkerTodoStatusInner(
         phase: 'failed',
       });
     }
-    const completedPhase: 'needs_input' | 'waiting_merge' | 'confirm' | 'done' | 'building' | null =
+    const completedPhase: 'needs_input' | 'waiting_merge' | 'done' | 'building' | null =
       parseWorkerNeedsOwner(result) !== null
         ? 'needs_input'
         : unmerged
@@ -364,7 +375,7 @@ async function syncOarWorkerTodoStatusInner(
                 deps.quietWakes === true ||
                 (sessionRow.parentChiefThreadId === null &&
                   !hasWatchingCoordinator(deps.db, currentRecord.teamId, currentRecord.id))
-              ? 'confirm'
+              ? 'needs_input'
               : currentRecord.phase === 'needs_input'
                 ? 'building'
                 : null;
@@ -450,7 +461,11 @@ async function syncOarWorkerTodoStatusInner(
           currentRecord.id,
           completedPhase,
           { lastRunAt: nowMs() },
-          { silentNotification: true, silentSettleThreadId: threadId },
+          {
+            silentNotification: true,
+            silentSettleThreadId: threadId,
+            ...(options.skipOwnerNotify === true ? { skipOwnerNotify: true } : {}),
+          },
         );
       } else {
         directTerminalPhase(deps, currentRecord, completedPhase);
@@ -501,11 +516,12 @@ async function syncOarWorkerTodoStatusInner(
   }
 
   if (status === 'disposed') {
+    const keepParked = hasPendingParkedOarQuestion(deps.db, sessionRow.id);
     closeTaskCardsForSession(
       { db: deps.db, ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}) },
       sessionRow.id,
       'The worker stopped before this question was answered.',
-      { cancelKind: 'task_ended' },
+      { cancelKind: 'task_ended', includeParked: !keepParked },
     );
     clearMainCatchUp(deps, sessionRow.id);
     if (catchingUp) endMergeTurn(deps, sessionRow.id);

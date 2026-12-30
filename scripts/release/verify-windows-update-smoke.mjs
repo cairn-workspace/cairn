@@ -753,9 +753,30 @@ $cfg = Get-Content -Raw $env:CAIRN_UIA_CONFIG | ConvertFrom-Json
 $deadline = [DateTime]::UtcNow.AddMilliseconds([int]$cfg.timeoutMs)
 $lastProgressAt = [DateTime]::MinValue
 $lastSeen = @()
+$lastError = ""
 while ([DateTime]::UtcNow -lt $deadline) {
   $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$cfg.processId)
-  $els = [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+  $els = New-Object System.Collections.Generic.List[System.Windows.Automation.AutomationElement]
+  try {
+    $wins = [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)
+    foreach ($w in $wins) {
+      try {
+        $els.Add($w)
+        $sub = $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        foreach ($d in $sub) { $els.Add($d) }
+      } catch {
+        $lastError = $_.Exception.Message
+      }
+    }
+    if ($els.Count -eq 0) {
+      $fallback = [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+      foreach ($f in $fallback) { $els.Add($f) }
+    }
+  } catch {
+    $lastError = $_.Exception.Message
+    Start-Sleep -Milliseconds 300
+    continue
+  }
   $seen = New-Object System.Collections.Generic.List[string]
   $progressEl = $null
   foreach ($el in $els) {
@@ -807,6 +828,7 @@ while ([DateTime]::UtcNow -lt $deadline) {
   Start-Sleep -Milliseconds 1000
 }
 Write-Output "UIA_NOT_FOUND"
+if ($lastError) { Write-Output ("UIA_LAST_ERROR|" + $lastError) }
 $lastSeen | ForEach-Object { Write-Output $_ }
 exit 1
 `;

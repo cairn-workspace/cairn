@@ -116,7 +116,7 @@ jobs:
             if printf '%s\n' "$code_changed" | grep -qE '^(apps/server/|apps/daemon/|integration/|packages/shared/|packages/oar-runtime/|scripts/|\.github/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)'; then
               needs_integration=true
             fi
-            if printf '%s\n' "$backend_shared_changed" | grep -qE '^(packages/oar-runtime/|packages/shared/|integration/|apps/server/src/services/coordinator/|apps/daemon/src/runtime/oar/)'; then
+            if printf '%s\n' "$backend_shared_changed" | grep -qE '^(packages/oar-runtime/|packages/shared/|integration/|apps/server/src/services/coordinator/|apps/daemon/src/engine/oar/)'; then
               pr_integration=true
             fi
           fi

@@ -8,7 +8,7 @@ import {
   type RunnerAccountRuntime,
   RunnerAccountsManager,
   type RunnerAccountVendor,
-} from '../src/runtime/oar/runner-accounts.js';
+} from '../src/engine/oar/runner-accounts.js';
 
 const tempDirs: string[] = [];
 afterEach(() => {

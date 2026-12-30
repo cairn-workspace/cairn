@@ -13,21 +13,13 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { machine } from '../../db/schema.js';
-import { conditionalGet } from '../../lib/conditional-get.js';
-import { HttpError, notFound, parseWith } from '../../lib/errors.js';
-import {
-  getTeamDesiredHarnessVersions,
-  setTeamDesiredHarnessVersions,
-} from '../../services/machines/desired-harness-versions.js';
-import { parseAccountVendor } from '../../services/machines/machine-accounts.js';
-import { batchImportApiKeys } from '../../services/providers/batch-import.js';
-import { refreshAllRelayCatalogs } from '../../services/providers/model-liveness.js';
-import { probeProviderModels } from '../../services/providers/provider-probe-models.js';
+import { batchImportApiKeys } from '../../accounts/providers/batch-import.js';
+import { refreshAllRelayCatalogs } from '../../accounts/providers/model-liveness.js';
+import { probeProviderModels } from '../../accounts/providers/provider-probe-models.js';
 import {
   ProviderTestLimiter,
   testProviderConnection,
-} from '../../services/providers/provider-test.js';
+} from '../../accounts/providers/provider-test.js';
 import {
   createProvider,
   deleteProvider,
@@ -35,8 +27,16 @@ import {
   getProvidersEnvelope,
   updateProvider,
   writeProviderOrder,
-} from '../../services/providers/providers.js';
-import { testSubscriptionModel } from '../../services/providers/subscription-models.js';
+} from '../../accounts/providers/providers.js';
+import { testSubscriptionModel } from '../../accounts/providers/subscription-models.js';
+import { machine } from '../../db/schema.js';
+import { conditionalGet } from '../../lib/conditional-get.js';
+import { HttpError, notFound, parseWith } from '../../lib/errors.js';
+import {
+  getTeamDesiredHarnessVersions,
+  setTeamDesiredHarnessVersions,
+} from '../../machines/desired-harness-versions.js';
+import { parseAccountVendor } from '../../machines/machine-accounts.js';
 import type { AppContext } from '../../system/context.js';
 import type { MachinePresenceFacet } from '../../system/events.js';
 import { jsonBody, optionalJsonBody, requireTeam, zodJson } from '../helpers.js';

@@ -6,8 +6,8 @@ import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { project } from '../src/db/schema.js';
-import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
-import { expandHomePath } from '../src/services/projects/git.js';
+import { upsertGithubConnection } from '../src/integrations/github-connection.js';
+import { expandHomePath } from '../src/state/projects/git.js';
 import { bootServer, req } from './helpers.js';
 
 const s = bootServer({

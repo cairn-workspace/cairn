@@ -10,7 +10,7 @@ import {
 import { and, asc, eq, gte, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { attachment } from '../../db/schema.js';
-import { containedAttachmentPath } from '../conversations/attachments.js';
+import { containedAttachmentPath } from '../../runtime/conversations/attachments.js';
 
 export { WORKER_ARTIFACT_CHECK_HEADER };
 

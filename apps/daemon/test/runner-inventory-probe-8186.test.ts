@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { QuotaRefreshCoordinator } from '../src/engine/oar/runner-accounts/quota-refresh-coordinator.js';
+import { createRunnerInventoryProbe } from '../src/engine/oar/runner-inventory-probe.js';
 import { resolveDesktopHostPaths } from '../src/machine/desktop-host/paths.js';
 import {
   DAEMON_DESKTOP_APP_ID,
@@ -8,8 +10,6 @@ import {
   resolveDaemonDiskPaths,
   resolveDesktopAppDataDir,
 } from '../src/machine/paths.js';
-import { QuotaRefreshCoordinator } from '../src/runtime/oar/runner-accounts/quota-refresh-coordinator.js';
-import { createRunnerInventoryProbe } from '../src/runtime/oar/runner-inventory-probe.js';
 
 function walkTsFiles(dir: string): string[] {
   const out: string[] = [];

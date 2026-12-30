@@ -5,12 +5,12 @@ import {
   isAccountModelIneligible,
   isModelConfirmationMismatchError,
   markAccountModelIneligible,
-} from '../src/services/machines/account-model-ineligibility.js';
-import { pruneAccountRoutingCursors } from '../src/services/machines/account-pool-routing.js';
+} from '../src/machines/account-model-ineligibility.js';
+import { pruneAccountRoutingCursors } from '../src/machines/account-pool-routing.js';
 import {
   chooseRunnerVendorAccount,
   resolveNextRunnerVendorAccount,
-} from '../src/services/machines/runner-account-eligibility.js';
+} from '../src/machines/runner-account-eligibility.js';
 
 function acct(id: string, extra: Partial<MachineAccountEntry> = {}): MachineAccountEntry {
   return {
@@ -141,11 +141,11 @@ describe('issue #7779: model-tier failover eligibility and null-quota worker spr
 });
 
 import { and, eq } from 'drizzle-orm';
+import { applyOarQuotaWait, quotaWaitForSession } from '../src/accounts/providers/quota-wait.js';
 import { providerCredentialState, session as sessionTable } from '../src/db/schema.js';
+import { switchOarSessionAccount } from '../src/machines/machine-accounts.js';
 import { recordWorkerFailure } from '../src/routes/oar-streams/provider-failure.js';
-import { switchOarSessionAccount } from '../src/services/machines/machine-accounts.js';
 import { oarStreamStoreOf } from '../src/services/oar/oar-worker-dispatch-context.js';
-import { applyOarQuotaWait, quotaWaitForSession } from '../src/services/providers/quota-wait.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 describe('issue #7779: server integration for provider state isolation and manual switch quotaWait clearing', () => {

@@ -56,7 +56,6 @@ import {
   toggleLocalRunner,
   togglingLocalRunner,
   unlockBusy,
-  unlockError,
   unlockStatus,
   notificationPermission,
   openNotificationSettings,
@@ -70,7 +69,8 @@ import {
 } from "../../store/app-store";
 import { Icon, UpdateProgressRing } from "../../ui/icons";
 import { AccountFace } from "../../ui/account-face";
-import { InlineError } from "../../ui/feedback";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { Spinner } from "../../ui/loading";
 import { NativePressButton } from "../../ui/floating-primitives";
 import {
@@ -186,6 +186,7 @@ export function GeneralSection() {
   const user = () => bootstrapData()?.user;
   const name = () => user()?.displayName ?? user()?.name ?? "Cairn";
   const here = () => hostConfig()?.source === "this-computer";
+  const signOutAction = useFallibleAction();
   const changingRunner = signal(false);
   const setRunner = async (on: boolean) => {
     changingRunner.set(true);
@@ -295,12 +296,27 @@ export function GeneralSection() {
           <View class={`flex-row items-center gap-2 shrink-0 ${isPhone ? "w-full justify-end" : ""}`}>
             <MacButton
               testID="sign-out-host-btn"
-             
               label={t("settings.account.signOut")}
-              onPress={() => void signOutHost()}
+              busy={signOutAction.pending()}
+              disabled={signOutAction.pending()}
+              onPress={() =>
+                void signOutAction.run(
+                  async () => {
+                    await signOutHost();
+                    return { ok: true };
+                  },
+                  { fallbackError: t("settings.account.signOutFailed") },
+                )
+              }
             />
           </View>
         </View>
+        <InlineErrorSlot
+          compact
+          testID="sign-out-error"
+          message={signOutAction.error()}
+          onDismiss={signOutAction.clearError}
+        />
         <If when={canUseThisComputer() && !here() && (hostConfig()?.runsTasksHere || selfMachineId() === null)}>
           <SettingsRow label={t("settings.account.runHere")} description={t("settings.account.runHereDesc")}>
             <ToggleSwitch
@@ -332,11 +348,7 @@ export function GeneralSection() {
                 }}
               />
             </SettingsRow>
-            <If when={Boolean(keepAwakeError())}>
-              <View class="py-2">
-                <InlineError testID="awake-error" message={keepAwakeError()!} />
-              </View>
-            </If>
+            <InlineErrorSlot testID="awake-error" message={keepAwakeError()} class="py-2" />
             <If when={canUseThisComputer() && supportsLocalHostUnlock()}>
               <SettingsRow label={t("settings.local.unlockLabel")} description={unlockSummary()}>
                 <View class="flex-row items-center gap-2 shrink-0">
@@ -356,11 +368,6 @@ export function GeneralSection() {
                   </If>
                 </View>
               </SettingsRow>
-              <If when={Boolean(unlockError())}>
-                <View class="py-2">
-                  <InlineError testID="macos-unlock-error" message={unlockError()!} />
-                </View>
-              </If>
             </If>
             <If when={localRunnerManaged()}>
               <SettingsRow
@@ -375,11 +382,7 @@ export function GeneralSection() {
                   onChange={(on) => void toggleLocalRunner(on)}
                 />
               </SettingsRow>
-              <If when={Boolean(localRunnerError())}>
-                <View class="py-2">
-                  <InlineError testID="local-runner-error" message={localRunnerError()!} />
-                </View>
-              </If>
+              <InlineErrorSlot testID="local-runner-error" message={localRunnerError()} class="py-2" />
             </If>
           </View>
         </SettingsGroup>

@@ -4,17 +4,19 @@ import { holdTraceScroll } from "../../lib/trace-scroll-hold";
 import { Button, Collapsible } from "nsh/base";
 import { type ShellToken, shellTokens } from "../../lib/shell-tokens";
 import { groupTitle, longStepDuration, stepDuration, stepLine, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../../lib/trace-text";
-import { stepImagePath, stepMark, type TraceItem, type WorkStep } from "../../lib/work-trace";
+import { stepImagePath, stepMark, type TraceItem, WORKSPACE_CHECKOUT_STEP_TITLE, type WorkStep } from "../../lib/work-trace";
 import { cachedFullStep, loadFullStepRecords, stepInputText, stepTruncationSummary } from "../../lib/step-full-text";
 import { currentTodo, hostConfig, openAttachment, selfMachineId, traceLocale } from "../../store/app-store";
 import { CopyButton } from "../../ui/copy-button";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { Appear } from "../../ui/appear";
 import { FoldChevron } from "../../ui/fold-chevron";
 import { Icon } from "../../ui/icons";
 import { ShimmerText } from "../../ui/loading";
 import { READING } from "../../ui/surface-tokens";
 import { isSingleQuietStep, partitionSettledSteps } from "../../lib/work-trace-disclosure";
-import { MEASURE, TABULAR_STYLE, TYPE } from "../../ui/typography-tokens";
+import { MEASURE, TYPE } from "../../ui/typography-tokens";
 import { imageFileNameOf, localImage, localImageSrc } from "../../lib/message-attachments";
 import { isRememberedStep } from "../../lib/remembered-memory";
 import { RememberedStepRow } from "./RememberedStepRow";
@@ -173,14 +175,12 @@ function StepFailure(props: { exitCode?: number }) {
 function StepCard(props: { step: WorkStep; running: boolean }) {
   const expanded = signal(false);
   const loadedEntry = signal<{ key: string; step: WorkStep } | null>(null);
-  const loadingFull = signal(false);
-  const loadErrorKey = signal<string | null>(null);
+  const loadAction = useFallibleAction({ resetOn: () => props.step.key });
   const s = () => {
     const entry = loadedEntry();
     if (entry && entry.key === props.step.key) return entry.step;
     return cachedFullStep(props.step) ?? props.step;
   };
-  const loadError = () => loadErrorKey() === props.step.key;
   const shell = () => s().tool === "run";
   const input = () => stepInputText(s());
   const output = () => s().detail || (props.running ? traceText().waitingOutput : "");
@@ -193,26 +193,24 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
     if (!current.truncatedRecords?.length) return current;
     const host = hostConfig();
     if (!host) {
-      loadErrorKey.set(props.step.key);
+      loadAction.setError(traceText().loadFullFailed);
       return current;
     }
-    loadingFull.set(true);
-    loadErrorKey.set(null);
-    try {
-      const full = await loadFullStepRecords(host, current);
-      loadedEntry.set({ key: props.step.key, step: full });
-      if (expandAfter) {
-        holdTraceScroll();
-        animateLayout("ease");
-        expanded.set(true);
-      }
-      return full;
-    } catch {
-      loadErrorKey.set(props.step.key);
-      return current;
-    } finally {
-      loadingFull.set(false);
-    }
+    let resolved = current;
+    await loadAction.run(
+      async () => {
+        const full = await loadFullStepRecords(host, current);
+        loadedEntry.set({ key: props.step.key, step: full });
+        resolved = full;
+        if (expandAfter) {
+          holdTraceScroll();
+          animateLayout("ease");
+          expanded.set(true);
+        }
+      },
+      { fallbackError: traceText().loadFullFailed },
+    );
+    return resolved;
   };
   const copyInputText = async () => {
     const full = await ensureFullStep(false);
@@ -275,25 +273,30 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
         {(info) => (
           <View testID="work-step-truncation" class="flex-row items-center justify-between gap-2 rounded-md bg-background/55 px-2.5 py-1.5">
             <Text testID="work-step-truncation-label" class="flex-1 text-[12px] text-muted-foreground">
-              {loadError()
-                ? traceText().loadFullFailed
-                : info().originalChars > 0
-                  ? traceText().truncatedChars(info().shownChars, info().originalChars)
-                  : traceText().truncatedUnknown}
+              {info().originalChars > 0
+                ? traceText().truncatedChars(info().shownChars, info().originalChars)
+                : traceText().truncatedUnknown}
             </Text>
             <Button
               testID="load-full-step"
-              disabled={loadingFull()}
+              disabled={loadAction.pending()}
               onPress={() => void ensureFullStep(true)}
               class="shrink-0 rounded-md px-2 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
             >
               <Text class="text-[12px] font-medium text-foreground">
-                {loadingFull() ? traceText().loadingFull : traceText().loadFull}
+                {loadAction.pending() ? traceText().loadingFull : traceText().loadFull}
               </Text>
             </Button>
           </View>
         )}
       </If>
+      <InlineErrorSlot
+        testID="work-step-load-error"
+        compact
+        message={loadAction.error()}
+        onRetry={() => void ensureFullStep(true)}
+        onDismiss={loadAction.clearError}
+      />
       <If when={!props.running && Boolean(stepDuration(s().durationMs, traceLocale()))}>
         <Text testID="work-tool-exact-duration" class="px-2 pb-1 text-[12px] text-muted-foreground/70" style={{ fontVariant: ["tabular-nums"] }}>
           {traceText().workedFor(stepDuration(s().durationMs, traceLocale()))}
@@ -318,6 +321,8 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
 function ToolStepRow(props: { step: WorkStep; active: boolean; onToggle?: (open: boolean) => void }) {
   const open = signal(false);
   const s = () => props.step;
+  const isCheckout = () => s().title === WORKSPACE_CHECKOUT_STEP_TITLE;
+  const mark = () => (isCheckout() ? ("git-branch" as const) : stepMark(s()));
   const running = () => props.active && s().status === "running";
   return (
     <TraceDisclosure
@@ -330,10 +335,10 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; onToggle?: (open:
       }}
       content={<StepCard step={s()} running={running()} />}
     >
-      <If when={stepMark(s())}>
-        {(mark) => (
+      <If when={mark()}>
+        {(iconName) => (
           <View testID="work-tool-mark">
-            <Icon name={mark()} size={16} tone="muted" />
+            <Icon name={iconName()} size={16} tone="muted" />
           </View>
         )}
       </If>
@@ -344,11 +349,13 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; onToggle?: (open:
       </If>
       <If when={!s().description}>
         <Text class={`shrink-0 ${ROW_LABEL}`}>
-          {running() && s().tool === "run"
-            ? traceText().runningOne
-            : s().status === "stopped"
-              ? traceText().stopped
-              : toolTitle(s(), traceLocale())}
+          {isCheckout()
+            ? traceText().workingDirCreated
+            : running() && s().tool === "run"
+              ? traceText().runningOne
+              : s().status === "stopped"
+                ? traceText().stopped
+                : toolTitle(s(), traceLocale())}
         </Text>
         <If when={Boolean(s().command)}>
           <Text class="font-mono text-[13px] text-muted-foreground/70 shrink" style={{ numberOfLines: 1 }}>
@@ -397,8 +404,8 @@ function ImageStepGrid(props: { paths: string[] }) {
               testID={`trace-image-tile-${name()}`}
               accessibilityLabel={traceText().viewImage(name())}
               onPress={() => void openAttachment(localImage(rawPath(), `trace:${rawPath()}`), attachments())}
-              style={{ borderCurve: "continuous", width: 120 }}
-              class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-foreground/[0.03] active:opacity-85"
+              style={{ borderCurve: "continuous", width: 120, cursor: "pointer" }}
+              class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-foreground/[0.03] hover:bg-foreground/[0.055] hover:opacity-90 active:opacity-85 transition-opacity duration-150"
             >
               <Image src={uri()} style={{ width: 120, height: 72, objectFit: "cover" }} />
               <Text class="px-2 py-1 text-[11px] font-mono text-muted-foreground" style={{ numberOfLines: 1 }}>
@@ -464,23 +471,8 @@ function ActivityGroupGlyph(props: { steps: WorkStep[] }) {
   );
 }
 
-function StepCountBadge(props: { count: number }) {
-  return (
-    <If when={props.count > 1}>
-      <Text
-        testID="trace-group-count"
-        class="shrink-0 rounded-full bg-foreground/[0.06] px-1.5 py-[1px] font-mono text-[11px] text-muted-foreground"
-        style={TABULAR_STYLE}
-      >
-        {String(props.count)}
-      </Text>
-    </If>
-  );
-}
-
 function TraceGroup(props: GroupLook & { steps: WorkStep[] }) {
   const inner = signal(false);
-  const toolCount = () => props.steps.filter((s) => s.kind === "tool").length;
   return (
     <TraceDisclosure
       testID="trace-group"
@@ -503,7 +495,6 @@ function TraceGroup(props: GroupLook & { steps: WorkStep[] }) {
           {props.stopped ? traceText().attempted : groupTitle(props.steps, props.active, traceLocale())}
         </Text>
       </If>
-      <StepCountBadge count={toolCount()} />
     </TraceDisclosure>
   );
 }
@@ -516,7 +507,13 @@ function StepList(props: GroupLook & { steps: WorkStep[]; flat: boolean; nestedG
         else={<StepRows steps={props.steps} active={props.active} live={props.live} onToggle={props.onToggle} />}
       >
         <View class="gap-0.5">
-          <Each of={partitionSettledSteps(props.steps, (step) => Boolean(stepMark(step)))} key={(entry) => entry.key}>
+          <Each
+            of={partitionSettledSteps(
+              props.steps,
+              (step) => Boolean(stepMark(step)) || step.title === WORKSPACE_CHECKOUT_STEP_TITLE,
+            )}
+            key={(entry) => entry.key}
+          >
             {(entry) => (
               <>
                 <If when={entry().kind === "single"}>

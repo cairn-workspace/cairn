@@ -14,6 +14,8 @@ import {
   isLocalMacMiniHost,
   parseArgs,
   parsePngDimensions,
+  RECORD_COMPILE_TIMEOUT_SECONDS,
+  RECORD_WINDOW_DETECT_TIMEOUT_SECONDS,
   validateDuration,
   validateGitRef,
   validateHost,
@@ -135,7 +137,7 @@ test('inspectCapturedLog blocks disconnected cairn.test shells', () => {
 test('isolation paths and generated scripts enforce mutex lock, detached /tmp worktree, and clean exit trap', () => {
   const paths = buildIsolationPaths('shot-1');
   assert.equal(paths.lockDir, DEFAULT_LOCK_DIR);
-  assert.match(paths.worktreeDir, /^\/tmp\/cairn-qa-nsh-verify-/);
+  assert.match(paths.worktreeDir, /^\/tmp\/cairn-nsh-slot-\d+$/);
   assert.match(paths.shotDir, /^\/tmp\/cairn-qa-nsh-verify-shots-/);
 
   const shotScript = buildRemoteScreenshotScript({
@@ -165,6 +167,8 @@ test('isolation paths and generated scripts enforce mutex lock, detached /tmp wo
   assert.match(recScript, /ensure_disk_headroom/);
   assert.match(recScript, /insufficient disk space on host/);
   assert.match(recScript, /nsh test --target macos --display 1 --foreground "\$TEST_REL"/);
+  assert.match(recScript, /nsh run --target macos --display 1 "\$TEST_REL"/);
+  assert.doesNotMatch(recScript, /nsh run[^\n]*--foreground/);
   assert.match(recScript, /import ScreenCaptureKit/);
   assert.match(recScript, /SCContentFilter\(display: display, including: matchingApps/);
   assert.match(recScript, /AVAssetWriter/);
@@ -212,4 +216,66 @@ test('isolation paths and generated scripts enforce mutex lock, detached /tmp wo
   assert.equal(isLocalMacMiniHost({ CAIRN_MACMINI_LOCAL: '0' }, 'qa-mac-mini.local'), false);
   assert.equal(isLocalMacMiniHost({}, 'qa-mac-mini-01.local'), true);
   assert.equal(isLocalMacMiniHost({}, 'dev-laptop.local'), false);
+});
+
+test('remote scripts refresh origin/main, run fresh dev-disk-gc from archive, and separate compile timeout from window detection', () => {
+  assert.equal(RECORD_COMPILE_TIMEOUT_SECONDS, 900);
+  assert.equal(RECORD_WINDOW_DETECT_TIMEOUT_SECONDS, 45);
+
+  const paths = buildIsolationPaths('gc-timeout-1');
+  assert.match(paths.gcScriptPath, /^\/tmp\/cairn-qa-nsh-verify-gc-/);
+
+  const shotScript = buildRemoteScreenshotScript({
+    tag: 'gc-timeout-shot',
+    testRelpath: 'ShortcutsAndTooltips.test.tsx',
+  });
+  const recScript = buildRemoteRecordScript({
+    tag: 'gc-timeout-rec',
+    testRelpath: 'DialogUnifyAndScroll.test.tsx',
+    durationSec: 10,
+  });
+
+  for (const script of [shotScript, recScript]) {
+    assert.match(script, /git -C "\$REPO_DIR" fetch origin main --quiet/);
+    assert.match(script, /tar -xOf "\$SRC_TAR" scripts\/ops\/landing\/dev-disk-gc\.mjs/);
+    assert.match(script, /tar -xOf "\$SRC_TAR" \.\/scripts\/ops\/landing\/dev-disk-gc\.mjs/);
+    assert.match(script, /GC_SCRIPT=/);
+    assert.match(script, /node "\$gc_bin" --apply --cargo-only --repo-root "\$REPO_DIR"/);
+    assert.match(script, /"\$\{GC_SCRIPT:-\}"/);
+  }
+
+  assert.match(recScript, /HOST_BUILT_AT > 0 && NOW_TS - HOST_BUILT_AT >= 45/);
+  assert.match(recScript, /HOST_BUILT_AT == 0 && NOW_TS - POLL_START >= 900/);
+  assert.doesNotMatch(recScript, /NOW_TS - POLL_START >= 300/);
+});
+
+test('fixed verify slot paths are reused across runs with sccache size and cargo target cap (#8624)', () => {
+  const pathsA = buildIsolationPaths('pr-100-shot');
+  const pathsB = buildIsolationPaths('pr-200-shot');
+  assert.equal(pathsA.worktreeDir, '/tmp/cairn-nsh-slot-1');
+  assert.equal(pathsB.worktreeDir, '/tmp/cairn-nsh-slot-1');
+  assert.equal(pathsA.slotLockDir, '/tmp/cairn-nsh-slot-1.lock');
+
+  const slot2 = buildIsolationPaths('pr-200-shot', { slotIndex: 2 });
+  assert.equal(slot2.worktreeDir, '/tmp/cairn-nsh-slot-2');
+  assert.equal(slot2.slotLockDir, '/tmp/cairn-nsh-slot-2.lock');
+
+  const shotScript = buildRemoteScreenshotScript({
+    tag: 'slot-shot',
+    testRelpath: 'ShortcutsAndTooltips.test.tsx',
+  });
+  const recScript = buildRemoteRecordScript({
+    tag: 'slot-rec',
+    testRelpath: 'DialogUnifyAndScroll.test.tsx',
+    durationSec: 10,
+  });
+
+  for (const script of [shotScript, recScript]) {
+    assert.match(script, /SLOT_PREFIX='\/tmp\/cairn-nsh-slot-'/);
+    assert.match(script, /acquire_slot/);
+    assert.match(script, /SLOT_LOCK_DIR/);
+    assert.match(script, /SCCACHE_CACHE_SIZE="\$\{SCCACHE_CACHE_SIZE:-10G\}"/);
+    assert.match(script, /RUSTC_WRAPPER="\$\{RUSTC_WRAPPER:-\$\(command -v sccache\)\}"/);
+    assert.match(script, /--max-cargo-bytes/);
+  }
 });

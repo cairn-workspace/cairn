@@ -127,7 +127,7 @@ function closingInstruction(
     }
     return `${report}Then call ask_user to ask whether to merge: mergeSessionId=${sessionId}, one short plain-text question, options as an empty array. Cairn writes the choices, target branch and version into the card, and starts the merge itself when the user agrees. Until then the change is waiting to be merged; describe it that way.`;
   }
-  if (phase === 'done' || phase === 'building' || phase === 'confirm') {
+  if (phase === 'done' || phase === 'building') {
     if (noChange && !artifactWarn && !hasDeliveredFiles) {
       return `${OWNER_SHAPED_DELIVERABLE_RULE}The task finished with no code changes, no commit, and no PR. Report the Worker's result honestly via reply_to_owner in 1–3 plain sentences (state clearly that no change was needed and nothing was merged or PR'd; do not silently close with no_action_needed("internal_only") just because there is no diff). ${TASK_LINK_FIRST} Take the delivery state from the merge result above; where it is unknown, say so. Only call no_action_needed if this exact result was already reported to the user, nothing is new, or the wake is untrusted noise.`;
     }

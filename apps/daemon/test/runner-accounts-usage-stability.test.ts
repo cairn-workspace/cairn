@@ -12,11 +12,11 @@ import {
 } from '@botiverse/oar';
 import { machineAccountsCapabilitiesSchema } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { buildOarRunnerPresenceCapabilities } from '../src/machine-oar-runner/capabilities.js';
+import { buildOarRunnerPresenceCapabilities } from '../src/engine/machine-oar-runner/capabilities.js';
 import {
   type RunnerAccountRuntime,
   RunnerAccountsManager,
-} from '../src/runtime/oar/runner-accounts.js';
+} from '../src/engine/oar/runner-accounts.js';
 
 const tempDirs: string[] = [];
 

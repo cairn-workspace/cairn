@@ -2,7 +2,7 @@
   "syncCommit": "7edb3acfc",
   "retired": "stage 1B-2 removed the step-claim surface; this file list is the historical coverage of the model, not live repo files",
   "files": [
-    "apps/server/src/services/machines.ts",
+    "apps/server/src/machines.ts",
     "apps/server/src/services/machine-deps.ts",
     "apps/server/src/services/chief-turns.ts",
     "apps/server/src/services/step-lease.ts",

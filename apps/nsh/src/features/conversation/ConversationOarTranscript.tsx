@@ -5,7 +5,7 @@ import { imageFileNameOf, LOCAL_IMAGE, readReply } from "../../lib/message-attac
 import { oarEntryGroupState } from "../../lib/message-grouping";
 import type { resolveTaskAccountState } from "../../lib/task-account";
 import type { taskOriginConversation } from "../../lib/task-origin";
-import type { groupOarRecords } from "../../lib/work-trace";
+import { hasCheckoutWorkStep, type StepTokenUsage, type TraceItem } from "../../lib/work-trace";
 import {
   type currentOarSession,
   type outboxForWorker,
@@ -14,7 +14,7 @@ import {
   withdrawOfflineMessage,
 } from "../../store/app-store";
 import { createSelectionHandlers } from "../../lib/transcript-pane";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { LoadingLine, SkeletonMessages } from "../../ui/loading";
 import { NoticeCard } from "../../ui/notice-card";
 import { TEXT_SELECTION_CLASS } from "../../ui/surface-tokens";
@@ -34,7 +34,7 @@ type QueuedInputItem = NonNullable<NonNullable<ReturnType<typeof currentOarSessi
 
 export interface OarTranscriptProps {
   todo: () => CairnTodo | null | undefined;
-  groupedOar: () => ReturnType<typeof groupOarRecords>;
+  groupedOar: () => TraceItem[];
   taskOrigin: () => ReturnType<typeof taskOriginConversation>;
   checkoutBranch: () => string | null;
   unechoedInputs: () => ReturnType<typeof pendingInputs>;
@@ -68,6 +68,53 @@ export function OarTranscript(props: OarTranscriptProps) {
   );
   const firstUserIdx = computed(() => props.groupedOar().findIndex((entry) => entry.kind === "user"));
   const hasUser = computed(() => firstUserIdx() !== -1);
+  const hasCheckoutInWork = computed(() => hasCheckoutWorkStep(props.groupedOar()));
+  const rowMeta = computed(() => {
+    const list = props.groupedOar();
+    const hasOrigin = props.taskOrigin() !== null;
+    const firstIdx = firstUserIdx();
+    const map = new Map<
+      string,
+      {
+        idx: number;
+        nextInlineImgs: ReadonlySet<string> | undefined;
+        prevTokenUsage: StepTokenUsage | undefined;
+        prevChangedFiles: ReturnType<typeof extractChangedFiles>;
+        prevTurnOutputs: ReturnType<typeof extractTurnOutputs>;
+        group: ReturnType<typeof oarEntryGroupState>;
+      }
+    >();
+    for (let i = 0; i < list.length; i += 1) {
+      const entry = list[i]!;
+      const next = list[i + 1];
+      const prev = list[i - 1];
+      let nextInlineImgs: ReadonlySet<string> | undefined;
+      if (entry.kind === "work" && next?.kind === "assistant") {
+        const names = new Set<string>();
+        for (const part of readReply(next.text).parts) {
+          if (part.kind === "image") {
+            names.add(
+              imageFileNameOf(
+                part.attachmentId.startsWith(LOCAL_IMAGE) ? part.attachmentId : part.label,
+              ).toLowerCase(),
+            );
+          }
+        }
+        if (names.size > 0) nextInlineImgs = names;
+      }
+      const prevWork = prev?.kind === "work" ? prev : undefined;
+      const settledAssistant = entry.kind === "assistant" && !entry.streaming && entry.state !== "stopped";
+      map.set(entry.key, {
+        idx: i,
+        nextInlineImgs,
+        prevTokenUsage: entry.kind === "assistant" ? prevWork?.tokenUsage : undefined,
+        prevChangedFiles: settledAssistant && prevWork ? extractChangedFiles(prevWork.steps ?? []) : [],
+        prevTurnOutputs: settledAssistant && prevWork ? extractTurnOutputs(prevWork.steps ?? []) : [],
+        group: oarEntryGroupState(list, i, hasOrigin, firstIdx),
+      });
+    }
+    return map;
+  });
   const selectionHandlers = createSelectionHandlers(
     () => props.selectionSource,
     props.onQuoteSelection,
@@ -102,69 +149,37 @@ export function OarTranscript(props: OarTranscriptProps) {
               <LoadingLine label={traceText().loadingEarlier} />
             </View>
           </If>
-          <If when={!props.earlierLoading() && Boolean(props.earlierError())}>
-            <InlineError
+          <View>
+            <InlineErrorSlot
               testID="earlier-records-error"
-              message={props.earlierError() ?? ""}
+              message={!props.earlierLoading() ? props.earlierError() : null}
               onRetry={props.onRetryEarlier}
               compact
+              class="pb-4"
             />
-          </If>
-          <View class="gap-0">
+            <View class="gap-0">
             <Each of={props.groupedOar()} key={(item) => item.key}>
               {(item, idx) => {
-                const nextAssistantText = computed(() => {
-                  if (item().kind !== "work") return null;
-                  const next = props.groupedOar()[idx() + 1];
-                  return next?.kind === "assistant" ? next.text : null;
-                });
-                const nextInlineImgs = computed(() => {
-                  const text = nextAssistantText();
-                  if (!text) return undefined;
-                  const names = new Set<string>();
-                  for (const part of readReply(text).parts) {
-                    if (part.kind === "image") {
-                      names.add(
-                        imageFileNameOf(
-                          part.attachmentId.startsWith(LOCAL_IMAGE) ? part.attachmentId : part.label,
-                        ).toLowerCase(),
-                      );
-                    }
-                  }
-                  return names.size > 0 ? names : undefined;
-                });
-                const prevTokenUsage = computed(() => {
-                  if (item().kind !== "assistant") return undefined;
-                  const prev = props.groupedOar()[idx() - 1];
-                  return prev?.kind === "work" ? prev.tokenUsage : undefined;
-                });
-                const prevChangedFiles = computed(() => {
-                  if (item().kind !== "assistant" || item().streaming || item().state === "stopped") return [];
-                  const prev = props.groupedOar()[idx() - 1];
-                  return prev?.kind === "work" ? extractChangedFiles(prev.steps ?? []) : [];
-                });
-                const prevTurnOutputs = computed(() => {
-                  if (item().kind !== "assistant" || item().streaming || item().state === "stopped") return [];
-                  const prev = props.groupedOar()[idx() - 1];
-                  return prev?.kind === "work" ? extractTurnOutputs(prev.steps ?? []) : [];
-                });
-                const group = computed(() =>
-                  oarEntryGroupState(props.groupedOar(), idx(), props.taskOrigin() !== null, firstUserIdx()),
-                );
+                const meta = () => rowMeta().get(item().key);
+                const group = () =>
+                  meta()?.group ??
+                  oarEntryGroupState(props.groupedOar(), idx(), props.taskOrigin() !== null, firstUserIdx());
+                const prevChangedFiles = () => meta()?.prevChangedFiles ?? [];
+                const prevTurnOutputs = () => meta()?.prevTurnOutputs ?? [];
                 return (
                   <View
                     ref={(el) => {
                       if (item().kind === "assistant") props.onAssistantView?.(item().key, el ?? null);
                     }}
-                    class={`w-full gap-2 ${idx() === 0 ? "" : group().groupedPrev ? "mt-1" : "mt-4"}`}
+                    class={`w-full gap-2 ${(meta()?.idx ?? idx()) === 0 ? "" : group().groupedPrev ? "mt-1" : "mt-4"}`}
                   >
                     <If when={group().showDivider}>
                       <TimeDivider at={item().at} />
                     </If>
                     <OarRecordRow
                       item={item()}
-                      dedupImageNames={nextInlineImgs()}
-                      tokenUsage={prevTokenUsage()}
+                      dedupImageNames={meta()?.nextInlineImgs}
+                      tokenUsage={meta()?.prevTokenUsage}
                       drawnPages={props.drawnPages?.()}
                       groupState={group()}
                       coordinatorOrigin={props.taskOrigin()}
@@ -175,7 +190,10 @@ export function OarTranscript(props: OarTranscriptProps) {
                     <If when={prevTurnOutputs().length > 0}>
                       <TurnOutputsCard outputs={prevTurnOutputs()} />
                     </If>
-                    <TaskFirstRequestMeta show={() => group().isFirstUser} branch={props.checkoutBranch} />
+                    <TaskFirstRequestMeta
+                      show={() => group().isFirstUser && !hasCheckoutInWork()}
+                      branch={props.checkoutBranch}
+                    />
                     <If when={(anchoredArtifacts().byItemKey.get(item().key)?.length ?? 0) > 0}>
                       <View class="w-full gap-2 pr-6">
                         <Each of={anchoredArtifacts().byItemKey.get(item().key) ?? []} key={(page) => page.key}>
@@ -187,10 +205,11 @@ export function OarTranscript(props: OarTranscriptProps) {
                 );
               }}
             </Each>
+            </View>
           </View>
           <TaskBranchAndPending
             branch={props.checkoutBranch}
-            hasUser={hasUser}
+            hasUser={() => hasUser() || hasCheckoutInWork()}
             pending={props.unechoedInputs}
           />
           <QueuedOarInputsList

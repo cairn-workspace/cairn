@@ -8,16 +8,37 @@ import { parentPidFromEnv, watchParentProcess } from '@cairn/shared/parent-watch
 import { applyLoginShellEnv } from '@cairn/shared/shell-env';
 import { serve } from '@hono/node-server';
 import { and, eq } from 'drizzle-orm';
+import { ProviderCredentialStateMachine } from './accounts/providers/provider-state-machine.js';
+import { seedDefaultRouting } from './accounts/providers/routing-migration.js';
+import { backfillTokenUsageCost } from './accounts/providers/token-usage-cost.js';
+import { startTopModelsOrganizeScheduler } from './accounts/providers/top-models-organize-scheduler.js';
 import { openDbWithHandle } from './db/client.js';
 import { todo } from './db/schema.js';
 import { seed } from './db/seed.js';
+import { refreshingGithubFetch } from './integrations/github-connection.js';
 import { createImService } from './integrations/im/core.js';
 import { liveImEnv } from './integrations/im/env.js';
 import { setImRuntime } from './integrations/im/runtime.js';
 import { createSlackAdapter } from './integrations/im/slack.js';
 import { createWechatAdapter } from './integrations/im/wechat.js';
+import { adoptGithubConnectorGrants } from './integrations/mcp-github-connector.js';
+import {
+  hydrateMissingConnectorTools,
+  newMcpOAuthState,
+  publicOAuthFetch,
+} from './integrations/mcp-servers.js';
 import { registerNotificationDelivery } from './integrations/notifications/notification-router.js';
 import { loadOrCreateVapidKeys } from './integrations/notifications/push.js';
+import { syncRegisteredTeamSecrets } from './integrations/secrets.js';
+import {
+  checkSkillUpdates,
+  SKILL_UPDATE_BACKGROUND_CHECK_MS,
+  SKILL_UPDATE_BACKGROUND_TICK_MS,
+  skillImportOptsOf,
+} from './integrations/skill-import.js';
+import { pruneReflexionSkills } from './integrations/skill-lifecycle.js';
+import { sharedAgentSkillRoots } from './integrations/skills.js';
+import { prepareSkillsHome } from './integrations/skills-home.js';
 import { createClerkVerifier } from './lib/clerk-auth.js';
 import { createAccessVerifier } from './lib/cloudflare-access.js';
 import { installEnvProxy } from './lib/env-proxy.js';
@@ -28,6 +49,28 @@ import { listenOwnerChannel, ownerChannelFromEnv } from './lib/owner-channel.js'
 import { createKeyfileSecretBox } from './lib/secret-box.js';
 import { closeUnclaimedUpgrades } from './lib/upgrade-claims.js';
 import { localWorkspaceRoot } from './lib/workspace-root.js';
+import { browserScreensOf } from './machines/browser-screen.js';
+import {
+  createStreamTicketBook,
+  revokeAllExternalBrowserSessions,
+} from './machines/browser-session.js';
+import {
+  createE2eeRelayBridge,
+  loadOrCreateRelayKeyPair,
+  relayKeyPathOf,
+  relayRoomIdOf,
+} from './machines/e2ee-relay-bridge.js';
+import { MachineWakeHub } from './machines/machine-wake-hub.js';
+import { demoteMigratedLocalMachines, seedLocalMachine } from './machines/machines.js';
+import { manualShellsOf } from './machines/manual-shell-gateway.js';
+import { type MdnsAdvertiserHandle, startMdnsAdvertiser } from './machines/mdns.js';
+import { createMobileBridgeService } from './machines/mobile-bridge-service.js';
+import { createRunnerBootstrap, spawnRunnerSsh } from './machines/runner-bootstrap.js';
+import {
+  registerServerAccountsForDb,
+  ServerAccountsManager,
+} from './machines/server-host-accounts.js';
+import { transcribeGatewayOf } from './machines/transcribe-gateway.js';
 import {
   AUTODREAM_BACKGROUND_TICK_MS,
   createAutoDreamBackgroundTick,
@@ -42,8 +85,8 @@ import {
   effectRegistry,
   reconcileEffects,
 } from './runtime/actions/external-effects.js';
-import { attachTeamStreamSockets } from './services/conversations/team-stream-socket.js';
-import { backfillTranscriptOrigins } from './services/conversations/transcript-origin-backfill.js';
+import { attachTeamStreamSockets } from './runtime/conversations/team-stream-socket.js';
+import { backfillTranscriptOrigins } from './runtime/conversations/transcript-origin-backfill.js';
 import { createCoordinatorAutoDreamResolver } from './services/coordinator/autodream-model-runner.js';
 import { warnTeamsWithoutCoordinatorRule } from './services/coordinator/boot-guard.js';
 import {
@@ -58,55 +101,12 @@ import { sweepCoordinatorQuotaRetries } from './services/coordinator/coordinator
 import { setCoordinatorSignal } from './services/coordinator/coordinator-signal.js';
 import { coordinatorStoreDir, startCoordinator } from './services/coordinator/index.js';
 import { backfillInfoReportVersions } from './services/coordinator/info-handoff.js';
-import { refreshingGithubFetch } from './services/integrations/github-connection.js';
-import { adoptGithubConnectorGrants } from './services/integrations/mcp-github-connector.js';
-import {
-  hydrateMissingConnectorTools,
-  newMcpOAuthState,
-  publicOAuthFetch,
-} from './services/integrations/mcp-servers.js';
-import { syncRegisteredTeamSecrets } from './services/integrations/secrets.js';
-import {
-  checkSkillUpdates,
-  SKILL_UPDATE_BACKGROUND_CHECK_MS,
-  SKILL_UPDATE_BACKGROUND_TICK_MS,
-  skillImportOptsOf,
-} from './services/integrations/skill-import.js';
-import { pruneReflexionSkills } from './services/integrations/skill-lifecycle.js';
-import { sharedAgentSkillRoots } from './services/integrations/skills.js';
-import { prepareSkillsHome } from './services/integrations/skills-home.js';
-import { browserScreensOf } from './services/machines/browser-screen.js';
-import {
-  createStreamTicketBook,
-  revokeAllExternalBrowserSessions,
-} from './services/machines/browser-session.js';
-import {
-  createE2eeRelayBridge,
-  loadOrCreateRelayKeyPair,
-  relayKeyPathOf,
-  relayRoomIdOf,
-} from './services/machines/e2ee-relay-bridge.js';
-import { MachineWakeHub } from './services/machines/machine-wake-hub.js';
-import { demoteMigratedLocalMachines, seedLocalMachine } from './services/machines/machines.js';
-import { manualShellsOf } from './services/machines/manual-shell-gateway.js';
-import { type MdnsAdvertiserHandle, startMdnsAdvertiser } from './services/machines/mdns.js';
-import { createMobileBridgeService } from './services/machines/mobile-bridge-service.js';
-import { createRunnerBootstrap, spawnRunnerSsh } from './services/machines/runner-bootstrap.js';
-import {
-  registerServerAccountsForDb,
-  ServerAccountsManager,
-} from './services/machines/server-host-accounts.js';
-import { transcribeGatewayOf } from './services/machines/transcribe-gateway.js';
 import { rebaseOarInputToUncached } from './services/oar/oar-input-rebase.js';
 import { reconcileLandedWaitingMergeTodos } from './services/oar/oar-worker-todo-sync.js';
 import { drainThenReleaseStreams } from './services/oar/stream-drain.js';
-import { killInFlightPick } from './services/projects/fs-pick.js';
-import { ProviderCredentialStateMachine } from './services/providers/provider-state-machine.js';
-import { seedDefaultRouting } from './services/providers/routing-migration.js';
-import { backfillTokenUsageCost } from './services/providers/token-usage-cost.js';
-import { startTopModelsOrganizeScheduler } from './services/providers/top-models-organize-scheduler.js';
-import { createScheduler } from './services/schedules/scheduler.js';
 import { backfillReplyDiagrams } from './services/tasks/reply-diagrams.js';
+import { killInFlightPick } from './state/projects/fs-pick.js';
+import { createScheduler } from './state/schedules/scheduler.js';
 import { createApp } from './system/app.js';
 import { BUNDLED_FORM } from './system/bundle-form.js';
 import {

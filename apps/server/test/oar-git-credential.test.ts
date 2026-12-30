@@ -6,6 +6,10 @@ import pino from 'pino';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
+  OAR_QUOTA_CONTROL_KIND,
+  OAR_QUOTA_CONTROL_PREFIX,
+} from '../src/accounts/providers/quota-classifier.js';
+import {
   chief,
   chiefMessage,
   chiefThread,
@@ -15,15 +19,11 @@ import {
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
+import { upsertGithubConnection } from '../src/integrations/github-connection.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
 import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
-import {
-  OAR_QUOTA_CONTROL_KIND,
-  OAR_QUOTA_CONTROL_PREFIX,
-} from '../src/services/providers/quota-classifier.js';
 import { stopActiveStepsAfterExit } from '../src/services/tasks/build-stop.js';
 import { updateTodo } from '../src/services/tasks/todos.js';
 import { githubAuthFake } from './fakes/github-auth.js';

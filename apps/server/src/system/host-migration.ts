@@ -28,15 +28,12 @@ import {
 import * as tar from 'tar';
 import type { Db } from '../db/client.js';
 import { defaultOwnerName, seed } from '../db/seed.js';
+import { invalidateSkillSourcesCache } from '../integrations/skill-source-store.js';
+import { invalidateSkillHashCacheUnder, invalidateSkillScanCache } from '../integrations/skills.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
 import { newMachineToken } from '../lib/keys.js';
 import { createAesGcmEnvelopeCodec, type KeySecretBox } from '../lib/secret-box.js';
-import { invalidateSkillSourcesCache } from '../services/integrations/skill-source-store.js';
-import {
-  invalidateSkillHashCacheUnder,
-  invalidateSkillScanCache,
-} from '../services/integrations/skills.js';
 import { clearOarStreamTailCache } from '../services/oar/oar-stream-tail-cache.js';
 
 type SqliteDb = {
@@ -53,14 +50,14 @@ type SqliteDb = {
 type BetterSqliteCtor = new (path: string) => SqliteDb;
 
 async function loadBetterSqlite(): Promise<BetterSqliteCtor> {
-  const mod = (await import('better-sqlite3')) as unknown as {
-    default?: BetterSqliteCtor;
-  } & BetterSqliteCtor;
-  return (mod.default ?? mod) as BetterSqliteCtor;
+  const mod = await import('better-sqlite3');
+  const ctor: unknown = 'default' in mod ? mod.default : mod;
+  return ctor as BetterSqliteCtor;
 }
 
 function sqliteOf(db: Db): SqliteDb {
-  return (db as unknown as { $client: SqliteDb }).$client;
+  const client: unknown = Reflect.get(db, '$client');
+  return client as SqliteDb;
 }
 
 type HostMigrationCtx = {

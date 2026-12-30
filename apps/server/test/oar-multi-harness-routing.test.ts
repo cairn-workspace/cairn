@@ -7,10 +7,10 @@ import {
   session as sessionTable,
   workPolicy,
 } from '../src/db/schema.js';
+import { createSecret } from '../src/integrations/secrets.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { createSecret } from '../src/services/integrations/secrets.js';
 import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
 import { claudeCodeUsable, devinUsable } from '../src/services/tasks/dispatch-eligibility.js';
 import { bootServer, insertMachine, seedTaskModel } from './helpers.js';

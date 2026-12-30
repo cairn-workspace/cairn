@@ -115,19 +115,16 @@ function addCard(s: TestServer, threadId: string, sessionId: string, id: string)
 
 describe('todo resolution ownership (#7818)', () => {
   test('allows confirm phase to transition to expected targets', () => {
-    expect(PHASE_TRANSITIONS.confirm).toEqual([
+    expect(PHASE_TRANSITIONS.needs_input).toEqual([
       'building',
-      'planning',
-      'needs_input',
-      'waiting_merge',
-      'done',
-      'failed',
       'queued',
+      'waiting_merge',
+      'failed',
+      'done',
       'closed',
     ]);
-    expect(canTransitionPhase('confirm', 'done')).toBe(true);
-    expect(canTransitionPhase('confirm', 'waiting_merge')).toBe(true);
-    expect(canTransitionPhase('confirm', 'needs_input')).toBe(true);
+    expect(canTransitionPhase('needs_input', 'done')).toBe(true);
+    expect(canTransitionPhase('needs_input', 'waiting_merge')).toBe(true);
   });
 
   test('defaults todo.mode to execute and persists plan/lookup', () => {
@@ -226,7 +223,7 @@ describe('todo resolution ownership (#7818)', () => {
     addSess(s, 'sess-plan');
     s.db
       .update(todo)
-      .set({ phase: 'confirm', latestBuildId: 'sess-plan', mergeRequestMessageId: 'old-q' })
+      .set({ phase: 'needs_input', latestBuildId: 'sess-plan', mergeRequestMessageId: 'old-q' })
       .where(eq(todo.id, plan.id))
       .run();
     await expect(
@@ -280,6 +277,6 @@ describe('todo resolution ownership (#7818)', () => {
         resultStatus: 'completed',
       }),
     ).toEqual([item.id]);
-    expect(s.db.select().from(todo).where(eq(todo.id, item.id)).get()?.phase).toBe('confirm');
+    expect(s.db.select().from(todo).where(eq(todo.id, item.id)).get()?.phase).toBe('needs_input');
   });
 });

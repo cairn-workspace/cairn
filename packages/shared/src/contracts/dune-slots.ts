@@ -110,7 +110,7 @@ export const SINGLE_WRITER_REGISTRY: Readonly<Record<DurableStateKey, SingleWrit
     }),
     account_holds: Object.freeze({
       state: 'account_holds',
-      ownerModule: 'apps/server/src/services/providers/shared-identity-cooldown.ts',
+      ownerModule: 'apps/server/src/accounts/providers/shared-identity-cooldown.ts',
       description: 'Account quota hold and cooldown mutations',
     }),
     plannedScopes: Object.freeze({
@@ -130,7 +130,7 @@ export const SINGLE_WRITER_REGISTRY: Readonly<Record<DurableStateKey, SingleWrit
     }),
     deleteProject: Object.freeze({
       state: 'deleteProject',
-      ownerModule: 'apps/server/src/services/projects/projects.ts',
+      ownerModule: 'apps/server/src/state/projects/projects.ts',
       description: 'Project deletion and cascade cleanup',
     }),
     'OarStreamStore.projection': Object.freeze({

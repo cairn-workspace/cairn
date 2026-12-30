@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { markModelDead } from '../src/accounts/providers/model-liveness.js';
+import { readTopModels, writeTopModels } from '../src/accounts/providers/top-models.js';
 import { provider, routingRule } from '../src/db/schema.js';
 import { COORDINATOR_HELPER_BOUNDARY_NOTE } from '../src/prompts/coordinator.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
@@ -8,8 +10,6 @@ import {
 } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { resolveWorkerRoute } from '../src/services/oar/oar-worker-dispatch.js';
-import { markModelDead } from '../src/services/providers/model-liveness.js';
-import { readTopModels, writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

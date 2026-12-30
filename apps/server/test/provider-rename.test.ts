@@ -1,6 +1,12 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import {
+  createProvider,
+  openProviderKey,
+  updateProvider,
+} from '../src/accounts/providers/providers.js';
+import { writeTopModels } from '../src/accounts/providers/top-models.js';
+import {
   build,
   chief,
   chiefThread,
@@ -16,12 +22,6 @@ import {
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { newRecordId } from '../src/lib/ids.js';
-import {
-  createProvider,
-  openProviderKey,
-  updateProvider,
-} from '../src/services/providers/providers.js';
-import { writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, postProject, req, seedRoute, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

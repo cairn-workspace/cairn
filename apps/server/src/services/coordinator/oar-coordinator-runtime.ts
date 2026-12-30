@@ -3,24 +3,24 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  type AgentRole,
   type AnswerQuestionOutcome,
   type AvailableInstallation,
   antigravityPerAccountRuntime,
   antigravityRuntime,
   type ContextBreakdown,
   type ContextCompactionPlan,
-  type CutInOptions,
   classifyOarSessionError,
   createAcpOarRuntime,
   createHomeAcpRuntime,
   createOarHarnessRegistry,
   createOarSessionLifecycle,
-  cutIn,
   type DeliverOptions,
   declaredSessionCapabilities,
   ensureHostToolsReadyAfterOpen,
   ensureStandardCliPathsInEnv,
   forkOarRuntimeSession,
+  getRoleProfile,
   type HarnessDegradation,
   type HomeAcpRuntime,
   type HostToolsReadinessProbe,
@@ -43,6 +43,7 @@ import {
   openOarRuntimeSession,
   planContextCompaction,
   planHarnessDegradations,
+  probeSafeEnv,
   type RawEvent,
   type Runtime,
   resolveDefaultPiRuntime,
@@ -60,14 +61,14 @@ import {
 } from '@cairn/shared';
 import { chmodPosixSync } from '@cairn/shared/posix-fs';
 import { eq } from 'drizzle-orm';
+import type {
+  ProviderCredentialStateMachine,
+  ProviderFailureEvidence,
+} from '../../accounts/providers/provider-state-machine.js';
 import type { Db } from '../../db/client.js';
 import { session } from '../../db/schema.js';
 import { CAIRN_TURN_LOCK_ENV } from '../oar/oar-pi-turn-lock-extension.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
-import type {
-  ProviderCredentialStateMachine,
-  ProviderFailureEvidence,
-} from '../providers/provider-state-machine.js';
 
 export type CoordinatorHarnessRuntime = HarnessRuntime;
 
@@ -120,13 +121,34 @@ export function createCoordinatorRuntimeRegistry(
   };
 }
 
-export function createOarRuntimeClient(runtime: Runtime, _label = 'coordinator'): OarRuntimeClient {
+export function formatCoordinatorUnavailableInstallationError(
+  runtime: CoordinatorHarnessRuntime,
+  snapshot: Exclude<InstallationSnapshot, AvailableInstallation>,
+): string {
+  if (snapshot.kind === 'unsupported') {
+    const command = 'command' in snapshot ? snapshot.command : undefined;
+    const details = [snapshot.code, snapshot.reason, command].filter(
+      (part): part is string => typeof part === 'string' && part.trim().length > 0,
+    );
+    return details.length > 0
+      ? `Coordinator runtime ${runtime} is unavailable: ${snapshot.kind} (${details.join(': ')})`
+      : `Coordinator runtime ${runtime} is unavailable: ${snapshot.kind}`;
+  }
+  return `Coordinator runtime ${runtime} is unavailable: ${snapshot.kind}`;
+}
+
+export function createOarRuntimeClient(
+  runtime: Runtime,
+  label = 'coordinator',
+  probeEnv?: Readonly<Record<string, string | undefined>>,
+): OarRuntimeClient {
   return {
     async probeInstallation(): Promise<InstallationSnapshot> {
       if (!runtime.installation) {
         return { kind: 'available', version: null } as unknown as AvailableInstallation;
       }
-      return runtime.installation();
+      const env = probeSafeEnv(label, probeEnv ?? process.env);
+      return runtime.installation({ env });
     },
     openSession(installation: AvailableInstallation, sessionOpts: SessionOptions) {
       return runtime.session(installation, sessionOpts);
@@ -425,6 +447,7 @@ async function reopenWithTimeout(
 export interface CoordinatorSessionOpenOptions {
   readonly sessionId: string;
   readonly runtime: CoordinatorHarnessRuntime;
+  readonly role?: AgentRole;
   readonly registry: CoordinatorRuntimeRegistry;
   readonly store: OarStreamStore;
   readonly lifecycleStore: CoordinatorLifecycleStore;
@@ -474,7 +497,6 @@ export interface LiveCoordinatorSession {
   readonly installation?: AvailableInstallation;
   prompt(input: string): Promise<OarControlOutcome>;
   deliver(input: string, options?: DeliverOptions): Promise<OarDeliverResult>;
-  cutIn(input: string, options?: CutInOptions): Promise<OarDeliverResult>;
   abort(): Promise<OarControlOutcome>;
   withdraw?(inputId: string): Promise<OarControlOutcome>;
   compact?(): Promise<{ readonly kind: string; readonly reason?: string }>;
@@ -644,6 +666,7 @@ export function coordinatorDisallowedToolsForRuntime(
 type CoordinatorNativeOpenOptions = Pick<
   CoordinatorSessionOpenOptions,
   | 'runtime'
+  | 'role'
   | 'registry'
   | 'cwd'
   | 'model'
@@ -662,14 +685,30 @@ async function prepareCoordinatorNativeOpen(opts: CoordinatorNativeOpenOptions):
 }> {
   ensureStandardCliPathsInEnv();
   const runtimeImpl = opts.registry.get(opts.runtime);
-  const client = createOarRuntimeClient(runtimeImpl, opts.runtime);
+  const probeEnv: Record<string, string | undefined> = { ...process.env };
+  for (const overlay of [opts.accountEnv, opts.env]) {
+    if (overlay === undefined) continue;
+    for (const [key, value] of Object.entries(overlay)) {
+      if (value === null || value === undefined) {
+        delete probeEnv[key];
+      } else {
+        probeEnv[key] = value;
+      }
+    }
+  }
+  const client = createOarRuntimeClient(runtimeImpl, opts.runtime, probeEnv);
   const installationSnapshot = await client.probeInstallation();
   if (installationSnapshot.kind !== 'available') {
     throw new Error(
-      `Coordinator runtime ${opts.runtime} is unavailable: ${installationSnapshot.kind}`,
+      formatCoordinatorUnavailableInstallationError(opts.runtime, installationSnapshot),
     );
   }
-  const disallowedTools = coordinatorDisallowedToolsForRuntime(runtimeImpl);
+  const role: AgentRole = opts.role ?? 'coordinator';
+  const roleProfile = getRoleProfile(role);
+  const effectiveMcpServers = roleProfile.supportsHostTools ? opts.mcpServers : [];
+  const disallowedTools = roleProfile.permissions.canWriteWorkspace
+    ? undefined
+    : coordinatorDisallowedToolsForRuntime(runtimeImpl);
   const sanitized = oarSessionOptions(
     {
       cwd: opts.cwd,
@@ -682,7 +721,7 @@ async function prepareCoordinatorNativeOpen(opts: CoordinatorNativeOpenOptions):
       ...(opts.effort !== undefined ? { effort: opts.effort } : {}),
       ...(opts.env !== undefined ? { env: opts.env } : {}),
     },
-    opts.mcpServers,
+    effectiveMcpServers,
   );
   const turnLockFile = opts.env?.[CAIRN_TURN_LOCK_ENV];
   const base: SessionOptions = {
@@ -703,7 +742,7 @@ async function prepareCoordinatorNativeOpen(opts: CoordinatorNativeOpenOptions):
     opts.runtime === 'acp'
       ? withAcpToolPermissionPolicy(base, {
           kind: 'mcp-server-allowlist',
-          allowedServerNames: (opts.mcpServers ?? []).map((server) => server.name),
+          allowedServerNames: (effectiveMcpServers ?? []).map((server) => server.name),
         })
       : base;
   return { runtimeImpl, client, installation: installationSnapshot, baseOptions };
@@ -992,9 +1031,6 @@ export async function openCoordinatorOarSession(
     },
     deliver(input: string, options?: DeliverOptions) {
       return activeSession.deliver(input, options);
-    },
-    cutIn(input: string, options?: CutInOptions) {
-      return cutIn(activeSession, input, options);
     },
     abort() {
       return activeSession.abort();

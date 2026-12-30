@@ -8,11 +8,11 @@ import type {
 } from '@cairn/oar-runtime';
 import { COMPACTION_ROW_KIND } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { chief, chiefMessage, chiefThread, chiefTurnUsage } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
-import { compactionWindow } from '../src/services/conversations/compaction-window.js';
+import { compactionWindow } from '../src/runtime/conversations/compaction-window.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
@@ -286,7 +286,10 @@ describe('s246 Coordinator Infinite Compaction & Session Capabilities', () => {
       messageId: 'msg-s246-2',
     });
     expect(turn2.status).toBe('completed');
-    expect(scripted.prompts.some((p) => p.includes(COORDINATOR_MEMORY_FLUSH_PROMPT))).toBe(true);
+    await vi.waitFor(() => {
+      expect(supervisor.shadowCompactionState('thread-s246')?.state).toBe('idle');
+      expect(scripted.prompts.some((p) => p.includes(COORDINATOR_MEMORY_FLUSH_PROMPT))).toBe(true);
+    });
 
     const threadAfter = db
       .select()

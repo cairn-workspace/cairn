@@ -1,15 +1,15 @@
 import type { MachineAccountEntry, MachineCapabilities, MachineStreamEvent } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { openDb } from '../src/db/client.js';
-import { machine, session, team } from '../src/db/schema.js';
-import { markPresence } from '../src/services/machines/machine-presence.js';
-import { tryWorkerDispatchRunner } from '../src/services/oar/worker-dispatch-runner-selection.js';
-import { retireRunnerAccountOnQuota } from '../src/services/providers/account-switch-effects.js';
+import { retireRunnerAccountOnQuota } from '../src/accounts/providers/account-switch-effects.js';
 import {
   normalizeAccountIdentity,
   sharedCooldownKey,
-} from '../src/services/providers/shared-identity-cooldown.js';
+} from '../src/accounts/providers/shared-identity-cooldown.js';
+import { openDbWithHandle } from '../src/db/client.js';
+import { machine, session, team } from '../src/db/schema.js';
+import { markPresence } from '../src/machines/machine-presence.js';
+import { tryWorkerDispatchRunner } from '../src/services/oar/worker-dispatch-runner-selection.js';
 import { TeamStreamHub } from '../src/system/events.js';
 
 const NOW = Date.now() - 20 * 60_000;
@@ -57,7 +57,7 @@ const caps = (
 });
 
 function setup() {
-  const db = openDb(':memory:');
+  const db = openDbWithHandle(':memory:').db;
   const hub = new TeamStreamHub();
   const patches: Array<{ machineId: string; ev: MachineStreamEvent }> = [];
   const connected = new Set<string>();

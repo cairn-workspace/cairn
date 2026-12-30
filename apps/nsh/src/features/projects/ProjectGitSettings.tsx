@@ -15,11 +15,8 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
   const repoOpen = signal(false);
   const repoDraft = signal(props.project.githubRepo ?? "");
   const repoError = signal("");
-  const repoCanRetry = signal(false);
   const shipOpen = signal(false);
   const shipDraft = signal(props.project.shipInstruction ?? "");
-  const shipError = signal("");
-  const patchError = signal<{ message: string; patch: Parameters<typeof updateProjectGitSettingsResult>[1] } | null>(null);
   const busy = signal(false);
 
   const machines = () => bootstrapData()?.machines ?? [];
@@ -41,36 +38,26 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
   };
 
   const applyInlinePatch = async (patch: Parameters<typeof updateProjectGitSettingsResult>[1]) => {
-    patchError.set(null);
-    const res = await applyPatch(patch);
-    if (res && !res.ok) patchError.set({ message: res.error, patch });
+    await applyPatch(patch);
   };
 
   const submitRepo = async () => {
     const normalized = normalizeGithubRepoInput(repoDraft());
     if (!normalized) {
       repoError.set(t("projectGit.repoFormatError"));
-      repoCanRetry.set(false);
       return;
     }
     repoError.set("");
-    repoCanRetry.set(false);
     const res = await applyPatch({ githubRepo: normalized });
     if (!res) return;
     if (res.ok) repoOpen.set(false);
-    else {
-      repoError.set(res.error);
-      repoCanRetry.set(true);
-    }
   };
 
   const submitShip = async () => {
-    shipError.set("");
     const clean = shipDraft().trim();
     const res = await applyPatch({ shipInstruction: clean ? clean : null });
     if (!res) return;
     if (res.ok) shipOpen.set(false);
-    else shipError.set(res.error);
   };
 
   return (
@@ -123,7 +110,6 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
               if (next) {
                 repoDraft.set(props.project.githubRepo ?? "");
                 repoError.set("");
-                repoCanRetry.set(false);
               }
             }}
             zoom={1}
@@ -152,12 +138,11 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
                 onChange={(e) => {
                   repoDraft.set(e.value);
                   repoError.set("");
-                  repoCanRetry.set(false);
                 }}
                 placeholder="owner/repo"
                 class={`${SHEET_INPUT} font-mono`}
               />
-              <InlineErrorSlot slotTestID={`git-repo-error-slot-${props.project.id}`} testID={`git-repo-error-${props.project.id}`} compact message={repoError() || null} onRetry={repoCanRetry() ? () => void submitRepo() : undefined} onDismiss={() => { repoError.set(""); repoCanRetry.set(false); }} />
+              <InlineErrorSlot slotTestID={`git-repo-error-slot-${props.project.id}`} testID={`git-repo-error-${props.project.id}`} compact message={repoError() || null} onDismiss={() => repoError.set("")} />
               <View class="flex-row justify-end gap-2">
                 <MacButton label={t("projectDetails.cancel")} onPress={() => repoOpen.set(false)} />
                 <MacButton
@@ -205,7 +190,6 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
               shipOpen.set(next);
               if (next) {
                 shipDraft.set(props.project.shipInstruction ?? "");
-                shipError.set("");
               }
             }}
             zoom={1}
@@ -239,13 +223,11 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
                 value={shipDraft()}
                 onChange={(e) => {
                   shipDraft.set(e.value);
-                  shipError.set("");
                 }}
                 placeholder={t("projectGit.mergeInstructionsPlaceholder")}
                 style={{ borderCurve: "continuous" }}
                 class={`min-h-[96px] max-h-[220px] ${SHEET_TEXTAREA}`}
               />
-              <InlineErrorSlot slotTestID={`git-ship-error-slot-${props.project.id}`} testID={`git-ship-error-${props.project.id}`} compact message={shipError() || null} onRetry={() => void submitShip()} onDismiss={() => shipError.set("")} />
               <View class="flex-row justify-end gap-2">
                 <MacButton label={t("projectDetails.cancel")} onPress={() => shipOpen.set(false)} />
                 <MacButton
@@ -260,7 +242,6 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
           </NativePopover>
         </SettingsRow>
       </If>
-      <InlineErrorSlot slotTestID={`git-settings-error-slot-${props.project.id}`} testID={`git-settings-error-${props.project.id}`} compact class="mb-2" message={patchError()?.message} onRetry={() => { const e = patchError(); if (e) void applyInlinePatch(e.patch); }} onDismiss={() => patchError.set(null)} />
       </SettingsGroup>
     </View>
   );

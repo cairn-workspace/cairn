@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const DEFAULT_ROOT = resolve(import.meta.dirname, '../..');
 const CORE_ARCH_PREFIXES = [
-  'apps/daemon/src/runtime/',
+  'apps/daemon/src/engine/',
   'apps/server/src/services/',
   'packages/oar-runtime/src/',
   '.github/workflows/',

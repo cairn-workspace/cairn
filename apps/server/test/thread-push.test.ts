@@ -6,7 +6,7 @@ import * as webpush from 'web-push';
 vi.mock('web-push', { spy: true });
 
 import { build, plan, project, pushSubscription, schedule, todo } from '../src/db/schema.js';
-import { upsertMessage } from '../src/services/machines/machine-deps.js';
+import { upsertMessage } from '../src/machines/machine-deps.js';
 import { createTodo, getTodo, setTodoPhase } from '../src/services/tasks/todos.js';
 import { bootServer, req } from './helpers.js';
 
@@ -115,11 +115,11 @@ describe('terminal thread push routing (#1784: push only when a human is needed)
 });
 
 describe('human attention push', () => {
-  test.each(['confirm'] as const)('human %s gate pushes once', (phase) => {
+  test.each(['needs_input'] as const)('human %s gate pushes once', (phase) => {
     const s = world();
     s.db
       .update(todo)
-      .set({ phase: phase === 'confirm' ? 'planning' : 'building' })
+      .set({ phase: phase === 'needs_input' ? 'building' : 'building' })
       .where(eq(todo.id, s.record.id))
       .run();
     const send = vi
@@ -135,7 +135,7 @@ describe('human attention push', () => {
 
   test('an open plan decision pushes', () => {
     const s = world();
-    s.db.update(todo).set({ phase: 'planning' }).where(eq(todo.id, s.record.id)).run();
+    s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, s.record.id)).run();
     s.db
       .insert(plan)
       .values({
@@ -149,7 +149,7 @@ describe('human attention push', () => {
     const send = vi
       .spyOn(webpush, 'sendNotification')
       .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-    setTodoPhase(s.svc, s.record.id, 'confirm');
+    setTodoPhase(s.svc, s.record.id, 'needs_input');
     expect(send).toHaveBeenCalledTimes(1);
   });
 
@@ -177,12 +177,12 @@ describe('human attention push', () => {
   });
 });
 
-test.each([['confirm', '方案已就绪']] as const)(
+test.each([['needs_input', '方案已就绪']] as const)(
   'preserves the Chinese title for %s',
   (phase, title) => {
     const s = world();
-    if (phase === 'confirm')
-      s.db.update(todo).set({ phase: 'planning' }).where(eq(todo.id, s.record.id)).run();
+    if (phase === 'needs_input')
+      s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, s.record.id)).run();
     const send = vi
       .spyOn(webpush, 'sendNotification')
       .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
@@ -234,8 +234,8 @@ describe('thread viewing presence', () => {
           createdAt: Date.now(),
         })
         .run();
-      s.db.update(todo).set({ phase: 'planning' }).where(eq(todo.id, s.record.id)).run();
-      setTodoPhase(s.svc, s.record.id, 'confirm');
+      s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, s.record.id)).run();
+      setTodoPhase(s.svc, s.record.id, 'needs_input');
       expect(send).toHaveBeenCalledTimes(age < 75_000 ? 0 : 1);
       const other = createTodo(s.svc, {
         teamId: s.team.id,
@@ -270,9 +270,9 @@ describe('thread viewing presence', () => {
           createdAt: Date.now(),
         })
         .run();
-      s.db.update(todo).set({ phase: 'planning' }).where(eq(todo.id, other.id)).run();
+      s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, other.id)).run();
       send.mockClear();
-      setTodoPhase(s.svc, other.id, 'confirm');
+      setTodoPhase(s.svc, other.id, 'needs_input');
       expect(send).toHaveBeenCalledTimes(age < 75_000 ? 0 : 1);
     },
   );
@@ -296,8 +296,8 @@ describe('thread viewing presence', () => {
         createdAt: Date.now(),
       })
       .run();
-    s.db.update(todo).set({ phase: 'planning' }).where(eq(todo.id, s.record.id)).run();
-    setTodoPhase(s.svc, s.record.id, 'confirm');
+    s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, s.record.id)).run();
+    setTodoPhase(s.svc, s.record.id, 'needs_input');
     expect(send).toHaveBeenCalledTimes(0);
     expect((await req(s.app, 'DELETE', path, { clientId: 'tab-a' })).status).toBe(200);
     const next = createTodo(s.svc, {
@@ -333,8 +333,8 @@ describe('thread viewing presence', () => {
         createdAt: Date.now(),
       })
       .run();
-    s.db.update(todo).set({ phase: 'planning' }).where(eq(todo.id, next.id)).run();
-    setTodoPhase(s.svc, next.id, 'confirm');
+    s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, next.id)).run();
+    setTodoPhase(s.svc, next.id, 'needs_input');
     expect(send).toHaveBeenCalledTimes(1);
     expect(
       (await req(s.app, 'DELETE', '/api/teams/other/presence', { clientId: 'tab-a' })).status,
@@ -384,8 +384,8 @@ test('clearing one tab retains suppression for another tab viewing the same thre
       createdAt: Date.now(),
     })
     .run();
-  s.db.update(todo).set({ phase: 'planning' }).where(eq(todo.id, s.record.id)).run();
-  setTodoPhase(s.svc, s.record.id, 'confirm');
+  s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, s.record.id)).run();
+  setTodoPhase(s.svc, s.record.id, 'needs_input');
   expect(send).not.toHaveBeenCalled();
   expect((await req(s.app, 'DELETE', path, { clientId: 'second' })).status).toBe(200);
   const next = createTodo(s.svc, {
@@ -416,7 +416,7 @@ test('clearing one tab retains suppression for another tab viewing the same thre
       createdAt: Date.now(),
     })
     .run();
-  s.db.update(todo).set({ phase: 'planning' }).where(eq(todo.id, next.id)).run();
-  setTodoPhase(s.svc, next.id, 'confirm');
+  s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, next.id)).run();
+  setTodoPhase(s.svc, next.id, 'needs_input');
   expect(send).toHaveBeenCalledTimes(1);
 });

@@ -26,7 +26,7 @@ import {
   recordAbsentTurnOutcome,
   recordTurnOutcome,
 } from '../src/services/coordinator/turn-outcome.js';
-import { formatCoordinatorWakeSnapshot } from '../src/services/schedules/wake-state-snapshot.js';
+import { formatCoordinatorWakeSnapshot } from '../src/state/schedules/wake-state-snapshot.js';
 import { bootServer } from './helpers.js';
 
 describe('coordinator turn outcome and closing tools (#7972)', () => {

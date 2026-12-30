@@ -4,23 +4,23 @@ import { join } from 'node:path';
 import { accountDirFor, UnsupportedOptionError } from '@cairn/oar-runtime';
 import { WORKSPACE_MARKERS } from '@cairn/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  formatTopModelsPromptSection,
+  readTopModels,
+  writeTopModels,
+} from '../src/accounts/providers/top-models.js';
+import {
+  clearTopModelsOrganizeJobsForTest,
+  waitForTopModelsOrganizeJob,
+} from '../src/accounts/providers/top-models-organize-jobs.js';
+import { runTopModelsAutoOrganizeTick } from '../src/accounts/providers/top-models-organize-scheduler.js';
+import { organizeTeamTopModels } from '../src/accounts/providers/top-models-organizer.js';
 import { machine, project, routingRule } from '../src/db/schema.js';
 import { writeMemoryDocumentAtomic } from '../src/memory/memory-files.js';
 import { runStandaloneOarOneShot } from '../src/services/coordinator/oar-coordinator-supervisor/scratch-session.js';
 import type { SupervisorState } from '../src/services/coordinator/oar-coordinator-supervisor/types.js';
 import { buildOarAppendSystemPrompt } from '../src/services/oar/oar-control-plane-hooks.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import {
-  formatTopModelsPromptSection,
-  readTopModels,
-  writeTopModels,
-} from '../src/services/providers/top-models.js';
-import {
-  clearTopModelsOrganizeJobsForTest,
-  waitForTopModelsOrganizeJob,
-} from '../src/services/providers/top-models-organize-jobs.js';
-import { runTopModelsAutoOrganizeTick } from '../src/services/providers/top-models-organize-scheduler.js';
-import { organizeTeamTopModels } from '../src/services/providers/top-models-organizer.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];
@@ -731,7 +731,7 @@ describe('AI top-models organizer and role-note routing', () => {
       prompt: 'hi',
     });
     expect(agRes?.accountId).toBe('ag-iso');
-    expect(capturedOpens[0]?.opts.cwd).toBe(join(streamsDir, 'workspaces', 'organize-top-models'));
+    expect(capturedOpens[0]?.opts.cwd).toBe(join(streamsDir, 'workspaces', 'oneshot'));
     expect(capturedOpens[0]?.opts.cwd).not.toBe(process.cwd());
     expect(existsSync(String(capturedOpens[0]?.opts.cwd))).toBe(true);
     const envPassed = (capturedOpens[0]?.opts.env ?? {}) as Record<string, string>;

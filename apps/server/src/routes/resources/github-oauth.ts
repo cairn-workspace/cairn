@@ -1,5 +1,25 @@
 import { githubReposResponseSchema, registerSecretValue } from '@cairn/shared';
 import { Hono } from 'hono';
+import {
+  abortOAuthCallback,
+  completeOAuthCallback,
+  OAuthFlowError,
+  startGithubConnectionAuthorize,
+} from '../../accounts/providers/oauth.js';
+import {
+  deleteGithubConnection,
+  readGithubConnectionStatus,
+  refreshingGithubFetch,
+  teamGithubToken,
+} from '../../integrations/github-connection.js';
+import {
+  cancelGithubConnectionDevice,
+  githubConnectionInstallUrl,
+  pollGithubConnectionDevice,
+  startGithubConnectionDevice,
+} from '../../integrations/github-connection-device.js';
+import { adoptGithubProfile } from '../../integrations/github-profile.js';
+import { githubAppOfDeps } from '../../integrations/mcp-servers.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import {
@@ -14,26 +34,6 @@ import {
   oauthCallbackHeaders,
   renderOAuthCallbackHtml,
 } from '../../lib/oauth-callback-page.js';
-import {
-  deleteGithubConnection,
-  readGithubConnectionStatus,
-  refreshingGithubFetch,
-  teamGithubToken,
-} from '../../services/integrations/github-connection.js';
-import {
-  cancelGithubConnectionDevice,
-  githubConnectionInstallUrl,
-  pollGithubConnectionDevice,
-  startGithubConnectionDevice,
-} from '../../services/integrations/github-connection-device.js';
-import { adoptGithubProfile } from '../../services/integrations/github-profile.js';
-import { githubAppOfDeps } from '../../services/integrations/mcp-servers.js';
-import {
-  abortOAuthCallback,
-  completeOAuthCallback,
-  OAuthFlowError,
-  startGithubConnectionAuthorize,
-} from '../../services/providers/oauth.js';
 import type { AppContext } from '../../system/context.js';
 import { githubAppOf, requestOrigin, requireTeam } from '../helpers.js';
 import { connectionDeviceDepsOf, oauthDepsOf } from './deps.js';

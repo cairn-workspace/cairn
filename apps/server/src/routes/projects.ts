@@ -6,34 +6,31 @@ import {
   patchProjectBodySchema,
   projectCreateAnswerSchema,
 } from '@cairn/shared';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import { z } from 'zod';
-import { actionJournal, actionProposal, project } from '../db/schema.js';
+import { project } from '../db/schema.js';
 import { conditionalGet } from '../lib/conditional-get.js';
-import { HttpError, notFound } from '../lib/errors.js';
-import { pairedDeviceIdOf, sameOriginPageWrite } from '../lib/token-auth.js';
-import { answerProposal } from '../runtime/actions/action-proposals.js';
-import { executeAction, undoJournalEntry } from '../runtime/actions/action-registry.js';
+import { notFound } from '../lib/errors.js';
+import { pairedDeviceIdOf } from '../lib/token-auth.js';
+import { executeAction } from '../runtime/actions/action-registry.js';
 import { installMissingCoordinatorRuntime } from '../services/coordinator/host-runtime-block.js';
 import { settleInteractionCard } from '../services/coordinator/interaction-card-settlement.js';
 import { OarStreamStore } from '../services/oar/oar-stream-store.js';
-import { oarWorkerDispatchOf } from '../services/oar/oar-worker-dispatch-context.js';
-import { pickFolder } from '../services/projects/fs-pick.js';
-import { readBranches, toProjectRecord } from '../services/projects/git.js';
+import { listTodos } from '../services/tasks/todos.js';
+import { pickFolder } from '../state/projects/fs-pick.js';
+import { readBranches, toProjectRecord } from '../state/projects/git.js';
 import {
   backfillLocalProjectMachineIds,
   backfillWorkerSessionProjectIds,
   createProject,
   updateProject,
-} from '../services/projects/projects.js';
-import { listTodos } from '../services/tasks/todos.js';
+} from '../state/projects/projects.js';
 import { listTeamProjects } from '../system/bootstrap.js';
 import type { AppContext } from '../system/context.js';
 import { runDataMigrationOnce } from '../system/data-migrations.js';
 import {
   githubAppOf,
-  jsonBody,
   requestOrigin,
   requireProject,
   requireTeam,
@@ -45,9 +42,6 @@ import {
 const projectsQuerySchema = z.object({
   teamId: z.string().optional(),
   includeArchived: z.string().optional(),
-});
-const answerProposalBodySchema = z.object({
-  decision: z.enum(['refuse', 'allow-once', 'always']),
 });
 
 function projectPatchDepsOf(ctx: AppContext) {
@@ -88,12 +82,6 @@ export function createProjectRoutes(ctx: AppContext) {
   } catch (error) {
     ctx.logger?.warn({ err: error }, 'project relational backfill skipped');
   }
-
-  const journalListLimit = (raw: string | undefined): number => {
-    const parsed = raw === undefined ? Number.NaN : Number(raw);
-    if (!Number.isSafeInteger(parsed) || parsed <= 0) return 100;
-    return Math.min(parsed, 500);
-  };
 
   const setProjectArchive = (c: Context, actionId: 'project.archive' | 'project.unarchive') => {
     const row = requireProject(ctx, c.req.param('id') ?? '');
@@ -268,66 +256,5 @@ export function createProjectRoutes(ctx: AppContext) {
         },
       );
       return c.body(null, 204);
-    })
-    .post('/api/actions/proposals/:id/answer', zodJson(answerProposalBodySchema), async (c) => {
-      const raw = await jsonBody(c).catch(() => null);
-      if (raw !== null && typeof raw === 'object' && 'input' in raw) {
-        throw new HttpError(400, 'answer must not include input');
-      }
-      const { decision } = c.req.valid('json');
-      const deviceId = pairedDeviceIdOf(c);
-      return c.json(
-        answerProposal(
-          {
-            db: ctx.db,
-            reposDir: ctx.reposDir,
-            dataDir: ctx.dataDir,
-            hub: ctx.hub,
-            user: ctx.user,
-            oarWorkers: () => oarWorkerDispatchOf(ctx),
-          },
-          {
-            proposalId: c.req.param('id'),
-            teamId: ctx.team.id,
-            decision,
-            decidedBy: deviceId === null ? ctx.user.id : `device:${deviceId}`,
-            interactive: sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)
-              ? 'page'
-              : undefined,
-          },
-        ),
-      );
-    })
-    .get('/api/actions/journal', (c) => {
-      const rows = ctx.db
-        .select()
-        .from(actionJournal)
-        .where(eq(actionJournal.teamId, ctx.team.id))
-        .orderBy(desc(actionJournal.createdAt), desc(sql`rowid`))
-        .limit(journalListLimit(c.req.query('limit')))
-        .all();
-      return c.json(rows);
-    })
-    .get('/api/actions/proposals', (c) => {
-      const rows = ctx.db
-        .select()
-        .from(actionProposal)
-        .where(and(eq(actionProposal.teamId, ctx.team.id), eq(actionProposal.status, 'pending')))
-        .orderBy(desc(actionProposal.createdAt))
-        .all();
-      return c.json(rows);
-    })
-    .post('/api/actions/journal/:id/undo', (c) => {
-      return c.json(
-        undoJournalEntry(
-          { db: ctx.db, hub: ctx.hub, machineHub: ctx.machineHub, convHub: ctx.convHub },
-          {
-            journalId: c.req.param('id'),
-            teamId: ctx.team.id,
-            actor: 'user',
-            surface: 'app',
-          },
-        ),
-      );
     });
 }

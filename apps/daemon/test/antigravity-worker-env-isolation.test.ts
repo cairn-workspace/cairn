@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import type { RunnerAccountsManager } from '../src/engine/oar/runner-accounts.js';
 import { createRuntimeEnvResolver } from '../src/engine/oar-runtime-env.js';
-import type { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
 
 const tempDirs: string[] = [];
 

@@ -98,18 +98,7 @@ test('apps/nsh/src/lib/window-shortcuts.ts reads ClipboardImage.url for unfocuse
   assert.match(src, /img\.url\s*\?\?\s*img\.uri/);
 });
 
-const LEGACY_ASYNC_COMPONENTS_WITHOUT_3STATE = new Set([
-  'AnnotatedPage.tsx',
-  'ConversationComposer.tsx',
-  'ConversationPane.tsx',
-  'MessageAttachments.tsx',
-  'OnboardingFlow.tsx',
-  'RightPanel.tsx',
-  'SettingsWindow.tsx',
-  'TaskApp.tsx',
-  'TaskThreadTab.tsx',
-  'WorkTrace.tsx',
-]);
+const LEGACY_ASYNC_COMPONENTS_WITHOUT_3STATE = new Set([]);
 
 test('new fallible async components in apps/nsh/src/features enforce the 3-state UI contract', () => {
   const dir = join(ROOT, 'apps/nsh/src/features');
@@ -126,9 +115,7 @@ test('new fallible async components in apps/nsh/src/features enforce the 3-state
     const content = readFileSync(join(entry.parentPath, entry.name), 'utf8');
     const hasAsync = /\basync\s*\(|\basync\s+function\b|\bawait\s+/.test(content);
     const has3State =
-      /\b(?:useFallibleAction|InlineActionFeedback|InlineErrorSlot|InlineError|FormSheet)\b/.test(
-        content,
-      );
+      /\b(?:useFallibleAction|InlineActionFeedback|InlineErrorSlot|FormSheet)\b/.test(content);
     if (hasAsync && !has3State) {
       if (!LEGACY_ASYNC_COMPONENTS_WITHOUT_3STATE.has(name)) {
         violations.push(name);
@@ -140,7 +127,7 @@ test('new fallible async components in apps/nsh/src/features enforce the 3-state
   assert.deepEqual(
     violations,
     [],
-    `Async components must use useFallibleAction + InlineActionFeedback/InlineError (or FormSheet): ${violations.join(', ')}`,
+    `Async components must use useFallibleAction + InlineActionFeedback/InlineErrorSlot (or FormSheet): ${violations.join(', ')}`,
   );
   assert.deepEqual(
     staleAllowlist,
@@ -178,5 +165,14 @@ test('FormSheet ListUnderActions uses topFootMask and scrollbarInset without fad
     src,
     /\bfootMask\b/,
     'settings-parts.tsx must not retain an unused footMask import',
+  );
+});
+
+test('Reveal outer frame keeps w-full so flex-row and items-end containers never collapse InlineErrorSlot to width 0', () => {
+  const src = readFileSync(join(ROOT, 'apps/nsh/src/ui/reveal.tsx'), 'utf8');
+  assert.match(
+    src,
+    /class=\{`w-full \$\{moving\(\) \? "overflow-hidden" : ""\}`\.trim\(\)\}/,
+    'Reveal outer View must carry w-full',
   );
 });

@@ -9,8 +9,8 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { ingestExternalEventTrigger } from '../src/services/schedules/event-triggers.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { ingestExternalEventTrigger } from '../src/state/schedules/event-triggers.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
 import {
   bootServer,
   insertMachine,
