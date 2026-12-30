@@ -1,5 +1,6 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { type UtcInstant, utcInstantFromDate } from '@botiverse/oar';
 import { machineAccountsCapabilitiesSchema, workspaceFileInstanceSchema } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { connectOarMachineRunner } from '../src/engine/machine-oar-runner.js';
@@ -248,10 +249,21 @@ describe('s152 acceptance-1212 daemon defects', () => {
 
   test('#4: RunnerAccountsManager.snapshot emits canonical window IDs as name and carries id, durationMs, and scope', async () => {
     const home = makeTemp('s152-acct-windows-');
-    const claudeStub = {
-      installation: async () => ({ kind: 'available' }),
+    const toUtc = (iso: string): UtcInstant => {
+      const parsed = utcInstantFromDate(new Date(iso));
+      if (!parsed) throw new Error(`invalid utc: ${iso}`);
+      return parsed;
+    };
+    const claudeStub: RunnerAccountRuntime = {
+      installation: async () => ({
+        kind: 'available',
+        via: 'executable',
+        command: '/usr/local/bin/claude',
+        version: '1.0.0',
+      }),
       authStatus: async () => ({
         kind: 'logged_in',
+        source: 'cli',
         account: { email: 'ian@cairn.local', plan: 'max' },
       }),
       accountUsage: async () => ({
@@ -264,7 +276,7 @@ describe('s152 acceptance-1212 daemon defects', () => {
             usedRatio: 0.25,
             durationMs: 18_000_000,
             scope: { kind: 'account' },
-            resetsAt: '2026-12-12T23:00:00.000Z',
+            resetsAt: toUtc('2026-12-12T23:00:00.000Z'),
           },
           {
             id: 'seven_day',
@@ -272,7 +284,7 @@ describe('s152 acceptance-1212 daemon defects', () => {
             usedRatio: 0.94,
             durationMs: 604_800_000,
             scope: { kind: 'account' },
-            resetsAt: '2026-12-15T00:00:00.000Z',
+            resetsAt: toUtc('2026-12-15T00:00:00.000Z'),
           },
           {
             id: 'seven_day_sonnet',
@@ -280,16 +292,22 @@ describe('s152 acceptance-1212 daemon defects', () => {
             usedRatio: 1,
             durationMs: 604_800_000,
             scope: { kind: 'model', name: 'Fable' },
-            resetsAt: '2026-12-15T00:00:00.000Z',
+            resetsAt: toUtc('2026-12-15T00:00:00.000Z'),
           },
         ],
       }),
-    } as unknown as RunnerAccountRuntime;
+    };
 
-    const codexStub = {
-      installation: async () => ({ kind: 'available' }),
+    const codexStub: RunnerAccountRuntime = {
+      installation: async () => ({
+        kind: 'available',
+        via: 'executable',
+        command: '/usr/local/bin/codex',
+        version: '1.0.0',
+      }),
       authStatus: async () => ({
         kind: 'logged_in',
+        source: 'cli',
         account: { email: 'ian@cairn.local', plan: 'pro' },
       }),
       accountUsage: async () => ({
@@ -302,7 +320,7 @@ describe('s152 acceptance-1212 daemon defects', () => {
             usedRatio: 0.4,
             durationMs: 18_000_000,
             scope: { kind: 'account' },
-            resetsAt: '2026-12-12T23:00:00.000Z',
+            resetsAt: toUtc('2026-12-12T23:00:00.000Z'),
           },
           {
             id: 'codex:secondary',
@@ -310,15 +328,15 @@ describe('s152 acceptance-1212 daemon defects', () => {
             usedRatio: 0.8,
             durationMs: 604_800_000,
             scope: { kind: 'account' },
-            resetsAt: '2026-12-16T00:00:00.000Z',
+            resetsAt: toUtc('2026-12-16T00:00:00.000Z'),
           },
         ],
       }),
-    } as unknown as RunnerAccountRuntime;
+    };
 
-    const unavailableStub = {
-      installation: async () => ({ kind: 'unavailable' }),
-    } as unknown as RunnerAccountRuntime;
+    const unavailableStub: RunnerAccountRuntime = {
+      installation: async () => ({ kind: 'not_found' }),
+    };
 
     const mgr = new RunnerAccountsManager({
       home,
@@ -344,7 +362,7 @@ describe('s152 acceptance-1212 daemon defects', () => {
         durationMs: 18_000_000,
         scope: { kind: 'account' },
         usedPercent: 25,
-        resetsAt: '2026-12-12T23:00:00.000Z',
+        resetsAt: toUtc('2026-12-12T23:00:00.000Z'),
       },
       {
         name: 'seven_day',
@@ -352,7 +370,7 @@ describe('s152 acceptance-1212 daemon defects', () => {
         durationMs: 604_800_000,
         scope: { kind: 'account' },
         usedPercent: 94,
-        resetsAt: '2026-12-15T00:00:00.000Z',
+        resetsAt: toUtc('2026-12-15T00:00:00.000Z'),
       },
       {
         name: 'seven_day_sonnet',
@@ -360,7 +378,7 @@ describe('s152 acceptance-1212 daemon defects', () => {
         durationMs: 604_800_000,
         scope: { kind: 'model', name: 'Fable' },
         usedPercent: 100,
-        resetsAt: '2026-12-15T00:00:00.000Z',
+        resetsAt: toUtc('2026-12-15T00:00:00.000Z'),
       },
     ]);
 
@@ -372,7 +390,7 @@ describe('s152 acceptance-1212 daemon defects', () => {
         durationMs: 18_000_000,
         scope: { kind: 'account' },
         usedPercent: 40,
-        resetsAt: '2026-12-12T23:00:00.000Z',
+        resetsAt: toUtc('2026-12-12T23:00:00.000Z'),
       },
       {
         name: 'codex:secondary',
@@ -380,7 +398,7 @@ describe('s152 acceptance-1212 daemon defects', () => {
         durationMs: 604_800_000,
         scope: { kind: 'account' },
         usedPercent: 80,
-        resetsAt: '2026-12-16T00:00:00.000Z',
+        resetsAt: toUtc('2026-12-16T00:00:00.000Z'),
       },
     ]);
   });

@@ -3,12 +3,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ProgressiveVendorCache } from '../src/engine/oar/runner-accounts/progressive-cache.js';
 import { EventQuotaRefresher } from '../src/engine/oar/runner-accounts/quota-event-refresh.js';
 import { QuotaRateLimitTracker } from '../src/engine/oar/runner-accounts/quota-refresh-policy.js';
-import type {
-  ProbedUsageRecord,
-  RunnerAccountRuntime,
-  RunnerAccountVendor,
-  StoredAccountMeta,
-  StoredVendorState,
+import {
+  type ProbedUsageRecord,
+  RUNNER_ACCOUNT_VENDORS,
+  type RunnerAccountRuntime,
+  type RunnerAccountVendor,
+  type StoredAccountMeta,
+  type StoredVendorState,
 } from '../src/engine/oar/runner-accounts/types.js';
 import {
   mergeObservedUsageWindows,
@@ -131,14 +132,18 @@ function createHarness(options: {
     login,
   } as unknown as RunnerAccountRuntime;
 
+  const runtimes = Object.fromEntries(
+    RUNNER_ACCOUNT_VENDORS.map((v): [RunnerAccountVendor, RunnerAccountRuntime] => [
+      v,
+      v === 'antigravity' ? runtime : { installation: async () => ({ kind: 'not_found' }) },
+    ]),
+  ) as Record<RunnerAccountVendor, RunnerAccountRuntime>;
+
   const refresher = new EventQuotaRefresher({
     now: () => clockRef.now,
     probeTimeoutMs: 2_000,
     usageProbeTimeoutMs: options.usageProbeTimeoutMs ?? 2_000,
-    runtimes: { antigravity: runtime } as unknown as Record<
-      RunnerAccountVendor,
-      RunnerAccountRuntime
-    >,
+    runtimes,
     vendors: () => vendors as Record<RunnerAccountVendor, StoredVendorState>,
     lastProbedStates,
     lastProbedUsage,
