@@ -71,6 +71,7 @@ describe('runDoctor on macOS', () => {
       'git',
       'not-root',
       'disk',
+      'sccache',
       'versions',
     ]);
   });
@@ -80,7 +81,7 @@ describe('runDoctor on Windows', () => {
   it('reports runner readiness on Windows hosts', () => {
     const result = runDoctor(fakeEnv({ platform: 'win32' }));
     expect(result.ok).toBe(true);
-    expect(result.checks.map((c) => c.id)).toEqual(['windows', 'node', 'git', 'disk']);
+    expect(result.checks.map((c) => c.id)).toEqual(['windows', 'node', 'git', 'disk', 'sccache']);
   });
 });
 
@@ -129,6 +130,23 @@ describe('runDoctor on Linux', () => {
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('4.0 GiB');
     expect(runDoctor(env).ok).toBe(true);
+  });
+
+  it('reports sccache availability and cache path without failing doctor when absent', () => {
+    const available = check(
+      { ...linuxEnv(), resolveSccache: () => '/usr/local/bin/sccache' },
+      'sccache',
+    );
+    expect(available.status).toBe('pass');
+    expect(available.detail).toContain('/usr/local/bin/sccache');
+    expect(available.detail).toContain('/home/ian/.cairn/cache/sccache');
+
+    const absentEnv = { ...linuxEnv({ missing: ['sccache'] }), resolveSccache: () => undefined };
+    const absent = check(absentEnv, 'sccache');
+    expect(absent.status).toBe('info');
+    expect(absent.detail).toContain('/home/ian/.cairn/cache/sccache');
+    expect(absent.fix).toContain('sccache');
+    expect(runDoctor(absentEnv).ok).toBe(true);
   });
 });
 

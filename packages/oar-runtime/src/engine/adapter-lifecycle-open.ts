@@ -76,6 +76,7 @@ export async function openAndBindAdapterLifecycle(params: {
           accountId: resolvedInput.accountId,
           sessionId: resolvedInput.sessionId,
           runEpoch: resolvedInput.runEpoch,
+          ...(resolvedInput.cwd !== undefined ? { cwd: resolvedInput.cwd } : {}),
           ...(resolvedInput.env !== undefined ? { dispatchedEnv: resolvedInput.env } : {}),
         })
       : undefined;

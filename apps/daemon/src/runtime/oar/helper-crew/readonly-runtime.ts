@@ -6,6 +6,7 @@ import {
   UnsupportedOptionError,
 } from '@cairn/oar-runtime';
 import type { HarnessRuntime } from '@cairn/shared';
+import { resolveRustSccacheEnv } from '../../../workspace/rust-sccache.js';
 import { type HelperMcpMountConfig, startHelperMcpBridge } from './mcp-mount.js';
 import {
   type CallHelperInput,
@@ -72,10 +73,18 @@ export function wrapRuntimesForReadOnlyHelpers(
           if (mounted !== undefined) {
             onHelperMcpCleanup?.(mounted.close);
           }
-          const mergedEnv: Record<string, string | null> | undefined =
+          const rustSccacheEnv = resolveRustSccacheEnv({
+            ...(sessionOpts.cwd !== undefined ? { cwd: sessionOpts.cwd } : {}),
+            dispatchedEnv: cleanedEnv,
+          });
+          const baseMergedEnv: Record<string, string | null> | undefined =
             mounted !== undefined && Object.keys(mounted.extraEnv).length > 0
               ? { ...cleanedEnv, ...mounted.extraEnv }
               : cleanedEnv;
+          const mergedEnv: Record<string, string | null> | undefined =
+            Object.keys(rustSccacheEnv).length > 0
+              ? { ...baseMergedEnv, ...rustSccacheEnv }
+              : baseMergedEnv;
           const { disallowedTools: inheritedDisallowedTools, ...sessionOptsWithoutDisallowed } =
             sessionOpts;
           const baseOpts = {

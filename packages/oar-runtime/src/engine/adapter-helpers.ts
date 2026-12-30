@@ -146,6 +146,7 @@ export interface OarWorkerAdapterOptions {
     accountId: string | undefined;
     sessionId: string;
     runEpoch: number;
+    cwd?: string;
     dispatchedEnv?: Readonly<Record<string, string>>;
   }) => Promise<Readonly<Record<string, string>>>;
   readonly resolveStdioMcpServers?: (input: {

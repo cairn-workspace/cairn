@@ -3,7 +3,9 @@ import { readFileSync, statfsSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import process from 'node:process';
 import { BRAND } from '@cairn/shared';
+import { resolveCairnHomeDir } from '../machine/paths.js';
 import { baseGuardGitProblem } from '../workspace/base-branch-guard.js';
+import { detectSccacheBinary, resolveSccacheCacheDir } from '../workspace/rust-sccache.js';
 
 export type CheckStatus = 'pass' | 'fail' | 'warn' | 'info';
 
@@ -25,11 +27,13 @@ export interface DoctorEnv {
   uid: number;
   username: string;
   home: string;
+  cairnHome?: string;
   nodeVersion: string;
   readFile(path: string): string | undefined;
   which(cmd: string): boolean;
   run(cmd: string, args: string[]): { status: number | null; stdout: string };
   freeBytes(path: string): number | undefined;
+  resolveSccache?: () => string | undefined;
 }
 
 const MIN_NODE = [22, 19, 0];
@@ -105,6 +109,39 @@ function diskCheck(env: DoctorEnv): Check {
   };
 }
 
+function sccacheCheck(env: DoctorEnv): Check {
+  const platform: NodeJS.Platform =
+    env.platform === 'win32' || env.platform === 'darwin' || env.platform === 'linux'
+      ? env.platform
+      : process.platform;
+  const cairnHome = env.cairnHome ?? resolveCairnHomeDir({}, env.home);
+  const cacheDir = resolveSccacheCacheDir(cairnHome, platform);
+  const resolvedPath = env.resolveSccache !== undefined ? env.resolveSccache() : undefined;
+  if (resolvedPath !== undefined) {
+    return {
+      id: 'sccache',
+      label: 'Rust build cache (sccache)',
+      status: 'pass',
+      detail: `${resolvedPath} (cache: ${cacheDir})`,
+    };
+  }
+  if (env.resolveSccache === undefined && env.which('sccache')) {
+    return {
+      id: 'sccache',
+      label: 'Rust build cache (sccache)',
+      status: 'pass',
+      detail: `available on PATH (cache: ${cacheDir})`,
+    };
+  }
+  return {
+    id: 'sccache',
+    label: 'Rust build cache (sccache)',
+    status: 'info',
+    detail: `not installed (cache: ${cacheDir})`,
+    fix: 'optional: install sccache (e.g. brew install sccache or cargo install sccache) to share Rust build artifacts across worktrees',
+  };
+}
+
 function darwinChecks(env: DoctorEnv): Check[] {
   const checks: Check[] = [
     { id: 'macos', label: 'macOS host', status: 'pass' },
@@ -112,6 +149,7 @@ function darwinChecks(env: DoctorEnv): Check[] {
     gitCheck(env),
     notRootCheck(env),
     diskCheck(env),
+    sccacheCheck(env),
     {
       id: 'versions',
       label: 'Versions',
@@ -126,7 +164,7 @@ function darwinChecks(env: DoctorEnv): Check[] {
 
 function linuxChecks(env: DoctorEnv): Check[] {
   const checks: Check[] = [{ id: 'linux', label: 'Linux host', status: 'pass' }];
-  checks.push(nodeCheck(env), gitCheck(env), notRootCheck(env), diskCheck(env));
+  checks.push(nodeCheck(env), gitCheck(env), notRootCheck(env), diskCheck(env), sccacheCheck(env));
   const kernel = env.run('uname', ['-r']).stdout.trim() || 'unknown';
   checks.push({
     id: 'versions',
@@ -143,6 +181,7 @@ function windowsChecks(env: DoctorEnv): Check[] {
     nodeCheck(env),
     gitCheck(env),
     diskCheck(env),
+    sccacheCheck(env),
   ];
 }
 
@@ -203,11 +242,14 @@ export function realDoctorEnv(opts?: {
 }): DoctorEnv {
   const platform = opts?.platform ?? process.platform;
   const run = opts?.run ?? realRun;
+  const home = homedir();
+  const cairnHome = resolveCairnHomeDir(process.env, home);
   return {
     platform,
     uid: process.getuid?.() ?? -1,
     username: userInfo().username,
-    home: homedir(),
+    home,
+    cairnHome,
     nodeVersion: process.versions.node,
     readFile: (path) => {
       try {
@@ -228,5 +270,6 @@ export function realDoctorEnv(opts?: {
         return undefined;
       }
     },
+    resolveSccache: () => detectSccacheBinary({ cairnHome, env: process.env, platform }),
   };
 }

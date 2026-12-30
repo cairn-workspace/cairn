@@ -15,6 +15,7 @@ import {
   isRunnerAccountVendor,
   type RunnerAccountsManager,
 } from '../runtime/oar/runner-accounts.js';
+import { resolveRustSccacheEnv } from '../workspace/rust-sccache.js';
 
 export type FetchOarWorkerCredential = (
   input: MachineOarWorkerCredentialRequest,
@@ -60,22 +61,32 @@ export function createRuntimeEnvResolver(
   accountId: string | undefined;
   sessionId: string;
   runEpoch: number;
+  cwd?: string;
   dispatchedEnv?: Readonly<Record<string, string>>;
 }) => Promise<Readonly<Record<string, string>>> {
   const platform = options.platform ?? process.platform;
   return async (input) => {
     const dispatched = input.dispatchedEnv ?? {};
+    const rustSccacheEnv = resolveRustSccacheEnv({
+      ...(input.cwd !== undefined ? { cwd: input.cwd } : {}),
+      cairnHome: options.home,
+      dispatchedEnv: dispatched,
+      platform,
+    });
     if (input.runtime !== 'pi') {
       const resolved =
         options.accounts !== undefined && isRunnerAccountVendor(input.runtime)
           ? options.accounts.resolveLaunchEnv(input.runtime, input.accountId)
           : null;
-      return buildHarnessRuntimeEnv({
-        runtime: input.runtime,
-        dispatchedEnv: dispatched,
-        ...(resolved !== null ? { accountEnv: resolved.env } : {}),
-        platform,
-      });
+      return {
+        ...buildHarnessRuntimeEnv({
+          runtime: input.runtime,
+          dispatchedEnv: dispatched,
+          ...(resolved !== null ? { accountEnv: resolved.env } : {}),
+          platform,
+        }),
+        ...rustSccacheEnv,
+      };
     }
 
     // Preserve an explicit user env secret grant that points PI_CODING_AGENT_DIR
@@ -87,7 +98,7 @@ export function createRuntimeEnvResolver(
       grantedPiDir.trim() !== '' &&
       grantedPiDir !== dispatchedOarDir
     ) {
-      return {};
+      return rustSccacheEnv;
     }
 
     const credential = await options.fetchCredential({
@@ -96,7 +107,7 @@ export function createRuntimeEnvResolver(
       requestId: `cred-${input.sessionId}-${input.runEpoch}`,
     });
     const piAgent = credential.piAgent;
-    if (piAgent === undefined) return {};
+    if (piAgent === undefined) return rustSccacheEnv;
 
     const providers = { ...piAgent.providers };
     const auth = { ...piAgent.auth };
@@ -113,6 +124,7 @@ export function createRuntimeEnvResolver(
       ...HARNESS_AUTO_UPDATE_DISABLE_ENV,
       PI_CODING_AGENT_DIR: sessionDir,
       OAR_PI_AGENT_DIR: sessionDir,
+      ...rustSccacheEnv,
     };
     if (hasLoopbackProvider(providers)) {
       env.NO_PROXY = mergeLoopbackNoProxy(process.env.no_proxy ?? process.env.NO_PROXY);
