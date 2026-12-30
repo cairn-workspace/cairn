@@ -4,6 +4,7 @@ import { SHORTCUTS } from "../../lib/shortcuts";
 import { DiskCard } from "../settings/DiskCard";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
 import { cleanup, createMotion, Easing, effect, reduceMotion, signal, Text, untracked, View } from "nsh";
+import { ErrorIconBadge } from "../../ui/feedback";
 import { SidebarTaskTree } from "./SidebarTaskTree";
 import { Button } from "nsh/base";
 import type {
@@ -660,9 +661,7 @@ function UpdateButton() {
               onPress={() => void checkAppUpdate(true)}
               class="h-8 w-8 shrink-0 rounded-full items-center justify-center"
             >
-              <View class="h-[16px] w-[16px] items-center justify-center rounded-full bg-status-error-soft border-[0.5px] border-status-error/35">
-                <Icon name="refresh-cw" size={12} tone="error" />
-              </View>
+              <ErrorIconBadge icon="refresh-cw" />
             </NativePressButton>
           </If>
         </NativeTooltip>

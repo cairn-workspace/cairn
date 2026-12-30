@@ -1,10 +1,18 @@
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
-import { Icon } from "./icons";
+import { Icon, type IconSize } from "./icons";
 import { Spinner } from "./loading";
 import { MacButton } from "./primitives";
 import { FILL } from "./surface-tokens";
+
+export function ErrorIconBadge(props: { icon: string; size?: IconSize }) {
+  return (
+    <View class="h-[16px] w-[16px] items-center justify-center rounded-full bg-status-error-soft border-[0.5px] border-status-error/35">
+      <Icon name={props.icon} size={props.size ?? 12} tone="error" />
+    </View>
+  );
+}
 
 export function InlineError(props: {
   testID?: string;
@@ -16,6 +24,7 @@ export function InlineError(props: {
   onDismiss?: () => void;
   dismissTestID?: string;
   compact?: boolean;
+  touch?: boolean;
   class?: string;
 }) {
   const retryId = () => props.retryTestID ?? (props.testID ? `${props.testID}-retry` : undefined);
@@ -25,9 +34,11 @@ export function InlineError(props: {
       testID={props.testID}
       role="alert"
       style={{ borderCurve: "continuous" }}
-      class={`flex-row items-center gap-2 rounded-lg bg-status-error-soft ${props.compact ? "px-2.5 py-1.5" : "px-3 py-2"} ${props.class ?? ""}`.trim()}
+      class={props.touch ? `flex-row items-center gap-2 rounded-[14px] bg-status-error/15 px-3.5 py-2.5 ${props.class ?? ""}`.trim() : `flex-row items-center gap-2 rounded-lg bg-status-error-soft ${props.compact ? "px-2.5 py-1.5" : "px-3 py-2"} ${props.class ?? ""}`.trim()}
     >
-      <Icon name="info" size={props.compact ? 12 : 16} tone="error" />
+      <If when={!props.touch}>
+        <Icon name="info" size={props.compact ? 12 : 16} tone="error" />
+      </If>
       <View class="min-w-0 flex-1 gap-0.5">
         <Text
           class={`${props.compact ? "text-[12px] leading-[16px]" : "text-[13px] leading-[18px]"} text-status-error`}
@@ -56,9 +67,9 @@ export function InlineError(props: {
           testID={dismissId()}
           accessibilityLabel={t("phoneSessions.dismissError")}
           onPress={() => props.onDismiss?.()}
-          class={`h-6 w-6 shrink-0 items-center justify-center rounded-md ${FILL.idle}`}
+          class={props.touch ? "h-11 w-11 shrink-0 items-center justify-center rounded-full" : `h-6 w-6 shrink-0 items-center justify-center rounded-md ${FILL.idle}`}
         >
-          <Icon name="close" size={12} tone="muted" />
+          <Icon name="close" size={props.touch ? 16 : 12} tone="muted" />
         </Button>
       </If>
     </View>

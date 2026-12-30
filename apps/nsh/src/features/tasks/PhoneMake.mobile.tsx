@@ -20,6 +20,7 @@ import {
 } from "../../store/app-store";
 import { Icon } from "../../ui/icons";
 import { LITERAL_TEXT } from "../../ui/literal-text";
+import { InlineError } from "../../ui/feedback";
 import { SkeletonRows } from "../../ui/loading";
 import { TopBar, TopBarScroll } from "../../ui/top-bar";
 import { goBack, phoneNav, selectPhoneRootTab } from "../../lib/phone-nav";
@@ -191,17 +192,7 @@ export function PhoneMake(props: { bottomInset?: number } = {}) {
 
         <If when={shareError()}>
           {(message) => (
-            <View testID="phone-make-error" role="alert" class="flex-row items-center gap-2 rounded-[14px] bg-status-error/15 px-3.5 py-2.5">
-              <Text class="min-w-0 flex-1 text-[13px] leading-[18px] text-status-error">{message()}</Text>
-              <Button
-                testID="phone-make-error-dismiss"
-                accessibilityLabel={t("phoneSessions.dismissError")}
-                onPress={() => shareError.set(null)}
-                class="h-11 w-11 shrink-0 items-center justify-center rounded-full"
-              >
-                <Icon name="close" size={16} tone="muted" />
-              </Button>
-            </View>
+            <InlineError testID="phone-make-error" message={message()} onDismiss={() => shareError.set(null)} touch />
           )}
         </If>
         <View testID="phone-make-list" class="gap-3">

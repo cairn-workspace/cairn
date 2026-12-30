@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { checkNshUiSsot } from './nsh-ui-ssot-gate.mjs';
+import { checkNshUiSsot, DEFAULT_BASELINE_PATH, DEFAULT_REPO_ROOT } from './nsh-ui-ssot-gate.mjs';
 
 function withTempRepo(files, fn) {
   const root = mkdtempSync(join(tmpdir(), 'nsh-ui-ssot-gate-'));
@@ -103,4 +103,13 @@ test('exempts shared primitives inside apps/nsh/src/ui/ and test files', () => {
       assert.deepEqual(result.counts, {});
     },
   );
+});
+
+test('live repo enforces zero nsh-ui-ssot-baseline exceptions', () => {
+  const baseline = JSON.parse(readFileSync(DEFAULT_BASELINE_PATH, 'utf8'));
+  assert.deepEqual(baseline.files, {});
+  const result = checkNshUiSsot(DEFAULT_REPO_ROOT);
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.counts, {});
+  assert.deepEqual(result.violations, []);
 });
