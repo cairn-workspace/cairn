@@ -5,7 +5,7 @@ import { imageFileNameOf, LOCAL_IMAGE, readReply } from "../../lib/message-attac
 import { oarEntryGroupState } from "../../lib/message-grouping";
 import type { resolveTaskAccountState } from "../../lib/task-account";
 import type { taskOriginConversation } from "../../lib/task-origin";
-import type { groupOarRecords } from "../../lib/work-trace";
+import type { TraceItem } from "../../lib/work-trace";
 import {
   type currentOarSession,
   type outboxForWorker,
@@ -34,7 +34,7 @@ type QueuedInputItem = NonNullable<NonNullable<ReturnType<typeof currentOarSessi
 
 export interface OarTranscriptProps {
   todo: () => CairnTodo | null | undefined;
-  groupedOar: () => ReturnType<typeof groupOarRecords>;
+  groupedOar: () => TraceItem[];
   taskOrigin: () => ReturnType<typeof taskOriginConversation>;
   checkoutBranch: () => string | null;
   unechoedInputs: () => ReturnType<typeof pendingInputs>;

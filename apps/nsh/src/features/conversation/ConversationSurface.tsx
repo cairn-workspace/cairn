@@ -3,7 +3,7 @@ import type { CairnTodo } from "../../api/types";
 import type { resolveTaskAccountState } from "../../lib/task-account";
 import type { taskOriginConversation } from "../../lib/task-origin";
 import { preparingLabel } from "../../lib/task-standing";
-import type { groupOarRecords } from "../../lib/work-trace";
+import type { TraceItem } from "../../lib/work-trace";
 import {
   activeView,
   artifacts,
@@ -74,7 +74,7 @@ export function ConversationSurface(props: ConversationSurfaceProps) {
 
 export interface MainConversationSurfaceProps {
   isOarView: () => boolean;
-  groupedOar: () => ReturnType<typeof groupOarRecords>;
+  groupedOar: () => TraceItem[];
   taskOrigin: () => ReturnType<typeof taskOriginConversation>;
   checkoutBranch: () => string | null;
   unechoedInputs: () => ReturnType<typeof pendingInputs>;
