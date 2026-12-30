@@ -609,6 +609,7 @@ const HISTORY_MAX_LIMIT = 10;
 const HISTORY_SNIPPET_CHARS = 240;
 
 export interface HistoryHit {
+  readonly id: string;
   readonly role: 'user' | 'assistant';
   readonly at: string;
   readonly thread: string | null;
@@ -688,6 +689,7 @@ export function searchCoordinatorHistory(
 
   const rows = db
     .select({
+      id: chiefMessage.id,
       threadId: chiefMessage.threadId,
       role: chiefMessage.role,
       content: chiefMessage.content,
@@ -714,6 +716,7 @@ export function searchCoordinatorHistory(
       score: score + (sameThread ? 0.5 : 0),
       at: row.createdAt,
       hit: {
+        id: row.id,
         role: row.role === 'user' ? 'user' : 'assistant',
         at: new Date(row.createdAt).toISOString(),
         thread: titleOf.get(row.threadId) ?? null,

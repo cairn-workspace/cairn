@@ -435,6 +435,10 @@ export const FEATURES: readonly Feature[] = [
     use: "Name and address of an MCP server of your own.", code: ["src/features/settings/AppsSection.tsx"],
   },
   {
+    id: "connector-detail", title: "连接器详情", after: "settings-apps", window: "settings", enter: [{ press: "app-inspect-mcp-1" }], shows: "connector-detail-sheet",
+    use: "Shows a connected app's status, tools, rename, reconnect, and disconnect actions.", code: ["src/features/settings/ConnectorDetailSheet.tsx", "src/features/settings/AppsSection.tsx"],
+  },
+  {
     id: "connect-github", title: "连接 GitHub", given: "nothing-connected", after: "settings-apps", window: "settings", enter: [{ press: "catalog-add-github" }], shows: "github-sheet",
     use: "Type the shown code on GitHub's page; the sheet closes by itself.", code: ["src/features/settings/AppsSection.tsx"],
   },

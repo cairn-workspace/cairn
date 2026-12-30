@@ -22,10 +22,22 @@ export const routeOverrideSchema = z.object({
   harness: nonBlankText.max(100).optional(),
   helperPolicy: helperPolicySchema.optional(),
   profileId: z.string().min(1).max(64).optional(),
+  deferredStart: z
+    .object({
+      reason: z.literal('runner_memory_low'),
+      message: z.string().min(1).max(500),
+      requestedAt: epochMs,
+      threadId: z.string().min(1).max(128).optional(),
+      accountId: z.string().min(1).max(128).optional(),
+    })
+    .optional(),
 });
 export type RouteOverride = z.infer<typeof routeOverrideSchema>;
 
-export const routeOverrideInputSchema = routeOverrideSchema.omit({ model: true });
+export const routeOverrideInputSchema = routeOverrideSchema.omit({
+  model: true,
+  deferredStart: true,
+});
 
 export function withPlatform(
   override: RouteOverride | null | undefined,

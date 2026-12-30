@@ -70,6 +70,7 @@ import {
 } from "../../store/app-store";
 import { Icon, UpdateProgressRing } from "../../ui/icons";
 import { AccountFace } from "../../ui/account-face";
+import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { Spinner } from "../../ui/loading";
 import { NativePressButton } from "../../ui/floating-primitives";
@@ -186,6 +187,7 @@ export function GeneralSection() {
   const user = () => bootstrapData()?.user;
   const name = () => user()?.displayName ?? user()?.name ?? "Cairn";
   const here = () => hostConfig()?.source === "this-computer";
+  const signOutAction = useFallibleAction();
   const changingRunner = signal(false);
   const setRunner = async (on: boolean) => {
     changingRunner.set(true);
@@ -295,12 +297,27 @@ export function GeneralSection() {
           <View class={`flex-row items-center gap-2 shrink-0 ${isPhone ? "w-full justify-end" : ""}`}>
             <MacButton
               testID="sign-out-host-btn"
-             
               label={t("settings.account.signOut")}
-              onPress={() => void signOutHost()}
+              busy={signOutAction.pending()}
+              disabled={signOutAction.pending()}
+              onPress={() =>
+                void signOutAction.run(
+                  async () => {
+                    await signOutHost();
+                    return { ok: true };
+                  },
+                  { fallbackError: t("settings.account.signOutFailed") },
+                )
+              }
             />
           </View>
         </View>
+        <InlineErrorSlot
+          compact
+          testID="sign-out-error"
+          message={signOutAction.error()}
+          onDismiss={signOutAction.clearError}
+        />
         <If when={canUseThisComputer() && !here() && (hostConfig()?.runsTasksHere || selfMachineId() === null)}>
           <SettingsRow label={t("settings.account.runHere")} description={t("settings.account.runHereDesc")}>
             <ToggleSwitch

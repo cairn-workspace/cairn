@@ -400,14 +400,27 @@ function buildPreviewContainmentPayload(): string {
     }
     sync(entry);
   }
+  var savedBodyOverflowX = null;
+  var savedRootOverflowX = null;
   function syncRootOverflow(){
     if (!document.body) return;
     if (window.innerWidth <= 720 && root.scrollWidth > window.innerWidth + 2) {
-      if (getComputedStyle(document.body).overflowX === 'hidden') {
+      if (savedBodyOverflowX === null && getComputedStyle(document.body).overflowX === 'hidden') {
+        savedBodyOverflowX = document.body.style.overflowX || '';
         document.body.style.overflowX = 'auto';
       }
-      if (getComputedStyle(root).overflowX === 'hidden') {
+      if (savedRootOverflowX === null && getComputedStyle(root).overflowX === 'hidden') {
+        savedRootOverflowX = root.style.overflowX || '';
         root.style.overflowX = 'auto';
+      }
+    } else if (window.innerWidth > 720) {
+      if (savedBodyOverflowX !== null) {
+        document.body.style.overflowX = savedBodyOverflowX;
+        savedBodyOverflowX = null;
+      }
+      if (savedRootOverflowX !== null) {
+        root.style.overflowX = savedRootOverflowX;
+        savedRootOverflowX = null;
       }
     }
   }
@@ -421,14 +434,26 @@ function buildPreviewContainmentPayload(): string {
     }
     syncRootOverflow();
   }
+  var scanPending = false;
+  function scheduleScan(){
+    if (scanPending) return;
+    scanPending = true;
+    var raf = typeof requestAnimationFrame === 'function'
+      ? requestAnimationFrame
+      : (typeof window.requestAnimationFrame === 'function' ? window.requestAnimationFrame.bind(window) : function(cb){ return setTimeout(cb, 16); });
+    raf(function(){
+      scanPending = false;
+      scan();
+    });
+  }
   scan();
-  window.addEventListener('resize', scan, { passive: true });
-  window.addEventListener('load', scan);
+  window.addEventListener('resize', scheduleScan, { passive: true });
+  window.addEventListener('load', scheduleScan);
   if (typeof MutationObserver === 'function') {
     if (document.body) {
-      new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
+      new MutationObserver(scheduleScan).observe(document.body, { childList: true, subtree: true });
     }
-    new MutationObserver(scan).observe(root, { attributes: true, attributeFilter: ['class', 'data-theme'] });
+    new MutationObserver(scheduleScan).observe(root, { attributes: true, attributeFilter: ['class', 'data-theme'] });
   }
 })();</script>`;
 }
