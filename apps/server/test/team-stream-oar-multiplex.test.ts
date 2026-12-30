@@ -6,7 +6,7 @@ import { afterEach, expect, test } from 'vitest';
 import { WebSocket } from 'ws';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { closeUnclaimedUpgrades } from '../src/lib/upgrade-claims.js';
-import { attachTeamStreamSockets } from '../src/services/conversations/team-stream-socket.js';
+import { attachTeamStreamSockets } from '../src/runtime/conversations/team-stream-socket.js';
 import { oarStreamStoreOf } from '../src/services/oar/oar-worker-dispatch-context.js';
 import { bootServer, type TestServer } from './helpers.js';
 

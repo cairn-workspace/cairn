@@ -27,18 +27,19 @@ import { HttpError, notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { safeParseJson, safeParseJsonObject } from '../../lib/safe-json.js';
 import {
+  BROWSER_SECRET_AUTHORIZE_ACTION,
+  browserSecretWakePrompt,
+  parseBrowserSecretBinding,
+  validateBrowserSecretApproval,
+} from '../../machines/browser-vault.js';
+import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
+import {
   askQuestionContentOf,
   proposalIdOfCard,
   publishQuestion,
 } from '../../services/coordinator/coordinator-question-store.js';
 import { isPersonDecider } from '../../services/coordinator/person-decider.js';
 import { type ChiefDeps, enqueueChiefStep } from '../../services/coordinator/service.js';
-import {
-  BROWSER_SECRET_AUTHORIZE_ACTION,
-  browserSecretWakePrompt,
-  parseBrowserSecretBinding,
-  validateBrowserSecretApproval,
-} from '../../services/machines/browser-vault.js';
 import {
   OAR_METERED_DISPATCH_ACTION,
   type OarWorkerDispatchDeps,
@@ -50,6 +51,7 @@ import { deleteTodo } from '../../services/tasks/todos.js';
 import {
   deleteProjectInTx,
   finalizeProjectDelete,
+  type LiveProjectTaskApp,
   type ProjectTx,
 } from '../../state/projects/projects.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
@@ -83,6 +85,7 @@ export interface AnswerDeps {
   reposDir: string;
   dataDir?: string;
   hub: TeamStreamHub;
+  machineHub?: MachineWakeHub;
   user: UserRecord;
   registry?: readonly ActionEntry[];
   /** Needed to re-dispatch a worker the owner allowed onto a metered key. */
@@ -207,7 +210,7 @@ function runHandler(
   tx: ProjectTx,
   row: ProposalRow,
   now: number,
-): { id: string; teamId: string } | undefined {
+): { id: string; teamId: string; liveTaskApps: readonly LiveProjectTaskApp[] } | undefined {
   if (row.actionId === OAR_METERED_DISPATCH_ACTION) {
     const plan = parseMeteredDispatchPlan(parseProposalInputOrThrow(row));
     const current = tx
@@ -230,11 +233,20 @@ function runHandler(
     return;
   }
   if (row.actionId !== 'project.delete') throw new HttpError(400, `no handler for ${row.actionId}`);
-  const removed = deleteProjectInTx(deps, tx, row.targetId, (inner) => {
-    journal(inner, row, 'run', now);
-  });
+  let liveTaskApps: readonly LiveProjectTaskApp[] = [];
+  const removed = deleteProjectInTx(
+    deps,
+    tx,
+    row.targetId,
+    (inner) => {
+      journal(inner, row, 'run', now);
+    },
+    (apps) => {
+      liveTaskApps = apps;
+    },
+  );
   if (removed === null) throw notFound(`project ${row.targetId}`);
-  return { id: removed.id, teamId: removed.teamId };
+  return { id: removed.id, teamId: removed.teamId, liveTaskApps };
 }
 
 export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: ProposalStatus } {
@@ -248,7 +260,7 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
     status: ProposalStatus;
     expired: boolean;
     actionId: string | null;
-    deletedProject?: { id: string; teamId: string };
+    deletedProject?: { id: string; teamId: string; liveTaskApps: readonly LiveProjectTaskApp[] };
     switchedSessionId?: string;
   } = {
     status: 'pending',
@@ -342,7 +354,7 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
   if (outcome.expired) throw new HttpError(409, `proposal ${input.proposalId} expired`);
   if (outcome.status === 'executed' && outcome.deletedProject !== undefined) {
     const deletedProject = outcome.deletedProject;
-    finalizeProjectDelete(deps, deletedProject);
+    finalizeProjectDelete(deps, deletedProject, deletedProject.liveTaskApps);
     deps.hub.publish(deletedProject.teamId, () => ({
       type: SSE_EVENT_TYPES.projectUpdated,
       projectId: deletedProject.id,

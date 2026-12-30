@@ -8,7 +8,7 @@ import {
 } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { build, message, project } from '../../db/schema.js';
+import { build, message, project, tokenUsage } from '../../db/schema.js';
 import {
   formatSettleDeliveryLine,
   formatSettleExcerptBlock,
@@ -29,6 +29,29 @@ import { OWNER_SHAPED_DELIVERABLE_RULE, wakeStateToken } from './wake-state.js';
 
 const SETTLE_SUMMARY_MAX_CHARS = 600;
 
+function formatWorkerWeightLine(db: Db, record: TodoRecord, buildId: string): string {
+  const toolRow = db
+    .select({ count: sql<number>`count(*)` })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, buildId),
+        sql`json_valid(${message.content}) and json_extract(${message.content}, '$.kind') = 'toolcall'`,
+      ),
+    )
+    .get();
+  const usageRow = db
+    .select({
+      total: sql<number>`coalesce(sum(${tokenUsage.input} + ${tokenUsage.output} + ${tokenUsage.cacheRead} + ${tokenUsage.cacheWrite}), 0)`,
+    })
+    .from(tokenUsage)
+    .where(eq(tokenUsage.buildId, buildId))
+    .get();
+  const toolCalls = Number(toolRow?.count ?? 0);
+  const contextTokens = Number(usageRow?.total ?? 0);
+  return `Worker weight: mode=${record.mode}, toolCalls=${toolCalls}, contextTokens=${contextTokens}.`;
+}
+
 function settleDeliveryBlock(db: Db, record: TodoRecord): string | null {
   const buildId = record.latestBuildId;
   if (buildId === null) return null;
@@ -45,6 +68,7 @@ function settleDeliveryBlock(db: Db, record: TodoRecord): string | null {
   const deliveryLine = formatSettleDeliveryLine({
     projectName: projectRow === undefined ? null : promptProjectName(projectRow.name),
     deliveryState,
+    weightLine: formatWorkerWeightLine(db, record, buildId),
   });
   if (titleAuthor(record) === 'third-party') {
     return formatThirdPartyDeliveryBlock({ deliveryLine, buildId });

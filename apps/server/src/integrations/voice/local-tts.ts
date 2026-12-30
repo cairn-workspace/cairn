@@ -2,7 +2,7 @@ import { VOICE_TTS_DEFAULT_IDLE_UNLOAD_MS, type VoiceLocalTtsModelId } from '@ca
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine as machineTable } from '../../db/schema.js';
-import type { MachineWakeHub } from '../../services/machines/machine-wake-hub.js';
+import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 import type { SynthesizedAudioChunk } from './cloud-tts.js';
 
 export interface LocalTtsRunnerCandidate {

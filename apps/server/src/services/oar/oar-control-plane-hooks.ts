@@ -25,9 +25,9 @@ import {
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import * as workerPrompts from '../../prompts/worker.js';
+import { mergeQuestionAttachments } from '../../runtime/conversations/question-attachments.js';
 import { projectTurnContextTraced } from '../../state/projects/project-instructions.js';
 import type { TeamStreamHub } from '../../system/events.js';
-import { mergeQuestionAttachments } from '../conversations/question-attachments.js';
 import {
   closeTaskCardsForSession,
   openWorkerCard,

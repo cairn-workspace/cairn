@@ -16,8 +16,8 @@ import { build, machine, project, session, threadPr, todo } from '../src/db/sche
 import { sha256Hex } from '../src/lib/crypto.js';
 import type { FetchLike } from '../src/lib/github.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { archiveCleanWorktreesForBuild } from '../src/machines/machine-worktrees.js';
 import { deliveryFact } from '../src/services/coordinator/delivery-fact.js';
-import { archiveCleanWorktreesForBuild } from '../src/services/machines/machine-worktrees.js';
 import { redactStreamRecordPayload } from '../src/services/oar/oar-stream-file-io.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { buildOarWorkerEvent } from '../src/services/oar/oar-worker-dispatch.js';

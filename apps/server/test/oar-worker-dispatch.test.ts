@@ -24,6 +24,7 @@ import {
   team as teamTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { createPairedDevice } from '../src/machines/paired-devices.js';
 import {
   buildWorkerHelperInstructions,
   WORKER_HAND_BACK_INSTRUCTIONS,
@@ -32,7 +33,6 @@ import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { createPairedDevice } from '../src/services/machines/paired-devices.js';
 import { handoffOarSession } from '../src/services/oar/oar-session-handoff.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { buildOarWorkerEvent, dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';

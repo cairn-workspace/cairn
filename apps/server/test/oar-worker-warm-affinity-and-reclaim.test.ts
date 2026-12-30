@@ -12,7 +12,7 @@ import {
   DEFAULT_PUSHED_WORKTREE_WARM_WINDOW_MS,
   listReclaimableArchivedProjects,
   listReclaimableMachineWorkspaces,
-} from '../src/services/machines/machine-workspaces.js';
+} from '../src/machines/machine-workspaces.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-warm-affinity';

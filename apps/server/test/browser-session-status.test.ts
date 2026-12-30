@@ -5,12 +5,9 @@ import { getRequestListener } from '@hono/node-server';
 import { Hono } from 'hono';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { registerTokenAuth } from '../src/lib/token-auth.js';
+import { AUTH_COOKIE, type ResolvedBrowserSession } from '../src/machines/browser-session.js';
+import { issuePairingGrant } from '../src/machines/paired-devices.js';
 import { createCoreRoutes } from '../src/routes/core.js';
-import {
-  AUTH_COOKIE,
-  type ResolvedBrowserSession,
-} from '../src/services/machines/browser-session.js';
-import { issuePairingGrant } from '../src/services/machines/paired-devices.js';
 import type { AppContext } from '../src/system/context.js';
 import { bootServer } from './helpers.js';
 

@@ -10,7 +10,7 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { attachOarWorkerFile } from '../src/services/conversations/agent-attachments.js';
+import { attachOarWorkerFile } from '../src/runtime/conversations/agent-attachments.js';
 import {
   artifactScopeKey,
   listDesignPages,

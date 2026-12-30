@@ -43,3 +43,20 @@ node scripts/testing/beta-golden-journeys.mjs verify --input .claude/verify-evid
 ```
 
 The `verify` command exits `0` (`GO`) only when all 5 journeys report `status: "pass"`, `mocked: false`, and non-empty evidence artifact paths; otherwise it fails closed with exit code `1` (`NO_GO`).
+
+## 4. Single-Machine-First 4-Matrix Failure Gate (Zero Mocks)
+
+Extends the 5 Golden Journeys with four single-machine-first failure matrices (`scripts/ops/verify/single-machine-e2e-matrix.mjs`):
+
+1. **Updater + sidecar parity** (`updater-sidecar-parity`): post-update `cairn-server`/`cairn-runner` version parity with App version, zero `.nsh-updater-old-*` leftovers, truncated archive rejection, locked-file rollback, and macOS `.app` inode preservation.
+2. **Live Browser Screen E2E** (`live-browser-screen`): WebSocket HTTP `101` (no `Origin: null` block), non-white-screen first frame (luminance variance, Shannon entropy, white-pixel ratio), click acknowledgement, clean close, and zero zombie Chrome processes.
+3. **Full Task Lifecycle + Mid-Flight Fault Recovery** (`task-lifecycle-recovery`): ordered `dispatch -> mid_flight_steer -> ask_user_approval -> restart_recovery -> promote_and_handoff -> archive_readonly -> unarchive_resume` with verbatim steer text, attachment preservation, `sourceTodoId` handoff, and read-only archive enforcement.
+4. **3-Tier Account Matrix** (`three-tier-account-matrix`): Tier 1 subscription CLI, Tier 2 MiniMax CN (`https://api.minimaxi.com/anthropic`, `MiniMax CN` vs global `MiniMax`), Tier 3 combined side-by-side zero-collision, deferred local models, web QR quota sync (`pending`, 429 preserves `limited`, thrown error -> `probe_failed`), and zero duplicate visible model names.
+
+```sh
+node scripts/ops/verify/single-machine-e2e-matrix.mjs --list
+node scripts/ops/verify/single-machine-e2e-matrix.mjs --check-repo --json
+node scripts/ops/verify/single-machine-e2e-matrix.mjs --init-template --out .claude/verify-evidence/single-machine-rc.json
+node scripts/ops/verify/single-machine-e2e-matrix.mjs --input .claude/verify-evidence/single-machine-rc.json --out .claude/verify-evidence/single-machine-report.json
+node scripts/testing/beta-golden-journeys.mjs verify --input .claude/verify-evidence/beta-rc.json --require-single-machine --out .claude/verify-evidence/beta-gate-report.json
+```

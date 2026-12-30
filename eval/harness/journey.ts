@@ -9,7 +9,7 @@ import {
   todo as todoTable,
 } from '../../apps/server/src/db/schema.js';
 import { newUuidv7, nowMs } from '../../apps/server/src/lib/ids.js';
-import { insertMessageRow } from '../../apps/server/src/services/conversations/transcript.js';
+import { insertMessageRow } from '../../apps/server/src/runtime/conversations/transcript.js';
 import { startCoordinator } from '../../apps/server/src/services/coordinator/index.js';
 import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';

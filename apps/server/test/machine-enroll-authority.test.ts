@@ -4,11 +4,8 @@ import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { machine as machineTable, pairedDevice } from '../src/db/schema.js';
-import { issueBrowserSession } from '../src/services/machines/browser-session.js';
-import {
-  demoteMigratedLocalMachines,
-  seedLocalMachine,
-} from '../src/services/machines/machines.js';
+import { issueBrowserSession } from '../src/machines/browser-session.js';
+import { demoteMigratedLocalMachines, seedLocalMachine } from '../src/machines/machines.js';
 import { bootServer, createTestApiKey, issueApiKey, type TestServer } from './helpers.js';
 
 const HOST = hostname();

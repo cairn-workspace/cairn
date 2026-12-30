@@ -10,8 +10,8 @@ import {
   synthesizeCloudChunk,
 } from '../src/integrations/voice/tts-adapters.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
+import { MachineWakeHub } from '../src/machines/machine-wake-hub.js';
 import { createVoiceRoutes } from '../src/routes/voice.js';
-import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
 
 function parseSseEvents(raw: string): Array<{ event: string; data: unknown }> {
   const blocks = raw.split('\n\n').filter((b) => b.trim().length > 0);

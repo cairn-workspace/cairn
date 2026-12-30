@@ -5,11 +5,11 @@ import {
   compactionWindow,
   evaluatePreTtlIdleCompaction,
   modelCacheTtlMs,
-} from '../src/services/conversations/compaction-window.js';
+} from '../src/runtime/conversations/compaction-window.js';
 import {
   composeRoleHandoffBrief,
   decideRoleCompactionRoute,
-} from '../src/services/conversations/role-compaction.js';
+} from '../src/runtime/conversations/role-compaction.js';
 import { estimateLastTurnCacheUsage } from '../src/services/oar/oar-handoff-facts.js';
 import { WorkerCompactionEngine } from '../src/services/oar/worker-compaction.js';
 

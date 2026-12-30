@@ -60,5 +60,31 @@ describe('RoleProfile single source of truth (#8542)', () => {
     );
     expect(adapterOpen).toContain("getRoleProfile('worker')");
     expect(adapterOpen).toContain('resolveRuntimeToolPolicy(');
+
+    const daemonHostTools = readFileSync(
+      resolve(REPO_ROOT, 'apps/daemon/src/engine/cli-worker-tools.ts'),
+      'utf8',
+    );
+    expect(daemonHostTools).toContain('getRoleProfile(role)');
+    expect(daemonHostTools).toContain("roleHasCapability(role, 'ask_owner')");
+    expect(daemonHostTools).toContain("roleHasCapability(role, 'write_workspace')");
+    expect(daemonHostTools).toContain("roleAllowsTrustTier(role, 'workspace_exec')");
+    expect(daemonHostTools).toContain('roleProfile.supportsHostTools');
+    expect(daemonHostTools).toContain('roleProfile.supportsSubagents');
+
+    const serverHostToolsShared = readFileSync(
+      resolve(REPO_ROOT, 'apps/server/src/routes/oar-streams/shared.ts'),
+      'utf8',
+    );
+    expect(serverHostToolsShared).toContain("getRoleProfile('worker').supportsHostTools");
+
+    const serverHostTools = readFileSync(
+      resolve(REPO_ROOT, 'apps/server/src/routes/oar-streams/machine-host-tools.ts'),
+      'utf8',
+    );
+    expect(serverHostTools).toContain("assertRoleCapability('worker', 'ask_owner')");
+    expect(serverHostTools).toContain("assertRoleTrustTier('worker', 'workspace_exec')");
+    expect(serverHostTools).toContain("assertRoleTrustTier('worker', 'read_only')");
+    expect(serverHostTools).toContain("roleAllowsTrustTier('worker', 'workspace_exec')");
   });
 });

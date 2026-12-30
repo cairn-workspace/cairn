@@ -2,6 +2,7 @@ import {
   PLACEHOLDER_TITLE_FALLBACK,
   type RouteOverride,
   type TaskDecision,
+  type TodoMode,
   type TodoRecord,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -114,6 +115,7 @@ export function linkWorkerTodoAndWatch(
     readonly routeOverrideUpdate?: RouteOverride | undefined;
     readonly inheritedDecisions?: readonly TaskDecision[] | undefined;
     readonly inheritedUserSpecAttachmentIds?: readonly string[] | undefined;
+    readonly mode?: TodoMode | undefined;
   },
 ): TodoRecord | null {
   const existing = deps.db
@@ -135,8 +137,15 @@ export function linkWorkerTodoAndWatch(
       phaseAt: now,
       latestBuildId: args.workerSessionId,
       ...(args.parked ? {} : { lastRunAt: now }),
-      ...(args.routeOverrideUpdate !== undefined
-        ? { extra: { routeOverride: args.routeOverrideUpdate } }
+      ...(args.routeOverrideUpdate !== undefined || args.mode !== undefined
+        ? {
+            extra: {
+              ...(args.routeOverrideUpdate !== undefined
+                ? { routeOverride: args.routeOverrideUpdate }
+                : {}),
+              ...(args.mode !== undefined ? { mode: args.mode } : {}),
+            },
+          }
         : {}),
       nextVersion: target.v + 1,
     });
@@ -194,7 +203,8 @@ export function linkWorkerTodoAndWatch(
       ...(args.inheritedUserSpecAttachmentIds && args.inheritedUserSpecAttachmentIds.length > 0
         ? { userSpecAttachmentIds: [...args.inheritedUserSpecAttachmentIds] }
         : {}),
-      output: projectRow?.repoKind ? 'code' : 'info',
+      ...(args.mode !== undefined ? { mode: args.mode } : {}),
+      output: args.mode === 'lookup' ? 'info' : projectRow?.repoKind ? 'code' : 'info',
       publish: false,
       ...(deps.threadId?.startsWith('chief-')
         ? { orchestration: { threadId: deps.threadId } }
@@ -279,6 +289,7 @@ export function recordTodoWithoutStarting(
     sourceTodoId?: string | undefined;
     decisions?: readonly TaskDecision[] | undefined;
     userSpecAttachmentIds?: readonly string[] | undefined;
+    mode?: TodoMode | undefined;
   },
 ) {
   const rawProjectId = args.projectId ?? deps.projectId ?? undefined;
@@ -316,7 +327,8 @@ export function recordTodoWithoutStarting(
             },
           }
         : {}),
-      output: projectRow?.repoKind ? 'code' : 'info',
+      ...(args.mode !== undefined ? { mode: args.mode } : {}),
+      output: args.mode === 'lookup' ? 'info' : projectRow?.repoKind ? 'code' : 'info',
       publish: false,
       ...(deps.threadId?.startsWith('chief-')
         ? { orchestration: { threadId: deps.threadId } }

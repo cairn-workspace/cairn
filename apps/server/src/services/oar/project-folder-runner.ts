@@ -2,7 +2,7 @@ import { DISPATCH_REJECT_CODES } from '@cairn/shared';
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { machine, session } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { machineRowDisplayName } from '../machines/machine-display.js';
+import { machineRowDisplayName } from '../../machines/machine-display.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
 import {
   tryWorkerDispatchRunner,

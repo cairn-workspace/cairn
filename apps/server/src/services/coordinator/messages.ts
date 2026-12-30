@@ -18,13 +18,13 @@ import { chiefMessage, chiefThread } from '../../db/schema.js';
 import { maybeApproveProtectedSessionPullRequest } from '../../integrations/pr-protected-approval.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { isValidTimezone } from '../../state/schedules/schedules.js';
 import {
   claimClientMessage,
   completeClientMessage,
   findClientMessage,
   replayAfterConflict,
-} from '../conversations/client-message.js';
+} from '../../runtime/conversations/client-message.js';
+import { isValidTimezone } from '../../state/schedules/schedules.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
 import { choosesMerge, startConfirmedMerge } from '../tasks/merge-confirm.js';
 import {

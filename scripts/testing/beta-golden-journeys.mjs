@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { evaluateSingleMachineMatrix } from '../ops/verify/single-machine-e2e-matrix.mjs';
 
 export const BETA_GOLDEN_JOURNEYS = [
   {
@@ -191,7 +192,11 @@ export function validateJourneyCatalog(journeys = BETA_GOLDEN_JOURNEYS, repoRoot
   return { ok: errors.length === 0, errors };
 }
 
-export function evaluateBetaGate(evidenceByJourneyId = {}, journeys = BETA_GOLDEN_JOURNEYS) {
+export function evaluateBetaGate(
+  evidenceByJourneyId = {},
+  journeys = BETA_GOLDEN_JOURNEYS,
+  options = {},
+) {
   const blockers = [];
   const evaluated = [];
   let passedCount = 0;
@@ -256,12 +261,20 @@ export function evaluateBetaGate(evidenceByJourneyId = {}, journeys = BETA_GOLDE
     });
   }
 
+  let singleMachineMatrix = null;
+  if (options.singleMachineMatrix !== undefined || options.requireSingleMachine === true) {
+    singleMachineMatrix = evaluateSingleMachineMatrix(options.singleMachineMatrix ?? {});
+    for (const r of singleMachineMatrix.results) {
+      if (!r.ok) blockers.push(`single-machine:${r.id}: ${r.failures.join('; ')}`);
+    }
+  }
   return {
     decision: blockers.length === 0 && passedCount === journeys.length ? 'GO' : 'NO_GO',
     passedCount,
     totalCount: journeys.length,
     blockers,
     journeys: evaluated,
+    ...(singleMachineMatrix ? { singleMachineMatrix } : {}),
   };
 }
 
@@ -278,6 +291,18 @@ export function formatBetaGateMarkdown(report) {
         `| ${j.id} | ${j.status.toUpperCase()} | ${j.mocked === false ? 'no' : String(j.mocked)} | ${j.reason} |`,
     ),
   ];
+  if (report.singleMachineMatrix) {
+    lines.push(
+      '',
+      '## Single-Machine 4-Matrix Gate',
+      '',
+      '| Matrix ID | Status | Detail |',
+      '| --- | --- | --- |',
+      ...report.singleMachineMatrix.results.map(
+        (r) => `| ${r.id} | ${r.ok ? 'PASS' : 'FAIL'} | ${r.ok ? '' : r.failures.join('; ')} |`,
+      ),
+    );
+  }
   if (report.blockers.length > 0) {
     lines.push('', '## Blockers', ...report.blockers.map((b) => `- ${b}`));
   }
@@ -333,7 +358,10 @@ function main(argv) {
     }
     const parsed = JSON.parse(readFileSync(inPath, 'utf8'));
     const evidenceMap = parsed?.journeys ?? parsed ?? {};
-    const report = evaluateBetaGate(evidenceMap, BETA_GOLDEN_JOURNEYS);
+    const report = evaluateBetaGate(evidenceMap, BETA_GOLDEN_JOURNEYS, {
+      singleMachineMatrix: parsed?.singleMachineMatrix,
+      requireSingleMachine: args.includes('--require-single-machine'),
+    });
     const outAt = args.indexOf('--out');
     if (outAt >= 0 && args[outAt + 1]) {
       const outPath = resolve(args[outAt + 1]);

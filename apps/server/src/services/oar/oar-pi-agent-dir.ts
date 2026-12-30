@@ -7,7 +7,7 @@ import { isLoopbackUrl } from '@cairn/shared/loopback';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { provider } from '../../db/schema.js';
-import { activeServerPiProviders } from '../machines/server-host-accounts.js';
+import { activeServerPiProviders } from '../../machines/server-host-accounts.js';
 import { resolvePiModelDefinition } from '../providers/provider-catalog.js';
 import { openProviderKey } from '../providers/providers.js';
 import {

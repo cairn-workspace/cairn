@@ -7,7 +7,7 @@ import {
   type StreamRecord,
 } from '@cairn/shared';
 import { HttpError } from '../../lib/errors.js';
-import { messageText } from '../conversations/conversation-page.js';
+import { messageText } from '../../runtime/conversations/conversation-page.js';
 import { uncachedTokenTotals } from './oar-token-totals.js';
 import type { RunTarget } from './run-target.js';
 import {

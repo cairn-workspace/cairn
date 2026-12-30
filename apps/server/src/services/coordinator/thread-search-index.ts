@@ -14,7 +14,7 @@ import type { Db } from '../../db/client.js';
 import { chiefMessage, chiefThread, project } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { buildBigramMatchQuery, tokenizeCjkBigrams } from '../../memory/cjk-fts5.js';
-import { messageFileReferences } from '../conversations/message-file-references.js';
+import { messageFileReferences } from '../../runtime/conversations/message-file-references.js';
 import { taskMatchesQuery } from './coordinator-task-list.js';
 import { extractText } from './helpers.js';
 import { basenameOf, collectToolFilePaths, normalizeFilePath } from './thread-search-files.js';

@@ -15,7 +15,7 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { compactionStateBlock } from '../src/services/conversations/compaction-state.js';
+import { compactionStateBlock } from '../src/runtime/conversations/compaction-state.js';
 import {
   askQuestionContentOf,
   CHIEF_TURN_END_REASON,

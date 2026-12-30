@@ -11,7 +11,7 @@ import {
 } from '../src/db/schema.js';
 import { readMemoryDocument } from '../src/memory/memory-files.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { attachOarWorkerFile } from '../src/services/conversations/agent-attachments.js';
+import { attachOarWorkerFile } from '../src/runtime/conversations/agent-attachments.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { renderWakeState } from '../src/services/coordinator/wake-state.js';
 import { forwardOarQuestion } from '../src/services/oar/oar-control-plane-hooks.js';

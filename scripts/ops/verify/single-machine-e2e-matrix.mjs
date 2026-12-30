@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const SINGLE_MACHINE_MATRIX_IDS = Object.freeze([
@@ -23,6 +23,12 @@ const REQUIRED_LIFECYCLE_PHASES = Object.freeze([
 const MINIMAX_CN_BASE_URL = 'https://api.minimaxi.com/anthropic';
 const MINIMAX_GLOBAL_BASE_URL = 'https://api.minimax.io/anthropic';
 
+export const SINGLE_MACHINE_REFERENCED_SCRIPTS = Object.freeze([
+  'scripts/release/verify-windows-update-smoke.mjs',
+  'scripts/testing/beta-golden-journeys.mjs',
+  'scripts/ops/verify/single-machine-e2e-matrix.mjs',
+]);
+
 export function evaluateUpdaterSidecarParity(evidence = null) {
   const failures = [];
   if (!evidence || typeof evidence !== 'object') {
@@ -32,6 +38,7 @@ export function evaluateUpdaterSidecarParity(evidence = null) {
       failures: ['missing updater-sidecar-parity evidence'],
     };
   }
+  if (evidence.mocked === true) failures.push('mocked evidence is forbidden (zero mocks required)');
   const platform = String(evidence.platform ?? '');
   if (platform !== 'darwin' && platform !== 'win32') {
     failures.push(`platform must be darwin or win32, got ${platform || 'empty'}`);
@@ -144,6 +151,7 @@ export function evaluateBrowserScreenE2e(evidence = null) {
       failures: ['missing live-browser-screen evidence'],
     };
   }
+  if (evidence.mocked === true) failures.push('mocked evidence is forbidden (zero mocks required)');
   if (evidence.wsStatus !== 101) {
     failures.push(`wsStatus must be 101, got ${evidence.wsStatus}`);
   }
@@ -171,6 +179,7 @@ export function evaluateTaskLifecycleRecovery(evidence = null) {
       failures: ['missing task-lifecycle-recovery evidence'],
     };
   }
+  if (evidence.mocked === true) failures.push('mocked evidence is forbidden (zero mocks required)');
   const phases = Array.isArray(evidence.completedPhases) ? evidence.completedPhases : [];
   let cursor = -1;
   for (const required of REQUIRED_LIFECYCLE_PHASES) {
@@ -202,6 +211,7 @@ export function evaluateThreeTierAccountMatrix(evidence = null) {
       failures: ['missing three-tier-account-matrix evidence'],
     };
   }
+  if (evidence.mocked === true) failures.push('mocked evidence is forbidden (zero mocks required)');
   const sub = evidence.subscriptionCli ?? {};
   if (!String(sub.provider ?? '').trim()) failures.push('subscriptionCli.provider is required');
   if (!String(sub.model ?? '').trim()) failures.push('subscriptionCli.model is required');
@@ -303,6 +313,100 @@ export function verifyRepoPresetLabelsAndEndpoints(
   return { ok: failures.length === 0, failures };
 }
 
+export function verifyRepoMatrixContracts(repoRoot = resolve(import.meta.dirname, '../../..')) {
+  const repoPresets = verifyRepoPresetLabelsAndEndpoints(repoRoot);
+  const missingScripts = SINGLE_MACHINE_REFERENCED_SCRIPTS.filter(
+    (rel) => !existsSync(join(repoRoot, rel)),
+  );
+  const failures = [
+    ...repoPresets.failures,
+    ...missingScripts.map((rel) => `missing referenced script: ${rel}`),
+  ];
+  return { ok: failures.length === 0, repoPresets, missingScripts, failures };
+}
+
+export function buildSingleMachineMatrixTemplate() {
+  return {
+    schemaVersion: 1,
+    recordedAt: new Date().toISOString(),
+    updaterSidecarParity: {
+      mocked: false,
+      platform: '',
+      appVersion: '',
+      serverVersion: '',
+      runnerVersion: '',
+      leftoverOldProcessCount: -1,
+      leftoverOldDirCount: -1,
+      truncatedArchiveRejected: false,
+      lockedFileRollbackClean: false,
+      beforeAppInode: null,
+      afterAppInode: null,
+    },
+    liveBrowserScreen: {
+      mocked: false,
+      wsStatus: 0,
+      originNullBlocked: true,
+      firstFramePixels: [],
+      clickAck: false,
+      cleanClose: false,
+      zombieChromeCount: -1,
+    },
+    taskLifecycleRecovery: {
+      mocked: false,
+      completedPhases: [],
+      steerVerbatimPreserved: false,
+      steerAttachmentPreserved: false,
+      sourceTodoIdPreserved: false,
+      archiveRejectedWrite: false,
+      resumedAfterUnarchive: false,
+    },
+    threeTierAccountMatrix: {
+      mocked: false,
+      subscriptionCli: { provider: '', model: '', authenticated: false, realResponseOk: false },
+      apiKey: {
+        provider: 'minimax-cn',
+        baseUrl: MINIMAX_CN_BASE_URL,
+        presetLabel: 'MiniMax CN',
+        globalPresetBaseUrl: MINIMAX_GLOBAL_BASE_URL,
+        globalPresetLabel: 'MiniMax',
+        presetModelsAvailable: false,
+        keyEditOk: false,
+        keyDeleteOk: false,
+      },
+      combined: {
+        subscriptionReady: false,
+        apiKeyReady: false,
+        configCollisionCount: -1,
+        authCollisionCount: -1,
+      },
+      localModelsDeferred: true,
+      quotaSync: {
+        pendingObserved: false,
+        http429PreservesLimited: false,
+        thrownErrorMapsToProbeFailed: false,
+      },
+      visibleModelNames: [],
+    },
+  };
+}
+
+export function formatSingleMachineMatrixMarkdown(report) {
+  const decision = report.ok ? 'GO' : 'NO_GO';
+  const results = Array.isArray(report.results) ? report.results : [];
+  const passed = results.filter((r) => r.ok).length;
+  return [
+    `# Single-Machine 4-Matrix Release Gate Verdict: ${decision}`,
+    '',
+    `- Passed: ${passed}/${results.length} (zero-mock real-stack required)`,
+    '',
+    '| Matrix ID | Status | Detail |',
+    '| --- | --- | --- |',
+    ...results.map(
+      (r) => `| ${r.id} | ${r.ok ? 'PASS' : 'FAIL'} | ${r.ok ? '' : r.failures.join('; ')} |`,
+    ),
+  ].join('\n');
+}
+
 export function evaluateSingleMachineMatrix(input = {}) {
   const results = [
     evaluateUpdaterSidecarParity(input.updaterSidecarParity),
@@ -328,6 +432,21 @@ function main() {
     process.stdout.write(
       asJson ? `${JSON.stringify(out, null, 2)}\n` : `${out.matrices.join('\n')}\n`,
     );
+    return;
+  }
+  const outIdx = args.indexOf('--out');
+  const outPath =
+    outIdx !== -1 && args[outIdx + 1] && !args[outIdx + 1].startsWith('-')
+      ? resolve(args[outIdx + 1])
+      : null;
+  if (args.includes('--init-template')) {
+    const payload = `${JSON.stringify(buildSingleMachineMatrixTemplate(), null, 2)}\n`;
+    if (outPath) {
+      mkdirSync(dirname(outPath), { recursive: true });
+      writeFileSync(outPath, payload);
+    } else {
+      process.stdout.write(payload);
+    }
     return;
   }
   const inputIdx = args.indexOf('--input');
@@ -375,21 +494,28 @@ function main() {
       process.exit(1);
     }
     const out = evaluateSingleMachineMatrix(parsedInput);
+    if (outPath) {
+      mkdirSync(dirname(outPath), { recursive: true });
+      writeFileSync(outPath, `${JSON.stringify(out, null, 2)}\n`);
+    }
     process.stdout.write(
-      asJson
-        ? `${JSON.stringify(out, null, 2)}\n`
-        : `[single-machine-e2e-matrix] ${out.ok ? 'PASS' : `FAIL (${out.failedMatrices.join(', ')})`}\n`,
+      asJson ? `${JSON.stringify(out, null, 2)}\n` : `${formatSingleMachineMatrixMarkdown(out)}\n`,
     );
     if (!out.ok) process.exit(1);
     return;
   }
   if (args.includes('--check-repo')) {
-    const repoPresets = verifyRepoPresetLabelsAndEndpoints(repoRoot);
-    const out = { ok: repoPresets.ok, matrices: [...SINGLE_MACHINE_MATRIX_IDS], repoPresets };
+    const repoContracts = verifyRepoMatrixContracts(repoRoot);
+    const out = {
+      ok: repoContracts.ok,
+      matrices: [...SINGLE_MACHINE_MATRIX_IDS],
+      repoPresets: repoContracts.repoPresets,
+      missingScripts: repoContracts.missingScripts,
+    };
     process.stdout.write(
       asJson
         ? `${JSON.stringify(out, null, 2)}\n`
-        : `[single-machine-e2e-matrix] repoPresets=${repoPresets.ok ? 'PASS' : 'FAIL'}\n`,
+        : `[single-machine-e2e-matrix] repoContracts=${repoContracts.ok ? 'PASS' : 'FAIL'}\n`,
     );
     if (!out.ok) process.exit(1);
     return;

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'vitest';
-import { acceptRunnerAccountChange } from '../src/services/machines/runner-account-changes.js';
+import { acceptRunnerAccountChange } from '../src/machines/runner-account-changes.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-limit-reset';

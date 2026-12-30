@@ -17,9 +17,10 @@ import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { pairedDeviceIdOf, sameOriginPageWrite } from '../lib/token-auth.js';
 import { t } from '../lib/ui.js';
-import { findClientMessage } from '../services/conversations/client-message.js';
-import { readCompactionSummary } from '../services/conversations/compaction-summary.js';
-import { setThreadModel } from '../services/conversations/conversation-model.js';
+import { isChiefConversation } from '../machines/machines.js';
+import { findClientMessage } from '../runtime/conversations/client-message.js';
+import { readCompactionSummary } from '../runtime/conversations/compaction-summary.js';
+import { setThreadModel } from '../runtime/conversations/conversation-model.js';
 import { prewarmCoordinator } from '../services/coordinator/coordinator-context.js';
 import { buildCoordinatorDiagnostics } from '../services/coordinator/coordinator-diagnostics.js';
 import { chiefThreadEnvelope } from '../services/coordinator/coordinator-envelope.js';
@@ -46,7 +47,6 @@ import {
   retryFailedChiefTurns,
   sendChiefMessageFromComposer,
 } from '../services/coordinator/service.js';
-import { isChiefConversation } from '../services/machines/machines.js';
 import { pickChiefTurnModel } from '../services/providers/model-pick.js';
 import { sendBuildSteer } from '../services/tasks/builds.js';
 import { queueTaskMessage } from '../services/tasks/task-message-queue.js';
