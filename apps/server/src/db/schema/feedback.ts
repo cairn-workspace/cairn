@@ -5,6 +5,15 @@ import { epochMs, json } from './helpers.js';
 
 export type FeedbackReportDbStatus = 'queued' | 'sent' | 'rejected';
 
+export interface StoredFeedbackAttachment {
+  attachmentId?: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  kind: 'image' | 'video' | 'file';
+  url?: string;
+}
+
 export interface StoredFeedbackPayload {
   reportId: string;
   fingerprint: string;
@@ -19,6 +28,7 @@ export interface StoredFeedbackPayload {
     appVersion?: string;
   };
   logs?: string;
+  attachments?: StoredFeedbackAttachment[];
 }
 
 export const feedbackReport = sqliteTable(

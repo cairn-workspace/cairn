@@ -1,8 +1,8 @@
-import type { RawEvent } from '@botiverse/oar';
+import type { Frame } from '@botiverse/oar';
 import { mapOarRawEvent } from '@cairn/oar-runtime';
 import { describe, expect, test } from 'vitest';
 
-function failedTurnFrame(outcome: Record<string, unknown>): RawEvent {
+function failedTurnFrame(outcome: Record<string, unknown>): Frame {
   return {
     kind: 'frame',
     sessionId: 'native-session',
@@ -12,9 +12,9 @@ function failedTurnFrame(outcome: Record<string, unknown>): RawEvent {
     body: {
       type: 'result',
       native: {},
-      events: [{ kind: 'turn_ended', outcome }],
+      events: [{ kind: 'turn_ended', outcome: JSON.parse(JSON.stringify(outcome)) }],
     },
-  } as unknown as RawEvent;
+  };
 }
 
 describe('mapOarRawEvent failure payloads', () => {

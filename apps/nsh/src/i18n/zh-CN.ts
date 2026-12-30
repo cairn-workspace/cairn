@@ -69,6 +69,15 @@ export const zhCN = {
   "feedback.errDelivery": "反馈服务暂时不可用，请稍后重试",
   "feedback.errNetwork": "网络异常，草稿已保留，请稍后重试",
   "feedback.errRate": "提交太频繁，请稍后再试",
+  "feedback.attach": "添加附件",
+  "feedback.attachHint": "拖拽、粘贴或选择截图、视频或文件",
+  "feedback.dropHere": "松开以添加附件",
+  "feedback.removeAttachment": "移除 {name}",
+  "feedback.errAttachmentCount": "最多只能添加 5 个附件",
+  "feedback.errAttachmentSize": "附件超出大小限制（单个 10 MB，总计 25 MB）",
+  "feedback.errAttachmentType": "不支持该文件类型",
+  "feedback.errAttachmentUpload": "附件上传失败，请重试",
+  "feedback.errAttachmentUnreadable": "无法读取拖入的文件",
 } as const;
 
 export type I18nKey = keyof typeof zhCN;

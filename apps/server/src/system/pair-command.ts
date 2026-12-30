@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { BRAND, ENV_VARS, PAIRING_CODE_TTL_MS } from '@cairn/shared';
+import { resolveServerDataDir } from '@cairn/shared/node';
 import { openDbWithHandle } from '../db/client.js';
 import { environmentIdPathOf, loadOrCreateEnvironmentId } from '../lib/environment-id.js';
 import { issuePairingGrant } from '../machines/paired-devices.js';
@@ -37,8 +37,7 @@ export function runPairCommand(args: readonly string[], io: PairCommandIo): numb
     return 1;
   }
 
-  const home = resolve(io.env[ENV_VARS.home] ?? join(homedir(), BRAND.homeDirName));
-  const dataDir = join(home, 'server');
+  const dataDir = resolveServerDataDir({ env: io.env });
   mkdirSync(dataDir, { recursive: true });
   const dbPath = join(dataDir, 'server.db');
   const environmentId = loadOrCreateEnvironmentId(environmentIdPathOf(dataDir));

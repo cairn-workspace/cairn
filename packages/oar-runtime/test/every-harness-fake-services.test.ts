@@ -4,13 +4,10 @@ import { join } from 'node:path';
 import { scriptedRuntime } from '@botiverse/oar/testing';
 import { OAR_MANAGED_HARNESSES, type OarManagedHarnessRuntime } from '@cairn/shared';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  type OAuthVendorId,
-  startFakeModelServer,
-  startFakeOAuthServer,
-} from '../../../eval/fakes/index.js';
 import { createOarRuntimeClientFor, runOarWorkerSession } from '../src/engine/adapter.js';
 import { RUNTIME_FAKE_LOGIN_MATRIX } from '../src/harnesses/fake-login-matrix.js';
+import { startFakeModelServer } from './helpers/fakes/fake-model-server.js';
+import { type OAuthVendorId, startFakeOAuthServer } from './helpers/fakes/fake-oauth-server.js';
 
 const tempDirs: string[] = [];
 

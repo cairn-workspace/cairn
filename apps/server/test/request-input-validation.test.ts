@@ -121,15 +121,6 @@ describe('malformed bodies are 400, never 500', () => {
       migrationGarbage: 400,
     });
   });
-
-  test('skills prune with a repoRoot that has no holdout cases is 400', async () => {
-    const s = await world();
-    const res = await req(s.app, 'POST', `/api/teams/${s.team.id}/skills/prune`, {
-      holdoutAudit: true,
-      repoRoot: '/nonexistent/path/xyz',
-    });
-    expect(res.status).toBe(400);
-  });
 });
 
 describe('numeric inputs are validated', () => {

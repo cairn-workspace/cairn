@@ -70,7 +70,6 @@ const ALL_PROJECTS: TestProjectConfiguration[] = [
   'apps/daemon',
   'infra/workers/*',
   'integration',
-  'eval',
 ];
 const HEAVY_PROJECTS = ['integration'];
 const projectSet = process.env.VITEST_PROJECT_SET;

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -19,6 +19,7 @@ import {
   TEAM_STREAM_PING_INTERVAL_MS,
 } from '@cairn/shared';
 import { isLoopbackHost } from '@cairn/shared/loopback';
+import { resolveCairnHome, resolveServerDataDir } from '@cairn/shared/node';
 import { z } from 'zod';
 import { normalizePeerAddress } from '../lib/request-origin.js';
 
@@ -304,9 +305,8 @@ function envGithubAppIdentity(tokenSocket: string | null) {
 }
 
 export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
-  const home = process.env[ENV_VARS.home] ?? join(homedir(), BRAND.homeDirName);
-  const joinedDataDir = join(home, 'server');
-  const dataDir = existsSync(joinedDataDir) ? realpathSync(joinedDataDir) : joinedDataDir;
+  const home = resolveCairnHome();
+  const dataDir = resolveServerDataDir({ explicitHome: home });
   const skillsDirEnv = envStr(ENV_VARS.skillsDir);
   const skillsDir =
     skillsDirEnv === null ? resolve(home, 'skills') : resolve(expandHome(skillsDirEnv));

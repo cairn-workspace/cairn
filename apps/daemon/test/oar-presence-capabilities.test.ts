@@ -477,7 +477,7 @@ describe('OAR presence capabilities collector', () => {
     const devinListModels = vi.fn(async () => ({
       kind: 'ok' as const,
       models: shouldFailRefresh
-        ? [{ id: undefined as unknown as string }]
+        ? [{ id: JSON.parse('{}').id }]
         : [{ id: 'devin-1', displayName: 'Devin 1' }],
     }));
 

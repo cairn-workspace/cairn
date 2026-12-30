@@ -214,21 +214,7 @@ describe('2. gated orphan cleanup and ProcessTree efficiency (#8110)', () => {
   });
 
   test('filters macOS ps -E marker candidates to current UID only', () => {
-    const filterFn = (
-      processTreeModule as unknown as {
-        filterDarwinMarkerCandidatePids?: (
-          rows: ReadonlyArray<{
-            pid: number;
-            ppid: number;
-            pgid: number;
-            uid?: number;
-            zombie: boolean;
-          }>,
-          known: ReadonlySet<number>,
-          currentUid: number | undefined,
-        ) => number[];
-      }
-    ).filterDarwinMarkerCandidatePids;
+    const filterFn = processTreeModule.filterDarwinMarkerCandidatePids;
     expect(typeof filterFn).toBe('function');
     const pids = filterFn?.(
       [
@@ -247,15 +233,7 @@ describe('2. gated orphan cleanup and ProcessTree efficiency (#8110)', () => {
 
 describe('3. desktop-host bounded shutdown and deterministic build fingerprint (#8110)', () => {
   test('desktopHostRuntimeVersion hashes runner and server entry files identically to local_host.rs', () => {
-    const computeVersion = (
-      cliModule as unknown as {
-        desktopHostRuntimeVersion?: (
-          baseVersion: string,
-          entryPath: string,
-          serverEntryPath?: string,
-        ) => string;
-      }
-    ).desktopHostRuntimeVersion;
+    const computeVersion = cliModule.desktopHostRuntimeVersion;
     expect(typeof computeVersion).toBe('function');
 
     const dir = makeTempDir('cairn-build-fp-');
@@ -279,15 +257,7 @@ describe('3. desktop-host bounded shutdown and deterministic build fingerprint (
   });
 
   test('createDesktopHostShutdown force-exits within bounded timeout when close hangs or throws', async () => {
-    const factory = (
-      cliModule as unknown as {
-        createDesktopHostShutdown?: (opts: {
-          close: () => Promise<void> | undefined;
-          shutdownTimeoutMs?: number;
-          exitProcess?: (code: number) => void;
-        }) => () => Promise<void>;
-      }
-    ).createDesktopHostShutdown;
+    const factory = cliModule.createDesktopHostShutdown;
     expect(typeof factory).toBe('function');
 
     const hungCodes: number[] = [];

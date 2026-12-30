@@ -1,9 +1,9 @@
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BRAND, ENV_VARS } from '@cairn/shared';
+import { resolveCairnHome, resolveDesktopAppDataDir } from '@cairn/shared/node';
 
-export const DAEMON_DESKTOP_APP_ID = 'com.xiechimon.cairn';
+export { resolveDesktopAppDataDir };
 
 export interface DesktopHostPaths {
   readonly appDataDir: string;
@@ -21,33 +21,6 @@ export interface DaemonDiskPaths {
   readonly cairnHome: string;
   readonly workspacesDir: string;
   readonly desktopAppDataDir: string;
-}
-
-export function resolveCairnHomeDir(
-  env: NodeJS.ProcessEnv = process.env,
-  home: string = homedir(),
-  explicitHome?: string,
-): string {
-  if (explicitHome !== undefined) return resolve(explicitHome);
-  const envHome = env[ENV_VARS.home]?.trim();
-  if (envHome && envHome.length > 0) return resolve(envHome);
-  return resolve(join(home, BRAND.homeDirName));
-}
-
-export function resolveDesktopAppDataDir(
-  env: NodeJS.ProcessEnv = process.env,
-  platform: NodeJS.Platform = process.platform,
-  home: string = homedir(),
-): string {
-  const override = env.CAIRN_DESKTOP_DATA_DIR?.trim();
-  if (override) return resolve(override);
-  if (platform === 'darwin') {
-    return join(home, 'Library', 'Application Support', DAEMON_DESKTOP_APP_ID);
-  }
-  const roaming = platform === 'win32' ? env.APPDATA?.trim() : undefined;
-  if (roaming) return join(roaming, DAEMON_DESKTOP_APP_ID);
-  const xdg = env.XDG_CONFIG_HOME?.trim() || join(home, '.config');
-  return join(xdg, DAEMON_DESKTOP_APP_ID);
 }
 
 export function resolveDesktopHostPaths(options?: {
@@ -98,7 +71,12 @@ export function resolveDaemonDiskPaths(options?: {
   const env = options?.env ?? process.env;
   const platform = options?.platform ?? process.platform;
   const home = options?.home ?? homedir();
-  const cairnHome = resolveCairnHomeDir(env, home, options?.explicitHome);
+  const cairnHome = resolveCairnHome({
+    env,
+    platform,
+    userHome: home,
+    ...(options?.explicitHome !== undefined ? { explicitHome: options.explicitHome } : {}),
+  });
   const workspacesDir = resolve(options?.workspacesDir ?? join(cairnHome, 'workspaces'));
   const desktopAppDataDir = resolveDesktopAppDataDir(env, platform, home);
   return { cairnHome, workspacesDir, desktopAppDataDir };

@@ -1966,3 +1966,77 @@ test('UIAutomation PowerShell script scopes to process windows and retries trans
   assert.match(ps, /try\s*\{[\s\S]*?FindAll\([\s\S]*?\}\s*catch\s*\{/);
   assert.match(ps, /UIA_LAST_ERROR\|/);
 });
+
+test('waitForBusyHostHeartbeat tolerates slow PowerShell cold-start (>3.5s) and transient read locks, and fails fast if worker exits (#7719)', async () => {
+  assert.equal(typeof smokeExports.waitForBusyHostHeartbeat, 'function');
+  assert.ok(
+    typeof smokeExports.BUSY_HOST_STARTUP_TIMEOUT_MS === 'number' &&
+      smokeExports.BUSY_HOST_STARTUP_TIMEOUT_MS >= 15_000,
+  );
+
+  let now = 0;
+  let sleeps = 0;
+  const slowStart = await smokeExports.waitForBusyHostHeartbeat({
+    pid: 4242,
+    heartbeatFile: 'ignored',
+    alive: () => true,
+    readHeartbeatCount: () => (now >= 5_000 ? 1 : 0),
+    sleepFn: async (ms) => {
+      sleeps += 1;
+      now += ms;
+    },
+    nowFn: () => now,
+    timeoutMs: 20_000,
+    pollIntervalMs: 250,
+    minBeats: 1,
+  });
+  assert.equal(slowStart.ok, true);
+  assert.equal(slowStart.workerAlive, true);
+  assert.equal(slowStart.beats, 1);
+  assert.ok(now >= 5_000 && sleeps >= 1);
+
+  let lockReads = 0;
+  let lockNow = 0;
+  const postSwap = await smokeExports.waitForBusyHostHeartbeat({
+    pid: 4242,
+    heartbeatFile: 'ignored',
+    alive: () => true,
+    readHeartbeatCount: () => {
+      lockReads += 1;
+      return lockReads <= 2 ? 0 : 6;
+    },
+    sleepFn: async (ms) => {
+      lockNow += ms;
+    },
+    nowFn: () => lockNow,
+    timeoutMs: 3_000,
+    pollIntervalMs: 250,
+    minBeats: 5,
+  });
+  assert.equal(postSwap.ok, true);
+  assert.equal(postSwap.beats, 6);
+
+  let deadSleeps = 0;
+  let deadNow = 0;
+  const deadWorker = await smokeExports.waitForBusyHostHeartbeat({
+    pid: 4242,
+    heartbeatFile: 'ignored',
+    alive: () => false,
+    readHeartbeatCount: () => 0,
+    sleepFn: async (ms) => {
+      deadSleeps += 1;
+      deadNow += ms;
+    },
+    nowFn: () => deadNow,
+    timeoutMs: 20_000,
+    pollIntervalMs: 250,
+    minBeats: 1,
+  });
+  assert.equal(deadWorker.ok, false);
+  assert.equal(deadWorker.workerAlive, false);
+  assert.equal(deadSleeps, 0);
+
+  const smokeSource = readFileSync(SMOKE_SCRIPT_PATH, 'utf8');
+  assert.doesNotMatch(smokeSource, /await sleepFn\(3500\);/);
+  assert.match(smokeSource, /waitForBusyHostHeartbeat\(/);
+});

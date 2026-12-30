@@ -2,4 +2,4 @@ The brand and product pages share Home.astro, the native Cairn glyph, the sea an
 
 The desktop package matchers define which systems each channel offers across release selection, pre-rendering, refresh and direct downloads. Mac architectures share a version. Windows builds are selected independently. Resolve rolling Canary assets live because the release prunes old installers independently of website deployments. The download controller owns the initial channel and every desktop download follows the selected channel through download, retry and feedback. Server deployment and iPhone pairing link to the respective guides and stay independent of desktop release channels. The changelog shows current channel builds separately from dated entries. Reading routes share navigation through SiteHeader.
 
-The website builds its public evaluation library from the development split in `eval/suites/`. The CLI owns the tasks and graders. Public pages and downloads share one projection that excludes holdout cases and run traces.
+The website evaluation route is currently a clean reset placeholder while the new Golden evaluation suite is being rebuilt from scratch.

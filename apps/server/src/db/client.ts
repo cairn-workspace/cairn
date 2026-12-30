@@ -10,6 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cleanupStaleEmptyParentServerDb } from '@cairn/shared/node';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
@@ -116,6 +117,7 @@ export interface OpenedDb {
 export function openDbWithHandle(dbPath: string): OpenedDb {
   if (dbPath !== ':memory:') {
     mkdirSync(dirname(dbPath), { recursive: true });
+    cleanupStaleEmptyParentServerDb(dbPath);
   }
   const existedBeforeOpen = dbPath !== ':memory:' && existsSync(dbPath);
   const sqlite = openConnection(dbPath);

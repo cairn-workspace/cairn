@@ -88,7 +88,12 @@ import {
 } from './runner-accounts/quota-event-refresh.js';
 import type { AccountQuotaRefreshResult } from './runner-accounts/quota-refresh.js';
 import { QuotaRefreshCoordinator } from './runner-accounts/quota-refresh-coordinator.js';
-import { QuotaRateLimitTracker } from './runner-accounts/quota-refresh-policy.js';
+import {
+  AutoProbeQuotaSyncTracker,
+  attachVendorQuotaSync,
+  QuotaRateLimitTracker,
+  withAutoProbeSyncOptions,
+} from './runner-accounts/quota-refresh-policy.js';
 import {
   ACCOUNT_ID_PATTERN,
   baseVendorProbeEnv,
@@ -175,6 +180,7 @@ export class RunnerAccountsManager {
   private readonly lastProbedUsage = new Map<string, ProbedUsageRecord>();
   private readonly lastProbedModels = new Map<string, OarRuntimeModel[]>();
   private readonly rateLimitTracker = new QuotaRateLimitTracker();
+  private readonly autoProbeSync = new AutoProbeQuotaSyncTracker();
   private eventQuotaRefresher: EventQuotaRefresher | undefined;
   private quotaCoordinator: QuotaRefreshCoordinator | undefined;
   private readonly accountGenerations = new Map<string, number>();
@@ -374,6 +380,7 @@ export class RunnerAccountsManager {
     this.lastProbedModels.delete(accountKey);
     this.lastProbedStates.delete(accountKey);
     this.rateLimitTracker.clear(accountKey);
+    this.autoProbeSync.clear(accountKey);
     resetVendorHostLoginRetry(this.hostLoginContext(), vendor);
     if (vendor === 'antigravity') {
       const prefix = `${accountId}:`;
@@ -881,7 +888,7 @@ export class RunnerAccountsManager {
       meta,
       installation,
       prefetchedAuth,
-      options,
+      withAutoProbeSyncOptions(vendor, meta.id, this.autoProbeSync, this.now, options),
     );
   }
   private clearSuspension(vendor: RunnerAccountVendor, accountId: string): void {
@@ -1150,13 +1157,14 @@ export class RunnerAccountsManager {
         {
           ...slot,
           activeAccountId: this.vendors[vendor as RunnerAccountVendor].activeAccountId,
-          accounts:
-            vendor === 'antigravity' || vendor === 'doubao'
-              ? slot.accounts.map((entry) => ({
-                  ...entry,
-                  quotaSync: refresher.getQuotaSync(vendor as RunnerAccountVendor, entry.id),
-                }))
-              : slot.accounts,
+          accounts: attachVendorQuotaSync(
+            vendor as RunnerAccountVendor,
+            slot.accounts,
+            (v, id) => refresher.getQuotaSync(v, id),
+            this.autoProbeSync,
+            this.rateLimitTracker,
+            this.now(),
+          ),
         },
       ]),
     ) as MachineAccountsCapabilities;
