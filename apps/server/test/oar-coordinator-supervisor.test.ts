@@ -67,7 +67,7 @@ import { disposeWarmWorkersWithoutRunner } from '../src/services/oar/oar-worker-
 import { latestAutomationRun } from '../src/state/schedules/automation-pipeline.js';
 import { createScheduler } from '../src/state/schedules/scheduler.js';
 import { createSchedule } from '../src/state/schedules/schedules.js';
-import { flushRuntimeOtel, shutdownRuntimeOtel } from '../src/system/runtime-otel.js';
+import { shutdownRuntimeOtel } from '../src/system/runtime-otel.js';
 import { insertConnector } from './fake-mcp-connector.js';
 import { bootServer, insertMachine, machineToken, seedRoute, type TestServer } from './helpers.js';
 
@@ -3399,7 +3399,7 @@ describe('OAR Coordinator Supervisor', () => {
       model: 'opencode-go/iceman-contributor-free',
     });
     expect(result.status).toBe('completed');
-    await flushRuntimeOtel();
+    await shutdownRuntimeOtel();
 
     const expectedTraceId = otlpTraceIdOfStep({ kind: 'chief', buildId: threadId, stepId });
     const expectedParentId = otlpStepSpanIdOfBuild(threadId, stepId);

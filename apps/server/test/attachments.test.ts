@@ -7,10 +7,10 @@ import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { attachment } from '../src/db/schema.js';
 import { signAttachmentGrant } from '../src/lib/attachments-token.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { TEAM_ATTACHMENTS_QUOTA_BYTES } from '../src/runtime/conversations/attachment-gc.js';
 import { uploadFile } from '../src/runtime/conversations/attachments.js';
 import { bootServer, req } from './helpers.js';
+import { createEphemeralSecretBox } from './test-secret-box.js';
 
 type TestServer = ReturnType<typeof bootServer>;
 

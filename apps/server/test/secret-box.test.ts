@@ -3,11 +3,8 @@ import { dirname, join } from 'node:path';
 import { SECRET_BOX_ENVELOPE_VERSION } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import {
-  createEphemeralSecretBox,
-  createKeyfileSecretBox,
-  SecretBoxError,
-} from '../src/lib/secret-box.js';
+import { createKeyfileSecretBox, SecretBoxError } from '../src/lib/secret-box.js';
+import { createEphemeralSecretBox } from './test-secret-box.js';
 
 const tmpDirs: string[] = [];
 function tmpKeyfile(): string {

@@ -13,9 +13,9 @@ import {
 } from '../../apps/server/src/integrations/github-connection-device.js';
 import { adoptGithubProfile } from '../../apps/server/src/integrations/github-profile.js';
 import { githubAppUserRepos } from '../../apps/server/src/lib/github.js';
-import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
 import { githubAuthFake } from '../../apps/server/test/fakes/github-auth.js';
 import { readConnectionTokenOrNull } from '../../apps/server/test/github-connection-helpers.js';
+import { createEphemeralSecretBox } from '../../apps/server/test/test-secret-box.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 
 const APP = { clientId: 'Iv23shared', slug: 'cairnwright' };

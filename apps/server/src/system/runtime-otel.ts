@@ -67,10 +67,6 @@ function push(target: OtlpTarget, env: NodeJS.ProcessEnv, spans: CairnSpan[]): v
     .record(redactSecrets(spans).value as CairnSpan[]);
 }
 
-export async function flushRuntimeOtel(): Promise<void> {
-  await tracings.forceFlush();
-}
-
 export async function shutdownRuntimeOtel(): Promise<void> {
   await tracings.shutdown();
 }

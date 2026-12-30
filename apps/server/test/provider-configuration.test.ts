@@ -10,7 +10,7 @@ import { createProvider, updateProvider } from '../src/accounts/providers/provid
 import { openDbWithHandle } from '../src/db/client.js';
 import { provider } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
-import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
+import { createEphemeralSecretBox } from './test-secret-box.js';
 
 const KEY = 'fixture-provider-key';
 const NOW = 1_800_000_000_000;

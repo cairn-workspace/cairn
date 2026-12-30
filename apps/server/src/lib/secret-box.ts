@@ -74,7 +74,3 @@ export function createKeyfileSecretBox(keyfilePath: string): KeySecretBox {
   }
   return createAesGcmEnvelopeCodec(key);
 }
-
-export function createEphemeralSecretBox(): KeySecretBox {
-  return createAesGcmEnvelopeCodec(randomBytes(AES_256_GCM_KEY_BYTES));
-}
