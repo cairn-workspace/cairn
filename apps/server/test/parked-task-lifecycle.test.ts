@@ -1,6 +1,7 @@
 import type { QuotaBlock } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { applyOarQuotaWait, quotaWaitForSession } from '../src/accounts/providers/quota-wait.js';
 import { machine, session, todo } from '../src/db/schema.js';
 import {
   moveMachineVendorSessions,
@@ -11,7 +12,6 @@ import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordi
 import { handoffOarSession } from '../src/services/oar/oar-session-handoff.js';
 import { oarHandoffDepsOf } from '../src/services/oar/oar-worker-dispatch-context.js';
 import { syncOarWorkerTodoStatus } from '../src/services/oar/oar-worker-todo-sync.js';
-import { applyOarQuotaWait, quotaWaitForSession } from '../src/services/providers/quota-wait.js';
 import { repairStrandedWorkerTodos } from '../src/services/tasks/stranded-todo-repair.js';
 import { bootServer, insertMachine } from './helpers.js';
 

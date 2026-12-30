@@ -16,6 +16,14 @@ import {
 } from '@cairn/shared';
 import { sortArchivedTodosDesc, sortByTimestampDesc } from '@cairn/shared/recency-order';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { getModelRouting } from '../accounts/providers/model-routing.js';
+import { getModelSources, getProvidersEnvelope } from '../accounts/providers/providers.js';
+import { routingRuleIssues } from '../accounts/providers/routing-rule-issues.js';
+import {
+  listRoutingSettings,
+  type TeamRoutingSnapshot,
+} from '../accounts/providers/routing-rules.js';
+import { readTopModels } from '../accounts/providers/top-models.js';
 import type { Db } from '../db/client.js';
 import {
   machine,
@@ -41,14 +49,6 @@ import { machineRunningCounts, toMachineRecord } from '../machines/machines.js';
 import { svcOf } from '../routes/helpers.js';
 import { bootstrapChiefEnvelopes } from '../services/coordinator/coordinator-envelope.js';
 import { listChiefThreads } from '../services/coordinator/service.js';
-import { getModelRouting } from '../services/providers/model-routing.js';
-import { getModelSources, getProvidersEnvelope } from '../services/providers/providers.js';
-import { routingRuleIssues } from '../services/providers/routing-rule-issues.js';
-import {
-  listRoutingSettings,
-  type TeamRoutingSnapshot,
-} from '../services/providers/routing-rules.js';
-import { readTopModels } from '../services/providers/top-models.js';
 import { includingArchived } from '../services/tasks/active-records.js';
 import { listTasks } from '../services/tasks/tasks.js';
 import { listThreadPrs } from '../services/tasks/thread-pr.js';

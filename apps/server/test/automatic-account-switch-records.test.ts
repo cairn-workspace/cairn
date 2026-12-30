@@ -4,7 +4,7 @@ import {
   publishTeamAccountSwitchEvent,
   quotaHoldResetAt,
   resolveSessionFromAccountId,
-} from '../src/services/providers/automatic-account-switch-records.js';
+} from '../src/accounts/providers/automatic-account-switch-records.js';
 
 describe('automatic-account-switch-records', () => {
   it('computes quota hold reset timestamps from resetsAt or retryAfterMs', () => {

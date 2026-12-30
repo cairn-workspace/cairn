@@ -319,7 +319,13 @@ export const ANNOTATE_LAYER = `(function(){
       n.style.top = p.y + 'px';
     }
   }
-  function locate(){
+  var locatePending = false;
+  function runLocate(){
+    if (!st.on && st.pins.length === 0) {
+      placed = {};
+      draw();
+      return;
+    }
     if (picture) {
       st.pins.forEach(function(pin){ placed[pin.id] = pin.anchor.kind === 'element' ? null : pictureRect(pin.anchor); });
       Object.keys(picks).forEach(function(id){ picks[id].rect = pictureRect(picks[id].anchor); });
@@ -333,6 +339,15 @@ export const ANNOTATE_LAYER = `(function(){
       .map(function(p){ return { id: p.id, selector: p.anchor.selector, elementId: p.anchor.elementId, label: p.anchor.label, text: p.anchor.text }; });
     window.postMessage({ type: 'od:comment-locate', requestId: T, items: items }, '*');
   }
+  function locate(){
+    if (!st.on && st.pins.length === 0) return;
+    if (locatePending) return;
+    locatePending = true;
+    requestAnimationFrame(function(){
+      locatePending = false;
+      runLocate();
+    });
+  }
   function settle(){
     if (st.reveal && placed[st.reveal]) {
       var r = placed[st.reveal];
@@ -340,7 +355,7 @@ export const ANNOTATE_LAYER = `(function(){
       if (!picture && !scrolled && (r.y < 40 || r.y + r.height > innerHeight - 80)) {
         scrolled = true;
         window.scrollBy(0, r.y - innerHeight / 3);
-        requestAnimationFrame(locate);
+        requestAnimationFrame(runLocate);
         return;
       }
       st.reveal = null;
@@ -488,7 +503,7 @@ export const ANNOTATE_LAYER = `(function(){
       if (!st.on) { hover = null; drag = null; letGo(); }
       if (!st.picking) picks = {};
       bridge();
-      locate();
+      runLocate();
       return;
     }
     if (picture) return;
@@ -508,7 +523,7 @@ export const ANNOTATE_LAYER = `(function(){
         else placed[r.id] = r.position;
       });
       settle();
-      if (again) { again = false; locate(); }
+      if (again) { again = false; runLocate(); }
       return;
     }
     if (d.type === 'od:preview-scroll') locate();

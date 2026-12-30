@@ -57,6 +57,7 @@ import {
 import { MultiAccountPolicyRow } from "./MultiAccountPolicyRow";
 import { ReorderableRow, reorderIds } from "../../ui/drag-reorder";
 import { ClippedText } from "../../ui/clipped-text";
+import { useFallibleAction } from "../../ui/fallible-action";
 import { EmptyLine, InlineErrorSlot } from "../../ui/feedback";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../../ui/icons";
 import { ConnectionTest } from "../../ui/connection-test";
@@ -69,6 +70,7 @@ import {
   AccountQuotaBodyContent,
   AccountStatusTag,
   accountDisplayHosts,
+  activeDoubaoWebQuotaLogin,
   beginDoubaoWebQuotaSync,
   DetectedAccountImportRow,
   hostTitle,
@@ -214,7 +216,7 @@ function DefaultModel(props: { onAddProvider: () => void }) {
             thinkingDefault={entry()?.thinkingDefault}
             placement="bottom"
             align="end"
-            zoom={1}
+            zoom={appZoom()}
             offset={8}
             popoverTestID="default-model-picker"
             triggerTestID="route-model"
@@ -250,20 +252,25 @@ const renameTarget = signal<RenameTarget | null>(null);
 
 function RenameAccountSheet() {
   const value = signal("");
-  const busy = signal(false);
+  const renameAction = useFallibleAction({ resetOn: () => [renameTarget()?.accountId, value()] });
   const target = () => renameTarget();
   const close = () => {
     value.set("");
+    renameAction.clearError();
     renameTarget.set(null);
   };
   const submit = async () => {
-    const t = target();
-    if (!t) return;
-    const next = (value().trim() || t.initial).trim();
+    const current = target();
+    if (!current) return;
+    const next = (value().trim() || current.initial).trim();
     if (!next) return;
-    busy.set(true);
-    const ok = await renameMachineAccount(t.hostId, t.vendor, t.accountId, next);
-    busy.set(false);
+    const ok = await renameAction.run(
+      async () => {
+        const saved = await renameMachineAccount(current.hostId, current.vendor, current.accountId, next);
+        return saved ? { ok: true } : { ok: false, error: t("models.renameFailed") };
+      },
+      { fallbackError: t("models.renameFailed") },
+    );
     if (ok) close();
   };
   return (
@@ -273,8 +280,10 @@ function RenameAccountSheet() {
       icon={<Icon name="user" size={18} tone="fg" />}
       title={t("models.renameTitle")}
       confirm={t("models.renameSave")}
-      busy={busy()}
+      busy={renameAction.pending()}
       disabled={!(value().trim() || target()?.initial?.trim())}
+      error={renameAction.error()}
+      onDismissError={renameAction.clearError}
       onConfirm={() => void submit()}
       onClose={close}
     >
@@ -302,6 +311,9 @@ function AccountRow(props: {
   account: MachineAccountEntry;
   current: boolean;
   canReorder: boolean;
+  switching: boolean;
+  switchDisabled: boolean;
+  onSwitch: () => void;
   onReorder: (draggedId: string, targetId: string, edge: "before" | "after") => void;
 }) {
   const info = () => accountDisplay(props.account, props.vendor);
@@ -361,8 +373,9 @@ function AccountRow(props: {
           <MacButton
             testID={`account-use-${props.account.id}`}
             label={t("models.use")}
-            disabled={!props.host.online}
-            onPress={() => void switchMachineAccount(props.host.id, props.vendor, props.account.id, info().primary)}
+            busy={props.switching}
+            disabled={!props.host.online || props.switchDisabled}
+            onPress={props.onSwitch}
           />
         </If>
         <RowMenuButton
@@ -386,7 +399,7 @@ function AccountRow(props: {
                     label: t("models.actionWebQuotaSync"),
                     disabled: !props.host.online,
                     onSelect: () =>
-                      beginDoubaoWebQuotaSync({
+                      void beginDoubaoWebQuotaSync({
                         hostId: props.host.id,
                         hostName: hostTitle(props.host),
                         accountId: props.account.id,
@@ -421,7 +434,11 @@ function AccountRow(props: {
       <View
         testID={`account-quota-body-${props.account.id}`}
         class="flex-col"
-        style={{ height: accountQuotaBodyHeightPx(accountQuotaSlotCount(props.account, props.vendor), QUOTA_STACK_GAP_PX) }}
+        style={
+          props.vendor === "doubao"
+            ? { minHeight: accountQuotaBodyHeightPx(accountQuotaSlotCount(props.account, props.vendor), QUOTA_STACK_GAP_PX) }
+            : { height: accountQuotaBodyHeightPx(accountQuotaSlotCount(props.account, props.vendor), QUOTA_STACK_GAP_PX) }
+        }
       >
         <AccountQuotaBodyContent
           account={props.account}
@@ -429,6 +446,7 @@ function AccountRow(props: {
           vendor={props.vendor}
           hostId={props.host.id}
           hostName={hostTitle(props.host)}
+          hostOnline={props.host.online}
           supportsQuota={info().supportsQuota}
           barWidth={72}
           gapClass="gap-1"
@@ -442,6 +460,7 @@ function AccountRow(props: {
 function VendorAccounts(props: { vendor: string }) {
   const held = () => accountsOnHosts(accountDisplayHosts(), props.vendor);
   const offers = () => signInItems(props.vendor, "settings");
+  const switchAction = useFallibleAction<string>({ resetOn: () => props.vendor });
   return (
     <View testID="vendor-accounts" class="gap-1">
       <View class="h-7 flex-row items-center justify-between">
@@ -480,6 +499,18 @@ function VendorAccounts(props: { vendor: string }) {
                     account={a()}
                     canReorder={h().slot.accounts.length > 1}
                     current={h().slot.activeAccountId === a().id || h().slot.accounts.length === 1}
+                    switching={switchAction.pendingKey() === `${h().host.id}:${a().id}`}
+                    switchDisabled={switchAction.pending()}
+                    onSwitch={() => {
+                      const info = accountDisplay(a(), props.vendor);
+                      void switchAction.run(
+                        async () => {
+                          const ok = await switchMachineAccount(h().host.id, props.vendor, a().id, info.primary);
+                          return ok ? { ok: true } : { ok: false, error: t("models.switchFailed") };
+                        },
+                        { key: `${h().host.id}:${a().id}`, fallbackError: t("models.switchFailed") },
+                      );
+                    }}
                     onReorder={(draggedId, targetId, edge) => {
                       const ids = h().slot.accounts.map((item) => item.id);
                       const nextIds = reorderIds(ids, draggedId, targetId, edge);
@@ -501,6 +532,14 @@ function VendorAccounts(props: { vendor: string }) {
           </View>
         )}
       </Each>
+      <InlineErrorSlot
+        compact
+        slotHeight={36}
+        slotTestID="vendor-accounts-error-slot"
+        testID="vendor-accounts-error"
+        message={switchAction.error()}
+        onDismiss={switchAction.clearError}
+      />
       <View class="pt-1.5">
         <MultiAccountPolicyRow vendor={props.vendor} />
       </View>
@@ -532,7 +571,6 @@ function SourceRow(props: {
       <Button
         testID={`source-${props.source.key}`}
         selected={props.active}
-        onPressDown={props.onPick}
         onPress={props.onPick}
         style={{ borderCurve: "continuous" }}
         class={`h-8 w-full flex-row items-center gap-2 rounded-[8px] px-2.5 ${
@@ -623,14 +661,17 @@ function OfferModels(props: { offer: Offer; titled: boolean }) {
 }
 
 function ProjectModelOverrides() {
-  const resettingId = signal<string | null>(null);
+  const resetAction = useFallibleAction<string>();
   const rows = () => projectsWithModelOverride(bootstrapData()?.projects ?? []);
 
-  const reset = async (projectId: string) => {
-    if (resettingId()) return;
-    resettingId.set(projectId);
-    await resetProjectModelOverride(projectId);
-    resettingId.set(null);
+  const reset = (projectId: string) => {
+    void resetAction.run(
+      async () => {
+        const ok = await resetProjectModelOverride(projectId);
+        return ok ? { ok: true } : { ok: false, error: t("models.resetOverrideFailed") };
+      },
+      { key: projectId, fallbackError: t("models.resetOverrideFailed") },
+    );
   };
 
   return (
@@ -649,8 +690,9 @@ function ProjectModelOverrides() {
                     <MacButton
                       testID={`project-model-reset-${row().project.id}`}
                       label={t("models.resetToDefault")}
-                      disabled={resettingId() === row().project.id}
-                      onPress={() => void reset(row().project.id)}
+                      busy={resetAction.pendingKey() === row().project.id}
+                      disabled={resetAction.pending()}
+                      onPress={() => reset(row().project.id)}
                     />
                   </View>
                 </SettingsRow>
@@ -658,6 +700,14 @@ function ProjectModelOverrides() {
             }}
           </Each>
         </SettingsGroup>
+        <InlineErrorSlot
+          compact
+          slotHeight={36}
+          slotTestID="project-model-overrides-error-slot"
+          testID="project-model-overrides-error"
+          message={resetAction.error()}
+          onDismiss={resetAction.clearError}
+        />
       </View>
     </If>
   );
@@ -670,7 +720,41 @@ export function ModelsSection() {
   const picked = signal("");
   const adding = signal(false);
   const retryingProbe = signal(false);
+  const doubaoEmptyScanAction = useFallibleAction();
   const doubaoEmptyReason = computed(() => doubaoEmptyModelsReason(accountDisplayHosts()));
+  const doubaoEmptyTarget = () => {
+    const connected = connectedAccountsOnHosts(accountDisplayHosts(), "doubao")[0];
+    if (!connected) return null;
+    const account =
+      connected.slot.accounts.find((a) => a.id === connected.slot.activeAccountId) ??
+      connected.slot.accounts[0] ??
+      null;
+    return { host: connected.host, account };
+  };
+  const doubaoEmptyActive = () => {
+    const target = doubaoEmptyTarget();
+    if (!target) return null;
+    return activeDoubaoWebQuotaLogin({ hostId: target.host.id, accountId: target.account?.id });
+  };
+  const doubaoEmptyBusy = () => {
+    const state = doubaoEmptyActive()?.status.state;
+    return doubaoEmptyScanAction.pending() || state === "starting" || state === "scan";
+  };
+  const startDoubaoEmptyScan = () => {
+    const target = doubaoEmptyTarget();
+    if (!target || !target.host.online || doubaoEmptyBusy()) return;
+    void doubaoEmptyScanAction.run(
+      () =>
+        beginDoubaoWebQuotaSync({
+          hostId: target.host.id,
+          hostName: hostTitle(target.host),
+          accountId: target.account?.id,
+          label: target.account ? accountDisplay(target.account, "doubao").primary : undefined,
+          window: "settings",
+        }),
+      { fallbackError: t("accountParts.quotaWebFailed") },
+    );
+  };
   const retryDoubaoProbe = async () => {
     if (retryingProbe()) return;
     retryingProbe.set(true);
@@ -851,16 +935,25 @@ export function ModelsSection() {
                         </Text>
                         <MacButton
                           testID="models-doubao-empty-scan"
-                          label={t("accountParts.quotaWebAction")}
-                          onPress={() => {
-                            const h = connectedAccountsOnHosts(accountDisplayHosts(), "doubao")[0]?.host;
-                            if (!h) return;
-                            beginDoubaoWebQuotaSync({
-                              hostId: h.id,
-                              hostName: hostTitle(h),
-                              window: "settings",
-                            });
-                          }}
+                          label={
+                            doubaoEmptyActive()?.status.state === "scan"
+                              ? t("accountParts.quotaWebWaiting")
+                              : doubaoEmptyBusy()
+                                ? t("accountParts.quotaWebFetching")
+                                : t("accountParts.quotaWebAction")
+                          }
+                          busy={doubaoEmptyBusy()}
+                          disabled={doubaoEmptyBusy() || !doubaoEmptyTarget()?.host.online}
+                          onPress={startDoubaoEmptyScan}
+                        />
+                        <InlineErrorSlot
+                          compact
+                          slotHeight={36}
+                          slotTestID="models-doubao-empty-scan-error-slot"
+                          testID="models-doubao-empty-scan-error"
+                          message={doubaoEmptyScanAction.error()}
+                          onRetry={startDoubaoEmptyScan}
+                          onDismiss={doubaoEmptyScanAction.clearError}
                         />
                       </View>
                     </If>

@@ -7,14 +7,14 @@ import {
   type ModelCostRates,
 } from '@cairn/shared';
 import { and, desc, eq, exists, inArray, sql } from 'drizzle-orm';
-import type { Db } from '../../db/client.js';
-import { chiefThread, todo, tokenUsage } from '../../db/schema.js';
 import {
   loadTeamModelCatalog,
   resolveTeamModelEntry,
   type TeamModelCatalog,
-} from '../../services/providers/model-catalog.js';
-import { costFromRates, ratesForModel } from '../../services/providers/token-usage-cost.js';
+} from '../../accounts/providers/model-catalog.js';
+import { costFromRates, ratesForModel } from '../../accounts/providers/token-usage-cost.js';
+import type { Db } from '../../db/client.js';
+import { chiefThread, todo, tokenUsage } from '../../db/schema.js';
 import { activeThreadScope, activeTodoScope } from '../../services/tasks/active-records.js';
 import { TASK_USAGE_OWNERS } from '../../services/tasks/task-usage-owners.js';
 

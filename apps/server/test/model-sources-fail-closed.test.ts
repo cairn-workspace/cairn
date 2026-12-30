@@ -7,12 +7,12 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { getModelSources } from '../src/accounts/providers/providers.js';
+import { defaultCoordinatorChoice } from '../src/accounts/providers/routing-defaults.js';
+import { listRoutingSettings } from '../src/accounts/providers/routing-rules.js';
+import { listLiveModelCatalog } from '../src/accounts/providers/top-models.js';
 import { machine as machineTable, provider as providerTable } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { getModelSources } from '../src/services/providers/providers.js';
-import { defaultCoordinatorChoice } from '../src/services/providers/routing-defaults.js';
-import { listRoutingSettings } from '../src/services/providers/routing-rules.js';
-import { listLiveModelCatalog } from '../src/services/providers/top-models.js';
 import {
   acpAgentAccountReady,
   workerToolsRefusal,

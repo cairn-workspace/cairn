@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { quotaWaitForSession, sweepQuotaWaitSteps } from '../src/accounts/providers/quota-wait.js';
 import {
   project as projectTable,
   session as sessionTable,
@@ -8,7 +9,6 @@ import {
 } from '../src/db/schema.js';
 import { createSecret } from '../src/integrations/secrets.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { quotaWaitForSession, sweepQuotaWaitSteps } from '../src/services/providers/quota-wait.js';
 import type { AppContext } from '../src/system/context.js';
 import {
   bootServer,

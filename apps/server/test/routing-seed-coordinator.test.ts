@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
+import { seedDefaultRouting } from '../src/accounts/providers/routing-migration.js';
+import { listRoutingSettings } from '../src/accounts/providers/routing-rules.js';
 import { routingRule } from '../src/db/schema.js';
-import { seedDefaultRouting } from '../src/services/providers/routing-migration.js';
-import { listRoutingSettings } from '../src/services/providers/routing-rules.js';
 import {
   bootServer,
   insertClaudeSubscription,

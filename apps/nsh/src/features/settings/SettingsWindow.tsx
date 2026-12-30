@@ -1,9 +1,13 @@
 import { AdvancedSection } from "./AdvancedSection";
 import { currentPlatformOs } from "../../lib/platform/index";
 import {
+  cleanup,
+  keymap,
+  linkedSignal,
   type ScrollRef,
   signal,
   Text,
+  untracked,
   View,
   windowSize,
 } from "nsh";
@@ -17,14 +21,17 @@ import {
   appsCategory,
   hostConfig,
   refreshAllAccountLogins,
+  resetZoom,
   settingsQuery,
   settingsOpen,
   settingsSection,
   setSettingsSection,
   shortcutsOpen,
+  stepZoom,
   createPairingCode,
   secretFormOpen,
 } from "../../store/app-store";
+import { SHORTCUTS } from "../../lib/shortcuts";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
@@ -216,6 +223,24 @@ export function SettingsSectionBody(props: { section: SettingsSectionId; onManag
   );
 }
 
+function SettingsZoomKeys() {
+  cleanup(
+    keymap.bind(
+      {
+        [SHORTCUTS.zoomIn.binding]: () => stepZoom(1),
+        "mod+=": () => stepZoom(1),
+        "mod+shift+plus": () => stepZoom(1),
+        "mod+shift+=": () => stepZoom(1),
+        [SHORTCUTS.zoomOut.binding]: () => stepZoom(-1),
+        "mod+-": () => stepZoom(-1),
+        [SHORTCUTS.zoomReset.binding]: resetZoom,
+      },
+      { when: "always", overFocused: true },
+    ),
+  );
+  return null;
+}
+
 export function SettingsWindow() {
   let scroll: ScrollRef | undefined;
   const activeId = () => (settingsSection() === "account" ? "usage" : settingsSection());
@@ -239,10 +264,9 @@ export function SettingsWindow() {
       <Button
         testID={`settings-nav-${sec().id}`}
         onPressDown={() => navigateTo(sec().id)}
-        onPress={() => navigateTo(sec().id)}
         style={{ borderCurve: "continuous" }}
         class={`h-8 flex-row items-center gap-2.5 rounded-[9px] px-2 ${
-          active() ? FILL.selected : FILL.idle
+          active() ? FILL.selected : "hover:bg-foreground/[0.055]"
         }`}
       >
         <SettingsIconBadge icon={sec().icon} size={22} />
@@ -293,7 +317,11 @@ export function SettingsWindow() {
     scroll?.scrollTo({ y: 0, animated: false });
   };
 
-  const measuredSettingsWidth = signal(0);
+  const measuredSettingsWidth = linkedSignal(() => {
+    settingsOpen();
+    appZoom();
+    return 0;
+  });
   const settingsWidth = () =>
     measuredSettingsWidth() > 0
       ? measuredSettingsWidth()
@@ -312,8 +340,19 @@ export function SettingsWindow() {
       backdrop={WINDOW_BACKDROP}
       titleBar={desktopWindowTitleBar(currentPlatformOs())}
     >
+      <SettingsZoomKeys />
       <TooltipZoom.Provider value={appZoom}>
-        <View testID="settings-zoom-surface" class="flex-1" onLayout={(e) => measuredSettingsWidth.set(e.bounds.size.width)} style={zoomSurfaceStyle(appZoom())}>
+        <View
+          testID="settings-zoom-surface"
+          class="flex-1"
+          onLayout={(e) => {
+            const next = Math.round(e.bounds.size.width);
+            if (next > 0 && Math.abs(next - untracked(measuredSettingsWidth)) >= 1) {
+              measuredSettingsWidth.set(next);
+            }
+          }}
+          style={zoomSurfaceStyle(appZoom())}
+        >
         <PopoverRoot>
         <View testID="settings-window" class="flex-1 flex-row bg-background">
           <View
@@ -346,32 +385,37 @@ export function SettingsWindow() {
 
           <View class="flex-1 min-w-0 bg-background">
             <TopBar>
-              <View class="flex-1 flex-row items-center gap-3 pl-2.5 pr-2">
-                <NavHistoryPill
-                  canBack={histIdx() > 0}
-                  canForward={histIdx() < history().length - 1}
-                  onBack={goBack}
-                  onForward={goForward}
-                />
-                <View class="min-w-0 flex-1 flex-row items-center gap-1">
-                  <If when={isAdvancedSettingsSection(activeId())}>
-                    <Button
-                      testID="settings-title-advanced"
-                      onPress={() => navigateTo("advanced")}
-                      class={`-ml-1.5 h-7 shrink-0 justify-center rounded-[8px] px-1.5 ${FILL.idle} active:bg-foreground/[0.14]`}
-                    >
-                      <Text class="text-[15px] font-medium text-muted-foreground">{t("settings.group.advanced")}</Text>
-                    </Button>
-                    <Icon name="chevron-right" size={12} tone="muted" />
-                  </If>
-                  <Text testID="settings-title" class="min-w-0 shrink text-[15px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-                    {currentTitle()}
-                  </Text>
-                </View>
-                <View class="flex-row items-center" onLayout={(e) => actionsWidth.set(e.bounds.size.width)}>
-                <Each of={[activeId()]} key={(id) => id}>
-                  {(id) => <PageActions section={id()} />}
-                </Each>
+              <View class="h-full w-full items-center">
+                <View
+                  testID="settings-topbar-content"
+                  class={`flex-1 flex-row items-center gap-3 max-w-[820px] w-full self-center ${layout().compact ? "px-3.5" : settingsWidth() < 760 ? "px-5" : "px-6"}`}
+                >
+                  <NavHistoryPill
+                    canBack={histIdx() > 0}
+                    canForward={histIdx() < history().length - 1}
+                    onBack={goBack}
+                    onForward={goForward}
+                  />
+                  <View class="min-w-0 flex-1 flex-row items-center gap-1">
+                    <If when={isAdvancedSettingsSection(activeId())}>
+                      <Button
+                        testID="settings-title-advanced"
+                        onPress={() => navigateTo("advanced")}
+                        class={`-ml-1.5 h-7 shrink-0 justify-center rounded-[8px] px-1.5 ${FILL.idle} active:bg-foreground/[0.14]`}
+                      >
+                        <Text class="text-[15px] font-medium text-muted-foreground">{t("settings.group.advanced")}</Text>
+                      </Button>
+                      <Icon name="chevron-right" size={12} tone="muted" />
+                    </If>
+                    <Text testID="settings-title" class="min-w-0 shrink text-[15px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                      {currentTitle()}
+                    </Text>
+                  </View>
+                  <View class="flex-row items-center" onLayout={(e) => actionsWidth.set(e.bounds.size.width)}>
+                  <Each of={[activeId()]} key={(id) => id}>
+                    {(id) => <PageActions section={id()} />}
+                  </Each>
+                  </View>
                 </View>
               </View>
             </TopBar>

@@ -1,9 +1,9 @@
 import { accountVendorOfHarnessRuntime, type HarnessRuntime } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
+import { isTeamAutomaticAccountSwitchingEnabled } from '../../accounts/providers/account-switch-effects.js';
 import { machine } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { isRunnerVendorAccountUsable } from '../../machines/runner-account-eligibility.js';
-import { isTeamAutomaticAccountSwitchingEnabled } from '../providers/account-switch-effects.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
 import {
   type FullMachineRow,

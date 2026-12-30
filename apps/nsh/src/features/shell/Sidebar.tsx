@@ -1,5 +1,6 @@
 import { AccountMenu } from "../settings/AccountMenu";
-import { StatusIconBadge } from "../../ui/feedback";
+import { InlineErrorSlot, StatusIconBadge } from "../../ui/feedback";
+import { useFallibleAction } from "../../ui/fallible-action";
 import { usesMacWindowChrome } from "../../lib/platform/index";
 import { SHORTCUTS } from "../../lib/shortcuts";
 import { DiskCard } from "../settings/DiskCard";
@@ -150,6 +151,7 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
   });
   const drillMachineId = signal<string | null>(null);
   const unmanagedOpen = signal(false);
+  const accountSwitchAction = useFallibleAction<string>({ resetOn: () => [drillMachineId(), open()] });
   const machines = () => bootstrapData()?.machines ?? [];
   const active = () => currentMachine();
   const anyAttention = () => machines().some((m) => machineNeedsAttention(m));
@@ -408,17 +410,25 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                             {(acc) => {
                               const isCurrent = () => slot()?.activeAccountId === acc().id;
                               const statusTagKey = () => accountQuotaStatusTagKey(acc());
+                              const switchingThis = () => accountSwitchAction.pendingKey() === `${vendor()}:${acc().id}`;
                               return (
                                 <View class="gap-1">
                                   <Button
                                     testID={`sidebar-account-btn-${acc().id}`}
-                                    disabled={!m().online}
+                                    disabled={!m().online || accountSwitchAction.pending()}
                                     onPress={() => {
-                                      void switchMachineAccount(
-                                        m().id,
-                                        vendor(),
-                                        acc().id,
-                                        acc().identity ?? acc().label,
+                                      const key = `${vendor()}:${acc().id}`;
+                                      void accountSwitchAction.run(
+                                        async () => {
+                                          const ok = await switchMachineAccount(
+                                            m().id,
+                                            vendor(),
+                                            acc().id,
+                                            acc().identity ?? acc().label,
+                                          );
+                                          return ok ? { ok: true } : { ok: false, error: t("models.switchFailed") };
+                                        },
+                                        { key, fallbackError: t("models.switchFailed") },
                                       );
                                     }}
                                     style={{ borderCurve: "continuous" }}
@@ -448,14 +458,21 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                                     <If when={statusTagKey()}>
                                       {(key) => <AccountStatusTag testID={`account-status-tag-${acc().id}`} label={t(key())} />}
                                     </If>
-                                    <If when={isCurrent()}>
+                                    <If when={switchingThis()}>
+                                      <Spinner size={12} />
+                                    </If>
+                                    <If when={!switchingThis() && isCurrent()}>
                                       <Icon name="check" size={16} tone="fg" />
                                     </If>
                                   </Button>
                                   <View
                                     testID={`sidebar-account-quota-${acc().id}`}
                                     class="px-2"
-                                    style={{ height: accountQuotaBodyHeightPx(accountQuotaSlotCount(acc(), vendor()), 0) }}
+                                    style={
+                                      vendor() === "doubao"
+                                        ? { minHeight: accountQuotaBodyHeightPx(accountQuotaSlotCount(acc(), vendor()), 0) }
+                                        : { height: accountQuotaBodyHeightPx(accountQuotaSlotCount(acc(), vendor()), 0) }
+                                    }
                                   >
                                     <AccountQuotaBodyContent
                                       account={acc()}
@@ -463,6 +480,8 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                                       vendor={vendor()}
                                       hostId={m().id}
                                       hostName={deviceName(m())}
+                                      hostOnline={m().online}
+                                      window="main"
                                       barWidth={64}
                                     />
                                   </View>
@@ -521,6 +540,14 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                     </View>
                   </If>
                 </AppScroll>
+                <InlineErrorSlot
+                  compact
+                  slotHeight={36}
+                  slotTestID="sidebar-account-switch-error-slot"
+                  testID="sidebar-account-switch-error"
+                  message={accountSwitchAction.error()}
+                  onDismiss={accountSwitchAction.clearError}
+                />
 
                 <If when={m().online && signInOptions(m()).length > 0}>
                   <MenuActionRow

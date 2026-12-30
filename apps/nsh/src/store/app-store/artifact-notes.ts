@@ -7,6 +7,7 @@ import { todoOfAppNoteScope } from "../../../../../packages/shared/src/protocol/
 import type { CairnArtifact, HostConfig, PendingAttachment } from "../../api/types";
 import { t } from "../../i18n";
 import { type PersistedArtifactNoteDraft, readPersistedArtifactNoteDrafts, writePersistedArtifactNoteDrafts } from "../../lib/artifact-note-drafts";
+import { formatAnnotationCropFileName } from "../../lib/attachment-naming";
 import { draftScopeForView } from "../../lib/composer-drafts";
 import { hostCacheKey } from "../../lib/offline-cache";
 import { notePhrase } from "../../lib/note-phrase";
@@ -329,7 +330,8 @@ async function saveNote(id: string): Promise<void> {
   try {
     const cropDataUrl = note.cropDataUrl ?? (await note.crop);
     patchNote(id, { cropDataUrl });
-    const file = new File([dataUrlToPngBytes(cropDataUrl) as BlobPart], `note-${note.n}.png`, { type: "image/png" });
+    const cropFileName = formatAnnotationCropFileName(note.fileName, note.n, note.createdAt);
+    const file = new File([dataUrlToPngBytes(cropDataUrl) as BlobPart], cropFileName, { type: "image/png" });
     const { key } = await uploadAttachment(host, file, "message");
     const current = artifactNotes().find((candidate) => candidate.id === id);
     if (!current) return;

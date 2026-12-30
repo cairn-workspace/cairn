@@ -18,15 +18,15 @@ import {
   isRunnerVendorAccountUsable,
   resolveNextRunnerVendorAccount,
 } from '../../machines/runner-account-eligibility.js';
-import type { AppContext } from '../../system/context.js';
-import type { OarStreamStore } from '../oar/oar-stream-store.js';
+import type { OarStreamStore } from '../../services/oar/oar-stream-store.js';
 import {
   buildOarWorkerEventPlan,
   emitFollowupEpochRestartUserEcho,
   type OarWorkerDispatchDeps,
   resolveFollowupEpochRestartInTransaction,
-} from '../oar/oar-worker-dispatch.js';
-import { writeSessionStatus } from '../oar/session-writers.js';
+} from '../../services/oar/oar-worker-dispatch.js';
+import { writeSessionStatus } from '../../services/oar/session-writers.js';
+import type { AppContext } from '../../system/context.js';
 import {
   currentManualSelectionSeq,
   currentSettingDisableSeq,
@@ -44,7 +44,7 @@ import {
   buildWorkerHandoffContinuationBrief,
   composeHandoffPromptWithOrigin,
   coordinatorHandoffSummarizer,
-} from '../oar/oar-session-handoff.js';
+} from '../../services/oar/oar-session-handoff.js';
 import {
   isTeamAutomaticAccountSwitchingEnabled,
   retireRunnerAccountOnQuota,

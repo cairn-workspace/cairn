@@ -15,6 +15,7 @@ import {
 import { and, desc, eq, like, ne } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
+import { workPolicyFor } from '../../accounts/providers/routing-rules.js';
 import { chiefMessage, oarSessionFollowup, session, todo } from '../../db/schema.js';
 import {
   connectorToolDescriptorsForTeam,
@@ -66,7 +67,6 @@ import {
   surfaceWorkerSessionAttachments,
 } from '../../services/oar/oar-worker-todo-sync.js';
 import { writeSessionStatus } from '../../services/oar/session-writers.js';
-import { workPolicyFor } from '../../services/providers/routing-rules.js';
 import { isEndedOarSessionStatus } from '../../services/tasks/queued-send.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody } from '../helpers.js';

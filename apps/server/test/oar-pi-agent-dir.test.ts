@@ -16,6 +16,10 @@ import { type Model, normalizeContext } from '@earendil-works/pi-ai';
 import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import {
+  catalogContextWindow,
+  MAX_OUTPUT_TOKENS_PER_REQUEST,
+} from '../src/accounts/providers/provider-catalog.js';
 import { chiefTurnUsage, provider, tokenUsage } from '../src/db/schema.js';
 import { createKeyfileSecretBox } from '../src/lib/secret-box.js';
 import {
@@ -29,10 +33,6 @@ import {
   syncCoordinatorPiAgentDir,
 } from '../src/services/oar/oar-pi-agent-dir.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import {
-  catalogContextWindow,
-  MAX_OUTPUT_TOKENS_PER_REQUEST,
-} from '../src/services/providers/provider-catalog.js';
 import { bootServer } from './helpers.js';
 
 const tempDirs: string[] = [];

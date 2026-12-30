@@ -63,4 +63,8 @@ export const enUSMachines: Record<keyof typeof zhCNMachines, string> = {
   "asyncCollection.noComputers": "No computers connected yet",
   "asyncCollection.noComputersHint": "Add one in Settings → Devices.",
   "asyncCollection.loadingModels": "Loading models & accounts…",
+
+  "taskMenu.startUpNext": "Start",
+  "taskMenu.startUpNextFailed": "Could not start task: {message}",
+  "taskMenu.deferredRunnerMemoryLow": "Deferred: runner memory low",
 };

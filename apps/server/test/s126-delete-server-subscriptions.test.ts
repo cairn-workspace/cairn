@@ -6,13 +6,13 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
+import { openProviderKey } from '../src/accounts/providers/providers.js';
 import { MIGRATIONS_FOLDER, migrateDatabase } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
-import { openProviderKey } from '../src/services/providers/providers.js';
 import { bootServer, insertMachine, req, seedTaskModel, type TestServer } from './helpers.js';
 
 describe('s126: delete server-side subscription tables, routes, and credential leaks', () => {

@@ -393,8 +393,28 @@ describe('coordinator list_tasks', () => {
     await expect(
       h.invoke('dispatch_task', { prompt: 'x', projectId: 'nope', start: false }),
     ).rejects.toMatchObject({ status: 404 });
+    const updated = (await h.invoke('dispatch_task', {
+      prompt: '补充支持导出 PDF',
+      todoId: saved.todoId,
+      start: false,
+    })) as { started: boolean; updated?: boolean; mode?: string; todoId: string };
+    expect(updated).toMatchObject({
+      started: false,
+      updated: true,
+      mode: 'up_next_updated',
+      todoId: saved.todoId,
+    });
+    const updatedRow = h.s.db.select().from(todo).where(eq(todo.id, saved.todoId)).get();
+    expect(updatedRow).toMatchObject({ phase: 'todo', latestBuildId: null });
+    expect(updatedRow?.spec).toContain('补充支持导出 PDF');
+    await h.addTask({
+      id: 't-already-started',
+      title: 'Started',
+      phase: 'building',
+      machineId: h.laptop,
+    });
     await expect(
-      h.invoke('dispatch_task', { prompt: 'x', todoId: saved.todoId, start: false }),
+      h.invoke('dispatch_task', { prompt: 'x', todoId: 't-already-started', start: false }),
     ).rejects.toMatchObject({ status: 400 });
   });
 
@@ -452,8 +472,15 @@ describe('coordinator list_tasks', () => {
       title: 'Run',
       link: '[Run](todo:t-run)',
     });
-    await expect(h.invoke('steer_task', { todoId: 't-idle', text: 'go' })).rejects.toMatchObject({
-      status: 409,
+    const steeredIdle = (await h.invoke('steer_task', {
+      todoId: 't-idle',
+      text: 'go',
+    })) as { ok: boolean; started?: boolean; mode?: string; todoId?: string };
+    expect(steeredIdle).toMatchObject({
+      ok: true,
+      started: false,
+      mode: 'up_next_updated',
+      todoId: 't-idle',
     });
     await expect(h.invoke('inspect_task', {})).rejects.toMatchObject({ status: 400 });
     await expect(h.invoke('steer_task', { todoId: 't-run' })).rejects.toMatchObject({

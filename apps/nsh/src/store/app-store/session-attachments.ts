@@ -3,6 +3,7 @@ import { Picker } from "nsh";
 import { uploadAttachment } from "../../api/cairn-client";
 import type { PendingAttachment } from "../../api/types";
 import { getLocale, t } from "../../i18n";
+import { normalizePastedFileName } from "../../lib/attachment-naming";
 import { joinWords } from "../../lib/task-standing";
 import { showToast } from "../../lib/toast";
 import { pickAttachmentViaNativeBridge } from "../../lib/phone-bridge";
@@ -113,9 +114,14 @@ export async function uploadPastedFiles(
   paste: { files: readonly { name: string; mime: string; data: Uint8Array }[] },
   scope = MAIN_ATTACHMENT_SCOPE,
 ) {
-  await Promise.all(
-    paste.files.map((file) => uploadPickedFile(new File([file.data], file.name, { type: file.mime }), scope)),
-  );
+  const now = new Date();
+  const existingNames = new Set(pendingAttachmentsFor(scope).map((a) => a.fileName));
+  const files = paste.files.map((file) => {
+    const fileName = normalizePastedFileName(file.name, file.mime, now, existingNames);
+    existingNames.add(fileName);
+    return new File([file.data], fileName, { type: file.mime });
+  });
+  await Promise.all(files.map((file) => uploadPickedFile(file, scope)));
 }
 
 export async function pickAndUploadFiles(scope = MAIN_ATTACHMENT_SCOPE) {
