@@ -43,4 +43,11 @@ describe('REPLY_UI_VS_HTML_PROMPT', () => {
     );
     expect(widgetCalls).toEqual(['bars', 'lines']);
   });
+
+  it('documents selected/checked ARIA states on widget controls and final title truth check', () => {
+    expect(REPLY_UI_VS_HTML_PROMPT).toContain('<button aria-selected="true">');
+    expect(REPLY_UI_VS_HTML_PROMPT).toContain('role="switch" aria-checked="true"');
+    expect(REPLY_UI_VS_HTML_PROMPT).toContain('<button class="k-row" aria-selected="true">');
+    expect(REPLY_UI_VS_HTML_PROMPT).toContain('the title is true');
+  });
 });
