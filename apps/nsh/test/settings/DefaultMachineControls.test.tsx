@@ -92,6 +92,8 @@ test("hydrates bootstrap.defaultMachineId, persists Set Default from Sidebar, an
   await app.press("place-set-default-m1");
   await app.waitUntil(() => patches.some((p) => p.id === "m1" && p.body.isDefault === true));
   await app.waitUntil(() => !app.shows("place-set-default-m1"));
+  await app.waitFor("toast-banner");
+  expect(app.count("toast-banner")).toBe(1);
 
   await app.keyboard.press("escape");
   await app.keyboard.press("mod+,");
@@ -108,10 +110,16 @@ test("hydrates bootstrap.defaultMachineId, persists Set Default from Sidebar, an
   await app.press("machine-detail-set-default-m2");
   await app.waitUntil(() => patches.some((p) => p.id === "m2" && p.body.isDefault === true));
   await app.waitFor("machine-detail-set-default-m2");
+  await app.waitFor("toast-banner");
+  expect(app.count("toast-banner")).toBe(1);
+  await maybeShoot(app, "settings-default-machine-error-toast");
 
   failM2Default = false;
   await app.press("machine-detail-set-default-m2");
   await app.waitFor("machine-detail-default-badge-m2");
+  await app.waitFor("toast-banner");
+  expect(app.count("toast-banner")).toBe(1);
+  await maybeShoot(app, "settings-default-machine-success-toast");
 
   expect(app.shows("machine-detail-auto-dispatch-m2")).toBe(true);
   try {

@@ -446,7 +446,9 @@ function Workspace() {
           <ConnectionNotice />
           <UpdatedNotice />
         </If>
-        <ToastBanner />
+        <If when={isPhone || !settingsOpen()}>
+          <ToastBanner />
+        </If>
       </NoticeCorner>
 
       <CreateProjectSheet />
