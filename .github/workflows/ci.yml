@@ -689,6 +689,19 @@ jobs:
       - name: Windows CodeBuddy and desktop compat tests
         if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
         run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/codebuddy-windows-compat.test.ts test/harness-reconcile-windows.test.ts test/doctor-windows.test.ts test/windows-desktop-capture.test.ts
+      - name: Windows daemon worker lifecycle and abort tests
+        if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
+        run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/oar-worker-abort.test.ts test/oar-worker-lifecycle.test.ts
+      - name: Windows isolated per-account directories and lock/cleanup tests
+        if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
+        run: |
+          pnpm --filter @cairn/shared exec vitest run test/runner-lock.test.ts
+          pnpm --filter @xiechimon/cairn-cli exec vitest run test/runner-lock-conflict-exit.test.ts test/s234-concurrent-account-isolation.test.ts test/antigravity-worker-env-isolation.test.ts
+      - name: Windows updater staging, rollback, and data preservation tests
+        if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
+        run: |
+          pnpm --filter @xiechimon/cairn-cli exec vitest run test/self-update-staged-slot.test.ts test/self-update-escape-guard.test.ts test/self-update-download-stream-cleanup.test.ts test/self-update-feed-fallback.test.ts test/self-update-drain-orchestration.test.ts test/daemon-updater-topology.test.ts
+          node --test scripts/release/verify-windows-update-smoke.test.mjs
       - name: Install Doubao CLI for Windows account login tests
         if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
         run: npm install -g @bytedance/doubao-cli

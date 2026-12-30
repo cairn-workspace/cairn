@@ -295,6 +295,16 @@ test('tiered layout invariant: cross-os and windows checks fold into ci.yml and 
   assert.match(crossOsBlock, /test\/skills-mcp-sync\.test\.ts/);
   assert.match(crossOsBlock, /test\/codebuddy-windows-compat\.test\.ts/);
   assert.match(crossOsBlock, /test\/doubao-managed-runtime\.test\.ts/);
+  assert.match(crossOsBlock, /test\/oar-worker-abort\.test\.ts/);
+  assert.match(crossOsBlock, /test\/oar-worker-lifecycle\.test\.ts/);
+  assert.match(crossOsBlock, /test\/runner-lock\.test\.ts/);
+  assert.match(crossOsBlock, /test\/runner-lock-conflict-exit\.test\.ts/);
+  assert.match(crossOsBlock, /test\/s234-concurrent-account-isolation\.test\.ts/);
+  assert.match(crossOsBlock, /test\/antigravity-worker-env-isolation\.test\.ts/);
+  assert.match(crossOsBlock, /test\/self-update-staged-slot\.test\.ts/);
+  assert.match(crossOsBlock, /test\/self-update-escape-guard\.test\.ts/);
+  assert.match(crossOsBlock, /test\/self-update-drain-orchestration\.test\.ts/);
+  assert.match(crossOsBlock, /scripts\/release\/verify-windows-update-smoke\.test\.mjs/);
   const checkBlock = ci.split('\n  check:')[1] ?? '';
   assert.match(checkBlock, /CROSS_OS_RESULT: \$\{\{ needs\.cross-os\.result \}\}/);
   assert.match(checkBlock, /CROSS_OS_ENABLED: \$\{\{ needs\.changes\.outputs\.cross-os \}\}/);
