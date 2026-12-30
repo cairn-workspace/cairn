@@ -173,7 +173,26 @@ fn bundled_client_build_version(dir: &Path) -> Option<String> {
 }
 
 fn is_replaced_updater_exe_path(path: &str) -> bool {
-    path.contains(".nsh-updater-old-") || path.ends_with(" (deleted)")
+    current_bridge().is_stale_updater_path(path)
+}
+
+fn current_app_version() -> String {
+    std::env::current_exe()
+        .ok()
+        .map(|exe| current_bridge().current_app_bundle_version(&exe))
+        .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned())
+}
+
+fn sweep_unreferenced_updater_backups(active_exe: Option<&str>) {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Some(exe_dir) = exe.parent() else {
+        return;
+    };
+    let install_root = current_bridge().update_install_root(&exe, exe_dir);
+    let active: Vec<String> = active_exe.into_iter().map(str::to_owned).collect();
+    let _ = crate::version_updater::cleanup_unreferenced_updater_backups(&install_root, &active);
 }
 
 fn is_cairn_host_executable(path: &str) -> bool {
@@ -334,6 +353,7 @@ fn command_in(dir: &Path) -> Command {
         .env("CAIRN_LOCAL_SERVER_ENTRY", dir.join("server").join("dist").join("index.mjs"))
         .env("CAIRN_LOCAL_RUNNER_ENTRY", &runner)
         .env("CAIRN_PARENT_PID", std::process::id().to_string())
+        .env("CAIRN_APP_VERSION", current_app_version())
         .env("JITI_FS_CACHE", "false");
     if std::env::var_os("CAIRN_DESKTOP_DATA_DIR").is_none()
         && let Some(data_dir) = cli_data_dir_override()
@@ -395,6 +415,7 @@ fn start() -> Result<LocalHostAddress, String> {
             .map(|meta| meta.pid)
             .filter(|&pid| is_pid_alive(pid));
         let running_exe = prior_alive_pid.and_then(running_process_exe_path);
+        let app_version = current_app_version();
         let client_version = effective_reattach_client_version(
             bundled_client_build_version(&dir).as_deref(),
             running_exe.as_deref(),
@@ -404,8 +425,11 @@ fn start() -> Result<LocalHostAddress, String> {
             std::process::id(),
             client_version.as_deref(),
             entry_path.to_str(),
+            running_exe.as_deref(),
+            Some(app_version.as_str()),
             is_pid_alive,
         ) {
+            sweep_unreferenced_updater_backups(running_exe.as_deref());
             *slot = Some(Running { child: None, pid, address: address.clone() });
             return Ok(address);
         }
@@ -421,6 +445,7 @@ fn start() -> Result<LocalHostAddress, String> {
                 &mut std::thread::sleep,
             );
         }
+        sweep_unreferenced_updater_backups(None);
     }
 
     let host = launch()?;
@@ -452,6 +477,45 @@ fn stop() {
             child.kill_and_wait();
         } else {
             terminate_replaced_host_pid(host.pid);
+        }
+    }
+    stop_orphaned_hosts(folder(), WINDOWS_HOST_EXE);
+}
+
+pub(crate) fn stop_for_update() {
+    if let Some(mut host) = running().take() {
+        let _ = request_shutdown_if_idle(&host.address);
+        if let Some(mut child) = host.child.take() {
+            child.kill_and_wait();
+        } else {
+            let exe = running_process_exe_path(host.pid);
+            let _ = cleanup_lingering_replaced_host(
+                host.pid,
+                true,
+                exe.as_deref(),
+                &mut is_pid_alive,
+                &mut terminate_replaced_host_pid,
+                &mut force_kill_replaced_host_pid,
+                &mut std::thread::sleep,
+            );
+        }
+    }
+    if let Some(app_data_dir) = resolve_app_data_dir() {
+        let runtime_path = runtime_file_path(&app_data_dir);
+        if let Some(meta) = read_runtime_metadata(&runtime_path) {
+            let addr = LocalHostAddress::new(meta.url, meta.token);
+            let _ = request_shutdown_if_idle(&addr);
+            let _ = fs::remove_file(&runtime_path);
+            let exe = running_process_exe_path(meta.pid);
+            let _ = cleanup_lingering_replaced_host(
+                meta.pid,
+                true,
+                exe.as_deref(),
+                &mut is_pid_alive,
+                &mut terminate_replaced_host_pid,
+                &mut force_kill_replaced_host_pid,
+                &mut std::thread::sleep,
+            );
         }
     }
     stop_orphaned_hosts(folder(), WINDOWS_HOST_EXE);
@@ -659,6 +723,9 @@ mod tests {
             "/Applications/Cairn.app/.nsh-updater-old-6175-Contents/Helpers/Cairn Helper.app/Contents/MacOS/Cairn Helper"
         ));
         assert!(is_replaced_updater_exe_path("/opt/cairn/local-host/node (deleted)"));
+        assert!(is_replaced_updater_exe_path(
+            "/Applications/Cairn.app/.Contents-old-34341-1/Resources/local-host/node"
+        ));
         assert!(!is_replaced_updater_exe_path(
             "/Applications/Cairn.app/Contents/Helpers/Cairn Helper.app/Contents/MacOS/Cairn Helper"
         ));

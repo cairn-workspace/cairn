@@ -152,12 +152,12 @@ describe('ownerOf (#3512)', () => {
     owner: TodoOwner;
   }[] = [
     { name: 'todo', phase: 'todo', owner: null },
-    { name: 'planning', phase: 'planning', owner: null },
+    { name: 'building', phase: 'building', owner: null },
     { name: 'building', phase: 'building', owner: null },
     { name: 'done', phase: 'done', owner: null },
     { name: 'closed', phase: 'closed', owner: null },
-    { name: 'confirm', phase: 'confirm', owner: 'owner' },
-    { name: 'archived confirm', phase: 'confirm', archived: true, owner: null },
+    { name: 'needs_input', phase: 'needs_input', owner: 'owner' },
+    { name: 'archived confirm', phase: 'needs_input', archived: true, owner: null },
     { name: 'failure owed a retry', phase: 'failed', failure: 'owed-retry', owner: null },
     {
       name: 'transient failure awaiting automatic retry',
@@ -167,7 +167,7 @@ describe('ownerOf (#3512)', () => {
     },
     { name: 'parked failure', phase: 'failed', failure: 'parked', owner: 'coordinator' },
     { name: 'question while building', phase: 'building', question: true, owner: 'owner' },
-    { name: 'question while planning', phase: 'planning', question: true, owner: 'owner' },
+    { name: 'question while planning', phase: 'building', question: true, owner: 'owner' },
   ];
 
   test.each(cases)('$name -> $owner', async (c) => {
@@ -200,7 +200,7 @@ describe('pending questions and the inbox read ownerOf (#3512)', () => {
   });
 
   test('/api/needs-you takes each reason from ownerOf, not from the phase', async () => {
-    const confirm = openWorld({ phase: 'confirm' });
+    const confirm = openWorld({ phase: 'needs_input' });
     const asking = openWorld({ phase: 'building' });
     await ask(asking, 'ask-0000000f');
     asking.s.db
@@ -211,7 +211,7 @@ describe('pending questions and the inbox read ownerOf (#3512)', () => {
     const reasons = [confirm, asking].map((w) =>
       listNeedsYou(w.deps, w.s.team.id).current.map((entry) => [entry.todo.owner, entry.reason]),
     );
-    expect(reasons).toEqual([[['owner', 'confirm']], [['owner', 'question']]]);
+    expect(reasons).toEqual([[['owner', 'question']], [['owner', 'question']]]);
   });
 });
 

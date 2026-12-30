@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { todo } from '../../db/schema.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { oarStreamStoreOf } from '../../services/oar/oar-worker-dispatch-context.js';
+import { offerTaskApp } from '../../services/tasks/task-apps.js';
 import {
   cancelWatchUrl,
   createWatchUrl,
@@ -20,8 +21,7 @@ import {
   WATCH_URL_MAX_TIMEOUT_SECONDS,
   WATCH_URL_MIN_TIMEOUT_SECONDS,
   WORKER_SEND_LATER_PREFIX,
-} from '../../services/schedules/wake-tools.js';
-import { offerTaskApp } from '../../services/tasks/task-apps.js';
+} from '../../state/schedules/wake-tools.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody, requestOrigin } from '../helpers.js';
 import { oarHostToolSessionBindingShape } from './schemas.js';

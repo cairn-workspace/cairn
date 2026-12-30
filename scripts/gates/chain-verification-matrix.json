@@ -3,13 +3,18 @@
   "docPointer": "docs/ops/verification-3-layer.md",
   "coreEvalPolicy": {
     "minRepeats": 3,
-    "allowedModelPatterns": ["^doubao/[a-z0-9._-]+$"],
+    "allowedModelPatterns": [
+      "^doubao/[a-z0-9._-]+$",
+      "^codebuddy/[a-z0-9._-]*free[a-z0-9._-]*$",
+      "^opencode/[a-z0-9._-]*free[a-z0-9._-]*$"
+    ],
     "forbiddenModelPatterns": [
       "mock",
       "stub",
       "fake",
       "synthetic",
       "prompt-only",
+      "paid",
       "claude",
       "gpt-4",
       "gpt-5",
@@ -137,7 +142,7 @@
         "apps/server/src/integrations/composio*.ts",
         "apps/server/src/integrations/connector-broker.ts",
         "apps/server/src/lib/webhook-token.ts",
-        "apps/server/src/services/schedules/schedule-webhook.ts",
+        "apps/server/src/state/schedules/schedule-webhook.ts",
         "apps/server/src/routes/schedule-webhook.ts",
         "**/remote*.ts",
         "**/sidecar.ts"

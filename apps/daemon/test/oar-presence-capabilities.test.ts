@@ -11,9 +11,9 @@ import { describe, expect, test, vi } from 'vitest';
 import {
   createOarPresenceCapabilitiesCollector,
   OAR_PRESENCE_PROBE_GRACE_MS,
-} from '../src/runtime/oar/presence-capabilities.js';
-import { createProviderCatalogCache } from '../src/runtime/oar/provider-catalog-cache.js';
-import type { SessionlessRuntime } from '../src/runtime/oar/sessionless.js';
+} from '../src/engine/oar/presence-capabilities.js';
+import { createProviderCatalogCache } from '../src/engine/oar/provider-catalog-cache.js';
+import type { SessionlessRuntime } from '../src/engine/oar/sessionless.js';
 
 const AGY_INSTALL: AvailableInstallation = {
   kind: 'available',

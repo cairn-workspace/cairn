@@ -496,13 +496,13 @@ describe('OAR follow-up and question answer todo status sync', () => {
     const planningTask = await dispatchTask(s, machineId, 'Planning guard');
     s.db
       .update(todoTable)
-      .set({ phase: 'planning' })
+      .set({ phase: 'building' })
       .where(eq(todoTable.id, planningTask.id))
       .run();
     expect(reopenTodoForFollowup(dispatchDeps, planningTask.workerSessionId)).toBeNull();
     expect(
       s.db.select().from(todoTable).where(eq(todoTable.id, planningTask.id)).get()?.phase,
-    ).toBe('planning');
+    ).toBe('building');
 
     const queuedTask = await dispatchTask(s, machineId, 'Queued opening guard');
     s.db.update(todoTable).set({ phase: 'queued' }).where(eq(todoTable.id, queuedTask.id)).run();

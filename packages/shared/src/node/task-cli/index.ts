@@ -1,5 +1,12 @@
 import { type CairnApiOpDef, listCliApiDomains } from '../../protocol/client-api/index.js';
-import { flagBool, flagStr, isTaskCliInvocation, parseTaskCliArgs, taskCliUsage } from './args.js';
+import {
+  flagBool,
+  flagStr,
+  isTaskCliInvocation,
+  parseTaskCliArgs,
+  taskCliUsage,
+  validateTaskCliSubcommandFlags,
+} from './args.js';
 import { executeAutoOpsSubcommand } from './auto-ops-command.js';
 import { executeTaskSubcommand, type TaskCliIo } from './commands.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
@@ -66,6 +73,7 @@ export async function runTaskCliCommand(
       }
       throw new TaskCliError(usage, TASK_CLI_EXIT.usage, 'USAGE');
     }
+    validateTaskCliSubcommandFlags(parsed.subcommand, parsed.flags);
     const target = resolveTaskTarget({
       homeFlag: flagStr(parsed.flags, '--home'),
       hostFlag: flagStr(parsed.flags, '--host'),

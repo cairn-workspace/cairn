@@ -1,14 +1,14 @@
 import { chmodSync, rmSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  type LoginFlowContext,
+  startRunnerLogin,
+} from '../src/engine/oar/runner-accounts/login.js';
+import {
   createLocalTranscribeService,
   type TranscribeEngine,
   type TranscribeSocketLike,
 } from '../src/machine/transcribe/transcribe-service.js';
-import {
-  type LoginFlowContext,
-  startRunnerLogin,
-} from '../src/runtime/oar/runner-accounts/login.js';
 
 describe('daemon error visibility (#6365)', () => {
   const dirs: string[] = [];

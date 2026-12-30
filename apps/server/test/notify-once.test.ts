@@ -41,10 +41,10 @@ import {
   createOrGetQuestion,
 } from '../src/services/coordinator/coordinator-questions.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
-import { createSchedule } from '../src/services/schedules/schedules.js';
 import { evaluatePresenceRouting } from '../src/services/tasks/thread-presence.js';
 import { createTodo, setTodoPhase } from '../src/services/tasks/todos.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
+import { createSchedule } from '../src/state/schedules/schedules.js';
 import {
   bootServer,
   insertMachine,
@@ -172,8 +172,8 @@ async function postPresence(
 }
 
 function moveToReview(svc: Parameters<typeof setTodoPhase>[0], todoId: string) {
-  setTodoPhase(svc, todoId, 'planning');
-  setTodoPhase(svc, todoId, 'confirm');
+  setTodoPhase(svc, todoId, 'building');
+  setTodoPhase(svc, todoId, 'needs_input');
 }
 
 describe('notify-once presence routing', () => {

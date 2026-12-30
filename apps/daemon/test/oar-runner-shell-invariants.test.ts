@@ -75,8 +75,8 @@ const RETAINED_MODULES: readonly RetainedModule[] = [
     symbols: ['runGit', 'runGitOk', 'landGitSquash'],
   },
   {
-    rel: 'machine-oar-runner.ts',
-    load: () => import('../src/machine-oar-runner.js'),
+    rel: 'engine/machine-oar-runner.ts',
+    load: () => import('../src/engine/machine-oar-runner.js'),
     symbols: ['connectOarMachineRunner'],
   },
   {

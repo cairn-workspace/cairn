@@ -3,13 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defaultRuntimeProbeTimeoutMs } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
-import { createRuntimeEnvResolver } from '../src/engine/oar-runtime-env.js';
 import {
   RUNNER_ACCOUNT_VENDORS,
   type RunnerAccountRuntime,
   RunnerAccountsManager,
   type RunnerAccountVendor,
-} from '../src/runtime/oar/runner-accounts.js';
+} from '../src/engine/oar/runner-accounts.js';
+import { createRuntimeEnvResolver } from '../src/engine/oar-runtime-env.js';
 
 const tempDirs: string[] = [];
 

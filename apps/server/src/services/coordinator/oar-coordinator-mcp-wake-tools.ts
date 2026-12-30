@@ -8,7 +8,6 @@ import {
   prSubscriptionEventSchema,
   TOOL_NAMES,
 } from '@cairn/shared';
-import { TeamStreamHub } from '../../system/events.js';
 import {
   COORDINATOR_SEND_LATER_PREFIX,
   cancelWatchUrl,
@@ -17,7 +16,8 @@ import {
   subscribeToPrMerge,
   WATCH_URL_MAX_TIMEOUT_SECONDS,
   WATCH_URL_MIN_TIMEOUT_SECONDS,
-} from '../schedules/wake-tools.js';
+} from '../../state/schedules/wake-tools.js';
+import { TeamStreamHub } from '../../system/events.js';
 import {
   type CoordinatorMcpDeps,
   num,

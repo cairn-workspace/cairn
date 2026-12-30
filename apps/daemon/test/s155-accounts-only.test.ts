@@ -6,7 +6,7 @@ import {
   RUNNER_ACCOUNT_VENDORS,
   RunnerAccountsManager,
   type RunnerAccountVendor,
-} from '../src/runtime/oar/runner-accounts.js';
+} from '../src/engine/oar/runner-accounts.js';
 
 const onlyRuntime = (vendor: RunnerAccountVendor, runtime: unknown) =>
   Object.fromEntries(

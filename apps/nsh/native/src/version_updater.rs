@@ -6,7 +6,7 @@ use std::{
     fs,
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
     sync::Mutex,
     sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
@@ -257,6 +257,210 @@ fn find_downloaded_archive(updates_dir: &Path) -> io::Result<PathBuf> {
     })
 }
 
+fn validate_archive_integrity(archive: &Path) -> io::Result<()> {
+    let mut header = [0u8; 512];
+    let mut f = fs::File::open(archive)?;
+    let n = f.read(&mut header)?;
+    let h = &header[..n];
+    if h.starts_with(b"PK") {
+        let file = fs::File::open(archive)?;
+        let zip = zip::ZipArchive::new(file).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+        if zip.is_empty() {
+            return Err(invalid_data("update zip archive is empty"));
+        }
+        return Ok(());
+    }
+    if h.starts_with(&[0x1f, 0x8b]) {
+        let file = fs::File::open(archive)?;
+        let mut ar = tar::Archive::new(flate2::read::GzDecoder::new(file));
+        let mut count = 0usize;
+        for entry in ar.entries()? {
+            let mut entry = entry?;
+            io::copy(&mut entry, &mut io::sink())?;
+            count += 1;
+        }
+        if count == 0 {
+            return Err(invalid_data("update tar.gz archive is empty"));
+        }
+        return Ok(());
+    }
+    if h.len() > 262 && &h[257..262] == b"ustar" {
+        let file = fs::File::open(archive)?;
+        let mut ar = tar::Archive::new(file);
+        let mut count = 0usize;
+        for entry in ar.entries()? {
+            let mut entry = entry?;
+            io::copy(&mut entry, &mut io::sink())?;
+            count += 1;
+        }
+        if count == 0 {
+            return Err(invalid_data("update tar archive is empty"));
+        }
+        return Ok(());
+    }
+    Err(invalid_data(
+        "unrecognized or truncated update archive format (not zip, tar.gz or tar)",
+    ))
+}
+
+fn verify_downloaded_archive_in_dir(updates_dir: &Path) -> io::Result<PathBuf> {
+    let archive = find_downloaded_archive(updates_dir)?;
+    validate_archive_integrity(&archive)?;
+    Ok(archive)
+}
+
+pub(crate) fn is_macos_app_bundle(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("app"))
+}
+
+fn shell_single_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\"'\"'"))
+}
+
+pub(crate) fn build_macos_relaunch_script(old_pid: u32, bundle_path: &Path) -> String {
+    let quoted = shell_single_quote(&bundle_path.to_string_lossy());
+    format!(
+        "i=0; while [ $i -lt 150 ] && kill -0 {old_pid} 2>/dev/null; do sleep 0.1; i=$((i + 1)); done; /usr/bin/open {quoted}"
+    )
+}
+
+fn refresh_macos_launch_services(bundle_path: &Path) {
+    let lsregister = Path::new(
+        "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
+    );
+    if !lsregister.is_file() {
+        return;
+    }
+    let _ = Command::new(lsregister)
+        .arg("-f")
+        .arg(bundle_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+fn find_staged_macos_contents(stage_root: &Path) -> io::Result<PathBuf> {
+    let direct = stage_root.join("Contents");
+    if direct.join("MacOS").is_dir() {
+        return Ok(direct);
+    }
+    let mut matches = Vec::new();
+    for entry in fs::read_dir(stage_root)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') || name == "__MACOSX" || !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let nested = entry.path().join("Contents");
+        if nested.join("MacOS").is_dir() {
+            matches.push(nested);
+        }
+    }
+    match matches.len() {
+        1 => Ok(matches.pop().expect("len checked")),
+        0 => Err(invalid_data("macOS update archive contains no Contents/MacOS payload")),
+        _ => Err(invalid_data("macOS update archive contains multiple app bundle payloads")),
+    }
+}
+
+pub(crate) fn install_macos_app_bundle_preserving_inode(
+    app_bundle: &Path,
+    archive: &Path,
+) -> io::Result<()> {
+    validate_archive_integrity(archive)?;
+    let parent = app_bundle.parent().ok_or_else(|| {
+        invalid_data("macOS app bundle has no parent directory")
+    })?;
+    let seq = next_scratch_seq();
+    let pid = std::process::id();
+    let stage_dir = parent.join(format!(".cairn-update-stage-{pid}-{seq}"));
+    let _stage_cleanup = TempScratch(stage_dir.clone());
+    unpack_archive(archive, &stage_dir)?;
+    let staged_contents = find_staged_macos_contents(&stage_dir)?;
+
+    let live_contents = app_bundle.join("Contents");
+    let backup_contents = app_bundle.join(format!(".Contents-old-{pid}-{seq}"));
+    if backup_contents.exists() {
+        let _ = fs::remove_dir_all(&backup_contents);
+    }
+    let had_live = live_contents.exists();
+    if had_live {
+        fs::rename(&live_contents, &backup_contents)?;
+    }
+    if let Err(err) = fs::rename(&staged_contents, &live_contents) {
+        if had_live && backup_contents.exists() {
+            let _ = fs::rename(&backup_contents, &live_contents);
+        }
+        return Err(err);
+    }
+    if backup_contents.exists() {
+        let _ = fs::remove_dir_all(&backup_contents);
+    }
+    Ok(())
+}
+
+pub(crate) fn cleanup_unreferenced_updater_backups(root: &Path, active_exe_paths: &[String]) -> usize {
+    let bridge = crate::platform::current_bridge();
+    let prefixes = bridge.stale_updater_backup_prefixes();
+    let normalized_active: Vec<String> = active_exe_paths
+        .iter()
+        .map(|p| bridge.normalize_process_path(p))
+        .collect();
+    let Ok(entries) = fs::read_dir(root) else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        let norm_name = bridge.normalize_process_path(name_str);
+        let is_backup = prefixes.iter().any(|prefix| {
+            let norm_prefix = bridge.normalize_process_path(prefix);
+            norm_name.starts_with(&norm_prefix)
+        });
+        if !is_backup {
+            continue;
+        }
+        let path = entry.path();
+        let norm_path = bridge.normalize_process_path(&path.to_string_lossy());
+        let referenced = normalized_active.iter().any(|exe| {
+            exe == &norm_path
+                || exe.starts_with(&format!("{norm_path}/"))
+                || exe.starts_with(&format!("{norm_path}\\"))
+                || exe.contains(&norm_name)
+        });
+        if referenced {
+            continue;
+        }
+        let ok = if path.is_dir() {
+            fs::remove_dir_all(&path).is_ok()
+        } else {
+            fs::remove_file(&path).is_ok()
+        };
+        if ok {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+fn spawn_macos_bundle_relaunch(old_pid: u32, bundle_path: &Path) -> io::Result<()> {
+    let script = build_macos_relaunch_script(old_pid, bundle_path);
+    Command::new("/bin/sh")
+        .arg("-c")
+        .arg(script)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    Ok(())
+}
+
 fn unpack_archive(archive: &Path, dest: &Path) -> io::Result<()> {
     fs::create_dir_all(dest)?;
     let mut header = [0u8; 512];
@@ -473,6 +677,10 @@ fn stage_and_activate_core(
             ));
         }
         let base_pointer = ensure_flat_base_snapshot(install_root, now_unix_ms())?;
+        if let Err(err) = validate_archive_integrity(&archive_path) {
+            failed_phase = "verify";
+            return Err(err);
+        }
         failed_phase = "unpack";
         let unpack = TempScratch(std::env::temp_dir().join(format!(
             "cairn-gen-unpack-{}-{}-{}",
@@ -700,6 +908,7 @@ impl VersionUpdater {
             let root = resolve_root_or_current(&install_root).map_err(|e| e.to_string())?;
             let bridge = crate::platform::current_bridge();
             if bridge.uses_windows_update_handoff() {
+                crate::local_host::stop_for_update();
                 let spawn_result = if is_versioned_outer_installed(&root) {
                     let outer_exe = root.join("Cairn.exe");
                     retry_on_windows_lock(|| Command::new(&outer_exe).current_dir(&root).spawn())
@@ -736,15 +945,26 @@ impl VersionUpdater {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             let dir_root = bridge.update_install_root(&exe, &root);
             let exe_for_inst = bridge.update_install_exe(&exe, &dir_root);
-            let inst = Installation::directory(&dir_root, &exe_for_inst)
-                .ok_or_else(|| "executable is not inside app root".to_string())?;
             let _ = generation;
-            let new_exe = inst
-                .install(&archive)
-                .map_err(|e| format!("install failed: {e}"))?;
-            Command::new(&new_exe)
-                .spawn()
-                .map_err(|e| format!("relaunch failed: {e}"))?;
+            crate::local_host::stop_for_update();
+            if bridge.uses_macos_app_bundle_relaunch() && is_macos_app_bundle(&dir_root) {
+                install_macos_app_bundle_preserving_inode(&dir_root, &archive)
+                    .map_err(|e| format!("install failed: {e}"))?;
+                let _ = cleanup_unreferenced_updater_backups(&dir_root, &[]);
+                refresh_macos_launch_services(&dir_root);
+                spawn_macos_bundle_relaunch(std::process::id(), &dir_root)
+                    .map_err(|e| format!("relaunch failed: {e}"))?;
+            } else {
+                let inst = Installation::directory(&dir_root, &exe_for_inst)
+                    .ok_or_else(|| "executable is not inside app root".to_string())?;
+                let new_exe = inst
+                    .install(&archive)
+                    .map_err(|e| format!("install failed: {e}"))?;
+                let _ = cleanup_unreferenced_updater_backups(&dir_root, &[]);
+                Command::new(&new_exe)
+                    .spawn()
+                    .map_err(|e| format!("relaunch failed: {e}"))?;
+            }
             Ok(())
         })
         .await
@@ -790,7 +1010,7 @@ impl VersionUpdater {
             let dir = updates_dir
                 .as_deref()
                 .ok_or_else(|| "no app updates dir available".to_string())?;
-            let archive = find_downloaded_archive(dir).map_err(|e| e.to_string())?;
+            let archive = verify_downloaded_archive_in_dir(dir).map_err(|e| e.to_string())?;
             Ok(archive.to_string_lossy().into_owned())
         })
         .await
@@ -1412,6 +1632,124 @@ mod tests {
         assert_ne!(first, second);
         assert_eq!(fs::read(&first).unwrap(), b"MZ-first");
         assert_eq!(fs::read(&second).unwrap(), b"MZ-second");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn verify_downloaded_archive_rejects_truncated_and_corrupt_archives_and_accepts_valid_zip() {
+        let dir = temp_dir("verify-archive");
+        fs::write(dir.join("download-0.1.2.zip.part"), b"partial").unwrap();
+        assert!(verify_downloaded_archive_in_dir(&dir).is_err());
+
+        let corrupt = dir.join("download-0.1.2.zip");
+        fs::write(&corrupt, b"PK\x03\x04truncated-corrupt-payload").unwrap();
+        assert!(verify_downloaded_archive_in_dir(&dir).is_err());
+
+        make_zip_archive(&corrupt, "VALID_PAYLOAD");
+        let verified = verify_downloaded_archive_in_dir(&dir).unwrap();
+        assert_eq!(verified, corrupt);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn macos_relaunch_script_waits_for_pid_and_uses_open_without_minus_n() {
+        assert!(is_macos_app_bundle(Path::new("/Applications/Cairn.app")));
+        assert!(!is_macos_app_bundle(Path::new("/opt/cairn")));
+        let script = build_macos_relaunch_script(4242, Path::new("/Applications/Cairn App.app"));
+        assert!(script.contains("kill -0 4242"));
+        assert!(script.contains("/usr/bin/open '/Applications/Cairn App.app'"));
+        assert!(!script.contains(" -n "));
+        assert!(!script.contains("Contents/MacOS"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn macos_app_bundle_install_preserves_root_directory_inode() {
+        use std::os::unix::fs::MetadataExt;
+
+        let dir = temp_dir("macos-inode");
+        let app_dir = dir.join("Cairn.app");
+        let exe_path = app_dir.join("Contents/MacOS/Cairn");
+        fs::create_dir_all(exe_path.parent().unwrap()).unwrap();
+        fs::write(&exe_path, b"OLD_MAC_BIN").unwrap();
+        let inode_before = fs::metadata(&app_dir).unwrap().ino();
+
+        let archive = dir.join("download-macos.zip");
+        {
+            let file = fs::File::create(&archive).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            let opts = zip::write::SimpleFileOptions::default().unix_permissions(0o755);
+            zip.start_file("Cairn.app/Contents/MacOS/Cairn", opts)
+                .unwrap();
+            zip.write_all(b"NEW_MAC_BIN").unwrap();
+            zip.finish().unwrap();
+        }
+
+        install_macos_app_bundle_preserving_inode(&app_dir, &archive).unwrap();
+        let inode_after = fs::metadata(&app_dir).unwrap().ino();
+
+        assert_eq!(inode_before, inode_after);
+        assert_eq!(fs::read(&exe_path).unwrap(), b"NEW_MAC_BIN");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn stage_and_activate_succeeds_while_old_generation_file_is_open() {
+        let root = temp_dir("locked-old-gen");
+        make_flat_install(&root);
+        let a1 = root.join("download-0.1.2.zip");
+        make_zip_archive(&a1, "GEN_1");
+        let (p1, _) =
+            stage_and_activate_core(&root, "0.1.2", a1.to_str().unwrap(), None, 20_000).unwrap();
+        let old_exe = root.join("versions").join(&p1.generation).join("Cairn.exe");
+        let _held_handle = fs::File::open(&old_exe).unwrap();
+
+        let a2 = root.join("download-0.1.3.zip");
+        make_zip_archive(&a2, "GEN_2");
+        let (p2, _) =
+            stage_and_activate_core(&root, "0.1.3", a2.to_str().unwrap(), None, 20_000).unwrap();
+        assert_ne!(p2.generation, p1.generation);
+        assert_eq!(p2.previous.as_deref(), Some(p1.generation.as_str()));
+        assert_eq!(
+            fs::read(root.join("versions").join(&p2.generation).join("nsh/app.js")).unwrap(),
+            b"GEN_2"
+        );
+        drop(_held_handle);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn cleanup_unreferenced_updater_backups_removes_stale_dirs_and_preserves_referenced_ones() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-updater-cleanup-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let live_contents = root.join("Contents");
+        let stale_nsh = root.join(".nsh-updater-old-34341-Contents");
+        let stale_contents = root.join(".Contents-old-34341-1");
+        let busy_nsh = root.join(".nsh-updater-old-99999-Contents");
+        fs::create_dir_all(live_contents.join("MacOS")).unwrap();
+        fs::create_dir_all(stale_nsh.join("Resources/local-host")).unwrap();
+        fs::create_dir_all(stale_contents.join("Resources/local-host")).unwrap();
+        fs::create_dir_all(busy_nsh.join("Resources/local-host")).unwrap();
+
+        let active_exe = busy_nsh
+            .join("Resources/local-host/server")
+            .to_string_lossy()
+            .into_owned();
+        let removed = cleanup_unreferenced_updater_backups(&root, &[active_exe]);
+        assert_eq!(removed, 2);
+        assert!(live_contents.is_dir());
+        assert!(!stale_nsh.exists());
+        assert!(!stale_contents.exists());
+        assert!(busy_nsh.is_dir());
+
+        let removed_after = cleanup_unreferenced_updater_backups(&root, &[]);
+        assert_eq!(removed_after, 1);
+        assert!(!busy_nsh.exists());
+        assert!(live_contents.is_dir());
+
         fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -23,9 +23,9 @@ vi.mock('node:fs', async (importOriginal) => {
 
 const { UnsupportedOptionError } = await import('@botiverse/oar');
 const { createOarLifecycleStore, productionOarLifecycleOptions } = await import(
-  '../src/runtime/oar/lifecycle-store.js'
+  '../src/engine/oar/lifecycle-store.js'
 );
-const { OarWorkerLifecycle } = await import('../src/runtime/oar/worker-lifecycle.js');
+const { OarWorkerLifecycle } = await import('../src/engine/oar/worker-lifecycle.js');
 
 const dirs: string[] = [];
 afterEach(() => {

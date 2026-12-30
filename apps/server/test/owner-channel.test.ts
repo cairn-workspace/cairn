@@ -95,19 +95,6 @@ function answer(
   );
 }
 
-function answerDirect(
-  s: ReturnType<typeof world>,
-  proposalId: string,
-  headers: Record<string, string> = {},
-): Promise<Response> | Response {
-  return post(
-    s,
-    `/api/actions/proposals/${proposalId}/answer`,
-    { decision: 'allow-once' },
-    headers,
-  );
-}
-
 const ownerHeaders = (extra: Record<string, string> = {}) => ({
   authorization: `Bearer ${TOKEN}`,
   ...extra,
@@ -273,17 +260,6 @@ describe('owner channel gate', () => {
     s.dispose();
   });
 
-  test('the direct proposals answer route is gated before its handler', async () => {
-    const s = world({ key: KEY });
-    const proposalId = pendingProposal(s);
-    const bare = await answerDirect(s, proposalId, ownerHeaders());
-    expect(bare.status).toBe(403);
-    const admitted = await answerDirect(s, proposalId, channelHeaders());
-    expect(admitted.status).toBe(409);
-    expect(proposalById(s.db, proposalId)?.status).toBe('pending');
-    s.dispose();
-  });
-
   test('a stolen owner token cannot mutate the ordinary routes #4986 names', async () => {
     const s = world({ key: KEY });
     const team = s.team.id;
@@ -315,7 +291,6 @@ describe('owner channel gate', () => {
       ],
       ['POST', '/api/auth/stream-ticket', undefined],
       ['POST', '/api/schedules', { name: 'x', prompt: 'y', cron: '0 0 * * *' }],
-      ['POST', '/api/actions/journal/journal-x/undo', {}],
       ['PUT', '/api/server/deploy/lease', { owner: crypto.randomUUID(), ttlMs: 1000 }],
     ];
     for (const [method, path, body] of writes) {

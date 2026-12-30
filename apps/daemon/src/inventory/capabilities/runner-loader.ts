@@ -1,7 +1,7 @@
+import type { OarMachineRunnerOptions } from '../../engine/machine-oar-runner/types.js';
 import type { DesktopController } from '../../machine/desktop/desktop-stream-types.js';
 import type { SpeechLibrary } from '../../machine/transcribe/speech-library.js';
 import type { LocalTranscribeService } from '../../machine/transcribe/transcribe-service.js';
-import type { OarMachineRunnerOptions } from '../../machine-oar-runner/types.js';
 import { createDisabledDesktopController } from './disabled-desktop.js';
 import { createRunnerCapabilityRegistry } from './toggles.js';
 
@@ -31,7 +31,7 @@ export async function loadOptionalRunnerCapabilities(
     })) ??
     createDisabledDesktopController();
   const speech = await capabilities.loadIfEnabled('voice', async () => {
-    const mod = await import('../../machine-oar-runner/transcribe.js');
+    const mod = await import('../../engine/machine-oar-runner/transcribe.js');
     return mod.startRunnerTranscribe(options, onStateChange);
   });
   return { desktop, speech };

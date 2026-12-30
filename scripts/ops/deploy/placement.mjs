@@ -555,12 +555,73 @@ export function countActiveMiniLockSlots(
   }
 }
 
-export function countActiveLockSlots(lockDir, fsImpl = fs) {
+const SLOT_LOCK_FILE_RE = /^slot-\d+\.lock$/;
+const PARTIAL_LOCK_WRITE_GRACE_MS = 5_000;
+
+function defaultIsPidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === 'EPERM';
+  }
+}
+
+function parseSlotLockPid(raw) {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^\d+$/.test(trimmed)) {
+    const pid = Number.parseInt(trimmed, 10);
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+  }
+  try {
+    const parsed = JSON.parse(trimmed);
+    const pid = Number(parsed?.pid);
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+export function countActiveLockSlots(
+  lockDir,
+  fsImpl = fs,
+  isPidAlive = defaultIsPidAlive,
+  nowMs = Date.now(),
+) {
   if (!lockDir || !fsImpl.existsSync(lockDir)) {
     return 0;
   }
   const entries = fsImpl.readdirSync(lockDir);
-  return entries.filter((name) => name.endsWith('.lock')).length;
+  let active = 0;
+  for (const name of entries) {
+    if (!SLOT_LOCK_FILE_RE.test(name)) continue;
+    if (typeof fsImpl.readFileSync !== 'function') {
+      active += 1;
+      continue;
+    }
+    const fullPath = path.join(lockDir, name);
+    let raw;
+    try {
+      raw = fsImpl.readFileSync(fullPath, 'utf8');
+    } catch {
+      continue;
+    }
+    const pid = parseSlotLockPid(raw);
+    if (pid !== null) {
+      if (isPidAlive(pid)) active += 1;
+      continue;
+    }
+    if (typeof fsImpl.statSync === 'function') {
+      try {
+        const stat = fsImpl.statSync(fullPath);
+        if (nowMs - stat.mtimeMs < PARTIAL_LOCK_WRITE_GRACE_MS) {
+          active += 1;
+        }
+      } catch {}
+    }
+  }
+  return active;
 }
 
 export function probeLocalTwDev({

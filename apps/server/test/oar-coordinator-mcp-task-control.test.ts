@@ -141,4 +141,79 @@ describe('oar-coordinator-mcp-task-control', () => {
       srv.dispose();
     }
   });
+
+  test('reopenSteeredTodo clears mergeRequestMessageId only when reopening from needs_input', async () => {
+    const srv = await bootServer();
+    try {
+      const projectId = await postProject(srv.app);
+      const needsInputTodo = createTodo(srv.svc, {
+        teamId: srv.team.id,
+        projectId,
+        title: 'Needs input todo',
+        spec: 'clarify',
+        createdBy: null,
+        ownerId: null,
+      });
+      const waitingMergeTodo = createTodo(srv.svc, {
+        teamId: srv.team.id,
+        projectId,
+        title: 'Waiting merge todo',
+        spec: 'review',
+        createdBy: null,
+        ownerId: null,
+      });
+      srv.db
+        .update(todo)
+        .set({
+          phase: 'needs_input',
+          latestBuildId: 'worker-sess-mr-needs-input',
+          mergeRequestMessageId: 'msg-mr-needs-input',
+        })
+        .where(eq(todo.id, needsInputTodo.id))
+        .run();
+      srv.db
+        .update(todo)
+        .set({
+          phase: 'waiting_merge',
+          latestBuildId: 'worker-sess-mr-waiting-merge',
+          mergeRequestMessageId: 'msg-mr-waiting-merge',
+        })
+        .where(eq(todo.id, waitingMergeTodo.id))
+        .run();
+
+      const deps = {
+        db: srv.db,
+        svc: srv.svc,
+        store: oarStreamStoreOf(srv.ctx),
+        machineHub: srv.machineHub,
+        secretBox: srv.secretBox,
+        hub: srv.hub,
+        user: srv.user,
+        teamId: srv.team.id,
+        sessionId: 'coord-session-control-mr',
+        attachmentsDir: srv.attachmentsDir,
+      };
+      const runtime = createCoordinatorDispatchRuntime(deps);
+      runtime.reopenSteeredTodo('worker-sess-mr-needs-input');
+      runtime.reopenSteeredTodo('worker-sess-mr-waiting-merge');
+
+      const afterNeedsInput = srv.db
+        .select()
+        .from(todo)
+        .where(eq(todo.id, needsInputTodo.id))
+        .get();
+      const afterWaitingMerge = srv.db
+        .select()
+        .from(todo)
+        .where(eq(todo.id, waitingMergeTodo.id))
+        .get();
+
+      expect(afterNeedsInput?.phase).toBe('building');
+      expect(afterNeedsInput?.mergeRequestMessageId).toBeNull();
+      expect(afterWaitingMerge?.phase).toBe('building');
+      expect(afterWaitingMerge?.mergeRequestMessageId).toBe('msg-mr-waiting-merge');
+    } finally {
+      srv.dispose();
+    }
+  });
 });

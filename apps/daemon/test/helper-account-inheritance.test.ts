@@ -9,8 +9,8 @@ import {
   type SessionOptions,
 } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
-import { HelperCrewManager } from '../src/runtime/oar/helper-crew.js';
-import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
+import { HelperCrewManager } from '../src/engine/oar/helper-crew.js';
+import { RunnerAccountsManager } from '../src/engine/oar/runner-accounts.js';
 
 const tempDirs: string[] = [];
 afterEach(() => {

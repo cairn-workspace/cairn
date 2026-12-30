@@ -22,14 +22,15 @@ import {
   accountVendorOfHarnessRuntime,
   accountVendorOfProvider,
   BRAND,
+  businessStateFromPhase,
   ENDED_OAR_SESSION_STATUSES,
   ENV_VARS,
   IN_PROGRESS_PHASES,
   missingSetupCommand,
+  normalizeLegacyPhase,
   type StreamFileRecord,
   systemRowOf,
   WORKSPACE_HOOK_ROW_KIND,
-  workStateOfPhase,
 } from '@cairn/shared';
 import { and, asc, desc, eq, inArray, isNull, like, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -693,8 +694,17 @@ function todoRecordOf(
     projectId: row.projectId,
     title: row.title,
     spec: row.spec,
-    phase: row.phase,
-    workState: workStateOfPhase(row.phase),
+    phase: normalizeLegacyPhase(row.phase),
+    ...(() => {
+      const business = businessStateFromPhase(row.phase, { archivedAt: row.archivedAt });
+      const waitReason =
+        business.lifecycle === 'running' &&
+        business.waitReason === 'none' &&
+        (workerQuotaWait !== null || waitingOn !== undefined)
+          ? 'system'
+          : business.waitReason;
+      return { lifecycle: business.lifecycle, waitReason };
+    })(),
     phaseAt: row.phaseAt,
     archivedAt: row.archivedAt,
     ...(row.decisions.length > 0 ? { decisions: row.decisions } : {}),

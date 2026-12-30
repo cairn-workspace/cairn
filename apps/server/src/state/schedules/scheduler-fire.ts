@@ -12,13 +12,17 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { build, chiefThread, schedule, session, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import { liveCoordinatorInputs } from '../../services/coordinator/coordinator-inputs.js';
+import { scheduleChiefThreadTurn } from '../../services/coordinator/service.js';
+import { dispatchOarWorker } from '../../services/oar/oar-worker-dispatch.js';
+import {
+  BuildContinuationPhaseError,
+  type BuildDeps,
+  sendBuildSteer,
+} from '../../services/tasks/builds.js';
+import { PhaseTransitionError } from '../../services/tasks/phase.js';
+import { writeTodoPhase } from '../../services/tasks/todo-writers.js';
 import { projectOfTodo } from '../../state/projects/git.js';
-import { liveCoordinatorInputs } from '../coordinator/coordinator-inputs.js';
-import { scheduleChiefThreadTurn } from '../coordinator/service.js';
-import { dispatchOarWorker } from '../oar/oar-worker-dispatch.js';
-import { BuildContinuationPhaseError, type BuildDeps, sendBuildSteer } from '../tasks/builds.js';
-import { PhaseTransitionError } from '../tasks/phase.js';
-import { writeTodoPhase } from '../tasks/todo-writers.js';
 import { resolveAutomationModelChoice } from './automation-conversation.js';
 import {
   admitAutomationTrigger,
@@ -466,7 +470,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
     const formattedWake = formatScheduleWakePrompt(row, triggerKind, basePrompt);
     const prompt = formattedWake.prompt;
     let buildId = todoRow.latestBuildId;
-    const freshAtConfirm = !workerCreated && todoRow.phase === 'confirm';
+    const freshAtConfirm = !workerCreated && todoRow.phase === 'needs_input';
     const wake = {
       id: row.id,
       createdBy: row.createdBy,
