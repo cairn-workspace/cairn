@@ -16,6 +16,7 @@ import {
   openCoordinatorOarSession,
 } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { makeFakeRuntime, makeFakeSession } from './fake-oar-session.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];
@@ -29,40 +30,21 @@ function fakeRuntime(
   onDispose?: () => void,
   opts?: { id?: string; omitInstallation?: boolean },
 ): Runtime {
-  return {
-    id: opts?.id ?? 'antigravity',
-    ...(opts?.omitInstallation
-      ? {}
-      : {
-          async installation() {
-            return {
-              kind: 'available',
-              via: 'executable',
-              command: '/bin/fake',
-              version: '1.0.0',
-            };
+  return makeFakeRuntime(
+    {
+      id: opts?.id ?? 'antigravity',
+      async session(_installation: AvailableInstallation, _options: SessionOptions) {
+        await onOpen?.();
+        return makeFakeSession({
+          id: nativeSessionId,
+          async dispose() {
+            onDispose?.();
           },
-        }),
-    async session(_installation: AvailableInstallation, _options: SessionOptions) {
-      await onOpen?.();
-      return {
-        id: nativeSessionId,
-        rawEvents: () => () => {},
-        async prompt() {
-          return { kind: 'accepted' };
-        },
-        async deliver() {
-          return { landed: 'queued', inputId: 'x', result: { kind: 'accepted' } };
-        },
-        async abort() {
-          return { kind: 'accepted' };
-        },
-        async dispose() {
-          onDispose?.();
-        },
-      };
+        });
+      },
     },
-  } as unknown as Runtime;
+    { omitInstallation: opts?.omitInstallation === true },
+  );
 }
 
 async function performToolsListHandshake(socketPath: string): Promise<void> {
