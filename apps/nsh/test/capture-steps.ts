@@ -125,7 +125,9 @@ function isHeadlessUnsupportedMessage(msg: string): boolean {
 }
 
 function getSafePid(): number {
-  return typeof process !== "undefined" && typeof process.pid === "number" ? process.pid : 0;
+  if (typeof process === "undefined" || process === null) return 0;
+  const pid = Reflect.get(process, "pid");
+  return typeof pid === "number" ? pid : 0;
 }
 
 export async function waitForRecorderStart(options?: {
