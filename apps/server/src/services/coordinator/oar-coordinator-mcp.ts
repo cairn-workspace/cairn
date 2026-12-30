@@ -16,9 +16,14 @@ import {
   THINKING_LEVELS,
   TODO_MODES,
   TOOL_NAMES,
+  WEB_FETCH_TOOL_INPUT_SCHEMA,
+  WEB_SEARCH_TOOL_INPUT_SCHEMA,
+  webProviderSchema,
 } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import type { Db } from '../../db/client.js';
+import { executeWebFetch } from '../../integrations/web-fetch.js';
+import { executeWebSearch } from '../../integrations/web-search.js';
 import { BUNDLED_FORM } from '../../system/bundle-form.js';
 import {
   buildAgentSettingsControlPlaneTools,
@@ -425,7 +430,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.updateProject,
       description:
-        'Update regular project settings (name, description, instructions, shipInstruction, baseBranch, maxConcurrent, group, icon, color). Call get_settings_snapshot first when inspecting existing project settings. Restricted or high-risk settings (repoKind, githubRepo, localPath, localMachineId, repositories, landingMode, evidenceStore, modelOverrides) are refused and return a direct link button to Project Settings.',
+        'Update regular project settings (name, description, instructions, shipInstruction, baseBranch, proactivity, maxConcurrent, group, icon, color). Call get_settings_snapshot first when inspecting existing project settings. Restricted or high-risk settings (repoKind, githubRepo, localPath, localMachineId, repositories, landingMode, evidenceStore, modelOverrides) are refused and return a direct link button to Project Settings.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -439,6 +444,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           instructions: { type: ['string', 'null'] },
           shipInstruction: { type: ['string', 'null'] },
           baseBranch: { type: ['string', 'null'] },
+          proactivity: {
+            type: 'string',
+            enum: ['conservative', 'balanced', 'proactive'],
+            description:
+              'Default autonomy level for Workers in this project (default: "balanced").',
+          },
           maxConcurrent: { type: ['number', 'null'] },
           group: { type: ['string', 'null'] },
           icon: { type: ['string', 'null'] },
@@ -494,6 +505,58 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleAutomations(deps, queryRuntime, args),
     },
     coordinatorAttachmentTool(deps),
+    {
+      name: TOOL_NAMES.webSearch,
+      alwaysLoad: true,
+      annotations: { readOnlyHint: true },
+      description:
+        'Quick read-only web search using Cairn built-in multi-engine search. Use for short external lookups before opening a full Worker task.',
+      inputSchema: WEB_SEARCH_TOOL_INPUT_SCHEMA,
+      invoke: async (args) => {
+        const query = typeof args.query === 'string' ? args.query.trim() : '';
+        if (!query) throw new Error('web_search requires a non-empty query');
+        const parsedProvider =
+          typeof args.provider === 'string' ? webProviderSchema.safeParse(args.provider) : null;
+        const maxResults =
+          typeof args.maxResults === 'number' && Number.isFinite(args.maxResults)
+            ? Math.min(20, Math.max(1, Math.trunc(args.maxResults)))
+            : 5;
+        return executeWebSearch(
+          {
+            db: deps.db,
+            box: deps.secretBox,
+            ...(deps.webSearchFetch !== undefined ? { fetchImpl: deps.webSearchFetch } : {}),
+          },
+          deps.teamId,
+          {
+            query,
+            maxResults,
+            ...(parsedProvider?.success ? { provider: parsedProvider.data } : {}),
+          },
+          deps.turnAbortSignal?.(),
+        );
+      },
+    },
+    {
+      name: TOOL_NAMES.webFetch,
+      alwaysLoad: true,
+      annotations: { readOnlyHint: true },
+      description:
+        'Quick read-only fetch of a public http/https URL (returns title and readable text, no cookies/PII, SSRF-protected). Use to read a link the owner shared or found via web_search; for private/authenticated pages use a Worker with connectors or browser.',
+      inputSchema: WEB_FETCH_TOOL_INPUT_SCHEMA,
+      invoke: async (args) => {
+        const url = typeof args.url === 'string' ? args.url.trim() : '';
+        if (!url) throw new Error('web_fetch requires a non-empty url');
+        const maxChars =
+          typeof args.maxChars === 'number' && Number.isFinite(args.maxChars)
+            ? args.maxChars
+            : undefined;
+        return executeWebFetch(
+          { url, ...(maxChars !== undefined ? { maxChars } : {}) },
+          deps.webSearchFetch !== undefined ? { fetchImpl: deps.webSearchFetch } : undefined,
+        );
+      },
+    },
     {
       name: TOOL_NAMES.askUser,
       description:

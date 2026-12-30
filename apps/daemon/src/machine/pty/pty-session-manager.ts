@@ -17,9 +17,11 @@ export const MAX_PTY_REPLAY_BYTES = 64 * 1024;
 export const DEFAULT_PTY_COLS = 120;
 export const DEFAULT_PTY_ROWS = 32;
 
-// biome-ignore lint/suspicious/noControlCharactersInRegex: intentional ANSI terminal escape filter
-const XTERM_AUTO_REPLIES = /\x1bP>\|[\s\S]*?\x1b\\|\x1b\[[?>][0-9;]*c|\x1b\[\??[0-9]+;[0-9]+R/g;
 const ESC = String.fromCharCode(27);
+const XTERM_AUTO_REPLIES = new RegExp(
+  `${ESC}P>\\|[\\s\\S]*?${ESC}\\\\|${ESC}\\[[?>][0-9;]*c|${ESC}\\[\\??[0-9]+;[0-9]+R`,
+  'g',
+);
 const PTY_QUERY_PATTERN = new RegExp(`${ESC}\\[(?:0?c|>0?c|\\??6n|>0?q)`, 'g');
 const PTY_QUERY_CARRY_PATTERN = new RegExp(`${ESC}(?:\\[(?:0|>0?|\\??6?)?)?$`);
 const PENDING_QUERY_TTL_MS = 15_000;

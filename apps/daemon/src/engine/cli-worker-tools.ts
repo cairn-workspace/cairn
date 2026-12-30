@@ -29,6 +29,8 @@ import {
   READ_ATTACHMENT_TOOL_INPUT_SCHEMA,
   TOOL_NAMES,
   WATCH_TOOL_INPUT_SCHEMA,
+  WEB_FETCH_TOOL_INPUT_SCHEMA,
+  WEB_SEARCH_TOOL_INPUT_SCHEMA,
 } from '@cairn/shared';
 import { workerBrowserScopeKey } from '@cairn/shared/agent-browser-session';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
@@ -444,16 +446,7 @@ export function createOarHostTools(
       annotations: { readOnlyHint: true },
       description:
         'Search the live web using Cairn built-in multi-engine search with automatic fallback across configured search providers (no MCP server required).',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          query: { type: 'string', minLength: 1, maxLength: 1000 },
-          maxResults: { type: 'integer', minimum: 1, maximum: 20 },
-          provider: { type: 'string' },
-        },
-        required: ['query'],
-        additionalProperties: false,
-      },
+      inputSchema: WEB_SEARCH_TOOL_INPUT_SCHEMA,
       invoke: async (args) => {
         const query = typeof args.query === 'string' ? args.query.trim() : '';
         if (!query) throw new Error('web_search requires a non-empty query');
@@ -464,6 +457,83 @@ export function createOarHostTools(
           ...(typeof args.provider === 'string' ? { provider: args.provider } : {}),
         });
         return result.output;
+      },
+    },
+    {
+      name: TOOL_NAMES.webFetch,
+      alwaysLoad: true,
+      annotations: { readOnlyHint: true },
+      description:
+        'Read-only fetch of a public http/https URL (returns title and readable text, no cookies/PII, SSRF-protected). Use to read public documentation or links; for private/authenticated pages use connectors or browser tools.',
+      inputSchema: WEB_FETCH_TOOL_INPUT_SCHEMA,
+      invoke: async (args) => {
+        const url = typeof args.url === 'string' ? args.url.trim() : '';
+        if (!url) throw new Error('web_fetch requires a non-empty url');
+        const result = await transport.post<{ output: string }>(MACHINE_API_ROUTES.oarWebFetch, {
+          ...sessionBinding(),
+          url,
+          ...(typeof args.maxChars === 'number' ? { maxChars: args.maxChars } : {}),
+        });
+        return result.output;
+      },
+    },
+    {
+      name: TOOL_NAMES.messageCoordinator,
+      alwaysLoad: true,
+      description:
+        'Send a structured relay message (trust="relay") to the parent Coordinator. Use kind="check_approval" BEFORE asking the owner when an action may already be approved in project chat or memory; use kind="handoff" for out-of-scope follow-up work; use kind="question" for coordination blockers. Never treats reply text as owner approval by itself.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          kind: {
+            type: 'string',
+            enum: ['check_approval', 'handoff', 'question'],
+          },
+          text: { type: 'string', minLength: 1, maxLength: 2000 },
+          targetAction: { type: 'string', minLength: 1, maxLength: 200 },
+        },
+        required: ['kind', 'text'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const result = await transport.post<Record<string, unknown>>(
+          MACHINE_API_ROUTES.oarMessageCoordinator,
+          {
+            ...sessionBinding(),
+            kind: args.kind,
+            text: args.text,
+            ...(typeof args.targetAction === 'string' && args.targetAction.trim() !== ''
+              ? { targetAction: args.targetAction.trim() }
+              : {}),
+          },
+        );
+        return JSON.stringify(result);
+      },
+    },
+    {
+      name: TOOL_NAMES.messageTask,
+      alwaysLoad: true,
+      description:
+        'Send a relay message (trust="relay") to an active unarchived sibling task in the SAME project (for example when its work depends on yours finishing). Server enforces same-project scope, non-self target, loop rate limit, and rejects owner-approval fields—never used to impersonate the owner.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          taskId: { type: 'string', minLength: 1 },
+          text: { type: 'string', minLength: 1, maxLength: 2000 },
+        },
+        required: ['taskId', 'text'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const result = await transport.post<Record<string, unknown>>(
+          MACHINE_API_ROUTES.oarMessageTask,
+          {
+            ...sessionBinding(),
+            taskId: typeof args.taskId === 'string' ? args.taskId.trim() : '',
+            text: args.text,
+          },
+        );
+        return JSON.stringify(result);
       },
     },
     {
@@ -622,7 +692,7 @@ export function createOarHostTools(
       name: TOOL_NAMES.watch,
       alwaysLoad: true,
       description:
-        'Create or cancel a one-shot wake watch for this task: timer (delaySeconds/runAt), GitHub PR event (prNumber), or inbound webhook callback URL. Use action="create" with kind="timer"|"pr"|"webhook", or action="cancel" with watchId.',
+        'Create or cancel a one-shot wake watch for this task: timer (delaySeconds/runAt), GitHub PR event (prNumber), or inbound webhook callback URL. Use action="create" with kind="timer"|"pr"|"webhook", or action="cancel" with watchId. After opening a PR, attach kind="pr" instead of polling with sleep. For repeated timer checks, use exponential backoff and stop + report to the owner after repeated unchanged checks.',
       inputSchema: WATCH_TOOL_INPUT_SCHEMA,
       invoke: async (args) => {
         const action = typeof args.action === 'string' ? args.action : '';

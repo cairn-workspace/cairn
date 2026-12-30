@@ -757,11 +757,11 @@ export function buildOarAppendSystemPrompt(
   const hasPolicy = helperPolicy !== undefined;
   const appendSystemPrompt = [
     existing,
-    traced?.text ?? '',
     hasPolicy ? workerPrompts.buildWorkerHelperInstructions(helperPolicy) : '',
     hasPolicy ? workerPrompts.WORKER_HAND_BACK_INSTRUCTIONS : '',
     hasPolicy ? REPLY_UI_VS_HTML_PROMPT : '',
     hasPolicy ? STEP_DESCRIPTION_PROMPT : '',
+    traced?.text ?? '',
     hasPolicy && helperPolicy !== 'none'
       ? formatTopModelsPromptSection(db, input.teamId, { includeRoleMetadata: true })
       : '',

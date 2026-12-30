@@ -770,35 +770,56 @@ fn stage_and_activate_core(
 
         failed_phase = "switch";
         let archive_keep = archive_path.clone();
-        let prior_pending_rollback = read_pending_boot_entry(install_root)
-            .ok()
-            .flatten()
+        let prior_pending_entry = read_pending_boot_entry(install_root).ok().flatten();
+        let prior_pending_rollback = prior_pending_entry
+            .as_ref()
             .filter(|(p, _, _)| {
                 p.candidate == base_pointer.generation
                     && p.rollback_to != staged.generation
-                    && super::version_store::generation_dir(install_root, &p.rollback_to).is_ok_and(|d| d.is_dir())
+                    && super::version_store::generation_dir(install_root, &p.rollback_to)
+                        .is_ok_and(|d| d.is_dir())
             })
-            .map(|(p, _, _)| p.rollback_to);
+            .map(|(p, _, _)| p.rollback_to.clone());
         if staged.generation == base_pointer.generation && prior_pending_rollback.is_none() {
             return Ok((base_pointer, archive_keep));
         }
         let switch_now = now_unix_ms();
-        let pointer = if let Some(ref last_good) = prior_pending_rollback {
-            let next = CurrentPointer {
-                generation: staged.generation.clone(),
-                previous: Some(last_good.clone()),
-                switched_at_unix_ms: switch_now,
-            };
-            write_pointer_atomic(install_root, &next)?;
-            next
-        } else {
-            activate_generation(install_root, &staged.generation, switch_now)?
-        };
         let fallback_good = prior_pending_rollback
             .as_deref()
             .unwrap_or(&base_pointer.generation);
-        let pending = begin_pending_boot(&pointer, fallback_good, switch_now)?;
+        let next_pointer = CurrentPointer {
+            generation: staged.generation.clone(),
+            previous: Some(fallback_good.to_string()),
+            switched_at_unix_ms: switch_now,
+        };
+        let pending = begin_pending_boot(&next_pointer, fallback_good, switch_now)?;
         write_pending_boot_file(install_root, &pending, &archive_keep, timeout_ms)?;
+        let switch_res = if prior_pending_rollback.is_some() {
+            write_pointer_atomic(install_root, &next_pointer).map(|()| next_pointer)
+        } else {
+            activate_generation(install_root, &staged.generation, switch_now)
+        };
+        let pointer = match switch_res {
+            Ok(pointer) => pointer,
+            Err(err) => {
+                if let Some((ref prev_pending, ref prev_archive, prev_timeout)) =
+                    prior_pending_entry
+                {
+                    let _ = write_pending_boot_file(
+                        install_root,
+                        prev_pending,
+                        prev_archive,
+                        prev_timeout,
+                    );
+                } else {
+                    let pending_path = install_root.join("state").join("pending-boot.json");
+                    let _ = retry_on_windows_lock(|| {
+                        remove_file_idempotent_with(|| fs::remove_file(&pending_path))
+                    });
+                }
+                return Err(err);
+            }
+        };
         write_update_result(
             install_root,
             &UpdateResultRecord {
@@ -2132,6 +2153,55 @@ mod tests {
         assert_eq!(p2.generation, active_gen);
         assert!(read_pending_boot_entry(&root).unwrap().is_none());
         assert!(read_update_result(&root).unwrap().is_none());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn pending_boot_write_failure_leaves_current_pointer_unchanged() {
+        let root = temp_dir("pending-boot-before-pointer");
+        fs::create_dir_all(root.join("nsh")).unwrap();
+        fs::write(root.join("Cairn.exe"), b"flat-v1").unwrap();
+        fs::write(root.join("nsh").join("app.js"), b"v1").unwrap();
+
+        let archive_v2 = root.join("v2.zip");
+        make_zip_archive(&archive_v2, "v2");
+        let (p1, _) = stage_and_activate_core(
+            &root,
+            "0.2.0",
+            archive_v2.to_str().unwrap(),
+            None,
+            20_000,
+        )
+        .unwrap();
+        let active_gen = p1.generation.clone();
+        write_pointer_atomic(
+            &root,
+            &CurrentPointer {
+                generation: active_gen.clone(),
+                previous: None,
+                switched_at_unix_ms: now_unix_ms(),
+            },
+        )
+        .unwrap();
+        let pending_path = root.join("state").join("pending-boot.json");
+        let _ = fs::remove_file(&pending_path);
+        fs::create_dir_all(&pending_path).unwrap();
+
+        let archive_v3 = root.join("v3.zip");
+        make_zip_archive(&archive_v3, "v3");
+        let err = stage_and_activate_core(
+            &root,
+            "0.3.0",
+            archive_v3.to_str().unwrap(),
+            None,
+            20_000,
+        );
+        assert!(err.is_err(), "activation must fail when pending-boot.json cannot be written");
+        let after = read_pointer(&root).unwrap().unwrap();
+        assert_eq!(
+            after.generation, active_gen,
+            "current.json must remain on active generation when pending-boot.json write fails"
+        );
         fs::remove_dir_all(&root).unwrap();
     }
 }

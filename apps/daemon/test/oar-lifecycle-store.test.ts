@@ -22,9 +22,12 @@ vi.mock('node:fs', async (importOriginal) => {
 });
 
 const { UnsupportedOptionError } = await import('@botiverse/oar');
-const { createOarLifecycleStore, productionOarLifecycleOptions } = await import(
-  '../src/engine/oar/lifecycle-store.js'
-);
+const {
+  DEFAULT_IDLE_SESSION_TIMEOUT_MS,
+  createOarLifecycleStore,
+  productionOarLifecycleOptions,
+  resolveIdleSessionTimeoutMs,
+} = await import('../src/engine/oar/lifecycle-store.js');
 const { OarWorkerLifecycle } = await import('../src/engine/oar/worker-lifecycle.js');
 
 const dirs: string[] = [];
@@ -322,5 +325,126 @@ describe('OAR unacked spool', () => {
     expect(seenOpts[1]?.resume).toBe('nat-1');
     expect('endTurnProcessesOnAbort' in (seenOpts[1] ?? {})).toBe(false);
     expect(droppedParts).toHaveLength(1);
+  });
+  test('resolveIdleSessionTimeoutMs accepts non-negative integers and falls back to default otherwise', () => {
+    expect(resolveIdleSessionTimeoutMs({})).toBe(DEFAULT_IDLE_SESSION_TIMEOUT_MS);
+    expect(resolveIdleSessionTimeoutMs({ CAIRN_IDLE_SESSION_TIMEOUT_MS: '   ' })).toBe(
+      DEFAULT_IDLE_SESSION_TIMEOUT_MS,
+    );
+    expect(resolveIdleSessionTimeoutMs({ CAIRN_IDLE_SESSION_TIMEOUT_MS: '0' })).toBe(0);
+    expect(resolveIdleSessionTimeoutMs({ CAIRN_IDLE_SESSION_TIMEOUT_MS: ' 45000 ' })).toBe(45000);
+    expect(resolveIdleSessionTimeoutMs({ CAIRN_IDLE_SESSION_TIMEOUT_MS: '-1' })).toBe(
+      DEFAULT_IDLE_SESSION_TIMEOUT_MS,
+    );
+    expect(resolveIdleSessionTimeoutMs({ CAIRN_IDLE_SESSION_TIMEOUT_MS: '12.5' })).toBe(
+      DEFAULT_IDLE_SESSION_TIMEOUT_MS,
+    );
+    expect(resolveIdleSessionTimeoutMs({ CAIRN_IDLE_SESSION_TIMEOUT_MS: 'NaN' })).toBe(
+      DEFAULT_IDLE_SESSION_TIMEOUT_MS,
+    );
+  });
+
+  test('persistedStateFor rejects malformed integer fields or unknown phases and accepts valid phases', () => {
+    const home = tempHome();
+    const store = createOarLifecycleStore(home);
+    const dir = join(home, 'oar', 'lifecycle');
+    const baseState = {
+      sessionId: 'valid-warm',
+      nativeSessionId: 'nat-1',
+      runEpoch: 1,
+      lastAckedGlobalSeq: 2,
+      nextOarSeq: 3,
+      phase: 'warm_idle' as const,
+    };
+    store.persist(baseState);
+    expect(store.persistedStateFor('valid-warm')).toMatchObject(baseState);
+
+    const invalidCases: Array<[string, Record<string, unknown>]> = [
+      ['bad-epoch', { ...baseState, sessionId: 'bad-epoch', runEpoch: 1.5 }],
+      ['bad-ack', { ...baseState, sessionId: 'bad-ack', lastAckedGlobalSeq: '2' }],
+      ['bad-oar', { ...baseState, sessionId: 'bad-oar', nextOarSeq: null }],
+      ['bad-phase', { ...baseState, sessionId: 'bad-phase', phase: 'bogus' }],
+    ];
+    for (const [id, payload] of invalidCases) {
+      writeFileSync(join(dir, `worker-${id}.json`), JSON.stringify(payload));
+      expect(store.persistedStateFor(id)).toBeUndefined();
+    }
+  });
+
+  test('unackedBufferFor drops spool records with non-integer sequence fields', () => {
+    const home = tempHome();
+    const store = createOarLifecycleStore(home);
+    const dir = join(home, 'oar', 'lifecycle');
+    const valid = {
+      runEpoch: 1,
+      globalSeq: 2,
+      oarSeq: 1,
+      at: 100,
+      kind: 'assistant' as const,
+      payload: {},
+    };
+    store.unackedSpoolFor('corrupt-fields').append([valid]);
+    const corruptLines = [
+      JSON.stringify({ ...valid, runEpoch: '1' }),
+      JSON.stringify({ ...valid, globalSeq: 2.5 }),
+      JSON.stringify({ ...valid, oarSeq: null }),
+    ];
+    appendFileSync(
+      join(dir, 'worker-corrupt-fields.unacked.jsonl'),
+      `${corruptLines.join('\n')}\n`,
+    );
+    expect(store.unackedBufferFor('corrupt-fields')).toEqual([valid]);
+  });
+
+  test('production reopenSession forwards allowRefusedDisallowedTools and retry options', async () => {
+    const home = tempHome();
+    const prod = productionOarLifecycleOptions(home);
+    const fakeSession = { id: 'nat-2', dispose: async () => {} };
+    const seenOpts: Array<Record<string, unknown>> = [];
+    const sleptMs: number[] = [];
+    let attempts = 0;
+
+    const opened = await prod.reopenSession?.('nat-2', {
+      client: {
+        probeInstallation: async () => ({
+          kind: 'available',
+          via: 'executable',
+          command: 'claude',
+          version: '1',
+        }),
+        openSession: async (_inst: unknown, opts: Record<string, unknown>) => {
+          attempts += 1;
+          seenOpts.push({ ...opts });
+          if (attempts === 1) {
+            throw new Error('ECONNRESET');
+          }
+          if ('disallowedTools' in opts) {
+            throw new UnsupportedOptionError('disallowedTools', 'refused');
+          }
+          return fakeSession as never;
+        },
+      } as never,
+      installation: {
+        kind: 'available',
+        via: 'executable',
+        command: 'claude',
+        version: '1',
+      } as never,
+      sessionOptions: { cwd: '/tmp', disallowedTools: ['Bash'] } as never,
+      input: { sessionId: 'sess-retry', runEpoch: 1, prompt: 'hi' } as never,
+      allowRefusedDisallowedTools: true,
+      retry: {
+        maxAttempts: 2,
+        retryBaseMs: 7,
+        sleep: async (ms: number) => {
+          sleptMs.push(ms);
+        },
+      },
+    } as never);
+
+    expect(opened).toBe(fakeSession);
+    expect(sleptMs).toEqual([7]);
+    expect(seenOpts).toHaveLength(3);
+    expect('disallowedTools' in (seenOpts[2] ?? {})).toBe(false);
   });
 });

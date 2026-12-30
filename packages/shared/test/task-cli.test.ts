@@ -3,9 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, describe, expect, test } from 'vitest';
+import { executeAutoOpsSubcommand } from '../src/node/task-cli/auto-ops-command.js';
 import { isTaskCliInvocation, runTaskCliCommand } from '../src/node/task-cli/index.js';
 import { parseOutputSchema, validateAgainstSchema } from '../src/node/task-cli/schema.js';
 import { resolveTaskTarget } from '../src/node/task-cli/target.js';
+import type { CairnApiOpDef } from '../src/protocol/client-api/index.js';
 
 const tempDirs: string[] = [];
 
@@ -464,5 +466,95 @@ describe('runTaskCliCommand unit flows', () => {
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  test('auto-CLI rejects blank numeric flags, validates usage lazily, and forwards fetchImpl', async () => {
+    const ops: readonly CairnApiOpDef[] = [
+      {
+        id: 'demo.count',
+        domain: 'demo',
+        action: 'count',
+        method: 'POST',
+        routeTemplate: '/api/demo/count',
+        agentPolicy: { group: 'workspace-ops', risk: 'low' },
+        summary: 'Count demo items',
+        params: {
+          limit: { in: 'body', type: 'number', required: true, description: 'Item limit' },
+        },
+        buildPath: () => '/api/demo/count',
+        buildBody: (input) => ({ limit: input.limit }),
+      },
+    ];
+    const makeTestIo = (env: Record<string, string>, fetchImpl?: typeof fetch) => {
+      let out = '';
+      let err = '';
+      return {
+        getOut: () => out,
+        getErr: () => err,
+        io: {
+          command: 'cairn',
+          env,
+          writeOut: (text: string) => {
+            out += text;
+          },
+          writeErr: (text: string) => {
+            err += text;
+          },
+          ...(fetchImpl !== undefined ? { fetchImpl } : {}),
+        },
+      };
+    };
+
+    const blankIo = makeTestIo({ CAIRN_HOME: '/tmp/nonexistent-cairn-home-for-task-cli-test' });
+    const blankCode = await runTaskCliCommand(['demo', 'count', '--limit=', '--json'], blankIo.io, {
+      ops,
+    });
+    expect(blankCode).toBe(2);
+    expect(JSON.parse(blankIo.getOut())).toMatchObject({ ok: false, code: 'INVALID_NUMBER' });
+
+    let calledUrl = '';
+    let calledBody = '';
+    const okFetch: typeof fetch = async (input, init) => {
+      calledUrl = String(input);
+      calledBody = typeof init?.body === 'string' ? init.body : '';
+      return new Response(JSON.stringify({ ok: true, echoed: 7 }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    const okIo = makeTestIo({}, okFetch);
+    const okCode = await runTaskCliCommand(
+      ['--host', '127.0.0.1:8787', 'demo', 'count', '--limit', '7', '--json'],
+      okIo.io,
+      { ops },
+    );
+    expect(okCode).toBe(0);
+    expect(calledUrl).toBe('http://127.0.0.1:8787/api/demo/count');
+    expect(JSON.parse(calledBody)).toEqual({ limit: 7 });
+    expect(JSON.parse(okIo.getOut())).toMatchObject({ ok: true, echoed: 7 });
+
+    const directIo = makeTestIo({});
+    const directCode = await executeAutoOpsSubcommand(
+      'demo',
+      ['count'],
+      new Map<string, string | true>([
+        ['--limit', '9'],
+        ['--json', true],
+      ]),
+      {
+        target: {
+          transport: 'http',
+          baseUrl: 'http://127.0.0.1:8787',
+          display: 'http://127.0.0.1:8787',
+          token: 'tok',
+          homeDir: '/tmp/nonexistent-cairn-home-for-task-cli-test',
+        },
+        fetchImpl: okFetch,
+      },
+      directIo.io,
+      { ops },
+    );
+    expect(directCode).toBe(0);
+    expect(JSON.parse(calledBody)).toEqual({ limit: 9 });
   });
 });

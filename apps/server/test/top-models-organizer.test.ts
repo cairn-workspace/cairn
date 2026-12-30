@@ -801,7 +801,7 @@ describe('AI top-models organizer and role-note routing', () => {
         prompt: 'hi',
       });
       expect(codexRes?.text).toBe('{"models":[]}');
-      expect(capturedOpens.length).toBeGreaterThanOrEqual(4);
+      expect(capturedOpens.length).toBe(3);
       expect(capturedOpens[capturedOpens.length - 1]?.opts.disallowedTools).toBeUndefined();
     } finally {
       await supervisor.disposeAll();

@@ -391,9 +391,9 @@ describe('Gate 2 — extreme resilience', () => {
       runEpoch: 1,
       records: [frame(0, 'before-lid-sleep')],
     });
-    const events: Array<Record<string, unknown>> = [];
+    const events: Array<Parameters<Parameters<typeof s.machineHub.subscribeMachine>[2]>[0]> = [];
     const release = s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
-      events.push({ ...event });
+      events.push(event);
     });
 
     // Lid sleep: the socket drops and the machine goes stale past the offline grace.
@@ -424,7 +424,7 @@ describe('Gate 2 — extreme resilience', () => {
     // Reconnect: presence (new boot, empty held) redispatches lost active/parked worker at epoch+1.
     s.db.update(machineTable).set({ online: true }).where(eq(machineTable.id, machineId)).run();
     s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
-      events.push({ ...event });
+      events.push(event);
     });
     sweepOfflineRunners(s.svc, 1_000 + 2 * 60_000 + 2);
     const { reconcileOarWorkerPresence } = await import(
@@ -437,7 +437,6 @@ describe('Gate 2 — extreme resilience', () => {
         store,
         teamId: s.team.id,
         secretBox: s.secretBox,
-        logger: undefined,
       },
       { machineId, bootId: 'boot-2', held: [] },
     );
@@ -592,15 +591,15 @@ describe('Gate 2 — extreme resilience', () => {
     });
     await store.updateSessionStatus({ sessionId, status: 'active' });
 
-    const sent: Array<Record<string, unknown>> = [];
+    const sent: unknown[] = [];
     const { reconcileOarWorkerPresence } = await import(
       '../src/runtime/oar/oar-worker-dispatch.js'
     );
-    const deps = {
+    const deps: Parameters<typeof reconcileOarWorkerPresence>[0] = {
       db: opened.db,
       machineHub: {
         isConnected: (id: string) => id === machineId,
-        sendToMachine: (_id: string, event: Record<string, unknown>) => {
+        sendToMachine: (_id, event) => {
           sent.push(event);
           return true;
         },

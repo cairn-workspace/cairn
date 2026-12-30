@@ -38,29 +38,18 @@ export async function runTaskCliCommand(
     json = flagBool(parsed.flags, '--json');
     const help = flagBool(parsed.flags, '--help', '-h');
     if (parsed.autoDomain !== null) {
-      if (help) {
-        return await executeAutoOpsSubcommand(
-          parsed.autoDomain,
-          parsed.positional,
-          parsed.flags,
-          {
-            target: { transport: 'http', baseUrl: '', display: '', token: '', homeDir: '' },
-            ...(io.fetchImpl ? { fetchImpl: io.fetchImpl } : {}),
-          },
-          io,
-          options?.ops ? { ops: options.ops } : undefined,
-        );
-      }
-      const target = resolveTaskTarget({
-        homeFlag: flagStr(parsed.flags, '--home'),
-        hostFlag: flagStr(parsed.flags, '--host'),
-        env: io.env,
-      });
       return await executeAutoOpsSubcommand(
         parsed.autoDomain,
         parsed.positional,
         parsed.flags,
-        { target, ...(io.fetchImpl !== undefined ? { fetchImpl: io.fetchImpl } : {}) },
+        () => ({
+          target: resolveTaskTarget({
+            homeFlag: flagStr(parsed.flags, '--home'),
+            hostFlag: flagStr(parsed.flags, '--host'),
+            env: io.env,
+          }),
+          ...(io.fetchImpl !== undefined ? { fetchImpl: io.fetchImpl } : {}),
+        }),
         io,
         options?.ops ? { ops: options.ops } : undefined,
       );

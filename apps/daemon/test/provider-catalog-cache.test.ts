@@ -1,5 +1,7 @@
 import {
+  chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -10,7 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OarRuntimeInventoryEntry } from '@cairn/shared';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   computeBinaryFingerprint,
   createProviderCatalogCache,
@@ -95,6 +97,7 @@ describe('provider catalog cache', () => {
     expect(hydrated.matched).toEqual([]);
     expect(hydrated.invalidated).toEqual(['antigravity', 'codex', 'devin']);
     expect(reloaded.snapshot()).toEqual([]);
+    expect(JSON.parse(readFileSync(cachePath, 'utf8')).entries).toEqual({});
 
     const versioned = createProviderCatalogCache({ filePath: cachePath });
     versioned.set('codex', binMtime, entryFor('codex', { version: '2.0.0' }));
@@ -158,5 +161,127 @@ describe('provider catalog cache', () => {
 
     const loaded = createProviderCatalogCache({ filePath: cachePath });
     expect(loaded.snapshot().map((e) => e.runtime)).toEqual(['claude']);
+  });
+
+  it('rejects non-record entries, non-record nested entries, and preserves harness-only runtimes on load', () => {
+    const dir = makeTempDir();
+    const cachePath = join(dir, 'cache.json');
+    const binPath = join(dir, 'pi');
+    writeFileSync(binPath, 'bin');
+    const fp = computeBinaryFingerprint(binPath, '1.2.3');
+    writeFileSync(
+      cachePath,
+      JSON.stringify({
+        version: 1,
+        entries: {
+          claude: null,
+          codex: {
+            runtime: 'codex',
+            command: binPath,
+            fingerprint: fp,
+            cachedAt: 1_750_000_000_000,
+            entry: null,
+          },
+          pi: {
+            runtime: 'pi',
+            command: binPath,
+            fingerprint: fp,
+            cachedAt: 1_750_000_000_000,
+            entry: entryFor('pi'),
+          },
+        },
+      }),
+    );
+
+    const loaded = createProviderCatalogCache({ filePath: cachePath });
+    expect(loaded.snapshot().map((e) => e.runtime)).toEqual(['pi']);
+  });
+
+  it('logs read errors only for non-ENOENT failures and resets on schema mismatch', () => {
+    const dir = makeTempDir();
+    const missingLogs: string[] = [];
+    const missing = createProviderCatalogCache({
+      filePath: join(dir, 'does-not-exist.json'),
+      log: (line) => missingLogs.push(line),
+    });
+    expect(missing.snapshot()).toEqual([]);
+    expect(missingLogs).toEqual([]);
+
+    const readErrLogs: string[] = [];
+    const dirAsFile = createProviderCatalogCache({
+      filePath: dir,
+      log: (line) => readErrLogs.push(line),
+    });
+    expect(dirAsFile.snapshot()).toEqual([]);
+    expect(readErrLogs.some((line) => line.includes('provider catalog cache read failed'))).toBe(
+      true,
+    );
+
+    const mismatchPath = join(dir, 'mismatch.json');
+    for (const badPayload of ['[]', JSON.stringify({ version: 2, entries: {} })]) {
+      writeFileSync(mismatchPath, badPayload);
+      const mismatchLogs: string[] = [];
+      const loaded = createProviderCatalogCache({
+        filePath: mismatchPath,
+        log: (line) => mismatchLogs.push(line),
+      });
+      expect(loaded.snapshot()).toEqual([]);
+      expect(mismatchLogs).toContain('provider catalog cache schema mismatch, resetting');
+    }
+  });
+
+  it('logs write failures cleanly without warning on missing temp file cleanup', () => {
+    const dir = makeTempDir();
+    const readonlyDir = join(dir, 'readonly');
+    const binPath = join(dir, 'claude');
+    mkdirSync(readonlyDir, { mode: 0o700 });
+    writeFileSync(binPath, 'bin');
+    chmodSync(readonlyDir, 0o500);
+
+    const logs: string[] = [];
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const cache = createProviderCatalogCache({
+        filePath: join(readonlyDir, 'cache.json'),
+        log: (line) => logs.push(line),
+      });
+      cache.set('claude', binPath, entryFor('claude'));
+      expect(logs.some((line) => line.includes('provider catalog cache write failed'))).toBe(true);
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      chmodSync(readonlyDir, 0o700);
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('invalidates all or a single runtime and skips flush when empty or clean hydration', () => {
+    const dir = makeTempDir();
+    const cachePath = join(dir, 'cache.json');
+    const binClaude = join(dir, 'claude');
+    const binCodex = join(dir, 'codex');
+    writeFileSync(binClaude, 'claude-bin');
+    writeFileSync(binCodex, 'codex-bin');
+
+    const cache = createProviderCatalogCache({ filePath: cachePath });
+    cache.invalidate();
+    expect(existsSync(cachePath)).toBe(false);
+
+    cache.set('claude', binClaude, entryFor('claude'));
+    cache.set('codex', binCodex, entryFor('codex'));
+    expect(cache.snapshot().map((e) => e.runtime)).toEqual(['claude', 'codex']);
+
+    rmSync(cachePath);
+    const hydrated = cache.hydrateMatching();
+    expect(hydrated.invalidated).toEqual([]);
+    expect(hydrated.matched.map((e) => e.runtime)).toEqual(['claude', 'codex']);
+    expect(existsSync(cachePath)).toBe(false);
+
+    cache.invalidate('codex');
+    expect(cache.snapshot().map((e) => e.runtime)).toEqual(['claude']);
+    expect(existsSync(cachePath)).toBe(true);
+
+    cache.invalidate();
+    expect(cache.snapshot()).toEqual([]);
+    expect(JSON.parse(readFileSync(cachePath, 'utf8')).entries).toEqual({});
   });
 });

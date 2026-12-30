@@ -12,7 +12,7 @@ import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineE
 import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
 import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, settingDefaultMachineId, selectedMachineId, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, onboardingOpen, type HostActionResult, withHost, withHostResult, sessionBridge } from "./state";
 import { refreshHostBootState, refreshHostTrayState } from "./local-host";
-import { notifyNewModelSourceAdded } from "./models";
+import { notifyNewModelSourceAdded } from "./top-models";
 import { requestQuotaEnsureFresh } from "./quota-ensure";
 import { updateTaskThreadSession } from "./task-threads";
 

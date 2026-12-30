@@ -16,7 +16,7 @@ Run `git fetch origin main` and read `AGENTS.md` and any linked docs from `origi
 | `apps/daemon/` or `packages/oar-runtime/` | `apps/daemon/AGENTS.md` (`packages/oar-runtime/` is the OAR adapter seam: `scripts/gates/oar-boundary-gate.mjs`) |
 | System boundaries, daemon probing/lifecycle, coordinator/merge queue, protocols, storage, or `docs/architecture/` | `ARCHITECTURE.md` and the owning `docs/architecture/<N>-*.md` first |
 | `apps/nsh/` | `apps/nsh/AGENTS.md`; page map: `node scripts/testing/nsh-feature-map.mjs list` |
-| Model prompt text | `docs/ops/prompts.md` (how to write, measure and grow it). It lives only in `packages/shared/src/prompts/` and `apps/server/src/prompts/`; a PR touching them needs the owner's `approved` label (`scripts/gates/prompt-approval-gate.mjs`) |
+| Model prompt text & architecture contract SSOT | `docs/ops/prompts.md` (how to write, measure and grow prompts). Prompts live in `packages/shared/src/prompts/` and `apps/server/src/prompts/`; PRs touching them or architecture contract SSOT files (prompt assembly/re-anchor, MCP names/surface/tiering/no-action/communication, role/safety/merge boundaries, `docs/tla/`, holding-updates/turn-outcome, and memory conflict/prefix guards) need the owner's `approved` label (`scripts/gates/prompt-approval-gate.mjs`) |
 | `infra/systemd/` | `infra/systemd/AGENTS.md` |
 | Landing on `main` or production checks | `docs/ops/landing.md`, `docs/ops/production-checks.md` (`cairn/task-*`: `node scripts/ops/landing/ship-cairn-task.mjs`) |
 | Verifying changes (TLA+, red-first gates, CLI-only backend, native `apps/nsh`) | `docs/ops/verification-3-layer.md` |
@@ -71,5 +71,5 @@ Run `git fetch origin main` and read `AGENTS.md` and any linked docs from `origi
 | `scripts/gates/nsh-reachable-baseline.json` | 0 | 0 entries |
 | `scripts/gates/nsh-ui-ssot-baseline.json` | 0 | 0 files |
 | `scripts/gates/platform-parity-ratchet.json` | 0 | ts=0, rust=0 |
-| `scripts/gates/type-escape-baseline.json` | 99 | asUnknownAs=87, asAny=0, biomeIgnore=12 |
+| `scripts/gates/type-escape-baseline.json` | 90 | asUnknownAs=87, asAny=0, biomeIgnore=3 |
 <!-- END:DIRECTORY-TOPOLOGY -->

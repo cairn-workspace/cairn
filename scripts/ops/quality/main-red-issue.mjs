@@ -53,8 +53,7 @@ export function errorLines(log) {
     .map((line) =>
       line
         .replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z /, '')
-        // biome-ignore lint/suspicious/noControlCharactersInRegex: logs carry terminal colours
-        .replace(/\u001b\[[\d;]*m/g, '')
+        .replace(new RegExp(`${String.fromCharCode(27)}\\[[\\d;]*m`, 'g'), '')
         .trimEnd(),
     )
     .filter(Boolean);

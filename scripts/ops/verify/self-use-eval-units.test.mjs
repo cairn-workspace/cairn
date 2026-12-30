@@ -142,8 +142,7 @@ function installerFixture(t) {
   executable('systemctl', '#!/bin/sh\nprintf \'systemctl %s\\n\' "$*" >> "$INSTALL_LOG"\n');
   executable(
     'pnpm',
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell syntax, not a JS template
-    '#!/bin/sh\nprintf \'pnpm %s\\n\' "$*" >> "$INSTALL_LOG"\nexit "${FAKE_PNPM_STATUS:-0}"\n',
+    `#!/bin/sh\nprintf 'pnpm %s\\n' "$*" >> "$INSTALL_LOG"\nexit "\${FAKE_PNPM_STATUS:-0}"\n`,
   );
 
   const env = {

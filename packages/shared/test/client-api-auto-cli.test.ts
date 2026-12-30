@@ -143,4 +143,95 @@ describe('single-source client-api and auto-derived CLI', () => {
       { method: 'POST', path: '/api/conversations/c1/messages', body: direct },
     ]);
   });
+
+  test('auto-CLI rejects blank numeric flags and validates usage before requiring a running server', async () => {
+    const customOps: readonly CairnApiOpDef[] = [
+      {
+        id: 'demo.count',
+        domain: 'demo',
+        action: 'count',
+        method: 'POST',
+        routeTemplate: '/api/demo/count',
+        summary: 'Count demo items.',
+        agentPolicy: { group: 'workspace-ops', risk: 'low' },
+        params: {
+          limit: { in: 'body', type: 'number', required: true, description: 'Item limit' },
+        },
+        buildPath: () => '/api/demo/count',
+        buildBody: (input) => ({ limit: input.limit }),
+      },
+    ];
+    const offlineIo = () => {
+      const out: string[] = [];
+      const err: string[] = [];
+      return {
+        out,
+        err,
+        io: {
+          command: 'cairn',
+          env: { CAIRN_HOME: '/tmp/nonexistent-cairn-home-for-cli-usage-test' },
+          writeOut: (text: string) => out.push(text),
+          writeErr: (text: string) => err.push(text),
+        },
+      };
+    };
+
+    const blankNum = makeIo();
+    const blankCode = await runTaskCliCommand(
+      ['demo', 'count', '--limit=', '--json'],
+      blankNum.io,
+      { ops: customOps },
+    );
+    expect(blankCode).toBe(2);
+    expect(JSON.parse(blankNum.out.join(''))).toMatchObject({
+      ok: false,
+      code: 'INVALID_NUMBER',
+    });
+
+    const spacesNum = makeIo();
+    const spacesCode = await runTaskCliCommand(
+      ['demo', 'count', '--limit', '   ', '--json'],
+      spacesNum.io,
+      { ops: customOps },
+    );
+    expect(spacesCode).toBe(2);
+    expect(JSON.parse(spacesNum.out.join(''))).toMatchObject({
+      ok: false,
+      code: 'INVALID_NUMBER',
+    });
+
+    const missingAction = offlineIo();
+    const missingActionCode = await runTaskCliCommand(['demo', '--json'], missingAction.io, {
+      ops: customOps,
+    });
+    expect(missingActionCode).toBe(2);
+    expect(JSON.parse(missingAction.out.join(''))).toMatchObject({
+      ok: false,
+      code: 'MISSING_ACTION',
+    });
+
+    const unknownAction = offlineIo();
+    const unknownActionCode = await runTaskCliCommand(
+      ['demo', 'bogus', '--json'],
+      unknownAction.io,
+      { ops: customOps },
+    );
+    expect(unknownActionCode).toBe(2);
+    expect(JSON.parse(unknownAction.out.join(''))).toMatchObject({
+      ok: false,
+      code: 'UNKNOWN_ACTION',
+    });
+
+    const unknownOpt = offlineIo();
+    const unknownOptCode = await runTaskCliCommand(
+      ['demo', 'count', '--unknown-flag', '1', '--json'],
+      unknownOpt.io,
+      { ops: customOps },
+    );
+    expect(unknownOptCode).toBe(2);
+    expect(JSON.parse(unknownOpt.out.join(''))).toMatchObject({
+      ok: false,
+      code: 'UNKNOWN_OPTION',
+    });
+  });
 });
