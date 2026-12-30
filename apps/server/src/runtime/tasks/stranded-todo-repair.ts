@@ -24,6 +24,7 @@ function repairedRunsOf(db: Db): Set<string> {
 export async function repairStrandedWorkerTodos(
   deps: OarWorkerTodoSyncDeps,
   now: number = nowMs(),
+  scope: { readonly sessionId?: string } = {},
 ): Promise<number> {
   const stranded = deps.db
     .select({
@@ -38,6 +39,7 @@ export async function repairStrandedWorkerTodos(
     .innerJoin(session, eq(session.id, todo.latestBuildId))
     .where(
       and(
+        scope.sessionId !== undefined ? eq(session.id, scope.sessionId) : undefined,
         isNull(todo.archivedAt),
         inArray(todo.phase, [...IN_PROGRESS_PHASES]),
         eq(session.kind, 'worker'),
