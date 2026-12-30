@@ -101,4 +101,23 @@ describe('parseApiKeyBatchText', () => {
     ).toBe(true);
     expect(batchImportApiKeysRequestSchema.safeParse({ rawText: '' }).success).toBe(false);
   });
+  test('distinguishes real keys containing "key" from placeholders, unquotes empty quotes, and flags whitespace', () => {
+    const keyWithWord = tok('sk', 'ant', 'mykey123456');
+    const raw = [
+      'OPENAI_API_KEY=""',
+      'OPENAI_API_KEY=your_demo_key_here',
+      `ANTHROPIC_API_KEY="${keyWithWord}"`,
+      'OPENAI_API_KEY=abcdefgh ijklmnop',
+      'OPENAI_API_KEY="mismatched_quote_value',
+    ].join('\n');
+
+    const parsed = parseApiKeyBatchText(raw);
+    expect(parsed.map((p) => [p.apiKey, p.invalidReason])).toEqual([
+      ['', 'empty-key'],
+      ['your_demo_key_here', 'placeholder-key'],
+      [keyWithWord, null],
+      ['abcdefgh ijklmnop', 'malformed-key'],
+      ['"mismatched_quote_value', null],
+    ]);
+  });
 });
