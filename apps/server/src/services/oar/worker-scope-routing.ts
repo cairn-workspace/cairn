@@ -9,8 +9,8 @@ import {
 } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import { insertMessageRow } from '../../runtime/conversations/transcript.js';
 import type { ConversationStreamHub } from '../../system/events.js';
-import { insertMessageRow } from '../conversations/transcript.js';
 import { safeTaskLink } from '../coordinator/helpers.js';
 import {
   findAllWorkerScopeCollisions,
