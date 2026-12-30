@@ -53,7 +53,7 @@ describe('F1 non-GitHub imported tasks unchanged byte for byte', () => {
   test('orchestration request: "task original text" quote block', () => {
     const plain = { id: 'todo-g1', seqNum: 12, spec: '修登录按钮\n\n要求：\n- 圆角 8px  \n' };
     const golden =
-      '开始任务 #12\n\n编排请求：[#12](todo:todo-g1) —— Check the context and what the task depends on, then dispatch it. Split it only when it has several independent results.\n\nTask text:\n> 修登录按钮\n>\n> 要求：\n> - 圆角 8px\n>';
+      '开始任务 #12\n\n编排请求：[#12](todo:todo-g1) —— Check the context and what the task depends on, then dispatch it. Split it only when it has several independent results. In the task spec, state the target OS, the observable invariant and the evidence that proves it (such as on-disk state); do not prescribe a code layer or retry mechanism before the root cause is confirmed.\n\nTask text:\n> 修登录按钮\n>\n> 要求：\n> - 圆角 8px\n>';
     expect(buildOrchestratePrompt(plain)).toBe(golden);
     const selfIssue = {
       ...plain,
@@ -97,7 +97,7 @@ describe('F2 github-issue tasks enter the fence', () => {
     const todo = { id: 'todo-gh', seqNum: 7, spec: BODY, ...GH };
     const out = buildOrchestratePrompt(todo);
     const lead =
-      '开始任务 #7\n\n编排请求：[#7](todo:todo-gh) —— Check the context and what the task depends on, then dispatch it. Split it only when it has several independent results.\n\n';
+      '开始任务 #7\n\n编排请求：[#7](todo:todo-gh) —— Check the context and what the task depends on, then dispatch it. Split it only when it has several independent results. In the task spec, state the target OS, the observable invariant and the evidence that proves it (such as on-disk state); do not prescribe a code layer or retry mechanism before the root cause is confirmed.\n\n';
     expect(out.startsWith(lead)).toBe(true);
     expect(out).not.toContain('Task text:');
     const { head, inner, foot } = splitFence(out.slice(lead.length));
