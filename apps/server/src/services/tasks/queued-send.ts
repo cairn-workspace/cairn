@@ -15,7 +15,7 @@ import {
   completeClientMessage,
   findClientMessage,
   removedFromQueue,
-} from '../conversations/client-message.js';
+} from '../../runtime/conversations/client-message.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import {
   buildOarWorkerEvent,

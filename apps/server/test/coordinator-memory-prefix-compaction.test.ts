@@ -12,7 +12,7 @@ import {
   resolveSessionMemoryPrompt,
 } from '../src/memory/memory-prefix-cache.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
-import { abortShadowCompactionSlot } from '../src/services/conversations/shadow-compaction.js';
+import { abortShadowCompactionSlot } from '../src/runtime/conversations/shadow-compaction.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';

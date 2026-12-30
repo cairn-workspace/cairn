@@ -12,12 +12,12 @@ import { newRecordId } from '../src/lib/ids.js';
 import {
   ATTACHMENT_ORPHAN_GRACE_MS,
   sweepAttachmentBatches,
-} from '../src/services/conversations/attachment-gc.js';
+} from '../src/runtime/conversations/attachment-gc.js';
 import {
   COMPOSER_DRAFT_IDLE_TTL_MS,
   COMPOSER_DRAFT_MAX_CHARS,
   sweepIdleComposerDrafts,
-} from '../src/services/conversations/composer-drafts.js';
+} from '../src/runtime/conversations/composer-drafts.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 function sweepAttachments(deps: Parameters<typeof sweepAttachmentBatches>[0], now?: number) {

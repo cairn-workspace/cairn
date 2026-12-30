@@ -11,8 +11,8 @@ import { conditionalGet } from '../lib/conditional-get.js';
 import { notFound, parseWith } from '../lib/errors.js';
 import { openSseStream } from '../lib/sse-headers.js';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
-import { compactionMarkerOf } from '../services/conversations/compaction-state.js';
-import { newestMessagePage } from '../services/conversations/message-page.js';
+import { compactionMarkerOf } from '../runtime/conversations/compaction-state.js';
+import { newestMessagePage } from '../runtime/conversations/message-page.js';
 import {
   chiefTurnStepIdOfMessage,
   chiefTurnTokenUsageByStep,

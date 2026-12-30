@@ -18,7 +18,7 @@ import { newRecordId } from '../lib/ids.js';
 import type { KeySecretBox } from '../lib/secret-box.js';
 import { matchesAuthToken } from '../lib/token-auth.js';
 import { type Decision, proposalCardId } from '../runtime/actions/action-proposals.js';
-import { findClientMessage } from '../services/conversations/client-message.js';
+import { findClientMessage } from '../runtime/conversations/client-message.js';
 import { existingCoordinatorThread } from '../services/coordinator/coordinator-rows.js';
 import { settleInteractionCard } from '../services/coordinator/interaction-card-settlement.js';
 import {

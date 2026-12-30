@@ -27,13 +27,13 @@ import {
   SUGGESTED_REPLIES_PROMPT,
   TURN_CLOSING_PROMPT,
 } from '../../../prompts/coordinator.js';
-import { formatWorkspaceProjectsPromptSection } from '../../../state/projects/project-instructions.js';
 import {
   compactionStateBlock,
   earlierSummariesBlock,
   summarizedUntil,
-} from '../../conversations/compaction-state.js';
-import { formatShadowIncrementalTurns } from '../../conversations/shadow-compaction.js';
+} from '../../../runtime/conversations/compaction-state.js';
+import { formatShadowIncrementalTurns } from '../../../runtime/conversations/shadow-compaction.js';
+import { formatWorkspaceProjectsPromptSection } from '../../../state/projects/project-instructions.js';
 import { formatMachinesRoutingPromptSection } from '../../machines/machine-health.js';
 import { buildOarAppendSystemPrompt } from '../../oar/oar-control-plane-hooks.js';
 import {

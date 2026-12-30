@@ -17,11 +17,11 @@ import {
   ATTACHMENT_ORPHAN_GRACE_MS,
   type GcLogger,
   sweepAttachmentBatches,
-} from '../src/services/conversations/attachment-gc.js';
+} from '../src/runtime/conversations/attachment-gc.js';
 import {
   mergeQuestionAttachments,
   resolveQuestionAttachments,
-} from '../src/services/conversations/question-attachments.js';
+} from '../src/runtime/conversations/question-attachments.js';
 import {
   askQuestionContentOf,
   questionNoticeText,

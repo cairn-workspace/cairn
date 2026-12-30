@@ -1,7 +1,7 @@
 import { and, desc, eq } from 'drizzle-orm';
 import { type MessageFileSource, session, todo } from '../../db/schema.js';
+import { messageFileReferences } from '../../runtime/conversations/message-file-references.js';
 import { stepScopeProjectId } from '../../state/projects/picked-project.js';
-import { messageFileReferences } from '../conversations/message-file-references.js';
 import type { MachineDeps, StepRow } from '../machines/machine-deps.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
 import { turnProvenance } from '../oar/turn-provenance.js';

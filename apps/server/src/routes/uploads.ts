@@ -9,11 +9,11 @@ import {
   grantUpload as grantAttachmentUpload,
   readAttachment,
   uploadFile as uploadAttachmentFile,
-} from '../services/conversations/attachments.js';
+} from '../runtime/conversations/attachments.js';
 import {
   normalizePreviewWidth,
   readOrCreateImagePreview,
-} from '../services/conversations/image-preview.js';
+} from '../runtime/conversations/image-preview.js';
 import { assertDeviceActive } from '../services/machines/paired-devices.js';
 import type { AppContext } from '../system/context.js';
 import { formDataBody, zodJson } from './helpers.js';

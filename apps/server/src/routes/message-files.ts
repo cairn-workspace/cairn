@@ -4,7 +4,7 @@ import { type Context, Hono } from 'hono';
 import { z } from 'zod';
 import { chiefMessage, machine, message } from '../db/schema.js';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
-import { messageFileReferences } from '../services/conversations/message-file-references.js';
+import { messageFileReferences } from '../runtime/conversations/message-file-references.js';
 import { isChiefConversation } from '../services/machines/machine-deps.js';
 import { pairedDeviceExists } from '../services/machines/paired-devices.js';
 import { requireTeamConversation } from '../services/tasks/tool-guards.js';

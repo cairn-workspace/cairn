@@ -54,11 +54,11 @@ import {
   sameOriginPageWrite,
 } from '../lib/token-auth.js';
 import { t } from '../lib/ui.js';
-import { conversationUsage } from '../services/conversations/conversation-usage.js';
+import { conversationUsage } from '../runtime/conversations/conversation-usage.js';
 import {
   startTeamStreamSession,
   streamSessionsOf,
-} from '../services/conversations/team-stream-session.js';
+} from '../runtime/conversations/team-stream-session.js';
 import { runCoordinatorOneShot } from '../services/coordinator/coordinator-oneshot.js';
 import { installMissingCoordinatorRuntime } from '../services/coordinator/host-runtime-block.js';
 import {

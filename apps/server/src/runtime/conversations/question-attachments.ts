@@ -12,7 +12,7 @@ import { and, desc, eq, gte, inArray, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { attachment, designVersion } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { listSessionDeliverables } from '../oar/worker-artifact-check.js';
+import { listSessionDeliverables } from '../../services/oar/worker-artifact-check.js';
 
 interface CandidateRow {
   id: string;

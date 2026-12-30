@@ -22,10 +22,10 @@ import type { Db } from '../../db/client.js';
 import { machine, session, team, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
+import { requireOfferedModel } from '../../runtime/conversations/conversation-model.js';
+import { saveTaskModel } from '../../runtime/conversations/conversation-model-store.js';
+import { composeRoleHandoffBrief } from '../../runtime/conversations/role-compaction.js';
 import type { TeamStreamHub } from '../../system/events.js';
-import { requireOfferedModel } from '../conversations/conversation-model.js';
-import { saveTaskModel } from '../conversations/conversation-model-store.js';
-import { composeRoleHandoffBrief } from '../conversations/role-compaction.js';
 import {
   type OarOneShotExecutor,
   runCoordinatorOneShot,

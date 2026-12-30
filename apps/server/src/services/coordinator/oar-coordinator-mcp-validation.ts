@@ -25,8 +25,8 @@ import {
 import type { ConnectorBrokerDeps } from '../../integrations/connector-broker.js';
 import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { HttpError } from '../../lib/errors.js';
+import { attachmentIdsInUserText } from '../../runtime/conversations/attachment-authorization.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
-import { attachmentIdsInUserText } from '../conversations/attachment-authorization.js';
 import { coordinatorMachineNames } from '../machines/machine-display.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import type { DispatchOrigin } from '../oar/dispatch-request-lineage.js';

@@ -24,7 +24,7 @@ import {
   completeClientMessage,
   findClientMessage,
   replayAfterConflict,
-} from '../conversations/client-message.js';
+} from '../../runtime/conversations/client-message.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
 import { choosesMerge, startConfirmedMerge } from '../tasks/merge-confirm.js';
 import {

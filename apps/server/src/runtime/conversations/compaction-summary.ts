@@ -23,11 +23,11 @@ import {
   type HistoryScope,
   previousMarkerAt,
   requireOwnThread,
-} from '../coordinator/coordinator-history.js';
+} from '../../services/coordinator/coordinator-history.js';
 import {
   type OarOneShotExecutor,
   runCoordinatorOneShot,
-} from '../coordinator/coordinator-oneshot.js';
+} from '../../services/coordinator/coordinator-oneshot.js';
 import { clipSummaryText, selectDeterministicSummaryLines } from './compaction-constraints.js';
 import { cardAskOf, compactionMarkerOf, saveCompactionSummary } from './compaction-state.js';
 

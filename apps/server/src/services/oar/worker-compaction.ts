@@ -5,11 +5,11 @@ import { session, todo } from '../../db/schema.js';
 import {
   armRoleIdlePreTtlCompaction,
   modelCacheTtlMs,
-} from '../conversations/compaction-window.js';
+} from '../../runtime/conversations/compaction-window.js';
 import {
   appendIncrementalTurnsToBrief,
   composeRoleHandoffBrief,
-} from '../conversations/role-compaction.js';
+} from '../../runtime/conversations/role-compaction.js';
 import {
   collectIncrementalTurnsSince,
   DEFAULT_SHADOW_COMPACTION_TIMEOUT_MS,
@@ -18,7 +18,7 @@ import {
   type ShadowCompactionInspection,
   type ShadowCompactionSlot,
   type ShadowIncrementalTurn,
-} from '../conversations/shadow-compaction.js';
+} from '../../runtime/conversations/shadow-compaction.js';
 import {
   collectHandoffFacts,
   deterministicHandoffBrief,

@@ -20,7 +20,7 @@ import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import {
   setWorkerSessionModel,
   workerSessionModel,
-} from '../../services/conversations/conversation-model.js';
+} from '../../runtime/conversations/conversation-model.js';
 import { switchOarSessionAccount } from '../../services/machines/machine-accounts.js';
 import {
   cascadeStopHelpersForParent,

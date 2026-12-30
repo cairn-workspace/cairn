@@ -12,21 +12,27 @@ import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefThread, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
+import { coordinatorModelChanging } from '../../services/coordinator/coordinator-mode.js';
+import { requireWritableThread } from '../../services/coordinator/helpers.js';
+import { installMissingCoordinatorRuntime } from '../../services/coordinator/host-runtime-block.js';
+import type { ChiefDeps } from '../../services/coordinator/service.js';
+import type { MachineWakeHub } from '../../services/machines/machine-wake-hub.js';
+import type { OarStreamStore } from '../../services/oar/oar-stream-store.js';
+import { taskDefaultModel, workerRunModel } from '../../services/oar/oar-worker-dispatch.js';
+import {
+  stoppedChiefModel,
+  stoppedWorkerSessionModel,
+} from '../../services/providers/model-pick.js';
+import { getModelSources } from '../../services/providers/providers.js';
+import {
+  coordinatorProfile,
+  type TeamRoutingSnapshot,
+} from '../../services/providers/routing-rules.js';
+import type { BuildDeps } from '../../services/tasks/builds.js';
+import { isEndedOarSessionStatus } from '../../services/tasks/queued-send.js';
+import { readOarStreamTail } from '../../services/tasks/todo-read.js';
+import { getTodo } from '../../services/tasks/todos.js';
 import { assertTodoWritable } from '../../state/projects/project-writable.js';
-import { coordinatorModelChanging } from '../coordinator/coordinator-mode.js';
-import { requireWritableThread } from '../coordinator/helpers.js';
-import { installMissingCoordinatorRuntime } from '../coordinator/host-runtime-block.js';
-import type { ChiefDeps } from '../coordinator/service.js';
-import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
-import type { OarStreamStore } from '../oar/oar-stream-store.js';
-import { taskDefaultModel, workerRunModel } from '../oar/oar-worker-dispatch.js';
-import { stoppedChiefModel, stoppedWorkerSessionModel } from '../providers/model-pick.js';
-import { getModelSources } from '../providers/providers.js';
-import { coordinatorProfile, type TeamRoutingSnapshot } from '../providers/routing-rules.js';
-import type { BuildDeps } from '../tasks/builds.js';
-import { isEndedOarSessionStatus } from '../tasks/queued-send.js';
-import { readOarStreamTail } from '../tasks/todo-read.js';
-import { getTodo } from '../tasks/todos.js';
 import { saveTaskModel, saveThreadModel, type TodoRow } from './conversation-model-store.js';
 
 type ThreadRow = typeof chiefThread.$inferSelect;

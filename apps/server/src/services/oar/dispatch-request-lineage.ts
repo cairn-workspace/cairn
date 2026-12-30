@@ -15,7 +15,7 @@ import {
 import type { Db } from '../../db/client.js';
 import type { todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { attachmentIdsInUserText } from '../conversations/attachment-authorization.js';
+import { attachmentIdsInUserText } from '../../runtime/conversations/attachment-authorization.js';
 import { ownerAuthorizedAttachmentIdsInText } from '../coordinator/coordinator-attachment-tool.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 

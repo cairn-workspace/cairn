@@ -11,7 +11,7 @@ import { describe, expect, test } from 'vitest';
 import {
   compactionWindow,
   evaluatePreTtlIdleCompaction,
-} from '../src/services/conversations/compaction-window.js';
+} from '../src/runtime/conversations/compaction-window.js';
 
 describe('compaction-window', () => {
   test('compactionWindow scales uniformly by context window without per-model Haiku hardcoding', () => {

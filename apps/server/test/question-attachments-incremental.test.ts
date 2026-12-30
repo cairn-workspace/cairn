@@ -2,7 +2,7 @@ import { type AskUserQuestion, oarSessionCreator } from '@cairn/shared';
 import { afterAll, describe, expect, test } from 'vitest';
 import { attachment as attachmentTable } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { resolveQuestionAttachments } from '../src/services/conversations/question-attachments.js';
+import { resolveQuestionAttachments } from '../src/runtime/conversations/question-attachments.js';
 import { forwardOarQuestion } from '../src/services/oar/oar-control-plane-hooks.js';
 import { bootServer, type TestServer } from './helpers.js';
 

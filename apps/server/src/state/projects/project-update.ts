@@ -15,7 +15,7 @@ import { project, todo } from '../../db/schema.js';
 import type { GithubConnectionPin } from '../../integrations/github-connection.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { insertMessageRow } from '../../services/conversations/transcript.js';
+import { insertMessageRow } from '../../runtime/conversations/transcript.js';
 import { isGithubRepoRef, repositoriesOfProjectRow } from './git.js';
 import {
   assertGithubRepoReachable,

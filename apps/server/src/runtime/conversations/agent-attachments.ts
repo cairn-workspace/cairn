@@ -14,8 +14,8 @@ import { eq } from 'drizzle-orm';
 import { attachment, message, session } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { type MachineDeps, upsertMessage } from '../machines/machine-deps.js';
-import { recordDesignVersion } from '../tasks/artifact-versions.js';
+import { type MachineDeps, upsertMessage } from '../../services/machines/machine-deps.js';
+import { recordDesignVersion } from '../../services/tasks/artifact-versions.js';
 import { extOf, validateAttachmentUpload, writeAttachmentFile } from './attachments.js';
 
 const BINARY_KIND_BY_EXT: Readonly<Record<string, string>> = {

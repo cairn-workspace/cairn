@@ -16,8 +16,8 @@ import {
   sweepAttachmentBatches,
   sweepStepSessions,
   sweepUploadParts,
-} from '../../services/conversations/attachment-gc.js';
-import { sweepIdleComposerDrafts } from '../../services/conversations/composer-drafts.js';
+} from '../../runtime/conversations/attachment-gc.js';
+import { sweepIdleComposerDrafts } from '../../runtime/conversations/composer-drafts.js';
 import { sweepCoordinatorQuotaRetries } from '../../services/coordinator/coordinator-quota-resume.js';
 import { sweepOverlongChiefTurns } from '../../services/coordinator/coordinator-turns.js';
 import { fireDueChiefWakes, sweepAbandonedChiefSteps } from '../../services/coordinator/service.js';

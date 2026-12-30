@@ -1,7 +1,7 @@
 import { type ConversationUsage, searchResponseSchema, todoRecordSchema } from '@cairn/shared';
 import { afterAll, describe, expect, test } from 'vitest';
 import { session, todo as todoTable, tokenUsage } from '../src/db/schema.js';
-import { conversationUsage } from '../src/services/conversations/conversation-usage.js';
+import { conversationUsage } from '../src/runtime/conversations/conversation-usage.js';
 import { dailyUsage } from '../src/services/providers/usage-daily.js';
 import { bootServer, postProject, req, type TestServer } from './helpers.js';
 

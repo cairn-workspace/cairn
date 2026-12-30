@@ -12,7 +12,7 @@ import {
   updateSecret,
 } from '../src/integrations/secrets.js';
 import { createServerLogger } from '../src/lib/logger.js';
-import { insertMessageRow } from '../src/services/conversations/transcript.js';
+import { insertMessageRow } from '../src/runtime/conversations/transcript.js';
 import { buildCoordinatorDiagnostics } from '../src/services/coordinator/coordinator-diagnostics.js';
 import {
   coordinatorThreadRow,
