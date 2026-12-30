@@ -67,7 +67,7 @@ function fakeAntigravity(script: PromptScript) {
   const prompts: string[] = [];
   const runtime = {
     async installation() {
-      return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
+      return { kind: 'available', version: '1.0.0-fake' } as never;
     },
     async session(_installation: AvailableInstallation, options: SessionOptions) {
       opened.push(options);
@@ -84,7 +84,7 @@ function fakeAntigravity(script: PromptScript) {
           sessionId: `native-${opened.length}`,
           agentPath: [],
           body: { type: 'assistant', events },
-        } as unknown as RawEvent);
+        } as never);
       return {
         id: `native-${opened.length}`,
         rawEvents(observer: (record: RawEvent) => void) {
@@ -111,7 +111,7 @@ function fakeAntigravity(script: PromptScript) {
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ]);
           }
-          return { kind: 'accepted' } as unknown as ControlOutcome;
+          return { kind: 'accepted' } as never;
         },
         async deliver() {
           return { landed: 'steered' };
@@ -119,7 +119,7 @@ function fakeAntigravity(script: PromptScript) {
         async dispose() {},
       };
     },
-  } as unknown as Runtime;
+  } as never;
   return { runtime, opened, prompts };
 }
 

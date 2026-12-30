@@ -257,9 +257,8 @@ export async function runGithubEmulatorCase() {
         });
         await page.evaluate(
           ({ base, sha }) => {
-            const swagger = (
-              globalThis as unknown as { SwaggerUIBundle: (options: unknown) => unknown }
-            ).SwaggerUIBundle;
+            const swagger: unknown = Reflect.get(globalThis, 'SwaggerUIBundle');
+            if (typeof swagger !== 'function') throw new Error('SwaggerUIBundle missing');
             swagger({
               dom_id: '#swagger-ui',
               spec: {

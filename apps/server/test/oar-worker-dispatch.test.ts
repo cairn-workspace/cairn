@@ -4,7 +4,6 @@ import type {
   AvailableInstallation,
   ControlOutcome,
   RawEvent,
-  Runtime,
   SessionOptions,
 } from '@cairn/oar-runtime';
 import {
@@ -1417,7 +1416,7 @@ describe('OAR worker dispatch', () => {
     const openedOptions: SessionOptions[] = [];
     const fakeRuntime = {
       async installation() {
-        return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
+        return { kind: 'available', version: '1.0.0-fake' } as never;
       },
       async session(_inst: AvailableInstallation, options: SessionOptions) {
         openedOptions.push(options);
@@ -1443,14 +1442,14 @@ describe('OAR worker dispatch', () => {
                     { kind: 'turn_ended', outcome: { kind: 'completed' } },
                   ],
                 },
-              } as unknown as RawEvent);
+              } as never);
             }
-            return { kind: 'accepted' } as unknown as ControlOutcome;
+            return { kind: 'accepted' } as never;
           },
           async dispose() {},
         };
       },
-    } as unknown as Runtime;
+    } as never;
 
     const streamsDir = join(s.dataDir, 'streams');
     const store = new OarStreamStore({ db: s.db, streamsDir });
