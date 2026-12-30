@@ -161,14 +161,16 @@ export interface BrokerFetchOptions {
  * targets before the request leaves the server, then forwards with redirects
  * left for the caller to inspect.
  */
-const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
+function isNullBodyStatus(status: number): boolean {
+  return status === 101 || status === 204 || status === 205 || status === 304;
+}
 
 export function undiciResponseToWebResponse(res: UndiciResponse): Response {
   const headers = new Headers();
   res.headers.forEach((value, key) => {
     headers.append(key, value);
   });
-  if (res.body === null || NULL_BODY_STATUSES.has(res.status)) {
+  if (res.body === null || isNullBodyStatus(res.status)) {
     return new Response(null, {
       status: res.status,
       statusText: res.statusText,

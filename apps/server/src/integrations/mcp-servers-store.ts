@@ -452,7 +452,7 @@ export function createPublicOAuthFetch(env: NodeJS.ProcessEnv): typeof fetch {
     });
     return undiciResponseToWebResponse(res);
   };
-  return Object.assign(fetcher, { preconnect: fetch.preconnect });
+  return fetcher;
 }
 
 export const publicOAuthFetch = createPublicOAuthFetch(process.env);
