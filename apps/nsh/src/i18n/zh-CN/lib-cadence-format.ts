@@ -77,6 +77,7 @@ export const zhCNLibCadenceFormat = {
   "format.quotaWaitLabel": "配额等待{state} · {provider}",
   "format.quotaWaitDetail": "会话配额状态已更新为 {state}",
   "format.compactionLabel": "上下文已压缩",
+  "format.compactionModelChangeLabel": "已切换模型 · 上下文已衔接",
   "format.compactionDetail": "主会话保持不中断，旧上下文摘要已自动衔接。",
   "format.systemEventKind": "系统事件 · {kind}",
   "format.systemEventFallback": "系统状态记录",

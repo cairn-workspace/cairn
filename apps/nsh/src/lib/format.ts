@@ -111,9 +111,10 @@ export function extractSystemEvent(content: unknown): SystemEventView | null {
   }
 
   if (kind === "compaction") {
+    const reason = typeof obj.reason === "string" ? obj.reason : undefined;
     return {
       kind,
-      label: t("format.compactionLabel"),
+      label: compactionHeadline(reason ? { reason } : undefined),
       detail: t("format.compactionDetail"),
       tone: "done",
       raw: JSON.stringify(obj, null, 2),
@@ -325,6 +326,7 @@ export function extractCompactionNotice(content: unknown): CompactionRowContent 
     firstKept: typeof obj.firstKept === "string" ? obj.firstKept : "",
     entries: typeof obj.entries === "number" && Number.isFinite(obj.entries) ? Math.max(0, Math.trunc(obj.entries)) : 0,
     boundaryAt: typeof obj.boundaryAt === "number" && Number.isFinite(obj.boundaryAt) ? Math.trunc(obj.boundaryAt) : null,
+    ...(typeof obj.reason === "string" && obj.reason.trim().length > 0 ? { reason: obj.reason.trim() } : {}),
     ...(parsedSummary?.success ? { summary: parsedSummary.data } : {}),
     ...(typeof obj.summaryText === "string" && obj.summaryText.trim().length > 0 ? { summaryText: obj.summaryText.trim() } : {}),
   };
@@ -374,8 +376,10 @@ export function accountSwitchedHeadline(notice: AccountSwitchedContent): string 
   return t("format.switchedManualSame", { to, tail });
 }
 
-export function compactionHeadline(): string {
-  return t("format.compactionLabel");
+export function compactionHeadline(notice?: Pick<CompactionRowContent, "reason">): string {
+  return notice?.reason === "model_change"
+    ? t("format.compactionModelChangeLabel")
+    : t("format.compactionLabel");
 }
 
 export function quotaExhaustedHeadline(notice: QuotaExhaustedContent): string {

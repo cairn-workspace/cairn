@@ -54,6 +54,20 @@ test('compactionMarkerOf parses JSON strings and plain objects while preserving 
     summary: SAMPLE_SUMMARY,
   });
 
+  const withReason = compactionMarkerOf({
+    kind: COMPACTION_ROW_KIND,
+    firstKept: '21',
+    entries: 1,
+    boundaryAt: BASE,
+    reason: 'model_change',
+  });
+  expect(withReason).toEqual({
+    firstKept: '21',
+    entries: 1,
+    boundaryAt: BASE,
+    reason: 'model_change',
+  });
+
   expect(compactionMarkerOf(null)).toBeNull();
   expect(compactionMarkerOf('{')).toBeNull();
   expect(compactionMarkerOf({ kind: 'other' })).toBeNull();

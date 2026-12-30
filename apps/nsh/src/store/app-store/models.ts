@@ -1312,6 +1312,7 @@ async function flushViewModelSwitches(viewKey: string): Promise<void> {
         rememberChoice(view, chosen);
         if (modelChanged) {
           markModelSwitch(chosen.provider, chosen.modelId, chosen.label, anchorMessageId, task.viewKey);
+          showToast(t("task.model.now", { name: chosen.label }), { tone: "ok" });
         }
       }
     }

@@ -99,7 +99,7 @@ export function buildConversationFindBlocks(input: {
     const exhausted = extractQuotaExhaustedNotice(m.content);
     if (exhausted) return replyFindBlocks(m.id, quotaExhaustedHeadline(exhausted));
     const compaction = extractCompactionNotice(m.content);
-    if (compaction) return replyFindBlocks(m.id, compactionHeadline());
+    if (compaction) return replyFindBlocks(m.id, compactionHeadline(compaction));
     const asked = questionCardOf(m.content);
     if (asked) {
       return asked.questions.map((q, idx) => ({
@@ -134,7 +134,7 @@ export function buildConversationReadLines(input: {
     const exhausted = extractQuotaExhaustedNotice(m.content);
     if (exhausted) return [{ from: "agent", text: quotaExhaustedHeadline(exhausted) }];
     const compaction = extractCompactionNotice(m.content);
-    if (compaction) return [{ from: "agent", text: compactionHeadline() }];
+    if (compaction) return [{ from: "agent", text: compactionHeadline(compaction) }];
     return isCardMessage(m.content)
       ? []
       : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
