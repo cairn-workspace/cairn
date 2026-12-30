@@ -20,7 +20,7 @@ import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/testing/t
 import { ProviderCredentialStateMachine } from '../src/accounts/providers/provider-state-machine.js';
 import { createProvider } from '../src/accounts/providers/providers.js';
 import { writeTopModels } from '../src/accounts/providers/top-models.js';
-import { type Db, MIGRATIONS_FOLDER, openMemoryDb, warmMemoryDbImage } from '../src/db/client.js';
+import { type Db, MIGRATIONS_FOLDER, openMemoryDb, sqliteClientOf } from '../src/db/client.js';
 import {
   apiKey,
   build as buildTable,
@@ -52,7 +52,7 @@ import { offlineIconFetch, rejectingGithubFetch } from './network-guard.js';
 import { createEphemeralSecretBox } from './test-secret-box.js';
 import { registerServerFileHooks } from './tmpdir-cleanup-setup.js';
 
-warmMemoryDbImage();
+sqliteClientOf(openMemoryDb()).close();
 
 /**
  * `onTestFinished` only registers when bootServer is called inside a test. A

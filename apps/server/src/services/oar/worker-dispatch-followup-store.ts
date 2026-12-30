@@ -47,11 +47,7 @@ type PendingOarInput = {
 };
 
 const pendingOarInputs = new Map<string, PendingOarInput>();
-let OAR_INPUT_DELIVERY_TIMEOUT_MS = 10_000;
-
-export function setOarInputDeliveryTimeoutMsForTest(ms: number): void {
-  OAR_INPUT_DELIVERY_TIMEOUT_MS = ms;
-}
+const OAR_INPUT_DELIVERY_TIMEOUT_MS = 10_000;
 
 function pendingOarInputKey(sessionId: string, runEpoch: number, clientMessageId: string): string {
   return `${sessionId}\0${runEpoch}\0${clientMessageId}`;

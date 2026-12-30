@@ -10,7 +10,7 @@ import {
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
 import { machine as machineTable, session as sessionTable } from '../src/db/schema.js';
@@ -475,9 +475,6 @@ describe('Gate 2 — extreme resilience', () => {
     const { relayOarWorkerInput, resendUnconfirmedOarWorkerInputsForMachine } = await import(
       '../src/services/oar/oar-worker-dispatch.js'
     );
-    const { setOarInputDeliveryTimeoutMsForTest } = await import(
-      '../src/services/oar/worker-dispatch-followup-store.js'
-    );
 
     const home = tempHome('s43-input-');
     const dbPath = join(home, 'server.db');
@@ -530,12 +527,11 @@ describe('Gate 2 — extreme resilience', () => {
       secretBox: createEphemeralSecretBox(),
     };
 
-    setOarInputDeliveryTimeoutMsForTest(0);
-    try {
-      await relayOarWorkerInput(deps, sessionId, { text: 'hello', clientMessageId: 'cm-1' });
-      expect(sent).toHaveLength(1);
+    await relayOarWorkerInput(deps, sessionId, { text: 'hello', clientMessageId: 'cm-1' });
+    expect(sent).toHaveLength(1);
 
-      // No delivery confirmation record appended -> still unconfirmed. Next hello/presence resends.
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 15_000);
+    try {
       await resendUnconfirmedOarWorkerInputsForMachine(deps, machineId);
       expect(sent).toHaveLength(2);
       expect(sent[1]).toMatchObject({
@@ -546,7 +542,7 @@ describe('Gate 2 — extreme resilience', () => {
         clientMessageId: 'cm-1',
       });
     } finally {
-      setOarInputDeliveryTimeoutMsForTest(10_000);
+      nowSpy.mockRestore();
     }
 
     opened.close();

@@ -1,9 +1,6 @@
 {
   "clones": [],
   "unusedExports": {
-    "apps/server/src/db/client.ts": ["openMemoryDb", "warmMemoryDbImage"],
-    "apps/server/src/services/oar/worker-dispatch-followup-store.ts": [
-      "setOarInputDeliveryTimeoutMsForTest"
-    ]
+    "apps/server/src/db/client.ts": ["openMemoryDb"]
   }
 }
