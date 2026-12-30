@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createMobileBridgeService } from '../src/services/machines/mobile-bridge-service.js';
+import { createMobileBridgeService } from '../src/machines/mobile-bridge-service.js';
 
 describe('mobile bridge control-lock and SSE stream invariants', () => {
   it('enforces single-holder mutual exclusion and monotonic fencing across handoffs', async () => {

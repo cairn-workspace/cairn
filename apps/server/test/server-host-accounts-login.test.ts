@@ -10,11 +10,11 @@ import {
   type ServerAccountLoginHost,
   scheduleServerLoginCleanup,
   submitServerLoginCode,
-} from '../src/services/machines/server-host-accounts-login.js';
+} from '../src/machines/server-host-accounts-login.js';
 import {
   RATE_MAX_STARTS,
   type ServerLoginSession,
-} from '../src/services/machines/server-host-accounts-types.js';
+} from '../src/machines/server-host-accounts-types.js';
 
 function makeSession(overrides: Partial<ServerLoginSession> = {}): ServerLoginSession {
   return {

@@ -17,7 +17,7 @@ import type { Db } from '../../db/client.js';
 import { provider, routingRule } from '../../db/schema.js';
 import { grantedSecretNames, openEnvSecretValues } from '../../integrations/secrets.js';
 import { HttpError } from '../../lib/errors.js';
-import { activeServerPiProviders } from '../machines/server-host-accounts.js';
+import { activeServerPiProviders } from '../../machines/server-host-accounts.js';
 import { coordinatorRuleRow, workPolicyFor } from '../providers/routing-rules.js';
 import {
   listAvailableTopModels,

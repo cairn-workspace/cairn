@@ -698,8 +698,31 @@ fn stage_and_activate_core(
 
         failed_phase = "switch";
         let archive_keep = archive_path.clone();
-        let pointer = activate_generation(install_root, &staged.generation, now_unix_ms())?;
-        let pending = begin_pending_boot(&pointer, &base_pointer.generation, now_unix_ms())?;
+        let prior_pending_rollback = read_pending_boot_entry(install_root)
+            .ok()
+            .flatten()
+            .filter(|(p, _, _)| {
+                p.candidate == base_pointer.generation
+                    && p.rollback_to != staged.generation
+                    && super::version_store::generation_dir(install_root, &p.rollback_to).is_ok_and(|d| d.is_dir())
+            })
+            .map(|(p, _, _)| p.rollback_to);
+        let switch_now = now_unix_ms();
+        let pointer = if let Some(ref last_good) = prior_pending_rollback {
+            let next = CurrentPointer {
+                generation: staged.generation.clone(),
+                previous: Some(last_good.clone()),
+                switched_at_unix_ms: switch_now,
+            };
+            write_pointer_atomic(install_root, &next)?;
+            next
+        } else {
+            activate_generation(install_root, &staged.generation, switch_now)?
+        };
+        let fallback_good = prior_pending_rollback
+            .as_deref()
+            .unwrap_or(&base_pointer.generation);
+        let pending = begin_pending_boot(&pointer, fallback_good, switch_now)?;
         write_pending_boot_file(install_root, &pending, &archive_keep, timeout_ms)?;
         write_update_result(
             install_root,
@@ -1701,6 +1724,7 @@ mod tests {
         make_zip_archive(&a1, "GEN_1");
         let (p1, _) =
             stage_and_activate_core(&root, "0.1.2", a1.to_str().unwrap(), None, 20_000).unwrap();
+        assert!(mark_boot_healthy_core(&root, now_unix_ms()).unwrap());
         let old_exe = root.join("versions").join(&p1.generation).join("Cairn.exe");
         let _held_handle = fs::File::open(&old_exe).unwrap();
 
@@ -1749,6 +1773,51 @@ mod tests {
         assert_eq!(removed_after, 1);
         assert!(!busy_nsh.exists());
         assert!(live_contents.is_dir());
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn restaging_newer_candidate_while_pending_boot_preserves_last_good_rollback_target() {
+        let root = temp_dir("pending-restage");
+        make_flat_install(&root);
+        let a1 = root.join("archive-v2.zip");
+        make_zip_archive(&a1, "V2_UNBOOTED");
+        let p1 = stage_and_activate_core(&root, "0.1.2", a1.to_str().unwrap(), None, 20_000)
+            .unwrap()
+            .0;
+        let last_good = p1
+            .previous
+            .clone()
+            .expect("flat snapshot must be last known good");
+
+        let a2 = root.join("archive-v3.zip");
+        make_zip_archive(&a2, "V3_HOTFIX");
+        let p2 = stage_and_activate_core(&root, "0.1.3", a2.to_str().unwrap(), None, 20_000)
+            .unwrap()
+            .0;
+
+        assert_ne!(p2.generation, p1.generation);
+        assert_eq!(p2.previous.as_deref(), Some(last_good.as_str()));
+        let (pending, archive_out, _) = read_pending_boot_entry(&root).unwrap().unwrap();
+        assert_eq!(pending.candidate, p2.generation);
+        assert_eq!(pending.rollback_to, last_good);
+        assert_eq!(archive_out, a2);
+
+        let decision = plan_boot_decision(
+            &pending,
+            BootSignal::ProcessExited,
+            pending.started_at_unix_ms + 500,
+            20_000,
+            &archive_out,
+        )
+        .unwrap();
+        match decision {
+            BootDecision::Rollback { pointer, .. } => {
+                assert_eq!(pointer.generation, last_good);
+            }
+            other => panic!("expected rollback to last good, got {other:?}"),
+        }
 
         fs::remove_dir_all(&root).unwrap();
     }

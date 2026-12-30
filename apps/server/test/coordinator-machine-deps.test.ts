@@ -1,7 +1,7 @@
 import { conversationStreamEventSchema } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
+import { upsertChiefRow } from '../src/machines/machine-deps.js';
 import { coordinatorMachineDeps } from '../src/services/coordinator/coordinator-machine-deps.js';
-import { upsertChiefRow } from '../src/services/machines/machine-deps.js';
 import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 
 registerChiefHarness();

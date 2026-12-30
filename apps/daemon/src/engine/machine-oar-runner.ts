@@ -24,10 +24,7 @@ import { startOutsideUsageReports } from '../inventory/usage/outside-usage-repor
 import { createMobileBridge } from '../machine/mobile/mobile-bridge.js';
 import { mobileRuntime } from '../machine/mobile/mobile-runtime-adapters.js';
 import { TaskApps } from '../machine/task-apps.js';
-import {
-  type CaffeinateSpawn,
-  createTaskSleepPrevention,
-} from '../machine/task-sleep-prevention.js';
+import { createTaskSleepPrevention } from '../machine/task-sleep-prevention.js';
 import {
   baseBranchGuardEnv,
   baseGuardGitProblem,
@@ -67,7 +64,6 @@ import { createPresenceController } from './machine-oar-runner/presence.js';
 import { createRunnerLifecycle } from './machine-oar-runner/shutdown.js';
 import { createRunnerStreamHandlers } from './machine-oar-runner/stream-handlers.js';
 import {
-  type DispatcherRef,
   MERGE_STEP_NOTE,
   messageOf,
   type OarMachineRunnerHandle,
@@ -111,8 +107,14 @@ export async function connectOarMachineRunner(
     hasPending: () => activeSessionIds.size > 0,
     spawn:
       options.keepAwake?.spawn ??
-      ((command, args, spawnOptions) =>
-        spawnChild(command, args, spawnOptions) as unknown as ReturnType<CaffeinateSpawn>),
+      ((command, args, spawnOptions) => {
+        const child = spawnChild(command, args, spawnOptions);
+        return {
+          kill: (s) => child.kill(s),
+          once: (e, fn) => child.once(e, fn),
+          unref: () => child.unref(),
+        };
+      }),
   });
   const portAllocator = options.portAllocator ?? new WorkspacePortAllocator();
   const taskApps = new TaskApps({
@@ -334,9 +336,10 @@ export async function connectOarMachineRunner(
           return;
         }
         if (observedVendor !== 'antigravity' || record.kind !== 'frame') return;
+        const rawBody: unknown = record.body;
         const body =
-          record.body !== null && typeof record.body === 'object'
-            ? (record.body as unknown as Record<string, unknown>)
+          rawBody !== null && typeof rawBody === 'object'
+            ? (rawBody as Record<string, unknown>)
             : undefined;
         if (body === undefined) return;
         const bodyType = typeof body.type === 'string' ? body.type : '';
@@ -747,7 +750,17 @@ export async function connectOarMachineRunner(
       ? { maxBackoffMs: options.worker.maxBackoffMs }
       : {}),
   });
-  presence.setDispatcher(stream.dispatcher as unknown as DispatcherRef);
+  presence.setDispatcher({
+    abort: (ev) => stream.dispatcher.abort(ev),
+    heldSessions: () =>
+      stream.dispatcher.heldSessions().map((h) => ({
+        sessionId: h.sessionId,
+        runEpoch: h.runEpoch,
+        phase: h.phase,
+        ...(h.terminal !== undefined ? { terminal: h.terminal } : {}),
+      })),
+    flushPendingTerminals: () => stream.dispatcher.flushPendingTerminals(),
+  });
   const memoryHold = new MemoryHold({
     releaseIdleSessions: () => stream.dispatcher.reclaimIdleSessions(),
     releaseCriticalIdleSessions: () =>

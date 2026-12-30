@@ -21,7 +21,7 @@ import {
   chooseRunnerVendorAccount,
   isRunnerVendorAccountQuotaBlocked,
   isRunnerVendorAccountUsable,
-} from '../machines/runner-account-eligibility.js';
+} from '../../machines/runner-account-eligibility.js';
 
 type MachineRow = typeof machine.$inferSelect;
 

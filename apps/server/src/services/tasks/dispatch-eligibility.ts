@@ -25,7 +25,7 @@ import { machine, provider, session } from '../../db/schema.js';
 import {
   type MachineRuntimeFacts,
   machineRuntimeAvailable,
-} from '../machines/runtime-availability.js';
+} from '../../machines/runtime-availability.js';
 
 export function workerToolsRefusal(runtime: string): string | null {
   if (runtime === 'pi' || !isOarHarnessRuntimeId(runtime)) return null;

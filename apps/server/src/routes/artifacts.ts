@@ -1,5 +1,5 @@
 import { artifactUserVersionSchema } from '@cairn/shared';
-import type { Hono } from 'hono';
+import { Hono } from 'hono';
 import { listTeamArtifacts } from '../services/tasks/artifact-list.js';
 import {
   artifactOfAttachment,
@@ -14,7 +14,8 @@ import {
 import type { AppContext } from '../system/context.js';
 import { zodJson } from './helpers.js';
 
-export function registerArtifactRoutes(app: Hono, ctx: AppContext): void {
+export function createArtifactRoutes(ctx: AppContext): Hono {
+  const app = new Hono();
   app.get('/api/artifacts', (c) =>
     c.json({
       entries: listTeamArtifacts(ctx.db, ctx.team.id, {
@@ -91,4 +92,5 @@ export function registerArtifactRoutes(app: Hono, ctx: AppContext): void {
     const html = readDesignVersionHtml(ctx.db, ctx.attachmentsDir, version);
     return designPageResponse(html, { print: c.req.query('print') === '1' });
   });
+  return app;
 }

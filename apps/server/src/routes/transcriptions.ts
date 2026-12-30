@@ -11,7 +11,7 @@ import {
   type TranscribeGateway,
   TranscribeGatewayError,
   transcribeGatewayOf,
-} from '../services/machines/transcribe-gateway.js';
+} from '../machines/transcribe-gateway.js';
 import type { AppContext } from '../system/context.js';
 
 const modelSchema = z.string().min(1).max(64);

@@ -7,7 +7,7 @@ import {
 } from '@cairn/shared';
 import { timingSafeTokenEqual } from '@cairn/shared/timing-safe';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
-import { AUTH_COOKIE, type ResolvedBrowserSession } from '../services/machines/browser-session.js';
+import { AUTH_COOKIE, type ResolvedBrowserSession } from '../machines/browser-session.js';
 import {
   type AmbientOwnerOptions,
   ambientFetchSiteAllowed,

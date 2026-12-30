@@ -2,12 +2,12 @@ import type { QuotaBlock } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { machine, session, todo } from '../src/db/schema.js';
-import { oarWorkerDispatchOf, oarWorkerTodoSyncDepsOf } from '../src/routes/oar-streams.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import {
   moveMachineVendorSessions,
   switchOarSessionAccount,
-} from '../src/services/machines/machine-accounts.js';
+} from '../src/machines/machine-accounts.js';
+import { oarWorkerDispatchOf, oarWorkerTodoSyncDepsOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { handoffOarSession } from '../src/services/oar/oar-session-handoff.js';
 import { oarHandoffDepsOf } from '../src/services/oar/oar-worker-dispatch-context.js';
 import { syncOarWorkerTodoStatus } from '../src/services/oar/oar-worker-todo-sync.js';

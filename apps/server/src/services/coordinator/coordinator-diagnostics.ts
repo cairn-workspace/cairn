@@ -13,10 +13,10 @@ import type {
 import { and, desc, eq, isNull, notLike, sql } from 'drizzle-orm';
 import { chiefThread, machine } from '../../db/schema.js';
 import { notFound } from '../../lib/errors.js';
+import type { MachineDeps } from '../../machines/machine-deps.js';
 import { readDeployStatus } from '../../system/deploy-status.js';
 import { readServerVersionInfo } from '../../system/server-version.js';
 import type { ShadowCompactionInspection } from '../conversations/shadow-compaction.js';
-import type { MachineDeps } from '../machines/machine-deps.js';
 import { coordinatorCacheAuditSnapshot } from './coordinator-mode.js';
 import { COORDINATOR_CORE_TOOL_NAMES, coordinatorToolNames } from './oar-coordinator-mcp.js';
 import type { CoordinatorHarnessReport } from './oar-coordinator-supervisor.js';

@@ -10,11 +10,11 @@ import {
 import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine, provider, routingRule } from '../../db/schema.js';
-import { isKeylessEndpoint } from '../../state/projects/source-tiers.js';
 import {
   activeServerPiProviderFor,
   activeServerPiProviders,
-} from '../machines/server-host-accounts.js';
+} from '../../machines/server-host-accounts.js';
+import { isKeylessEndpoint } from '../../state/projects/source-tiers.js';
 import {
   acpAgentAccountReady,
   antigravityUsable,

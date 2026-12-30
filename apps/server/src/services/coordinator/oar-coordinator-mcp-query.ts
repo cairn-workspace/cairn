@@ -27,6 +27,7 @@ import { project, session, todo } from '../../db/schema.js';
 import { listSkillFiles, readSkillFile, scanLocalSkills } from '../../integrations/skills.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import { newRecordId } from '../../lib/ids.js';
+import { listMachinesHealth } from '../../machines/machine-health.js';
 import { readMemoryDocument } from '../../memory/memory-files.js';
 import {
   executeMemorySearchTool,
@@ -38,7 +39,6 @@ import { assertProjectWritable } from '../../state/projects/project-writable.js'
 import { executeAutomationsTool } from '../../state/schedules/automations-tool.js';
 import { TeamStreamHub } from '../../system/events.js';
 import { resolveQuestionAttachments } from '../conversations/question-attachments.js';
-import { listMachinesHealth } from '../machines/machine-health.js';
 import { oarQuestionAnswerText } from '../oar/oar-control-plane-hooks.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
 import { listLiveModelCatalog, updateTopModelRoleNote } from '../providers/top-models.js';

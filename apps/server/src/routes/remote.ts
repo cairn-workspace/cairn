@@ -26,15 +26,15 @@ import {
 } from '../lib/remote-routes.js';
 import { hasProxyForwardingHeaders, requestOrigin, requestPeerOf } from '../lib/request-origin.js';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
-import { requestIsSecure, setAuthCookie } from '../services/machines/browser-session.js';
-import { browseLanHosts, createCachedLanHostsBrowser } from '../services/machines/mdns.js';
+import { requestIsSecure, setAuthCookie } from '../machines/browser-session.js';
+import { browseLanHosts, createCachedLanHostsBrowser } from '../machines/mdns.js';
 import {
   issuePairingGrant,
   listPairedDevices,
   listPairingGrants,
   pairFromGrant,
   revokePairedDevice,
-} from '../services/machines/paired-devices.js';
+} from '../machines/paired-devices.js';
 import { resolveRelayUrl } from '../system/config.js';
 import type { AppContext } from '../system/context.js';
 import { createPasswordAttempts } from '../system/owner-password.js';

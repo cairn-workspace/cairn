@@ -40,12 +40,15 @@ function fixture(t) {
   const bin = join(root, 'bin');
   mkdirSync(bin);
   const argsFile = join(root, 'args');
-  const scan = (env = {}) =>
-    spawnSync(process.execPath, [SCRIPT], {
+  const scan = (env = {}) => {
+    const baseEnv = { ...process.env };
+    delete baseEnv.GITHUB_EVENT_NAME;
+    return spawnSync(process.execPath, [SCRIPT], {
       cwd: repo,
       encoding: 'utf8',
-      env: { ...process.env, ...env },
+      env: { ...baseEnv, ...env },
     });
+  };
   const stubbed = ({ exit, log = '', drain = 'cat > /dev/null' }) => {
     writeFileSync(
       join(bin, 'gitleaks'),
@@ -351,3 +354,23 @@ test('the scan finds a per-user gitleaks under ~/.local/bin', () => {
   assert.equal(env.PATH.split(delimiter)[0], join(homedir(), '.local', 'bin'));
   assert.ok(env.PATH.split(delimiter).includes('/usr/bin'));
 });
+
+test(
+  'pull_request secret scan rejects a .gitleaksignore entry pinned to a commit in the PR range',
+  realGitleaks,
+  (t) => {
+    const { addCommit, scan } = fixture(t);
+    const token = generatedKey();
+    addCommit('key.txt', `token = "${token}"\n`);
+    const found = scan();
+    refusesWithoutPrinting(found, token);
+    const [fingerprint] = found.stdout.match(/[0-9a-f]{40}:key\.txt:github-pat:1/) ?? [];
+    assert.ok(fingerprint, found.stdout);
+    addCommit('.gitleaksignore', `${fingerprint}\n`);
+    assert.equal(scan().status, 0);
+    const prRun = scan({ GITHUB_EVENT_NAME: 'pull_request' });
+    assert.equal(prRun.status, 1);
+    assert.match(prRun.stderr, /merge_group/);
+    assert.equal(`${prRun.stdout}${prRun.stderr}`.includes(token), false);
+  },
+);
