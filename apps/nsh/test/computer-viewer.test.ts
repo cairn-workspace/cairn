@@ -27,7 +27,7 @@ test("rendered viewer html includes touch-action, coarse-pointer mobile key row,
 test("viewer ws.onclose surfaces close code and reason diagnostics on early disconnect", () => {
   const page = buildComputerViewerHtml({
     wsUrl: "ws://127.0.0.1:8787/api/computer-screen/abc",
-    wsProtocols: ["binary", "cairn.cap.tok"],
+    wsProtocols: ["binary"],
     acts: null,
     title: "MacBook",
     kind: "browser",
