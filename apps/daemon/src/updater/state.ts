@@ -136,7 +136,6 @@ export function readSelfUpdateState(cairnHome: string): SelfUpdateDiskState {
   }
 }
 
-const TRANSIENT_FS_LOCK_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const DEFAULT_RENAME_MAX_ATTEMPTS = 8;
 const DEFAULT_RENAME_DELAY_MS = 25;
 let writeJsonSeq = 0;
@@ -155,7 +154,7 @@ function defaultSyncSleep(ms: number): void {
 
 export function isTransientFsLockError(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException | null)?.code;
-  return typeof code === 'string' && TRANSIENT_FS_LOCK_CODES.has(code);
+  return code === 'EPERM' || code === 'EACCES' || code === 'EBUSY';
 }
 
 export function renameSyncWithRetry(
