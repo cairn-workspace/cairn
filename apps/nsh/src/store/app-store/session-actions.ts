@@ -4,7 +4,7 @@ import { showToast } from "../../lib/toast";
 import { enqueueOptimisticMutation } from "./mutation-outbox";
 import type { CodeRequestAnswer } from "../../../../../packages/shared/src/protocol/code-request";
 import type { ProjectCreateAnswer } from "../../../../../packages/shared/src/protocol/project-create-request";
-import { answerChiefQuestion, answerCodeRequest, answerProjectCreateRequest, answerSecretRequest, cancelChiefQuestion, deleteTodo, retryChiefThread, stopAndDoneTodo, stopChiefThread, stopOarSession } from "../../api/cairn-client";
+import { answerChiefQuestion, answerCodeRequest, answerProjectCreateRequest, answerSecretRequest, cancelChiefQuestion, deleteTodo, nshApiClient, retryChiefThread, stopAndDoneTodo, stopChiefThread, stopOarSession } from "../../api/cairn-client";
 import type { HostConfig } from "../../api/types";
 import { hostConfig, bootstrapData, activeView, activeRun, liveActivity, liveStreamText, liveStreamThinking, activeTodos, allTodos, currentTodo, currentConversationId, errorText, type HostActionResult, withHost, withHostResult, messages, settledQuestions, recentSettledReceipts } from "./state";
 import { closeTaskTabByTodoId } from "./panels";
@@ -16,6 +16,24 @@ function restoreTodo(todoId: string, title: string) {
   if (!host) return;
   enqueueOptimisticMutation(host, { kind: "unarchive-todo", todoId });
   showToast(t("storeSessions.restored", { title }), { tone: "ok" });
+}
+
+export async function startUpNextTodo(todoId: string): Promise<HostActionResult> {
+  const host = hostConfig();
+  if (!host) {
+    const error = t("taskMenu.startUpNextFailed", { message: t("storeSessions.notConnected") });
+    showToast(error, { tone: "error" });
+    return { ok: false, error };
+  }
+  try {
+    await nshApiClient(host).todos.orchestrate(todoId);
+    await refreshBootstrapQuiet();
+    return { ok: true };
+  } catch (err) {
+    const error = t("taskMenu.startUpNextFailed", { message: errorText(err) });
+    showToast(error, { tone: "error" });
+    return { ok: false, error };
+  }
 }
 
 export async function runTodoAction(

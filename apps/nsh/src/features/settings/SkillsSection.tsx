@@ -13,18 +13,16 @@ import {
   browseProjectFolder,
   connectionState,
   loadArchivedSkills,
-  openGlobalInstructions,
   readSkill,
-  removeSkill,
   restoreSkill,
   settingsQuery,
   settingsSkillId,
-  toggleSkill,
 } from "../../store/app-store";
+import { openGlobalInstructionsResult, removeSkillResult, toggleSkillResult } from "../../store/app-store/settings";
 import { SkeletonRows } from "../../ui/loading";
 import { MacButton, SettingsGroup, SettingsIconBadge, SettingsRow } from "../../ui/primitives";
-import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { type FallibleAction, useFallibleAction } from "../../ui/fallible-action";
+import { InlineError, InlineErrorSlot } from "../../ui/feedback";
 import { SHEET_INPUT } from "../../ui/fields";
 import { FormSheet, RowMenuButton, SectionHeader, SheetCard, SheetRow } from "../../ui/settings-parts";
 import { AppScroll } from "../../ui/app-scroll";
@@ -37,7 +35,7 @@ const textUnits = (text: string) => [...text].reduce((sum, ch) => sum + (ch.char
 
 const skillKey = (s: CairnSkill) => s.id ?? s.name ?? "";
 
-function SkillRow(props: { skill: CairnSkill; onRead: () => void }) {
+function SkillRow(props: { skill: CairnSkill; action: FallibleAction<string>; onRead: () => void }) {
   const open = signal(false);
   const name = () => props.skill.name ?? "";
   const description = () => (props.skill.description ?? "").trim();
@@ -73,10 +71,24 @@ function SkillRow(props: { skill: CairnSkill; onRead: () => void }) {
           {
             label: off() ? t("skills.enable") : t("skills.disable"),
             symbol: off() ? "checkmark.circle" : "pause.circle",
-            onSelect: () => void toggleSkill(skillKey(props.skill), off()),
+            disabled: props.action.pending(),
+            onSelect: () =>
+              void props.action.run(() => toggleSkillResult(skillKey(props.skill), off()), {
+                key: `toggle:${skillKey(props.skill)}`,
+                fallbackError: t("storeSettings.saveFailedShort"),
+              }),
           },
           { type: "separator" },
-          { label: t("skills.archive"), symbol: "archivebox", onSelect: () => void removeSkill(skillKey(props.skill), name()) },
+          {
+            label: t("skills.archive"),
+            symbol: "archivebox",
+            disabled: props.action.pending(),
+            onSelect: () =>
+              void props.action.run(() => removeSkillResult(skillKey(props.skill), name()), {
+                key: `remove:${skillKey(props.skill)}`,
+                fallbackError: t("storeSettings.removeFailed"),
+              }),
+          },
         ]}
       />
     </View>
@@ -173,6 +185,7 @@ function ImportSkillSheet() {
 export function SkillsSection() {
   const reading = signal<{ name: string; text: string } | null>(null);
   const restoreAction = useFallibleAction<string>();
+  const skillAction = useFallibleAction<string>();
   const shown = () => {
     const q = settingsQuery().trim().toLowerCase();
     return (bootstrapData()?.skills ?? []).filter(
@@ -205,10 +218,29 @@ export function SkillsSection() {
       <If when={!settingsQuery().trim()}>
         <SettingsGroup>
           <SettingsRow label={t("skills.globalInstructions")} description={t("skills.globalInstructionsDesc")}>
-            <MacButton testID="instructions-edit" label={t("skills.edit")} onPress={() => void openGlobalInstructions()} />
+            <MacButton
+              testID="instructions-edit"
+              label={t("skills.edit")}
+              busy={skillAction.pendingKey() === "instructions"}
+              disabled={skillAction.pending()}
+              onPress={() =>
+                void skillAction.run(() => openGlobalInstructionsResult(), {
+                  key: "instructions",
+                  fallbackError: t("storeSettings.readGlobalFailed"),
+                })
+              }
+            />
           </SettingsRow>
         </SettingsGroup>
       </If>
+      <InlineErrorSlot
+        compact
+        slotHeight={36}
+        slotTestID="skills-action-error-slot"
+        testID="skills-action-error"
+        message={skillAction.error()}
+        onDismiss={skillAction.clearError}
+      />
       <If when={shown().length === 0 && isBootstrapPending(connectionState(), bootstrapData() !== null)}>
         <View testID="skills-loading" class="px-2 py-2">
           <SkeletonRows count={3} label={t("skills.loading")} />
@@ -225,7 +257,7 @@ export function SkillsSection() {
             <SectionHeader title={g().title} detail={t("skills.countSuffix", { count: g().items.length })} />
             <SettingsGroup>
               <Each of={g().items} key={skillKey}>
-                {(s) => <SkillRow skill={s()} onRead={() => void read(s())} />}
+                {(s) => <SkillRow skill={s()} action={skillAction} onRead={() => void read(s())} />}
               </Each>
             </SettingsGroup>
           </View>

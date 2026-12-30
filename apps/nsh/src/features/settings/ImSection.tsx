@@ -6,11 +6,11 @@ import {
   loadSettingsSection,
   settingsCache,
   answerImRequest,
-  openWechatLogin,
   removeIm,
   retryIm,
   slackFormOpen,
 } from "../../store/app-store";
+import { openWechatLoginResult } from "../../store/app-store/settings";
 import { AppBrandTile } from "../../ui/icons";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineError } from "../../ui/feedback";
@@ -119,9 +119,14 @@ export function ImSection() {
                 <If when={!ch().connected}>
                   <MacButton
                     testID={`im-connect-${ch().key}`}
-                   
                     label={t("settings.im.connect")}
-                    onPress={() => (ch().key === "wechat" ? void openWechatLogin() : slackFormOpen.set(true))}
+                    busy={ch().key === "wechat" && action.pendingKey() === "connect:wechat"}
+                    disabled={ch().key === "wechat" && action.pending()}
+                    onPress={() =>
+                      ch().key === "wechat"
+                        ? void runImAction("connect:wechat", () => openWechatLoginResult())
+                        : slackFormOpen.set(true)
+                    }
                   />
                 </If>
                 <If when={ch().connected}>
@@ -182,11 +187,12 @@ export function ImSection() {
                         )}
                       </Each>
                       <MacButton
-                       
                         label={t("settings.im.addAccount")}
+                        busy={ch().key === "wechat" && action.pendingKey() === "connect:wechat"}
+                        disabled={ch().key === "wechat" && action.pending()}
                         onPress={() => {
                           managedKey.set("");
-                          if (ch().key === "wechat") void openWechatLogin();
+                          if (ch().key === "wechat") void runImAction("connect:wechat", () => openWechatLoginResult());
                           else slackFormOpen.set(true);
                         }}
                       />

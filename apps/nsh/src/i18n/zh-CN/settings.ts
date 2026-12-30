@@ -86,6 +86,8 @@ export const zhCNSettings = {
   "settings.account.disconnected": "未连接服务器",
   "settings.account.switchBtn": "切换服务器…",
   "settings.account.signOut": "退出",
+  "settings.account.signOutFailed": "退出登录失败，请重试",
+  "settings.account.removeHostFailed": "移除服务器失败，请重试",
   "settings.account.dataLocal": "数据位置：本机",
   "settings.account.dataLocalDesc": "关机或合盖后任务会停止；迁移到服务器后可持续运行、多端使用",
   "settings.account.moveBtn": "迁移到服务器…",
@@ -277,6 +279,7 @@ export const zhCNSettings = {
   "settings.secrets.deleteDesc": "用到它的任务会读不到这个值。",
   "settings.secrets.deleteConfirm": "删除",
   "settings.secrets.replaceValue": "更换值…",
+  "settings.secrets.deleteFailed": "删除密钥失败，请重试",
 
   "settings.search.git": "搜索分支或任务",
   "settings.search.apps": "搜索应用",

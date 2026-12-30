@@ -34,9 +34,6 @@ import {
   hostConfig,
   loadAutomationActivity,
   loadSchedules,
-  removeAutomation,
-  runAutomation,
-  saveAutomation,
   schedules,
   schedulesError,
   schedulesStatus,
@@ -45,12 +42,18 @@ import {
   startCoordinatorDraft,
   syncingTriggers,
   syncRepoTriggersForProject,
-  toggleAutomation,
 } from "../../store/app-store";
+import {
+  removeAutomationResult,
+  runAutomationResult,
+  saveAutomationResult,
+  toggleAutomationResult,
+} from "../../store/app-store/settings";
 import { AutomationLedgerPanel, WebhookEditorBlock } from "./AutomationLedgerPanel";
 import { AutomationTargetCard, type AutomationTargetFields } from "./AutomationWhereSection";
 import { ClippedText } from "../../ui/clipped-text";
-import { InlineError } from "../../ui/feedback";
+import { type FallibleAction, useFallibleAction } from "../../ui/fallible-action";
+import { InlineError, InlineErrorSlot } from "../../ui/feedback";
 import { CairnMark, Icon, projectIconName } from "../../ui/icons";
 import { SkeletonRows } from "../../ui/loading";
 import { MomentField, nextFullHour } from "../../ui/moment-field";
@@ -142,7 +145,7 @@ function scheduleCadence(schedule: CairnSchedule): Cadence | null {
   return schedule.kind === "cron" ? parseCadence(schedule.cron) : null;
 }
 
-function AutomationRow(props: { schedule: CairnSchedule }) {
+function AutomationRow(props: { schedule: CairnSchedule; action: FallibleAction<string> }) {
   const s = () => props.schedule;
   const repoYaml = () => isRepoYamlSchedule(s());
   const webhook = () => isWebhookSchedule(s());
@@ -159,7 +162,12 @@ function AutomationRow(props: { schedule: CairnSchedule }) {
         { id: "delete", label: t("automations.delete"), role: "destructive" },
       ],
     });
-    if (answer.action === "delete") await removeAutomation(s().id);
+    if (answer.action === "delete") {
+      await props.action.run(() => removeAutomationResult(s().id), {
+        key: `delete:${s().id}`,
+        fallbackError: t("automations.actionFailed"),
+      });
+    }
   };
   return (
     <View
@@ -200,14 +208,29 @@ function AutomationRow(props: { schedule: CairnSchedule }) {
       <ToggleSwitch
         testID={`automation-toggle-${s().id}`}
         checked={s().enabled}
+        disabled={props.action.pending()}
         accessibilityLabel={t("automations.enableLabel", { name: automationTitle(s().prompt) || where() })}
-        onChange={(on) => void toggleAutomation(s().id, on)}
+        onChange={(on) =>
+          void props.action.run(() => toggleAutomationResult(s().id, on), {
+            key: `toggle:${s().id}`,
+            fallbackError: t("automations.actionFailed"),
+          })
+        }
       />
       <RowMenuButton
         testID={`automation-menu-${s().id}`}
         accessibilityLabel={t("automations.moreActions")}
         menu={() => [
-          { label: t("automations.runNow"), symbol: "play", onSelect: () => void runAutomation(s().id) },
+          {
+            label: t("automations.runNow"),
+            symbol: "play",
+            disabled: props.action.pending(),
+            onSelect: () =>
+              void props.action.run(() => runAutomationResult(s().id), {
+                key: `run:${s().id}`,
+                fallbackError: t("automations.actionFailed"),
+              }),
+          },
           { label: t("automations.edit"), symbol: "pencil", disabled: !editable(), onSelect: () => editAutomation(s()) },
           ...(rawError()
             ? [
@@ -224,7 +247,13 @@ function AutomationRow(props: { schedule: CairnSchedule }) {
               ]
             : []),
           { type: "separator" },
-          { label: t("automations.delete"), symbol: "trash", destructive: true, onSelect: () => void confirmDelete() },
+          {
+            label: t("automations.delete"),
+            symbol: "trash",
+            destructive: true,
+            disabled: props.action.pending(),
+            onSelect: () => void confirmDelete(),
+          },
         ]}
       />
     </View>
@@ -260,8 +289,8 @@ function TemplateGrid(props: { templates: readonly AutomationTemplate[] }) {
 }
 
 function AutomationSheet() {
-  const saving = signal(false);
   const current = () => draft() ?? { projectId: null, prompt: "", cadence: DEFAULT_CADENCE };
+  const saveAction = useFallibleAction({ resetOn: () => [draft()?.id, draft()?.prompt] });
   const cadence = () => current().cadence;
   const patch = (next: Partial<Draft>) => draft.set({ ...current(), ...next });
   const patchCadence = (next: Partial<Cadence>) => patch({ cadence: { ...cadence(), ...next } });
@@ -271,21 +300,27 @@ function AutomationSheet() {
     if (days.length > 0) patchCadence({ days });
   };
   const submit = async () => {
-    saving.set(true);
-    const saved = await saveAutomation({
-      id: current().id,
-      todoId: current().todoId ?? null,
-      projectId: current().projectId,
-      machineId: current().machineId ?? null,
-      modelChoice: current().modelChoice ?? null,
-      reportThreadId: current().reportThreadId ?? null,
-      reportProjectId: current().reportProjectId ?? null,
-      reportToCoordinator: current().reportToCoordinator ?? false,
-      maxRunMs: current().maxRunMs ?? null,
-      prompt: current().prompt,
-      ...(current().webhook ? { kind: "webhook" as const } : cadence().every === "once" ? { at: cadence().at ?? undefined } : { cron: cadenceCron(cadence()), tz: current().zone ?? undefined }),
-    });
-    saving.set(false);
+    const saved = await saveAction.run(
+      () =>
+        saveAutomationResult({
+          id: current().id,
+          todoId: current().todoId ?? null,
+          projectId: current().projectId,
+          machineId: current().machineId ?? null,
+          modelChoice: current().modelChoice ?? null,
+          reportThreadId: current().reportThreadId ?? null,
+          reportProjectId: current().reportProjectId ?? null,
+          reportToCoordinator: current().reportToCoordinator ?? false,
+          maxRunMs: current().maxRunMs ?? null,
+          prompt: current().prompt,
+          ...(current().webhook
+            ? { kind: "webhook" as const }
+            : cadence().every === "once"
+              ? { at: cadence().at ?? undefined }
+              : { cron: cadenceCron(cadence()), tz: current().zone ?? undefined }),
+        }),
+      { fallbackError: t("automations.saveFailed") },
+    );
     if (saved) draft.set(null);
   };
   const chooseEvery = (every: string) => {
@@ -307,16 +342,21 @@ function AutomationSheet() {
       open={draft() !== null}
       icon={<SettingsIconBadge icon="clock" size={24} />}
       title={current().id ? t("automations.sheetTitleEdit") : t("automations.sheetTitleNew")}
-      confirm={saving() ? t("automations.confirmSaving") : current().id ? t("automations.confirmSave") : t("automations.confirmCreate")}
-      busy={saving()}
+      confirm={saveAction.pending() ? t("automations.confirmSaving") : current().id ? t("automations.confirmSave") : t("automations.confirmCreate")}
+      busy={saveAction.pending()}
       disabled={current().prompt.trim().length === 0 || (!current().webhook && upcoming() === null)}
+      error={saveAction.error()}
+      onDismissError={saveAction.clearError}
       footer={
         <If when={cadence().every === "once" || current().zone ? null : upcoming()}>
           {(at) => <FooterFact testID="automation-next" icon="clock" label={t("automations.nextRun")} value={momentLabel(at())} />}
         </If>
       }
       onConfirm={() => void submit()}
-      onClose={() => draft.set(null)}
+      onClose={() => {
+        saveAction.clearError();
+        draft.set(null);
+      }}
     >
       <AutomationTargetCard current={current} patch={patch} />
       <SheetHeading label={t("automations.whatHeading")} />
@@ -419,6 +459,7 @@ function AutomationSheet() {
 }
 
 export function AutomationsSection() {
+  const rowAction = useFallibleAction<string>();
   effect(() => {
     const targetId = settingsAutomationId();
     if (!targetId) return;
@@ -493,9 +534,17 @@ export function AutomationsSection() {
           <SectionHeader title={t("automations.mineHeading")} />
           <SettingsGroup>
             <Each of={mine()} key={(s) => s.id}>
-              {(s) => <AutomationRow schedule={s()} />}
+              {(s) => <AutomationRow schedule={s()} action={rowAction} />}
             </Each>
           </SettingsGroup>
+          <InlineErrorSlot
+            compact
+            slotHeight={36}
+            slotTestID="automations-action-error-slot"
+            testID="automations-action-error"
+            message={rowAction.error()}
+            onDismiss={rowAction.clearError}
+          />
         </View>
       </If>
       <If when={!expanded()}>
