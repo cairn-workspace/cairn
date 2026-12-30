@@ -48,7 +48,7 @@ test("Ask User keeps own input, shows coordinator vs worker origin badges, and p
             header: "发布窗口",
             question: "总管确认：是否按今晚发布窗口推进？",
             options: [
-              { label: "今晚发布", recommended: true },
+              { label: "今晚发布", description: "沿用当前发布窗口并在测试通过后合并。", recommended: true },
               { label: "推迟到明天" },
             ],
           },
@@ -71,7 +71,7 @@ test("Ask User keeps own input, shows coordinator vs worker origin badges, and p
             header: "支付通道",
             question: "Worker 询问：支付表单是否开启 Apple Pay？",
             options: [
-              { label: "开启 Apple Pay", recommended: true },
+              { label: "开启 Apple Pay", description: "在结账页启用 Apple Pay 快捷支付入口。", recommended: true },
               { label: "仅保留银行卡" },
             ],
           },
