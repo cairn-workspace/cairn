@@ -31,7 +31,7 @@ test('allows canonical owner module and ignores read-only select queries', () =>
     }
   `;
   assert.deepEqual(
-    analyzeSourceForDuneViolations('apps/server/src/services/tasks/todo-writers.ts', ownerSrc),
+    analyzeSourceForDuneViolations('apps/server/src/runtime/tasks/todo-writers.ts', ownerSrc),
     [],
   );
 
@@ -127,7 +127,7 @@ test('runDuneSlotGate fails on synthetic un-allowlisted violation and passes onc
   const dir = mkdtempSync(join(tmpdir(), 'dune-gate-test-'));
   try {
     mkdirSync(join(dir, 'apps/server/src/services/other'), { recursive: true });
-    mkdirSync(join(dir, 'apps/server/src/services/tasks'), { recursive: true });
+    mkdirSync(join(dir, 'apps/server/src/runtime/tasks'), { recursive: true });
     mkdirSync(join(dir, 'scripts/gates'), { recursive: true });
     writeFileSync(
       join(dir, 'scripts/gates/dune-slot-ratchet.json'),
@@ -143,7 +143,7 @@ test('runDuneSlotGate fails on synthetic un-allowlisted violation and passes onc
 
     rmSync(join(dir, 'apps/server/src/services/other/bad.ts'));
     writeFileSync(
-      join(dir, 'apps/server/src/services/tasks/todo-writers.ts'),
+      join(dir, 'apps/server/src/runtime/tasks/todo-writers.ts'),
       "import { todo } from '../../db/schema.js';\nexport const f = (db: any) => db.update(todo).set({ phase: 'done' }).run();\n",
     );
     const passed = runDuneSlotGate(dir, { nowIso: '2026-12-29' });

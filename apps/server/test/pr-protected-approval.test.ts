@@ -274,7 +274,7 @@ describe('issue #8157: GitHub App owner-authorized protected-file PR approval', 
     const sha = 'd'.repeat(40);
     const { fetchImpl, calls } = makeFakeGithubFetch({
       headShaSequence: [sha],
-      changedFiles: ['apps/server/src/services/tasks/task-ship.ts', 'eval/suites/core/foo.test.ts'],
+      changedFiles: ['apps/server/src/runtime/tasks/task-ship.ts', 'eval/suites/core/foo.test.ts'],
     });
     const deps: ProtectedApprovalDeps = {
       getAppToken: async () => 'ghs_test_app_token',

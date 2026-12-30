@@ -26,13 +26,13 @@ import {
 import { chiefThread, machine } from '../../db/schema.js';
 import { HttpError, notFound, taskArchived } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
+import { getTodoRow } from '../../runtime/tasks/todo-read.js';
 import {
   type DispatchOrigin,
   hasSubstantiveSegmentContent,
   inheritTodoRequestState,
 } from '../oar/dispatch-request-lineage.js';
 import { dispatchOarWorker } from '../oar/oar-worker-dispatch.js';
-import { getTodoRow } from '../tasks/todo-read.js';
 import { upsertChiefMessage } from './coordinator-store.js';
 import { describeDispatchOutcome, sanitizeDisplayMachineName } from './coordinator-tool-summary.js';
 import { quotedOwnerMessage, recordMergeRequest } from './merge-authority.js';

@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, session as sessionTable, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { advanceMergeQueues } from '../src/services/tasks/task-ship.js';
+import { advanceMergeQueues } from '../src/runtime/tasks/task-ship.js';
 import { sweepWaitingTaskTests } from '../src/state/projects/main-catch-up.js';
 import {
   board,

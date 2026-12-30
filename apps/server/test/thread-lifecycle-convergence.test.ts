@@ -16,6 +16,14 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { stopActiveStepsForArchive } from '../src/runtime/tasks/build-stop.js';
+import { recordClientPresence } from '../src/runtime/tasks/thread-presence.js';
+import {
+  createTodo,
+  listTodos,
+  setTodoArchived,
+  setTodoPhase,
+} from '../src/runtime/tasks/todos.js';
 import {
   readQuestion,
   writeQuestion,
@@ -41,14 +49,6 @@ import {
   enqueueCoalescedWorkerWake,
 } from '../src/services/oar/oar-worker-wake-coalesce.js';
 import { settleOarWorkerTodoStopped } from '../src/services/oar/worker-todo-sync-prompts.js';
-import { stopActiveStepsForArchive } from '../src/services/tasks/build-stop.js';
-import { recordClientPresence } from '../src/services/tasks/thread-presence.js';
-import {
-  createTodo,
-  listTodos,
-  setTodoArchived,
-  setTodoPhase,
-} from '../src/services/tasks/todos.js';
 import { ARCHIVED_SCHEDULE_PAUSE_REASON } from '../src/state/schedules/schedules.js';
 import type { AppContext } from '../src/system/context.js';
 import { bootServer, insertMachine, postProject } from './helpers.js';

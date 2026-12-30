@@ -3,9 +3,9 @@ import { createProvider } from '../../apps/server/src/accounts/providers/provide
 import { chiefThread, coordinatorInput, routingRule } from '../../apps/server/src/db/schema.js';
 import { newRecordId } from '../../apps/server/src/lib/ids.js';
 import { oarStreamStoreOf } from '../../apps/server/src/routes/oar-streams.js';
+import { createAutonomousTodo } from '../../apps/server/src/runtime/tasks/todos.js';
 import { insertChiefMessageOnce } from '../../apps/server/src/services/coordinator/coordinator-store.js';
 import { buildCoordinatorMcpTools } from '../../apps/server/src/services/coordinator/oar-coordinator-mcp.js';
-import { createAutonomousTodo } from '../../apps/server/src/services/tasks/todos.js';
 import { postProject, type TestServer } from '../../apps/server/test/helpers.js';
 import type { ScriptStep } from './types.js';
 

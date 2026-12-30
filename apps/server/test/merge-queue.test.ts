@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { advanceMergeQueues, startOarSessionShip } from '../src/services/tasks/task-ship.js';
+import { advanceMergeQueues, startOarSessionShip } from '../src/runtime/tasks/task-ship.js';
 import { board, CLEAN_A } from './task-merge-harness.js';
 
 async function twoWaiting(opts: Parameters<typeof board>[0] = {}) {

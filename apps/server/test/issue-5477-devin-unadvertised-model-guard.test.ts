@@ -11,13 +11,13 @@ import {
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { createAutonomousTodo } from '../src/runtime/tasks/todos.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import {
   deliverParkedQuestionOutcome,
   dispatchOarWorker,
 } from '../src/services/oar/oar-worker-dispatch.js';
 import { resolveWorkerRouteCandidates } from '../src/services/oar/worker-dispatch-routing.js';
-import { createAutonomousTodo } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => void> = [];

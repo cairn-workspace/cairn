@@ -16,11 +16,11 @@ import type { Db } from '../../db/client.js';
 import { build, chief, chiefMessage, message, project, schedule, todo } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { tidyText } from '../../lib/tidy-text.js';
+import { getTodo } from '../../runtime/tasks/todo-read.js';
 import { researchProjectId } from '../../state/projects/projects.js';
 import { ensureAutomationChiefThread } from '../../state/schedules/automation-conversation.js';
 import { scheduleFireStatePatch } from '../../state/schedules/wake-tools.js';
 import { enqueueCoalescedWorkerWake } from '../oar/oar-worker-wake-coalesce.js';
-import { getTodo } from '../tasks/todo-read.js';
 import { wakeCoordinator } from './coordinator-context.js';
 import { liveCoordinatorInputs } from './coordinator-inputs.js';
 import {

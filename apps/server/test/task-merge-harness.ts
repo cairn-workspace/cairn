@@ -19,13 +19,13 @@ import {
 import { HttpError } from '../src/lib/errors.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { startOarSessionShip } from '../src/runtime/tasks/task-ship.js';
+import { getTodo } from '../src/runtime/tasks/todo-read.js';
 import {
   coordinatorThreadRow,
   ensureChief,
 } from '../src/services/coordinator/coordinator-store.js';
 import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
-import { startOarSessionShip } from '../src/services/tasks/task-ship.js';
-import { getTodo } from '../src/services/tasks/todo-read.js';
 import { bootServer } from './helpers.js';
 
 export type Sent = {

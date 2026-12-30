@@ -3,7 +3,7 @@ import type { Db } from '../../db/client.js';
 import { databaseIdentity } from '../../db/identity.js';
 import { user } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
-import { observeClientPresenceForHolding } from '../coordinator/holding-updates.js';
+import { observeClientPresenceForHolding } from '../../services/coordinator/holding-updates.js';
 
 export const PRESENCE_TTL_MS = 75_000;
 export const DESKTOP_IDLE_THRESHOLD_SEC = 600;

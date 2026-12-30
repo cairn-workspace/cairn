@@ -25,7 +25,7 @@ import { provider, team } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { runnerHasUsableVendorAccount } from '../../machines/runner-account-eligibility.js';
 import { activeServerPiProviders } from '../../machines/server-host-accounts.js';
-import { acpAgentAccountReady, stepRuntimeFor } from '../../services/tasks/dispatch-eligibility.js';
+import { acpAgentAccountReady, stepRuntimeFor } from '../../runtime/tasks/dispatch-eligibility.js';
 import { isKeylessEndpoint } from '../../state/projects/source-tiers.js';
 import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
 import { getModelLiveness } from './model-liveness.js';

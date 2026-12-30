@@ -8,11 +8,11 @@ import {
   switchOarSessionAccount,
 } from '../src/machines/machine-accounts.js';
 import { oarWorkerDispatchOf, oarWorkerTodoSyncDepsOf } from '../src/routes/oar-streams.js';
+import { repairStrandedWorkerTodos } from '../src/runtime/tasks/stranded-todo-repair.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { handoffOarSession } from '../src/services/oar/oar-session-handoff.js';
 import { oarHandoffDepsOf } from '../src/services/oar/oar-worker-dispatch-context.js';
 import { syncOarWorkerTodoStatus } from '../src/services/oar/oar-worker-todo-sync.js';
-import { repairStrandedWorkerTodos } from '../src/services/tasks/stranded-todo-repair.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => void> = [];

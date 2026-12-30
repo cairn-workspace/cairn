@@ -21,7 +21,7 @@ import {
   devinUsable,
   harnessRuntimeForTeamProvider,
   runnerVendorSignedIn,
-} from '../../services/tasks/dispatch-eligibility.js';
+} from '../../runtime/tasks/dispatch-eligibility.js';
 import { isKeylessEndpoint } from '../../state/projects/source-tiers.js';
 import { builtinModelIds } from './provider-catalog.js';
 

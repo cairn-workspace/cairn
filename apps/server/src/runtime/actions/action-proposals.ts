@@ -47,7 +47,6 @@ import {
   parseMeteredDispatchPlan,
   redispatchMeteredWorker,
 } from '../../services/oar/oar-worker-dispatch.js';
-import { deleteTodo } from '../../services/tasks/todos.js';
 import {
   deleteProjectInTx,
   finalizeProjectDelete,
@@ -56,6 +55,7 @@ import {
 } from '../../state/projects/projects.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import { localeOfTeam } from '../../system/user-locale.js';
+import { deleteTodo } from '../tasks/todos.js';
 import {
   cardDigest,
   cardRow,

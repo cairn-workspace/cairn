@@ -23,9 +23,9 @@ import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { CairnSourceRoots } from '../../lib/local-source.js';
 import { retireTodoDeliverables } from '../../machines/machine-deliverables.js';
+import { deleteTodosByIds } from '../../runtime/tasks/todo-writers.js';
 import { dropHeldUpdatesForTodos } from '../../services/coordinator/holding-updates.js';
 import { removeChiefWatchesForProject } from '../../services/coordinator/watch-store.js';
-import { deleteTodosByIds } from '../../services/tasks/todo-writers.js';
 import { isGithubRepoRef, type RepoCtx } from './git.js';
 import { dispatchHostedCleanup, enqueueHostedCleanup } from './hosted-cleanup.js';
 import {

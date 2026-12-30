@@ -17,6 +17,8 @@ import { HttpError } from '../src/lib/errors.js';
 import { nowMs } from '../src/lib/ids.js';
 import { moveMachineVendorSessions } from '../src/machines/machine-accounts.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { sendBuildSteer } from '../src/runtime/tasks/build-steer.js';
+import { startOarSessionShip } from '../src/runtime/tasks/task-ship.js';
 import { renderWakeState } from '../src/services/coordinator/wake-state.js';
 import { handoffOarSession } from '../src/services/oar/oar-session-handoff.js';
 import {
@@ -24,8 +26,6 @@ import {
   relayOarWorkerInput,
   resumeQuotaParkedWorker,
 } from '../src/services/oar/oar-worker-dispatch.js';
-import { sendBuildSteer } from '../src/services/tasks/build-steer.js';
-import { startOarSessionShip } from '../src/services/tasks/task-ship.js';
 import { bootServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 

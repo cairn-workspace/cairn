@@ -8,7 +8,7 @@ import {
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { machine, project, session, team } from '../db/schema.js';
-import { availableRuntimes } from '../services/tasks/dispatch-eligibility.js';
+import { availableRuntimes } from '../runtime/tasks/dispatch-eligibility.js';
 import { coordinatorMachineNames } from './machine-display.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { machineRunningCount } from './machines.js';

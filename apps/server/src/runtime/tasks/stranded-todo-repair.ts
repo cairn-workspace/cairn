@@ -6,7 +6,7 @@ import { nowMs } from '../../lib/ids.js';
 import {
   type OarWorkerTodoSyncDeps,
   syncOarWorkerTodoStatus,
-} from '../oar/oar-worker-todo-sync.js';
+} from '../../services/oar/oar-worker-todo-sync.js';
 
 export const STRANDED_WAKE_WINDOW_MS = 60 * 60_000;
 

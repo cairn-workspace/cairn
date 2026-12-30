@@ -26,7 +26,7 @@ import {
   antigravityUsesHostLogin,
   harnessRuntimeForTeamProvider,
   runtimeGatePasses,
-} from '../tasks/dispatch-eligibility.js';
+} from '../../runtime/tasks/dispatch-eligibility.js';
 import { selectCoordinatorAccount } from './coordinator-account.js';
 import { channelUsageSummary, lastTurnContext } from './coordinator-context.js';
 import { existingCoordinatorThread, notChiefSideThread } from './coordinator-rows.js';
