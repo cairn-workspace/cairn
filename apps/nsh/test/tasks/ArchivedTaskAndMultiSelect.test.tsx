@@ -147,7 +147,7 @@ test("archived task opens read-only with restore overlay and multi-select shows 
   await app.wait(500);
   await snap(app, "02-archived-restored");
 
-  await app.press("right-pill-tasks");
+  await app.keyboard.press("alt+shift+mod+t");
   await app.waitFor("task-row-t-run");
   await app.press("task-select-t-run");
   await app.waitFor("task-selection-bar");

@@ -725,7 +725,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                   voice={voice}
                   withBottomPadding
                 >
-                  <If when={!archived() && taskQuestion()}>
+                  <If when={archived() ? null : taskQuestion()}>
                     {(session) => (
                       <Reveal open>
                         <View class="pb-2">

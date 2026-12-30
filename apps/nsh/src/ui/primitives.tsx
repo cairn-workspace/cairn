@@ -537,10 +537,7 @@ export function BranchLineRow(props: {
             <Button
               testID={`task-select-${props.todo.id}`}
               accessibilityLabel={t("rightPanel.selectTask")}
-              onPress={(e) => {
-                e?.stopPropagation?.();
-                props.onToggleSelect?.();
-              }}
+              onPress={() => props.onToggleSelect?.()}
               style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
               class={`items-center justify-center ${showCheckbox() ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
             >
@@ -553,7 +550,7 @@ export function BranchLineRow(props: {
                 }`}
               >
                 <If when={props.selected}>
-                  <Icon name="check" size={11} tone="primary-fg" />
+                  <Icon name="check" size={12} tone="primary-fg" />
                 </If>
               </View>
             </Button>
