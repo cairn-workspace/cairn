@@ -366,4 +366,110 @@ describe('runLocalApiCommand', () => {
       tz: 'UTC',
     });
   });
+
+  test('emits structured JSON error to stdout on parse errors when --json is passed', async () => {
+    const dir = tempDir('local-api-cmd-json-parse-err-');
+    for (const argv of [
+      ['status', '--bogus', '--json'],
+      ['send', 'hi', '--thread', '--json'],
+      ['send', 'hi', '--thread=', '--json'],
+    ]) {
+      let out = '';
+      let err = '';
+      const code = await runLocalApiCommand(argv, {
+        command: 'cairn',
+        env: { [ENV_VARS.localApiDir]: dir },
+        writeOut: (t) => {
+          out += t;
+        },
+        writeErr: (t) => {
+          err += t;
+        },
+      });
+      expect(code, argv.join(' ')).toBe(2);
+      expect(err, argv.join(' ')).toBe('');
+      const parsed = JSON.parse(out) as { ok: boolean; exitCode: number; error: string };
+      expect(parsed.ok, argv.join(' ')).toBe(false);
+      expect(parsed.exitCode, argv.join(' ')).toBe(2);
+      expect(parsed.error.length, argv.join(' ')).toBeGreaterThan(0);
+    }
+  });
+
+  test('prints plain usage to stdout for --help even when --json is also passed', async () => {
+    const dir = tempDir('local-api-cmd-help-json-');
+    let out = '';
+    let err = '';
+    const code = await runLocalApiCommand(['--help', '--json'], {
+      command: 'cairn',
+      env: { [ENV_VARS.localApiDir]: dir },
+      writeOut: (t) => {
+        out += t;
+      },
+      writeErr: (t) => {
+        err += t;
+      },
+    });
+    expect(code).toBe(0);
+    expect(err).toBe('');
+    expect(out).toContain('Usage:');
+    expect(out).not.toContain('"error"');
+  });
+
+  test('rejects missing flag values before another flag and empty multi-question answers', async () => {
+    const dir = tempDir('local-api-cmd-flag-val-');
+    let err = '';
+    const code = await runLocalApiCommand(['send', 'hi', '--project', '--tz', 'UTC'], {
+      command: 'cairn',
+      env: { [ENV_VARS.localApiDir]: dir },
+      writeOut: () => {},
+      writeErr: (t) => {
+        err += t;
+      },
+    });
+    expect(code).toBe(2);
+    expect(err).toContain('--project requires a value.');
+
+    const stub = await startStubServer((req, _body, res) => {
+      res.setHeader('content-type', 'application/json');
+      if (req.url === '/v1/pending') {
+        res.end(
+          JSON.stringify({
+            questions: [
+              {
+                requestId: 'ask-multi',
+                threadId: 't-1',
+                projectId: null,
+                parked: true,
+                createdAt: 1,
+                questions: [
+                  { header: 'Q1', question: 'First?', options: [] },
+                  { header: 'Q2', question: 'Second?', options: [] },
+                ],
+              },
+            ],
+            approvals: [],
+          }),
+        );
+        return;
+      }
+      res.statusCode = 500;
+      res.end(JSON.stringify({ error: 'should not submit empty answer' }));
+    });
+    cleanups.push(stub.close);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'url'), stub.url);
+    writeFileSync(join(dir, 'token'), 'tok-multi');
+
+    let ansErr = '';
+    const ansCode = await runLocalApiCommand(['answer', 'ask-multi', 'ok', '   '], {
+      command: 'cairn',
+      env: { [ENV_VARS.localApiDir]: dir },
+      writeOut: () => {},
+      writeErr: (t) => {
+        ansErr += t;
+      },
+    });
+    expect(ansCode).toBe(2);
+    expect(ansErr).toContain('cannot be empty');
+  });
 });
