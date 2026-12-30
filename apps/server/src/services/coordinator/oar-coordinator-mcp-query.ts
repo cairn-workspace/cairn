@@ -844,7 +844,16 @@ export async function handleAskUser(
     ...(targetTodoId !== undefined ? { todoId: targetTodoId } : {}),
     askedFor: boundAskedFor,
     projectId,
+    ...(targetSessionId !== undefined ? { parked: true } : {}),
   });
+  if (targetSessionId !== undefined) {
+    return {
+      requestId,
+      parked: true,
+      routedToWorker: true,
+      note: 'Bound directly to the Worker session. Owner answers deliver directly to the Worker and record a silent read-only receipt in your context without waking you. End your turn.',
+    };
+  }
   const parkMs = deps.askUserParkMs ?? ASK_PARK_MS;
   const signal = deps.turnAbortSignal?.();
   const held = await holdForQuestion(questionDeps, {
