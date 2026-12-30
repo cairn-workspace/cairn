@@ -8,8 +8,8 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread, schedule } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { createScheduleRunner } from '../src/services/schedules/scheduler-fire.js';
-import { createSchedule } from '../src/services/schedules/schedules.js';
+import { createScheduleRunner } from '../src/state/schedules/scheduler-fire.js';
+import { createSchedule } from '../src/state/schedules/schedules.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

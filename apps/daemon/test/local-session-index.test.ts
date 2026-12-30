@@ -987,3 +987,39 @@ describe('LocalSessionIndex', () => {
     }
   });
 });
+
+describe('local-session-index row parsers', () => {
+  it('validates stored session meta and search rows without unsafe casts', async () => {
+    const { parseSearchRow, parseStoredSessionMeta } = await import(
+      '../src/inventory/sessions/local-session-index.js'
+    );
+    expect(parseStoredSessionMeta({ file_path: '/tmp/a.jsonl', mtime_ms: 100, size: 42 })).toEqual({
+      file_path: '/tmp/a.jsonl',
+      mtime_ms: 100,
+      size: 42,
+    });
+    expect(parseStoredSessionMeta({ file_path: 123, mtime_ms: 'bad', size: null })).toBeNull();
+    expect(
+      parseSearchRow({
+        source: 'claude',
+        session_id: 's1',
+        title: 'Demo',
+        project_cwd: '/repo',
+        updated_at: 1000,
+        summary_excerpt: 'hi',
+        file_path: '/tmp/a.jsonl',
+        score: -1.5,
+      }),
+    ).toEqual({
+      source: 'claude',
+      session_id: 's1',
+      title: 'Demo',
+      project_cwd: '/repo',
+      updated_at: 1000,
+      summary_excerpt: 'hi',
+      file_path: '/tmp/a.jsonl',
+      score: -1.5,
+    });
+    expect(parseSearchRow({ source: 'unknown-runtime', session_id: 's1' })).toBeNull();
+  });
+});

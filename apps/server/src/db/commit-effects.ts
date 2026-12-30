@@ -1,4 +1,4 @@
-import type { MachineWakeHub } from '../services/machines/machine-wake-hub.js';
+import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import type { Db } from './client.js';
 

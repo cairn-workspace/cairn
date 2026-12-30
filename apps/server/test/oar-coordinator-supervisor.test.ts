@@ -30,6 +30,7 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { sweepOfflineRunners } from '../src/machines/runner-offline.js';
 import { createOarStreamRoutes, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { updateAgentToolGroups } from '../src/services/coordinator/agent-settings-control-plane.js';
 import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
@@ -59,14 +60,13 @@ import {
   FAILURE_WAKE_FALLBACK_NOTICE,
   readTurnOutcomeKind,
 } from '../src/services/coordinator/turn-outcome.js';
-import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { disposeWarmWorkersWithoutRunner } from '../src/services/oar/oar-worker-dispatch.js';
 import { getModelLiveness } from '../src/services/providers/model-liveness.js';
 import { ProviderCredentialStateMachine } from '../src/services/providers/provider-state-machine.js';
-import { latestAutomationRun } from '../src/services/schedules/automation-pipeline.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
-import { createSchedule } from '../src/services/schedules/schedules.js';
+import { latestAutomationRun } from '../src/state/schedules/automation-pipeline.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
+import { createSchedule } from '../src/state/schedules/schedules.js';
 import { flushRuntimeOtel, shutdownRuntimeOtel } from '../src/system/runtime-otel.js';
 import { insertConnector } from './fake-mcp-connector.js';
 import { bootServer, insertMachine, machineToken, seedRoute, type TestServer } from './helpers.js';

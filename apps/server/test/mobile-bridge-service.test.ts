@@ -1,6 +1,6 @@
 import { resolveMobileHostCapabilities } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
-import { createMobileBridgeService } from '../src/services/machines/mobile-bridge-service.js';
+import { createMobileBridgeService } from '../src/machines/mobile-bridge-service.js';
 
 describe('server mobile bridge session and lock coordinator', () => {
   it('tracks machine capabilities, fans out frames, enforces single-holder lock, and cleans up on disconnect', () => {

@@ -28,7 +28,7 @@ const CANONICAL_REGISTRY_FILES = new Set<string>([
 const S292_AUDITED_FILES: readonly string[] = [
   'apps/daemon/src/engine/oar/runner-accounts.ts',
   'apps/server/src/services/providers/automatic-account-switch.ts',
-  'apps/server/src/services/machines/runtime-availability.ts',
+  'apps/server/src/machines/runtime-availability.ts',
   'apps/server/src/services/tasks/dispatch-eligibility.ts',
   'apps/server/src/services/coordinator/coordinator-steps.ts',
   'packages/shared/src/protocol/brief-file.ts',

@@ -4,8 +4,8 @@ import { z } from 'zod';
 import {
   listEventDeliveryLogs,
   listTeamAutomationActivity,
-} from '../services/schedules/event-triggers.js';
-import { syncProjectTriggersFromRepo } from '../services/schedules/triggers-as-code.js';
+} from '../state/schedules/event-triggers.js';
+import { syncProjectTriggersFromRepo } from '../state/schedules/triggers-as-code.js';
 import type { AppContext } from '../system/context.js';
 import { integerQuery, optionalNumber, zodQuery } from './helpers.js';
 

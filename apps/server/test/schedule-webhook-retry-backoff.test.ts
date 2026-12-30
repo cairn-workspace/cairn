@@ -5,12 +5,12 @@ import {
   coordinatorThreadRow,
   ensureChief,
 } from '../src/services/coordinator/coordinator-store.js';
-import { fireScheduleWebhook } from '../src/services/schedules/schedule-webhook.js';
+import { fireScheduleWebhook } from '../src/state/schedules/schedule-webhook.js';
 import {
   createSchedule,
   dueSchedules,
   recordScheduleFailure,
-} from '../src/services/schedules/schedules.js';
+} from '../src/state/schedules/schedules.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

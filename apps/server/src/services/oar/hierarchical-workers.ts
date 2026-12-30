@@ -30,7 +30,7 @@ import { HttpError } from '../../lib/errors.js';
 import {
   chooseRunnerVendorAccount,
   isRunnerVendorAccountUsable,
-} from '../machines/runner-account-eligibility.js';
+} from '../../machines/runner-account-eligibility.js';
 import { type SessionStatus, writeSessionStatus } from './session-writers.js';
 
 export const DEFAULT_MAX_RUNNING_HELPERS = 4;

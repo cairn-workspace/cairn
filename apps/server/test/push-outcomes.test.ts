@@ -15,7 +15,7 @@ import {
   sweepPendingPushAlerts,
 } from '../src/integrations/notifications/push-alerts.js';
 import { drainEffects, effectRegistry } from '../src/runtime/actions/external-effects.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
 import { bootServer, req } from './helpers.js';
 
 const message = { title: 'test: batch paused', body: 'Paused', href: '/app', tag: 'test' };

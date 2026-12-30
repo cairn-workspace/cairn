@@ -11,7 +11,7 @@ const SCAN_ROOTS = [
   'apps/nsh/src',
   'apps/server/src/services/tasks',
   'apps/server/src/system',
-  'apps/server/src/services/schedules',
+  'apps/server/src/state/schedules',
 ];
 
 const CANONICAL_WIRING = [
@@ -80,7 +80,7 @@ const CANONICAL_WIRING = [
 const ASC_RECENCY_SORT_RE =
   /\.sort\s*\(\s*\(\s*([A-Za-z_$][\w$]*)\s*,\s*([A-Za-z_$][\w$]*)\s*\)\s*=>[^\n;]*?\b\1\.(?:lastRunAt|phaseAt|archivedAt|updatedAt)\b[^\n;]*?-[^\n;]*?\b\2\.(?:lastRunAt|phaseAt|archivedAt|updatedAt)\b/;
 const CHRONOLOGICAL_ALLOW_RE = /\/\/\s*chronological-asc:\s*\S+/;
-const SCHEDULE_FILE = 'apps/server/src/services/schedules/schedule-crud.ts';
+const SCHEDULE_FILE = 'apps/server/src/state/schedules/schedule-crud.ts';
 const SCHEDULE_ASC_CREATED_RE = /\.orderBy\s*\(\s*asc\s*\(\s*schedule\.createdAt\s*\)/;
 const SCHEDULE_DESC_LAST_RUN_RE = /desc\s*\(\s*schedule\.lastRunAt\s*\)/;
 

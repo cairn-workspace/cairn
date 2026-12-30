@@ -20,10 +20,10 @@ import {
   pauseAutomationsOnHumanTakeover,
   runAutomationPrecheck,
   settleAutomationRun,
-} from '../src/services/schedules/automation-pipeline.js';
-import { executeAutomationsTool } from '../src/services/schedules/automations-tool.js';
-import { fireScheduleWebhook } from '../src/services/schedules/schedule-webhook.js';
-import { recordScheduleFailure } from '../src/services/schedules/schedules.js';
+} from '../src/state/schedules/automation-pipeline.js';
+import { executeAutomationsTool } from '../src/state/schedules/automations-tool.js';
+import { fireScheduleWebhook } from '../src/state/schedules/schedule-webhook.js';
+import { recordScheduleFailure } from '../src/state/schedules/schedules.js';
 import { bootServer, postProject, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

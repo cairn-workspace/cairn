@@ -4,7 +4,15 @@ import { createRequire as createTsxRequire } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { createSharedNoActionNeededTool } from '@cairn/oar-runtime';
+import {
+  type AgentRole,
+  assertRoleCapability,
+  assertRoleTrustTier,
+  createSharedNoActionNeededTool,
+  getRoleProfile,
+  roleAllowsTrustTier,
+  roleHasCapability,
+} from '@cairn/oar-runtime';
 import { createAcpOarClient, createHomeAcpRuntime } from '@cairn/oar-runtime/acp';
 import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
 import {
@@ -243,10 +251,16 @@ export function createOarHostTools(
   },
   machineTools?: MachineToolService,
   options?: {
+    role?: AgentRole;
     connectorTools?: readonly WorkerConnectorToolDescriptor[];
     helperCrew?: HelperCrewManager;
   },
 ): readonly HostToolDefinition[] {
+  const role: AgentRole = options?.role ?? 'worker';
+  const roleProfile = getRoleProfile(role);
+  if (!roleProfile.supportsHostTools) {
+    return [];
+  }
   const transport = workerToolTransport(config, paths);
   const sessionBinding = () => ({ sessionId: worker.sessionId, runEpoch: worker.runEpoch() });
   const requestIdOf = (args: Readonly<Record<string, unknown>>): string =>
@@ -276,6 +290,7 @@ export function createOarHostTools(
         'Ask the owner structured questions; delivered as a compact Needs You card and keeps the task waiting for the owner instead of closing as finished. Use this whenever a prototype, options comparison, or plan awaits the owner’s pick or approval. Keep question text concise plain/inline prose only—never embed ![...](attachment:...) tokens, images, or HTML prototypes inside ask_user (call attach_file first and Cairn surfaces attached files in the chat above the card).',
       inputSchema: ASK_USER_TOOL_INPUT_SCHEMA,
       invoke: async (args) => {
+        assertRoleCapability(role, 'ask_owner');
         const questions = askUserQuestionSchema.array().min(1).max(4).parse(args.questions);
         const attachmentIds =
           args.attachmentIds === undefined
@@ -313,6 +328,7 @@ export function createOarHostTools(
         required: [],
       },
       invoke: async (args) => {
+        assertRoleCapability(role, 'ask_owner');
         const result = await transport.post<{ approved: boolean }>(
           MACHINE_API_ROUTES.oarApprovals,
           {
@@ -384,6 +400,7 @@ export function createOarHostTools(
         additionalProperties: false,
       },
       invoke: async (args) => {
+        assertRoleCapability(role, 'write_workspace');
         if ('cwd' in args) throw new Error('attach_file cwd is pinned by the worker session');
         const prepared = prepareFileAttachment(worker.cwd, args);
         const result = await transport.post<{
@@ -669,27 +686,40 @@ export function createOarHostTools(
       },
     },
   ];
-  const connectorTools: HostToolDefinition[] = (options?.connectorTools ?? []).map((tool) => ({
-    name: tool.name,
-    alwaysLoad: false,
-    ...(tool.description !== undefined ? { description: tool.description } : {}),
-    inputSchema: tool.inputSchema,
-    ...(tool.annotations !== undefined ? { annotations: tool.annotations as never } : {}),
-    invoke: async (args) => {
-      const result = await transport.post<{ output: string }>(
-        MACHINE_API_ROUTES.oarConnectorsCall,
-        {
-          ...sessionBinding(),
-          requestId: requestIdOf(args),
-          toolName: tool.name,
-          arguments: args,
+  const ownerTools = new Set(['ask_user', 'request_approval']);
+  const workspaceWriteTools = new Set(['attach_file', 'offer_app']);
+  const workspaceExecTools = new Set(['read_secret']);
+  const permittedCoreTools = coreTools.filter((tool) => {
+    if (ownerTools.has(tool.name)) return roleHasCapability(role, 'ask_owner');
+    if (workspaceWriteTools.has(tool.name)) return roleHasCapability(role, 'write_workspace');
+    if (workspaceExecTools.has(tool.name)) return roleAllowsTrustTier(role, 'workspace_exec');
+    return true;
+  });
+  const canUseWorkspaceExec = roleAllowsTrustTier(role, 'workspace_exec');
+  const connectorTools: HostToolDefinition[] = canUseWorkspaceExec
+    ? (options?.connectorTools ?? []).map((tool) => ({
+        name: tool.name,
+        alwaysLoad: false,
+        ...(tool.description !== undefined ? { description: tool.description } : {}),
+        inputSchema: tool.inputSchema,
+        ...(tool.annotations !== undefined ? { annotations: tool.annotations as never } : {}),
+        invoke: async (args) => {
+          assertRoleTrustTier(role, 'workspace_exec');
+          const result = await transport.post<{ output: string }>(
+            MACHINE_API_ROUTES.oarConnectorsCall,
+            {
+              ...sessionBinding(),
+              requestId: requestIdOf(args),
+              toolName: tool.name,
+              arguments: args,
+            },
+          );
+          return result.output;
         },
-      );
-      return result.output;
-    },
-  }));
+      }))
+    : [];
   const machineHostTools =
-    machineTools === undefined
+    machineTools === undefined || !canUseWorkspaceExec
       ? []
       : machineTools.hostTools({
           scopeKey: workerBrowserScopeKey(worker.sessionId),
@@ -697,9 +727,11 @@ export function createOarHostTools(
           workspaceDir: worker.cwd,
         });
   const helperTools =
-    options?.helperCrew === undefined ? [] : buildHelperHostTools(options.helperCrew);
+    options?.helperCrew === undefined || !roleProfile.supportsSubagents
+      ? []
+      : buildHelperHostTools(options.helperCrew);
   return filterToolsForMcpTier('worker', [
-    ...coreTools,
+    ...permittedCoreTools,
     ...connectorTools,
     ...machineHostTools,
     ...helperTools,

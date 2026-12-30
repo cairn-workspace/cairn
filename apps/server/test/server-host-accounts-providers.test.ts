@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { resolveActiveServerPiProviders } from '../src/services/machines/server-host-accounts-providers.js';
+import { resolveActiveServerPiProviders } from '../src/machines/server-host-accounts-providers.js';
 import type {
   ServerHostVendor,
   StoredVendorState,
-} from '../src/services/machines/server-host-accounts-types.js';
+} from '../src/machines/server-host-accounts-types.js';
 
 function emptyVendors(): Record<ServerHostVendor, StoredVendorState> {
   return {

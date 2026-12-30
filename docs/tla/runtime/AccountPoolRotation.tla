@@ -4,7 +4,7 @@
 \* lazy warm_idle sibling switching, anti-thrashing, and CAS pause guards:
 \*   docs/ops/account-routing-playbook.md
 \*   apps/server/src/services/providers/automatic-account-switch.ts
-\*   apps/server/src/services/machines/runner-account-eligibility.ts
+\*   apps/server/src/machines/runner-account-eligibility.ts
 \*   apps/server/src/services/coordinator/coordinator-account.ts
 \*
 \* Mut selects the implementation ("none") or a negative control:

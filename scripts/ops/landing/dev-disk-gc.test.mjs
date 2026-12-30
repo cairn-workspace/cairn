@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -16,6 +17,7 @@ import {
   DEFAULT_KEEP_PER_CRATE,
   DEFAULT_PREVIEW_MAX_AGE_MS,
   DEFAULT_STALE_PROCESS_MAX_AGE_MS,
+  loadPrStatesByBranch,
   pruneCargoBuildDir,
   prunePreviewDir,
   pruneStaleTempDirs,
@@ -406,5 +408,63 @@ test('pruneStaleTempDirs removes only aged idle directories, skips symlinks and 
   } finally {
     rmSync(root, { recursive: true, force: true });
     rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('loadPrStatesByBranch falls back gracefully on gh HTTP 401 and reclaimMergedWorktrees refreshes origin/main for ancestor-only cleanup', () => {
+  const warnings = [];
+  const byBranch = loadPrStatesByBranch('cairn-workspace/cairn', {
+    execFileSyncFn: () => {
+      throw new Error('HTTP 401: Requires authentication');
+    },
+    warn: (msg) => warnings.push(msg),
+  });
+  assert.equal(byBranch.size, 0);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /ancestor-only/);
+  assert.match(warnings[0], /HTTP 401/);
+
+  const root = mkdtempSync(join(tmpdir(), 'cairn-gc-fallback-'));
+  const repoDir = join(root, 'repo');
+  const worktreesDir = join(root, 'wts');
+  const wtDir = join(worktreesDir, 'merged-wt');
+  mkdirSync(repoDir, { recursive: true });
+  mkdirSync(worktreesDir, { recursive: true });
+  const spawned = [];
+  const removed = [];
+  try {
+    execFileSync('git', ['init', '-b', 'main', repoDir], { stdio: 'ignore' });
+    execFileSync('git', ['-C', repoDir, 'config', 'user.email', 'test@example.com']);
+    execFileSync('git', ['-C', repoDir, 'config', 'user.name', 'Test']);
+    writeFileSync(join(repoDir, 'a.txt'), 'hello\n');
+    execFileSync('git', ['-C', repoDir, 'add', 'a.txt']);
+    execFileSync('git', ['-C', repoDir, 'commit', '-m', 'init'], { stdio: 'ignore' });
+    execFileSync('git', ['-C', repoDir, 'update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    execFileSync('git', ['-C', repoDir, 'worktree', 'add', '-b', 'fix/old', wtDir, 'HEAD'], {
+      stdio: 'ignore',
+    });
+
+    const res = reclaimMergedWorktrees({
+      repoRoot: repoDir,
+      worktreesDir,
+      dryRun: false,
+      loadPrStatesFn: () => new Map(),
+      spawnSyncFn: (cmd, args) => {
+        spawned.push([cmd, ...args].join(' '));
+        return { status: 0 };
+      },
+      removeFn: (wt) => removed.push(wt.name),
+    });
+    assert.equal(
+      spawned.some((line) => line.includes('fetch origin main --quiet')),
+      true,
+    );
+    assert.deepEqual(removed, ['merged-wt']);
+    assert.deepEqual(
+      res.reclaimed.map((wt) => wt.name),
+      ['merged-wt'],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

@@ -6,9 +6,9 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { forwardedOrigin } from '../../lib/forwarded-origin.js';
 import { forwardedHostFor, isTrustedProxyAddress } from '../../lib/request-origin.js';
 import { claimUpgrade } from '../../lib/upgrade-claims.js';
+import { deviceStreamsOf, pairedDeviceExists } from '../../machines/paired-devices.js';
 import type { AppContext } from '../../system/context.js';
 import { createSerialConnection } from '../../system/events.js';
-import { deviceStreamsOf, pairedDeviceExists } from '../machines/paired-devices.js';
 import { createTeamOarMultiplexer } from './team-stream-oar.js';
 import { startTeamStreamSession } from './team-stream-session.js';
 

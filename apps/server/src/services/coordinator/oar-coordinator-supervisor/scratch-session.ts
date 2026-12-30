@@ -1,8 +1,8 @@
 import type { RawEvent } from '@cairn/oar-runtime';
 import { accountVendorOfHarnessRuntime, parseStoredCapabilities } from '@cairn/shared';
 import { nowMs } from '../../../lib/ids.js';
+import { isRunnerVendorAccountUsable } from '../../../machines/runner-account-eligibility.js';
 import type { CompactionSummarize } from '../../conversations/compaction-summary.js';
-import { isRunnerVendorAccountUsable } from '../../machines/runner-account-eligibility.js';
 import { uncachedTokenTotals } from '../../oar/oar-token-totals.js';
 import { localMachineRow } from '../coordinator-account.js';
 import {

@@ -2,9 +2,9 @@ import { CHIEF_TURN_ERROR_KIND } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefMessage, coordinatorInput } from '../src/db/schema.js';
+import type { MachineDeps } from '../src/machines/machine-deps.js';
 import { coordinatorTurnRow } from '../src/services/coordinator/coordinator-inputs.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
-import type { MachineDeps } from '../src/services/machines/machine-deps.js';
 import { settleCoordinatorTurn } from '../src/services/oar/agent-turn-kernel.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 

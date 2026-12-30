@@ -126,7 +126,7 @@ describe('Issue #8186 server consolidation invariants', () => {
   test('retires dead sweepZombieQueuedTodos and readQueuedMessages Pre-OAR stubs', () => {
     expect('sweepZombieQueuedTodos' in buildsMod).toBe(false);
     expect('readQueuedMessages' in taskQueueMod).toBe(false);
-    const tickSrc = readFileSync(join(SERVER_SRC, 'services/schedules/scheduler-tick.ts'), 'utf8');
+    const tickSrc = readFileSync(join(SERVER_SRC, 'state/schedules/scheduler-tick.ts'), 'utf8');
     expect(tickSrc).not.toContain('sweepZombieQueuedTodos');
     const convSrc = readFileSync(join(SERVER_SRC, 'routes/conversations.ts'), 'utf8');
     expect(convSrc).not.toContain('readQueuedMessages');

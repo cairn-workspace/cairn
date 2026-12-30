@@ -14,9 +14,9 @@ import { nowMs } from '../src/lib/ids.js';
 import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
 import { settleChiefActiveRun } from '../src/services/coordinator/coordinator-turns.js';
 import { scheduleChiefThreadTurn } from '../src/services/coordinator/wakes.js';
-import { setScheduleClockListener } from '../src/services/schedules/schedule-dispatch.js';
-import { createScheduleRunner } from '../src/services/schedules/scheduler-fire.js';
-import { createSchedule } from '../src/services/schedules/schedules.js';
+import { setScheduleClockListener } from '../src/state/schedules/schedule-dispatch.js';
+import { createScheduleRunner } from '../src/state/schedules/scheduler-fire.js';
+import { createSchedule } from '../src/state/schedules/schedules.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

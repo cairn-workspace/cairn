@@ -5,9 +5,9 @@ import { automationRun, chief, chiefMessage, schedule as scheduleTable } from '.
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
 import { convertProviderSchedules } from '../src/services/providers/provider-schedule-conversion.js';
-import { executeAutomationsTool } from '../src/services/schedules/automations-tool.js';
-import { runScheduleNow } from '../src/services/schedules/schedule-run.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { executeAutomationsTool } from '../src/state/schedules/automations-tool.js';
+import { runScheduleNow } from '../src/state/schedules/schedule-run.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
 import {
   bootServer,
   insertMachine,

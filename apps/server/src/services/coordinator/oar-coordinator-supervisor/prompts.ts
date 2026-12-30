@@ -14,6 +14,7 @@ import { chiefMessage, project } from '../../../db/schema.js';
 import { scanLocalSkills } from '../../../integrations/skills.js';
 import { getTeamGlobalInstructions } from '../../../integrations/skills-sync.js';
 import { nowMs } from '../../../lib/ids.js';
+import { formatMachinesRoutingPromptSection } from '../../../machines/machine-health.js';
 import { memoryScopeRoot, readMemoryDocument } from '../../../memory/memory-files.js';
 import {
   freezeSessionMemoryPrefix,
@@ -34,7 +35,6 @@ import {
   summarizedUntil,
 } from '../../conversations/compaction-state.js';
 import { formatShadowIncrementalTurns } from '../../conversations/shadow-compaction.js';
-import { formatMachinesRoutingPromptSection } from '../../machines/machine-health.js';
 import { buildOarAppendSystemPrompt } from '../../oar/oar-control-plane-hooks.js';
 import {
   WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER,

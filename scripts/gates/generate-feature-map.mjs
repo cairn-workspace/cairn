@@ -607,7 +607,7 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
   ],
   'git-hosting': ['apps/server/src/state/projects/git.ts'],
   'local-scripts-api': ['apps/server/src/system/local-api.ts'],
-  'machine-enrollment': ['apps/server/src/services/machines/machine-enrollment.ts'],
+  'machine-enrollment': ['apps/server/src/machines/machine-enrollment.ts'],
   'mail-connector': ['apps/server/src/integrations/connector-broker.ts'],
   'merge-gate': [
     'apps/server/src/services/tasks/task-ship.ts',
