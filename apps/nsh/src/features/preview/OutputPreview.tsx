@@ -758,8 +758,13 @@ export function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }
                   <View
                     testID={isMobile() ? "output-preview-mobile-stage" : "output-preview-desktop-stage"}
                     onLayout={(e) => {
-                      const { width, height } = e.bounds.size;
-                      if (width > 0 && height > 0) stageSize.set({ width, height });
+                      const width = Math.round(e.bounds.size.width);
+                      const height = Math.round(e.bounds.size.height);
+                      if (width <= 0 || height <= 0) return;
+                      const prev = untracked(stageSize);
+                      if (Math.abs(prev.width - width) >= 1 || Math.abs(prev.height - height) >= 1) {
+                        stageSize.set({ width, height });
+                      }
                     }}
                     class={isMobile() ? "min-h-0 flex-1 items-center bg-foreground/[0.04]" : "min-h-0 flex-1"}
                     style={

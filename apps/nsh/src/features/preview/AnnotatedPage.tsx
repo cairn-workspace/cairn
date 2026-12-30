@@ -67,7 +67,38 @@ export function AnnotatedPage(props: { testID: string; attachmentId: string; act
 
   const measure = async () => {
     const at = await frame?.measure();
-    if (at) origin.set({ x: at.pagePosition.x, y: at.pagePosition.y, width: at.bounds.size.width, height: at.bounds.size.height });
+    if (!at) return;
+    const next = { x: at.pagePosition.x, y: at.pagePosition.y, width: at.bounds.size.width, height: at.bounds.size.height };
+    const prev = untracked(origin);
+    if (
+      prev &&
+      prev.x === next.x &&
+      prev.y === next.y &&
+      prev.width === next.width &&
+      prev.height === next.height
+    ) {
+      return;
+    }
+    origin.set(next);
+  };
+
+  let measureScheduled = false;
+  let disposed = false;
+  cleanup(() => {
+    disposed = true;
+  });
+  const scheduleMeasure = () => {
+    if (!untracked(on) && untracked(notes).length === 0) return;
+    if (measureScheduled) return;
+    measureScheduled = true;
+    const run = () => {
+      measureScheduled = false;
+      if (disposed) return;
+      if (!untracked(on) && untracked(notes).length === 0) return;
+      void measure();
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+    else queueMicrotask(run);
   };
 
   const close = () => {
@@ -205,7 +236,7 @@ export function AnnotatedPage(props: { testID: string; attachmentId: string; act
         frame = r;
       }}
       class="flex-1"
-      onLayout={() => void measure()}
+      onLayout={scheduleMeasure}
     >
       <PageView
         testID={props.testID}

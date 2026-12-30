@@ -1,7 +1,7 @@
-import { cleanup, effect, Image, signal, Text, token, View } from "nsh";
+import { cleanup, effect, Image, signal, Text, token, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { parseArtifactNoteLabel } from "../../../../../packages/shared/src/protocol/artifact-note";
-import { attachmentSource } from "../../api/cairn-client";
+import { attachmentSource, getCachedAttachmentSource } from "../../api/cairn-client";
 import type { PendingAttachment } from "../../api/types";
 import { t } from "../../i18n";
 import { fitImage } from "../../lib/image-layout";
@@ -10,30 +10,76 @@ import { type Attachment, LOCAL_IMAGE, localImageSrc, type MessageImage } from "
 import { annotating, findNoteTarget, hostConfig, noteTargetOf, openNote, readySurfaces } from "../../store/app-store";
 import { Icon } from "../../ui/icons";
 import { Skeleton, Spinner } from "../../ui/loading";
-import { READING, VIEWER_CONTROL } from "../../ui/surface-tokens";
+import { INTERACTION_CURSOR, READING, VIEWER_CONTROL } from "../../ui/surface-tokens";
 import { AnnotatedPage } from "./AnnotatedPage";
 
 type Pixels = { width: number; height: number };
+
+const NATURAL_SIZE_CACHE_MAX = 64;
+const naturalSizeCache = new Map<string, Pixels>();
+
+function rememberNaturalSize(attachmentId: string, size: Pixels): void {
+  if (!attachmentId || size.width <= 0 || size.height <= 0) return;
+  naturalSizeCache.delete(attachmentId);
+  naturalSizeCache.set(attachmentId, size);
+  while (naturalSizeCache.size > NATURAL_SIZE_CACHE_MAX) {
+    const oldest = naturalSizeCache.keys().next().value;
+    if (oldest === undefined) break;
+    naturalSizeCache.delete(oldest);
+  }
+}
+
+function getCachedNaturalSize(attachmentId: string): Pixels | null {
+  const hit = naturalSizeCache.get(attachmentId);
+  if (!hit) return null;
+  naturalSizeCache.delete(attachmentId);
+  naturalSizeCache.set(attachmentId, hit);
+  return hit;
+}
+
+function resolveWarmImageSrc(image: MessageImage): string | null {
+  if (image.attachmentId.startsWith(LOCAL_IMAGE)) {
+    return localImageSrc(image.attachmentId.slice(LOCAL_IMAGE.length));
+  }
+  const host = hostConfig();
+  if (!host) return null;
+  return getCachedAttachmentSource(image.attachmentId, host, image.mime);
+}
 
 export function LoadedImage(props: {
   outlined?: boolean;
   image: MessageImage;
   box: (natural: Pixels | null) => Pixels;
   radius: number;
+  cursor?: "pointer" | "default";
   onNatural?: (size: Pixels) => void;
 }) {
-  const src = signal<string | null>(null);
-  const natural = signal<Pixels | null>(null);
+  const initialSrc = resolveWarmImageSrc(props.image);
+  const src = signal<string | null>(initialSrc);
+  const natural = signal<Pixels | null>(initialSrc ? getCachedNaturalSize(props.image.attachmentId) : null);
   const failed = signal(false);
   effect(() => {
     const host = hostConfig();
     const image = props.image;
-    if (!host) return;
-    let live = true;
+    if (untracked(failed)) failed.set(false);
     if (image.attachmentId.startsWith(LOCAL_IMAGE)) {
-      src.set(localImageSrc(image.attachmentId.slice(LOCAL_IMAGE.length)));
+      const nextSrc = localImageSrc(image.attachmentId.slice(LOCAL_IMAGE.length));
+      if (untracked(src) !== nextSrc) src.set(nextSrc);
+      const cachedNatural = getCachedNaturalSize(image.attachmentId);
+      if (untracked(natural) !== cachedNatural) natural.set(cachedNatural);
       return;
     }
+    if (!host) return;
+    const warm = getCachedAttachmentSource(image.attachmentId, host, image.mime);
+    if (warm) {
+      if (untracked(src) !== warm) src.set(warm);
+      const cachedNatural = getCachedNaturalSize(image.attachmentId);
+      if (untracked(natural) !== cachedNatural) natural.set(cachedNatural);
+      return;
+    }
+    if (untracked(src) !== null) src.set(null);
+    if (untracked(natural) !== null) natural.set(null);
+    let live = true;
     attachmentSource(host, image.attachmentId, image.mime)
       .then((uri) => live && src.set(uri))
       .catch(() => live && failed.set(true));
@@ -42,8 +88,9 @@ export function LoadedImage(props: {
     });
   });
   const box = () => props.box(natural());
+  const cursorStyle = () => (props.cursor ? { cursor: props.cursor } : {});
   return (
-    <View style={{ width: box().width, height: box().height }}>
+    <View style={{ width: box().width, height: box().height, ...cursorStyle() }}>
       <If when={!natural() && !failed()}>
         <View testID={`image-loading-${props.image.attachmentId}`} style={{ position: "absolute", top: 0, left: 0 }}>
           <Skeleton width={box().width} height={box().height} radius={props.radius} />
@@ -54,11 +101,19 @@ export function LoadedImage(props: {
           src={src()!}
           accessibilityLabel={props.image.label}
           onLoad={(e) => {
+            rememberNaturalSize(props.image.attachmentId, e.size);
             natural.set(e.size);
             props.onNatural?.(e.size);
           }}
           onError={() => failed.set(true)}
-          style={{ width: box().width, height: box().height, borderRadius: props.radius, objectFit: "cover", opacity: natural() ? 1 : 0 }}
+          style={{
+            width: box().width,
+            height: box().height,
+            borderRadius: props.radius,
+            objectFit: "cover",
+            opacity: natural() ? 1 : 0,
+            ...cursorStyle(),
+          }}
         />
       </If>
       <If when={props.outlined && natural() && !failed()}>
@@ -94,10 +149,10 @@ export function splitNotes(items: readonly Attachment[]): { notes: SentNote[]; r
   return { notes, rest };
 }
 
-function NoteCrop(props: { image: MessageImage | null; n: number; side: number; busy?: boolean; failed?: boolean }) {
+function NoteCrop(props: { image: MessageImage | null; n: number; side: number; busy?: boolean; failed?: boolean; cursor?: "pointer" | "default" }) {
   return (
-    <View class="shrink-0 items-center justify-center bg-foreground/[0.06]" style={{ width: props.side, height: props.side, borderRadius: 8, overflow: "hidden" }}>
-      <If when={props.image}>{(image) => <LoadedImage outlined image={image()} radius={8} box={() => ({ width: props.side, height: props.side })} />}</If>
+    <View class="shrink-0 items-center justify-center bg-foreground/[0.06]" style={{ width: props.side, height: props.side, borderRadius: 8, overflow: "hidden", ...(props.cursor ? { cursor: props.cursor } : {}) }}>
+      <If when={props.image}>{(image) => <LoadedImage outlined image={image()} radius={8} cursor={props.cursor} box={() => ({ width: props.side, height: props.side })} />}</If>
       <If when={props.busy}>
         <Spinner size={14} />
       </If>
@@ -139,9 +194,10 @@ export function SentNotes(props: { notes: readonly SentNote[]; onOpen: (note: Se
             testID={`sent-note-${note().n}`}
             accessibilityLabel={t("attachments.viewNamed", { label: note().body })}
             onPress={() => props.onOpen(note())}
-            class="flex-row items-center gap-2.5"
+            style={{ cursor: INTERACTION_CURSOR.media }}
+            class="flex-row items-center gap-2.5 rounded-[8px] px-1.5 py-1 hover:bg-foreground/[0.055]"
           >
-            <NoteCrop image={note()} n={note().n} side={36} />
+            <NoteCrop image={note()} n={note().n} side={36} cursor={INTERACTION_CURSOR.media} />
             <Text class={`shrink ${READING} text-bubble-user-foreground/85`}>{note().body}</Text>
           </Button>
         )}
