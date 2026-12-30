@@ -142,6 +142,8 @@ test('all public pages load one deferred Cloudflare beacon with the site token',
     const paths = [
       '/',
       '/zh-cn/',
+      '/product/',
+      '/zh-cn/product/',
       ...docs.flatMap((slug) => [`/docs/${slug}/`, `/zh-cn/docs/${slug}/`]),
       '/missing-page/',
     ];
@@ -167,7 +169,7 @@ test.each([
   { name: 'English', path: '/', library: '/eval/', locale: 'en-US' },
   { name: 'Chinese', path: '/zh-cn/', library: '/zh-cn/eval/', locale: 'zh-CN' },
 ])(
-  'the shared navigation leads to interactive development cases: $name',
+  'the homepage menu leads to interactive development cases: $name',
   async ({ path, library, locale }) => {
     const context = await browser.newContext({ locale });
     try {
@@ -176,7 +178,16 @@ test.each([
       );
       const page = await context.newPage();
       await page.goto(`${baseUrl}${path}`);
-      await page.locator(`#nav a[href="${library}"]`).click();
+      const header = page.getByRole('banner');
+      const menu = header.getByRole('button', {
+        name: locale === 'zh-CN' ? '菜单' : 'Menu',
+        exact: true,
+      });
+      await browserExpect(menu).toHaveAttribute('aria-expanded', 'false');
+      await menu.click();
+      await browserExpect(menu).toHaveAttribute('aria-expanded', 'true');
+      const navigation = header.getByRole('navigation');
+      await navigation.getByRole('link', { name: locale === 'zh-CN' ? '评测集' : 'Evals' }).click();
       await browserExpect(page).toHaveURL(`${baseUrl}${library}`);
       await browserExpect(page.locator('#nav [aria-current="page"]')).toHaveAttribute(
         'href',
