@@ -45,3 +45,31 @@ Run `git fetch origin main` and read `AGENTS.md` and any linked docs from `origi
 - **Repro governance loop**: centralize client storage keys in `apps/nsh/src/lib/storage-keys.ts` (`scripts/gates/nsh-storage-keys-gate.test.mjs`); use `apps/nsh/test/journey-fixtures.ts` for fresh/signed-in/upgrade journeys; verify release notes via `scripts/ops/release/verify-release-notes-smoke.mjs`; run all native `apps/nsh` UI tests, screenshots, and video recordings exclusively on the dedicated Mac mini test host via `node scripts/ops/verify/macmini-nsh-verify.mjs screenshot|record <test-relpath>` (isolated `/tmp` detached worktree guarded by `/tmp/cairn-qa-macmini-nsh.lock`, no PR required; never run on a developer workstation or touch `~/.cairn`, prod/dev bundle IDs, or ports 8785/8790). Deliver UI acceptance reports by channel: Cairn Worker tasks attach one self-contained HTML report with embedded real media via `attach_file` (rendered in `AnnotatedPage`, no `:18931` duplicate); only external fleets without `attach_file` publish to `:18931`.
 - **Edge cases**: feature PRs mark the 6-category checklist (`PASS` / `N/A`) in `docs/ops/verify-stack.md`.
 - **Judgment and replies**: judge design from any Cairn user's seat; ask the owner when real model access is missing; reply to the owner in Chinese with clear before/after scenarios.
+
+## Directory Topology & Live Ratchets
+
+<!-- BEGIN:DIRECTORY-TOPOLOGY -->
+| Slice | Root | Target Buckets | Root Cap | Ratchet | Responsibility |
+|---|---|---|---|---|---|
+| `shared` (#8199) | `packages/shared/src` | `contracts/`, `tools/`, `roles/`, `models/`, `protocol/`, `prompts/`, `i18n/`, `ui-tokens/`, `node/` | 2 | `scripts/gates/architecture/ratchets/shared.json` | Shared contracts, Dune tool/role slots, model catalogs, wire protocol, prompts, i18n, UI tokens, and Node-only helpers. |
+| `oar-runtime` (#8184) | `packages/oar-runtime/src` | `engine/`, `harnesses/`, `mcp/`, `prompt/`, `quota/`, `compaction/`, `usage/`, `bin/` | 2 | `scripts/gates/architecture/ratchets/oar-runtime.json` | Exclusive @botiverse/oar and @earendil-works/pi-ai adapter seam: unified AgentEngine, defineHarness (with listModels), HostToolsKernel MCP, prompt/quota/compaction/usage. |
+| `server` (#8182) | `apps/server/src` | `db/`, `state/`, `accounts/`, `runtime/`, `memory/`, `search/`, `integrations/`, `machines/`, `system/`, `routes/`, `lib/`, `prompts/` | 2 | `scripts/gates/architecture/ratchets/server.json` | Control-plane API, Drizzle DB, Paseo-style single-writer state/ modules, accounts & system services, AgentEngine runtime, memory/search, integrations, machines, routes, and prompts. |
+| `daemon` (#8186) | `apps/daemon/src` | `engine/`, `inventory/`, `workspace/`, `machine/`, `sync/`, `updater/`, `backend/` | 3 | `scripts/gates/architecture/ratchets/daemon.json` | Outbound-only runner daemon: execution engine, host/account inventory, workspace management, machine capabilities, skills/MCP sync, self-updater, and backend link. |
+| `nsh-src` (#8183) | `apps/nsh/src` | `ui/`, `features/`, `store/`, `api/`, `i18n/`, `lib/` | 0 | `scripts/gates/architecture/ratchets/nsh-src.json` | Native client TSX layers with .desktop.* / .mobile.* suffixes (zero mobile/ silo): UI primitives, feature slices, reactive store, server API client, i18n, and stateless lib. |
+| `nsh-root-tests` (#8200) | `apps/nsh` | `test/` | 0 | `scripts/gates/architecture/ratchets/nsh-root-tests.json` | Eliminates flat root apps/nsh/*.test.ts(x) files by relocating all tests into apps/nsh/test/<feature>/. |
+
+- **Dune Slots (v1.0.0 FROZEN)**: `defineTool` (packages/shared/src/tools), `RoleProfile` (coordinator.ts, worker.ts, helper.ts, side-chat.ts, oneshot.ts), `defineHarness` (id, capabilities, quotaNormalizer, preambleFallback, translator, listModels), single-writer `apps/server/src/state/<entity>/{index.ts,internal/}`.
+
+### Live Ratchet & Baseline Counts
+
+| Source | Remaining | Detail |
+|---|---:|---|
+| `scripts/gates/architecture/ratchets/*.json` | 1 | 5/6 locked; unlocked: `server` (0 unplaced, 1 legacyDir) |
+| `scripts/gates/api-route-ssot-baseline.json` | 0 | 0 hardcoded routes |
+| `scripts/gates/dune-slot-ratchet.json` | 0 | 0 exceptions (max 0) |
+| `scripts/gates/nsh-motion-baseline.json` | 67 | 20 files |
+| `scripts/gates/nsh-reachable-baseline.json` | 0 | 0 entries |
+| `scripts/gates/nsh-ui-ssot-baseline.json` | 0 | 0 files |
+| `scripts/gates/platform-parity-ratchet.json` | 0 | ts=0, rust=0 |
+| `scripts/gates/type-escape-baseline.json` | 361 | asUnknownAs=349, asAny=0, biomeIgnore=12 |
+<!-- END:DIRECTORY-TOPOLOGY -->
