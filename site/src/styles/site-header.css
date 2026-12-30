@@ -36,8 +36,6 @@ header.compact .site-bar {--bar-height:58px}
   color:var(--text);
 }
 .site-bar .brand .mark svg {display:block;width:31px;height:31px}
-.site-bar[data-home=yes] .word {transform:translateX(calc(-37px * var(--word-shift,1)))}
-header:not(.landed) .site-bar[data-home=yes] .mark {visibility:hidden}
 .site-bar #nav {gap:26px;margin-left:44px;margin-right:auto}
 .site-bar #nav a {position:relative;text-decoration:none}
 .site-bar #nav a:is(:hover,:focus-visible,[aria-current]),
@@ -80,7 +78,6 @@ h1#_top::after, #installer::after {
 .site-bar .i {width:18px;height:18px}
 .site-bar #menu,
 :root[data-theme=dark] .site-bar .moon,:root[data-theme=light] .site-bar .sun,
-header:not(.has-download) .site-bar[data-home=yes] .nav-download {display:none}
 
 .site-bar .nav-download {
   color:var(--text);
@@ -274,13 +271,11 @@ header:not(.has-download) .site-bar[data-home=yes] .nav-download {display:none}
   .site-bar #nav a:active::after {transition-duration:70ms}
   .site-bar #nav a[aria-current]::after {animation:finish-stroke .36s ease-out}
   h1#_top::after {--initial-ink:.15;animation:finish-stroke .44s .12s ease-out backwards}
-  .site-bar[data-home=yes] .nav-download {animation:show-download .22s ease-out}
   @keyframes finish-stroke{
     from{transform:rotate(-2deg) scale(var(--initial-ink,.9),.8)}
     65%{transform:rotate(-2deg) scale(1.06,1.08)}
     to{transform:rotate(-2deg)}
   }
-  @keyframes show-download{from{opacity:0;translate:0 4px}}
 }
 @media(max-width:900px){
   .site-bar {width:calc(100% - 48px)}
@@ -310,14 +305,13 @@ header:not(.has-download) .site-bar[data-home=yes] .nav-download {display:none}
   .site-bar .nav-download {width:36px;padding:0}
   .site-bar .nav-download span {position:absolute;clip-path:inset(50%)}
   .site-bar button[data-open-modal] {margin:0}
-  .site-bar[data-home=yes] #menu {transform:translateX(calc(-37px * var(--word-shift,1)))}
   .site-bar #menu .i {width:16px;height:16px}
   .site-bar #menu[aria-expanded=true] .menu {rotate:180deg}
 }
 @media(max-width:365px){
   .site-bar {width:calc(100% - 20px)}
   :root[data-has-sidebar] header.header .site-bar {padding-right:42px}
-  .site-bar[data-home=no] .brand .word {display:none}
+  .site-bar .brand .word {display:none}
 }
 
 @media (prefers-reduced-motion:no-preference) {
