@@ -11,8 +11,9 @@ import {
 } from '@cairn/oar-runtime';
 import { TOOL_NAMES } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { createOarHostTools } from '../src/cli-worker-tools.js';
-import type { DaemonConfig } from '../src/config.js';
+import { createOarHostTools } from '../src/engine/cli-worker-tools.js';
+import type { DaemonConfig } from '../src/machine/config.js';
+import type { StatePaths } from '../src/machine/state.js';
 import { buildHelperHostTools } from '../src/runtime/oar/helper-crew/host-tools.js';
 import {
   filterHelperHostTools,
@@ -26,7 +27,6 @@ import {
   type HelperSubagentReport,
   type HelperSubagents,
 } from '../src/runtime/oar/helper-crew.js';
-import type { StatePaths } from '../src/state.js';
 
 const EXPECTED_HELPER_L1_TOOLS = [
   'list_helper_options',
