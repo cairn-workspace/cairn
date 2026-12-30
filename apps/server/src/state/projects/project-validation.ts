@@ -76,7 +76,7 @@ export function projectRunningWork(db: ProjectReader, projectId: string): string
       from session
       left join todo on todo.latestBuildId = session.id
       where (todo.projectId = ${projectId} or session.projectId = ${projectId})
-        and session.kind = 'worker'
+        and session.kind in ('worker', 'helper')
         and session.status in (
           'opening',
           'active',
