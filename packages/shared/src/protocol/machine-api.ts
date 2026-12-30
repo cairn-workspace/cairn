@@ -51,6 +51,8 @@ export const MACHINE_API_ROUTES = {
   oarAttachments: '/api/machine/oar/attachments',
   oarAttachmentsRead: '/api/machine/oar/attachments/read',
   oarMentionsRead: '/api/machine/oar/mentions/read',
+  oarHistorySearch: '/api/machine/oar/history/search',
+  oarHistoryRead: '/api/machine/oar/history/read',
   oarSessions: '/api/machine/oar/sessions',
   oarSessionHelpers: '/api/machine/oar/sessions/:id/helpers',
   oarSessionWaitSlot: '/api/machine/oar/sessions/:id/wait-slot',

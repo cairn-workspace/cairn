@@ -4,6 +4,7 @@ import {
   nonBlankText,
   oarWorkerDispatchRequestSchema,
   recordId,
+  streamRecordKindSchema,
 } from '@cairn/shared';
 import { z } from 'zod';
 
@@ -80,4 +81,21 @@ export const oarHostToolConnectorCallBodySchema = z.object({
   requestId: z.string().min(1).max(256),
   toolName: z.string().min(1).max(256),
   arguments: z.record(z.string(), z.unknown()).default({}),
+});
+
+export const oarHostToolHistorySearchBodySchema = z.object({
+  ...oarHostToolSessionBindingShape,
+  query: z.string().trim().min(1).max(1000),
+  limit: z.number().int().min(1).max(50).optional(),
+  beforeSeq: z.number().int().positive().optional(),
+  kinds: z.array(streamRecordKindSchema).min(1).max(11).optional(),
+});
+
+export const oarHostToolHistoryReadBodySchema = z.object({
+  ...oarHostToolSessionBindingShape,
+  seqs: z.array(z.number().int().positive()).min(1).max(20).optional(),
+  beforeSeq: z.number().int().positive().optional(),
+  limit: z.number().int().min(1).max(20).optional(),
+  offset: z.number().int().min(0).optional(),
+  maxChars: z.number().int().min(1).max(20_000).optional(),
 });
