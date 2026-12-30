@@ -222,3 +222,71 @@ test("truncated Worker step shows missing chars, loads full text in place, and c
   expect(app.clipboard()).toBe(fullInput);
   await app.waitUntil(() => !app.shows("work-step-truncation"));
 });
+
+test("WorkTrace surfaces persistent InlineErrorSlot on load-full failure and recovers on Retry (#7613)", async () => {
+  clearFullStepCache();
+  const fullOutput = `${"line\n".repeat(400)}RECOVERED_FULL_OUTPUT`;
+  const truncatedOutput = `${fullOutput.slice(0, 900)}...`;
+  let attempts = 0;
+  const app = await open("../../App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    colorScheme: "light",
+    network: {
+      "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
+      "GET *api/oar/sessions/oar-1/records/3": (): StubResponse => {
+        attempts += 1;
+        if (attempts === 1) return { status: 500, body: { error: "temporary storage error" } };
+        return {
+          status: 200,
+          body: {
+            record: rec("oar-1", 3, "tool", {
+              callId: "c-out",
+              tool: "bash",
+              stage: "ended",
+              result: "ok",
+              output: fullOutput,
+            }),
+          },
+        };
+      },
+      "GET *api/oar/sessions/oar-1/records*": page(
+        rec("oar-1", 1, "lifecycle", { event: "turn_started" }),
+        rec("oar-1", 2, "tool", {
+          callId: "c-out",
+          tool: "bash",
+          stage: "started",
+          input: { command: "cat log.txt" },
+        }),
+        rec("oar-1", 3, "tool", {
+          callId: "c-out",
+          tool: "bash",
+          stage: "ended",
+          result: "ok",
+          output: truncatedOutput,
+          [OAR_TOOL_PAYLOAD_TRUNCATED_KEY]: true,
+          [OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY]: 2400,
+        }),
+        rec("oar-1", 4, "assistant", { text: "Done." }),
+        rec("oar-1", 5, "lifecycle", { event: "turn_ended" }),
+      ),
+      "GET *api/oar/sessions/oar-1/events*": sse(),
+    },
+  });
+
+  await app.press("worker-row-t1");
+  await app.press("trace-turn");
+  await app.press("work-tool-row >> nth=0");
+  await app.waitFor("work-step-truncation");
+
+  await app.press("load-full-step");
+  await app.waitFor("work-step-load-error");
+  expect(attempts).toBe(1);
+
+  await app.press("work-step-load-error-retry");
+  await app.waitUntil(() => !app.shows("work-step-truncation"));
+  await app.waitUntil(() => !app.shows("work-step-load-error"));
+  expect(attempts).toBe(2);
+  expect(app.texts().join(" ")).toContain("RECOVERED_FULL_OUTPUT");
+});
