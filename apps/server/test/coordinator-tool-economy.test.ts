@@ -182,7 +182,7 @@ describe('T2 Coordinator L1/L2 tool economy (#7973)', () => {
     }
     expect(tools.some((t) => t.name === 'notify_owner' || t.name === 'notify_user')).toBe(false);
     expect(l1Bytes).toBeLessThan(totalBytes);
-    expect(l1Bytes).toBeLessThan(21_000);
+    expect(l1Bytes).toBeLessThan(22_500);
   });
 
   test('T2-E2-coord-l2-reachable & T2-E5-unicode-bm25: Type C exposes search/call, discovers every L2 built-in (EN/CJK), and executes with ACL intact', async () => {

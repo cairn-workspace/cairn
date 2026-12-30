@@ -93,6 +93,13 @@ export const COORDINATION_TOOL_REGISTRY: readonly CoordinationToolSpec[] = [
   { name: 'archive_project', category: 'task-routing', mountRole: 'coordinator', tier: 'L2' },
   { name: 'delete_project', category: 'task-routing', mountRole: 'coordinator', tier: 'L2' },
   { name: TOOL_NAMES.deleteTodos, category: 'task-routing', mountRole: 'coordinator', tier: 'L2' },
+  { name: TOOL_NAMES.completeTask, category: 'task-routing', mountRole: 'coordinator', tier: 'L2' },
+  {
+    name: TOOL_NAMES.updateTopModelNote,
+    category: 'task-routing',
+    mountRole: 'coordinator',
+    tier: 'L2',
+  },
 
   // ── 3. Cross-Thread Historical Readers (Coordinator L2) ──
   { name: TOOL_NAMES.findThread, category: 'cross-thread', mountRole: 'coordinator', tier: 'L2' },

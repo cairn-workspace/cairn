@@ -463,6 +463,16 @@ export function scanCoordinatorTools(cwd) {
       if (resolved && /^[a-z][a-z0-9_.-]{1,80}$/i.test(resolved)) names.add(resolved);
     }
   }
+  const sharedRegistryRaw = readTextIfExists(
+    path.join(cwd, 'packages/shared/src/coordination/tool-registry.ts'),
+  );
+  if (sharedRegistryRaw) {
+    const sharedSource = stripComments(sharedRegistryRaw);
+    for (const ref of sharedSource.matchAll(/\bTOOL_NAMES\.([a-zA-Z0-9_]+)/g)) {
+      const resolved = registry.get(ref[1]);
+      if (resolved && /^[a-z][a-z0-9_.-]{1,80}$/i.test(resolved)) names.add(resolved);
+    }
+  }
   const nameRe = /\bname\s*:\s*(['"`])([a-z][a-z0-9_.-]{1,80})\1/gi;
   let m = nameRe.exec(source);
   while (m !== null) {
