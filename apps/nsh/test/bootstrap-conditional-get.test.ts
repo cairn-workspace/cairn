@@ -15,21 +15,22 @@ type Answer = { status: number; etag?: string; body?: unknown };
 function withFetch(answer: (ifNoneMatch: string | null) => Answer) {
   const previous = globalThis.fetch;
   const sent: (string | null)[] = [];
-  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+  globalThis.fetch = async (_input, init) => {
     const headers = (init?.headers ?? {}) as Record<string, string>;
     const ifNoneMatch = headers["If-None-Match"] ?? null;
     sent.push(ifNoneMatch);
     const got = answer(ifNoneMatch);
-    return {
+    const bodyText =
+      got.status === 304 || got.status === 204
+        ? null
+        : typeof got.body === "string"
+          ? got.body
+          : JSON.stringify(got.body ?? "");
+    return new Response(bodyText, {
       status: got.status,
-      ok: got.status >= 200 && got.status < 300,
-      headers: {
-        get: (name: string) => (name.toLowerCase() === "etag" ? (got.etag ?? null) : null),
-      },
-      text: async () => (typeof got.body === "string" ? got.body : JSON.stringify(got.body ?? "")),
-      json: async () => got.body,
-    } as unknown as Response;
-  }) as typeof fetch;
+      headers: got.etag ? { etag: got.etag } : undefined,
+    });
+  };
   return {
     sent,
     restore: () => {

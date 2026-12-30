@@ -47,18 +47,16 @@ const makeTodo = (id: string, extra: Partial<CairnTodo> = {}): CairnTodo => ({
   ...extra,
 });
 
-const makeBootstrap = (todos: CairnTodo[]): CairnBootstrap =>
-  ({
-    teamId: "team-1",
-    projects: [{ id: "proj-1", name: "Alpha", slug: "alpha", defaultConversationId: "conv-1" }],
-    todos,
-    machines: [],
-    conversations: [],
-    coordinatorConversationId: "conv-coord",
-  }) as unknown as CairnBootstrap;
+const makeBootstrap = (todos: CairnTodo[]): CairnBootstrap => ({
+  teamId: "team-1",
+  projects: [{ id: "proj-1", name: "Alpha" }],
+  todos,
+  machines: [],
+  chiefThreads: [],
+});
 
 const makeMsg = (id: string, content: string): CairnMessage =>
-  ({ id, role: "assistant", content, createdAt: 1700000000000 }) as unknown as CairnMessage;
+  ({ id, role: "assistant", content, createdAt: 1700000000000 });
 
 const makeDraft = (id: string, n: number): PersistedArtifactNoteDraft => ({
   id,

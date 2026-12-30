@@ -354,7 +354,8 @@ test("Switching between syncing, loaded quota and exhausted badge never shifts d
   await app.waitFor("account-quota-syncing-ag-unchecked");
   await app.waitFor("account-use-ag-live-limited");
 
-  const patchAccounts = (fn: (a: { id: string; [k: string]: unknown }) => { id: string; [k: string]: unknown }) => {
+  type TestAccount = (typeof currentBootstrap.machines)[number]["capabilities"]["accounts"]["antigravity"]["accounts"][number];
+  const patchAccounts = (fn: (a: TestAccount) => TestAccount) => {
     currentBootstrap = {
       ...currentBootstrap,
       machines: currentBootstrap.machines.map((m) =>
@@ -368,7 +369,7 @@ test("Switching between syncing, loaded quota and exhausted badge never shifts d
                   ...m.capabilities.accounts,
                   antigravity: {
                     ...m.capabilities.accounts.antigravity,
-                    accounts: m.capabilities.accounts.antigravity.accounts.map((a) => fn(a as { id: string; [k: string]: unknown }) as unknown as typeof a),
+                    accounts: m.capabilities.accounts.antigravity.accounts.map(fn),
                   },
                 },
               },

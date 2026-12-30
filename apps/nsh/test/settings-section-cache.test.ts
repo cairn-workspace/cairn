@@ -6,7 +6,6 @@ import {
   removeApp,
   settingsCache,
 } from "../src/store/app-store";
-import type { CairnBootstrap } from "../src/api/types";
 
 function setupHost() {
   hostConfig.set({
@@ -22,7 +21,7 @@ function setupHost() {
     chiefThreads: [],
     todos: [],
     machines: [],
-  } as unknown as CairnBootstrap);
+  });
   settingsCache.set({});
 }
 
