@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
+import { assertZeroLayoutShift, captureLayoutSnapshot } from "../assert-layout-stability";
 import { open } from "../open-app";
 
 const PROJECT_GH = {
@@ -114,12 +115,21 @@ test("BranchPrefixRow surfaces inline error on failure and recovers on retry", a
   });
   const captureDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
 
+  const layoutBeforeError = captureLayoutSnapshot(app, {
+    siblingTestIds: ["git-autofix-toggle", "git-worktrees-open"],
+  });
   await app.clear("git-branch-prefix");
   await app.type("git-branch-prefix", "dev");
   await app.keyboard.press("Enter");
   await app.waitFor("toast-banner");
   expect(app.texts().some((line) => line.includes("Failed to persist branch prefix"))).toBe(true);
   expect(app.count("git-branch-prefix-error")).toBe(0);
+  assertZeroLayoutShift(
+    layoutBeforeError,
+    captureLayoutSnapshot(app, {
+      siblingTestIds: ["git-autofix-toggle", "git-worktrees-open"],
+    }),
+  );
   await app.screenshot(`${captureDir}/01-git-section-toast-only-error.png`).catch(() => undefined);
 
   await app.keyboard.press("Enter");
