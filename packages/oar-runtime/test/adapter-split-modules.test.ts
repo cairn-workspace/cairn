@@ -54,13 +54,24 @@ describe('adapter split modules', () => {
     const onError = vi.fn();
     let emit!: (parts: readonly [], terminal?: TerminalState) => void;
     const unsubSpy = vi.fn();
-    const session = {
+    const session: OarRuntimeSession = {
       id: 'rt-1',
-      streamParts: (observer: (parts: readonly [], terminal?: TerminalState) => void) => {
+      rawEvents: () => () => {},
+      streamParts: (observer) => {
         emit = observer;
         return unsubSpy;
       },
-    } as unknown as OarRuntimeSession;
+      async prompt() {
+        return { kind: 'accepted' };
+      },
+      async deliver() {
+        return { landed: 'prompted', inputId: 'in-1', result: { kind: 'accepted' } };
+      },
+      async abort() {
+        return { kind: 'accepted' };
+      },
+      async dispose() {},
+    };
 
     const { unsubscribe, voyageRecorder } = attachSessionStreamObserver({
       runtime: 'codex',

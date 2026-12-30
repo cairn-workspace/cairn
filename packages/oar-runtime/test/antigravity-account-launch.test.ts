@@ -38,9 +38,7 @@ async function spawnedAgyArgs(home: string, accountId: string): Promise<string[]
     `#!/bin/sh\nprintf '%s\\n' "$@" > '${log}'\nprintf 'force=%s\\n' "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" >> '${log}'\nexit 1\n`,
   );
   chmodSync(fakeAgy, 0o755);
-  const runtime = resolveOarHarnessRuntime('antigravity') as unknown as {
-    session(installation: unknown, options: unknown): Promise<unknown>;
-  };
+  const runtime = resolveOarHarnessRuntime('antigravity');
   await runtime
     .session(
       { kind: 'available', via: 'executable', command: fakeAgy, version: '1.6.0' },
