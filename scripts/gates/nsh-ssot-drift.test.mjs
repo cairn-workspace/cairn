@@ -103,11 +103,7 @@ const LEGACY_ASYNC_COMPONENTS_WITHOUT_3STATE = new Set([
   'ConversationComposer.tsx',
   'ConversationPane.tsx',
   'MessageAttachments.tsx',
-  'OnboardingFlow.tsx',
   'RightPanel.tsx',
-  'SettingsWindow.tsx',
-  'TaskApp.tsx',
-  'TaskThreadTab.tsx',
   'WorkTrace.tsx',
 ]);
 

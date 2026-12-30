@@ -1,4 +1,4 @@
-import { cleanup, effect, Image, type JSX, openUrl, signal, Text, untracked, View, type WebViewRef } from "nsh";
+import { cleanup, effect, Image, type JSX, linkedSignal, openUrl, signal, Text, untracked, View, type WebViewRef } from "nsh";
 import { Button } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import { isTaskAppLive, type TaskApp, type TaskAppStep } from "../../../../../packages/shared/src/protocol/task-app";
@@ -7,7 +7,10 @@ import { t } from "../../i18n";
 import { PROJECT_COLOR_VALUES } from "../../lib/project-colors";
 import { appUrl, taskAppColor, taskAppLetter, taskAppLine, taskAppReason, taskAppTitle } from "../../lib/task-app";
 import { actOnApp, annotating, appNoteId, bootstrapData, fixApp, hostConfig, openTaskApp, runsHere, showToast, taskAppOf, tryApp } from "../../store/app-store";
+import { errorText } from "../../store/app-store/state";
 import { CopyButton } from "../../ui/copy-button";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineError } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { Spinner } from "../../ui/loading";
 import { AppScroll } from "../../ui/app-scroll";
@@ -143,20 +146,33 @@ function OutputLines(props: { lines: readonly string[] }) {
 }
 
 function OutputDrawer(props: { todoId: string }) {
-  const lines = signal<readonly string[] | null>(null);
-  effect(() => {
+  const lines = linkedSignal<readonly string[] | null>(() => {
+    void props.todoId;
+    return null;
+  });
+  const outputAction = useFallibleAction<"load">({ resetOn: () => props.todoId });
+  let activeId = props.todoId;
+  const read = async () => {
     const id = props.todoId;
-    let live = true;
-    const read = async () => {
-      const host = hostConfig();
-      if (!host) return;
-      const next = await fetchTodoAppOutput(host, id).catch(() => null);
-      if (live && (next !== null || untracked(lines) === null)) lines.set(next ?? []);
-    };
-    void read();
+    const host = untracked(hostConfig);
+    if (!host || untracked(outputAction.pending)) return;
+    await outputAction.run(
+      async () => {
+        const next = await fetchTodoAppOutput(host, id);
+        if (activeId === id) lines.set(next);
+        return { ok: true };
+      },
+      { key: "load", formatError: (err) => errorText(err), fallbackError: t("taskApp.failed") },
+    );
+  };
+  effect(() => {
+    activeId = props.todoId;
+    untracked(() => {
+      void read();
+    });
     const timer = setInterval(() => void read(), OUTPUT_EVERY_MS);
     cleanup(() => {
-      live = false;
+      activeId = "";
       clearInterval(timer);
     });
   });
@@ -164,6 +180,9 @@ function OutputDrawer(props: { todoId: string }) {
     <View testID="task-app-output" class="h-[190px] border-t-[0.5px] border-border bg-panel">
       <View class="h-9 flex-row items-center gap-1 pl-3.5 pr-1.5">
         <Text class="min-w-0 flex-1 text-[12px] text-muted-foreground">{t("taskApp.output")}</Text>
+        <If when={outputAction.pending() && lines() === null}>
+          <Spinner size={12} />
+        </If>
         <CopyButton text={() => (lines() ?? []).join("\n")} label={t("taskApp.copyOutput")} copiedLabel={t("liveBlocks.copied")} />
         <Button
           testID="task-app-output-close"
@@ -175,6 +194,16 @@ function OutputDrawer(props: { todoId: string }) {
         </Button>
       </View>
       <AppScroll class="flex-1" contentClass="px-3.5 pb-3">
+        <If when={outputAction.error() !== null}>
+          <InlineError
+            testID="task-app-output-error"
+            compact
+            class="mb-2"
+            message={outputAction.error() ?? ""}
+            onRetry={() => void read()}
+            onDismiss={() => outputAction.clearError()}
+          />
+        </If>
         <If when={lines()?.length} else={<Text class="text-[12px] text-muted-foreground">{lines() ? t("taskApp.noOutput") : ""}</Text>}>
           <OutputLines lines={lines() ?? []} />
         </If>

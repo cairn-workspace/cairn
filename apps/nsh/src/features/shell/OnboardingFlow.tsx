@@ -34,8 +34,10 @@ import {
   relaunchIntoUpdate,
   setBackgroundNotifications,
   settingsCache,
-  showToast,
 } from "../../store/app-store";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineError } from "../../ui/feedback";
+import { Reveal } from "../../ui/reveal";
 import { buildMcpDirectory, CATEGORY_LABELS, type DirectoryAppEntry } from "../../lib/mcp-directory";
 import { CuaDriverPermissionsCard, PermissionCardRow } from "../../ui/cua-permissions-card";
 import { NoticePill } from "../../ui/notice-pill";
@@ -308,14 +310,28 @@ function PermissionsStep() {
     });
   });
 
-  const asking = signal(false);
+  const notifyAction = useFallibleAction<"notify">();
   const askForNotifications = async () => {
-    if (notificationPermission() === "default" && !asking()) {
-      asking.set(true);
-      await setBackgroundNotifications(true).finally(() => asking.set(false));
+    if (notifyAction.pending()) return;
+    if (notificationPermission() === "default") {
+      await notifyAction.run(
+        async () => {
+          await setBackgroundNotifications(true);
+          if (notificationPermission() === "denied" || notificationPermission() === "unavailable") {
+            return { ok: false, error: t("onboarding.permissions.notifyFallback") };
+          }
+          return { ok: true };
+        },
+        { key: "notify", fallbackError: t("onboarding.permissions.notifyFallback") },
+      );
     } else {
-      const opened = await openMacPermissionPane("notifications");
-      if (!opened) showToast(t("onboarding.permissions.notifyFallback"));
+      await notifyAction.run(
+        async () => {
+          const opened = await openMacPermissionPane("notifications");
+          return opened ? { ok: true } : { ok: false, error: t("onboarding.permissions.notifyFallback") };
+        },
+        { key: "notify", fallbackError: t("onboarding.permissions.notifyFallback") },
+      );
     }
   };
 
@@ -341,17 +357,28 @@ function PermissionsStep() {
             last
             icon={<SystemIcon name="notifications" size={36} fallback="bell" />}
             title={t("onboarding.permissions.notifyTitle")}
-            detail={asking() ? t("onboarding.permissions.notifyAsking") : t("onboarding.permissions.notifyDetail")}
+            detail={notifyAction.pending() ? t("onboarding.permissions.notifyAsking") : t("onboarding.permissions.notifyDetail")}
           >
             <If when={notificationPermission() === "granted"}>
               <StatusBadge label={t("onboarding.permissions.granted")} tone="running" />
             </If>
             <If when={notificationPermission() !== "granted"}>
-              <MacButton testID="onboard-grant-notifications" onPress={() => void askForNotifications()} label={notificationPermission() === "default" && !asking() ? t("onboarding.permissions.allowNotify") : t("onboarding.permissions.openSettings")} />
+              <MacButton testID="onboard-grant-notifications" disabled={notifyAction.pending()} onPress={() => void askForNotifications()} label={notificationPermission() === "default" && !notifyAction.pending() ? t("onboarding.permissions.allowNotify") : t("onboarding.permissions.openSettings")} />
             </If>
           </PermissionCardRow>
         }
       />
+      <Reveal open={notifyAction.error() !== null}>
+        <View class="w-full">
+          <InlineError
+            testID="onboard-notify-error"
+            compact
+            message={notifyAction.error() ?? ""}
+            onRetry={() => void askForNotifications()}
+            onDismiss={() => notifyAction.clearError()}
+          />
+        </View>
+      </Reveal>
     </AppScroll>
   );
 }

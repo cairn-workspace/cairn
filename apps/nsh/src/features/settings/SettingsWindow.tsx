@@ -25,7 +25,10 @@ import {
   createPairingCode,
   secretFormOpen,
 } from "../../store/app-store";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineError } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
+import { Reveal } from "../../ui/reveal";
 import { SearchField } from "../../ui/search-field";
 import { TooltipZoom } from "../../ui/native-tooltip";
 import { seedSettingsWidth, SETTINGS_WINDOW_DEFAULT_SIZE, SETTINGS_WINDOW_MIN_SIZE, settingsLayoutMetrics, zoomSurfaceStyle } from "../../lib/window-layout";
@@ -78,16 +81,16 @@ const SEARCH_HINT: Partial<Record<SettingsSectionId, I18nKey>> = {
 };
 
 const createProjectInSettings = signal(false);
-const refreshingModels = signal(false);
+const refreshModelsAction = useFallibleAction<"refresh">();
 
 const refreshModels = async () => {
-  if (refreshingModels()) return;
-  refreshingModels.set(true);
-  try {
-    await refreshAllAccountLogins();
-  } finally {
-    refreshingModels.set(false);
-  }
+  await refreshModelsAction.run(
+    async () => {
+      const ok = await refreshAllAccountLogins();
+      return ok ? { ok: true } : { ok: false, error: t("storeMachines.refreshAccountsFailed") };
+    },
+    { key: "refresh", fallbackError: t("storeMachines.refreshAccountsFailed") },
+  );
 };
 
 export function PageActions(props: { section: SettingsSectionId }) {
@@ -104,7 +107,7 @@ export function PageActions(props: { section: SettingsSectionId }) {
           testID="models-refresh"
           icon="refresh"
           accessibilityLabel={t("settings.action.refreshModels")}
-          loading={refreshingModels()}
+          loading={refreshModelsAction.pending()}
           onPress={() => void refreshModels()}
         />
       </If>
@@ -381,6 +384,19 @@ export function SettingsWindow() {
               }}
               contentClass={layout().contentPaddingClass}
             >
+              <If when={activeId() === "models"}>
+                <Reveal open={refreshModelsAction.error() !== null}>
+                  <View class="pb-3">
+                    <InlineError
+                      testID="models-refresh-error"
+                      compact
+                      message={refreshModelsAction.error() ?? ""}
+                      onRetry={() => void refreshModels()}
+                      onDismiss={() => refreshModelsAction.clearError()}
+                    />
+                  </View>
+                </Reveal>
+              </If>
               <SettingsSectionBody section={activeId()} onManageAccounts={() => navigateTo("models")} onOpen={navigateTo} />
             </TopBarScroll>
           </View>
