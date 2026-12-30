@@ -9,8 +9,6 @@ export default defineConfig({
   redirects: {
     '/docs': '/docs/intro/',
     '/zh-cn/docs': '/zh-cn/docs/intro/',
-    '/eval': '/',
-    '/zh-cn/eval': '/zh-cn/',
   },
   image: { service: passthroughImageService() },
   integrations: [
