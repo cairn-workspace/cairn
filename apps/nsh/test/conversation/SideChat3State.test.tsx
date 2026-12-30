@@ -74,10 +74,12 @@ test("SideChatTab surfaces persistent InlineError on failure and recovers via Re
   await app.waitFor("side-chat-send-error");
   expect(app.shows("side-chat-send-error-retry")).toBe(true);
   expect(app.shows("side-chat-send-error-dismiss")).toBe(true);
-  await app.screenshot("01-side-chat-inline-error.png").catch(() => undefined);
+  const captureDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
+  await app.screenshot(`${captureDir}/01-side-chat-inline-error.png`).catch(() => undefined);
+  if (process.env.NSH_RECORD_HOLD_MS) await new Promise((r) => setTimeout(r, Number(process.env.NSH_RECORD_HOLD_MS)));
 
   await app.press("side-chat-send-error-retry");
   await app.waitUntil(() => app.texts().join(" ").includes("Recovered answer after retry."));
   expect(app.shows("side-chat-send-error")).toBe(false);
-  await app.screenshot("02-side-chat-retry-recovered.png").catch(() => undefined);
+  await app.screenshot(`${captureDir}/02-side-chat-retry-recovered.png`).catch(() => undefined);
 });
