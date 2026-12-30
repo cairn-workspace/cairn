@@ -46,6 +46,7 @@ import {
 import {
   linkWorkerTodoAndWatch,
   recordTodoWithoutStarting,
+  resolvePrerequisiteDeferredStart,
   updateRecordedTodoWithoutStarting,
 } from './oar-coordinator-mcp-todo-link.js';
 import {
@@ -329,6 +330,11 @@ async function dispatchTask(
         ),
         explicitOwner.segments,
       );
+      const deferredStart = resolvePrerequisiteDeferredStart(
+        deps,
+        str(args, 'autoStartAfterTodoId'),
+        targetTodoRow.id,
+      );
       return updateRecordedTodoWithoutStarting(deps, targetTodoRow, {
         rawPrompt,
         rawBriefing,
@@ -339,6 +345,7 @@ async function dispatchTask(
         turnOrigin,
         extraUserSpecAttachmentIds: explicitOwner.attachmentIds,
         ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
+        ...(deferredStart !== undefined ? { deferredStart } : {}),
       });
     }
     if (lineageTodoRow !== null) {
@@ -361,6 +368,10 @@ async function dispatchTask(
           ...threadAuthorizedAttachmentIdsInText(deps, resolved.storedPrompt),
         ]),
       ];
+      const deferredStart = resolvePrerequisiteDeferredStart(
+        deps,
+        str(args, 'autoStartAfterTodoId'),
+      );
       return recordTodoWithoutStarting(deps, {
         machineId: explicitMachineId,
         requiredCapabilities: lineageTodoRow.routeOverride?.requiredCapabilities,
@@ -373,6 +384,7 @@ async function dispatchTask(
         decisions: resolved.inheritedDecisions,
         userSpecAttachmentIds,
         ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
+        ...(deferredStart !== undefined ? { deferredStart } : {}),
       });
     }
     const turnOrigin = mergeExplicitOwnerOrigin(
@@ -401,6 +413,10 @@ async function dispatchTask(
         ]),
       ];
       const titlePlan = planTaskTitle(title, renderedPrompt);
+      const deferredStart = resolvePrerequisiteDeferredStart(
+        deps,
+        str(args, 'autoStartAfterTodoId'),
+      );
       const saved = recordTodoWithoutStarting(deps, {
         machineId: explicitMachineId,
         model: recordedModel,
@@ -410,6 +426,7 @@ async function dispatchTask(
         origin: mergedOrigin,
         userSpecAttachmentIds,
         ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
+        ...(deferredStart !== undefined ? { deferredStart } : {}),
       });
       if (titlePlan.needsModelRefine) {
         scheduleAsyncTaskTitleRefine(deps, {
@@ -431,6 +448,7 @@ async function dispatchTask(
       ]),
     ];
     const titlePlan = planTaskTitle(title, recordPrompt);
+    const deferredStart = resolvePrerequisiteDeferredStart(deps, str(args, 'autoStartAfterTodoId'));
     const saved = recordTodoWithoutStarting(deps, {
       machineId: explicitMachineId,
       model: recordedModel,
@@ -440,6 +458,7 @@ async function dispatchTask(
       origin: { turnOrigin: turnOrigin.turnOrigin },
       userSpecAttachmentIds,
       ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
+      ...(deferredStart !== undefined ? { deferredStart } : {}),
     });
     if (titlePlan.needsModelRefine) {
       scheduleAsyncTaskTitleRefine(deps, {

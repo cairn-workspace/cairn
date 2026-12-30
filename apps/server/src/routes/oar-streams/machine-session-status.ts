@@ -35,6 +35,7 @@ import {
   notifyHelperSlotChange,
   promoteNextQueuedHelper,
 } from '../../services/oar/hierarchical-workers.js';
+import { resumePrerequisiteDeferredTodos } from '../../services/oar/memory-deferred-resume.js';
 import {
   closeOarWorkerCardsForSession,
   isCoordinatorWatchedWorker,
@@ -589,7 +590,7 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
       todoPhaseForWorkerSessionStatus(updated.status) !== null
     ) {
       try {
-        await syncOarWorkerTodoStatus(
+        const syncedTodo = await syncOarWorkerTodoStatus(
           oarWorkerTodoSyncDepsOf(ctx),
           { ...updated, kind: 'worker' },
           updated.status as Parameters<typeof syncOarWorkerTodoStatus>[2],
@@ -598,6 +599,21 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
             ...(lifecycleNeedsOwnerNotified ? { skipOwnerNotify: true } : {}),
           },
         );
+        if (
+          syncedTodo !== null &&
+          (syncedTodo.phase === 'done' ||
+            syncedTodo.phase === 'waiting_merge' ||
+            syncedTodo.phase === 'closed')
+        ) {
+          void resumePrerequisiteDeferredTodos(ctx, syncedTodo.teamId, syncedTodo.id).catch(
+            (error) => {
+              ctx.logger?.warn(
+                { err: error, todoId: syncedTodo.id, teamId: syncedTodo.teamId },
+                'failed to auto-start prerequisite-deferred todos',
+              );
+            },
+          );
+        }
       } catch (error) {
         ctx.logger?.warn(
           {

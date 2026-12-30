@@ -24,9 +24,10 @@ export const routeOverrideSchema = z.object({
   profileId: z.string().min(1).max(64).optional(),
   deferredStart: z
     .object({
-      reason: z.literal('runner_memory_low'),
+      reason: z.enum(['runner_memory_low', 'prerequisite_todo']),
       message: z.string().min(1).max(500),
       requestedAt: epochMs,
+      afterTodoId: z.string().min(1).max(128).optional(),
       threadId: z.string().min(1).max(128).optional(),
       accountId: z.string().min(1).max(128).optional(),
     })

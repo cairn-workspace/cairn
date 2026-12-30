@@ -18,7 +18,10 @@ import { linkedTaskRefForSession, resolveTaskSessionId } from './coordinator-tas
 import { describeSteerOutcome, describeStopOutcome } from './coordinator-tool-summary.js';
 import { mergeAuthority, quotedOwnerMessage, recordMergeRequest } from './merge-authority.js';
 import { handleAskUser } from './oar-coordinator-mcp-query.js';
-import { updateRecordedTodoWithoutStarting } from './oar-coordinator-mcp-todo-link.js';
+import {
+  resolvePrerequisiteDeferredStart,
+  updateRecordedTodoWithoutStarting,
+} from './oar-coordinator-mcp-todo-link.js';
 import {
   buildCoordinatorDispatchDeps,
   type CoordinatorMcpDeps,
@@ -175,10 +178,16 @@ export async function handleMessageTask(
             ? targetTodoRow.mode
             : null;
         const effectiveTaskMode: TodoMode | undefined = explicitMode ?? targetTodoRow.mode;
+        const deferredStart = resolvePrerequisiteDeferredStart(
+          deps,
+          str(args, 'autoStartAfterTodoId'),
+          targetTodoRow.id,
+        );
         const updated = updateRecordedTodoWithoutStarting(deps, targetTodoRow, {
           rawBriefing: text,
           ...(explicitOwnerMessageIds !== undefined ? { explicitOwnerMessageIds } : {}),
           ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
+          ...(deferredStart !== undefined ? { deferredStart } : {}),
         });
         if (mergeRequest !== null) {
           recordMergeRequest(deps, { todoId: targetTodoRow.id }, mergeRequest);
@@ -196,6 +205,9 @@ export async function handleMessageTask(
           projectId: updated.projectId,
           ...(effectiveTaskMode !== undefined ? { taskMode: effectiveTaskMode } : {}),
           ...(promotedFrom !== null ? { promotedFrom } : {}),
+          ...(deferredStart?.afterTodoId !== undefined
+            ? { autoStartAfterTodoId: deferredStart.afterTodoId }
+            : {}),
           summary: updated.summary,
         };
       }

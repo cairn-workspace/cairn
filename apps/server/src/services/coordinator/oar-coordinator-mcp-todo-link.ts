@@ -616,3 +616,31 @@ export function updateRecordedTodoWithoutStarting(
     summary: `Updated ${link} under Up next in ${whereLabel}; no Worker was started. Call dispatch_task with taskId "${updated.id}" when the owner wants it run.`,
   };
 }
+
+export function resolvePrerequisiteDeferredStart(
+  deps: Pick<CoordinatorMcpDeps, 'db' | 'teamId' | 'threadId'>,
+  rawAfterTodoId: string | undefined,
+  selfTodoId?: string,
+): NonNullable<RouteOverride['deferredStart']> | undefined {
+  if (rawAfterTodoId === undefined) return undefined;
+  const afterTodoId = rawAfterTodoId.trim();
+  if (afterTodoId === '') {
+    throw new HttpError(400, 'autoStartAfterTodoId must be a non-empty task ID');
+  }
+  if (selfTodoId !== undefined && afterTodoId === selfTodoId) {
+    throw new HttpError(400, 'autoStartAfterTodoId cannot reference the same task');
+  }
+  const prereq = deps.db
+    .select({ id: todo.id, title: todo.title })
+    .from(todo)
+    .where(and(eq(todo.id, afterTodoId), eq(todo.teamId, deps.teamId)))
+    .get();
+  if (!prereq) throw notFound(`task ${afterTodoId}`);
+  return {
+    reason: 'prerequisite_todo',
+    afterTodoId: prereq.id,
+    message: `Waiting for prerequisite task ${prereq.id} (${prereq.title}) to finish`,
+    requestedAt: nowMs(),
+    ...(deps.threadId !== null && deps.threadId !== undefined ? { threadId: deps.threadId } : {}),
+  };
+}

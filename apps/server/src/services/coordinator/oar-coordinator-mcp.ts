@@ -201,6 +201,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
               'Optional owner message IDs from this conversation whose verbatim words and attachments should be included in the task alongside any current-turn owner message.',
           },
           ...DISPATCH_SCOPE_TOOL_PROPERTIES,
+          autoStartAfterTodoId: {
+            type: 'string',
+            description:
+              'Optional prerequisite task ID; when saving or updating an unstarted Up next task, Cairn launches it automatically once that prerequisite task finishes.',
+          },
           mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
         },
         required: [],
@@ -233,6 +238,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             enum: [...TODO_MODES],
             description:
               'Optional mode update when messaging an unarchived task (e.g. mode: "execute" promotes lookup -> execute or plan -> execute in place).',
+          },
+          autoStartAfterTodoId: {
+            type: 'string',
+            description:
+              'Optional prerequisite task ID; when saving or updating an unstarted Up next task, Cairn launches it automatically once that prerequisite task finishes.',
           },
           mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
           clientMessageId: { type: 'string' },

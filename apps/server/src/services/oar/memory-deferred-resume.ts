@@ -2,6 +2,7 @@ import { DISPATCH_REJECT_CODES, type RouteOverride, SSE_EVENT_TYPES } from '@cai
 import { and, eq, isNull } from 'drizzle-orm';
 import { machine, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import { nowMs } from '../../lib/ids.js';
 import { getTodo } from '../../runtime/tasks/todo-read.js';
 import type { AppContext } from '../../system/context.js';
 import { linkWorkerTodoAndWatch } from '../coordinator/oar-coordinator-mcp-todo-link.js';
@@ -35,58 +36,31 @@ function stripDeferredStart(routeOverride: RouteOverride | null): RouteOverride 
   return Object.keys(rest).length > 0 ? rest : null;
 }
 
-export async function resumeMemoryDeferredTodosForMachine(
+function sortDeferredCandidates<T extends typeof todo.$inferSelect>(rows: T[]): T[] {
+  return rows.sort((a, b) => {
+    const aAt = a.routeOverride?.deferredStart?.requestedAt ?? 0;
+    const bAt = b.routeOverride?.deferredStart?.requestedAt ?? 0;
+    if (aAt !== bAt) return aAt - bAt;
+    if (a.seqNum !== b.seqNum) return a.seqNum - b.seqNum;
+    return a.id.localeCompare(b.id);
+  });
+}
+
+async function launchDeferredCandidates(
   ctx: AppContext,
   teamId: string,
-  machineId: string,
+  candidates: ReadonlyArray<typeof todo.$inferSelect>,
+  opts: {
+    readonly fallbackMachineId?: string;
+    readonly convertToMemoryDeferredOnLowMemory: boolean;
+  },
 ): Promise<number> {
-  const runner = ctx.db
-    .select()
-    .from(machine)
-    .where(and(eq(machine.id, machineId), eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-    .get();
-  if (!runner) return 0;
-
-  if (!isRunnerEligibleForDispatch({ db: ctx.db, machineHub: ctx.machineHub, teamId }, runner)) {
-    return 0;
-  }
-
-  const candidates = ctx.db
-    .select()
-    .from(todo)
-    .where(
-      and(
-        eq(todo.teamId, teamId),
-        eq(todo.phase, 'todo'),
-        isNull(todo.latestBuildId),
-        isNull(todo.archivedAt),
-      ),
-    )
-    .all()
-    .filter((row) => {
-      if (row.routeOverride?.deferredStart?.reason !== 'runner_memory_low') return false;
-      const pinnedMachineId = row.routeOverride.machineId;
-      if (pinnedMachineId !== undefined) return pinnedMachineId === machineId;
-      return runner.acceptsAutoDispatch !== false;
-    })
-    .sort((a, b) => {
-      const aAt = a.routeOverride?.deferredStart?.requestedAt ?? 0;
-      const bAt = b.routeOverride?.deferredStart?.requestedAt ?? 0;
-      if (aAt !== bAt) return aAt - bAt;
-      if (a.seqNum !== b.seqNum) return a.seqNum - b.seqNum;
-      return a.id.localeCompare(b.id);
-    });
-
   if (candidates.length === 0) return 0;
-
   const store = oarStreamStoreOf(ctx);
-  const dispatchDeps = oarWorkerDispatchOf({
-    ...ctx,
-    team: { id: teamId },
-  });
-
+  const dispatchDeps = oarWorkerDispatchOf({ ...ctx, team: { id: teamId } });
   const inFlightDeferredTodoClaims = inFlightClaimsFor(ctx.db);
   let resumed = 0;
+
   for (const row of candidates) {
     if (inFlightDeferredTodoClaims.has(row.id)) continue;
     inFlightDeferredTodoClaims.add(row.id);
@@ -113,6 +87,7 @@ export async function resumeMemoryDeferredTodosForMachine(
       const resolved = inheritTodoRequestState({ db: ctx.db, store, teamId }, row, {
         turnOrigin: { turnOrigin: row.turnOrigin ?? 'typed' },
       });
+      const targetMachineId = row.routeOverride?.machineId ?? opts.fallbackMachineId;
 
       let dispatched: Awaited<ReturnType<typeof dispatchOarWorker>>;
       try {
@@ -121,7 +96,7 @@ export async function resumeMemoryDeferredTodosForMachine(
           parentChiefThreadId: deferred?.threadId ?? null,
           title: row.title,
           ...(row.projectId !== null ? { projectId: row.projectId } : {}),
-          machineId: row.routeOverride?.machineId ?? machineId,
+          ...(targetMachineId !== undefined ? { machineId: targetMachineId } : {}),
           ...(deferred?.accountId !== undefined ? { accountId: deferred.accountId } : {}),
           ...(savedModel !== undefined ? { routeOverrideModel: savedModel } : {}),
           ...(savedModel?.thinkingLevel != null
@@ -138,11 +113,46 @@ export async function resumeMemoryDeferredTodosForMachine(
         });
       } catch (err) {
         if (isRunnerMemoryLowError(err)) {
+          if (opts.convertToMemoryDeferredOnLowMemory) {
+            const fresh = ctx.db
+              .select()
+              .from(todo)
+              .where(
+                and(
+                  eq(todo.id, row.id),
+                  eq(todo.teamId, teamId),
+                  isNull(todo.latestBuildId),
+                  eq(todo.phase, 'todo'),
+                  isNull(todo.archivedAt),
+                ),
+              )
+              .get();
+            if (fresh !== undefined) {
+              const nextRoute: RouteOverride = {
+                ...(fresh.routeOverride ?? {}),
+                deferredStart: {
+                  reason: 'runner_memory_low',
+                  message: err instanceof Error ? err.message : 'Runner memory critically low',
+                  requestedAt: nowMs(),
+                  ...(deferred?.threadId !== undefined ? { threadId: deferred.threadId } : {}),
+                  ...(deferred?.accountId !== undefined ? { accountId: deferred.accountId } : {}),
+                },
+              };
+              ctx.db
+                .update(todo)
+                .set({ routeOverride: nextRoute, v: fresh.v + 1 })
+                .where(and(eq(todo.id, fresh.id), eq(todo.v, fresh.v)))
+                .run();
+              const preserved = getTodo({ db: ctx.db, user: ctx.user }, fresh.id);
+              if (preserved) ctx.hub.publishTodoDoc(teamId, preserved);
+            }
+            continue;
+          }
           break;
         }
         ctx.logger?.warn(
-          { err, todoId: row.id, machineId },
-          'failed to auto-start memory-deferred todo; preserving todo in Up next',
+          { err, todoId: row.id, machineId: targetMachineId },
+          'failed to auto-start deferred todo; preserving todo in Up next',
         );
         const fresh = ctx.db
           .select()
@@ -160,10 +170,7 @@ export async function resumeMemoryDeferredTodosForMachine(
         if (fresh !== undefined) {
           ctx.db
             .update(todo)
-            .set({
-              routeOverride: stripDeferredStart(fresh.routeOverride),
-              v: fresh.v + 1,
-            })
+            .set({ routeOverride: stripDeferredStart(fresh.routeOverride), v: fresh.v + 1 })
             .where(and(eq(todo.id, fresh.id), eq(todo.v, fresh.v)))
             .run();
           const preserved = getTodo({ db: ctx.db, user: ctx.user }, fresh.id);
@@ -214,4 +221,76 @@ export async function resumeMemoryDeferredTodosForMachine(
     ctx.hub.publish(teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   }
   return resumed;
+}
+
+export async function resumeMemoryDeferredTodosForMachine(
+  ctx: AppContext,
+  teamId: string,
+  machineId: string,
+): Promise<number> {
+  const runner = ctx.db
+    .select()
+    .from(machine)
+    .where(and(eq(machine.id, machineId), eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+    .get();
+  if (!runner) return 0;
+  if (!isRunnerEligibleForDispatch({ db: ctx.db, machineHub: ctx.machineHub, teamId }, runner)) {
+    return 0;
+  }
+
+  const candidates = sortDeferredCandidates(
+    ctx.db
+      .select()
+      .from(todo)
+      .where(
+        and(
+          eq(todo.teamId, teamId),
+          eq(todo.phase, 'todo'),
+          isNull(todo.latestBuildId),
+          isNull(todo.archivedAt),
+        ),
+      )
+      .all()
+      .filter((row) => {
+        if (row.routeOverride?.deferredStart?.reason !== 'runner_memory_low') return false;
+        const pinnedMachineId = row.routeOverride.machineId;
+        if (pinnedMachineId !== undefined) return pinnedMachineId === machineId;
+        return runner.acceptsAutoDispatch !== false;
+      }),
+  );
+
+  return launchDeferredCandidates(ctx, teamId, candidates, {
+    fallbackMachineId: machineId,
+    convertToMemoryDeferredOnLowMemory: false,
+  });
+}
+
+export async function resumePrerequisiteDeferredTodos(
+  ctx: AppContext,
+  teamId: string,
+  completedTodoId: string,
+): Promise<number> {
+  const candidates = sortDeferredCandidates(
+    ctx.db
+      .select()
+      .from(todo)
+      .where(
+        and(
+          eq(todo.teamId, teamId),
+          eq(todo.phase, 'todo'),
+          isNull(todo.latestBuildId),
+          isNull(todo.archivedAt),
+        ),
+      )
+      .all()
+      .filter(
+        (row) =>
+          row.routeOverride?.deferredStart?.reason === 'prerequisite_todo' &&
+          row.routeOverride.deferredStart.afterTodoId === completedTodoId,
+      ),
+  );
+
+  return launchDeferredCandidates(ctx, teamId, candidates, {
+    convertToMemoryDeferredOnLowMemory: true,
+  });
 }
