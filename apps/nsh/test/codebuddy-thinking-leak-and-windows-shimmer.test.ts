@@ -88,3 +88,20 @@ test("placeCoordinatorWork coalesces non-adjacent thinking steps when last step 
   expect(thinkingSteps[0]?.detail).toContain("first chunk");
   expect(thinkingSteps[0]?.detail).toContain("second chunk");
 });
+
+test("groupOarRecords coalesces consecutive thinking steps across settled turn boundary in the same work group", () => {
+  const records: OarStreamRecord[] = [
+    rec(1, "user", { text: "analyze" }, 1_000),
+    rec(2, "thinking", { text: "first thought" }, 1_100),
+    rec(3, "lifecycle", { event: "turn_ended" }, 1_200),
+    rec(4, "thinking", { text: "second thought" }, 1_300),
+  ];
+
+  const grouped = groupOarRecords(records, false);
+  const thinkingSteps = grouped
+    .filter((item) => item.kind === "work")
+    .flatMap((item) => (item.steps ?? []).filter((s) => s.kind === "thinking"));
+  expect(thinkingSteps.length).toBe(1);
+  expect(thinkingSteps[0]?.detail).toContain("first thought");
+  expect(thinkingSteps[0]?.detail).toContain("second thought");
+});
