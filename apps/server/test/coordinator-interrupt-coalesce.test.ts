@@ -543,7 +543,7 @@ describe('Coordinator interrupt ordering and back-to-back coalescing', () => {
     await turnPromise;
   });
 
-  test('mid-stream interrupt suppresses old-turn text_delta during cut-in and seals partial essay above interrupt message', async () => {
+  test('mid-stream interrupt suppresses old-turn text_delta during mid-stream interrupt and seals partial essay above interrupt message', async () => {
     const s = bootServer({ authToken: 'owner-mid-stream-seal' });
     disposables.push(() => s.dispose());
     const threadId = seedThread(s, 'chief-mid-stream-seal');
