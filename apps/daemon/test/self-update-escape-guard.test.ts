@@ -8,6 +8,7 @@ import { startRunner, stopRunner } from '../src/machine/supervisor.js';
 import {
   CAIRN_RUNNER_PID_ENV,
   collectAncestorPids,
+  defaultParentPidLookup,
   detectSelfUpgradeEscape,
   readDeferredSwapRequest,
   writeDeferredSwapRequest,
@@ -230,5 +231,60 @@ describe('self-upgrade ancestor-PID escape guard', () => {
     await updater.tickDrain();
     expect(exitForSwap).toHaveBeenCalledWith(SELF_UPDATE_EXIT_CODE);
     expect(readDeferredSwapRequest(home)).toBeNull();
+  });
+
+  it('filters invalid targetPids and returns insideRunner=false when no valid target exists', () => {
+    expect(
+      detectSelfUpgradeEscape({
+        targetPids: [null, undefined, 0, 1, -5, 2.5],
+        callerPid: 1,
+        env: {},
+        readParentPid: () => null,
+      }),
+    ).toEqual({ insideRunner: false, targetPids: [] });
+
+    expect(
+      detectSelfUpgradeEscape({
+        targetPids: [42000],
+        callerPid: 99000,
+        env: { [CAIRN_RUNNER_PID_ENV]: '1' },
+        readParentPid: () => null,
+      }),
+    ).toEqual({ insideRunner: false, targetPids: [42000] });
+
+    expect(
+      detectSelfUpgradeEscape({
+        targetPids: [1e20],
+        callerPid: 99000,
+        env: { [CAIRN_RUNNER_PID_ENV]: '100000000000000000000' },
+        readParentPid: () => null,
+      }),
+    ).toEqual({ insideRunner: false, targetPids: [1e20] });
+  });
+
+  it('detects direct self-match when callerPid itself is a managed Runner PID', () => {
+    expect(
+      detectSelfUpgradeEscape({
+        targetPids: [61000],
+        callerPid: 61000,
+        env: {},
+        readParentPid: () => null,
+      }),
+    ).toEqual({
+      insideRunner: true,
+      matchedPid: 61000,
+      via: 'ancestor',
+      targetPids: [61000],
+    });
+  });
+
+  it('defaultParentPidLookup rejects non-positive/non-integer PIDs and resolves current process parent on POSIX', () => {
+    expect(defaultParentPidLookup(0)).toBeNull();
+    expect(defaultParentPidLookup(1)).toBeNull();
+    expect(defaultParentPidLookup(-4)).toBeNull();
+    expect(defaultParentPidLookup(2.5)).toBeNull();
+    if ((process.platform === 'linux' || process.platform === 'darwin') && process.ppid > 1) {
+      expect(defaultParentPidLookup(process.pid)).toBe(process.ppid);
+    }
   });
 });
