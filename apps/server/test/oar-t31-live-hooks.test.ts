@@ -1,5 +1,6 @@
 import { REPLY_UI_VS_HTML_PROMPT, STEP_DESCRIPTION_PROMPT } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
+import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { chiefMessage, notification, project } from '../src/db/schema.js';
 import {
@@ -58,18 +59,20 @@ function captureLogger(): {
   warnings: CapturedWarning[];
 } {
   const warnings: CapturedWarning[] = [];
-  const logger = {
-    warn: (obj: Record<string, unknown>, msg?: string) => {
-      warnings.push({ obj, msg });
+  const logger = pino({
+    level: 'warn',
+    hooks: {
+      logMethod(args, _method, level) {
+        if (level === 40 && typeof args[0] === 'object' && args[0] !== null) {
+          warnings.push({
+            obj: args[0] as Record<string, unknown>,
+            msg: typeof args[1] === 'string' ? args[1] : undefined,
+          });
+        }
+      },
     },
-    info: () => {},
-    debug: () => {},
-    error: () => {},
-    trace: () => {},
-    fatal: () => {},
-    child: () => logger,
-  };
-  return { logger: logger as unknown as AppContext['logger'], warnings };
+  });
+  return { logger, warnings };
 }
 
 function ownerHeaders() {
