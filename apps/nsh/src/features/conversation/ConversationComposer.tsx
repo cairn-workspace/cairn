@@ -58,6 +58,8 @@ import {
 import { isQuestionCollapsed } from "../../store/app-store/ui-state";
 import type { QuestionSession } from "./QuestionPanel";
 import { type ComposerEditorSession, createComposerEditor } from "../../ui/composer-editor";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { FILL } from "../../ui/surface-tokens";
 import { InlineComposer } from "./InlineComposer";
@@ -501,27 +503,35 @@ export function SelectionCommentOverlay(props: {
 }) {
   const source = () => props.source ?? "main";
   const commentTarget = signal<{ source: string; text: string; pageBounds?: Bounds } | null>(null);
+  const sendAction = useFallibleAction({ resetOn: () => commentTarget()?.text ?? "" });
   const close = () => {
     commentEditor.setText("");
     commentTarget.set(null);
+    sendAction.clearError();
   };
   const sendSelectionComment = async () => {
     const target = commentTarget();
     const note = commentEditor.text().trim();
-    const isBusy = props.busy ? props.busy() : sendingMessage();
+    const isBusy = (props.busy ? props.busy() : sendingMessage()) || sendAction.pending();
     if (!target || !note || isBusy) return;
-    close();
     if (selectionQuote()?.source === target.source) selectionQuote.set(null);
     const deferQuestions = pendingQuestions(messages(), settledQuestions()).some((card) =>
       isQuestionCollapsed(card.requestId),
     );
-    const ok = props.onSend
-      ? await props.onSend(target.text, note)
-      : await submitMessage(`> ${target.text.replace(/\n/g, "\n> ")}\n\n${note}`, undefined, undefined, {
-          includeComposerAttachments: false,
-          ...(deferQuestions ? { deferQuestions: true } : {}),
-        });
-    if (!ok && !untracked(commentTarget)) {
+    const sent = await sendAction.run(
+      async () => {
+        const ok = props.onSend
+          ? await props.onSend(target.text, note)
+          : await submitMessage(`> ${target.text.replace(/\n/g, "\n> ")}\n\n${note}`, undefined, undefined, {
+              includeComposerAttachments: false,
+              ...(deferQuestions ? { deferQuestions: true } : {}),
+            });
+        return ok ? { ok: true } : { ok: false, error: t("attachments.sendFailedOffline") };
+      },
+      { fallbackError: t("attachments.sendFailedOffline") },
+    );
+    if (sent) close();
+    else if (!untracked(commentTarget)) {
       commentTarget.set(target);
       commentEditor.setText(note);
     }
@@ -583,18 +593,29 @@ export function SelectionCommentOverlay(props: {
   return (
     <If when={commentTarget()?.pageBounds ? commentTarget() : null}>
       {(sel) => (
-        <InlineComposer
-          testID={props.testID ?? "selection-comment"}
-          session={commentEditor}
-          at={sel().pageBounds!}
-          area={props.area}
-          placement="top"
-          placeholder={voice.active() ? t("convPane.placeholderListening") : t("composer.quotePlaceholder")}
-          busy={props.busy ? props.busy() : sendingMessage()}
-          voice={voice}
-          onSend={() => void sendSelectionComment()}
-          onClose={close}
-        />
+        <>
+          <InlineComposer
+            testID={props.testID ?? "selection-comment"}
+            session={commentEditor}
+            at={sel().pageBounds!}
+            area={props.area}
+            placement="top"
+            placeholder={voice.active() ? t("convPane.placeholderListening") : t("composer.quotePlaceholder")}
+            busy={(props.busy ? props.busy() : sendingMessage()) || sendAction.pending()}
+            voice={voice}
+            onSend={() => void sendSelectionComment()}
+            onClose={close}
+          />
+          <View style={{ position: "absolute", left: props.area.left, width: props.area.width, bottom: 16, pointerEvents: "box-none" }} class="items-center px-4">
+            <InlineErrorSlot
+              testID="selection-comment-error"
+              compact
+              message={sendAction.error()}
+              onRetry={() => void sendSelectionComment()}
+              onDismiss={sendAction.clearError}
+            />
+          </View>
+        </>
       )}
     </If>
   );

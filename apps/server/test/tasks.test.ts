@@ -36,18 +36,18 @@ describe('sectionOf first-match table', () => {
   const cases: {
     phase: Phase;
     owner: TodoOwner;
-    reason?: 'question' | 'confirm' | 'failed' | 'handoff';
+    reason?: 'question' | 'needs_input' | 'failed' | 'handoff';
     from?: 'question' | 'failed' | 'blocked';
     section: string;
   }[] = [
     { phase: 'todo', owner: null, section: 'up_next' },
     { phase: 'queued', owner: null, section: 'working' },
-    { phase: 'planning', owner: null, section: 'working' },
+    { phase: 'building', owner: null, section: 'working' },
     { phase: 'building', owner: null, section: 'working' },
     { phase: 'needs_input', owner: 'coordinator', reason: 'question', section: 'working' },
     { phase: 'failed', owner: 'coordinator', reason: 'failed', section: 'failed' },
     { phase: 'done', owner: null, section: 'working' },
-    { phase: 'confirm', owner: 'owner', reason: 'confirm', section: 'needs_input' },
+    { phase: 'needs_input', owner: 'owner', reason: 'needs_input', section: 'needs_input' },
     { phase: 'building', owner: 'owner', reason: 'question', section: 'needs_input' },
     { phase: 'todo', owner: 'owner', reason: 'question', section: 'needs_input' },
     {
@@ -126,7 +126,7 @@ test('every todo read derives section from current ownership, without reconcilia
     .get()?.lastNotifiedOwner;
   const publish = vi.spyOn(s.hub, 'publishNotification');
   expect(getTodo(s.svc, record.id)).toMatchObject({ owner: null, section: 'up_next' });
-  for (const [phase, section] of [['confirm', 'needs_input']] as const) {
+  for (const [phase, section] of [['needs_input', 'needs_input']] as const) {
     s.db.update(todo).set({ phase }).where(eq(todo.id, record.id)).run();
     expect(getTodo(s.svc, record.id)).toMatchObject({ owner: 'owner', section });
     const response = await req(s.app, 'GET', `/api/todos/${record.id}`);
@@ -200,10 +200,10 @@ test('archiving a project removes its tasks from Tasks and needs-you without cha
   const projectId = await postProject(s.app);
   const activeProjectId = await postProject(s.app, 'Active project');
   for (const [id, parent, phase] of [
-    ['waiting', projectId, 'confirm'],
+    ['waiting', projectId, 'needs_input'],
     ['working', projectId, 'building'],
     ['queued', projectId, 'todo'],
-    ['active-waiting', activeProjectId, 'confirm'],
+    ['active-waiting', activeProjectId, 'needs_input'],
   ] as const) {
     s.db
       .insert(todo)
@@ -265,7 +265,7 @@ test('archiving a project removes its tasks from Tasks and needs-you without cha
     searchIds: ['active-waiting'],
     schedules: [],
   });
-  expect(getTodo(s.svc, 'waiting')).toMatchObject({ phase: 'confirm', archivedAt: null });
+  expect(getTodo(s.svc, 'waiting')).toMatchObject({ phase: 'needs_input', archivedAt: null });
   expect((await req(s.app, 'POST', `/api/projects/${projectId}/unarchive`)).status).toBe(200);
   expect(await read()).toEqual(before);
   s.dispose();

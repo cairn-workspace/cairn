@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { AnswerApprovalOutcome, ApprovalDecision, Cursor } from '@botiverse/oar';
 import { type HarnessRuntime, NEEDS_OWNER_LABEL, UUID_RE } from '@cairn/shared';
-
 import { resolveOarHarnessRuntime } from '../harnesses/harness-registry.js';
 import {
   type AnswerQuestionOutcome,
@@ -19,6 +18,7 @@ import {
   type SessionOptions,
   type UserQuestionAnswer,
 } from '../harnesses/runtimes.js';
+import type { WorkerWarmRetention } from './lifecycle.js';
 import {
   OarWorkerLifecycle,
   type OarWorkerLifecycleOptions,
@@ -202,12 +202,14 @@ export class OarWorkerControl {
   private terminalSettled = false;
   private terminalStateValue: OarWorkerControlTerminal | undefined;
   private sessionClosed = false;
+  private unattachedSettled = false;
   private readonly abortDeferred = controlDeferred<OarControlOutcome>();
   private readonly disposeDeferred = controlDeferred<void>();
   private readonly terminalDeferred = controlDeferred<OarWorkerControlTerminal>();
   readonly terminal = this.terminalDeferred.promise;
   private warmIdleValue = false;
   private warmIdleSinceValue: number | undefined;
+  private warmRetentionValue: WorkerWarmRetention = 'reclaim_promptly';
 
   get warmIdle(): boolean {
     return this.warmIdleValue;
@@ -217,9 +219,18 @@ export class OarWorkerControl {
     return this.warmIdleSinceValue;
   }
 
-  setWarmIdle(warm: boolean): void {
+  get warmRetention(): WorkerWarmRetention {
+    return this.warmRetentionValue;
+  }
+
+  setWarmIdle(warm: boolean, retention?: WorkerWarmRetention): void {
     this.warmIdleValue = warm;
     this.warmIdleSinceValue = warm ? Date.now() : undefined;
+    this.warmRetentionValue = warm ? (retention ?? 'reclaim_promptly') : 'reclaim_promptly';
+  }
+
+  setWarmRetention(retention: WorkerWarmRetention): void {
+    this.warmRetentionValue = retention;
   }
 
   private warmForbiddenValue = false;
@@ -248,6 +259,15 @@ export class OarWorkerControl {
 
   noteClosed(): void {
     this.sessionClosed = true;
+  }
+
+  settleUnattached(): void {
+    if (this.session !== undefined || this.unattachedSettled) return;
+    this.unattachedSettled = true;
+    this.abortStarted = true;
+    this.disposeStarted = true;
+    this.abortDeferred.resolve({ kind: 'accepted' });
+    this.disposeDeferred.resolve(undefined);
   }
 
   attach(session: OarRuntimeSession): void {

@@ -11,7 +11,7 @@ import {
   serverTimezone,
   WORKER_SCHEDULE_MIN_INTERVAL_MS,
   wallClockParts,
-} from '../src/services/schedules/schedule-cadence.js';
+} from '../src/state/schedules/schedule-cadence.js';
 
 describe('schedule-cadence', () => {
   const anchorMs = Date.UTC(2026, 5, 15, 14, 30, 0);

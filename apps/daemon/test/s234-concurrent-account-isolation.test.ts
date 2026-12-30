@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { accountDirFor, vendorHasAccountDirectoryEnv } from '@cairn/oar-runtime';
 import { OAR_HARNESS_ACCOUNT_VENDORS } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
+import { RunnerAccountsManager } from '../src/engine/oar/runner-accounts.js';
 import { createRuntimeEnvResolver } from '../src/engine/oar-runtime-env.js';
-import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
 
 const tempDirs: string[] = [];
 

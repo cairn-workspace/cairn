@@ -11,13 +11,13 @@ import {
 } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
 import { evaluateProductionSlos } from '../../../scripts/ops/quality/coverage-fuzz-sim.mjs';
-import { ensureDaemonShellEnv } from '../src/machine/shell-env.js';
 import {
   createOarPresenceCapabilitiesCollector,
   OAR_PRESENCE_PROBE_GRACE_MS,
-} from '../src/runtime/oar/presence-capabilities.js';
-import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
-import type { SessionlessRuntime } from '../src/runtime/oar/sessionless.js';
+} from '../src/engine/oar/presence-capabilities.js';
+import { RunnerAccountsManager } from '../src/engine/oar/runner-accounts.js';
+import type { SessionlessRuntime } from '../src/engine/oar/sessionless.js';
+import { ensureDaemonShellEnv } from '../src/machine/shell-env.js';
 
 const AGY_INSTALL: AvailableInstallation = {
   kind: 'available',

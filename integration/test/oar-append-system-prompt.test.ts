@@ -4,16 +4,16 @@ import {
   STEP_DESCRIPTION_PROMPT,
 } from '@cairn/shared';
 import { expect, test } from 'vitest';
-import { MachineClient } from '../../apps/daemon/src/machine/client.js';
 import {
   type OarRuntimeClient,
   type OarRuntimeSession,
   runOarWorkerSession,
-} from '../../apps/daemon/src/runtime/oar/worker-adapter.js';
+} from '../../apps/daemon/src/engine/oar/worker-adapter.js';
 import {
   type OarWorkerMachineStreamClient,
   startOarWorkerMachineStream,
-} from '../../apps/daemon/src/runtime/oar/worker-stream.js';
+} from '../../apps/daemon/src/engine/oar/worker-stream.js';
+import { MachineClient } from '../../apps/daemon/src/machine/client.js';
 import { project } from '../../apps/server/src/db/schema.js';
 import {
   buildWorkerHelperInstructions,

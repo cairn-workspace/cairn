@@ -15,7 +15,10 @@ import { pageThumbnailDocument } from "../../lib/output-preview";
 import { annotating, hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, openInDefaultApp, openReplyFile, openTaskApp, pageHtml, removePendingAttachment, retryPendingAttachment } from "../../store/app-store";
 import { AppScroll } from "../../ui/app-scroll";
 import { CopyButton, MessageActions } from "../../ui/copy-button";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { DocumentShape, Icon } from "../../ui/icons";
+import { openImageContextMenu } from "../../ui/image-menu";
 import { Skeleton, Spinner } from "../../ui/loading";
 import { NativeTooltip } from "../../ui/native-tooltip";
 import { createSlideFadeMotion } from "../../ui/panel-slide";
@@ -41,6 +44,7 @@ export function AttachmentImage(props: {
       testID={`message-image-${props.image.attachmentId}`}
       accessibilityLabel={t("attachments.viewNamed", { label: props.image.label })}
       onPress={() => void openAttachment(props.image)}
+      onContextMenu={(e) => openImageContextMenu(props.image, e)}
       style={{ cursor: INTERACTION_CURSOR.media }}
       class={`${props.align === "end" ? "self-end" : "self-start"} hover:opacity-90 transition-opacity duration-150`}
     >
@@ -65,15 +69,11 @@ function AttachmentCard(props: {
 }) {
   const image = () => (props.item.kind === "image" ? props.item : null);
   const file = () => (props.item.kind === "file" ? props.item : null);
-  const opening = signal(false);
+  const openAction = useFallibleAction({ resetOn: () => props.item.attachmentId });
+  const opening = openAction.pending;
   const cardHovered = signal(false);
   const isHovered = () => Boolean(props.hovered || cardHovered());
-  const open = async () => {
-    if (opening()) return;
-    opening.set(true);
-    await openAttachment(props.item, props.among);
-    opening.set(false);
-  };
+  const open = () => openAction.run(() => openAttachment(props.item, props.among), { fallbackError: t("attachments.loadFailed", { label: props.item.label }) });
   return (
     <Button
       testID={`${image() ? "message-image" : "reply-file"}-${props.item.attachmentId}`}
@@ -81,6 +81,10 @@ function AttachmentCard(props: {
       onPress={() => void open()}
       onMouseEnter={() => cardHovered.set(true)}
       onMouseLeave={() => cardHovered.set(false)}
+      onContextMenu={(e) => {
+        const value = image();
+        if (value) openImageContextMenu(value, e);
+      }}
       style={{
         ...CARD,
         cursor: INTERACTION_CURSOR.media,
@@ -169,25 +173,33 @@ export function openOutput(output: Output) {
 }
 
 export function OutputCard(props: { output: Output; among: readonly Output[]; width: number; thumbnail: boolean }) {
-  const opening = signal(false);
+  const openAction = useFallibleAction({ resetOn: () => props.output.key });
+  const opening = openAction.pending;
   const height = () => Math.round(props.width * 0.62);
   const image = () => (props.output.item?.kind === "image" ? props.output.item : null);
-  const open = async () => {
-    if (opening()) return;
-    opening.set(true);
-    const { artifact, item } = props.output;
-    if (artifact) await openArtifact(artifact);
-    else if (item) await openAttachment(item, props.among.flatMap((o) => (o.item ? [o.item] : [])));
-    opening.set(false);
-  };
+  const open = () =>
+    openAction.run(
+      async () => {
+        const { artifact, item } = props.output;
+        if (artifact) await openArtifact(artifact);
+        else if (item) await openAttachment(item, props.among.flatMap((o) => (o.item ? [o.item] : [])));
+      },
+      { fallbackError: t("attachments.loadFailed", { label: props.output.name }) },
+    );
   return (
-    <Button
-      testID={`artifact-${props.output.key}`}
-      accessibilityLabel={t("attachments.openNamed", { label: props.output.name })}
-      onPress={() => void open()}
-      style={{ cursor: INTERACTION_CURSOR.media }}
-      class="gap-1.5 hover:opacity-90 transition-opacity duration-150"
-    >
+    <View class="gap-1" style={{ width: props.width }}>
+      <Button
+        testID={`artifact-${props.output.key}`}
+        disabled={opening()}
+        accessibilityLabel={t("attachments.openNamed", { label: props.output.name })}
+        onPress={() => void open()}
+        onContextMenu={(e) => {
+          const value = image();
+          if (value) openImageContextMenu(value, e);
+        }}
+        style={{ cursor: INTERACTION_CURSOR.media }}
+        class="gap-1.5 hover:opacity-90 transition-opacity duration-150"
+      >
       <View
         class="overflow-hidden border-[0.5px] border-hairline bg-foreground/[0.05]"
         style={{ width: props.width, height: height(), borderRadius: 12, borderCurve: "continuous" }}
@@ -220,7 +232,9 @@ export function OutputCard(props: { output: Output; among: readonly Output[]; wi
           <Text class="shrink-0 text-[12px] text-muted-foreground">{t("attachments.version", { seq: props.output.artifact?.seq ?? "" })}</Text>
         </If>
       </View>
-    </Button>
+      </Button>
+      <InlineErrorSlot testID={`artifact-error-${props.output.key}`} compact message={openAction.error()} onRetry={() => void open()} onDismiss={openAction.clearError} />
+    </View>
   );
 }
 
@@ -534,23 +548,23 @@ export function FileCard(props: {
   align?: "start" | "end" | "fill";
   onOpen: () => Promise<void>;
 }) {
-  const opening = signal(false);
-  const open = async () => {
-    if (opening()) return;
-    opening.set(true);
-    await props.onOpen();
-    opening.set(false);
-  };
+  const openAction = useFallibleAction({ resetOn: () => props.testID });
+  const opening = openAction.pending;
+  const open = () => openAction.run(() => props.onOpen(), { fallbackError: t("attachments.loadFailed", { label: props.label }) });
   return (
-    <Button
-      testID={props.testID}
-      accessibilityLabel={t("attachments.openNamed", { label: props.label })}
-      onPress={() => void open()}
-      style={{ borderRadius: 12, borderCurve: "continuous" }}
-      class={`max-w-full ${props.align === "fill" ? "w-full" : props.align === "end" ? "self-end" : "self-start"} ${FILE_TILE}`}
-    >
-      <FileTile name={props.label} ext={props.ext} busy={opening()} detail={opening() ? t("attachments.opening") : (props.detail ?? fileTypeName(props.ext))} />
-    </Button>
+    <View class={`max-w-full gap-1 ${props.align === "fill" ? "w-full" : props.align === "end" ? "self-end" : "self-start"}`}>
+      <Button
+        testID={props.testID}
+        accessibilityLabel={t("attachments.openNamed", { label: props.label })}
+        disabled={opening()}
+        onPress={() => void open()}
+        style={{ borderRadius: 12, borderCurve: "continuous" }}
+        class={`max-w-full ${props.align === "fill" ? "w-full" : ""} ${FILE_TILE}`}
+      >
+        <FileTile name={props.label} ext={props.ext} busy={opening()} detail={opening() ? t("attachments.opening") : (props.detail ?? fileTypeName(props.ext))} />
+      </Button>
+      <InlineErrorSlot testID={`${props.testID}-error`} compact message={openAction.error()} onRetry={() => void open()} onDismiss={openAction.clearError} />
+    </View>
   );
 }
 
@@ -569,17 +583,14 @@ export function ReplyFile(props: { part: MessageFile; align?: "start" | "end" })
 const PAGE_CARD = { width: 320, picture: 180 };
 
 export function PageCard(props: { part: MessageFile; drawn: boolean }) {
-  const opening = signal(false);
+  const openAction = useFallibleAction({ resetOn: () => props.part.attachmentId });
+  const opening = openAction.pending;
   const width = signal(PAGE_CARD.width);
-  const open = async () => {
-    if (opening()) return;
-    opening.set(true);
-    await openAttachment(props.part);
-    opening.set(false);
-  };
+  const open = () => openAction.run(() => openAttachment(props.part), { fallbackError: t("attachments.loadFailed", { label: props.part.label }) });
   return (
-    <Button
-      testID={`page-card-${props.part.attachmentId}`}
+    <View class="max-w-full self-start gap-1" style={{ width: PAGE_CARD.width }}>
+      <Button
+        testID={`page-card-${props.part.attachmentId}`}
       accessibilityLabel={t("attachments.openNamed", { label: props.part.label })}
       onPress={() => void open()}
       onLayout={(e) => {
@@ -595,7 +606,9 @@ export function PageCard(props: { part: MessageFile; drawn: boolean }) {
         </If>
       </View>
       <FileTile name={props.part.label} ext={props.part.ext} busy={opening()} detail={opening() ? t("attachments.opening") : fileTypeName(props.part.ext)} />
-    </Button>
+      </Button>
+      <InlineErrorSlot testID={`page-card-error-${props.part.attachmentId}`} compact message={openAction.error()} onRetry={() => void open()} onDismiss={openAction.clearError} />
+    </View>
   );
 }
 

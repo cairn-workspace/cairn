@@ -23,7 +23,7 @@ test("cairnFetch sends Origin header on write methods and omits it on GET", asyn
   }) as typeof fetch;
   try {
     await cairnFetch(HOST, "/api/health");
-    await cairnFetch(HOST, "/api/actions/proposals/p1/answer", { method: "POST", body: { a: 1 } });
+    await cairnFetch(HOST, "/api/projects", { method: "POST", body: { a: 1 } });
     await cairnFetch(HOST, "/api/todos/t1", { method: "PATCH", body: { title: "x" } });
     await cairnFetch(HOST, "/api/todos/t1", { method: "PUT", body: { title: "y" } });
     await cairnFetch(HOST, "/api/todos/t1", { method: "DELETE" });

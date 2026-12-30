@@ -105,19 +105,19 @@ describe('phase entry upserts an unread notification', () => {
 
   test('entering confirm', async () => {
     const w = await world();
-    setTodoPhase(w.svc, w.todoId, 'planning');
-    setTodoPhase(w.svc, w.todoId, 'confirm');
+    setTodoPhase(w.svc, w.todoId, 'building');
+    setTodoPhase(w.svc, w.todoId, 'needs_input');
     expect(rowOf(w)).toMatchObject({ type: 'plan_ready', readAt: null });
   });
 
   test('a later phase entry makes a read thread unread again and keeps a single row', async () => {
     const w = await world();
-    setTodoPhase(w.svc, w.todoId, 'planning');
-    setTodoPhase(w.svc, w.todoId, 'confirm');
+    setTodoPhase(w.svc, w.todoId, 'building');
+    setTodoPhase(w.svc, w.todoId, 'needs_input');
     expect((await post(w, 'read')).status).toBe(200);
     expect(await listUnread(w)).toEqual([]);
-    setTodoPhase(w.svc, w.todoId, 'planning');
-    setTodoPhase(w.svc, w.todoId, 'confirm');
+    setTodoPhase(w.svc, w.todoId, 'building');
+    setTodoPhase(w.svc, w.todoId, 'needs_input');
     expect(rowOf(w)).toMatchObject({ type: 'plan_ready', readAt: null });
     expect(await listUnread(w)).toEqual([w.todoId]);
     expect(

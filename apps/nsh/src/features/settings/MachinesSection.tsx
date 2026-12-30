@@ -135,7 +135,7 @@ function LocalMcpIcon(props: { id: LocalMcpPreset["id"]; size?: number }) {
   const inner = () => Math.round(box() * 0.64);
   return (
     <View
-      class="shrink-0 items-center justify-center rounded-[9px] border-[0.5px] border-hairline bg-white"
+      class="shrink-0 items-center justify-center rounded-[9px] border-[0.5px] border-hairline bg-card"
       style={{ width: box(), height: box(), borderCurve: "continuous" }}
     >
       <Mark src={mobileMcpIcon} style={{ width: inner(), height: inner() }} />
@@ -485,7 +485,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
           <SettingsGroup title={t("machinesSec.browserGroup")}>
             <View class="min-h-[52px] flex-row items-center gap-3 py-2.5">
               <View
-                class="h-8 w-8 shrink-0 items-center justify-center rounded-[9px] border-[0.5px] border-hairline bg-white"
+                class="h-8 w-8 shrink-0 items-center justify-center rounded-[9px] border-[0.5px] border-hairline bg-card"
                 style={{ borderCurve: "continuous" }}
               >
                 <Mark src={browserMcpIcon} style={{ width: 22, height: 22 }} />

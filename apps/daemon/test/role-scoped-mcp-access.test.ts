@@ -11,17 +11,17 @@ import {
 } from '@cairn/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildOarWorkerRuntime, createOarHostTools } from '../src/engine/cli-worker-tools.js';
-import type { DaemonConfig } from '../src/machine/config.js';
-import type { StatePaths } from '../src/machine/state.js';
-import type { MachineToolService } from '../src/machine/tools/service.js';
 import {
   filterHelperHostTools,
   helperMcpServerName,
   startHelperMcpBridge,
-} from '../src/runtime/oar/helper-crew/mcp-mount.js';
-import { wrapRuntimesForReadOnlyHelpers } from '../src/runtime/oar/helper-crew/readonly-runtime.js';
-import { SHARED_READONLY_ENV_KEY } from '../src/runtime/oar/helper-crew/types.js';
-import { HelperCrewManager } from '../src/runtime/oar/helper-crew.js';
+} from '../src/engine/oar/helper-crew/mcp-mount.js';
+import { wrapRuntimesForReadOnlyHelpers } from '../src/engine/oar/helper-crew/readonly-runtime.js';
+import { SHARED_READONLY_ENV_KEY } from '../src/engine/oar/helper-crew/types.js';
+import { HelperCrewManager } from '../src/engine/oar/helper-crew.js';
+import type { DaemonConfig } from '../src/machine/config.js';
+import type { StatePaths } from '../src/machine/state.js';
+import type { MachineToolService } from '../src/machine/tools/service.js';
 
 const tempDirs: string[] = [];
 

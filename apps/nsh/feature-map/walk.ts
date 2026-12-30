@@ -3,6 +3,16 @@ import { openChinese as open } from "../test/open-app";
 import { type Feature, pathTo, type Step } from "./map";
 import { NETWORK, SIGNED_IN, SITUATIONS } from "./world";
 
+export interface FeatureAuditResult {
+  id: string;
+  title: string;
+  colorScheme: "light" | "dark";
+  status: "pass" | "fail";
+  durationMs: number;
+  consoleErrors: string[];
+  error: string | null;
+}
+
 async function take(app: App, step: Step): Promise<void> {
   if ("key" in step) return app.keyboard.press(step.key);
   if ("choose" in step) return app.chooseMenuItem(step.choose);
@@ -45,4 +55,45 @@ export async function visit(feature: Feature, { colorScheme, platform = "macos",
     await app.waitFor(stop.shows);
   }
   return app;
+}
+
+export async function auditFeature(
+  feature: Feature,
+  options: Pick<OpenOptions, "clock" | "modules"> & {
+    colorScheme?: "light" | "dark";
+    platform?: "macos" | "windows";
+    network?: Exclude<OpenOptions["network"], "live" | null | undefined>;
+  } = {},
+): Promise<FeatureAuditResult> {
+  const colorScheme = options.colorScheme ?? "light";
+  const startedAt = Date.now();
+  const consoleErrors: string[] = [];
+  const originalConsoleError = console.error;
+  console.error = (...args: unknown[]) => {
+    consoleErrors.push(args.map((arg) => (typeof arg === "string" ? arg : String(arg))).join(" "));
+    originalConsoleError(...args);
+  };
+  let errorMessage: string | null = null;
+  try {
+    const app = await visit(feature, { ...options, colorScheme });
+    for (const id of feature.also ?? []) {
+      await app.waitFor(id);
+    }
+  } catch (err) {
+    errorMessage = err instanceof Error ? err.message : String(err);
+  } finally {
+    console.error = originalConsoleError;
+  }
+  if (!errorMessage && consoleErrors.length > 0) {
+    errorMessage = `console.error emitted (${consoleErrors.length}): ${consoleErrors[0]}`;
+  }
+  return {
+    id: feature.id,
+    title: feature.title,
+    colorScheme,
+    status: errorMessage ? "fail" : "pass",
+    durationMs: Date.now() - startedAt,
+    consoleErrors,
+    error: errorMessage,
+  };
 }

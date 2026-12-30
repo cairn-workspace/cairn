@@ -9,6 +9,7 @@ import { picturePage } from "../../lib/annotate-page";
 import { type Attachment, LOCAL_IMAGE, localImageSrc, type MessageImage } from "../../lib/message-attachments";
 import { annotating, findNoteTarget, hostConfig, noteTargetOf, openNote, readySurfaces } from "../../store/app-store";
 import { Icon } from "../../ui/icons";
+import { openImageContextMenu } from "../../ui/image-menu";
 import { Skeleton, Spinner } from "../../ui/loading";
 import { INTERACTION_CURSOR, READING, VIEWER_CONTROL } from "../../ui/surface-tokens";
 import { AnnotatedPage } from "./AnnotatedPage";
@@ -239,7 +240,7 @@ export function ViewerPicture(props: { image: Extract<Attachment, { kind: "image
     });
   });
   return (
-    <View onPress={on() ? () => {} : undefined}>
+    <View testID={`viewer-picture-${props.image.attachmentId}`} onPress={on() ? () => {} : undefined} onContextMenu={(e) => openImageContextMenu(props.image, e)}>
       <LoadedImage image={props.image} radius={12} box={(size) => fitImage(size, props.room)} />
       <If when={page()}>
         {(html) => (

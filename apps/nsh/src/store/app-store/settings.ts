@@ -3,7 +3,7 @@ import { t } from "../../i18n";
 import { showToast } from "../../lib/toast";
 import { batch, openUrl, signal, Storage } from "nsh";
 import { Window } from "nsh/desktop";
-import { cairnFetch, connectApp, createSchedule, createStdioMcpConnector, type CreateStdioMcpInput, deleteConnector, deleteSchedule, deleteSkill, fetchArchivedSkills, fetchSchedules, fetchSkillText, importSkill, restoreArchivedSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
+import { connectApp, createSchedule, createStdioMcpConnector, type CreateStdioMcpInput, deleteConnector, deleteSchedule, deleteSkill, fetchArchivedSkills, fetchSchedules, fetchSkillText, importSkill, restoreArchivedSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateConnector, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
 import type { ConnectAppInput, HostConfig, SettingsSectionId } from "../../api/types";
 import type { RawComposioToolkit } from "../../lib/mcp-directory";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
@@ -572,11 +572,7 @@ export async function updateConnectorLabel(connectorId: string, label: string): 
   const clean = label.trim();
   if (!clean) return { ok: false, error: t("apps.detailSaveFailed") };
   const res = await withHostResult(t("apps.detailSaveFailed"), (host, teamId) =>
-    cairnFetch(
-      host,
-      `/api/teams/${encodeURIComponent(teamId)}/mcp-connectors/${encodeURIComponent(connectorId)}`,
-      { method: "PATCH", body: { label: clean } },
-    ),
+    updateConnector(host, teamId, connectorId, { label: clean }),
   );
   if (res.ok) await loadSettingsSection("apps", { force: true });
   return res;

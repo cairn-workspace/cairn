@@ -1,0 +1,64 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { DUNE_ROLE_PROFILES, DUNE_ROLES } from '@cairn/shared';
+import { describe, expect, test } from 'vitest';
+import {
+  AGENT_ROLES,
+  getRoleProfile,
+  ROLE_PROFILES,
+  resolveRuntimeToolPolicy,
+} from '../src/engine/role-profile.js';
+
+const REPO_ROOT = resolve(import.meta.dirname, '../../..');
+
+describe('RoleProfile single source of truth (#8542)', () => {
+  test('AGENT_ROLES and ROLE_PROFILES bind directly to shared DUNE_ROLES and DUNE_ROLE_PROFILES', () => {
+    expect(AGENT_ROLES).toBe(DUNE_ROLES);
+    for (const role of DUNE_ROLES) {
+      const runtimeProfile = getRoleProfile(role);
+      expect(runtimeProfile).toBe(ROLE_PROFILES[role]);
+      expect(runtimeProfile.permissions).toBe(DUNE_ROLE_PROFILES[role]);
+    }
+  });
+
+  test('resolveRuntimeToolPolicy surfaces enforced RoleProfile permissions for coordinator and worker', () => {
+    const coord = resolveRuntimeToolPolicy('claude', getRoleProfile('coordinator'));
+    expect(coord.permissions).toBe(DUNE_ROLE_PROFILES.coordinator);
+    expect(coord.permissions.canWriteWorkspace).toBe(false);
+    expect(coord.permissions.canDispatchTasks).toBe(true);
+    expect(coord.permissions.canAskOwner).toBe(true);
+    expect(coord.permissions.canMutateDurableState).toBe(true);
+
+    const worker = resolveRuntimeToolPolicy('claude', getRoleProfile('worker'));
+    expect(worker.permissions).toBe(DUNE_ROLE_PROFILES.worker);
+    expect(worker.permissions.canWriteWorkspace).toBe(true);
+    expect(worker.permissions.canDispatchTasks).toBe(false);
+    expect(worker.permissions.canAskOwner).toBe(true);
+    expect(worker.permissions.canMutateDurableState).toBe(false);
+
+    for (const restricted of ['helper', 'side_chat', 'oneshot'] as const) {
+      const policy = resolveRuntimeToolPolicy('claude', getRoleProfile(restricted));
+      expect(policy.permissions).toBe(DUNE_ROLE_PROFILES[restricted]);
+      expect(policy.permissions.canWriteWorkspace).toBe(false);
+      expect(policy.permissions.canDispatchTasks).toBe(false);
+      expect(policy.permissions.canAskOwner).toBe(false);
+      expect(policy.permissions.canMutateDurableState).toBe(false);
+    }
+  });
+
+  test('runtime role entry points route through getRoleProfile and resolveRuntimeToolPolicy', () => {
+    const helperRuntime = readFileSync(
+      resolve(REPO_ROOT, 'apps/daemon/src/engine/oar/helper-crew/readonly-runtime.ts'),
+      'utf8',
+    );
+    expect(helperRuntime).toContain("getRoleProfile('helper')");
+    expect(helperRuntime).toContain('resolveRuntimeToolPolicy(');
+
+    const adapterOpen = readFileSync(
+      resolve(REPO_ROOT, 'packages/oar-runtime/src/engine/adapter-lifecycle-open.ts'),
+      'utf8',
+    );
+    expect(adapterOpen).toContain("getRoleProfile('worker')");
+    expect(adapterOpen).toContain('resolveRuntimeToolPolicy(');
+  });
+});

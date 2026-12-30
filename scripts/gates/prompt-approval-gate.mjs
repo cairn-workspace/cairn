@@ -27,8 +27,8 @@ const PROTECTED_FILES = [
   'apps/server/src/services/oar/oar-control-plane-hooks.ts',
   'apps/server/src/services/coordinator/oar-coordinator-mcp.ts',
   'packages/oar-runtime/src/mcp/mcp-tool-economy.ts',
-  'apps/daemon/src/runtime/oar/runner-accounts/login.ts',
-  'apps/daemon/src/runtime/oar/runner-accounts/probe.ts',
+  'apps/daemon/src/engine/oar/runner-accounts/login.ts',
+  'apps/daemon/src/engine/oar/runner-accounts/probe.ts',
 ];
 
 export function isPromptApprovalPath(filePath) {

@@ -5,13 +5,13 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { schedule } from '../src/db/schema.js';
 import { ATTACHMENT_GC_INTERVAL_MS } from '../src/services/conversations/attachment-gc.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
 import {
   applyMisfireCoalescing,
   createScheduleRunner,
   MISFIRE_COALESCE_WINDOW_MS,
-} from '../src/services/schedules/scheduler-fire.js';
-import { createTickRunner } from '../src/services/schedules/scheduler-tick.js';
+} from '../src/state/schedules/scheduler-fire.js';
+import { createTickRunner } from '../src/state/schedules/scheduler-tick.js';
 import { bootServer, postProject, req, seedTaskModel, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

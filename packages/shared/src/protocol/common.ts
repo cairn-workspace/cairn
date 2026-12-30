@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { PHASE_VALUES, WORK_STATE_VALUES } from './phase.js';
+import {
+  PHASE_VALUES,
+  SESSION_PROCESS_STATE_VALUES,
+  TODO_LIFECYCLE_VALUES,
+  TODO_WAIT_REASON_VALUES,
+} from './phase.js';
 
 export const MAX_EPOCH_MS = 8_640_000_000_000_000;
 
@@ -12,7 +17,9 @@ export const nonBlankText = z.string().trim().min(1);
 export const recordId = z.string();
 
 export const phaseSchema = z.enum(PHASE_VALUES);
-export const workStateSchema = z.enum(WORK_STATE_VALUES);
+export const todoLifecycleSchema = z.enum(TODO_LIFECYCLE_VALUES);
+export const todoWaitReasonSchema = z.enum(TODO_WAIT_REASON_VALUES);
+export const sessionProcessStateSchema = z.enum(SESSION_PROCESS_STATE_VALUES);
 
 export const ROLE_NOTE_MAX = 280;
 export const ROLE_TAG_MAX_LEN = 32;

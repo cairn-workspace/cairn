@@ -12,11 +12,11 @@ import type {
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { buildOarWorkerRuntime } from '../src/cli.js';
-import type { HostToolDefinition } from '../src/runtime/oar/mcp.js';
+import type { HostToolDefinition } from '../src/engine/oar/mcp.js';
 import {
   createOarWorkerStreamEventHandler,
   OarWorkerSessionDispatcher,
-} from '../src/runtime/oar/worker-stream.js';
+} from '../src/engine/oar/worker-stream.js';
 
 /**
  * Opt-in real-runtime probe matrix (Gate 1: claude, pi, antigravity, devin)

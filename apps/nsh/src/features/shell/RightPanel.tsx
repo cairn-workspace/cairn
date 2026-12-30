@@ -96,6 +96,8 @@ import { appMenu, TaskAppCard, TaskAppTab } from "../tasks/TaskApp";
 import { SideChatTab } from "../conversation/SideChatTab";
 import { TaskThreadTab } from "../tasks/TaskThreadTab";
 import { dimmedBehind } from "../../ui/app-focus";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { FloatingSurface } from "../../ui/floating-primitives";
 import { FoldChevron } from "../../ui/fold-chevron";
 import { executionEngineKey } from "../../lib/brand-identity";
@@ -578,7 +580,7 @@ function ComputersTab() {
                 else={
                   <View
                     style={{ borderCurve: "continuous" }}
-                    class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] border-[0.5px] border-hairline bg-white"
+                    class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] border-[0.5px] border-hairline bg-card"
                   >
                     <Mark src={mobileMcpIcon} style={{ width: 14, height: 14 }} />
                   </View>
@@ -637,6 +639,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
   let size = { cols: 80, rows: 24 };
   const state = signal<"starting" | "live" | "ended" | "failed">("starting");
   const problem = signal("");
+  const connectAction = useFallibleAction({ resetOn: () => props.tab.id });
 
   const teardown = () => {
     attempt += 1;
@@ -720,12 +723,15 @@ function TerminalTab(props: { tab: RightPanelTab }) {
     const mine = attempt;
     state.set("starting");
     const machineId = props.tab.machineId ?? ownRunner();
-    try {
-      if (machineId) await startRemote(ref, machineId, mine);
-      else startLocal(ref, mine);
-    } catch (err) {
-      if (mine !== attempt) return;
-      problem.set(err instanceof Error ? err.message : String(err));
+    const ok = await connectAction.run(
+      async () => {
+        if (machineId) await startRemote(ref, machineId, mine);
+        else startLocal(ref, mine);
+      },
+      { fallbackError: t("rightPanel.cannotConnect", { target: props.tab.machineId ? ` ${props.tab.title}` : t("rightPanel.terminal") }) },
+    );
+    if (!ok && mine === attempt) {
+      problem.set(connectAction.error() ?? "");
       state.set("failed");
     }
   };
@@ -767,11 +773,14 @@ function TerminalTab(props: { tab: RightPanelTab }) {
         </View>
       </If>
       <If when={state() === "failed"}>
-        <View testID="terminal-failed" class="absolute inset-0 bg-background">
-          <EmptyState
-            title={t("rightPanel.cannotConnect", { target: props.tab.machineId ? ` ${props.tab.title}` : t("rightPanel.terminal") })}
-            detail={problem()}
-            action={{ label: t("rightPanel.reconnect"), onPress: () => term && void start(term) }}
+        <View testID="terminal-failed" class="absolute inset-0 items-center justify-center bg-background px-6">
+          <InlineErrorSlot
+            testID="terminal-failed-error"
+            message={t("rightPanel.cannotConnect", { target: props.tab.machineId ? ` ${props.tab.title}` : t("rightPanel.terminal") })}
+            detail={connectAction.error() ?? problem()}
+            retryLabel={t("rightPanel.reconnect")}
+            onRetry={() => term && void start(term)}
+            onDismiss={connectAction.clearError}
           />
         </View>
       </If>

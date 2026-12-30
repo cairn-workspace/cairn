@@ -158,7 +158,7 @@ test("ConnectorDetailSheet displays full metadata, patches label, and supports r
   expect(app.shows("connector-detail-endpoint")).toBe(true);
   expect(app.shows("connector-detail-status-reason")).toBe(true);
   expect(app.shows("connector-detail-tool-count")).toBe(true);
-  expect(app.texts().some((line) => line.includes("https://mcp.notion.com/mcp"))).toBe(true);
+  expect(app.texts().some((line) => line.trim() === "https://mcp.notion.com/mcp")).toBe(true);
   expect(app.texts().some((line) => line.includes("Healthy OAuth session"))).toBe(true);
   expect(app.texts().some((line) => line.includes("notion_search"))).toBe(true);
 
