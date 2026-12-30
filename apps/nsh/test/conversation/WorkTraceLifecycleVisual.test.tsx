@@ -59,7 +59,147 @@ test("visual acceptance: copy restraint, zero runtime trace icons, and smooth mu
     coordinatorChief: { threadId: "coord-1", chief: {} },
   };
 
-  const ws = createFakeTeamWs({});
+  const oarNetwork: Record<string, StubResponse> = {
+    "GET *api/oar/sessions/oar-lifecycle-1/records*": {
+      status: 200,
+      body: {
+        records: [
+          rec(1, 0, "user", {
+            control: "prompt",
+            text: "检查 WorkTrace 生命周期：先思考、连续执行三组命令、再统一收拢到思考耗时与总用时。",
+          }),
+          rec(2, 400, "thinking", {
+            text: "**定位 WorkTrace 折叠状态机**\n\n先检查三段命令批次与收起时的高度变化。",
+          }),
+        ],
+        summary: {},
+        latestGlobalSeq: 2,
+      },
+    },
+    "GET *api/oar/sessions/oar-lifecycle-1/events*": sse([
+      // Turn 1 settles from 思考中 -> 思考了 2 秒 (zero remount, zero CLS)
+      {
+        delay: 1100,
+        body: frame(
+          rec(3, 2400, "assistant", {
+            text: "已完成方案定位，接下来连续执行三组命令并验证统一收拢。",
+          }),
+          rec(4, 2600, "lifecycle", { event: "turn_ended" }),
+        ),
+      },
+      // Turn 2 starts: initial thinking -> Burst 1 -> Burst 2 -> Burst 3 -> unified collapse to 用时 10 秒
+      {
+        delay: 1100,
+        body: frame(
+          rec(5, 3000, "user", { control: "prompt", text: "开始执行三组命令并核对结果。" }),
+          rec(6, 3400, "thinking", {
+            text: "先检查工作树状态，再移除装饰图标并运行闸门测试。",
+          }),
+        ),
+      },
+      // Burst 1
+      {
+        delay: 1000,
+        body: frame(
+          rec(7, 5400, "tool", {
+            callId: "b1-1",
+            tool: "run_command",
+            stage: "started",
+            input: { command: "git status --short", toolSummary: "命令批次 1：检查工作树状态" },
+          }),
+        ),
+      },
+      {
+        delay: 350,
+        body: frame(
+          rec(8, 6200, "tool", {
+            callId: "b1-1",
+            tool: "run_command",
+            stage: "ended",
+            result: "ok",
+            output: "M apps/nsh/src/features/conversation/WorkTrace.tsx",
+          }),
+          rec(9, 6400, "tool", {
+            callId: "b1-2",
+            tool: "read_file",
+            stage: "ended",
+            result: "ok",
+            input: {
+              path: "apps/nsh/src/features/conversation/WorkTrace.tsx",
+              toolSummary: "读取 WorkTrace.tsx",
+            },
+            output: "Read 720 lines",
+          }),
+        ),
+      },
+      // Burst 2
+      {
+        delay: 1000,
+        body: frame(
+          rec(10, 7800, "tool", {
+            callId: "b2-1",
+            tool: "edit_file",
+            stage: "started",
+            input: {
+              path: "apps/nsh/src/features/conversation/WorkTrace.tsx",
+              toolSummary: "命令批次 2：移除运行态装饰图标并统一折叠高度",
+            },
+          }),
+        ),
+      },
+      {
+        delay: 350,
+        body: frame(
+          rec(11, 8800, "tool", {
+            callId: "b2-1",
+            tool: "edit_file",
+            stage: "ended",
+            result: "ok",
+            output: "Updated WorkTrace.tsx",
+          }),
+        ),
+      },
+      // Burst 3
+      {
+        delay: 1000,
+        body: frame(
+          rec(12, 10200, "tool", {
+            callId: "b3-1",
+            tool: "run_command",
+            stage: "started",
+            input: {
+              command: "node --test scripts/gates/nsh-i18n-gate.test.mjs",
+              toolSummary: "命令批次 3：运行静态闸门与状态机测试",
+            },
+          }),
+        ),
+      },
+      {
+        delay: 350,
+        body: frame(
+          rec(13, 11400, "tool", {
+            callId: "b3-1",
+            tool: "run_command",
+            stage: "ended",
+            result: "ok",
+            output: "PASS (5 passed)",
+          }),
+        ),
+      },
+      // Turn 2 settles -> unified collapse to 用时 10 秒
+      {
+        delay: 1000,
+        body: frame(
+          rec(14, 12800, "assistant", {
+            text: "三组命令已执行完毕：文案精简闸门、运行态无图标规范与平滑收拢过渡全部通过验证。",
+          }),
+          rec(15, 13000, "lifecycle", { event: "turn_ended" }),
+        ),
+      },
+    ]),
+  };
+
+  const ws = createFakeTeamWs(oarNetwork);
   const app = await open("../../App.tsx", {
     platform: "macos",
     colorScheme: "light",
@@ -79,143 +219,7 @@ test("visual acceptance: copy restraint, zero runtime trace icons, and smooth mu
       },
       "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *api/oar/sessions/oar-lifecycle-1/records*": {
-        status: 200,
-        body: {
-          records: [
-            rec(1, 0, "user", {
-              control: "prompt",
-              text: "检查 WorkTrace 生命周期：先思考、连续执行三组命令、再统一收拢到思考耗时与总用时。",
-            }),
-            rec(2, 400, "thinking", {
-              text: "**定位 WorkTrace 折叠状态机**\n\n先检查三段命令批次与收起时的高度变化。",
-            }),
-          ],
-          summary: {},
-          latestGlobalSeq: 2,
-        },
-      },
-      "GET *api/oar/sessions/oar-lifecycle-1/events*": sse([
-        // Turn 1 settles from 思考中 -> 思考了 2 秒 (zero remount, zero CLS)
-        {
-          delay: 1100,
-          body: frame(
-            rec(3, 2400, "assistant", {
-              text: "已完成方案定位，接下来连续执行三组命令并验证统一收拢。",
-            }),
-            rec(4, 2600, "lifecycle", { event: "turn_ended" }),
-          ),
-        },
-        // Turn 2 starts: initial thinking -> Burst 1 -> Burst 2 -> Burst 3 -> unified collapse to 用时 10 秒
-        {
-          delay: 1100,
-          body: frame(
-            rec(5, 3000, "user", { control: "prompt", text: "开始执行三组命令并核对结果。" }),
-            rec(6, 3400, "thinking", {
-              text: "先检查工作树状态，再移除装饰图标并运行闸门测试。",
-            }),
-          ),
-        },
-        // Burst 1
-        {
-          delay: 1000,
-          body: frame(
-            rec(7, 5400, "tool", {
-              callId: "b1-1",
-              tool: "run_command",
-              stage: "started",
-              input: { command: "git status --short", toolSummary: "命令批次 1：检查工作树状态" },
-            }),
-          ),
-        },
-        {
-          delay: 350,
-          body: frame(
-            rec(8, 6200, "tool", {
-              callId: "b1-1",
-              tool: "run_command",
-              stage: "ended",
-              result: "ok",
-              output: "M apps/nsh/src/features/conversation/WorkTrace.tsx",
-            }),
-            rec(9, 6400, "tool", {
-              callId: "b1-2",
-              tool: "read_file",
-              stage: "ended",
-              result: "ok",
-              input: {
-                path: "apps/nsh/src/features/conversation/WorkTrace.tsx",
-                toolSummary: "读取 WorkTrace.tsx",
-              },
-              output: "Read 720 lines",
-            }),
-          ),
-        },
-        // Burst 2
-        {
-          delay: 1000,
-          body: frame(
-            rec(10, 7800, "tool", {
-              callId: "b2-1",
-              tool: "edit_file",
-              stage: "started",
-              input: {
-                path: "apps/nsh/src/features/conversation/WorkTrace.tsx",
-                toolSummary: "命令批次 2：移除运行态装饰图标并统一折叠高度",
-              },
-            }),
-          ),
-        },
-        {
-          delay: 350,
-          body: frame(
-            rec(11, 8800, "tool", {
-              callId: "b2-1",
-              tool: "edit_file",
-              stage: "ended",
-              result: "ok",
-              output: "Updated WorkTrace.tsx",
-            }),
-          ),
-        },
-        // Burst 3
-        {
-          delay: 1000,
-          body: frame(
-            rec(12, 10200, "tool", {
-              callId: "b3-1",
-              tool: "run_command",
-              stage: "started",
-              input: {
-                command: "node --test scripts/gates/nsh-i18n-gate.test.mjs",
-                toolSummary: "命令批次 3：运行静态闸门与状态机测试",
-              },
-            }),
-          ),
-        },
-        {
-          delay: 350,
-          body: frame(
-            rec(13, 11400, "tool", {
-              callId: "b3-1",
-              tool: "run_command",
-              stage: "ended",
-              result: "ok",
-              output: "PASS (5 passed)",
-            }),
-          ),
-        },
-        // Turn 2 settles -> unified collapse to 用时 10 秒
-        {
-          delay: 1000,
-          body: frame(
-            rec(14, 12800, "assistant", {
-              text: "三组命令已执行完毕：文案精简闸门、运行态无图标规范与平滑收拢过渡全部通过验证。",
-            }),
-            rec(15, 13000, "lifecycle", { event: "turn_ended" }),
-          ),
-        },
-      ]),
+      ...oarNetwork,
     },
   });
 
