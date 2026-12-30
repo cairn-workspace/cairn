@@ -22,6 +22,7 @@ import {
   executeCodeModeScript,
   MCP_EXECUTE_JS_DESCRIPTOR,
   MCP_EXECUTE_JS_NAME,
+  shouldEnableCodeModeForTools,
 } from './mcp-codemode.js';
 import {
   assertSecretAcl,
@@ -264,7 +265,8 @@ function createSessionMcpServer(
 ): Server {
   const getTools = () => getSnapshot().tools;
   const permittedOf = () => getTools().filter((tool) => isToolPermitted(tool, acl));
-  const codeModeEnabled = codeMode?.enabled !== false;
+  const codeModeEnabledFor = (tools: readonly HostToolDefinition[]) =>
+    shouldEnableCodeModeForTools(codeMode, tools);
   const isDynamicResources = typeof resources === 'function';
   const staticResources = isDynamicResources ? [] : resources;
   const hasResources = isDynamicResources || staticResources.length > 0;
@@ -332,14 +334,15 @@ function createSessionMcpServer(
     if (delayMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
+    const permitted = permittedOf();
     const tools = buildEconomyToolsList({
-      permittedTools: permittedOf(),
+      permittedTools: permitted,
       clientName: server.getClientVersion()?.name,
       ...(mcpLoadingTier !== undefined ? { mcpLoadingTier } : {}),
       economy: toolEconomy,
       queryResultTool: QUERY_RESULT_TOOL_DESCRIPTOR,
       hasStoredResults: resultGate.size > 0,
-      ...(codeModeEnabled ? { codeModeTool: MCP_EXECUTE_JS_DESCRIPTOR } : {}),
+      ...(codeModeEnabledFor(permitted) ? { codeModeTool: MCP_EXECUTE_JS_DESCRIPTOR } : {}),
     });
     onToolsListCompleted?.(Date.now());
     return { tools };
@@ -457,7 +460,7 @@ function createSessionMcpServer(
     }
 
     if (name === MCP_EXECUTE_JS_NAME) {
-      if (!codeModeEnabled || permittedOf().length === 0) {
+      if (!codeModeEnabledFor(permittedOf())) {
         throw new ProtocolError(ProtocolErrorCode.InvalidParams, `unknown tool: ${name}`);
       }
       const validated = validateToolArguments(

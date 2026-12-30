@@ -157,7 +157,7 @@ describe('P1-1 dual-path MCP tool economy', () => {
       const listed = await peer.response('list');
       expect(listed.error).toBeUndefined();
       const listedTools = (listed.result as { tools: Array<Record<string, unknown>> }).tools;
-      expect(listedTools.length).toBe(27); // 25 tools + mcp_execute_js + query_result
+      expect(listedTools.length).toBe(26); // 25 built-in tools + query_result (no mcp_execute_js without external connectors)
 
       const tool01 = listedTools.find((t) => t.name === 'tool_01');
       const tool02 = listedTools.find((t) => t.name === 'tool_02');
@@ -168,7 +168,7 @@ describe('P1-1 dual-path MCP tool economy', () => {
       expect(tool01?._meta).toEqual({ 'anthropic/alwaysLoad': true });
       expect(tool15?._meta).toEqual({ 'anthropic/alwaysLoad': true });
       expect(tool02?._meta).toBeUndefined();
-      expect(executeJs?._meta).toEqual({ 'anthropic/alwaysLoad': true });
+      expect(executeJs).toBeUndefined();
       expect(queryResult?._meta).toEqual({ 'anthropic/alwaysLoad': true });
     } finally {
       peer.end();
@@ -234,7 +234,6 @@ describe('P1-1 dual-path MCP tool economy', () => {
         'tool_01',
         MCP_SEARCH_TOOLS_NAME,
         MCP_CALL_TOOL_NAME,
-        MCP_EXECUTE_JS_NAME,
         QUERY_RESULT_TOOL_NAME,
       ]);
 
@@ -353,12 +352,7 @@ describe('P1-1 dual-path MCP tool economy', () => {
       peer.send({ jsonrpc: '2.0', id: 'list', method: 'tools/list' });
       const listed = await peer.response('list');
       const names = (listed.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
-      expect(names).toEqual([
-        MCP_SEARCH_TOOLS_NAME,
-        MCP_CALL_TOOL_NAME,
-        MCP_EXECUTE_JS_NAME,
-        QUERY_RESULT_TOOL_NAME,
-      ]);
+      expect(names).toEqual([MCP_SEARCH_TOOLS_NAME, MCP_CALL_TOOL_NAME, QUERY_RESULT_TOOL_NAME]);
     } finally {
       peer.end();
       await running;
@@ -402,8 +396,8 @@ describe('P1-1 dual-path MCP tool economy', () => {
       peer.send({ jsonrpc: '2.0', id: 'list', method: 'tools/list' });
       const listed = await peer.response('list');
       const names = (listed.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
-      expect(names.length).toBe(24);
-      expect(names).toContain(MCP_EXECUTE_JS_NAME);
+      expect(names.length).toBe(23);
+      expect(names).not.toContain(MCP_EXECUTE_JS_NAME);
       expect(names).toContain(QUERY_RESULT_TOOL_NAME);
     } finally {
       peer.end();
@@ -774,13 +768,13 @@ describe('P1-1 measured clientInfo names pick the tools/list path', () => {
           (t) => t.name,
         );
         if (flatPath) {
-          expect(names.length).toBe(27);
-          expect(names).toContain(MCP_EXECUTE_JS_NAME);
+          expect(names.length).toBe(26);
+          expect(names).not.toContain(MCP_EXECUTE_JS_NAME);
           expect(names).not.toContain('mcp_search_tools');
         } else {
           expect(names).toContain('mcp_search_tools');
           expect(names).toContain('mcp_call_tool');
-          expect(names).toContain(MCP_EXECUTE_JS_NAME);
+          expect(names).not.toContain(MCP_EXECUTE_JS_NAME);
           expect(names).not.toContain('tool_02');
         }
       } finally {
