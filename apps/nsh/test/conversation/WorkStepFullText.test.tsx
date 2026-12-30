@@ -4,6 +4,7 @@ import {
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
 } from "../../../../packages/shared/src/protocol/stream";
 import type { OarStreamRecord } from "../../src/api/types";
+import { assertStableAcrossTransition } from "../assert-layout-stability";
 import { open } from "../open-app";
 import { clearFullStepCache, stepTruncationSummary } from "../../src/lib/step-full-text";
 import { applyFullToolRecords, groupOarRecords } from "../../src/lib/work-trace";
@@ -280,8 +281,14 @@ test("WorkTrace surfaces persistent InlineErrorSlot on load-full failure and rec
   await app.press("work-tool-row >> nth=0");
   await app.waitFor("work-step-truncation");
 
-  await app.press("load-full-step");
-  await app.waitFor("work-step-load-error");
+  await assertStableAcrossTransition(
+    app,
+    { actionButtonTestIds: ["load-full-step"] },
+    async () => {
+      await app.press("load-full-step");
+      await app.waitFor("work-step-load-error");
+    },
+  );
   expect(attempts).toBe(1);
 
   await app.press("work-step-load-error-retry");
