@@ -138,7 +138,6 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
                 onChange={(e) => {
                   repoDraft.set(e.value);
                   repoError.set("");
-                  repoCanRetry.set(false);
                 }}
                 placeholder="owner/repo"
                 class={`${SHEET_INPUT} font-mono`}

@@ -162,7 +162,7 @@ test("ProjectGitSettings surfaces inline errors for landing mode, repo, and merg
 
   await app.press("git-landing-mode-p-gh");
   await app.chooseMenuItem("目标分支");
-  await app.waitFor("toast-banner");
+  await app.waitUntil(() => app.shows("toast-banner") && app.texts().some((line) => line.includes("Project config locked")));
   expect(app.count("git-settings-error-p-gh")).toBe(0);
   await app.press("git-landing-mode-p-gh");
   await app.chooseMenuItem("目标分支");
@@ -177,7 +177,7 @@ test("ProjectGitSettings surfaces inline errors for landing mode, repo, and merg
   await app.clear("git-repo-input-p-gh");
   await app.type("git-repo-input-p-gh", "acme/cairn-next");
   await app.press("git-repo-save-p-gh");
-  await app.waitFor("toast-banner");
+  await app.waitUntil(() => app.shows("toast-banner") && app.texts().some((line) => line.includes("Repository not accessible")));
   expect(app.count("git-repo-error-p-gh")).toBe(0);
   await app.press("git-repo-save-p-gh");
   await app.waitUntil(() => counts().projectPatchCounts.githubRepo === 2);
@@ -186,7 +186,7 @@ test("ProjectGitSettings surfaces inline errors for landing mode, repo, and merg
   await app.clear("git-ship-input-p-gh");
   await app.type("git-ship-input-p-gh", "Rebase before merge");
   await app.press("git-ship-save-p-gh");
-  await app.waitFor("toast-banner");
+  await app.waitUntil(() => app.shows("toast-banner") && app.texts().some((line) => line.includes("Merge instructions write failed")));
   expect(app.count("git-ship-error-p-gh")).toBe(0);
   await app.screenshot(`${captureDir}/03-project-git-toast-only-error.png`).catch(() => undefined);
   await app.press("git-ship-save-p-gh");

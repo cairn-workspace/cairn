@@ -45,10 +45,7 @@ function BranchPrefixRow(props: { settings: GitSettings }) {
             accessibilityLabel={t("worktrees.prefixLabel")}
             placeholder="cairn"
             value={draft()}
-            onChange={(e) => {
-              draft.set(e.value);
-              saveError.set(null);
-            }}
+            onChange={(e) => draft.set(e.value)}
             onSubmit={() => void save()}
             onBlur={() => void save()}
             class="h-7 min-w-0 flex-1 text-[13px] text-foreground"
