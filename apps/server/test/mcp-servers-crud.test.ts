@@ -1,18 +1,18 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { mcpConnector } from '../src/db/schema.js';
-import { HttpError } from '../src/lib/errors.js';
 import {
   createMcpConnector,
   deleteMcpConnector,
   listMcpConnectors,
   updateMcpConnector,
-} from '../src/services/integrations/mcp-servers-crud.js';
+} from '../src/integrations/mcp-servers-crud.js';
 import {
   type McpConnectorDeps,
   openHeaders,
   openStdioEnv,
-} from '../src/services/integrations/mcp-servers-store.js';
+} from '../src/integrations/mcp-servers-store.js';
+import { HttpError } from '../src/lib/errors.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 function connectorDeps(s: TestServer): McpConnectorDeps {

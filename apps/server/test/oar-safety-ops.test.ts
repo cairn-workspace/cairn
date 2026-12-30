@@ -14,10 +14,10 @@ import {
   session,
   todo,
 } from '../src/db/schema.js';
+import { upsertGithubConnection } from '../src/integrations/github-connection.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { newRecordId } from '../src/lib/ids.js';
 import { sweepStepSessions } from '../src/services/conversations/attachment-gc.js';
-import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
 import { issueStepGitCredential } from '../src/services/providers/credentials.js';
 import { recordBuildFeedback } from '../src/services/tasks/build-provenance.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
@@ -377,7 +377,7 @@ describe('OAR session safety guards', () => {
     const localTarget = makeTestTempDir('cairn-s141-conversion-target-');
     tempDirs.push(localTarget);
 
-    const { updateProject } = await import('../src/services/projects/projects.js');
+    const { updateProject } = await import('../src/state/projects/projects.js');
     const promise = updateProject({ db: s.db, box: s.secretBox }, projectId, {
       repoKind: 'local',
       localPath: localTarget,
@@ -416,7 +416,7 @@ describe('OAR session safety guards', () => {
       .where(eq(project.id, projectId))
       .run();
 
-    const { updateProject } = await import('../src/services/projects/projects.js');
+    const { updateProject } = await import('../src/state/projects/projects.js');
     const promise = updateProject({ db: s.db, box: s.secretBox, githubFetch }, projectId, {
       repoKind: 'github',
       githubRepo: 'octo/conv',

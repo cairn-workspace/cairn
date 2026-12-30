@@ -52,11 +52,11 @@ import {
   settleOarWorkerTodoStopped,
 } from '../../services/oar/oar-worker-todo-sync.js';
 import { writeSessionStatus } from '../../services/oar/session-writers.js';
-import { assertProjectWritable } from '../../services/projects/project-writable.js';
 import { withOarSessionAccount } from '../../services/providers/automatic-account-switch.js';
 import { sendOarWorkerControl } from '../../services/tasks/queued-send.js';
 import { endMergeOfStoppedSession } from '../../services/tasks/task-ship.js';
 import { markArtifactNotesSent } from '../../state/artifacts/artifact-notes.js';
+import { assertProjectWritable } from '../../state/projects/project-writable.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody, svcOf } from '../helpers.js';
 import { answerOarSessionApproval } from './approval-bridge.js';

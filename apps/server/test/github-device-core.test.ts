@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import type { FetchLike } from '../src/lib/github.js';
 import {
   pollGithubDeviceCode,
   refreshGithubDeviceToken,
   requestGithubDeviceCode,
-} from '../src/services/integrations/github-device-core.js';
+} from '../src/integrations/github-device-core.js';
+import type { FetchLike } from '../src/lib/github.js';
 
 function world(status = 200, headers: Record<string, string> = {}) {
   const requests: { url: string; body: URLSearchParams }[] = [];

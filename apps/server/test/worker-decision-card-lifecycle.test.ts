@@ -27,9 +27,9 @@ import { buildHandoffSummaryForThread } from '../src/services/coordinator/oar-co
 import { renderWakeState, wakeStateToken } from '../src/services/coordinator/wake-state.js';
 import { forwardOarQuestion } from '../src/services/oar/oar-control-plane-hooks.js';
 import { relayOarWorkerInput } from '../src/services/oar/worker-dispatch-followup-relay.js';
-import { projectTurnContextTraced } from '../src/services/projects/project-instructions.js';
 import { mergeCardOf } from '../src/services/tasks/merge-confirm.js';
 import { listTasks } from '../src/services/tasks/tasks.js';
+import { projectTurnContextTraced } from '../src/state/projects/project-instructions.js';
 import { bootServer, req, seedRoute } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 import { board } from './task-merge-harness.js';

@@ -2,8 +2,8 @@ import { createServer, type Server } from 'node:http';
 import { type AddressInfo, connect } from 'node:net';
 import { getGlobalDispatcher, setGlobalDispatcher } from 'undici';
 import { afterEach, expect, test } from 'vitest';
+import { createPublicOAuthFetch } from '../src/integrations/mcp-servers-store.js';
 import { installEnvProxy } from '../src/lib/env-proxy.js';
-import { createPublicOAuthFetch } from '../src/services/integrations/mcp-servers-store.js';
 
 const servers: Server[] = [];
 

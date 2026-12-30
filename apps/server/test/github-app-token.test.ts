@@ -4,10 +4,10 @@ import { dirname, join } from 'node:path';
 import { type CommitIdentityPolicy, localCommitViolation } from '@cairn/shared';
 import { afterEach, expect, expectTypeOf, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
+import { appGithubFetch, appTokenOrNull } from '../src/integrations/github-app-token.js';
+import * as connection from '../src/integrations/github-connection.js';
 import { type FetchLike, githubRepoReachable } from '../src/lib/github.js';
 import { type AppToken, tokenValue, type UserToken } from '../src/lib/github-token.js';
-import { appGithubFetch, appTokenOrNull } from '../src/services/integrations/github-app-token.js';
-import * as connection from '../src/services/integrations/github-connection.js';
 import { loadConfig } from '../src/system/config.js';
 
 const repo = { owner: 'octo', repo: 'alpha' };

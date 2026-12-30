@@ -1,8 +1,8 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, test } from 'vitest';
-import { probeMcpServer } from '../src/services/integrations/mcp-servers-probe.js';
-import { callConnectorTool } from '../src/services/integrations/mcp-servers-runtime.js';
+import { probeMcpServer } from '../src/integrations/mcp-servers-probe.js';
+import { callConnectorTool } from '../src/integrations/mcp-servers-runtime.js';
 import { bootServer } from './helpers.js';
 
 interface RunningServer {

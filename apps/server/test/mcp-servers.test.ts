@@ -8,10 +8,10 @@ import {
   openConnectorHeaders,
   stdioMcpServerSpecs,
   updateMcpConnector,
-} from '../src/services/integrations/mcp-servers.js';
-import { connectorEndpointBySlug } from '../src/services/integrations/mcp-servers-runtime.js';
-import { openStdioEnv } from '../src/services/integrations/mcp-servers-store.js';
-import { buildMachineSyncBundle } from '../src/services/integrations/skills-sync.js';
+} from '../src/integrations/mcp-servers.js';
+import { connectorEndpointBySlug } from '../src/integrations/mcp-servers-runtime.js';
+import { openStdioEnv } from '../src/integrations/mcp-servers-store.js';
+import { buildMachineSyncBundle } from '../src/integrations/skills-sync.js';
 import { bootServer, insertMachine, seedPolicy, type TestServer } from './helpers.js';
 
 async function call(

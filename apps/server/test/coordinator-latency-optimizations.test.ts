@@ -17,6 +17,7 @@ import {
   mcpConnector,
   provider as providerTable,
 } from '../src/db/schema.js';
+import { newMcpOAuthState } from '../src/integrations/mcp-servers.js';
 import { nowMs } from '../src/lib/ids.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
 import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
@@ -30,7 +31,6 @@ import {
   sendChiefMessageFromComposer,
 } from '../src/services/coordinator/service.js';
 import { wakeProvenance } from '../src/services/coordinator/steps.js';
-import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import {
   type AssistantFrameEvent,

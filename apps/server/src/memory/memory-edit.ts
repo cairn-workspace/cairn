@@ -17,8 +17,8 @@ import { newRecordId, nowMs } from '../lib/ids.js';
 import { wakeCoordinator } from '../services/coordinator/coordinator-context.js';
 import type { ChiefDeps } from '../services/coordinator/service.js';
 import { enqueueChiefStep, ensureChief } from '../services/coordinator/service.js';
-import { assertProjectWritable } from '../services/projects/project-writable.js';
 import { coordinatorMemoryOwner } from '../services/providers/routing-rules.js';
+import { assertProjectWritable } from '../state/projects/project-writable.js';
 import {
   MEMORY_EDIT_CLARIFY_PREFIX,
   memoryEditProvenance,

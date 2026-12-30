@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { openDb } from '../src/db/client.js';
 import { session, team } from '../src/db/schema.js';
-import { HttpError } from '../src/lib/errors.js';
 import {
   approveProtectedPullRequest,
   assertHumanOwnerApprovalActor,
@@ -10,7 +9,8 @@ import {
   type ProtectedApprovalAuditEvent,
   type ProtectedApprovalDeps,
   parseGithubPullUrl,
-} from '../src/services/integrations/pr-protected-approval.js';
+} from '../src/integrations/pr-protected-approval.js';
+import { HttpError } from '../src/lib/errors.js';
 
 type RecordedCall = {
   method: string;

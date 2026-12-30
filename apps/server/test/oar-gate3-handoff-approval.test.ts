@@ -13,8 +13,8 @@ import {
   todo as todoTable,
   workPolicy,
 } from '../src/db/schema.js';
+import { createSecret } from '../src/integrations/secrets.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
-import { createSecret } from '../src/services/integrations/secrets.js';
 import { oarApprovalCardId } from '../src/services/oar/oar-control-plane-hooks.js';
 import {
   deterministicHandoffBrief,

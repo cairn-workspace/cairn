@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, test } from 'vitest';
+import type { ConnectorBrokerDeps } from '../src/integrations/connector-broker.js';
+import { newMcpOAuthState } from '../src/integrations/mcp-servers.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
   coordinatorToolNames,
 } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import type { ConnectorBrokerDeps } from '../src/services/integrations/connector-broker.js';
-import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
 import { fakeMcp, insertConnector } from './fake-mcp-connector.js';
 import { bootServer, insertMachine } from './helpers.js';
 
