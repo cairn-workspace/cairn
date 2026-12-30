@@ -20,15 +20,10 @@ function withFetch(answer: (ifNoneMatch: string | null) => Answer) {
     const ifNoneMatch = headers["If-None-Match"] ?? null;
     sent.push(ifNoneMatch);
     const got = answer(ifNoneMatch);
-    return {
-      status: got.status,
-      ok: got.status >= 200 && got.status < 300,
-      headers: {
-        get: (name: string) => (name.toLowerCase() === "etag" ? (got.etag ?? null) : null),
-      },
-      text: async () => (typeof got.body === "string" ? got.body : JSON.stringify(got.body ?? "")),
-      json: async () => got.body,
-    } as unknown as Response;
+    const headersInit: Record<string, string> = {};
+    if (got.etag) headersInit.etag = got.etag;
+    const body = got.status === 304 || got.status === 204 ? null : (typeof got.body === "string" ? got.body : JSON.stringify(got.body ?? ""));
+    return new Response(body, { status: got.status, headers: headersInit });
   }) as typeof fetch;
   return {
     sent,

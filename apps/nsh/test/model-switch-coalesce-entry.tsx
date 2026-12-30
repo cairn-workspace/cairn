@@ -49,7 +49,7 @@ bootstrapData.set({
     ],
   },
   providers: { providers: [] },
-} as unknown as CairnBootstrap);
+});
 
 hostConfig.set({ id: "remote", name: "Test", url: "https://cairn.test", token: "tok-demo", source: "manual" });
 activeView.set({ kind: "coordinator" });

@@ -60,7 +60,7 @@ bootstrapData.set({
     ],
   },
   providers: { providers: [] },
-} as unknown as CairnBootstrap);
+});
 
 const open = signal(true);
 

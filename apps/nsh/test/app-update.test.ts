@@ -354,12 +354,12 @@ test("fetchAllChannelReleases falls back to local updatedMeta or latest.json whe
   expect(localRes.releases.stable[0]?.notes).toContain("offline note");
   expect(localRes.releases.canary).toEqual([]);
 
-  const manifestFetcher = async (input: string | URL) => {
+  const manifestFetcher = (async (input: string | URL | Request) => {
     const url = String(input);
     if (url === RELEASES_API_URL) return new Response("error", { status: 500 });
     return new Response(JSON.stringify({ version: "0.1.9401", notes: "### New\n- manifest fallback" }), { status: 200 });
-  };
-  const manifestRes = await fetchAllChannelReleases(manifestFetcher as unknown as typeof fetch, {
+  }) as typeof fetch;
+  const manifestRes = await fetchAllChannelReleases(manifestFetcher, {
     channel: "canary",
     manifestUrls: ["https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json"],
   });

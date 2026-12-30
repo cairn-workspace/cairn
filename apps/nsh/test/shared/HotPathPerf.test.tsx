@@ -1,6 +1,6 @@
 import { LayoutAnimation, Storage } from "nsh";
 import { expect, test } from "nsh/test";
-import type { CairnBootstrap, CairnTodo } from "../../src/api/types";
+import type { CairnBootstrap, CairnContextUsage, CairnTodo } from "../../src/api/types";
 import { oarEntryGroupState, type OarGroupableEntry } from "../../src/lib/message-grouping";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import {
@@ -19,7 +19,21 @@ import { open } from "../open-app";
 const HOST_URL = "https://cairn.test";
 const BASE_AT = 1_760_000_000_000;
 
-function makeBootstrap(todos: CairnTodo[], extra: Partial<CairnBootstrap> = {}): CairnBootstrap {
+type PerfContextUsage = CairnContextUsage & { resumeExpiresInMs?: number };
+type PerfBootstrap = Omit<CairnBootstrap, "chief" | "coordinatorChief"> & {
+  chief?: { context?: PerfContextUsage | null } | null;
+  coordinatorChief?: {
+    threadId: string;
+    chief?: {
+      conversationId?: string;
+      context?: PerfContextUsage | null;
+      chief?: { id?: string; tz?: string | null } | null;
+      conversationModel?: CairnBootstrap["coordinatorChief"] extends { chief?: { conversationModel?: infer M } | null } | null | undefined ? M : never;
+    } | null;
+  } | null;
+};
+
+function makeBootstrap(todos: CairnTodo[], extra: Partial<PerfBootstrap> = {}): CairnBootstrap {
   return {
     teamId: "team-perf",
     user: { id: "u1", name: "xmon", email: "xmon@example.com", locale: "en" },
@@ -46,7 +60,7 @@ function makeBootstrap(todos: CairnTodo[], extra: Partial<CairnBootstrap> = {}):
     modelSources: { sources: [] },
     providers: { providers: [] },
     ...extra,
-  } as unknown as CairnBootstrap;
+  };
 }
 
 test("showWorkspace skips global animateLayout('spring') when no visible list structure changed or while streaming", () => {
@@ -133,7 +147,7 @@ test("app requests parent-filtered /api/oar/sessions and skips redundant storage
       section: "working",
       oarSessionId: "oar-worker-1",
       updatedAt: BASE_AT + 10_000,
-    } as unknown as CairnTodo;
+    };
 
     const app = await open("../../App.tsx", {
       platform: "macos",
