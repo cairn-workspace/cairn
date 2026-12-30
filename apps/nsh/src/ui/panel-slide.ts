@@ -38,9 +38,13 @@ function createPanelSlide(open: () => boolean, onSettledClosed?: () => void) {
       });
     });
 
-  const slide = (hiddenX: number, shownX: number): ViewStyle => ({
-    transform: [{ translateX: shown.interpolate({ inputRange: [0, 1], outputRange: [hiddenX, shownX] }) }],
-  });
+  const STATIC_OPEN_STYLE: ViewStyle = {};
+  const slide = (hiddenX: number, shownX: number): ViewStyle => {
+    if (!moving() && open() && shownX === 0) return STATIC_OPEN_STYLE;
+    return {
+      transform: [{ translateX: shown.interpolate({ inputRange: [0, 1], outputRange: [hiddenX, shownX] }) }],
+    };
+  };
 
   return {
     shown,

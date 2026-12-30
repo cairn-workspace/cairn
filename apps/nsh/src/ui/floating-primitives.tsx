@@ -303,7 +303,6 @@ export function NativePressButton(props: {
   ref?: (ref: ViewRef) => void;
   children?: JSX.Element;
 }) {
-  const pressed = signal(false);
   return (
     <Button
       ref={props.ref}
@@ -311,25 +310,17 @@ export function NativePressButton(props: {
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel}
       onMouseEnter={() => props.onHover?.()}
-      onMouseLeave={() => pressed.set(false)}
       onPressDown={() => {
         if (props.disabled) return;
-        pressed.set(true);
         props.onPressDown?.();
       }}
-      onPressUp={() => pressed.set(false)}
       onPress={() => {
-        pressed.set(false);
         props.onPress?.();
       }}
       style={{ borderCurve: "continuous", ...props.style }}
       class={`${
-        pressed()
-          ? FILL.pressed
-          : props.active
-            ? FILL.selected
-            : FILL.idle
-      } ${props.class ?? ""}`}
+        props.active ? FILL.selected : FILL.idle
+      } active:bg-foreground/[0.14] ${props.class ?? ""}`}
     >
       {props.children}
     </Button>
