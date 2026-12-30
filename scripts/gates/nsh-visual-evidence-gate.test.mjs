@@ -6,6 +6,8 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import '../ops/verify/macmini-nsh-verify.test.mjs';
 import {
+  detectVisualDiffFiles,
+  evaluateVideoQuality,
   evaluateVisualEvidence,
   findEvidenceUrls,
   findNoVisualChangeReason,
@@ -67,12 +69,15 @@ test('isNshUiPath and isInteractiveNshUiPath distinguish interactive UI paths fr
   assert.equal(isNshUiPath('apps/nsh/src/ui/button.spec.ts'), false);
   assert.equal(isNshUiPath('apps/nsh/src/store/app-store.test.ts'), false);
   assert.equal(isNshUiPath('apps/nsh/src/hooks/use-theme.spec.ts'), false);
-  assert.equal(isNshUiPath('apps/nsh/src/api/types.ts'), false);
+  assert.equal(isNshUiPath('apps/nsh/src/api/types.ts'), true);
+  assert.equal(isInteractiveNshUiPath('apps/nsh/src/api/types.ts'), false);
+  assert.equal(isNshUiPath('apps/nsh/src/components/__tests__/Banner.tsx'), false);
   assert.equal(isNshUiPath('scripts/gates/nsh-visual-evidence-gate.mjs'), false);
   assert.equal(isNshUiPath('apps/server/src/index.ts'), false);
 });
 
 test('isNonInteractivePrTitle matches chore, docs, refactor, and test prefixes only', () => {
+  assert.equal(isNonInteractivePrTitle('arch(nsh,shared): deduplicate DTOs'), true);
   assert.equal(isNonInteractivePrTitle('chore(nsh): clean up styles'), true);
   assert.equal(isNonInteractivePrTitle('docs: update screenshots'), true);
   assert.equal(isNonInteractivePrTitle('refactor(ui)!: extract helper'), true);
@@ -427,4 +432,159 @@ test('a rerun reads the pull request as it is now, not as the event recorded it'
     }).code;
   assert.equal(run('No evidence yet', withVideoEvidence), 0);
   assert.equal(run(withVideoEvidence, 'Evidence removed'), 1);
+});
+
+test('detectVisualDiffFiles distinguishes layout/style/JSX edits from pure non-visual refactors (#8247)', () => {
+  const nonVisualDiff = [
+    'diff --git a/apps/nsh/src/api/oar-runtime-types.ts b/apps/nsh/src/api/oar-runtime-types.ts',
+    'deleted file mode 100644',
+    '--- a/apps/nsh/src/api/oar-runtime-types.ts',
+    '+++ /dev/null',
+    '@@ -1,2 +0,0 @@',
+    '-export interface OptionDetail { id: string; }',
+    'diff --git a/apps/nsh/src/components/MessageAttachments.tsx b/apps/nsh/src/components/MessageAttachments.tsx',
+    '--- a/apps/nsh/src/components/MessageAttachments.tsx',
+    '+++ b/apps/nsh/src/components/MessageAttachments.tsx',
+    '@@ -10 +10 @@',
+    '-import { openOutput } from "../lib/old-outputs";',
+    '+import { dispatchOpenOutput } from "../lib/outputs";',
+    '@@ -80 +80 @@',
+    '-  return openOutput(item);',
+    '+  return dispatchOpenOutput(item);',
+  ].join('\n');
+  assert.deepEqual(detectVisualDiffFiles(nonVisualDiff), []);
+
+  const layoutDiff = [
+    'diff --git a/apps/nsh/src/components/Banner.tsx b/apps/nsh/src/components/Banner.tsx',
+    '--- a/apps/nsh/src/components/Banner.tsx',
+    '+++ b/apps/nsh/src/components/Banner.tsx',
+    '@@ -12 +12 @@',
+    '-  class="px-2 py-1"',
+    '+  class="px-4 py-2"',
+  ].join('\n');
+  assert.deepEqual(detectVisualDiffFiles(layoutDiff), ['apps/nsh/src/components/Banner.tsx']);
+
+  const tokenDiff = [
+    'diff --git a/apps/nsh/src/ui/surface-tokens.ts b/apps/nsh/src/ui/surface-tokens.ts',
+    '--- a/apps/nsh/src/ui/surface-tokens.ts',
+    '+++ b/apps/nsh/src/ui/surface-tokens.ts',
+    '@@ -5 +5 @@',
+    '-export const BG = "#ffffff";',
+    '+export const BG = "#fafafa";',
+  ].join('\n');
+  assert.deepEqual(detectVisualDiffFiles(tokenDiff), ['apps/nsh/src/ui/surface-tokens.ts']);
+});
+
+test('evaluateVisualEvidence rejects mislabeled [no-visual-change] on layout/style edits and allows pure refactors (#8247)', () => {
+  const mislabeled = evaluateVisualEvidence({
+    changedFiles: ['apps/nsh/src/components/Banner.tsx'],
+    diffText: [
+      'diff --git a/apps/nsh/src/components/Banner.tsx b/apps/nsh/src/components/Banner.tsx',
+      '--- a/apps/nsh/src/components/Banner.tsx',
+      '+++ b/apps/nsh/src/components/Banner.tsx',
+      '@@ -4 +4 @@',
+      '+  return <View style={{ padding: 12 }}><Text>Hi</Text></View>;',
+    ].join('\n'),
+    prTitle: 'refactor(nsh): tweak banner',
+    prBody: '[no-visual-change: minor cleanup]',
+  });
+  assert.equal(mislabeled.ok, false);
+  assert.match(mislabeled.reason, /\[no-visual-change\] rejected/);
+  assert.match(mislabeled.reason, /apps\/nsh\/src\/components\/Banner\.tsx/);
+
+  const validRefactor = evaluateVisualEvidence({
+    changedFiles: ['apps/nsh/src/api/types.ts', 'apps/nsh/src/components/MessageAttachments.tsx'],
+    diffText: [
+      'diff --git a/apps/nsh/src/api/types.ts b/apps/nsh/src/api/types.ts',
+      '--- a/apps/nsh/src/api/types.ts',
+      '+++ b/apps/nsh/src/api/types.ts',
+      '@@ -1 +1 @@',
+      '+export type { OptionDetail } from "@cairn/shared";',
+    ].join('\n'),
+    prTitle: 'arch(nsh,shared): deduplicate OAR runtime DTOs',
+    prBody: '[no-visual-change: dead-code removal and DTO deduplication]',
+  });
+  assert.equal(validRefactor.ok, true);
+});
+
+test('evaluateVideoQuality and evaluateVisualEvidence block static, zero-motion, and unrelated PR videos (#8247)', () => {
+  const staticBypass = evaluateVisualEvidence({
+    changedFiles: ['apps/nsh/src/components/Banner.tsx'],
+    prNumber: '8247',
+    prTitle: 'feat(nsh): add banner animation',
+    prBody:
+      'Recorded with ALLOW_STATIC_VIDEO=1: https://example.test/pr-8247/recording-8247.mp4\n[video-self-verified]',
+  });
+  assert.equal(staticBypass.ok, false);
+  assert.match(staticBypass.reason, /ALLOW_STATIC_VIDEO=1/);
+
+  const singleUniqueFrame = evaluateVisualEvidence({
+    changedFiles: ['apps/nsh/src/components/Banner.tsx'],
+    prNumber: '8247',
+    prTitle: 'feat(nsh): add banner animation',
+    prBody:
+      'Recorded (12.0s, 1 unique frame): https://example.test/pr-8247/recording-8247.mp4\n[video-self-verified]',
+  });
+  assert.equal(singleUniqueFrame.ok, false);
+  assert.match(singleUniqueFrame.reason, /unique frames/);
+
+  const unrelatedPrVideo = evaluateVisualEvidence({
+    changedFiles: ['apps/nsh/src/components/Banner.tsx'],
+    prNumber: '9001',
+    prTitle: 'feat(nsh): add banner animation',
+    prBody: 'Video: https://example.test/assets/pr-8212/recording-8212.mp4\n[video-self-verified]',
+  });
+  assert.equal(unrelatedPrVideo.ok, false);
+  assert.match(unrelatedPrVideo.reason, /unrelated PR video URL.*#8212.*#9001/);
+
+  const probeStatic = evaluateVisualEvidence({
+    changedFiles: ['apps/nsh/src/components/Banner.tsx'],
+    prNumber: '8247',
+    prTitle: 'feat(nsh): add banner animation',
+    prBody: 'https://example.test/pr-8247/recording-8247.mp4\n[video-self-verified]',
+    videoProbe: { uniqueFrames: 1, durationSec: 12.38, isStatic: true },
+  });
+  assert.equal(probeStatic.ok, false);
+  assert.match(probeStatic.reason, /uniqueFrames=1/);
+
+  const validVideo = evaluateVideoQuality({
+    videoUrls: ['https://example.test/pr-8247/recording-8247.mp4'],
+    texts: ['Recorded 12.38s @ 1280x820, 4 unique frames [video-self-verified]'],
+    prNumber: '8247',
+    videoProbe: { uniqueFrames: 4, durationSec: 12.38, isStatic: false },
+  });
+  assert.equal(validVideo.ok, true);
+});
+
+test('CLI rejects mislabeled [no-visual-change] on real git style diff and allows non-visual refactor (#8247)', (t) => {
+  const { dir, git, baseSha } = initRepo(t);
+  mkdirSync(join(dir, 'apps/nsh/src/components'), { recursive: true });
+  writeFileSync(
+    join(dir, 'apps/nsh/src/components/Card.tsx'),
+    'export const Card = () => <View class="p-4"><Text>Card</Text></View>;\n',
+  );
+  git(['add', 'apps/nsh/src/components/Card.tsx']);
+  git(['commit', '-m', 'feat(nsh): add styled card']);
+
+  const optOutFile = join(dir, 'pr-optout.md');
+  writeFileSync(optOutFile, '[no-visual-change: refactor only]\n');
+  const mislabeledRun = spawnSync(
+    process.execPath,
+    [
+      GATE_SCRIPT,
+      '--root',
+      dir,
+      '--base',
+      baseSha,
+      '--event',
+      'pull_request',
+      '--pr-title',
+      'refactor(nsh): card cleanup',
+      '--pr-body-file',
+      optOutFile,
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.equal(mislabeledRun.status, 1);
+  assert.match(mislabeledRun.stderr, /\[no-visual-change\] rejected/);
 });

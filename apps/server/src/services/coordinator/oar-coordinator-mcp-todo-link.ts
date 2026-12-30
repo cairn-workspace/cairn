@@ -11,6 +11,7 @@ import { nowMs } from '../../lib/ids.js';
 import type { DispatchOrigin } from '../oar/dispatch-request-lineage.js';
 import { TeamStreamHub } from '../system/events.js';
 import { getTodo } from '../tasks/todo-read.js';
+import { writeTodoPhase } from '../tasks/todo-writers.js';
 import { archiveSupersededTodo, createAutonomousTodo } from '../tasks/todos.js';
 import {
   type CoordinatorMcpDeps,
@@ -128,20 +129,17 @@ export function linkWorkerTodoAndWatch(
     if (!target || target.teamId !== deps.teamId) return null;
     const projectRow = findTeamProjectByIdOrName(deps.db, deps.teamId, target.projectId ?? '');
     const now = nowMs();
-    deps.db
-      .update(todo)
-      .set({
-        latestBuildId: args.workerSessionId,
-        phase: args.parked ? 'queued' : 'building',
-        phaseAt: now,
-        ...(args.parked ? {} : { lastRunAt: now }),
-        ...(args.routeOverrideUpdate !== undefined
-          ? { routeOverride: args.routeOverrideUpdate }
-          : {}),
-        v: target.v + 1,
-      })
-      .where(eq(todo.id, target.id))
-      .run();
+    writeTodoPhase(deps.db, {
+      target: { todoId: target.id },
+      phase: args.parked ? 'queued' : 'building',
+      phaseAt: now,
+      latestBuildId: args.workerSessionId,
+      ...(args.parked ? {} : { lastRunAt: now }),
+      ...(args.routeOverrideUpdate !== undefined
+        ? { extra: { routeOverride: args.routeOverrideUpdate } }
+        : {}),
+      nextVersion: target.v + 1,
+    });
     const linked = getTodo({ db: deps.db, user: resolvedUser }, target.id) ?? target;
     deps.hub?.publishTodoDoc(deps.teamId, linked);
 
@@ -204,23 +202,21 @@ export function linkWorkerTodoAndWatch(
     },
   );
   const now = nowMs();
-  deps.db
-    .update(todo)
-    .set({
-      latestBuildId: args.workerSessionId,
-      phase: args.parked ? 'queued' : 'building',
-      phaseAt: now,
-      ...(args.parked ? {} : { lastRunAt: now }),
-      ...(args.routeOverrideUpdate !== undefined
-        ? { routeOverride: args.routeOverrideUpdate }
-        : {}),
-      ...(args.inheritedDecisions && args.inheritedDecisions.length > 0
-        ? { decisions: [...args.inheritedDecisions] }
-        : {}),
-      v: created.v + 1,
-    })
-    .where(eq(todo.id, created.id))
-    .run();
+  const extraPatch: Partial<typeof todo.$inferInsert> = {
+    ...(args.routeOverrideUpdate !== undefined ? { routeOverride: args.routeOverrideUpdate } : {}),
+    ...(args.inheritedDecisions && args.inheritedDecisions.length > 0
+      ? { decisions: [...args.inheritedDecisions] }
+      : {}),
+  };
+  writeTodoPhase(deps.db, {
+    target: { todoId: created.id },
+    phase: args.parked ? 'queued' : 'building',
+    phaseAt: now,
+    latestBuildId: args.workerSessionId,
+    ...(args.parked ? {} : { lastRunAt: now }),
+    ...(Object.keys(extraPatch).length > 0 ? { extra: extraPatch } : {}),
+    nextVersion: created.v + 1,
+  });
   const supersededIds = supersedePriorFailedTodos(deps, {
     newTodoId: created.id,
     projectId: resolvedProjectId,
@@ -271,7 +267,14 @@ export function recordTodoWithoutStarting(
     prompt: string;
     title: string | undefined;
     projectId: string | undefined;
-    model?: { provider: string; modelId: string } | null | undefined;
+    model?:
+      | {
+          provider: string;
+          modelId: string;
+          thinkingLevel?: 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
+        }
+      | null
+      | undefined;
     origin?: DispatchOrigin | undefined;
     sourceTodoId?: string | undefined;
     decisions?: readonly TaskDecision[] | undefined;
@@ -302,7 +305,17 @@ export function recordTodoWithoutStarting(
       ...(args.userSpecAttachmentIds && args.userSpecAttachmentIds.length > 0
         ? { userSpecAttachmentIds: [...args.userSpecAttachmentIds] }
         : {}),
-      ...(args.model ? { routeOverride: { model: { ...args.model, thinkingLevel: null } } } : {}),
+      ...(args.model
+        ? {
+            routeOverride: {
+              model: {
+                provider: args.model.provider,
+                modelId: args.model.modelId,
+                thinkingLevel: args.model.thinkingLevel ?? null,
+              },
+            },
+          }
+        : {}),
       output: projectRow?.repoKind ? 'code' : 'info',
       publish: false,
       ...(deps.threadId?.startsWith('chief-')

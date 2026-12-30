@@ -292,11 +292,13 @@ export function recordTurnOutcome(input: RecordTurnOutcomeInput): RecordTurnOutc
 export interface OwnerTurnDeliveryPlanInput {
   readonly outcomeKind: CoordinatorTurnOutcomeKind | null;
   readonly outcomeText: string | null;
+  readonly outcomeReason?: NoActionReason | null | undefined;
   readonly resultStatus: string;
   readonly assistantText: string;
   readonly settledDirectUserTurn: boolean;
   readonly explicitNotifyOnly: boolean;
   readonly failureWake: boolean;
+  readonly settleFallbackNotice?: string | null | undefined;
   readonly hasOwnerQuestion: boolean;
 }
 
@@ -315,6 +317,23 @@ export function planOwnerTurnDelivery(input: OwnerTurnDeliveryPlanInput): OwnerT
   const structuredSilent =
     input.outcomeKind === 'no_action' && (input.explicitNotifyOnly || !input.settledDirectUserTurn);
 
+  const settleFallback = (input.settleFallbackNotice ?? '').trim();
+  if (
+    settleFallback !== '' &&
+    input.resultStatus === 'completed' &&
+    input.outcomeKind === 'no_action' &&
+    input.outcomeReason === 'internal_only' &&
+    !input.hasOwnerQuestion
+  ) {
+    return {
+      deliver: true,
+      text: settleFallback,
+      historyText: settleFallback,
+      recordAbsentNone: false,
+      fallbackFailClosed: true,
+      fromClosingTool: false,
+    };
+  }
   if (structuredSilent) {
     return {
       deliver: false,
@@ -366,6 +385,21 @@ export function planOwnerTurnDelivery(input: OwnerTurnDeliveryPlanInput): OwnerT
       deliver: true,
       text: FAILURE_WAKE_FALLBACK_NOTICE,
       historyText: FAILURE_WAKE_FALLBACK_NOTICE,
+      recordAbsentNone,
+      fallbackFailClosed: true,
+      fromClosingTool: false,
+    };
+  }
+  if (
+    settleFallback !== '' &&
+    input.resultStatus === 'completed' &&
+    !hasExplicitDisposition &&
+    prose === ''
+  ) {
+    return {
+      deliver: true,
+      text: settleFallback,
+      historyText: settleFallback,
       recordAbsentNone,
       fallbackFailClosed: true,
       fromClosingTool: false,

@@ -19,8 +19,58 @@ use std::{
 
 const CURRENT_POINTER_FILE: &str = "current.json";
 const MAX_GENERATION_ID_LEN: usize = 120;
-const POINTER_RENAME_ATTEMPTS: usize = 6;
-const POINTER_RENAME_RETRY_DELAY: Duration = Duration::from_millis(50);
+const WINDOWS_LOCK_RETRY_ATTEMPTS: usize = 12;
+const WINDOWS_LOCK_RETRY_BASE_MS: u64 = 50;
+const WINDOWS_LOCK_RETRY_MAX_MS: u64 = 250;
+
+pub(crate) fn is_transient_windows_lock_error(err: &io::Error) -> bool {
+    err.kind() == io::ErrorKind::PermissionDenied
+        || matches!(err.raw_os_error(), Some(5 | 32 | 33))
+}
+
+pub(crate) fn retry_on_transient_lock_with<T, F>(
+    should_retry: bool,
+    attempts: usize,
+    base_delay: Duration,
+    max_delay: Duration,
+    mut op: F,
+) -> io::Result<T>
+where
+    F: FnMut() -> io::Result<T>,
+{
+    let total = attempts.max(1);
+    for attempt in 0..total {
+        match op() {
+            Ok(value) => return Ok(value),
+            Err(err)
+                if should_retry
+                    && is_transient_windows_lock_error(&err)
+                    && attempt + 1 < total =>
+            {
+                let factor = (attempt as u32).saturating_add(1);
+                let delay = base_delay.saturating_mul(factor).min(max_delay);
+                if !delay.is_zero() {
+                    thread::sleep(delay);
+                }
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    unreachable!()
+}
+
+pub(crate) fn retry_on_windows_lock<T, F>(op: F) -> io::Result<T>
+where
+    F: FnMut() -> io::Result<T>,
+{
+    retry_on_transient_lock_with(
+        crate::platform::current_bridge().uses_windows_lock_retry(),
+        WINDOWS_LOCK_RETRY_ATTEMPTS,
+        Duration::from_millis(WINDOWS_LOCK_RETRY_BASE_MS),
+        Duration::from_millis(WINDOWS_LOCK_RETRY_MAX_MS),
+        op,
+    )
+}
 
 static NEXT_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -196,7 +246,7 @@ pub fn publish_staged_generation(install_root: &Path, generation: &str) -> io::R
     }
     let parent = install_root.join("versions");
     fs::create_dir_all(&parent)?;
-    fs::rename(&staging, &target)?;
+    retry_on_windows_lock(|| fs::rename(&staging, &target))?;
     Ok(target)
 }
 
@@ -274,20 +324,8 @@ pub fn write_pointer_atomic(install_root: &Path, pointer: &CurrentPointer) -> io
         io::Write::write_all(&mut file, payload.as_bytes())?;
         file.sync_all()?;
         drop(file);
-        for attempt in 0..POINTER_RENAME_ATTEMPTS {
-            match fs::rename(&tmp_path, state_dir.join(CURRENT_POINTER_FILE)) {
-                Ok(()) => return Ok(()),
-                Err(err)
-                    if cfg!(windows)
-                        && err.kind() == io::ErrorKind::PermissionDenied
-                        && attempt + 1 < POINTER_RENAME_ATTEMPTS =>
-                {
-                    thread::sleep(POINTER_RENAME_RETRY_DELAY);
-                }
-                Err(err) => return Err(err),
-            }
-        }
-        Ok(())
+        let target = state_dir.join(CURRENT_POINTER_FILE);
+        retry_on_windows_lock(|| fs::rename(&tmp_path, &target))
     })();
 
     if write_result.is_err() {
@@ -540,7 +578,7 @@ pub fn move_to_retired(
     let retired_parent = install_root.join("retired");
     fs::create_dir_all(&retired_parent)?;
     let target = retired_parent.join(format!("{generation}.{now_unix_ms}"));
-    fs::rename(&source, &target)?;
+    retry_on_windows_lock(|| fs::rename(&source, &target))?;
     Ok(target)
 }
 
@@ -833,7 +871,6 @@ mod tests {
         assert!(generation_dir(root, &g1).unwrap().exists());
     }
 
-    #[cfg(windows)]
     mod windows_lock_tests {
         use super::*;
         use std::process::{Child, Command, Stdio};
@@ -850,6 +887,9 @@ mod tests {
 
         #[test]
         fn pointer_switch_and_publish_succeed_while_child_cwd_locks_old_generation() {
+            if !crate::platform::current_bridge().uses_windows_lock_retry() {
+                return;
+            }
             let tmp = TempRoot::new("win-lock");
             let root = tmp.path();
             let g_old = make_published_gen(root, "0.1.10", "aaaaaaaaaaaa", "old-bytes");
@@ -942,5 +982,57 @@ mod tests {
                 thread::sleep(Duration::from_millis(100));
             }
         }
+    }
+
+    #[test]
+    fn transient_windows_lock_error_matches_sharing_and_lock_violations() {
+        assert!(is_transient_windows_lock_error(&io::Error::from_raw_os_error(5)));
+        assert!(is_transient_windows_lock_error(&io::Error::from_raw_os_error(32)));
+        assert!(is_transient_windows_lock_error(&io::Error::from_raw_os_error(33)));
+        assert!(is_transient_windows_lock_error(&io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "denied",
+        )));
+        assert!(!is_transient_windows_lock_error(&io::Error::new(
+            io::ErrorKind::NotFound,
+            "missing",
+        )));
+    }
+
+    #[test]
+    fn retry_on_transient_lock_recovers_from_os_error_32_and_stops_on_non_lock() {
+        let mut calls = 0usize;
+        let recovered = retry_on_transient_lock_with(
+            true,
+            5,
+            Duration::from_millis(0),
+            Duration::from_millis(0),
+            || {
+                calls += 1;
+                if calls < 3 {
+                    Err(io::Error::from_raw_os_error(32))
+                } else {
+                    Ok("ok")
+                }
+            },
+        )
+        .expect("should recover after transient os error 32");
+        assert_eq!(recovered, "ok");
+        assert_eq!(calls, 3);
+
+        let mut non_lock_calls = 0usize;
+        let err = retry_on_transient_lock_with(
+            true,
+            5,
+            Duration::from_millis(0),
+            Duration::from_millis(0),
+            || -> io::Result<()> {
+                non_lock_calls += 1;
+                Err(io::Error::new(io::ErrorKind::NotFound, "missing"))
+            },
+        )
+        .expect_err("non-lock error must not retry");
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+        assert_eq!(non_lock_calls, 1);
     }
 }

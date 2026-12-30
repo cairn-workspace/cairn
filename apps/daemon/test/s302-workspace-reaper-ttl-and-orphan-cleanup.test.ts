@@ -10,8 +10,8 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { commitEnv, gitPrim, runGit } from '../src/git.js';
-import { WorkspaceManager } from '../src/workspace.js';
+import { commitEnv, gitPrim, runGit } from '../src/workspace/git/index.js';
+import { WorkspaceManager } from '../src/workspace/index.js';
 import { fakeLogger } from './fake-logger.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';

@@ -1,4 +1,4 @@
-import { singleFlightRuntimeProbe } from '@cairn/oar-runtime';
+import { type DoubaoUsageDeps, singleFlightRuntimeProbe } from '@cairn/oar-runtime';
 import {
   type AccountState,
   everyQuotaGroupHeld,
@@ -33,6 +33,16 @@ const EVENT_QUOTA_MAX_CONCURRENCY = 4;
 const EVENT_QUOTA_MAX_QUEUED = 16;
 const EVENT_QUOTA_UNSUPPORTED_BACKOFF_MS = 30 * 60_000;
 const USAGE_RESET_SETTLE_MS = 30_000;
+const DOUBAO_HTTP_USAGE_TIMEOUT_MS = 15_000;
+const TIMEOUT_ERROR_RE = /timed? ?out|ETIMEDOUT|TimeoutError|AbortError|aborted/i;
+
+function isTimeoutError(error: unknown): boolean {
+  if (error instanceof Error) {
+    if (error.name === 'AbortError' || error.name === 'TimeoutError') return true;
+    if (TIMEOUT_ERROR_RE.test(error.message)) return true;
+  }
+  return typeof error === 'string' && TIMEOUT_ERROR_RE.test(error);
+}
 
 function failureCooldownMs(consecutiveFailures: number): number {
   const exponent = Math.max(0, Math.min(10, consecutiveFailures - 1));
@@ -65,6 +75,7 @@ interface EventQuotaGateInput {
   readonly lastAttemptAt: number | undefined;
   readonly lastObservedAt: number | undefined;
   readonly consecutiveFailures: number;
+  readonly lastError: QuotaSyncErrorKind | undefined;
   readonly rateLimitBlockedUntil: number | undefined;
   readonly unsupportedLatched: boolean;
   readonly pending: 'inflight' | 'queued' | undefined;
@@ -130,6 +141,8 @@ function decideEventQuotaGate(input: EventQuotaGateInput): EventQuotaGateDecisio
     return { action: 'skip', reason: 'cooldown' };
   }
 
+  if (input.lastError === 'rate_limited') return { action: 'probe' };
+
   const cooldownMs =
     input.consecutiveFailures > 0
       ? failureCooldownMs(input.consecutiveFailures)
@@ -169,6 +182,7 @@ interface EventQuotaRefresherDeps {
     usagePlan: string | undefined,
   ) => Promise<string | undefined>;
   readonly confirmPlan?: (vendor: RunnerAccountVendor, accountId: string, plan: string) => void;
+  readonly doubaoUsageDeps?: DoubaoUsageDeps;
 }
 
 interface AttemptRecord {
@@ -346,6 +360,7 @@ export class EventQuotaRefresher {
       lastAttemptAt: rec?.lastAttemptAt,
       lastObservedAt: cached?.lastObservedAt,
       consecutiveFailures: rec?.consecutiveFailures ?? 0,
+      lastError: rec?.lastError,
       rateLimitBlockedUntil: this.deps.rateLimitTracker.blockedUntil(key),
       unsupportedLatched: nowMs < (rec?.unsupportedUntilMs ?? 0),
       pending: pending?.status,
@@ -381,7 +396,7 @@ export class EventQuotaRefresher {
       if (
         decision.reason === 'cooldown' &&
         retriesLeft > 0 &&
-        this.deps.rateLimitTracker.blockedUntil(key) === undefined
+        (this.deps.rateLimitTracker.blockedUntil(key) ?? 0) <= this.nowMs()
       ) {
         const lastAttemptAt = this.attempts.get(key)?.lastAttemptAt ?? 0;
         const elapsedMs = Math.max(0, this.nowMs() - lastAttemptAt);
@@ -465,7 +480,7 @@ export class EventQuotaRefresher {
     } else if (rec?.unsupportedUntilMs !== undefined && rec.unsupportedUntilMs > nowMs) {
       nextRetryAt = rec.unsupportedUntilMs;
       lastError = 'unsupported';
-    } else if (lastAttemptAt !== undefined) {
+    } else if (lastAttemptAt !== undefined && lastError !== 'rate_limited') {
       const failures = rec?.consecutiveFailures ?? 0;
       const cdMs = failures > 0 ? failureCooldownMs(failures) : EVENT_QUOTA_COOLDOWN_MS;
       const until = lastAttemptAt + cdMs;
@@ -478,6 +493,12 @@ export class EventQuotaRefresher {
       ...(lastError !== undefined ? { lastError } : {}),
       ...(rec?.lastPartial ? { partial: true } : {}),
     };
+  }
+
+  clearAttemptRecord(vendor: RunnerAccountVendor, accountId: string): void {
+    const key = `${vendor}:${accountId}`;
+    if (this.pending.get(key)?.status === 'inflight') return;
+    this.attempts.delete(key);
   }
 
   private markNonRateFailure(key: string, errorKind: QuotaSyncErrorKind = 'failed'): void {
@@ -508,17 +529,28 @@ export class EventQuotaRefresher {
     // never trigger a tight retry loop on the next panel open.
     attemptRecord.lastAttemptAt = attemptStartMs;
 
-    const installationFn = runtime.installation;
-    const inst: unknown = await withTimeout(
-      singleFlightRuntimeProbe(
-        runtime,
-        'installation',
-        () => installationFn.call(runtime, { timeoutMs: this.deps.probeTimeoutMs }),
-        { maxInFlightMs: this.deps.probeTimeoutMs },
-      ),
-      this.deps.probeTimeoutMs,
-      null,
-    ).catch(() => null);
+    const httpOnlyUsage = vendor === 'doubao';
+    const usageTimeoutMs = httpOnlyUsage
+      ? Math.min(this.deps.usageProbeTimeoutMs, DOUBAO_HTTP_USAGE_TIMEOUT_MS)
+      : this.deps.usageProbeTimeoutMs;
+    let inst: unknown = {
+      kind: 'available',
+      via: 'executable',
+      command: 'doubao-web-http',
+    };
+    if (!httpOnlyUsage) {
+      const installationFn = runtime.installation as NonNullable<typeof runtime.installation>;
+      inst = await withTimeout(
+        singleFlightRuntimeProbe(
+          runtime,
+          'installation',
+          () => installationFn.call(runtime, { timeoutMs: this.deps.probeTimeoutMs }),
+          { maxInFlightMs: this.deps.probeTimeoutMs },
+        ),
+        this.deps.probeTimeoutMs,
+        null,
+      ).catch(() => null);
+    }
 
     if (!isAvailableInstallationSnapshot(inst)) {
       this.markNonRateFailure(key);
@@ -539,14 +571,20 @@ export class EventQuotaRefresher {
             runtime.accountUsage as unknown as (
               installation: unknown,
               opts?: { env?: Record<string, string>; timeoutMs?: number },
+              usageDeps?: DoubaoUsageDeps,
             ) => Promise<UsageProbeResult>
-          ).call(runtime, inst, { env, timeoutMs: this.deps.usageProbeTimeoutMs }),
+          ).call(
+            runtime,
+            inst,
+            { env, timeoutMs: usageTimeoutMs },
+            httpOnlyUsage ? this.deps.doubaoUsageDeps : undefined,
+          ),
         )
         .then(
           (value): UsageOutcome => ({ ok: true, value }),
           (error: unknown): UsageOutcome => ({ ok: false, error }),
         ),
-      this.deps.usageProbeTimeoutMs,
+      usageTimeoutMs,
       TIMEOUT_SENTINEL,
     ).catch((error: unknown): UsageOutcome => ({ ok: false, error }));
 
@@ -563,10 +601,10 @@ export class EventQuotaRefresher {
         );
         attemptRecord.lastError = 'rate_limited';
         this.deps.log?.(
-          `antigravity /usage probe rate_limited for ${accountId} (strike ${backoff.strikes}); backoff ${Math.round(backoff.delayMs / 1000)}s`,
+          `${vendor} /usage probe rate_limited for ${accountId} (strike ${backoff.strikes}); backoff ${Math.round(backoff.delayMs / 1000)}s`,
         );
       } else {
-        this.markNonRateFailure(key, 'failed');
+        this.markNonRateFailure(key, isTimeoutError(outcome.error) ? 'timeout' : 'failed');
       }
       return;
     }
@@ -581,9 +619,7 @@ export class EventQuotaRefresher {
       attemptRecord.unsupportedUntilMs = this.nowMs() + EVENT_QUOTA_UNSUPPORTED_BACKOFF_MS;
       attemptRecord.consecutiveFailures = 0;
       attemptRecord.lastError = 'unsupported';
-      this.deps.log?.(
-        `antigravity /usage unsupported (${result.reason ?? 'unknown'}); backing off`,
-      );
+      this.deps.log?.(`${vendor} /usage unsupported (${result.reason ?? 'unknown'}); backing off`);
       return;
     }
 
@@ -594,7 +630,11 @@ export class EventQuotaRefresher {
 
     if (result.kind !== 'available') {
       if (isUsageRateLimitError(result)) {
-        this.deps.rateLimitTracker.recordRateLimit(key, this.nowMs(), undefined);
+        this.deps.rateLimitTracker.recordRateLimit(
+          key,
+          this.nowMs(),
+          extractRetryAfterMs(result, this.nowMs()),
+        );
         attemptRecord.lastError = 'rate_limited';
       } else {
         this.markNonRateFailure(key);
@@ -613,12 +653,13 @@ export class EventQuotaRefresher {
     attemptRecord.unsupportedUntilMs = undefined;
     this.deps.rateLimitTracker.recordSuccess(key);
 
-    const freshPlanResolved = this.deps.resolveFreshPlan
-      ? await this.deps.resolveFreshPlan(
-          accountId,
-          typeof result.plan === 'string' ? result.plan : undefined,
-        )
-      : undefined;
+    const freshPlanResolved =
+      vendor === 'antigravity' && this.deps.resolveFreshPlan
+        ? await this.deps.resolveFreshPlan(
+            accountId,
+            typeof result.plan === 'string' ? result.plan : undefined,
+          )
+        : undefined;
     if (this.disposed || attemptRecord.lastAttemptAt !== attemptStartMs) return;
     if (this.deps.vendors()[vendor]?.accounts[accountId] === undefined) return;
 

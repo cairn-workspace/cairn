@@ -14,11 +14,9 @@ import {
 } from '@cairn/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
 import { AGENTS_REMOVED_MESSAGE } from '../lib/agents-removed.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { conflict, HttpError, notFound } from '../lib/errors.js';
-import { markArtifactNotesSent } from '../services/artifacts/artifact-notes.js';
 import { attachmentIdsInUserText } from '../services/conversations/attachment-authorization.js';
 import {
   setTaskModel,
@@ -55,6 +53,8 @@ import {
   updateTodo,
 } from '../services/tasks/todos.js';
 import { requireTeamTodo } from '../services/tasks/tool-guards.js';
+import { markArtifactNotesSent } from '../state/artifacts/artifact-notes.js';
+import type { AppContext } from '../system/context.js';
 import {
   patchTodoBodySchema,
   requireProject,

@@ -1,14 +1,14 @@
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { commitEnv, runGit } from '../src/git.js';
 import { createDaemonLogger } from '../src/log.js';
 import { createPreparingStepTracker } from '../src/machine-oar-runner/preparing-step.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import { createMachineToolService } from '../src/machine-tools/service.js';
 import { saveMachineJson, statePaths } from '../src/state.js';
+import { hydrateWorktreeDeps } from '../src/workspace/deps-template.js';
+import { commitEnv, runGit } from '../src/workspace/git/index.js';
 import { prepareWorktreeWorkspace } from '../src/workspace/prepare.js';
-import { hydrateWorktreeDeps } from '../src/workspace-deps-template.js';
 import { WorkspacePortAllocator } from '../src/workspace-port-allocator.js';
 import { fakeLogger } from './fake-logger.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';

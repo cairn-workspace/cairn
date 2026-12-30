@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { providerFailureSchema } from '../records/provider.js';
-import { accountVendorSchema } from '../records/runner-accounts.js';
+import { providerFailureSchema } from '../models/provider.js';
+import { accountVendorSchema } from '../models/runner-accounts.js';
 import { accountChangeRequestIdSchema } from './account-change-wire.js';
 
 export const MODEL_CHECK_MIN_RUNNER_PROTOCOL = 9;

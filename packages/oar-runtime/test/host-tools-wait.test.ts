@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { buildHostToolsBridgeMcpServer } from '../src/mcp.js';
+import { buildHostToolsBridgeMcpServer } from '../src/mcp/mcp.js';
 
 const DAY_SECONDS = 86_400;
 const load = (path: string) =>

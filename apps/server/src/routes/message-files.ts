@@ -2,7 +2,6 @@ import { workspaceFilePathSchema } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
 import { chiefMessage, machine, message } from '../db/schema.js';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
 import { messageFileReferences } from '../services/conversations/message-file-references.js';
@@ -11,6 +10,7 @@ import { pairedDeviceExists } from '../services/machines/paired-devices.js';
 import { eligibleFileSource, sameFileSource } from '../services/projects/file-source.js';
 import { requireTeamConversation } from '../services/tasks/tool-guards.js';
 import { requestWorkspaceFile } from '../services/tasks/workspace-file-read.js';
+import type { AppContext } from '../system/context.js';
 import { zodJson } from './helpers.js';
 
 const requestSchema = z.strictObject({ path: workspaceFilePathSchema });

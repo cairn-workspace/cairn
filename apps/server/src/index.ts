@@ -8,24 +8,16 @@ import { parentPidFromEnv, watchParentProcess } from '@cairn/shared/parent-watch
 import { applyLoginShellEnv } from '@cairn/shared/shell-env';
 import { serve } from '@hono/node-server';
 import { and, eq } from 'drizzle-orm';
-import { createApp } from './app.js';
-import { BUNDLED_FORM } from './bundle-form.js';
-import {
-  attachmentsDirOf,
-  authStartupRefusal,
-  deployRecordPathOf,
-  ensureAccessToken,
-  envStr,
-  loadConfig,
-  logTokenAuthStartup,
-  reposDirOf,
-  resolveRelayUrl,
-  warnInsecureBind,
-} from './config.js';
-import type { AppContext } from './context.js';
 import { openDbWithHandle } from './db/client.js';
 import { todo } from './db/schema.js';
 import { seed } from './db/seed.js';
+import { createImService } from './integrations/im/core.js';
+import { liveImEnv } from './integrations/im/env.js';
+import { setImRuntime } from './integrations/im/runtime.js';
+import { createSlackAdapter } from './integrations/im/slack.js';
+import { createWechatAdapter } from './integrations/im/wechat.js';
+import { registerNotificationDelivery } from './integrations/notifications/notification-router.js';
+import { loadOrCreateVapidKeys } from './integrations/notifications/push.js';
 import { createClerkVerifier } from './lib/clerk-auth.js';
 import { createAccessVerifier } from './lib/cloudflare-access.js';
 import { installEnvProxy } from './lib/env-proxy.js';
@@ -36,20 +28,13 @@ import { listenOwnerChannel, ownerChannelFromEnv } from './lib/owner-channel.js'
 import { createKeyfileSecretBox } from './lib/secret-box.js';
 import { closeUnclaimedUpgrades } from './lib/upgrade-claims.js';
 import { localWorkspaceRoot } from './lib/workspace-root.js';
+import { syncApprovalSettlementToSession } from './routes/oar-streams/approval-bridge.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from './routes/oar-streams.js';
-import { sealRuntimeOtel, spansDroppedBySeal } from './runtime-otel.js';
-import { runAsyncServerCommand } from './server-command.js';
-import {
-  clearLaunchdServerOwner,
-  ensureInitialOwnerPassword,
-  ownerPasswordStartupRefusal,
-  writeLaunchdServerOwner,
-} from './server-owner.js';
 import {
   drainEffects,
   effectRegistry,
   reconcileEffects,
-} from './services/actions/external-effects.js';
+} from './runtime/actions/external-effects.js';
 import { attachTeamStreamSockets } from './services/conversations/team-stream-socket.js';
 import { backfillTranscriptOrigins } from './services/conversations/transcript-origin-backfill.js';
 import { createCoordinatorAutoDreamResolver } from './services/coordinator/autodream-model-runner.js';
@@ -66,11 +51,6 @@ import { sweepCoordinatorQuotaRetries } from './services/coordinator/coordinator
 import { setCoordinatorSignal } from './services/coordinator/coordinator-signal.js';
 import { coordinatorStoreDir, startCoordinator } from './services/coordinator/index.js';
 import { backfillInfoReportVersions } from './services/coordinator/info-handoff.js';
-import { createImService } from './services/im/core.js';
-import { liveImEnv } from './services/im/env.js';
-import { setImRuntime } from './services/im/runtime.js';
-import { createSlackAdapter } from './services/im/slack.js';
-import { createWechatAdapter } from './services/im/wechat.js';
 import { refreshingGithubFetch } from './services/integrations/github-connection.js';
 import { adoptGithubConnectorGrants } from './services/integrations/mcp-github-connector.js';
 import {
@@ -120,8 +100,6 @@ import {
   resolveHoldoutCasesPath,
   runHoldoutGatedPrune,
 } from './services/memory/reflexion-holdout-prune.js';
-import { registerNotificationDelivery } from './services/notifications/notification-router.js';
-import { loadOrCreateVapidKeys } from './services/notifications/push.js';
 import { rebaseOarInputToUncached } from './services/oar/oar-input-rebase.js';
 import { reconcileLandedWaitingMergeTodos } from './services/oar/oar-worker-todo-sync.js';
 import { drainThenReleaseStreams } from './services/oar/stream-drain.js';
@@ -143,8 +121,31 @@ import {
 import { runShutdownSteps, SHUTDOWN_TURN_DRAIN_MS } from './services/system/shutdown-sequence.js';
 import { fillSystemAvatar } from './services/system/system-avatar.js';
 import { backfillReplyDiagrams } from './services/tasks/reply-diagrams.js';
-import { createHttpDrain } from './shutdown-http.js';
-import { startupMessage } from './startup-log.js';
+import { createApp } from './system/app.js';
+import { BUNDLED_FORM } from './system/bundle-form.js';
+import {
+  attachmentsDirOf,
+  authStartupRefusal,
+  deployRecordPathOf,
+  ensureAccessToken,
+  envStr,
+  loadConfig,
+  logTokenAuthStartup,
+  reposDirOf,
+  resolveRelayUrl,
+  warnInsecureBind,
+} from './system/config.js';
+import type { AppContext } from './system/context.js';
+import { sealRuntimeOtel, spansDroppedBySeal } from './system/runtime-otel.js';
+import { runAsyncServerCommand } from './system/server-command.js';
+import {
+  clearLaunchdServerOwner,
+  ensureInitialOwnerPassword,
+  ownerPasswordStartupRefusal,
+  writeLaunchdServerOwner,
+} from './system/server-owner.js';
+import { createHttpDrain } from './system/shutdown-http.js';
+import { startupMessage } from './system/startup-log.js';
 
 const commandExit = await runAsyncServerCommand(process.argv.slice(2), {
   env: process.env,
@@ -320,6 +321,7 @@ const im = createImService({
   convHub,
   box: secretBox,
   oarWorkers: () => oarWorkerDispatchOf(ctx),
+  syncOarApproval: (settled) => syncApprovalSettlementToSession(ctx, settled),
   user: seeded.user,
   env: liveImEnv,
   attachmentsDir,
@@ -706,7 +708,11 @@ const autoDreamTick = createAutoDreamBackgroundTick(
       db: ctx.db,
       dataDir: ctx.dataDir,
       teamId: ctx.team.id,
-      resolveRunner: createCoordinatorAutoDreamResolver({ db: ctx.db, box: secretBox }),
+      resolveRunner: createCoordinatorAutoDreamResolver({
+        db: ctx.db,
+        box: secretBox,
+        oarOneShot: (req) => ctx.oarCoordinatorSupervisor?.runOneShot(req) ?? Promise.resolve(null),
+      }),
     }),
   (error) => {
     logger.warn({ err: error }, 'autoDream background memory consolidation failed');

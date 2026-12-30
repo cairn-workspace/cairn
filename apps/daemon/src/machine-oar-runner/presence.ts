@@ -14,24 +14,25 @@ import { type LanDirectServer, startLanDirectServer } from '../desktop/lan-direc
 import type { DaemonLogger } from '../log.js';
 import type { MachineClient } from '../machine-client.js';
 import type { MachineToolService } from '../machine-tools/service.js';
-import { createStdioMcpChecker, type StdioMcpChecker } from '../mcp-checks.js';
-import { withRunnerProgram } from '../mcp-programs.js';
 import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,
 } from '../runtime/oar/presence-capabilities.js';
 import { isRunnerAccountVendor, type RunnerAccountVendor } from '../runtime/oar/runner-accounts.js';
+import { createRunnerInventoryProbe } from '../runtime/oar/runner-inventory-probe.js';
+import type { StatePaths } from '../state.js';
 import {
   computeLocalSkillsMcpFingerprint,
   convergeSkillsAndMcp,
   discoverLocalSkillsAndMcp,
-} from '../skills-mcp-sync.js';
-import type { StatePaths } from '../state.js';
+} from '../sync/index.js';
+import { createStdioMcpChecker, type StdioMcpChecker } from '../sync/mcp-checks.js';
+import { withRunnerProgram } from '../sync/mcp-programs.js';
 import { DAEMON_VERSION } from '../version.js';
+import type { WorkspaceDiskGuard } from '../workspace/disk.js';
 import { measureDiskCleanupGroups } from '../workspace/disk-cleanup.js';
+import type { WorkspaceManager } from '../workspace/index.js';
 import { WorktreeSizeCache } from '../workspace/worktree-catalog.js';
-import type { WorkspaceManager } from '../workspace.js';
-import type { WorkspaceDiskGuard } from '../workspace-disk.js';
 import {
   buildOarRunnerPresenceCapabilities,
   probeComputerName,
@@ -240,22 +241,22 @@ export function createPresenceController(options: {
     attemptController: AbortController,
   ): Promise<void> => {
     try {
-      const probeRuntimes = async (): Promise<OarPresenceCapabilities> => {
-        try {
+      const inventoryProbe = createRunnerInventoryProbe({
+        collectCapabilities: async () => {
           const probe = options.probeCapabilities().catch((error: unknown) => {
             options.logger.machine(`runtime probe failed: ${messageOf(error)}`);
             return {};
           });
           return (await withOarPresenceProbeGrace(probe)) ?? {};
-        } catch (error) {
-          options.logger.machine(`runtime probe failed: ${messageOf(error)}`);
-          return {};
-        }
-      };
-      const probeAccounts = (): Promise<MachineCapabilities['accounts']> =>
-        options.accountProber.probe(() => {
-          if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
-        });
+        },
+        collectAccounts: () =>
+          options.accountProber.probe(() => {
+            if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+          }),
+        onError: (source, error) => {
+          options.logger.machine(`${source} probe failed: ${messageOf(error)}`);
+        },
+      });
       const refreshCleanupInBackground = (): void => {
         const workspaces = options.workspaces;
         if (workspaces === undefined || cleanupRefreshInFlight) return;
@@ -308,13 +309,14 @@ export function createPresenceController(options: {
       };
       refreshCleanupInBackground();
       const cleanup = cachedCleanup;
-      const [disk, runtimes, desktopState, reportedAccounts, openBrowsers] = await Promise.all([
+      const [disk, inventory, desktopState, openBrowsers] = await Promise.all([
         options.diskGuard.check(),
-        probeRuntimes(),
+        inventoryProbe.collect(),
         options.desktop.refresh(),
-        probeAccounts(),
         openAgentBrowserSessions(),
       ]);
+      const runtimes = inventory.capabilities;
+      const reportedAccounts = inventory.accounts;
       const changedAuthVendors = changedRuntimeAuthVendors(runtimes.runtimes);
       if (changedAuthVendors.length > 0) {
         options.accountProber.markDirty({ vendors: changedAuthVendors });

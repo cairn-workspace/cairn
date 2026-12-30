@@ -21,6 +21,7 @@ export const PRIMARY_NAV_ITEMS: readonly SettingsNavItem[] = [
   { id: "projects", get label() { return t("settings.nav.projects"); }, icon: "folder" },
   { id: "models", get label() { return t("settings.nav.models"); }, icon: "models" },
   { id: "machines", get label() { return t("settings.nav.machines"); }, icon: "monitor" },
+  { id: "remote", get label() { return t("settings.nav.remote"); }, icon: "globe" },
   { id: "apps", get label() { return t("settings.nav.apps"); }, icon: "plug" },
   { id: "skills", get label() { return t("settings.nav.skills"); }, icon: "layers" },
   { id: "automations", get label() { return t("settings.nav.automations"); }, icon: "clock" },
@@ -30,7 +31,6 @@ export const PRIMARY_NAV_ITEMS: readonly SettingsNavItem[] = [
 export const ADVANCED_NAV_ITEMS: readonly AdvancedNavItem[] = [
   { id: "web-search", get label() { return t("settings.nav.webSearch"); }, icon: "search", get detail() { return t("settings.detail.webSearch"); } },
   { id: "im", get label() { return t("settings.nav.im"); }, icon: "message", get detail() { return t("settings.detail.im"); } },
-  { id: "remote", get label() { return t("settings.nav.remote"); }, icon: "globe", get detail() { return t("settings.detail.remote"); } },
   { id: "secrets", get label() { return t("settings.nav.secrets"); }, icon: "key", get detail() { return t("settings.detail.secrets"); } },
   { id: "voice", get label() { return t("settings.nav.voice"); }, icon: "microphone", get detail() { return t("settings.detail.voice"); } },
   { id: "tracing", get label() { return t("settings.nav.tracing"); }, icon: "route", get detail() { return t("settings.detail.tracing"); } },

@@ -1,15 +1,15 @@
 import { t } from "../../i18n";
-import type { QuestionAnswer, SettledQuestion } from "../../lib/pending-question";
+import { choosesMergeOption, questionCardOf, questionTaskOf, settledAnswersSummary, type QuestionAnswer, type SettledQuestion, type SettledQuestionReceipt } from "../../lib/pending-question";
 import { showToast } from "../../lib/toast";
 import { enqueueOptimisticMutation } from "./mutation-outbox";
 import type { CodeRequestAnswer } from "../../../../../packages/shared/src/protocol/code-request";
 import type { ProjectCreateAnswer } from "../../../../../packages/shared/src/protocol/project-create-request";
 import { answerChiefQuestion, answerCodeRequest, answerProjectCreateRequest, answerSecretRequest, cancelChiefQuestion, deleteTodo, retryChiefThread, stopAndDoneTodo, stopChiefThread, stopOarSession } from "../../api/cairn-client";
 import type { HostConfig } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, activeRun, liveActivity, liveStreamText, liveStreamThinking, allTodos, currentTodo, currentConversationId, errorText, withHost, settledQuestions } from "./state";
+import { hostConfig, bootstrapData, activeView, activeRun, liveActivity, liveStreamText, liveStreamThinking, activeTodos, allTodos, currentTodo, currentConversationId, errorText, type HostActionResult, withHost, withHostResult, messages, settledQuestions, recentSettledReceipts } from "./state";
 import { closeTaskTabByTodoId } from "./panels";
 import { loadCurrentMessages } from "./session-messages";
-import { refreshBootstrapQuiet, selectView } from "./sessions";
+import { refreshBootstrapQuiet, scheduleBootstrapRefresh, selectView } from "./sessions";
 
 function restoreTodo(todoId: string, title: string) {
   const host = hostConfig();
@@ -92,30 +92,107 @@ export async function retryActiveChief() {
   }
 }
 
+function applyOptimisticTodoSettlement(todoId: string, merging: boolean) {
+  const current = bootstrapData();
+  if (!current?.todos?.length) return null;
+  let changed = false;
+  const nextTodos = current.todos.map((item) => {
+    if (item.id !== todoId) return item;
+    if (merging) {
+      changed = true;
+      return {
+        ...item,
+        section: "in_progress",
+        ship: { ...(item.ship ?? { at: Date.now() }), state: "shipping" as const, at: Date.now() },
+      };
+    }
+    if (item.section === "needs_input" || item.phase === "waiting_input") {
+      changed = true;
+      return {
+        ...item,
+        section: "in_progress",
+        phase: item.phase === "waiting_input" ? "building" : item.phase,
+      };
+    }
+    return item;
+  });
+  if (!changed) return null;
+  const next = { ...current, todos: nextTodos };
+  bootstrapData.set(next);
+  return { prev: current, next };
+}
+
 async function settleQuestion(
   requestId: string,
   settled: SettledQuestion,
   failure: string,
   send: (host: HostConfig, teamId: string, threadId: string) => Promise<unknown>,
+  explicitThreadId?: string,
 ) {
-  const threadId = currentConversationId();
+  const threadId = explicitThreadId ?? currentConversationId();
   if (!threadId) return;
+  const card = messages()
+    .map((m) => questionCardOf(m.content))
+    .find((c) => c?.requestId === requestId) ?? null;
+  const linkedTodo = card ? questionTaskOf(card, activeTodos()) : null;
+  const merging = card !== null && choosesMergeOption(card, settled);
+  const receipt: SettledQuestionReceipt = {
+    threadId,
+    requestId,
+    question: card?.questions[0]?.question ?? "",
+    answer: settledAnswersSummary(settled, t("question.unanswered")),
+    dismissed: settled === "dismissed",
+    ...(linkedTodo?.id || card?.todoId ? { todoId: linkedTodo?.id ?? card?.todoId } : {}),
+    ...(linkedTodo?.title ? { taskTitle: linkedTodo.title } : {}),
+    ...(merging
+      ? { statusLabel: t("question.receiptMerging") }
+      : linkedTodo && settled !== "dismissed"
+        ? { statusLabel: t("question.receiptResumed") }
+        : {}),
+    settledAt: Date.now(),
+  };
   settledQuestions.set(new Map(settledQuestions()).set(requestId, settled));
+  recentSettledReceipts.set([
+    ...recentSettledReceipts().filter((r) => !(r.threadId === threadId && r.requestId === requestId)),
+    receipt,
+  ]);
+  const optimistic =
+    linkedTodo && settled !== "dismissed"
+      ? applyOptimisticTodoSettlement(linkedTodo.id, merging)
+      : null;
   const sent = await withHost(failure, (host, teamId) => send(host, teamId, threadId));
   if (!sent) {
     const left = new Map(settledQuestions());
     left.delete(requestId);
     settledQuestions.set(left);
+    recentSettledReceipts.set(
+      recentSettledReceipts().filter((r) => !(r.threadId === threadId && r.requestId === requestId)),
+    );
+    if (optimistic && bootstrapData() === optimistic.next) {
+      bootstrapData.set(optimistic.prev);
+    }
   }
-  await loadCurrentMessages();
+  await Promise.all([loadCurrentMessages(), refreshBootstrapQuiet()]);
 }
 
-export function answerQuestion(requestId: string, answers: readonly QuestionAnswer[]) {
-  return settleQuestion(requestId, { answers }, t("storeSessions.submitFailed"), (host, teamId, threadId) => answerChiefQuestion(host, teamId, threadId, requestId, answers));
+export function answerQuestion(requestId: string, answers: readonly QuestionAnswer[], threadId?: string) {
+  return settleQuestion(
+    requestId,
+    { answers },
+    t("storeSessions.submitFailed"),
+    (host, teamId, tid) => answerChiefQuestion(host, teamId, tid, requestId, answers),
+    threadId,
+  );
 }
 
-export function dismissQuestion(requestId: string) {
-  return settleQuestion(requestId, "dismissed", t("storeSessions.skipQuestionFailed"), (host, teamId, threadId) => cancelChiefQuestion(host, teamId, threadId, requestId));
+export function dismissQuestion(requestId: string, threadId?: string) {
+  return settleQuestion(
+    requestId,
+    "dismissed",
+    t("storeSessions.skipQuestionFailed"),
+    (host, teamId, tid) => cancelChiefQuestion(host, teamId, tid, requestId),
+    threadId,
+  );
 }
 
 export async function saveSecret(requestId: string, value: string): Promise<{ rejected: boolean; reason: string } | null> {
@@ -132,9 +209,12 @@ export async function saveSecret(requestId: string, value: string): Promise<{ re
   return null;
 }
 
-export async function declineSecret(requestId: string) {
-  await withHost(t("storeSessions.skipFailed"), (host, teamId) => answerSecretRequest(host, teamId, { decision: "cancel", requestId }));
-  await loadCurrentMessages();
+export async function declineSecret(requestId: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSessions.skipFailed"), (host, teamId) =>
+    answerSecretRequest(host, teamId, { decision: "cancel", requestId }),
+  );
+  if (res.ok) await loadCurrentMessages();
+  return res;
 }
 
 export async function linkCode(requestId: string, repository: Extract<CodeRequestAnswer, { decision: "link" }>["repository"]): Promise<string | null> {
@@ -150,9 +230,12 @@ export async function linkCode(requestId: string, repository: Extract<CodeReques
   return null;
 }
 
-export async function declineCode(requestId: string) {
-  await withHost(t("storeSessions.skipFailed"), (host, teamId) => answerCodeRequest(host, teamId, { decision: "cancel", requestId }));
-  await loadCurrentMessages();
+export async function declineCode(requestId: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSessions.skipFailed"), (host, teamId) =>
+    answerCodeRequest(host, teamId, { decision: "cancel", requestId }),
+  );
+  if (res.ok) await loadCurrentMessages();
+  return res;
 }
 
 export async function approveCreateProject(
@@ -177,10 +260,11 @@ export async function approveCreateProject(
   return null;
 }
 
-export async function declineCreateProject(requestId: string) {
-  await withHost(t("storeSessions.skipFailed"), (host, teamId) =>
+export async function declineCreateProject(requestId: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSessions.skipFailed"), (host, teamId) =>
     answerProjectCreateRequest(host, teamId, { decision: "cancel", requestId }),
   );
-  await loadCurrentMessages();
+  if (res.ok) await loadCurrentMessages();
+  return res;
 }
 

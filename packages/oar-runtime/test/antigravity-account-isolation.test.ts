@@ -16,9 +16,15 @@ import {
   accountEnvFor,
   accountProbeEnvFor,
   antigravityOwnStoreDir,
-} from '../src/account-env.js';
-import { probeAntigravityLocalEmail, readAntigravityHostTokenPayload } from '../src/credentials.js';
-import { OAR_CREDENTIAL_STORE_PATCHES, resolveOarHarnessRuntime } from '../src/harness-registry.js';
+} from '../src/harnesses/account-env.js';
+import {
+  probeAntigravityLocalEmail,
+  readAntigravityHostTokenPayload,
+} from '../src/harnesses/credentials.js';
+import {
+  OAR_CREDENTIAL_STORE_PATCHES,
+  resolveOarHarnessRuntime,
+} from '../src/harnesses/harness-registry.js';
 
 const tempDirs: string[] = [];
 

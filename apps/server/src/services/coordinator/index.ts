@@ -26,6 +26,7 @@ import { ProviderCredentialStateMachine } from '../providers/provider-state-mach
 import { relayAutomationResultToTarget } from '../schedules/automation-conversation.js';
 import { readDeployLease } from '../system/deploy-lease.js';
 import { markEscapedOutputsInReply } from '../tasks/reply-external-outputs.js';
+import { fallbackUnresolvedWakeTodosToConfirm } from '../tasks/todos.js';
 import {
   consumeCoordinatorInput,
   promoteOrphanedPendingSteers,
@@ -59,7 +60,7 @@ import { DEFAULT_COORDINATOR_IDLE_CLOSE_MS } from './oar-coordinator-supervisor/
 import { OarCoordinatorSupervisor } from './oar-coordinator-supervisor.js';
 import { restrictedTurnKind } from './report-turn.js';
 import { planOwnerTurnDelivery, readTurnOutcome, recordAbsentTurnOutcome } from './turn-outcome.js';
-import { renderWakeState } from './wake-state.js';
+import { buildSettleFallbackNotice, renderWakeState } from './wake-state.js';
 
 const COORDINATOR_SHUTDOWN_GRACE_MS = 5_000;
 
@@ -221,9 +222,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     const projectId = threadProject(row.buildId);
     const { providers, resolvedProvider, runtime, formattedModel, effort } =
       resolveThreadLaunchConfig(teamId, row.buildId, projectId);
-    const keyed = [providers?.router.provider, providers?.summary.provider].filter(
-      (id): id is string => id !== undefined,
-    );
+    const keyed = providers?.router.provider !== undefined ? [providers.router.provider] : [];
     const resolveSettledRow = (txDb: typeof db, stepRow: StepRow) => {
       const deliveredOwners = txDb
         .select({
@@ -259,11 +258,15 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       const turnProjectId = stepScopeProjectId(row) ?? projectId;
       placeWaitedMessagesLast(machine, row.buildId, row.ownerMessageIds ?? []);
       const turnStartedAt = nowMs();
+      const renderedWakePrompt = renderWakeState(db, row.prompt ?? '', {
+        threadId: row.buildId,
+        stepId: row.id,
+      });
       const result: Awaited<ReturnType<typeof supervisor.runTurn>> = await supervisor.runTurn({
         teamId,
         threadId: row.buildId,
         kind,
-        prompt: renderWakeState(db, row.prompt ?? '', { threadId: row.buildId, stepId: row.id }),
+        prompt: renderedWakePrompt,
         ...(row.ownerMessageIds !== undefined && row.ownerMessageIds !== null
           ? { ownerMessageIds: row.ownerMessageIds }
           : {}),
@@ -293,15 +296,29 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         const plan = planOwnerTurnDelivery({
           outcomeKind: turnOutcome?.kind ?? null,
           outcomeText: turnOutcome?.text ?? null,
+          outcomeReason: turnOutcome?.reason ?? null,
           resultStatus: result.status,
           assistantText: result.assistantText,
           settledDirectUserTurn,
           explicitNotifyOnly,
           failureWake: parseChiefTrigger(settledRow.prompt) === 'failed',
+          settleFallbackNotice:
+            kind === 'worker_completion' ? buildSettleFallbackNotice(renderedWakePrompt) : null,
           hasOwnerQuestion: hasQuestionCard,
         });
         if (plan.recordAbsentNone) {
           recordAbsentTurnOutcome({ db: txDeps.db, turnId: row.id, threadId: row.buildId });
+        }
+        if (kind === 'worker_completion') {
+          const fallbackTodoIds = fallbackUnresolvedWakeTodosToConfirm({
+            db: txDeps.db,
+            prompt: renderedWakePrompt,
+            outcomeKind: turnOutcome?.kind ?? null,
+            resultStatus: result.status,
+          });
+          for (const fallbackTodoId of fallbackTodoIds) {
+            txDeps.hub?.publish(teamId, () => ({ type: 'todo.updated', todoId: fallbackTodoId }));
+          }
         }
         combinedAssistantText = plan.historyText;
         const unseenWakeAfterRun = isUnseenWakeTurn(txDeps.db, settledRow);

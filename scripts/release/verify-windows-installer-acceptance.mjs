@@ -10,8 +10,17 @@ import {
   gracefulCloseProcesses,
   isPidAlive,
   readLogTailSafe,
+  readNshAppFolderNames,
   runCommand,
+  seedQuitOnCloseStorage,
   sleep,
+} from './verify-windows-update-smoke.mjs';
+
+export {
+  buildQuitOnCloseStoragePaths,
+  CLOSE_BEHAVIOR_STORAGE_KEY,
+  readNshAppFolderNames,
+  seedQuitOnCloseStorage,
 } from './verify-windows-update-smoke.mjs';
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
@@ -316,10 +325,20 @@ export async function runInstallerAcceptance(opts, deps = {}) {
 
         const isolatedEnv = {
           ...buildIsolatedChildEnv(path.join(opts.workDir, 'child-env')),
+          APPDATA: path.join(opts.workDir, 'child-env', 'profile', 'Roaming'),
+          LOCALAPPDATA: path.join(opts.workDir, 'child-env', 'profile', 'Local'),
           USERPROFILE: path.join(opts.workDir, 'user-profile'),
           HOME: path.join(opts.workDir, 'user-profile'),
         };
         fs.mkdirSync(isolatedEnv.USERPROFILE, { recursive: true });
+        // NSH defaults to close-to-tray (setQuitMode("explicit")), so bare WM_CLOSE hides the window
+        // instead of quitting. Seed NSH Storage inside the isolated workDir profile so WM_CLOSE runs
+        // the real Application.quit() path and the outer launcher exits with the inner exit code.
+        const seededStoragePaths = seedQuitOnCloseStorage({
+          workDir: opts.workDir,
+          env: isolatedEnv,
+          appFolders: readNshAppFolderNames(),
+        });
         child = spawnApp(exePath, { cwd: launchCwd, env: isolatedEnv, logPath });
         child.once('exit', (code, signal) => {
           childExit = { code, signal };
@@ -348,10 +367,23 @@ export async function runInstallerAcceptance(opts, deps = {}) {
           logTail: readLogTailSafe(logPath, 2000),
         });
 
-        const closeResult = await closeGracefully([pid], { timeoutMs: opts.gracefulCloseMs });
+        let closeTargetPids = [pid];
+        try {
+          const innerPids = queryProcs(opts.installDir)
+            .map((p) => Number(p?.pid))
+            .filter((n) => Number.isInteger(n) && n > 0 && n !== process.pid);
+          closeTargetPids = [...new Set([...closeTargetPids, ...innerPids])];
+        } catch {
+          // Keep outer PID if process enumeration fails.
+        }
+        const closeResult = await closeGracefully(closeTargetPids, {
+          timeoutMs: opts.gracefulCloseMs,
+        });
         push('graceful-exit-without-force', closeResult.allExited === true, {
+          targetPids: closeTargetPids,
           remainingPids: closeResult.remainingPids ?? [],
           attempts: closeResult.attempts ?? [],
+          seededStorageFiles: seededStoragePaths.length,
         });
 
         const drainStart = now();

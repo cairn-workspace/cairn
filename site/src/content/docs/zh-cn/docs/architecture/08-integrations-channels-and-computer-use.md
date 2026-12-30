@@ -31,9 +31,9 @@ flowchart TD
 | Composio 与连接器 | `composio.ts`、`composio-connectors.ts`、`connector-broker.ts`、`connector-url-safety.ts` | 转发外部请求前强制 SSRF 与 URL 安全检查 |
 | MCP 粘贴解析与 OAuth | `mcp-paste-parser.ts`、`mcp-paste-normalize.ts`、`mcp-servers-oauth.ts`、`mcp-servers-probe.ts` | 将常见 JSON/CLI 片段解析为规范连接器并中继 OAuth |
 | 密钥与申请 | `secrets.ts`、`secret-requests.ts` | 经 `secretbox.key` 加密存储，仅按步骤写权限按需领取 |
-| 外部动作提案 | `apps/server/src/services/actions/action-proposals.ts`、`action-registry.ts`、`external-effects.ts`、`proposal-store.ts` | 不可逆的外部副作用必须经过显式提案确认 |
+| 外部动作提案 | `apps/server/src/runtime/actions/action-proposals.ts`、`action-registry.ts`、`external-effects.ts`、`proposal-store.ts` | 不可逆的外部副作用必须经过显式提案确认 |
 
-## 聊天应用（`apps/server/src/services/im/`）
+## 聊天应用（`apps/server/src/integrations/im/`）
 
 - Slack（`slack.ts`）与微信（`wechat.ts`）共用一条收发流水线（`inbound.ts`、`routing.ts`、`delivery.ts`、`cards.ts`、`chunking.ts`、`formatting.ts`、`pairing.ts`、`pairing-store.ts`）。
 - 未知发送方必须先完成配对审批，才能向 Coordinator 发指令。

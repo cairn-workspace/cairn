@@ -1,6 +1,5 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
 import { HttpError } from '../lib/errors.js';
 import {
   COMPOSER_DRAFT_MAX_CHARS,
@@ -10,6 +9,7 @@ import {
 } from '../services/conversations/composer-drafts.js';
 import { readComposerHistory } from '../services/conversations/composer-history.js';
 import { oarStreamStoreOf } from '../services/oar/oar-worker-dispatch-context.js';
+import type { AppContext } from '../system/context.js';
 import { requireTeam, zodJson } from './helpers.js';
 
 const putDraftBodySchema = z.object({ content: z.string().max(COMPOSER_DRAFT_MAX_CHARS) });

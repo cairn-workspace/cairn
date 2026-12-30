@@ -1,5 +1,4 @@
 import {
-  type AskUserAnswer,
   buildSteerBodySchema,
   type ChiefSendMessageBody,
   chiefChannelOpenBodySchema,
@@ -7,49 +6,24 @@ import {
   chiefSendMessageBodySchema,
   chiefStopBodySchema,
   conversationModelBodySchema,
-  decisionOfAnswer,
   isChiefAutomationThreadId,
   isChiefSideThreadId,
   nonBlankText,
   pickModelBodySchema,
 } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
-import { chiefMessage, session } from '../db/schema.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { pairedDeviceIdOf, sameOriginPageWrite } from '../lib/token-auth.js';
 import { t } from '../lib/ui.js';
-import {
-  answerProposal,
-  type Decision,
-  dispatchActionWakes,
-  proposalCardId,
-} from '../services/actions/action-proposals.js';
-import { markArtifactNotesSent } from '../services/artifacts/artifact-notes.js';
 import { findClientMessage } from '../services/conversations/client-message.js';
 import { readCompactionSummary } from '../services/conversations/compaction-summary.js';
 import { setThreadModel } from '../services/conversations/conversation-model.js';
 import { prewarmCoordinator } from '../services/coordinator/coordinator-context.js';
 import { buildCoordinatorDiagnostics } from '../services/coordinator/coordinator-diagnostics.js';
 import { chiefThreadEnvelope } from '../services/coordinator/coordinator-envelope.js';
-import {
-  askQuestionContentOf,
-  cancelQuestion,
-  proposalIdOfCard,
-  publishQuestion,
-  questionAnswerSent,
-  readQuestion,
-  writeQuestion,
-} from '../services/coordinator/coordinator-question-store.js';
-import {
-  answerQuestion,
-  assertAnswerAttachmentTeam,
-  parseAnswerBody,
-  validateAnswers,
-} from '../services/coordinator/coordinator-questions.js';
+import { parseAnswerBody } from '../services/coordinator/coordinator-questions.js';
 import { chiefRowOf, existingCoordinatorThread } from '../services/coordinator/coordinator-rows.js';
 import {
   steerChiefMessage,
@@ -57,7 +31,10 @@ import {
   withdrawChiefMessage,
 } from '../services/coordinator/coordinator-turns.js';
 import {
-  answerChiefQuestion,
+  type SettleInteractionCardDeps,
+  settleInteractionCard,
+} from '../services/coordinator/interaction-card-settlement.js';
+import {
   chiefThreadView,
   ensureChief,
   existingProjectChannelThread,
@@ -65,43 +42,19 @@ import {
   handoffChiefThread,
   listChiefThreads,
   openProjectChannel,
-  requireUnarchivedProject,
-  requireWritableQuestionTarget,
   requireWritableThread,
   retryFailedChiefTurns,
   sendChiefMessageFromComposer,
 } from '../services/coordinator/service.js';
 import { isChiefConversation } from '../services/machines/machines.js';
-import {
-  QUESTION_ANSWER_FOLLOWUP_PREFIX,
-  QUESTION_CANCEL_FOLLOWUP_PREFIX,
-} from '../services/oar/oar-card-markers.js';
-import {
-  oarApprovalRefOf,
-  oarQuestionAnswerText,
-  oarQuestionOwnerAnswerTexts,
-  oarQuestionRefOf,
-} from '../services/oar/oar-control-plane-hooks.js';
-import {
-  deliverParkedQuestionOutcome,
-  grantWorkerAttachments,
-  reopenTodoForFollowup,
-} from '../services/oar/oar-worker-dispatch.js';
 import { pickChiefTurnModel } from '../services/providers/model-pick.js';
 import { sendBuildSteer } from '../services/tasks/builds.js';
-import {
-  cancelQueuedMessage,
-  deliverQueuedMessage,
-  editQueuedMessage,
-  queueTaskMessage,
-} from '../services/tasks/task-message-queue.js';
-import { answerForwardedCard } from '../services/tasks/thread-message.js';
+import { queueTaskMessage } from '../services/tasks/task-message-queue.js';
 import { requireTeamConversation } from '../services/tasks/tool-guards.js';
-import {
-  refusalAnswersForApprovalCard,
-  settleOarApprovalAndResume,
-} from './coordinator-approval.js';
+import { markArtifactNotesSent } from '../state/artifacts/artifact-notes.js';
+import type { AppContext } from '../system/context.js';
 import { jsonBody, requireTeam, svcOf, zodJson, zodQuery } from './helpers.js';
+import { syncApprovalSettlementToSession } from './oar-streams/approval-bridge.js';
 import { oarWorkerDispatchOf } from './oar-streams.js';
 
 function sendFromComposer(
@@ -122,47 +75,39 @@ export function createChiefRoutes(ctx: AppContext) {
   const svc = svcOf(ctx);
   const markNotesSent = (teamId: string, texts: readonly string[]) =>
     markArtifactNotesSent(ctx.db, { teamId, userId: ctx.user.id }, texts);
-  const answerTexts = (answers: readonly AskUserAnswer[]) =>
-    answers.flatMap((answer) => answer.attachments ?? []);
+  const settlementDeps: SettleInteractionCardDeps = {
+    ...svc,
+    reposDir: ctx.reposDir,
+    ...(ctx.dataDir !== undefined ? { dataDir: ctx.dataDir } : {}),
+    ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
+    oarWorkers: () => oarWorkerDispatchOf(ctx),
+    syncOarApproval: (settled) => syncApprovalSettlementToSession(ctx, settled),
+    markNotesSent,
+  };
 
-  const answerCard = (
-    teamId: string,
-    threadId: string,
-    requestId: string,
-    proposalId: string,
-    decision: Decision,
-    c: Parameters<typeof pairedDeviceIdOf>[0],
-  ) => {
-    if (requestId !== proposalCardId(proposalId)) throw notFound(`question ${requestId}`);
+  const proposalActorOf = (c: Parameters<typeof pairedDeviceIdOf>[0]) => {
     const deviceId = pairedDeviceIdOf(c);
     const interactive = sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)
       ? ('page' as const)
       : undefined;
-    ctx.logger?.info(
-      {
-        proposalId,
-        decision,
-        deviceId,
-        interactive: interactive ?? null,
-        secFetchSite: c.req.header('sec-fetch-site') ?? null,
-        origin: c.req.header('origin') ?? null,
-        userAgent: c.req.header('user-agent') ?? null,
+    return {
+      decidedBy: deviceId === null ? ctx.user.id : `device:${deviceId}`,
+      interactive,
+      onProposalLog: ({ proposalId, decision }: { proposalId: string; decision: string }) => {
+        ctx.logger?.info(
+          {
+            proposalId,
+            decision,
+            deviceId,
+            interactive: interactive ?? null,
+            secFetchSite: c.req.header('sec-fetch-site') ?? null,
+            origin: c.req.header('origin') ?? null,
+            userAgent: c.req.header('user-agent') ?? null,
+          },
+          'approval card answered',
+        );
       },
-      'approval card answered',
-    );
-    try {
-      return answerProposal(svc, {
-        proposalId,
-        teamId,
-        decision,
-        decidedBy: deviceId === null ? ctx.user.id : `device:${deviceId}`,
-        viaCard: true,
-        interactive,
-      });
-    } finally {
-      publishQuestion(svc, threadId, requestId);
-      dispatchActionWakes(svc);
-    }
+    };
   };
 
   return new Hono()
@@ -364,206 +309,38 @@ export function createChiefRoutes(ctx: AppContext) {
     .post('/api/teams/:id/chief/threads/:tid/questions/:requestId/answer', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.param('tid');
-      const thread = getChiefThread(svc, threadId);
-      if (!thread || thread.teamId !== teamId) throw notFound(`chief thread ${threadId}`);
-      const answers = parseAnswerBody(await jsonBody(c));
-      assertAnswerAttachmentTeam(teamId, answers);
       const requestId = c.req.param('requestId');
-      const waiting = ctx.db
-        .select()
-        .from(chiefMessage)
-        .where(and(eq(chiefMessage.id, requestId), eq(chiefMessage.threadId, threadId)))
-        .get();
-      const card = askQuestionContentOf(waiting?.content);
-      const proposalId = card === null ? null : proposalIdOfCard(card);
-      if (proposalId === null) {
-        requireWritableQuestionTarget(ctx.db, thread, [waiting?.projectId]);
-      }
-      const approvalRef = card === null ? null : oarApprovalRefOf(card);
-      if (card !== null && approvalRef !== null) {
-        const settled = settleOarApprovalAndResume(ctx, {
-          threadId,
-          requestId,
-          sessionId: approvalRef.sessionId,
-          answers,
-        });
-        return c.json(settled.content);
-      }
-      const questionRef = card === null ? null : oarQuestionRefOf(card);
-      if (card !== null && questionRef !== null) {
-        const workerRow = ctx.db
-          .select()
-          .from(session)
-          .where(eq(session.id, questionRef.sessionId))
-          .get();
-        if (!workerRow || workerRow.teamId !== teamId) {
-          throw notFound(`oar session ${questionRef.sessionId}`);
-        }
-        if (workerRow.projectId !== null) {
-          requireUnarchivedProject(ctx.db, workerRow.projectId);
-        }
-        if (workerRow.status !== 'waiting_question' || card.parkedAt !== undefined) {
-          if (card.status !== 'pending') {
-            const reason = card.status === 'cancelled' ? card.cancelReason : undefined;
-            throw new HttpError(
-              409,
-              `question ${requestId} already ${card.status}${reason ? `: ${reason}` : ''}`,
-            );
-          }
-          const validated = validateAnswers(card, answers);
-          const answeredCard = { ...card, answers: validated };
-          const text = oarQuestionAnswerText(answeredCard);
-          const ownerAnswerTexts = oarQuestionOwnerAnswerTexts(answeredCard);
-          await deliverParkedQuestionOutcome(oarWorkerDispatchOf(ctx), {
-            sessionId: workerRow.id,
-            prompt: text,
-            clientMessageId: `${QUESTION_ANSWER_FOLLOWUP_PREFIX}${requestId}`,
-            grantAttachmentTexts: ownerAnswerTexts,
-          });
-          const answered = answerQuestion(svc, { threadId, requestId, answers: validated });
-          markNotesSent(teamId, answerTexts(validated));
-          return c.json(answered);
-        }
-        const answered = answerQuestion(svc, { threadId, requestId, answers });
-        const ownerAnswerTexts = oarQuestionOwnerAnswerTexts(answered);
-        if (ownerAnswerTexts.length > 0) {
-          try {
-            grantWorkerAttachments(oarWorkerDispatchOf(ctx), workerRow.id, {
-              texts: ownerAnswerTexts,
-              verify: true,
-            });
-          } catch (err) {
-            ctx.logger?.warn(
-              { workerSessionId: workerRow.id, threadId, err },
-              'failed to grant worker attachments from owner answer',
-            );
-          }
-        }
-        const resumed = ctx.db
-          .update(session)
-          .set({ status: 'active', updatedAt: Date.now() })
-          .where(and(eq(session.id, workerRow.id), eq(session.status, 'waiting_question')))
-          .run();
-        if (resumed.changes > 0) {
-          reopenTodoForFollowup(oarWorkerDispatchOf(ctx), workerRow.id);
-        }
-        markNotesSent(teamId, answerTexts(answers));
-        return c.json(answered);
-      }
-      if (card?.forwardedFrom !== undefined) {
-        const forwarded = await answerForwardedCard(svc, teamId, { threadId, requestId, answers });
-        markNotesSent(teamId, answerTexts(answers));
-        return c.json(forwarded);
-      }
-      if (card !== null && proposalId !== null) {
-        if (answers.some((a) => (a.attachments?.length ?? 0) > 0)) {
-          throw new HttpError(400, 'approval answers do not accept attachments');
-        }
-        const choices = answers.length === 1 ? answers[0]?.choices : undefined;
-        const choice = choices?.length === 1 ? choices[0] : undefined;
-        const decision: Decision =
-          choice === undefined
-            ? 'refuse'
-            : decisionOfAnswer(choice, card.questions[0]?.options ?? []);
-        answerCard(teamId, threadId, requestId, proposalId, decision, c);
-        const settled = ctx.db
-          .select()
-          .from(chiefMessage)
-          .where(eq(chiefMessage.id, requestId))
-          .get();
-        return c.json(askQuestionContentOf(settled?.content));
-      }
-      const answered = answerChiefQuestion(svc, teamId, { threadId, requestId, answers });
-      markNotesSent(teamId, answerTexts(answers));
-      return c.json(answered);
+      const answers = parseAnswerBody(await jsonBody(c));
+      const actor = proposalActorOf(c);
+      const settled = await settleInteractionCard(settlementDeps, {
+        kind: 'question',
+        action: 'answer',
+        teamId,
+        threadId,
+        requestId,
+        answers,
+        decidedBy: actor.decidedBy,
+        ...(actor.interactive !== undefined ? { interactive: actor.interactive } : {}),
+        onProposalLog: actor.onProposalLog,
+      });
+      return c.json('content' in settled ? settled.content : null);
     })
     .post('/api/teams/:id/chief/threads/:tid/questions/:requestId/cancel', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.param('tid');
-      const thread = getChiefThread(svc, threadId);
-      if (!thread || thread.teamId !== teamId) throw notFound(`chief thread ${threadId}`);
       const requestId = c.req.param('requestId');
-      const waiting = ctx.db
-        .select()
-        .from(chiefMessage)
-        .where(and(eq(chiefMessage.id, requestId), eq(chiefMessage.threadId, threadId)))
-        .get();
-      const card = askQuestionContentOf(waiting?.content);
-      const proposalId = card === null ? null : proposalIdOfCard(card);
-      if (proposalId === null) {
-        requireWritableQuestionTarget(ctx.db, thread, [waiting?.projectId]);
-      }
-      if (card !== null && proposalId !== null) {
-        answerCard(teamId, threadId, requestId, proposalId, 'refuse', c);
-        return c.json({ ok: true as const });
-      }
-      const questionRef = card === null ? null : oarQuestionRefOf(card);
-      const approvalRef = card === null ? null : oarApprovalRefOf(card);
-      if (card !== null && approvalRef !== null) {
-        settleOarApprovalAndResume(ctx, {
-          threadId,
-          requestId,
-          sessionId: approvalRef.sessionId,
-          answers: refusalAnswersForApprovalCard(card),
-        });
-        return c.json({ ok: true as const });
-      }
-      if (card !== null && questionRef !== null && approvalRef === null) {
-        const workerRow = ctx.db
-          .select()
-          .from(session)
-          .where(eq(session.id, questionRef.sessionId))
-          .get();
-        if (workerRow?.projectId != null) {
-          requireUnarchivedProject(ctx.db, workerRow.projectId);
-        }
-        const content = readQuestion(ctx.db, threadId, requestId);
-        if (
-          content !== null &&
-          content.status === 'pending' &&
-          !questionAnswerSent(ctx.db, questionRef.sessionId, requestId)
-        ) {
-          writeQuestion(
-            ctx.db,
-            threadId,
-            requestId,
-            {
-              ...content,
-              status: 'cancelled',
-              cancelKind: 'skipped',
-              cancelReason: t('http.chief.cancel_reason'),
-            },
-            Date.now(),
-          );
-          publishQuestion(svc, threadId, requestId);
-          if (
-            workerRow &&
-            workerRow.teamId === teamId &&
-            (workerRow.status === 'completed' || content.parkedAt !== undefined)
-          ) {
-            try {
-              await deliverParkedQuestionOutcome(oarWorkerDispatchOf(ctx), {
-                sessionId: workerRow.id,
-                prompt: 'The owner cancelled this question.',
-                clientMessageId: `${QUESTION_CANCEL_FOLLOWUP_PREFIX}${requestId}`,
-                grantAttachmentTexts: [],
-              });
-            } catch (error) {
-              ctx.logger?.warn(
-                { err: error, sessionId: workerRow.id, requestId },
-                'failed to resume worker after cancelling parked question',
-              );
-            }
-          }
-        }
-        // Leave session waiting_question (spec): the blocking tool call resolves with {cancelled:true}.
-        return c.json({ ok: true as const });
-      }
-      cancelQuestion(svc, {
+      const actor = proposalActorOf(c);
+      await settleInteractionCard(settlementDeps, {
+        kind: 'question',
+        action: 'cancel',
+        teamId,
         threadId,
         requestId,
-        reason: t('http.chief.cancel_reason'),
+        cancelReason: t('http.chief.cancel_reason'),
         cancelKind: 'skipped',
+        decidedBy: actor.decidedBy,
+        ...(actor.interactive !== undefined ? { interactive: actor.interactive } : {}),
+        onProposalLog: actor.onProposalLog,
       });
       return c.json({ ok: true as const });
     })
@@ -573,22 +350,20 @@ export function createChiefRoutes(ctx: AppContext) {
       if (!isChiefConversation(conversationId)) {
         const body = parseWith(buildSteerBodySchema, await jsonBody(c), 'body');
         const humanSvc = { ...svc, steerOptions: { human: true } };
+        if (body.queuedMessageId !== undefined) {
+          if (body.cancelQueued) return c.json({ conversationId }, 201);
+          throw new HttpError(409, 'Queued message was already delivered');
+        }
         const result =
-          body.queuedMessageId !== undefined
-            ? body.cancelQueued
-              ? cancelQueuedMessage(svc, conversationId, body.queuedMessageId)
-              : body.editQueued
-                ? editQueuedMessage(svc, conversationId, body.queuedMessageId, body.content)
-                : await deliverQueuedMessage(humanSvc, conversationId, body.queuedMessageId, true)
-            : body.mode === 'queue'
-              ? await queueTaskMessage(
-                  humanSvc,
-                  conversationId,
-                  body.content,
-                  body.deliverAfterStop,
-                  body.clientMessageId,
-                )
-              : await sendBuildSteer(svc, conversationId, body, { human: true });
+          body.mode === 'queue'
+            ? await queueTaskMessage(
+                humanSvc,
+                conversationId,
+                body.content,
+                body.deliverAfterStop,
+                body.clientMessageId,
+              )
+            : await sendBuildSteer(svc, conversationId, body, { human: true });
         if (body.cancelQueued !== true) markNotesSent(ctx.team.id, [body.content]);
         return c.json(result, 201);
       }

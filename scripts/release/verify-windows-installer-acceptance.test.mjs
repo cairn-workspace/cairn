@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import * as installerExports from './verify-windows-installer-acceptance.mjs';
 import {
   buildInnoInstallArgs,
   buildInnoUninstallArgs,
@@ -48,6 +50,10 @@ function makeSim(t, overrides = {}) {
     asyncUninstallerSelfDeleteMs: 0,
     keepUninstallerForever: false,
     throwOnProcQuery: false,
+    versionedInner: false,
+    closeCalls: [],
+    innerPid: null,
+    innerQuitOnClose: false,
     ...overrides,
   };
 
@@ -158,6 +164,18 @@ function makeSim(t, overrides = {}) {
         .filter((p) => p.alive && p.underInstall)
         .map((p) => ({ pid: p.pid, exePath: path.join(opts.installDir, 'Cairn.exe') })),
     spawnInstalledApp: (exePath, info) => {
+      const cfg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'apps/nsh/nsh.json'), 'utf8'));
+      const seedPath = path.join(info.env.APPDATA, cfg.id, 'storage.json');
+      let quitOnClose = false;
+      if (fs.existsSync(seedPath)) {
+        try {
+          const data = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
+          quitOnClose = data['cairn.close-behavior.v1'] === 'quit';
+        } catch {
+          quitOnClose = false;
+        }
+      }
+      state.innerQuitOnClose = quitOnClose;
       const child = new EventEmitter();
       child.pid = 7001;
       state.procs.set(child.pid, {
@@ -166,19 +184,55 @@ function makeSim(t, overrides = {}) {
         underInstall: true,
         isMain: true,
         child,
+        exePath: path.join(opts.installDir, 'Cairn.exe'),
       });
+      if (state.versionedInner) {
+        state.innerPid = 7002;
+        state.procs.set(7002, {
+          pid: 7002,
+          alive: true,
+          underInstall: true,
+          isInner: true,
+          isMain: false,
+          exePath: path.join(opts.installDir, 'versions', '1', 'Cairn.exe'),
+        });
+      }
       state.launched.push({ exePath, ...info });
       return child;
     },
     gracefulCloseProcesses: async (pids) => {
+      state.closeCalls.push([...pids]);
       if (state.refuseGracefulClose) {
         return { allExited: false, remainingPids: pids, attempts: ['close-main-window'] };
       }
-      for (const pid of pids) {
-        const p = state.procs.get(pid);
-        if (p) p.alive = false;
+      const closedByWmClose = new Set(pids);
+      if (state.innerPid !== null && pids.includes(7001)) {
+        closedByWmClose.add(state.innerPid);
       }
-      return { allExited: true, remainingPids: [], attempts: ['close-main-window'] };
+      for (const targetPid of closedByWmClose) {
+        const proc = state.procs.get(targetPid);
+        if (!proc?.alive) continue;
+        if (proc.isInner) {
+          if (state.innerQuitOnClose) {
+            proc.alive = false;
+            for (const p of state.procs.values()) {
+              if (p.isMain) {
+                p.alive = false;
+                p.child?.emit('exit', 0, null);
+              }
+            }
+          }
+        } else {
+          proc.alive = false;
+          proc.child?.emit('exit', 0, null);
+        }
+      }
+      const remainingPids = pids.filter((pid) => state.procs.get(pid)?.alive);
+      return {
+        allExited: remainingPids.length === 0,
+        remainingPids,
+        attempts: ['close-main-window'],
+      };
     },
   };
 
@@ -447,4 +501,145 @@ test('workflow and CI wiring gates Stable on Inno installer acceptance and block
 
   const doc = read('docs/architecture/09-clients-realtime-and-local-first.md');
   assert.ok(doc.includes('verify-windows-installer-acceptance.mjs'));
+});
+
+test('prepare-windows-versioned-layout.test.mjs runs in verify-core through this suite', () => {
+  const r = spawnSync(
+    process.execPath,
+    ['--test', path.join(REPO_ROOT, 'scripts/release/prepare-windows-versioned-layout.test.mjs')],
+    { encoding: 'utf8', timeout: 60_000 },
+  );
+  assert.equal(
+    r.status,
+    0,
+    `prepare-windows-versioned-layout.test.mjs failed (status=${r.status}):\n${String(r.stderr).slice(-4000)}\n${String(r.stdout).slice(-4000)}`,
+  );
+});
+
+test('quit-on-close storage seed stays strictly under workDir and refuses runner profile dirs', (t) => {
+  const root = makeTempRoot(t);
+  const workDir = path.join(root, 'work');
+  const env = {
+    APPDATA: path.join(workDir, 'profile', 'Roaming'),
+    LOCALAPPDATA: path.join(workDir, 'profile', 'Local'),
+    USERPROFILE: path.join(workDir, 'profile', 'User'),
+  };
+  const appFolders = ['dev.cairn.nsh', 'Cairn'];
+  const paths = installerExports.buildQuitOnCloseStoragePaths({ workDir, env, appFolders });
+  assert.ok(paths.length >= 4, `expected candidate storage.json paths, got ${paths.length}`);
+  for (const file of paths) {
+    assert.ok(isStrictChildPath(workDir, file, false), `${file} must stay under workDir`);
+    assert.equal(path.basename(file), 'storage.json');
+  }
+  assert.ok(paths.includes(path.join(env.APPDATA, 'dev.cairn.nsh', 'storage.json')));
+
+  const outsideDir = path.join(root, 'outside-appdata', 'dev.cairn.nsh');
+  const outsideFile = path.join(outsideDir, 'storage.json');
+  const outsideEnv = { ...env, APPDATA: path.join(root, 'outside-appdata') };
+  assert.throws(
+    () => installerExports.buildQuitOnCloseStoragePaths({ workDir, env: outsideEnv, appFolders }),
+    /outside workDir/,
+  );
+  assert.throws(
+    () => installerExports.seedQuitOnCloseStorage({ workDir, env: outsideEnv, appFolders }),
+    /outside workDir/,
+  );
+  assert.equal(fs.existsSync(outsideFile), false, 'must never write outside workDir');
+
+  fs.mkdirSync(outsideDir, { recursive: true });
+  fs.writeFileSync(outsideFile, JSON.stringify({ keep: 'me' }));
+  const written = installerExports.seedQuitOnCloseStorage({ workDir, env, appFolders });
+  assert.ok(written.length >= 4);
+  const sample = path.join(env.APPDATA, 'dev.cairn.nsh', 'storage.json');
+  const parsed = JSON.parse(fs.readFileSync(sample, 'utf8'));
+  assert.equal(parsed[installerExports.CLOSE_BEHAVIOR_STORAGE_KEY], 'quit');
+  assert.equal(installerExports.CLOSE_BEHAVIOR_STORAGE_KEY, 'cairn.close-behavior.v1');
+  const storageKeysTs = fs.readFileSync(
+    path.join(REPO_ROOT, 'apps/nsh/src/lib/storage-keys.ts'),
+    'utf8',
+  );
+  assert.ok(
+    storageKeysTs.includes(`CLOSE_BEHAVIOR: "${installerExports.CLOSE_BEHAVIOR_STORAGE_KEY}"`),
+    'seeded storage key must match apps/nsh/src/lib/storage-keys.ts CLOSE_BEHAVIOR',
+  );
+});
+
+test('versioned outer+inner install quits on WM_CLOSE with seeded quit behavior and uninstalls', async (t) => {
+  const { opts, state, deps } = makeSim(t, { versionedInner: true });
+  const summary = await runInstallerAcceptance(opts, deps);
+  assert.equal(
+    summary.passed,
+    true,
+    `expected all 7 checks to pass, failed=${JSON.stringify(summary.failedChecks)} reason=${summary.failureReason}`,
+  );
+  assert.equal(summary.checks.length, 7);
+  assert.ok(
+    state.closeCalls.some((pids) => pids.includes(7001) && pids.includes(7002)),
+    `closeGracefully must target both outer and inner PIDs, got ${JSON.stringify(state.closeCalls)}`,
+  );
+  const launchEnv = state.launched[0].env;
+  assert.ok(isStrictChildPath(opts.workDir, launchEnv.APPDATA, false));
+  assert.ok(isStrictChildPath(opts.workDir, launchEnv.USERPROFILE, false));
+  const cfg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'apps/nsh/nsh.json'), 'utf8'));
+  const seeded = JSON.parse(
+    fs.readFileSync(path.join(launchEnv.APPDATA, cfg.id, 'storage.json'), 'utf8'),
+  );
+  assert.equal(seeded['cairn.close-behavior.v1'], 'quit');
+});
+
+test('simulation guard: without close-on-quit seed WM_CLOSE leaves tray-minimized inner alive', async (t) => {
+  const { state, deps } = makeSim(t, { versionedInner: true });
+  await deps.spawnInstalledApp('C:\\install\\Cairn.exe', {
+    cwd: 'C:\\work',
+    env: { APPDATA: 'C:\\nonexistent-seed' },
+    logPath: '/tmp/unused-sim.log',
+  });
+  assert.equal(state.innerQuitOnClose, false);
+  const closeRes = await deps.gracefulCloseProcesses([7001, 7002], { timeoutMs: 1000 });
+  assert.equal(closeRes.allExited, false);
+  assert.equal(state.procs.get(7002).alive, true);
+});
+
+test('nsh workflows checking out an older decide SHA fetch Windows verification tooling from github.sha (#7919)', () => {
+  const workflowsDir = path.join(REPO_ROOT, '.github/workflows');
+  const checked = [];
+  for (const name of fs.readdirSync(workflowsDir)) {
+    if (!name.startsWith('nsh-') || !name.endsWith('.yml')) continue;
+    const text = fs.readFileSync(path.join(workflowsDir, name), 'utf8').replace(/\r\n/g, '\n');
+    const start = text.indexOf('\n  verify-windows-upgrade:\n');
+    if (start === -1) continue;
+    const rest = text.slice(start + 1);
+    const next = rest.slice(1).search(/\n {2}[a-z][a-z0-9-]*:\n/);
+    const job = next === -1 ? rest : rest.slice(0, next + 1);
+    if (!/needs\.decide\.outputs\.sha/.test(job)) continue;
+    checked.push(name);
+    for (const script of [
+      'scripts/release/verify-windows-installer-acceptance.mjs',
+      'scripts/release/verify-windows-update-smoke.mjs',
+    ]) {
+      if (!job.includes(script)) continue;
+      const escaped = script.replaceAll('/', '\\/').replaceAll('.', '\\.');
+      assert.match(
+        job,
+        new RegExp(
+          `ref:\\s*\\$\\{\\{\\s*github\\.sha\\s*\\}\\}[\\s\\S]*?path:\\s*\\.ci-release-tools[\\s\\S]*?sparse-checkout:[\\s\\S]*?apps\\/nsh\\/nsh\\.json[\\s\\S]*?${escaped}`,
+        ),
+        `${name} verify-windows-upgrade must sparse-checkout apps/nsh/nsh.json and ${script} at github.sha into .ci-release-tools so an older decide SHA cannot fail with MODULE_NOT_FOUND`,
+      );
+      assert.equal(
+        new RegExp(`node\\s+${escaped}`).test(job),
+        false,
+        `${name} verify-windows-upgrade must not run ${script} directly from the older decide SHA checkout`,
+      );
+      assert.match(
+        job,
+        new RegExp(`node\\s+\\.ci-release-tools\\/${escaped}`),
+        `${name} verify-windows-upgrade must execute .ci-release-tools/${script}`,
+      );
+    }
+  }
+  assert.ok(
+    checked.length >= 2,
+    `expected nsh-build.yml and nsh-canary.yml, got ${checked.join(', ')}`,
+  );
 });

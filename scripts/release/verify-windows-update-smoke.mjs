@@ -192,6 +192,82 @@ export function rewriteUpdaterConfigForLocalManifest(config, baseUrl) {
   };
 }
 
+export const CLOSE_BEHAVIOR_STORAGE_KEY = 'cairn.close-behavior.v1';
+
+const SMOKE_SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const SMOKE_REPO_ROOT = path.resolve(SMOKE_SCRIPT_DIR, '..', '..');
+
+export function readNshAppFolderNames(readFileImpl = (p) => fs.readFileSync(p, 'utf8')) {
+  try {
+    const cfg = JSON.parse(readFileImpl(path.join(SMOKE_REPO_ROOT, 'apps', 'nsh', 'nsh.json')));
+    return [cfg?.id, cfg?.name].filter((v) => typeof v === 'string' && v.trim());
+  } catch {
+    return ['Cairn'];
+  }
+}
+
+export function buildQuitOnCloseStoragePaths({ workDir, env, appFolders }) {
+  if (typeof workDir !== 'string' || !workDir.trim()) {
+    throw new Error('workDir is required for quit-on-close storage seed');
+  }
+  const workRoot = path.resolve(workDir);
+  if (workRoot === path.parse(workRoot).root) {
+    throw new Error('workDir must not be a filesystem root');
+  }
+  const profileRoots = [
+    env?.APPDATA,
+    env?.LOCALAPPDATA,
+    env?.USERPROFILE ? path.join(env.USERPROFILE, 'AppData', 'Roaming') : null,
+  ].filter((r) => typeof r === 'string' && r.trim() !== '');
+  const folders = [
+    ...new Set(
+      (appFolders ?? [])
+        .map((f) => String(f ?? '').trim())
+        .filter((f) => f && f !== '.' && f !== '..' && !/[\\/]/.test(f)),
+    ),
+  ];
+  const files = [];
+  const seen = new Set();
+  for (const root of profileRoots) {
+    for (const folder of folders) {
+      const dir = path.resolve(root, folder);
+      const file = path.join(dir, 'storage.json');
+      if (!isInsideDir(workRoot, file)) {
+        throw new Error(`Refusing storage seed path outside workDir: ${file}`);
+      }
+      const key = file.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        files.push(file);
+      }
+    }
+  }
+  return files;
+}
+
+export function seedQuitOnCloseStorage({ workDir, env, appFolders }) {
+  // Validate every target path before writing anything so no partial writes escape workDir.
+  const files = buildQuitOnCloseStoragePaths({ workDir, env, appFolders });
+  for (const file of files) {
+    let existing = {};
+    if (fs.existsSync(file)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) existing = parsed;
+      } catch {
+        existing = {};
+      }
+    }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ ...existing, [CLOSE_BEHAVIOR_STORAGE_KEY]: 'quit' }),
+      'utf8',
+    );
+  }
+  return files;
+}
+
 export function buildIsolatedChildEnv(workDir, baseEnv = process.env) {
   const profile = path.join(path.resolve(workDir), 'profile');
   const appData = path.join(profile, 'Roaming');
@@ -461,6 +537,67 @@ export function compareInstallToExpected(installDir, expectedMap) {
   }
   const actual = computeRelativeSha256Map(installDir);
   return compareHashMaps(actual, expectedMap);
+}
+
+export function readActiveGenerationInfo(installDir) {
+  try {
+    const pointerPath = path.join(installDir, 'state', 'current.json');
+    if (!fs.existsSync(pointerPath)) return null;
+    const pointer = JSON.parse(fs.readFileSync(pointerPath, 'utf8'));
+    const generation = typeof pointer?.generation === 'string' ? pointer.generation.trim() : '';
+    if (
+      !generation ||
+      generation === '.' ||
+      generation === '..' ||
+      generation.includes('..') ||
+      /[\\/]/.test(generation)
+    ) {
+      return null;
+    }
+    const generationDir = path.join(installDir, 'versions', generation);
+    if (!isInsideDir(path.resolve(installDir), generationDir)) return null;
+    if (!fs.existsSync(path.join(generationDir, 'Cairn.exe'))) return null;
+    return { generation, generationDir, pointer };
+  } catch {
+    return null;
+  }
+}
+
+export function checkActiveInstallPayload(installDir, expectedMap) {
+  const active = readActiveGenerationInfo(installDir);
+  if (active) {
+    return {
+      ...compareInstallToExpected(active.generationDir, expectedMap),
+      mode: 'versioned-generation',
+      generation: active.generation,
+      payloadDir: active.generationDir,
+    };
+  }
+  return {
+    ...compareInstallToExpected(installDir, expectedMap),
+    mode: 'flat',
+    generation: null,
+    payloadDir: installDir,
+  };
+}
+
+function readVersionedHealthCommit(installDir, expectedGeneration) {
+  try {
+    const pendingBootExists = fs.existsSync(path.join(installDir, 'state', 'pending-boot.json'));
+    const parsed = JSON.parse(
+      fs.readFileSync(path.join(installDir, 'state', 'update-result.json'), 'utf8'),
+    );
+    const outcome = typeof parsed?.outcome === 'string' ? parsed.outcome : null;
+    const generation = typeof parsed?.generation === 'string' ? parsed.generation : null;
+    const committed =
+      !pendingBootExists &&
+      outcome === 'ok' &&
+      Boolean(generation) &&
+      (!expectedGeneration || generation === expectedGeneration);
+    return { committed: Boolean(committed), pendingBootExists, outcome, generation };
+  } catch (err) {
+    return { committed: false, error: String(err?.message || err) };
+  }
 }
 
 export function findStagedDirsNear(installDir) {
@@ -750,15 +887,56 @@ export function prepareSyntheticPreviousAppRoot(candidateAppRoot, targetRoot, ve
   const configPath = findUpdaterConfigPath(targetRoot);
   const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   fs.writeFileSync(configPath, `${JSON.stringify({ ...config, version }, null, 2)}\n`, 'utf8');
+  // NSH runtime version checks can read nsh/app.json or nsh/nsh.json rather than only
+  // nsh-updater.json. Stamp version into every present manifest while preserving other fields.
+  const manifestPaths = [
+    path.join(targetRoot, 'nsh', 'app.json'),
+    path.join(targetRoot, 'nsh', 'nsh.json'),
+    path.join(targetRoot, 'app.json'),
+    path.join(targetRoot, 'nsh.json'),
+    path.join(targetRoot, 'nsh', 'assets', 'nsh-updater.json'),
+    path.join(targetRoot, 'assets', 'nsh-updater.json'),
+    path.join(targetRoot, 'nsh-updater.json'),
+  ];
+  for (const manifestPath of manifestPaths) {
+    if (path.resolve(manifestPath) === path.resolve(configPath) || !fs.existsSync(manifestPath))
+      continue;
+    try {
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      if (manifest && typeof manifest === 'object' && !Array.isArray(manifest)) {
+        fs.writeFileSync(
+          manifestPath,
+          `${JSON.stringify({ ...manifest, version }, null, 2)}\n`,
+          'utf8',
+        );
+      }
+    } catch {
+      // Ignore non-JSON optional manifest files.
+    }
+  }
   return targetRoot;
 }
 
 export function launchApp(exePath, { workDir, logPath }) {
   fs.mkdirSync(path.dirname(logPath), { recursive: true });
   const logFd = fs.openSync(logPath, 'a');
+  const resolvedWork = path.resolve(workDir);
+  const env = {
+    ...buildIsolatedChildEnv(resolvedWork),
+    USERPROFILE: path.join(resolvedWork, 'user-profile'),
+    HOME: path.join(resolvedWork, 'user-profile'),
+  };
+  // NSH defaults to close-to-tray (setQuitMode("explicit")), where WM_CLOSE hides the window
+  // instead of quitting. Seed close-on-quit in the isolated Storage profile so WM_CLOSE runs
+  // Application.quit() (triggering NSH's real quit / installOnQuit path, never a force-kill).
+  seedQuitOnCloseStorage({
+    workDir: resolvedWork,
+    env,
+    appFolders: readNshAppFolderNames(),
+  });
   const child = spawn(exePath, [], {
-    cwd: path.resolve(workDir),
-    env: buildIsolatedChildEnv(workDir),
+    cwd: resolvedWork,
+    env,
     stdio: ['ignore', logFd, logFd],
     windowsHide: false,
     detached: false,
@@ -1266,6 +1444,22 @@ export async function runOneInstallPath({
   const installDir = locatePackagedAppRoot(extractDir);
   const exePath = path.join(installDir, 'Cairn.exe');
   pointInstallAtLocalServer(installDir, server.baseUrl, { publicKey });
+  const initialExeHash = fs.existsSync(exePath) ? sha256File(exePath) : '';
+  const collectClosePids = (extraPids = []) => {
+    const out = new Set();
+    for (const n of extraPids.map((v) => Number(v))) {
+      if (Number.isInteger(n) && n > 0) out.add(n);
+    }
+    try {
+      for (const proc of procsUnder(installDir)) {
+        const n = Number(proc?.pid);
+        if (Number.isInteger(n) && n > 0) out.add(n);
+      }
+    } catch {
+      // Keep explicitly known PIDs if enumeration fails.
+    }
+    return [...out];
+  };
   log(
     `${label}: extracted previous version at ${installDir}; updater pointed at ${server.baseUrl}`,
   );
@@ -1327,6 +1521,18 @@ export async function runOneInstallPath({
       const stageInfo = await waitFor(
         () => {
           if (!server.archiveServedFully()) return null;
+          const activeGen = readActiveGenerationInfo(installDir);
+          if (syntheticAppRoot && activeGen) {
+            // Prefer C3 generation evidence once stageAndActivate has switched the pointer.
+            const activeCmp = compareInstallToExpected(activeGen.generationDir, expectedHashes);
+            if (activeCmp.ok)
+              return { staged: [activeGen.generationDir], generation: activeGen.generation };
+          }
+          if (activeGen) {
+            const activeCmp = compareInstallToExpected(activeGen.generationDir, expectedHashes);
+            if (activeCmp.ok)
+              return { staged: [activeGen.generationDir], generation: activeGen.generation };
+          }
           const allStaged = stagedDirsNear(installDir);
           const staged = busyCtx
             ? allStaged.filter((dir) => !busyCtx.staleDirs.includes(dir))
@@ -1344,6 +1550,7 @@ export async function runOneInstallPath({
         name: 'candidate-downloaded-and-staged',
         ok: true,
         stagedCount: stageInfo.staged.length,
+        generation: stageInfo.generation ?? null,
       });
     } catch (err) {
       checks.push({ name: 'candidate-downloaded-and-staged', ok: false, error: err.message });
@@ -1364,7 +1571,18 @@ export async function runOneInstallPath({
       } catch {
         relatedProcessesBeforeClose = [];
       }
-      const closeResult = await closeProcs([started.pid], { timeoutMs: timeouts.quitExitMs });
+      if (syntheticAppRoot && !readActiveGenerationInfo(installDir)) {
+        // Non-blocking settle window: for real C3 positive controls give stageAndActivate a few
+        // seconds to publish current.json before WM_CLOSE so quit never races generation unpack.
+        await waitFor(() => readActiveGenerationInfo(installDir), {
+          timeoutMs: Number(opts.c3QuitSettleMs ?? 15_000),
+          intervalMs: 500,
+          description: `${label}: optional generation pointer settle before quit`,
+        }).catch(() => null);
+      }
+      const closeResult = await closeProcs(collectClosePids([started.pid]), {
+        timeoutMs: timeouts.quitExitMs,
+      });
       checks.push({
         name: 'graceful-quit-exited-without-force',
         ...closeResult,
@@ -1380,10 +1598,40 @@ export async function runOneInstallPath({
           ...collectDiagnostics(),
         };
       }
-      const afterQuit = compareInstallToExpected(installDir, expectedHashes);
+
+      let afterQuit = checkActiveInstallPayload(installDir, expectedHashes);
+      let handoffSettled = afterQuit.mode !== 'versioned-generation';
+      if (afterQuit.mode === 'versioned-generation') {
+        // On flat->versioned migration, quit handoff (--launch 0) replaces <install>/Cairn.exe
+        // with the outer launcher and moves retired flat dirs into <install>/retired/.
+        try {
+          await waitFor(
+            () => {
+              const cmp = checkActiveInstallPayload(installDir, expectedHashes);
+              if (readVersionedHealthCommit(installDir, null).outcome === 'rolled-back') {
+                return { rolledBack: true };
+              }
+              const settled =
+                fs.existsSync(path.join(installDir, 'retired')) ||
+                sha256File(exePath) !== initialExeHash;
+              return cmp.ok && settled ? cmp : null;
+            },
+            {
+              timeoutMs: Math.min(20_000, timeouts.quitExitMs),
+              intervalMs: 500,
+              description: `${label}: quit handoff settled and active generation payload matches candidate`,
+            },
+          );
+          handoffSettled = true;
+        } catch {
+          handoffSettled = false;
+        }
+        afterQuit = checkActiveInstallPayload(installDir, expectedHashes);
+      }
       checks.push({
         name: 'on-disk-files-match-candidate-after-quit',
         ...afterQuit,
+        ...(afterQuit.mode === 'versioned-generation' ? { handoffSettled } : {}),
         relatedProcessesBeforeClose,
       });
       if (!afterQuit.ok) {
@@ -1410,16 +1658,27 @@ export async function runOneInstallPath({
         pid: relaunched.pid,
         healthyMs: timeouts.healthyRunMs,
       });
-      const closeRelaunched = await closeProcs(
-        procsUnder(installDir).map((item) => item.pid),
-        { timeoutMs: timeouts.quitExitMs },
-      );
+      const activeAfterRelaunch = readActiveGenerationInfo(installDir);
+      if (afterQuit.mode === 'versioned-generation' || activeAfterRelaunch) {
+        const health = readVersionedHealthCommit(
+          installDir,
+          activeAfterRelaunch?.generation ?? afterQuit.generation,
+        );
+        checks.push({
+          name: 'candidate-boot-health-committed',
+          ...health,
+          ok: health.committed,
+        });
+      }
+      const closeRelaunched = await closeProcs(collectClosePids([relaunched.pid]), {
+        timeoutMs: timeouts.quitExitMs,
+      });
       checks.push({
         name: 'relaunched-app-closes-gracefully',
         ...closeRelaunched,
         ok: closeRelaunched.allExited,
       });
-      const stillExpected = compareInstallToExpected(installDir, expectedHashes);
+      const stillExpected = checkActiveInstallPayload(installDir, expectedHashes);
       checks.push({ name: 'files-still-candidate-after-relaunch', ...stillExpected });
       if (busyCtx) {
         const evidence = evaluateBusyHostEvidence({
@@ -1468,9 +1727,23 @@ export async function runOneInstallPath({
     try {
       await waitFor(
         () => {
-          const comparison = compareInstallToExpected(installDir, expectedHashes);
+          const comparison = checkActiveInstallPayload(installDir, expectedHashes);
           const running = procsUnder(installDir);
-          return comparison.ok && running.length >= 1 ? { running } : null;
+          if (!comparison.ok || running.length < 1) return null;
+          if (comparison.mode === 'versioned-generation') {
+            if (alive(started.pid) || running.some((item) => Number(item?.pid) === started.pid)) {
+              return null;
+            }
+            const relaunchedApp = running.filter(
+              (item) =>
+                Number(item?.pid) !== started.pid &&
+                !/^\.bootstrap-outer-/i.test(
+                  String(item?.exeName ?? path.basename(String(item?.exePath ?? ''))),
+                ),
+            );
+            if (relaunchedApp.length < 1) return null;
+          }
+          return { running };
         },
         {
           timeoutMs: timeouts.relaunchMs,
@@ -1480,29 +1753,45 @@ export async function runOneInstallPath({
       );
       checks.push({ name: 'manual-install-swapped-and-relaunched', ok: true });
     } catch (err) {
-      const comparison = compareInstallToExpected(installDir, expectedHashes);
+      const comparison = checkActiveInstallPayload(installDir, expectedHashes);
       checks.push({
         name: 'manual-install-swapped-and-relaunched',
-        ok: false,
         ...comparison,
+        ok: false,
         error: err.message,
       });
     }
 
     await sleepFn(timeouts.healthyRunMs);
     const stillRunning = procsUnder(installDir);
-    const stillExpected = compareInstallToExpected(installDir, expectedHashes);
+    const stillExpected = checkActiveInstallPayload(installDir, expectedHashes);
+    const versionedHealth =
+      stillExpected.mode === 'versioned-generation'
+        ? readVersionedHealthCommit(installDir, stillExpected.generation)
+        : null;
+    const manualHealthOk =
+      stillRunning.length >= 1 &&
+      stillExpected.ok &&
+      (stillExpected.mode !== 'versioned-generation' || Boolean(versionedHealth?.committed));
     checks.push({
       name: 'manual-updated-version-healthy',
-      ok: stillRunning.length >= 1 && stillExpected.ok,
+      ok: manualHealthOk,
       runningCount: stillRunning.length,
       missingCount: stillExpected.missing.length,
       mismatchedCount: stillExpected.mismatched.length,
+      ...(stillExpected.mode === 'versioned-generation'
+        ? {
+            mode: stillExpected.mode,
+            generation: stillExpected.generation,
+            committed: versionedHealth?.committed ?? false,
+            pendingBootExists: versionedHealth?.pendingBootExists ?? null,
+            outcome: versionedHealth?.outcome ?? null,
+          }
+        : {}),
     });
-    const closeResult = await closeProcs(
-      stillRunning.map((item) => item.pid),
-      { timeoutMs: timeouts.quitExitMs },
-    );
+    const closeResult = await closeProcs(collectClosePids(stillRunning.map((item) => item.pid)), {
+      timeoutMs: timeouts.quitExitMs,
+    });
     checks.push({ name: 'manual-updated-app-closes-gracefully', ok: closeResult.allExited });
     const passed = checks.every((c) => c.ok);
     return {
@@ -1550,7 +1839,17 @@ export async function runCandidateOnlyCheck({
   });
   await sleepFn(DEFAULT_TIMEOUTS.candidateLaunchMs);
   const isAlive = alive(started.pid);
-  const closeResult = await closeProcs([started.pid], { timeoutMs: 60_000 });
+  let closePids = [started.pid];
+  try {
+    const procsUnder = deps.findProcessesUnder ?? ((dir) => findProcessesUnder(dir));
+    const extra = procsUnder(installDir)
+      .map((p) => Number(p?.pid))
+      .filter((n) => Number.isInteger(n) && n > 0 && n !== process.pid);
+    closePids = [...new Set([started.pid, ...extra])];
+  } catch {
+    // Fall back to launched PID if enumeration fails.
+  }
+  const closeResult = await closeProcs(closePids, { timeoutMs: 60_000 });
   return {
     passed: isAlive && closeResult.allExited,
     label: 'candidate-only',

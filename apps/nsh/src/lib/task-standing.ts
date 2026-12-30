@@ -1,4 +1,5 @@
-import type { OarPreparing } from "../../../../packages/shared/src/records/stream";
+import type { OarPreparing } from "../../../../packages/shared/src/protocol/stream";
+import { isArchivedSidebarTodo } from "../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import type { CairnTodo } from "../api/types";
 import { t } from "../i18n";
 import { formatRelativeAge, formatResetMoment, phaseLabel, phaseTone } from "./format";
@@ -45,9 +46,9 @@ export function joinWords(...parts: readonly string[]): string {
   }, "");
 }
 
-export function mergeState(todo: CairnTodo): "queued" | "shipping" | "failed" | null {
+export function mergeState(todo: CairnTodo): "shipping" | "failed" | null {
   const state = todo.phase === "waiting_merge" ? todo.ship?.state : undefined;
-  return state === "queued" || state === "shipping" || state === "failed" ? state : null;
+  return state === "shipping" || state === "failed" ? state : null;
 }
 
 function asksWhileRunning(todo: CairnTodo): boolean {
@@ -55,10 +56,10 @@ function asksWhileRunning(todo: CairnTodo): boolean {
 }
 
 export function taskTone(todo: CairnTodo | null | undefined): ReturnType<typeof phaseTone> {
+  if (todo && isArchivedSidebarTodo(todo)) return "done";
   if (todo?.waitingOn?.on === "machine" || todo?.quotaWait) return "done";
   const merging = todo && todo.mergeConflict?.state !== "stuck" ? mergeState(todo) : null;
   if (merging === "shipping") return "running";
-  if (merging === "queued") return "done";
   if (todo && asksWhileRunning(todo)) return "waiting";
   return phaseTone(todo?.phase);
 }
@@ -66,8 +67,6 @@ export function taskTone(todo: CairnTodo | null | undefined): ReturnType<typeof 
 function mergeStanding(todo: CairnTodo): string {
   if (todo.mergeConflict?.state === "stuck") return t("standing.mergeConflict");
   switch (mergeState(todo)) {
-    case "queued":
-      return todo.ship?.ahead ? t("standing.mergeQueuedAhead", { ahead: todo.ship.ahead }) : t("standing.mergeQueued");
     case "shipping":
       return t("standing.mergeShipping");
     case "failed":
@@ -91,6 +90,7 @@ export function quotaResumeTime(
 }
 
 export function taskStanding(todo: CairnTodo): string {
+  if (isArchivedSidebarTodo(todo)) return t("format.phase.closed");
   if (todo.waitingOn?.on === "machine") return t("standing.waitingMachine");
   if (todo.quotaWait) {
     const time = quotaResumeTime(todo);
@@ -126,12 +126,16 @@ export function taskAsk(todo: CairnTodo): string {
 const isSaidByHeading = (section: string | null | undefined, standing: string) =>
   (section === "working" && standing === t("format.phase.running")) ||
   (section === "failed" && standing === t("format.phase.failed")) ||
-  (section === "resolved" && standing === t("format.phase.done"));
+  (section === "resolved" && standing === t("format.phase.done")) ||
+  (section === "archived" && standing === t("format.phase.closed"));
 
 export function rowDetail(todo: CairnTodo, projectName: string): string {
+  const archived = isArchivedSidebarTodo(todo);
   const standing = taskStanding(todo);
-  const ended = todo.section === "failed" || todo.section === "resolved";
-  const state = isSaidByHeading(todo.section, standing) ? "" : standing;
-  const parts = [projectName, state, ended ? formatRelativeAge(todo.lastRunAt) : ""].filter(Boolean);
+  const effectiveSection = archived ? "archived" : todo.section;
+  const ended = archived || todo.section === "failed" || todo.section === "resolved";
+  const state = isSaidByHeading(effectiveSection, standing) ? "" : standing;
+  const ageAt = archived ? (todo.archivedAt ?? todo.lastRunAt ?? todo.phaseAt) : todo.lastRunAt;
+  const parts = [projectName, state, ended ? formatRelativeAge(ageAt) : ""].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : standing;
 }

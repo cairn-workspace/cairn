@@ -3,16 +3,12 @@ import {
   composioConnectBodySchema,
   composioKeyBodySchema,
   createMcpConnectorBodySchema,
-  importLocalMcpBodySchema,
-  nonBlankText,
   patchMcpConnectorBodySchema,
   REMOTE_MCP_DIRECTORY,
   startGithubConnectorDeviceBodySchema,
   startMcpConnectorOAuthBodySchema,
 } from '@cairn/shared';
 import { Hono } from 'hono';
-import { z } from 'zod';
-import type { AppContext } from '../../context.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import {
@@ -22,7 +18,6 @@ import {
   verifyComposioKey,
 } from '../../services/integrations/composio.js';
 import {
-  completeComposioApp,
   connectComposioApp,
   listComposioApps,
   removeComposioApp,
@@ -33,25 +28,22 @@ import {
   bindGithubConnector,
   cancelGithubConnectorDevice,
   githubConnectorAvailability,
-  githubConnectorInstalled,
   githubConnectorTarget,
   pollGithubConnectorDevice,
   startGithubConnectorDevice,
 } from '../../services/integrations/mcp-github-connector.js';
-import { importLocalMcp, localMcpEntries } from '../../services/integrations/mcp-local.js';
-import { parseMcpPaste } from '../../services/integrations/mcp-paste-parser.js';
+import { localMcpEntries } from '../../services/integrations/mcp-local.js';
 import {
   checkMcpConnector,
   connectorRow,
   createMcpConnector,
   deleteMcpConnector,
   listMcpConnectors,
-  parseAndProbeMcpPaste,
-  publicOAuthFetch,
   toConnectorRecord,
   updateMcpConnector,
 } from '../../services/integrations/mcp-servers.js';
 import { startMcpConnectorAuthorize } from '../../services/providers/oauth.js';
+import type { AppContext } from '../../system/context.js';
 import { jsonBody, requestOrigin, requireTeam, zodJson } from '../helpers.js';
 import {
   composioDepsOf,
@@ -69,38 +61,6 @@ export function createMcpConnectorResourceRoutes(ctx: AppContext) {
   const refreshConnectorIcons = () => refreshConnectorIconsOf(ctx);
 
   const core = new Hono()
-    .post(
-      '/api/teams/:id/mcp-servers/parse-paste',
-      zodJson(
-        z.object({
-          input: nonBlankText,
-          probe: z.boolean().optional(),
-          secrets: z.record(z.string(), z.string()).optional(),
-        }),
-      ),
-      async (c) => {
-        requireTeam(ctx, c.req.param('id'));
-        const body = c.req.valid('json');
-        const parsedPreview = parseMcpPaste(body.input);
-        let isLoopbackHost = false;
-        if (parsedPreview.primary.kind === 'http' && parsedPreview.primary.url) {
-          const host = new URL(parsedPreview.primary.url).hostname
-            .replace(/^\[|\]$/g, '')
-            .toLowerCase();
-          isLoopbackHost = host === '127.0.0.1' || host === 'localhost' || host === '::1';
-        }
-        return c.json(
-          await parseAndProbeMcpPaste(body.input, {
-            ...(body.probe !== undefined ? { probe: body.probe } : {}),
-            ...(body.secrets !== undefined ? { secrets: body.secrets } : {}),
-            probeOptions: {
-              fetchImpl: ctx.mcpFetch ?? (isLoopbackHost ? globalThis.fetch : publicOAuthFetch),
-            },
-          }),
-        );
-      },
-    )
-
     .get('/api/teams/:id/mcp-connectors/directory', conditionalGet(), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json({
@@ -135,11 +95,6 @@ export function createMcpConnectorResourceRoutes(ctx: AppContext) {
       return c.json(await connectComposioApp(composioDeps(), teamId, body));
     })
 
-    .post('/api/teams/:id/mcp-connectors/composio/:cid/complete', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json(await completeComposioApp(composioDeps(), teamId, c.req.param('cid')));
-    })
-
     .get('/api/teams/:id/mcp-connectors', conditionalGet(), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       refreshConnectorIcons();
@@ -150,17 +105,6 @@ export function createMcpConnectorResourceRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(localMcpEntries(mcpDeps(), teamId));
     })
-
-    .post(
-      '/api/teams/:id/mcp-connectors/local/import',
-      zodJson(importLocalMcpBodySchema),
-      async (c) => {
-        const teamId = requireTeam(ctx, c.req.param('id'));
-        const id = importLocalMcp(mcpDeps(), teamId, c.req.valid('json').key);
-        refreshConnectorIcons();
-        return c.json(toConnectorRecord(mcpDeps(), connectorRow(mcpDeps(), teamId, id)), 201);
-      },
-    )
 
     .post('/api/teams/:id/mcp-connectors', zodJson(createMcpConnectorBodySchema), async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
@@ -272,18 +216,6 @@ export function createMcpConnectorResourceRoutes(ctx: AppContext) {
         attemptId: c.req.param('attempt'),
       });
       return c.body(null, 204);
-    })
-
-    .post('/api/teams/:id/mcp-connectors/:cid/github/installations', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json({
-        installed: await githubConnectorInstalled(mcpDeps(), teamId, c.req.param('cid')),
-      });
-    })
-
-    .post('/api/teams/:id/mcp-connectors/:cid/check', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json(await checkMcpConnector(mcpDeps(), teamId, c.req.param('cid')));
     });
 
   return new Hono().route('/', core).route('/', relayAndGithub);

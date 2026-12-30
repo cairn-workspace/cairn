@@ -1,5 +1,9 @@
 import type { Phase, ThreadReportContent, TodoRecord } from '@cairn/shared';
 import {
+  type AutomationMessageTriggerKind,
+  automationTriggerName,
+  automationTriggerRule,
+  buildAutomationTriggerMessageContent,
   chiefAutomationThreadId,
   isChiefSideThreadId,
   parseOrchestrationSourceRef,
@@ -383,6 +387,7 @@ export interface ScheduleChiefTurnInput {
   expectedNextRunAt: number | null;
   nextRunAt: number | null;
   recurring: boolean;
+  triggerKind?: AutomationMessageTriggerKind;
 }
 
 export function scheduleChiefThreadTurn(
@@ -459,12 +464,19 @@ export function scheduleChiefThreadTurn(
         .run();
       if (updated.changes === 0) return { kind: 'skip' as const };
       ensureAutomationChiefThread(tx, schedRow, threadRow, input.now);
+      const triggerContent = buildAutomationTriggerMessageContent({
+        scheduleId: schedRow.id,
+        name: automationTriggerName(schedRow.prompt),
+        rule: automationTriggerRule(schedRow),
+        ...(input.triggerKind !== undefined ? { triggerKind: input.triggerKind } : {}),
+        prompt: redactPostText(input.prompt),
+      });
       tx.insert(chiefMessage)
         .values({
           id: messageId,
           threadId: runThreadId,
           role: 'user',
-          content: redactPostText(input.prompt),
+          content: triggerContent,
           projectId: scopedProjectId,
           origin: 'user',
           sentByAgent: null,
@@ -491,7 +503,7 @@ export function scheduleChiefThreadTurn(
         message: {
           id: messageId,
           role: 'user' as const,
-          content: input.prompt,
+          content: triggerContent,
           createdAt: input.now,
         },
       };
@@ -556,4 +568,28 @@ function wakeTodoProjectId(db: Db, teamId: string, todoId: unknown): string | nu
       .where(and(eq(todo.id, todoId), eq(todo.teamId, teamId)))
       .get()?.projectId ?? null
   );
+}
+
+export function wakeWatchingThreadsForWorkerCompletion(
+  deps: ChiefDeps,
+  todoRecord: TodoRecord,
+  primaryThreadId: string,
+): void {
+  const chiefs = deps.db.select().from(chief).where(eq(chief.teamId, todoRecord.teamId)).all();
+  if (!isWatched(chiefs, todoRecord.id)) return;
+  for (const threadId of watchedThreadIds(chiefs, deps, todoRecord.id)) {
+    if (threadId === primaryThreadId) continue;
+    enqueueCoalescedWorkerWake(deps, threadId, {
+      todoId: todoRecord.id,
+      sessionId: todoRecord.latestBuildId ?? '',
+      status: 'completed',
+      body: settleWakePrompt(deps.db, todoRecord),
+      scopeProjectId: todoRecord.projectId,
+    });
+  }
+}
+
+export function hasWatchingCoordinator(db: Db, teamId: string, todoId: string): boolean {
+  const chiefs = db.select().from(chief).where(eq(chief.teamId, teamId)).all();
+  return isWatched(chiefs, todoId);
 }

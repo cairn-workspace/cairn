@@ -53,4 +53,24 @@ RepoProjectNeverDroppedIntoScratch ==
 
 UnusableRepoAlwaysRefused ==
   (dispatched /\ projectKind = "github_unusable") => (placement = "refused")
+
+DispatchMutDropRepoToScratch ==
+  /\ ~dispatched
+  /\ IF projectKind = "github_unusable"
+       THEN /\ dispatched' = TRUE /\ placement' = "refused"
+       ELSE IF projectKind \in {"local", "github"} /\ ~hasPreDispatchAttachments
+       THEN /\ dispatched' = TRUE /\ placement' = "repo_worktree"
+       ELSE /\ dispatched' = TRUE /\ placement' = "scratch"
+  /\ UNCHANGED <<projectKind, hasPreDispatchAttachments, landingMode>>
+
+DispatchMutAllowUnusableRepo ==
+  /\ ~dispatched
+  /\ IF projectKind \in {"local", "github"}
+       THEN /\ dispatched' = TRUE /\ placement' = "repo_worktree"
+       ELSE /\ dispatched' = TRUE /\ placement' = "scratch"
+  /\ UNCHANGED <<projectKind, hasPreDispatchAttachments, landingMode>>
+
+SpecMutDropRepoToScratch == Init /\ [][DispatchMutDropRepoToScratch \/ FollowupSteer]_vars
+SpecMutAllowUnusableRepo == Init /\ [][DispatchMutAllowUnusableRepo \/ FollowupSteer]_vars
+
 ====

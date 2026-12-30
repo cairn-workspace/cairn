@@ -32,9 +32,9 @@ const CONFIRM_THEN_EXIT = (delayMs: number) => `
 const CRASH = 'process.exit(3);\n';
 
 async function setup() {
-  const su = await import('../src/self-update.js');
-  const suState = await import('../src/self-update/state.js');
-  const boot = await import('../src/self-update-bootstrap.js');
+  const su = await import('../src/updater/index.js');
+  const suState = await import('../src/updater/state.js');
+  const boot = await import('../src/updater/bootstrap.js');
   const home = makeTestTempDir('cairn-su-robust-');
   tempDirs.push(home);
   const { versionsDir } = su.selfUpdatePaths(home);
@@ -303,11 +303,11 @@ describe('self-update: repeated failures block, one-off failures expire (F4)', (
 
 describe('self-update: state.json is changed under one lock (F5)', () => {
   test('two processes doing read-modify-write never lose each other’s fields', async () => {
-    const su = await import('../src/self-update.js');
+    const su = await import('../src/updater/index.js');
     const home = makeTestTempDir('cairn-su-robust-lock-');
     tempDirs.push(home);
     const worker = join(home, 'writer.mts');
-    const selfUpdateUrl = new URL('../src/self-update.ts', import.meta.url).href;
+    const selfUpdateUrl = new URL('../src/updater/index.ts', import.meta.url).href;
     writeFileSync(
       worker,
       `

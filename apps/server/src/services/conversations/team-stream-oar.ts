@@ -3,8 +3,8 @@ import {
   type StreamServerEvent,
   teamStreamClientFrameSchema,
 } from '@cairn/shared';
-import type { AppContext } from '../../context.js';
 import { sessionRow } from '../../routes/oar-streams/shared.js';
+import type { AppContext } from '../../system/context.js';
 import { deviceStreamsOf, pairedDeviceExists } from '../machines/paired-devices.js';
 import { compactWorkerStreamRecords } from '../oar/oar-stream-compact.js';
 import { oarStreamStoreOf } from '../oar/oar-worker-dispatch-context.js';

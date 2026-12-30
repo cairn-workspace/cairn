@@ -149,7 +149,9 @@ describe("mutation-outbox", () => {
           op.kind === "answer-approval" ||
           op.kind === "reorder-providers" ||
           op.kind === "rename-project" ||
-          op.kind === "move-project-group"
+          op.kind === "move-project-group" ||
+          op.kind === "update-artifact-note" ||
+          op.kind === "delete-artifact-note"
         ) return;
         const cur = store.get(op.todoId)!;
         if (op.kind === "rename-todo") store.set(op.todoId, { ...cur, title: op.title });
@@ -344,5 +346,81 @@ describe("mutation-outbox", () => {
     expect(items).toHaveLength(0);
     expect(sent).toEqual([{ kind: "rename-project", projectId: "proj-1", name: "Alpha v2" }]);
     expect(failed).toEqual([{ kind: "move-project-group", projectId: "proj-1", group: null }]);
+  });
+
+  test("coalesces pending update-artifact-note ops, cancels pending updates on delete-artifact-note, and retries after 502", async () => {
+    const hostKey = "https://host-a.test";
+    let items: MutationOutboxItem[] = [];
+    items = enqueueMutationItem(items, {
+      id: "n1",
+      hostKey,
+      op: { kind: "update-artifact-note", teamId: "team-1", noteId: "note-1", body: "v1" },
+      createdAt: 100,
+    });
+    items = enqueueMutationItem(items, {
+      id: "n2",
+      hostKey,
+      op: { kind: "update-artifact-note", teamId: "team-1", noteId: "note-1", body: "v2" },
+      createdAt: 150,
+    });
+    items = enqueueMutationItem(items, {
+      id: "n3",
+      hostKey,
+      op: { kind: "update-artifact-note", teamId: "team-1", noteId: "note-2", body: "keep" },
+      createdAt: 175,
+    });
+    expect(items).toHaveLength(2);
+    expect(items.map((i) => i.scopeKey)).toEqual(["artifact-note:note-1", "artifact-note:note-2"]);
+    expect(items[0]?.op).toEqual({ kind: "update-artifact-note", teamId: "team-1", noteId: "note-1", body: "v2" });
+
+    items = enqueueMutationItem(items, {
+      id: "n4",
+      hostKey,
+      op: { kind: "delete-artifact-note", teamId: "team-1", noteId: "note-1" },
+      createdAt: 200,
+    });
+    items = enqueueMutationItem(items, {
+      id: "n5",
+      hostKey,
+      op: { kind: "delete-artifact-note", teamId: "team-1", noteId: "note-1" },
+      createdAt: 220,
+    });
+    expect(items).toHaveLength(2);
+    expect(items.map((i) => i.op)).toEqual([
+      { kind: "update-artifact-note", teamId: "team-1", noteId: "note-2", body: "keep" },
+      { kind: "delete-artifact-note", teamId: "team-1", noteId: "note-1" },
+    ]);
+
+    const sent: MutationOp[] = [];
+    let attempt = 0;
+    await drainMutationOutboxQueue({
+      hostKey,
+      getItems: () => items,
+      setItems: (next) => {
+        items = next;
+      },
+      sendItem: async (item) => {
+        attempt += 1;
+        if (attempt === 1) throw new RequestError(502, "Bad Gateway");
+        sent.push(item.op);
+      },
+    });
+    expect(items).toHaveLength(2);
+
+    await drainMutationOutboxQueue({
+      hostKey,
+      getItems: () => items,
+      setItems: (next) => {
+        items = next;
+      },
+      sendItem: async (item) => {
+        sent.push(item.op);
+      },
+    });
+    expect(items).toHaveLength(0);
+    expect(sent).toEqual([
+      { kind: "update-artifact-note", teamId: "team-1", noteId: "note-2", body: "keep" },
+      { kind: "delete-artifact-note", teamId: "team-1", noteId: "note-1" },
+    ]);
   });
 });

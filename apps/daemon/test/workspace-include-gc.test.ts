@@ -14,14 +14,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDaemonLogger } from '../src/log.js';
-import { WorkspaceManager } from '../src/workspace.js';
 import {
   archiveWorktreeMetadata,
   copyWorktreeIncludes,
   linkSharedDirectories,
   matchesWorktreeIncludePattern,
   parseWorktreeInclude,
-} from '../src/workspace-include.js';
+} from '../src/workspace/include.js';
+import { WorkspaceManager } from '../src/workspace/index.js';
 
 function git(cwd: string, args: string[]): string {
   return execFileSync('git', args, {

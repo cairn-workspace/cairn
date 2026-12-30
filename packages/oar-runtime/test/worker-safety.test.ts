@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import type { AcpStreamRecordPart } from '../src/acp/translate.js';
-import { acpClientRequestHandler } from '../src/acp/wire-helpers.js';
-import { evaluateWorkerActionSafety } from '../src/worker-safety.js';
+import { evaluateWorkerActionSafety } from '../src/engine/worker-safety.js';
+import type { AcpStreamRecordPart } from '../src/harnesses/acp/translate.js';
+import { acpClientRequestHandler } from '../src/harnesses/acp/wire-helpers.js';
 
 describe('evaluateWorkerActionSafety', () => {
   const cwd = '/tmp/cairn-test-workspace';

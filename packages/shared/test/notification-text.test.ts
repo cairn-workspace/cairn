@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { notificationPlainText } from '../src/notification-text.js';
+import { notificationPlainText } from '../src/protocol/notification-text.js';
 
 const BARE = 'fnbTMA5JOTJubLB8IUKF-';
 const FULL = 'team-1/att-report.md';

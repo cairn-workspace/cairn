@@ -10,6 +10,7 @@ const REPO_ROOT = DEFAULT_ROOT;
 
 export const BOUNDARY_TARGETS = [
   'apps/nsh/native/src/local_host.rs',
+  'apps/nsh/native/src/platform/local_host_process.rs',
   'apps/nsh/src/lib/app-update.ts',
   'apps/nsh/src/store/app-store/ui-state.ts',
   '.github/workflows/ci.yml',
@@ -42,7 +43,7 @@ export function extractRustFnBody(source, fnName, occurrence = 0) {
 }
 
 function extractWindowsRuntimeFolderFn(source) {
-  const markerRe = /#\[cfg\(windows\)\]\s*fn runtime_folder\(\)/g;
+  const markerRe = /#\[cfg\(windows\)\]\s*(?:pub(?:\(crate\))?\s+)?fn runtime_folder\(/g;
   const match = markerRe.exec(source);
   if (!match) return null;
   return extractRustFnBody(source.slice(match.index), 'runtime_folder');
@@ -83,7 +84,7 @@ function extractStepBlock(jobBlock, stepMarker) {
   return lines.slice(start, end).join('\n');
 }
 
-export function scanLocalHostSource(relPath, content) {
+export function scanLocalHostProcessSource(relPath, content) {
   const violations = [];
   const push = (rule, message) => violations.push({ file: relPath, rule, message });
 
@@ -107,7 +108,11 @@ export function scanLocalHostSource(relPath, content) {
         'Windows runtime_folder() must not fall back to bundled <install>/local-host when external runtime is unavailable',
       );
     }
-    if (/FOLDER_OVERRIDE[\s\S]{0,200}starts_with\(&install_root\)/.test(winRuntime) === false) {
+    if (
+      /(?:FOLDER_OVERRIDE|folder_override)[\s\S]{0,200}starts_with\(&install_root\)/.test(
+        winRuntime,
+      ) === false
+    ) {
       push(
         'rust-runtime-fail-closed',
         'Explicit CAIRN_NSH_LOCAL_HOST_DIR override must also be rejected when it resolves inside install_root',
@@ -136,6 +141,13 @@ export function scanLocalHostSource(relPath, content) {
       );
     }
   }
+
+  return violations;
+}
+
+export function scanLocalHostSource(relPath, content) {
+  const violations = [];
+  const push = (rule, message) => violations.push({ file: relPath, rule, message });
 
   const launchBody = extractRustFnBody(content, 'launch');
   if (!launchBody) {
@@ -283,6 +295,8 @@ export function runUpdateInstallBoundaryGate(
     }
     checkedFiles += 1;
     if (rel.endsWith('local_host.rs')) violations.push(...scanLocalHostSource(rel, content));
+    else if (rel.endsWith('local_host_process.rs'))
+      violations.push(...scanLocalHostProcessSource(rel, content));
     else if (rel.endsWith('.github/workflows/ci.yml'))
       violations.push(...scanCiWiring(content, rel));
     else violations.push(...scanUpdaterSource(rel, content));
@@ -342,6 +356,9 @@ function main() {
     console.error(`  ${v.file} [${v.rule}] ${v.message}`);
   }
   if (result.scope.error) console.error(result.scope.error);
+  console.error(
+    `[${GATE_NAME}] See docs/architecture/09-clients-realtime-and-local-first.md; re-run \`node scripts/gates/update-install-boundary-gate.mjs\``,
+  );
   process.exit(result.code);
 }
 

@@ -23,12 +23,14 @@ import {
   findClientMessage,
   replayAfterConflict,
 } from '../conversations/client-message.js';
+import { maybeApproveProtectedSessionPullRequest } from '../integrations/pr-protected-approval.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
 import { isValidTimezone } from '../schedules/schedules.js';
 import { choosesMerge, startConfirmedMerge } from '../tasks/merge-confirm.js';
 import {
   askQuestionContentOf,
   cancelQuestion,
+  deferQuestionsForOwnerMessage,
   readQuestion,
 } from './coordinator-question-store.js';
 import {
@@ -76,6 +78,7 @@ export interface ChiefSendBody {
   tz?: string | undefined;
   arrival?: MessageArrival | undefined;
   replyUiContext?: string | undefined;
+  deferQuestions?: boolean | undefined;
 }
 
 export interface ChiefSendResult {
@@ -92,6 +95,7 @@ export interface ChiefSendResult {
 
 interface MergeDeps {
   oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
+  githubAppTokenSocket?: string | null | undefined;
 }
 
 interface StoredChiefSend {
@@ -229,10 +233,14 @@ export function submitChiefMessage(
           now,
         });
       }
-      const closed =
-        origin === 'user'
-          ? answerQuestionsWith(deps, threadRow.id, message.projectId, message)
-          : [];
+      let closed: ReturnType<typeof answerQuestionsWith> = [];
+      if (origin === 'user') {
+        if (body.deferQuestions === true) {
+          deferQuestionsForOwnerMessage(deps, threadRow.id, message.projectId, now);
+        } else {
+          closed = answerQuestionsWith(deps, threadRow.id, message.projectId, message);
+        }
+      }
       const closedNote =
         closed.length === 0
           ? ''
@@ -337,7 +345,33 @@ function confirmMerge(
     locale: deps.user.locale ?? 'zh',
     threadId: input.threadId,
   });
-  if (started.kind === 'started') return started.merge;
+  if (started.kind === 'started') {
+    if (deps.sentByAgent !== true) {
+      void maybeApproveProtectedSessionPullRequest(
+        {
+          db: workers.db,
+          githubAppTokenSocket: deps.githubAppTokenSocket,
+          logger: workers.logger,
+        },
+        {
+          sessionId: started.merge.sessionId,
+          expectedHeadSha: started.merge.headSha,
+          actor: {
+            kind: 'human-owner',
+            userId: deps.user.id,
+            displayName: deps.user.displayName,
+            sentByAgent: deps.sentByAgent,
+          },
+        },
+      ).catch((error: unknown) => {
+        workers.logger?.warn?.(
+          { err: error, sessionId: started.merge.sessionId, headSha: started.merge.headSha },
+          'protected PR auto-approval failed',
+        );
+      });
+    }
+    return started.merge;
+  }
   if (started.kind === 'moved') {
     createOrGetQuestion(deps, {
       threadId: input.threadId,

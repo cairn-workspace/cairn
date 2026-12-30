@@ -1,5 +1,13 @@
 import { expect, test } from "nsh/test";
-import { OUTPUT_PREVIEW_BRIDGE, outputPreviewDocument, outputPreviewLinkFromMessage } from "../src/lib/output-preview";
+import {
+  OUTPUT_PREVIEW_BRIDGE,
+  outputPreviewDocument,
+  outputPreviewLinkFromMessage,
+  STAGE_POINTER_TYPE,
+  STAGE_SCROLL_TYPE,
+  stagePointerDownFromMessage,
+  stageScrollFromMessage,
+} from "../src/lib/output-preview";
 
 test("the output preview document refuses every network load and keeps the page's own content", () => {
   const doc = outputPreviewDocument("<!doctype html><html><body><img src=\"https://tracker.example/p.gif\"><a href=\"https://example.com\" target=\"_blank\">x</a></body></html>");
@@ -19,4 +27,21 @@ test("links the page asks to open leave the preview only as safe browser URLs", 
   expect(outputPreviewLinkFromMessage(JSON.stringify({ type: "other", url: "https://example.com" }))).toBe(null);
   expect(outputPreviewLinkFromMessage("not json")).toBe(null);
   expect(OUTPUT_PREVIEW_BRIDGE.includes("window.open")).toBe(true);
+});
+
+test("stage scroll and pointer messages are parsed strictly and injected into preview bridge", () => {
+  expect(OUTPUT_PREVIEW_BRIDGE.includes(STAGE_SCROLL_TYPE)).toBe(true);
+  expect(OUTPUT_PREVIEW_BRIDGE.includes(STAGE_POINTER_TYPE)).toBe(true);
+  expect(stageScrollFromMessage(JSON.stringify({ type: STAGE_SCROLL_TYPE, deltaY: 28, scrollY: 140, atBottom: false }))).toEqual({
+    deltaY: 28,
+    scrollY: 140,
+    atBottom: false,
+  });
+  expect(stageScrollFromMessage(JSON.stringify({ type: STAGE_SCROLL_TYPE, deltaY: Number.NaN, scrollY: 0, atBottom: false }))).toBe(null);
+  expect(stageScrollFromMessage(JSON.stringify({ type: "other", deltaY: 10, scrollY: 10, atBottom: false }))).toBe(null);
+  expect(stageScrollFromMessage(JSON.stringify({ type: STAGE_SCROLL_TYPE, deltaY: 10, scrollY: -1, atBottom: "yes" }))).toBe(null);
+  expect(stageScrollFromMessage("not json")).toBe(null);
+  expect(stagePointerDownFromMessage(JSON.stringify({ type: STAGE_POINTER_TYPE }))).toBe(true);
+  expect(stagePointerDownFromMessage(JSON.stringify({ type: "other" }))).toBe(false);
+  expect(stagePointerDownFromMessage("not json")).toBe(false);
 });

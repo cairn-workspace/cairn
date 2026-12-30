@@ -89,7 +89,14 @@ function classifyMakeCategory(output: Output): Exclude<MakeCategory, "all"> {
   return "docs";
 }
 
+const EXTERNAL_LINK_ARTIFACT_RE = /^external-link-[a-f0-9]+\.html$/i;
+
+export function isExternalLinkArtifact(name: string): boolean {
+  return EXTERNAL_LINK_ARTIFACT_RE.test(name);
+}
+
 function formatOutputBadge(output: Output): string {
+  if (isExternalLinkArtifact(output.name)) return t("outputs.badge.publicLink");
   if (output.type === "app") return t("phoneMake.badge.app");
   if (output.type === "image") return t("phoneMake.badge.image");
   if (output.type === "video") return t("phoneMake.badge.video");
@@ -105,9 +112,11 @@ function formatOutputBadge(output: Output): string {
 export function buildMakeItems(items: readonly Output[]): MakeArtifactItem[] {
   return items.map((output) => {
     const badge = formatOutputBadge(output);
-    const meta = output.artifact && output.artifact.seq > 0
-      ? t("phoneMake.meta.version", { seq: output.artifact.seq })
-      : t("phoneMake.meta.recent");
+    const meta = isExternalLinkArtifact(output.name)
+      ? t("outputs.meta.publicLink")
+      : output.artifact && output.artifact.seq > 0
+        ? t("phoneMake.meta.version", { seq: output.artifact.seq })
+        : t("phoneMake.meta.recent");
     return {
       key: output.key,
       title: output.name,
@@ -126,4 +135,31 @@ export function filterMakeItems(items: readonly MakeArtifactItem[], category: Ma
     if (!needle) return true;
     return item.title.toLowerCase().includes(needle) || item.badge.toLowerCase().includes(needle);
   });
+}
+
+export interface OpenOutputHandlers {
+  openTaskApp: (todoId: string) => void;
+  openArtifact: (artifact: NonNullable<Output["artifact"]>) => unknown;
+  openReplyFile: (file: Extract<NonNullable<Output["item"]>, { kind: "file" }>) => unknown;
+  openAttachment: (item: NonNullable<Output["item"]>) => unknown;
+}
+
+export function dispatchOpenOutput(output: Output, handlers: OpenOutputHandlers): "task-app" | "artifact" | "reply-file" | "attachment" | "none" {
+  if (output.todoId) {
+    handlers.openTaskApp(output.todoId);
+    return "task-app";
+  }
+  if (output.artifact) {
+    void handlers.openArtifact(output.artifact);
+    return "artifact";
+  }
+  if (output.item?.kind === "file") {
+    void handlers.openReplyFile(output.item);
+    return "reply-file";
+  }
+  if (output.item) {
+    void handlers.openAttachment(output.item);
+    return "attachment";
+  }
+  return "none";
 }

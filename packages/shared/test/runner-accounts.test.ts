@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   OAR_RUNNER_ACCOUNT_VENDORS,
   OAR_SERVER_ONLY_ACCOUNT_VENDORS,
-} from '../src/oar-harnesses.js';
-import { machineAccountLoginEventBodySchema } from '../src/protocol/machine-wire.js';
-import { accountLoginPayloadSchema } from '../src/protocol/sse.js';
+} from '../src/contracts/oar-harnesses.js';
 import {
   ACCOUNT_SWITCH_EVENT,
   ACCOUNT_SWITCHED_KIND,
@@ -22,7 +20,9 @@ import {
   QUOTA_EXHAUSTED_KIND,
   quotaExhaustedContentSchema,
   quotaResetsAtOf,
-} from '../src/records/runner-accounts.js';
+} from '../src/models/runner-accounts.js';
+import { machineAccountLoginEventBodySchema } from '../src/protocol/machine-wire.js';
+import { accountLoginPayloadSchema } from '../src/protocol/sse.js';
 
 describe('runner-accounts', () => {
   it('validates account vendors and maps vendor names', () => {
@@ -303,7 +303,7 @@ describe('Doubao account vendor and phone-scan login', () => {
 describe('machine capabilities account slots', () => {
   it('keeps every account vendor a runner reports through the capabilities parse', async () => {
     const { machineAccountsCapabilitiesSchema } = await import(
-      '../src/records/machine-capabilities.js'
+      '../src/protocol/machine-capabilities.js'
     );
     const reported = Object.fromEntries(
       ACCOUNT_VENDORS.map((vendor) => [vendor, { activeAccountId: null, accounts: [] }]),
@@ -317,9 +317,9 @@ describe('machine capabilities account slots', () => {
 describe('P1 Coding Plan and subscription account vendors (#6490)', () => {
   it('registers all 7 P1 vendors with explicit login-only quota semantics and harness/server classification', async () => {
     const { ACCOUNT_COPY_MODE, ACCOUNT_VENDOR_NAMES, PROVIDER_SOLD_BY, accountVendorReportsQuota } =
-      await import('../src/records/runner-accounts.js');
+      await import('../src/models/runner-accounts.js');
     const { OAR_HARNESS_ACCOUNT_VENDORS, accountVendorOfHarnessRuntime } = await import(
-      '../src/oar-harnesses.js'
+      '../src/contracts/oar-harnesses.js'
     );
 
     const p1HarnessVendors = [

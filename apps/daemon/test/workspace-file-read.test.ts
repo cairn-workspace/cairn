@@ -19,7 +19,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 
-const reader = await import('../src/workspace-file-read.js');
+const reader = await import('../src/workspace/file-read.js');
 
 const LIMIT = 256 * 1024;
 

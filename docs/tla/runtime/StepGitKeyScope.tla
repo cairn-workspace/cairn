@@ -54,4 +54,16 @@ TypeOK ==
 
 AuthRequiresActiveSessionAndMatchingEpoch ==
   authGranted => (sessionStatus \in ActiveStatuses /\ keyEpoch = sessionEpoch /\ keyEpoch > 0)
+
+ResolveAuthMutStaleEpoch ==
+  /\ authGranted' = (sessionStatus \in ActiveStatuses /\ keyEpoch > 0)
+  /\ UNCHANGED <<sessionStatus, sessionEpoch, keyEpoch>>
+
+ResolveAuthMutCompletedSession ==
+  /\ authGranted' = (keyEpoch = sessionEpoch /\ keyEpoch > 0)
+  /\ UNCHANGED <<sessionStatus, sessionEpoch, keyEpoch>>
+
+SpecMutStaleEpochAuth == Init /\ [][IssueKey \/ AdvanceEpoch \/ TerminateSession \/ ResolveAuthMutStaleEpoch]_vars
+SpecMutCompletedSessionAuth == Init /\ [][IssueKey \/ AdvanceEpoch \/ TerminateSession \/ ResolveAuthMutCompletedSession]_vars
+
 ====

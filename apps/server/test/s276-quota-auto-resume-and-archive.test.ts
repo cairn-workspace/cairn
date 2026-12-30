@@ -1,6 +1,5 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import type { AppContext } from '../src/context.js';
 import { chiefMessage, machine as machineTable, todo as todoTable } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
@@ -11,6 +10,7 @@ import {
   sweepQuotaWaitSteps,
 } from '../src/services/providers/quota-wait.js';
 import { getTodo } from '../src/services/tasks/todos.js';
+import type { AppContext } from '../src/system/context.js';
 import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

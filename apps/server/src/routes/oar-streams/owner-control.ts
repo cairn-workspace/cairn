@@ -15,10 +15,8 @@ import {
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import type { AppContext } from '../../context.js';
-import { session, todo } from '../../db/schema.js';
+import { todo } from '../../db/schema.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
-import { markArtifactNotesSent } from '../../services/artifacts/artifact-notes.js';
 import {
   setWorkerSessionModel,
   workerSessionModel,
@@ -53,14 +51,18 @@ import {
   reconcileOpeningWorkerSessions,
   settleOarWorkerTodoStopped,
 } from '../../services/oar/oar-worker-todo-sync.js';
+import { writeSessionStatus } from '../../services/oar/session-writers.js';
 import { assertProjectWritable } from '../../services/projects/project-writable.js';
 import { withOarSessionAccount } from '../../services/providers/automatic-account-switch.js';
 import { sendOarWorkerControl } from '../../services/tasks/queued-send.js';
 import { endMergeOfStoppedSession, startOarSessionShip } from '../../services/tasks/task-ship.js';
+import { markArtifactNotesSent } from '../../state/artifacts/artifact-notes.js';
+import type { AppContext } from '../../system/context.js';
 import { jsonBody, svcOf } from '../helpers.js';
 import { answerOarSessionApproval } from './approval-bridge.js';
 import {
   oarSessionModelBodySchema,
+  oarSessionShipBodySchema,
   oarSideQuestionBodySchema,
   oarWorkerDispatchBodySchema,
 } from './schemas.js';
@@ -133,7 +135,13 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
 
     .post('/api/oar/sessions/:id/ship', async (c) => {
       const sessionId = c.req.param('id');
-      const result = startOarSessionShip(oarWorkerDispatchOf(ctx), sessionId);
+      const raw = await jsonBody(c);
+      const body = raw === null ? null : parseWith(oarSessionShipBodySchema, raw, 'body');
+      const result = startOarSessionShip(
+        oarWorkerDispatchOf(ctx),
+        sessionId,
+        body?.headSha !== undefined ? { headSha: body.headSha } : undefined,
+      );
       return c.json(result, 202);
     })
 
@@ -342,16 +350,14 @@ async function stopOarSessionByOwner(
     row.kind === 'worker'
       ? cascadeStopHelpersForParent(ctx.db, sessionId, now).stoppedHelperIds.length
       : 0;
-  ctx.db
-    .update(session)
-    .set({
-      status: row.kind === 'helper' ? 'interrupted' : 'failed',
-      queuedAt: null,
-      closedAt: now,
-      updatedAt: now,
-    })
-    .where(and(eq(session.id, sessionId), eq(session.teamId, ctx.team.id)))
-    .run();
+  writeSessionStatus(ctx.db, {
+    sessionId,
+    teamId: ctx.team.id,
+    status: row.kind === 'helper' ? 'interrupted' : 'failed',
+    closedAt: now,
+    updatedAt: now,
+    extra: { queuedAt: null },
+  });
   if (row.kind === 'helper' && row.parentSessionId !== null) {
     recordHelperReport(ctx.db, {
       teamId: ctx.team.id,

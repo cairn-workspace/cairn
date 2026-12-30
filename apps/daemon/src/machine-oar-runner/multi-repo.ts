@@ -10,10 +10,10 @@ import type {
   SecondaryGitReceipt,
 } from '@cairn/shared';
 import { parseGithubRepoInput, projectRepositoryLabel } from '@cairn/shared';
-import type { OarSessionGitCredential } from '../oar-git-credential.js';
-import type { ActiveWorkspaceShipContext } from '../oar-git-receipt.js';
-import { listRemoteHeadRefs, workspaceGitReceipt } from '../oar-git-receipt.js';
-import type { WorkspaceManager } from '../workspace.js';
+import type { OarSessionGitCredential } from '../workspace/git-credential.js';
+import type { ActiveWorkspaceShipContext } from '../workspace/git-receipt/index.js';
+import { listRemoteHeadRefs, workspaceGitReceipt } from '../workspace/git-receipt/index.js';
+import type { WorkspaceManager } from '../workspace/index.js';
 
 export type RepoLandingTarget = {
   readonly repoLabel: string;

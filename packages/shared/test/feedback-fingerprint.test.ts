@@ -4,7 +4,7 @@ import {
   feedbackVariantKey,
   normalizeForFeedbackFingerprint,
   sha256HexText,
-} from '../src/feedback.js';
+} from '../src/protocol/feedback.js';
 
 describe('feedback fingerprint normalization', () => {
   it('keeps platform and architecture variant keys stable across formatting noise', () => {

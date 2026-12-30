@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import type { ImEnv } from '../src/services/im/wechat.js';
-import { createWechatAdapter } from '../src/services/im/wechat.js';
+import type { ImEnv } from '../src/integrations/im/wechat.js';
+import { createWechatAdapter } from '../src/integrations/im/wechat.js';
 
 function makeStubEnv() {
   const urls: string[] = [];

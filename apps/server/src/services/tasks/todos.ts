@@ -2,6 +2,7 @@ import type {
   Phase,
   RouteOverride,
   TaskRequest,
+  TodoMode,
   TodoOutputKind,
   TodoRecord,
   TodoSection,
@@ -38,6 +39,11 @@ import {
   todoGithubLabel,
   todoTransition,
 } from '../../db/schema.js';
+import {
+  notifyTodo,
+  retireEntityNotifications,
+} from '../../integrations/notifications/notifications.js';
+import { retireTodoPushState } from '../../integrations/notifications/push.js';
 import { conflict, HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { t } from '../../lib/ui.js';
@@ -45,9 +51,11 @@ import { insertGateAnnouncement } from '../conversations/transcript.js';
 import {
   closeMergeCardsForSession,
   closeTaskCardsForSession,
+  hasPendingTaskCard,
 } from '../coordinator/coordinator-question-store.js';
 import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
 import { triggerChiefWakes } from '../coordinator/service.js';
+import { wakeTodoIdsFromPrompt } from '../coordinator/wake-state.js';
 import { removeChiefWatchesForTodos } from '../coordinator/watch-store.js';
 import { userTokenOrNull } from '../integrations/github-connection.js';
 import {
@@ -56,10 +64,6 @@ import {
   todoGithubLabelIds,
 } from '../integrations/github-labels.js';
 import { retireTodoDeliverables } from '../machines/machine-deliverables.js';
-import { assertCorrectionDone } from '../memory/correction.js';
-import { notifyTodo, retireEntityNotifications } from '../notifications/notifications.js';
-import { retireTodoPushState } from '../notifications/push.js';
-import { cancelPendingWorkerQuestions } from '../oar/worker-question-store.js';
 import { projectOfTodo } from '../projects/git.js';
 import { isPersonalSpace } from '../projects/project-scope.js';
 import { assertProjectWritable } from '../projects/project-writable.js';
@@ -74,6 +78,15 @@ import { reconcileOwners } from '../system/owner.js';
 import { includingArchived } from './active-records.js';
 import { assertPhaseTransition, canManualMovePhase, canTransitionPhase } from './phase.js';
 import { applyTodoArchiveCleanupInTx } from './todo-archive-cleanup.js';
+import {
+  deleteTodosByIds,
+  type WriteTodoPhaseParams,
+  type WriteTodoPhaseTarget,
+  writeTodoPhase,
+} from './todo-writers.js';
+
+export { deleteTodosByIds, type WriteTodoPhaseParams, type WriteTodoPhaseTarget, writeTodoPhase };
+
 import {
   abandonsQuestions,
   childrenOfTodo,
@@ -302,6 +315,7 @@ export function createAutonomousTodo(
     issueState?: 'open' | 'closed';
     orchestration?: { threadId: string };
     output?: TodoOutputKind;
+    mode?: TodoMode;
     userSpecAttachmentIds?: string[];
     request?: TaskRequest;
     orderFirst?: boolean;
@@ -372,6 +386,7 @@ export function createAutonomousTodo(
             : null),
         issueState: input.issueState ?? null,
         output: input.output ?? 'code',
+        mode: input.mode ?? 'execute',
         ...(input.userSpecAttachmentIds !== undefined
           ? { userSpecAttachmentIds: input.userSpecAttachmentIds }
           : {}),
@@ -650,29 +665,19 @@ export function setTodoPhase(
       cancelQuotaWaitControlsForTodo(txDeps.db, id, [row.latestBuildId, extra.latestBuildId], at);
     }
     if (abandonsQuestions(to) && row.latestBuildId !== null) {
-      cancelPendingWorkerQuestions(
-        txDeps,
-        row.latestBuildId,
-        'The thread moved on before an answer.',
-        'task_ended',
-      );
       closeTaskCardsForSession(txDeps, row.latestBuildId, OAR_TASK_ENDED_REASON, {
         includeParked: true,
         cancelKind: 'task_ended',
       });
       closeMergeCardsForSession(txDeps, row.latestBuildId, OAR_TASK_ENDED_REASON, 'task_ended');
     }
-    txDeps.db
-      .update(todo)
-      .set({
-        ...extra,
-        phase: to,
-        phaseAt: at,
-        v: row.v + 1,
-        ...archiveWithPhase(row, to, at),
-      })
-      .where(eq(todo.id, id))
-      .run();
+    writeTodoPhase(txDeps.db, {
+      target: { todoId: id },
+      phase: to,
+      phaseAt: at,
+      nextVersion: row.v + 1,
+      extra: { ...extra, ...archiveWithPhase(row, to, at) },
+    });
     recordTransition(txDeps.db, id, row.phase, to, options.cause ?? null, at);
     if (to === 'closed') {
       pauseTodoSchedule(txDeps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
@@ -744,10 +749,59 @@ export function deleteTodo(deps: TodoDeps, id: string): boolean {
     retireTodoDeliverables(db, [id]);
     retireTodoPushState(db, existing.teamId, [id]);
     retireEntityNotifications(db, existing.teamId, [id]);
-    db.delete(todo).where(eq(todo.id, id)).run();
+    deleteTodosByIds(db, [id]);
     removeChiefWatchesForTodos(db, existing.teamId, [id]);
   });
   dropHeldUpdatesForTodos(db, [id]);
   deps.hub.publish(existing.teamId, () => ({ type: SSE_EVENT_TYPES.todoDeleted, todoId: id }));
   return true;
+}
+
+export function fallbackUnresolvedWakeTodosToConfirm(input: {
+  readonly db: Db;
+  readonly prompt: string;
+  readonly outcomeKind: 'reply' | 'no_action' | 'ask' | 'none' | null;
+  readonly resultStatus: string;
+  readonly now?: number;
+}): string[] {
+  const failClosed =
+    input.resultStatus !== 'completed' ||
+    input.outcomeKind === 'no_action' ||
+    input.outcomeKind === 'none' ||
+    input.outcomeKind === null;
+  if (!failClosed) return [];
+  const todoIds = wakeTodoIdsFromPrompt(input.prompt);
+  if (todoIds.length === 0) return [];
+  const at = input.now ?? Date.now();
+  const moved: string[] = [];
+  for (const todoId of todoIds) {
+    const row = input.db.select().from(todo).where(eq(todo.id, todoId)).get();
+    if (!row) continue;
+    if (row.archivedAt !== null || row.supersededBy !== null) continue;
+    if (row.phase !== 'building' && row.phase !== 'planning' && row.phase !== 'queued') continue;
+    if (row.hasChanges) continue;
+    if (row.latestBuildId !== null && hasPendingTaskCard(input.db, row.latestBuildId)) continue;
+    writeTodoPhase(input.db, {
+      target: { todoId: row.id },
+      phase: 'confirm',
+      phaseAt: at,
+      nextVersion: row.v + 1,
+    });
+    moved.push(row.id);
+  }
+  return moved;
+}
+
+export function isCorrectionTask(db: Db, todoId: string): boolean {
+  return (
+    db.select({ required: todo.correctionRequired }).from(todo).where(eq(todo.id, todoId)).get()
+      ?.required === true
+  );
+}
+
+const CORRECTION_GUARD_MISSING =
+  'Correction tasks cannot be marked done until a correction guard pass is recorded.';
+
+function assertCorrectionDone(db: Db, row: Pick<typeof todo.$inferSelect, 'id'>): void {
+  if (isCorrectionTask(db, row.id)) throw new HttpError(409, CORRECTION_GUARD_MISSING);
 }

@@ -36,8 +36,8 @@ test('model-facing text names nothing that only exists in our own setup', () => 
 const PROMPT_FILES = [
   'packages/shared/src/prompts/**/*.ts',
   'packages/shared/src/protocol/prompt-protocol-markers.ts',
-  'packages/shared/src/records/issue-fence.ts',
-  'packages/shared/src/records/prompts.ts',
+  'packages/shared/src/protocol/issue-fence.ts',
+  'packages/shared/src/protocol/prompts.ts',
   'apps/server/src/prompts/**/*.ts',
   'apps/server/src/services/coordinator/wake-state.ts',
   'apps/server/src/services/coordinator/delivery-fact.ts',

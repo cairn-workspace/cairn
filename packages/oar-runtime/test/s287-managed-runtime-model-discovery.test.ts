@@ -9,7 +9,7 @@ import {
   ensureStandardCliPathsInEnv,
   probeAllManagedRuntimes,
   probeManagedRuntime,
-} from '../src/managed-install.js';
+} from '../src/harnesses/managed-install.js';
 
 describe('s287 managed runtime model discovery across all 24 OAR harnesses', () => {
   it('runs authStatus and listModels concurrently after installation succeeds', async () => {

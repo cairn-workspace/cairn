@@ -5,7 +5,7 @@ import test from 'node:test';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const config = JSON.parse(
-  readFileSync(join(repoRoot, 'packages/shared/src/data/site-config.json'), 'utf8'),
+  readFileSync(join(repoRoot, 'packages/shared/src/ui-tokens/site-config.json'), 'utf8'),
 );
 
 function walkFiles(dir, out = []) {

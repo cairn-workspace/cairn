@@ -1,13 +1,13 @@
 import { batch, Image, mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { GIT_RECEIPT_STREAM_TYPE } from "../../../packages/shared/src/records/stream";
-import { CHIEF_THREAD_ID_PREFIX } from "../../../packages/shared/src/records/chief";
-import { orchestrationSourceRef } from "../../../packages/shared/src/records/todo";
-import { renderForwardedSteerText } from "../../../packages/shared/src/records/task-request";
+import { GIT_RECEIPT_STREAM_TYPE } from "../../../packages/shared/src/protocol/stream";
+import { CHIEF_THREAD_ID_PREFIX } from "../../../packages/shared/src/protocol/chief";
+import { orchestrationSourceRef } from "../../../packages/shared/src/protocol/todo";
+import { renderForwardedSteerText } from "../../../packages/shared/src/protocol/task-request";
 import type { OarStreamRecord } from "../src/api/types";
-import { OarRecordRow } from "../src/components/ConversationMessageParts";
-import { CheckoutBranchRow, traceText } from "../src/components/WorkTrace";
-import { TaskThreadTab } from "../src/components/TaskThreadTab";
+import { OarRecordRow } from "../src/features/conversation/ConversationMessageParts";
+import { CheckoutBranchRow, traceText } from "../src/features/conversation/WorkTrace";
+import { TaskThreadTab } from "../src/features/tasks/TaskThreadTab";
 import { imageFileNameOf, localImageSrc } from "../src/lib/message-attachments";
 import { setLocale } from "../src/i18n";
 import { type TaskOrigin } from "../src/lib/task-origin";
@@ -123,7 +123,7 @@ const MULTI_TOOL_RECORDS: OarStreamRecord[] = [
       callId: "t-read",
       stage: "started",
       tool: "read_file",
-      input: { path: "apps/nsh/src/components/WorkTrace.tsx", toolSummary: "读取 WorkTrace.tsx" },
+      input: { path: "apps/nsh/src/features/conversation/WorkTrace.tsx", toolSummary: "读取 WorkTrace.tsx" },
     },
   },
   {
@@ -296,7 +296,7 @@ const IMAGES_BRANCH_RECORDS: OarStreamRecord[] = [
         branch: "fix/pr5-worktrace-worker-ui",
         headSha: "843e859c4607ee9c8db9954cb7260687b11aadf2",
         ahead: 1,
-        files: ["apps/nsh/src/components/WorkTrace.tsx"],
+        files: ["apps/nsh/src/features/conversation/WorkTrace.tsx"],
         pushed: false,
         reason: null,
       },

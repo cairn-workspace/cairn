@@ -219,13 +219,12 @@ describe('Coordinator list_machines, update_project, and structured role metadat
     ]);
     const readBack = readTopModels(s.db, s.team.id);
     expect(readBack.models?.[0]?.roleNote).toBe('Deep architecture and security review');
-    expect(readBack.models?.[0]?.tags).toEqual(['architecture', 'review']);
+    expect(readBack.models?.[0]?.tags).toBeUndefined();
     const catalog = listLiveModelCatalog(s.db, s.team.id);
     expect(catalog.topModels[0]).toEqual(
       expect.objectContaining({
         ref: 'claude-code/claude-opus-4-6',
         roleNote: 'Deep architecture and security review',
-        tags: ['architecture', 'review'],
       }),
     );
     const coordModelsPrompt = formatTopModelsPromptSection(s.db, s.team.id, {

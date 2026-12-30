@@ -38,6 +38,7 @@ import {
 import type { TestMergeHub } from '../oar/oar-worker-dispatch-deps.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { getTodo } from '../tasks/todo-read.js';
+import { writeTodoPhase } from '../tasks/todo-writers.js';
 import { requestWorkspaceTestMerge } from '../tasks/workspace-test-merge.js';
 
 type PublishDeps = {
@@ -67,7 +68,6 @@ export type MergeTarget = {
   source: WorkspaceTestMergeSource;
   phase: 'waiting_merge' | 'needs_input';
   shipping: boolean;
-  queued: boolean;
   mergeConflict: SessionMergeConflict | null;
 };
 
@@ -140,7 +140,6 @@ export function mergeTargetOf(
     source,
     phase: row.phase === 'needs_input' ? 'needs_input' : 'waiting_merge',
     shipping: row.ship?.state === 'shipping',
-    queued: row.ship?.state === 'queued',
     mergeConflict: row.mergeConflict,
   };
 }
@@ -257,7 +256,6 @@ async function markIfConflicting(deps: TestMergeDeps, sessionId: string): Promis
   if (
     target === null ||
     target.shipping ||
-    target.queued ||
     target.mergeConflict?.state === 'handing_back' ||
     target.mergeConflict?.state === 'stuck' ||
     deps.testMergeHub?.isConnected(target.machineId) !== true
@@ -290,7 +288,7 @@ export function settleLandedWaitingMergeTodo(
     .where(eq(session.id, sessionId))
     .get();
   const shipState = sessionRow?.ship?.state;
-  if (shipState === 'queued' || shipState === 'shipping') return false;
+  if (shipState === 'shipping') return false;
   const allowedPhases: Array<'waiting_merge' | 'needs_input'> =
     options?.allowNeedsInput === true ? ['waiting_merge', 'needs_input'] : ['waiting_merge'];
   const linked = deps.db
@@ -310,18 +308,15 @@ export function settleLandedWaitingMergeTodo(
     }
   }
   const at = nowMs();
-  const res = deps.db
-    .update(todo)
-    .set({
-      phase: 'done',
-      phaseAt: at,
-      lastRunAt: at,
-      ...(options?.clearHasChanges === true ? { hasChanges: false } : {}),
-      v: linked.v + 1,
-    })
-    .where(and(eq(todo.id, linked.id), inArray(todo.phase, allowedPhases)))
-    .run();
-  if (res.changes === 0) return false;
+  const changes = writeTodoPhase(deps.db, {
+    target: { todoId: linked.id, allowedFromPhases: allowedPhases },
+    phase: 'done',
+    phaseAt: at,
+    lastRunAt: at,
+    ...(options?.clearHasChanges === true ? { hasChanges: false } : {}),
+    nextVersion: linked.v + 1,
+  });
+  if (changes === 0) return false;
   deps.db.update(session).set({ mergeConflict: null }).where(eq(session.id, sessionId)).run();
   if (
     options?.baseBranch !== undefined &&

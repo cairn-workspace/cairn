@@ -1,5 +1,5 @@
 import type { OarBufferedRecord } from '@cairn/oar-runtime';
-import { runVerificationSummarySchema } from '@cairn/shared';
+import { runVerificationSummarySchema, type TodoRecord } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import {
   extractVerificationEvidence,
@@ -279,5 +279,60 @@ describe('verification-evidence', () => {
     expect(formatVerificationEvidenceLines(nativePassed).join('\n')).toContain(
       '[exit=0] node scripts/ops/verify/macmini-nsh-verify.mjs screenshot DialogUnifyAndScroll.test.tsx',
     );
+  });
+
+  test('directs transient runtime crashes in failedWakePrompt to auto-retry without interrupting the owner', () => {
+    const todo: TodoRecord = {
+      id: 'todo-crash',
+      teamId: 'team-1',
+      projectId: 'proj-1',
+      seqNum: 8,
+      orderIndex: 0,
+      title: 'Add pagination to orders endpoint',
+      phase: 'failed',
+      hasChanges: false,
+      hasPlan: false,
+      buildHistory: [],
+      latestBuildId: 'sess-crash',
+      lastRunAt: null,
+      sourceTodo: null,
+      createdBy: null,
+      ownerId: null,
+      sourceBuildId: null,
+      sourceKind: null,
+      sourceRef: null,
+      output: 'code',
+      mode: 'execute',
+      owner: null,
+      spec: 'Add pagination',
+      phaseAt: 1,
+      archivedAt: null,
+      v: 1,
+    };
+
+    const runtimeCrashPrompt = failedWakePrompt(
+      todo,
+      'Runtime exited unexpectedly (exit code 137) before the task reported a result',
+    );
+    expect(runtimeCrashPrompt).toContain(
+      'transient runtime/infrastructure interruption (runtime_exited)',
+    );
+    expect(runtimeCrashPrompt).toContain('steer_task (todoId: "todo-crash")');
+    expect(runtimeCrashPrompt).toContain('no_action_needed (reason "internal_only")');
+    expect(runtimeCrashPrompt).not.toContain('whether they need to decide something');
+
+    const ownerDecisionPrompt = failedWakePrompt(
+      todo,
+      'Cannot proceed without owner decision: use Redis or SQLite?',
+    );
+    expect(ownerDecisionPrompt).toContain('whether they need to decide something');
+    expect(ownerDecisionPrompt).not.toContain('transient runtime/infrastructure interruption');
+
+    const workspaceBusyPrompt = failedWakePrompt(
+      todo,
+      'Workspace is busy: another task holds this repository checkout',
+    );
+    expect(workspaceBusyPrompt).toContain('whether they need to decide something');
+    expect(workspaceBusyPrompt).not.toContain('transient runtime/infrastructure interruption');
   });
 });

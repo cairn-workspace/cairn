@@ -1,6 +1,6 @@
 import { Canvas, type CanvasRenderingContext2D, colorScheme, computed, createMotion, Easing, effect, reduceMotion, signal, Text, type TextLayoutLine, token, untracked, View } from "nsh";
 import { STROKE_BLEED, type StrokeBox, strokeBoxes, strokeShape } from "../lib/marker-stroke";
-import { panelResizing } from "../lib/panel-drag-collapse";
+import { panelResizing } from "../lib/panel-resize";
 import { TEXT_SELECTION_CLASS, textSelectionStyle } from "./surface-tokens";
 
 export interface MarkerRun {

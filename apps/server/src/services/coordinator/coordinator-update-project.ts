@@ -28,6 +28,7 @@ export const COORDINATOR_RESTRICTED_PROJECT_FIELDS = [
   'githubRepo',
   'localPath',
   'localMachineId',
+  'preferredMachineId',
   'repositories',
   'landingMode',
   'evidenceStore',

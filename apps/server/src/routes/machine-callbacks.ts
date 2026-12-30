@@ -7,6 +7,7 @@ import {
   machineAccountLoginEventBodySchema,
   machineAccountSyncEventBodySchema,
   machineAppOutputReplySchema,
+  machineBrowserEnsureReplySchema,
   machineCredentialBindBodySchema,
   machineCredentialChallengeBodySchema,
   machineCredentialTokenBodySchema,
@@ -21,7 +22,6 @@ import {
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
-import type { AppContext } from '../context.js';
 import { machine } from '../db/schema.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { openSseStream } from '../lib/sse-headers.js';
@@ -52,6 +52,7 @@ import { receiveMachineAccountSyncEvent } from '../services/providers/account-sy
 import { applyTaskAppReports } from '../services/tasks/task-apps.js';
 import { acceptWorkspaceFile } from '../services/tasks/workspace-file-read.js';
 import { acceptWorkspaceTestMerge } from '../services/tasks/workspace-test-merge.js';
+import type { AppContext } from '../system/context.js';
 import { jsonBody } from './helpers.js';
 import {
   bearer,
@@ -204,6 +205,21 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
           const body = parseWith(machineModelCheckReplySchema, decoded, 'body');
           if (!acceptRunnerReply(ctx.machineHub, row.id, 'model-check', requestId, body)) {
             throw new HttpError(404, 'Model check request not found');
+          }
+          return c.json({ ok: true as const });
+        },
+      );
+    })
+
+    .post('/api/machine/browser/ensure/:requestId', async (c) => {
+      const requestId = c.req.param('requestId');
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        (row, decoded) => {
+          const body = parseWith(machineBrowserEnsureReplySchema, decoded, 'body');
+          if (!acceptRunnerReply(ctx.machineHub, row.id, 'browser-ensure', requestId, body)) {
+            throw new HttpError(404, 'Browser ensure request not found');
           }
           return c.json({ ok: true as const });
         },

@@ -5,12 +5,12 @@ import { gzipSync } from 'node:zlib';
 import { TOOL_NAMES } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { runServerCommand } from '../src/server-command.js';
 import {
   type CairnDocsSearchHit,
   searchCairnDocs,
 } from '../src/services/coordinator/cairn-docs-search.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { runServerCommand } from '../src/system/server-command.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

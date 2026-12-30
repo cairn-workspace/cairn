@@ -285,7 +285,7 @@ describe('worker-todo-sync-lifecycle', () => {
       { id: 'sess-empty-live', teamId: s.team.id, kind: 'worker', parentChiefThreadId: threadId },
       'completed',
     );
-    expect(syncedEmpty?.phase).toBe('done');
+    expect(syncedEmpty?.phase).toBe('building');
     expect(syncedEmpty?.hasChanges).toBe(false);
 
     seedRow('stuck-legacy', 'waiting_merge', true, 11);

@@ -6,8 +6,6 @@ import {
   PHASE_VALUES,
   patchMachineBodySchema,
   patchScheduleBodySchema,
-  runnerUpdateAllRequestBodySchema,
-  runnerUpdateRequestBodySchema,
   SSE_EVENT_TYPES,
   THINKING_LEVELS,
   updateScheduleBodySchema,
@@ -15,7 +13,6 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../../context.js';
 import { machine, provider, team, todo } from '../../db/schema.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, notFound } from '../../lib/errors.js';
@@ -29,9 +26,8 @@ import {
   publishEnrollmentsChanged,
   rejectEnrollment,
 } from '../../services/machines/machine-enrollment.js';
-import { deleteMachineRecord, revokeMachineToken } from '../../services/machines/machine-revoke.js';
+import { deleteMachineRecord } from '../../services/machines/machine-revoke.js';
 import { machineRunningCount, toMachineRecord } from '../../services/machines/machines.js';
-import { runnerUpdateOrchestratorOf } from '../../services/machines/runner-update-orchestrator.js';
 import { search } from '../../services/memory/search.js';
 import { probeGuiSession } from '../../services/projects/fs-pick.js';
 import { outsideArchivedProject } from '../../services/projects/project-visibility.js';
@@ -46,6 +42,7 @@ import {
 } from '../../services/schedules/schedules.js';
 import { listTeamMachines } from '../../services/system/bootstrap.js';
 import type { MachinePresenceFacet } from '../../services/system/events.js';
+import type { AppContext } from '../../system/context.js';
 import { requestOrigin, requireTeam, svcOf, zodJson, zodQuery } from '../helpers.js';
 
 export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
@@ -159,49 +156,6 @@ export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
       },
     )
 
-    .get('/api/teams/:team/machines/runner-update-all', (c) => {
-      const teamId = requireTeam(ctx, c.req.param('team'));
-      c.header('cache-control', 'no-store');
-      return c.json(runnerUpdateOrchestratorOf(ctx).getTeamStatus(ctx, teamId));
-    })
-
-    .post(
-      '/api/teams/:team/machines/runner-update-all',
-      zodJson(runnerUpdateAllRequestBodySchema),
-      (c) => {
-        const teamId = requireTeam(ctx, c.req.param('team'));
-        const body = c.req.valid('json');
-        const batch = runnerUpdateOrchestratorOf(ctx).startUpdateAll(ctx, teamId, {
-          ...(body.machineIds !== undefined ? { machineIds: body.machineIds } : {}),
-          ...(body.maxConcurrency !== undefined ? { maxConcurrency: body.maxConcurrency } : {}),
-          ...(body.targetVersion !== undefined ? { targetVersion: body.targetVersion } : {}),
-          ...(body.updatePolicy !== undefined ? { updatePolicy: body.updatePolicy } : {}),
-          ...(body.keepTerminals !== undefined ? { keepTerminals: body.keepTerminals } : {}),
-          ...(body.stopOnFailure !== undefined ? { stopOnFailure: body.stopOnFailure } : {}),
-        });
-        return c.json(batch, 202);
-      },
-    )
-
-    .post('/api/machines/:id/runner-update', zodJson(runnerUpdateRequestBodySchema), (c) => {
-      const id = c.req.param('id');
-      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
-      if (!row || row.retiredAt !== null) throw notFound(`machine ${id}`);
-      requireTeam(ctx, row.teamId);
-      const body = c.req.valid('json');
-      const result = runnerUpdateOrchestratorOf(ctx).triggerSingleRunnerUpdate(
-        ctx,
-        row.teamId,
-        id,
-        {
-          ...(body.targetVersion !== undefined ? { targetVersion: body.targetVersion } : {}),
-          ...(body.updatePolicy !== undefined ? { updatePolicy: body.updatePolicy } : {}),
-          ...(body.keepTerminals !== undefined ? { keepTerminals: body.keepTerminals } : {}),
-        },
-      );
-      return c.json(result, 202);
-    })
-
     .patch('/api/machines/:id', zodJson(patchMachineBodySchema), (c) => {
       const id = c.req.param('id');
       const row = ctx.db
@@ -259,15 +213,6 @@ export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
       if (isCurrentDefault && nextDefaultId !== null) {
         ctx.machineHub.wake(row.teamId);
       }
-      return c.body(null, 204);
-    })
-
-    .post('/api/machines/:id/revoke', (c) => {
-      const id = c.req.param('id');
-      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
-      if (!row) throw notFound(`machine ${id}`);
-      requireTeam(ctx, row.teamId);
-      revokeMachineToken(ctx, id);
       return c.body(null, 204);
     })
 

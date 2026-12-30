@@ -85,6 +85,18 @@ export function buildReplyMarkdownStyles(borderColor: string, extra?: TextViewSt
       borderRightWidth: 0,
       fontWeight: "600",
     },
+    details: {
+      borderRadius: REPLY_BLOCK_RADIUS,
+      borderWidth: REPLY_BLOCK_BORDER_WIDTH,
+      borderColor,
+      padding: 12,
+    },
+    summary: {
+      fontWeight: "600",
+    },
+    summaryMarker: {
+      opacity: 0.65,
+    },
     ...extra,
   };
 }

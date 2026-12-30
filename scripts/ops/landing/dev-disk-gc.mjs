@@ -7,6 +7,14 @@ export const DEFAULT_KEEP_PER_CRATE = 2;
 export const DEFAULT_INCREMENTAL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_STALE_PROCESS_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 export const DEFAULT_PREVIEW_MAX_AGE_MS = 48 * 60 * 60 * 1000;
+export const DEFAULT_TEMP_DIR_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+const TEMP_DIR_PREFIXES = [
+  'cairn-qa-nsh-verify-',
+  'cairn-qa-nsh-',
+  'cairn-qa-wt-',
+  'cairn-macmini-verify-',
+];
 
 const BYTES_PER_MB = 1024 * 1024;
 const MS_PER_HOUR = 60 * 60 * 1000;
@@ -296,6 +304,107 @@ export function prunePreviewDir(previewDir, options = {}) {
   return { freedBytes, removedCount, keptCount, removed };
 }
 
+function normalizeTmpVariants(rawPath) {
+  const resolved = resolve(rawPath);
+  const variants = [resolved];
+  if (resolved.startsWith('/private/tmp/')) {
+    variants.push(resolved.slice('/private'.length));
+  } else if (resolved === '/private/tmp') {
+    variants.push('/tmp');
+  } else if (resolved.startsWith('/tmp/')) {
+    variants.push(`/private${resolved}`);
+  } else if (resolved === '/tmp') {
+    variants.push('/private/tmp');
+  }
+  return variants;
+}
+
+function isOpenPath(entryPath, openSet) {
+  if (openSet.size === 0) return false;
+  for (const candidate of normalizeTmpVariants(entryPath)) {
+    for (const openPath of openSet) {
+      if (candidate === openPath || openPath.startsWith(`${candidate}${sep}`)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function extractTmpPathsFromProcesses(processes) {
+  const found = [];
+  for (const proc of processes) {
+    const command = proc?.command ?? '';
+    for (const match of command.matchAll(/(\/(?:private\/)?tmp\/[^\s'"]+)/g)) {
+      found.push(match[1]);
+    }
+  }
+  return found;
+}
+
+export function pruneStaleTempDirs(targets, options = {}) {
+  const maxAgeMs = options.maxAgeMs ?? DEFAULT_TEMP_DIR_MAX_AGE_MS;
+  const dryRun = options.dryRun !== false;
+  const nowMs = options.nowMs ?? Date.now();
+  const openSet = new Set();
+  for (const p of options.openPaths ?? []) {
+    if (typeof p === 'string' && p.length > 0) {
+      for (const variant of normalizeTmpVariants(p)) {
+        openSet.add(variant);
+      }
+    }
+  }
+
+  let freedBytes = 0;
+  let removedCount = 0;
+  let keptCount = 0;
+  const removed = [];
+
+  for (const target of targets ?? []) {
+    if (typeof target?.path !== 'string' || !isAbsolute(target.path)) {
+      throw new Error(`Temp dir root must be an absolute path: ${target?.path}`);
+    }
+    const resolvedRoot = resolve(target.path);
+    if (!existsSync(resolvedRoot)) continue;
+    let entries = [];
+    try {
+      entries = readdirSync(resolvedRoot);
+    } catch {
+      continue;
+    }
+    for (const name of entries) {
+      if (typeof target.match === 'function') {
+        if (!target.match(name)) continue;
+      } else if (target.match instanceof RegExp) {
+        if (!target.match.test(name)) continue;
+      }
+      const entryPath = join(resolvedRoot, name);
+      let stat;
+      try {
+        stat = lstatSync(entryPath);
+      } catch {
+        continue;
+      }
+      if (stat.isSymbolicLink() || !stat.isDirectory()) continue;
+      if (isOpenPath(entryPath, openSet)) {
+        keptCount += 1;
+        continue;
+      }
+      const ageMs = nowMs - newestMtimeMs(entryPath);
+      if (ageMs > maxAgeMs) {
+        const bytes = safeRemoveDir(resolvedRoot, entryPath, dryRun);
+        freedBytes += bytes;
+        removedCount += 1;
+        removed.push({ path: entryPath, bytes });
+      } else {
+        keptCount += 1;
+      }
+    }
+  }
+
+  return { freedBytes, removedCount, keptCount, removed };
+}
+
 function extractReferencedPaths(command) {
   const paths = [];
   for (const match of command.matchAll(/(?:--directory|--socket)\s+(\/\S+)/g)) {
@@ -418,22 +527,31 @@ export function selectReclaimableWorktrees(worktrees) {
 function loadPrStatesByBranch(repo) {
   const byBranch = new Map();
   const rank = { OPEN: 0, MERGED: 1, CLOSED: 2 };
-  const raw = execFileSync(
-    'gh',
-    [
-      'pr',
-      'list',
-      '--repo',
-      repo,
-      '--state',
-      'all',
-      '--limit',
-      String(DEFAULT_PR_SCAN_LIMIT),
-      '--json',
-      'state,headRefName',
-    ],
-    { encoding: 'utf8' },
-  );
+  let raw;
+  try {
+    raw = execFileSync(
+      'gh',
+      [
+        'pr',
+        'list',
+        '--repo',
+        repo,
+        '--state',
+        'all',
+        '--limit',
+        String(DEFAULT_PR_SCAN_LIMIT),
+        '--json',
+        'state,headRefName',
+      ],
+      { encoding: 'utf8' },
+    );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message.split('\n')[0] : String(err);
+    console.error(
+      `[dev-disk-gc] warn: gh pr list unavailable, falling back to ancestor-only: ${msg}`,
+    );
+    return byBranch;
+  }
   for (const pr of JSON.parse(raw)) {
     const prev = byBranch.get(pr.headRefName);
     if (!prev || (rank[pr.state] ?? 3) < (rank[prev] ?? 3)) {
@@ -609,10 +727,12 @@ function runCli() {
     if (args.cargoOnly) return;
   }
 
+  const processes = listProcesses();
   const procResult = reapStaleDevProcesses({
     dryRun: args.dryRun,
     maxAgeMs: args.maxAgeMs,
     sharedPreviewDir: args.previewsDir,
+    processes,
   });
   console.log(`[dev-disk-gc] (${mode}) stale dev processes: ${procResult.reapedCount}`);
   for (const proc of procResult.reaped) {
@@ -626,6 +746,26 @@ function runCli() {
   });
   console.log(
     `[dev-disk-gc] (${mode}) preview dirs: ${previewResult.removedCount} expired (${formatMb(previewResult.freedBytes)}), kept ${previewResult.keptCount}`,
+  );
+
+  const openTmpPaths = [process.cwd(), ...extractTmpPathsFromProcesses(processes)];
+  const tempResult = pruneStaleTempDirs(
+    [
+      {
+        path: '/tmp',
+        match: (name) =>
+          name !== 'cairn-qa-macmini-nsh.lock' &&
+          TEMP_DIR_PREFIXES.some((prefix) => name.startsWith(prefix)),
+      },
+    ],
+    {
+      dryRun: args.dryRun,
+      maxAgeMs: DEFAULT_TEMP_DIR_MAX_AGE_MS,
+      openPaths: openTmpPaths,
+    },
+  );
+  console.log(
+    `[dev-disk-gc] (${mode}) temp dirs: ${tempResult.removedCount} expired (${formatMb(tempResult.freedBytes)}), kept ${tempResult.keptCount}`,
   );
 
   const worktreeResult = reclaimMergedWorktrees({

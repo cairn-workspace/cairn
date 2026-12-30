@@ -1,15 +1,15 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { commitEnv, runGit, runGitOk } from '../src/git.js';
 import { createDaemonLogger } from '../src/log.js';
 import { MachineApiError } from '../src/machine-client.js';
+import { commitEnv, runGit, runGitOk } from '../src/workspace/git/index.js';
 import {
   appendAtNextOarSeq,
   listRemoteHeadRefs,
   workspaceGitReceipt,
-} from '../src/oar-git-receipt.js';
-import { WorkspaceManager } from '../src/workspace.js';
+} from '../src/workspace/git-receipt/index.js';
+import { WorkspaceManager } from '../src/workspace/index.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
 

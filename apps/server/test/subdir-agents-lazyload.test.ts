@@ -10,7 +10,6 @@ import {
 import {
   createSubdirAgentsLazyLoader,
   formatSubdirAgentsTailDelta,
-  withSubdirAgentsLazyLoad,
 } from '../src/services/memory/subdir-agents-lazyload.js';
 
 const tempDirs: string[] = [];
@@ -143,29 +142,6 @@ describe('subdir AGENTS.md / CLAUDE.md lazy-loader (#5989)', () => {
     expect(Buffer.compare(beforeBytes, afterBytes)).toBe(0);
     expect(after.tailEntries).toEqual([]);
     clearSessionMemoryPrefix(sessionKey, scope);
-  });
-
-  test('middleware appends deduplicated tail delta on first file read/write and skips second call', async () => {
-    const root = makeWorkspace();
-    mkdirSync(join(root, 'apps/api'), { recursive: true });
-    writeFileSync(join(root, 'apps/api/AGENTS.md'), 'API validation rule');
-
-    const loader = createSubdirAgentsLazyLoader({ workspaceRoot: root });
-    const wrappedRead = withSubdirAgentsLazyLoad(
-      loader,
-      (args: { sessionId: string; path: string }) => ({
-        sessionKey: args.sessionId,
-        filePath: args.path,
-      }),
-      async (args: { sessionId: string; path: string }) => `content:${args.path}`,
-    );
-
-    const r1 = await wrappedRead({ sessionId: 'sess-mw', path: 'apps/api/route.ts' });
-    expect(r1).toContain('content:apps/api/route.ts');
-    expect(r1).toContain('API validation rule');
-
-    const r2 = await wrappedRead({ sessionId: 'sess-mw', path: 'apps/api/other.ts' });
-    expect(r2).toBe('content:apps/api/other.ts');
   });
 });
 

@@ -1,7 +1,7 @@
 import {
   type CairnHttpMethod,
   createCairnApiClient,
-} from "../../../../packages/shared/src/client-api/index";
+} from "../../../../packages/shared/src/protocol/client-api/index";
 import { requestError, unreachableError } from "../lib/request-error";
 import { nshApiClient } from "./http";
 import { type HostConfig, isReadyHostConfig } from "./types";

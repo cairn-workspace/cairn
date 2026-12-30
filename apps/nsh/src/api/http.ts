@@ -1,13 +1,12 @@
 import { readFile } from "fs/promises";
 import { homedir } from "os";
 import process from "process";
-import { platform } from "nsh";
 import { localHostConfigPath } from "../lib/platform-guards";
 import {
   type CairnApiClient,
   type CairnHttpMethod,
   createCairnApiClient,
-} from "../../../../packages/shared/src/client-api/index";
+} from "../../../../packages/shared/src/protocol/client-api/index";
 import { requestError, unreachableError } from "../lib/request-error";
 import { isReadyHostConfig } from "./types";
 import type { CairnBootstrap, CairnTodo, HostConfig, TranscribeSessionResponse } from "./types";
@@ -30,7 +29,7 @@ interface RawHostFile {
 export async function loadLocalHostConfig(): Promise<HostConfig | null> {
   try {
     const home = homedir();
-    const cfgPath = localHostConfigPath(home, platform.os, process.env);
+    const cfgPath = localHostConfigPath(home, undefined, process.env);
     const raw = await readFile(cfgPath, "utf8");
     const parsed = JSON.parse(raw) as RawHostFile;
     const hosts = parsed.hosts;

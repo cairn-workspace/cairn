@@ -319,9 +319,12 @@ describe('Coordinator account isolation and get_runtime_info (#7260 PR 1)', () =
 
     const info = resolveCoordinatorRuntimeInfo(s.db, s.team.id, { runtime: 'codex' });
     expect(info).toEqual({
+      runtime: 'codex',
       harness: 'codex',
       vendor: 'codex',
+      model: 'gpt-5.4',
       machine: 'studio-mini',
+      accountId: 'acct-codex',
       activeAccount: 'codex-active@example.test',
     });
 
@@ -333,9 +336,12 @@ describe('Coordinator account isolation and get_runtime_info (#7260 PR 1)', () =
       teamId: s.team.id,
     });
     expect(toolResult).toEqual({
+      runtime: 'codex',
       harness: 'codex',
       vendor: 'codex',
+      model: 'gpt-5.4',
       machine: 'studio-mini',
+      accountId: 'acct-codex',
       activeAccount: 'codex-active@example.test',
     });
 

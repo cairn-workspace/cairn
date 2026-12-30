@@ -12,9 +12,10 @@ import {
   unwrapCairnToolCall,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import type { HostToolDefinition } from '../src/mcp-host-helpers.js';
-import { startHttpHostToolsBridge } from '../src/mcp-http-bridge.js';
-import { QUERY_RESULT_TOOL_DESCRIPTOR } from '../src/mcp-result-gate.js';
+import { CLAUDE_TOOL_SEARCH_MODE, oarWorkerSessionOptions } from '../src/engine/session-options.js';
+import type { HostToolDefinition } from '../src/mcp/mcp-host-helpers.js';
+import { startHttpHostToolsBridge } from '../src/mcp/mcp-http-bridge.js';
+import { QUERY_RESULT_TOOL_DESCRIPTOR } from '../src/mcp/mcp-result-gate.js';
 import {
   ANTIGRAVITY_CLIENT_NAME,
   buildEconomyToolsList,
@@ -22,8 +23,7 @@ import {
   MCP_CALL_TOOL_NAME,
   MCP_SEARCH_TOOLS_NAME,
   type ToolEconomyCandidate,
-} from '../src/mcp-tool-economy.js';
-import { CLAUDE_TOOL_SEARCH_MODE, oarWorkerSessionOptions } from '../src/session-options.js';
+} from '../src/mcp/mcp-tool-economy.js';
 
 function makeCandidate(name: string, alwaysLoad?: boolean): ToolEconomyCandidate {
   return {

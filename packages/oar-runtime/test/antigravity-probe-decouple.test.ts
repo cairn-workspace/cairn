@@ -2,8 +2,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { probeAntigravityLocalPlan, probeAntigravityLocalPlanStatus } from '../src/credentials.js';
-import { probeSafeEnv } from '../src/probe-env.js';
+import {
+  probeAntigravityLocalPlan,
+  probeAntigravityLocalPlanStatus,
+} from '../src/harnesses/credentials.js';
+import { probeSafeEnv } from '../src/harnesses/probe-env.js';
 
 const tempDirs: string[] = [];
 

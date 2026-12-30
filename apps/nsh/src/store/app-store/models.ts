@@ -1,7 +1,7 @@
-import type { BatchImportApiKeysRequest, BatchImportApiKeysResponse } from "../../../../../packages/shared/src/api-key-batch";
+import type { BatchImportApiKeysRequest, BatchImportApiKeysResponse } from "../../../../../packages/shared/src/models/api-key-batch";
 import { enqueueOptimisticMutation } from "./mutation-outbox";
-import { isFreeModel, normalizeModelDisplayName } from "../../../../../packages/shared/src/records/model-display";
-import { PROVIDER_SOLD_BY } from "../../../../../packages/shared/src/records/runner-accounts";
+import { isFreeModel, normalizeModelDisplayName } from "../../../../../packages/shared/src/models/model-display";
+import { PROVIDER_SOLD_BY, providerAliasesOf } from "../../../../../packages/shared/src/models/runner-accounts";
 import type { ConnectionResult } from "../../ui/connection-test";
 import { joinWords } from "../../lib/task-standing";
 import { t } from "../../i18n";
@@ -27,7 +27,7 @@ import { cairnFetch, batchImportCairnProviders, createCairnProvider, updateCairn
 import { batch, computed, signal } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, OptionDetail, ProviderModelGroup } from "../../api/types";
 import { fastTierInCatalog, mergeCatalogItem, tierPayloadForCatalog } from "./service-tiers";
-import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, withHost, sessionBridge, errorText, serverAccounts, activeTodos } from "./state";
+import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, type HostActionResult, withHost, sessionBridge, errorText, serverAccounts, activeTodos } from "./state";
 
 export async function saveProviderFromOnboarding(input: CreateProviderInput, existingId?: string): Promise<boolean> {
   const host = hostConfig();
@@ -107,10 +107,18 @@ export type FavoriteRoleSaveResult =
   | { ok: true }
   | { ok: false; conflict: boolean; message: string };
 
-export function toggleFavoriteModel(provider: string, modelId: string, thinkingLevel: string | null = null): Promise<boolean> {
-  const saved = favoriteSaves.then(() => saveFavoriteToggle(provider, modelId, thinkingLevel));
-  favoriteSaves = saved;
+export function toggleFavoriteModelResult(
+  provider: string,
+  modelId: string,
+  thinkingLevel: string | null = null,
+): Promise<HostActionResult> {
+  const saved = favoriteSaves.then(() => saveFavoriteToggleResult(provider, modelId, thinkingLevel));
+  favoriteSaves = saved.then((res) => res.ok);
   return saved;
+}
+
+export function toggleFavoriteModel(provider: string, modelId: string, thinkingLevel: string | null = null): Promise<boolean> {
+  return toggleFavoriteModelResult(provider, modelId, thinkingLevel).then((res) => res.ok);
 }
 
 export function updateFavoriteModelRole(
@@ -123,14 +131,22 @@ export function updateFavoriteModelRole(
   return saved;
 }
 
+export function reorderFavoriteModelsResult(
+  draggedKey: string,
+  targetKey: string,
+  edge: DropEdge,
+): Promise<HostActionResult> {
+  const saved = favoriteSaves.then(() => saveFavoriteReorderResult(draggedKey, targetKey, edge));
+  favoriteSaves = saved.then((res) => res.ok);
+  return saved;
+}
+
 export function reorderFavoriteModels(
   draggedKey: string,
   targetKey: string,
   edge: DropEdge,
 ): Promise<boolean> {
-  const saved = favoriteSaves.then(() => saveFavoriteReorder(draggedKey, targetKey, edge));
-  favoriteSaves = saved;
-  return saved;
+  return reorderFavoriteModelsResult(draggedKey, targetKey, edge).then((res) => res.ok);
 }
 
 async function saveFavoriteRole(
@@ -178,13 +194,14 @@ async function saveFavoriteRole(
   }
 }
 
-async function saveFavoriteToggle(provider: string, modelId: string, thinkingLevel: string | null): Promise<boolean> {
+async function saveFavoriteToggleResult(provider: string, modelId: string, thinkingLevel: string | null): Promise<HostActionResult> {
   const host = hostConfig();
   const data = bootstrapData();
   const teamId = data?.teamId;
   if (!host || !teamId) {
-    showToast(t("storeModels.connectFirst"));
-    return false;
+    const message = t("storeModels.connectFirst");
+    showToast(message);
+    return { ok: false, error: message };
   }
   const previous = data.topModels ?? null;
   const previousUpdatedAt = previous?.updatedAt ?? null;
@@ -205,29 +222,31 @@ async function saveFavoriteToggle(provider: string, modelId: string, thinkingLev
     if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
       bootstrapData.update((cur) => (cur ? { ...cur, topModels: saved } : cur));
     }
-    return true;
+    return { ok: true };
   } catch (err) {
     if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
       bootstrapData.update((cur) => (cur ? { ...cur, topModels: previous } : cur));
     }
     const moved = isConflict(err);
     if (moved) await sessionBridge.refreshBootstrapQuiet();
-    showToast(moved ? t("storeModels.favConflict") : t("storeModels.favNotSaved"));
-    return false;
+    const message = moved ? t("storeModels.favConflict") : t("storeModels.favNotSaved");
+    showToast(message);
+    return { ok: false, error: message };
   }
 }
 
-async function saveFavoriteReorder(
+async function saveFavoriteReorderResult(
   draggedKey: string,
   targetKey: string,
   edge: DropEdge,
-): Promise<boolean> {
+): Promise<HostActionResult> {
   const host = hostConfig();
   const data = bootstrapData();
   const teamId = data?.teamId;
   if (!host || !teamId) {
-    showToast(t("storeModels.connectFirst"));
-    return false;
+    const message = t("storeModels.connectFirst");
+    showToast(message);
+    return { ok: false, error: message };
   }
   const previous = data.topModels ?? null;
   const previousUpdatedAt = previous?.updatedAt ?? null;
@@ -248,15 +267,16 @@ async function saveFavoriteReorder(
     if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
       bootstrapData.update((cur) => (cur ? { ...cur, topModels: saved } : cur));
     }
-    return true;
+    return { ok: true };
   } catch (err) {
     if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
       bootstrapData.update((cur) => (cur ? { ...cur, topModels: previous } : cur));
     }
     const moved = isConflict(err);
     if (moved) await sessionBridge.refreshBootstrapQuiet();
-    showToast(moved ? t("storeModels.favConflict") : t("storeModels.favNotSaved"));
-    return false;
+    const message = moved ? t("storeModels.favConflict") : t("storeModels.favNotSaved");
+    showToast(message);
+    return { ok: false, error: message };
   }
 }
 
@@ -336,12 +356,6 @@ function connectionSource(
   return (provider?.providerId ?? conn.vendor ?? conn.id).trim();
 }
 
-const PROVIDER_ALIAS_GROUPS: readonly (readonly string[])[] = [
-  ["claude", "claude-code", "anthropic"],
-  ["codex", "openai"],
-  ["antigravity", "google"],
-];
-
 function findCatalogMeta(
   catalog: readonly ProviderModelGroup[],
   provider: string,
@@ -367,8 +381,8 @@ function findCatalogMeta(
   if (exact) return exact;
   const ci = pick((m) => m.provider.trim().toLowerCase() === target);
   if (ci) return ci;
-  const aliasGroup = PROVIDER_ALIAS_GROUPS.find((group) => group.includes(target));
-  if (!aliasGroup) return null;
+  const aliasGroup = providerAliasesOf(target);
+  if (aliasGroup.length <= 1) return null;
   return pick((m) => aliasGroup.includes(m.provider.trim().toLowerCase()));
 }
 

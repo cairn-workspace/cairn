@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import test from 'node:test';
 import {
   DEFAULT_NSH_CHANNEL,
@@ -186,4 +188,23 @@ test('isCandidateBehindPublished prevents daily stable run from regressing behin
     }),
     false,
   );
+});
+
+test('nsh bundle excludes nested feature test files and models-accounts tests live under apps/nsh/test/models-accounts', () => {
+  assert.ok(NSH_BUNDLE_PATHS.includes(':(exclude)apps/nsh/test/**/*.test.*'));
+  const moved = [
+    'AccountAdded.test.tsx',
+    'AccountLoginVerifyError.test.tsx',
+    'AccountQuotaLayoutMatrix.test.tsx',
+    'AccountQuotaPoolVisibility.test.tsx',
+    'AccountQuotaRefresh.test.tsx',
+    'AddProviderV2.test.tsx',
+    'AutoSwitch.test.tsx',
+    'DoubaoTaskMarks.test.tsx',
+    'EmptyModelCta.test.tsx',
+  ];
+  for (const name of moved) {
+    assert.equal(existsSync(resolve('apps/nsh/test/models-accounts', name)), true, name);
+    assert.equal(existsSync(resolve('apps/nsh', name)), false, name);
+  }
 });

@@ -5,10 +5,9 @@ import {
   type OarApprovalDecision,
   redactSecrets,
 } from '@cairn/shared';
-import { and, eq, or } from 'drizzle-orm';
-import type { AppContext } from '../../context.js';
+import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { chief, chiefMessage, session, todo } from '../../db/schema.js';
+import { chief, chiefMessage, type session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import {
   forwardOarApproval,
@@ -24,8 +23,10 @@ import {
   oarWorkerDispatchOf,
 } from '../../services/oar/oar-worker-dispatch-context.js';
 import { parkOarWorkerTodoForQuestion } from '../../services/oar/oar-worker-todo-sync.js';
+import { writeSessionStatus } from '../../services/oar/session-writers.js';
 import { localeOfTeam } from '../../services/system/user-locale.js';
 import { isEndedOarSessionStatus } from '../../services/tasks/queued-send.js';
+import type { AppContext } from '../../system/context.js';
 import { svcOf } from '../helpers.js';
 import { dispatchOarWorkerControlWithResult, oarControlPlaneDepsOf, sessionRow } from './shared.js';
 
@@ -267,17 +268,13 @@ export async function answerOarSessionApproval(
     }
   }
 
-  const resumed = ctx.db
-    .update(session)
-    .set({ status: 'active', updatedAt: Date.now() })
-    .where(
-      and(
-        eq(session.id, row.id),
-        or(eq(session.status, 'waiting_approval'), eq(session.status, 'waiting_question')),
-      ),
-    )
-    .run();
-  if (resumed.changes > 0) {
+  const resumed = writeSessionStatus(ctx.db, {
+    sessionId: row.id,
+    status: 'active',
+    allowedFromStatuses: ['waiting_approval', 'waiting_question'],
+    updatedAt: Date.now(),
+  });
+  if (resumed > 0) {
     reopenTodoForFollowup(oarWorkerDispatchOf(ctx), row.id);
   }
 

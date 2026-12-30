@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isWorkspaceTaskRole } from '@cairn/oar-runtime';
 import {
   accountVendorOfHarnessRuntime,
   canonicalHarnessWireModel,
@@ -17,6 +18,7 @@ import { nowMs } from '../../lib/ids.js';
 import { coalesceClientMessage } from '../conversations/client-message.js';
 import { schedulePreParkAntigravityQuotaProbe } from '../machines/machine-account-quota-ensure-fresh.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
+import { writeSessionStatus } from './session-writers.js';
 
 import {
   buildOarWorkerEvent,
@@ -355,6 +357,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       const candidates = resolveWorkerRouteCandidates(deps.db, deps.teamId, {
         ...(body.runtime !== undefined ? { explicitRuntime: body.runtime } : {}),
         overrideModel: body.routeOverrideModel ?? null,
+        ...(body.overrideEffort !== undefined ? { overrideEffort: body.overrideEffort } : {}),
         machineId: body.machineId,
       });
       const pinned = candidates[0];
@@ -464,6 +467,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         projectId,
         runner,
         model: route.model,
+        ...(route.choice !== undefined ? { modelChoice: route.choice } : {}),
         ...(route.effort !== undefined ? { effort: route.effort } : {}),
         ...(body.serviceTier !== undefined
           ? { serviceTier: body.serviceTier }
@@ -634,7 +638,7 @@ export function redispatchMeteredWorker(
   if (row === undefined || row.teamId !== deps.teamId) {
     throw notFound(`OAR session ${plan.sessionId}`);
   }
-  if (row.kind !== 'worker') {
+  if (!isWorkspaceTaskRole(row.kind)) {
     throw new HttpError(409, 'Only worker sessions can switch to a metered API key.');
   }
   if (row.status !== 'rate_limited') {
@@ -645,19 +649,17 @@ export function redispatchMeteredWorker(
   const runEpoch = row.runEpoch + 1;
   const committed = deps.db.transaction(
     () => {
-      deps.db
-        .update(session)
-        .set({
+      writeSessionStatus(deps.db, {
+        sessionId: row.id,
+        status: 'opening',
+        closedAt: null,
+        extra: {
           runtime: plan.runtime,
-          status: 'opening',
           runEpoch,
           machineId: runner.id,
           runtimeSessionId: null,
-          closedAt: null,
-          updatedAt: nowMs(),
-        })
-        .where(eq(session.id, row.id))
-        .run();
+        },
+      });
       const epochRestart = resolveFollowupEpochRestartInTransaction(deps, {
         sessionId: row.id,
         fromEpoch: row.runEpoch,

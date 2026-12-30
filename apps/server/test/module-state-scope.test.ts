@@ -12,7 +12,7 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/integrations/skill-import/update-checks.ts:checksInFlight':
     'dedupes concurrent update checks keyed on skill-sources file path and team; coordinates a filesystem resource',
   'apps/daemon/src/child-env.ts:STRIPPED_ENV_KEYS': 'constant lookup table',
-  'apps/daemon/src/local-merge.ts:repoMergeChains':
+  'apps/daemon/src/workspace/local-merge.ts:repoMergeChains':
     'FIFO per-canonical-repository merge lock queues keyed on resolved filesystem repo path; entries delete when idle',
   'apps/daemon/src/live-acts.ts:viewers':
     'live views watching each browser session of this runner process; entries leave when the view closes',
@@ -42,9 +42,9 @@ const ALLOWED: Record<string, string> = {
     'read-only filesystem docs index cache keyed on resolved rootDir; shared across instances',
   'apps/server/src/services/coordinator/coordinator-turn-capture.ts:liveCaptures':
     'in-server coordinator capture registry keyed on unique stepIds; the coordinator is a process-level singleton',
-  'apps/server/src/services/im/slack.ts:AUTH_ERRORS': 'constant lookup table',
-  'apps/server/src/services/im/slack.ts:LINK_NODE_TYPES': 'constant lookup table',
-  'apps/server/src/services/im/slack.ts:PERMANENT_ERRORS': 'constant lookup table',
+  'apps/server/src/integrations/im/slack.ts:AUTH_ERRORS': 'constant lookup table',
+  'apps/server/src/integrations/im/slack.ts:LINK_NODE_TYPES': 'constant lookup table',
+  'apps/server/src/integrations/im/slack.ts:PERMANENT_ERRORS': 'constant lookup table',
   'apps/server/src/services/machines/account-model-ineligibility.ts:ineligibleUntilByKey':
     'TTL-bounded model ineligibility cache keyed on unique machineId+vendor+accountId+model; cleared via clearAccountModelIneligibility()',
   'apps/server/src/services/machines/machine-deps.ts:DEFERRED_SIGNALS': 'constant lookup table',
@@ -57,12 +57,12 @@ const ALLOWED: Record<string, string> = {
     'constant lookup table',
   'apps/server/src/services/integrations/mcp-paste-shell.ts:CAIRN_MANAGED_MCP_PROGRAMS':
     'constant lookup table',
-  'apps/server/src/services/integrations/mcp-paste-formats.ts:CURL_VALUE_FLAGS':
-    'constant lookup table',
   'apps/server/src/services/integrations/mcp-paste-shell.ts:FORBIDDEN_INLINE_EXEC_FLAGS':
     'constant lookup table',
   'apps/server/src/services/memory/memory-edit.ts:CONTINUABLE_STATUSES': 'constant lookup table',
   'apps/server/src/services/memory/memory-index.ts:GENERIC_QUERY_WORDS': 'constant lookup table',
+  'apps/server/src/services/memory/memory-multihop.ts:GENERIC_BRIDGE_WORDS':
+    'constant lookup table',
   'apps/server/src/services/providers/model-liveness.ts:catalogCache':
     'probe cache keyed on teamId+provider; teamIds are unique per database',
   'apps/server/src/services/providers/model-liveness.ts:minProbeCache':
@@ -86,7 +86,7 @@ const ALLOWED: Record<string, string> = {
     'bounded LRU stat-validated cache of local skill directory scans keyed on resolved filesystem path',
   'apps/server/src/services/integrations/skills-integrity.ts:skillHashCache':
     'bounded LRU stat-validated cache of skill directory content digests keyed on resolved filesystem path',
-  'apps/server/src/services/notifications/push.ts:GONE_STATUSES': 'constant lookup table',
+  'apps/server/src/integrations/notifications/push.ts:GONE_STATUSES': 'constant lookup table',
   'apps/server/src/services/tasks/thread-pr.ts:PASSING_CONCLUSIONS': 'constant lookup table',
   'apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts:lastRunnerBootId':
     'per-machine last-seen runner bootId keyed on unique machineId for reconnect reconciliation',
@@ -97,8 +97,6 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/oar/oar-worker-wake-coalesce.ts:pendingCoalesceTimers':
     'per-thread sibling-active coalesce debounce timers keyed on unique threadIds; cleared on flush and by clearWorkerWakeCoalesceTimers()',
   'apps/server/src/routes/helpers.ts:SINGLETON_INSTANCE_ALIASES': 'constant lookup table',
-  'apps/server/src/routes/oar-streams/provider-failure.ts:TEARDOWN_ERROR_EVENTS':
-    'constant lookup table',
   'apps/server/src/services/oar/oar-pi-turn-lock-extension.ts:PASSTHROUGH_TOOLS':
     'constant lookup table inside the generated extension source',
   'apps/server/src/services/oar/oar-stream-compact.ts:PRESERVED_METADATA_KEYS':
@@ -112,10 +110,6 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/integrations/mcp-paste-shell.ts:FORBIDDEN_SHELL_EXECUTABLES':
     'constant lookup table',
   'apps/server/src/services/integrations/mcp-paste-shell.ts:FORBIDDEN_SHELL_FLAGS':
-    'constant lookup table',
-  'apps/server/src/services/integrations/mcp-paste-normalize.ts:SENSITIVE_HEADER_KEYS':
-    'constant lookup table',
-  'apps/server/src/services/integrations/mcp-paste-normalize.ts:SENSITIVE_QUERY_KEYS':
     'constant lookup table',
   'apps/server/src/services/providers/automatic-account-switch.ts:pendingAutomaticSwitches':
     'in-flight automatic account switch states keyed on unique sessionId:runEpoch; cleared on settle',

@@ -137,7 +137,7 @@ export interface QueuedTurn {
 }
 
 export interface CoordinatorCompactionRecord {
-  readonly route: 'native' | 'handoff';
+  readonly route: 'handoff';
   readonly trigger: 'context_overflow' | 'context_threshold' | 'idle_pre_ttl';
   readonly flush: 'done' | 'failed' | 'skipped_overflow';
 }
@@ -162,6 +162,7 @@ export interface ManagedThreadSession {
   credentialFingerprint: string;
   toolsFingerprint: string;
   accountId?: string;
+  accountMachineId?: string;
   manualPinnedAccountId?: string;
   accountEnv?: Readonly<Record<string, string>>;
   env?: Readonly<Record<string, string>>;
@@ -186,13 +187,13 @@ export interface ManagedThreadSession {
   backgroundCompactTimer: ReturnType<typeof setTimeout> | null;
   live: LiveCoordinatorSession;
   pendingHandoff: { readonly since: number | null } | null;
-  pendingSystemPreamble: string | null;
   pendingToolsChangedNotice: string | null;
   currentToolSnapshot: readonly string[];
   compactDue: boolean;
   shadowCompactDue: boolean;
   shadowCompaction: ShadowCompactionSlot<LiveCoordinatorSession> | null;
   pendingShadowIncrementalTurns: readonly ShadowIncrementalTurn[];
+  lastSettledDecisionAt?: number;
   readonly compactions: CoordinatorCompactionRecord[];
   mcpMount: CoordinatorMcpMount;
   readonly rawEventListeners: Set<(record: RawEvent) => void>;

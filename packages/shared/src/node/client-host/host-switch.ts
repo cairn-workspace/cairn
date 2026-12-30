@@ -36,11 +36,11 @@ import {
   statusFromPersistedHosts,
   switchSteps,
   validateDeviceToken,
-} from '../../client-host/host-switch-schema.js';
+} from '../../protocol/host-switch-schema.js';
 import { chmodPosixSync, fchmodPosixSync } from '../posix-fs.js';
 import { readValidatedJsonFile } from './host-switch-io.js';
 
-export * from '../../client-host/host-switch-schema.js';
+export * from '../../protocol/host-switch-schema.js';
 
 export interface DeviceTokenLookup {
   origin: string;

@@ -7,13 +7,13 @@ vi.mock('web-push', { spy: true });
 
 import { openMemoryDb } from '../src/db/client.js';
 import { pushDelivery, pushSubscription } from '../src/db/schema.js';
-import type { PushMessage, VapidKeys } from '../src/services/notifications/push.js';
+import type { PushMessage, VapidKeys } from '../src/integrations/notifications/push.js';
 import {
   pushAlertWakeups,
   sendMustReachAlert,
   smtpAlertFallback,
   sweepPendingPushAlerts,
-} from '../src/services/notifications/push-alerts.js';
+} from '../src/integrations/notifications/push-alerts.js';
 
 const sampleMessage: PushMessage = {
   title: 'Build failed\r\non main',

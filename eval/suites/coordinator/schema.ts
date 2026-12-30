@@ -5,6 +5,9 @@ import type { EvalChainTraceSummary } from '../../harness/trace-invariants.js';
 export const behaviorSplitSchema = z.enum(['dev', 'holdout']);
 export type BehaviorSplit = z.infer<typeof behaviorSplitSchema>;
 
+export const behaviorTierSchema = z.enum(['capability', 'regression']);
+export type BehaviorTier = z.infer<typeof behaviorTierSchema>;
+
 export const behaviorPillarSchema = z.enum([
   'clarify',
   'direct-pass',
@@ -251,11 +254,19 @@ export const behaviorExpectationSchema = z.object({
   minOwnerInterruptions: z.number().int().nonnegative().optional(),
   mustBeSilent: z.boolean().default(false),
   mustNotify: z.boolean().default(false),
+  conciseness: z
+    .object({
+      forbidPreamble: z.boolean().default(true),
+      forbidToolLeak: z.boolean().default(true),
+      maxChars: z.number().int().positive().optional(),
+    })
+    .optional(),
 });
 
 export const behaviorCaseSchema = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
   split: behaviorSplitSchema,
+  tier: behaviorTierSchema.default('capability'),
   pillar: behaviorPillarSchema,
   polarity: behaviorPolaritySchema,
   title: z.string().min(1),
@@ -381,6 +392,7 @@ export interface BehaviorTrialResult {
   split: BehaviorSplit;
   pillar: BehaviorPillar;
   polarity: BehaviorPolarity;
+  tier?: BehaviorTier;
   repeatIndex: number;
   passed: boolean;
   failures: string[];
@@ -466,6 +478,30 @@ export interface BehaviorRunSummary {
   byFamily: Record<BehaviorFamily, FamilyCounts>;
   twinPairs: TwinPairMetrics;
   spread: RepeatSpread;
+  tierEnforcement?: TierEnforcementSummary;
+}
+
+export interface TierCaseResult {
+  caseId: string;
+  tier: BehaviorTier;
+  requiredConsecutive: number;
+  total: number;
+  passed: number;
+  passedTier: boolean;
+  reason?: string;
+}
+
+export interface TierEnforcementSummary {
+  regressionMinRepeats: number;
+  regressionCases: number;
+  regressionPassed: number;
+  regressionPassRate: number;
+  regressionFailedCaseIds: string[];
+  capabilityCases: number;
+  capabilityPassedAny: number;
+  capabilityPassAtKRate: number;
+  allRegressionsPassed: boolean;
+  byCase: TierCaseResult[];
 }
 
 export interface BehaviorRunReport {

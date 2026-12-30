@@ -1,4 +1,4 @@
-import { sameTracingHost } from "../../../../packages/shared/src/tracing-settings";
+import { sameTracingHost } from "../../../../packages/shared/src/tools/tracing-settings";
 import type { TracingConnection, TracingService, TracingSettings } from "../api/tracing";
 import { t } from "../i18n";
 

@@ -1,0 +1,8 @@
+{
+  "slice": "nsh-src",
+  "issue": 8183,
+  "root": "apps/nsh/src",
+  "locked": true,
+  "unplacedRootFiles": [],
+  "legacyDirs": []
+}

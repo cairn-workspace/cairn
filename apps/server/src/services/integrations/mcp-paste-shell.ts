@@ -15,7 +15,7 @@ const DIRECT_COMMAND_EXECUTABLES = new Set([
 
 const CAIRN_MANAGED_MCP_PROGRAMS = new Set(['cua-driver']);
 
-export function isStdioLaunchProgram(command: string): boolean {
+function isStdioLaunchProgram(command: string): boolean {
   const key = executableKey(command);
   return DIRECT_COMMAND_EXECUTABLES.has(key) || CAIRN_MANAGED_MCP_PROGRAMS.has(key);
 }
@@ -64,108 +64,10 @@ const UNQUOTED_SHELL_META_RE = /[;&|`<>]/;
 
 const COMMAND_SUBST_RE = /\$\(|`/;
 
-export function assertNoControlChars(text: string, label: string): void {
+function assertNoControlChars(text: string, label: string): void {
   if (hasControlChars(text)) {
     throw new PasteParseError(`${label} contains forbidden control characters or newlines`);
   }
-}
-
-function normalizeLineContinuations(raw: string): string {
-  return raw.replace(/\\\r?\n/g, ' ').trim();
-}
-
-export function tokenizeShellCommand(rawInput: string): string[] {
-  const input = normalizeLineContinuations(rawInput);
-  assertNoControlChars(input, 'command');
-  if (input === '') {
-    throw new PasteParseError('command cannot be empty');
-  }
-
-  const tokens: string[] = [];
-  let current = '';
-  let hasToken = false;
-  let quote: "'" | '"' | null = null;
-
-  for (let i = 0; i < input.length; i += 1) {
-    const ch = input[i];
-    if (ch === undefined) break;
-    if (quote === "'") {
-      if (ch === "'") {
-        quote = null;
-      } else {
-        current += ch;
-      }
-      hasToken = true;
-      continue;
-    }
-
-    if (quote === '"') {
-      if (ch === '`') {
-        throw new PasteParseError('command contains forbidden backtick command substitution');
-      }
-      if (ch === '$' && input[i + 1] === '(') {
-        throw new PasteParseError('command contains forbidden $() command substitution');
-      }
-      if (ch === '\\') {
-        const next = input[i + 1];
-        if (next === undefined) {
-          throw new PasteParseError('unterminated escape in double-quoted string');
-        }
-        if (next === '"' || next === '\\' || next === '$' || next === '`') {
-          current += next;
-          i += 1;
-        } else {
-          current += ch;
-        }
-      } else if (ch === '"') {
-        quote = null;
-      } else {
-        current += ch;
-      }
-      hasToken = true;
-      continue;
-    }
-
-    if (ch === ' ' || ch === '\t') {
-      if (hasToken) {
-        tokens.push(current);
-        current = '';
-        hasToken = false;
-      }
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-      hasToken = true;
-      continue;
-    }
-    if (ch === '$' && input[i + 1] === '(') {
-      throw new PasteParseError('command contains forbidden $() command substitution');
-    }
-    if (UNQUOTED_SHELL_META_RE.test(ch)) {
-      throw new PasteParseError(`command contains forbidden shell metacharacter "${ch}"`);
-    }
-    if (ch === '\\') {
-      const next = input[i + 1];
-      if (next === undefined) {
-        throw new PasteParseError('trailing backslash in command');
-      }
-      current += next;
-      i += 1;
-      hasToken = true;
-      continue;
-    }
-    current += ch;
-    hasToken = true;
-  }
-
-  if (quote !== null) {
-    throw new PasteParseError('unterminated quote in command');
-  }
-  if (hasToken) {
-    tokens.push(current);
-  }
-  return tokens;
 }
 
 export function assertSafeStdioCommand(

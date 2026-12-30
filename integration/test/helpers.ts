@@ -10,8 +10,6 @@ import { type Page, expect as pexpect } from '@playwright/test';
 import { and, eq, isNull } from 'drizzle-orm';
 import { afterAll, onTestFinished } from 'vitest';
 import { z } from 'zod';
-import { createApp } from '../../apps/server/src/app.js';
-import type { AppContext } from '../../apps/server/src/context.js';
 import { openDbWithHandle, openMemoryDb } from '../../apps/server/src/db/client.js';
 import {
   provider as providerTable,
@@ -34,6 +32,8 @@ import {
   TeamStreamHub,
 } from '../../apps/server/src/services/system/events.js';
 import type { BuildDeps } from '../../apps/server/src/services/tasks/builds.js';
+import { createApp } from '../../apps/server/src/system/app.js';
+import type { AppContext } from '../../apps/server/src/system/context.js';
 import { createTestApiKey, stampPersonSendBody } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDirs } from '../../scripts/testing/test-tmpdir.mjs';
 

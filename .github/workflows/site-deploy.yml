@@ -7,7 +7,7 @@ on:
       - 'site/**'
       - 'apps/nsh/**'
       - 'scripts/site/**'
-      - 'packages/shared/src/data/site-config.json'
+      - 'packages/shared/src/ui-tokens/site-config.json'
   workflow_run:
     workflows: ['nsh-build']
     types: [completed]

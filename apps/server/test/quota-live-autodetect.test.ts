@@ -453,7 +453,7 @@ describe('live runner quota auto-detection and merge-queue needs_input sync', ()
       .run();
 
     const shipRes = await startOarSessionShip(oarWorkerDispatchOf(s.ctx), queuedSession.id);
-    expect(shipRes.queued).toBe(true);
+    expect(shipRes.shipId).toMatch(/^ship_/);
     expect(s.db.select().from(todoTable).where(eq(todoTable.id, queuedTodoId)).get()?.phase).toBe(
       'waiting_merge',
     );
@@ -465,7 +465,7 @@ describe('live runner quota auto-detection and merge-queue needs_input sync', ()
       .run();
     advanceMergeQueues(oarWorkerDispatchOf(s.ctx));
     expect(s.db.select().from(todoTable).where(eq(todoTable.id, queuedTodoId)).get()?.phase).toBe(
-      'waiting_merge',
+      'needs_input',
     );
   });
 });

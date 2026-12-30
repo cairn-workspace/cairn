@@ -17,8 +17,6 @@ import { onTestFinished } from 'vitest';
 import * as webpush from 'web-push';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/testing/test-tmpdir.mjs';
-import { createApp } from '../src/app.js';
-import type { AppContext } from '../src/context.js';
 import { type Db, MIGRATIONS_FOLDER, openMemoryDb, warmMemoryDbImage } from '../src/db/client.js';
 import {
   apiKey,
@@ -30,6 +28,7 @@ import {
   workPolicy,
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
+import type { VapidKeys } from '../src/integrations/notifications/push.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
@@ -44,11 +43,12 @@ import {
   registerServerAccountsForDb,
   ServerAccountsManager,
 } from '../src/services/machines/server-host-accounts.js';
-import type { VapidKeys } from '../src/services/notifications/push.js';
 import { ProviderCredentialStateMachine } from '../src/services/providers/provider-state-machine.js';
 import { createProvider } from '../src/services/providers/providers.js';
 import { writeTopModels } from '../src/services/providers/top-models.js';
 import { ConversationStreamHub, TeamStreamHub } from '../src/services/system/events.js';
+import { createApp } from '../src/system/app.js';
+import type { AppContext } from '../src/system/context.js';
 import { offlineIconFetch, rejectingGithubFetch } from './network-guard.js';
 import { registerServerFileHooks } from './tmpdir-cleanup-setup.js';
 

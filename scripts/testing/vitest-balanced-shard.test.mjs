@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { parseVitestListOutput, selectBalancedVitestShard } from './vitest-balanced-shard.mjs';
+import {
+  filterVitestFilesByScope,
+  parseVitestListOutput,
+  selectBalancedVitestShard,
+} from './vitest-balanced-shard.mjs';
 
 test('parseVitestListOutput extracts unique sorted repo-relative paths and ignores non-file lines', () => {
   const raw = [
@@ -57,4 +61,22 @@ test('ci.yml wires vitest-light to vitest-balanced-shard.mjs with timing snapsho
     readFileSync(join(import.meta.dirname, 'vitest-light-timings.json'), 'utf8'),
   );
   assert.ok(Object.keys(snapshot.timings).length >= 500);
+});
+
+test('filterVitestFilesByScope scopes pull_request vitest runs to matching package prefixes and falls back safely', () => {
+  const files = [
+    'apps/server/test/a.test.ts',
+    'apps/daemon/test/b.test.ts',
+    'eval/behavior/c.test.ts',
+    'packages/shared/test/d.test.ts',
+  ];
+  assert.deepEqual(filterVitestFilesByScope(files, 'all'), files);
+  assert.deepEqual(filterVitestFilesByScope(files, ''), files);
+  assert.deepEqual(filterVitestFilesByScope(files, 'apps/server/'), ['apps/server/test/a.test.ts']);
+  assert.deepEqual(filterVitestFilesByScope(files, 'apps/daemon/,eval/'), [
+    'apps/daemon/test/b.test.ts',
+    'eval/behavior/c.test.ts',
+  ]);
+  // Empty intersection falls back to full list rather than silently running 0 tests
+  assert.deepEqual(filterVitestFilesByScope(files, 'apps/nonexistent/'), files);
 });

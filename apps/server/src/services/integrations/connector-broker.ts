@@ -23,12 +23,12 @@ import {
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { actionJournal, mcpConnector } from '../../db/schema.js';
+import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { proposalCardId } from '../actions/action-proposals.js';
-import { executeAction } from '../actions/action-registry.js';
+import { proposalCardId } from '../../runtime/actions/action-proposals.js';
+import { executeAction } from '../../runtime/actions/action-registry.js';
 import { announceQuestion } from '../coordinator/coordinator-questions.js';
-import type { VapidKeys } from '../notifications/push.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { localeOfTeam } from '../system/user-locale.js';
 import type { BrokerUrlSafetyOptions, DnsLookupFn } from './connector-url-safety.js';
@@ -98,6 +98,43 @@ function connectorRowsFingerprint(rows: readonly ConnectorRow[]): string {
   return hash.digest('hex');
 }
 
+function hasUnresolvableLocalRef(node: unknown, root: Record<string, unknown>, depth = 0): boolean {
+  if (depth > 32 || node === null || typeof node !== 'object') return false;
+  if (Array.isArray(node)) {
+    return node.some((item) => hasUnresolvableLocalRef(item, root, depth + 1));
+  }
+  const rec = node as Record<string, unknown>;
+  if (typeof rec.$ref === 'string') {
+    const ref = rec.$ref;
+    if (ref.startsWith('#/')) {
+      const parts = ref
+        .slice(2)
+        .split('/')
+        .map((seg) => seg.replace(/~1/g, '/').replace(/~0/g, '~'));
+      let cur: unknown = root;
+      for (const part of parts) {
+        if (cur === null || typeof cur !== 'object' || !Object.hasOwn(cur, part)) {
+          return true;
+        }
+        cur = (cur as Record<string, unknown>)[part];
+      }
+    }
+  }
+  for (const val of Object.values(rec)) {
+    if (hasUnresolvableLocalRef(val, root, depth + 1)) return true;
+  }
+  return false;
+}
+
+function canonicalConnectorInputSchema(rawSchema: unknown): Readonly<Record<string, unknown>> {
+  const parameters = sanitizeToolParameters(rawSchema);
+  return (
+    parameters !== undefined && typeof parameters === 'object' && !Array.isArray(parameters)
+      ? parameters
+      : { type: 'object', properties: {} }
+  ) as Readonly<Record<string, unknown>>;
+}
+
 export function connectorToolDescriptorsForTeam(db: Db, teamId: string): ConnectorToolDescriptor[] {
   const rows = db
     .select()
@@ -126,12 +163,7 @@ export function connectorToolDescriptorsForTeam(db: Db, teamId: string): Connect
       const name = connectorToolName(row.slug, tool.name);
       if (name.length > CONNECTOR_TOOL_NAME_MAX || seen.has(name)) continue;
       seen.add(name);
-      const parameters = sanitizeToolParameters(tool.inputSchema);
-      const inputSchema = (
-        parameters !== undefined && typeof parameters === 'object' && !Array.isArray(parameters)
-          ? (parameters as Record<string, unknown>)
-          : { type: 'object', properties: {} }
-      ) as Readonly<Record<string, unknown>>;
+      const inputSchema = canonicalConnectorInputSchema(tool.inputSchema);
       defs.push({
         name,
         description: tool.description ?? `${row.label} tool ${tool.name}`,
@@ -191,39 +223,113 @@ function journalRow(
     .run();
 }
 
-function mappedValidationError(unit: OutputUnit): string | null {
+const CONTAINER_SCHEMA_KEYWORDS: readonly string[] = [
+  'properties',
+  'items',
+  'additionalItems',
+  'patternProperties',
+  'dependentSchemas',
+  'prefixItems',
+];
+
+function formatInstanceLocation(location: string): string {
+  if (!location || location === '#') return '';
+  const segments = location
+    .replace(/^#\/?/, '')
+    .split('/')
+    .filter((seg) => seg.length > 0)
+    .map((seg) => seg.replace(/~1/g, '/').replace(/~0/g, '~'));
+  let out = '';
+  for (const seg of segments) {
+    if (/^\d+$/.test(seg)) {
+      out += `[${seg}]`;
+    } else {
+      out = out === '' ? seg : `${out}.${seg}`;
+    }
+  }
+  return out;
+}
+
+function resolveSchemaAtPointer(schema: unknown, pointer: string): unknown {
+  if (!pointer.startsWith('#/')) return undefined;
+  const parts = pointer
+    .slice(2)
+    .split('/')
+    .map((seg) => seg.replace(/~1/g, '/').replace(/~0/g, '~'));
+  let cur: unknown = schema;
+  for (const part of parts) {
+    if (cur === null || typeof cur !== 'object' || !Object.hasOwn(cur, part)) return undefined;
+    cur = (cur as Record<string, unknown>)[part];
+  }
+  return cur;
+}
+
+function formatValidationUnit(unit: OutputUnit, schema: unknown): string {
+  const path = formatInstanceLocation(unit.instanceLocation);
+  const prefix = path === '' ? '' : `${path}: `;
   if (unit.keyword === 'required') {
     const property = /"([^"]+)"/.exec(unit.error)?.[1];
-    return property === undefined ? null : `missing ${property}`;
+    if (property !== undefined) return `${prefix}missing ${property}`;
   }
   if (unit.keyword === 'type') {
     const expected = /Expected "([^"]+)"/.exec(unit.error)?.[1];
-    return expected === undefined ? null : `expected ${expected}`;
+    if (expected !== undefined) return `${prefix}expected ${expected}`;
   }
   if (unit.keyword === 'additionalProperties') {
     const property = /Property "([^"]+)"/.exec(unit.error)?.[1];
-    return property === undefined ? null : `unexpected ${property}`;
+    if (property !== undefined) return `${prefix}unexpected ${property}`;
   }
-  return null;
+  if (unit.keyword === 'enum') {
+    const allowed = resolveSchemaAtPointer(schema, unit.keywordLocation);
+    if (Array.isArray(allowed) && allowed.length > 0) {
+      return `${prefix}must be one of ${allowed.map((v) => JSON.stringify(v)).join(', ')}`;
+    }
+  }
+  if (unit.keyword === 'const') {
+    const expected = resolveSchemaAtPointer(schema, unit.keywordLocation);
+    if (expected !== undefined) {
+      return `${prefix}must equal ${JSON.stringify(expected)}`;
+    }
+  }
+  return `${prefix}${unit.error}`;
 }
 
-function validateConnectorArgs(schema: unknown, params: unknown): string | null {
-  if (schema === undefined || schema === null) schema = { type: 'object' };
-  if (typeof schema !== 'boolean' && (typeof schema !== 'object' || Array.isArray(schema))) {
-    return 'tool schema must be a JSON Schema object or boolean';
+function validateConnectorArgs(rawSchema: unknown, params: unknown): string | null {
+  if (rawSchema !== undefined && rawSchema !== null) {
+    if (
+      typeof rawSchema !== 'boolean' &&
+      (typeof rawSchema !== 'object' || Array.isArray(rawSchema))
+    ) {
+      return 'tool schema must be a JSON Schema object or boolean';
+    }
+    if (
+      typeof rawSchema === 'object' &&
+      hasUnresolvableLocalRef(rawSchema, rawSchema as Record<string, unknown>)
+    ) {
+      return 'tool schema is not a valid JSON Schema';
+    }
   }
+  const effectiveSchema = (
+    typeof rawSchema === 'boolean' ? rawSchema : canonicalConnectorInputSchema(rawSchema)
+  ) as Schema;
   let result: ValidationResult;
   try {
-    result = new Validator(schema as Schema, '2020-12', true).validate(params);
+    result = new Validator(effectiveSchema, '2020-12', true).validate(params);
   } catch {
     return 'tool schema is not a valid JSON Schema';
   }
   if (result.valid) return null;
-  for (const unit of result.errors) {
-    const message = mappedValidationError(unit);
-    if (message !== null) return message;
+  const leafUnits = result.errors.filter(
+    (unit) => !CONTAINER_SCHEMA_KEYWORDS.includes(unit.keyword),
+  );
+  const units = leafUnits.length > 0 ? leafUnits : result.errors;
+  const messages: string[] = [];
+  for (const unit of units) {
+    const msg = formatValidationUnit(unit, effectiveSchema);
+    if (!messages.includes(msg)) messages.push(msg);
+    if (messages.length >= 5) break;
   }
-  return result.errors[0]?.error ?? 'invalid arguments';
+  return messages.length > 0 ? messages.join('; ') : 'invalid arguments';
 }
 
 function gateOutboundAction(

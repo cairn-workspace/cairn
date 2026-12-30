@@ -1,13 +1,13 @@
 import { z } from 'zod';
-import { type RemoteToolDef, remoteToolDefSchema } from '../agent-backend.js';
-import { recordId } from '../records/common.js';
-import { RUNNER_OS } from '../records/machine-capabilities.js';
-import { TODO_TITLE_MAX_CHARS, todoOutputSchema } from '../records/todo.js';
+import { type RemoteToolDef, remoteToolDefSchema } from '../models/agent-backend.js';
+import { recordId } from './common.js';
 import { COMPUTER_IMAGES_MAX, computerImageSchema } from './computer.js';
+import { RUNNER_OS } from './machine-capabilities.js';
 import {
   COORDINATOR_MEMORY_REMOTE_TOOLS,
   WORKER_MEMORY_REMOTE_TOOLS,
 } from './memory-tool-catalog.js';
+import { TODO_TITLE_MAX_CHARS, todoOutputSchema } from './todo.js';
 import { TOOL_NAMES } from './tool-names.js';
 import {
   toolArraySchema as arr,

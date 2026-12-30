@@ -1,4 +1,3 @@
-import { createECDH, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -814,28 +813,22 @@ describe('F-R2 revocation reaches live state', () => {
   });
 
   test('push subscriptions made by a device are removed with it; the owner keeps theirs', async () => {
-    const s = bootServer({ authToken: OWNER, pushEndpointHosts: new Set(['push.example']) });
-    const subscribe = async (headers: Record<string, string>, endpoint: string) => {
-      const ecdh = createECDH('prime256v1');
-      ecdh.generateKeys();
-      const res = await call(s, 'POST', `/api/teams/${s.team.id}/push/subscriptions`, {
+    const s = bootServer({ authToken: OWNER });
+    const subscribe = async (headers: Record<string, string>, deviceToken: string) => {
+      const res = await call(s, 'POST', `/api/teams/${s.team.id}/push/apns/devices`, {
         headers,
-        body: {
-          endpoint,
-          keys: {
-            p256dh: ecdh.getPublicKey().toString('base64url'),
-            auth: randomBytes(16).toString('base64url'),
-          },
-          origin: 'https://cairn.test',
-        },
+        body: { deviceToken, environment: 'production' },
       });
       expect(res.status).toBe(201);
     };
     const first = await pairDevice(s, 'first');
     const second = await pairDevice(s, 'second');
-    await subscribe({ authorization: `Bearer ${first.token}` }, 'https://push.example/first');
-    await subscribe({ authorization: `Bearer ${second.token}` }, 'https://push.example/second');
-    await subscribe(ownerHeaders, 'https://push.example/owner');
+    const firstToken = '1'.repeat(64);
+    const secondToken = '2'.repeat(64);
+    const ownerToken = '3'.repeat(64);
+    await subscribe({ authorization: `Bearer ${first.token}` }, firstToken);
+    await subscribe({ authorization: `Bearer ${second.token}` }, secondToken);
+    await subscribe(ownerHeaders, ownerToken);
     await call(s, 'DELETE', `/api/remote/devices/${first.deviceId}`, { headers: ownerHeaders });
     const left = s.db
       .select({ endpoint: pushSubscription.endpoint })
@@ -843,22 +836,13 @@ describe('F-R2 revocation reaches live state', () => {
       .all()
       .map((row) => row.endpoint)
       .sort();
-    expect(left).toEqual(['https://push.example/owner', 'https://push.example/second']);
+    expect(left).toEqual([`apns://production/${secondToken}`, `apns://production/${ownerToken}`]);
   });
 
   test('an endpoint a device re-registers belongs to that device and goes with it', async () => {
-    const s = bootServer({ authToken: OWNER, pushEndpointHosts: new Set(['push.example']) });
-    const ecdh = createECDH('prime256v1');
-    ecdh.generateKeys();
-    const body = {
-      endpoint: 'https://push.example/shared',
-      keys: {
-        p256dh: ecdh.getPublicKey().toString('base64url'),
-        auth: randomBytes(16).toString('base64url'),
-      },
-      origin: 'https://cairn.test',
-    };
-    const path = `/api/teams/${s.team.id}/push/subscriptions`;
+    const s = bootServer({ authToken: OWNER });
+    const body = { deviceToken: '4'.repeat(64), environment: 'production' };
+    const path = `/api/teams/${s.team.id}/push/apns/devices`;
     await call(s, 'POST', path, { headers: ownerHeaders, body });
     const paired = await pairDevice(s);
     await call(s, 'POST', path, { headers: { authorization: `Bearer ${paired.token}` }, body });
@@ -907,16 +891,10 @@ describe('F-R3 a request that outlives its device cannot create state', () => {
   }
 
   test('a push subscription is not recreated after the device is revoked', async () => {
-    const s = bootServer({ authToken: OWNER, pushEndpointHosts: new Set(['push.example']) });
-    const ecdh = createECDH('prime256v1');
-    ecdh.generateKeys();
-    const res = await revokedBetweenAuthAndBody(s, `/api/teams/${s.team.id}/push/subscriptions`, {
-      endpoint: 'https://push.example/late',
-      keys: {
-        p256dh: ecdh.getPublicKey().toString('base64url'),
-        auth: randomBytes(16).toString('base64url'),
-      },
-      origin: 'https://cairn.test',
+    const s = bootServer({ authToken: OWNER });
+    const res = await revokedBetweenAuthAndBody(s, `/api/teams/${s.team.id}/push/apns/devices`, {
+      deviceToken: '5'.repeat(64),
+      environment: 'production',
     });
     expect(res.status).toBe(401);
     expect(s.db.select().from(pushSubscription).all()).toHaveLength(0);
@@ -968,7 +946,6 @@ describe('F-C1 paired devices have the same credential and grant access as the o
     ['DELETE', '/api/teams/{team}/github/connection', undefined],
     ['PATCH', '/api/machines/any', { name: 'm' }],
     ['DELETE', '/api/machines/any', undefined],
-    ['POST', '/api/machines/any/revoke', {}],
     ['POST', '/api/remote/pairing', {}],
     ['DELETE', '/api/remote/devices/any', undefined],
   ];

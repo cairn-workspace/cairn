@@ -1,8 +1,8 @@
-import type { BatchImportApiKeysRequest, BatchImportApiKeysResponse } from "../../../../packages/shared/src/api-key-batch";
-import { accountRoutingModePath, chiefCompactionSummaryPath, providerBatchImportPath } from "../../../../packages/shared/src/client-api/types";
-import { accountLimitResetPath, accountLoginsRefreshPath, accountQuotaEnsureFreshPath } from "../../../../packages/shared/src/client-api/index";
-import type { AccountRoutingMode } from "../../../../packages/shared/src/records/account-weight";
-import type { CompactionSummaryResponse } from "../../../../packages/shared/src/records/message";
+import type { BatchImportApiKeysRequest, BatchImportApiKeysResponse } from "../../../../packages/shared/src/models/api-key-batch";
+import { accountRoutingModePath, chiefCompactionSummaryPath, providerBatchImportPath } from "../../../../packages/shared/src/protocol/client-api/types";
+import { accountLimitResetPath, accountLoginsRefreshPath, accountQuotaEnsureFreshPath } from "../../../../packages/shared/src/protocol/client-api/index";
+import type { AccountRoutingMode } from "../../../../packages/shared/src/models/account-weight";
+import type { CompactionSummaryResponse } from "../../../../packages/shared/src/protocol/message";
 import type {
   AccountLoginStatus,
   CairnTeam,
@@ -65,7 +65,7 @@ export function startAccountLogin(
   teamId: string,
   hostId: string,
   vendor: string,
-  options: { mode?: "import" | "replace"; accountId?: string; label?: string } = {},
+  options: { mode?: "import" | "replace" | "web_quota"; accountId?: string; label?: string } = {},
 ): Promise<{ loginId: string }> {
   return cairnFetch(host, `${accountsPath(teamId, hostId)}/${encodeURIComponent(vendor)}/login`, {
     method: "POST",

@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import type { AvailableInstallation, LoginResult } from '@botiverse/oar';
+import type { AvailableInstallation, LoginResult } from '@cairn/oar-runtime';
 import {
   type AccountEnvOptions,
   accountDirFor,
   antigravityOwnStoreDir,
   createAntigravityOwnStore,
+  type DoubaoUsageDeps,
   ensureStandardCliPathsInEnv,
   probeAntigravityLocalEmail,
   type ScanLoginInteraction,
@@ -17,6 +18,7 @@ import {
   type MachineAccountLoginEventBody,
 } from '@cairn/shared';
 import { findAntigravityVerificationFailure } from './antigravity-verify.js';
+import { runDoubaoWebQuotaLogin } from './doubao-web-login.js';
 import { isAvailableInstallationSnapshot, withTimeout } from './probe.js';
 import { isHostLogin, removeAccountDirInsideStore } from './storage.js';
 import type {
@@ -41,6 +43,8 @@ export interface LoginFlowContext {
   readonly vendors: Record<RunnerAccountVendor, StoredVendorState>;
   readonly activeLogins: Map<string, ActiveLoginEntry>;
   readonly pendingSignOuts: Map<RunnerAccountVendor, Promise<unknown>>;
+  readonly doubaoUsageDeps?: DoubaoUsageDeps;
+  readonly doubaoWebPollIntervalMs?: number;
   accountEnvOptions(): AccountEnvOptions | undefined;
   accountCliEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string>;
   ensureAccount(
@@ -108,6 +112,26 @@ export async function startRunnerLogin(
       vendor,
       state: 'failed',
       error: `Account ${existingId} not found for ${vendor}`,
+    });
+    return;
+  }
+
+  if (opts.mode === 'web_quota') {
+    if (vendor !== 'doubao') {
+      await emit({
+        loginId,
+        vendor,
+        state: 'failed',
+        error: `Web quota sign-in is not supported for ${vendor}`,
+      });
+      return;
+    }
+    const webAccountId = isFresh ? `acct_${randomBytes(6).toString('hex')}` : existingId;
+    await runDoubaoWebQuotaLogin(ctx, {
+      loginId,
+      targetAccountId: webAccountId,
+      ...(label !== undefined ? { label } : {}),
+      onEvent: emit,
     });
     return;
   }

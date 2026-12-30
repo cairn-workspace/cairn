@@ -18,7 +18,7 @@ import { hashCredential } from '../src/lib/hash.js';
 import { newRecordId } from '../src/lib/ids.js';
 import { sweepStepSessions } from '../src/services/conversations/attachment-gc.js';
 import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
-import { issueStepGitCredential, resolveGitAuth } from '../src/services/providers/credentials.js';
+import { issueStepGitCredential } from '../src/services/providers/credentials.js';
 import { recordBuildFeedback } from '../src/services/tasks/build-provenance.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 
@@ -104,27 +104,34 @@ describe('OAR session safety guards', () => {
     expect(existsSync(join(dir, `${deadId}.jsonl`))).toBe(false);
   });
 
-  test('a step-scoped git credential resolves only while its linked OAR worker session is live', () => {
+  test('issueStepGitCredential records one hashed git apiKey row per step and updates claimGeneration on epoch change', () => {
     const s = server();
     s.db.insert(machine).values({ id: 'runner', teamId: s.team.id, name: 'runner' }).run();
-    const { todoId, projectId } = insertTodo(s);
+    const { todoId } = insertTodo(s);
     const sessionId = newRecordId();
     insertWorkerSession(s, { id: sessionId, status: 'active', todoId });
     const issued = issueStepGitCredential(
       { db: s.db, box: s.secretBox },
       { teamId: s.team.id, stepId: sessionId, claimedAt: null, runEpoch: 1 },
     );
-    const resolved = resolveGitAuth(s.db, Buffer.from(hashCredential(issued.password)));
-    expect(resolved?.stepScope).toEqual({ projectId, buildId: sessionId });
-    s.db.update(session).set({ runEpoch: 2 }).where(eq(session.id, sessionId)).run();
-    expect(resolveGitAuth(s.db, Buffer.from(hashCredential(issued.password)))).toBeNull();
-    s.db
-      .update(session)
-      .set({ runEpoch: 1, status: 'completed', closedAt: Date.now() })
-      .where(eq(session.id, sessionId))
-      .run();
-    expect(resolveGitAuth(s.db, Buffer.from(hashCredential(issued.password)))).toBeNull();
-    expect(s.db.select().from(apiKey).all()).toHaveLength(1);
+    const rows = s.db.select().from(apiKey).all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      gitAccess: true,
+      keyHash: hashCredential(issued.password),
+      claimGeneration: 1,
+    });
+    const rotated = issueStepGitCredential(
+      { db: s.db, box: s.secretBox },
+      { teamId: s.team.id, stepId: sessionId, claimedAt: null, runEpoch: 2 },
+    );
+    const updatedRows = s.db.select().from(apiKey).all();
+    expect(updatedRows).toHaveLength(1);
+    expect(updatedRows[0]).toMatchObject({
+      gitAccess: true,
+      keyHash: hashCredential(rotated.password),
+      claimGeneration: 2,
+    });
   });
 
   test('build feedback points at the linked OAR worker session', () => {

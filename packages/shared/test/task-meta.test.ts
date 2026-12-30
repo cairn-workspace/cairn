@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { derivePlaceholderTitle } from '../src/task-meta.js';
+import { derivePlaceholderTitle } from '../src/protocol/task-meta.js';
 import { REPLY_TASK_172 } from './fixtures/reply-todo-172.js';
 
 describe('derivePlaceholderTitle', () => {

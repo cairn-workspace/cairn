@@ -23,9 +23,9 @@ import {
   proposalById,
   requiresPersonInAppAction,
   sweepExpiredActionProposals,
-} from '../src/services/actions/action-proposals.js';
-import { executeAction } from '../src/services/actions/action-registry.js';
-import { endingText, proposeAction } from '../src/services/actions/proposal-store.js';
+} from '../src/runtime/actions/action-proposals.js';
+import { executeAction } from '../src/runtime/actions/action-registry.js';
+import { endingText, proposeAction } from '../src/runtime/actions/proposal-store.js';
 import {
   askQuestionContentOf,
   cancelQuestion,
@@ -51,7 +51,7 @@ const noted: ActionEntry = {
   class: 'confirm-once',
   standingGrant: false,
   inverse: null,
-  surfaces: ['web', 'coordinator'],
+  surfaces: ['app', 'coordinator'],
   targetOf: (input) => (input as { projectId: string }).projectId,
 };
 
@@ -1077,7 +1077,11 @@ describe('outbound mail approval', () => {
         },
       );
       expect(answered.status).toBe('executed');
-      expect(frames).toContainEqual({ type: 'project.updated', projectId: 'project-a' });
+      expect(frames).toContainEqual({
+        type: 'project.updated',
+        projectId: 'project-a',
+        teamSeq: expect.any(Number),
+      });
     } finally {
       unsub();
       s.dispose();

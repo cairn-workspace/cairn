@@ -1,45 +1,28 @@
 import { z } from 'zod';
-import { modelUsageSchema, providerConfigSchema, toolCallRecordSchema } from '../agent-backend.js';
-import { backgroundTaskSchema } from '../background-task.js';
-import { MACHINE_DEVICE_KEY_PATTERN, MACHINE_TOKEN_PATTERN } from '../brand.js';
-import { CLIENT_ERROR_CODES } from '../error-codes.js';
-import { addVendorLoginUrlIssue, httpsUrlSchema, vendorLoginUrlSchema } from '../external-url.js';
-import { desiredHarnessVersionsSchema } from '../harness-desired-state.js';
-import { acpAgentSpecSchema } from '../oar-harnesses.js';
-import { epochMs, recordId } from '../records/common.js';
+import { desiredHarnessVersionsSchema } from '../contracts/harness-desired-state.js';
+import { acpAgentSpecSchema } from '../contracts/oar-harnesses.js';
+import { skillInjectionFactsSchema } from '../contracts/skill-injection-check.js';
 import {
-  hostKeySchema,
-  machineGoodbyeReasonSchema,
-  machineRecordSchema,
-  machineSyncHealthSchema,
-} from '../records/machine.js';
+  modelUsageSchema,
+  providerConfigSchema,
+  toolCallRecordSchema,
+} from '../models/agent-backend.js';
+import { claudeCodeReportSchema, managedUpdateRuntimeSchema } from '../models/model-source.js';
+import { providerFailureSchema } from '../models/provider.js';
+import { accountLoginQrSchema, accountVendorSchema } from '../models/runner-accounts.js';
 import {
-  antigravityModelSchema,
-  GITHUB_PUSH_MAX_REPOS,
-  quotaGroupSchema,
-} from '../records/machine-capabilities.js';
-import {
-  answerDeliveryViaSchema,
-  messageRoleSchema,
-  transcriptRowSchema,
-} from '../records/message.js';
-import { claudeCodeReportSchema, managedUpdateRuntimeSchema } from '../records/model-source.js';
-import { providerFailureSchema } from '../records/provider.js';
-import { reviewVerdictSchema } from '../records/review.js';
-import { accountLoginQrSchema, accountVendorSchema } from '../records/runner-accounts.js';
-import { stepActivityReportSchema, stepRecordSchema } from '../records/step.js';
-import { verifyVerdictSchema } from '../records/verify.js';
-import { skillInjectionFactsSchema } from '../skill-injection-check.js';
-import {
-  type StepFailureDetail,
-  stepFailureCodeSchema,
-  stepFailureDetailSchema,
-} from '../task-failure.js';
+  addVendorLoginUrlIssue,
+  httpsUrlSchema,
+  vendorLoginUrlSchema,
+} from '../tools/external-url.js';
+import { verifyVerdictSchema } from '../tools/verify.js';
+import { MACHINE_DEVICE_KEY_PATTERN, MACHINE_TOKEN_PATTERN } from '../ui-tokens/brand.js';
 import {
   accountChangeRequestIdSchema,
   machineAccountChangeStreamEventSchemas,
 } from './account-change-wire.js';
 import { machineAccountSyncStreamEventSchemas } from './account-sync-wire.js';
+import { backgroundTaskSchema } from './background-task.js';
 import { machineToolRelayBodySchema } from './chief-tools.js';
 import {
   CLAIM_PAYLOAD_VERSION,
@@ -58,11 +41,24 @@ import {
   machineClaimBodySchema,
   machineClaimResponseSchema,
 } from './claim-payload.js';
+import { epochMs, recordId } from './common.js';
 import { computerCallSchema } from './computer.js';
 import { computerPresenceListSchema } from './computer-presence.js';
 import { computerScreenRequestSchema } from './computer-screen.js';
 import { machineDiskCleanupEventSchema } from './disk-cleanup-wire.js';
+import { CLIENT_ERROR_CODES } from './error-codes.js';
 import { machineJsonSchema } from './executor.js';
+import {
+  hostKeySchema,
+  machineGoodbyeReasonSchema,
+  machineRecordSchema,
+  machineSyncHealthSchema,
+} from './machine.js';
+import {
+  antigravityModelSchema,
+  GITHUB_PUSH_MAX_REPOS,
+  quotaGroupSchema,
+} from './machine-capabilities.js';
 import { machineToolCallEventSchema } from './machine-tool.js';
 import {
   machineOarWorkerAbortEventSchema,
@@ -72,9 +68,17 @@ import {
   machineOarWorkerInputEventSchema,
   machineOarWorkerStopTaskEventSchema,
 } from './machine-wire-oar.js';
+import { answerDeliveryViaSchema, messageRoleSchema, transcriptRowSchema } from './message.js';
 import { machineModelCheckEventSchema } from './model-check-wire.js';
+import { reviewVerdictSchema } from './review.js';
 import { accountLoginStateSchema } from './sse.js';
+import { stepActivityReportSchema, stepRecordSchema } from './step.js';
 import { machineAppStreamEventSchemas } from './task-app-wire.js';
+import {
+  type StepFailureDetail,
+  stepFailureCodeSchema,
+  stepFailureDetailSchema,
+} from './task-failure.js';
 import {
   machineSpeechModelEventSchema,
   machineTranscribeOpenEventSchema,
@@ -256,21 +260,6 @@ export type MachinePresenceAction = z.infer<typeof machinePresenceActionSchema>;
 export const runnerUpdatePolicySchema = z.enum(['drain', 'background']);
 export type RunnerUpdatePolicy = z.infer<typeof runnerUpdatePolicySchema>;
 
-export const runnerUpdateRequestBodySchema = z.object({
-  targetVersion: z.string().min(1).max(64).optional(),
-  updatePolicy: runnerUpdatePolicySchema.optional(),
-  keepTerminals: z.boolean().optional(),
-});
-
-export const runnerUpdateAllRequestBodySchema = z.object({
-  machineIds: z.array(recordId).max(64).optional(),
-  maxConcurrency: z.number().int().min(1).max(8).optional(),
-  targetVersion: z.string().min(1).max(64).optional(),
-  updatePolicy: runnerUpdatePolicySchema.optional(),
-  keepTerminals: z.boolean().optional(),
-  stopOnFailure: z.boolean().optional(),
-});
-
 export const machinePresenceResponseSchema = machineOkResponseSchema.extend({
   githubRepos: z.array(z.string().min(3).max(200)).max(GITHUB_PUSH_MAX_REPOS).optional(),
   update: z
@@ -442,7 +431,7 @@ export const localFolderActionReportSchema = z.object({
 });
 export type LocalFolderActionReport = z.infer<typeof localFolderActionReportSchema>;
 
-export const ACCOUNT_LOGIN_MODES = ['import', 'replace'] as const;
+export const ACCOUNT_LOGIN_MODES = ['import', 'replace', 'web_quota'] as const;
 export const accountLoginModeSchema = z.enum(ACCOUNT_LOGIN_MODES);
 export type AccountLoginMode = z.infer<typeof accountLoginModeSchema>;
 
@@ -524,6 +513,18 @@ export const browserActionSchema = z.object({
   target: z.string().max(128).optional(),
 });
 export type BrowserActionBody = z.infer<typeof browserActionSchema>;
+
+export const machineBrowserEnsureResultSchema = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), session: z.string().min(1).max(128) }),
+  z.object({ ok: z.literal(false), error: z.string().min(1).max(1000) }),
+]);
+export type MachineBrowserEnsureResult = z.infer<typeof machineBrowserEnsureResultSchema>;
+
+export const machineBrowserEnsureReplySchema = z.object({
+  connectionId: z.string().min(1),
+  result: machineBrowserEnsureResultSchema,
+});
+export type MachineBrowserEnsureReply = z.infer<typeof machineBrowserEnsureReplySchema>;
 
 export const computerClipboardBodySchema = z.object({
   leaseId: z.string().min(1).max(200),
@@ -616,6 +617,11 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     action: browserActionSchema,
   }),
   z.object({
+    type: z.literal('browser.ensure'),
+    requestId: z.string().min(1).max(128),
+    scopeKey: z.string().min(1).max(256),
+  }),
+  z.object({
     type: z.literal('browser.filechooser.respond'),
     requestId: z.string().min(1).max(128),
     scopeKey: z.string().min(1).max(256),
@@ -676,7 +682,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('machine.accounts.refresh') }),
   z.object({
     type: z.literal('machine.account.ensure_quota_fresh'),
-    vendor: z.literal('antigravity').optional(),
+    vendor: z.enum(['antigravity', 'doubao']).optional(),
     trigger: z.enum(['panel_open', 'workbench_visible', 'tray_open', 'manual_refresh']).optional(),
     accountIds: z.array(z.string().min(1)).max(64).optional(),
   }),

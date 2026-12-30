@@ -9,7 +9,7 @@ import {
   planSidebarTaskTree,
   resolveUpNextExpanded,
   SIDEBAR_UP_NEXT_COLLAPSE_THRESHOLD,
-} from '../src/sidebar-task-tree.js';
+} from '../src/ui-tokens/sidebar-task-tree.js';
 
 describe('sidebar-task-tree', () => {
   it('classifies done, resolved, merged, closed, and archived tasks as excluded from sidebar', () => {
@@ -120,9 +120,9 @@ describe('sidebar-task-tree', () => {
   it('shares one SidebarTaskTree component across Sidebar, SidebarProjectsSection, and PhoneDrawer', () => {
     const root = resolve(import.meta.dirname, '../../..');
     for (const rel of [
-      'apps/nsh/src/components/Sidebar.tsx',
-      'apps/nsh/src/components/SidebarProjectsSection.tsx',
-      'apps/nsh/src/mobile/PhoneDrawer.tsx',
+      'apps/nsh/src/features/shell/Sidebar.tsx',
+      'apps/nsh/src/features/shell/SidebarProjectsSection.tsx',
+      'apps/nsh/src/features/shell/PhoneDrawer.mobile.tsx',
     ]) {
       const src = readFileSync(resolve(root, rel), 'utf8');
       expect(src, `${rel} must use shared SidebarTaskTree`).toContain('SidebarTaskTree');

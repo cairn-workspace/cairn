@@ -18,7 +18,6 @@ export interface WrittenSummary {
 
 export interface PreparedShadowSession<TLive> {
   readonly live: TLive;
-  readonly pendingSystemPreamble: string | null;
   readonly credentialFingerprint: string;
   readonly accountId?: string;
   readonly accountEnv?: Readonly<Record<string, string>>;

@@ -1,20 +1,20 @@
 import { z } from 'zod';
-import { addVendorLoginUrlIssue } from '../external-url.js';
-import { buildRecordSchema } from '../records/build.js';
-import { recordId } from '../records/common.js';
-import { machineOfflineReasonSchema } from '../records/machine.js';
-import { accountVendorSchema } from '../records/machine-capabilities.js';
-import { transcriptRowSchema } from '../records/message.js';
-import { notificationRecordSchema } from '../records/notification.js';
 import {
   accountLoginQrSchema,
   accountSwitchReasonSchema,
   accountSwitchStateSchema,
-} from '../records/runner-accounts.js';
-import { stepActivitySchema, stepJournalRowSchema } from '../records/step.js';
-import { streamRecordSchema } from '../records/stream.js';
-import { todoRecordSchema } from '../records/todo.js';
+} from '../models/runner-accounts.js';
+import { addVendorLoginUrlIssue } from '../tools/external-url.js';
+import { buildRecordSchema } from './build.js';
+import { recordId } from './common.js';
+import { machineOfflineReasonSchema } from './machine.js';
 import { MACHINE_API_ROUTES } from './machine-api.js';
+import { accountVendorSchema } from './machine-capabilities.js';
+import { transcriptRowSchema } from './message.js';
+import { notificationRecordSchema } from './notification.js';
+import { stepActivitySchema, stepJournalRowSchema } from './step.js';
+import { streamRecordSchema } from './stream.js';
+import { todoRecordSchema } from './todo.js';
 
 export const SSE_EVENT_TYPES = {
   machinePresence: 'machine_presence',

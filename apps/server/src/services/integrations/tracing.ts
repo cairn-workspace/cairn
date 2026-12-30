@@ -21,7 +21,7 @@ import {
   lastDeliveryTo,
   runtimeTarget,
   tracingManagedByEnvironment,
-} from '../../runtime-otel-target.js';
+} from '../../system/runtime-otel-target.js';
 import { readTeamSecretValue, removeTeamSecret, upsertTeamSecret } from './team-secret-values.js';
 
 const TEST_TIMEOUT_MS = 8_000;

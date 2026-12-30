@@ -1,5 +1,8 @@
 import {
   ACTIVE_WORKER_SLOT_STATUSES,
+  automationTriggerName,
+  automationTriggerRule,
+  buildAutomationTriggerMessageContent,
   chiefAutomationThreadId,
   INPUT_ACCEPTING_OAR_WORKER_STATUSES,
   machineOarWorkerInputEventSchema,
@@ -15,6 +18,8 @@ import { dispatchOarWorker } from '../oar/oar-worker-dispatch.js';
 import { projectOfTodo } from '../projects/git.js';
 import { BuildContinuationPhaseError, type BuildDeps, sendBuildSteer } from '../tasks/builds.js';
 import { PhaseTransitionError } from '../tasks/phase.js';
+import { writeTodoPhase } from '../tasks/todo-writers.js';
+import { resolveAutomationModelChoice } from './automation-conversation.js';
 import {
   admitAutomationTrigger,
   latestAutomationRun,
@@ -347,6 +352,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
       notifyScheduleClock(deps.db);
       return;
     }
+    const resolvedModel = resolveAutomationModelChoice(deps.db, row.teamId, row.modelChoice);
     if (row.chiefThreadId !== null) {
       const formattedChief = formatScheduleWakePrompt(row, triggerKind, row.prompt);
       const chiefTurnPrompt = injectCoordinatorWakeSnapshot(
@@ -367,11 +373,15 @@ export function createScheduleRunner(deps: SchedulerDeps): {
           isRecurring(row.kind) ||
           row.triggerSpec?.prSubscription !== undefined ||
           (triggerKind === 'manual' && (row.kind === 'event' || row.kind === 'webhook')),
+        triggerKind,
       });
       if (outcome === 'fired') {
         finalizePrSubscriptionAfterFire(deps, row, formattedChief.prBatch);
         const stepped = deps.db.select().from(schedule).where(eq(schedule.id, row.id)).get();
         markAutomationRunStarted(deps.db, admission.run.id, stepped?.lastRunStepId ?? null, now);
+        if (resolvedModel.fallbackNotice !== null) {
+          notifyScheduleTarget(deps, row, null, resolvedModel.fallbackNotice);
+        }
       } else {
         markAutomationRunWakeFailed(
           deps.db,
@@ -512,20 +522,18 @@ export function createScheduleRunner(deps: SchedulerDeps): {
         clientMessageId: `schedule-${row.id}-${now}`,
         projectId: row.projectId,
         grantAttachmentTexts: [todoRow.spec],
-        routeOverrideModel: todoRow.routeOverride?.model ?? null,
+        routeOverrideModel:
+          resolvedModel.effectiveModelChoice ?? todoRow.routeOverride?.model ?? null,
       });
       deps.db.transaction(() => {
-        deps.db
-          .update(todo)
-          .set({
-            latestBuildId: dispatched.workerSessionId,
-            phase: 'building',
-            phaseAt: now,
-            lastRunAt: now,
-            v: todoRow.v + 1,
-          })
-          .where(eq(todo.id, todoRow.id))
-          .run();
+        writeTodoPhase(deps.db, {
+          target: { todoId: todoRow.id },
+          phase: 'building',
+          phaseAt: now,
+          lastRunAt: now,
+          latestBuildId: dispatched.workerSessionId,
+          nextVersion: todoRow.v + 1,
+        });
         recordDispatchedScheduleRun(deps.db, row.id, row.nextRunAt, {
           lastRunAt: now,
           lastRunStepId: dispatched.workerSessionId,
@@ -540,12 +548,24 @@ export function createScheduleRunner(deps: SchedulerDeps): {
         }
       });
       markAutomationRunStarted(deps.db, admission.run.id, dispatched.workerSessionId, now);
+      if (resolvedModel.fallbackNotice !== null) {
+        notifyScheduleTarget(deps, row, null, resolvedModel.fallbackNotice);
+      }
       buildId = dispatched.workerSessionId;
     } else if (buildId !== null && !freshAtConfirm) {
       await sendBuildSteer(
         deps,
         buildId,
-        { content: prompt },
+        {
+          content: prompt,
+          displayContent: buildAutomationTriggerMessageContent({
+            scheduleId: row.id,
+            name: automationTriggerName(row.prompt),
+            rule: automationTriggerRule(row),
+            triggerKind,
+            prompt,
+          }),
+        },
         { afterTurn: true, human: false, schedule: wake },
       );
       if (row.lastWebhookPayload !== null) {

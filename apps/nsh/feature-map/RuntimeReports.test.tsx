@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { installShare } from "../src/components/InstallProgressLine";
+import { installShare } from "../src/features/shell/InstallProgressLine";
 import { approvalOf } from "../src/lib/approval";
 import { groupOarRecords } from "../src/lib/work-trace";
 import { FEATURES } from "./map";
@@ -72,7 +72,7 @@ test("an approval that could not be delivered comes back", async () => {
 
 test("the Coordinator's conversation asks in the same panel, names the task, and requires explicit choice", async () => {
   const app = await at("main-approval", { "POST *": { status: 200, body: {} } });
-  expect(app.texts().join(" ")).toContain("Safari 里点不动的登录按钮」需要你同意");
+  expect(app.texts().join("")).toContain("Safari 里点不动的登录按钮」需要你同意");
   expect(app.shows("question-dismiss")).toBe(false);
   await app.press("question-option-2");
   await app.waitUntil(() => app.requests().some((r) => r.method === "POST" && String(r.body).includes("不执行")));

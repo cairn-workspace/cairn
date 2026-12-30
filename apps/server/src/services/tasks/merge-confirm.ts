@@ -18,6 +18,7 @@ import { shipPlanOf, startOarSessionShip } from './task-ship.js';
 export interface MergeCard {
   questions: AskUserQuestion[];
   merge: MergeConfirmation;
+  todoId?: string;
   attachments?: AskUserAttachment[];
 }
 
@@ -29,6 +30,7 @@ export function mergeCardOf(
   const text = (key: Parameters<typeof serverText>[1], vars?: Record<string, string | number>) =>
     serverText(input.locale, key, vars);
   const option = text('merge_card_merge');
+  const reviseOption = text('merge_card_revise');
   const rawQuestions: AskUserQuestion[] = [
     {
       header: text('merge_card_header'),
@@ -44,7 +46,7 @@ export function mergeCardOf(
           recommended: true,
         },
         ...(plan.repoKind === 'github' ? [{ label: text('merge_card_pull_request') }] : []),
-        { label: text('merge_card_revise') },
+        { label: reviseOption, action: 'revise' as const },
       ],
     },
   ];
@@ -65,7 +67,8 @@ export function mergeCardOf(
   });
   return {
     questions: resolved.questions,
-    merge: { sessionId: input.sessionId, headSha: plan.headSha, option },
+    merge: { sessionId: input.sessionId, headSha: plan.headSha, option, reviseOption },
+    ...(todoRow !== undefined ? { todoId: todoRow.id } : {}),
     ...(resolved.attachments.length > 0 ? { attachments: resolved.attachments } : {}),
   };
 }

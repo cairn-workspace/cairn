@@ -1,5 +1,5 @@
-import { unwrapCairnToolCall } from '../tool-call.js';
-import { toolResultText } from '../tool-result.js';
+import { unwrapCairnToolCall } from '../tools/tool-call.js';
+import { toolResultText } from '../tools/tool-result.js';
 import { COMPUTER_HANDOFF_TIMEOUT_MS, TAKEOVER_HANDED_BACK } from './computer-tool-constants.js';
 import { TOOL_NAMES } from './tool-names.js';
 

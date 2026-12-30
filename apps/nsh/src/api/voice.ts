@@ -1,4 +1,4 @@
-import { CAIRN_API_OP_BY_ID } from "../../../../packages/shared/src/client-api/index";
+import { CAIRN_API_OP_BY_ID } from "../../../../packages/shared/src/protocol/client-api/index";
 import type {
   VoiceStatusResponse,
   VoiceSynthesisRequest,

@@ -67,5 +67,10 @@ export function checkNshMarkdownSingleSource(repoRoot = DEFAULT_REPO_ROOT) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const result = checkNshMarkdownSingleSource();
   console.log(result.message);
-  if (!result.ok) process.exit(1);
+  if (!result.ok) {
+    console.error(
+      `[nsh-markdown-single-source-gate] See apps/nsh/AGENTS.md; re-run \`node scripts/gates/nsh-markdown-single-source-gate.mjs\``,
+    );
+    process.exit(1);
+  }
 }

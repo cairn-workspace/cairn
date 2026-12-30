@@ -19,17 +19,21 @@ import { parseGithubPrUrl } from '../../lib/github-pr-url.js';
 import type { AppToken, UserToken } from '../../lib/github-token.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { safeParseJson } from '../../lib/safe-json.js';
+import { hasPendingTaskCard } from '../coordinator/coordinator-question-store.js';
 import { shipLandedOnBase } from '../coordinator/delivery-fact.js';
 import { githubReadToken } from '../integrations/github-autonomous-token.js';
 import {
   archiveCleanWorktreesForBuild,
   readTeamGitSettings,
 } from '../machines/machine-worktrees.js';
-import { pendingWorkerQuestions } from '../oar/worker-question-store.js';
 import { githubRepoOfProject } from '../projects/git.js';
 import { settleLandedWaitingMergeTodo } from '../projects/main-catch-up.js';
 import type { BuildDeps } from './build-core.js';
 import { sendBuildSteer } from './build-steer.js';
+import {
+  detectOarPrLandingBlocker,
+  returnWaitingMergeTodoToNeedsInput,
+} from './oar-pr-landing-blocker.js';
 import { canTransitionPhase } from './phase.js';
 import { workerSessionById } from './queued-send.js';
 import {
@@ -346,7 +350,7 @@ export function createPrAutoFixWatcher(
     for (const row of rows) {
       if (legacyBuildIds.has(row.sessionId)) continue;
       const ship = row.ship;
-      if (ship === null || ship.state === 'queued' || ship.state === 'shipping') continue;
+      if (ship === null || ship.state === 'shipping') continue;
       const baseBranch = resolveDefaultBranch(row.project.baseBranch);
       if (shipLandedOnBase(ship, baseBranch)) continue;
       const ref = githubRepoOfProject(row.project);
@@ -401,6 +405,7 @@ export function createPrAutoFixWatcher(
     fetchImpl: FetchLike,
     token: AppToken | UserToken | null,
     target: OarPrWatchTarget,
+    now: number,
     tally: PrAutoFixSweepTally,
   ): Promise<void> {
     const key = `${target.teamId}:${target.fullName}#${target.prNumber}`;
@@ -434,6 +439,54 @@ export function createPrAutoFixWatcher(
       if (pull.state === 'closed') {
         const closedKey = `${target.teamId}:oar:${target.sessionId}:${target.fullName}#${target.prNumber}`;
         closedOarPrKeys.add(closedKey);
+        return;
+      }
+      const openTodo = deps.db.select().from(todo).where(eq(todo.id, target.todoId)).get();
+      if (
+        openTodo === undefined ||
+        openTodo.archivedAt !== null ||
+        openTodo.latestBuildId !== target.sessionId ||
+        openTodo.phase !== 'waiting_merge' ||
+        hasNewerUnshippedCommit(target)
+      ) {
+        return;
+      }
+      let blocker = detectOarPrLandingBlocker({
+        prNumber: target.prNumber,
+        baseBranch: target.baseBranch,
+        pull,
+      });
+      if (blocker === null && pull.headSha !== null && pull.headSha !== '') {
+        const checkResult = await readChecks(fetchImpl, token, target, key, pull.headSha, tally);
+        if (checkResult !== null) {
+          blocker = detectOarPrLandingBlocker({
+            prNumber: target.prNumber,
+            baseBranch: target.baseBranch,
+            pull,
+            runs: checkResult.runs,
+            checkTally: checkResult.checkTally,
+          });
+        }
+      }
+      if (
+        blocker !== null &&
+        returnWaitingMergeTodoToNeedsInput(
+          {
+            db: deps.db,
+            hub: deps.hub,
+            ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+          },
+          {
+            todoId: target.todoId,
+            sessionId: target.sessionId,
+            prUrl: target.prUrl,
+            headSha: pull.headSha,
+            reason: blocker.reason,
+            at: now,
+          },
+        )
+      ) {
+        tally.updated += 1;
       }
       return;
     }
@@ -449,7 +502,6 @@ export function createPrAutoFixWatcher(
       freshTodo.latestBuildId !== target.sessionId ||
       (freshTodo.phase !== 'waiting_merge' && freshTodo.phase !== 'needs_input') ||
       freshSession?.ship == null ||
-      freshSession.ship.state === 'queued' ||
       freshSession.ship.state === 'shipping' ||
       parseGithubPrUrl(freshSession.ship.prUrl)?.url !== target.prUrl
     ) {
@@ -520,7 +572,7 @@ export function createPrAutoFixWatcher(
   async function readChecks(
     fetchImpl: FetchLike,
     token: AppToken | UserToken | null,
-    target: WatchTarget,
+    target: Pick<WatchTarget, 'owner' | 'repo'>,
     key: string,
     head: string,
     tally: PrAutoFixSweepTally,
@@ -564,7 +616,7 @@ export function createPrAutoFixWatcher(
       tally.wakesSkipped += 1;
       return;
     }
-    if (pendingWorkerQuestions(deps.db, prRow.buildId).length > 0) {
+    if (hasPendingTaskCard(deps.db, prRow.buildId)) {
       tally.wakesSkipped += 1;
       return;
     }
@@ -935,7 +987,7 @@ export function createPrAutoFixWatcher(
                 owner: target.owner,
                 repo: target.repo,
               });
-              await watchOneOarSessionPr(fetchImpl, token, target, tally);
+              await watchOneOarSessionPr(fetchImpl, token, target, now, tally);
             }
           } catch (error) {
             run.logger?.info?.(

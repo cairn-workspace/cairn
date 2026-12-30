@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import type { AppContext } from '../context.js';
+import type { AppContext } from '../system/context.js';
 import { createArtifactNoteRoutes } from './artifact-notes.js';
 import { registerArtifactRoutes } from './artifacts.js';
 import { createBootstrapRoutes } from './bootstrap.js';

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { StallNoticeReason } from '../records/message.js';
+import type { StallNoticeReason } from '../protocol/message.js';
 import { LOCALES, type Locale, localeSchema } from './locale.js';
 
 export { LOCALES, type Locale, localeSchema };
@@ -54,6 +54,10 @@ export const SERVER_TEXT = {
   schedule_failed_paused: {
     zh: '计划运行失败：{reason}（计划已暂停）',
     en: 'Scheduled run failed: {reason} (schedule paused)',
+  },
+  schedule_run_limit_reached: {
+    zh: '计划运行已达上限（{limit}），已停止并保留当前进度。',
+    en: 'Scheduled run reached its {limit} limit; stopped and kept progress so far.',
   },
   local_merge_failed: {
     zh: '本地合并失败：{reason}',
@@ -309,6 +313,7 @@ export const SERVER_NOTICE_REASONS = [
   'route_switch_provider_unavailable',
   'schedule_failed_retry',
   'schedule_failed_paused',
+  'schedule_run_limit_reached',
   'local_merge_failed',
   'stall_permission_wait_chief',
   'stall_permission_wait_worker',

@@ -20,6 +20,8 @@ export const DEFAULT_SSH_HOST = 'macmini';
 export const DEFAULT_REMOTE_REPO_DIR = '$HOME/Code/cairn';
 export const DEFAULT_LOCK_DIR = '/tmp/cairn-qa-macmini-nsh.lock';
 export const LOCK_STALE_SECONDS = 900;
+export const MIN_AUTO_GC_FREE_KB = 10 * 1024 * 1024;
+export const MIN_HARD_FREE_KB = 4 * 1024 * 1024;
 export const DEFAULT_RECORD_DURATION_SEC = 12;
 export const MIN_RECORD_DURATION_SEC = 2;
 export const MAX_RECORD_DURATION_SEC = 120;
@@ -272,9 +274,56 @@ LOCK_DIR=${shQuote(paths.lockDir)}
 WORKTREE=${shQuote(paths.worktreeDir)}
 SRC_TAR=${shQuote(paths.tarPath)}
 STALE_SECS=${LOCK_STALE_SECONDS}
+MIN_AUTO_GC_FREE_KB=${MIN_AUTO_GC_FREE_KB}
+MIN_HARD_FREE_KB=${MIN_HARD_FREE_KB}
 
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
 command -v fnm >/dev/null 2>&1 && eval "$(fnm env --shell bash)"
+
+free_kb_for_tmp() {
+  df -k /tmp 2>/dev/null | awk 'NR==2 {print $4}'
+}
+
+ensure_disk_headroom() {
+  local avail_kb
+  avail_kb=$(free_kb_for_tmp || echo 0)
+  [[ -z "$avail_kb" ]] && avail_kb=0
+  if (( avail_kb < MIN_AUTO_GC_FREE_KB )); then
+    echo "[macmini-nsh-verify] Low disk space (\${avail_kb} KB free < \${MIN_AUTO_GC_FREE_KB} KB); running auto GC" >&2
+    for p in /tmp/cairn-qa-nsh-verify-*; do
+      [[ -e "$p" ]] || continue
+      if [[ "$p" == "$LOCK_DIR" || "$p" == "$WORKTREE" || "$p" == "$SRC_TAR" || "$p" == "$NSH_LOG" ]]; then
+        continue
+      fi
+      if [[ -n "\${SHOT_DIR:-}" && "$p" == "$SHOT_DIR" ]]; then continue; fi
+      if [[ -n "\${REMOTE_MP4:-}" && "$p" == "$REMOTE_MP4" ]]; then continue; fi
+      if [[ -n "\${REMOTE_MOV:-}" && "$p" == "$REMOTE_MOV" ]]; then continue; fi
+      if [[ -n "\${REMOTE_FRAMES:-}" && "$p" == "$REMOTE_FRAMES" ]]; then continue; fi
+      if [[ -n "\${PROBE_PNG:-}" && "$p" == "$PROBE_PNG" ]]; then continue; fi
+      if [[ -n "$(find "$p" -maxdepth 0 -mmin +30 2>/dev/null)" ]]; then
+        if [[ -d "$p" ]]; then
+          git -C "$REPO_DIR" worktree remove --force "$p" >/dev/null 2>&1 || true
+        fi
+        rm -rf "$p"
+      fi
+    done
+    git -C "$REPO_DIR" worktree prune >/dev/null 2>&1 || true
+    if [[ -f "$REPO_DIR/scripts/ops/landing/dev-disk-gc.mjs" ]]; then
+      node "$REPO_DIR/scripts/ops/landing/dev-disk-gc.mjs" --apply --cargo-only --repo-root "$REPO_DIR" >&2 || true
+      avail_kb=$(free_kb_for_tmp || echo 0)
+      [[ -z "$avail_kb" ]] && avail_kb=0
+      if (( avail_kb < MIN_AUTO_GC_FREE_KB )); then
+        node "$REPO_DIR/scripts/ops/landing/dev-disk-gc.mjs" --apply --repo-root "$REPO_DIR" >&2 || true
+      fi
+    fi
+    avail_kb=$(free_kb_for_tmp || echo 0)
+    [[ -z "$avail_kb" ]] && avail_kb=0
+  fi
+  if (( avail_kb < MIN_HARD_FREE_KB )); then
+    echo "[macmini-nsh-verify] ERROR: insufficient disk space on host (\${avail_kb} KB available, require >= \${MIN_HARD_FREE_KB} KB)" >&2
+    exit 28
+  fi
+}
 
 acquire_lock() {
   local waited=0
@@ -347,13 +396,14 @@ cleanup() {
 
 acquire_lock
 trap cleanup EXIT INT TERM
+ensure_disk_headroom
 rm -rf "$SHOT_DIR"
 mkdir -p "$SHOT_DIR"
 prepare_worktree_from_tar
 
 cd "$WORKTREE/apps/nsh"
 mkdir -p dist/nsh-screenshots
-CAIRN_SHOT_DIR="$SHOT_DIR" NSH_SHOT_DIR="$SHOT_DIR" nsh test --target macos "$TEST_REL" </dev/null 2>&1 | tee "$NSH_LOG"
+CAIRN_NSH_NATIVE=1 CAIRN_SHOT_DIR="$SHOT_DIR" NSH_SHOT_DIR="$SHOT_DIR" nsh test --target macos "$TEST_REL" </dev/null 2>&1 | tee "$NSH_LOG"
 
 if grep -q ${shQuote(DISCONNECTED_SHELL_MARKER)} "$NSH_LOG"; then
   echo "[macmini-nsh-verify] ERROR: DISCONNECTED_SHELL_GUARD triggered" >&2
@@ -361,7 +411,7 @@ if grep -q ${shQuote(DISCONNECTED_SHELL_MARKER)} "$NSH_LOG"; then
 fi
 
 if [[ -d "$WORKTREE/apps/nsh/dist/nsh-screenshots" ]]; then
-  find "$WORKTREE/apps/nsh/dist/nsh-screenshots" -maxdepth 2 -type f -name '*.png' -exec cp -f {} "$SHOT_DIR/" \\; 2>/dev/null || true
+  find "$WORKTREE/apps/nsh/dist/nsh-screenshots" -maxdepth 2 -type f \\( -name '*.png' -o -name '*.json' \\) -exec cp -f {} "$SHOT_DIR/" \\; 2>/dev/null || true
 fi
 
 PNG_COUNT=$(find "$SHOT_DIR" -maxdepth 1 -type f -name '*.png' | wc -l | tr -d ' ')
@@ -476,6 +526,7 @@ cleanup() {
 
 acquire_lock
 trap cleanup EXIT INT TERM
+ensure_disk_headroom
 rm -rf "$REMOTE_MOV" "$REMOTE_MP4" "$REMOTE_TRIM_MP4" "$REMOTE_FRAMES" "$PROBE_PNG" "$NSH_LOG"
 mkdir -p "$REMOTE_FRAMES"
 prepare_worktree_from_tar
@@ -484,10 +535,10 @@ cd "$WORKTREE/apps/nsh"
 IS_RUN_ENTRY=0
 if [[ "$TEST_REL" == *-entry.tsx || "$TEST_REL" == *entry.tsx ]]; then
   IS_RUN_ENTRY=1
-  nsh run --target macos --display 1 --foreground "$TEST_REL" </dev/null >"$NSH_LOG" 2>&1 &
+  CAIRN_NSH_NATIVE=1 nsh run --target macos --display 1 --foreground "$TEST_REL" </dev/null >"$NSH_LOG" 2>&1 &
   TEST_PID=$!
 else
-  nsh test --target macos --display 1 --foreground "$TEST_REL" </dev/null >"$NSH_LOG" 2>&1 &
+  CAIRN_NSH_NATIVE=1 nsh test --target macos --display 1 --foreground "$TEST_REL" </dev/null >"$NSH_LOG" 2>&1 &
   TEST_PID=$!
 fi
 

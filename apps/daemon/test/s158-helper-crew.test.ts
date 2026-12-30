@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { VERIFIER_READONLY_TOOLS } from '@cairn/oar-runtime';
+import { getRoleProfile, resolveRuntimeToolPolicy } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createOarHostTools } from '../src/cli.js';
 import type { DaemonConfig } from '../src/config.js';
@@ -147,7 +147,11 @@ describe('s158 P2: HelperCrewManager and Worker HostTools', () => {
     });
     expect(spawned.ok).toBe(true);
     expect(fake.spawned[0]?.task).toContain(SHARED_READONLY_HELPER_CONSTRAINT);
-    expect(fake.spawned[0]?.disallowedTools).toEqual([...VERIFIER_READONLY_TOOLS]);
+    expect(fake.spawned[0]?.disallowedTools).toEqual(
+      resolveRuntimeToolPolicy('claude', getRoleProfile('helper'), undefined, true, {
+        readOnly: true,
+      }).sessionDisallowedTools,
+    );
 
     const agySpawned = await manager.callHelper({
       runtime: 'antigravity',
@@ -355,7 +359,10 @@ describe('s158 P2: HelperCrewManager and Worker HostTools', () => {
     expect(spawned.workspaceMode).toBe('worktree');
     expect(spawned.branch).toBeDefined();
     expect(fake.spawned[0]?.cwd).not.toBe(repo);
-    expect(fake.spawned[0]?.disallowedTools).toBeUndefined();
+    expect(fake.spawned[0]?.disallowedTools).toEqual(
+      resolveRuntimeToolPolicy('claude', getRoleProfile('helper'), undefined, true)
+        .sessionDisallowedTools,
+    );
 
     await manager.closeAll();
   });

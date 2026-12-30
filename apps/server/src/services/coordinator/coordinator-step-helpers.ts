@@ -11,6 +11,7 @@ import {
 } from '../machines/machine-deps.js';
 import { settleCoordinatorTurn } from '../oar/agent-turn-kernel.js';
 import { resolveHarnessEffort } from '../oar/oar-worker-dispatch.js';
+import { writeSessionStatus } from '../oar/session-writers.js';
 import { readDeployLease } from '../system/deploy-lease.js';
 import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
 import { reconcileSupersededFailedTodosOnStartup } from '../tasks/todo-archive-cleanup.js';
@@ -305,10 +306,12 @@ export function createCoordinatorStepHelpers(h: CoordinatorStepHelpersDeps) {
       )
       .all();
     for (const orphan of orphanedSessions) {
-      db.update(session)
-        .set({ status: 'disposed', closedAt: now, updatedAt: now })
-        .where(eq(session.id, orphan.id))
-        .run();
+      writeSessionStatus(db, {
+        sessionId: orphan.id,
+        status: 'disposed',
+        closedAt: now,
+        updatedAt: now,
+      });
       const persisted = lifecycleStore.load(orphan.id);
       if (persisted !== undefined && persisted.phase !== 'disposed') {
         lifecycleStore.save({ ...persisted, phase: 'disposed' });

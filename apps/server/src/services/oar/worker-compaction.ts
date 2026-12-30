@@ -1,3 +1,4 @@
+import { isWorkspaceTaskRole } from '@cairn/oar-runtime';
 import { type CompactionRoleThresholdOverrides, compactionThresholdsForRole } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { session, todo } from '../../db/schema.js';
@@ -210,7 +211,6 @@ export class WorkerCompactionEngine {
         if (this.slots.get(sessionId) !== slot) return;
         slot.prepared = {
           live: preparedBrief,
-          pendingSystemPreamble: null,
           credentialFingerprint: '',
           flush: 'done',
           route: 'handoff',
@@ -441,7 +441,7 @@ export function notifyWorkerRoleCompaction(
           .from(session)
           .where(eq(session.id, sessionId))
           .get();
-        if (row === undefined || row.kind !== 'worker') return false;
+        if (row === undefined || !isWorkspaceTaskRole(row.kind)) return false;
         if (row.status !== 'warm_idle' || row.runEpoch !== runEpoch) return false;
         if (isSupersededWorkerSession(deps.db, sessionId)) return false;
         const meta = deps.store.readSessionMetadata(sessionId);

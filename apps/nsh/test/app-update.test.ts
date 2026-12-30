@@ -5,12 +5,15 @@ import {
   compareUpdateVersions,
   createAppUpdateController,
   checkUpdateWithFallback,
+  createUpdateCheckScheduler,
   DEFAULT_FALLBACK_UPDATE_CHECK_TIMEOUT_MS,
   DEFAULT_UPDATE_CHECK_INTERVAL_MS,
   DEFAULT_UPDATE_CHECK_TIMEOUT_MS,
   isTransientUpdateCheckError,
+  resolveNextUpdateRetryDelayMs,
   resolveUpdateCheckTimeoutMs,
   shouldReportAppUpdateFailure,
+  UPDATE_CHECK_FAST_RETRY_DELAYS_MS,
   fetchAllChannelReleases,
   fetchLatestManifestVersion,
   fetchReleaseNotesBundleForVersion,
@@ -18,6 +21,7 @@ import {
   formatReleaseNoteItemMarkdown,
   IDLE_APP_UPDATE,
   parseAppUpdateOutcome,
+  shouldShowAppUpdateOutcomeProblem,
   parseReleaseMeta,
   parseReleaseNotesLines,
   parseStructuredReleaseNotes,
@@ -1074,6 +1078,124 @@ test("fetchAllChannelReleases hydrates notesZh from manifest in local fallback m
   expect(res.releases.stable[0]?.notesZh).toContain("中文条目");
 });
 
+test("DEFAULT_FALLBACK_UPDATE_CHECK_TIMEOUT_MS gives slow GitHub Releases checks headroom beyond 8s", () => {
+  expect(DEFAULT_FALLBACK_UPDATE_CHECK_TIMEOUT_MS).toBeGreaterThanOrEqual(15_000);
+});
+
+test("isTransientUpdateCheckError distinguishes timeout/network failures from abort and signature errors", () => {
+  expect(isTransientUpdateCheckError("Update check timed out for GitHub Releases after 15000ms")).toBe(true);
+  expect(isTransientUpdateCheckError(new Error("fetch failed: ECONNRESET"))).toBe(true);
+  expect(isTransientUpdateCheckError("HTTP 503 Service Unavailable")).toBe(true);
+  expect(isTransientUpdateCheckError("Ed25519 signature verification failed")).toBe(false);
+  const abortErr = new Error("aborted");
+  abortErr.name = "AbortError";
+  expect(isTransientUpdateCheckError(abortErr)).toBe(false);
+  expect(isTransientUpdateCheckError("invalid manifest format")).toBe(false);
+  expect(isTransientUpdateCheckError(null)).toBe(false);
+});
+
+test("resolveNextUpdateRetryDelayMs follows bounded short backoff sequence", () => {
+  expect(UPDATE_CHECK_FAST_RETRY_DELAYS_MS).toEqual([15_000, 30_000, 60_000]);
+  expect(resolveNextUpdateRetryDelayMs(0)).toBeNull();
+  expect(resolveNextUpdateRetryDelayMs(1)).toBe(15_000);
+  expect(resolveNextUpdateRetryDelayMs(2)).toBe(30_000);
+  expect(resolveNextUpdateRetryDelayMs(3)).toBe(60_000);
+  expect(resolveNextUpdateRetryDelayMs(4)).toBeNull();
+});
+
+test("createUpdateCheckScheduler schedules fast backoff retries after transient failures and resets on recovery", () => {
+  type TimerEntry = { delayMs: number; fn: () => void; cleared: boolean; interval: boolean };
+  const timeouts = new Map<ReturnType<typeof setTimeout>, TimerEntry>();
+  const intervals = new Map<ReturnType<typeof setInterval>, TimerEntry>();
+  const timers: TimerEntry[] = [];
+  let checks = 0;
+
+  const scheduler = createUpdateCheckScheduler({
+    intervalMs: 15 * 60 * 1000,
+    firstCheckMs: 5_000,
+    onCheck: () => {
+      checks += 1;
+    },
+    setTimeoutFn: (fn, delayMs) => {
+      const handle = setTimeout(() => {}, 60_000);
+      const entry: TimerEntry = { delayMs: delayMs ?? 0, fn, cleared: false, interval: false };
+      timeouts.set(handle, entry);
+      timers.push(entry);
+      return handle;
+    },
+    clearTimeoutFn: (id) => {
+      if (id === undefined) return;
+      const found = timeouts.get(id);
+      if (found) found.cleared = true;
+      clearTimeout(id);
+    },
+    setIntervalFn: (fn, delayMs) => {
+      const handle = setInterval(() => {}, 60_000);
+      const entry: TimerEntry = { delayMs: delayMs ?? 0, fn, cleared: false, interval: true };
+      intervals.set(handle, entry);
+      timers.push(entry);
+      return handle;
+    },
+    clearIntervalFn: (id) => {
+      if (id === undefined) return;
+      const found = intervals.get(id);
+      if (found) found.cleared = true;
+      clearInterval(id);
+    },
+  });
+
+  try {
+    scheduler.start();
+    expect(timers.filter((entry) => !entry.interval).map((entry) => entry.delayMs)).toEqual([5_000]);
+    expect(timers.filter((entry) => entry.interval).map((entry) => entry.delayMs)).toEqual([15 * 60 * 1000]);
+
+    const transientFailure = {
+      phase: "failed" as const,
+      version: null,
+      error: "Update check timed out for GitHub Releases after 15000ms",
+    };
+    expect(scheduler.noteCheckOutcome(transientFailure)).toBe(15_000);
+    const retry1 = timers[timers.length - 1];
+    expect(retry1?.delayMs).toBe(15_000);
+    retry1?.fn();
+    expect(checks).toBe(1);
+
+    expect(scheduler.noteCheckOutcome(transientFailure)).toBe(30_000);
+    expect(scheduler.noteCheckOutcome(transientFailure)).toBe(60_000);
+    expect(scheduler.noteCheckOutcome(transientFailure)).toBeNull();
+
+    expect(
+      scheduler.noteCheckOutcome({
+        phase: "idle",
+        version: null,
+        error: null,
+      }),
+    ).toBeNull();
+    expect(scheduler.noteCheckOutcome(transientFailure)).toBe(15_000);
+
+    expect(
+      scheduler.noteCheckOutcome({
+        phase: "failed",
+        version: null,
+        error: "Ed25519 signature verification failed",
+      }),
+    ).toBeNull();
+    expect(
+      scheduler.noteCheckOutcome({
+        phase: "failed",
+        version: "0.2.0",
+        error: "Update check timed out for GitHub Releases after 15000ms",
+      }),
+    ).toBeNull();
+
+    scheduler.stop();
+    expect(timers.every((entry) => entry.cleared || entry === retry1)).toBe(true);
+  } finally {
+    for (const handle of timeouts.keys()) clearTimeout(handle);
+    for (const handle of intervals.keys()) clearInterval(handle);
+  }
+});
+
 test("resolveUpdateCheckTimeoutMs keeps fast 8s mirror failover and gives final fallback 20s", () => {
   expect(DEFAULT_UPDATE_CHECK_TIMEOUT_MS).toBe(8_000);
   expect(DEFAULT_FALLBACK_UPDATE_CHECK_TIMEOUT_MS).toBe(20_000);
@@ -1161,4 +1283,108 @@ test("shouldReportAppUpdateFailure suppresses silent background transient check 
       manual: true,
     }),
   ).toBe(false);
+});
+
+test("shouldShowAppUpdateOutcomeProblem shows stale failure only when idle", () => {
+  expect(shouldShowAppUpdateOutcomeProblem("idle")).toBe(true);
+  expect(shouldShowAppUpdateOutcomeProblem("checking")).toBe(false);
+  expect(shouldShowAppUpdateOutcomeProblem("downloading")).toBe(false);
+  expect(shouldShowAppUpdateOutcomeProblem("ready")).toBe(false);
+  expect(shouldShowAppUpdateOutcomeProblem("installing")).toBe(false);
+  expect(shouldShowAppUpdateOutcomeProblem("failed")).toBe(false);
+});
+
+test("prepareGeneration rejection fails before ready and relaunch failure clears stale staged state", async () => {
+  const phases: AppUpdateState["phase"][] = [];
+  let launchCalls = 0;
+  let failPrepare = true;
+  const controller = createAppUpdateController(
+    {
+      check: async () => ({ version: "0.1.10168", canInstall: true }),
+      download: async () => {},
+      prepareGeneration: async (version) => {
+        if (failPrepare) {
+          throw new Error("no complete downloaded update archive");
+        }
+        return { generation: `${version}-gen` };
+      },
+      launchStaged: async (input) => {
+        launchCalls += 1;
+        if (launchCalls === 1) {
+          throw new Error("no complete downloaded update archive");
+        }
+        expect(input.generation).toBe("0.1.10168");
+      },
+      quitApp: () => {},
+      shouldBackOff: async () => false,
+    },
+    (next) => phases.push(next.phase),
+    { autoRetryCooldownMs: 0 },
+  );
+
+  await controller.check({ manual: true });
+  expect(phases.includes("ready")).toBe(false);
+  expect(controller.state().phase).toBe("failed");
+  expect(controller.state().error).toContain("no complete downloaded update archive");
+
+  failPrepare = false;
+  await controller.check({ manual: true });
+  expect(controller.state().phase).toBe("ready");
+
+  await controller.relaunch();
+  expect(controller.state().phase).toBe("failed");
+  expect(controller.state().error).toContain("no complete downloaded update archive");
+});
+
+test("isTransientUpdateCheckError and shouldReportAppUpdateFailure handle GitHub/CDN HTTP 403 and 429 rate-limit responses", () => {
+  const gh403 = "https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json: HTTP 403";
+  expect(isTransientUpdateCheckError(gh403)).toBe(true);
+  expect(isTransientUpdateCheckError("https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json: HTTP 429")).toBe(true);
+  expect(isTransientUpdateCheckError("HTTP/2 500 Internal Server Error")).toBe(true);
+  expect(isTransientUpdateCheckError("HTTP 408 Request Timeout")).toBe(true);
+  expect(isTransientUpdateCheckError("HTTP 522 Connection Timed Out")).toBe(true);
+  expect(isTransientUpdateCheckError("API rate limit exceeded")).toBe(true);
+  expect(isTransientUpdateCheckError("Too Many Requests")).toBe(true);
+  expect(isTransientUpdateCheckError("https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json: HTTP 404")).toBe(false);
+  expect(isTransientUpdateCheckError("Update to 0.1.403 failed: disk full")).toBe(false);
+
+  expect(
+    shouldReportAppUpdateFailure({
+      phase: "failed",
+      prevPhase: "checking",
+      version: null,
+      error: gh403,
+      manual: false,
+    }),
+  ).toBe(false);
+
+  expect(
+    shouldReportAppUpdateFailure({
+      phase: "failed",
+      prevPhase: "checking",
+      version: null,
+      error: gh403,
+      manual: true,
+    }),
+  ).toBe(true);
+
+  expect(
+    shouldReportAppUpdateFailure({
+      phase: "failed",
+      prevPhase: "downloading",
+      version: "0.1.10284",
+      error: gh403,
+      manual: false,
+    }),
+  ).toBe(true);
+
+  expect(
+    shouldReportAppUpdateFailure({
+      phase: "failed",
+      prevPhase: "checking",
+      version: null,
+      error: "https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json: HTTP 404",
+      manual: false,
+    }),
+  ).toBe(true);
 });

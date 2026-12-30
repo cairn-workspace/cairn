@@ -10,12 +10,7 @@ const TEST_PATH_RE =
 const ASCII_TEXT_REGEX_RE = /\/(?:\[\^?(?:a-zA-Z0-9|A-Za-z0-9|a-z0-9|A-Z0-9)\]\+?)\/[a-z]*/g;
 
 export const ALLOWLISTED_IDENTIFIER_FILES = new Map([
-  ['apps/server/src/config.ts', 'env and config identifiers'],
-  ['apps/server/src/services/integrations/mcp-paste-parser.ts', 'MCP identifier parsing'],
-  [
-    'apps/server/src/services/integrations/mcp-paste-normalize.ts',
-    'MCP slug and secret env identifier normalization',
-  ],
+  ['apps/server/src/system/config.ts', 'env and config identifiers'],
   ['apps/server/src/services/conversations/visual-page-text.ts', 'HTML entity and markup tokens'],
   ['apps/server/src/services/providers/oauth.ts', 'OAuth tokens and schemes'],
   ['apps/server/src/services/machines/manual-shell-gateway.ts', 'shell gateway identifiers'],
@@ -29,17 +24,17 @@ export const ALLOWLISTED_IDENTIFIER_FILES = new Map([
   ['apps/server/src/services/oar/oar-pi-agent-dir.ts', 'agent directory filenames'],
   ['apps/daemon/src/pty/pty-session-manager.ts', 'PTY session identifiers'],
   ['apps/daemon/src/runtime/oar/helper-crew.ts', 'helper crew identifiers'],
-  ['packages/shared/src/repo-ref.ts', 'git repo refs'],
-  ['packages/shared/src/antigravity-login-url.ts', 'login URL parsing'],
-  ['packages/shared/src/commit-identity.ts', 'git commit identities'],
+  ['packages/shared/src/tools/repo-ref.ts', 'git repo refs'],
+  ['packages/shared/src/models/antigravity-login-url.ts', 'login URL parsing'],
+  ['packages/shared/src/tools/commit-identity.ts', 'git commit identities'],
   ['packages/shared/src/node/credential-profile.ts', 'credential profile filenames'],
   ['packages/shared/src/protocol/workspace-file.ts', 'workspace file tokens'],
   ['packages/shared/src/node/genai-conventions.ts', 'OTel and GenAI env names'],
-  ['packages/shared/src/records/mcp-connector.ts', 'MCP connector slugs'],
-  ['packages/shared/src/attachment-token.ts', 'attachment tokens'],
-  ['packages/shared/src/records/machine-capabilities.ts', 'machine capability keys'],
-  ['packages/shared/src/records/composio.ts', 'Composio record slugs'],
-  ['packages/shared/src/skill-inject.ts', 'skill slug identifiers'],
+  ['packages/shared/src/tools/mcp-connector.ts', 'MCP connector slugs'],
+  ['packages/shared/src/protocol/attachment-token.ts', 'attachment tokens'],
+  ['packages/shared/src/protocol/machine-capabilities.ts', 'machine capability keys'],
+  ['packages/shared/src/tools/composio.ts', 'Composio record slugs'],
+  ['packages/shared/src/contracts/skill-inject.ts', 'skill slug identifiers'],
 ]);
 
 function normalizeRelPath(filePath) {
@@ -126,6 +121,9 @@ if (isMain) {
     }
     console.error(
       'Use Unicode-aware patterns (e.g. /[\\p{L}\\p{N}]/u) or add audited identifier-only files to ALLOWLISTED_IDENTIFIER_FILES.',
+    );
+    console.error(
+      `[unicode-text-matching-gate] See AGENTS.md; re-run \`node scripts/gates/unicode-text-matching-gate.mjs\``,
     );
     process.exit(1);
   }

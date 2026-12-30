@@ -1,7 +1,8 @@
 import { platform, signal, Storage } from "nsh";
+import { currentPlatformOs } from "./platform/index";
 import { arch as nativeArch } from "os";
 import { shellInfo } from "nsh/updater";
-import type { FeedbackClientContext } from "../../../../packages/shared/src/remote-access";
+import type { FeedbackClientContext } from "../../../../packages/shared/src/tools/remote-access";
 import nshConfig from "../../nsh.json";
 import { submitFeedbackToServer, probeFeedbackAfterFailure } from "../api/feedback";
 import { resolveReleaseChannelLabel } from "./app-update";
@@ -464,7 +465,7 @@ const defaultReporter = createClientErrorReporter({
     setItem: (key, value) => Storage.setItem(key, value),
   },
   now: () => Date.now(),
-  platformOs: platform.os,
+  platformOs: currentPlatformOs(),
   archName: nativeArch(),
   osVersion: platform.version,
   submit: (input) => submitFeedbackToServer(input),

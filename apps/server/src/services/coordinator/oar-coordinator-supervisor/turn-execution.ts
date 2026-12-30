@@ -15,7 +15,7 @@ import {
   type CoordinatorTurnSpanRecord,
   emitCoordinatorTurnSpans,
   emitLangfuseScore,
-} from '../../../runtime-otel.js';
+} from '../../../system/runtime-otel.js';
 import { markSessionMemoryDelivered } from '../../memory/memory-prefix-cache.js';
 import { writeTurnLockFile } from '../../oar/oar-pi-turn-lock-extension.js';
 import { noteModelFailure } from '../../providers/model-liveness.js';
@@ -38,6 +38,7 @@ import {
 import { restrictedTurnKind } from '../report-turn.js';
 import { noteHandoffOwed, threadAccountId } from '../thread-account.js';
 import { classifyTtftBucket } from '../ttft-metrics.js';
+import { readTurnOutcome } from '../turn-outcome.js';
 import {
   applyReadyShadowSwap,
   compactAfterOverflow,
@@ -67,6 +68,84 @@ import type {
   ManagedThreadSession,
   SupervisorState,
 } from './types.js';
+
+const SHORT_OPENING_ZH_PREFIXES = [
+  '先帮你',
+  '没问题',
+  '好的',
+  '收到',
+  '明白',
+  '了解',
+  '当然',
+  '我来',
+  '我先',
+  '马上',
+  '稍等',
+  '正在',
+  '让我',
+  '帮你',
+  '好',
+  '嗯',
+  '行',
+] as const;
+
+const SHORT_OPENING_ZH_TOKENS = [
+  '确认一下',
+  '处理一下',
+  '核实一下',
+  '试一下',
+  '看一下',
+  '查一下',
+  '搜一下',
+  '马上',
+  '立刻',
+  '正在',
+  '帮你',
+  '给您',
+  '为你',
+  '检查',
+  '确认',
+  '处理',
+  '安排',
+  '跟进',
+  '试试',
+  '看看',
+  '查查',
+  '我',
+  '先',
+  '来',
+  '去',
+  '查',
+  '看',
+  '找',
+] as const;
+
+const SHORT_OPENING_ZH_SEP_RE = /^[，,、。！!：:\s]+/u;
+const SHORT_OPENING_ZH_TRAIL_RE = /^[，,、。！!：:….\s]*$/u;
+const SHORT_OPENING_EN_RE =
+  /^(?:sure|ok|okay|got it|understood|alright|all right|let me|i(?:'ll| will| am going to)|checking|looking|one moment|hang on|hold on|just a sec|on it)\b[^.!?\n]{0,45}[.!?:…\s]*$/i;
+
+function matchesShortOpeningZh(text: string): boolean {
+  const prefix = SHORT_OPENING_ZH_PREFIXES.find((candidate) => text.startsWith(candidate));
+  if (prefix === undefined) return false;
+  let pos = prefix.length;
+  const sep = SHORT_OPENING_ZH_SEP_RE.exec(text.slice(pos));
+  if (sep !== null) pos += sep[0].length;
+  while (pos < text.length) {
+    const rest = text.slice(pos);
+    const token = SHORT_OPENING_ZH_TOKENS.find((candidate) => rest.startsWith(candidate));
+    if (token === undefined) break;
+    pos += token.length;
+  }
+  return SHORT_OPENING_ZH_TRAIL_RE.test(text.slice(pos));
+}
+
+export function isShortNonSubstantiveOpeningDraft(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length === 0 || trimmed.length > 60) return false;
+  if (/[\r\n`]/.test(trimmed) || trimmed.includes('](')) return false;
+  return matchesShortOpeningZh(trimmed) || SHORT_OPENING_EN_RE.test(trimmed);
+}
 
 export async function executeTurn(
   state: SupervisorState,
@@ -569,7 +648,13 @@ export async function executeTurn(
       heldSinceCut = null;
       for (const record of held ?? []) onRaw(record);
     },
-    hasVisibleOutput: () => assistantText.trim().length > 0 || sealedSegments.length > 0,
+    hasVisibleOutput: () => {
+      if (sealedSegments.length > 0) return true;
+      const trimmed = assistantText.trim();
+      if (trimmed.length === 0) return false;
+      if (!sawToolCall && isShortNonSubstantiveOpeningDraft(trimmed)) return false;
+      return true;
+    },
     unansweredUserPrompts: () => unansweredPrompts,
     beginInterruptDelivery: (opts) => {
       interruptDeliveriesInFlight += 1;
@@ -880,6 +965,29 @@ export async function executeTurn(
           handoff: { since: null },
           includeMemoryTail: false,
         }).text;
+        continue;
+      }
+      const hasPersistedOutcome =
+        input.messageId !== undefined &&
+        readTurnOutcome(state.deps.db, input.messageId) !== undefined;
+      if (
+        attempt === 0 &&
+        (terminalStatus ?? 'completed') === 'completed' &&
+        !hasTurnProgress() &&
+        !hasPersistedOutcome &&
+        !turnAbortController.signal.aborted &&
+        input.prompt !== COORDINATOR_MEMORY_FLUSH_PROMPT
+      ) {
+        state.deps.logger?.warn?.(
+          {
+            event: 'oar_coordinator_empty_turn_retry',
+            sessionId: managed.sessionId,
+            threadId: managed.threadId,
+            kind: input.kind,
+          },
+          'Coordinator turn completed silently with zero text and zero tool calls; retrying once',
+        );
+        resetTurn();
         continue;
       }
       break;

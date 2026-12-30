@@ -2,8 +2,8 @@ import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LocalRepoUnreachableError } from '@cairn/shared';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { commitEnv, runGit } from '../src/git.js';
-import { WorkspaceManager } from '../src/workspace.js';
+import { commitEnv, runGit } from '../src/workspace/git/index.js';
+import { WorkspaceManager } from '../src/workspace/index.js';
 import { fakeLogger } from './fake-logger.js';
 import { testTempDir } from './test-temp-dir.js';
 

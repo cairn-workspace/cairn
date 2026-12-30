@@ -13,9 +13,9 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, max, sql } from 'drizzle-or
 import type { Db } from '../../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../../db/commit-effects.js';
 import { chiefMessage, chiefThread, coordinatorInput, todo } from '../../db/schema.js';
+import { imTurnFinished } from '../../integrations/im/runtime.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
-import { imTurnFinished } from '../im/runtime.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import { wakeDeferredChiefSchedules } from '../schedules/schedule-dispatch.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
@@ -149,25 +149,6 @@ function hasStarted(row: StepRow): boolean {
 
 const READ_ALREADY = 'message already read by the running turn (Coordinator 已经读到这条了)';
 
-export function hasEarlierLiveChiefStep(db: Db, candidate: StepRow): boolean {
-  // Queued turns are `coordinator_input` rows; consumed rows are finished turns,
-  // not live claims, so only an earlier *pending* initial turn can block a claim.
-  const pending = db
-    .select({ stepId: coordinatorInput.stepId })
-    .from(coordinatorInput)
-    .where(
-      and(
-        eq(coordinatorInput.threadId, candidate.buildId),
-        eq(coordinatorInput.kind, 'initial'),
-        eq(coordinatorInput.state, 'pending'),
-      ),
-    )
-    .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
-    .all();
-  const at = pending.findIndex((row) => row.stepId === candidate.id);
-  return at > 0;
-}
-
 export function chiefPendingMessages(db: Db, threadId: string): ChiefPendingMessage[] {
   const live = liveChiefSteps(db, threadId);
   const running = live.some((row) => row.status === 'claimed');
@@ -257,20 +238,6 @@ export function stepOwners(row: StepRow): string[] {
   return row.ownerMessageIds !== null && row.ownerMessageIds.length > 0
     ? [...row.ownerMessageIds]
     : [row.id];
-}
-
-export function waitingStepOf(db: Db, threadId: string, messageId: string): StepRow {
-  const row = liveChiefSteps(db, threadId).find(
-    (candidate) => !hasStarted(candidate) && stepOwners(candidate).includes(messageId),
-  );
-  if (row === undefined) {
-    throw new HttpError(
-      409,
-      'chief turn already started (Coordinator 已经开始处理这条了)',
-      CHIEF_MESSAGE_READ,
-    );
-  }
-  return row;
 }
 
 function releaseInput(db: Db, inputId: string): void {

@@ -1,4 +1,4 @@
-import { parseOrchestrationSourceRef } from "../../../../packages/shared/src/records/todo";
+import { parseOrchestrationSourceRef } from "../../../../packages/shared/src/protocol/todo";
 import type { ActiveView, CairnBootstrap, CairnTodo } from "../api/types";
 import { coordinatorFallbackTitle, type TraceLocale } from "./trace-text";
 

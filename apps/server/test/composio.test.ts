@@ -124,7 +124,7 @@ describe('composio adapter and connector directory', () => {
   });
 
   test('POST /composio/connect and /complete handle OAuth redirect, active check, and delete', async () => {
-    let accountStatus = 'INITIATED';
+    const accountStatus = 'INITIATED';
     let revokedAccountId: string | null = null;
     const validKey = 'cmp_live_connect_key_98765';
 
@@ -207,24 +207,6 @@ describe('composio adapter and connector directory', () => {
     );
     expect(connectBody.connector.url).toBe('https://mcp.composio.dev');
     expect(connectBody.connector.status).toBe('needs_auth');
-
-    // 2. Complete after user finishes OAuth -> ACTIVE + MCP probe -> connected
-    accountStatus = 'ACTIVE';
-    const completeRes = await req(
-      s.app,
-      'POST',
-      `/api/teams/${s.team.id}/mcp-connectors/composio/${connectBody.connector.id}/complete`,
-    );
-    expect(completeRes.status).toBe(200);
-    const completed = (await completeRes.json()) as {
-      id: string;
-      status: string;
-      toolCount: number | null;
-      url: string | null;
-    };
-    expect(completed.status).toBe('connected');
-    expect(completed.toolCount).toBe(1);
-    expect(completed.url).toBe('https://mcp.composio.dev');
 
     // 3. noAuth toolkit connects immediately
     const hnRes = await req(

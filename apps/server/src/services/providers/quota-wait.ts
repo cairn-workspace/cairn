@@ -21,9 +21,13 @@ import {
   todo,
   todoRun,
 } from '../../db/schema.js';
+import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { nowMs } from '../../lib/ids.js';
-import { meteredDispatchCard, oarMeteredDispatchAction } from '../actions/action-registry.js';
-import { proposalCardId, proposeAction } from '../actions/proposal-store.js';
+import {
+  meteredDispatchCard,
+  oarMeteredDispatchAction,
+} from '../../runtime/actions/action-registry.js';
+import { proposalCardId, proposeAction } from '../../runtime/actions/proposal-store.js';
 import { earliestResumeAt } from '../coordinator/coordinator-account.js';
 import { announceQuestion } from '../coordinator/coordinator-questions.js';
 import { coordinatorThreadRow, ensureChief } from '../coordinator/coordinator-store.js';
@@ -33,7 +37,6 @@ import {
   isRunnerVendorAccountUsable,
   runnerHasUsableVendorAccount,
 } from '../machines/runner-account-eligibility.js';
-import type { VapidKeys } from '../notifications/push.js';
 import {
   oarLifecycleTargetOf,
   resolveOarTargetThread,
@@ -46,6 +49,7 @@ import {
   resolveMeteredFallback,
   resumeQuotaParkedWorker,
 } from '../oar/oar-worker-dispatch.js';
+import { writeSessionStatus } from '../oar/session-writers.js';
 import { isSupersededWorkerSession } from '../oar/superseded-session.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { localeOfTeam } from '../system/user-locale.js';
@@ -244,11 +248,12 @@ function markSession(
   sessionId: string,
   status: 'active' | 'rate_limited' | 'parked_offline',
 ): void {
-  deps.db
-    .update(session)
-    .set({ status, updatedAt: nowMs(), closedAt: status === 'active' ? null : undefined })
-    .where(eq(session.id, sessionId))
-    .run();
+  writeSessionStatus(deps.db, {
+    sessionId,
+    status,
+    ...(status === 'active' ? { closedAt: null } : {}),
+    updatedAt: nowMs(),
+  });
 }
 
 /**

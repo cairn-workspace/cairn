@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { searchToolsBm25f, type ToolEconomyCandidate } from '../src/mcp-tool-economy.js';
+import { searchToolsBm25f, type ToolEconomyCandidate } from '../src/mcp/mcp-tool-economy.js';
 
 const EMPTY_SCHEMA: Readonly<Record<string, unknown>> = {
   type: 'object',

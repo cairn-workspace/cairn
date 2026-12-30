@@ -21,7 +21,7 @@ import {
   resolveOarHarnessRuntime,
   runtimeDefaultHomeDir,
 } from '../src/index.js';
-import { isWindowsNamedPipePath, resolveHostToolsSocketLocation } from '../src/mcp.js';
+import { isWindowsNamedPipePath, resolveHostToolsSocketLocation } from '../src/mcp/mcp.js';
 import { ownedByCairn, scanOutsideUsage } from '../src/usage/outside-usage.js';
 
 describe('CodeBuddy Windows compatibility in @cairn/oar-runtime', () => {

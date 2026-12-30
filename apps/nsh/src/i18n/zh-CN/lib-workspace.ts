@@ -25,6 +25,8 @@ export const zhCNLibWorkspace = {
   "outputs.type.image": "图片",
   "outputs.type.video": "视频",
   "outputs.type.file": "文件",
+  "outputs.badge.publicLink": "公开链接",
+  "outputs.meta.publicLink": "公开外部链接",
 
   "paired.unnamedDevice": "未命名设备",
   "paired.webBrowser": "网页浏览器",

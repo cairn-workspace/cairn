@@ -10,10 +10,10 @@ import { homedir } from "os";
 import { spawn } from "process";
 import { defaultAppOpenCommand, quickLookCommand } from "../../lib/platform-guards";
 import { collectOutputs, replyTexts } from "../../lib/outputs";
-import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
+import { type Attachment, isMarkdownFile, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
 import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelMobileDevice, RightPanelTab, RightTabId } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, activeTodos, messages, oarRecords, rightOpen, rightExpanded, rightTabs, activeRightTabId, visitedRightTabIds, computerScreenSessions, artifacts, artifactStatus, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
+import { hostConfig, bootstrapData, activeView, activeTodos, messages, oarRecords, rightOpen, rightExpanded, rightWidth, rightTabs, activeRightTabId, visitedRightTabIds, computerScreenSessions, artifacts, artifactStatus, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
 import { reportedTaskOf } from "../../lib/reported-tasks";
 import { startedIn } from "../../lib/started-tasks";
 import { draftScopeForView } from "../../lib/composer-drafts";
@@ -489,8 +489,15 @@ export async function openReplyFile(file: { attachmentId: string; label: string;
   const host = hostConfig();
   if (!host) return;
   try {
+    if (isMarkdownFile(file.ext)) {
+      const markdown = await fetchAttachmentText(host, file.attachmentId);
+      if (hostConfig() !== host) return;
+      openOutputPreview({ artifact, id: artifact.id, title: file.label, subtitle: file.label, html: "", markdown });
+      return;
+    }
     if (isTextFile(file.ext)) {
       const html = textPreviewHtml(await fetchAttachmentText(host, file.attachmentId));
+      if (hostConfig() !== host) return;
       openOutputPreview({ artifact, id: artifact.id, title: file.label, subtitle: file.label, html });
       return;
     }
@@ -521,17 +528,33 @@ export async function openAttachment(item: Attachment, among: readonly Attachmen
   mediaViewer.set({ items, index: Math.max(0, items.findIndex((i) => i.attachmentId === item.attachmentId)) });
 }
 
+const OUTPUT_PREVIEW_PANEL_MIN_WIDTH = 480;
+
 function openOutputPreview(item: OutputPreviewItem, index?: number) {
+  const needsWidePreview = !isPhone && rightWidth() < OUTPUT_PREVIEW_PANEL_MIN_WIDTH;
   const existing = rightTabs().find((t) => t.kind === "output-preview" && t.outputItem?.id === item.id);
   if (existing) {
+    if (rightOpen() && needsWidePreview) animateLayout("fold", PANEL_SLIDE_MS);
     batch(() => {
+      if (
+        existing.outputItem?.html !== item.html ||
+        existing.outputItem?.markdown !== item.markdown ||
+        existing.title !== item.title
+      ) {
+        replaceOutputPreview(existing.id, item);
+      }
+      if (needsWidePreview) rightWidth.set(OUTPUT_PREVIEW_PANEL_MIN_WIDTH);
       activeRightTabId.set(existing.id);
       markRightTabVisited(existing.id);
       rightOpen.set(true);
     });
     return;
   }
-  insertRightTab({ id: nextRightTabId("out"), kind: "output-preview", title: item.title, outputItem: item }, index);
+  if (rightOpen() && needsWidePreview) animateLayout("fold", PANEL_SLIDE_MS);
+  batch(() => {
+    if (needsWidePreview) rightWidth.set(OUTPUT_PREVIEW_PANEL_MIN_WIDTH);
+    insertRightTab({ id: nextRightTabId("out"), kind: "output-preview", title: item.title, outputItem: item }, index);
+  });
 }
 
 export function openTaskApp(todoId: string, index?: number) {

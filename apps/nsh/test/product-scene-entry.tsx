@@ -1,6 +1,6 @@
 import { mount, View } from "nsh";
 import { Button } from "nsh/base";
-import { ProductScene, scenePaused } from "../src/components/ProductScene";
+import { ProductScene, scenePaused } from "../src/features/shell/ProductScene";
 import { resolveLocale, setLocale } from "../src/i18n";
 
 export function showProductScene(locale: string) {

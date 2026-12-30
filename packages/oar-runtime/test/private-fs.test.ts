@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ensurePrivateDir } from '../src/private-fs.js';
+import { ensurePrivateDir } from '../src/mcp/private-fs.js';
 
 describe('ensurePrivateDir', () => {
   it('creates nested directories recursively with 0o700 permissions', () => {

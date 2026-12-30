@@ -427,9 +427,15 @@ describe('M2b F8: OAR tail cache, todo-read deduplication, archived skip, and bo
     prepareSpy.mockRestore();
 
     const sessionSelects = sqlCalls.filter((q) => /from\s+"?session"?\b/i.test(q));
-    const quotaSelects = sqlCalls.filter((q) => /from\s+"?chief_message"?\b/i.test(q));
+    const quotaSelects = sqlCalls.filter(
+      (q) => /from\s+"?chief_message"?\b/i.test(q) && !/json_extract/i.test(q),
+    );
+    const pendingCardSelects = sqlCalls.filter(
+      (q) => /from\s+"?chief_message"?\b/i.test(q) && /json_extract/i.test(q),
+    );
     expect(sessionSelects.length).toBeLessThanOrEqual(1);
     expect(quotaSelects.length).toBeLessThanOrEqual(1);
+    expect(pendingCardSelects.length).toBeLessThanOrEqual(1);
 
     const opensPerFile = new Map<string, number>();
     for (const p of jsonlProbe.openPaths) {

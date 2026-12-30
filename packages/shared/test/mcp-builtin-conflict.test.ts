@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   builtinMcpConflictKind,
   classifyBrowserConnectorRole,
-} from '../src/mcp-builtin-conflict.js';
+} from '../src/tools/mcp-builtin-conflict.js';
 
 describe('builtinMcpConflictKind and classifyBrowserConnectorRole', () => {
   test('detects cua-driver desktop conflict across command path, slug, and args', () => {

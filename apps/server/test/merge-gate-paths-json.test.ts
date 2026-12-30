@@ -41,7 +41,7 @@ describe('merge-gate-paths.json is the single source', () => {
   });
 
   test('merge-gate.ts keeps no inline copy of the lists', () => {
-    const path = 'packages/shared/src/records/merge-gate.ts';
+    const path = 'packages/shared/src/contracts/merge-gate.ts';
     expect(read(path), path).not.toMatch(/secret-box|'\*\*\/drizzle\/\*\*'|'apps\/\*\/src\/\*\*'/);
   });
 });

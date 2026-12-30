@@ -8,8 +8,8 @@ import {
   type StreamRecord,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
-import type { AppContext } from '../../context.js';
 import { type session, todo } from '../../db/schema.js';
+import type { AppContext } from '../../system/context.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from '../oar/oar-stream-store.js';
 import { workerDispatchEnv } from '../oar/oar-worker-dispatch.js';
 

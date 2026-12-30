@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   type MachineCapabilities,
   mergeReportedCapabilities,
-} from '../src/records/machine-capabilities.js';
+} from '../src/protocol/machine-capabilities.js';
 
 const base: MachineCapabilities = {
   mcpServers: [],

@@ -1,14 +1,56 @@
-import { chiefAutomationThreadId, scheduleIdFromAutomationThreadId } from '@cairn/shared';
+import {
+  chiefAutomationThreadId,
+  scheduleIdFromAutomationThreadId,
+  type TopModel,
+} from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefThread, schedule } from '../../db/schema.js';
 import { newRecordId } from '../../lib/ids.js';
 import { CHIEF_MSG_ID_PREFIX } from '../coordinator/coordinator-rows.js';
 import { type MachineDeps, upsertChiefRow } from '../machines/machine-deps.js';
+import { getModelSources } from '../providers/providers.js';
+
+export interface ResolvedAutomationModel {
+  readonly effectiveModelChoice: TopModel | null;
+  readonly fallbackNotice: string | null;
+}
+
+export function resolveAutomationModelChoice(
+  db: Db,
+  teamId: string,
+  modelChoice: TopModel | null | undefined,
+): ResolvedAutomationModel {
+  if (modelChoice == null) {
+    return { effectiveModelChoice: null, fallbackNotice: null };
+  }
+  const offered = getModelSources({ db }, teamId).sources.some(
+    (source) =>
+      (source.provider ?? source.runtime) === modelChoice.provider &&
+      source.runnable === true &&
+      source.auth?.state !== 'not-logged-in' &&
+      source.models.some(
+        (m) =>
+          m.id === modelChoice.modelId && m.liveness !== 'dead' && m.updateRequired === undefined,
+      ),
+  );
+  if (offered) {
+    return { effectiveModelChoice: modelChoice, fallbackNotice: null };
+  }
+  return {
+    effectiveModelChoice: null,
+    fallbackNotice: `Model ${modelChoice.provider}/${modelChoice.modelId} is no longer offered; fell back to the default model.`,
+  };
+}
 
 export function ensureAutomationChiefThread(
   db: Db,
-  schedRow: { readonly id: string; readonly prompt: string; readonly projectId: string | null },
+  schedRow: {
+    readonly id: string;
+    readonly prompt: string;
+    readonly projectId: string | null;
+    readonly modelChoice?: TopModel | null;
+  },
   targetThread: {
     readonly chiefId: string;
     readonly userId: string;
@@ -19,6 +61,11 @@ export function ensureAutomationChiefThread(
 ): string {
   const runThreadId = chiefAutomationThreadId(schedRow.id);
   const title = schedRow.prompt.trim().slice(0, 80) || 'Automation';
+  const { effectiveModelChoice } = resolveAutomationModelChoice(
+    db,
+    targetThread.teamId,
+    schedRow.modelChoice ?? null,
+  );
   db.insert(chiefThread)
     .values({
       id: runThreadId,
@@ -29,14 +76,45 @@ export function ensureAutomationChiefThread(
       sessionId: newRecordId(),
       sessionOpenedAt: now,
       title,
+      modelChoice: effectiveModelChoice,
       activeRun: null,
       createdAt: now,
       updatedAt: now,
     })
     .onConflictDoNothing()
     .run();
-  db.update(chiefThread).set({ updatedAt: now }).where(eq(chiefThread.id, runThreadId)).run();
+  db.update(chiefThread)
+    .set({ updatedAt: now, modelChoice: effectiveModelChoice })
+    .where(eq(chiefThread.id, runThreadId))
+    .run();
   return runThreadId;
+}
+
+function findActiveReportThread(
+  db: Db,
+  teamId: string,
+  threadId: string | null,
+  runThreadId: string,
+) {
+  if (!threadId || threadId === runThreadId) return null;
+  const targetThread = db
+    .select({
+      id: chiefThread.id,
+      teamId: chiefThread.teamId,
+      projectId: chiefThread.projectId,
+      archivedAt: chiefThread.archivedAt,
+    })
+    .from(chiefThread)
+    .where(eq(chiefThread.id, threadId))
+    .get();
+  if (
+    targetThread === undefined ||
+    targetThread.teamId !== teamId ||
+    targetThread.archivedAt !== null
+  ) {
+    return null;
+  }
+  return targetThread;
 }
 
 export function relayAutomationResultToTarget(
@@ -55,28 +133,19 @@ export function relayAutomationResultToTarget(
   const scheduleId = scheduleIdFromAutomationThreadId(input.runThreadId);
   if (scheduleId === null) return null;
   const schedRow = deps.db
-    .select({ chiefThreadId: schedule.chiefThreadId, teamId: schedule.teamId })
+    .select({
+      chiefThreadId: schedule.chiefThreadId,
+      reportThreadId: schedule.reportThreadId,
+      teamId: schedule.teamId,
+    })
     .from(schedule)
     .where(eq(schedule.id, scheduleId))
     .get();
-  if (!schedRow?.chiefThreadId || schedRow.chiefThreadId === input.runThreadId) return null;
-  const targetThread = deps.db
-    .select({
-      id: chiefThread.id,
-      teamId: chiefThread.teamId,
-      projectId: chiefThread.projectId,
-      archivedAt: chiefThread.archivedAt,
-    })
-    .from(chiefThread)
-    .where(eq(chiefThread.id, schedRow.chiefThreadId))
-    .get();
-  if (
-    targetThread === undefined ||
-    targetThread.teamId !== schedRow.teamId ||
-    targetThread.archivedAt !== null
-  ) {
-    return null;
-  }
+  if (!schedRow) return null;
+  const targetThread =
+    findActiveReportThread(deps.db, schedRow.teamId, schedRow.reportThreadId, input.runThreadId) ??
+    findActiveReportThread(deps.db, schedRow.teamId, schedRow.chiefThreadId, input.runThreadId);
+  if (targetThread === null) return null;
   upsertChiefRow(
     deps,
     {

@@ -1,9 +1,9 @@
-import { RUNNER_OFFLINE_KIND, type RunnerOfflineContent } from "../../../../packages/shared/src/records/message";
+import { RUNNER_OFFLINE_KIND, type RunnerOfflineContent } from "../../../../packages/shared/src/protocol/message";
 import {
   COMPACTION_ROW_KIND,
   type CompactionRowContent,
   compactionSummarySchema,
-} from "../../../../packages/shared/src/records/message";
+} from "../../../../packages/shared/src/protocol/message";
 import {
   ACCOUNT_SWITCHED_KIND,
   ACCOUNT_VENDOR_NAMES,
@@ -14,14 +14,14 @@ import {
   type QuotaRecapAccount,
   type QuotaRecapConsumer,
   type QuotaUsageRecap,
-} from "../../../../packages/shared/src/records/runner-accounts";
+} from "../../../../packages/shared/src/models/runner-accounts";
 import { isCardMessage } from "./code-card";
 import { machineOfflineAgeLabel, machineOfflineLabel, normalizeOfflineReason } from "./machine-offline";
 import { parseJsonObject } from "./json-object";
 import { reportedTaskOf } from "./reported-tasks";
 import { takeoverCardOf } from "./takeover-card";
-import { machineDisplayName } from "../../../../packages/shared/src/machine-display-name";
-import { type TurnErrorSource, turnErrorCopy } from "../../../../packages/shared/src/turn-error-copy";
+import { machineDisplayName } from "../../../../packages/shared/src/tools/machine-display-name";
+import { type TurnErrorSource, turnErrorCopy } from "../../../../packages/shared/src/protocol/turn-error-copy";
 import type { CairnMachine, CairnMessage, CairnProject, CairnTodo } from "../api/types";
 import { type I18nKey, t } from "../i18n";
 import { linuxDistroLabel } from "./system-icons";
@@ -708,4 +708,47 @@ export function defaultEffortFor(
     if (levels.includes(stop)) return stop;
   }
   return levels[0] ?? null;
+}
+
+export interface AutomationTriggerNotice {
+  type: "automation_trigger";
+  scheduleId: string;
+  name: string;
+  rule: string;
+  triggerKind?: "schedule" | "manual" | "event" | "webhook" | "timeout";
+}
+
+export function extractAutomationTrigger(content: unknown): AutomationTriggerNotice | null {
+  let parsed: unknown = content;
+  if (typeof parsed === "string") {
+    const trimmed = parsed.trim();
+    if (!trimmed.startsWith("[") && !trimmed.startsWith("{")) return null;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return null;
+    }
+  }
+  const items = Array.isArray(parsed) ? parsed : [parsed];
+  for (const item of items) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    if (rec.type !== "automation_trigger") continue;
+    if (typeof rec.scheduleId !== "string" || rec.scheduleId.length === 0) continue;
+    if (typeof rec.name !== "string" || rec.name.length === 0) continue;
+    if (typeof rec.rule !== "string") continue;
+    const kind = rec.triggerKind;
+    const triggerKind =
+      kind === "schedule" || kind === "manual" || kind === "event" || kind === "webhook" || kind === "timeout"
+        ? kind
+        : undefined;
+    return {
+      type: "automation_trigger",
+      scheduleId: rec.scheduleId,
+      name: rec.name,
+      rule: rec.rule,
+      ...(triggerKind !== undefined ? { triggerKind } : {}),
+    };
+  }
+  return null;
 }

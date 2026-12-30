@@ -20,8 +20,8 @@ import {
   type HostToolDefinition,
   hostToolsFallbackSocketPath,
   startHostToolsBridge,
-} from '../src/mcp.js';
-import { runStdioMcpBridge, stripUndeclaredToolSummary } from '../src/mcp-bridge.js';
+} from '../src/mcp/mcp.js';
+import { runStdioMcpBridge, stripUndeclaredToolSummary } from '../src/mcp/mcp-bridge.js';
 
 interface JsonRpcMessage {
   jsonrpc: '2.0';

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { machineRecordSchema } from '../src/records/machine.js';
-import { claudeCodeReportSchema } from '../src/records/model-source.js';
+import { claudeCodeReportSchema } from '../src/models/model-source.js';
+import { machineRecordSchema } from '../src/protocol/machine.js';
 
 const machineBase = {
   id: 'machine-omarchy',

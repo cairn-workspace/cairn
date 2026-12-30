@@ -5,6 +5,7 @@ import {
   classifyRetryFailureWithCode,
   isAcpHistoryOnlySessionError,
   oarQuestionParkMsForRuntime,
+  turnErrorKind,
 } from '../src/index.js';
 import {
   diagnoseGithubPush403,
@@ -29,6 +30,15 @@ describe('ACP history-only session classification and doubao budgets', () => {
       failureClass: 'transient',
       reasonCode: 'runner_disconnect',
     });
+
+    const winCleanup =
+      'Descendant cleanup could not be verified: before_cancel windows: timeout (1004 ms); before_cancel windows: timeout (1002 ms); before_cancel windows: timeout (1002 ms)';
+    expect(isAcpHistoryOnlySessionError(winCleanup)).toBe(true);
+    expect(classifyRetryFailureWithCode(winCleanup, null)).toMatchObject({
+      failureClass: 'transient',
+      reasonCode: 'runner_disconnect',
+    });
+    expect(turnErrorKind(winCleanup)).toBe('interrupted');
   });
 });
 

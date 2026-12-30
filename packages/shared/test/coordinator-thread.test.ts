@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { globalCoordinatorThread } from '../src/records/coordinator-thread.js';
+import { globalCoordinatorThread } from '../src/protocol/coordinator-thread.js';
 
 const thread = (id: string, title: string, createdAt: number, projectId: string | null = null) => ({
   id,

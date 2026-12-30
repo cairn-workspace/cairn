@@ -13,11 +13,12 @@ import {
   CREATE_PROJECT_TOOL_DEF,
   coordinatorToolAlwaysLoad,
   MEMORY_TOOL_CATALOG,
+  THINKING_LEVELS,
   TOOL_NAMES,
 } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
-import { BUNDLED_FORM } from '../../bundle-form.js';
 import type { Db } from '../../db/client.js';
+import { BUNDLED_FORM } from '../../system/bundle-form.js';
 import {
   connectorToolDefsForTeam,
   executeConnectorToolCall,
@@ -34,6 +35,7 @@ import { coordinatorCardTools } from './oar-coordinator-card-tools.js';
 import {
   createCoordinatorDispatchRuntime,
   DISPATCH_SCOPE_TOOL_PROPERTIES,
+  handleCompleteTask,
   handleDispatchTask,
   handleShipTask,
   handleSteerTask,
@@ -57,6 +59,7 @@ import {
   handleMemorySearch,
   handleMemoryWrite,
   handleUpdateProject,
+  handleUpdateTopModelNote,
   readThreadTool,
   searchHistoryTool,
 } from './oar-coordinator-mcp-query.js';
@@ -159,6 +162,18 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Optional model override (`provider/modelId`) when the owner names a model in chat, Memory, or Project Instructions; call `list_models` first if unsure of the exact model ID, or omit to use the 1st available model in 常用模型. A model the owner named with @, `[name](model:<provider/modelId>)`, always wins; when several are named, dispatch once per model.',
           },
+          effort: {
+            type: 'string',
+            enum: [...THINKING_LEVELS],
+            description:
+              'Optional reasoning effort / thinking level override (alias of `thinkingLevel`). Omit to preserve the selected model’s favorite default thinking level.',
+          },
+          thinkingLevel: {
+            type: 'string',
+            enum: [...THINKING_LEVELS],
+            description:
+              'Optional thinking level override (alias of `effort`). Omit to preserve the selected model’s favorite default thinking level.',
+          },
           accountId: {
             type: 'string',
             description:
@@ -235,13 +250,18 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         type: 'object',
         properties: {
           sessionId: { type: 'string' },
+          todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
+          headSha: {
+            type: 'string',
+            description:
+              'Optional 40-char commit SHA to bind landing authorization to; rejects with head-moved and issues a fresh confirmation card if the task branch moved.',
+          },
           ownerQuote: {
             type: 'string',
             description:
               'The owner\'s own words from this turn that ask for this merge, copied exactly (e.g. "合并 #12"). Leave it out when the owner did not ask in this turn.',
           },
         },
-        required: ['sessionId'],
         additionalProperties: false,
       },
       invoke: (args) => handleShipTask(deps, dispatchRuntime, args),
@@ -262,6 +282,22 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleStopTask(deps, dispatchRuntime, args),
     },
     {
+      name: TOOL_NAMES.completeTask,
+      description:
+        'Mark a task done after verifying there are no unmerged changes, no open ask_user or approval cards, and (for plan-mode tasks) a verified ownerQuote from the current turn.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
+          summary: { type: 'string' },
+          ownerQuote: { type: 'string' },
+        },
+        required: ['todoId', 'summary'],
+        additionalProperties: false,
+      },
+      invoke: (args) => handleCompleteTask(deps, dispatchRuntime, args),
+    },
+    {
       name: TOOL_NAMES.inspectTask,
       description:
         'Read-only inspection of an OAR Worker status, stream tail, and trace metadata. With a todoId for a task that was never dispatched, it returns the recorded request instead.',
@@ -280,7 +316,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.listTasks,
       description:
-        'Read-only list of team tasks (todoId, sessionId, link [title](todo:<id>) for citations, status group, machine online state, archived flag, last activity, newest first) plus online computers; call before machine_* tools, when the owner refers to a task, or before dispatching. By default returns non-archived open tasks plus non-archived tasks resolved in the last 24 hours; includeArchived: true includes archived tasks (archived: true) and lifts that cutoff; non-empty query searches non-archived resolved tasks of any age. Logs: inspect_task.',
+        'Read-only list of team tasks (todoId, sessionId, link [title](todo:<id>) for citations, status group, model, accountId, machine online state, archived flag, last activity, newest first) plus online computers, totalCount, and explicit window metadata; call before machine_* tools, when the owner refers to a task, or before dispatching. By default returns non-archived open tasks plus non-archived tasks resolved in the last 24 hours (window + omittedOlderResolved + totalCount are always reported so totals are never misstated); sinceHours overrides the 24h cutoff; includeArchived: true includes archived tasks (archived: true) and lifts that cutoff; non-empty query searches non-archived resolved tasks of any age. Logs: inspect_task.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -369,6 +405,35 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         additionalProperties: false,
       },
       invoke: (args) => handleListModels(deps, args),
+    },
+    {
+      name: TOOL_NAMES.updateTopModelNote,
+      description:
+        'Update ONLY the concise roleNote of an existing favorite model in Team Top Models. Cannot add, remove, or reorder favorites, and never overwrites a manually edited roleNote.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          model: {
+            type: 'string',
+            description: 'Existing favorite model reference as "provider/modelId".',
+          },
+          provider: {
+            type: 'string',
+            description: 'Optional provider ID when not passing model as "provider/modelId".',
+          },
+          modelId: {
+            type: 'string',
+            description: 'Optional model ID when not passing model as "provider/modelId".',
+          },
+          roleNote: {
+            type: 'string',
+            description: 'Concise note describing when to pick this favorite model.',
+          },
+        },
+        required: ['roleNote'],
+        additionalProperties: false,
+      },
+      invoke: (args) => handleUpdateTopModelNote(deps, args),
     },
     {
       name: TOOL_NAMES.listMachines,

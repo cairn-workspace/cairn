@@ -4,14 +4,13 @@ import { redactSecrets, type TracingSettings, type TracingTestResponse } from '@
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { secret } from '../src/db/schema.js';
+import { grantedSecretNames } from '../src/services/integrations/secrets.js';
 import {
-  emitCompactionSpan,
   emitLangfuseScore,
   emitSummaryCallSpan,
   flushRuntimeOtel,
   shutdownRuntimeOtel,
-} from '../src/runtime-otel.js';
-import { grantedSecretNames } from '../src/services/integrations/secrets.js';
+} from '../src/system/runtime-otel.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const PUBLIC_KEY = 'pk-lf-test-public';
@@ -43,7 +42,13 @@ const langfuse = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 const emit = async () => {
-  emitCompactionSpan({ stage: 'test' });
+  emitSummaryCallSpan({
+    stage: 'test',
+    provider: 'test',
+    model: 'test',
+    startMs: Date.now(),
+    endMs: Date.now(),
+  });
   await flushRuntimeOtel();
 };
 

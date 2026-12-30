@@ -1,5 +1,5 @@
 import { defineRouteMiddleware } from '@astrojs/starlight/route-data';
-import siteConfig from '../../../packages/shared/src/data/site-config.json' with { type: 'json' };
+import siteConfig from '../../../packages/shared/src/ui-tokens/site-config.json' with { type: 'json' };
 import { manual } from './manual.mjs';
 import { shareCardHeadEntries } from './share-card.mjs';
 

@@ -1,8 +1,9 @@
 import { spawn as spawnChild } from 'node:child_process';
 import { join } from 'node:path';
-import type { FailureClass } from '@botiverse/oar';
+import type { FailureClass } from '@cairn/oar-runtime';
 import {
   extractObservedAccountQuota,
+  loadGlobalInstructionBackfillPrompt,
   loadRepoInstructionBackfillPrompt,
   type OarStreamRecordPart,
 } from '@cairn/oar-runtime';
@@ -16,16 +17,7 @@ import {
   workspaceCheckoutStreamPayload,
 } from '@cairn/shared';
 import { MemoryHold } from './backend/memory-hold.js';
-import {
-  baseBranchGuardEnv,
-  baseGuardGitProblem,
-  grantShipTurn,
-  installBaseBranchGuardHooks,
-  protectBaseBranch,
-  revokeShipTurn,
-} from './base-branch-guard.js';
 import { loadOptionalRunnerCapabilities } from './capabilities/runner-loader.js';
-import { commitEnv, runGit } from './git.js';
 import { createAccountProber } from './machine-oar-runner/capabilities.js';
 import { createRunnerDrainReporter } from './machine-oar-runner/drain-reporter.js';
 import { authenticatedMachineClient } from './machine-oar-runner/enrollment.js';
@@ -49,21 +41,9 @@ import {
   SCRATCH_NO_REPO_WORKER_NOTE,
 } from './machine-oar-runner/types.js';
 import { createWorkspaceReclaimer } from './machine-oar-runner/workspace-reclaim.js';
+import { probeDarwinMemoryPressureLevel } from './memory-probe.js';
 import { createMobileBridge } from './mobile/mobile-bridge.js';
 import { mobileRuntime } from './mobile/mobile-runtime-adapters.js';
-import {
-  formatOarGithubPrepareError,
-  type OarSessionGitCredential,
-  openOarSessionGitCredential,
-} from './oar-git-credential.js';
-import {
-  type ActiveWorkspaceShipContext,
-  appendAtNextOarSeq,
-  isWorktreeClean,
-  LOCAL_OWNER_DIRTY_SHIP_REFUSAL,
-  listRemoteHeadRefs,
-  repoMissingGitReceipt,
-} from './oar-git-receipt.js';
 import type { FetchOarWorkerCredential } from './oar-runtime-env.js';
 import { isRunnerAccountVendor, RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
 import {
@@ -79,8 +59,30 @@ import { startLocalSessionAutoIndex } from './sessions/local-session-auto-index.
 import { TaskApps } from './task-apps.js';
 import { type CaffeinateSpawn, createTaskSleepPrevention } from './task-sleep-prevention.js';
 import { startOutsideUsageReports } from './usage/outside-usage-reports.js';
+import {
+  baseBranchGuardEnv,
+  baseGuardGitProblem,
+  grantShipTurn,
+  installBaseBranchGuardHooks,
+  protectBaseBranch,
+  revokeShipTurn,
+} from './workspace/base-branch-guard.js';
+import { commitEnv, runGit } from './workspace/git/index.js';
+import {
+  formatOarGithubPrepareError,
+  type OarSessionGitCredential,
+  openOarSessionGitCredential,
+} from './workspace/git-credential.js';
+import {
+  type ActiveWorkspaceShipContext,
+  appendAtNextOarSeq,
+  isWorktreeClean,
+  LOCAL_OWNER_DIRTY_SHIP_REFUSAL,
+  listRemoteHeadRefs,
+  repoMissingGitReceipt,
+} from './workspace/git-receipt/index.js';
+import { WorkspaceManager } from './workspace/index.js';
 import { isScratchDir } from './workspace/paths.js';
-import { WorkspaceManager } from './workspace.js';
 import { WorkspacePortAllocator, worktreePortEnv } from './workspace-port-allocator.js';
 
 export type {
@@ -115,6 +117,7 @@ export async function connectOarMachineRunner(
     ports: portAllocator,
     report: (body) => authenticated.client.reportTaskApps(body, options.signal),
     log: (line) => options.logger.machine(line),
+    signal: options.signal,
   });
   let isServerShutdown = () => false;
   const { reclaimFinishedWorkspaces, diskGuard } = createWorkspaceReclaimer({
@@ -533,12 +536,18 @@ export async function connectOarMachineRunner(
             'Before finishing or committing, silently delete any untracked temporary test artifacts you generated (such as summary.json, .pytest_cache, or temp reports) so the worktree stays clean.',
             ...(event.ship === undefined ? [MERGE_STEP_NOTE] : []),
           ].join(' ');
+          const runtimeForBackfill = event.runtime ?? 'acp';
           const repoInstructionBackfill = loadRepoInstructionBackfillPrompt(
-            event.runtime ?? 'acp',
+            runtimeForBackfill,
             prepared.cwd,
+          );
+          const globalInstructionBackfill = loadGlobalInstructionBackfillPrompt(
+            runtimeForBackfill,
+            { homeDir: options.paths.home, repoRoot: prepared.cwd },
           );
           const appendSections = [
             eventWithoutWorkspace.appendSystemPrompt?.trim() || null,
+            globalInstructionBackfill.prompt,
             repoInstructionBackfill.prompt,
             workspaceNote,
           ].filter((section): section is string => section !== null && section !== '');
@@ -650,8 +659,17 @@ export async function connectOarMachineRunner(
         const note = ownFolder ? PROJECT_FOLDER_WORKER_NOTE : SCRATCH_NO_REPO_WORKER_NOTE;
         boundWorkspace = handlers.workspaceFiles.bind(sessionDir) ?? undefined;
         preparing.report('starting-agent');
-        const written = eventWithoutWorkspace.appendSystemPrompt;
-        const appendSystemPrompt = written === undefined ? note : `${written}\n\n${note}`;
+        const globalInstructionBackfill = loadGlobalInstructionBackfillPrompt(
+          event.runtime ?? 'acp',
+          { homeDir: options.paths.home, repoRoot: ownFolder ? sessionDir : null },
+        );
+        const appendSystemPrompt = [
+          eventWithoutWorkspace.appendSystemPrompt?.trim() || null,
+          globalInstructionBackfill.prompt,
+          note,
+        ]
+          .filter((section): section is string => section !== null && section !== '')
+          .join('\n\n');
         resolvedEvent = {
           ...eventWithoutWorkspace,
           cwd: sessionDir,
@@ -729,6 +747,8 @@ export async function connectOarMachineRunner(
   presence.setDispatcher(stream.dispatcher as unknown as DispatcherRef);
   const memoryHold = new MemoryHold({
     releaseIdleSessions: () => stream.dispatcher.reclaimIdleSessions(),
+    releaseExpiredIdleSessions: (maxIdleMs) => stream.dispatcher.reclaimIdleSessions({ maxIdleMs }),
+    darwinPressureLevel: () => probeDarwinMemoryPressureLevel(),
   });
   memoryHold.start();
 

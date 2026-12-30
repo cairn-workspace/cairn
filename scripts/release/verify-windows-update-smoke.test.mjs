@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -15,7 +16,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
-
+import * as smokeExports from './verify-windows-update-smoke.mjs';
 import {
   assertBusyHostHelperBudgetSufficient,
   buildBusyHostWorkerSpec,
@@ -37,6 +38,7 @@ import {
   extractZip,
   findUpdaterConfigPath,
   intervalsCoverFull,
+  launchApp,
   locatePackagedAppRoot,
   mergeIntervals,
   parseHttpRange,
@@ -497,19 +499,33 @@ test('runUiAutomationInvoke passes update and onboarding progression IDs in conf
   assert.match(out, /^INVOKED\|sidebar-update-btn/);
 });
 
-test('prepareSyntheticPreviousAppRoot lowers only updater config version and readLogTailSafe slices tail', (t) => {
+test('prepareSyntheticPreviousAppRoot lowers version across updater and app manifests and readLogTailSafe slices tail', (t) => {
   const dir = makeTempDir(t);
   const candidate = path.join(dir, 'candidate');
   writeAppFixture(candidate, 'new');
+  const appManifestFile = path.join(candidate, 'nsh', 'app.json');
+  const origAppManifest = JSON.parse(readFileSync(appManifestFile, 'utf8'));
+  origAppManifest.version = '0.1.10111';
+  writeFileSync(appManifestFile, JSON.stringify(origAppManifest));
   const cfgFile = path.join(candidate, 'nsh', 'nsh-updater.json');
   const origVersion = JSON.parse(readFileSync(cfgFile, 'utf8')).version;
   const target = path.join(dir, 'synthetic');
   prepareSyntheticPreviousAppRoot(candidate, target, '0.0.1');
-  assert.equal(
-    JSON.parse(readFileSync(path.join(target, 'nsh', 'nsh-updater.json'), 'utf8')).version,
-    '0.0.1',
+  const stampedUpdater = JSON.parse(
+    readFileSync(path.join(target, 'nsh', 'nsh-updater.json'), 'utf8'),
   );
+  assert.equal(stampedUpdater.version, '0.0.1');
+  assert.ok(String(stampedUpdater.url).includes('tag=new'), 'updater url must be preserved');
+  const stampedApp = JSON.parse(readFileSync(path.join(target, 'nsh', 'app.json'), 'utf8'));
+  assert.equal(stampedApp.version, '0.0.1', 'nsh/app.json version must also be lowered to 0.0.1');
+  assert.equal(stampedApp.id, 'dev.cairn.nsh');
+  assert.equal(stampedApp.tag, 'new');
   assert.equal(JSON.parse(readFileSync(cfgFile, 'utf8')).version, origVersion);
+  assert.equal(
+    JSON.parse(readFileSync(appManifestFile, 'utf8')).version,
+    '0.1.10111',
+    'source candidate manifest must not be mutated',
+  );
   const logFile = path.join(dir, 'app.log');
   writeFileSync(logFile, `${'x'.repeat(100)}TAIL-ERROR: os error 5`);
   assert.ok(readLogTailSafe(logFile, 24).endsWith('TAIL-ERROR: os error 5'));
@@ -646,7 +662,7 @@ test('workflow and CI wiring includes pre-publish verify-windows-upgrade, cargo 
     );
     assert.match(gate, /CAIRN_NSH_UPDATE_PRIVATE_KEY/);
     assert.match(gate, /--require-previous-floor/);
-    assert.match(gate, /WINDOWS_SELF_UPDATE_FLOOR:\s*'0\.1\.9999'/);
+    assert.match(gate, /WINDOWS_SELF_UPDATE_FLOOR:\s*'0\.1\.10150'/);
     assert.match(gate, /--synthetic-previous/);
     assert.doesNotMatch(
       gate,
@@ -1478,4 +1494,468 @@ test('busy-host helper lifetimes never expire inside a worst-case upgrade window
     false,
     'short 160-iteration budgets (which expired mid-smoke) must be rejected',
   );
+});
+
+test('launchApp seeds close-on-quit storage.json into isolated profile before spawning', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cairn-launch-seed-'));
+  try {
+    const cwdDir = path.join(dir, 'cwd');
+    const launched = launchApp(process.execPath, {
+      workDir: cwdDir,
+      logPath: path.join(dir, 'logs', 'app.log'),
+    });
+    assert.equal(typeof launched.pid, 'number');
+    const cfg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'apps/nsh/nsh.json'), 'utf8'));
+    const appData = path.join(cwdDir, 'profile', 'Roaming');
+    const storageFile = path.join(appData, cfg.id, 'storage.json');
+    assert.ok(existsSync(storageFile), `expected pre-launch storage.json at ${storageFile}`);
+    const parsed = JSON.parse(readFileSync(storageFile, 'utf8'));
+    assert.equal(parsed['cairn.close-behavior.v1'], 'quit');
+  } finally {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function stageSimulatedGeneration(
+  installDir,
+  payloadSrc,
+  generation,
+  baseGeneration = 'base-0.0.1',
+) {
+  const genDir = path.join(installDir, 'versions', generation);
+  mkdirSync(path.dirname(genDir), { recursive: true });
+  if (!existsSync(genDir)) copyDirContents(payloadSrc, genDir);
+  const stateDir = path.join(installDir, 'state');
+  mkdirSync(stateDir, { recursive: true });
+  writeFileSync(
+    path.join(stateDir, 'current.json'),
+    JSON.stringify({ generation, previous: baseGeneration, switchedAtUnixMs: 1_700_000_000_000 }),
+  );
+  writeFileSync(
+    path.join(stateDir, 'update-result.json'),
+    JSON.stringify({ outcome: 'activated', generation, phase: 'pointer-switched' }),
+  );
+  writeFileSync(
+    path.join(stateDir, 'pending-boot.json'),
+    JSON.stringify({ candidate: generation }),
+  );
+  return genDir;
+}
+
+function commitSimulatedBootHealth(installDir, generation) {
+  writeFileSync(
+    path.join(installDir, 'state', 'update-result.json'),
+    JSON.stringify({ outcome: 'ok', generation, phase: 'healthy' }),
+  );
+  rmSync(path.join(installDir, 'state', 'pending-boot.json'), { force: true });
+}
+
+test('readActiveGenerationInfo resolves versions/<gen> pointer and rejects traversal', (t) => {
+  const dir = makeTempDir(t);
+  const installDir = path.join(dir, 'install');
+  const genDir = path.join(installDir, 'versions', '0.1.10111-abcd1234');
+  mkdirSync(genDir, { recursive: true });
+  writeFileSync(path.join(genDir, 'Cairn.exe'), 'gen-exe');
+  mkdirSync(path.join(installDir, 'state'), { recursive: true });
+  writeFileSync(
+    path.join(installDir, 'state', 'current.json'),
+    JSON.stringify({ generation: '0.1.10111-abcd1234' }),
+  );
+  const info = smokeExports.readActiveGenerationInfo(installDir);
+  assert.ok(info, 'expected active generation info');
+  assert.equal(info.generation, '0.1.10111-abcd1234');
+  assert.equal(info.generationDir, genDir);
+
+  writeFileSync(
+    path.join(installDir, 'state', 'current.json'),
+    JSON.stringify({ generation: '../../escape' }),
+  );
+  assert.equal(smokeExports.readActiveGenerationInfo(installDir), null);
+
+  writeFileSync(
+    path.join(installDir, 'state', 'current.json'),
+    JSON.stringify({ generation: 'missing-dir' }),
+  );
+  assert.equal(smokeExports.readActiveGenerationInfo(installDir), null);
+});
+
+test('checkActiveInstallPayload hashes versions/<gen> for pointer installs and <install> for flat', (t) => {
+  const h = makeRunOnePathHarness(t);
+  const installDir = path.join(h.dir, 'install-active');
+  copyDirContents(h.oldSrc, installDir);
+  const genId = '0.1.10111-feedface';
+  stageSimulatedGeneration(installDir, h.newSrc, genId);
+  const versioned = smokeExports.checkActiveInstallPayload(installDir, h.expectedHashes);
+  assert.equal(versioned.mode, 'versioned-generation');
+  assert.equal(versioned.ok, true, JSON.stringify(versioned));
+  assert.equal(versioned.generation, genId);
+
+  // Roll pointer back to a stale base generation -> must fail payload comparison.
+  const baseDir = stageSimulatedGeneration(installDir, h.oldSrc, 'base-0.0.1', 'base-0.0.1');
+  assert.ok(existsSync(path.join(baseDir, 'Cairn.exe')));
+  writeFileSync(
+    path.join(installDir, 'state', 'current.json'),
+    JSON.stringify({ generation: 'base-0.0.1', previous: null }),
+  );
+  const rolledBack = smokeExports.checkActiveInstallPayload(installDir, h.expectedHashes);
+  assert.equal(rolledBack.ok, false, 'pointer rolled back to old payload must fail check');
+
+  const flatDir = path.join(h.dir, 'install-flat');
+  copyDirContents(h.newSrc, flatDir);
+  const flat = smokeExports.checkActiveInstallPayload(flatDir, h.expectedHashes);
+  assert.equal(flat.mode, 'flat');
+  assert.equal(flat.ok, true);
+});
+
+test('versioned quit flow: pointer activation, handoff outer launcher, health commit, outer+inner close', async (t) => {
+  const h = makeRunOnePathHarness(t);
+  const syn = path.join(h.dir, 'syn-quit');
+  prepareSyntheticPreviousAppRoot(h.newSrc, syn, '0.0.1');
+  const genId = '0.1.10111-cafebabe';
+  const baseId = 'base-0.0.1';
+  const procs = new Map();
+  let pidSeq = 9000;
+  const closeCalls = [];
+  const launchedExes = [];
+  let relaunchedReady = false;
+  let installDirRef = null;
+
+  let firstLaunchDone = false;
+  let outerPid = null;
+  let innerPid = null;
+  h.deps.launchApp = (exePath) => {
+    launchedExes.push(exePath);
+    const installDir = path.dirname(exePath);
+    installDirRef = installDir;
+    if (!firstLaunchDone) {
+      firstLaunchDone = true;
+      const pid = ++pidSeq;
+      procs.set(pid, { pid, exePath, alive: true });
+      // Auto-download and stageAndActivate candidate into versions/<gen> before close.
+      stageSimulatedGeneration(installDir, h.newSrc, genId, baseId);
+      return { pid, exePath };
+    }
+    const content = readFileSync(exePath, 'utf8');
+    relaunchedReady = content === 'outer-launcher-bytes';
+    outerPid = ++pidSeq;
+    innerPid = ++pidSeq;
+    procs.set(outerPid, {
+      pid: outerPid,
+      exePath: path.join(installDir, 'Cairn.exe'),
+      alive: true,
+    });
+    procs.set(innerPid, {
+      pid: innerPid,
+      exePath: path.join(installDir, 'versions', genId, 'Cairn.exe'),
+      alive: true,
+    });
+    return { pid: outerPid, exePath };
+  };
+  h.deps.isPidAlive = (pid) => Boolean(procs.get(pid)?.alive);
+  h.deps.findProcessesUnder = () =>
+    [...procs.values()].filter((p) => p.alive).map((p) => ({ pid: p.pid, exePath: p.exePath }));
+  h.deps.gracefulCloseProcesses = async (pids) => {
+    closeCalls.push([...pids]);
+    for (const pid of pids) {
+      if (procs.has(pid)) procs.get(pid).alive = false;
+    }
+    if (closeCalls.length === 1) {
+      // Handoff (--launch 0): replace <install>/Cairn.exe with outer launcher, retire flat nsh/.
+      const retired = path.join(installDirRef, 'retired', 'flat-1');
+      mkdirSync(retired, { recursive: true });
+      writeFileSync(path.join(installDirRef, 'Cairn.exe'), 'outer-launcher-bytes');
+      const nshDir = path.join(installDirRef, 'nsh');
+      if (existsSync(nshDir)) renameSync(nshDir, path.join(retired, 'nsh'));
+    }
+    const remaining = pids.filter((pid) => procs.get(pid)?.alive);
+    return {
+      allExited: remaining.length === 0,
+      remainingPids: remaining,
+      attempts: ['close-main-window'],
+    };
+  };
+  h.deps.sleep = async () => {
+    if (outerPid !== null && installDirRef) {
+      commitSimulatedBootHealth(installDirRef, genId);
+    }
+  };
+
+  const opts = {
+    workDir: path.join(h.dir, 'work-syn-quit'),
+    stageTimeoutMs: 4000,
+    timeouts: { quitExitMs: 10_000, healthyRunMs: 10 },
+  };
+  const server = { baseUrl: 'http://127.0.0.1:50001', archiveServedFully: () => true };
+  const result = await runOneInstallPath({
+    label: 'quit-to-install',
+    action: 'quit',
+    opts,
+    server,
+    expectedHashes: h.expectedHashes,
+    syntheticAppRoot: syn,
+    deps: h.deps,
+  });
+  assert.equal(result.passed, true, JSON.stringify(result));
+  assert.equal(relaunchedReady, true, 'relaunch must start via handoff-installed outer launcher');
+  const afterQuit = result.checks.find(
+    (c) => c.name === 'on-disk-files-match-candidate-after-quit',
+  );
+  assert.equal(afterQuit.mode, 'versioned-generation');
+  assert.equal(afterQuit.generation, genId);
+  assert.ok(
+    result.checks.some((c) => c.name === 'candidate-boot-health-committed' && c.ok === true),
+    'versioned relaunch must commit boot health (update-result outcome ok, pending-boot cleared)',
+  );
+  const lastClose = closeCalls[closeCalls.length - 1];
+  assert.ok(
+    lastClose.includes(outerPid) && lastClose.includes(innerPid),
+    `close must target both outer and inner PIDs: ${JSON.stringify(closeCalls)}`,
+  );
+});
+
+test('versioned manual flow: verifies active generation payload and closes outer+inner after relaunch', async (t) => {
+  const h = makeRunOnePathHarness(t);
+  const syn = path.join(h.dir, 'syn-manual');
+  prepareSyntheticPreviousAppRoot(h.newSrc, syn, '0.0.1');
+  const genId = '0.1.10111-beefcafe';
+  const procs = new Map();
+  let pidSeq = 12000;
+  const closeCalls = [];
+  let installDirRef = null;
+  let bootPendingHealth = false;
+
+  h.deps.launchApp = (exePath) => {
+    const installDir = path.dirname(exePath);
+    installDirRef = installDir;
+    const pid = ++pidSeq;
+    procs.set(pid, { pid, exePath, alive: true });
+    return { pid, exePath };
+  };
+  h.deps.runUiAutomationInvoke = () => {
+    // C3 relaunch(): stage candidate generation, switch pointer, spawn handoff --launch 1, quit self.
+    stageSimulatedGeneration(installDirRef, h.newSrc, genId);
+    const retired = path.join(installDirRef, 'retired', 'flat-manual');
+    mkdirSync(retired, { recursive: true });
+    writeFileSync(path.join(installDirRef, 'Cairn.exe'), 'outer-launcher-bytes');
+    const nshDir = path.join(installDirRef, 'nsh');
+    if (existsSync(nshDir)) renameSync(nshDir, path.join(retired, 'nsh'));
+    for (const p of procs.values()) p.alive = false;
+    const outerPid = ++pidSeq;
+    const innerPid = ++pidSeq;
+    procs.set(outerPid, {
+      pid: outerPid,
+      exePath: path.join(installDirRef, 'Cairn.exe'),
+      alive: true,
+    });
+    procs.set(innerPid, {
+      pid: innerPid,
+      exePath: path.join(installDirRef, 'versions', genId, 'Cairn.exe'),
+      alive: true,
+    });
+    bootPendingHealth = true;
+    return 'INVOKED|sidebar-update-btn|Restart';
+  };
+  h.deps.isPidAlive = (pid) => Boolean(procs.get(pid)?.alive);
+  h.deps.findProcessesUnder = () =>
+    [...procs.values()].filter((p) => p.alive).map((p) => ({ pid: p.pid, exePath: p.exePath }));
+  h.deps.gracefulCloseProcesses = async (pids) => {
+    closeCalls.push([...pids]);
+    for (const pid of pids) {
+      if (procs.has(pid)) procs.get(pid).alive = false;
+    }
+    const remaining = pids.filter((pid) => procs.get(pid)?.alive);
+    return {
+      allExited: remaining.length === 0,
+      remainingPids: remaining,
+      attempts: ['close-main-window'],
+    };
+  };
+  h.deps.sleep = async () => {
+    if (bootPendingHealth && installDirRef) {
+      commitSimulatedBootHealth(installDirRef, genId);
+      bootPendingHealth = false;
+    }
+  };
+
+  const opts = {
+    workDir: path.join(h.dir, 'work-syn-manual'),
+    stageTimeoutMs: 4000,
+    timeouts: { quitExitMs: 10_000, healthyRunMs: 10, relaunchMs: 1200, uiaInvokeMs: 10_000 },
+  };
+  const server = { baseUrl: 'http://127.0.0.1:50001', archiveServedFully: () => true };
+  const result = await runOneInstallPath({
+    label: 'manual-restart',
+    action: 'manual',
+    opts,
+    server,
+    expectedHashes: h.expectedHashes,
+    syntheticAppRoot: syn,
+    deps: h.deps,
+  });
+  assert.equal(result.passed, true, JSON.stringify(result));
+  assert.ok(result.checks.some((c) => c.name === 'manual-install-swapped-and-relaunched' && c.ok));
+});
+
+test('versioned manual flow: waits for old pid exit and relaunch before running health check', async (t) => {
+  const h = makeRunOnePathHarness(t);
+  const syn = path.join(h.dir, 'syn-manual-race');
+  prepareSyntheticPreviousAppRoot(h.newSrc, syn, '0.0.1');
+  const genId = '0.1.10124-racebeef';
+  const procs = new Map();
+  let pidSeq = 13000;
+  let installDirRef = null;
+  let oldPid = null;
+  let uiaInvoked = false;
+  let pollsAfterUia = 0;
+  let relaunched = false;
+  let bootPendingHealth = false;
+
+  h.deps.launchApp = (exePath) => {
+    const installDir = path.dirname(exePath);
+    installDirRef = installDir;
+    const pid = ++pidSeq;
+    oldPid = pid;
+    procs.set(pid, { pid, exePath, exeName: 'Cairn.exe', alive: true });
+    stageSimulatedGeneration(installDirRef, h.newSrc, genId);
+    const bootPid = ++pidSeq;
+    procs.set(bootPid, {
+      pid: bootPid,
+      exePath: path.join(installDirRef, 'state', `.bootstrap-outer-${pid}.exe`),
+      exeName: `.bootstrap-outer-${pid}.exe`,
+      alive: true,
+    });
+    return { pid, exePath };
+  };
+  h.deps.runUiAutomationInvoke = () => {
+    uiaInvoked = true;
+    return 'INVOKED|sidebar-update-btn|Restart';
+  };
+  h.deps.isPidAlive = (pid) => Boolean(procs.get(pid)?.alive);
+  h.deps.findProcessesUnder = () => {
+    if (uiaInvoked && !relaunched) {
+      pollsAfterUia += 1;
+      if (pollsAfterUia >= 2) {
+        for (const p of procs.values()) p.alive = false;
+        const outerPid = ++pidSeq;
+        const innerPid = ++pidSeq;
+        procs.set(outerPid, {
+          pid: outerPid,
+          exePath: path.join(installDirRef, 'Cairn.exe'),
+          exeName: 'Cairn.exe',
+          alive: true,
+        });
+        procs.set(innerPid, {
+          pid: innerPid,
+          exePath: path.join(installDirRef, 'versions', genId, 'Cairn.exe'),
+          exeName: 'Cairn.exe',
+          alive: true,
+        });
+        relaunched = true;
+        bootPendingHealth = true;
+      }
+    }
+    return [...procs.values()]
+      .filter((p) => p.alive)
+      .map((p) => ({ pid: p.pid, exePath: p.exePath, exeName: p.exeName }));
+  };
+  h.deps.gracefulCloseProcesses = async (pids) => {
+    for (const pid of pids) {
+      if (procs.has(pid)) procs.get(pid).alive = false;
+    }
+    return { allExited: true, remainingPids: [], attempts: ['close-main-window'] };
+  };
+  h.deps.sleep = async () => {
+    if (bootPendingHealth && installDirRef) {
+      commitSimulatedBootHealth(installDirRef, genId);
+      bootPendingHealth = false;
+    }
+  };
+
+  const opts = {
+    workDir: path.join(h.dir, 'work-syn-manual-race'),
+    stageTimeoutMs: 4000,
+    timeouts: { quitExitMs: 10_000, healthyRunMs: 10, relaunchMs: 5000, uiaInvokeMs: 10_000 },
+  };
+  const server = { baseUrl: 'http://127.0.0.1:50001', archiveServedFully: () => true };
+  const result = await runOneInstallPath({
+    label: 'manual-restart',
+    action: 'manual',
+    opts,
+    server,
+    expectedHashes: h.expectedHashes,
+    syntheticAppRoot: syn,
+    deps: h.deps,
+  });
+  assert.equal(relaunched, true, 'must wait for old pid to exit and candidate to relaunch');
+  assert.equal(procs.get(oldPid)?.alive, false, 'old pid must be gone before health check');
+  assert.equal(result.passed, true, JSON.stringify(result));
+});
+
+test('versioned negative control: rollback to base generation fails versioned quit gate', async (t) => {
+  const h = makeRunOnePathHarness(t);
+  const syn = path.join(h.dir, 'syn-rollback');
+  prepareSyntheticPreviousAppRoot(h.newSrc, syn, '0.0.1');
+  const baseId = 'base-0.0.1';
+  const candGen = '0.1.10111-rollback0';
+  const procs = new Map();
+  let installDirRef = null;
+  let closedOnce = false;
+
+  h.deps.launchApp = (exePath) => {
+    installDirRef = path.dirname(exePath);
+    const pid = 15000 + procs.size;
+    procs.set(pid, { pid, exePath, alive: true });
+    if (!closedOnce) {
+      stageSimulatedGeneration(installDirRef, h.newSrc, candGen, baseId);
+    }
+    return { pid, exePath };
+  };
+  h.deps.gracefulCloseProcesses = async (pids) => {
+    for (const pid of pids) {
+      if (procs.has(pid)) procs.get(pid).alive = false;
+    }
+    if (!closedOnce) {
+      closedOnce = true;
+      // Candidate boot fails health watch -> outer rolls pointer back to base snapshot.
+      const baseGenDir = path.join(installDirRef, 'versions', baseId);
+      mkdirSync(path.dirname(baseGenDir), { recursive: true });
+      copyDirContents(h.oldSrc, baseGenDir);
+      writeFileSync(path.join(baseGenDir, 'nsh', 'app.json'), JSON.stringify({ version: '0.0.1' }));
+      writeFileSync(
+        path.join(installDirRef, 'state', 'current.json'),
+        JSON.stringify({ generation: baseId, previous: null }),
+      );
+      writeFileSync(
+        path.join(installDirRef, 'state', 'update-result.json'),
+        JSON.stringify({
+          outcome: 'rolled-back',
+          generation: baseId,
+          phase: 'candidate-exited-before-healthy',
+        }),
+      );
+      writeFileSync(path.join(installDirRef, 'Cairn.exe'), 'outer-launcher-bytes');
+    }
+    return { allExited: true, remainingPids: [], attempts: ['close-main-window'] };
+  };
+  h.deps.isPidAlive = (pid) => Boolean(procs.get(pid)?.alive);
+  h.deps.findProcessesUnder = () =>
+    [...procs.values()].filter((p) => p.alive).map((p) => ({ pid: p.pid, exePath: p.exePath }));
+
+  const opts = {
+    workDir: path.join(h.dir, 'work-syn-rb'),
+    stageTimeoutMs: 3000,
+    timeouts: { quitExitMs: 10_000, healthyRunMs: 10 },
+  };
+  const server = { baseUrl: 'http://127.0.0.1:50001', archiveServedFully: () => true };
+  const result = await runOneInstallPath({
+    label: 'quit-to-install',
+    action: 'quit',
+    opts,
+    server,
+    expectedHashes: h.expectedHashes,
+    syntheticAppRoot: syn,
+    deps: h.deps,
+  });
+  assert.equal(result.passed, false, 'rolled-back candidate must never pass the release gate');
 });

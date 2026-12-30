@@ -5,9 +5,8 @@ import {
   setSecretBodySchema,
 } from '@cairn/shared';
 import { Hono } from 'hono';
-import type { AppContext } from '../../context.js';
 import { notFound } from '../../lib/errors.js';
-import { answerSecretCard } from '../../services/coordinator/secret-cards.js';
+import { settleInteractionCard } from '../../services/coordinator/interaction-card-settlement.js';
 import {
   invalidateComposioToolkitCache,
   readComposioKey,
@@ -19,6 +18,7 @@ import {
   listSecretsWithEnvValues,
   updateSecret,
 } from '../../services/integrations/secrets.js';
+import type { AppContext } from '../../system/context.js';
 import { patchSecretBodySchema, requireTeam, svcOf, zodJson } from '../helpers.js';
 import { composioDepsOf } from './deps.js';
 
@@ -89,15 +89,23 @@ export function createSecretResourceRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       c.header('Cache-Control', 'no-store');
-      const answered = await answerSecretCard(
+      const settled = await settleInteractionCard(
+        { ...svcOf(ctx), reposDir: ctx.reposDir },
         {
-          ...svcOf(ctx),
-          ...keysvc,
-          ...(ctx.webSearchFetch !== undefined ? { fetchImpl: ctx.webSearchFetch } : {}),
+          kind: 'secret',
+          teamId,
+          answer: body,
+          secretDeps: {
+            ...svcOf(ctx),
+            ...keysvc,
+            ...(ctx.webSearchFetch !== undefined ? { fetchImpl: ctx.webSearchFetch } : {}),
+          },
         },
-        teamId,
-        body,
       );
+      const answered =
+        settled.kind === 'secret'
+          ? settled.result
+          : { outcome: 'rejected' as const, error: 'unexpected settlement result' };
       if (answered.outcome === 'settled' && isComposioSecretName(answered.card.name)) {
         invalidateComposioToolkitCache(ctx.db, teamId);
       }

@@ -41,7 +41,7 @@ Agent passages (`features/agent-passages.md`) and GitHub emulator (`features/git
   - Zero consumers: grep current tree including dynamic concatenations.
   - Wire/disk format: run both unit (`apps/daemon/test/`) and integration (`VITEST_PROJECT_SET=integration pnpm test`).
   - Shared schema: `packages/shared/test/snapshot.test.ts`.
-  - Field runtime value: live-stack `curl /api/...` JSON + read-only SQLite query.
+  - Field runtime value: live-stack `cairn <command>` CLI output + read-only SQLite query (never raw `curl /api/...` or `fetch("/api/...")`, enforced by `scripts/gates/backend-layer3-evidence-gate.mjs`).
 
 ## Feature PR edge-case checklist
 
@@ -56,4 +56,4 @@ Mark each category `PASS` or `N/A` (with brief reason) before landing a feature 
 
 ## Helpers
 
-`scripts/vp.mjs` (CLI entry) | `scripts/launch.mjs` | `scripts/doctor.mjs` | `scripts/drive-nsh-live.mjs` | `scripts/drive-agent-passages.mjs` | `scripts/cleanup.mjs`.
+`scripts/testing/verify-cairn/scripts/vp.mjs` (CLI entry) | `scripts/testing/verify-cairn/scripts/launch.mjs` | `scripts/testing/verify-cairn/scripts/doctor.mjs` | `scripts/testing/verify-cairn/scripts/drive-nsh-live.mjs` | `scripts/testing/verify-cairn/scripts/drive-agent-passages.mjs` | `scripts/testing/verify-cairn/scripts/cleanup.mjs`.

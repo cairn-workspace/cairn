@@ -15,9 +15,9 @@ import {
   createNoActionNeededTool,
   createReplyToOwnerTool,
 } from '../src/services/coordinator/communication-tools.js';
-import { searchCoordinatorHistory } from '../src/services/coordinator/coordinator-history-search.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { formatTurnPrompt } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+import { searchCoordinatorHistory } from '../src/services/coordinator/thread-search-index.js';
 import {
   FAILURE_WAKE_FALLBACK_NOTICE,
   planOwnerTurnDelivery,
@@ -530,5 +530,67 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
       query: 'no_action_needed',
     });
     expect(hits.hits).toEqual([]);
+  });
+
+  test('clean no-diff and direct-note settle wakes fail closed on internal_only or empty drop while preserving already_reported silence', () => {
+    const fallback =
+      '[更新会话存储方案](todo:todo-d65-1) 已完成（已按你在任务中的补充说明处理：会话存储改用 Postgres 并保留旧迁移脚本）。';
+    const suppressedInternal = planOwnerTurnDelivery({
+      outcomeKind: 'no_action',
+      outcomeText: null,
+      outcomeReason: 'internal_only',
+      resultStatus: 'completed',
+      assistantText: '',
+      settledDirectUserTurn: false,
+      explicitNotifyOnly: false,
+      failureWake: false,
+      settleFallbackNotice: fallback,
+      hasOwnerQuestion: false,
+    });
+    expect(suppressedInternal.deliver).toBe(true);
+    expect(suppressedInternal.fallbackFailClosed).toBe(true);
+    expect(suppressedInternal.text).toBe(fallback);
+
+    const silentDrop = planOwnerTurnDelivery({
+      outcomeKind: null,
+      outcomeText: null,
+      outcomeReason: null,
+      resultStatus: 'completed',
+      assistantText: '',
+      settledDirectUserTurn: false,
+      explicitNotifyOnly: false,
+      failureWake: false,
+      settleFallbackNotice: fallback,
+      hasOwnerQuestion: false,
+    });
+    expect(silentDrop.deliver).toBe(true);
+    expect(silentDrop.fallbackFailClosed).toBe(true);
+    expect(silentDrop.text).toBe(fallback);
+
+    for (const reason of ['already_reported', 'nothing_new', 'ignored_untrusted'] as const) {
+      const explicitSilent = planOwnerTurnDelivery({
+        outcomeKind: 'no_action',
+        outcomeText: null,
+        outcomeReason: reason,
+        resultStatus: 'completed',
+        assistantText: '',
+        settledDirectUserTurn: false,
+        explicitNotifyOnly: false,
+        failureWake: false,
+        settleFallbackNotice: fallback,
+        hasOwnerQuestion: false,
+      });
+      expect(explicitSilent.deliver).toBe(false);
+    }
+  });
+
+  test('reply_to_owner tool contract instructs declarative status replies without trailing offer questions', () => {
+    const tool = createReplyToOwnerTool({
+      resolveTurn: () => ({ turnId: 'turn-desc', threadId: 'thread-desc' }),
+      record: () => ({}),
+    });
+    expect(tool.description).toContain(
+      'crisp declarative sentences without trailing offer questions',
+    );
   });
 });

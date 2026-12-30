@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -13,11 +14,6 @@ import type { Db } from '../../db/client.js';
 import { agentMemory } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import {
-  allocateMemoryFileName as allocateLegacyMemoryFileName,
-  memoryIndexText,
-  normalizeMemoryFileName,
-} from './memory.js';
-import {
   type MemoryScope,
   memoryScopeRoot,
   writeMemoryVersionBytes,
@@ -28,6 +24,74 @@ import {
   writeMemoryDocumentAtomic,
 } from './memory-files.js';
 import { reconcileMemoryFts } from './memory-index.js';
+
+const MEMORY_MARKDOWN_INDEX_PREFIX = 'memidx-';
+
+function normalizeMemoryFileName(title: string): string {
+  const name = title.replace(/[\r\n\0]+/g, ' ').replace(/[\uD800-\uDBFF]$/, '') || 'untitled.md';
+  return name.length <= 1024
+    ? name
+    : `${name.slice(0, 980).replace(/[\uD800-\uDBFF]$/, '')}-${createHash('sha256').update(title).digest('hex').slice(0, 32)}.md`;
+}
+
+function allocateLegacyMemoryFileName(title: string, reserved: ReadonlySet<string>): string {
+  const normalized = normalizeMemoryFileName(title);
+  if (!reserved.has(normalized)) return normalized;
+  const stem = normalized.endsWith('.md') ? normalized.slice(0, -3) : normalized;
+  const extension = normalized.endsWith('.md') ? '.md' : '';
+  for (let n = 2; ; n++) {
+    const suffix = ` (${n})${extension}`;
+    const candidate = `${stem.slice(0, 1024 - suffix.length).replace(/[\uD800-\uDBFF]$/, '')}${suffix}`;
+    if (!reserved.has(candidate)) return candidate;
+  }
+}
+
+function memoryIndexText(row: MemoryRow): string {
+  if (
+    row.layer !== 'core' ||
+    row.id.startsWith(MEMORY_MARKDOWN_INDEX_PREFIX) ||
+    !row.content.startsWith('- {"')
+  ) {
+    return row.content;
+  }
+  try {
+    const facts = row.content.split('\n').map((line) => {
+      if (!line.startsWith('- ')) throw new Error('missing list marker');
+      const parsed = JSON.parse(line.slice(2)) as {
+        id?: unknown;
+        title?: unknown;
+        content?: unknown;
+        fileId?: unknown;
+        fileName?: unknown;
+      };
+      if (
+        typeof parsed.id !== 'string' ||
+        typeof parsed.title !== 'string' ||
+        typeof parsed.content !== 'string'
+      ) {
+        throw new Error('invalid fact');
+      }
+      return {
+        id: parsed.id,
+        title: parsed.title,
+        content: parsed.content,
+        fileId: typeof parsed.fileId === 'string' ? parsed.fileId : null,
+        fileName: typeof parsed.fileName === 'string' ? parsed.fileName : null,
+      };
+    });
+    if (new Set(facts.map((fact) => fact.id)).size !== facts.length) {
+      return row.content;
+    }
+    return facts
+      .map(
+        (fact) =>
+          `- ${fact.title.replace(/[\r\n]+/g, ' ')}：${fact.content}${fact.fileId === null ? '' : `（记忆文件：${(fact.fileName ?? fact.title).replace(/[\r\n]+/g, ' ')}）`}`,
+      )
+      .join('\n');
+  } catch {
+    return row.content;
+  }
+}
 
 interface MigrationReport {
   version: 1;

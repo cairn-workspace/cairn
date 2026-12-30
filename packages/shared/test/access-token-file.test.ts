@@ -3,7 +3,7 @@ import {
   ACCESS_TOKEN_FILE_NAME,
   formatAccessTokenFile,
   parseAccessTokenFile,
-} from '../src/access-token-file.js';
+} from '../src/tools/access-token-file.js';
 
 describe('parseAccessTokenFile', () => {
   test('parses the CAIRN_TOKEN line', () => {

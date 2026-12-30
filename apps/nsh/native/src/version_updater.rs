@@ -19,12 +19,13 @@ use crate::version_migration::{activate_generation, stage_generation};
 use crate::version_store::{
     BootDecision, BootSignal, CurrentPointer, PendingBoot, UpdateOutcome, UpdateResultRecord,
     begin_pending_boot, format_generation_id, plan_boot_decision, read_pointer,
-    should_back_off_auto_retry, write_pointer_atomic,
+    retry_on_windows_lock, should_back_off_auto_retry, write_pointer_atomic,
 };
 
 const DEFAULT_BOOT_TIMEOUT_MS: u64 = 20_000;
 static NEXT_SCRATCH_SEQ: AtomicU64 = AtomicU64::new(1);
 static STAGE_LOCK: Mutex<()> = Mutex::new(());
+static HANDOFF_INTENT_LOCK: Mutex<()> = Mutex::new(());
 
 fn next_scratch_seq() -> u64 {
     NEXT_SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed)
@@ -103,21 +104,9 @@ fn write_atomic_text(path: &Path, content: &str) -> io::Result<()> {
         f.write_all(content.as_bytes())?;
         f.sync_all()?;
     }
-    for attempt in 0..8 {
-        match fs::rename(&tmp, path) {
-            Ok(()) => return Ok(()),
-            Err(err)
-                if cfg!(windows)
-                    && err.kind() == io::ErrorKind::PermissionDenied
-                    && attempt < 7 =>
-            {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-            Err(err) => {
-                let _ = fs::remove_file(&tmp);
-                return Err(err);
-            }
-        }
+    if let Err(err) = retry_on_windows_lock(|| fs::rename(&tmp, path)) {
+        let _ = fs::remove_file(&tmp);
+        return Err(err);
     }
     Ok(())
 }
@@ -227,29 +216,36 @@ fn mark_boot_healthy_core(install_root: &Path, now_ms: u64) -> io::Result<bool> 
     Ok(false)
 }
 
+fn is_complete_downloaded_archive_name(name: &str) -> bool {
+    let is_full_download = name.starts_with("download-")
+        && name.len() > "download-".len()
+        && !name.ends_with(".part")
+        && !name.ends_with(".part.lock");
+    let is_delta_tar =
+        name.starts_with("delta-") && name.ends_with(".tar") && name.len() > "delta-.tar".len();
+    is_full_download || is_delta_tar
+}
+
 fn find_downloaded_archive(updates_dir: &Path) -> io::Result<PathBuf> {
     let mut candidates: Vec<(SystemTime, String, PathBuf)> = Vec::new();
     for entry in fs::read_dir(updates_dir)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.starts_with("download-")
-            || name.len() <= "download-".len()
-            || name.ends_with(".part")
-            || name.ends_with(".part.lock")
-        {
+        if !is_complete_downloaded_archive_name(&name) {
             continue;
         }
         let ft = entry.file_type()?;
         if !ft.is_file() {
             continue;
         }
-        if entry.metadata().map(|m| m.len()).unwrap_or(0) == 0 {
+        let meta = match fs::metadata(entry.path()) {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        if meta.len() == 0 {
             continue;
         }
-        let modified = entry
-            .metadata()
-            .and_then(|m| m.modified())
-            .unwrap_or(UNIX_EPOCH);
+        let modified = meta.modified().unwrap_or(UNIX_EPOCH);
         candidates.push((modified, name, entry.path()));
     }
     candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
@@ -375,7 +371,7 @@ fn copy_tree_no_symlinks(src: &Path, dst: &Path) -> io::Result<()> {
         if let Some(parent) = dst.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::copy(src, dst)?;
+        retry_on_windows_lock(|| fs::copy(src, dst))?;
         return Ok(());
     }
     fs::create_dir_all(dst)?;
@@ -404,9 +400,10 @@ fn ensure_flat_base_snapshot(install_root: &Path, now_ms: u64) -> io::Result<Cur
         ));
     }
     let scratch = TempScratch(std::env::temp_dir().join(format!(
-        "cairn-flat-snap-{}-{}",
+        "cairn-flat-snap-{}-{}-{}",
         std::process::id(),
-        now_ms
+        now_ms,
+        next_scratch_seq()
     )));
     fs::create_dir_all(&scratch.0)?;
     copy_tree_no_symlinks(
@@ -478,9 +475,10 @@ fn stage_and_activate_core(
         let base_pointer = ensure_flat_base_snapshot(install_root, now_unix_ms())?;
         failed_phase = "unpack";
         let unpack = TempScratch(std::env::temp_dir().join(format!(
-            "cairn-gen-unpack-{}-{}",
+            "cairn-gen-unpack-{}-{}-{}",
             std::process::id(),
-            now_unix_ms()
+            now_unix_ms(),
+            next_scratch_seq()
         )));
         unpack_archive(&archive_path, &unpack.0)?;
         let payload_root = find_payload_root(&unpack.0)?;
@@ -534,8 +532,7 @@ fn is_versioned_outer_installed(install_root: &Path) -> bool {
         .is_file()
 }
 
-fn write_embedded_bootstrap_exe(install_root: &Path) -> io::Result<PathBuf> {
-    let bytes: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cairn-outer-launcher.exe"));
+fn write_embedded_bootstrap_exe_bytes(install_root: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
     if bytes.is_empty() {
         return Err(invalid_data(
             "embedded outer launcher is empty on non-Windows builds",
@@ -543,9 +540,23 @@ fn write_embedded_bootstrap_exe(install_root: &Path) -> io::Result<PathBuf> {
     }
     let dir = install_root.join("state");
     fs::create_dir_all(&dir)?;
-    let out = dir.join(format!(".bootstrap-outer-{}.exe", std::process::id()));
-    fs::write(&out, bytes)?;
+    let out = dir.join(format!(
+        ".bootstrap-outer-{}-{}.exe",
+        std::process::id(),
+        next_scratch_seq()
+    ));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&out)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
     Ok(out)
+}
+
+fn write_embedded_bootstrap_exe(install_root: &Path) -> io::Result<PathBuf> {
+    let bytes: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cairn-outer-launcher.exe"));
+    write_embedded_bootstrap_exe_bytes(install_root, bytes)
 }
 
 fn backoff_matches(
@@ -584,6 +595,9 @@ fn next_handoff_intent(existing: Option<&str>, requested_launch: bool) -> &'stat
 }
 
 fn write_handoff_launch_intent(install_root: &Path, requested_launch: bool) -> io::Result<()> {
+    let _guard = HANDOFF_INTENT_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let path = install_root.join("state").join("handoff-launch");
     let existing = fs::read_to_string(&path).ok();
     let next = next_handoff_intent(existing.as_deref(), requested_launch);
@@ -684,24 +698,27 @@ impl VersionUpdater {
         let updates_dir = nsh_core::data_dir().map(|d| d.join("updates"));
         let work: Result<(), String> = blocking(move || {
             let root = resolve_root_or_current(&install_root).map_err(|e| e.to_string())?;
-            if cfg!(windows) {
+            let bridge = crate::platform::current_bridge();
+            if bridge.uses_windows_update_handoff() {
                 let spawn_result = if is_versioned_outer_installed(&root) {
-                    Command::new(root.join("Cairn.exe"))
-                        .current_dir(&root)
-                        .spawn()
+                    let outer_exe = root.join("Cairn.exe");
+                    retry_on_windows_lock(|| Command::new(&outer_exe).current_dir(&root).spawn())
                 } else {
+                    write_handoff_launch_intent(&root, true).map_err(|e| e.to_string())?;
                     let bootstrap =
                         write_embedded_bootstrap_exe(&root).map_err(|e| e.to_string())?;
-                    write_handoff_launch_intent(&root, true).map_err(|e| e.to_string())?;
-                    Command::new(&bootstrap)
-                        .arg("--handoff")
-                        .arg("--install-root")
-                        .arg(&root)
-                        .arg("--parent-pid")
-                        .arg(std::process::id().to_string())
-                        .arg("--launch")
-                        .arg("1")
-                        .spawn()
+                    let pid_arg = std::process::id().to_string();
+                    retry_on_windows_lock(|| {
+                        Command::new(&bootstrap)
+                            .arg("--handoff")
+                            .arg("--install-root")
+                            .arg(&root)
+                            .arg("--parent-pid")
+                            .arg(&pid_arg)
+                            .arg("--launch")
+                            .arg("1")
+                            .spawn()
+                    })
                 };
                 spawn_result.map_err(|e| format!("failed to spawn outer launcher: {e}"))?;
                 return Ok(());
@@ -717,20 +734,8 @@ impl VersionUpdater {
                 return Err("no archive available for non-Windows update".to_string());
             };
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            let dir_root = if cfg!(target_os = "macos") {
-                exe.parent()
-                    .and_then(Path::parent)
-                    .and_then(Path::parent)
-                    .map(Path::to_path_buf)
-                    .unwrap_or_else(|| root.clone())
-            } else {
-                root.clone()
-            };
-            let exe_for_inst = if cfg!(target_os = "macos") && exe.starts_with(&dir_root) {
-                exe.clone()
-            } else {
-                dir_root.join("Cairn.exe")
-            };
+            let dir_root = bridge.update_install_root(&exe, &root);
+            let exe_for_inst = bridge.update_install_exe(&exe, &dir_root);
             let inst = Installation::directory(&dir_root, &exe_for_inst)
                 .ok_or_else(|| "executable is not inside app root".to_string())?;
             let _ = generation;
@@ -750,7 +755,7 @@ impl VersionUpdater {
     /// For flat installs with a staged generation (outer not yet promoted), schedules the
     /// out-of-process `--handoff` promoter after normal app quit without relaunching.
     pub async fn schedule_quit_handoff(install_root: String) -> Result<(), JsError> {
-        if !cfg!(windows) {
+        if !crate::platform::current_bridge().uses_windows_update_handoff() {
             return Ok(());
         }
         let work: io::Result<()> = (move || {
@@ -760,20 +765,37 @@ impl VersionUpdater {
             }
             let bootstrap = write_embedded_bootstrap_exe(&root)?;
             write_handoff_launch_intent(&root, false)?;
-            Command::new(&bootstrap)
-                .arg("--handoff")
-                .arg("--install-root")
-                .arg(&root)
-                .arg("--parent-pid")
-                .arg(std::process::id().to_string())
-                .arg("--launch")
-                .arg("0")
-                .spawn()
-                .map_err(|e| io::Error::other(e.to_string()))?;
+            let pid_arg = std::process::id().to_string();
+            retry_on_windows_lock(|| {
+                Command::new(&bootstrap)
+                    .arg("--handoff")
+                    .arg("--install-root")
+                    .arg(&root)
+                    .arg("--parent-pid")
+                    .arg(&pid_arg)
+                    .arg("--launch")
+                    .arg("0")
+                    .spawn()
+            })
+            .map_err(|e| io::Error::other(e.to_string()))?;
             Ok(())
         })();
         let _ = work.map_err(|e| JsError::Error(e.to_string()))?;
         Ok(())
+    }
+
+    pub async fn verify_downloaded_archive() -> Result<String, JsError> {
+        let updates_dir = nsh_core::data_dir().map(|d| d.join("updates"));
+        let path: Result<String, String> = blocking(move || {
+            let dir = updates_dir
+                .as_deref()
+                .ok_or_else(|| "no app updates dir available".to_string())?;
+            let archive = find_downloaded_archive(dir).map_err(|e| e.to_string())?;
+            Ok(archive.to_string_lossy().into_owned())
+        })
+        .await
+        .map_err(|e| JsError::Error(e.to_string()))?;
+        path.map_err(JsError::Error)
     }
 
     /// Commits candidate boot as healthy (`update-result.json` outcome `ok`, `previous`
@@ -998,6 +1020,93 @@ mod tests {
     }
 
     #[test]
+    fn find_downloaded_archive_accepts_delta_tar_and_ignores_delta_partials() {
+        let dir = temp_dir("delta-updates");
+        let updates = dir.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        fs::write(updates.join("delta-abc.base"), b"BASE").unwrap();
+        fs::write(updates.join("delta-abc.patch"), b"PATCH").unwrap();
+        fs::write(updates.join("delta-abc.patch.part"), b"PART").unwrap();
+        fs::write(updates.join("delta-abc.patch.part.lock"), b"LOCK").unwrap();
+        fs::write(updates.join("delta-abc.tar"), b"").unwrap();
+        assert!(find_downloaded_archive(&updates).is_err());
+
+        fs::write(updates.join("delta-abc.tar"), b"DELTA_TAR_ARCHIVE").unwrap();
+        let found = find_downloaded_archive(&updates).unwrap();
+        assert_eq!(found.file_name().unwrap(), "delta-abc.tar");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn find_downloaded_archive_prefers_newest_between_download_and_delta_tar() {
+        let dir = temp_dir("delta-order");
+        let updates = dir.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        let download_old = updates.join("download-old");
+        let delta_new = updates.join("delta-new.tar");
+        let download_newer = updates.join("download-newer");
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let write_at = |p: &Path, data: &[u8], secs: u64| {
+            let f = fs::File::create(p).unwrap();
+            let mut f = f;
+            f.write_all(data).unwrap();
+            f.set_modified(t0 + Duration::from_secs(secs)).unwrap();
+        };
+        write_at(&download_old, b"OLD_FULL", 10);
+        write_at(&delta_new, b"NEW_DELTA", 20);
+        assert_eq!(
+            find_downloaded_archive(&updates).unwrap().file_name().unwrap(),
+            "delta-new.tar"
+        );
+        write_at(&download_newer, b"NEWER_FULL", 30);
+        assert_eq!(
+            find_downloaded_archive(&updates).unwrap().file_name().unwrap(),
+            "download-newer"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn stage_and_activate_unpacks_delta_tar_archive() {
+        let root = temp_dir("delta-stage");
+        make_flat_install(&root);
+        let updates = root.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        let archive = updates.join("delta-deadbeef.tar");
+        let f = fs::File::create(&archive).unwrap();
+        let mut tb = tar::Builder::new(f);
+        let mut hdr1 = tar::Header::new_ustar();
+        hdr1.set_path("Cairn.exe").unwrap();
+        hdr1.set_size(9);
+        hdr1.set_mode(0o755);
+        hdr1.set_cksum();
+        tb.append(&hdr1, &b"DELTA_EXE"[..]).unwrap();
+        let mut hdr2 = tar::Header::new_ustar();
+        hdr2.set_path("nsh/app.js").unwrap();
+        hdr2.set_size(11);
+        hdr2.set_mode(0o644);
+        hdr2.set_cksum();
+        tb.append(&hdr2, &b"DELTA_JS_V2"[..]).unwrap();
+        let mut inner_file = tb.into_inner().unwrap();
+        inner_file.flush().unwrap();
+        drop(inner_file);
+
+        let (ptr, picked) =
+            stage_and_activate_core(&root, "0.1.10168", "", Some(&updates), 20_000).unwrap();
+        assert_eq!(picked, archive);
+        assert_eq!(
+            fs::read_to_string(
+                root.join("versions")
+                    .join(&ptr.generation)
+                    .join("nsh/app.js")
+            )
+            .unwrap(),
+            "DELTA_JS_V2"
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn unpack_tar_gz_and_single_top_level_dir_payload() {
         let root = temp_dir("targz");
         make_flat_install(&root);
@@ -1141,9 +1250,11 @@ mod tests {
         ));
     }
 
-    #[cfg(windows)]
     #[test]
     fn windows_outer_launcher_restores_pointer_and_relaunches_good_generation_on_early_exit() {
+        if !crate::platform::current_bridge().uses_windows_update_handoff() {
+            return;
+        }
         let root = temp_dir("outer-e2e");
         let good_gen = "0.1.1-goodgen001";
         let bad_gen = "0.1.2-badgen002";
@@ -1245,11 +1356,62 @@ mod tests {
     }
 
     #[test]
+    fn handoff_intent_concurrent_writers_never_downgrade_from_one_to_zero() {
+        let base = std::env::temp_dir().join(format!(
+            "cairn-handoff-race-{}-{}",
+            std::process::id(),
+            now_unix_ms()
+        ));
+        let _guard = TempScratch(base.clone());
+        let mut downgraded = 0usize;
+        for round in 0..200usize {
+            let root = base.join(format!("r{round}"));
+            fs::create_dir_all(root.join("state")).expect("mkdir state");
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let r1 = root.clone();
+            let b1 = barrier.clone();
+            let t1 = std::thread::spawn(move || {
+                b1.wait();
+                write_handoff_launch_intent(&r1, true).expect("write true");
+            });
+            let r2 = root.clone();
+            let b2 = barrier.clone();
+            let t2 = std::thread::spawn(move || {
+                b2.wait();
+                write_handoff_launch_intent(&r2, false).expect("write false");
+            });
+            t1.join().expect("join t1");
+            t2.join().expect("join t2");
+            let final_val = fs::read_to_string(root.join("state/handoff-launch"))
+                .expect("read handoff-launch");
+            if final_val.trim() != "1" {
+                downgraded += 1;
+            }
+        }
+        assert_eq!(downgraded, 0, "concurrent quit handoff downgraded launch intent from 1 to 0 in {downgraded}/200 rounds");
+    }
+
+    #[test]
     fn handoff_intent_is_monotonic_zero_to_one_never_downgrade() {
         assert_eq!(next_handoff_intent(None, false), "0");
         assert_eq!(next_handoff_intent(Some("0"), false), "0");
         assert_eq!(next_handoff_intent(Some("0"), true), "1");
         assert_eq!(next_handoff_intent(Some("1"), false), "1");
         assert_eq!(next_handoff_intent(Some("1"), true), "1");
+    }
+
+    #[test]
+    fn embedded_bootstrap_exe_uses_distinct_paths_across_consecutive_calls() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-bootstrap-distinct-{}-{}",
+            std::process::id(),
+            next_scratch_seq()
+        ));
+        let first = write_embedded_bootstrap_exe_bytes(&root, b"MZ-first").unwrap();
+        let second = write_embedded_bootstrap_exe_bytes(&root, b"MZ-second").unwrap();
+        assert_ne!(first, second);
+        assert_eq!(fs::read(&first).unwrap(), b"MZ-first");
+        assert_eq!(fs::read(&second).unwrap(), b"MZ-second");
+        fs::remove_dir_all(&root).unwrap();
     }
 }

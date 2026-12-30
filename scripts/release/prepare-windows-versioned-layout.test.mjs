@@ -8,6 +8,7 @@ import {
   assertSafeVersion,
   buildVersionRc,
   compareSdkVersions,
+  compileOuterLauncher,
   computeContentHashHex,
   findResourceCompiler,
   formatGenerationId,
@@ -119,4 +120,97 @@ test('SDK rc.exe search uses numeric version sort and stage safety checks hold',
     version: '0.1.2',
   });
   assert.throws(() => parseStageArgs(['--app-dir', '/a']));
+});
+
+function mockLauncherDeps(virtualIncludeDirs, env = {}) {
+  const norm = (p) => String(p).replaceAll('\\', '/').toLowerCase();
+  const vset = new Set(virtualIncludeDirs.map(norm));
+  const calls = [];
+  const deps = {
+    rcExe: 'C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.26100.0\\x64\\rc.exe',
+    rustc: 'rustc',
+    env,
+    existsSync: (p) => vset.has(norm(p)),
+    execFileSync: (cmd, args) => {
+      calls.push({ cmd, args: [...args] });
+      if (cmd === 'rustc') {
+        const oIdx = args.indexOf('-o');
+        const outFile = args[oIdx + 1];
+        fs.mkdirSync(path.dirname(outFile), { recursive: true });
+        const buf = Buffer.alloc(2048);
+        buf.write('MZ', 0, 'ascii');
+        fs.writeFileSync(outFile, buf);
+      }
+      return '';
+    },
+  };
+  return { deps, calls };
+}
+
+test('compileOuterLauncher passes derived SDK /i include dirs to rc.exe when shell INCLUDE is empty', (t) => {
+  const tmp = makeTempDir(t);
+  const um = 'C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\um';
+  const shared = 'C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\shared';
+  const ucrt = 'C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\ucrt';
+  const { deps, calls } = mockLauncherDeps([um, shared, ucrt], {});
+  const outExe = path.join(tmp, 'outer-launcher.exe');
+  const res = compileOuterLauncher({ version: '0.1.9999', outExe, deps });
+  assert.equal(res.outExe, outExe);
+  assert.ok(res.size > 0 && res.size <= 3 * 1024 * 1024);
+  assert.equal(fs.readFileSync(outExe).subarray(0, 2).toString('ascii'), 'MZ');
+
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].cmd, deps.rcExe);
+  assert.equal(calls[1].cmd, 'rustc');
+  const rcArgs = calls[0].args;
+  const incArgs = rcArgs
+    .filter((a) => a.startsWith('/i'))
+    .map((a) => a.slice(2).replaceAll('\\', '/').toLowerCase());
+  const norm = (p) => p.replaceAll('\\', '/').toLowerCase();
+  assert.ok(incArgs.includes(norm(um)), `missing /i um in rc args: ${JSON.stringify(rcArgs)}`);
+  assert.ok(
+    incArgs.includes(norm(shared)),
+    `missing /i shared in rc args: ${JSON.stringify(rcArgs)}`,
+  );
+  assert.ok(incArgs.includes(norm(ucrt)), `missing /i ucrt in rc args: ${JSON.stringify(rcArgs)}`);
+  const resIdx = rcArgs.indexOf('/fo');
+  assert.ok(resIdx > 0, `rc /fo argument missing: ${JSON.stringify(rcArgs)}`);
+});
+
+test('compileOuterLauncher skips absent SDK dirs, merges INCLUDE without duplicates, and links .res', (t) => {
+  const tmp = makeTempDir(t);
+  const um = 'C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\um';
+  const shared = 'C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\shared';
+  const extra = 'D:\\CustomSdk\\extra-include';
+  const { deps, calls } = mockLauncherDeps([um, shared, extra], { INCLUDE: `${extra};${um}` });
+  const outExe = path.join(tmp, 'outer-2.exe');
+  compileOuterLauncher({ version: '0.1.10000', outExe, deps });
+  const rcArgs = calls[0].args;
+  const incArgs = rcArgs
+    .filter((a) => a.startsWith('/i'))
+    .map((a) => a.slice(2).replaceAll('\\', '/').toLowerCase());
+  const norm = (p) => p.replaceAll('\\', '/').toLowerCase();
+  assert.ok(incArgs.includes(norm(um)));
+  assert.ok(incArgs.includes(norm(shared)));
+  assert.ok(incArgs.includes(norm(extra)));
+  assert.ok(
+    !incArgs.some((x) => x.endsWith('/ucrt')),
+    `ucrt should be omitted when directory is absent: ${JSON.stringify(incArgs)}`,
+  );
+  assert.equal(
+    new Set(incArgs).size,
+    incArgs.length,
+    `duplicate /i entries: ${JSON.stringify(incArgs)}`,
+  );
+  const rsArgs = calls[1].args;
+  assert.ok(
+    rsArgs.some(
+      (a) => a.startsWith('-C') || a.startsWith('link-arg=') || String(a).startsWith('link-arg='),
+    ),
+    `rustc args missing link-arg: ${JSON.stringify(rsArgs)}`,
+  );
+  assert.ok(
+    rsArgs.some((a) => String(a).includes('version.res')),
+    `rustc args missing .res resource link: ${JSON.stringify(rsArgs)}`,
+  );
 });

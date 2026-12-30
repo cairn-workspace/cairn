@@ -34,6 +34,7 @@ export const SHORTCUTS = {
   toggleSidebar: { id: "toggleSidebar", binding: "mod+\\", keys: ["⌘", "\\"], labelKey: "shortcuts.panels.sidebar", group: "panels" },
   toggleRightPanel: { id: "toggleRightPanel", binding: "mod+.", keys: ["⌘", "."], labelKey: "shortcuts.panels.right", group: "panels" },
   toggleRightExpand: { id: "toggleRightExpand", binding: "mod+shift+.", keys: ["⇧", "⌘", "."], labelKey: "shortcuts.panels.expandRight", group: "panels" },
+  toggleStageTail: { id: "toggleStageTail", binding: "mod+shift+l", keys: ["⇧", "⌘", "L"], labelKey: "shortcuts.panels.stageTail", group: "panels" },
   openRunners: { id: "openRunners", binding: "mod+shift+e", keys: ["⇧", "⌘", "E"], labelKey: "shortcuts.panels.runners", group: "panels" },
   openWorktrees: { id: "openWorktrees", binding: "alt+shift+mod+w", keys: ["⌥", "⇧", "⌘", "W"], labelKey: "shortcuts.panels.worktrees", group: "panels" },
   newRightTab: { id: "newRightTab", binding: "mod+t", keys: ["⌘", "T"], labelKey: "shortcuts.panels.newTab", group: "panels" },

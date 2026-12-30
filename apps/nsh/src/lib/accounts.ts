@@ -1,31 +1,60 @@
+import type { ModelFamilyQuotaGroup } from "../../../../packages/shared/src/models/account-quota-scope";
 import {
   ACCOUNT_VENDOR_NAMES,
   type AccountVendor,
+  accountVendorOfProvider,
   accountVendorReportsQuota,
   idOfAccountIdIdentity,
   isAccountVendor,
-  PROVIDER_SOLD_BY,
-} from "../../../../packages/shared/src/records/runner-accounts";
+  providerAliasesOf,
+  providerSourceOfVendor,
+} from "../../../../packages/shared/src/models/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, MachineAccountWindow, MachineVendorAccounts } from "../api/types";
 import { type I18nKey, t } from "../i18n";
 import { formatQuotaPercent, formatQuotaResetAbsolute, formatQuotaResetCountdown } from "./format";
 
-const VENDOR_OF_SOURCE: Record<string, string> = {
-  "acp:doubao": "doubao",
-  "claude-code": "claude",
-  "openai-codex": "codex",
-  "github-copilot": "copilot",
-  grok: "xai",
-};
-
-const SOURCE_OF_VENDOR: Record<string, string> = { doubao: "acp:doubao", xai: "grok", copilot: "github-copilot" };
-
 export function accountVendorOf(source: string): string | null {
-  const vendor = VENDOR_OF_SOURCE[source] ?? source;
-  return isAccountVendor(vendor) ? vendor : null;
+  return accountVendorOfProvider(source);
 }
 
-export const sourceOfVendor = (vendor: string) => SOURCE_OF_VENDOR[vendor] ?? vendor;
+export const sourceOfVendor = (vendor: string) => providerSourceOfVendor(vendor);
+
+export function selectRunnerAccountHosts(
+  machines: readonly CairnMachine[] | null | undefined,
+  serverHostId: string,
+): CairnMachine[] {
+  return (machines ?? []).filter((host) => host.id !== serverHostId);
+}
+
+export function selectOnlineAccountHosts(
+  machines: readonly CairnMachine[] | null | undefined,
+  serverHostId: string,
+): CairnMachine[] {
+  return selectRunnerAccountHosts(machines, serverHostId).filter((host) => Boolean(host.online));
+}
+
+export function selectAccountDisplayHosts(
+  machines: readonly CairnMachine[] | null | undefined,
+  serverHost: CairnMachine | null,
+  serverHostId: string,
+): CairnMachine[] {
+  const runnerHosts = selectRunnerAccountHosts(machines, serverHostId);
+  const hasServerAccounts =
+    serverHost !== null &&
+    Object.values(serverHost.capabilities?.accounts ?? {}).some((slot) => Boolean(slot && slot.accounts.length > 0));
+  return [...runnerHosts, ...(hasServerAccounts && serverHost ? [serverHost] : [])];
+}
+
+export function selectAccountHostById(
+  machines: readonly CairnMachine[],
+  serverHost: CairnMachine | null,
+  hostId: string | null,
+): CairnMachine | null {
+  if (!hostId) return null;
+  const direct = machines.find((machine) => machine.id === hostId);
+  if (direct) return direct;
+  return serverHost?.id === hostId ? serverHost : null;
+}
 
 export interface HostAccounts {
   host: CairnMachine;
@@ -62,8 +91,7 @@ export function isUnconnectedVendorSource(
   configuredProviderKeys: ReadonlySet<string>,
   hosts: readonly CairnMachine[],
 ): boolean {
-  const canonical = PROVIDER_SOLD_BY[sourceKey] ?? sourceKey;
-  const vendor = accountVendorOf(canonical);
+  const vendor = accountVendorOf(sourceKey);
   if (!vendor || configuredProviderKeys.has(sourceKey)) return false;
   return accountsOnHosts(hosts, vendor).length > 0 && connectedAccountsOnHosts(hosts, vendor).length === 0;
 }
@@ -72,11 +100,9 @@ export function isNonRunnableModelSource(
   sourceKey: string,
   catalog: readonly { key: string; runnable?: boolean }[],
 ): boolean {
-  const aliases = new Set<string>([sourceKey]);
-  if (sourceKey === "claude-code") aliases.add("claude");
-  else if (sourceKey === "claude") aliases.add("claude-code");
+  const aliases = new Set<string>(providerAliasesOf(sourceKey));
   const matches = catalog.filter(
-    (g) => g.key !== "favorites" && g.key !== "auto" && aliases.has(g.key),
+    (g) => g.key !== "favorites" && g.key !== "auto" && aliases.has(g.key.trim().toLowerCase()),
   );
   return matches.length > 0 && matches.every((g) => g.runnable !== true);
 }
@@ -187,7 +213,7 @@ function hasResetPassed(w: MachineAccountWindow, now: number): boolean {
   return Number.isFinite(ms) && ms > 0 && ms <= now;
 }
 
-export type AccountQuotaPoolId = "gemini" | "3p";
+export type AccountQuotaPoolId = ModelFamilyQuotaGroup;
 
 interface QuotaWindowEntry {
   line: QuotaLine;
@@ -267,10 +293,11 @@ export function accountQuotaStatusTagKey(account: MachineAccountEntry, now: numb
   return null;
 }
 
-// Single numeric source of truth for fixed-height quota slots in both UI surfaces.
+// Single numeric source of truth for quota slot heights in both UI surfaces.
 // Slot count and order are derived from the provider's quota schema (Antigravity has
-// two independent pools x two periods = 4 semantic slots; single-pool providers have
-// 2 slots), never from runtime response array length or order.
+// two pools x two periods = 4 semantic slots, Starter 1; CodeBuddy has one cycle
+// slot; Claude/Codex single-pool 5h+weekly providers have 2; Doubao shows its real
+// reported windows), never from arbitrary response order.
 export const QUOTA_ROW_HEIGHT_PX = 18;
 export const QUOTA_STACK_GAP_PX = 4;
 
@@ -290,7 +317,7 @@ export type AccountQuotaBodyModel =
   | { kind: "syncing"; slotCount: number }
   | {
       kind: "notice";
-      noticeKind: "cooldown" | "failed" | "idle";
+      noticeKind: "cooldown" | "failed" | "idle" | "webAuth";
       retryAfterSec?: number;
       slotCount: number;
     }
@@ -318,6 +345,12 @@ function isDualPoolQuotaAccount(account: MachineAccountEntry, vendor?: string): 
   return (account.usage?.windows ?? []).some((w) => antigravityPoolOfWindow(w) !== null);
 }
 
+function usesSingleCycleSlotSchema(vendor?: string): boolean {
+  return vendor === "codebuddy";
+}
+
+const DOUBAO_MAX_QUOTA_ROWS = 4;
+
 function quotaSlotSpecs(account: MachineAccountEntry, vendor?: string): readonly QuotaSlotSpec[] {
   const fiveH = t("libAccounts.period.fiveHours");
   const weekly = t("libAccounts.period.weekly");
@@ -332,13 +365,24 @@ function quotaSlotSpecs(account: MachineAccountEntry, vendor?: string): readonly
       { key: "3p:week", pool: "3p", period: "weekly", label: `Claude/GPT · ${weekly}` },
     ];
   }
+  if (usesSingleCycleSlotSchema(vendor)) {
+    return [{ key: "cycle", pool: null, period: "fiveHour", label: t("libAccounts.period.quotaFallback") }];
+  }
   return [
     { key: "short", pool: null, period: "fiveHour", label: fiveH },
     { key: "weekly", pool: null, period: "weekly", label: weekly },
   ];
 }
 
-export function accountQuotaSlotCount(account: MachineAccountEntry, vendor?: string): number {
+export function accountQuotaSlotCount(
+  account: MachineAccountEntry,
+  vendor?: string,
+  now: number = Date.now(),
+): number {
+  if (vendor === "doubao" && !isDualPoolQuotaAccount(account, vendor)) {
+    const count = visibleQuotaEntries(account, now).length;
+    return count > 0 ? Math.min(count, DOUBAO_MAX_QUOTA_ROWS) : 1;
+  }
   return quotaSlotSpecs(account, vendor).length;
 }
 
@@ -358,16 +402,18 @@ function placeholderSlot(spec: QuotaSlotSpec): AccountQuotaSlot {
  * Pure, mutually exclusive view-model for the fixed-height quota slot shared by
  * Models settings and the sidebar drill-down. Invariants:
  * - Slot count and positions come from the provider's quota schema
- *   (`quotaSlotSpecs`): full Antigravity has 4 semantic slots in canonical order
- *   (Gemini 5h, Gemini weekly, Claude/GPT 5h, Claude/GPT weekly), weekly-only
- *   Starter Antigravity has 1 slot, and single-pool providers have 2 slots.
+ *   (`quotaSlotSpecs` / `accountQuotaSlotCount`): full Antigravity has 4 semantic slots
+ *   in canonical order (Gemini 5h, Gemini weekly, Claude/GPT 5h, Claude/GPT weekly),
+ *   weekly-only Starter Antigravity has 1 slot, CodeBuddy has 1 cycle slot, Doubao
+ *   renders its live windows (1 compact line when none are loaded), and other
+ *   single-pool providers (Claude, Codex) have 2 slots.
  * - A slot's mapping never depends on server array order or sibling expiry.
  * - `auth` / `syncing` / `notice` / `unsupported` also report `slotCount` so
  *   callers render inside the schema-sized outer box (zero CLS).
  * - `syncing` (spinner) is only used while `quotaSync.refreshing` is true or for
- *   callers without `quotaSync`; with runner `quotaSync`, idle/cooldown/failure
- *   states render `notice` text instead of an endless spinner. Live windows
- *   always render `rows` regardless of in-flight refresh.
+ *   legacy callers without `quotaSync` on non-Doubao vendors. Doubao never spins
+ *   indefinitely when `quotaSync` is absent or failed; `lastError: 'auth'` maps to
+ *   `noticeKind: 'webAuth'` before cooldown text so users see the scan action.
  */
 export function accountQuotaBodyModel(
   account: MachineAccountEntry,
@@ -383,6 +429,38 @@ export function accountQuotaBodyModel(
       return { kind: "auth", slotCount: specs.length };
     }
     const sync = account.quotaSync;
+    if (vendor === "doubao" && !isDualPoolQuotaAccount(account, vendor)) {
+      const dSlotCount = 1;
+      if (sync?.refreshing === true) {
+        return { kind: "syncing", slotCount: dSlotCount };
+      }
+      if (sync?.lastError === "auth") {
+        return { kind: "notice", noticeKind: "webAuth", slotCount: dSlotCount };
+      }
+      if (sync) {
+        const retryMs = (sync.nextRetryAt ?? 0) - now;
+        if (sync.lastError && sync.lastError !== "unsupported" && retryMs > 0) {
+          return {
+            kind: "notice",
+            noticeKind: "cooldown",
+            retryAfterSec: Math.max(1, Math.ceil(retryMs / 1000)),
+            slotCount: dSlotCount,
+          };
+        }
+        if (sync.lastError === "failed" || sync.lastError === "timeout" || sync.lastError === "rate_limited") {
+          return { kind: "notice", noticeKind: "failed", slotCount: dSlotCount };
+        }
+        if (retryMs > 0) {
+          return {
+            kind: "notice",
+            noticeKind: "cooldown",
+            retryAfterSec: Math.max(1, Math.ceil(retryMs / 1000)),
+            slotCount: dSlotCount,
+          };
+        }
+      }
+      return { kind: "notice", noticeKind: "webAuth", slotCount: dSlotCount };
+    }
     if (sync !== undefined && sync !== null && sync.refreshing !== true) {
       const retryMs = (sync.nextRetryAt ?? 0) - now;
       if (retryMs > 0) {
@@ -440,6 +518,20 @@ export function accountQuotaBodyModel(
     fillGroup(unusedSorted(true), "weekly");
     const slots = specs.map((spec) => assigned[spec.key] ?? placeholderSlot(spec));
     return { kind: "rows", slots, allLines: entries.map((e) => e.line) };
+  }
+  if (vendor === "doubao" && !isDualPoolQuotaAccount(account, vendor)) {
+    return {
+      kind: "rows",
+      slots: entries.slice(0, DOUBAO_MAX_QUOTA_ROWS).map((e) => lineSlot(e)),
+      allLines: entries.map((e) => e.line),
+    };
+  }
+  if (usesSingleCycleSlotSchema(vendor)) {
+    return {
+      kind: "rows",
+      slots: entries.slice(0, 1).map((e) => lineSlot(e)),
+      allLines: entries.map((e) => e.line),
+    };
   }
   const shortLines = entries.filter((e) => e.period !== "weekly");
   const weeklyLines = entries.filter((e) => e.period === "weekly");
@@ -526,4 +618,40 @@ export function removeAccountDescriptionKey(
   return account.hostLogin && !DIRECTORY_ISOLATED_ACCOUNT_VENDORS.has(canonical)
     ? "accountParts.removeDescriptionHostLogin"
     : "accountParts.removeDescriptionLocal";
+}
+
+export type DoubaoEmptyModelsReason =
+  | { kind: "probe-error"; detail: string | null }
+  | { kind: "needs-web-quota" }
+  | { kind: "empty" };
+
+export function doubaoEmptyModelsReason(
+  hosts: readonly CairnMachine[],
+  now: number = Date.now(),
+): DoubaoEmptyModelsReason {
+  const connected = connectedAccountsOnHosts(hosts, "doubao");
+  const candidateHosts = connected.length > 0 ? connected.map((c) => c.host) : hosts;
+  for (const host of candidateHosts) {
+    const acpAgent = host.capabilities?.acp?.agents?.find((agent) => agent.id === "doubao");
+    if (acpAgent) {
+      const err = acpAgent.error?.trim() || null;
+      if (acpAgent.status !== "available" || err) {
+        return { kind: "probe-error", detail: err };
+      }
+    }
+    const runtimeEntry = host.capabilities?.runtimes?.find((entry) => entry.runtime === "doubao");
+    const runtimeErr = runtimeEntry?.error?.trim() || null;
+    if (runtimeErr) {
+      return { kind: "probe-error", detail: runtimeErr };
+    }
+  }
+  for (const { slot } of connected) {
+    for (const account of slot.accounts) {
+      const quota = accountQuotaBodyModel(account, true, now, "doubao");
+      if (quota.kind === "notice" && quota.noticeKind === "webAuth") {
+        return { kind: "needs-web-quota" };
+      }
+    }
+  }
+  return { kind: "empty" };
 }

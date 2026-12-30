@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { derivePresetDefaults, newestPerFamily } from '../src/records/provider-presets.js';
+import { derivePresetDefaults, newestPerFamily } from '../src/models/provider-presets.js';
 
 describe('provider preset derivation', () => {
   test('newest per family: version digits and date suffixes do not split a family', () => {

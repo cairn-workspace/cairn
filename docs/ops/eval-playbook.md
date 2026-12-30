@@ -11,6 +11,15 @@ Single runbook for running, diagnosing, and evolving Cairn evaluations through `
 
 Inspect live suites, case counts, and chains with `pnpm cairn eval list` and `pnpm cairn eval audit`.
 
+## 4 Single-Source Evaluation Principles (Option B)
+
+Canonical contract: `docs/ops/verification-3-layer.md` and `scripts/gates/chain-verification-matrix.json` (enforced offline in CI by `scripts/gates/chain-verification-gate.mjs`).
+
+1. **Core-chain trigger**: Any change touching prompts, tools, memory, task dispatch, coordination, or compaction (`core-agent-chain`) must add or update exam cases under `eval/` (or cite `[eval-covered-by: <case-id>]`).
+2. **Real Cairn CLI + real free model (zero mocks, zero paid models)**: Run strictly through `pnpm cairn eval run --suite <coordinator|memory|worker-tools> --repeats 3` backed by `startCairnCliDriver` and a real daemon using logged-in Doubao CLI (`CAIRN_BEHAVIOR_MODEL=doubao/person-deepseek-v4-1-flash-261017`); never use synthetic/prompt-only shortcuts or paid API models.
+3. **Local 3x3 Before/After + HEAD-bound offline evidence**: Run `Before (origin/main, --repeats 3)` vs `After (PR head, --repeats 3)` locally before opening or readying the PR (no self-hosted `tw-dev` CI eval runner). Verify measurable uplift with `incomplete: 0` and attach the `[core-eval-3x3]` JSON evidence block verified offline in CI.
+4. **Non-core chains stay deterministic and fast**: Deterministic routing math, SSE transport, quota normalization, and pure UI layout follow their chain's targeted L2 red-on-parent, simulation, TLA+, L3 `cairn` CLI, or Mac mini `apps/nsh` gates instead of redundant LLM repeats.
+
 ## 4-Step Loop
 
 1. **Select**: run `pnpm cairn eval audit` and `pnpm cairn eval cases --suite <name> --split dev` to confirm targets.
@@ -20,7 +29,7 @@ Inspect live suites, case counts, and chains with `pnpm cairn eval list` and `pn
 
 ## Anti-Overfitting Rules (4 Defenses)
 
-1. **Separate production fixes from exam edits**: land production fixes without modifying `eval/` in the same PR. Changing protected exam files (`cases.json`, `haystack.ts`, `grader.ts`, `runner.ts`, `real-coordinator.ts`, `real-cli-driver.ts`, `schema.ts`) or mixing production code with `eval/` requires the owner's `approved` label (enforced by `scripts/gates/eval-overfit-gate.mjs` on `eval/` and key server paths).
+1. **Protect existing exam graders and baselines**: never weaken existing graders, harnesses, or baselines in a production fix PR. Adding new core-chain regression cases per Principle 1 is expected when `core-agent-chain` files change; modifying protected exam files (`cases.json`, `haystack.ts`, `grader.ts`, `runner.ts`, `real-coordinator.ts`, `real-cli-driver.ts`, `schema.ts`) alongside production code requires the owner's `approved` label (enforced by `scripts/gates/eval-overfit-gate.mjs`).
 2. **Keep benchmark decoy vocabulary out of production**: fix ranking, tool routing, and contracts generically; never hardcode benchmark decoy words or prompt phrases into `apps/server/src/services/{memory,coordinator}/` or prompt files (enforced by `scripts/gates/eval-overfit-gate.mjs`).
 3. **Verify generalization with paraphrases**: pair keyword-sensitive retrieval or behavior checks with paraphrased variants so hard-coded string patches fail immediately.
 4. **Keep splits simple**: use in-repo `dev` (iterate/debug) and `holdout` (verify generalization after fixes). Never add single-machine local-only eval folders; if a blind set is ever needed across machines, host it in a separate private repository read only by CI.
@@ -39,3 +48,13 @@ Every live driver runs inside a temporary `homeDir` checked by `assertEvalTraceA
 2. Route actions through `startCairnCliDriver` (or `runBehaviorCase`) and worker sandboxes through `connectOarMachineRunner`.
 3. Register the suite in `eval/cli/index.ts` and add a label in `eval/cli/html-report.ts`.
 4. Pass `node scripts/gates/eval-cli-only-gate.mjs` and its tests (`node --test scripts/gates/eval-cli-only-gate.test.mjs`).
+
+## Eval Tiers (Capability `pass@k` vs Production Regression `pass^3`) & Graduation Rules
+
+- **Capability tier (`tier: "capability"`, default)**: Exploratory or new-capability cases scored with `pass@k` (passes if at least 1 of `k` repeats succeeds).
+- **Production Regression tier (`tier: "regression"`)**: Strict `pass^3 = 100%` consecutive pass requirement across at least 3 repeats (`REGRESSION_PASS_POW_K = 3`). Even 1 failed repeat out of 3 fails the tier (`regression_flake`) — never average away flakes.
+- **Conciseness & Discipline Grader**: `coordinator` cases may enable `expect.conciseness` (`forbidPreamble`, `forbidToolLeak`, `maxChars`) to deterministically fail synthetic filler preambles and leaked internal tool names/markup while allowing concise direct replies.
+- **Bug -> Permanent Regression Graduation**:
+  1. Reproduce the production bug on `origin/main` and capture the minimal deterministic seed/input.
+  2. Add a case with `tier: "regression"` and deterministic expectations (never mock the coordinator or model).
+  3. Prove red-on-parent before the fix, then require 3/3 consecutive green runs (`pass^3 = 100%`) after the fix.

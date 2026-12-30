@@ -12,7 +12,8 @@ use std::{
 
 use super::version_store::{
     CurrentPointer, format_generation_id, generation_dir, is_valid_generation_id,
-    publish_staged_generation, read_pointer, staging_dir, switch_pointer, write_pointer_atomic,
+    publish_staged_generation, read_pointer, retry_on_windows_lock, staging_dir, switch_pointer,
+    write_pointer_atomic,
 };
 
 const LAYOUT_DIRS: [&str; 4] = ["versions", "state", "retired", "launcher"];
@@ -113,7 +114,8 @@ fn copy_dir_fresh(src: &Path, dst: &Path) -> io::Result<()> {
         } else if file_type.is_dir() {
             copy_dir_fresh(&entry.path(), &target)?;
         } else if file_type.is_file() {
-            fs::copy(entry.path(), &target)?;
+            let src_file = entry.path();
+            retry_on_windows_lock(|| fs::copy(&src_file, &target))?;
         }
     }
     Ok(())
@@ -137,7 +139,7 @@ pub fn stage_generation(
     if !target.is_dir() {
         let staging = staging_dir(install_root, &generation)?;
         if staging.exists() {
-            fs::remove_dir_all(&staging)?;
+            retry_on_windows_lock(|| fs::remove_dir_all(&staging))?;
         }
         copy_dir_fresh(payload_dir, &staging)?;
         publish_staged_generation(install_root, &generation)?;
@@ -319,11 +321,12 @@ mod tests {
             !root.join("local-host").exists(),
             "unlocked payload dir is retired"
         );
-        #[cfg(windows)]
-        assert!(
-            root.join("nsh").is_dir(),
-            "on Windows an open child handle locks its parent directory from rename"
-        );
+        if crate::platform::current_bridge().uses_windows_lock_retry() {
+            assert!(
+                root.join("nsh").is_dir(),
+                "on Windows an open child handle locks its parent directory from rename"
+            );
+        }
         assert_eq!(
             fs::read(root.join("Cairn.exe")).unwrap(),
             b"inner-exe-old".to_vec()
@@ -382,5 +385,53 @@ mod tests {
         )
         .unwrap();
         assert!(detect_layout(root).is_err());
+    }
+
+    #[test]
+    fn windows_prep_script_compiles_version_resource_into_pe_launcher_with_real_rc() {
+        if !crate::platform::current_bridge().uses_windows_lock_retry() {
+            return;
+        }
+        use std::process::Command;
+
+        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let repo_root = manifest_dir
+            .ancestors()
+            .nth(3)
+            .expect("repo root above apps/nsh/native");
+        let script = repo_root.join("scripts/release/prepare-windows-versioned-layout.mjs");
+        assert!(script.is_file(), "missing {}", script.display());
+
+        let tmp = TempRoot::new("rc-include-smoke");
+        let out_exe = tmp.path().join("outer-launcher.exe");
+        let code = concat!(
+            "import { pathToFileURL } from 'node:url';\n",
+            "const scriptPath = process.env.CAIRN_RC_SCRIPT;\n",
+            "const outExe = process.env.CAIRN_RC_OUT_EXE;\n",
+            "const m = await import(pathToFileURL(scriptPath).href);\n",
+            "const r = m.compileOuterLauncher({ version: '0.1.9999', outExe });\n",
+            "console.log('COMPILED_OK=' + r.size);\n",
+        );
+        let output = Command::new("node")
+            .args(["--input-type=module", "-e", code])
+            .env("CAIRN_RC_SCRIPT", &script)
+            .env("CAIRN_RC_OUT_EXE", &out_exe)
+            .env_remove("INCLUDE")
+            .output()
+            .expect("spawn node to run compileOuterLauncher");
+        assert!(
+            output.status.success(),
+            "compileOuterLauncher failed on Windows (status={:?})\nstdout:\n{}\nstderr:\n{}",
+            output.status.code(),
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+        let bytes = fs::read(&out_exe).expect("outer launcher PE file written");
+        assert!(bytes.len() > 0 && bytes.len() <= 3 * 1024 * 1024);
+        assert_eq!(
+            &bytes[..2],
+            b"MZ",
+            "compiled outer launcher is not a PE binary"
+        );
     }
 }

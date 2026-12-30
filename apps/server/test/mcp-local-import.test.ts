@@ -2,9 +2,14 @@ import type { MachineDiscoveredMcp } from '@cairn/shared';
 import type { Hono } from 'hono';
 import { expect, test } from 'vitest';
 import { mcpConnector } from '../src/db/schema/machines.js';
-import { stdioMcpServerSpecs } from '../src/services/integrations/mcp-servers.js';
+import {
+  connectorRow,
+  stdioMcpServerSpecs,
+  toConnectorRecord,
+} from '../src/services/integrations/mcp-servers.js';
 import { ingestMachineSyncReport } from '../src/services/integrations/skills-sync.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import { importLocalMcp } from './mcp-local-test-helper.js';
 
 async function call(app: Hono, method: string, path: string, body?: unknown): Promise<Response> {
   return app.request(path, {
@@ -69,26 +74,15 @@ test('a host entry waits in 本机配置 until imported, and a deleted MCP stays
       ['browsermcp-mac', false],
     ]);
 
+    const deps = { db: s.db, box: s.secretBox };
     const browsermcp = waiting.find((entry) => entry.name === 'browsermcp');
-    const imported = await call(
-      s.app,
-      'POST',
-      `/api/teams/${s.team.id}/mcp-connectors/local/import`,
-      { key: browsermcp?.key },
-    );
-    expect(imported.status).toBe(201);
-    const record = (await imported.json()) as { id: string; slug: string; sourceMachineId: string };
+    const importedId = importLocalMcp(deps, s.team.id, browsermcp?.key ?? '');
+    const record = toConnectorRecord(deps, connectorRow(deps, s.team.id, importedId));
     expect(record).toMatchObject({ slug: 'browsermcp', sourceMachineId: runner });
     expect((await found(s)).map((entry) => entry.name)).toEqual(['browsermcp-mac']);
 
     const hostOnly = waiting.find((entry) => entry.name === 'browsermcp-mac');
-    const refused = await call(
-      s.app,
-      'POST',
-      `/api/teams/${s.team.id}/mcp-connectors/local/import`,
-      { key: hostOnly?.key },
-    );
-    expect(refused.status).toBe(400);
+    expect(() => importLocalMcp(deps, s.team.id, hostOnly?.key ?? '')).toThrow();
 
     const deleted = await call(
       s.app,
@@ -159,6 +153,32 @@ test('filters out local cua-driver discovery and omits legacy cua-driver rows fr
       })
       .run();
     expect(stdioMcpServerSpecs({ db: s.db, box: s.secretBox }, s.team.id, null)).toEqual([]);
+  } finally {
+    s.dispose();
+  }
+});
+
+test('removed unused MCP local import and parse-paste HTTP routes return 404', async () => {
+  const s = bootServer();
+  try {
+    const localImport = await call(
+      s.app,
+      'POST',
+      `/api/teams/${s.team.id}/mcp-connectors/local/import`,
+      {
+        key: 'browsermcp',
+      },
+    );
+    expect(localImport.status).toBe(404);
+    const parsePaste = await call(
+      s.app,
+      'POST',
+      `/api/teams/${s.team.id}/mcp-servers/parse-paste`,
+      {
+        input: 'https://mcp.linear.app/mcp',
+      },
+    );
+    expect(parsePaste.status).toBe(404);
   } finally {
     s.dispose();
   }

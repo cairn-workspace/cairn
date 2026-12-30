@@ -17,12 +17,12 @@ const DARWIN_PAGE_SIZE_RE = /page size of (\d+) bytes/i;
 // When macOS VM compressor already holds >= 20% of physical RAM, start discounting
 // inactive file-backed pages; at >= 35% (e.g. 7.6 GB on 16 GB), count zero inactive
 // file cache because remaining file pages are active working set / thrashing swap.
-const DARWIN_COMPRESSOR_DISCOUNT_START = 0.2;
-const DARWIN_COMPRESSOR_DISCOUNT_ZERO = 0.35;
+const DARWIN_COMPRESSOR_DISCOUNT_START = 0.35;
+const DARWIN_COMPRESSOR_DISCOUNT_ZERO = 0.6;
 // XNU kern.memorystatus_vm_pressure_level values: 1=NORMAL, 2=WARN, 4=CRITICAL.
 const DARWIN_PRESSURE_WARN = 2;
 const DARWIN_PRESSURE_CRITICAL = 4;
-const DARWIN_PRESSURE_WARN_CAP_RATIO = 0.08;
+const DARWIN_PRESSURE_WARN_CAP_RATIO = 0.18;
 const DARWIN_PRESSURE_CRITICAL_CAP_RATIO = 0.04;
 
 function parseDarwinPageCount(output: string, label: string): number | null {
@@ -113,7 +113,10 @@ export function parseDarwinAvailableMemoryBytes(
     return totalBytes > 0 ? Math.min(bytes, capBytes) : bytes;
   }
   if (pressureLevel === DARWIN_PRESSURE_WARN) {
-    availablePages = Math.min(availablePages, baseFreePages);
+    availablePages = Math.min(
+      availablePages,
+      baseFreePages + Math.floor(reclaimableInactiveFilePages * 0.5),
+    );
     const bytes = availablePages * pageSize;
     const capBytes =
       Math.floor((totalBytes * DARWIN_PRESSURE_WARN_CAP_RATIO) / BYTES_PER_MB) * BYTES_PER_MB;
@@ -177,4 +180,18 @@ export function probeAvailableMemoryBytes(options: ProbeAvailableMemoryOptions =
 
 export function probeAvailableMemoryMb(options: ProbeAvailableMemoryOptions = {}): number {
   return Math.max(0, Math.round(probeAvailableMemoryBytes(options) / BYTES_PER_MB));
+}
+
+export type DarwinMemoryPressureLevel = 'normal' | 'warn' | 'critical';
+
+export function probeDarwinMemoryPressureLevel(
+  options: ProbeAvailableMemoryOptions = {},
+): DarwinMemoryPressureLevel | null {
+  const platform = options.platform ?? process.platform;
+  if (platform !== 'darwin') return null;
+  const level = readDarwinPressureLevel(options);
+  if (level === DARWIN_PRESSURE_CRITICAL) return 'critical';
+  if (level === DARWIN_PRESSURE_WARN) return 'warn';
+  if (level === 1) return 'normal';
+  return null;
 }

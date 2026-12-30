@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { QUERY_RESULT_TOOL_DESCRIPTOR } from '../src/mcp-result-gate.js';
+import { QUERY_RESULT_TOOL_DESCRIPTOR } from '../src/mcp/mcp-result-gate.js';
 import {
   ANTIGRAVITY_CLIENT_NAME,
   buildEconomyToolsList,
@@ -7,7 +7,7 @@ import {
   MCP_SEARCH_TOOLS_NAME,
   searchToolsBm25f,
   type ToolEconomyCandidate,
-} from '../src/mcp-tool-economy.js';
+} from '../src/mcp/mcp-tool-economy.js';
 
 function makeLargeConnectorTool(index: number): ToolEconomyCandidate {
   const longSuffix =

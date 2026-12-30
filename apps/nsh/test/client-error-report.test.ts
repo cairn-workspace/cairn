@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
-import { FEEDBACK_API_OPS } from "../../../packages/shared/src/client-api/ops-feedback";
-import { feedbackSubmitBodySchema } from "../../../packages/shared/src/remote-access";
+import { FEEDBACK_API_OPS } from "../../../packages/shared/src/protocol/client-api/ops-feedback";
+import { feedbackSubmitBodySchema } from "../../../packages/shared/src/tools/remote-access";
 import { RequestError } from "../src/lib/request-error";
 import {
   createClientErrorReporter,

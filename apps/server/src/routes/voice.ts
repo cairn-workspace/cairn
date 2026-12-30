@@ -1,14 +1,14 @@
 import { voiceSynthesisRequestSchema } from '@cairn/shared';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
-import type { AppContext } from '../context.js';
-import { HttpError } from '../lib/errors.js';
-import type { SystemTtsEngine, SystemTtsSynthesizer } from '../services/voice/system-tts.js';
+import type { SystemTtsEngine, SystemTtsSynthesizer } from '../integrations/voice/system-tts.js';
 import {
   getVoiceStatus,
   type LocalTtsSynthesizer,
   streamSpokenSummaryTts,
-} from '../services/voice/tts-adapters.js';
+} from '../integrations/voice/tts-adapters.js';
+import { HttpError } from '../lib/errors.js';
+import type { AppContext } from '../system/context.js';
 
 export type VoiceRouteContext = Pick<AppContext, 'db' | 'team' | 'machineHub' | 'secretBox'> & {
   readonly ttsFetch?: typeof fetch;

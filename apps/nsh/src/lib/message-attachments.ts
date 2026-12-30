@@ -1,12 +1,13 @@
-import { markedParagraph } from "../../../../packages/shared/src/records/reply-mark";
-import { type ReplyWidget, splitReplyWidgets } from "../../../../packages/shared/src/records/reply-widget";
+import { markedParagraph } from "../../../../packages/shared/src/protocol/reply-mark";
+import { type ReplyWidget, splitReplyWidgets } from "../../../../packages/shared/src/protocol/reply-widget";
 import {
   INLINE_IMAGE_MIME_BY_EXT,
   isImageAttachmentExt,
   parseAttachmentTokenLines,
-} from "../../../../packages/shared/src/attachment-token";
+} from "../../../../packages/shared/src/protocol/attachment-token";
 import type { Program } from "acorn";
 import { type I18nKey, t } from "../i18n";
+import { mentionsIn } from "../../../../packages/shared/src/tools/mentions";
 import { splitUi, type UiElement } from "./reply-ui/parse";
 
 export interface MessageImage {
@@ -62,6 +63,10 @@ const TEXT_EXTS = new Set(["md", "txt", "log", "json", "jsonl", "csv", "tsv", "y
 
 export function isPageFile(ext: string): boolean {
   return /^html?$/.test(ext);
+}
+
+export function isMarkdownFile(ext: string): boolean {
+  return /^(?:md|markdown|mdx)$/i.test(ext.trim());
 }
 
 export function isTextFile(ext: string): boolean {
@@ -163,10 +168,21 @@ export function drawnPagesOf(replies: readonly string[]): ReadonlySet<string> {
   return new Set(replies.flatMap((text) => onlyPage(splitReply(text)) ?? []).slice(-THUMBNAIL_LIMIT));
 }
 
+const ATTACHMENT_KEY_ID_RE = /^[A-Za-z0-9_-]+\/([A-Za-z0-9_-]+)\.[a-z0-9]{1,10}$/i;
+
 export function pagesNotIn(pages: readonly { fileName: string; attachmentId: string }[], replies: readonly string[]): MessageFile[] {
-  const said = replies.flatMap((text) => splitReply(text).flatMap((part) => (part.kind === "file" ? [part.attachmentId, part.label] : [])));
+  const said = new Set(
+    replies.flatMap((text) => {
+      const fromParts = splitReply(text).flatMap((part) => (part.kind === "file" ? [part.attachmentId, part.label] : []));
+      const fromInline = mentionsIn(text, "attachment").flatMap((mention) => {
+        const keyMatch = ATTACHMENT_KEY_ID_RE.exec(mention.id);
+        return keyMatch ? [mention.id, keyMatch[1]!, mention.label] : [mention.id, mention.label];
+      });
+      return [...fromParts, ...fromInline];
+    }),
+  );
   return pages
-    .filter((page) => !said.includes(page.attachmentId) && !said.includes(page.fileName))
+    .filter((page) => !said.has(page.attachmentId) && !said.has(page.fileName))
     .map((page) => ({ kind: "file", key: page.attachmentId, attachmentId: page.attachmentId, label: page.fileName, ext: "html" }));
 }
 
@@ -178,24 +194,25 @@ export interface ReadReply {
 
 export const splitReply = (text: string): ReplyPart[] => readReply(text).parts;
 
-export function readReply(text: string): ReadReply {
+export function readReply(text: string, options?: { streaming?: boolean }): ReadReply {
+  const streaming = options?.streaming ?? false;
   const read: ReadReply = { parts: [], scripts: [], waiting: false };
   for (const written of splitReplyWidgets(text)) {
-    if ("text" in written) readPieces(written.text, read);
+    if ("text" in written) readPieces(written.text, read, streaming);
     else {
-      if (written.html.trim()) read.parts.push({ kind: "widget", key: `widget-${read.parts.length}`, ...written });
+      if (written.html.trim() || (!written.closed && streaming)) read.parts.push({ kind: "widget", key: `widget-${read.parts.length}`, ...written });
       read.waiting = !written.closed;
     }
   }
   return read;
 }
 
-function readPieces(text: string, read: ReadReply) {
+function readPieces(text: string, read: ReadReply, streaming: boolean) {
   for (const piece of splitUi(text)) {
     const begun = "block" in piece && (piece.block.closed || hasContent(piece.block.node));
     if ("block" in piece) read.waiting = piece.block.node?.type !== "element" || !piece.block.closed;
     else if (piece.text.trim()) read.waiting = false;
-    if ("text" in piece) addWords(piece.text, read.parts);
+    if ("text" in piece) addWords(piece.text, read.parts, streaming);
     else if (piece.block.node?.type === "script") read.scripts.push(piece.block.node.ast);
     else if (piece.block.node && begun) {
       collectScripts(piece.block.node, read.scripts);
@@ -215,7 +232,7 @@ function collectScripts(node: UiElement, scripts: Program[]) {
   }
 }
 
-function addWords(text: string, parts: ReplyPart[]) {
+function addWords(text: string, parts: ReplyPart[], streaming: boolean) {
   const refs = new Map(parseAttachmentTokenLines(text).map((ref) => [ref.line, ref]));
   let words: string[] = [];
   const flush = () => {
@@ -225,7 +242,7 @@ function addWords(text: string, parts: ReplyPart[]) {
         continue;
       }
       const joined = piece.text.replace(/^\s*\n|\s+$/g, "");
-      const marked = parts.some((part) => part.kind === "text" && part.marked) ? null : markedParagraph(joined);
+      const marked = streaming || parts.some((part) => part.kind === "text" && part.marked) ? null : markedParagraph(joined);
       for (const words of marked ? [marked.before, marked.paragraph, marked.after] : [joined]) {
         if (words.trim()) parts.push({ kind: "text", key: `text-${parts.length}`, text: words.replace(/^\s*\n|\s+$/g, ""), ...(words === marked?.paragraph ? { marked: true } : {}) });
       }

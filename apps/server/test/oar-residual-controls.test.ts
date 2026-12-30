@@ -12,7 +12,7 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { answerProposal } from '../src/services/actions/action-proposals.js';
+import { answerProposal } from '../src/runtime/actions/action-proposals.js';
 import {
   coordinatorTurnRow,
   stoppedCoordinatorTurns,

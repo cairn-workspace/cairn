@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { OarWorkerControl } from '../src/adapter-control.js';
-import { OarWorkerLifecycle, type WorkerSessionHandle } from '../src/lifecycle.js';
+import { OarWorkerControl } from '../src/engine/adapter-control.js';
+import { OarWorkerLifecycle, type WorkerSessionHandle } from '../src/engine/lifecycle.js';
 
 describe('OarWorkerLifecycle & OarWorkerControl hot-loop and idle reclamation invariants', () => {
   it('skips redundant persist and spool trim syscalls on no-op ack when buffer is already empty', () => {

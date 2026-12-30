@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { parseSearchQuery } from '../src/search-syntax.js';
+import { parseSearchQuery } from '../src/tools/search-syntax.js';
 
 const NOW = Date.UTC(2026, 10, 4, 12, 0, 0);
 const parse = (q: string) => parseSearchQuery(q, NOW);

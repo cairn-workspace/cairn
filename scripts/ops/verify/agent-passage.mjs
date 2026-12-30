@@ -806,7 +806,9 @@ export function readRunnerProtocolFloor(
   { deployedSha = null, exec = execFileSync } = {},
 ) {
   const rels = [
+    'packages/shared/src/protocol/runner-protocol.ts',
     'packages/shared/src/records/runner-protocol.ts',
+    'packages/shared/src/protocol/machine-capabilities.ts',
     'packages/shared/src/records/machine-capabilities.ts',
   ];
   const protocolOf = (source) =>
