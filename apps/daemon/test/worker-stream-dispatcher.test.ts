@@ -159,4 +159,82 @@ describe('OarWorkerSessionDispatcher', () => {
     await dispatcher.dispose();
     expect(runs).toBe(0);
   });
+
+  it('skips enqueuing an epoch that was already disposed before start arrived', async () => {
+    let runs = 0;
+    const dispatcher = new OarWorkerSessionDispatcher({
+      append: async (req) => okAppend(req.sessionId, req.runEpoch),
+      reportStatus: async () => {},
+      runSession: async () => {
+        runs += 1;
+        return { status: 'completed' } as never;
+      },
+    });
+
+    dispatcher.dispose({
+      type: 'oar.worker.dispose',
+      sessionId: 'sess-disposed-early',
+      runEpoch: 2,
+    });
+    dispatcher.enqueue(makeWorkerEvent({ sessionId: 'sess-disposed-early', runEpoch: 2 }));
+    await dispatcher.dispose();
+    expect(runs).toBe(0);
+  });
+
+  it('skips spawning queued epochs aborted or disposed while waiting behind a prior epoch', async () => {
+    const ranEpochs: number[] = [];
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const dispatcher = new OarWorkerSessionDispatcher({
+      append: async (req) => okAppend(req.sessionId, req.runEpoch),
+      reportStatus: async () => {},
+      runSession: async (input) => {
+        ranEpochs.push(input.runEpoch);
+        if (input.runEpoch === 1) await firstGate;
+        return { status: 'completed' } as never;
+      },
+    });
+
+    dispatcher.enqueue(makeWorkerEvent({ sessionId: 'sess-queued', runEpoch: 1 }));
+    dispatcher.enqueue(makeWorkerEvent({ sessionId: 'sess-queued', runEpoch: 2 }));
+    dispatcher.enqueue(makeWorkerEvent({ sessionId: 'sess-queued', runEpoch: 3 }));
+    dispatcher.abort({ type: 'oar.worker.abort', sessionId: 'sess-queued', runEpoch: 2 });
+    dispatcher.dispose({ type: 'oar.worker.dispose', sessionId: 'sess-queued', runEpoch: 3 });
+
+    releaseFirst();
+    await dispatcher.dispose();
+    expect(ranEpochs).toEqual([1]);
+  });
+
+  it('settles unattached control abort/dispose promises when a runner fails before attach', async () => {
+    let capturedControl: { abort(): Promise<unknown>; dispose(): Promise<void> } | undefined;
+    let failRunner!: () => void;
+    const runnerGate = new Promise<void>((resolve) => {
+      failRunner = resolve;
+    });
+    const dispatcher = new OarWorkerSessionDispatcher({
+      append: async (req) => okAppend(req.sessionId, req.runEpoch),
+      reportStatus: async () => {},
+      runSession: async (_input, options) => {
+        capturedControl = options.control;
+        await runnerGate;
+        throw new Error('openSession failed before attach');
+      },
+    });
+
+    dispatcher.enqueue(makeWorkerEvent({ sessionId: 'sess-open-fail', runEpoch: 1 }));
+    await Promise.resolve();
+    const abortPromise = capturedControl!.abort();
+    const disposePromise = capturedControl!.dispose();
+    failRunner();
+    await dispatcher.dispose();
+
+    const settled = await Promise.race([
+      Promise.all([abortPromise, disposePromise]).then(() => 'settled'),
+      new Promise<string>((resolve) => setTimeout(() => resolve('timeout'), 150)),
+    ]);
+    expect(settled).toBe('settled');
+  });
 });
