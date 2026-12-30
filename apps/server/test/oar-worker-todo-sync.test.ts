@@ -10,7 +10,7 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { readMemoryDocument } from '../src/memory/memory-files.js';
-import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { attachOarWorkerFile } from '../src/runtime/conversations/agent-attachments.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { renderWakeState } from '../src/services/coordinator/wake-state.js';
@@ -700,9 +700,10 @@ ${handBackText}`,
     seedCoordinatorThread(s);
     const machineId = insertMachine(s, { name: 'sync-steer-proof' });
     const token = machineToken(s, machineId);
-    const sentEvents: Array<Record<string, unknown>> = [];
+    const sentEvents: Array<Parameters<Parameters<typeof s.machineHub.subscribeMachine>[2]>[0]> =
+      [];
     const release = s.machineHub.subscribeMachine(s.team.id, machineId, (ev) => {
-      sentEvents.push(ev as unknown as Record<string, unknown>);
+      sentEvents.push(ev);
     });
     disposables.push(release);
 
@@ -1148,7 +1149,7 @@ ${handBackText}`,
       ])
       .run();
 
-    const fakeStore = {
+    const fakeStore = Object.assign(oarStreamStoreOf(s.ctx), {
       read: async () => ({
         records: [
           {
@@ -1172,7 +1173,7 @@ ${handBackText}`,
         ],
         nextAfter: 2,
       }),
-    } as unknown as OarStreamStore;
+    });
 
     s.db
       .insert(todoTable)
