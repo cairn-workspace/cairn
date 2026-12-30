@@ -29,20 +29,20 @@ function makeItem(overrides: Partial<OfflineOutboxItem> = {}): OfflineOutboxItem
 }
 
 function createFakeClock() {
-  let nextId = 1;
-  const timers = new Map<number, { delayMs: number; fn: () => void }>();
+  const timers = new Map<ReturnType<typeof setTimeout>, { delayMs: number; fn: () => void }>();
   const scheduledDelays: number[] = [];
   return {
     scheduledDelays,
     pendingCount: () => timers.size,
     setTimer: (fn: () => void, delayMs: number) => {
-      const id = nextId++;
+      const handle = setTimeout(() => {}, 0);
+      clearTimeout(handle);
       scheduledDelays.push(delayMs);
-      timers.set(id, { delayMs, fn });
-      return id as unknown as ReturnType<typeof setTimeout>;
+      timers.set(handle, { delayMs, fn });
+      return handle;
     },
     clearTimer: (handle: ReturnType<typeof setTimeout>) => {
-      timers.delete(handle as unknown as number);
+      timers.delete(handle);
     },
     runNext: async () => {
       const first = timers.entries().next().value;

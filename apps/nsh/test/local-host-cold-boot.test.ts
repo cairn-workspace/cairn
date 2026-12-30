@@ -56,13 +56,13 @@ test("savedThisComputer stays unready with null url until LocalHost.start yields
 test("cairnFetch rejects unready empty-URL hosts before invoking global fetch", async () => {
   const originalFetch = globalThis.fetch;
   let fetchCalls = 0;
-  globalThis.fetch = (async () => {
+  globalThis.fetch = async () => {
     fetchCalls += 1;
     return new Response("{}", { status: 200 });
-  }) as unknown as typeof fetch;
+  };
 
   try {
-    const unreadyHost = { ...savedThisComputer, url: "" } as unknown as HostConfig;
+    const unreadyHost: HostConfig = { ...savedThisComputer, url: "" };
     let caught: Error | null = null;
     try {
       await cairnFetch(unreadyHost, "/api/bootstrap");
@@ -79,13 +79,13 @@ test("cairnFetch rejects unready empty-URL hosts before invoking global fetch", 
 test("seeded cold-boot interleaving preserves LocalHostColdBoot invariants across 300 steps", async () => {
   const originalFetch = globalThis.fetch;
   const fetchUrls: string[] = [];
-  globalThis.fetch = (async (input: unknown) => {
+  globalThis.fetch = async (input) => {
     fetchUrls.push(String(input));
     return new Response(JSON.stringify({ ok: true }), {
       status: 200,
       headers: { "content-type": "application/json" },
     });
-  }) as unknown as typeof fetch;
+  };
 
   try {
     const rng = makeRng(7332);
@@ -139,7 +139,8 @@ test("seeded cold-boot interleaving preserves LocalHostColdBoot invariants acros
           expect(fetchUrls.length).toBe(prevCalls + 1);
           expect(fetchUrls[fetchUrls.length - 1]?.startsWith("http")).toBe(true);
         } else {
-          const invalid = (selectedHost ?? savedThisComputer) as unknown as HostConfig;
+          const candidate = selectedHost ?? savedThisComputer;
+          const invalid: HostConfig = { ...candidate, url: candidate.url ?? "" };
           if (!isReadyHostConfig(invalid)) {
             let threw = false;
             try {
