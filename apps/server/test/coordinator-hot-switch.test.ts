@@ -54,9 +54,12 @@ function createConfigureOnlyRuntime(opts?: {
   let liveModel: string | undefined;
   let liveEffort: string | undefined;
 
-  const baseAcp = createCoordinatorRuntimeRegistry().get('antigravity');
+  const { refusedSessionOptions: baseRefused, ...baseAcp } =
+    createCoordinatorRuntimeRegistry().get('antigravity');
+  const { disallowedTools: _disallowed, ...otherRefused } = baseRefused ?? {};
   const runtime: Runtime = {
     ...baseAcp,
+    ...(Object.keys(otherRefused).length > 0 ? { refusedSessionOptions: otherRefused } : {}),
     id: 'antigravity',
     async installation() {
       return { kind: 'available', via: 'executable', command: '/bin/fake-agy', version: '1.0.0' };

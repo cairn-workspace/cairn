@@ -5,7 +5,10 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread } from '../src/db/schema.js';
 import { compactionMarkerOf } from '../src/services/conversations/compaction-state.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import {
+  coordinatorDisallowedToolsForRuntime,
+  createCoordinatorRuntimeRegistry,
+} from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { createFakeCoordinatorSession } from './fake-coordinator-session.js';
@@ -45,28 +48,37 @@ function boot() {
     .run();
   let opened = 0;
   const heard: { harness: string; native: string; text: string }[] = [];
-  const fake = (harness: HarnessRuntime): Runtime => ({
-    ...real.get(harness),
-    async installation() {
-      return { kind: 'available', via: 'executable', command: '/bin/fake', version: '1.0.0' };
-    },
-    async session(_installation, options: SessionOptions) {
-      opened += 1;
-      const native = options.resume ?? `native-${opened}`;
-      return createFakeCoordinatorSession({
-        id: native,
-        onPrompt: (text, emit) => {
-          heard.push({ harness, native, text });
-          queueMicrotask(() =>
-            emit([
-              { kind: 'text_delta', text: isSummary(text) ? '{"lead":"SUMMARY"}' : 'ok' },
-              { kind: 'turn_ended', outcome: { kind: 'completed' } },
-            ]),
-          );
-        },
-      });
-    },
-  });
+  const fake = (harness: HarnessRuntime): Runtime => {
+    const base = real.get(harness);
+    const { refusedSessionOptions: baseRefused, ...rest } = base;
+    const { disallowedTools: _disallowed, ...otherRefused } = baseRefused ?? {};
+    const refusedSessionOptions = harness === 'acp' ? baseRefused : otherRefused;
+    return {
+      ...rest,
+      ...(refusedSessionOptions !== undefined && Object.keys(refusedSessionOptions).length > 0
+        ? { refusedSessionOptions }
+        : {}),
+      async installation() {
+        return { kind: 'available', via: 'executable', command: '/bin/fake', version: '1.0.0' };
+      },
+      async session(_installation, options: SessionOptions) {
+        opened += 1;
+        const native = options.resume ?? `native-${opened}`;
+        return createFakeCoordinatorSession({
+          id: native,
+          onPrompt: (text, emit) => {
+            heard.push({ harness, native, text });
+            queueMicrotask(() =>
+              emit([
+                { kind: 'text_delta', text: isSummary(text) ? '{"lead":"SUMMARY"}' : 'ok' },
+                { kind: 'turn_ended', outcome: { kind: 'completed' } },
+              ]),
+            );
+          },
+        });
+      },
+    };
+  };
   const overrides = Object.fromEntries(HARNESSES.map((id) => [id, fake(id)]));
   const start = () => {
     const supervisor = new OarCoordinatorSupervisor({
@@ -135,6 +147,20 @@ function boot() {
 test('the list below is every harness a Coordinator can run on', () => {
   expect(HARNESSES.length).toBeGreaterThan(5);
   expect(new Set(HARNESSES).size).toBe(HARNESSES.length);
+});
+
+test('non-ACP runtimes declaring refusedSessionOptions.disallowedTools fail closed', () => {
+  for (const harness of HARNESSES) {
+    const rt = real.get(harness);
+    if (rt.refusedSessionOptions?.disallowedTools === undefined) continue;
+    if (harness === 'acp') {
+      expect(coordinatorDisallowedToolsForRuntime(rt, harness)).toBeUndefined();
+    } else {
+      expect(() => coordinatorDisallowedToolsForRuntime(rt, harness)).toThrow(
+        /refuses disallowedTools/i,
+      );
+    }
+  }
 });
 
 describe.each(HARNESSES)('%s', (harness) => {

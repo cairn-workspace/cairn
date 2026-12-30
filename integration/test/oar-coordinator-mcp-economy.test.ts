@@ -5,6 +5,7 @@ import { PassThrough } from 'node:stream';
 import {
   type AvailableInstallation,
   CAIRN_MCP_SERVER_NAME,
+  type HostToolDefinition,
   type Runtime,
   runStdioMcpBridge,
   type SessionOptions,
@@ -301,24 +302,72 @@ describe('s34: unified cairn MCP gateway, turn trust, SSRF & worker alwaysLoad',
       const entry = listed.tools.find((t) => t.name === core);
       expect(entry?._meta).toEqual({ 'anthropic/alwaysLoad': true });
     }
-    expect(names).toContain('connector_ext30__ext_tool_01');
-    expect(names).toContain('connector_ext30__ext_tool_30');
-    const extEntry = listed.tools.find((t) => t.name === 'connector_ext30__ext_tool_01');
+    // Option B: Coordinator exposes ZERO external connector_* tools.
+    expect(names.filter((n) => n.startsWith('connector_'))).toEqual([]);
+    expect(names).not.toContain('connector_ext30__ext_tool_01');
+    expect(names).not.toContain('connector_ext30__ext_tool_30');
+
+    // Workers/broker still expose all 30 connector tools, proxy with server-side auth,
+    // and gate 20KB results behind a queryable resultId.
+    const brokerDeps = {
+      db: s.db,
+      mcp: mcpDeps,
+      hub: s.hub,
+      user: s.user,
+      reposDir: s.reposDir,
+    };
+    const workerConnectorTools: HostToolDefinition[] = connectorToolDefsForTeam(s.db, s.team.id, {
+      readOnlyOnly: true,
+    }).map((def) => ({
+      name: def.name,
+      description: def.description,
+      inputSchema: (def.parameters ?? {
+        type: 'object',
+        properties: {},
+      }) as HostToolDefinition['inputSchema'],
+      alwaysLoad: false,
+      invoke: (args) =>
+        executeConnectorToolCall(
+          brokerDeps,
+          {
+            teamId: s.team.id,
+            threadId: 'thread-s34-1',
+            scopeProjectId: null,
+            mcpGrant: ['ext30'],
+          },
+          def.name,
+          args,
+        ),
+    }));
+    const workerBridge = await startHostToolsBridge({
+      directory: join(dir, 'worker-sock'),
+      sessionId: 'worker-s34-1',
+      tools: workerConnectorTools,
+      serverName: CAIRN_MCP_SERVER_NAME,
+    });
+    cleanups.push(() => workerBridge.close());
+
+    const workerPeer = await connectBridgePeer(workerBridge.socketPath, 'claude-code');
+    const workerListed = await workerPeer.listTools();
+    const workerNames = workerListed.tools.map((t) => t.name);
+    expect(workerNames).toContain('connector_ext30__ext_tool_01');
+    expect(workerNames).toContain('connector_ext30__ext_tool_30');
+    const extEntry = workerListed.tools.find((t) => t.name === 'connector_ext30__ext_tool_01');
     expect(extEntry?._meta).toBeUndefined();
 
     // Small call proxies with server-side auth
-    const smallText = await peer.callTool('connector_ext30__ext_tool_01', { q: 'hello' });
+    const smallText = await workerPeer.callTool('connector_ext30__ext_tool_01', { q: 'hello' });
     expect(seenAuthHeaders[0]).toBe('Bearer super-secret-upstream-token');
     expect(seenCalls[0]).toEqual({ name: 'ext_tool_01', args: { q: 'hello' } });
     expect(JSON.parse(smallText)).toMatchObject({ ok: true, name: 'ext_tool_01' });
 
     // 20KB result comes back gated with a queryable resultId
-    const bigText = await peer.callTool('connector_ext30__ext_tool_02', { q: 'large' });
+    const bigText = await workerPeer.callTool('connector_ext30__ext_tool_02', { q: 'large' });
     const gated = JSON.parse(bigText) as { truncated?: boolean; resultId?: string };
     expect(gated.truncated).toBe(true);
     expect(typeof gated.resultId).toBe('string');
 
-    const queriedText = await peer.callTool('query_result', {
+    const queriedText = await workerPeer.callTool('query_result', {
       resultId: gated.resultId ?? '',
       jmespath: 'marker',
     });
