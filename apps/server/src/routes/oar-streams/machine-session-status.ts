@@ -682,13 +682,13 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
   });
 }
 
-const PRESERVED_TODO_PHASES = new Set([
+const PRESERVED_TODO_PHASES: readonly string[] = [
   'needs_input',
   'waiting_merge',
   'building',
   'confirm',
   'queued',
-]);
+];
 
 function resolveWorkerWarmRetention(
   ctx: Parameters<typeof oarStreamStoreOf>[0],
@@ -710,7 +710,7 @@ function resolveWorkerWarmRetention(
   if (
     linked !== undefined &&
     linked.archivedAt === null &&
-    PRESERVED_TODO_PHASES.has(linked.phase)
+    PRESERVED_TODO_PHASES.includes(linked.phase)
   ) {
     return 'preserve';
   }
