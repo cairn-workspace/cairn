@@ -137,7 +137,7 @@ test("keeps the current baseBranch unchanged and reports an error when saving fa
 
   await app.waitUntil(() => sent(app, "PATCH", "/api/projects/p1").length === 1);
   await app.waitFor("toast-banner");
-  await app.waitFor("Database busy");
+  expect(app.texts().some((line) => line.includes("Database busy"))).toBe(true);
   expect(app.count("project-base-branch-error")).toBe(0);
   await app.waitFor("develop");
 });
