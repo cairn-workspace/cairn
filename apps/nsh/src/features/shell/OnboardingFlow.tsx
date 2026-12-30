@@ -36,8 +36,7 @@ import {
   settingsCache,
 } from "../../store/app-store";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
-import { Reveal } from "../../ui/reveal";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { buildMcpDirectory, CATEGORY_LABELS, type DirectoryAppEntry } from "../../lib/mcp-directory";
 import { CuaDriverPermissionsCard, PermissionCardRow } from "../../ui/cua-permissions-card";
 import { NoticePill } from "../../ui/notice-pill";
@@ -368,17 +367,13 @@ function PermissionsStep() {
           </PermissionCardRow>
         }
       />
-      <Reveal open={notifyAction.error() !== null}>
-        <View class="w-full">
-          <InlineError
-            testID="onboard-notify-error"
-            compact
-            message={notifyAction.error() ?? ""}
-            onRetry={() => void askForNotifications()}
-            onDismiss={() => notifyAction.clearError()}
-          />
-        </View>
-      </Reveal>
+      <InlineErrorSlot
+        testID="onboard-notify-error"
+        compact
+        message={notifyAction.error()}
+        onRetry={() => void askForNotifications()}
+        onDismiss={() => notifyAction.clearError()}
+      />
     </AppScroll>
   );
 }

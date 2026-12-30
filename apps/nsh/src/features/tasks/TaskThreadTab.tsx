@@ -47,7 +47,7 @@ import {
 } from "../../lib/transcript-pane";
 import { TranscriptQuoteContext } from "../../lib/transcript-quote";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { createScopedComposer } from "../../lib/use-scoped-composer";
 import { createVoiceInput } from "../../lib/voice-input";
 import {
@@ -791,19 +791,17 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       </Reveal>
                     )}
                   </If>
-                  <If when={sendAction.error() !== null}>
-                    <InlineError
-                      testID="task-thread-send-error"
-                      compact
-                      class="mb-1.5"
-                      message={sendAction.error() ?? ""}
-                      onRetry={() => void retryFailedSend()}
-                      onDismiss={() => {
-                        lastFailedSend = null;
-                        sendAction.clearError();
-                      }}
-                    />
-                  </If>
+                  <InlineErrorSlot
+                    testID="task-thread-send-error"
+                    compact
+                    class="mb-1.5"
+                    message={sendAction.error()}
+                    onRetry={() => void retryFailedSend()}
+                    onDismiss={() => {
+                      lastFailedSend = null;
+                      sendAction.clearError();
+                    }}
+                  />
                   <SharedComposerShell
                     testID="task-thread-composer-bar"
                     inputTestID="task-thread-composer-input"

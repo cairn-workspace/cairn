@@ -10,7 +10,7 @@ import { actOnApp, annotating, appNoteId, bootstrapData, fixApp, hostConfig, ope
 import { errorText } from "../../store/app-store/state";
 import { CopyButton } from "../../ui/copy-button";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { Spinner } from "../../ui/loading";
 import { AppScroll } from "../../ui/app-scroll";
@@ -194,16 +194,14 @@ function OutputDrawer(props: { todoId: string }) {
         </Button>
       </View>
       <AppScroll class="flex-1" contentClass="px-3.5 pb-3">
-        <If when={outputAction.error() !== null}>
-          <InlineError
-            testID="task-app-output-error"
-            compact
-            class="mb-2"
-            message={outputAction.error() ?? ""}
-            onRetry={() => void read()}
-            onDismiss={() => outputAction.clearError()}
-          />
-        </If>
+        <InlineErrorSlot
+          testID="task-app-output-error"
+          compact
+          class="mb-2"
+          message={outputAction.error()}
+          onRetry={() => void read()}
+          onDismiss={() => outputAction.clearError()}
+        />
         <If when={lines()?.length} else={<Text class="text-[12px] text-muted-foreground">{lines() ? t("taskApp.noOutput") : ""}</Text>}>
           <OutputLines lines={lines() ?? []} />
         </If>

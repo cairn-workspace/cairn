@@ -26,9 +26,8 @@ import {
   secretFormOpen,
 } from "../../store/app-store";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
-import { Reveal } from "../../ui/reveal";
 import { SearchField } from "../../ui/search-field";
 import { TooltipZoom } from "../../ui/native-tooltip";
 import { seedSettingsWidth, SETTINGS_WINDOW_DEFAULT_SIZE, SETTINGS_WINDOW_MIN_SIZE, settingsLayoutMetrics, zoomSurfaceStyle } from "../../lib/window-layout";
@@ -385,17 +384,14 @@ export function SettingsWindow() {
               contentClass={layout().contentPaddingClass}
             >
               <If when={activeId() === "models"}>
-                <Reveal open={refreshModelsAction.error() !== null}>
-                  <View class="pb-3">
-                    <InlineError
-                      testID="models-refresh-error"
-                      compact
-                      message={refreshModelsAction.error() ?? ""}
-                      onRetry={() => void refreshModels()}
-                      onDismiss={() => refreshModelsAction.clearError()}
-                    />
-                  </View>
-                </Reveal>
+                <InlineErrorSlot
+                  testID="models-refresh-error"
+                  compact
+                  class="pb-3"
+                  message={refreshModelsAction.error()}
+                  onRetry={() => void refreshModels()}
+                  onDismiss={() => refreshModelsAction.clearError()}
+                />
               </If>
               <SettingsSectionBody section={activeId()} onManageAccounts={() => navigateTo("models")} onOpen={navigateTo} />
             </TopBarScroll>
