@@ -95,7 +95,7 @@ describe('hub buffer: clear points (#740 failure mode 2)', () => {
       role: 'assistant',
       content: [{ type: 'text', text: '终稿' }],
       createdAt: 1,
-    } as unknown as TranscriptRow);
+    } as TranscriptRow);
     expect(textFrames(subscribeFresh(hub, 'c1'))).toEqual([]);
     hub.publishTextDelta('c1', '段二');
     hub.publishMessage('c1', {
@@ -103,14 +103,14 @@ describe('hub buffer: clear points (#740 failure mode 2)', () => {
       role: 'assistant',
       content: { kind: 'toolcall', call: { name: 'bash' } },
       createdAt: 2,
-    } as unknown as TranscriptRow);
+    } as TranscriptRow);
     expect(textFrames(subscribeFresh(hub, 'c1'))).toEqual(['段二']);
     hub.publishMessage('c1', {
       id: 'm2b',
       role: 'assistant',
       content: [{ type: 'thinking', thinking: '想一下' }],
       createdAt: 3,
-    } as unknown as TranscriptRow);
+    } as TranscriptRow);
     expect(textFrames(subscribeFresh(hub, 'c1'))).toEqual(['段二']);
     hub.publishTextDelta('c1', '段三');
     hub.publishMessage('c1', {
@@ -171,7 +171,7 @@ describe('hub thinking buffer (#1308): closing a body segment must not wipe the 
       role: 'assistant',
       content: [{ type: 'text', text: '终稿' }],
       createdAt: 1,
-    } as unknown as TranscriptRow);
+    } as TranscriptRow);
     const conn = subscribeFresh(hub, 'c1');
     expect(thinkingFrames(conn)).toEqual(['REASONING-MARKER-1308']);
     expect(textFrames(conn)).toEqual([]);

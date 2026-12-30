@@ -119,24 +119,71 @@ function seedCoordinatorProvider(s: TestServer, key: string): void {
 }
 
 function failingCoordinatorRuntime(): Runtime {
+  const basePiRuntime = createCoordinatorRuntimeRegistry().get('pi');
   return {
-    async installation() {
-      return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
+    ...basePiRuntime,
+    async installation(): Promise<AvailableInstallation> {
+      return { kind: 'available', via: 'bundled' };
     },
     async session(_installation: AvailableInstallation, options: SessionOptions) {
       const sessionId = options.resume ?? 'fake-native-credential-1';
       let nextSeq = 0;
       const observers = new Set<(record: RawEvent) => void>();
+      const queryIdle = () => ({
+        value: { kind: 'idle' as const },
+        freshness: 'live' as const,
+        seq: nextSeq,
+      });
+      const queryNull = () => ({ value: null, freshness: 'live' as const, seq: nextSeq });
+      const accepted = (seq: number): ControlOutcome => ({
+        kind: 'accepted',
+        seq,
+        requestId: `req-${seq}`,
+        request: {
+          kind: 'request',
+          id: `req-${seq}`,
+          seq,
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          direction: 'toRuntime',
+          body: { kind: 'native', type: 'control', native: {} },
+        },
+        response: {
+          kind: 'response',
+          requestId: `req-${seq}`,
+          seq,
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: { kind: 'answered', native: {} },
+        },
+      });
       return {
         id: sessionId,
+        placement: null,
+        capabilities: {
+          steer: false,
+          queue: { durable: false },
+          withdraw: false,
+          stopTask: false,
+          compact: false,
+          askUser: false,
+          goal: false,
+          attribution: 'none' as const,
+          images: false,
+        },
         rawEvents(observer: (record: RawEvent) => void) {
           observers.add(observer);
           return () => {
             observers.delete(observer);
           };
         },
+        events() {
+          return () => {};
+        },
         async prompt(): Promise<ControlOutcome> {
-          const record = {
+          const record: RawEvent = {
             kind: 'frame',
             seq: nextSeq++,
             receivedAt: Date.now(),
@@ -144,31 +191,59 @@ function failingCoordinatorRuntime(): Runtime {
             agentPath: [],
             body: {
               type: 'turn_ended',
+              native: {},
               events: [
                 {
                   kind: 'turn_ended',
-                  outcome: {
-                    kind: 'failed',
-                    failure: 'auth',
-                    credential: 'rejected',
-                    status: 403,
-                    reason: 'TOS_VIOLATION: credential revoked',
-                    appealUrl: 'https://provider.example/appeal',
-                  },
+                  outcome: Object.assign(
+                    {
+                      kind: 'failed' as const,
+                      failure: 'auth' as const,
+                      credential: 'rejected' as const,
+                      status: 403,
+                      reason: 'TOS_VIOLATION: credential revoked',
+                    },
+                    { appealUrl: 'https://provider.example/appeal' },
+                  ),
                 },
               ],
             },
-          } as unknown as RawEvent;
+          };
           for (const observer of observers) observer(record);
-          return { kind: 'accepted' } as unknown as ControlOutcome;
+          return accepted(nextSeq);
+        },
+        async queue(): Promise<ControlOutcome> {
+          return accepted(nextSeq);
+        },
+        async abort(): Promise<ControlOutcome> {
+          return accepted(nextSeq);
         },
         async deliver(_input: string, _options?: DeliverOptions): Promise<DeliverResult> {
-          return { landed: 'steered' } as DeliverResult;
+          return { landed: 'steered', inputId: 'deliv', result: accepted(nextSeq) };
         },
+        async steerOrQueue() {
+          return { landed: 'queued' as const, result: accepted(nextSeq) };
+        },
+        model: queryNull,
+        effort: queryNull,
+        serviceTier: queryNull,
+        usage: () => ({
+          value: {
+            total: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+            byAgent: [],
+            unattributed: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+          },
+          freshness: 'live' as const,
+          seq: nextSeq,
+        }),
+        contextUsage: queryNull,
+        status: queryIdle,
+        records: () => [],
+        graph: () => ({ nodes: [], edges: [] }),
         async dispose() {},
       };
     },
-  } as unknown as Runtime;
+  };
 }
 
 async function dispatchWorker(

@@ -60,24 +60,27 @@ function insertSession(
 
 function makeRecord(kind: StreamRecord['kind'], payload: Record<string, unknown>): StreamRecord {
   return {
-    id: `rec-${Math.random().toString(36).slice(2)}`,
     sessionId: 'sess',
-    epoch: 1,
-    seq: 1,
-    ts: Date.UTC(2026, 5, 15, 10, 30, 0),
+    runEpoch: 1,
+    oarSeq: 1,
+    globalSeq: 1,
+    at: Date.UTC(2026, 5, 15, 10, 30, 0),
     kind,
     payload,
-  } as unknown as StreamRecord;
+  };
 }
 
 function makeStore(
   records: StreamRecord[],
   opts: { useReadFallback?: boolean; projectId?: string | null } = {},
 ): WorkerCloseJournalDeps['store'] {
-  const read = async () => ({ records, nextCursor: null, hasMore: false });
-  const readAll = opts.useReadFallback
-    ? (undefined as unknown as WorkerCloseJournalDeps['store']['readAll'])
-    : () => records;
+  const read: WorkerCloseJournalDeps['store']['read'] = async (input) => ({
+    sessionId: input.sessionId,
+    records,
+    checkpoint: null,
+    latestGlobalSeq: records.length,
+    nextBeforeSeq: null,
+  });
   const readSessionMetadata = () =>
     opts.projectId === undefined
       ? null
@@ -85,8 +88,8 @@ function makeStore(
           WorkerCloseJournalDeps['store']['readSessionMetadata']
         >);
   return {
-    read: read as unknown as WorkerCloseJournalDeps['store']['read'],
-    readAll,
+    read,
+    ...(opts.useReadFallback ? {} : { readAll: () => records }),
     readSessionMetadata,
   };
 }
