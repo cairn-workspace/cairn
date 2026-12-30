@@ -5,6 +5,15 @@ export const REGRESSION_LABEL = 'regression';
 const PRIORITY_FIELD_ID = 51_672_464;
 export const FEEDBACK_DEFAULT_PRIORITY = 'P2';
 
+export interface NormalizedFeedbackAttachment {
+  attachmentId?: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  kind: 'image' | 'video' | 'file';
+  url?: string;
+}
+
 export interface NormalizedFeedbackReport {
   reportId: string;
   fingerprint: string;
@@ -19,6 +28,7 @@ export interface NormalizedFeedbackReport {
     appVersion?: string;
   };
   logs: string | null;
+  attachments?: NormalizedFeedbackAttachment[];
   labels?: never;
 }
 
@@ -91,6 +101,27 @@ export function replaceStatsBlock(body: string, block: string): string {
   return `${body.trimEnd()}\n\n${block}`;
 }
 
+export function formatAttachmentBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function isSafeAttachmentUrl(raw: string): boolean {
+  if (!raw.startsWith('https://') || raw.length > 500) return false;
+  if (/[\s()<>]/.test(raw)) return false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return false;
+  }
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:' && parsed.hostname !== '';
+  } catch {
+    return false;
+  }
+}
+
 export function buildIssueBody(
   report: NormalizedFeedbackReport,
   agg: AggregateSummary,
@@ -102,6 +133,22 @@ export function buildIssueBody(
     '',
     buildStatsBlock(agg),
     '',
+  ];
+  if (report.attachments && report.attachments.length > 0) {
+    lines.push('### Attachments', '');
+    for (const att of report.attachments.slice(0, 5)) {
+      const safeName = escapePublicMarkdownText(cleanInline(att.fileName, 'attachment', 120));
+      const safeMime = cleanInline(att.mimeType, 'application/octet-stream', 80);
+      const sizeText = formatAttachmentBytes(att.sizeBytes);
+      if (att.url && isSafeAttachmentUrl(att.url)) {
+        lines.push(`- [${safeName}](${att.url}) (\`${safeMime}\`, ${sizeText})`);
+      } else {
+        lines.push(`- \`${safeName}\` (\`${safeMime}\`, ${sizeText})`);
+      }
+    }
+    lines.push('');
+  }
+  lines.push(
     '<details>',
     '<summary>Environment and feedback metadata</summary>',
     '',
@@ -113,7 +160,7 @@ export function buildIssueBody(
       32,
     )}\``,
     `- Runtime: \`${cleanInline(report.context.node, 'unknown', 40)}\``,
-  ];
+  );
   if (report.context.appVersion) {
     lines.push(`- App version: \`${cleanInline(report.context.appVersion, 'unknown', 40)}\``);
   }

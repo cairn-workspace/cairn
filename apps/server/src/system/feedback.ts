@@ -3,6 +3,10 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   FEEDBACK_ENDPOINT,
+  FEEDBACK_MAX_ATTACHMENT_BYTES,
+  FEEDBACK_MAX_ATTACHMENTS,
+  FEEDBACK_MAX_TOTAL_ATTACHMENT_BYTES,
+  type FeedbackAttachment,
   type FeedbackStatusResponse,
   type FeedbackSubmitBody,
   type FeedbackSubmitResponse,
@@ -13,7 +17,12 @@ import {
 import { computeFeedbackFingerprint } from '@cairn/shared/feedback';
 import { and, asc, eq, inArray, isNull, lte, or, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { feedbackReport, type StoredFeedbackPayload } from '../db/schema/feedback.js';
+import { attachment as attachmentTable } from '../db/schema/core.js';
+import {
+  feedbackReport,
+  type StoredFeedbackAttachment,
+  type StoredFeedbackPayload,
+} from '../db/schema/feedback.js';
 
 const MAX_DIAGNOSTICS_CHARS = 12_000;
 const MAX_CLIENT_LOGS_CHARS = 16_000;
@@ -402,6 +411,68 @@ function resolveEndpoint(explicit?: string | null): string | null {
   return DEFAULT_FEEDBACK_ENDPOINT;
 }
 
+const VALID_ATTACHMENT_MIME_RE = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i;
+const VALID_ATTACHMENT_ID_RE = /^[A-Za-z0-9_.:-]{1,80}$/;
+
+function sanitizeFeedbackAttachmentFileName(raw: string, extraSecrets: readonly string[]): string {
+  const redacted = sanitizeFeedbackText(raw, extraSecrets);
+  const base = redacted.split(/[\\/]/).filter(Boolean).at(-1) ?? redacted;
+  let stripped = '';
+  for (let i = 0; i < base.length; i += 1) {
+    const code = base.charCodeAt(i);
+    stripped += code < 0x20 || code === 0x7f || code === 0x60 ? ' ' : base[i];
+  }
+  const cleaned = stripped.replace(/\s+/g, ' ').trim().slice(0, 200);
+  return cleaned === '' || cleaned === '.' || cleaned === '..' ? 'attachment' : cleaned;
+}
+
+function sanitizeFeedbackAttachments(
+  attachments: readonly FeedbackAttachment[] | undefined,
+  extraSecrets: readonly string[],
+  db: Db,
+  teamId: string,
+): StoredFeedbackAttachment[] {
+  if (!attachments || attachments.length === 0) return [];
+  const out: StoredFeedbackAttachment[] = [];
+  let totalBytes = 0;
+  for (const att of attachments.slice(0, FEEDBACK_MAX_ATTACHMENTS)) {
+    if (
+      !Number.isInteger(att.sizeBytes) ||
+      att.sizeBytes < 1 ||
+      att.sizeBytes > FEEDBACK_MAX_ATTACHMENT_BYTES
+    ) {
+      continue;
+    }
+    if (totalBytes + att.sizeBytes > FEEDBACK_MAX_TOTAL_ATTACHMENT_BYTES) continue;
+    let safeAttachmentId: string | undefined;
+    if (typeof att.attachmentId === 'string' && VALID_ATTACHMENT_ID_RE.test(att.attachmentId)) {
+      const existingAtt = db
+        .select({ teamId: attachmentTable.teamId })
+        .from(attachmentTable)
+        .where(eq(attachmentTable.id, att.attachmentId))
+        .get();
+      if (existingAtt && existingAtt.teamId !== teamId) continue;
+      safeAttachmentId = att.attachmentId;
+    }
+    const rawMime = att.mimeType.split(';')[0]?.trim().toLowerCase() ?? '';
+    const mimeType = VALID_ATTACHMENT_MIME_RE.test(rawMime) ? rawMime : 'application/octet-stream';
+    const safeUrl =
+      typeof att.url === 'string' && isHttpsUrl(att.url) && !/[\s()<>]/.test(att.url)
+        ? att.url.slice(0, 500)
+        : undefined;
+    out.push({
+      ...(safeAttachmentId !== undefined ? { attachmentId: safeAttachmentId } : {}),
+      fileName: sanitizeFeedbackAttachmentFileName(att.fileName, extraSecrets),
+      mimeType,
+      sizeBytes: att.sizeBytes,
+      kind: att.kind,
+      ...(safeUrl !== undefined ? { url: safeUrl } : {}),
+    });
+    totalBytes += att.sizeBytes;
+  }
+  return out;
+}
+
 export async function submitFeedbackReport(input: {
   db: Db;
   teamId: string;
@@ -472,6 +543,12 @@ export async function submitFeedbackReport(input: {
     reportId = `fb_${randomBytes(12).toString('hex')}`;
   }
 
+  const attachments = sanitizeFeedbackAttachments(
+    input.body.attachments,
+    extraSecrets,
+    input.db,
+    input.teamId,
+  );
   const payload: StoredFeedbackPayload = {
     reportId,
     fingerprint,
@@ -494,6 +571,7 @@ export async function submitFeedbackReport(input: {
           node: process.version,
         },
     ...(logs !== '' ? { logs } : {}),
+    ...(attachments.length > 0 ? { attachments } : {}),
   };
 
   input.db

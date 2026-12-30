@@ -775,4 +775,37 @@ describe('feedback relay v2', () => {
     expect(issue.body).toContain('Aggregated reports: **2**');
   });
 
+
+  it('sanitizes attachments and emits clean media links in created GitHub issue body', async () => {
+    const { gh, submit } = await makeWorld();
+    const res = await submit({
+      reportId: 'rep_attachments_1',
+      message: 'Feedback with media attachments',
+      attachments: [
+        {
+          attachmentId: 'att_1',
+          fileName: 'screen [1].png',
+          mimeType: 'image/png',
+          sizeBytes: 128_000,
+          kind: 'image',
+          url: 'https://cdn.example.com/feedback/screen.png',
+        },
+        {
+          attachmentId: 'att_2',
+          fileName: 'demo.mp4',
+          mimeType: 'video/mp4',
+          sizeBytes: 2_621_440,
+          kind: 'video',
+          url: 'javascript:alert(1)',
+        },
+      ],
+    });
+    expect(res.status).toBe(201);
+    const issue = [...gh.issues.values()][0];
+    expect(issue.body).toContain('Attachments');
+    expect(issue.body).toContain('[screen &#91;1].png](https://cdn.example.com/feedback/screen.png)');
+    expect(issue.body).toContain('image/png');
+    expect(issue.body).toContain('demo.mp4');
+    expect(issue.body).not.toContain('javascript:');
+  });
 });

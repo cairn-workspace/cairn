@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ATTACHMENT_MAX_BYTES } from '../protocol/attachment-token.js';
 import { epochMs, recordId } from '../protocol/common.js';
 import { CAIRN_HEADERS } from '../protocol/headers.js';
 import { httpsUrlSchema } from './external-url.js';
@@ -126,6 +127,31 @@ export const feedbackClientContextSchema = z
   .strict();
 export type FeedbackClientContext = z.infer<typeof feedbackClientContextSchema>;
 
+export const FEEDBACK_MAX_ATTACHMENTS = 5;
+export const FEEDBACK_MAX_ATTACHMENT_BYTES = ATTACHMENT_MAX_BYTES;
+export const FEEDBACK_MAX_TOTAL_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+
+export const feedbackAttachmentKindSchema = z.enum(['image', 'video', 'file']);
+export type FeedbackAttachmentKind = z.infer<typeof feedbackAttachmentKindSchema>;
+
+export const feedbackAttachmentSchema = z
+  .object({
+    attachmentId: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .regex(/^[A-Za-z0-9_.:-]+$/)
+      .optional(),
+    fileName: z.string().trim().min(1).max(200),
+    mimeType: z.string().trim().min(1).max(120),
+    sizeBytes: z.number().int().min(1).max(FEEDBACK_MAX_ATTACHMENT_BYTES),
+    kind: feedbackAttachmentKindSchema,
+    url: httpsUrlSchema.max(500).optional(),
+  })
+  .strict();
+export type FeedbackAttachment = z.infer<typeof feedbackAttachmentSchema>;
+
 export const feedbackSubmitBodySchema = z
   .object({
     message: z.string().trim().min(1).max(4000),
@@ -139,8 +165,21 @@ export const feedbackSubmitBodySchema = z
       .optional(),
     clientContext: feedbackClientContextSchema.optional(),
     clientLogs: z.string().max(16_000).optional(),
+    attachments: z.array(feedbackAttachmentSchema).max(FEEDBACK_MAX_ATTACHMENTS).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((val, ctx) => {
+    if (!val.attachments || val.attachments.length === 0) return;
+    let total = 0;
+    for (const att of val.attachments) total += att.sizeBytes;
+    if (total > FEEDBACK_MAX_TOTAL_ATTACHMENT_BYTES) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['attachments'],
+        message: `Total attachment size exceeds ${FEEDBACK_MAX_TOTAL_ATTACHMENT_BYTES} bytes`,
+      });
+    }
+  });
 export type FeedbackSubmitBody = z.infer<typeof feedbackSubmitBodySchema>;
 
 export const feedbackSubmitResponseSchema = z.object({

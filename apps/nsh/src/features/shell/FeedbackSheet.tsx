@@ -1,27 +1,34 @@
-import { openUrl, signal, Text, untracked, View } from "nsh";
+import { cleanup, effect, keymap, openUrl, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 import process from "process";
 import nshConfig from "../../../nsh.json";
-import type { ActiveView } from "../../api/types";
-import { platformSystemSummary } from "../../lib/platform";
-import { activeView, appReleaseChannel, getAppVersionInfo } from "../../store/app-store";
+import { uploadAttachment } from "../../api/cairn-client";
 import {
   feedbackErrorMessageKey,
   newFeedbackReportId,
   probeFeedbackAfterFailure,
   submitFeedbackToServer,
 } from "../../api/feedback";
-import { RequestError } from "../../lib/request-error";
+import type { ActiveView } from "../../api/types";
+import { isReadyHostConfig } from "../../api/types";
 import { t } from "../../i18n";
+import { platformSystemSummary } from "../../lib/platform";
+import { RequestError } from "../../lib/request-error";
+import { activeView, appReleaseChannel, getAppVersionInfo, hostConfig } from "../../store/app-store";
 import { SHEET_TEXTAREA } from "../../ui/fields";
 import { Icon } from "../../ui/icons";
 import { MacButton } from "../../ui/primitives";
+import { FormSheet, SheetCard, SheetRow, ToggleSwitch } from "../../ui/settings-parts";
+import { FeedbackAttachmentsBar } from "./FeedbackAttachmentsBar";
 import {
-  FormSheet,
-  SheetCard,
-  SheetRow,
-  ToggleSwitch,
-} from "../../ui/settings-parts";
+  createImagePreviewUri,
+  type FeedbackAttachmentDraft,
+  pickFeedbackFiles,
+  readClipboardFeedbackImage,
+  readDroppedFeedbackFiles,
+  toFeedbackAttachmentPayload,
+  validateFeedbackFile,
+} from "./feedback-attachments";
 
 export const feedbackSheetOpen = signal(false);
 
@@ -43,9 +50,14 @@ export function FeedbackSheet() {
   const settled = signal(false);
   const outcome = signal<"sent" | "queued" | null>(null);
   const issueUrl = signal<string | null>(null);
+  const attachments = signal<FeedbackAttachmentDraft[]>([]);
+  const fileDropActive = signal(false);
   let reportId = newFeedbackReportId();
   let lastAttemptedKey: string | null = null;
   let epoch = 0;
+  let attachmentSeq = 0;
+
+  const hasUploading = () => attachments().some((item) => item.uploading);
 
   const resetState = () => {
     epoch += 1;
@@ -56,6 +68,8 @@ export function FeedbackSheet() {
     settled.set(false);
     outcome.set(null);
     issueUrl.set(null);
+    attachments.set([]);
+    fileDropActive.set(false);
     reportId = newFeedbackReportId();
     lastAttemptedKey = null;
   };
@@ -65,15 +79,107 @@ export function FeedbackSheet() {
     feedbackSheetOpen.set(false);
   };
 
+  const attachFiles = async (files: readonly File[]) => {
+    if (files.length === 0 || untracked(busy) || untracked(settled)) return;
+    const host = hostConfig();
+    if (!host || !isReadyHostConfig(host)) {
+      error.set(t("feedback.errNetwork"));
+      return;
+    }
+    const runEpoch = epoch;
+    for (const file of files) {
+      const check = validateFeedbackFile(file, untracked(attachments));
+      if (!check.ok) {
+        error.set(t(check.errorKey));
+        continue;
+      }
+      error.set(null);
+      attachmentSeq += 1;
+      const localId = `fbatt-${attachmentSeq}`;
+      const previewUri = await createImagePreviewUri(file, check.mimeType);
+      if (runEpoch !== epoch) return;
+      attachments.update((prev) => [
+        ...prev,
+        {
+          localId,
+          fileName: file.name,
+          mimeType: check.mimeType,
+          sizeBytes: file.size,
+          kind: check.kind,
+          uploading: true,
+          ...(previewUri ? { previewUri } : {}),
+        },
+      ]);
+      void (async () => {
+        try {
+          const uploaded = await uploadAttachment(host, file, "message");
+          if (runEpoch !== epoch) return;
+          attachments.update((prev) =>
+            prev.map((item) =>
+              item.localId === localId
+                ? {
+                    ...item,
+                    attachmentId: uploaded.attachmentId,
+                    mimeType: uploaded.mimeType || item.mimeType,
+                    sizeBytes: uploaded.sizeBytes || item.sizeBytes,
+                    uploading: false,
+                  }
+                : item,
+            ),
+          );
+        } catch {
+          if (runEpoch !== epoch) return;
+          attachments.update((prev) => prev.filter((item) => item.localId !== localId));
+          error.set(t("feedback.errAttachmentUpload"));
+        }
+      })();
+    }
+  };
+
+  const removeAttachment = (localId: string) => {
+    if (untracked(busy) || untracked(settled)) return;
+    attachments.update((prev) => prev.filter((item) => item.localId !== localId));
+  };
+
+  const handlePickFiles = async () => {
+    if (untracked(busy) || untracked(settled)) return;
+    try {
+      const { files, tooLarge } = await pickFeedbackFiles();
+      if (tooLarge) error.set(t("feedback.errAttachmentSize"));
+      if (files.length > 0) await attachFiles(files);
+    } catch {
+      error.set(t("feedback.errAttachmentUpload"));
+    }
+  };
+
+  const handleDropUris = async (uris: readonly string[]) => {
+    fileDropActive.set(false);
+    if (untracked(busy) || untracked(settled)) return;
+    const { files, errorKey } = await readDroppedFeedbackFiles(uris);
+    if (errorKey) error.set(t(errorKey));
+    if (files.length > 0) await attachFiles(files);
+  };
+
+  effect(() => {
+    if (!feedbackSheetOpen() || settled()) return;
+    const stop = keymap.bind("mod+v", () => {
+      if (untracked(busy) || untracked(settled)) return;
+      void readClipboardFeedbackImage().then((file) => {
+        if (file) void attachFiles([file]);
+      });
+    });
+    cleanup(stop);
+  });
+
   const submit = async () => {
     const message = untracked(draft).trim();
-    if (!message || untracked(busy) || untracked(settled)) return;
+    if (!message || untracked(busy) || untracked(settled) || untracked(hasUploading)) return;
     const runEpoch = epoch;
     const includeLogsValue = untracked(includeLogs);
     const screen = untracked(route);
-    const contentKey = JSON.stringify([message, includeLogsValue, screen]);
+    const readyAttachments = toFeedbackAttachmentPayload(untracked(attachments));
+    const contentKey = JSON.stringify([message, includeLogsValue, screen, readyAttachments]);
     if (contentKey !== lastAttemptedKey) {
-      // Same draft retries with the same reportId; an edited draft gets a fresh idempotency key.
       if (lastAttemptedKey !== null) reportId = newFeedbackReportId();
       lastAttemptedKey = contentKey;
     }
@@ -85,6 +191,7 @@ export function FeedbackSheet() {
         route: screen,
         includeLogs: includeLogsValue,
         reportId,
+        ...(readyAttachments.length > 0 ? { attachments: readyAttachments } : {}),
       });
       if (runEpoch !== epoch) return;
       settled.set(true);
@@ -129,11 +236,9 @@ export function FeedbackSheet() {
       named
       width={460}
       closeOnBackdropPress={!busy()}
-      confirm={
-        settled() ? t("feedback.done") : error() ? t("feedback.retry") : t("feedback.submit")
-      }
+      confirm={settled() ? t("feedback.done") : error() ? t("feedback.retry") : t("feedback.submit")}
       busy={busy()}
-      disabled={settled() ? false : draft().trim() === ""}
+      disabled={settled() ? false : draft().trim() === "" || hasUploading()}
       error={error()}
       onDismissError={() => error.set(null)}
       settled={settled()}
@@ -155,7 +260,15 @@ export function FeedbackSheet() {
         ) : undefined
       }
     >
-      <View class="h-[180px] justify-center">
+      <View
+        testID="feedback-dropzone"
+        class="h-[236px] justify-center"
+        onFileDragEnter={() => {
+          if (!untracked(busy) && !untracked(settled)) fileDropActive.set(true);
+        }}
+        onFileDragLeave={() => fileDropActive.set(false)}
+        onFileDrop={(e) => void handleDropUris(e.uris)}
+      >
         {settled() ? (
           <View testID="feedback-settled" class="items-center gap-2">
             <Icon name="check" size={24} tone="fg" />
@@ -176,7 +289,14 @@ export function FeedbackSheet() {
               onChange={(e) => draft.set(e.value)}
               placeholder={t("feedback.messagePlaceholder")}
               style={{ borderCurve: "continuous" }}
-              class={`min-h-[112px] max-h-[200px] ${SHEET_TEXTAREA}`}
+              class={`h-[96px] ${SHEET_TEXTAREA}`}
+            />
+            <FeedbackAttachmentsBar
+              attachments={attachments()}
+              fileDropActive={fileDropActive()}
+              busy={busy()}
+              onPick={() => void handlePickFiles()}
+              onRemove={removeAttachment}
             />
             <Text class="text-[12px] text-muted-foreground">{route()}</Text>
             <SheetCard>

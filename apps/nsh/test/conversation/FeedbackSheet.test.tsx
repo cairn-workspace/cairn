@@ -467,3 +467,139 @@ test("account menu exposes feedback entry next to docs and release notes in en-U
     expect(submitCalls).toBe(0);
   }
 });
+
+
+const TINY_PNG = new Uint8Array(
+  Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+    "base64",
+  ),
+);
+
+test("supports picking screenshots and videos, preview chips, removal, inline validation, and submitting attachments with zero layout shift", async () => {
+  let grantSeq = 0;
+  const bodies: Array<{
+    reportId?: string;
+    message?: string;
+    attachments?: Array<{ attachmentId?: string; fileName: string; mimeType: string; sizeBytes: number; kind: string }>;
+  }> = [];
+
+  const app = await open("../../App.tsx", {
+    platform: "macos",
+    colorScheme: "light",
+    width: 1280,
+    height: 820,
+    storage: SIGNED_IN,
+    network: {
+      ...NETWORK,
+      "POST *api/uploads/grant": (req) => {
+        grantSeq += 1;
+        const body = (typeof req.body === "string" ? JSON.parse(req.body) : {}) as { fileName?: string };
+        const ext = (body.fileName ?? "bin").split(".").pop() || "bin";
+        return {
+          status: 200,
+          body: {
+            uploadUrl: "/api/uploads",
+            grant: `grant-${grantSeq}`,
+            key: `team/att_${grantSeq}.${ext}`,
+            attachmentId: `att_${grantSeq}`,
+          },
+        };
+      },
+      "POST *api/uploads/upload": () => ({ status: 201, body: { ok: true } }),
+      "POST *api/feedback": (req) => {
+        const body = (typeof req.body === "string" ? JSON.parse(req.body) : {}) as (typeof bodies)[number];
+        bodies.push(body);
+        return {
+          status: 201,
+          body: {
+            ok: true,
+            id: "cairn-workspace/cairn#8451",
+            reportId: body.reportId,
+            status: "sent",
+            issueUrl: "https://github.com/cairn-workspace/cairn/issues/8451",
+            issueNumber: 8451,
+          },
+        };
+      },
+    },
+  });
+
+  await openMenuAndSheet(app);
+  const layoutOpts = {
+    siblingTestIds: ["feedback-message", "feedback-attachments-bar", "feedback-include-logs"],
+    actionButtonTestIds: ["feedback-sheet-confirm", "feedback-sheet-cancel"],
+  };
+  const idleSnap = captureLayoutSnapshot(app, layoutOpts);
+  expect(app.shows("feedback-attach-btn")).toBe(true);
+  expect(app.shows("feedback-attach-hint")).toBe(true);
+
+  await app.type("feedback-message", "Feedback with attached screenshot and clip");
+  app.onPick(() => [
+    { name: "capture.png", data: TINY_PNG },
+    { name: "repro.mp4", data: new Uint8Array(2048) },
+  ]);
+  await app.press("feedback-attach-btn");
+  await app.waitFor("feedback-attachment-fbatt-1");
+  await app.waitFor("feedback-attachment-fbatt-2");
+  await app.waitUntil(() => app.enabled("feedback-sheet-confirm"));
+  assertZeroLayoutShift(idleSnap, captureLayoutSnapshot(app, layoutOpts), 0);
+
+  app.onPick(() => [{ name: "blocked.exe", data: new Uint8Array([0x4d, 0x5a]) }]);
+  await app.press("feedback-attach-btn");
+  await app.waitFor("feedback-sheet-error");
+  expect(app.texts().some((line) => line.includes(t("feedback.errAttachmentType")))).toBe(true);
+  assertZeroLayoutShift(idleSnap, captureLayoutSnapshot(app, layoutOpts), 0);
+  await app.press("feedback-sheet-error-dismiss");
+  await app.waitUntil(() => !app.shows("feedback-sheet-error"));
+
+  await app.press("feedback-attachment-remove-fbatt-2");
+  await app.waitUntil(() => !app.shows("feedback-attachment-fbatt-2"));
+  expect(app.shows("feedback-attachment-fbatt-1")).toBe(true);
+
+  await app.press("feedback-sheet-confirm");
+  await app.waitFor("feedback-settled", { timeout: 15000 });
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]?.attachments).toEqual([
+    {
+      attachmentId: "att_1",
+      fileName: "capture.png",
+      mimeType: "image/png",
+      sizeBytes: TINY_PNG.byteLength,
+      kind: "image",
+    },
+  ]);
+});
+
+test("shows inline upload error without losing draft when attachment upload fails", async () => {
+  const app = await open("../../App.tsx", {
+    platform: "macos",
+    colorScheme: "light",
+    width: 1280,
+    height: 820,
+    storage: SIGNED_IN,
+    network: {
+      ...NETWORK,
+      "POST *api/uploads/grant": () => ({
+        status: 500,
+        body: { error: "disk full" },
+      }),
+    },
+  });
+
+  await openMenuAndSheet(app);
+  await app.type("feedback-message", "Draft must survive upload error");
+  const layoutOpts = {
+    siblingTestIds: ["feedback-message", "feedback-attachments-bar", "feedback-include-logs"],
+    actionButtonTestIds: ["feedback-sheet-confirm", "feedback-sheet-cancel"],
+  };
+  const idleSnap = captureLayoutSnapshot(app, layoutOpts);
+
+  app.onPick(() => [{ name: "broken.png", data: TINY_PNG }]);
+  await app.press("feedback-attach-btn");
+  await app.waitFor("feedback-sheet-error");
+  expect(app.texts().some((line) => line.includes(t("feedback.errAttachmentUpload")))).toBe(true);
+  expect(app.value("feedback-message")).toBe("Draft must survive upload error");
+  assertZeroLayoutShift(idleSnap, captureLayoutSnapshot(app, layoutOpts), 0);
+});
+

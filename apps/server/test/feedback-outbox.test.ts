@@ -475,4 +475,61 @@ describe('server feedback outbox pipeline', () => {
     console.log(`CLI_SUBMIT_STDOUT=${submitOut.trim()}`);
     console.log(`CLI_STATUS_STDOUT=${statusOut.trim()}`);
   });
+
+  test('persists sanitized attachments in outbox and preserves them across idempotent retry', async () => {
+    const relay = await startFakeRelay();
+    relay.failNext.count = 1;
+    const s = bootServer({ authToken: AUTH_TOKEN, feedbackEndpoint: relay.url });
+    s.ctx.feedbackFetch = fetch;
+
+    const payload = {
+      reportId: 'att-retry-000001',
+      message: 'Bug with attached screenshot and clip',
+      includeLogs: false,
+      attachments: [
+        {
+          attachmentId: 'att_shot_1',
+          fileName: `/Users/alice/Desktop/shot_${['ghp_', '1234567890abcdef', 'ghij1234567890abcdef'].join('')}.png`,
+          mimeType: 'image/png',
+          sizeBytes: 42_500,
+          kind: 'image',
+          url: 'https://media.example.com/shot.png',
+        },
+        {
+          attachmentId: 'att_clip_2',
+          fileName: 'repro.mp4',
+          mimeType: 'video/mp4',
+          sizeBytes: 1_500_000,
+          kind: 'video',
+        },
+      ],
+    };
+
+    const first = await postFeedback(s, payload);
+    expect(first.status).toBe(201);
+    expect(first.json.status).toBe('queued');
+    expect(relay.received).toHaveLength(1);
+
+    const retry = await postFeedback(s, payload);
+    expect(retry.status).toBe(201);
+    expect(retry.json.status).toBe('sent');
+    expect(Number(retry.json.issueNumber)).toBeGreaterThan(0);
+    expect(relay.received).toHaveLength(2);
+
+    const delivered = relay.received[1]?.body.attachments as Array<{
+      attachmentId?: string;
+      fileName: string;
+      mimeType: string;
+      sizeBytes: number;
+      kind: string;
+      url?: string;
+    }>;
+    expect(Array.isArray(delivered)).toBe(true);
+    expect(delivered).toHaveLength(2);
+    expect(delivered[0]?.fileName).not.toContain('/Users/alice');
+    expect(delivered[0]?.fileName).not.toContain('ghp_1234567890');
+    expect(delivered[0]?.url).toBe('https://media.example.com/shot.png');
+    expect(delivered[1]?.fileName).toBe('repro.mp4');
+    expect(delivered[1]?.kind).toBe('video');
+  });
 });

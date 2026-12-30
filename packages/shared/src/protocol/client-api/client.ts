@@ -1,4 +1,5 @@
 import type {
+  FeedbackAttachment,
   FeedbackClientContext,
   FeedbackStatusResponse,
   FeedbackSubmitResponse,
@@ -117,6 +118,7 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
         reportId?: string;
         clientContext?: FeedbackClientContext;
         clientLogs?: string;
+        attachments?: readonly FeedbackAttachment[];
       }) => call<FeedbackSubmitResponse>('feedback.submit', { ...input }),
       status: (reportId: string) => call<FeedbackStatusResponse>('feedback.status', { reportId }),
     },

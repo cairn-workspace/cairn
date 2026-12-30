@@ -4,6 +4,7 @@ import {
   FEEDBACK_RELAY_VERSION,
   sha256HexText,
 } from '../../../../packages/shared/src/protocol/feedback.ts';
+import { isSafeAttachmentUrl, type NormalizedFeedbackAttachment } from './format.ts';
 import type { DoNamespaceLike, FeedbackEnvLike } from './state.ts';
 import { FeedbackState } from './state.ts';
 
@@ -49,6 +50,41 @@ function str(value: unknown, max: number): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   return trimmed === '' ? null : trimmed.slice(0, max);
+}
+
+const MAX_ATTACHMENTS = 5;
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const MAX_TOTAL_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+const VALID_MIME_RE = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i;
+const VALID_ATTACHMENT_ID_RE = /^[A-Za-z0-9_.:-]{1,80}$/;
+
+function normalizeAttachments(raw: unknown): NormalizedFeedbackAttachment[] {
+  if (!Array.isArray(raw)) return [];
+  const out: NormalizedFeedbackAttachment[] = [];
+  let totalBytes = 0;
+  for (const item of raw.slice(0, MAX_ATTACHMENTS)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    const fileName = str(rec.fileName, 200);
+    const kind = rec.kind === 'image' || rec.kind === 'video' || rec.kind === 'file' ? rec.kind : null;
+    const sizeBytes = typeof rec.sizeBytes === 'number' && Number.isInteger(rec.sizeBytes) ? rec.sizeBytes : 0;
+    if (!fileName || !kind || sizeBytes < 1 || sizeBytes > MAX_ATTACHMENT_BYTES) continue;
+    if (totalBytes + sizeBytes > MAX_TOTAL_ATTACHMENT_BYTES) continue;
+    const rawMime = str(rec.mimeType, 120)?.split(';')[0]?.trim().toLowerCase() ?? '';
+    const mimeType = VALID_MIME_RE.test(rawMime) ? rawMime : 'application/octet-stream';
+    const attachmentId = str(rec.attachmentId, 80);
+    const rawUrl = str(rec.url, 500);
+    out.push({
+      ...(attachmentId && VALID_ATTACHMENT_ID_RE.test(attachmentId) ? { attachmentId } : {}),
+      fileName,
+      mimeType,
+      sizeBytes,
+      kind,
+      ...(rawUrl && isSafeAttachmentUrl(rawUrl) ? { url: rawUrl } : {}),
+    });
+    totalBytes += sizeBytes;
+  }
+  return out;
 }
 
 async function resolveReportId(
@@ -140,6 +176,7 @@ export default {
         : await computeFeedbackFingerprint({ message, errorSummary });
     const appVersion = str(rawContext.appVersion, 40);
 
+    const attachments = normalizeAttachments(body.attachments);
     const report = {
       reportId: await resolveReportId(body, fingerprint, message),
       fingerprint,
@@ -154,6 +191,7 @@ export default {
         ...(appVersion ? { appVersion } : {}),
       },
       logs: str(body.logs, 16_000),
+      ...(attachments.length > 0 ? { attachments } : {}),
     };
 
     const reportStub = env.FEEDBACK_STATE.get(

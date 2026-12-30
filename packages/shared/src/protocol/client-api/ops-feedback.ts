@@ -51,6 +51,11 @@ export const FEEDBACK_API_OPS: readonly CairnApiOpDef[] = [
         type: 'string',
         description: 'Originating client pre-sanitized technical log tail (max 16000 chars)',
       },
+      attachments: {
+        in: 'body',
+        type: 'json',
+        description: 'Optional sanitized attachment metadata (max 5 files)',
+      },
     },
     buildPath: () => '/api/feedback',
     buildBody: (input) => ({
@@ -61,6 +66,7 @@ export const FEEDBACK_API_OPS: readonly CairnApiOpDef[] = [
       ...(typeof input.reportId === 'string' ? { reportId: input.reportId } : {}),
       ...(input.clientContext !== undefined ? { clientContext: input.clientContext } : {}),
       ...(typeof input.clientLogs === 'string' ? { clientLogs: input.clientLogs } : {}),
+      ...(Array.isArray(input.attachments) ? { attachments: input.attachments } : {}),
     }),
   },
   {
