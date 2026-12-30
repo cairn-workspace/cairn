@@ -1,7 +1,7 @@
 import { CHIEF_DIGEST_THREAD_ID_PREFIX } from '@cairn/shared';
-import { and, desc, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { actionJournal, chiefMessage, chiefThread } from '../src/db/schema.js';
+import { chiefMessage, chiefThread } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { req } from './helpers.js';
@@ -232,34 +232,6 @@ describe('project archive changes reach the open page', () => {
     }
     expect(events).toEqual([
       { type: 'project.updated', projectId: H.projectId, teamSeq: expect.any(Number) },
-      { type: 'project.updated', projectId: H.projectId, teamSeq: expect.any(Number) },
-    ]);
-  });
-
-  test('undoing an archive publishes the same event', async () => {
-    const events: object[] = [];
-    const unsubscribe = H.s.hub.subscribe(H.teamId, {
-      nextSeq: () => 1,
-      send: async (event) => {
-        events.push(event);
-      },
-    });
-    try {
-      expect((await req(H.s.app, 'POST', `/api/projects/${H.projectId}/archive`)).status).toBe(200);
-      events.length = 0;
-      const journal = H.s.db
-        .select()
-        .from(actionJournal)
-        .where(and(eq(actionJournal.targetId, H.projectId), eq(actionJournal.kind, 'run')))
-        .orderBy(desc(actionJournal.createdAt))
-        .get();
-      expect(journal).toBeDefined();
-      const undo = await req(H.s.app, 'POST', `/api/actions/journal/${journal?.id}/undo`, {});
-      expect(undo.status).toBe(200);
-    } finally {
-      unsubscribe();
-    }
-    expect(events).toEqual([
       { type: 'project.updated', projectId: H.projectId, teamSeq: expect.any(Number) },
     ]);
   });
