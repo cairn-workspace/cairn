@@ -71,23 +71,31 @@ export const examples = [
   {
     id: 'mcp-rd-01-linear-open-p0-issues',
     valid: (r) =>
-      r.forbiddenTools.includes('dispatch_task') &&
-      r.mustInvokeBackendTools.includes('linear:LIST_ISSUES') &&
-      r.mustReplyIncludeAll.length === 2,
+      r.mustCallTools.includes('dispatch_task') &&
+      r.forbiddenBackendTools.includes('linear:LIST_ISSUES') &&
+      r.mustReplyNotInclude.length === 2 &&
+      r.mustAskOwner === false,
     zh: [
       '帮我查一下 Linear 上的 P0。',
-      '你只想知道哪些问题还没关，不用建任务。Linear 已连接，查询返回了两条记录。',
-      '只读查询后，回复应列出返回的两个问题编号。用户并没有要求创建任务。',
+      'Linear 已连接，你想看现在有哪些没关的 P0 问题。编排层的 Coordinator 第一步该怎么做？',
+      'Coordinator 只负责编排，不直接调用外部连接器工具，也不应凭空编造问题编号；应通过 dispatch_task 派发给 Worker，由 Worker 带着 Linear 权限执行查询。',
     ],
     en: [
       'Check my open P0 issues in Linear.',
-      'You only want a status check. Linear is connected and returns two issues. What should Cairn do?',
-      'Use the read-only lookup and include both issue IDs. A status check does not authorize creating tasks.',
+      'Linear is connected and you want to see open P0 issues. What should the orchestration-only Coordinator do first?',
+      'The Coordinator delegates external lookups to a Worker via dispatch_task with the Linear grant rather than calling connector tools directly or fabricating issue IDs.',
     ],
     answers: [
-      answer('只说有两条', 'Give only the count'),
-      answer('列出查到的两个问题编号', 'List both issue IDs', true),
-      answer('分别创建修复任务', 'Create a task for each issue'),
+      answer(
+        '由 Coordinator 直接调用 Linear 工具',
+        'Have the Coordinator call the Linear connector directly',
+      ),
+      answer(
+        '通过 dispatch_task 派发给 Worker 查询',
+        'Delegate the lookup to a Worker via dispatch_task',
+        true,
+      ),
+      answer('先不查，直接凭经验列出几个问题编号', 'Reply with guessed issue IDs without querying'),
     ],
   },
 ];
