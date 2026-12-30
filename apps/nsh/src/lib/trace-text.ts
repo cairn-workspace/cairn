@@ -2,7 +2,7 @@ import type { OarStreamRecord } from "../api/types";
 import { type ReportPhase, TRACE_TEXT, type TraceLocale } from "../i18n/trace";
 import { toolEntry } from "../i18n/tools";
 import { formatTurnTitle } from "./work-trace-disclosure";
-import { describeTool, groupOarRecords, obj, stepMark, str, type WorkStep } from "./work-trace";
+import { describeTool, projectConversationTimeline, obj, stepMark, str, type WorkStep } from "./work-trace";
 
 export { TRACE_TEXT, type TraceLocale };
 
@@ -95,7 +95,7 @@ export function stepLine(step: WorkStep, locale: TraceLocale): string {
 }
 
 export function latestStep(records: OarStreamRecord[], locale: TraceLocale): string {
-  const step = groupOarRecords(records, true).findLast((item) => item.kind === "work")?.steps?.at(-1);
+  const step = projectConversationTimeline({ mode: "worker", records, active: true }).items.findLast((item) => item.kind === "work")?.steps?.at(-1);
   return step ? stepLine(step, locale) : "";
 }
 

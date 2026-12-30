@@ -3,7 +3,7 @@ import { t } from "../i18n";
 import { extractMessageText } from "./format";
 import { type Attachment, isPageFile, isVideoFile, splitReply } from "./message-attachments";
 import { sortTodosByRecencyDesc } from "./recency-order";
-import { groupOarRecords } from "./work-trace";
+import { projectConversationTimeline } from "./work-trace";
 
 export type OutputType = "app" | "page" | "image" | "video" | "file";
 export type Output = { key: string; type: OutputType; name: string; attachmentId: string } & (
@@ -38,7 +38,7 @@ function typeOf(item: Attachment): OutputType {
 
 export function replyTexts(messages: readonly CairnMessage[], records: OarStreamRecord[]): string[] {
   const said = messages.filter((m) => m.role === "assistant").map((m) => extractMessageText(m.content));
-  const worked = groupOarRecords(records).flatMap((row) => [
+  const worked = projectConversationTimeline({ mode: "worker", records, active: false }).items.flatMap((row) => [
     ...(row.steps ?? []).filter((s) => s.kind === "note").map((s) => s.detail),
     ...(row.kind === "assistant" ? [row.text] : []),
   ]);

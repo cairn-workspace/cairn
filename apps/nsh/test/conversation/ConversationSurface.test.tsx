@@ -78,12 +78,14 @@ test("ConversationPane and TaskThreadTab both render through shared Conversation
 
   await app.waitFor("conversation-surface-main");
   await app.waitFor("All checks are green on main.");
-  await sleep(1500);
+  await sleep(500);
+  await app.screenshot("dist/nsh-screenshots/01-conversation-surface-chief.png").catch(() => undefined);
 
   await app.press("worker-row-t1");
   await app.waitFor("conversation-surface-drawer");
   await app.waitFor("ConversationSurface rendered cleanly for Worker mode.");
   expect(app.shows("conversation-surface-main")).toBe(true);
   expect(app.shows("conversation-surface-drawer")).toBe(true);
-  await sleep(1500);
+  await sleep(500);
+  await app.screenshot("dist/nsh-screenshots/02-conversation-surface-worker-drawer.png").catch(() => undefined);
 });
