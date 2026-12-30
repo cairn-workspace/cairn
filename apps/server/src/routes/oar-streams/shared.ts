@@ -88,13 +88,26 @@ export function resolvePendingWorkerControl(body: MachineOarWorkerControlResultB
   }
 }
 
+export interface WorkerControlSessionRow {
+  readonly id: string;
+  readonly teamId: string;
+  readonly machineId: string | null;
+  readonly runtime: string | null;
+  readonly runEpoch: number;
+  readonly runtimeSessionId: string | null;
+}
+
 export async function dispatchOarWorkerControlWithResult(
   ctx: AppContext,
   sessionId: string,
   payload: MachineOarWorkerControlAction,
   timeoutMs = 20_000,
+  loadSession: (
+    ctx: AppContext,
+    sessionId: string,
+  ) => WorkerControlSessionRow | undefined = sessionRow,
 ): Promise<MachineOarWorkerControlResultBody> {
-  const row = sessionRow(ctx, sessionId);
+  const row = loadSession(ctx, sessionId);
   if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
   const machineId = row.machineId;
   if (!machineId || !ctx.machineHub.isConnected(machineId)) {
