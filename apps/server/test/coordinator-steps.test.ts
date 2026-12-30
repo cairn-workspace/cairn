@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { createProvider } from '../src/accounts/providers/providers.js';
 import { chiefThread, coordinatorInput } from '../src/db/schema.js';
 import { coordinatorTurnRow } from '../src/services/coordinator/coordinator-inputs.js';
 import {
@@ -7,7 +8,6 @@ import {
 } from '../src/services/coordinator/coordinator-steps.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { eventReplyUnseen } from '../src/services/coordinator/steps.js';
-import { createProvider } from '../src/services/providers/providers.js';
 import { bootServer } from './helpers.js';
 
 describe('coordinator-steps (in-server coordinator)', () => {

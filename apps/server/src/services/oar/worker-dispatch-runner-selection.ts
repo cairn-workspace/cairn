@@ -18,6 +18,7 @@ import {
   runnerProtocolOf,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { isTeamAutomaticAccountSwitchingEnabled } from '../../accounts/providers/account-switch-effects.js';
 import type { Db } from '../../db/client.js';
 import { machine, project, providerCredentialState, session, team } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
@@ -29,7 +30,6 @@ import {
   isRunnerVendorAccountUsable,
 } from '../../machines/runner-account-eligibility.js';
 import { earliestResumeAt } from '../coordinator/coordinator-account.js';
-import { isTeamAutomaticAccountSwitchingEnabled } from '../providers/account-switch-effects.js';
 import { missingCapabilityItems, workerToolsRefusal } from '../tasks/dispatch-eligibility.js';
 import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';
 import { writeSessionStatus } from './session-writers.js';

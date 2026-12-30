@@ -1,6 +1,11 @@
 import { type HarnessRuntime, machineCapabilitiesSchema, OAR_HARNESS_CATALOG } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import {
+  loadTeamModelCatalog,
+  resolveTeamModelEntry,
+} from '../src/accounts/providers/model-catalog.js';
+import { resolveTopModelRef } from '../src/accounts/providers/top-models.js';
 import { machine as machineTable } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
@@ -13,11 +18,6 @@ import {
   isDeterministicDispatchError,
   recordDeterministicDispatchFailure,
 } from '../src/services/oar/oar-worker-dispatch.js';
-import {
-  loadTeamModelCatalog,
-  resolveTeamModelEntry,
-} from '../src/services/providers/model-catalog.js';
-import { resolveTopModelRef } from '../src/services/providers/top-models.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => void> = [];

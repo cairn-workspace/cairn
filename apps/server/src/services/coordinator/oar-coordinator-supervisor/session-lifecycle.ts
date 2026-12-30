@@ -8,6 +8,7 @@ import {
   type MachineAccountEntry,
 } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
+import { upsertTokenUsageWithCost } from '../../../accounts/providers/token-usage-cost.js';
 import { chiefTurnUsage, session } from '../../../db/schema.js';
 import { connectorToolDefsForTeam } from '../../../integrations/connector-broker.js';
 import { nowMs } from '../../../lib/ids.js';
@@ -21,7 +22,6 @@ import {
 import { CAIRN_TURN_LOCK_ENV, turnLockFilePath } from '../../oar/oar-pi-turn-lock-extension.js';
 import { uncachedTokenTotals } from '../../oar/oar-token-totals.js';
 import { coordinatorPiProviderIds, providerIdOfModel } from '../../oar/oar-worker-dispatch.js';
-import { upsertTokenUsageWithCost } from '../../providers/token-usage-cost.js';
 import { readAgentToolGroups } from '../agent-settings-control-plane.js';
 import {
   assertCoordinatorAccountLaunchEnv,

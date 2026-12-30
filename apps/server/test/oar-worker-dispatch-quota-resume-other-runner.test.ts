@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { gitReceiptStreamPayload, type MachineCapabilities } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { applyOarQuotaWait, sweepQuotaWaitSteps } from '../src/accounts/providers/quota-wait.js';
 import { machine, project, session, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { applyOarQuotaWait, sweepQuotaWaitSteps } from '../src/services/providers/quota-wait.js';
 import type { AppContext } from '../src/system/context.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 

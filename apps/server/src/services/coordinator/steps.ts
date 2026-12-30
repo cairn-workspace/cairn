@@ -16,6 +16,7 @@ import {
   REQUEST_SECRET_TOOL,
 } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
+import { coordinatorProfile } from '../../accounts/providers/routing-rules.js';
 import type { Db } from '../../db/client.js';
 import { runAfterCommit } from '../../db/commit-effects.js';
 import {
@@ -34,7 +35,6 @@ import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 import { memoryEditIdOfPrompt } from '../../memory/memory-edit-turns.js';
 import type { ConversationStreamHub } from '../../system/events.js';
 import { isHandBackPrompt, turnProvenance, WAKE_PROMPT_PREFIX } from '../oar/turn-provenance.js';
-import { coordinatorProfile } from '../providers/routing-rules.js';
 import { wakeCoordinator } from './coordinator-context.js';
 import {
   type ChiefDeps,

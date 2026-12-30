@@ -7,6 +7,12 @@ import pino from 'pino';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
+  loadTeamModelCatalog,
+  resolveTeamModelEntry,
+} from '../src/accounts/providers/model-catalog.js';
+import { getModelSources, taskRunnableSources } from '../src/accounts/providers/providers.js';
+import { listRoutingSettings } from '../src/accounts/providers/routing-rules.js';
+import {
   chief,
   chiefMessage,
   chiefThread,
@@ -27,12 +33,6 @@ import {
   dispatchOarWorker,
   resolveOarWorkerRunner,
 } from '../src/services/oar/oar-worker-dispatch.js';
-import {
-  loadTeamModelCatalog,
-  resolveTeamModelEntry,
-} from '../src/services/providers/model-catalog.js';
-import { getModelSources, taskRunnableSources } from '../src/services/providers/providers.js';
-import { listRoutingSettings } from '../src/services/providers/routing-rules.js';
 import {
   harnessRuntimeForProvider,
   missingCapabilityItems,

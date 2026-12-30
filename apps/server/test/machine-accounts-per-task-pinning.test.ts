@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { createProvider } from '../src/accounts/providers/provider-store.js';
 import {
   machine as machineTable,
   session as sessionTable,
@@ -12,7 +13,6 @@ import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { buildPiAgentCredential } from '../src/services/oar/oar-pi-agent-dir.js';
 import { allowedPiProviderIds } from '../src/services/oar/oar-worker-dispatch.js';
-import { createProvider } from '../src/services/providers/provider-store.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-s234';

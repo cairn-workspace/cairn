@@ -60,14 +60,14 @@ import {
 } from '@cairn/shared';
 import { chmodPosixSync } from '@cairn/shared/posix-fs';
 import { eq } from 'drizzle-orm';
+import type {
+  ProviderCredentialStateMachine,
+  ProviderFailureEvidence,
+} from '../../accounts/providers/provider-state-machine.js';
 import type { Db } from '../../db/client.js';
 import { session } from '../../db/schema.js';
 import { CAIRN_TURN_LOCK_ENV } from '../oar/oar-pi-turn-lock-extension.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
-import type {
-  ProviderCredentialStateMachine,
-  ProviderFailureEvidence,
-} from '../providers/provider-state-machine.js';
 
 export type CoordinatorHarnessRuntime = HarnessRuntime;
 

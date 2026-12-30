@@ -10,12 +10,18 @@ import {
   tokenUsageSchema,
 } from '@cairn/shared';
 import { and, asc, desc, eq, gt, inArray, type SQL, sql } from 'drizzle-orm';
+import {
+  loadTeamModelCatalog,
+  resolveTeamModelEntry,
+} from '../../accounts/providers/model-catalog.js';
+import {
+  coordinatorProfile,
+  type TeamRoutingSnapshot,
+} from '../../accounts/providers/routing-rules.js';
 import type { Db } from '../../db/client.js';
 import { chiefThread, chiefTurnUsage, tokenUsage } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { compactionWindow } from '../../runtime/conversations/compaction-window.js';
-import { loadTeamModelCatalog, resolveTeamModelEntry } from '../providers/model-catalog.js';
-import { coordinatorProfile, type TeamRoutingSnapshot } from '../providers/routing-rules.js';
 import { includingArchived } from '../tasks/active-records.js';
 import { stepRuntimeFor } from '../tasks/dispatch-eligibility.js';
 import { contextWindowOf } from './coordinator-mode.js';

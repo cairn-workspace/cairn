@@ -8,6 +8,9 @@ import { parentPidFromEnv, watchParentProcess } from '@cairn/shared/parent-watch
 import { applyLoginShellEnv } from '@cairn/shared/shell-env';
 import { serve } from '@hono/node-server';
 import { and, eq } from 'drizzle-orm';
+import { ProviderCredentialStateMachine } from './accounts/providers/provider-state-machine.js';
+import { seedDefaultRouting } from './accounts/providers/routing-migration.js';
+import { backfillTokenUsageCost } from './accounts/providers/token-usage-cost.js';
 import { openDbWithHandle } from './db/client.js';
 import { todo } from './db/schema.js';
 import { seed } from './db/seed.js';
@@ -100,9 +103,6 @@ import { backfillInfoReportVersions } from './services/coordinator/info-handoff.
 import { rebaseOarInputToUncached } from './services/oar/oar-input-rebase.js';
 import { reconcileLandedWaitingMergeTodos } from './services/oar/oar-worker-todo-sync.js';
 import { drainThenReleaseStreams } from './services/oar/stream-drain.js';
-import { ProviderCredentialStateMachine } from './services/providers/provider-state-machine.js';
-import { seedDefaultRouting } from './services/providers/routing-migration.js';
-import { backfillTokenUsageCost } from './services/providers/token-usage-cost.js';
 import { backfillReplyDiagrams } from './services/tasks/reply-diagrams.js';
 import { killInFlightPick } from './state/projects/fs-pick.js';
 import { createScheduler } from './state/schedules/scheduler.js';

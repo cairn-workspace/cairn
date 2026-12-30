@@ -7,6 +7,7 @@ import {
   WAKE_HEADER_RE,
 } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
+import { chiefRemoteTools } from '../../accounts/providers/routing-rules.js';
 import type { Db } from '../../db/client.js';
 import type { CommitEffects } from '../../db/commit-effects.js';
 import { chief, chiefMessage, chiefThread, type MessageFileSource } from '../../db/schema.js';
@@ -16,7 +17,6 @@ import { newUuidv7, nowMs } from '../../lib/ids.js';
 import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 import { resolveFileSource } from '../../state/projects/file-source.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
-import { chiefRemoteTools } from '../providers/routing-rules.js';
 import { APPROVAL_CARD_ID_PREFIX } from './coordinator-question-store.js';
 import { chiefRowOf, existingCoordinatorThread } from './coordinator-rows.js';
 

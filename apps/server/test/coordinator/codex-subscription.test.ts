@@ -3,13 +3,13 @@ import { join } from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../../scripts/testing/test-tmpdir.mjs';
+import { createProvider } from '../../src/accounts/providers/providers.js';
 import { routingRule } from '../../src/db/schema.js';
 import { createDirectOneShotModels } from '../../src/services/coordinator/coordinator-oneshot.js';
 import {
   coordinatorApiKey,
   coordinatorProviders,
 } from '../../src/services/coordinator/credentials.js';
-import { createProvider } from '../../src/services/providers/providers.js';
 import { bootServer } from '../helpers.js';
 
 const dirs: string[] = [];

@@ -1,15 +1,15 @@
 import { describe, expect, test } from 'vitest';
-import { provider } from '../src/db/schema.js';
-import { getModelRouting } from '../src/services/providers/model-routing.js';
-import { builtinModelIds } from '../src/services/providers/provider-catalog.js';
-import { listProviders } from '../src/services/providers/provider-harness-sources.js';
-import { testProviderConnection } from '../src/services/providers/provider-test.js';
+import { getModelRouting } from '../src/accounts/providers/model-routing.js';
+import { builtinModelIds } from '../src/accounts/providers/provider-catalog.js';
+import { listProviders } from '../src/accounts/providers/provider-harness-sources.js';
+import { testProviderConnection } from '../src/accounts/providers/provider-test.js';
 import {
   getModelSources,
   getProvidersEnvelope,
   taskRunnableSources,
-} from '../src/services/providers/providers.js';
-import { defaultCoordinatorChoice } from '../src/services/providers/routing-rules.js';
+} from '../src/accounts/providers/providers.js';
+import { defaultCoordinatorChoice } from '../src/accounts/providers/routing-rules.js';
+import { provider } from '../src/db/schema.js';
 import { bootServer, req } from './helpers.js';
 
 function insertLegacyOpencodeGo(

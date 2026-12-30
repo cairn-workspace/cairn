@@ -14,6 +14,12 @@ import {
   thinkingLevelSchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
+import {
+  listLiveModelCatalog,
+  readTopModels,
+  resolveTopModelRef,
+  validateLiveModelRef,
+} from '../../accounts/providers/top-models.js';
 import { chiefThread, machine } from '../../db/schema.js';
 import { HttpError, notFound, taskArchived } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
@@ -23,12 +29,6 @@ import {
   inheritTodoRequestState,
 } from '../oar/dispatch-request-lineage.js';
 import { dispatchOarWorker } from '../oar/oar-worker-dispatch.js';
-import {
-  listLiveModelCatalog,
-  readTopModels,
-  resolveTopModelRef,
-  validateLiveModelRef,
-} from '../providers/top-models.js';
 import { getTodoRow } from '../tasks/todo-read.js';
 import { upsertChiefMessage } from './coordinator-store.js';
 import { describeDispatchOutcome, sanitizeDisplayMachineName } from './coordinator-tool-summary.js';

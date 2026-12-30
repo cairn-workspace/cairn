@@ -16,6 +16,7 @@ import {
   type UserRecord,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
+import { formatTopModelsPromptSection } from '../../accounts/providers/top-models.js';
 import type { Db } from '../../db/client.js';
 import { chief, chiefMessage, chiefThread, notification, session, todo } from '../../db/schema.js';
 import {
@@ -43,7 +44,6 @@ import {
   validateAnswers,
 } from '../coordinator/coordinator-questions.js';
 import { coordinatorThreadRow, ensureChief } from '../coordinator/coordinator-store.js';
-import { formatTopModelsPromptSection } from '../providers/top-models.js';
 import { evaluatePresenceRouting, type PresenceRoutingDecision } from '../tasks/thread-presence.js';
 import { buildForwardApprovalCardFields } from './oar-approval-fields.js';
 import {

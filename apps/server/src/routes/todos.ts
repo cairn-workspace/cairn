@@ -13,13 +13,13 @@ import {
 } from '@cairn/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { setQuotaResume } from '../accounts/providers/quota-wait.js';
+import { assertPlatformUnlocked } from '../accounts/providers/routing-rules.js';
 import { AGENTS_REMOVED_MESSAGE } from '../lib/agents-removed.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { conflict, HttpError, notFound } from '../lib/errors.js';
 import { attachmentIdsInUserText } from '../runtime/conversations/attachment-authorization.js';
 import { requireCoordinatorRule } from '../services/coordinator/helpers.js';
-import { setQuotaResume } from '../services/providers/quota-wait.js';
-import { assertPlatformUnlocked } from '../services/providers/routing-rules.js';
 import {
   prepareStopForDone,
   stopActiveStepsAfterExit,

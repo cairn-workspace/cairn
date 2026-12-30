@@ -2,9 +2,6 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
-import { machine, session } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
-import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import {
   CATALOG_CACHE_TTL_MS,
   getModelLiveness,
@@ -13,8 +10,11 @@ import {
   noteModelFailure,
   refreshAllRelayCatalogs,
   refreshRelayCatalog,
-} from '../src/services/providers/model-liveness.js';
-import { updateProvider } from '../src/services/providers/providers.js';
+} from '../src/accounts/providers/model-liveness.js';
+import { updateProvider } from '../src/accounts/providers/providers.js';
+import { machine, session } from '../src/db/schema.js';
+import { sha256Hex } from '../src/lib/crypto.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { bootServer, insertMachine, machineHeaders, req } from './helpers.js';
 
 let server: Server;

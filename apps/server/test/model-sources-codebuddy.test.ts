@@ -1,8 +1,8 @@
 import type { MachineCapabilities, OarRuntimeModel } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
+import { getModelSources } from '../src/accounts/providers/providers.js';
 import { openMemoryDb } from '../src/db/client.js';
 import { machine, team } from '../src/db/schema.js';
-import { getModelSources } from '../src/services/providers/providers.js';
 
 function seedCaps(capabilities: MachineCapabilities) {
   const db = openMemoryDb();

@@ -2,6 +2,11 @@ import { gitReceiptStreamPayload, type MachineCapabilities } from '@cairn/shared
 import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
+  applyOarQuotaWait,
+  quotaWaitForSession,
+  sweepQuotaWaitSteps,
+} from '../src/accounts/providers/quota-wait.js';
+import {
   machine as machineTable,
   project as projectTable,
   providerCredentialState,
@@ -13,11 +18,6 @@ import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
-import {
-  applyOarQuotaWait,
-  quotaWaitForSession,
-  sweepQuotaWaitSteps,
-} from '../src/services/providers/quota-wait.js';
 import { advanceMergeQueues, startOarSessionShip } from '../src/services/tasks/task-ship.js';
 import { bootServer, insertMachine, machineHeaders, type TestServer } from './helpers.js';
 

@@ -14,7 +14,6 @@ import {
   activeServerPiProviderFor,
   activeServerPiProviders,
 } from '../../machines/server-host-accounts.js';
-import { isKeylessEndpoint } from '../../state/projects/source-tiers.js';
 import {
   acpAgentAccountReady,
   antigravityUsable,
@@ -22,7 +21,8 @@ import {
   devinUsable,
   harnessRuntimeForTeamProvider,
   runnerVendorSignedIn,
-} from '../tasks/dispatch-eligibility.js';
+} from '../../services/tasks/dispatch-eligibility.js';
+import { isKeylessEndpoint } from '../../state/projects/source-tiers.js';
 import { builtinModelIds } from './provider-catalog.js';
 
 export type RoutingRuleRow = typeof routingRule.$inferSelect;

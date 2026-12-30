@@ -33,6 +33,10 @@ import {
   WORKSPACE_HOOK_ROW_KIND,
 } from '@cairn/shared';
 import { and, asc, desc, eq, inArray, isNull, like, sql } from 'drizzle-orm';
+import {
+  readWaitingQuotaWaits,
+  TERMINAL_QUOTA_PHASES,
+} from '../../accounts/providers/quota-classifier.js';
 import type { Db } from '../../db/client.js';
 import type { CommitEffects } from '../../db/commit-effects.js';
 import {
@@ -66,7 +70,6 @@ import {
   oarFailureReasonOf,
   readCachedOarStreamTailSummary,
 } from '../oar/oar-stream-tail-cache.js';
-import { readWaitingQuotaWaits, TERMINAL_QUOTA_PHASES } from '../providers/quota-classifier.js';
 import {
   failureCodeOfBuild,
   failureCodeOfOarError,

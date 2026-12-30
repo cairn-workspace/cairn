@@ -23,6 +23,10 @@ import {
   WORKSPACE_MARKERS,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
+import {
+  listLiveModelCatalog,
+  updateTopModelRoleNote,
+} from '../../accounts/providers/top-models.js';
 import { project, session, todo } from '../../db/schema.js';
 import { listSkillFiles, readSkillFile, scanLocalSkills } from '../../integrations/skills.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
@@ -41,7 +45,6 @@ import { executeAutomationsTool } from '../../state/schedules/automations-tool.j
 import { TeamStreamHub } from '../../system/events.js';
 import { oarQuestionAnswerText } from '../oar/oar-control-plane-hooks.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
-import { listLiveModelCatalog, updateTopModelRoleNote } from '../providers/top-models.js';
 import { stopActiveStepsForArchive } from '../tasks/build-stop.js';
 import { mergeCardOf } from '../tasks/merge-confirm.js';
 import { setTodoArchived, setTodoPhase } from '../tasks/todos.js';

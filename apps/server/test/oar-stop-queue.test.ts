@@ -6,6 +6,13 @@ import {
 import { eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
 import {
+  applyOarQuotaWait,
+  quotaWaitForSession,
+  releaseParkedSteps,
+  setQuotaResume,
+  sweepQuotaWaitSteps,
+} from '../src/accounts/providers/quota-wait.js';
+import {
   build as buildTable,
   chiefMessage,
   chiefThread,
@@ -24,13 +31,6 @@ import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { expireStalledStops } from '../src/services/oar/oar-stop-timeout.js';
-import {
-  applyOarQuotaWait,
-  quotaWaitForSession,
-  releaseParkedSteps,
-  setQuotaResume,
-  sweepQuotaWaitSteps,
-} from '../src/services/providers/quota-wait.js';
 import { restartFailedBuild } from '../src/services/tasks/build-restart.js';
 import { sendBuildSteer } from '../src/services/tasks/build-steer.js';
 import { applyBuildStepAction } from '../src/services/tasks/build-step-action.js';
