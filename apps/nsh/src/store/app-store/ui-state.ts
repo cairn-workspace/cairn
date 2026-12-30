@@ -26,6 +26,26 @@ export function setPhoneRootTab(tab: PhoneRootTab) {
   phoneRootTab.set(tab);
 }
 
+export const collapsedQuestionIds = signal<ReadonlySet<string>>(new Set());
+
+export function isQuestionCollapsed(requestId: string): boolean {
+  return collapsedQuestionIds().has(requestId);
+}
+
+export function setQuestionCollapsed(requestId: string, collapsed: boolean): void {
+  collapsedQuestionIds.update((prev) => {
+    if (prev.has(requestId) === collapsed) return prev;
+    const next = new Set(prev);
+    if (collapsed) next.add(requestId);
+    else next.delete(requestId);
+    return next;
+  });
+}
+
+export function clearCollapsedQuestion(requestId: string): void {
+  setQuestionCollapsed(requestId, false);
+}
+
 const APPEARANCE_KEY = STORAGE_KEYS.APPEARANCE;
 
 const COLOR_SCHEME_KEY = STORAGE_KEYS.COLOR_SCHEME;

@@ -11,6 +11,7 @@ import {
 import { openMacPermissionPane } from "../../api/auth-and-machines";
 import { t } from "../../i18n";
 import { parseSideChatCommand } from "../../lib/btw-command";
+import { hasMarkdownList } from "../../lib/composer-doc";
 import { draftScopeForView } from "../../lib/composer-drafts";
 import { composerNeedsTwoRows } from "../../lib/composer-layout";
 import {
@@ -33,6 +34,7 @@ import {
 } from "../../lib/transcript-pane";
 import { TranscriptQuoteContext } from "../../lib/transcript-quote";
 import { createVoiceInput } from "../../lib/voice-input";
+import { markActiveShortcutTarget, registerShortcutTarget } from "../../lib/window-shortcuts";
 import {
   activeView,
   askBtwForScope,
@@ -40,8 +42,13 @@ import {
   btwCardFor,
   coordinatorModelChoice,
   hostConfig,
+  mediaViewer,
   modelMetaOf,
+  onboardingOpen,
+  searchOpen,
   selectedModelChoice,
+  selectionQuote,
+  settingsOpen,
   showToast,
   sideChatModelOverrideOf,
   taskModelChoiceOf,
@@ -59,9 +66,10 @@ import { SideChatTranscriptBody, TranscriptList } from "./TranscriptList";
 import { SharedComposerShell } from "./SharedComposerShell";
 import { SubDialogComposerDock } from "./TranscriptOverlays";
 
-export function SideChatTab(props: { scope?: string }) {
+export function SideChatTab(props: { scope?: string; active?: boolean }) {
   const scope = () => props.scope ?? draftScopeForView(activeView());
   const selectionSource = () => `side-chat:${scope()}`;
+  const shortcutTargetId = () => `side-chat:${scope()}`;
   const entry = () => btwCardFor(scope());
   const turns = () => entry()?.turns ?? [];
   const loading = () => Boolean(entry()?.loading);
@@ -233,6 +241,40 @@ export function SideChatTab(props: { scope?: string }) {
     });
 
   const canSend = () => composer.text().trim().length > 0;
+  const overlayOpen = () =>
+    Boolean(props.active === false || settingsOpen() || searchOpen() || mediaViewer() || onboardingOpen());
+  const focusSideChatComposer = () => composer.editor.focus();
+  const appendSideChatComposer = (text: string) => {
+    if (!text) return;
+    const existing = untracked(composer.text);
+    const sep = existing.length > 0 && !existing.endsWith("\n") && hasMarkdownList(text) ? "\n" : "";
+    composer.setText(`${existing}${sep}${text}`);
+    composer.editor.focus();
+  };
+  effect(() => {
+    const id = shortcutTargetId();
+    cleanup(
+      registerShortcutTarget({
+        id,
+        kind: "side-chat",
+        isOverlayOpen: overlayOpen,
+        hasTextSelection: () => selectionQuote()?.source === selectionSource(),
+        clearTextSelection: () => {
+          if (selectionQuote()?.source === selectionSource()) selectionQuote.set(null);
+        },
+        isComposerFocused: () => composer.editor.isFocused,
+        focusComposer: focusSideChatComposer,
+        appendText: appendSideChatComposer,
+        activeQuestion: () => null,
+      }),
+    );
+  });
+  let wasActive = false;
+  effect(() => {
+    const isActive = props.active === true;
+    if (isActive && !wasActive) markActiveShortcutTarget(shortcutTargetId());
+    wasActive = isActive;
+  });
   const handleQuote = (snippet: { msgId: string; text: string }) => {
     quoted.set(snippet);
     composer.editor.focus();
@@ -247,6 +289,8 @@ export function SideChatTab(props: { scope?: string }) {
     <TranscriptQuoteContext.Provider value={{ onQuote: handleQuote }}>
       <View
         testID="side-chat-tab"
+        focusable
+        onFocus={() => markActiveShortcutTarget(shortcutTargetId())}
         ref={(ref) => {
           pane.setRef(ref);
         }}

@@ -27,6 +27,12 @@ import {
   mediaViewer,
   showToast,
 } from "../../store/app-store";
+import {
+  clearCollapsedQuestion,
+  isQuestionCollapsed,
+  setQuestionCollapsed,
+} from "../../store/app-store/ui-state";
+import { AppScroll } from "../../ui/app-scroll";
 import { FloatingSurface } from "../../ui/floating-primitives";
 import { Icon } from "../../ui/icons";
 import { NativeTooltip } from "../../ui/native-tooltip";
@@ -38,7 +44,11 @@ import { Reveal } from "../../ui/reveal";
 import { FILL, HOVER_FADE, OPTION_ROW } from "../../ui/surface-tokens";
 import { openTask } from "../../ui/task-menu";
 import { withLatinSpaces } from "../../lib/task-standing";
-import { isOptionVisuallyHighlighted } from "../../lib/window-shortcuts";
+import {
+  isOptionVisuallyHighlighted,
+  resolveActiveShortcutTarget,
+  type WindowShortcutTarget,
+} from "../../lib/window-shortcuts";
 
 export interface QuestionSession {
   readonly card: QuestionCard;
@@ -77,7 +87,8 @@ export function createQuestionSession(
   const sendCancel = cancel ?? (() => dismissQuestion(readCard().requestId));
   const step = signal(0);
   const busy = signal(false);
-  const collapsed = signal(false);
+  const collapsed = () => isQuestionCollapsed(readCard().requestId);
+  const setCollapsed = (next: boolean) => setQuestionCollapsed(readCard().requestId, next);
   const highlighted = signal(0);
   const checked = signal<readonly string[]>([]);
   const reviseLabel = signal<string | null>(null);
@@ -97,10 +108,12 @@ export function createQuestionSession(
     highlighted.set(Math.max(0, options.findIndex((o) => earlier.includes(o.label))));
   };
   const deliverAnswers = (payload: readonly QuestionAnswer[]) => {
+    const requestId = readCard().requestId;
     busy.set(true);
     void sendAnswers(payload).finally(() => {
       busy.set(false);
       reviseLabel.set(null);
+      clearCollapsedQuestion(requestId);
     });
   };
   const startRevise = (label: string) => {
@@ -147,7 +160,7 @@ export function createQuestionSession(
     step,
     busy,
     collapsed,
-    setCollapsed: (next) => collapsed.set(next),
+    setCollapsed,
     highlighted,
     checked,
     reviseLabel,
@@ -188,27 +201,38 @@ export function createQuestionSession(
         return;
       }
       if (!canDismiss()) return;
+      const requestId = readCard().requestId;
       busy.set(true);
-      void sendCancel().finally(() => busy.set(false));
+      void sendCancel().finally(() => {
+        busy.set(false);
+        clearCollapsedQuestion(requestId);
+      });
     },
   };
+}
+
+function isQuestionShortcutScopeActive(expectedKind: WindowShortcutTarget["kind"]): boolean {
+  const target = resolveActiveShortcutTarget();
+  return target === null || target.kind === expectedKind;
 }
 
 function PanelKeys(props: {
   session: QuestionSession;
   typing: boolean;
+  shortcutTargetKind: WindowShortcutTarget["kind"];
   onAnswer?: () => void;
   onReturnToOptions?: () => void;
 }) {
+  const scopeActive = () => isQuestionShortcutScopeActive(props.shortcutTargetKind);
   cleanup(
     keymap.bind(
       {
         escape: () => {
-          if (mediaViewer() !== null) return;
+          if (mediaViewer() !== null || !scopeActive()) return;
           props.session.dismiss();
         },
         enter: () => {
-          if (mediaViewer() !== null || props.session.busy()) return;
+          if (mediaViewer() !== null || props.session.busy() || !scopeActive()) return;
           if (props.onAnswer) props.onAnswer();
           else props.session.submit("");
         },
@@ -217,23 +241,31 @@ function PanelKeys(props: {
     ),
   );
   return (
-    <If when={!props.typing && props.session.reviseLabel() === null}>
-      <OptionKeys session={props.session} onReturnToOptions={props.onReturnToOptions} />
+    <If when={!props.typing && props.session.reviseLabel() === null && scopeActive()}>
+      <OptionKeys
+        session={props.session}
+        shortcutTargetKind={props.shortcutTargetKind}
+        onReturnToOptions={props.onReturnToOptions}
+      />
     </If>
   );
 }
 
-function OptionKeys(props: { session: QuestionSession; onReturnToOptions?: () => void }) {
+function OptionKeys(props: {
+  session: QuestionSession;
+  shortcutTargetKind: WindowShortcutTarget["kind"];
+  onReturnToOptions?: () => void;
+}) {
   cleanup(
     keymap.bind(
       {
         up: () => {
-          if (mediaViewer() !== null) return;
+          if (mediaViewer() !== null || !isQuestionShortcutScopeActive(props.shortcutTargetKind)) return;
           props.onReturnToOptions?.();
           props.session.move(-1);
         },
         down: () => {
-          if (mediaViewer() !== null) return;
+          if (mediaViewer() !== null || !isQuestionShortcutScopeActive(props.shortcutTargetKind)) return;
           props.onReturnToOptions?.();
           props.session.move(1);
         },
@@ -245,7 +277,7 @@ function OptionKeys(props: { session: QuestionSession; onReturnToOptions?: () =>
   for (let n = 1; n <= 9; n += 1) {
     const idx = n - 1;
     digitBindings[String(n)] = () => {
-      if (mediaViewer() !== null) return;
+      if (mediaViewer() !== null || !isQuestionShortcutScopeActive(props.shortcutTargetKind)) return;
       const options = props.session.card.questions[props.session.step()]?.options ?? [];
       if (idx < options.length) {
         props.onReturnToOptions?.();
@@ -294,6 +326,7 @@ export function QuestionPanel(props: {
   live: boolean;
   composerFocused?: boolean;
   inTaskView?: boolean;
+  shortcutTargetKind?: WindowShortcutTarget["kind"];
   queuedCount?: number;
   onOpenTask?: (todo: CairnTodo) => void;
   onAnswer?: () => void;
@@ -336,7 +369,13 @@ export function QuestionPanel(props: {
   return (
     <FloatingSurface preset="question" testID="question-panel" class="w-full px-2 pb-2 pt-2.5">
       <If when={props.live && open()}>
-        <PanelKeys session={props.session} typing={props.typing} onAnswer={props.onAnswer} onReturnToOptions={props.onReturnToOptions} />
+        <PanelKeys
+          session={props.session}
+          typing={props.typing}
+          shortcutTargetKind={props.shortcutTargetKind ?? "conversation"}
+          onAnswer={props.onAnswer}
+          onReturnToOptions={props.onReturnToOptions}
+        />
       </If>
       <View class="h-8 flex-row items-center gap-2 px-2">
         <Icon name={approval() ? "shield" : card().merge ? "git-merge" : "help"} size={16} tone="fg" />
@@ -422,6 +461,7 @@ export function QuestionPanel(props: {
         <PagerButton testID="question-collapse" icon={open() ? "chevron-down" : "chevron-up"} label={open() ? t("question.collapse") : t("question.expand")} disabled={false} onPress={() => props.session.setCollapsed(open())} />
       </View>
       <Reveal open={open()}>
+        <AppScroll testID="question-body-scroll" style={{ maxHeight: 340 }}>
         <View testID="question-text" class="px-2 pb-2.5 pt-2">
           <FindableText
             plain={withLatinSpaces(prompt().question)}
@@ -523,6 +563,7 @@ export function QuestionPanel(props: {
             </Button>
           )}
         </Each>
+        </AppScroll>
       </Reveal>
     </FloatingSurface>
   );
