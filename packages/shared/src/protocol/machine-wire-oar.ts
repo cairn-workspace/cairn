@@ -229,6 +229,7 @@ export const machineOarWorkerInputEventSchema = z.object({
   text: oarWorkerInputRequestSchema.shape.text,
   clientMessageId: oarWorkerInputRequestSchema.shape.clientMessageId,
   interrupt: z.boolean().optional(),
+  origin: inputOriginSchema.optional(),
 });
 export type MachineOarWorkerInputEvent = z.infer<typeof machineOarWorkerInputEventSchema>;
 

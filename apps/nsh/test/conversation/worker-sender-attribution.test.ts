@@ -1,0 +1,69 @@
+import { expect, test } from "nsh/test";
+import type { OarStreamRecord } from "../../src/api/types";
+import { lastSentOarText } from "../../src/lib/composer-recall";
+import { oarEntryGroupState, type OarGroupableEntry } from "../../src/lib/message-grouping";
+import { groupOarRecords } from "../../src/lib/work-trace";
+
+function userRec(seq: number, payload: Record<string, unknown>): OarStreamRecord {
+  return {
+    sessionId: "sess_1",
+    runEpoch: 1,
+    globalSeq: seq,
+    oarSeq: seq,
+    kind: "user",
+    payload,
+    at: 1_700_000_000_000 + seq * 1_000,
+  };
+}
+
+test("oarEntryGroupState does not mislabel truncated tail-window or explicit owner/system messages as coordinator", () => {
+  const tailEntries: OarGroupableEntry[] = [
+    { kind: "user", at: 1000 },
+    { kind: "assistant", at: 2000 },
+  ];
+  expect(oarEntryGroupState(tailEntries, 0, true, 0, true).isCoordinator).toBe(false);
+  expect(oarEntryGroupState(tailEntries, 0, true, 0, false).isCoordinator).toBe(true);
+
+  const explicitOwner: OarGroupableEntry[] = [{ kind: "user", sender: "owner", at: 1000 }];
+  expect(oarEntryGroupState(explicitOwner, 0, true, 0, false).isCoordinator).toBe(false);
+
+  const explicitSystem: OarGroupableEntry[] = [{ kind: "user", sender: "system", at: 1000 }];
+  expect(oarEntryGroupState(explicitSystem, 0, true, 0, false).isCoordinator).toBe(false);
+});
+
+test("groupOarRecords classifies string origins, structured InputOrigin objects, and legacy clientMessageId prefixes", () => {
+  const items = groupOarRecords([
+    userRec(1, { text: "owner string", origin: "user" }),
+    userRec(2, { text: "owner obj", origin: { kind: "user", source: "owner" } }),
+    userRec(3, { text: "owner bare obj", origin: { kind: "user" } }),
+    userRec(4, { text: "coord obj", origin: { kind: "user", source: "coordinator" } }),
+    userRec(5, { text: "steer obj", origin: { kind: "user", source: "steer_task" } }),
+    userRec(6, { text: "ship legacy", clientMessageId: "ship-abc" }),
+    userRec(7, { text: "catchup legacy", clientMessageId: "main-catch-up-sha-1" }),
+    userRec(8, { text: "sched obj", origin: { kind: "automation", source: "schedule" } }),
+    userRec(9, { text: "notif obj", origin: { kind: "notification", source: "ci" } }),
+    userRec(10, { text: "sched legacy", clientMessageId: "schedule-row-1" }),
+  ]);
+
+  expect(items.map((item) => item.sender)).toEqual([
+    "owner",
+    "owner",
+    "owner",
+    "coordinator",
+    "coordinator",
+    "coordinator",
+    "coordinator",
+    "system",
+    "system",
+    "system",
+  ]);
+});
+
+test("lastSentOarText skips both coordinator and system prompts", () => {
+  const items = groupOarRecords([
+    userRec(1, { text: "owner first", origin: { kind: "user", source: "owner" } }),
+    userRec(2, { text: "coord steer", origin: { kind: "user", source: "coordinator" } }),
+    userRec(3, { text: "scheduled wake", origin: { kind: "automation", source: "schedule" } }),
+  ]);
+  expect(lastSentOarText(items)).toBe("owner first");
+});

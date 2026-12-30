@@ -636,6 +636,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
           runEpoch: 1,
           text: 'Also check the migration rollback',
           clientMessageId: 'steer-client-1',
+          origin: { kind: 'user', source: 'owner' },
         },
       ]);
       expect(
@@ -679,6 +680,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
             runEpoch: 1,
             text: `Steer the ${sessionStatus} turn`,
             clientMessageId: `steer-${sessionStatus}`,
+            origin: { kind: 'user', source: 'owner' },
           },
         ]);
         expect(

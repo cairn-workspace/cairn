@@ -5,6 +5,7 @@ import {
   capabilityMissingLabels,
   DISPATCH_REJECT_CODES,
   type HarnessRuntime,
+  type InputOrigin,
   type MachineAccountEntry,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
   machineStrain,
@@ -77,6 +78,7 @@ export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
   overrideEffort?: string | null;
 
   grantPromptAttachments?: boolean;
+  promptOrigin?: InputOrigin;
 };
 
 export function sessionRow(db: Db, sessionId: string): SessionRow | undefined {

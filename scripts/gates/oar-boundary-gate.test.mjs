@@ -148,4 +148,56 @@ describe('oar-boundary-gate', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it('rejects duplicate createOarRuntimeClient wrappers outside packages/oar-runtime/src (#8529)', () => {
+    const root = makeTempRepo();
+    try {
+      writeRel(
+        root,
+        'apps/server/src/services/coordinator/oar-coordinator-runtime.ts',
+        'export function createOarRuntimeClient() { return {}; }\n',
+      );
+      const res = scanOarBoundary(root);
+      assert.equal(res.ok, false);
+      assert.ok(res.violations.some((v) => v.rule === 'duplicate_runtime_client_factory'));
+      assert.ok(res.violations.some((v) => v.rule === 'coordinator_shared_runtime_factory'));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects split Coordinator-only model allowlists (#8529)', () => {
+    const root = makeTempRepo();
+    try {
+      writeRel(
+        root,
+        'apps/server/src/services/coordinator/models.ts',
+        "export const COORDINATOR_MODEL_ALLOWLIST = ['claude-sonnet-4-6'] as const;\n",
+      );
+      const res = scanOarBoundary(root);
+      assert.equal(res.ok, false);
+      assert.ok(res.violations.some((v) => v.rule === 'coordinator_split_model_allowlist'));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('passes when Coordinator runtime delegates to createOarRuntimeClientFor and openOarRuntimeSession (#8529)', () => {
+    const root = makeTempRepo();
+    try {
+      writeRel(
+        root,
+        'apps/server/src/services/coordinator/oar-coordinator-runtime.ts',
+        [
+          "import { createOarRuntimeClientFor, openOarRuntimeSession } from '@cairn/oar-runtime';",
+          'export const refs = [createOarRuntimeClientFor, openOarRuntimeSession];',
+        ].join('\n'),
+      );
+      const res = scanOarBoundary(root);
+      assert.equal(res.ok, true);
+      assert.equal(res.violations.length, 0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

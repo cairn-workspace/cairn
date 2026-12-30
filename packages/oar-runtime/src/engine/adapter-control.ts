@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { AnswerApprovalOutcome, ApprovalDecision, Cursor } from '@botiverse/oar';
-import { type HarnessRuntime, NEEDS_OWNER_LABEL, UUID_RE } from '@cairn/shared';
+import { type HarnessRuntime, type InputOrigin, NEEDS_OWNER_LABEL, UUID_RE } from '@cairn/shared';
 import { resolveOarHarnessRuntime } from '../harnesses/harness-registry.js';
+import { probeSafeEnv } from '../harnesses/probe-env.js';
 import {
   type AnswerQuestionOutcome,
   type AvailableInstallation,
@@ -61,6 +62,7 @@ export interface OarWorkerInput {
   readonly images?: readonly InputImage[];
   readonly interrupt?: boolean;
   readonly maxWaitMs?: number;
+  readonly origin?: InputOrigin;
 }
 
 export interface OarWorkerInputQueue {
@@ -467,11 +469,30 @@ export interface OarSessionRuntime {
   ) => Promise<OarRuntimeSession>;
 }
 
-function wrapOarRuntime(runtime: OarSessionRuntime, label: string): OarRuntimeClient {
+interface WrapOarRuntimeOptions {
+  readonly probeEnv?: Readonly<Record<string, string | undefined>>;
+  readonly allowMissingInstallationProbe?: boolean;
+}
+
+function wrapOarRuntime(
+  runtime: OarSessionRuntime,
+  label: string,
+  opts?: WrapOarRuntimeOptions,
+): OarRuntimeClient {
   return {
     async probeInstallation() {
       if (!runtime.installation) {
+        if (opts?.allowMissingInstallationProbe) {
+          return {
+            kind: 'available',
+            via: 'executable',
+            command: label,
+          } satisfies AvailableInstallation;
+        }
         throw new Error(`the ${label} runtime has no installation probe`);
+      }
+      if (opts?.probeEnv !== undefined) {
+        return runtime.installation({ env: probeSafeEnv(label, opts.probeEnv) });
       }
       return runtime.installation();
     },
@@ -492,7 +513,10 @@ export { resolveDefaultPiRuntime } from '../harnesses/harness-registry.js';
 export interface CreateOarRuntimeClientOptions {
   readonly piRuntime?: OarSessionRuntime;
   readonly acpClient?: OarRuntimeClient;
+  readonly acpRuntime?: OarSessionRuntime;
   readonly runtimes?: Readonly<Partial<Record<Exclude<HarnessRuntime, 'acp'>, OarSessionRuntime>>>;
+  readonly probeEnv?: Readonly<Record<string, string | undefined>>;
+  readonly allowMissingInstallationProbe?: boolean;
 }
 
 export function createOarRuntimeClientFor(
@@ -500,13 +524,12 @@ export function createOarRuntimeClientFor(
   opts?: CreateOarRuntimeClientOptions,
 ): OarRuntimeClient {
   if (runtime === 'acp') {
-    if (opts?.acpClient === undefined) {
-      throw new Error("OAR runtime 'acp' needs the host's ACP client (opts.acpClient)");
-    }
-    return opts.acpClient;
+    if (opts?.acpClient !== undefined) return opts.acpClient;
+    if (opts?.acpRuntime !== undefined) return wrapOarRuntime(opts.acpRuntime, 'acp', opts);
+    throw new Error("OAR runtime 'acp' needs the host's ACP client (opts.acpClient)");
   }
   const override = opts?.runtimes?.[runtime] ?? (runtime === 'pi' ? opts?.piRuntime : undefined);
-  return wrapOarRuntime(override ?? resolveOarHarnessRuntime(runtime), runtime);
+  return wrapOarRuntime(override ?? resolveOarHarnessRuntime(runtime), runtime, opts);
 }
 
 export type OarWorkerLifecycleBindingOptions = Omit<

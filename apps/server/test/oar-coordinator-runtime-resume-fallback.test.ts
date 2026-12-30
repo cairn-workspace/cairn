@@ -27,12 +27,22 @@ function fakeRuntime(
   nativeSessionId: string,
   onOpen?: () => Promise<void> | void,
   onDispose?: () => void,
+  opts?: { id?: string; omitInstallation?: boolean },
 ): Runtime {
   return {
-    id: 'antigravity',
-    async installation() {
-      return { kind: 'available', via: 'executable', command: '/bin/fake', version: '1.0.0' };
-    },
+    id: opts?.id ?? 'antigravity',
+    ...(opts?.omitInstallation
+      ? {}
+      : {
+          async installation() {
+            return {
+              kind: 'available',
+              via: 'executable',
+              command: '/bin/fake',
+              version: '1.0.0',
+            };
+          },
+        }),
     async session(_installation: AvailableInstallation, _options: SessionOptions) {
       await onOpen?.();
       return {
@@ -490,5 +500,44 @@ describe('openCoordinatorOarSession resume fallback & #8070 host-tools readiness
     await live.lifecycle.drain();
     await live.lifecycle.resume();
     expect(reopenSession).toHaveBeenCalledTimes(2);
+  });
+
+  test('opens both acp and non-acp runtimes through createOarRuntimeClientFor without installation probe', async () => {
+    const s = bootServer({});
+    disposables.push(() => s.dispose());
+    const streamsDir = join(s.dataDir, 'streams');
+    const store = new OarStreamStore({ db: s.db, streamsDir });
+    const lifecycleStore = createCoordinatorLifecycleStore({ db: s.db, streamsDir });
+
+    for (const runtime of ['acp', 'antigravity'] as const) {
+      let opened = 0;
+      const created = await store.createSessionIfAbsent({
+        teamId: s.team.id,
+        kind: 'coordinator',
+        runtime,
+        dispatchClientMessageId: `probe-less-${runtime}`,
+      });
+      const live = await openCoordinatorOarSession({
+        sessionId: created.session.id,
+        runtime,
+        registry: createCoordinatorRuntimeRegistry({
+          overrides: {
+            [runtime]: fakeRuntime(
+              `native-${runtime}`,
+              () => {
+                opened += 1;
+              },
+              undefined,
+              { id: runtime, omitInstallation: true },
+            ),
+          },
+        }),
+        store,
+        lifecycleStore,
+        cwd: s.dataDir,
+      });
+      disposables.push(() => live.dispose());
+      expect(opened).toBe(1);
+    }
   });
 });

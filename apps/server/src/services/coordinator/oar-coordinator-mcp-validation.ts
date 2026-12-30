@@ -188,12 +188,15 @@ export function sessionOrTodo(raw: Readonly<Record<string, unknown>>): {
   };
 }
 
+export const FALLBACK_COORDINATOR_USER: UserRecord = {
+  id: 'system',
+  displayName: 'Coordinator',
+  avatarUrl: null,
+  locale: null,
+};
+
 export function resolveCoordinatorUser(deps: Pick<CoordinatorMcpDeps, 'db' | 'user'>): UserRecord {
-  return (
-    deps.user ??
-    deps.db.select().from(user).limit(1).get() ??
-    ({ id: 'system', name: 'Coordinator', email: 'coordinator@local' } as unknown as UserRecord)
-  );
+  return deps.user ?? deps.db.select().from(user).limit(1).get() ?? FALLBACK_COORDINATOR_USER;
 }
 
 export function findTeamProjectByIdOrName(db: Db, teamId: string, requested: string) {

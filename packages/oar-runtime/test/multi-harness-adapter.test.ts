@@ -360,4 +360,37 @@ describe('multi-harness OAR adapter', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('createOarRuntimeClientFor supports probeEnv, acpRuntime, and allowMissingInstallationProbe (#8529)', async () => {
+    let seenEnv: Readonly<Record<string, string | null | undefined>> | undefined;
+    const client = createOarRuntimeClientFor('antigravity', {
+      runtimes: {
+        antigravity: {
+          installation: async (opts) => {
+            seenEnv = opts?.env;
+            return { kind: 'available', via: 'executable', command: 'antigravity' };
+          },
+          session: async () => {
+            throw new Error('unused');
+          },
+        },
+      },
+      probeEnv: { PATH: '/usr/bin' },
+    });
+    const snap = await client.probeInstallation();
+    expect(snap.kind).toBe('available');
+    expect(seenEnv?.NO_BROWSER).toBe('1');
+    expect(seenEnv?.BROWSER).toBe('false');
+
+    const acpClient = createOarRuntimeClientFor('acp', {
+      acpRuntime: {
+        session: async () => {
+          throw new Error('unused');
+        },
+      },
+      allowMissingInstallationProbe: true,
+    });
+    const acpSnap = await acpClient.probeInstallation();
+    expect(acpSnap).toEqual({ kind: 'available', via: 'executable', command: 'acp' });
+  });
 });

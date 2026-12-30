@@ -20,7 +20,6 @@ import { addChiefWatch, ensureChief } from '../src/services/coordinator/service.
 import { renderWakeState } from '../src/services/coordinator/wake-state.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import {
-  clearWorkerWakeCoalesceTimers,
   enqueueCoalescedWorkerWake,
   OAR_COALESCED_WAKE_MAX_CHARS,
 } from '../src/services/oar/oar-worker-wake-coalesce.js';
@@ -62,7 +61,6 @@ function insertThread(
 }
 
 afterEach(() => {
-  clearWorkerWakeCoalesceTimers();
   setCoordinatorWake(() => {});
 });
 

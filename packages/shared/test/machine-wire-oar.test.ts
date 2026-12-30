@@ -3,6 +3,7 @@ import {
   assertNoServerFilesystemPathInRemoteDispatch,
   findForbiddenServerPathEnvKey,
   machineOarWorkerEventSchema,
+  machineOarWorkerInputEventSchema,
   oarWorkerWorkspaceSchema,
 } from '../src/protocol/machine-wire-oar.js';
 
@@ -50,5 +51,35 @@ describe('machine-wire-oar', () => {
         cloneUrl: 'https://github.com/org/repo.git',
       }).repoKind,
     ).toBe('github');
+  });
+
+  it('preserves optional origin on machineOarWorkerInputEventSchema', () => {
+    const coordinator = machineOarWorkerInputEventSchema.parse({
+      type: 'oar.worker.input',
+      sessionId: 'sess_123456',
+      runEpoch: 1,
+      text: 'please fix',
+      clientMessageId: 'custom-id-1',
+      origin: { kind: 'user', source: 'coordinator' },
+    });
+    expect(coordinator.origin).toEqual({ kind: 'user', source: 'coordinator' });
+
+    const owner = machineOarWorkerInputEventSchema.parse({
+      type: 'oar.worker.input',
+      sessionId: 'sess_123456',
+      runEpoch: 1,
+      text: 'direct reply',
+      origin: { kind: 'user', source: 'owner' },
+    });
+    expect(owner.origin).toEqual({ kind: 'user', source: 'owner' });
+
+    const schedule = machineOarWorkerInputEventSchema.parse({
+      type: 'oar.worker.input',
+      sessionId: 'sess_123456',
+      runEpoch: 1,
+      text: 'nightly run',
+      origin: { kind: 'automation', source: 'schedule' },
+    });
+    expect(schedule.origin).toEqual({ kind: 'automation', source: 'schedule' });
   });
 });

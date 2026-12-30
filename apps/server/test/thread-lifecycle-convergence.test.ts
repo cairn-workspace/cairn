@@ -44,10 +44,7 @@ import {
   restoreChiefWatchForWorkerSession,
 } from '../src/services/coordinator/watch-store.js';
 import { OAR_QUESTION_SESSION_PREFIX } from '../src/services/oar/oar-card-markers.js';
-import {
-  clearWorkerWakeCoalesceTimers,
-  enqueueCoalescedWorkerWake,
-} from '../src/services/oar/oar-worker-wake-coalesce.js';
+import { enqueueCoalescedWorkerWake } from '../src/services/oar/oar-worker-wake-coalesce.js';
 import { settleOarWorkerTodoStopped } from '../src/services/oar/worker-todo-sync-prompts.js';
 import { ARCHIVED_SCHEDULE_PAUSE_REASON } from '../src/state/schedules/schedules.js';
 import type { AppContext } from '../src/system/context.js';
@@ -57,7 +54,6 @@ const disposables: Array<() => void> = [];
 
 afterEach(() => {
   vi.restoreAllMocks();
-  clearWorkerWakeCoalesceTimers();
   for (const dispose of disposables.splice(0)) dispose();
 });
 

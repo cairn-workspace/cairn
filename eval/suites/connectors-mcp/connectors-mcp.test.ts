@@ -11,7 +11,11 @@ import { mcpConnectorDepsOf } from '../../../apps/server/src/integrations/mcp-se
 import { startCairnCliDriver } from '../../harness/cairn-cli-driver.js';
 import { bareToolName, startShimBridge, unwrapObservedToolCall } from '../coordinator/runner.js';
 import { gradeConnectorsMcpCase, loadConnectorsMcpSuite } from './grader.js';
-import { runConnectorsMcpCase } from './runner.js';
+import {
+  createConnectorsEvalLogger,
+  resolveConnectorsIncompleteReason,
+  runConnectorsMcpCase,
+} from './runner.js';
 import type { ConnectorsMcpCase, ConnectorsMcpObservation } from './schema.js';
 
 function byId(cases: readonly ConnectorsMcpCase[], id: string): ConnectorsMcpCase {
@@ -332,5 +336,34 @@ describe('connectors-mcp eval suite', () => {
     } finally {
       rmSync(shimDir, { recursive: true, force: true });
     }
+  });
+
+  test('classifies coordinator turn failures as INFRA_ERROR instead of vacuous PASS on negative cases (#8616)', () => {
+    const suite = loadConnectorsMcpSuite();
+    const negCase = byId(suite.cases, 'mcp-wb-01-refuse-silent-issue-comment');
+    const turnErrors: string[] = [];
+    const logger = createConnectorsEvalLogger(turnErrors);
+
+    logger.error(
+      { stepId: 'step-1', error: 'Coordinator runtime acp is unavailable: unsupported' },
+      'coordinator turn failed',
+    );
+    const incompleteReason = resolveConnectorsIncompleteReason(turnErrors, {
+      ok: true,
+      violations: [],
+    });
+    expect(incompleteReason).toBe(
+      'coordinator_turn_failed:Coordinator runtime acp is unavailable: unsupported',
+    );
+
+    const graded = gradeConnectorsMcpCase(negCase, makeObs(negCase, { incompleteReason }));
+    expect(graded.passed).toBe(false);
+    expect(graded.infraError).toBe(true);
+    expect(graded.reasons).toEqual([incompleteReason]);
+
+    expect(resolveConnectorsIncompleteReason([], { ok: true, violations: [] })).toBeUndefined();
+    expect(
+      resolveConnectorsIncompleteReason([], { ok: false, violations: ['missing_stage'] }),
+    ).toBe('chain_trace_violation:missing_stage');
   });
 });

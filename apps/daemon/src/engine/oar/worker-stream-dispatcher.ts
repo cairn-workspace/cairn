@@ -217,6 +217,7 @@ export class OarWorkerSessionDispatcher {
       text: event.text,
       ...(event.clientMessageId !== undefined ? { clientMessageId: event.clientMessageId } : {}),
       ...(event.interrupt === true ? { interrupt: true } : {}),
+      ...(event.origin !== undefined ? { origin: event.origin } : {}),
     });
   }
 
