@@ -19,6 +19,7 @@ import {
 
 export interface StagePortalQuestionLike {
   submit: (typed: string, attachments?: readonly string[]) => boolean;
+  collapsed?: () => boolean;
 }
 
 export interface StagePortalVoiceLike {
@@ -60,8 +61,14 @@ async function runSubmitStagePortalDraft(input: {
   sendAndEmpty: (submit: () => Promise<boolean>) => Promise<boolean>;
   onBeforeSend?: () => void;
 }): Promise<void> {
-  if (input.question && (!input.quickQuestion || input.canSend)) {
-    submitQuestionAnswerWithAttachments({ session: input.question, typed: input.words, scope: MAIN_ATTACHMENT_SCOPE, clearDraft: input.clearDraft });
+  const questionCollapsed = Boolean(input.question?.collapsed?.());
+  if (input.question && !questionCollapsed && (!input.quickQuestion || input.canSend)) {
+    submitQuestionAnswerWithAttachments({
+      session: input.question,
+      typed: input.words,
+      scope: MAIN_ATTACHMENT_SCOPE,
+      clearDraft: input.clearDraft,
+    });
     return;
   }
   if (!input.canSend || input.sending) return;
@@ -81,7 +88,13 @@ async function runSubmitStagePortalDraft(input: {
   input.onBeforeSend?.();
   if (input.quote) quotedSnippet.set(null);
   const sent = await input.sendAndEmpty(() =>
-    submitMessageToTarget(input.targetView, body, arrival, replyState),
+    submitMessageToTarget(
+      input.targetView,
+      body,
+      arrival,
+      replyState,
+      questionCollapsed ? { deferQuestions: true } : undefined,
+    ),
   );
   if (
     input.quote &&

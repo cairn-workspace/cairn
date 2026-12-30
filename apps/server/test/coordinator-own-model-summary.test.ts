@@ -157,12 +157,13 @@ test('an idle compaction is summarized by the conversation model as well', async
 test('stopping the server ends a summary that is still being written', async () => {
   const { supervisor, say, log } = boot(null);
   await say('talk about the button');
-  await supervisor.compactThread(THREAD, 'idle_pre_ttl');
+  const pendingCompact = supervisor.compactThread(THREAD, 'idle_pre_ttl').catch(() => null);
   await expect
     .poll(() => log.some((entry) => isSummary(entry.text)), { timeout: 5_000 })
     .toBe(true);
   const native = log.find((entry) => isSummary(entry.text))?.native;
   await supervisor.disposeAll();
+  await pendingCompact;
   expect(log.some((entry) => entry.native === native && entry.what === 'closed')).toBe(true);
 });
 

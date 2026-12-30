@@ -115,15 +115,15 @@ export function settingsLayoutMetrics(containerWidth: number): SettingsLayoutMet
     return {
       sidebarWidth: 212,
       compact: false,
-      contentPaddingClass: "px-6 pb-8 pt-2 gap-4 max-w-[820px] w-full",
+      contentPaddingClass: "px-6 pb-8 pt-2 gap-4 max-w-[820px] w-full self-center",
       toastRoom: 440,
     };
   }
   const sidebarWidth = Math.max(148, Math.min(212, Math.round(containerWidth * 0.28)));
   const compact = containerWidth < 600;
   const contentPaddingClass = compact
-    ? "px-3.5 pb-6 pt-2 gap-3.5 max-w-[820px] w-full"
-    : "px-5 pb-7 pt-2 gap-4 max-w-[820px] w-full";
+    ? "px-3.5 pb-6 pt-2 gap-3.5 max-w-[820px] w-full self-center"
+    : "px-5 pb-7 pt-2 gap-4 max-w-[820px] w-full self-center";
   const toastRoom = Math.max(220, Math.min(440, Math.round(containerWidth - sidebarWidth - 36)));
   return { sidebarWidth, compact, contentPaddingClass, toastRoom };
 }

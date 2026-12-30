@@ -10,13 +10,11 @@ import {
   antigravityRuntime,
   type ContextBreakdown,
   type ContextCompactionPlan,
-  type CutInOptions,
   classifyOarSessionError,
   createAcpOarRuntime,
   createHomeAcpRuntime,
   createOarHarnessRegistry,
   createOarSessionLifecycle,
-  cutIn,
   type DeliverOptions,
   declaredSessionCapabilities,
   ensureHostToolsReadyAfterOpen,
@@ -45,6 +43,7 @@ import {
   openOarRuntimeSession,
   planContextCompaction,
   planHarnessDegradations,
+  probeSafeEnv,
   type RawEvent,
   type Runtime,
   resolveDefaultPiRuntime,
@@ -122,13 +121,34 @@ export function createCoordinatorRuntimeRegistry(
   };
 }
 
-export function createOarRuntimeClient(runtime: Runtime, _label = 'coordinator'): OarRuntimeClient {
+export function formatCoordinatorUnavailableInstallationError(
+  runtime: CoordinatorHarnessRuntime,
+  snapshot: Exclude<InstallationSnapshot, AvailableInstallation>,
+): string {
+  if (snapshot.kind === 'unsupported') {
+    const command = 'command' in snapshot ? snapshot.command : undefined;
+    const details = [snapshot.code, snapshot.reason, command].filter(
+      (part): part is string => typeof part === 'string' && part.trim().length > 0,
+    );
+    return details.length > 0
+      ? `Coordinator runtime ${runtime} is unavailable: ${snapshot.kind} (${details.join(': ')})`
+      : `Coordinator runtime ${runtime} is unavailable: ${snapshot.kind}`;
+  }
+  return `Coordinator runtime ${runtime} is unavailable: ${snapshot.kind}`;
+}
+
+export function createOarRuntimeClient(
+  runtime: Runtime,
+  label = 'coordinator',
+  probeEnv?: Readonly<Record<string, string | undefined>>,
+): OarRuntimeClient {
   return {
     async probeInstallation(): Promise<InstallationSnapshot> {
       if (!runtime.installation) {
         return { kind: 'available', version: null } as unknown as AvailableInstallation;
       }
-      return runtime.installation();
+      const env = probeSafeEnv(label, probeEnv ?? process.env);
+      return runtime.installation({ env });
     },
     openSession(installation: AvailableInstallation, sessionOpts: SessionOptions) {
       return runtime.session(installation, sessionOpts);
@@ -476,7 +496,6 @@ export interface LiveCoordinatorSession {
   readonly installation?: AvailableInstallation;
   prompt(input: string): Promise<OarControlOutcome>;
   deliver(input: string, options?: DeliverOptions): Promise<OarDeliverResult>;
-  cutIn(input: string, options?: CutInOptions): Promise<OarDeliverResult>;
   abort(): Promise<OarControlOutcome>;
   withdraw?(inputId: string): Promise<OarControlOutcome>;
   compact?(): Promise<{ readonly kind: string; readonly reason?: string }>;
@@ -652,11 +671,22 @@ async function prepareCoordinatorNativeOpen(opts: CoordinatorNativeOpenOptions):
 }> {
   ensureStandardCliPathsInEnv();
   const runtimeImpl = opts.registry.get(opts.runtime);
-  const client = createOarRuntimeClient(runtimeImpl, opts.runtime);
+  const probeEnv: Record<string, string | undefined> = { ...process.env };
+  for (const overlay of [opts.accountEnv, opts.env]) {
+    if (overlay === undefined) continue;
+    for (const [key, value] of Object.entries(overlay)) {
+      if (value === null || value === undefined) {
+        delete probeEnv[key];
+      } else {
+        probeEnv[key] = value;
+      }
+    }
+  }
+  const client = createOarRuntimeClient(runtimeImpl, opts.runtime, probeEnv);
   const installationSnapshot = await client.probeInstallation();
   if (installationSnapshot.kind !== 'available') {
     throw new Error(
-      `Coordinator runtime ${opts.runtime} is unavailable: ${installationSnapshot.kind}`,
+      formatCoordinatorUnavailableInstallationError(opts.runtime, installationSnapshot),
     );
   }
   const role: AgentRole = opts.role ?? 'coordinator';
@@ -979,9 +1009,6 @@ export async function openCoordinatorOarSession(
     },
     deliver(input: string, options?: DeliverOptions) {
       return activeSession.deliver(input, options);
-    },
-    cutIn(input: string, options?: CutInOptions) {
-      return cutIn(activeSession, input, options);
     },
     abort() {
       return activeSession.abort();

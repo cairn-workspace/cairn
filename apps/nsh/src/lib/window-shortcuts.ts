@@ -1,4 +1,5 @@
-import { Clipboard, type KeyEvent } from "nsh";
+import { Clipboard, type KeyEvent, signal, untracked } from "nsh";
+import { normalizePastedFileName } from "./attachment-naming";
 import { currentPlatformOs } from "./platform/index";
 import { handleTypeToFocus } from "./type-to-focus";
 
@@ -16,7 +17,7 @@ export interface WindowQuestionControls {
 
 export interface WindowShortcutTarget {
   id: string;
-  kind: "conversation" | "task-thread";
+  kind: "conversation" | "task-thread" | "side-chat";
   isOverlayOpen: () => boolean;
   hasTextSelection: () => boolean;
   clearTextSelection?: () => void;
@@ -59,37 +60,60 @@ export interface ClipboardReader {
 }
 
 const targets = new Map<string, WindowShortcutTarget>();
-let lastInteractedId: string | null = null;
+const lastInteractedId = signal<string | null>(null);
+const targetsVersion = signal(0);
 
 export function registerShortcutTarget(target: WindowShortcutTarget): () => void {
   targets.set(target.id, target);
+  targetsVersion.update((v) => v + 1);
   return () => {
-    if (targets.get(target.id) === target) targets.delete(target.id);
-    if (lastInteractedId === target.id) lastInteractedId = null;
+    if (targets.get(target.id) === target) {
+      targets.delete(target.id);
+      targetsVersion.update((v) => v + 1);
+    }
+    if (untracked(lastInteractedId) === target.id) lastInteractedId.set(null);
   };
 }
 
 export function markActiveShortcutTarget(id: string): void {
-  if (targets.has(id)) lastInteractedId = id;
+  if (untracked(lastInteractedId) !== id) lastInteractedId.set(id);
 }
 
 export function resetShortcutTargets(): void {
   targets.clear();
-  lastInteractedId = null;
+  lastInteractedId.set(null);
+  targetsVersion.update((v) => v + 1);
 }
 
 export function resolveActiveShortcutTarget(): WindowShortcutTarget | null {
+  void targetsVersion();
+  for (const target of targets.values()) {
+    if (!target.isOverlayOpen() && target.isComposerFocused()) {
+      return target;
+    }
+  }
   for (const target of targets.values()) {
     if (target.kind === "task-thread" && !target.isOverlayOpen() && target.activeQuestion()) {
       return target;
     }
   }
-  if (lastInteractedId) {
-    const recent = targets.get(lastInteractedId);
+  const recentId = lastInteractedId();
+  if (recentId) {
+    const recent = targets.get(recentId);
     if (recent && !recent.isOverlayOpen()) return recent;
+  }
+  for (const target of targets.values()) {
+    if (target.kind === "side-chat" && !target.isOverlayOpen()) {
+      return target;
+    }
   }
   const main = targets.get("conversation");
   if (main) return main;
+  for (const target of targets.values()) {
+    if (target.kind === "task-thread" && !target.isOverlayOpen()) {
+      return target;
+    }
+  }
   for (const target of targets.values()) return target;
   return null;
 }
@@ -291,7 +315,7 @@ export async function pasteClipboardToTarget(
         if (parsed && parsed.data.byteLength > 0) {
           const ext = parsed.mime.split("/")[1] ?? "png";
           await target.pasteFiles({
-            files: [{ name: `pasted.${ext}`, mime: parsed.mime, data: parsed.data }],
+            files: [{ name: normalizePastedFileName(`pasted.${ext}`, parsed.mime), mime: parsed.mime, data: parsed.data }],
           });
           return "files";
         }

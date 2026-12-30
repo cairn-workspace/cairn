@@ -26,6 +26,7 @@ import {
   phaseTone,
 } from "../../lib/format";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../../lib/window-shortcuts";
+import { panelResizing } from "../../lib/panel-resize";
 import { animateLayout } from "../../lib/animate-layout";
 import { parseSideChatCommand } from "../../lib/btw-command";
 import { composerNeedsTwoRows } from "../../lib/composer-layout";
@@ -401,9 +402,15 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const triggerEarlierLoad = (retry = false) => {
     if (!isOarView() || helperView()) return;
     if (!hasEarlierRecords() || earlierLoading() || (!retry && Boolean(earlierError()))) return;
+    const prevCount = untracked(oarRecords).length;
     scrollCtrl.beginEarlierPrepend();
     void loadEarlierRecords().then((loaded) => {
-      if (!loaded) scrollCtrl.cancelEarlierPrepend();
+      if (!loaded) {
+        scrollCtrl.cancelEarlierPrepend();
+        return;
+      }
+      const added = Math.max(0, untracked(oarRecords).length - prevCount);
+      scrollCtrl.notifyEarlierPrepended(added);
     });
   };
 
@@ -510,8 +517,15 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     const text = suggestedReplies()[index];
     if (!text || replyAction.pending()) return;
     lastSuggestedIndex = index;
+    const deferQuestions = Boolean(question()?.collapsed());
     await replyAction.run(
-      async () => ((await submitMessage(text, undefined, undefined, { includeComposerAttachments: false })) ? { ok: true } : { ok: false, error: t("attachments.sendFailedOffline") }),
+      async () =>
+        (await submitMessage(text, undefined, undefined, {
+          includeComposerAttachments: false,
+          ...(deferQuestions ? { deferQuestions: true } : {}),
+        }))
+          ? { ok: true }
+          : { ok: false, error: t("attachments.sendFailedOffline") },
       { fallbackError: t("attachments.sendFailedOffline") },
     );
   };
@@ -666,7 +680,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     const id = currentTodo()?.id;
     if (id !== undefined) void ensureTodoDetail(id);
   });
-  const isOarView = () => activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId);
+  const isOarView = computed(() => activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId));
 
   const taskReplies = computed(() => (isOarView() ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : [])) : []));
   effect(() => {
@@ -810,11 +824,23 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     void follow.play({ keyframes: { translateY: [glide.from, 0] }, duration: REVEAL_MS, easing: "easeOut" });
   };
   const followDock = (height: number) => {
+    const rounded = Math.round(height);
     const before = endAt(lastSpacerTop);
-    if (untracked(composerHeight) !== height) composerHeight.set(height);
+    if (untracked(composerHeight) !== rounded) composerHeight.set(rounded);
     const snap = scrollCtrl.snapshot();
     if (cardShown() && snap.pinned && !snap.held && !snap.userDragging) easePage(endAt(lastSpacerTop) - before);
   };
+  let wasPanelResizing = false;
+  effect(() => {
+    const active = panelResizing();
+    if (wasPanelResizing && !active) {
+      const snap = scrollCtrl.snapshot();
+      if (snap.mode === "bottom" && snap.pinned && !snap.held && !snap.userDragging) {
+        endFollower.schedule();
+      }
+    }
+    wasPanelResizing = active;
+  });
   effect(() => {
     const session = question();
     if (session && untracked(cardShown) !== session) {
@@ -910,9 +936,11 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       onFileDrop={scopedComposer.onFileDrop}
       class={`flex-1 bg-background ${sidebarSlide.arriving() ? "" : "overflow-hidden"}`}
       onLayout={(e) => {
-        if (untracked(paneWidth) !== e.bounds.size.width) paneWidth.set(e.bounds.size.width);
-        if (untracked(paneHeight) !== e.bounds.size.height) paneHeight.set(e.bounds.size.height);
-        scrollCtrl.noteViewportHeight(e.bounds.size.height);
+        const w = Math.round(e.bounds.size.width);
+        const h = Math.round(e.bounds.size.height);
+        if (w > 0 && untracked(paneWidth) !== w) paneWidth.set(w);
+        if (h > 0 && untracked(paneHeight) !== h) paneHeight.set(h);
+        scrollCtrl.noteViewportHeight(h);
       }}
     >
       <ConversationTopBar title={headerTitle} onCopyConversation={copyConversation} />
@@ -950,9 +978,11 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           }
           const { pendingReplyKey } = scrollCtrl.noteContentHeight(approxContentHeight);
           if (pendingReplyKey) void scroller.anchorReplyTop(pendingReplyKey);
+          const resizing = untracked(panelResizing);
           const snap = scrollCtrl.snapshot();
           const inSight = moved !== 0 && Math.abs(moved) < paneHeight() / 2;
           if (
+            !resizing &&
             snap.mode === "bottom" &&
             snap.pinned &&
             !snap.held &&
@@ -967,6 +997,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
             return;
           }
           if (
+            !resizing &&
             scrollCtrl.shouldFollowBottomLayout({
               running: isRunningNow(),
               composerResized,
@@ -1089,7 +1120,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         >
           <View
             class={`w-full self-center ${boxWidth()}`}
-            onLayout={(e) => { if (untracked(composerWidth) !== e.bounds.size.width) composerWidth.set(e.bounds.size.width); }}
+            onLayout={(e) => {
+              const next = Math.round(e.bounds.size.width);
+              if (next > 0 && untracked(composerWidth) !== next) composerWidth.set(next);
+            }}
           >
             <If when={voice.fallback()}>
               {(fb) => (

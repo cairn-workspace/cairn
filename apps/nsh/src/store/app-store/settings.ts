@@ -1,9 +1,9 @@
 import { deviceZone } from "../../lib/automation-cadence";
 import { t } from "../../i18n";
 import { showToast } from "../../lib/toast";
-import { batch, openUrl, Storage } from "nsh";
+import { batch, openUrl, signal, Storage } from "nsh";
 import { Window } from "nsh/desktop";
-import { connectApp, createSchedule, createStdioMcpConnector, type CreateStdioMcpInput, deleteConnector, deleteSchedule, deleteSkill, fetchArchivedSkills, fetchSchedules, fetchSkillText, importSkill, restoreArchivedSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
+import { connectApp, createSchedule, createStdioMcpConnector, type CreateStdioMcpInput, deleteConnector, deleteSchedule, deleteSkill, fetchArchivedSkills, fetchSchedules, fetchSkillText, importSkill, restoreArchivedSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateConnector, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
 import type { ConnectAppInput, HostConfig, SettingsSectionId } from "../../api/types";
 import type { RawComposioToolkit } from "../../lib/mcp-directory";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
@@ -303,8 +303,8 @@ export interface AutomationDraft {
   at?: number;
 }
 
-export async function saveAutomation(draft: AutomationDraft): Promise<boolean> {
-  const saved = await withHost(t("storeSettings.saveAutomationFailed"), async (host, teamId) => {
+export async function saveAutomationResult(draft: AutomationDraft): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.saveAutomationFailed"), async (host, teamId) => {
     let reportThreadId: string | null = null;
     if (!draft.todoId) {
       if (draft.reportProjectId) {
@@ -338,26 +338,106 @@ export async function saveAutomation(draft: AutomationDraft): Promise<boolean> {
       ? updateSchedule(host, draft.id, { ...base, chiefThreadId: thread })
       : createSchedule(host, { ...base, chiefThreadId: thread });
   });
-  if (saved) await loadSchedules();
-  return saved;
+  if (res.ok) await loadSchedules();
+  return res;
+}
+
+export async function saveAutomation(draft: AutomationDraft): Promise<boolean> {
+  const res = await saveAutomationResult(draft);
+  if (!res.ok) showToast(res.error);
+  return res.ok;
+}
+
+export async function toggleAutomationResult(id: string, enabled: boolean): Promise<HostActionResult> {
+  const prior = schedules();
+  schedules.set(prior.map((s) => (s.id === id ? { ...s, enabled } : s)));
+  const res = await withHostResult(enabled ? t("storeSettings.enableFailed") : t("storeSettings.disableFailed"), (host) =>
+    setScheduleEnabled(host, id, enabled),
+  );
+  if (!res.ok) schedules.set(prior);
+  else await loadSchedules();
+  return res;
 }
 
 export async function toggleAutomation(id: string, enabled: boolean) {
-  const prior = schedules();
-  schedules.set(prior.map((s) => (s.id === id ? { ...s, enabled } : s)));
-  if (!(await withHost(enabled ? t("storeSettings.enableFailed") : t("storeSettings.disableFailed"), (host) => setScheduleEnabled(host, id, enabled)))) schedules.set(prior);
-  else await loadSchedules();
+  const res = await toggleAutomationResult(id, enabled);
+  if (!res.ok) showToast(res.error);
+}
+
+export async function removeAutomationResult(id: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.delete"), (host) => deleteSchedule(host, id));
+  if (res.ok) await loadSchedules();
+  return res;
 }
 
 export async function removeAutomation(id: string) {
-  if (await withHost(t("storeSettings.delete"), (host) => deleteSchedule(host, id))) await loadSchedules();
+  const res = await removeAutomationResult(id);
+  if (!res.ok) showToast(res.error);
 }
 
-export async function runAutomation(id: string) {
-  if (await withHost(t("storeSettings.runFailed"), (host) => runSchedule(host, id))) {
+export async function runAutomationResult(id: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.runFailed"), (host) => runSchedule(host, id));
+  if (res.ok) {
     showToast(t("storeSettings.runStarted"));
     await loadSchedules();
   }
+  return res;
+}
+
+export async function runAutomation(id: string) {
+  const res = await runAutomationResult(id);
+  if (!res.ok) showToast(res.error);
+}
+
+export interface PendingOAuthApp {
+  startedAt: number;
+  url: string;
+}
+
+const OAUTH_PENDING_TIMEOUT_MS = 5 * 60_000;
+export const pendingOAuthApps = signal<ReadonlyMap<string, PendingOAuthApp>>(new Map());
+const pendingOAuthTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function setPendingAppOAuth(id: string, url: string) {
+  const prevTimer = pendingOAuthTimers.get(id);
+  if (prevTimer) clearTimeout(prevTimer);
+  const next = new Map(pendingOAuthApps());
+  next.set(id, { startedAt: Date.now(), url });
+  pendingOAuthApps.set(next);
+  const timer = setTimeout(() => {
+    pendingOAuthTimers.delete(id);
+    const current = pendingOAuthApps();
+    if (!current.has(id)) return;
+    const pruned = new Map(current);
+    pruned.delete(id);
+    pendingOAuthApps.set(pruned);
+  }, OAUTH_PENDING_TIMEOUT_MS);
+  pendingOAuthTimers.set(id, timer);
+}
+
+export function cancelPendingAppOAuth(id: string) {
+  const timer = pendingOAuthTimers.get(id);
+  if (timer) {
+    clearTimeout(timer);
+    pendingOAuthTimers.delete(id);
+  }
+  const current = pendingOAuthApps();
+  if (current.has(id)) {
+    const next = new Map(current);
+    next.delete(id);
+    pendingOAuthApps.set(next);
+  }
+  if (connectingAppId() === id) connectingAppId.set("");
+}
+
+export function clearPendingAppOAuth(connectorId?: string | null) {
+  if (connectorId && pendingOAuthApps().has(connectorId)) {
+    cancelPendingAppOAuth(connectorId);
+    return;
+  }
+  for (const timer of pendingOAuthTimers.values()) clearTimeout(timer);
+  pendingOAuthTimers.clear();
+  if (pendingOAuthApps().size > 0) pendingOAuthApps.set(new Map());
 }
 
 let githubAuthController: AbortController | null = null;
@@ -371,15 +451,15 @@ export function cancelGithubAuth() {
   if (connectingAppId() === "github") connectingAppId.set("");
 }
 
-export async function addApp(app: ConnectAppInput) {
-  if (connectingAppId()) return;
+export async function addAppResult(app: ConnectAppInput): Promise<HostActionResult> {
+  if (connectingAppId()) return { ok: false, error: t("storeSettings.connectAppFailed", { name: app.name }) };
   connectingAppId.set(app.id);
   const isGithub = app.id === "github";
   const gen = isGithub ? ++githubAuthGen : 0;
   const controller = isGithub ? new AbortController() : null;
   if (controller) githubAuthController = controller;
   try {
-    await withHost(t("storeSettings.connectAppFailed", { name: app.name }), async (host, teamId) => {
+    return await withHostResult(t("storeSettings.connectAppFailed", { name: app.name }), async (host, teamId) => {
       const result = await connectApp(host, teamId, app);
       if (isGithub && gen !== githubAuthGen) return;
       if (result.status === "needs-composio-key") {
@@ -393,9 +473,11 @@ export async function addApp(app: ConnectAppInput) {
           await waitForGithub(host, teamId, result.attemptId, controller?.signal, gen);
           return;
         }
+        setPendingAppOAuth(app.id, result.url);
         await openUrl(result.url);
         return;
       }
+      cancelPendingAppOAuth(app.id);
       await loadSettingsSection("apps", { force: true });
     });
   } finally {
@@ -404,6 +486,11 @@ export async function addApp(app: ConnectAppInput) {
       if (connectingAppId() === app.id) connectingAppId.set("");
     }
   }
+}
+
+export async function addApp(app: ConnectAppInput) {
+  const res = await addAppResult(app);
+  if (!res.ok) showToast(res.error);
 }
 
 export function connectGithubAccount() {
@@ -450,20 +537,61 @@ async function waitForGithub(
   }
 }
 
-export async function submitComposioKey(key: string): Promise<boolean> {
+export async function submitComposioKeyResult(key: string): Promise<HostActionResult> {
   const app = composioKeyFor();
-  if (!app || !(await withHost(t("storeSettings.keyInvalid"), (host, teamId) => saveComposioKey(host, teamId, key.trim())))) return false;
+  if (!app) return { ok: false, error: t("storeSettings.keyInvalid") };
+  const res = await withHostResult(t("storeSettings.keyInvalid"), (host, teamId) =>
+    saveComposioKey(host, teamId, key.trim()),
+  );
+  if (!res.ok) return res;
   composioKeyFor.set(null);
   void addApp(app);
-  return true;
+  return { ok: true };
+}
+
+export async function submitComposioKey(key: string): Promise<boolean> {
+  const res = await submitComposioKeyResult(key);
+  if (!res.ok) showToast(res.error);
+  return res.ok;
+}
+
+export async function loginAppResult(connectorId: string): Promise<HostActionResult> {
+  return withHostResult(t("storeSettings.openLoginFailed"), async (host, teamId) => {
+    const authUrl = await reconnectApp(host, teamId, connectorId);
+    setPendingAppOAuth(connectorId, authUrl);
+    await openUrl(authUrl);
+  });
 }
 
 export async function loginApp(connectorId: string) {
-  await withHost(t("storeSettings.openLoginFailed"), async (host, teamId) => openUrl(await reconnectApp(host, teamId, connectorId)));
+  const res = await loginAppResult(connectorId);
+  if (!res.ok) showToast(res.error);
+}
+
+export async function updateConnectorLabel(connectorId: string, label: string): Promise<HostActionResult> {
+  const clean = label.trim();
+  if (!clean) return { ok: false, error: t("apps.detailSaveFailed") };
+  const res = await withHostResult(t("apps.detailSaveFailed"), (host, teamId) =>
+    updateConnector(host, teamId, connectorId, { label: clean }),
+  );
+  if (res.ok) await loadSettingsSection("apps", { force: true });
+  return res;
+}
+
+export async function removeAppResult(connectorId: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.removeFailed"), (host, teamId) =>
+    deleteConnector(host, teamId, connectorId),
+  );
+  if (res.ok) {
+    cancelPendingAppOAuth(connectorId);
+    await loadSettingsSection("apps", { force: true });
+  }
+  return res;
 }
 
 export async function removeApp(connectorId: string) {
-  if (await withHost(t("storeSettings.removeFailed"), (host, teamId) => deleteConnector(host, teamId, connectorId))) await loadSettingsSection("apps", { force: true });
+  const res = await removeAppResult(connectorId);
+  if (!res.ok) showToast(res.error);
 }
 
 export async function connectLocalMcp(input: CreateStdioMcpInput): Promise<HostActionResult> {
@@ -477,8 +605,17 @@ export async function connectLocalMcp(input: CreateStdioMcpInput): Promise<HostA
   return res;
 }
 
+export async function toggleSkillResult(skillId: string, enabled: boolean): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.saveFailedShort"), (host, teamId) =>
+    setSkillEnabled(host, teamId, skillId, enabled),
+  );
+  if (res.ok) await sessionBridge.refreshBootstrapQuiet();
+  return res;
+}
+
 export async function toggleSkill(skillId: string, enabled: boolean) {
-  if (await withHost(t("storeSettings.saveFailedShort"), (host, teamId) => setSkillEnabled(host, teamId, skillId, enabled))) await sessionBridge.refreshBootstrapQuiet();
+  const res = await toggleSkillResult(skillId, enabled);
+  if (!res.ok) showToast(res.error);
 }
 
 export async function loadArchivedSkills() {
@@ -493,21 +630,30 @@ export async function loadArchivedSkills() {
   }
 }
 
-export async function removeSkill(skillId: string, name: string) {
-  if (await withHost(t("storeSettings.removeFailed"), (host, teamId) => deleteSkill(host, teamId, skillId))) {
+export async function removeSkillResult(skillId: string, name: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.removeFailed"), (host, teamId) =>
+    deleteSkill(host, teamId, skillId),
+  );
+  if (res.ok) {
     showToast(t("storeProjSet.archived", { name }), {
       tone: "ok",
       action: {
         label: t("storeProjSet.undo"),
         testID: "skill-archive-undo",
         onPress: () =>
-          void restoreSkill(skillId).then((res) => {
-            if (!res.ok) showToast(res.error);
+          void restoreSkill(skillId).then((r) => {
+            if (!r.ok) showToast(r.error);
           }),
       },
     });
     await Promise.all([sessionBridge.refreshBootstrapQuiet(), loadArchivedSkills()]);
   }
+  return res;
+}
+
+export async function removeSkill(skillId: string, name: string) {
+  const res = await removeSkillResult(skillId, name);
+  if (!res.ok) showToast(res.error);
 }
 
 export async function restoreSkill(skillId: string): Promise<HostActionResult> {
@@ -535,42 +681,95 @@ export async function readSkill(skillId: string): Promise<string | null> {
   return text;
 }
 
-export async function addSecret(input: SecretInput): Promise<boolean> {
-  const saved = await withHost(t("storeSettings.saveSecretFailed"), (host, teamId) => createSecret(host, teamId, input));
-  if (saved) await loadSettingsSection("secrets", { force: true });
-  return saved;
+export async function addSecretResult(input: SecretInput): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.saveSecretFailed"), (host, teamId) =>
+    createSecret(host, teamId, input),
+  );
+  if (res.ok) await loadSettingsSection("secrets", { force: true });
+  return res;
 }
 
-export function changeSecretValue(id: string, value: string): Promise<boolean> {
-  return withHost(t("storeSettings.saveSecretFailed"), (host, teamId) => updateSecretValue(host, teamId, id, value));
+export async function addSecret(input: SecretInput): Promise<boolean> {
+  const res = await addSecretResult(input);
+  if (!res.ok) showToast(res.error);
+  return res.ok;
+}
+
+export function changeSecretValueResult(id: string, value: string): Promise<HostActionResult> {
+  return withHostResult(t("storeSettings.saveSecretFailed"), (host, teamId) =>
+    updateSecretValue(host, teamId, id, value),
+  );
+}
+
+export async function changeSecretValue(id: string, value: string): Promise<boolean> {
+  const res = await changeSecretValueResult(id, value);
+  if (!res.ok) showToast(res.error);
+  return res.ok;
+}
+
+export async function removeSecretResult(id: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.deleteSecretFailed"), (host, teamId) =>
+    deleteSecret(host, teamId, id),
+  );
+  if (res.ok) await loadSettingsSection("secrets", { force: true });
+  return res;
 }
 
 export async function removeSecret(id: string) {
-  if (await withHost(t("storeSettings.deleteSecretFailed"), (host, teamId) => deleteSecret(host, teamId, id))) await loadSettingsSection("secrets", { force: true });
+  const res = await removeSecretResult(id);
+  if (!res.ok) showToast(res.error);
+}
+
+export async function createPairingCodeResult(): Promise<HostActionResult> {
+  return withHostResult(t("storeSettings.pairingCodeFailed"), async (host) => {
+    pairingCode.set(await issuePairingCode(host));
+  });
 }
 
 export async function createPairingCode() {
-  await withHost(t("storeSettings.pairingCodeFailed"), async (host) => pairingCode.set(await issuePairingCode(host)));
+  const res = await createPairingCodeResult();
+  if (!res.ok) showToast(res.error);
+}
+
+export async function removeDeviceResult(ids: readonly string[]): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.removeDeviceFailed"), (host) =>
+    Promise.all(ids.map((id) => revokeDevice(host, id))),
+  );
+  if (res.ok) await loadSettingsSection("remote", { force: true });
+  return res;
 }
 
 export async function removeDevice(ids: readonly string[]) {
-  await withHost(t("storeSettings.removeDeviceFailed"), (host) => Promise.all(ids.map((id) => revokeDevice(host, id))));
-  await loadSettingsSection("remote", { force: true });
+  const res = await removeDeviceResult(ids);
+  if (!res.ok) showToast(res.error);
+}
+
+export async function addSlackResult(input: { appToken: string; botToken: string }): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.connectSlackFailed"), (host, teamId) =>
+    connectSlack(host, teamId, input),
+  );
+  if (res.ok) await loadSettingsSection("im", { force: true });
+  return res;
 }
 
 export async function addSlack(input: { appToken: string; botToken: string }): Promise<boolean> {
-  const saved = await withHost(t("storeSettings.connectSlackFailed"), (host, teamId) => connectSlack(host, teamId, input));
-  if (saved) await loadSettingsSection("im", { force: true });
-  return saved;
+  const res = await addSlackResult(input);
+  if (!res.ok) showToast(res.error);
+  return res.ok;
 }
 
-export async function openWechatLogin() {
-  await withHost(t("storeSettings.wechatQrFailed"), async (host, teamId) => {
+export async function openWechatLoginResult(): Promise<HostActionResult> {
+  return withHostResult(t("storeSettings.wechatQrFailed"), async (host, teamId) => {
     const started = await startWechatLogin(host, teamId);
     if (!started.qr) throw new Error(t("storeSettings.wechatNoQr"));
     wechatLogin.set({ loginId: started.loginId, qr: started.qr, expired: false });
-    await waitForWechat(host, teamId, started.loginId);
+    void waitForWechat(host, teamId, started.loginId);
   });
+}
+
+export async function openWechatLogin() {
+  const res = await openWechatLoginResult();
+  if (!res.ok) showToast(res.error);
 }
 
 async function waitForWechat(host: HostConfig, teamId: string, loginId: string) {
@@ -606,15 +805,28 @@ export async function answerImRequest(id: string, decision: "approve" | "reject"
   return res;
 }
 
-export async function openGlobalInstructions() {
-  await withHost(t("storeSettings.readGlobalFailed"), async (host, teamId) => {
+export async function openGlobalInstructionsResult(): Promise<HostActionResult> {
+  return withHostResult(t("storeSettings.readGlobalFailed"), async (host, teamId) => {
     const found = await fetchGlobalInstructions(host, teamId);
     globalInstructions.set({ text: found.content ?? "", conflicts: found.conflicts?.length ?? 0 });
   });
 }
 
-export function storeGlobalInstructions(text: string): Promise<boolean> {
-  return withHost(t("storeSettings.saveGlobalFailed"), (host, teamId) => saveGlobalInstructions(host, teamId, text));
+export async function openGlobalInstructions() {
+  const res = await openGlobalInstructionsResult();
+  if (!res.ok) showToast(res.error);
+}
+
+export function storeGlobalInstructionsResult(text: string): Promise<HostActionResult> {
+  return withHostResult(t("storeSettings.saveGlobalFailed"), (host, teamId) =>
+    saveGlobalInstructions(host, teamId, text),
+  );
+}
+
+export async function storeGlobalInstructions(text: string): Promise<boolean> {
+  const res = await storeGlobalInstructionsResult(text);
+  if (!res.ok) showToast(res.error);
+  return res.ok;
 }
 
 export function bumpArtifactRequest() {

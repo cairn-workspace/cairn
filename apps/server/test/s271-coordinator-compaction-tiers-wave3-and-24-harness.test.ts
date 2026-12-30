@@ -468,7 +468,7 @@ describe('s271: window-scaled compaction tiers, Wave 3 pre-TTL idle compaction, 
         flush: 'done',
       });
       expect(scripted.prompts.some((p) => p.includes(COORDINATOR_MEMORY_FLUSH_PROMPT))).toBe(true);
-      expect(scripted.getSessions()).toBe(2);
+      expect(scripted.getSessions()).toBe(3);
       expect(scripted.eventsOrder.includes('native_compact:1')).toBe(false);
 
       const row = s.db

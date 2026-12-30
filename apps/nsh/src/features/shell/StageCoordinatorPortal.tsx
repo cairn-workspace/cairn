@@ -16,10 +16,11 @@ import { openMacPermissionPane } from "../../api/auth-and-machines";
 import type { MessageArrival } from "../../api/types";
 import { t } from "../../i18n";
 import { animateLayout } from "../../lib/animate-layout";
+import { hasMarkdownList } from "../../lib/composer-doc";
 import { draftScopeForView } from "../../lib/composer-drafts";
 import { lastSentConversationText } from "../../lib/composer-recall";
 import { extractMessageText, isPureSystemNoise, phaseTone } from "../../lib/format";
-import { firstPendingQuestion, quickAnswersOf } from "../../lib/pending-question";
+import { firstPendingQuestion, quickAnswersOf, sameQuestionCard } from "../../lib/pending-question";
 import { isPhone } from "../../lib/phone";
 import { SHORTCUTS } from "../../lib/shortcuts";
 import {
@@ -212,11 +213,32 @@ export function StageCoordinatorPortal() {
     },
     { equals: (a, b) => a?.requestId === b?.requestId },
   );
+  const livePendingCard = computed(
+    () => {
+      if (!showsTargetMessages() || targetView().kind === "worker" || surface()?.kind === "media") return null;
+      return firstPendingQuestion(messages(), settledQuestions());
+    },
+    { equals: sameQuestionCard },
+  );
   const asked = computed(() => {
     const card = pendingCard();
-    return card ? { session: createQuestionSession(card, undefined, undefined, { takeAttachments: () => takeQuestionAttachmentsForScope(MAIN_ATTACHMENT_SCOPE) }), quick: quickAnswersOf(card) !== null } : null;
+    if (!card) return null;
+    const readCard = () => {
+      const current = livePendingCard();
+      return current && current.requestId === card.requestId ? current : card;
+    };
+    return {
+      session: createQuestionSession(readCard, undefined, undefined, {
+        takeAttachments: () => takeQuestionAttachmentsForScope(MAIN_ATTACHMENT_SCOPE),
+      }),
+      quick: quickAnswersOf(card) !== null,
+    };
   });
   const question = () => (asked()?.quick ? null : (asked()?.session ?? null));
+  const activeQuestion = () => {
+    const session = question();
+    return session && !session.collapsed() ? session : null;
+  };
   const pendingNotesCount = () => pendingAttachments().filter((a) => Boolean(a.note)).length;
 
   const isAnnotatingCurrent = () => {
@@ -269,7 +291,7 @@ export function StageCoordinatorPortal() {
 
   const suggestions = createComposerSuggestions(composer.editor, {
     running: () => targetRunning(),
-    quiet: () => question() !== null,
+    quiet: () => activeQuestion() !== null,
     pickModel: () => stageModelPickerOpen.set(true),
   });
 
@@ -523,16 +545,20 @@ export function StageCoordinatorPortal() {
     );
   });
 
+  const appendStageText = (text: string) => {
+    expandAndFocus();
+    const existing = untracked(composer.text);
+    const sep = existing.length > 0 && !existing.endsWith("\n") && hasMarkdownList(text) ? "\n" : "";
+    composer.setText(`${existing}${sep}${text}`);
+  };
+
   effect(() => {
     if (!surface()) return;
     cleanup(
       registerStageComposer({
         focus: expandAndFocus,
         isFocused: isEditorFocusedInFullDock,
-        appendText: (text) => {
-          expandAndFocus();
-          composer.setText(`${untracked(composer.text)}${text}`);
-        },
+        appendText: appendStageText,
         setText: (text) => {
           expandAndFocus();
           composer.setText(text);
@@ -558,10 +584,7 @@ export function StageCoordinatorPortal() {
         clearTextSelection: () => selectionQuote.set(null),
         isComposerFocused: isEditorFocusedInFullDock,
         focusComposer: expandAndFocus,
-        appendText: (text) => {
-          expandAndFocus();
-          composer.setText(`${untracked(composer.text)}${text}`);
-        },
+        appendText: appendStageText,
         pasteFiles: (paste) => uploadStagePastedFiles(paste),
         activeQuestion: () => {
           const session = question();
@@ -576,7 +599,7 @@ export function StageCoordinatorPortal() {
   const stageEscapeAction = () =>
     resolveStageEscapeAction({
       popoverOpen: plusOpen() || stageModelPickerOpen(),
-      hasQuestion: Boolean(question()?.canDismiss()),
+      hasQuestion: Boolean(activeQuestion()?.canDismiss()),
       tailOpen: portalState().tailOpen,
       inputFocused: isEditorFocusedInFullDock(),
       annotating: isAnnotatingCurrent(),
@@ -656,6 +679,7 @@ export function StageCoordinatorPortal() {
             right: 0,
             bottom: 0,
             paddingBottom: 14,
+            zIndex: 30,
             pointerEvents: "box-none",
           }}
           class="px-4"

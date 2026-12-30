@@ -1,21 +1,48 @@
-import { type ScrollEvent, type ScrollRef, signal, untracked, type ViewRef, type WheelEvent } from "nsh";
+import { effect, type ScrollEvent, type ScrollRef, signal, untracked, type ViewRef, type WheelEvent } from "nsh";
 import { t } from "../i18n";
 import { screensFromEnd } from "./conversation-find";
+import { panelResizing } from "./panel-resize";
 import { computeReplyTopScrollTarget, type TranscriptScrollController } from "./transcript-follow";
 import { selectionQuote } from "../store/app-store";
 import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
 
 export function usePaneArea(initialWidth = 336) {
-  const paneArea = signal({ left: 0, width: initialWidth });
+  const paneArea = signal({ left: 0, width: Math.round(initialWidth) });
   let ref: ViewRef | undefined;
   const sync = async (fallbackWidth?: number) => {
+    if (untracked(panelResizing)) {
+      if (fallbackWidth !== undefined) {
+        const rounded = Math.round(fallbackWidth);
+        const cur = untracked(paneArea);
+        if (rounded > 0 && cur.width !== rounded) {
+          paneArea.set({ left: cur.left, width: rounded });
+        }
+      }
+      return;
+    }
     const measured = await ref?.measure();
+    if (untracked(panelResizing)) return;
     if (measured) {
-      paneArea.set({ left: measured.pagePosition.x, width: measured.bounds.size.width });
+      const nextLeft = Math.round(measured.pagePosition.x);
+      const nextWidth = Math.round(measured.bounds.size.width);
+      const cur = untracked(paneArea);
+      if (cur.left !== nextLeft || cur.width !== nextWidth) {
+        paneArea.set({ left: nextLeft, width: nextWidth });
+      }
     } else if (fallbackWidth !== undefined) {
-      paneArea.set({ left: untracked(paneArea).left, width: fallbackWidth });
+      const rounded = Math.round(fallbackWidth);
+      const cur = untracked(paneArea);
+      if (rounded > 0 && cur.width !== rounded) {
+        paneArea.set({ left: cur.left, width: rounded });
+      }
     }
   };
+  let wasResizing = false;
+  effect(() => {
+    const active = panelResizing();
+    if (wasResizing && !active) void sync();
+    wasResizing = active;
+  });
   return {
     area: paneArea,
     refresh: () => sync(),

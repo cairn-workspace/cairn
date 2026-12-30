@@ -28,6 +28,15 @@ export const textSelectionStyle = () => ({ selectionColor: token("selection") })
 
 export const HOVER_FADE = "transition-colors duration-150 ease-out hover:duration-0 active:duration-0";
 
+export const INTERACTION_CURSOR = {
+  nativeChrome: "default",
+  media: "pointer",
+  link: "pointer",
+  resizeCol: "col-resize",
+} as const;
+
+export const MEDIA_HOVER_CLASS = "hover:bg-foreground/[0.055] active:bg-foreground/[0.14]";
+
 export const FILL = {
   selected: "bg-foreground/[0.1]",
   idle: `${HOVER_FADE} hover:bg-foreground/[0.055]`,

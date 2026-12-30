@@ -18,7 +18,7 @@ import {
 import { deviceName, providerName } from "../../lib/format";
 import { formatAccountIdentity } from "../../lib/format-account-identity";
 import { ClippedText } from "../../ui/clipped-text";
-import { useFallibleAction } from "../../ui/fallible-action";
+import { type FallibleOutcome, useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { MacButton } from "../../ui/primitives";
 import { ShimmerText, Skeleton, Spinner } from "../../ui/loading";
@@ -303,13 +303,27 @@ function AccountQuotaRowSlot(props: {
 }
 
 
-export function beginDoubaoWebQuotaSync(opts: {
+export function activeDoubaoWebQuotaLogin(opts: { hostId: string; accountId?: string }) {
+  const current = accountLogin();
+  if (
+    !current ||
+    current.hostId !== opts.hostId ||
+    current.vendor !== "doubao" ||
+    current.mode !== "web_quota"
+  ) {
+    return null;
+  }
+  if (opts.accountId && current.accountId && current.accountId !== opts.accountId) return null;
+  return current;
+}
+
+export async function beginDoubaoWebQuotaSync(opts: {
   hostId: string;
   hostName: string;
   accountId?: string;
   label?: string;
   window?: LoginSheetWindow;
-}) {
+}): Promise<FallibleOutcome> {
   const window = opts.window ?? "settings";
   const current = accountLogin();
   if (
@@ -320,9 +334,9 @@ export function beginDoubaoWebQuotaSync(opts: {
     current.mode === "web_quota" &&
     (current.status.state === "starting" || current.status.state === "scan")
   ) {
-    return;
+    return { ok: true };
   }
-  void beginAccountLogin({
+  await beginAccountLogin({
     hostId: opts.hostId,
     hostName: opts.hostName,
     vendor: "doubao",
@@ -331,6 +345,17 @@ export function beginDoubaoWebQuotaSync(opts: {
     ...(opts.accountId !== undefined ? { accountId: opts.accountId } : {}),
     ...(opts.label !== undefined ? { label: opts.label } : {}),
   });
+  const after = accountLogin();
+  if (
+    after &&
+    after.hostId === opts.hostId &&
+    after.vendor === "doubao" &&
+    after.mode === "web_quota" &&
+    after.status.state === "failed"
+  ) {
+    return { ok: false, error: after.status.error || t("accountParts.quotaWebFailed") };
+  }
+  return { ok: true };
 }
 
 function extraRowIndices(count: number): number[] {
@@ -343,11 +368,47 @@ export function AccountQuotaBodyContent(props: {
   vendor: string;
   hostId: string;
   hostName: string;
+  hostOnline?: boolean;
   supportsQuota?: boolean;
   barWidth?: number;
   gapClass?: string;
   window?: LoginSheetWindow;
 }) {
+  const webLoginAction = useFallibleAction({ resetOn: () => [props.hostId, props.accountId] });
+  const hostOnline = () => {
+    if (props.hostOnline !== undefined) return props.hostOnline;
+    if (props.hostId === SERVER_HOST_ID) return true;
+    const found = bootstrapData()?.machines.find((m) => m.id === props.hostId);
+    return found ? found.online !== false : true;
+  };
+  const doubaoActive = () =>
+    props.vendor === "doubao"
+      ? activeDoubaoWebQuotaLogin({ hostId: props.hostId, accountId: props.accountId })
+      : null;
+  const doubaoState = () => doubaoActive()?.status.state ?? null;
+  const doubaoStarting = () => doubaoState() === "starting";
+  const doubaoScanning = () => doubaoState() === "scan";
+  const doubaoBusy = () => webLoginAction.pending() || doubaoStarting() || doubaoScanning();
+  const doubaoActionLabel = () =>
+    doubaoScanning()
+      ? t("accountParts.quotaWebWaiting")
+      : doubaoBusy()
+        ? t("accountParts.quotaWebFetching")
+        : t("accountParts.quotaWebAction");
+  const startDoubaoWebSync = () => {
+    if (doubaoBusy() || !hostOnline()) return;
+    void webLoginAction.run(
+      () =>
+        beginDoubaoWebQuotaSync({
+          hostId: props.hostId,
+          hostName: props.hostName,
+          accountId: props.accountId,
+          label: accountTitle(props.account),
+          window: props.window ?? "settings",
+        }),
+      { fallbackError: t("accountParts.quotaWebFailed") },
+    );
+  };
   const model = () =>
     accountQuotaBodyModel(props.account, props.supportsQuota ?? true, Date.now(), props.vendor);
   const kind = () => model().kind;
@@ -432,23 +493,35 @@ export function AccountQuotaBodyContent(props: {
               <If when={props.vendor === "doubao"}>
                 <Button
                   testID={`account-quota-web-login-${props.accountId}`}
-                  onPress={() =>
-                    beginDoubaoWebQuotaSync({
-                      hostId: props.hostId,
-                      hostName: props.hostName,
-                      accountId: props.accountId,
-                      window: props.window ?? "settings",
-                    })
-                  }
-                  class="shrink-0 flex-row items-center rounded-[4px] px-1 hover:bg-foreground/[0.055]"
+                  disabled={doubaoBusy() || !hostOnline()}
+                  onPress={startDoubaoWebSync}
+                  class={`shrink-0 flex-row items-center gap-1 rounded-[4px] px-1 ${
+                    doubaoBusy() || !hostOnline() ? "opacity-60" : "hover:bg-foreground/[0.055]"
+                  }`}
                   style={{ height: QUOTA_ROW_HEIGHT_PX }}
                 >
+                  <If when={doubaoBusy()}>
+                    <View testID={`account-quota-web-spinner-${props.accountId}`}>
+                      <Spinner size={10} />
+                    </View>
+                  </If>
                   <Text class="text-[11px] text-primary" style={{ numberOfLines: 1 }}>
-                    {t("accountParts.quotaWebAction")}
+                    {doubaoActionLabel()}
                   </Text>
                 </Button>
               </If>
             </View>
+            <If when={props.vendor === "doubao"}>
+              <InlineErrorSlot
+                compact
+                slotHeight={36}
+                slotTestID={`account-quota-web-error-slot-${props.accountId}`}
+                testID={`account-quota-web-error-${props.accountId}`}
+                message={webLoginAction.error()}
+                onRetry={startDoubaoWebSync}
+                onDismiss={webLoginAction.clearError}
+              />
+            </If>
             <Each of={extraRowIndices(Math.max(0, slotCount() - 1))} key={(i) => i}>
               {() => <View class="shrink-0" style={{ height: QUOTA_ROW_HEIGHT_PX }} />}
             </Each>

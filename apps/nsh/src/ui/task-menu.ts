@@ -8,6 +8,7 @@ import { t } from "../i18n";
 import { quotaResumeArmed } from "../lib/task-standing";
 import { activeTaskTodo, groupedProjects, hostConfig, isTodoManualUnread, openNativeMenu, openTaskTab, runTodoAction, selectView, showToast, todosForProject, toggleTodoManualUnread, toggleTodoQuotaResume } from "../store/app-store";
 import { enqueueOptimisticMutation } from "../store/app-store/mutation-outbox";
+import { startUpNextTodo } from "../store/app-store/session-actions";
 
 export const renamingTask = signal<CairnTodo | null>(null);
 
@@ -66,8 +67,42 @@ export function quotaResumeMenuItems(todo: CairnTodo) {
   ];
 }
 
+interface TodoRouteOverrideHint {
+  deferredStart?: {
+    reason?: string | null;
+  } | null;
+}
+
+function deferredStartReasonOf(todo: CairnTodo): string | null {
+  const raw = (todo as CairnTodo & { routeOverride?: TodoRouteOverrideHint | null }).routeOverride;
+  const reason = raw?.deferredStart?.reason;
+  return typeof reason === "string" && reason.length > 0 ? reason : null;
+}
+
+function upNextStartMenuItems(todo: CairnTodo): PopupItems {
+  if (todo.archivedAt != null || todo.section !== "up_next") return [];
+  if (todo.oarSessionId) return [];
+  if (todo.phase && todo.phase !== "pending" && todo.phase !== "failed") return [];
+  const startItem = {
+    label: t("taskMenu.startUpNext"),
+    symbol: "play.fill" as const,
+    onSelect: () => void startUpNextTodo(todo.id),
+  };
+  if (deferredStartReasonOf(todo) === "runner_memory_low") {
+    return [
+      startItem,
+      {
+        label: t("taskMenu.deferredRunnerMemoryLow"),
+        disabled: true,
+      },
+    ];
+  }
+  return [startItem];
+}
+
 export function taskMenuItems(todo: CairnTodo, opts?: { inTaskTab?: boolean }): PopupItems {
   return [
+    ...upNextStartMenuItems(todo),
     {
       label: t("ui.taskMenu.openDetails"),
       symbol: "arrow.up.right.square",
