@@ -237,4 +237,67 @@ describe('OarWorkerSessionDispatcher', () => {
     ]);
     expect(settled).toBe('settled');
   });
+
+  it('reclaimIdleSessions skips preserve retention unless includeProtected is true and honors maxIdleMs', async () => {
+    const disposed: string[] = [];
+    const ready: Array<() => void> = [];
+    let readyCount = 0;
+    const waitBothReady = new Promise<void>((resolve) => {
+      ready.push(resolve);
+    });
+    const releases = new Map<string, () => void>();
+
+    const dispatcher = new OarWorkerSessionDispatcher({
+      append: async (req) => okAppend(req.sessionId, req.runEpoch),
+      reportStatus: async () => {},
+      runSession: async (input, options) => {
+        const retention = input.sessionId === 'sess-preserve' ? 'preserve' : 'reclaim_promptly';
+        const done = new Promise<void>((resolve) => {
+          releases.set(input.sessionId, resolve);
+        });
+        options.control?.attach({
+          dispose: async () => {
+            disposed.push(input.sessionId);
+            releases.get(input.sessionId)?.();
+          },
+        } as never);
+        options.control?.setWarmIdle(true, retention);
+        readyCount += 1;
+        if (readyCount === 2) ready[0]?.();
+        await done;
+        return { status: 'completed' } as never;
+      },
+    });
+
+    dispatcher.enqueue(makeWorkerEvent({ sessionId: 'sess-reclaim', runEpoch: 1 }));
+    dispatcher.enqueue(makeWorkerEvent({ sessionId: 'sess-preserve', runEpoch: 1 }));
+    await waitBothReady;
+
+    const tooSoon = await dispatcher.reclaimIdleSessions({
+      maxIdleMs: 60_000,
+      now: Date.now() - 1_000,
+    });
+    expect(tooSoon).toBe(0);
+    expect(disposed).toEqual([]);
+
+    const defaultReclaimed = await dispatcher.reclaimIdleSessions({ maxIdleMs: 0 });
+    expect(defaultReclaimed).toBe(1);
+    expect(disposed).toEqual(['sess-reclaim']);
+
+    const explicitFalseReclaimed = await dispatcher.reclaimIdleSessions({
+      maxIdleMs: 0,
+      includeProtected: false,
+    });
+    expect(explicitFalseReclaimed).toBe(0);
+    expect(disposed).toEqual(['sess-reclaim']);
+
+    const protectedReclaimed = await dispatcher.reclaimIdleSessions({
+      maxIdleMs: 0,
+      includeProtected: true,
+    });
+    expect(protectedReclaimed).toBe(1);
+    expect(disposed).toEqual(['sess-reclaim', 'sess-preserve']);
+
+    await dispatcher.dispose();
+  });
 });
