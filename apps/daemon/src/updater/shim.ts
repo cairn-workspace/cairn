@@ -1,10 +1,11 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { ENV_VARS } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
+import { writeJson0600 } from './state.js';
 
 export const BOOTSTRAP_PROTOCOL = 1;
 export const BOOTSTRAP_HANDOFF_EXIT_CODE = 76;
@@ -74,19 +75,11 @@ export function readShimState(cairnHome: string): ShimState {
 }
 
 function writeShimState(cairnHome: string, state: ShimState): void {
-  const { root, shimFile } = shimPaths(cairnHome);
-  mkdirSync(root, { recursive: true, mode: 0o700 });
-  const tempPath = `${shimFile}.${process.pid}.tmp`;
-  writeFileSync(tempPath, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
-  renameSync(tempPath, shimFile);
+  writeJson0600(shimPaths(cairnHome).shimFile, state);
 }
 
 export function writeBootstrapConfirmation(cairnHome: string, attemptId: string): void {
-  const { root, confirmFile } = shimPaths(cairnHome);
-  mkdirSync(root, { recursive: true, mode: 0o700 });
-  const tempPath = `${confirmFile}.${process.pid}.tmp`;
-  writeFileSync(tempPath, `${JSON.stringify({ attemptId, at: Date.now() })}\n`, { mode: 0o600 });
-  renameSync(tempPath, confirmFile);
+  writeJson0600(shimPaths(cairnHome).confirmFile, { attemptId, at: Date.now() });
 }
 
 function bootstrapConfirmedFor(cairnHome: string, attemptId: string): boolean {
