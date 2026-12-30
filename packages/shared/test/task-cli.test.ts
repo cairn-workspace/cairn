@@ -422,4 +422,47 @@ describe('runTaskCliCommand unit flows', () => {
     expect(parsed.code).toBe('UNKNOWN_OPTION');
     expect(parsed.error).toContain('--limit');
   });
+
+  test('validates --timeout, --poll-ms, and conflicting --wait/--no-wait before server calls in run and chat', async () => {
+    let fetchCalls = 0;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      fetchCalls += 1;
+      throw new Error('server should not be contacted for invalid flags');
+    }) as typeof fetch;
+    try {
+      const cases: Array<[string[], string]> = [
+        [['run', 'hello', '--timeout', '0'], '--timeout'],
+        [['run', 'hello', '--timeout', '-5'], '--timeout'],
+        [['run', 'hello', '--timeout', 'abc'], '--timeout'],
+        [['run', 'hello', '--poll-ms', '0'], '--poll-ms'],
+        [['run', 'hello', '--no-wait', '--timeout', 'abc'], '--timeout'],
+        [['run', 'hello', '--wait', '--no-wait'], '--no-wait'],
+        [['chat', 'hello', '--timeout', '0'], '--timeout'],
+        [['chat', 'hello', '--timeout', '-5'], '--timeout'],
+        [['chat', 'hello', '--poll-ms', 'abc'], '--poll-ms'],
+        [['chat', 'hello', '--no-wait', '--poll-ms', '0'], '--poll-ms'],
+      ];
+      for (const [argv, expectedText] of cases) {
+        let out = '';
+        let err = '';
+        const code = await runTaskCliCommand(argv, {
+          command: 'cairn',
+          env: {},
+          writeOut: (s) => {
+            out += s;
+          },
+          writeErr: (s) => {
+            err += s;
+          },
+        });
+        expect(code).toBe(2);
+        expect(out).toBe('');
+        expect(err).toContain(expectedText);
+        expect(fetchCalls).toBe(0);
+      }
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });
