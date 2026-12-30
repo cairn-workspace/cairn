@@ -36,29 +36,38 @@ export interface TurnOutcomeSuggestedReplies {
   readonly droppedCount: number;
 }
 
-const turnOutcomeSuggestedReplies = new Map<string, TurnOutcomeSuggestedReplies>();
+const turnOutcomeSuggestedRepliesByDb = new WeakMap<Db, Map<string, TurnOutcomeSuggestedReplies>>();
 
 function rememberTurnOutcomeSuggestedReplies(
+  db: Db,
   turnId: string,
   suggestedReplies: readonly string[] | undefined,
   droppedCount: number,
 ): void {
   if (suggestedReplies === undefined && droppedCount <= 0) return;
-  if (turnOutcomeSuggestedReplies.size >= 1000) {
-    const oldest = turnOutcomeSuggestedReplies.keys().next().value;
-    if (oldest !== undefined) turnOutcomeSuggestedReplies.delete(oldest);
+  let byTurn = turnOutcomeSuggestedRepliesByDb.get(db);
+  if (!byTurn) {
+    byTurn = new Map<string, TurnOutcomeSuggestedReplies>();
+    turnOutcomeSuggestedRepliesByDb.set(db, byTurn);
   }
-  turnOutcomeSuggestedReplies.set(turnId, {
+  if (byTurn.size >= 1000) {
+    const oldest = byTurn.keys().next().value;
+    if (oldest !== undefined) byTurn.delete(oldest);
+  }
+  byTurn.set(turnId, {
     ...(suggestedReplies !== undefined ? { suggestedReplies: [...suggestedReplies] } : {}),
     droppedCount,
   });
 }
 
 export function takeTurnOutcomeSuggestedReplies(
+  db: Db,
   turnId: string,
 ): TurnOutcomeSuggestedReplies | undefined {
-  const entry = turnOutcomeSuggestedReplies.get(turnId);
-  if (entry !== undefined) turnOutcomeSuggestedReplies.delete(turnId);
+  const byTurn = turnOutcomeSuggestedRepliesByDb.get(db);
+  if (!byTurn) return undefined;
+  const entry = byTurn.get(turnId);
+  if (entry !== undefined) byTurn.delete(turnId);
   return entry;
 }
 
@@ -259,6 +268,7 @@ export function recordTurnOutcome(input: RecordTurnOutcomeInput): RecordTurnOutc
 
   if (input.kind === 'reply') {
     rememberTurnOutcomeSuggestedReplies(
+      input.db,
       turnId,
       input.suggestedReplies,
       input.droppedSuggestedRepliesCount ?? 0,

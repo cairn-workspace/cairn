@@ -135,7 +135,7 @@ export function postProcessCoordinatorReply(
     normalizeTeamCoordinatorTaskLinks(deps.db, input.teamId, visibleText, input.scopeProjectId),
   );
   const toolOutcomeReplies = input.fromClosingTool
-    ? takeTurnOutcomeSuggestedReplies(input.stepId)
+    ? takeTurnOutcomeSuggestedReplies(deps.db, input.stepId)
     : undefined;
   const suggestedReplies =
     toolOutcomeReplies?.suggestedReplies ??
