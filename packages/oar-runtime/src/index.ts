@@ -88,6 +88,7 @@ export {
   executeCodeModeScript,
   MCP_EXECUTE_JS_DESCRIPTOR,
   MCP_EXECUTE_JS_NAME,
+  shouldEnableCodeModeForTools,
 } from './mcp/mcp-codemode.js';
 export type {
   GatedResultOutput,

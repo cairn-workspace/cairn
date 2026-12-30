@@ -1,4 +1,4 @@
-import { TOOL_NAMES } from '@cairn/shared';
+import { isExternalConnectorToolName, TOOL_NAMES } from '@cairn/shared';
 import quickjsSinglefilePkg from '@jitl/quickjs-singlefile-cjs-release-sync';
 import {
   newQuickJSWASMModuleFromVariant,
@@ -208,6 +208,16 @@ function safeDispose(resource: { dispose(): void } | undefined): void {
 
 const toParsedError = (err: unknown): ParsedQuickJsError =>
   err instanceof CodeModeSandboxError ? err.parsed : { message: messageOf(err) };
+
+export function shouldEnableCodeModeForTools(
+  options: CodeModeOptions | undefined,
+  permittedTools: readonly { readonly name: string }[],
+): boolean {
+  if (permittedTools.length === 0) return false;
+  if (options?.enabled === false) return false;
+  if (options?.enabled === true) return true;
+  return permittedTools.some((tool) => isExternalConnectorToolName(tool.name));
+}
 
 export async function executeCodeModeScript(
   input: ExecuteCodeModeInput,
