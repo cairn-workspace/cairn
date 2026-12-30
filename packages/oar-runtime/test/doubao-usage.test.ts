@@ -562,4 +562,98 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
       readDoubaoAccountUsage(FAKE_INST, { env: { CAIRN_HOME: dir } }, { fetchImpl: fetchMock }),
     ).rejects.toThrow('ECONNRESET');
   });
+  it('throws transient HTTP 5xx error instead of returning unsupported when summary and overview fail with 5xx', async () => {
+    const dir = makeTempDir();
+    const sessionPath = resolveDoubaoWebSessionPath({ CAIRN_HOME: dir });
+    writeDoubaoWebSession(
+      { cookie: 'sessionid=s503', updatedAt: '2026-12-25T00:00:00.000Z' },
+      sessionPath,
+    );
+    const fetchMock = vi.fn(async () => new Response('service unavailable', { status: 503 }));
+
+    let caught: unknown;
+    try {
+      await readDoubaoAccountUsage(
+        FAKE_INST,
+        { env: { CAIRN_HOME: dir } },
+        { fetchImpl: fetchMock },
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as { status?: number }).status).toBe(503);
+  });
+
+  it('throws transient HTTP 5xx error when summary fails with 502 and overview returns empty data', async () => {
+    const dir = makeTempDir();
+    const sessionPath = resolveDoubaoWebSessionPath({ CAIRN_HOME: dir });
+    writeDoubaoWebSession(
+      { cookie: 'sessionid=s502', updatedAt: '2026-12-25T00:00:00.000Z' },
+      sessionPath,
+    );
+    const fetchMock = vi.fn(async (input: Parameters<typeof fetch>[0]) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.startsWith(DOUBAO_SUMMARY_URL)) {
+        return new Response('bad gateway', { status: 502 });
+      }
+      return new Response(JSON.stringify({ code: 0, data: {} }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+
+    let caught: unknown;
+    try {
+      await readDoubaoAccountUsage(
+        FAKE_INST,
+        { env: { CAIRN_HOME: dir } },
+        { fetchImpl: fetchMock },
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as { status?: number }).status).toBe(502);
+  });
+
+  it('still returns available windows from overview when summary returns 503', async () => {
+    const dir = makeTempDir();
+    const sessionPath = resolveDoubaoWebSessionPath({ CAIRN_HOME: dir });
+    writeDoubaoWebSession(
+      { cookie: 'sessionid=spartial', updatedAt: '2026-12-25T00:00:00.000Z' },
+      sessionPath,
+    );
+    const fetchMock = vi.fn(async (input: Parameters<typeof fetch>[0]) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.startsWith(DOUBAO_SUMMARY_URL)) {
+        return new Response('service unavailable', { status: 503 });
+      }
+      return new Response(
+        JSON.stringify({
+          code: 0,
+          data: {
+            package_entitlement_groups: [
+              {
+                group_key: 'pkg_1',
+                title: 'Monthly Package',
+                used_percent: 40,
+                end_time: Math.floor((Date.now() + 86_400_000) / 1000),
+              },
+            ],
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    });
+
+    const snap = await readDoubaoAccountUsage(
+      FAKE_INST,
+      { env: { CAIRN_HOME: dir } },
+      { fetchImpl: fetchMock },
+    );
+    expect(snap.kind).toBe('available');
+  });
 });
