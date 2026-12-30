@@ -1,7 +1,12 @@
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import { isIP } from 'node:net';
 import { isPrivateAddress } from '@cairn/shared/private-address';
-import { Agent, type RequestInit as UndiciRequestInit, fetch as undiciFetch } from 'undici';
+import {
+  Agent,
+  type RequestInit as UndiciRequestInit,
+  type Response as UndiciResponse,
+  fetch as undiciFetch,
+} from 'undici';
 import { HttpError } from '../lib/errors.js';
 
 // Direct dispatcher for explicitly authorized loopback/private/tailnet MCP hosts
@@ -156,6 +161,43 @@ export interface BrokerFetchOptions {
  * targets before the request leaves the server, then forwards with redirects
  * left for the caller to inspect.
  */
+function isNullBodyStatus(status: number): boolean {
+  return status === 101 || status === 204 || status === 205 || status === 304;
+}
+
+export function undiciResponseToWebResponse(res: UndiciResponse): Response {
+  const headers = new Headers();
+  res.headers.forEach((value, key) => {
+    headers.append(key, value);
+  });
+  if (res.body === null || isNullBodyStatus(res.status)) {
+    return new Response(null, {
+      status: res.status,
+      statusText: res.statusText,
+      headers,
+    });
+  }
+  const reader = res.body.getReader();
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (done) {
+        controller.close();
+        return;
+      }
+      controller.enqueue(value);
+    },
+    async cancel(reason) {
+      await reader.cancel(reason);
+    },
+  });
+  return new Response(stream, {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  });
+}
+
 export function createBrokerFetch(opts: BrokerFetchOptions = {}): typeof fetch {
   const baseFetch = opts.fetchImpl ?? globalThis.fetch;
   // A caller-supplied fetch is a test or local stub, unless marked as the server's
@@ -212,7 +254,7 @@ export function createBrokerFetch(opts: BrokerFetchOptions = {}): typeof fetch {
           : {}),
         ...(signal ? { signal } : {}),
       };
-      return (await undiciFetch(url.toString(), directInit)) as unknown as Response;
+      return undiciResponseToWebResponse(await undiciFetch(url.toString(), directInit));
     }
 
     const forwarded = input instanceof Request ? new Request(url, input) : url.toString();

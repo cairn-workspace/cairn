@@ -23,7 +23,7 @@ const DAY_KEYS: readonly I18nKey[] = [
 export const MIN_MINUTE_STEP = 5;
 export const MINUTE_STEPS = [5, 10, 15, 30] as const;
 export const HOUR_STEPS = [1, 2, 3, 4, 6, 8, 12] as const;
-export const DAY_LABELS: readonly string[] = new Proxy([] as unknown as string[], {
+export const DAY_LABELS: readonly string[] = new Proxy<string[]>([], {
   get(target, prop, receiver) {
     if (prop === "length") return DAY_KEYS.length;
     if (typeof prop === "string" && /^[0-6]$/.test(prop)) return t(DAY_KEYS[Number(prop)]!);

@@ -293,4 +293,38 @@ describe('OAR session lifecycle', () => {
     await restored.drain();
     expect(cleanup).not.toHaveBeenCalled();
   });
+
+  test('keeps cleanupPending durable when cleanupDescendants fails so restart retries orphan reaper', async () => {
+    const persisted: Array<ReturnType<OarWorkerLifecycle['snapshot']>> = [];
+    const { handle } = createHandle('native-reaper-fail');
+    const firstCleanup = vi.fn(async () => {
+      throw new Error('reaper temporary failure');
+    });
+    const lifecycle = new OarWorkerLifecycle({
+      sessionId: 'session-reaper-fail',
+      handle,
+      cleanupDescendants: firstCleanup,
+      persist: (snap) => persisted.push(snap),
+    });
+
+    await expect(lifecycle.drain()).rejects.toThrow('reaper temporary failure');
+    expect(lifecycle.snapshot().cleanupPending).toBe(true);
+    expect(persisted.at(-1)?.cleanupPending).toBe(true);
+
+    const retryCleanup = vi.fn(async () => {});
+    const restoredPersisted: Array<ReturnType<OarWorkerLifecycle['snapshot']>> = [];
+    const restored = new OarWorkerLifecycle({
+      sessionId: 'session-reaper-fail',
+      handle: createHandle('native-reaper-fail').handle,
+      initialState: 'disposed',
+      initialEpoch: persisted.at(-1)?.runEpoch ?? 1,
+      initialCleanupPending: persisted.at(-1)?.cleanupPending,
+      cleanupDescendants: retryCleanup,
+      persist: (snap) => restoredPersisted.push(snap),
+    });
+    await restored.drain();
+    expect(retryCleanup).toHaveBeenCalledWith('native-reaper-fail');
+    expect(restored.snapshot().cleanupPending).toBe(false);
+    expect(restoredPersisted.at(-1)?.cleanupPending).toBe(false);
+  });
 });

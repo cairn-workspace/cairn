@@ -188,12 +188,10 @@ export async function executeAutoOpsSubcommand(
 
   const bulkData = await parseBulkDataFlag(flagStr(flags, '--data'), io);
   const input: CairnOpInput = {};
-  if (
-    bulkData !== undefined &&
-    bulkData !== null &&
-    typeof bulkData === 'object' &&
-    !Array.isArray(bulkData)
-  ) {
+  if (bulkData !== undefined) {
+    if (bulkData === null || typeof bulkData !== 'object' || Array.isArray(bulkData)) {
+      throw new TaskCliError('--data must be a JSON object.', TASK_CLI_EXIT.usage, 'INVALID_JSON');
+    }
     Object.assign(input, bulkData as Record<string, unknown>);
     if ('body' in op.params && !('body' in input)) {
       input.body = bulkData;
