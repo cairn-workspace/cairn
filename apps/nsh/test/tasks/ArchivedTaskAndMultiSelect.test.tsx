@@ -1,4 +1,5 @@
 import { expect, test, type StubRequest, type StubResponse } from "nsh/test";
+import { assertStableAcrossTransition } from "../assert-layout-stability";
 import { open } from "../open-app";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 
@@ -149,8 +150,14 @@ test("archived task opens read-only with restore overlay and multi-select shows 
 
   await app.keyboard.press("alt+shift+mod+t");
   await app.waitFor("task-row-t-run");
-  await app.press("task-select-t-run");
-  await app.waitFor("task-selection-bar");
+  await assertStableAcrossTransition(
+    app,
+    { siblingTestIds: ["task-row-t-run", "task-row-t-wait"] },
+    async () => {
+      await app.press("task-select-t-run");
+      await app.waitFor("task-selection-bar");
+    },
+  );
   expect(app.shows("task-batch-stop-btn")).toBe(true);
   expect(app.shows("task-batch-archive-btn")).toBe(true);
   expect(app.shows("task-batch-delete-btn")).toBe(true);
