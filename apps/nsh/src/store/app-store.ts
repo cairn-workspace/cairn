@@ -564,8 +564,13 @@ export {
 } from "./app-store/session-messages";
 export { answerTaskApproval } from "./app-store/task-approvals";
 export {
+  applyHostLifecycleUpdate,
   hostBootState,
+  hostInFlightCount,
+  hostRestartPendingOnIdle,
+  hostSwitchingNow,
   hostTrayState,
+  switchLocalHostNow,
   selfMachineId,
   togglingLocalRunner,
   localRunnerError,

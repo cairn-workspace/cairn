@@ -594,6 +594,20 @@ export async function startDesktopHostServer(
   const runtimeVersion = options.runtimeVersion ?? DAEMON_VERSION;
   const entryPath = options.entryPath ?? process.argv[1] ?? '';
   let closeHandle: (() => Promise<void>) | null = null;
+  const sseClients = new Set<ServerResponse>();
+  const broadcastSse = (event: string, data: unknown): void => {
+    const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const res of sseClients) {
+      try {
+        res.write(frame);
+      } catch (err) {
+        console.warn('[desktop-host] failed to write SSE event frame', {
+          event,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+  };
   const lifecycle = createDesktopHostLifecycle({
     appDataDir: controller.paths.appDataDir,
     runtimeVersion,
@@ -619,20 +633,12 @@ export async function startDesktopHostServer(
       }
       if (closeHandle) await closeHandle();
     },
+    onLifecycleChange: (event) => {
+      broadcastSse('lifecycle', event);
+    },
   });
-  const sseClients = new Set<ServerResponse>();
   const unsubscribe = controller.subscribe((event, data) => {
-    const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-    for (const res of sseClients) {
-      try {
-        res.write(frame);
-      } catch (err) {
-        console.warn('[desktop-host] failed to write SSE event frame', {
-          event,
-          err: err instanceof Error ? err.message : String(err),
-        });
-      }
-    }
+    broadcastSse(event, data);
   });
 
   const server = createServer(async (req, res) => {
@@ -683,6 +689,7 @@ export async function startDesktopHostServer(
         return;
       }
       if (method === 'GET' && path === '/host/events') {
+        const health = await lifecycle.health();
         res.writeHead(200, {
           'content-type': 'text/event-stream; charset=utf-8',
           'cache-control': 'no-cache',
@@ -692,6 +699,13 @@ export async function startDesktopHostServer(
         res.write(`event: boot\ndata: ${JSON.stringify(controller.bootState())}\n\n`);
         res.write(`event: awake\ndata: ${JSON.stringify(controller.awakeStatus())}\n\n`);
         res.write(`event: capabilities\ndata: ${JSON.stringify(controller.capabilities())}\n\n`);
+        res.write(
+          `event: lifecycle\ndata: ${JSON.stringify({
+            hostState: health.hostState,
+            inFlightCount: health.inFlightCount,
+            restartPendingOnIdle: health.restartPendingOnIdle,
+          })}\n\n`,
+        );
         sseClients.add(res);
         req.once('close', () => sseClients.delete(res));
         return;

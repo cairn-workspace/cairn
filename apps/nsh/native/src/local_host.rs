@@ -9,8 +9,9 @@ use std::{
 use nsh_core::{JsonValue, prelude::*};
 
 use crate::local_host_reattach::{
-    ReattachOutcome, is_pid_alive, read_bundled_client_version, read_runtime_metadata,
-    cli_data_dir_override, request_shutdown_if_idle, resolve_app_data_dir, runtime_file_path,
+    ReattachOutcome, ShutdownIfIdleOutcome, is_pid_alive, read_bundled_client_version,
+    read_runtime_metadata, cli_data_dir_override, request_shutdown_if_idle,
+    request_shutdown_if_idle_status, resolve_app_data_dir, runtime_file_path,
     try_reattach_or_swap_in,
 };
 use crate::platform::{
@@ -471,32 +472,53 @@ fn detach() {
     }
 }
 
+fn stop_for_update_should_preserve(outcome: ShutdownIfIdleOutcome) -> bool {
+    matches!(outcome, ShutdownIfIdleOutcome::BusyPendingDrain { .. })
+}
+
 fn stop() {
     if let Some(mut host) = running().take() {
         if let Some(mut child) = host.child.take() {
             child.kill_and_wait();
         } else {
-            terminate_replaced_host_pid(host.pid);
+            let exe = running_process_exe_path(host.pid);
+            let _ = cleanup_lingering_replaced_host(
+                host.pid, true, exe.as_deref(),
+                &mut is_pid_alive, &mut terminate_replaced_host_pid,
+                &mut force_kill_replaced_host_pid, &mut std::thread::sleep,
+            );
+        }
+    }
+    if let Some(app_data_dir) = resolve_app_data_dir() {
+        let runtime_path = runtime_file_path(&app_data_dir);
+        if let Some(meta) = read_runtime_metadata(&runtime_path) {
+            let _ = fs::remove_file(&runtime_path);
+            let exe = running_process_exe_path(meta.pid);
+            let _ = cleanup_lingering_replaced_host(
+                meta.pid, true, exe.as_deref(),
+                &mut is_pid_alive, &mut terminate_replaced_host_pid,
+                &mut force_kill_replaced_host_pid, &mut std::thread::sleep,
+            );
         }
     }
     stop_orphaned_hosts(folder(), WINDOWS_HOST_EXE);
+    sweep_unreferenced_updater_backups(None);
 }
 
-pub(crate) fn stop_for_update() {
+pub(crate) fn stop_for_update() -> Option<String> {
     if let Some(mut host) = running().take() {
-        let _ = request_shutdown_if_idle(&host.address);
+        let outcome = request_shutdown_if_idle_status(&host.address);
+        if stop_for_update_should_preserve(outcome) {
+            return running_process_exe_path(host.pid);
+        }
         if let Some(mut child) = host.child.take() {
             child.kill_and_wait();
         } else {
             let exe = running_process_exe_path(host.pid);
             let _ = cleanup_lingering_replaced_host(
-                host.pid,
-                true,
-                exe.as_deref(),
-                &mut is_pid_alive,
-                &mut terminate_replaced_host_pid,
-                &mut force_kill_replaced_host_pid,
-                &mut std::thread::sleep,
+                host.pid, true, exe.as_deref(),
+                &mut is_pid_alive, &mut terminate_replaced_host_pid,
+                &mut force_kill_replaced_host_pid, &mut std::thread::sleep,
             );
         }
     }
@@ -504,21 +526,21 @@ pub(crate) fn stop_for_update() {
         let runtime_path = runtime_file_path(&app_data_dir);
         if let Some(meta) = read_runtime_metadata(&runtime_path) {
             let addr = LocalHostAddress::new(meta.url, meta.token);
-            let _ = request_shutdown_if_idle(&addr);
+            let outcome = request_shutdown_if_idle_status(&addr);
+            if stop_for_update_should_preserve(outcome) && is_pid_alive(meta.pid) {
+                return running_process_exe_path(meta.pid);
+            }
             let _ = fs::remove_file(&runtime_path);
             let exe = running_process_exe_path(meta.pid);
             let _ = cleanup_lingering_replaced_host(
-                meta.pid,
-                true,
-                exe.as_deref(),
-                &mut is_pid_alive,
-                &mut terminate_replaced_host_pid,
-                &mut force_kill_replaced_host_pid,
-                &mut std::thread::sleep,
+                meta.pid, true, exe.as_deref(),
+                &mut is_pid_alive, &mut terminate_replaced_host_pid,
+                &mut force_kill_replaced_host_pid, &mut std::thread::sleep,
             );
         }
     }
     stop_orphaned_hosts(folder(), WINDOWS_HOST_EXE);
+    None
 }
 
 #[module]
@@ -804,6 +826,15 @@ mod tests {
             &mut |_| {},
         ));
         assert!(skipped_term.is_empty());
+    }
+
+    #[test]
+    fn stop_for_update_preserves_busy_sidecar_and_stops_idle_or_unreachable() {
+        assert!(stop_for_update_should_preserve(ShutdownIfIdleOutcome::BusyPendingDrain {
+            in_flight_count: 1,
+        }));
+        assert!(!stop_for_update_should_preserve(ShutdownIfIdleOutcome::ShuttingDown));
+        assert!(!stop_for_update_should_preserve(ShutdownIfIdleOutcome::Unreachable));
     }
 
 }
