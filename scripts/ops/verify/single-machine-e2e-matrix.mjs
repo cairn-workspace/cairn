@@ -260,7 +260,7 @@ export function evaluateThreeTierAccountMatrix(evidence = null) {
 }
 
 export function verifyRepoPresetLabelsAndEndpoints(
-  repoRoot = resolve(import.meta.dirname, '../..'),
+  repoRoot = resolve(import.meta.dirname, '../../..'),
 ) {
   const failures = [];
   const labelsPath = join(repoRoot, 'packages/shared/src/models/provider-preset-labels.ts');
@@ -300,7 +300,7 @@ export function evaluateSingleMachineMatrix(input = {}) {
 function main() {
   const args = process.argv.slice(2);
   const asJson = args.includes('--json');
-  const repoRoot = resolve(import.meta.dirname, '../..');
+  const repoRoot = resolve(import.meta.dirname, '../../..');
   if (args.includes('--list')) {
     const out = { matrices: [...SINGLE_MACHINE_MATRIX_IDS] };
     process.stdout.write(

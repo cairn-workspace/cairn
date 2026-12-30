@@ -13,7 +13,7 @@ import {
   verifyRepoPresetLabelsAndEndpoints,
 } from './single-machine-e2e-matrix.mjs';
 
-const REPO_ROOT = resolve(import.meta.dirname, '../..');
+const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 
 function makeRenderedFrame(width = 16, height = 16) {
   const buf = new Uint8Array(width * height * 4);
@@ -231,7 +231,11 @@ test('verifyRepoPresetLabelsAndEndpoints, CLI --check-repo, and fail-closed aggr
   assert.equal(verifyRepoPresetLabelsAndEndpoints(REPO_ROOT).ok, true);
   const cli = spawnSync(
     process.execPath,
-    [resolve(REPO_ROOT, 'scripts/testing/single-machine-e2e-matrix.mjs'), '--check-repo', '--json'],
+    [
+      resolve(REPO_ROOT, 'scripts/ops/verify/single-machine-e2e-matrix.mjs'),
+      '--check-repo',
+      '--json',
+    ],
     { encoding: 'utf8' },
   );
   assert.equal(cli.status, 0, cli.stderr);
