@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefThread, project, schedule, todo } from '../src/db/schema.js';
-import { listSchedules } from '../src/services/schedules/schedules.js';
+import { listSchedules } from '../src/state/schedules/schedules.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

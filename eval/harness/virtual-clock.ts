@@ -1,4 +1,4 @@
-import type { DueClock } from '../../apps/server/src/services/schedules/due-events.js';
+import type { DueClock } from '../../apps/server/src/state/schedules/due-events.js';
 
 export interface VirtualClock {
   advance: (ms: number) => void;

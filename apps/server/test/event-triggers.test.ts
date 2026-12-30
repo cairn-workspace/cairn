@@ -9,12 +9,12 @@ import {
   asRecord,
   asString,
   normalizeExternalEvent,
-} from '../src/services/schedules/event-trigger-normalize.js';
+} from '../src/state/schedules/event-trigger-normalize.js';
 import {
   ingestExternalEventTrigger,
   listEventDeliveryLogs,
-} from '../src/services/schedules/event-triggers.js';
-import { syncProjectTriggersFromRepo } from '../src/services/schedules/triggers-as-code.js';
+} from '../src/state/schedules/event-triggers.js';
+import { syncProjectTriggersFromRepo } from '../src/state/schedules/triggers-as-code.js';
 import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

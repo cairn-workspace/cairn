@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { schedule } from '../src/db/schema.js';
-import { createSchedule } from '../src/services/schedules/schedules.js';
+import { createSchedule } from '../src/state/schedules/schedules.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { req } from './helpers.js';
 

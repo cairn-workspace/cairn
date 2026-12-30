@@ -5,7 +5,7 @@ import {
   applyMisfireCoalescing,
   createScheduleRunner,
   MISFIRE_COALESCE_WINDOW_MS,
-} from '../src/services/schedules/scheduler-fire.js';
+} from '../src/state/schedules/scheduler-fire.js';
 import {
   bootServer,
   insertMachine,

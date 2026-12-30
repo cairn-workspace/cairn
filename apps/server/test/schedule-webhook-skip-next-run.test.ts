@@ -3,8 +3,8 @@ import { describe, expect, test } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
 import { automationRun, chiefThread, project, schedule, team } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { fireScheduleWebhook } from '../src/services/schedules/schedule-webhook.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { fireScheduleWebhook } from '../src/state/schedules/schedule-webhook.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
 import { TeamStreamHub } from '../src/system/events.js';
 
 function setupBase() {

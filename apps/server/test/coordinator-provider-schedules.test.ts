@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { chiefMessage, type chiefThread, schedule } from '../src/db/schema.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
 import { convertProviderSchedules } from '../src/services/providers/provider-schedule-conversion.js';
-import { serverTimezone } from '../src/services/schedules/schedules.js';
+import { serverTimezone } from '../src/state/schedules/schedules.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];
