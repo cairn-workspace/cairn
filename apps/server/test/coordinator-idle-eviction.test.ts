@@ -5,6 +5,7 @@ import type {
   ControlOutcome,
   RawEvent,
   Runtime,
+  Session,
   SessionOptions,
 } from '@cairn/oar-runtime';
 import { eq } from 'drizzle-orm';
@@ -46,6 +47,33 @@ interface FakeRuntimeOptions {
   ) => Promise<ControlOutcome> | ControlOutcome;
 }
 
+function makeAccepted(sessionId: string, seqNum = 0): ControlOutcome {
+  return {
+    kind: 'accepted',
+    seq: seqNum,
+    requestId: `fake-req-${seqNum}`,
+    request: {
+      kind: 'request',
+      id: `fake-req-${seqNum}`,
+      seq: seqNum,
+      receivedAt: Date.now(),
+      sessionId,
+      agentPath: [],
+      direction: 'toRuntime',
+      body: { kind: 'native', type: 'control', native: {} },
+    },
+    response: {
+      kind: 'response',
+      requestId: `fake-req-${seqNum}`,
+      seq: seqNum,
+      receivedAt: Date.now(),
+      sessionId,
+      agentPath: [],
+      body: { kind: 'answered', native: {} },
+    },
+  };
+}
+
 function createFakeOarRuntime(opts: FakeRuntimeOptions = {}): {
   runtime: Runtime;
   openedOptions: SessionOptions[];
@@ -59,9 +87,12 @@ function createFakeOarRuntime(opts: FakeRuntimeOptions = {}): {
   let disposed = 0;
   let freshCount = 0;
 
-  const runtime = {
-    async installation() {
-      return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
+  const baseRuntime = createCoordinatorRuntimeRegistry().get('pi');
+  const queryNull = () => ({ value: null, freshness: 'live' as const, seq: 0 });
+  const runtime: Runtime = {
+    ...baseRuntime,
+    async installation(): Promise<AvailableInstallation> {
+      return { kind: 'available', via: 'executable', command: 'fake', version: '1.0.0-fake' };
     },
     async session(_installation: AvailableInstallation, options: SessionOptions) {
       openedOptions.push(options);
@@ -86,6 +117,9 @@ function createFakeOarRuntime(opts: FakeRuntimeOptions = {}): {
 
       return {
         id: sessionId,
+        placement: null,
+        capabilities: { queue: { durable: false }, attribution: 'none', images: false },
+        events: () => () => {},
         rawEvents(observer: (record: RawEvent) => void) {
           observers.add(observer);
           return () => {
@@ -105,26 +139,49 @@ function createFakeOarRuntime(opts: FakeRuntimeOptions = {}): {
             agentPath: [],
             body: {
               type: 'assistant',
+              native: {},
               events: [
                 { kind: 'text_delta', text: `ack:${input}` },
                 { kind: 'turn_ended', outcome: { kind: 'completed' } },
               ],
             },
-          } as unknown as RawEvent);
-          return { kind: 'accepted' } as unknown as ControlOutcome;
+          });
+          return makeAccepted(sessionId);
         },
         async deliver(): Promise<never> {
           throw new Error('deliver unused in test');
         },
-        async abort(): Promise<ControlOutcome> {
-          return { kind: 'accepted' } as unknown as ControlOutcome;
+        async queue(): Promise<ControlOutcome> {
+          return makeAccepted(sessionId);
         },
+        async steerOrQueue() {
+          return { landed: 'queued' as const, result: makeAccepted(sessionId) };
+        },
+        async abort(): Promise<ControlOutcome> {
+          return makeAccepted(sessionId);
+        },
+        model: queryNull,
+        effort: queryNull,
+        serviceTier: queryNull,
+        usage: () => ({
+          value: {
+            total: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+            byAgent: [],
+            unattributed: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+          },
+          freshness: 'live' as const,
+          seq: 0,
+        }),
+        contextUsage: queryNull,
+        status: () => ({ value: { kind: 'idle' as const }, freshness: 'live' as const, seq: 0 }),
+        records: () => [],
+        graph: () => ({ nodes: [], edges: [] }),
         async dispose(): Promise<void> {
           disposed += 1;
         },
-      };
+      } satisfies Session;
     },
-  } as unknown as Runtime;
+  };
 
   return {
     runtime,
@@ -327,9 +384,10 @@ describe('coordinator idleCloseMs eviction and pi-agent cleanup', () => {
               { kind: 'text_delta', text: 'finished active turn' },
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ],
+            native: {},
           },
-        } as unknown as RawEvent);
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+        });
+        return makeAccepted(sessionId);
       },
     });
     let clock = 1_700_000_000_000;
@@ -491,18 +549,20 @@ describe('coordinator idleCloseMs eviction and pi-agent cleanup', () => {
     const s = await bootTestServer();
     const fake = createFakeOarRuntime();
     const unrefSpy = vi.fn();
+    const realSetInterval = globalThis.setInterval;
+    const realClearInterval = globalThis.clearInterval;
+    const createdTimers: ReturnType<typeof setInterval>[] = [];
     const setIntervalSpy = vi.spyOn(globalThis, 'setInterval').mockImplementation(((
-      fn: () => void,
+      _fn: () => void,
       ms?: number,
     ) => {
-      const handle = {
-        unref: () => {
-          unrefSpy();
-          return handle;
-        },
-        _fn: fn,
-        _ms: ms,
-      } as unknown as ReturnType<typeof setInterval>;
+      const handle = realSetInterval(() => {}, Math.max(ms ?? 60_000, 60_000));
+      createdTimers.push(handle);
+      const origUnref = handle.unref.bind(handle);
+      handle.unref = () => {
+        unrefSpy();
+        return origUnref();
+      };
       return handle;
     }) as typeof setInterval);
     const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval').mockImplementation(() => {});
@@ -516,6 +576,7 @@ describe('coordinator idleCloseMs eviction and pi-agent cleanup', () => {
       await supervisor.disposeAll();
       expect(clearIntervalSpy).toHaveBeenCalledWith(handle);
     } finally {
+      for (const timer of createdTimers) realClearInterval(timer);
       setIntervalSpy.mockRestore();
       clearIntervalSpy.mockRestore();
     }
