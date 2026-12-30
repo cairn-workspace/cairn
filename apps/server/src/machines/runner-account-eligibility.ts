@@ -6,6 +6,7 @@ import {
   type MachineAccountEntry,
   type MachineCapabilities,
   type MachineVendorAccounts,
+  MODEL_FAMILY_QUOTA_GROUPS,
   normalizeAccountRoutingMode,
   quotaGroupOfModel,
   quotaWindowMetersModel,
@@ -74,6 +75,33 @@ function hasElapsedQuotaWindowFor(
   });
 }
 
+function isElapsedHoldTimestamp(value: number | undefined, now: number): boolean {
+  return typeof value === 'number' && Number.isFinite(value) && value <= now;
+}
+
+function hasElapsedQuotaHoldFor(
+  entry: MachineAccountEntry,
+  scope: AccountQuotaScope | undefined,
+  now: number,
+): boolean {
+  if (
+    isElapsedHoldTimestamp(entry.limitedUntil, now) ||
+    isElapsedHoldTimestamp(entry.cooldownUntil, now)
+  ) {
+    return true;
+  }
+  const group = scope !== undefined ? quotaGroupOfModel(scope.vendor, scope.model) : null;
+  const keys = group === null ? MODEL_FAMILY_QUOTA_GROUPS : [group];
+  return keys.some((key) => {
+    const hold = entry.groupHolds?.[key];
+    return (
+      hold !== undefined &&
+      (isElapsedHoldTimestamp(hold.limitedUntil, now) ||
+        isElapsedHoldTimestamp(hold.cooldownUntil, now))
+    );
+  });
+}
+
 function limitedStateElapsed(
   entry: MachineAccountEntry,
   scope: AccountQuotaScope | undefined,
@@ -82,7 +110,7 @@ function limitedStateElapsed(
   return (
     entry.state === 'limited' &&
     !hasExhaustedQuotaWindowFor(entry, scope, now) &&
-    hasElapsedQuotaWindowFor(entry, scope, now)
+    (hasElapsedQuotaWindowFor(entry, scope, now) || hasElapsedQuotaHoldFor(entry, scope, now))
   );
 }
 
