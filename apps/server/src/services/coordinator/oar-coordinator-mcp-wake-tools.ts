@@ -1,16 +1,17 @@
 import type { HostToolDefinition } from '@cairn/oar-runtime';
 import {
   automationFilterSchema,
-  PR_SUBSCRIPTION_EVENTS,
+  COORDINATOR_WATCH_TOOL_INPUT_SCHEMA,
   PR_SUBSCRIPTION_MAX_DEBOUNCE_MS,
   PR_SUBSCRIPTION_MAX_WAKES,
-  type PrSubscriptionEvent,
   prSubscriptionEventSchema,
   TOOL_NAMES,
 } from '@cairn/shared';
+import { z } from 'zod';
+import { HttpError } from '../../lib/errors.js';
 import {
   COORDINATOR_SEND_LATER_PREFIX,
-  cancelWatchUrl,
+  cancelWatch,
   createWatchUrl,
   scheduleSendLater,
   subscribeToPrMerge,
@@ -20,193 +21,142 @@ import {
 import { TeamStreamHub } from '../../system/events.js';
 import {
   type CoordinatorMcpDeps,
-  num,
   resolveCoordinatorUser,
-  str,
 } from './oar-coordinator-mcp-validation.js';
 
-export function coordinatorWakeTools(deps: CoordinatorMcpDeps): readonly HostToolDefinition[] {
-  const scheduleDeps = () => ({ db: deps.db, hub: deps.hub ?? new TeamStreamHub() });
-  const targetFor = (args: Readonly<Record<string, unknown>>) => {
-    const todoId = str(args, 'todoId');
-    const threadId = str(args, 'targetThreadId') ?? deps.threadId ?? deps.sessionId;
-    if (todoId !== undefined) return { todoId };
-    return { chiefThreadId: threadId };
-  };
+const watchArgsSchema = z.union([
+  z.object({
+    action: z.literal('create'),
+    kind: z.literal('timer'),
+    note: z.string().trim().min(1).max(16_000),
+    runAt: z.union([z.number().int().positive(), z.string().trim().min(1).max(128)]).optional(),
+    delaySeconds: z.number().finite().positive().optional(),
+    targetThreadId: z.string().trim().min(1).optional(),
+    todoId: z.string().trim().min(1).optional(),
+    requestId: z.string().trim().min(1).optional(),
+  }),
+  z.object({
+    action: z.literal('create'),
+    kind: z.literal('pr'),
+    prNumber: z.number().int().positive(),
+    repo: z.string().trim().min(1).max(256).optional(),
+    note: z.string().trim().min(1).max(16_000).optional(),
+    events: z.array(prSubscriptionEventSchema).min(1).max(4).optional(),
+    headSha: z.string().trim().min(7).max(64).optional(),
+    allowedAuthors: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
+    selfAuthors: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
+    maxWakes: z.number().int().min(1).max(PR_SUBSCRIPTION_MAX_WAKES).optional(),
+    debounceMs: z.number().int().min(0).max(PR_SUBSCRIPTION_MAX_DEBOUNCE_MS).optional(),
+    targetThreadId: z.string().trim().min(1).optional(),
+    todoId: z.string().trim().min(1).optional(),
+    requestId: z.string().trim().min(1).optional(),
+  }),
+  z.object({
+    action: z.literal('create'),
+    kind: z.literal('webhook'),
+    note: z.string().trim().min(1).max(16_000).optional(),
+    timeoutSeconds: z
+      .number()
+      .finite()
+      .min(WATCH_URL_MIN_TIMEOUT_SECONDS)
+      .max(WATCH_URL_MAX_TIMEOUT_SECONDS)
+      .optional(),
+    filter: automationFilterSchema.optional(),
+    targetThreadId: z.string().trim().min(1).optional(),
+    todoId: z.string().trim().min(1).optional(),
+    requestId: z.string().trim().min(1).optional(),
+  }),
+  z.object({
+    action: z.literal('cancel'),
+    watchId: z.string().trim().min(1).max(256),
+    targetThreadId: z.string().trim().min(1).optional(),
+    todoId: z.string().trim().min(1).optional(),
+    requestId: z.string().trim().min(1).optional(),
+  }),
+]);
+
+function parseWatchArgs(args: Record<string, unknown>) {
+  const parsed = watchArgsSchema.safeParse(args);
+  if (!parsed.success) {
+    throw new HttpError(400, parsed.error.issues[0]?.message ?? 'invalid watch arguments');
+  }
+  return parsed.data;
+}
+
+export function coordinatorWakeTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
   return [
     {
-      name: TOOL_NAMES.sendLater,
+      name: TOOL_NAMES.watch,
+      alwaysLoad: true,
       description:
-        'Schedule a one-shot Automation that wakes this Coordinator thread (or a specified targetThreadId/todoId) once at a future time with the provided note, then disables itself.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          runAt: {
-            type: ['number', 'string'],
-            description: 'Future epoch millisecond timestamp or ISO 8601 timestamp.',
-          },
-          delaySeconds: {
-            type: 'number',
-            minimum: 1,
-            description: 'Alternative to runAt: delay in seconds from now.',
-          },
-          note: {
-            type: 'string',
-            minLength: 1,
-            description: 'Reminder text delivered when the one-shot wake fires.',
-          },
-          targetThreadId: { type: 'string' },
-          todoId: { type: 'string' },
-        },
-        required: ['note'],
-        additionalProperties: false,
-      },
+        'Create or cancel a one-shot wake watch for a timer (delaySeconds/runAt), GitHub PR event (prNumber), or inbound webhook callback URL. Use action="create" with kind="timer"|"pr"|"webhook", or action="cancel" with watchId.',
+      inputSchema: COORDINATOR_WATCH_TOOL_INPUT_SCHEMA,
       invoke: async (args) => {
-        const rawRunAt = args.runAt;
-        const runAt =
-          typeof rawRunAt === 'number' || typeof rawRunAt === 'string' ? rawRunAt : undefined;
-        const delaySeconds = num(args, 'delaySeconds');
-        return scheduleSendLater(scheduleDeps(), {
-          teamId: deps.teamId,
-          createdBy: `${COORDINATOR_SEND_LATER_PREFIX}${deps.threadId ?? deps.sessionId}`,
-          note: str(args, 'note') ?? '',
-          ...(runAt !== undefined ? { runAt } : {}),
-          ...(delaySeconds !== undefined ? { delaySeconds } : {}),
-          ...targetFor(args),
-        });
-      },
-    },
-    {
-      name: TOOL_NAMES.subscribePr,
-      description:
-        'Subscribe this Coordinator thread (or a specified targetThreadId/todoId) to a GitHub pull_request merged webhook event via Cairn event triggers and disable automatically after firing once.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          prNumber: { type: 'integer', minimum: 1 },
-          repo: {
-            type: 'string',
-            description: 'Optional GitHub repository full name (owner/repo).',
-          },
-          note: {
-            type: 'string',
-            description: 'Optional follow-up prompt delivered when a subscribed PR event fires.',
-          },
-          events: {
-            type: 'array',
-            items: { type: 'string', enum: [...PR_SUBSCRIPTION_EVENTS] },
-            minItems: 1,
-            maxItems: 4,
-            description:
-              'PR events to wait for: merged, comment, review, check_failed (defaults to ["merged"]).',
-          },
-          headSha: { type: 'string', minLength: 7, maxLength: 64 },
-          allowedAuthors: { type: 'array', items: { type: 'string' }, maxItems: 50 },
-          selfAuthors: { type: 'array', items: { type: 'string' }, maxItems: 20 },
-          maxWakes: { type: 'integer', minimum: 1, maximum: PR_SUBSCRIPTION_MAX_WAKES },
-          debounceMs: { type: 'integer', minimum: 0, maximum: PR_SUBSCRIPTION_MAX_DEBOUNCE_MS },
-          targetThreadId: { type: 'string' },
-          todoId: { type: 'string' },
-        },
-        required: ['prNumber'],
-        additionalProperties: false,
-      },
-      invoke: async (args) => {
-        const prNumber = num(args, 'prNumber') ?? Number.NaN;
-        const repo = str(args, 'repo');
-        const note = str(args, 'note');
-        const headSha = str(args, 'headSha');
-        const maxWakes = num(args, 'maxWakes');
-        const debounceMs = num(args, 'debounceMs');
-        const rawEvents = Array.isArray(args.events) ? args.events : undefined;
-        const events = rawEvents
-          ?.map((e) => prSubscriptionEventSchema.safeParse(e))
-          .filter((r): r is { success: true; data: PrSubscriptionEvent } => r.success)
-          .map((r) => r.data);
-        const allowedAuthors = Array.isArray(args.allowedAuthors)
-          ? args.allowedAuthors.filter((v): v is string => typeof v === 'string')
-          : undefined;
-        const selfAuthors = Array.isArray(args.selfAuthors)
-          ? args.selfAuthors.filter((v): v is string => typeof v === 'string')
-          : undefined;
-        return subscribeToPrMerge(scheduleDeps(), {
-          teamId: deps.teamId,
-          createdBy: `coordinator:${deps.threadId ?? deps.sessionId}`,
-          prNumber,
-          ...(repo !== undefined ? { repo } : {}),
-          ...(note !== undefined ? { note } : {}),
-          ...(events !== undefined && events.length > 0 ? { events } : {}),
-          ...(headSha !== undefined ? { headSha } : {}),
-          ...(allowedAuthors !== undefined ? { allowedAuthors } : {}),
-          ...(selfAuthors !== undefined ? { selfAuthors } : {}),
-          ...(maxWakes !== undefined ? { maxWakes } : {}),
-          ...(debounceMs !== undefined ? { debounceMs } : {}),
-          ...targetFor(args),
-        });
-      },
-    },
-    {
-      name: TOOL_NAMES.watchUrl,
-      description:
-        'Create a one-shot webhook inbox URL backed by Cairn webhook schedules. Returns the one-time webhookUrl and id; when an external service POSTs to it (or timeoutSeconds elapses), this Coordinator thread (or targetThreadId/todoId) wakes with the bounded payload wrapped as untrusted data and the watch disables itself. With `cancel`, stop an earlier watch instead: later POSTs to it are rejected and never wake.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          note: {
-            type: 'string',
-            description: 'Optional follow-up note delivered when the webhook fires or times out.',
-          },
-          timeoutSeconds: {
-            type: 'number',
-            minimum: WATCH_URL_MIN_TIMEOUT_SECONDS,
-            maximum: WATCH_URL_MAX_TIMEOUT_SECONDS,
-            description:
-              'Optional timeout in seconds (60..604800). If no callback arrives, wakes with a timeout notice.',
-          },
-          filter: {
-            type: 'object',
-            description: 'Optional Cairn automation filter ({ all?: [...], any?: [...] }).',
-          },
-          cancel: {
-            type: 'string',
-            minLength: 1,
-            description: 'The id an earlier watch_url returned, to stop that watch.',
-          },
-          targetThreadId: { type: 'string' },
-          todoId: { type: 'string' },
-        },
-        required: [],
-        additionalProperties: false,
-      },
-      invoke: async (args) => {
-        const cancel = str(args, 'cancel');
-        if (cancel !== undefined) {
-          const todoId = str(args, 'todoId');
-          const targetThreadId = str(args, 'targetThreadId');
-          return cancelWatchUrl(
-            { ...scheduleDeps(), user: resolveCoordinatorUser(deps) },
+        const input = parseWatchArgs(args);
+        const hub = deps.hub ?? new TeamStreamHub();
+        const defaultThreadId = deps.threadId ?? deps.sessionId;
+        if (input.action === 'cancel') {
+          return cancelWatch(
+            { db: deps.db, hub, user: resolveCoordinatorUser(deps) },
             {
               teamId: deps.teamId,
-              watchId: cancel,
-              ...(todoId !== undefined ? { todoId } : {}),
-              ...(todoId === undefined && targetThreadId !== undefined
-                ? { chiefThreadId: targetThreadId }
-                : {}),
+              watchId: input.watchId,
+              ...(input.todoId !== undefined ? { todoId: input.todoId } : {}),
+              chiefThreadId: input.targetThreadId ?? defaultThreadId,
             },
           );
         }
-        const note = str(args, 'note');
-        const timeoutSeconds = num(args, 'timeoutSeconds');
-        const filter =
-          args.filter !== undefined ? automationFilterSchema.parse(args.filter) : undefined;
-        return createWatchUrl(scheduleDeps(), {
-          teamId: deps.teamId,
-          createdBy: `coordinator:${deps.threadId ?? deps.sessionId}`,
-          ...(note !== undefined ? { note } : {}),
-          ...(timeoutSeconds !== undefined ? { timeoutSeconds } : {}),
-          ...(filter !== undefined ? { filter } : {}),
-          ...targetFor(args),
-        });
+        const chiefThreadId =
+          input.targetThreadId ?? (input.todoId === undefined ? defaultThreadId : undefined);
+        const target = {
+          ...(chiefThreadId !== undefined ? { chiefThreadId } : {}),
+          ...(input.todoId !== undefined ? { todoId: input.todoId } : {}),
+        };
+        if (input.kind === 'timer') {
+          return scheduleSendLater(
+            { db: deps.db, hub },
+            {
+              teamId: deps.teamId,
+              createdBy: `${COORDINATOR_SEND_LATER_PREFIX}${defaultThreadId}`,
+              ...target,
+              note: input.note,
+              ...(input.runAt !== undefined ? { runAt: input.runAt } : {}),
+              ...(input.delaySeconds !== undefined ? { delaySeconds: input.delaySeconds } : {}),
+            },
+          );
+        }
+        if (input.kind === 'pr') {
+          return subscribeToPrMerge(
+            { db: deps.db, hub },
+            {
+              teamId: deps.teamId,
+              createdBy: `coordinator:${defaultThreadId}`,
+              ...target,
+              prNumber: input.prNumber,
+              ...(input.repo !== undefined ? { repo: input.repo } : {}),
+              ...(input.note !== undefined ? { note: input.note } : {}),
+              ...(input.events !== undefined ? { events: input.events } : {}),
+              ...(input.headSha !== undefined ? { headSha: input.headSha } : {}),
+              ...(input.allowedAuthors !== undefined
+                ? { allowedAuthors: input.allowedAuthors }
+                : {}),
+              ...(input.selfAuthors !== undefined ? { selfAuthors: input.selfAuthors } : {}),
+              ...(input.maxWakes !== undefined ? { maxWakes: input.maxWakes } : {}),
+              ...(input.debounceMs !== undefined ? { debounceMs: input.debounceMs } : {}),
+            },
+          );
+        }
+        return createWatchUrl(
+          { db: deps.db, hub },
+          {
+            teamId: deps.teamId,
+            createdBy: `coordinator:${defaultThreadId}`,
+            ...target,
+            ...(input.note !== undefined ? { note: input.note } : {}),
+            ...(input.timeoutSeconds !== undefined ? { timeoutSeconds: input.timeoutSeconds } : {}),
+            ...(input.filter !== undefined ? { filter: input.filter } : {}),
+          },
+        );
       },
     },
   ];

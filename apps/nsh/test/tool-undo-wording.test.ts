@@ -17,7 +17,7 @@ test("the work log says what a two-way tool did, also after its result arrives",
   expect(titles("archive_tasks", { todoIds: ["a"], restore: true })).toEqual(["Restore Tasks"]);
   expect(titles("archive_project", { projectId: "p" })).toEqual(["Archive Project"]);
   expect(titles("archive_project", { projectId: "p", restore: true })).toEqual(["Restore Project"]);
-  expect(titles("watch_url", { note: "build" })).toEqual(["Watch Web Page"]);
-  expect(titles("watch_url", { cancel: "w1" })).toEqual(["Stop Watching Web Page"]);
+  expect(titles("watch", { action: "create", kind: "webhook", note: "build" })).toEqual(["Watch"]);
+  expect(titles("watch", { action: "cancel", watchId: "w1" })).toEqual(["Cancel Watch"]);
   expect(titles("unarchive_tasks", { todoIds: ["a"] })).toEqual(["Restore Tasks"]);
 });

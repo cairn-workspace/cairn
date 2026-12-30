@@ -79,7 +79,7 @@ function toolOf(tools: readonly HostToolDefinition[], name: string): HostToolDef
 }
 
 describe('worker HostTools', () => {
-  test('mounts ask_user, request_approval, no_action_needed, attach_file, attachment, read_mention, get_secret, offer_app, send_later, subscribe_pr, watch_url, and unwatch_url', async () => {
+  test('mounts ask_user, request_approval, no_action_needed, attach_file, read_attachment, read_mention, get_secret, offer_app, and unified watch', async () => {
     const { config, paths } = fixture();
     const tools = createOarHostTools(config, paths, workerFor(paths));
     expect(tools.map((tool) => tool.name)).toEqual([
@@ -92,10 +92,7 @@ describe('worker HostTools', () => {
       'read_mention',
       'get_secret',
       'offer_app',
-      'send_later',
-      'subscribe_pr',
-      'watch_url',
-      'unwatch_url',
+      'watch',
       'search_history',
       'read_history',
     ]);
@@ -111,29 +108,40 @@ describe('worker HostTools', () => {
     await expect(noAction.invoke({ reason: 'invalid' })).rejects.toThrow(/reason/);
   });
 
-  test('send_later and subscribe_pr post to session-bound machine routes', async () => {
+  test('watch timer and pr create post to session-bound unified watch route', async () => {
     const { config, paths } = fixture();
     const { calls } = capturePosts();
     const tools = createOarHostTools(config, paths, workerFor(paths));
 
-    await toolOf(tools, 'send_later').invoke({ delaySeconds: 120, note: 'Check status' });
-    await toolOf(tools, 'subscribe_pr').invoke({
+    await toolOf(tools, 'watch').invoke({
+      action: 'create',
+      kind: 'timer',
+      delaySeconds: 120,
+      note: 'Check status',
+    });
+    await toolOf(tools, 'watch').invoke({
+      action: 'create',
+      kind: 'pr',
       prNumber: 42,
       repo: 'acme/cairn',
       note: 'Resume after merge',
     });
 
-    expect(calls[0]?.path).toBe('/api/machine/oar/send-later');
+    expect(calls[0]?.path).toBe('/api/machine/oar/watch');
     expect(calls[0]?.body).toMatchObject({
       sessionId: 'worker-session-1',
       runEpoch: 7,
+      action: 'create',
+      kind: 'timer',
       delaySeconds: 120,
       note: 'Check status',
     });
-    expect(calls[1]?.path).toBe('/api/machine/oar/subscribe-pr');
+    expect(calls[1]?.path).toBe('/api/machine/oar/watch');
     expect(calls[1]?.body).toMatchObject({
       sessionId: 'worker-session-1',
       runEpoch: 7,
+      action: 'create',
+      kind: 'pr',
       prNumber: 42,
       repo: 'acme/cairn',
       note: 'Resume after merge',
@@ -165,30 +173,35 @@ describe('worker HostTools', () => {
     expect(calls).toHaveLength(1);
   });
 
-  test('watch_url and unwatch_url post to session-bound machine routes', async () => {
+  test('watch webhook create and cancel post to session-bound unified watch route', async () => {
     const { config, paths } = fixture();
     const { calls } = capturePosts();
     const tools = createOarHostTools(config, paths, workerFor(paths));
 
-    await toolOf(tools, 'watch_url').invoke({
+    await toolOf(tools, 'watch').invoke({
+      action: 'create',
+      kind: 'webhook',
       note: 'Wait for webhook callback',
       timeoutSeconds: 300,
       filter: { all: [{ path: 'status', equals: 'ready' }] },
     });
-    await toolOf(tools, 'unwatch_url').invoke({ watchId: 'sched-123' });
+    await toolOf(tools, 'watch').invoke({ action: 'cancel', watchId: 'sched-123' });
 
-    expect(calls[0]?.path).toBe('/api/machine/oar/watch-url');
+    expect(calls[0]?.path).toBe('/api/machine/oar/watch');
     expect(calls[0]?.body).toMatchObject({
       sessionId: 'worker-session-1',
       runEpoch: 7,
+      action: 'create',
+      kind: 'webhook',
       note: 'Wait for webhook callback',
       timeoutSeconds: 300,
       filter: { all: [{ path: 'status', equals: 'ready' }] },
     });
-    expect(calls[1]?.path).toBe('/api/machine/oar/unwatch-url');
+    expect(calls[1]?.path).toBe('/api/machine/oar/watch');
     expect(calls[1]?.body).toMatchObject({
       sessionId: 'worker-session-1',
       runEpoch: 7,
+      action: 'cancel',
       watchId: 'sched-123',
     });
   });
