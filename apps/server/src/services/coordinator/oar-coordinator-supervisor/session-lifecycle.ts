@@ -9,7 +9,6 @@ import {
 } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { chiefTurnUsage, session } from '../../../db/schema.js';
-import { connectorToolDefsForTeam } from '../../../integrations/connector-broker.js';
 import { nowMs } from '../../../lib/ids.js';
 import { clearSessionMemoryPrefix } from '../../../memory/memory-prefix-cache.js';
 import { abortShadowCompactionSlot } from '../../conversations/shadow-compaction.js';

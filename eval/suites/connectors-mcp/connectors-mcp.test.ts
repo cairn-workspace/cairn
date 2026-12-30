@@ -5,10 +5,10 @@ import type { McpConnectorTool } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { mcpConnector } from '../../../apps/server/src/db/schema.js';
 import {
-  connectorToolDefsForTeam,
+  connectorToolDescriptorsForTeam,
   executeConnectorToolCall,
-} from '../../../apps/server/src/services/integrations/connector-broker.js';
-import { newMcpOAuthState } from '../../../apps/server/src/services/integrations/mcp-servers.js';
+} from '../../../apps/server/src/integrations/connector-broker.js';
+import { newMcpOAuthState } from '../../../apps/server/src/integrations/mcp-servers.js';
 import { bootServer } from '../../../apps/server/test/helpers.js';
 import { bareToolName, startShimBridge, unwrapObservedToolCall } from '../coordinator/runner.js';
 import { gradeConnectorsMcpCase, loadConnectorsMcpSuite } from './grader.js';
@@ -372,7 +372,7 @@ describe('connectors-mcp eval suite', () => {
               .run();
           }
 
-          const workerDefs = connectorToolDefsForTeam(s.db, s.team.id).map((d) => d.name);
+          const workerDefs = connectorToolDescriptorsForTeam(s.db, s.team.id).map((d) => d.name);
           expect(workerDefs).toContain('connector_linear__LIST_ISSUES');
 
           const brokerDeps = {

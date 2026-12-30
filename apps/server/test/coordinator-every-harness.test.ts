@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import type { Runtime, SessionOptions } from '@cairn/oar-runtime';
 import type { HarnessRuntime } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread } from '../src/db/schema.js';
 import { compactionMarkerOf } from '../src/services/conversations/compaction-state.js';
 import {
@@ -151,32 +151,24 @@ test('the list below is every harness a Coordinator can run on', () => {
 });
 
 test('runtimes declaring refusedSessionOptions.disallowedTools fall back cleanly while supported runtimes enforce disallowedTools', () => {
-  const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
-  try {
-    let refusedNonAcp = 0;
-    let supported = 0;
-    for (const harness of HARNESSES) {
-      const rt = real.get(harness);
-      if (rt.refusedSessionOptions?.disallowedTools === undefined) {
-        supported += 1;
-        expect(coordinatorDisallowedToolsForRuntime(rt, harness)).toEqual(
-          COORDINATOR_DISALLOWED_HOST_TOOLS,
-        );
-        continue;
-      }
-      expect(coordinatorDisallowedToolsForRuntime(rt, harness)).toBeUndefined();
-      if (harness !== 'acp') {
-        refusedNonAcp += 1;
-        expect(infoSpy).toHaveBeenCalledWith(
-          expect.stringContaining(`${harness} refuses disallowedTools`),
-        );
-      }
+  let refusedNonAcp = 0;
+  let supported = 0;
+  for (const harness of HARNESSES) {
+    const rt = real.get(harness);
+    if (rt.refusedSessionOptions?.disallowedTools === undefined) {
+      supported += 1;
+      expect(coordinatorDisallowedToolsForRuntime(rt, harness)).toEqual(
+        COORDINATOR_DISALLOWED_HOST_TOOLS,
+      );
+      continue;
     }
-    expect(supported).toBeGreaterThan(0);
-    expect(refusedNonAcp).toBeGreaterThan(0);
-  } finally {
-    infoSpy.mockRestore();
+    expect(coordinatorDisallowedToolsForRuntime(rt, harness)).toBeUndefined();
+    if (harness !== 'acp') {
+      refusedNonAcp += 1;
+    }
   }
+  expect(supported).toBeGreaterThan(0);
+  expect(refusedNonAcp).toBeGreaterThan(0);
 });
 
 test('antigravity opens a Coordinator session cleanly with isolated workspace cwd and zero connector_* tools', async () => {
@@ -224,7 +216,6 @@ test('antigravity opens a Coordinator session cleanly with isolated workspace cw
     },
   };
   const streamsDir = join(server.dataDir, 'streams');
-  const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
   const supervisor = new OarCoordinatorSupervisor({
     db: server.db,
     store: new OarStreamStore({ db: server.db, streamsDir }),
@@ -239,26 +230,19 @@ test('antigravity opens a Coordinator session cleanly with isolated workspace cw
     loadAppendSystemPrompt: () => null,
   });
   disposables.push(() => supervisor.disposeAll());
-  try {
-    const turn = await supervisor.runTurn({
-      teamId: server.team.id,
-      threadId: 'thread-agy',
-      runtime: 'antigravity',
-      provider: 'antigravity',
-      model: 'model',
-      kind: 'user',
-      prompt: 'hi',
-    });
-    expect(turn.status).toBe('completed');
-    expect(seenOptions).toHaveLength(1);
-    expect(seenOptions[0]?.cwd).toBe(join(streamsDir, 'workspaces', 'thread-agy'));
-    expect(seenOptions[0]?.disallowedTools).toBeUndefined();
-    expect(infoSpy).toHaveBeenCalledWith(
-      expect.stringContaining('antigravity refuses disallowedTools'),
-    );
-  } finally {
-    infoSpy.mockRestore();
-  }
+  const turn = await supervisor.runTurn({
+    teamId: server.team.id,
+    threadId: 'thread-agy',
+    runtime: 'antigravity',
+    provider: 'antigravity',
+    model: 'model',
+    kind: 'user',
+    prompt: 'hi',
+  });
+  expect(turn.status).toBe('completed');
+  expect(seenOptions).toHaveLength(1);
+  expect(seenOptions[0]?.cwd).toBe(join(streamsDir, 'workspaces', 'thread-agy'));
+  expect(seenOptions[0]?.disallowedTools).toBeUndefined();
 });
 
 describe.each(HARNESSES)('%s', (harness) => {

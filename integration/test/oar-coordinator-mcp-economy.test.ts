@@ -22,7 +22,7 @@ import {
   mcpConnector,
 } from '../../apps/server/src/db/schema.js';
 import {
-  connectorToolDefsForTeam,
+  connectorToolDescriptorsForTeam,
   executeConnectorToolCall,
 } from '../../apps/server/src/integrations/connector-broker.js';
 import {
@@ -316,15 +316,13 @@ describe('s34: unified cairn MCP gateway, turn trust, SSRF & worker alwaysLoad',
       user: s.user,
       reposDir: s.reposDir,
     };
-    const workerConnectorTools: HostToolDefinition[] = connectorToolDefsForTeam(s.db, s.team.id, {
-      readOnlyOnly: true,
-    }).map((def) => ({
+    const workerConnectorTools: HostToolDefinition[] = connectorToolDescriptorsForTeam(
+      s.db,
+      s.team.id,
+    ).map((def) => ({
       name: def.name,
       description: def.description,
-      inputSchema: (def.parameters ?? {
-        type: 'object',
-        properties: {},
-      }) as HostToolDefinition['inputSchema'],
+      inputSchema: def.inputSchema as HostToolDefinition['inputSchema'],
       alwaysLoad: false,
       invoke: (args) =>
         executeConnectorToolCall(
@@ -689,7 +687,7 @@ describe('s34: unified cairn MCP gateway, turn trust, SSRF & worker alwaysLoad',
       .where(eq(mcpConnector.id, created.id))
       .run();
 
-    const defs = connectorToolDefsForTeam(s.db, s.team.id);
+    const defs = connectorToolDescriptorsForTeam(s.db, s.team.id);
     expect(defs.some((d) => d.name === 'connector_cairn-mail__send')).toBe(true);
   });
 

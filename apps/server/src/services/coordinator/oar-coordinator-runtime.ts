@@ -629,15 +629,10 @@ export function coordinatorDisallowedToolsForRuntime(
         readonly refusedSessionOptions?: { readonly disallowedTools?: unknown };
       }
     | undefined,
-  runtimeName?: HarnessRuntime,
+  _runtimeName?: HarnessRuntime,
   candidateDisallowedTools: readonly string[] = COORDINATOR_DISALLOWED_HOST_TOOLS,
 ): readonly string[] | undefined {
   if (runtime?.refusedSessionOptions?.disallowedTools !== undefined) {
-    if (runtimeName === 'acp' || runtime.id === 'acp') return undefined;
-    const resolvedName = runtimeName ?? runtime.id ?? 'unknown';
-    console.info(
-      `[coordinator-runtime] ${resolvedName} refuses disallowedTools; relying on isolated workspace cwd, zero external connector MCP tools, and role prompt`,
-    );
     return undefined;
   }
   return candidateDisallowedTools;

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   type ConnectorBrokerDeps,
-  connectorToolDefsForTeam,
+  connectorToolDescriptorsForTeam,
 } from '../src/integrations/connector-broker.js';
 import { newMcpOAuthState } from '../src/integrations/mcp-servers.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
@@ -144,7 +144,9 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
     expect(names).not.toContain('connector_github__create_or_update_file');
     expect(names).not.toContain('connector_github__merge_pull_request');
     expect(names).not.toContain('connector_notion__search_pages');
-    const workerConnectorNames = connectorToolDefsForTeam(s.db, s.team.id).map((t) => t.name);
+    const workerConnectorNames = connectorToolDescriptorsForTeam(s.db, s.team.id).map(
+      (t) => t.name,
+    );
     expect(workerConnectorNames).toContain('connector_github__get_issue');
     expect(workerConnectorNames).toContain('connector_notion__search_pages');
     const appsSection = formatConnectedAppsPromptSection(s.db, s.team.id);
