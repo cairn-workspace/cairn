@@ -19,7 +19,7 @@ afterEach(async () => {
 function createStreamingFakeRuntime(events: readonly Record<string, unknown>[]): Runtime {
   return {
     async installation() {
-      return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
+      return { kind: 'available', version: '1.0.0-fake' } as never;
     },
     async session(_installation: AvailableInstallation, options: SessionOptions) {
       const sessionId = options.resume ?? 'fake-coord-reasoning-1';
@@ -48,7 +48,7 @@ function createStreamingFakeRuntime(events: readonly Record<string, unknown>[]):
               native: {},
               events,
             },
-          } as unknown as RawEvent);
+          } as never);
           return { kind: 'accepted' };
         },
         async deliver(_input: string) {
@@ -60,7 +60,7 @@ function createStreamingFakeRuntime(events: readonly Record<string, unknown>[]):
         async dispose() {},
       };
     },
-  } as unknown as Runtime;
+  } as never;
 }
 
 describe('coordinator live reasoning and text_delta streaming', () => {
