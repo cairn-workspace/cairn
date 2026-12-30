@@ -42,7 +42,7 @@ import {
   rightOpen,
   versionBumpKey,
 } from "../../store/app-store";
-import type { FallibleOutcome } from "../../ui/fallible-action";
+import { type FallibleOutcome, useFallibleAction } from "../../ui/fallible-action";
 import { Icon } from "../../ui/icons";
 import { Spinner } from "../../ui/loading";
 import { MacButton, PopUpButton } from "../../ui/primitives";
@@ -462,6 +462,9 @@ export function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }
   const stageSize = signal({ width: 800, height: 680 });
   const compareHtml = signal<string | null>(null);
   const compareLoading = signal(false);
+  const versionAction = useFallibleAction({
+    resetOn: () => props.tab.outputItem?.artifact.attachmentId ?? props.tab.id,
+  });
   let compareReqSeq = 0;
 
   const density = () => resolvePreviewBarDensity(containerWidth() || stageSize().width);
@@ -583,7 +586,7 @@ export function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }
                             label: versionLabel(version, latest),
                             checked: version.attachmentId === art().artifact.attachmentId,
                             onSelect: () => {
-                              if (found) void switchTabVersion(props.tab, version, found.scopeKey, latest);
+                              if (found) void versionAction.run(() => switchTabVersion(props.tab, version, found.scopeKey, latest));
                             },
                           }));
                         }}
@@ -614,7 +617,7 @@ export function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }
                     <If when={isOlder() && latestVersion() && target()}>
                       <Button
                         testID="preview-back-latest"
-                        onPress={() => void switchTabVersion(props.tab, latestVersion()!, target()!.scopeKey, latestSeq())}
+                        onPress={() => void versionAction.run(() => switchTabVersion(props.tab, latestVersion()!, target()!.scopeKey, latestSeq()))}
                         style={{ borderCurve: "continuous" }}
                         class={`h-7 shrink-0 flex-row items-center rounded-[8px] px-2.5 ${FILL.idle}`}
                       >
@@ -639,7 +642,7 @@ export function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }
                         onPress={() => {
                           const current = activeVersion();
                           const found = target();
-                          if (current && found) void restoreTabVersion(props.tab, current, found.scopeKey);
+                          if (current && found) void versionAction.run(() => restoreTabVersion(props.tab, current, found.scopeKey));
                         }}
                       />
                     </If>
