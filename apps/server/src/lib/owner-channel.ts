@@ -20,9 +20,19 @@ export function ownerChannelFromEnv(env: NodeJS.ProcessEnv): OwnerChannel | unde
   return env[ENV_VARS.ownerChannel] === 'ipc' ? { key: null } : undefined;
 }
 
+function isParentPort(value: unknown): value is ParentPort {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof Reflect.get(value, 'postMessage') === 'function' &&
+    typeof Reflect.get(value, 'on') === 'function'
+  );
+}
+
 export function listenOwnerChannel(channel: OwnerChannel | undefined): void {
   if (channel === undefined) return;
-  const parentPort = (process as unknown as { parentPort?: ParentPort }).parentPort;
+  const rawParentPort: unknown = Reflect.get(process, 'parentPort');
+  const parentPort = isParentPort(rawParentPort) ? rawParentPort : undefined;
   if (parentPort === undefined) {
     throw new Error(
       `${ENV_VARS.ownerChannel}=ipc is set but process.parentPort is absent — the channel key can only arrive over the desktop utility-process fork, so refusing to boot with every owner write closed`,
