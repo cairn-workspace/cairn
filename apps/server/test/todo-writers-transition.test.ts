@@ -63,10 +63,20 @@ describe('transitionTodoPhase', () => {
       to: 'stopped',
       cause: 'stop',
       expectedVersion: 2,
+      phaseAt: now + 500,
+      lastRunAt: now + 400,
+      latestBuildId: 'build-8327',
+      hasChanges: true,
+      extra: { title: 'Transitioned title' },
     });
     expect(stopOk).toEqual({ changed: true, changes: 1 });
     const stoppedRow = s.db.select().from(todo).where(eq(todo.id, id)).get();
     expect(stoppedRow?.phase).toBe('stopped');
     expect(stoppedRow?.v).toBe(3);
+    expect(stoppedRow?.phaseAt).toBe(now + 500);
+    expect(stoppedRow?.lastRunAt).toBe(now + 400);
+    expect(stoppedRow?.latestBuildId).toBe('build-8327');
+    expect(stoppedRow?.hasChanges).toBe(true);
+    expect(stoppedRow?.title).toBe('Transitioned title');
   });
 });
