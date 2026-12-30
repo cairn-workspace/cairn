@@ -197,9 +197,13 @@ async function syncOarWorkerTodoStatusInner(
     (LIVE_OR_WARM_OAR_SESSION_STATUSES as readonly string[]).includes(options.fromStatus);
   const warmIdleDisposal =
     status === 'disposed' &&
-    (options.fromStatus === 'warm_idle' || options.fromStatus === 'completed');
+    (options.fromStatus === 'warm_idle' ||
+      options.fromStatus === 'completed' ||
+      options.fromStatus === 'waiting_question');
   const isSettledTodoPhase = (phase: string) =>
-    isSharedSettledTodoPhase(phase) || (phase === 'needs_input' && warmIdleDisposal);
+    isSharedSettledTodoPhase(phase) ||
+    (phase === 'needs_input' &&
+      (warmIdleDisposal || hasPendingParkedOarQuestion(deps.db, sessionRow.id)));
   const disposalAfterSettled = status === 'disposed' && isSettledTodoPhase(record.phase);
   const duplicateCompleted =
     status === 'completed' &&
@@ -501,11 +505,12 @@ async function syncOarWorkerTodoStatusInner(
   }
 
   if (status === 'disposed') {
+    const keepParked = hasPendingParkedOarQuestion(deps.db, sessionRow.id);
     closeTaskCardsForSession(
       { db: deps.db, ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}) },
       sessionRow.id,
       'The worker stopped before this question was answered.',
-      { cancelKind: 'task_ended' },
+      { cancelKind: 'task_ended', includeParked: !keepParked },
     );
     clearMainCatchUp(deps, sessionRow.id);
     if (catchingUp) endMergeTurn(deps, sessionRow.id);

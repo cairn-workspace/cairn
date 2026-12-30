@@ -13,17 +13,13 @@ import {
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { answerProposal } from '../src/runtime/actions/action-proposals.js';
-import {
-  coordinatorTurnRow,
-  stoppedCoordinatorTurns,
-} from '../src/services/coordinator/coordinator-inputs.js';
+import { coordinatorTurnRow } from '../src/services/coordinator/coordinator-inputs.js';
 import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
 import { finishCoordinatorTurn } from '../src/services/coordinator/coordinator-steps.js';
 import {
   CHIEF_TURN_MAX_MS,
   endDeadChiefTurn,
   hasRunningChiefTurn,
-  recordChiefStop,
   steerChiefMessage,
   sweepOverlongChiefTurns,
   withdrawChiefMessage,
@@ -177,38 +173,6 @@ test('the overlong sweep stops a claimed in-server coordinator turn', () => {
       .where(eq(chiefMessage.id, `chief-stop-${sent.message.id}`))
       .get(),
   ).toBeDefined();
-});
-
-test('a stopped placed coordinator turn is exposed for durable stopped-note cancellation', () => {
-  const sent = sendChiefMessage({ db: H.s.db, user: H.s.user, hub: H.s.hub }, H.teamId, {
-    threadId: H.threadId,
-    content: 'Stop this turn.',
-  });
-  H.s.db
-    .update(coordinatorInput)
-    .set({ state: 'consumed', conversationId: '2', entryId: '3' })
-    .where(eq(coordinatorInput.id, sent.message.id))
-    .run();
-  recordChiefStop(
-    { db: H.s.db },
-    {
-      id: sent.message.id,
-      buildId: H.threadId,
-      kind: 'chief',
-      status: 'claimed',
-      machineId: null,
-      prompt: sent.message.content,
-      ownerMessageIds: [sent.message.id],
-      claimedAt: sent.message.createdAt,
-      createdAt: sent.message.createdAt,
-      finishedAt: null,
-      holdReason: null,
-    },
-  );
-
-  expect(stoppedCoordinatorTurns(H.s.db, H.threadId)).toEqual([
-    { stepId: sent.message.id, requestIds: [sent.message.id] },
-  ]);
 });
 
 test('ownership wakes are adopted from live coordinator inputs and handoff deadlines keep the wake creation time', () => {

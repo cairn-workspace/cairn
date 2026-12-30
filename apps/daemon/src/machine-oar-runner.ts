@@ -750,6 +750,8 @@ export async function connectOarMachineRunner(
   presence.setDispatcher(stream.dispatcher as unknown as DispatcherRef);
   const memoryHold = new MemoryHold({
     releaseIdleSessions: () => stream.dispatcher.reclaimIdleSessions(),
+    releaseCriticalIdleSessions: () =>
+      stream.dispatcher.reclaimIdleSessions({ includeProtected: true }),
     releaseExpiredIdleSessions: (maxIdleMs) => stream.dispatcher.reclaimIdleSessions({ maxIdleMs }),
     darwinPressureLevel: () => probeDarwinMemoryPressureLevel(),
   });
