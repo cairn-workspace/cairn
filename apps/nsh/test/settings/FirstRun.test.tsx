@@ -19,6 +19,7 @@ async function firstRun(answer: Permission = "granted", start: Permission = "def
   const asked: string[] = [];
   const opened: string[] = [];
   let permission = start;
+  let resolvePermission: ((next: Permission) => void) | null = null;
   const app = await open("../../App.tsx", {
     platform: "macos",
     ...size,
@@ -30,7 +31,12 @@ async function firstRun(answer: Permission = "granted", start: Permission = "def
         "Notifications.permission": async () => permission,
         "Notifications.requestPermission": () => {
           asked.push(app.shows("onboard-grant-notifications") ? "in its step" : "too early");
-          return new Promise<Permission>((resolve) => setTimeout(() => resolve((permission = answer)), 1500));
+          return new Promise<Permission>((resolve) => {
+            resolvePermission = (next) => {
+              permission = next;
+              resolve(next);
+            };
+          });
         },
         openUrl: async (url: string) => {
           opened.push(url);
@@ -65,7 +71,12 @@ async function firstRun(answer: Permission = "granted", start: Permission = "def
     await app.press("onboard-next-btn");
     await app.waitFor("onboard-grant-notifications");
   };
-  return { app, seen, asked, opened, toPermissions };
+  const finishPermission = (next: Permission = answer) => {
+    const resolve = resolvePermission;
+    resolvePermission = null;
+    resolve?.(next);
+  };
+  return { app, seen, asked, opened, toPermissions, finishPermission };
 }
 
 test("starting goes from the first page straight to the guide, never past the main window", async () => {
@@ -87,14 +98,20 @@ test("a guide left unfinished comes back without the main window before it", asy
 });
 
 test("the system asks about notifications only when its button is pressed", async () => {
-  const { app, asked, opened, toPermissions } = await firstRun();
+  const { app, asked, opened, toPermissions, finishPermission } = await firstRun();
   await toPermissions();
   expect(asked).toEqual([]);
-  void app.press("onboard-grant-notifications");
-  await app.waitFor("text:请在屏幕右上角的系统提示里选「允许」");
-  expect(asked).toEqual(["in its step"]);
-  await app.waitUntil(() => !app.shows("onboard-grant-notifications"));
-  expect([asked.length, opened.length]).toEqual([1, 0]);
+  const pressPromise = app.press("onboard-grant-notifications");
+  try {
+    await app.waitFor("text:请在屏幕右上角的系统提示里选「允许」");
+    expect(asked).toEqual(["in its step"]);
+    finishPermission();
+    await pressPromise;
+    await app.waitUntil(() => !app.shows("onboard-grant-notifications"));
+    expect([asked.length, opened.length]).toEqual([1, 0]);
+  } finally {
+    finishPermission();
+  }
 });
 
 test("notifications turned off open Cairn's own page in System Settings", async () => {
