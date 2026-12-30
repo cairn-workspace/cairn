@@ -873,41 +873,6 @@ fn write_handoff_launch_intent(install_root: &Path, requested_launch: bool) -> i
     write_atomic_text(&path, next)
 }
 
-#[cfg(any(
-    all(target_os = "linux", not(target_env = "ohos")),
-    target_os = "macos",
-    windows
-))]
-fn install_and_relaunch_directory(
-    dir_root: &Path,
-    exe_for_inst: &Path,
-    archive: &Path,
-) -> Result<(), String> {
-    let inst = nsh_updater::install::Installation::directory(dir_root, exe_for_inst)
-        .ok_or_else(|| "executable is not inside app root".to_string())?;
-    let new_exe = inst
-        .install(archive)
-        .map_err(|e| format!("install failed: {e}"))?;
-    let _ = cleanup_unreferenced_updater_backups(dir_root, &[]);
-    Command::new(&new_exe)
-        .spawn()
-        .map_err(|e| format!("relaunch failed: {e}"))?;
-    Ok(())
-}
-
-#[cfg(not(any(
-    all(target_os = "linux", not(target_env = "ohos")),
-    target_os = "macos",
-    windows
-)))]
-fn install_and_relaunch_directory(
-    _dir_root: &Path,
-    _exe_for_inst: &Path,
-    _archive: &Path,
-) -> Result<(), String> {
-    Err("self-update directory install is not supported on this platform".to_string())
-}
-
 /// Bridge for immutable generation staging, activation and boot health (#7934 C3).
 #[module]
 pub struct VersionUpdater;
@@ -1051,7 +1016,15 @@ impl VersionUpdater {
                 spawn_macos_bundle_relaunch(std::process::id(), &dir_root)
                     .map_err(|e| format!("relaunch failed: {e}"))?;
             } else {
-                install_and_relaunch_directory(&dir_root, &exe_for_inst, &archive)?;
+                let new_exe = crate::platform::install_updater_directory_archive(
+                    &dir_root,
+                    &exe_for_inst,
+                    &archive,
+                )?;
+                let _ = cleanup_unreferenced_updater_backups(&dir_root, &[]);
+                Command::new(&new_exe)
+                    .spawn()
+                    .map_err(|e| format!("relaunch failed: {e}"))?;
             }
             Ok(())
         })
