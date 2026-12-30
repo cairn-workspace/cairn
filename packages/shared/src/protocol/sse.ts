@@ -4,11 +4,7 @@ import {
   accountSwitchReasonSchema,
   accountSwitchStateSchema,
 } from '../models/runner-accounts.js';
-import {
-  topModelsOrganizeStatusSchema,
-  topModelsOrganizeTriggerSchema,
-  topModelsSchema,
-} from '../models/top-models.js';
+import { topModelsOrganizeJobSummarySchema } from '../models/top-models.js';
 import { addVendorLoginUrlIssue } from '../tools/external-url.js';
 import { buildRecordSchema } from './build.js';
 import { recordId } from './common.js';
@@ -231,23 +227,8 @@ export type AccountSwitchEvent = z.infer<typeof accountSwitchEventSchema>;
 
 export const accountSyncEventSchema = z.object({ type: z.literal('account_sync') });
 
-export const topModelsOrganizeEventSchema = z.object({
+export const topModelsOrganizeEventSchema = topModelsOrganizeJobSummarySchema.extend({
   type: z.literal(SSE_EVENT_TYPES.topModelsOrganize),
-  jobId: z.string().min(1).max(128),
-  status: topModelsOrganizeStatusSchema,
-  trigger: topModelsOrganizeTriggerSchema,
-  startedAt: z.number().int().nonnegative(),
-  finishedAt: z.number().int().nonnegative().optional(),
-  count: z.number().int().nonnegative().optional(),
-  models: topModelsSchema.optional(),
-  updatedAt: z.number().nullable().optional(),
-  previousModels: topModelsSchema.optional(),
-  unverifiedCount: z.number().int().nonnegative().optional(),
-  cacheHits: z.number().int().nonnegative().optional(),
-  webLookups: z.number().int().nonnegative().optional(),
-  skippedUnchanged: z.boolean().optional(),
-  error: z.string().max(1000).optional(),
-  code: z.string().max(128).optional(),
 });
 export type TopModelsOrganizeEvent = z.infer<typeof topModelsOrganizeEventSchema>;
 

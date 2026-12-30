@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  canonicalPositioningModelId,
   positioningModelKey,
   promoteCurrentGenPrimary,
   resolveCandidatePositioningFacts,
@@ -124,6 +125,55 @@ describe('3-tier model positioning truth', () => {
     const opus55 = res.facts.get(positioningModelKey('anthropic', 'claude-opus-5-5'));
     expect(opus46?.olderGeneration).toBe(true);
     expect(opus55?.olderGeneration).toBe(false);
+
+    expect(canonicalPositioningModelId('devin', 'swe-2-high')).toBe('swe-2');
+    expect(canonicalPositioningModelId('codex', 'swe-2-high')).toBe('swe-2-high');
+
+    const familyRes = await resolveCandidatePositioningFacts(
+      { db: s.db },
+      s.team.id,
+      [
+        {
+          provider: 'openai',
+          modelId: 'gpt-5.3-sol',
+          label: 'GPT-5.3 Sol',
+          providerLabel: 'OpenAI',
+          quotaHealth: 'healthy',
+        },
+        {
+          provider: 'openai',
+          modelId: 'gpt-6.1-sol-preview',
+          label: 'GPT-6.1 Sol Preview',
+          providerLabel: 'OpenAI',
+          quotaHealth: 'healthy',
+        },
+        {
+          provider: 'openai',
+          modelId: 'gpt-6.2-sol',
+          label: 'GPT-6.2 Sol',
+          providerLabel: 'OpenAI',
+          quotaHealth: 'healthy',
+        },
+        {
+          provider: 'openai',
+          modelId: 'gpt-6.3-astra',
+          label: 'GPT-6.3 Astra',
+          providerLabel: 'OpenAI',
+          quotaHealth: 'healthy',
+        },
+      ],
+      Date.now(),
+    );
+    expect(familyRes.facts.get(positioningModelKey('openai', 'gpt-6.1-sol-preview'))).toMatchObject(
+      {
+        olderGeneration: true,
+        newerSiblingId: 'gpt-6.2-sol',
+      },
+    );
+    expect(familyRes.facts.get(positioningModelKey('openai', 'gpt-5.3-sol'))).toMatchObject({
+      olderGeneration: true,
+      newerSiblingId: 'gpt-6.2-sol',
+    });
   });
 
   it('Layer 3: caches web lookups in SQLite model_fact_cache and leaves unfound models unverified without guessing', async () => {
@@ -193,6 +243,12 @@ describe('3-tier model positioning truth', () => {
       .where(eq(modelFactCache.provider, 'acp:doubao'))
       .all();
     expect(rows).toHaveLength(2);
+    const hitRow = rows.find((r) => r.modelId === 'opaque-brand-x1');
+    const missRow = rows.find((r) => r.modelId === 'mystery-unindexed-z9');
+    expect(hitRow && hitRow.expiresAt - hitRow.fetchedAt).toBe(7 * 24 * 60 * 60 * 1000);
+    expect(missRow && missRow.expiresAt - missRow.fetchedAt).toBe(24 * 60 * 60 * 1000);
+
+    expect(webSearch.mock.calls[0]?.[1].startsWith('豆包 ')).toBe(true);
 
     // Second run hits SQLite cache with zero web lookups.
     const second = await resolveCandidatePositioningFacts(

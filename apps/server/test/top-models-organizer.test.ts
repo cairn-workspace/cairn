@@ -9,10 +9,7 @@ import {
   readTopModels,
   writeTopModels,
 } from '../src/accounts/providers/top-models.js';
-import {
-  clearTopModelsOrganizeJobsForTest,
-  waitForTopModelsOrganizeJob,
-} from '../src/accounts/providers/top-models-organize-jobs.js';
+import { getTopModelsOrganizeJob } from '../src/accounts/providers/top-models-organize-jobs.js';
 import { runTopModelsAutoOrganizeTick } from '../src/accounts/providers/top-models-organize-scheduler.js';
 import { organizeTeamTopModels } from '../src/accounts/providers/top-models-organizer.js';
 import { machine, project, routingRule } from '../src/db/schema.js';
@@ -25,9 +22,17 @@ import { bootServer, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];
 afterEach(() => {
-  clearTopModelsOrganizeJobsForTest();
   while (disposables.length > 0) disposables.pop()?.();
 });
+
+async function waitForOrganizeSettled(teamId: string) {
+  return vi.waitFor(() => {
+    const job = getTopModelsOrganizeJob(teamId);
+    expect(job).not.toBeNull();
+    expect(job?.status).not.toBe('running');
+    return job;
+  });
+}
 
 const PAGE = { 'sec-fetch-site': 'same-origin' } as const;
 
@@ -431,7 +436,7 @@ describe('AI top-models organizer and role-note routing', () => {
     ]);
 
     releaseOneShot();
-    const settled = await waitForTopModelsOrganizeJob(s.team.id);
+    const settled = await waitForOrganizeSettled(s.team.id);
     expect(settled?.status).toBe('completed');
     expect(runOneShot).toHaveBeenCalledTimes(1);
 
@@ -520,7 +525,7 @@ describe('AI top-models organizer and role-note routing', () => {
       now: () => now + 8 * 24 * 3600_000,
     });
     expect(firstTick).toEqual([s.team.id]);
-    await waitForTopModelsOrganizeJob(s.team.id);
+    await waitForOrganizeSettled(s.team.id);
     expect(runOneShot).toHaveBeenCalledTimes(1);
 
     // Later tick after interval with identical inputs skips LLM (0 extra calls).
@@ -553,7 +558,7 @@ describe('AI top-models organizer and role-note routing', () => {
       now: () => now + 20 * 24 * 3600_000,
     });
     expect(rerunTick).toEqual([s.team.id]);
-    await waitForTopModelsOrganizeJob(s.team.id);
+    await waitForOrganizeSettled(s.team.id);
     expect(runOneShot).toHaveBeenCalledTimes(2);
   });
 

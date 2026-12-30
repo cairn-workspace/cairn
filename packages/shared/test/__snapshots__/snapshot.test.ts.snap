@@ -15242,11 +15242,11 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
         },
       },
       "required": [
-        "type",
         "jobId",
         "status",
         "trigger",
         "startedAt",
+        "type",
       ],
       "type": "object",
     },

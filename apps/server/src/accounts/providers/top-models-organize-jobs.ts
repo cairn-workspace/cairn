@@ -24,16 +24,6 @@ export function getActiveTopModelsOrganizeJob(teamId: string): TopModelsOrganize
   return job && job.status === 'running' ? job : null;
 }
 
-export function waitForTopModelsOrganizeJob(
-  teamId: string,
-): Promise<TopModelsOrganizeJobSummary> | null {
-  return jobsByTeam.get(teamId)?.promise ?? null;
-}
-
-export function clearTopModelsOrganizeJobsForTest(): void {
-  jobsByTeam.clear();
-}
-
 function toEvent(summary: TopModelsOrganizeJobSummary): TopModelsOrganizeEvent {
   return {
     type: SSE_EVENT_TYPES.topModelsOrganize,
