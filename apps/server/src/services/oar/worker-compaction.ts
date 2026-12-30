@@ -1,4 +1,12 @@
-import { isWorkspaceTaskRole } from '@cairn/oar-runtime';
+import {
+  type AvailableInstallation,
+  forkOarRuntimeSession,
+  isWorkspaceTaskRole,
+  type OarRuntimeClient,
+  type RawEvent,
+  type RefusedSessionOptions,
+  type SessionOptions,
+} from '@cairn/oar-runtime';
 import { type CompactionRoleThresholdOverrides, compactionThresholdsForRole } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { session, todo } from '../../db/schema.js';
@@ -36,6 +44,108 @@ interface WorkerPreparedBrief {
   readonly summaryKind: 'native' | 'deterministic';
 }
 
+export type WorkerForkSummarizeResult =
+  | { readonly ok: true; readonly summary: string | null }
+  | {
+      readonly ok: false;
+      readonly code: 'fork_unsupported' | 'account_unavailable';
+      readonly reason?: string;
+    };
+
+export interface WorkerForkSummarizeInput {
+  readonly sessionId: string;
+  readonly goal: string;
+  readonly tail: string;
+  readonly diffStat: string;
+  readonly rateLimitLine: string;
+}
+
+export type WorkerForkSummarize = (
+  input: WorkerForkSummarizeInput,
+) => Promise<WorkerForkSummarizeResult>;
+
+export interface WorkerForkTarget {
+  readonly client: OarRuntimeClient;
+  readonly installation: AvailableInstallation;
+  readonly sourceSessionId: string;
+  readonly baseOptions: SessionOptions;
+  readonly through?: string;
+  readonly refusedSessionOptions?: RefusedSessionOptions;
+}
+
+const WORKER_FORK_SUMMARY_TIMEOUT_MS = 60_000;
+
+function workerForkSummaryPrompt(input: WorkerForkSummarizeInput): string {
+  return [
+    'Write a concise handoff summary (under 400 words) so a fresh session can continue this task seamlessly.',
+    'Cover: task goal, completed progress, current workspace changes, and next steps.',
+    'Never include secrets, tokens, or credentials.',
+    '',
+    `Task goal: ${input.goal}`,
+    ...(input.diffStat.trim() !== '' ? ['', 'Workspace git diff --stat:', input.diffStat] : []),
+    ...(input.rateLimitLine.trim() !== '' ? ['', input.rateLimitLine] : []),
+  ].join('\n');
+}
+
+export function createWorkerForkSummarizer(opts: {
+  readonly resolveTarget: (sessionId: string) => Promise<WorkerForkTarget | null>;
+  readonly timeoutMs?: number;
+}): WorkerForkSummarize {
+  const timeoutMs = opts.timeoutMs ?? WORKER_FORK_SUMMARY_TIMEOUT_MS;
+  return async (input) => {
+    const target = await opts.resolveTarget(input.sessionId);
+    if (target === null) {
+      return {
+        ok: false,
+        code: 'account_unavailable',
+        reason: 'no forkable worker session target',
+      };
+    }
+    const forked = await forkOarRuntimeSession({
+      client: target.client,
+      installation: target.installation,
+      sourceSessionId: target.sourceSessionId,
+      baseOptions: target.baseOptions,
+      ...(target.through !== undefined ? { through: target.through } : {}),
+      ...(target.refusedSessionOptions !== undefined
+        ? { refusedSessionOptions: target.refusedSessionOptions }
+        : {}),
+    });
+    if (!forked.ok) {
+      return { ok: false, code: 'fork_unsupported', reason: forked.reason };
+    }
+    const forkedSession = forked.session;
+    let text = '';
+    let settle: ((answer: string | null) => void) | null = null;
+    const unsubscribe = forkedSession.rawEvents((record: RawEvent) => {
+      if (record.kind !== 'frame' || record.agentPath.length > 0) return;
+      for (const event of record.body.events) {
+        if (event.kind === 'text_delta') text += event.text;
+        else if (event.kind === 'tool_call_started') text = '';
+        else if (event.kind === 'turn_ended') {
+          settle?.(event.outcome.kind === 'completed' ? text.trim() : null);
+        }
+      }
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const answer = new Promise<string | null>((resolve) => {
+        settle = resolve;
+        timer = setTimeout(() => resolve(null), timeoutMs);
+        timer.unref?.();
+      });
+      const outcome = await forkedSession.prompt(workerForkSummaryPrompt(input));
+      const summary = outcome.kind === 'rejected' ? null : await answer;
+      return { ok: true, summary: summary !== null && summary.trim() !== '' ? summary : null };
+    } finally {
+      clearTimeout(timer);
+      settle = null;
+      unsubscribe();
+      await forkedSession.dispose().catch(() => {});
+    }
+  };
+}
+
 export interface WorkerCompactionEngineDeps {
   readonly now?: () => number;
   readonly readContext: (sessionId: string) => {
@@ -55,6 +165,7 @@ export interface WorkerCompactionEngineDeps {
     readonly rateLimitLine: string;
     readonly fallbackBrief: string;
   }>;
+  readonly forkSummarize?: WorkerForkSummarize;
   readonly summarize?: (input: {
     readonly sessionId: string;
     readonly goal: string;
@@ -241,16 +352,27 @@ export class WorkerCompactionEngine {
     boundaryAtMs: number,
   ): Promise<WorkerPreparedBrief> {
     const input = await this.deps.buildHandoffInput(sessionId, boundaryAtMs);
+    const summaryInput: WorkerForkSummarizeInput = {
+      sessionId,
+      goal: input.goal,
+      tail: input.tail !== '' ? input.tail : '(no prior steps recorded)',
+      diffStat: input.diffStat,
+      rateLimitLine: input.rateLimitLine,
+    };
     let rawSummaryText: string | null = null;
-    if (this.deps.summarize !== undefined) {
+    if (this.deps.forkSummarize !== undefined) {
       try {
-        rawSummaryText = await this.deps.summarize({
-          sessionId,
-          goal: input.goal,
-          tail: input.tail !== '' ? input.tail : '(no prior steps recorded)',
-          diffStat: input.diffStat,
-          rateLimitLine: input.rateLimitLine,
-        });
+        const forked = await this.deps.forkSummarize(summaryInput);
+        if (forked.ok && forked.summary !== null && forked.summary.trim() !== '') {
+          rawSummaryText = forked.summary;
+        }
+      } catch {
+        rawSummaryText = null;
+      }
+    }
+    if (rawSummaryText === null && this.deps.summarize !== undefined) {
+      try {
+        rawSummaryText = await this.deps.summarize(summaryInput);
       } catch {
         rawSummaryText = null;
       }
@@ -366,6 +488,7 @@ export function notifyWorkerRoleCompaction(
   input: { readonly sessionId: string; readonly status: string; readonly runEpoch: number },
 ): void {
   const summarizeFn = deps.summarize;
+  const forkSummarizeFn = deps.forkSummarize;
   let engine = enginesByHost.get(hostKey);
   if (engine === undefined) {
     engine = new WorkerCompactionEngine({
@@ -407,6 +530,7 @@ export function notifyWorkerRoleCompaction(
           fallbackBrief: deterministicHandoffBrief(facts),
         };
       },
+      ...(forkSummarizeFn !== undefined ? { forkSummarize: forkSummarizeFn } : {}),
       ...(summarizeFn !== undefined
         ? {
             summarize: (s: {

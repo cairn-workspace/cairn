@@ -590,7 +590,7 @@ describe('coordinator memory-prefix-cache consistency across compaction', () => 
       prompt: 'turn 4 after handoff idle compact',
       messageId: 'ni4',
     });
-    const freshPrompts = scripted.sessionPrompts.get('mem-compact-sess-2') ?? [];
+    const freshPrompts = scripted.sessionPrompts.get('mem-compact-sess-3') ?? [];
     const postCompactPrompt = freshPrompts.find((p) =>
       p.includes('turn 4 after handoff idle compact'),
     );
@@ -647,7 +647,7 @@ describe('coordinator memory-prefix-cache consistency across compaction', () => 
       prompt: 'turn 2 after handoff compact',
       messageId: 'niu2',
     });
-    const prompts = scripted.sessionPrompts.get('mem-compact-sess-2') ?? [];
+    const prompts = scripted.sessionPrompts.get('mem-compact-sess-3') ?? [];
     const postCompactPrompt = prompts.find((p) => p.includes('turn 2 after handoff compact'));
     expect(postCompactPrompt).not.toContain('Memory update');
   });

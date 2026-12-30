@@ -101,6 +101,7 @@ export interface OarSessionHandoffDeps {
   hub: TeamStreamHub;
   user: UserRecord;
   summarize?: OarHandoffSummarize | undefined;
+  forkSummarize?: import('./worker-compaction.js').WorkerForkSummarize | undefined;
   logger?: Pick<Logger, 'warn'> | undefined;
 }
 
