@@ -333,6 +333,18 @@ function createRateLimitError(status: number, headers: Headers): Error {
   return err;
 }
 
+function isTransientHttpStatus(status: number): boolean {
+  return status === 408 || status >= 500;
+}
+
+function createTransientHttpError(status: number): Error {
+  const err = new Error(`Doubao quota request failed (HTTP ${status})`) as Error & {
+    status: number;
+  };
+  err.status = status;
+  return err;
+}
+
 async function postDoubaoJson(
   fetchImpl: typeof fetch,
   url: string,
@@ -408,6 +420,8 @@ export async function readDoubaoAccountUsage(
     const summaryCode = asFiniteNumber(summary.payload.code);
     const summaryData =
       summary.ok && (summaryCode === undefined || summaryCode === 0) ? summary.payload.data : null;
+    let transientStatus: number | undefined =
+      summaryData === null && isTransientHttpStatus(summary.status) ? summary.status : undefined;
 
     let overviewData: unknown = null;
     try {
@@ -426,15 +440,24 @@ export async function readDoubaoAccountUsage(
       const overviewCode = asFiniteNumber(overview.payload.code);
       if (overview.ok && (overviewCode === undefined || overviewCode === 0)) {
         overviewData = overview.payload.data ?? null;
+      } else if (transientStatus === undefined && isTransientHttpStatus(overview.status)) {
+        transientStatus = overview.status;
       }
     } catch (overviewError) {
       if (summaryData === null) throw overviewError;
     }
 
     if (summaryData === null && overviewData === null) {
+      if (transientStatus !== undefined) {
+        throw createTransientHttpError(transientStatus);
+      }
       return { kind: 'unsupported', reason: 'quota_unavailable' };
     }
-    return parseDoubaoQuotaResponse(summaryData, overviewData);
+    const parsed = parseDoubaoQuotaResponse(summaryData, overviewData);
+    if (parsed.kind === 'unsupported' && transientStatus !== undefined) {
+      throw createTransientHttpError(transientStatus);
+    }
+    return parsed;
   } finally {
     clearTimeout(timer);
   }

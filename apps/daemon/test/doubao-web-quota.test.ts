@@ -671,4 +671,112 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
     expect(rlSync?.nextRetryAt).toBeGreaterThanOrEqual(baseNow + 480_000);
     expect(netSync?.nextRetryAt).toBe(baseNow + 60_000);
   });
+  it('classifies Doubao HTTP 503 as transient failed with 60s backoff instead of 30m unsupported latch and recovers', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'cairn-doubao-503-'));
+    tempDirs.push(home);
+    let nowMs = 1_800_000_000_000;
+    let failUpstream = true;
+    const customFetch: typeof fetch = async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.startsWith(DOUBAO_SUMMARY_URL)) {
+        if (failUpstream) {
+          return new Response('upstream unavailable', { status: 503 });
+        }
+        return new Response(
+          JSON.stringify({
+            code: 0,
+            data: {
+              window_limit_section: {
+                window_limit_groups: [
+                  {
+                    group_key: 'win_5h',
+                    title: '5h Quota',
+                    used_percent: 18,
+                    end_time: Math.floor((nowMs + 3_600_000) / 1000),
+                  },
+                ],
+              },
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ code: 0, data: {} }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+
+    const manager = new RunnerAccountsManager({
+      home,
+      disableHostProbes: false,
+      now: () => nowMs,
+      doubaoUsageDeps: { fetchImpl: customFetch },
+      doubaoWebPollIntervalMs: 5,
+      runtimes: {
+        doubao: {
+          ...defaultRunnerAccountRuntime('doubao'),
+          installation: async () => ({
+            kind: 'available',
+            via: 'executable',
+            command: '/usr/local/bin/doubao',
+          }),
+          authStatus: async () => ({
+            kind: 'logged_in',
+            source: 'test-doubao',
+            account: { displayName: 'Doubao 503 Test' },
+          }),
+          accountUsage: (inst, opts) =>
+            readDoubaoAccountUsage(
+              inst as AvailableInstallation,
+              opts as AccountUsageReadOptions | undefined,
+              { fetchImpl: customFetch },
+            ),
+        },
+      },
+    });
+    managers.push(manager);
+    const acct = manager.ensureAccount('doubao', 'acct_503', 'Doubao 503');
+    await manager.snapshot({ forceRefresh: false });
+
+    const sessionPath = join(accountDirFor(home, 'doubao', acct.id), 'web-session.json');
+    writeDoubaoWebSession(
+      { cookie: 'sessionid=tok-503', updatedAt: new Date(nowMs).toISOString() },
+      sessionPath,
+    );
+
+    manager.ensureFreshQuota({
+      vendor: 'doubao',
+      accountIds: [acct.id],
+      trigger: 'manual_refresh',
+    });
+    await vi.waitFor(
+      () => {
+        const entry = manager.cachedSnapshot().doubao?.accounts.find((a) => a.id === acct.id);
+        expect(entry?.quotaSync?.refreshing).toBe(false);
+        expect(entry?.quotaSync?.lastError).toBe('failed');
+      },
+      { timeout: 4_000, interval: 20 },
+    );
+
+    const failedEntry = manager.cachedSnapshot().doubao?.accounts.find((a) => a.id === acct.id);
+    expect(failedEntry?.quotaSync?.nextRetryAt).toBe(nowMs + 60_000);
+
+    failUpstream = false;
+    nowMs += 60_001;
+    manager.ensureFreshQuota({
+      vendor: 'doubao',
+      accountIds: [acct.id],
+      trigger: 'panel_open',
+    });
+    await vi.waitFor(
+      () => {
+        const entry = manager.cachedSnapshot().doubao?.accounts.find((a) => a.id === acct.id);
+        expect(entry?.quotaSync?.refreshing).toBe(false);
+        expect(entry?.quotaSync?.lastError).toBeUndefined();
+        expect(entry?.usage?.windows.length).toBe(1);
+      },
+      { timeout: 4_000, interval: 20 },
+    );
+  });
 });
