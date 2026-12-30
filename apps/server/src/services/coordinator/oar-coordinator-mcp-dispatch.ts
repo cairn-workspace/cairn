@@ -1,3 +1,4 @@
+import { type AgentRole, assertRoleCapability, assertRoleTrustTier } from '@cairn/oar-runtime';
 import {
   devinSweVariant,
   neutralizeIssueAttachmentTokens,
@@ -139,7 +140,11 @@ export async function handleDispatchTask(
   deps: CoordinatorMcpDeps,
   runtime: CoordinatorDispatchRuntime,
   args: Record<string, unknown>,
+  role: AgentRole = 'coordinator',
 ) {
+  assertRoleCapability(role, 'dispatch_tasks');
+  assertRoleCapability(role, 'mutate_durable_state');
+  assertRoleTrustTier(role, 'state_mutation');
   const mergeRequest = quotedOwnerMessage(deps, args, 'mergeRequestQuote');
   const dispatched = await dispatchTask(deps, runtime, args);
   if (mergeRequest !== null && 'todoId' in dispatched) {

@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  type AgentRole,
   type AnswerQuestionOutcome,
   type AvailableInstallation,
   antigravityPerAccountRuntime,
@@ -427,6 +428,7 @@ async function reopenWithTimeout(
 export interface CoordinatorSessionOpenOptions {
   readonly sessionId: string;
   readonly runtime: CoordinatorHarnessRuntime;
+  readonly role?: AgentRole;
   readonly registry: CoordinatorRuntimeRegistry;
   readonly store: OarStreamStore;
   readonly lifecycleStore: CoordinatorLifecycleStore;
@@ -641,6 +643,7 @@ export function coordinatorDisallowedToolsForRuntime(
 type CoordinatorNativeOpenOptions = Pick<
   CoordinatorSessionOpenOptions,
   | 'runtime'
+  | 'role'
   | 'registry'
   | 'cwd'
   | 'model'
@@ -666,17 +669,22 @@ async function prepareCoordinatorNativeOpen(opts: CoordinatorNativeOpenOptions):
       `Coordinator runtime ${opts.runtime} is unavailable: ${installationSnapshot.kind}`,
     );
   }
+  const role: AgentRole = opts.role ?? 'coordinator';
+  const roleProfile = getRoleProfile(role);
+  const effectiveMcpServers = roleProfile.supportsHostTools ? opts.mcpServers : [];
   const toolPolicy = resolveRuntimeToolPolicy(
     opts.runtime,
-    getRoleProfile('coordinator'),
+    roleProfile,
     COORDINATOR_DISALLOWED_HOST_TOOLS,
     false,
   );
-  const disallowedTools = coordinatorDisallowedToolsForRuntime(
-    runtimeImpl,
-    opts.runtime,
-    toolPolicy.sessionDisallowedTools ?? COORDINATOR_DISALLOWED_HOST_TOOLS,
-  );
+  const disallowedTools = roleProfile.permissions.canWriteWorkspace
+    ? undefined
+    : coordinatorDisallowedToolsForRuntime(
+        runtimeImpl,
+        opts.runtime,
+        toolPolicy.sessionDisallowedTools ?? COORDINATOR_DISALLOWED_HOST_TOOLS,
+      );
   const sanitized = oarSessionOptions(
     {
       cwd: opts.cwd,
@@ -689,7 +697,7 @@ async function prepareCoordinatorNativeOpen(opts: CoordinatorNativeOpenOptions):
       ...(opts.effort !== undefined ? { effort: opts.effort } : {}),
       ...(opts.env !== undefined ? { env: opts.env } : {}),
     },
-    opts.mcpServers,
+    effectiveMcpServers,
   );
   const turnLockFile = opts.env?.[CAIRN_TURN_LOCK_ENV];
   const base: SessionOptions = {
@@ -710,7 +718,7 @@ async function prepareCoordinatorNativeOpen(opts: CoordinatorNativeOpenOptions):
     opts.runtime === 'acp'
       ? withAcpToolPermissionPolicy(base, {
           kind: 'mcp-server-allowlist',
-          allowedServerNames: (opts.mcpServers ?? []).map((server) => server.name),
+          allowedServerNames: (effectiveMcpServers ?? []).map((server) => server.name),
         })
       : base;
   return { runtimeImpl, client, installation: installationSnapshot, baseOptions };
