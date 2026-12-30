@@ -123,4 +123,63 @@ describe('client-host awake controller', () => {
     expect(res.active).toBe(false);
     expect(unsupported.setMode('off')).toEqual({ ok: true, active: false });
   });
+  test('rejects non-positive and non-integer pids in buildDarwinCaffeinateArgv', () => {
+    expect(() => buildDarwinCaffeinateArgv(0)).toThrow(RangeError);
+    expect(() => buildDarwinCaffeinateArgv(-5)).toThrow(RangeError);
+    expect(() => buildDarwinCaffeinateArgv(1.5)).toThrow(RangeError);
+  });
+
+  test('reconcile is idempotent while active and dispose blocks further activation or duplicate cleanup', () => {
+    const spawn = vi.fn(() => createFakeChild().handle);
+    const unregisterExit = vi.fn();
+    const controller = createAwakeController({
+      platform: 'darwin',
+      pid: 4321,
+      spawner: { spawn },
+      registerExitHook: () => unregisterExit,
+    });
+
+    expect(controller.setMode('always')).toEqual({ ok: true, active: true });
+    expect(controller.reconcile()).toEqual({ ok: true, active: true });
+    expect(spawn).toHaveBeenCalledTimes(1);
+
+    controller.dispose();
+    controller.dispose();
+    expect(unregisterExit).toHaveBeenCalledTimes(1);
+    expect(controller.setMode('always')).toEqual({ ok: true, active: false });
+    expect(spawn).toHaveBeenCalledTimes(1);
+  });
+
+  test('non-darwin adapter clears held state on release and handles acquire failures', () => {
+    const acquire = vi.fn();
+    const release = vi.fn();
+    const controller = createAwakeController({
+      platform: 'linux',
+      pid: 1234,
+      nonDarwinAdapter: { acquire, release },
+    });
+
+    expect(controller.setMode('always')).toEqual({ ok: true, active: true });
+    expect(controller.setMode('off')).toEqual({ ok: true, active: false });
+    expect(controller.getState().active).toBe(false);
+    expect(controller.setMode('off')).toEqual({ ok: true, active: false });
+    expect(release).toHaveBeenCalledTimes(1);
+
+    const failing = createAwakeController({
+      platform: 'linux',
+      pid: 1234,
+      nonDarwinAdapter: {
+        acquire() {
+          throw new Error('dbus unavailable');
+        },
+        release: vi.fn(),
+      },
+    });
+    expect(failing.setMode('always')).toEqual({
+      ok: false,
+      active: false,
+      reason: 'dbus unavailable',
+    });
+    expect(failing.getState().active).toBe(false);
+  });
 });
