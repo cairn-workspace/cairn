@@ -71,7 +71,7 @@ function coerceParamValue(raw: string | true, spec: CairnParamSpec, flag: string
   }
   if (spec.type === 'number') {
     const parsed = Number(raw);
-    if (!Number.isFinite(parsed)) {
+    if (raw.trim() === '' || !Number.isFinite(parsed)) {
       throw new TaskCliError(`${flag} must be a number.`, TASK_CLI_EXIT.usage, 'INVALID_NUMBER');
     }
     return parsed;
@@ -137,7 +137,7 @@ export async function executeAutoOpsSubcommand(
   domain: string,
   positional: readonly string[],
   flags: ReadonlyMap<string, string | true>,
-  client: TaskCliClientOptions,
+  clientOrResolve: TaskCliClientOptions | (() => TaskCliClientOptions),
   io: TaskCliIo,
   options: AutoOpsCommandOptions = {},
 ): Promise<number> {
@@ -217,6 +217,8 @@ export async function executeAutoOpsSubcommand(
       );
     }
   }
+
+  const client = typeof clientOrResolve === 'function' ? clientOrResolve() : clientOrResolve;
 
   for (const [key, spec] of Object.entries(op.params)) {
     if (spec.autoTeamId && (input[key] === undefined || input[key] === '')) {
