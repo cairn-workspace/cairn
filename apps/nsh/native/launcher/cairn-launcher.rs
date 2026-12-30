@@ -26,13 +26,89 @@ use std::path::PathBuf;
 const LAYOUT_DIRS: [&str; 4] = ["versions", "state", "retired", "launcher"];
 
 #[cfg_attr(not(windows), allow(dead_code))]
+fn normalize_handoff_root_key(install_root: &Path) -> String {
+    let raw = install_root.to_string_lossy();
+    let trimmed = raw
+        .strip_prefix(r"\\?\")
+        .or_else(|| raw.strip_prefix("//?/"))
+        .unwrap_or(&raw);
+    let unified = trimmed.replace('/', "\\");
+    let without_trailing = unified.trim_end_matches('\\');
+    if without_trailing.is_empty() {
+        return "\\".to_string();
+    }
+    if without_trailing.len() == 2 && without_trailing.as_bytes()[1] == b':' {
+        return format!("{}\\", without_trailing.to_ascii_lowercase());
+    }
+    without_trailing.to_ascii_lowercase()
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
 fn handoff_mutex_name(install_root: &Path) -> String {
+    let key = normalize_handoff_root_key(install_root);
     let mut hash: u64 = 0xcbf29ce484222325;
-    for b in install_root.to_string_lossy().as_bytes() {
+    for b in key.as_bytes() {
         hash ^= u64::from(*b);
         hash = hash.wrapping_mul(0x100000001b3);
     }
     format!("Local\\CairnHandoff-{hash:016x}")
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_transient_lock_err(err: &io::Error) -> bool {
+    err.kind() == io::ErrorKind::PermissionDenied
+        || matches!(err.raw_os_error(), Some(5 | 32 | 33))
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn retry_transient_lock_with<T, F>(
+    should_retry: bool,
+    attempts: usize,
+    sleep_ms: u64,
+    mut op: F,
+) -> io::Result<T>
+where
+    F: FnMut() -> io::Result<T>,
+{
+    let total = attempts.max(1);
+    for attempt in 0..total {
+        match op() {
+            Ok(val) => return Ok(val),
+            Err(err) if should_retry && is_transient_lock_err(&err) && attempt + 1 < total => {
+                if sleep_ms > 0 {
+                    let delay = (((attempt as u64) + 1) * sleep_ms).min(250);
+                    std::thread::sleep(std::time::Duration::from_millis(delay));
+                }
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    unreachable!()
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn remove_file_with_retry(path: &Path) -> io::Result<()> {
+    retry_transient_lock_with(cfg!(windows), 12, 50, || match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err),
+    })
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn promote_outer_binary_atomic(source: &Path, target: &Path) -> io::Result<()> {
+    let parent = target
+        .parent()
+        .ok_or_else(|| invalid_data("target outer binary has no parent directory"))?;
+    fs::create_dir_all(parent)?;
+    let tmp = parent.join(format!(".Cairn.exe.promote-{}", std::process::id()));
+    let _ = fs::remove_file(&tmp);
+    fs::copy(source, &tmp)?;
+    let res = retry_transient_lock_with(cfg!(windows), 24, 250, || fs::rename(&tmp, target));
+    if res.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    res
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -365,7 +441,7 @@ fn rollback_pointer(root: &Path, watch: &BootWatch, reason: &str) -> io::Result<
     let result_json =
         format_rollback_result_json(&watch.candidate, reason, &watch.archive_path, now);
     atomic_write_text(&root.join("state/update-result.json"), &result_json)?;
-    let _ = fs::remove_file(root.join("state/pending-boot.json"));
+    let _ = remove_file_with_retry(&root.join("state/pending-boot.json"));
     Ok(())
 }
 
@@ -701,12 +777,20 @@ mod win {
             let name = wide(&handoff_mutex_name(&root));
             CreateMutexW(null_mut(), 1, name.as_ptr())
         };
+        struct HandleGuard(*mut c_void);
+        impl Drop for HandleGuard {
+            fn drop(&mut self) {
+                if !self.0.is_null() {
+                    unsafe { CloseHandle(self.0) };
+                }
+            }
+        }
         if mutex_handle.is_null() {
             return 5;
         }
+        let _mutex_guard = HandleGuard(mutex_handle);
         if unsafe { GetLastError() } == 183 {
             // ERROR_ALREADY_EXISTS: another handoff promoter owns this install root.
-            unsafe { CloseHandle(mutex_handle) };
             return 0;
         }
 
@@ -724,15 +808,7 @@ mod win {
             Err(_) => return 6,
         };
         let target_outer = root.join("Cairn.exe");
-        let mut copied = false;
-        for _ in 0..24 {
-            if fs::copy(&cur, &target_outer).is_ok() {
-                copied = true;
-                break;
-            }
-            thread::sleep(Duration::from_millis(250));
-        }
-        if !copied {
+        if promote_outer_binary_atomic(&cur, &target_outer).is_err() {
             return 7;
         }
         let should_launch = match finalize_handoff_promotion(&root, launch_after) {
@@ -1005,5 +1081,64 @@ mod tests {
             Some(generation)
         );
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn handoff_mutex_name_normalizes_windows_case_slashes_and_verbatim_prefix() {
+        let canonical = handoff_mutex_name(Path::new(r"C:\Apps\Cairn"));
+        assert_eq!(canonical, handoff_mutex_name(Path::new(r"c:\apps\cairn")));
+        assert_eq!(canonical, handoff_mutex_name(Path::new(r"C:\Apps\Cairn\")));
+        assert_eq!(canonical, handoff_mutex_name(Path::new("C:/Apps/Cairn/")));
+        assert_eq!(canonical, handoff_mutex_name(Path::new(r"\\?\C:\Apps\Cairn")));
+        assert_ne!(canonical, handoff_mutex_name(Path::new(r"C:\Apps\Other")));
+    }
+
+    #[test]
+    fn promote_outer_binary_atomic_replaces_target_without_leaving_temp_files() {
+        let dir = std::env::temp_dir().join(format!(
+            "cairn-promote-atomic-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("bootstrap.exe");
+        let dst = dir.join("Cairn.exe");
+        fs::write(&src, b"NEW_OUTER_LAUNCHER").unwrap();
+        fs::write(&dst, b"OLD_FLAT_EXE").unwrap();
+
+        promote_outer_binary_atomic(&src, &dst).unwrap();
+        assert_eq!(fs::read(&dst).unwrap(), b"NEW_OUTER_LAUNCHER");
+        let leftovers: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| n.starts_with(".Cairn.exe.promote-"))
+            .collect();
+        assert!(leftovers.is_empty());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn retry_transient_lock_retries_sharing_violation_and_stops_on_permanent_error() {
+        let mut attempts = 0usize;
+        let ok = retry_transient_lock_with(true, 4, 0, || {
+            attempts += 1;
+            if attempts < 3 {
+                return Err(io::Error::from_raw_os_error(32));
+            }
+            Ok(42)
+        })
+        .unwrap();
+        assert_eq!(ok, 42);
+        assert_eq!(attempts, 3);
+
+        let mut non_retry_attempts = 0usize;
+        let err = retry_transient_lock_with(true, 4, 0, || {
+            non_retry_attempts += 1;
+            Err::<(), _>(io::Error::new(io::ErrorKind::NotFound, "gone"))
+        })
+        .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+        assert_eq!(non_retry_attempts, 1);
     }
 }
