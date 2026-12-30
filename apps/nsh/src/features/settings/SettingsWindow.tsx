@@ -391,7 +391,9 @@ export function SettingsWindow() {
         <AccountLoginSheet window="settings" />
         <ShortcutsSheet open={shortcutsOpen()} onClose={() => shortcutsOpen.set(false)} />
         <NoticeCorner right={8 + actionsWidth() + 10} room={layout().toastRoom}>
-          <ToastBanner />
+          <If when={settingsOpen()}>
+            <ToastBanner />
+          </If>
         </NoticeCorner>
         </PopoverRoot>
         </View>
