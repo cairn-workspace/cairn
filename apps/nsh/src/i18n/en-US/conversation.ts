@@ -245,6 +245,7 @@ export const enUSConversation: Record<keyof typeof zhCNConversation, string> = {
   "stagePortal.emptyTail": "Send a message to start chatting with the Coordinator.",
   "stagePortal.openTailLabel": "Open Coordinator thread",
   "stagePortal.expandDockLabel": "Expand message box",
+  "stagePortal.collapseDockLabel": "Drag down to collapse",
   "stagePortal.placeholderDefault": "Message Coordinator, @ to mention or / for commands…",
   "stagePortal.placeholderProject": "Message {name}, @ to mention or / for commands…",
   "stagePortal.placeholderWorker": "Message this task, @ to mention or / for commands…",

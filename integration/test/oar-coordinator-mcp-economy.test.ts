@@ -21,7 +21,7 @@ import {
   mcpConnector,
 } from '../../apps/server/src/db/schema.js';
 import {
-  connectorToolDefsForTeam,
+  connectorToolDescriptorsForTeam,
   executeConnectorToolCall,
 } from '../../apps/server/src/integrations/connector-broker.js';
 import {
@@ -278,15 +278,6 @@ describe('s34: unified cairn MCP gateway, turn trust, SSRF & worker alwaysLoad',
       attachmentsDir: join(dir, 'attachments'),
       reposDir: s.reposDir,
       socketDirectory: join(dir, 'sock'),
-      connectorBroker: {
-        deps: {
-          db: s.db,
-          mcp: mcpDeps,
-          hub: s.hub,
-          user: s.user,
-          reposDir: s.reposDir,
-        },
-      },
     });
     cleanups.push(() => mount.close());
 
@@ -301,24 +292,53 @@ describe('s34: unified cairn MCP gateway, turn trust, SSRF & worker alwaysLoad',
       const entry = listed.tools.find((t) => t.name === core);
       expect(entry?._meta).toEqual({ 'anthropic/alwaysLoad': true });
     }
-    expect(names).toContain('connector_ext30__ext_tool_01');
-    expect(names).toContain('connector_ext30__ext_tool_30');
-    const extEntry = listed.tools.find((t) => t.name === 'connector_ext30__ext_tool_01');
+    expect(names.some((name) => name.startsWith('connector_ext30__'))).toBe(false);
+
+    const brokerDeps = { db: s.db, mcp: mcpDeps, hub: s.hub, user: s.user, reposDir: s.reposDir };
+    const workerConnectorTools = connectorToolDescriptorsForTeam(s.db, s.team.id).map((desc) => ({
+      name: desc.name,
+      description: desc.description,
+      inputSchema: desc.inputSchema,
+      invoke: async (args: Readonly<Record<string, unknown>>) =>
+        executeConnectorToolCall(
+          brokerDeps,
+          {
+            teamId: s.team.id,
+            threadId: 'thread-s34-1',
+            scopeProjectId: null,
+            mcpGrant: ['ext30'],
+          },
+          desc.name,
+          args,
+        ),
+    }));
+    const workerBridge = await startHostToolsBridge({
+      directory: join(dir, 'worker-sock'),
+      sessionId: 'worker-s34-1',
+      tools: workerConnectorTools,
+      serverName: CAIRN_MCP_SERVER_NAME,
+    });
+    cleanups.push(() => workerBridge.close());
+
+    const workerPeer = await connectBridgePeer(workerBridge.socketPath, 'claude-code');
+    const workerListed = await workerPeer.listTools();
+    const workerNames = workerListed.tools.map((t) => t.name);
+    expect(workerNames).toContain('connector_ext30__ext_tool_01');
+    expect(workerNames).toContain('connector_ext30__ext_tool_30');
+    const extEntry = workerListed.tools.find((t) => t.name === 'connector_ext30__ext_tool_01');
     expect(extEntry?._meta).toBeUndefined();
 
-    // Small call proxies with server-side auth
-    const smallText = await peer.callTool('connector_ext30__ext_tool_01', { q: 'hello' });
+    const smallText = await workerPeer.callTool('connector_ext30__ext_tool_01', { q: 'hello' });
     expect(seenAuthHeaders[0]).toBe('Bearer super-secret-upstream-token');
     expect(seenCalls[0]).toEqual({ name: 'ext_tool_01', args: { q: 'hello' } });
     expect(JSON.parse(smallText)).toMatchObject({ ok: true, name: 'ext_tool_01' });
 
-    // 20KB result comes back gated with a queryable resultId
-    const bigText = await peer.callTool('connector_ext30__ext_tool_02', { q: 'large' });
+    const bigText = await workerPeer.callTool('connector_ext30__ext_tool_02', { q: 'large' });
     const gated = JSON.parse(bigText) as { truncated?: boolean; resultId?: string };
     expect(gated.truncated).toBe(true);
     expect(typeof gated.resultId).toBe('string');
 
-    const queriedText = await peer.callTool('query_result', {
+    const queriedText = await workerPeer.callTool('query_result', {
       resultId: gated.resultId ?? '',
       jmespath: 'marker',
     });
@@ -413,15 +433,6 @@ describe('s34: unified cairn MCP gateway, turn trust, SSRF & worker alwaysLoad',
       reposDir: s.reposDir,
       socketDirectory: join(dir, 'sock'),
       turnPrompt: () => currentPrompt,
-      connectorBroker: {
-        deps: {
-          db: s.db,
-          mcp: mcpDeps,
-          hub: s.hub,
-          user: s.user,
-          reposDir: s.reposDir,
-        },
-      },
     });
     cleanups.push(() => mount.close());
 
@@ -640,7 +651,7 @@ describe('s34: unified cairn MCP gateway, turn trust, SSRF & worker alwaysLoad',
       .where(eq(mcpConnector.id, created.id))
       .run();
 
-    const defs = connectorToolDefsForTeam(s.db, s.team.id);
+    const defs = connectorToolDescriptorsForTeam(s.db, s.team.id);
     expect(defs.some((d) => d.name === 'connector_cairn-mail__send')).toBe(true);
   });
 

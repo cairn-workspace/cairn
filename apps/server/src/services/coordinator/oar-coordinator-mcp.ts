@@ -10,6 +10,7 @@ import {
 import {
   CAIRN_COORDINATOR_MCP_SERVER_NAME,
   CREATE_PROJECT_TOOL_DEF,
+  filterToolsForMcpTier,
   MEMORY_TOOL_CATALOG,
   THINKING_LEVELS,
   TODO_MODES,
@@ -17,11 +18,6 @@ import {
 } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import type { Db } from '../../db/client.js';
-import {
-  connectorToolDefsForTeam,
-  executeConnectorToolCall,
-} from '../../integrations/connector-broker.js';
-import { connectorSlugs } from '../../integrations/mcp-servers.js';
 import { BUNDLED_FORM } from '../../system/bundle-form.js';
 import {
   buildAgentSettingsControlPlaneTools,
@@ -78,7 +74,7 @@ import {
   TODO_ID_PARAM_DESCRIPTION,
 } from './oar-coordinator-mcp-validation.js';
 import { coordinatorWakeTools } from './oar-coordinator-mcp-wake-tools.js';
-import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
+import { refuseRestrictedTurnTool } from './report-turn.js';
 
 export type {
   AutomationsHandler,
@@ -598,48 +594,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     ...coordinatorCardTools(deps),
   ];
 
-  const connectorTools: HostToolDefinition[] = [];
-  if (deps.connectorBroker !== undefined) {
-    const broker = deps.connectorBroker;
-    const connectorDefs = connectorToolDefsForTeam(deps.db, deps.teamId, { readOnlyOnly: true });
-    for (const def of connectorDefs) {
-      const rawParams = def.parameters;
-      const inputSchema = (
-        rawParams !== null &&
-        rawParams !== undefined &&
-        typeof rawParams === 'object' &&
-        !Array.isArray(rawParams)
-          ? rawParams
-          : { type: 'object', properties: {} }
-      ) as HostToolDefinition['inputSchema'];
-      connectorTools.push({
-        name: def.name,
-        description: def.description,
-        inputSchema,
-        alwaysLoad: false,
-        invoke: (args) => {
-          const prompt = deps.turnPrompt?.() ?? null;
-          const untrustedTurn = prompt !== null && turnForcesOutboundApproval(deps.db, prompt);
-          return executeConnectorToolCall(
-            broker.deps,
-            {
-              teamId: deps.teamId,
-              threadId: deps.threadId ?? deps.sessionId,
-              scopeProjectId: deps.projectId ?? null,
-              untrustedTurn,
-              mcpGrant: broker.mcpGrant ?? connectorSlugs(deps.db, deps.teamId),
-              ...(broker.assertTurnClaim !== undefined
-                ? { assertTurnClaim: broker.assertTurnClaim }
-                : {}),
-            },
-            def.name,
-            args,
-          );
-        },
-      });
-    }
-  }
-
   const guardTool = (tool: HostToolDefinition): HostToolDefinition => ({
     ...tool,
     invoke: async (args) => {
@@ -700,14 +654,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     seenNames.add(tool.name);
     combinedTools.push(tool);
   }
-  for (const tool of connectorTools) {
-    if (FORBIDDEN_COORDINATOR_TOOL_NAMES.has(tool.name)) continue;
-    if (seenNames.has(tool.name)) continue;
-    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(tool.name)) continue;
-    seenNames.add(tool.name);
-    combinedTools.push(tool);
-  }
-  return combinedTools
+  return filterToolsForMcpTier('coordinator', combinedTools)
     .map((tool) =>
       tool.name === 'dispatch_task'
         ? {

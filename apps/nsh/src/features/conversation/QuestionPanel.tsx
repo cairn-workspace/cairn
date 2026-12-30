@@ -1,5 +1,5 @@
 import { cleanup, createMotion, effect, keymap, signal, Text, untracked, View } from "nsh";
-import { Button } from "nsh/base";
+import { Button, Input } from "nsh/base";
 import { t } from "../../i18n";
 import type { CairnTodo } from "../../api/types";
 import { mentionsAsText } from "../../lib/mentions";
@@ -14,7 +14,9 @@ import {
   type QuestionAnswer,
   type QuestionAttachment,
   type QuestionCard,
+  questionAttachmentsForPrompt,
   questionAttachmentsUncitedAcrossCard,
+  questionHasPerQuestionAttachments,
   quickAnswersOf,
   reviseOptionOf,
   splitTaskHeading,
@@ -32,7 +34,9 @@ import {
   setQuestionCollapsed,
 } from "../../store/app-store/ui-state";
 import { AppScroll } from "../../ui/app-scroll";
+import { SHEET_INPUT } from "../../ui/fields";
 import { FloatingSurface } from "../../ui/floating-primitives";
+import { Tag } from "../../ui/primitives";
 import { Icon } from "../../ui/icons";
 import { NativeTooltip } from "../../ui/native-tooltip";
 import { FindableText, type TrailingQuestionAttachments } from "./ConversationFind";
@@ -54,13 +58,16 @@ export interface QuestionSession {
   busy: () => boolean;
   collapsed: () => boolean;
   setCollapsed: (next: boolean) => void;
+  draft: () => string;
+  setDraft: (next: string) => void;
+  clearDraft: () => void;
   highlighted: () => number;
   checked: () => readonly string[];
   reviseLabel: () => string | null;
   goTo: (step: number) => void;
   move: (by: number) => void;
   pick: (index: number) => void;
-  submit: (typed: string) => boolean;
+  submit: (typed?: string) => boolean;
   startRevise: (label: string) => void;
   cancelRevise: () => void;
   submitPlainRevise: () => void;
@@ -87,6 +94,7 @@ export function createQuestionSession(
   const busy = signal(false);
   const collapsed = () => isQuestionCollapsed(readCard().requestId);
   const setCollapsed = (next: boolean) => setQuestionCollapsed(readCard().requestId, next);
+  const draft = signal("");
   const highlighted = signal(0);
   const checked = signal<readonly string[]>([]);
   const reviseLabel = signal<string | null>(null);
@@ -126,16 +134,18 @@ export function createQuestionSession(
     if (!label || busy()) return;
     deliverAnswers([formatReviseFeedbackAnswer(prompt().header, label, "")]);
   };
-  const submit = (typed: string): boolean => {
+  const submit = (typed?: string): boolean => {
     if (busy()) return false;
+    const text = typed ?? draft();
     const revising = reviseLabel();
     if (revising !== null) {
-      deliverAnswers([formatReviseFeedbackAnswer(prompt().header, revising, typed)]);
+      deliverAnswers([formatReviseFeedbackAnswer(prompt().header, revising, text)]);
+      draft.set("");
       return true;
     }
-    const answer = answerFor(prompt(), { typed, checked: checked(), highlighted: highlighted() });
+    const answer = answerFor(prompt(), { typed: text, checked: checked(), highlighted: highlighted() });
     if (!answer) {
-      if (typed.trim() && needsListedChoice(prompt())) showToast(t("question.needsChoice"));
+      if (text.trim() && needsListedChoice(prompt())) showToast(t("question.needsChoice"));
       return false;
     }
     const total = readCard().questions.length;
@@ -143,6 +153,7 @@ export function createQuestionSession(
     if (answers.length > total) answers.length = total;
     const currentStep = Math.min(step(), Math.max(0, total - 1));
     answers[currentStep] = answer;
+    draft.set("");
     const missing = answers.findIndex((a) => a === undefined);
     if (missing >= 0) {
       goTo(missing);
@@ -159,6 +170,9 @@ export function createQuestionSession(
     busy,
     collapsed,
     setCollapsed,
+    draft,
+    setDraft: (next) => draft.set(next),
+    clearDraft: () => draft.set(""),
     highlighted,
     checked,
     reviseLabel,
@@ -173,9 +187,10 @@ export function createQuestionSession(
       highlighted.set(index);
       const reviseOpt = reviseOptionOf(readCard());
       if (reviseOpt && option.label === reviseOpt.label) {
-        const draft = hooks?.readDraft?.().trim() ?? "";
-        if (draft.length > 0) {
-          deliverAnswers([formatReviseFeedbackAnswer(prompt().header, option.label, draft)]);
+        const currentDraft = (hooks?.readDraft?.().trim() ?? "") || draft().trim();
+        if (currentDraft.length > 0) {
+          deliverAnswers([formatReviseFeedbackAnswer(prompt().header, option.label, currentDraft)]);
+          draft.set("");
         } else {
           startRevise(option.label);
         }
@@ -320,7 +335,7 @@ function PagerButton(props: { testID: string; icon: string; label: string; disab
 
 export function QuestionPanel(props: {
   session: QuestionSession;
-  typing: boolean;
+  typing?: boolean;
   live: boolean;
   composerFocused?: boolean;
   inTaskView?: boolean;
@@ -335,15 +350,45 @@ export function QuestionPanel(props: {
   const total = () => card().questions.length;
   const prompt = () => card().questions[Math.min(props.session.step(), Math.max(0, total() - 1))]!;
   const expandedFor = signal<string | null>(null);
-  const expanded = () => expandedFor() === card().requestId;
+  const expandKey = () => `${card().requestId}:${props.session.step()}`;
+  const expanded = () => expandedFor() === expandKey();
+  const promptAttachmentList = () =>
+    questionHasPerQuestionAttachments(card())
+      ? questionAttachmentsForPrompt(card(), props.session.step())
+      : questionAttachmentsUncitedAcrossCard(card());
+  const promptAttachmentPool = () => {
+    const own = prompt().attachments ?? [];
+    if (own.length === 0) return card().attachments;
+    const seen = new Set(own.map((a) => a.attachmentId));
+    return [...own, ...card().attachments.filter((a) => !seen.has(a.attachmentId))];
+  };
   const trailingAttachments = () =>
     trailingQuestionAttachmentsOf(
-      questionAttachmentsUncitedAcrossCard(card()),
+      promptAttachmentList(),
       expanded(),
-      () => expandedFor.set(card().requestId),
+      () => expandedFor.set(expandKey()),
     );
+  const inputFocused = signal(false);
+  const isTyping = () => (props.typing ?? false) || props.session.draft().trim().length > 0;
+  const isInputFocused = () => Boolean(props.composerFocused) || inputFocused();
+  const submitCard = () => {
+    if (props.onAnswer) props.onAnswer();
+    else props.session.submit();
+  };
   const approval = () => asksApproval(prompt());
+  const inputPlaceholder = () => {
+    if (props.session.reviseLabel()) return t("convPane.placeholderRevise");
+    if (approval()) return t("approval.placeholder");
+    return prompt().options.length > 0 ? t("convPane.placeholderQuestionOptions") : t("convPane.placeholderQuestion");
+  };
   const linkedTodo = () => linkedTodoOfCard(card(), activeTodos());
+  const originWorker = () => {
+    const origin = card().origin;
+    if (origin?.kind === "worker") return { todoId: origin.todoId, title: origin.title, todo: linkedTodo() };
+    if (origin?.kind === "coordinator") return null;
+    const task = linkedTodo();
+    return task ? { todoId: task.id, title: task.title, todo: task } : null;
+  };
   const clickableTask = () => (!props.inTaskView && props.onOpenTask ? linkedTodo() : null);
   const headingTemplate = () =>
     approval() ? t("approval.fromTask") : card().merge ? t("question.mergeFromTask") : t("question.fromTask");
@@ -369,14 +414,38 @@ export function QuestionPanel(props: {
       <If when={props.live && open()}>
         <PanelKeys
           session={props.session}
-          typing={props.typing}
+          typing={isTyping()}
           shortcutTargetKind={props.shortcutTargetKind ?? "conversation"}
-          onAnswer={props.onAnswer}
+          onAnswer={submitCard}
           onReturnToOptions={props.onReturnToOptions}
         />
       </If>
       <View class="h-8 flex-row items-center gap-2 px-2">
         <Icon name={approval() ? "shield" : card().merge ? "git-merge" : "help"} size={16} tone="fg" />
+        <If
+          when={originWorker()}
+          else={<Tag testID="question-origin-badge" label={t("question.originCoordinator")} />}
+        >
+          {(worker) => (
+            <If
+              when={!props.inTaskView && props.onOpenTask ? worker().todo : null}
+              else={<Tag testID="question-origin-badge" label={t("question.originWorker", { task: withLatinSpaces(worker().title) })} />}
+            >
+              {(todoItem) => (
+                <Button
+                  testID="question-origin-badge"
+                  accessibilityLabel={t("question.openTaskNamed", { task: withLatinSpaces(worker().title) })}
+                  onPress={() => props.onOpenTask?.(todoItem())}
+                  class={`shrink-0 rounded-full bg-foreground/[0.06] px-2 py-0.5 ${FILL.idle} active:bg-foreground/[0.14]`}
+                >
+                  <Text class="max-w-[160px] text-[11px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                    {t("question.originWorker", { task: withLatinSpaces(worker().title) })}
+                  </Text>
+                </Button>
+              )}
+            </If>
+          )}
+        </If>
         <If
           when={open() ? clickableTask() : null}
           else={
@@ -463,7 +532,7 @@ export function QuestionPanel(props: {
         <View testID="question-text" class="px-2 pb-2.5 pt-2">
           <FindableText
             plain={withLatinSpaces(prompt().question)}
-            attachments={card().attachments}
+            attachments={promptAttachmentPool()}
             trailingAttachments={trailingAttachments()}
             class="text-[14px] leading-[23px] text-foreground"
           />
@@ -522,8 +591,8 @@ export function QuestionPanel(props: {
                   ? props.session.checked().includes(option().label)
                   : isOptionVisuallyHighlighted({
                       multiSelect: false,
-                      typing: props.typing,
-                      composerFocused: props.composerFocused,
+                      typing: isTyping(),
+                      composerFocused: isInputFocused(),
                       highlightedIndex: props.session.highlighted(),
                       optionIndex: index(),
                     })
@@ -533,8 +602,8 @@ export function QuestionPanel(props: {
               class={`min-h-9 flex-row items-center gap-2.5 rounded-[10px] px-2 py-1.5 active:bg-foreground/[0.14] ${
                 isOptionVisuallyHighlighted({
                   multiSelect: Boolean(prompt().multiSelect),
-                  typing: props.typing,
-                  composerFocused: props.composerFocused,
+                  typing: isTyping(),
+                  composerFocused: isInputFocused(),
                   highlightedIndex: props.session.highlighted(),
                   optionIndex: index(),
                 })
@@ -564,6 +633,22 @@ export function QuestionPanel(props: {
           )}
         </Each>
         </View>
+        <If when={open()}>
+          <View class="mt-2 flex-row items-center gap-2 px-1">
+            <Input
+              testID="question-input"
+              accessibilityLabel={inputPlaceholder()}
+              value={props.session.draft()}
+              placeholder={inputPlaceholder()}
+              onChange={(e) => props.session.setDraft(e.value)}
+              onFocus={() => inputFocused.set(true)}
+              onBlur={() => inputFocused.set(false)}
+              onSubmit={submitCard}
+              class={`${SHEET_INPUT} min-w-0 flex-1`}
+            />
+            <QuestionActions session={props.session} onAnswer={submitCard} />
+          </View>
+        </If>
       </Reveal>
     </FloatingSurface>
   );
@@ -636,13 +721,19 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
     });
   });
   const expandedFor = signal<string | null>(null);
-  const expanded = () => expandedFor() === props.card.requestId;
-  const trailingAttachments = () =>
-    trailingQuestionAttachmentsOf(
-      questionAttachmentsUncitedAcrossCard(props.card),
-      expanded(),
-      () => expandedFor.set(props.card.requestId),
+  const trailingFor = (idx: number) => {
+    const key = `${props.card.requestId}:${idx}`;
+    return trailingQuestionAttachmentsOf(
+      questionAttachmentsForPrompt(props.card, idx),
+      expandedFor() === key,
+      () => expandedFor.set(key),
     );
+  };
+  const poolFor = (own?: readonly QuestionAttachment[]) => {
+    if (!own || own.length === 0) return props.card.attachments;
+    const seen = new Set(own.map((a) => a.attachmentId));
+    return [...own, ...props.card.attachments.filter((a) => !seen.has(a.attachmentId))];
+  };
   return (
     <View testID={settled() ? `question-receipt-${props.card.requestId}` : undefined} class="w-full gap-2">
       <Each of={props.card.questions} key={(q) => q.question}>
@@ -650,8 +741,8 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
           <QuestionLine
             findKey={`question-${props.card.requestId}-${index()}`}
             question={question().question}
-            attachments={props.card.attachments}
-            trailingAttachments={index() === 0 ? trailingAttachments() : undefined}
+            attachments={poolFor(question().attachments)}
+            trailingAttachments={trailingFor(index())}
             outcome={settled() ? outcomeOf(props.card, index()) : null}
             answered={props.card.status === "answered"}
           />

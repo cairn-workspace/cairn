@@ -17,6 +17,10 @@ import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-clie
 import { sidebarOpen, phoneDrawerOpen, foldedProjects, foldedCoordinator, foldedGroups, settingsOpen, onboardingDue, onboardingOpen, onboardingStep, macPerms, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
 import { notifyClientTechnicalFailure } from "../../lib/client-error-report";
+import {
+  isQuestionCollapsed as readPendingCollapsed,
+  setQuestionCollapsed as writePendingCollapsed,
+} from "../../lib/pending-question";
 
 export type PhoneRootTab = "chat" | "tasks" | "tabs";
 
@@ -26,20 +30,16 @@ export function setPhoneRootTab(tab: PhoneRootTab) {
   phoneRootTab.set(tab);
 }
 
-export const collapsedQuestionIds = signal<ReadonlySet<string>>(new Set());
+const collapsedQuestionVersion = signal(0);
 
 export function isQuestionCollapsed(requestId: string): boolean {
-  return collapsedQuestionIds().has(requestId);
+  collapsedQuestionVersion();
+  return readPendingCollapsed(requestId);
 }
 
 export function setQuestionCollapsed(requestId: string, collapsed: boolean): void {
-  collapsedQuestionIds.update((prev) => {
-    if (prev.has(requestId) === collapsed) return prev;
-    const next = new Set(prev);
-    if (collapsed) next.add(requestId);
-    else next.delete(requestId);
-    return next;
-  });
+  writePendingCollapsed(requestId, collapsed);
+  collapsedQuestionVersion.update((v) => v + 1);
 }
 
 export function clearCollapsedQuestion(requestId: string): void {

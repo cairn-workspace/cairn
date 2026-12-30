@@ -321,7 +321,7 @@ test("merge confirmation card enters inline revise mode and sends choices XOR te
   // Re-enter revise mode, type feedback, submit -> text ONLY (no choices)
   await app.press("question-option-2");
   await app.waitFor("question-revise-banner");
-  await app.type("composer-input", "把按钮间距改小 4px");
+  await app.type("question-input", "把按钮间距改小 4px");
   await app.press("question-answer");
   await app.waitUntil(() => answersSent.length === 1);
   expect(answersSent[0]!.url).toContain(`/threads/${CHIEF_THREAD}/questions/ask-merge-1/answer`);
