@@ -213,6 +213,8 @@ function defaultPicks(catalog: readonly ProviderModel[]): string[] {
 
 const DEPRECATED_PRESET_MODELS: Readonly<Record<string, ReadonlySet<string>>> = {
   'opencode-go': new Set(['beam-free']),
+  minimax: new Set(['DeepSeek-Flash', 'MiniMax-M4-Highspeed']),
+  'minimax-cn': new Set(['DeepSeek-Flash', 'MiniMax-M4-Highspeed']),
 };
 
 export function isDeprecatedPresetModel(providerId: string, modelId: string): boolean {

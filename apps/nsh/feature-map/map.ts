@@ -353,6 +353,14 @@ export const FEATURES: readonly Feature[] = [
     use: "Subscription, API key, OpenAI-compatible service or a local model.", code: ["src/features/settings/ProviderChoices.tsx", "src/features/settings/ProviderSubscriptionTab.tsx"],
   },
   {
+    id: "edit-api-key-provider", title: "编辑 API Key 服务商", after: "settings-models", window: "settings", enter: [{ press: "source-minimax-cn" }, { press: "api-key-provider-edit-minimax-cn" }], shows: "api-key-provider-edit-sheet",
+    use: "Update API key, Base URL, protocol, auth header mode, and model list for a configured API-key provider.", code: ["src/features/settings/ApiKeyProviderCard.tsx"],
+  },
+  {
+    id: "delete-api-key-provider", title: "删除 API Key 服务商", after: "settings-models", window: "settings", enter: [{ press: "source-minimax-cn" }, { press: "api-key-provider-delete-minimax-cn" }], shows: "api-key-provider-delete-sheet",
+    use: "Confirm and delete a configured API-key provider from Settings.", code: ["src/features/settings/ApiKeyProviderCard.tsx"],
+  },
+  {
     id: "auto-switch", title: "多账号策略", after: "settings-models", window: "settings", enter: [], shows: "multi-account-policy-menu",
     use: "On by default. Toggling saves directly without a confirmation dialog; a task moves to the next account of the same vendor after its current turn.", code: ["src/features/settings/ModelsSection.tsx", "src/features/settings/MultiAccountPolicyRow.tsx"],
   },

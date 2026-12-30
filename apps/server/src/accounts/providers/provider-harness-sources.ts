@@ -53,7 +53,7 @@ export function listProviders(deps: CatalogDeps, teamId: string): ProviderRecord
     .where(eq(provider.teamId, teamId))
     .orderBy(asc(provider.createdAt), sql`rowid`)
     .all()
-    .map(toProviderRecord);
+    .map((row) => toProviderRecord(row, deps.box));
 }
 
 export type ProviderRow = typeof provider.$inferSelect;
@@ -71,7 +71,7 @@ export function getProvidersEnvelope(
     presets: providerPresets(),
     providers:
       snapshot?.providers !== undefined
-        ? snapshot.providers.map(toProviderRecord)
+        ? snapshot.providers.map((row) => toProviderRecord(row, deps.box))
         : listProviders(deps, teamId),
     order:
       snapshot?.providerOrder !== undefined
