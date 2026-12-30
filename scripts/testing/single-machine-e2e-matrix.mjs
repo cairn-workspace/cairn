@@ -274,9 +274,9 @@ export function verifyRepoPresetLabelsAndEndpoints(
     failures.push('missing packages/shared/src/models/provider-preset-meta.ts');
   } else {
     const metaText = readFileSync(metaPath, 'utf8');
-    if (!metaText.includes(MINIMAX_CN_BASE_URL)) failures.push(`missing ${MINIMAX_CN_BASE_URL}`);
-    if (!metaText.includes(MINIMAX_GLOBAL_BASE_URL))
-      failures.push(`missing ${MINIMAX_GLOBAL_BASE_URL}`);
+    const metaUrls = new Set([...metaText.matchAll(/'(https:\/\/[^']+)'/g)].map((m) => m[1]));
+    if (!metaUrls.has(MINIMAX_CN_BASE_URL)) failures.push(`missing ${MINIMAX_CN_BASE_URL}`);
+    if (!metaUrls.has(MINIMAX_GLOBAL_BASE_URL)) failures.push(`missing ${MINIMAX_GLOBAL_BASE_URL}`);
   }
   return { ok: failures.length === 0, failures };
 }
