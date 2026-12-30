@@ -370,6 +370,16 @@ function mapResponse(record: ResponseRecord): OarStreamRecordPart[] {
     case 'accepted':
       return [part(record, 'lifecycle', { event: 'control_accepted', requestId })];
     case 'rejected': {
+      if (isNoActiveTurnRejection(body.code)) {
+        return [
+          part(record, 'lifecycle', {
+            event: 'control_settled',
+            requestId,
+            code: body.code,
+            reason: body.reason,
+          }),
+        ];
+      }
       const failure = classifyOarFailureClass({
         failure: body.failure ?? null,
         reason: body.reason ?? null,
@@ -408,4 +418,8 @@ export function mapOarRawEvent(record: RawEvent): OarStreamRecordPart[] {
   if (record.kind === 'frame') return mapFrame(record);
   if (record.kind === 'request') return mapRequest(record);
   return mapResponse(record);
+}
+
+export function isNoActiveTurnRejection(code: unknown): boolean {
+  return code === 'no_active_turn';
 }
