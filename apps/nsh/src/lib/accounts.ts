@@ -167,7 +167,6 @@ export function executionAccountBadge(execution: CairnTodoExecution | null | und
             label,
             identity: identity || undefined,
             state: "signed-in",
-            paused: false,
           },
           vendor,
         ).primary.trim()
