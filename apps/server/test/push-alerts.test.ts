@@ -34,10 +34,9 @@ afterEach(() => {
 });
 
 test('smtpAlertFallback validates config, derives port/TLS, and sanitizes subject', async () => {
-  const sendMail = vi.fn().mockResolvedValue({});
-  const spy = vi
-    .spyOn(nodemailer, 'createTransport')
-    .mockReturnValue({ sendMail } as unknown as ReturnType<typeof nodemailer.createTransport>);
+  const transport = nodemailer.createTransport({ jsonTransport: true });
+  const sendMail = vi.spyOn(transport, 'sendMail').mockResolvedValue({} as never);
+  const spy = vi.spyOn(nodemailer, 'createTransport').mockReturnValue(transport);
 
   expect(smtpAlertFallback({ CAIRN_ALERT_EMAIL_TO: 'owner@example.com' })).toBeNull();
   expect(
@@ -133,10 +132,9 @@ test('sendMustReachAlert settles fallback immediately when vapid is null and log
 
 test('sendMustReachAlert uses default smtpAlertFallback when fallback argument is omitted', async () => {
   const db = openMemoryDb();
-  const sendMail = vi.fn().mockResolvedValue({});
-  vi.spyOn(nodemailer, 'createTransport').mockReturnValue({
-    sendMail,
-  } as unknown as ReturnType<typeof nodemailer.createTransport>);
+  const transport = nodemailer.createTransport({ jsonTransport: true });
+  const sendMail = vi.spyOn(transport, 'sendMail').mockResolvedValue({} as never);
+  vi.spyOn(nodemailer, 'createTransport').mockReturnValue(transport);
   const prevUrl = process.env.CAIRN_ALERT_SMTP_URL;
   const prevTo = process.env.CAIRN_ALERT_EMAIL_TO;
   process.env.CAIRN_ALERT_SMTP_URL = 'smtp://sender%40example.com:pw@mail.example';

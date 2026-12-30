@@ -120,10 +120,7 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
       .where(eq(schedule.id, created.id))
       .run();
 
-    const scheduler = createScheduler(
-      { ...s.svc } as unknown as Parameters<typeof createScheduler>[0],
-      { tickMs: 60_000 },
-    );
+    const scheduler = createScheduler({ ...s.svc }, { tickMs: 60_000 });
     await scheduler.tick(now);
 
     const run = s.db
@@ -178,7 +175,7 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
         box: s.secretBox,
         reposDir: s.reposDir,
         attachmentsDir: s.attachmentsDir,
-      } as unknown as Parameters<typeof createScheduler>[0],
+      },
       { tickMs: 60_000 },
     );
 
@@ -253,7 +250,7 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
         box: s.secretBox,
         reposDir: s.reposDir,
         attachmentsDir: s.attachmentsDir,
-      } as unknown as Parameters<typeof createScheduler>[0],
+      },
       { tickMs: 60_000 },
     );
     await scheduler.tick(now);
@@ -327,7 +324,7 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
         box: s.secretBox,
         reposDir: s.reposDir,
         attachmentsDir: s.attachmentsDir,
-      } as unknown as Parameters<typeof createScheduler>[0],
+      },
       { tickMs: 60_000 },
     );
     await scheduler.tick(armed.nextRunAt!);
@@ -397,7 +394,7 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
         box: s.secretBox,
         reposDir: s.reposDir,
         attachmentsDir: s.attachmentsDir,
-      } as unknown as Parameters<typeof createScheduler>[0],
+      },
       { tickMs: 60_000 },
     );
     await scheduler.tick(scheduled.nextRunAt!);
@@ -789,7 +786,7 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
         box: s.secretBox,
         reposDir: s.reposDir,
         attachmentsDir: s.attachmentsDir,
-      } as unknown as Parameters<typeof createScheduler>[0],
+      },
       { tickMs: 60_000 },
     );
 

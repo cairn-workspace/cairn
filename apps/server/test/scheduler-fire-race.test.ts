@@ -83,10 +83,7 @@ describe('fireSchedule re-checks enabled/nextRunAt across awaits (#5790)', () =>
       .where(eq(schedule.id, created.id))
       .run();
 
-    const scheduler = createScheduler(
-      { ...s.svc } as unknown as Parameters<typeof createScheduler>[0],
-      { tickMs: 60_000 },
-    );
+    const scheduler = createScheduler({ ...s.svc }, { tickMs: 60_000 });
     const tickPromise = scheduler.tick(now);
     await new Promise((r) => setTimeout(r, 80));
 
@@ -123,10 +120,7 @@ describe('fireSchedule re-checks enabled/nextRunAt across awaits (#5790)', () =>
       .where(eq(schedule.id, created.id))
       .run();
 
-    const scheduler = createScheduler(
-      { ...s.svc } as unknown as Parameters<typeof createScheduler>[0],
-      { tickMs: 60_000 },
-    );
+    const scheduler = createScheduler({ ...s.svc }, { tickMs: 60_000 });
     const tickPromise = scheduler.tick(now);
     await new Promise((r) => setTimeout(r, 80));
 
@@ -189,10 +183,7 @@ describe('fireSchedule re-checks enabled/nextRunAt across awaits (#5790)', () =>
       }
     });
 
-    const scheduler = createScheduler(
-      { ...s.svc } as unknown as Parameters<typeof createScheduler>[0],
-      { tickMs: 60_000 },
-    );
+    const scheduler = createScheduler({ ...s.svc }, { tickMs: 60_000 });
     await scheduler.tick(now);
     scheduler.stop();
 
