@@ -91,6 +91,26 @@ export interface OarHandoffSummarizerInput {
  */
 export type OarHandoffSummarize = (input: OarHandoffSummarizerInput) => Promise<string | null>;
 
+export type WorkerForkSummarizeResult =
+  | { readonly ok: true; readonly summary: string | null }
+  | {
+      readonly ok: false;
+      readonly code: 'fork_unsupported' | 'account_unavailable';
+      readonly reason?: string;
+    };
+
+export interface WorkerForkSummarizeInput {
+  readonly sessionId: string;
+  readonly goal: string;
+  readonly tail: string;
+  readonly diffStat: string;
+  readonly rateLimitLine: string;
+}
+
+export type WorkerForkSummarize = (
+  input: WorkerForkSummarizeInput,
+) => Promise<WorkerForkSummarizeResult>;
+
 export interface OarSessionHandoffDeps {
   db: Db;
   store: OarStreamStore;
@@ -101,6 +121,7 @@ export interface OarSessionHandoffDeps {
   hub: TeamStreamHub;
   user: UserRecord;
   summarize?: OarHandoffSummarize | undefined;
+  forkSummarize?: WorkerForkSummarize | undefined;
   logger?: Pick<Logger, 'warn'> | undefined;
 }
 
