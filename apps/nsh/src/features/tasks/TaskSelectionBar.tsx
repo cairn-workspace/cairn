@@ -9,7 +9,7 @@ import {
 } from "../../lib/task-selection";
 import { runBatchTodoAction } from "../../store/app-store";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { GlassFill } from "../../ui/glass-fill";
 import { Icon } from "../../ui/icons";
 import { CONTROL_FILL } from "../../ui/primitives";
@@ -62,14 +62,12 @@ export function TaskSelectionBar(props: { selected: CairnTodo[]; onClear: () => 
       class={`flex-col gap-1.5 px-3 py-2 bg-panel/85 ${surfaceShellClass("capsule")}`}
     >
       <GlassFill corner={16} frosted />
-      <If when={Boolean(batchAction.error())}>
-        <InlineError
-          compact
-          testID="task-selection-error"
-          message={batchAction.error() ?? ""}
-          onDismiss={batchAction.clearError}
-        />
-      </If>
+      <InlineErrorSlot
+        compact
+        testID="task-selection-error"
+        message={batchAction.error()}
+        onDismiss={batchAction.clearError}
+      />
       <View class="flex-row flex-wrap items-center justify-between gap-2">
         <View class="flex-row items-center gap-1.5">
           <Text

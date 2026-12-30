@@ -6,8 +6,8 @@ import {
   connectorRow,
   stdioMcpServerSpecs,
   toConnectorRecord,
-} from '../src/services/integrations/mcp-servers.js';
-import { ingestMachineSyncReport } from '../src/services/integrations/skills-sync.js';
+} from '../src/integrations/mcp-servers.js';
+import { ingestMachineSyncReport } from '../src/integrations/skills-sync.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 import { importLocalMcp } from './mcp-local-test-helper.js';
 

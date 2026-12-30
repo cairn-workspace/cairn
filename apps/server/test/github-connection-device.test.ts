@@ -2,13 +2,13 @@ import { capabilitiesResponseSchema, githubConnectionDevicePollSchema } from '@c
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { githubConnection, user } from '../src/db/schema.js';
-import type { FetchLike } from '../src/lib/github.js';
-import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
+import { upsertGithubConnection } from '../src/integrations/github-connection.js';
 import {
   cancelGithubConnectionDevice,
   pollGithubConnectionDevice,
   startGithubConnectionDevice,
-} from '../src/services/integrations/github-connection-device.js';
+} from '../src/integrations/github-connection-device.js';
+import type { FetchLike } from '../src/lib/github.js';
 import { type GithubAuthFake, githubAuthFake } from './fakes/github-auth.js';
 import { readConnectionTokenOrNull } from './github-connection-helpers.js';
 import { bootServer, req, type TestServer } from './helpers.js';
@@ -412,7 +412,7 @@ describe('device-grant refresh', () => {
 });
 
 test('retired unused github-connection token helpers are no longer exported', async () => {
-  const mod = await import('../src/services/integrations/github-connection.js');
+  const mod = await import('../src/integrations/github-connection.js');
   expect('githubTokenOrNull' in mod).toBe(false);
   expect('openGithubToken' in mod).toBe(false);
 });

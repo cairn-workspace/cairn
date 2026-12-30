@@ -85,7 +85,6 @@ export const zhCNProviders = {
   "question.pending": "等你回答",
   "question.replaced": "已换成新的确认",
   "question.unanswered": "没有回答",
-  "question.receiptOpenTask": "查看任务",
   "question.receiptMerging": "正在合并",
   "question.receiptResumed": "已继续",
 

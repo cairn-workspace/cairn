@@ -605,10 +605,10 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
     'apps/server/src/services/tasks/artifact-versions.ts',
     'apps/server/src/services/coordinator/prompts.ts',
   ],
-  'git-hosting': ['apps/server/src/services/projects/git.ts'],
+  'git-hosting': ['apps/server/src/state/projects/git.ts'],
   'local-scripts-api': ['apps/server/src/system/local-api.ts'],
   'machine-enrollment': ['apps/server/src/services/machines/machine-enrollment.ts'],
-  'mail-connector': ['apps/server/src/services/integrations/connector-broker.ts'],
+  'mail-connector': ['apps/server/src/integrations/connector-broker.ts'],
   'merge-gate': [
     'apps/server/src/services/tasks/task-ship.ts',
     'scripts/ops/landing/ship-cairn-task.mjs',

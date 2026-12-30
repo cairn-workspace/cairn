@@ -20,6 +20,8 @@ import {
   provider,
   team,
 } from '../src/db/schema.js';
+import { connectorToolDefsForTeam } from '../src/integrations/connector-broker.js';
+import { scanLocalSkills } from '../src/integrations/skills.js';
 import { memoryScopeRoot } from '../src/memory/memory-files.js';
 import {
   clearSessionMemoryPrefix,
@@ -34,8 +36,6 @@ import {
   summarizeChiefTurnUsageTtft,
   summarizeTtftSamples,
 } from '../src/services/coordinator/ttft-metrics.js';
-import { connectorToolDefsForTeam } from '../src/services/integrations/connector-broker.js';
-import { scanLocalSkills } from '../src/services/integrations/skills.js';
 import { syncCoordinatorPiAgentDir } from '../src/services/oar/oar-pi-agent-dir.js';
 
 const tempDirs: string[] = [];

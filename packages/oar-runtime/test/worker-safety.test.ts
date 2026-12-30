@@ -85,6 +85,43 @@ describe('evaluateWorkerActionSafety', () => {
     ).toMatchObject({ allowed: false, risk: 'path_traversal' });
   });
 
+  test('blocks quoted, script-embedded, bare /root, and backslash path traversal outside workspace', () => {
+    const blockedCommands = [
+      'cat "../host-secrets/id_rsa"',
+      "cp '../host-secrets/id_rsa' public/leak.txt",
+      'python3 -c "open(\'../host-secrets/id_rsa\').read()"',
+      "python3 - <<'EOF'\nimport os\nfor root in ['/tmp','/home/alice','/root']:\n  os.walk(root)\nEOF",
+      'ls --directory=/etc/passwd',
+      'type ..\\host-secrets\\id_rsa',
+      "cat '~/secret.txt'",
+    ];
+    for (const command of blockedCommands) {
+      expect(
+        evaluateWorkerActionSafety({
+          toolTitle: 'run_command',
+          rawInput: { command },
+          workspaceCwd: '/home/alice/workspace/project',
+        }),
+      ).toMatchObject({ allowed: false, risk: 'path_traversal' });
+    }
+
+    expect(
+      evaluateWorkerActionSafety({
+        toolTitle: 'run_command',
+        rawInput: { command: "cat '/home/alice/workspace/project/src/app.ts'" },
+        workspaceCwd: '/home/alice/workspace/project',
+      }),
+    ).toEqual({ allowed: true });
+
+    expect(
+      evaluateWorkerActionSafety({
+        toolTitle: 'run_command',
+        rawInput: { command: 'curl https://example.com/home/docs' },
+        workspaceCwd: '/home/alice/workspace/project',
+      }),
+    ).toEqual({ allowed: true });
+  });
+
   test('allows safe development commands and workspace reads', () => {
     const safeCases = [
       { command: 'pnpm test' },

@@ -93,13 +93,6 @@ export function OwnBrowserSetupCard(props: {
         title={copy().title}
         detail={detailText()}
       >
-        <InlineErrorSlot
-          slotTestID={`${prefix()}-stuck-slot`}
-          testID={`${prefix()}-stuck`}
-          message={action.error()}
-          onRetry={() => void retryStep()}
-          onDismiss={action.clearError}
-        />
         <If when={copy().code !== null}>
           <View
             testID={`${prefix()}-code`}
@@ -140,6 +133,13 @@ export function OwnBrowserSetupCard(props: {
             collapsed.set(true);
             props.onSkip();
           }}
+        />
+        <InlineErrorSlot
+          slotTestID={`${prefix()}-stuck-slot`}
+          testID={`${prefix()}-stuck`}
+          message={action.error()}
+          onRetry={() => void retryStep()}
+          onDismiss={action.clearError}
         />
       </NoticeCard>
     </If>

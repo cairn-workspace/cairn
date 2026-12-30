@@ -5,13 +5,13 @@ import {
   todoGithubLabel as todoGithubLabelTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { HttpError } from '../src/lib/errors.js';
-import { newRecordId } from '../src/lib/ids.js';
 import {
   assertGithubLabelsInProject,
   correctionFromGithubLabels,
   todoGithubLabelIds,
-} from '../src/services/integrations/github-labels.js';
+} from '../src/integrations/github-labels.js';
+import { HttpError } from '../src/lib/errors.js';
+import { newRecordId } from '../src/lib/ids.js';
 import { bootServer } from './helpers.js';
 
 const disposables: (() => void)[] = [];

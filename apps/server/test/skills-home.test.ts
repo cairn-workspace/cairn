@@ -18,15 +18,9 @@ import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openMemoryDb } from '../src/db/client.js';
 import { dataMigration } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
-import {
-  readSkillSource,
-  writeSkillSource,
-} from '../src/services/integrations/skill-source-store.js';
-import { pathsOverlap, rollbackLocalSkillCreate } from '../src/services/integrations/skills.js';
-import {
-  prepareSkillsHome,
-  SKILLS_HOME_MIGRATION_ID,
-} from '../src/services/integrations/skills-home.js';
+import { readSkillSource, writeSkillSource } from '../src/integrations/skill-source-store.js';
+import { pathsOverlap, rollbackLocalSkillCreate } from '../src/integrations/skills.js';
+import { prepareSkillsHome, SKILLS_HOME_MIGRATION_ID } from '../src/integrations/skills-home.js';
 import { bootServer, req } from './helpers.js';
 
 const roots: string[] = [];
@@ -413,7 +407,7 @@ describe('Cairn never writes into a skills directory other agent tools share', (
 
   test('skills service reuses shared realpathOfNearest instead of hand-rolling one', () => {
     const source = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), '../src/services/integrations/skills.ts'),
+      join(dirname(fileURLToPath(import.meta.url)), '../src/integrations/skills.ts'),
       'utf8',
     );
     expect(source).not.toMatch(/function\s+realpathOfNearest\b/);

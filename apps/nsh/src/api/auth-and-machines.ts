@@ -99,6 +99,9 @@ export function issuePairingCode(
   code: string;
   expiresAt: number;
   environmentId?: string;
+  serverUrl?: string | null;
+  routes?: { kind: "lan" | "tailnet"; url: string }[];
+  hostPairingLink?: string | null;
   relayUrl?: string;
   roomId?: string;
   responderPublicKey?: string;

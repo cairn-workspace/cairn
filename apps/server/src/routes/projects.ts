@@ -19,15 +19,15 @@ import { installMissingCoordinatorRuntime } from '../services/coordinator/host-r
 import { settleInteractionCard } from '../services/coordinator/interaction-card-settlement.js';
 import { OarStreamStore } from '../services/oar/oar-stream-store.js';
 import { oarWorkerDispatchOf } from '../services/oar/oar-worker-dispatch-context.js';
-import { pickFolder } from '../services/projects/fs-pick.js';
-import { readBranches, toProjectRecord } from '../services/projects/git.js';
+import { listTodos } from '../services/tasks/todos.js';
+import { pickFolder } from '../state/projects/fs-pick.js';
+import { readBranches, toProjectRecord } from '../state/projects/git.js';
 import {
   backfillLocalProjectMachineIds,
   backfillWorkerSessionProjectIds,
   createProject,
   updateProject,
-} from '../services/projects/projects.js';
-import { listTodos } from '../services/tasks/todos.js';
+} from '../state/projects/projects.js';
 import { listTeamProjects } from '../system/bootstrap.js';
 import type { AppContext } from '../system/context.js';
 import { runDataMigrationOnce } from '../system/data-migrations.js';

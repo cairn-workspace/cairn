@@ -21,7 +21,7 @@ import type { Db } from '../../db/client.js';
 import { automationRun, project, schedule } from '../../db/schema.js';
 import { sha256Hex } from '../../lib/crypto.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { repoDirFor } from '../projects/git.js';
+import { repoDirFor } from '../../state/projects/git.js';
 import {
   type CoordinatorWakeSnapshot,
   captureCoordinatorWakeSnapshot,

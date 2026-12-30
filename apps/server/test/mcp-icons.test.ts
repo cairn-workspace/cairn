@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { mcpConnector } from '../src/db/schema.js';
-import { refreshMcpIcons } from '../src/services/integrations/mcp-icons.js';
-import { listMcpConnectors } from '../src/services/integrations/mcp-servers.js';
+import { refreshMcpIcons } from '../src/integrations/mcp-icons.js';
+import { listMcpConnectors } from '../src/integrations/mcp-servers.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');

@@ -15,7 +15,7 @@ import {
   signInTo,
   useOccupiedServer,
 } from "../../store/app-store";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { MacButton } from "../../ui/primitives";
 import { FormSheet, SheetButton, SheetCard, SheetChoice, SheetFooter } from "../../ui/settings-parts";
@@ -78,9 +78,7 @@ function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => vo
           onPress={() => keep.set("server")}
         />
       </SheetCard>
-      <If when={connectionError()}>
-        {(message) => <InlineError testID="occupied-error" message={message()} class="mt-3" />}
-      </If>
+      <InlineErrorSlot testID="occupied-error" message={connectionError()} class="pt-3" />
       <SheetFooter
         testID="occupied"
         leading={<SheetButton testID="occupied-other" disabled={pairingBusy()} label={t("settings.occupied.switchServer")} onPress={leaveOccupiedServer} />}
