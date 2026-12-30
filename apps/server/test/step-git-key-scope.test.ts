@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
+import * as credentialsMod from '../src/accounts/providers/credentials.js';
 import * as helpersMod from '../src/routes/helpers.js';
-import * as credentialsMod from '../src/services/providers/credentials.js';
 
 function mulberry32(seed: number): () => number {
   let t = seed >>> 0;

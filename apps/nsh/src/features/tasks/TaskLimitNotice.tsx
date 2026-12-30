@@ -14,6 +14,9 @@ import {
   toggleTodoQuotaResume,
 } from "../../store/app-store";
 import { Icon } from "../../ui/icons";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineErrorSlot } from "../../ui/feedback";
+import { Spinner } from "../../ui/loading";
 import { MenuButton } from "../../ui/menu-button";
 import { FILL } from "../../ui/surface-tokens";
 import { ModelPickerPopover } from "../conversation/ConversationComposer";
@@ -22,15 +25,19 @@ import { triggerTaskAccountLogin } from "./TaskAccountControls";
 const limitedAccount = (state: TaskAccountState) =>
   state.accounts.length > 1 ? state.currentAccountLabel : state.vendorLabel;
 
-function LineAction(props: { testID: string; label: string; disabled?: boolean; onPress: () => void }) {
+function LineAction(props: { testID: string; label: string; busy?: boolean; disabled?: boolean; onPress: () => void }) {
+  const off = () => Boolean(props.disabled || props.busy);
   return (
     <Button
       testID={props.testID}
-      disabled={props.disabled}
+      disabled={off()}
       onPress={props.onPress}
-      class={`h-6 shrink-0 justify-center rounded-[7px] px-2 ${FILL.idle} active:bg-foreground/[0.14]`}
+      class={`h-6 shrink-0 flex-row items-center justify-center gap-1.5 rounded-[7px] px-2 ${FILL.idle} active:bg-foreground/[0.14]`}
     >
-      <Text class={`text-[12px] font-medium ${props.disabled ? "text-muted-foreground" : "text-foreground"}`}>
+      <If when={props.busy}>
+        <Spinner size={10} />
+      </If>
+      <Text class={`text-[12px] font-medium ${off() ? "text-muted-foreground" : "text-foreground"}`}>
         {props.label}
       </Text>
     </Button>
@@ -51,6 +58,7 @@ export function TaskLimitNotice(props: {
   state: () => TaskAccountState;
 }) {
   const pickerOpen = signal(false);
+  const resumeAction = useFallibleAction<"enable" | "cancel">({ resetOn: () => props.todo()?.id });
   const st = () => props.state();
   const waiting = () => {
     const todo = props.todo();
@@ -59,7 +67,20 @@ export function TaskLimitNotice(props: {
   const atLimit = () => st().status !== "unsupported" && st().rateLimited;
   const armed = () => quotaResumeArmed(waiting());
   const spares = () => eligibleSpareAccounts(st().otherAccounts);
-  const updating = () => waiting() !== null && quotaResumeBusyTodoId() === waiting()?.id;
+  const updating = () =>
+    resumeAction.pending() || (waiting() !== null && quotaResumeBusyTodoId() === waiting()?.id);
+
+  const runToggleResume = (enable: boolean) => {
+    const target = waiting();
+    if (!target || updating()) return;
+    void resumeAction.run(
+      async () => {
+        const ok = await toggleTodoQuotaResume(target.id, enable);
+        return ok ? { ok: true } : { ok: false, error: t("quotaResume.failed", { message: "" }).replace(/[：:]\s*$/, "") };
+      },
+      { key: enable ? "enable" : "cancel", fallbackError: t("quotaResume.failed", { message: "" }).replace(/[：:]\s*$/, "") },
+    );
+  };
 
   const title = () => {
     const label = limitedAccount(st()) || providerName(waiting()?.quotaWait?.providerId ?? "");
@@ -90,6 +111,7 @@ export function TaskLimitNotice(props: {
 
   return (
     <If when={waiting() !== null || atLimit()}>
+      <View class="w-full gap-1">
       <View
         testID={nothingToDecide() ? "task-limit-line" : "task-account-limit-notice"}
         class="w-full flex-row items-center gap-2 rounded-[10px] border border-foreground/[0.08] bg-foreground/[0.04] px-3 py-1.5"
@@ -150,8 +172,9 @@ export function TaskLimitNotice(props: {
               <LineAction
                 testID="task-quota-resume-enable"
                 label={t("quotaResume.enableButton")}
+                busy={resumeAction.pendingKey() === "enable" || (updating() && !armed())}
                 disabled={updating()}
-                onPress={() => void toggleTodoQuotaResume(waiting()!.id, true)}
+                onPress={() => runToggleResume(true)}
               />
             </If>
             <ModelPickerPopover
@@ -182,12 +205,24 @@ export function TaskLimitNotice(props: {
               <LineAction
                 testID="task-quota-resume-cancel"
                 label={t("quotaResume.cancelLine")}
+                busy={resumeAction.pendingKey() === "cancel" || (updating() && armed())}
                 disabled={updating()}
-                onPress={() => void toggleTodoQuotaResume(waiting()!.id, false)}
+                onPress={() => runToggleResume(false)}
               />
             </If>
           </View>
         </If>
+      </View>
+      <If when={waiting() !== null}>
+        <InlineErrorSlot
+          compact
+          slotHeight={32}
+          slotTestID="task-quota-resume-error-slot"
+          testID="task-quota-resume-error"
+          message={resumeAction.error()}
+          onDismiss={resumeAction.clearError}
+        />
+      </If>
       </View>
     </If>
   );

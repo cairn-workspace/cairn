@@ -110,7 +110,7 @@ export const SINGLE_WRITER_REGISTRY: Readonly<Record<DurableStateKey, SingleWrit
     }),
     account_holds: Object.freeze({
       state: 'account_holds',
-      ownerModule: 'apps/server/src/services/providers/shared-identity-cooldown.ts',
+      ownerModule: 'apps/server/src/accounts/providers/shared-identity-cooldown.ts',
       description: 'Account quota hold and cooldown mutations',
     }),
     plannedScopes: Object.freeze({

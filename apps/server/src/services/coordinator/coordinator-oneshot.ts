@@ -19,6 +19,8 @@ import {
 import { createModels, type Models, type MutableModels } from '@earendil-works/pi-ai/models';
 import { sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
+import { type KeyResolver, stepProvider } from '../../accounts/providers/provider-catalog.js';
+import { upsertTokenUsageWithCost } from '../../accounts/providers/token-usage-cost.js';
 import type { Db } from '../../db/client.js';
 import { chiefTurnUsage } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
@@ -26,8 +28,6 @@ import { isRunnerVendorAccountUsable } from '../../machines/runner-account-eligi
 import { SUMMARY_SYSTEM_PROMPT } from '../../prompts/summary.js';
 import { emitSummaryCallSpan } from '../../system/runtime-otel.js';
 import { uncachedTokenTotals } from '../oar/oar-token-totals.js';
-import { type KeyResolver, stepProvider } from '../providers/provider-catalog.js';
-import { upsertTokenUsageWithCost } from '../providers/token-usage-cost.js';
 import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
 import { localMachineRow } from './coordinator-account.js';
 import { coordinatorRoute } from './coordinator-route.js';

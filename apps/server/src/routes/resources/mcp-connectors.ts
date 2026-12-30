@@ -9,6 +9,7 @@ import {
   startMcpConnectorOAuthBodySchema,
 } from '@cairn/shared';
 import { Hono } from 'hono';
+import { startMcpConnectorAuthorize } from '../../accounts/providers/oauth.js';
 import {
   deleteComposioKey,
   readComposioKey,
@@ -42,7 +43,6 @@ import {
 } from '../../integrations/mcp-servers.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
-import { startMcpConnectorAuthorize } from '../../services/providers/oauth.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody, requestOrigin, requireTeam, zodJson } from '../helpers.js';
 import {

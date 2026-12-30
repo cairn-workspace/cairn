@@ -34,27 +34,27 @@ import {
   oarMeteredDispatchAction,
 } from '../../runtime/actions/action-registry.js';
 import { proposalCardId, proposeAction } from '../../runtime/actions/proposal-store.js';
-import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
-import { localeOfTeam } from '../../system/user-locale.js';
-import { earliestResumeAt } from '../coordinator/coordinator-account.js';
-import { announceQuestion } from '../coordinator/coordinator-questions.js';
-import { coordinatorThreadRow, ensureChief } from '../coordinator/coordinator-store.js';
+import { earliestResumeAt } from '../../services/coordinator/coordinator-account.js';
+import { announceQuestion } from '../../services/coordinator/coordinator-questions.js';
+import { coordinatorThreadRow, ensureChief } from '../../services/coordinator/coordinator-store.js';
 import {
   oarLifecycleTargetOf,
   resolveOarTargetThread,
   routeOarLifecycleOutcome,
-} from '../oar/oar-control-plane-hooks.js';
-import type { OarStreamStore } from '../oar/oar-stream-store.js';
+} from '../../services/oar/oar-control-plane-hooks.js';
+import type { OarStreamStore } from '../../services/oar/oar-stream-store.js';
 import {
   meteredDispatchPlanSchema,
   type OarWorkerDispatchDeps,
   resolveMeteredFallback,
   resumeQuotaParkedWorker,
-} from '../oar/oar-worker-dispatch.js';
-import { writeSessionStatus } from '../oar/session-writers.js';
-import { isSupersededWorkerSession } from '../oar/superseded-session.js';
-import { isEndedOarSessionStatus } from '../tasks/queued-send.js';
-import { getTodo } from '../tasks/todo-read.js';
+} from '../../services/oar/oar-worker-dispatch.js';
+import { writeSessionStatus } from '../../services/oar/session-writers.js';
+import { isSupersededWorkerSession } from '../../services/oar/superseded-session.js';
+import { isEndedOarSessionStatus } from '../../services/tasks/queued-send.js';
+import { getTodo } from '../../services/tasks/todo-read.js';
+import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
+import { localeOfTeam } from '../../system/user-locale.js';
 import {
   isTeamAutomaticAccountSwitchingEnabled,
   writeCoordinatorQuotaExhaustedNotice,

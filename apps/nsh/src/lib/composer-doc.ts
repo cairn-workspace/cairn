@@ -1,8 +1,14 @@
 import type { RichNodeJSON, RichSliceJSON } from "nsh/base";
 import { type Mention, mentionPieces, mentionToken } from "./mentions";
 
-const ORDERED_ITEM_RE = /^(\s*)(\d{1,9})\. (.*)$/;
-const BULLET_ITEM_RE = /^(\s*)([-*+]) (.*)$/;
+const ORDERED_ITEM_RE = /^([ \t\u00a0]*)(\d{1,9})\.[ \t\u00a0]+(.*)$/;
+const BULLET_ITEM_RE = /^([ \t\u00a0]*)([-*+])[ \t\u00a0]+(.*)$/;
+
+function indentWidth(raw: string): number {
+  let width = 0;
+  for (const ch of raw) width += ch === "\t" ? 2 : 1;
+  return width;
+}
 
 const mentionOf = (attrs: RichNodeJSON["attrs"]): Mention => ({
   kind: String(attrs?.kind) as Mention["kind"],
@@ -65,7 +71,7 @@ interface ParsedListItem {
 function parseListItem(line: string): ParsedListItem | null {
   const ordered = ORDERED_ITEM_RE.exec(line);
   if (ordered) {
-    const indent = ordered[1]!.length;
+    const indent = indentWidth(ordered[1]!);
     const digits = ordered[2]!;
     return {
       indent,
@@ -78,7 +84,7 @@ function parseListItem(line: string): ParsedListItem | null {
   const bullet = BULLET_ITEM_RE.exec(line);
   if (bullet) {
     return {
-      indent: bullet[1]!.length,
+      indent: indentWidth(bullet[1]!),
       markerLen: 2,
       type: "bulletList",
       start: 1,
@@ -88,12 +94,17 @@ function parseListItem(line: string): ParsedListItem | null {
   return null;
 }
 
-export function hasComposerRichText(text: string): boolean {
+export function hasMarkdownList(text: string): boolean {
   const normalized = text.replace(/\r\n?/g, "\n");
   for (const line of normalized.split("\n")) {
     if (parseListItem(line) !== null) return true;
   }
-  return mentionPieces(normalized).some((piece) => "mention" in piece);
+  return false;
+}
+
+export function hasComposerRichText(text: string): boolean {
+  if (hasMarkdownList(text)) return true;
+  return mentionPieces(text.replace(/\r\n?/g, "\n")).some((piece) => "mention" in piece);
 }
 
 interface ListFrame {
@@ -197,9 +208,11 @@ export function composerTextDoc(text: string): RichNodeJSON {
     if (stack.length > 0 && !pendingBlank) {
       const top = stack.at(-1)!;
       const minIndent = top.indent + top.markerLen;
-      const leadingSpaces = line.length - line.trimStart().length;
+      const trimmedLead = line.replace(/^[ \t\u00a0]+/, "");
+      const leadingRaw = line.slice(0, line.length - trimmedLead.length);
+      const leadingSpaces = indentWidth(leadingRaw);
       if (leadingSpaces >= minIndent) {
-        top.lastItem.content!.push(paragraphNode(line.slice(minIndent)));
+        top.lastItem.content!.push(paragraphNode(trimmedLead));
         continue;
       }
     }
@@ -218,15 +231,41 @@ export function composerTextDoc(text: string): RichNodeJSON {
 
 export function transformPastedComposerSlice(slice: RichSliceJSON): RichSliceJSON {
   if (!slice.content || slice.content.length === 0) return slice;
-  if (slice.content.some((block) => block.type !== "paragraph")) return slice;
-  const raw = composerDocText({ type: "doc", content: slice.content });
-  if (!hasComposerRichText(raw)) return slice;
-  const blocks = composerTextDoc(raw).content ?? [];
-  if (blocks.length === 0) return slice;
+  const nextBlocks: RichNodeJSON[] = [];
+  let changed = false;
+  let run: RichNodeJSON[] = [];
+
+  const flushRun = () => {
+    if (run.length === 0) return;
+    const raw = run.map((block) => inlineText(block)).join("\n");
+    if (hasComposerRichText(raw)) {
+      const converted = composerTextDoc(raw).content ?? [];
+      if (converted.length > 0) {
+        nextBlocks.push(...converted);
+        changed = true;
+        run = [];
+        return;
+      }
+    }
+    nextBlocks.push(...run);
+    run = [];
+  };
+
+  for (const block of slice.content) {
+    if (block.type === "paragraph") {
+      run.push(block);
+    } else {
+      flushRun();
+      nextBlocks.push(block);
+    }
+  }
+  flushRun();
+
+  if (!changed || nextBlocks.length === 0) return slice;
   return {
-    content: blocks,
-    openStart: blocks[0]?.type === "paragraph" ? Math.min(slice.openStart ?? 0, 1) : 0,
-    openEnd: blocks.at(-1)?.type === "paragraph" ? Math.min(slice.openEnd ?? 0, 1) : 0,
+    content: nextBlocks,
+    openStart: nextBlocks[0]?.type === "paragraph" ? Math.min(slice.openStart ?? 0, 1) : 0,
+    openEnd: nextBlocks.at(-1)?.type === "paragraph" ? Math.min(slice.openEnd ?? 0, 1) : 0,
   };
 }
 

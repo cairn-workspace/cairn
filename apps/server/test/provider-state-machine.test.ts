@@ -11,6 +11,7 @@ import type {
 import { OAR_MANAGED_HARNESSES } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { ProviderCredentialStateMachine } from '../src/accounts/providers/provider-state-machine.js';
 import { openMemoryDb } from '../src/db/client.js';
 import {
   chief,
@@ -25,7 +26,6 @@ import { startCoordinator } from '../src/services/coordinator/index.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { sendChiefMessage } from '../src/services/coordinator/service.js';
 import { teamWideProviderQuotaCooldownUntil } from '../src/services/oar/worker-dispatch-runner-selection.js';
-import { ProviderCredentialStateMachine } from '../src/services/providers/provider-state-machine.js';
 import { bootServer, insertMachine, machineToken, seedRoute, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-provider-state-machine';

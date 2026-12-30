@@ -13,9 +13,9 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { machine, session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import type { OarStreamStore } from '../../services/oar/oar-stream-store.js';
+import { writeSessionStatus } from '../../services/oar/session-writers.js';
 import type { AppContext } from '../../system/context.js';
-import type { OarStreamStore } from '../oar/oar-stream-store.js';
-import { writeSessionStatus } from '../oar/session-writers.js';
 import { retireRunnerAccountOnQuota, suspendRunnerAccount } from './account-switch-effects.js';
 import { quotaResetsAtOf } from './quota-classifier.js';
 import { applyOarQuotaWait, type QuotaWaitDeps } from './quota-wait.js';

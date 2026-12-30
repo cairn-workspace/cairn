@@ -14,6 +14,7 @@ import {
   taskShipSchema,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
+import { readWaitingQuotaWaits } from '../../accounts/providers/quota-classifier.js';
 import type { Db } from '../../db/client.js';
 import { session, todo } from '../../db/schema.js';
 import { findMatchingGithubPrUrl } from '../../lib/github-pr-url.js';
@@ -42,7 +43,6 @@ import {
   wakeWatchingThreadsForWorkerCompletion,
 } from '../coordinator/wakes.js';
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
-import { readWaitingQuotaWaits } from '../providers/quota-classifier.js';
 import { canTransitionPhase } from '../tasks/phase.js';
 import { continueMergeAfterCatchUp } from '../tasks/task-ship.js';
 import { getTodo } from '../tasks/todo-read.js';

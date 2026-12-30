@@ -22,6 +22,7 @@ import {
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { receiveMachineAccountSyncEvent } from '../accounts/providers/account-sync.js';
 import { machine } from '../db/schema.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { openSseStream } from '../lib/sse-headers.js';
@@ -48,7 +49,6 @@ import {
   drainQueuedOarFollowupsForMachine,
   resendUnconfirmedOarWorkerInputsForMachine,
 } from '../services/oar/oar-worker-dispatch.js';
-import { receiveMachineAccountSyncEvent } from '../services/providers/account-sync.js';
 import { applyTaskAppReports } from '../services/tasks/task-apps.js';
 import { acceptWorkspaceFile } from '../services/tasks/workspace-file-read.js';
 import { acceptWorkspaceTestMerge } from '../services/tasks/workspace-test-merge.js';

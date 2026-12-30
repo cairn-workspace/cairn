@@ -639,7 +639,12 @@ describe('Coordinator cold-open active window and InterruptBatch steering', () =
           log.push(input.includes('count the stairs') ? 'prompt:count' : 'prompt:next');
           return ACCEPTED_OUTCOME;
         },
-        onDeliver: (input) => {
+        onDeliver: (input, options) => {
+          if (running && options?.when === 'interrupt') {
+            log.push('abort');
+            running = false;
+            write([{ kind: 'turn_ended', outcome: { kind: 'aborted' } }]);
+          }
           log.push(`${running ? 'steer' : 'next turn'}:${input}`);
           running = true;
           if (firstWords !== undefined) write([{ kind: 'text_delta', text: firstWords }]);

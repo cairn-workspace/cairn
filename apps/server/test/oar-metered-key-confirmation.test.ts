@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { quotaWaitForSession } from '../src/accounts/providers/quota-wait.js';
+import { writeTopModels } from '../src/accounts/providers/top-models.js';
 import {
   actionProposal,
   chiefMessage,
@@ -17,8 +19,6 @@ import {
   coordinatorPiProviderIds,
   resolveMeteredFallback,
 } from '../src/services/oar/oar-worker-dispatch.js';
-import { quotaWaitForSession } from '../src/services/providers/quota-wait.js';
-import { writeTopModels } from '../src/services/providers/top-models.js';
 import {
   bootServer,
   insertMachine,

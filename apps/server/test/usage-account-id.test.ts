@@ -1,14 +1,14 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { chiefThread, chiefTurnUsage, tokenUsage } from '../src/db/schema.js';
-import { channelUsageSummary } from '../src/services/coordinator/coordinator-context.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import {
   backfillTokenUsageCost,
   upsertTokenUsageWithCost,
-} from '../src/services/providers/token-usage-cost.js';
-import { dailyUsage } from '../src/services/providers/usage-daily.js';
+} from '../src/accounts/providers/token-usage-cost.js';
+import { dailyUsage } from '../src/accounts/providers/usage-daily.js';
+import { chiefThread, chiefTurnUsage, tokenUsage } from '../src/db/schema.js';
+import { channelUsageSummary } from '../src/services/coordinator/coordinator-context.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
 
 const HOUR = 3_600_000;

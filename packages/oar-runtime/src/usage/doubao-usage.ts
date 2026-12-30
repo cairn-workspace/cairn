@@ -52,6 +52,7 @@ export interface DoubaoWebQrLoginOptions {
   readonly env?: Readonly<Record<string, string | null | undefined>>;
   readonly sessionPath?: string;
   readonly timeoutMs?: number;
+  readonly requestTimeoutMs?: number;
   readonly pollIntervalMs?: number;
   readonly signal?: AbortSignal;
   readonly onScan?: (qrPngBase64: string) => void;
@@ -545,6 +546,25 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+function createRequestSignal(parent: AbortSignal | undefined, timeoutMs: number): AbortSignal {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  if (!parent) return timeoutSignal;
+  if (typeof AbortSignal.any === 'function') {
+    return AbortSignal.any([parent, timeoutSignal]);
+  }
+  const controller = new AbortController();
+  const forwardAbort = (source: AbortSignal) => {
+    if (!controller.signal.aborted) controller.abort(source.reason);
+  };
+  if (parent.aborted) {
+    forwardAbort(parent);
+  } else {
+    parent.addEventListener('abort', () => forwardAbort(parent), { once: true });
+    timeoutSignal.addEventListener('abort', () => forwardAbort(timeoutSignal), { once: true });
+  }
+  return controller.signal;
+}
+
 export async function startDoubaoWebQrLogin(
   options: DoubaoWebQrLoginOptions = {},
   deps?: DoubaoUsageDeps,
@@ -552,6 +572,7 @@ export async function startDoubaoWebQrLogin(
   if (options.signal?.aborted) return { kind: 'cancelled' };
   const fetchImpl = deps?.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_QR_TIMEOUT_MS;
+  const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_TIMEOUT_MS;
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_QR_POLL_INTERVAL_MS;
   let deadline = Date.now() + timeoutMs;
   const cookieJar = new Map<string, string>();
@@ -563,7 +584,7 @@ export async function startDoubaoWebQrLogin(
     const res = await fetchImpl(buildDoubaoQrRequestUrl(DOUBAO_QR_GET_URL), {
       method: 'GET',
       headers: doubaoQrRequestHeaders(),
-      signal: options.signal,
+      signal: createRequestSignal(options.signal, requestTimeoutMs),
     });
     mergeCookieHeader(cookieJar, extractCookiesFromHeaders(res.headers));
     const parsed: unknown = await res.json();
@@ -610,7 +631,7 @@ export async function startDoubaoWebQrLogin(
       const res = await fetchImpl(checkUrl, {
         method: 'GET',
         headers: doubaoQrRequestHeaders(cookieMapHeader(cookieJar)),
-        signal: options.signal,
+        signal: createRequestSignal(options.signal, requestTimeoutMs),
       });
       mergeCookieHeader(cookieJar, extractCookiesFromHeaders(res.headers));
       const parsed: unknown = await res.json();
@@ -640,7 +661,12 @@ export async function startDoubaoWebQrLogin(
           isDoubaoCookieHost(redirectUrl)
         ) {
           try {
-            await followDoubaoRedirectCookies(redirectUrl, fetchImpl, options.signal, cookieJar);
+            await followDoubaoRedirectCookies(
+              redirectUrl,
+              fetchImpl,
+              createRequestSignal(options.signal, requestTimeoutMs),
+              cookieJar,
+            );
           } catch (redirectError) {
             if (options.signal?.aborted) return { kind: 'cancelled' };
             void redirectError;

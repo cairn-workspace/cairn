@@ -12,7 +12,7 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine, provider } from '../../db/schema.js';
-import { stepRuntimeFor } from '../tasks/dispatch-eligibility.js';
+import { stepRuntimeFor } from '../../services/tasks/dispatch-eligibility.js';
 
 export interface TeamModelCatalog {
   providers: Map<string, { label: string; models: Map<string, string> }>;

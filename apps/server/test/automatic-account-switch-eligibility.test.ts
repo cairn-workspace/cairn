@@ -17,7 +17,7 @@ import {
   evaluateSessionAccountSwitchEligibility,
   sessionProjectId,
   withOarSessionAccount,
-} from '../src/services/providers/automatic-account-switch-eligibility.js';
+} from '../src/accounts/providers/automatic-account-switch-eligibility.js';
 import { bootServer } from './helpers.js';
 
 afterEach(() => {

@@ -16,6 +16,8 @@ import { chiefAutomationThreadId, RUNNER_PROTOCOL_VERSION } from '@cairn/shared'
 import { otlpStepSpanIdOfBuild, otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { getModelLiveness } from '../src/accounts/providers/model-liveness.js';
+import { ProviderCredentialStateMachine } from '../src/accounts/providers/provider-state-machine.js';
 import {
   chief,
   chiefMessage,
@@ -62,8 +64,6 @@ import {
 } from '../src/services/coordinator/turn-outcome.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { disposeWarmWorkersWithoutRunner } from '../src/services/oar/oar-worker-dispatch.js';
-import { getModelLiveness } from '../src/services/providers/model-liveness.js';
-import { ProviderCredentialStateMachine } from '../src/services/providers/provider-state-machine.js';
 import { latestAutomationRun } from '../src/state/schedules/automation-pipeline.js';
 import { createScheduler } from '../src/state/schedules/scheduler.js';
 import { createSchedule } from '../src/state/schedules/schedules.js';

@@ -17,6 +17,9 @@ import { onTestFinished } from 'vitest';
 import * as webpush from 'web-push';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/testing/test-tmpdir.mjs';
+import { ProviderCredentialStateMachine } from '../src/accounts/providers/provider-state-machine.js';
+import { createProvider } from '../src/accounts/providers/providers.js';
+import { writeTopModels } from '../src/accounts/providers/top-models.js';
 import { type Db, MIGRATIONS_FOLDER, openMemoryDb, warmMemoryDbImage } from '../src/db/client.js';
 import {
   apiKey,
@@ -43,9 +46,6 @@ import {
   ServerAccountsManager,
 } from '../src/machines/server-host-accounts.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { ProviderCredentialStateMachine } from '../src/services/providers/provider-state-machine.js';
-import { createProvider } from '../src/services/providers/providers.js';
-import { writeTopModels } from '../src/services/providers/top-models.js';
 import { createApp } from '../src/system/app.js';
 import type { AppContext } from '../src/system/context.js';
 import { ConversationStreamHub, TeamStreamHub } from '../src/system/events.js';
