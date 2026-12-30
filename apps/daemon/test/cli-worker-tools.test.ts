@@ -221,4 +221,192 @@ describe('cli-worker-tools', () => {
     const standalone = await attachFile?.invoke({ requestId: 'req-attach-1', path: 'summary.md' });
     expect(JSON.parse(String(standalone)).id).toBe('att-4');
   });
+
+  it('routes watch cancel and create payloads for timer, pr, and webhook kinds with strict field trimming and type guards', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'cairn-cli-watch-'));
+    dirs.push(home);
+    const paths = statePaths(home);
+    writeFileSync(
+      paths.machineJson,
+      JSON.stringify({
+        machineId: 'm-1',
+        teamId: '01234567-89ab-4cde-8f01-23456789abcd',
+        serverUrl: 'http://127.0.0.1:9999',
+      }),
+    );
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        calls.push({ url, body });
+        return new Response(JSON.stringify({ ok: true, id: `w-${calls.length}` }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }),
+    );
+
+    const tools = createOarHostTools(
+      { serverUrl: 'http://127.0.0.1:9999' } as Parameters<typeof createOarHostTools>[0],
+      paths,
+      {
+        cwd: home,
+        sessionId: 'sess-watch',
+        runEpoch: () => 2,
+        isClosed: () => false,
+        onSessionClosed: () => {},
+      },
+    );
+    const watch = tools.find((tool) => tool.name === 'watch');
+    expect(watch).toBeDefined();
+
+    const cancelRes = await watch?.invoke({
+      requestId: 'req-cancel-1',
+      action: 'cancel',
+      watchId: '  watch-42  ',
+    });
+    expect(JSON.parse(String(cancelRes))).toEqual({ ok: true, id: 'w-1' });
+    expect(calls[0]?.body).toEqual({
+      sessionId: 'sess-watch',
+      runEpoch: 2,
+      requestId: 'req-cancel-1',
+      action: 'cancel',
+      watchId: 'watch-42',
+    });
+
+    await watch?.invoke({
+      requestId: 'req-cancel-2',
+      action: 'cancel',
+      watchId: 99,
+    });
+    expect(calls[1]?.body.watchId).toBe('');
+
+    await watch?.invoke({
+      requestId: 'req-bad-action',
+      action: 123,
+      kind: 456,
+      note: '   ',
+    });
+    expect(calls[2]?.body).toEqual({
+      sessionId: 'sess-watch',
+      runEpoch: 2,
+      requestId: 'req-bad-action',
+      action: '',
+      kind: '',
+    });
+
+    await watch?.invoke({
+      requestId: 'req-timer-full',
+      action: 'create',
+      kind: 'timer',
+      runAt: '2026-12-30T15:00:00Z',
+      delaySeconds: 90,
+      note: '  check deploy  ',
+    });
+    expect(calls[3]?.body).toEqual({
+      sessionId: 'sess-watch',
+      runEpoch: 2,
+      requestId: 'req-timer-full',
+      action: 'create',
+      kind: 'timer',
+      runAt: '2026-12-30T15:00:00Z',
+      delaySeconds: 90,
+      note: 'check deploy',
+    });
+
+    await watch?.invoke({
+      requestId: 'req-timer-empty',
+      action: 'create',
+      kind: 'timer',
+      delaySeconds: '90',
+      note: 77,
+    });
+    expect(calls[4]?.body).toEqual({
+      sessionId: 'sess-watch',
+      runEpoch: 2,
+      requestId: 'req-timer-empty',
+      action: 'create',
+      kind: 'timer',
+    });
+
+    await watch?.invoke({
+      requestId: 'req-pr-full',
+      action: 'create',
+      kind: 'pr',
+      prNumber: 8633,
+      repo: '  cairn-workspace/cairn  ',
+      events: ['checks_passed'],
+      headSha: '  abc123  ',
+      allowedAuthors: ['alice'],
+      selfAuthors: ['bot'],
+      maxWakes: 3,
+      debounceMs: 5000,
+    });
+    expect(calls[5]?.body).toEqual({
+      sessionId: 'sess-watch',
+      runEpoch: 2,
+      requestId: 'req-pr-full',
+      action: 'create',
+      kind: 'pr',
+      prNumber: 8633,
+      repo: 'cairn-workspace/cairn',
+      events: ['checks_passed'],
+      headSha: 'abc123',
+      allowedAuthors: ['alice'],
+      selfAuthors: ['bot'],
+      maxWakes: 3,
+      debounceMs: 5000,
+    });
+
+    await watch?.invoke({
+      requestId: 'req-pr-minimal',
+      action: 'create',
+      kind: 'pr',
+      prNumber: 8634,
+      repo: '   ',
+      headSha: '',
+      maxWakes: '3',
+      debounceMs: '5000',
+    });
+    expect(calls[6]?.body).toEqual({
+      sessionId: 'sess-watch',
+      runEpoch: 2,
+      requestId: 'req-pr-minimal',
+      action: 'create',
+      kind: 'pr',
+      prNumber: 8634,
+    });
+
+    await watch?.invoke({
+      requestId: 'req-webhook-full',
+      action: 'create',
+      kind: 'webhook',
+      timeoutSeconds: 600,
+      filter: { status: 'ready' },
+    });
+    expect(calls[7]?.body).toEqual({
+      sessionId: 'sess-watch',
+      runEpoch: 2,
+      requestId: 'req-webhook-full',
+      action: 'create',
+      kind: 'webhook',
+      timeoutSeconds: 600,
+      filter: { status: 'ready' },
+    });
+
+    await watch?.invoke({
+      requestId: 'req-webhook-minimal',
+      action: 'create',
+      kind: 'webhook',
+      timeoutSeconds: '600',
+    });
+    expect(calls[8]?.body).toEqual({
+      sessionId: 'sess-watch',
+      runEpoch: 2,
+      requestId: 'req-webhook-minimal',
+      action: 'create',
+      kind: 'webhook',
+    });
+  });
 });
