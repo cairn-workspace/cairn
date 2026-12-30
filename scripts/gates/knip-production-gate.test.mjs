@@ -51,10 +51,15 @@ test('production dead-code and zero-stale gates are wired into scripts and pull 
   assert.match(zeroStaleStep, /run: pnpm check:oar-zero-stale/);
 });
 
-test('every knip ignoreIssues ratchet entry exists on disk', () => {
+test('knip ignoreIssues ratchet is locked at zero and retired legacy daemon modules stay absent', () => {
   const knip = readJson('knip.json');
-  for (const path of Object.keys(knip.ignoreIssues ?? {})) {
-    assert.equal(existsSync(join(root, path)), true, path);
+  assert.deepEqual(Object.keys(knip.ignoreIssues ?? {}), []);
+  for (const retired of [
+    'apps/daemon/src/machine/agent-reach.ts',
+    'apps/daemon/src/workspace/github-probe.ts',
+    'apps/daemon/src/workspace/github-push-probe.ts',
+  ]) {
+    assert.equal(existsSync(join(root, retired)), false, `${retired} should remain deleted`);
   }
 });
 
