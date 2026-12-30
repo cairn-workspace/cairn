@@ -4,6 +4,7 @@ import {
   modelSourceVendor,
   quotaWindowMetersModel,
   ROLE_NOTE_MAX,
+  type SecretBox,
   type TopModel,
   WORKSPACE_MARKERS,
 } from '@cairn/shared';
@@ -12,7 +13,6 @@ import type { Logger } from 'pino';
 import type { Db } from '../../db/client.js';
 import { project } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
-import type { SecretBox } from '../../lib/secrets.js';
 import { readMemoryDocument } from '../../memory/memory-files.js';
 import { runCoordinatorOneShot } from '../coordinator/coordinator-oneshot.js';
 import { listActiveTeamMachines } from './providers.js';
@@ -320,7 +320,7 @@ export async function organizeTeamTopModels(
       teamId: input.teamId,
       purpose: 'organize-top-models',
       prompt,
-      timeoutMs: 25_000,
+      timeoutMs: 60_000,
       reasoning: 'low',
     },
   );

@@ -1,11 +1,15 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { accountDirFor } from '@cairn/oar-runtime';
 import { WORKSPACE_MARKERS } from '@cairn/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { machine, project, routingRule } from '../src/db/schema.js';
 import { writeMemoryDocumentAtomic } from '../src/memory/memory-files.js';
+import { runStandaloneOarOneShot } from '../src/services/coordinator/oar-coordinator-supervisor/scratch-session.js';
+import type { SupervisorState } from '../src/services/coordinator/oar-coordinator-supervisor/types.js';
 import { buildOarAppendSystemPrompt } from '../src/services/oar/oar-control-plane-hooks.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import {
   formatTopModelsPromptSection,
   readTopModels,
@@ -227,46 +231,49 @@ describe('AI top-models organizer and role-note routing', () => {
     ]);
 
     let capturedPrompt = '';
-    const oarOneShot = vi.fn(async (req: { prompt: string; purpose: string }) => {
-      capturedPrompt = req.prompt;
-      expect(req.purpose).toBe('organize-top-models');
-      return {
-        text: JSON.stringify({
-          models: [
-            {
-              provider: 'antigravity',
-              modelId: 'gemini-pro-orchestrator-neon',
-              roleNote: '尝试覆盖手写备注',
-            },
-            {
-              provider: 'fake-provider',
-              modelId: 'hallucinated-99',
-              roleNote: '幻觉模型应被过滤',
-            },
-            {
-              provider: 'acp:doubao',
-              modelId: 'person-kimi-k3-2-flash',
-              roleNote: '长文档阅读、周报撰写与资料归纳',
-            },
-            {
-              provider: 'acp:doubao',
-              modelId: 'person-deepseek-v4-1-flash-261017',
-              roleNote: '复杂分析与偶发脚本排查',
-            },
-            {
-              provider: 'antigravity',
-              modelId: 'gemini-3.8-flash',
-              roleNote: '快速润色、轻量问答与沟通草稿',
-            },
-            {
-              provider: 'antigravity',
-              modelId: 'claude-sonnet-5-5',
-              roleNote: '备选深度推理',
-            },
-          ],
-        }),
-      };
-    });
+    const oarOneShot = vi.fn(
+      async (req: { prompt: string; purpose: string; timeoutMs?: number }) => {
+        capturedPrompt = req.prompt;
+        expect(req.purpose).toBe('organize-top-models');
+        expect(req.timeoutMs).toBe(60_000);
+        return {
+          text: JSON.stringify({
+            models: [
+              {
+                provider: 'antigravity',
+                modelId: 'gemini-pro-orchestrator-neon',
+                roleNote: '尝试覆盖手写备注',
+              },
+              {
+                provider: 'fake-provider',
+                modelId: 'hallucinated-99',
+                roleNote: '幻觉模型应被过滤',
+              },
+              {
+                provider: 'acp:doubao',
+                modelId: 'person-kimi-k3-2-flash',
+                roleNote: '长文档阅读、周报撰写与资料归纳',
+              },
+              {
+                provider: 'acp:doubao',
+                modelId: 'person-deepseek-v4-1-flash-261017',
+                roleNote: '复杂分析与偶发脚本排查',
+              },
+              {
+                provider: 'antigravity',
+                modelId: 'gemini-3.8-flash',
+                roleNote: '快速润色、轻量问答与沟通草稿',
+              },
+              {
+                provider: 'antigravity',
+                modelId: 'claude-sonnet-5-5',
+                roleNote: '备选深度推理',
+              },
+            ],
+          }),
+        };
+      },
+    );
 
     const result = await organizeTeamTopModels(
       { db: s.db, box: s.secretBox, dataDir, oarOneShot, now: () => now },
@@ -427,5 +434,174 @@ describe('AI top-models organizer and role-note routing', () => {
     });
     expect(workerPrompt.appendSystemPrompt).toContain('长文档与资料调研');
     expect(workerPrompt.appendSystemPrompt).toContain('Role match:');
+  });
+
+  it('runStandaloneOarOneShot canonicalizes wire model, passes isolated accountEnv and workspace cwd, and skips exhausted accounts', async () => {
+    const tmpRoot = mkdtempSync(join(tmpdir(), 'cairn-oneshot-scratch-'));
+    const homeDir = join(tmpRoot, 'home');
+    const streamsDir = join(tmpRoot, 'streams');
+    mkdirSync(accountDirFor(homeDir, 'antigravity', 'ag-iso'), { recursive: true });
+    const s = bootServer({ dataDir: join(tmpRoot, 'data') });
+    disposables.push(() => {
+      s.dispose();
+      rmSync(tmpRoot, { recursive: true, force: true });
+    });
+    const now = Date.now();
+    const insertMachineWithAccount = (paused: boolean) => {
+      s.db.delete(machine).run();
+      s.db
+        .insert(machine)
+        .values({
+          id: 'mach-local-iso',
+          teamId: s.team.id,
+          name: 'Mac mini Test',
+          kind: 'local' as const,
+          tokenHash: 'hash-iso',
+          online: true,
+          acceptsAutoDispatch: true,
+          capabilities: {
+            mcpServers: [],
+            skills: [],
+            runnerProtocolVersion: 6,
+            accounts: {
+              antigravity: {
+                activeAccountId: 'ag-iso',
+                accounts: [
+                  {
+                    id: 'ag-iso',
+                    label: 'Isolated',
+                    state: 'signed-in',
+                    paused,
+                    usage: {
+                      updatedAt: now,
+                      windows: paused
+                        ? [
+                            {
+                              name: '5h',
+                              id: '5h',
+                              usedPercent: 100,
+                              resetsAt: new Date(now + 3600_000).toISOString(),
+                              scope: { kind: 'account' },
+                            },
+                          ]
+                        : [],
+                    },
+                  },
+                ],
+              },
+            },
+          } as never,
+          createdAt: now,
+          updatedAt: now,
+        } as never)
+        .run();
+    };
+
+    const capturedOpens: Array<{ runtime: string; opts: Record<string, unknown> }> = [];
+    const fakeRuntime = (runtimeName: string) => ({
+      id: runtimeName,
+      probeInstallation: async () => ({
+        kind: 'available' as const,
+        binary: '/usr/bin/true',
+        version: '1.0.0',
+      }),
+      session: async (_installation: unknown, opts: Record<string, unknown>) => {
+        capturedOpens.push({ runtime: runtimeName, opts });
+        let handler: ((record: unknown) => void) | undefined;
+        return {
+          id: `native-${runtimeName}`,
+          nativeSessionId: `native-${runtimeName}`,
+          rawEvents: (cb: (record: unknown) => void) => {
+            handler = cb;
+            return () => {};
+          },
+          prompt: async () => {
+            handler?.({
+              kind: 'frame',
+              seq: 0,
+              receivedAt: Date.now(),
+              sessionId: `native-${runtimeName}`,
+              agentPath: [],
+              body: {
+                type: 'assistant',
+                events: [
+                  { kind: 'text_delta', text: '{"models":[]}' },
+                  { kind: 'turn_ended', outcome: { kind: 'completed' } },
+                ],
+              },
+            });
+            return { kind: 'accepted' as const };
+          },
+          deliver: async () => ({ kind: 'accepted' as const }),
+          abort: async () => {},
+          close: async () => {},
+          dispose: async () => {},
+        };
+      },
+    });
+
+    const store = new OarStreamStore({ db: s.db, streamsDir });
+    const state = {
+      deps: {
+        db: s.db,
+        store,
+        streamsDir,
+        attachmentsDir: join(tmpRoot, 'attachments'),
+        machineHub: {} as never,
+        box: s.secretBox,
+        homeDir,
+      },
+      registry: {
+        get: (runtime: string) => fakeRuntime(runtime) as never,
+        has: () => true,
+        list: () => ['acp', 'antigravity'],
+      },
+      lifecycleStore: {
+        load: () => undefined,
+        save: () => {},
+      },
+      scratchSessions: new Set(),
+    } as unknown as SupervisorState;
+
+    insertMachineWithAccount(false);
+    const agRes = await runStandaloneOarOneShot(state, {
+      teamId: s.team.id,
+      purpose: 'organize-top-models',
+      runtime: 'antigravity',
+      provider: 'antigravity',
+      modelId: 'gemini-pro-orchestrator-neon',
+      thinkingLevel: null,
+      prompt: 'hi',
+    });
+    expect(agRes?.accountId).toBe('ag-iso');
+    expect(capturedOpens[0]?.opts.cwd).toBe(join(streamsDir, 'workspaces', 'organize-top-models'));
+    expect(capturedOpens[0]?.opts.cwd).not.toBe(process.cwd());
+    expect(existsSync(String(capturedOpens[0]?.opts.cwd))).toBe(true);
+    const envPassed = (capturedOpens[0]?.opts.env ?? {}) as Record<string, string>;
+    expect(Object.values(envPassed).some((v) => String(v).includes('ag-iso'))).toBe(true);
+
+    await runStandaloneOarOneShot(state, {
+      teamId: s.team.id,
+      purpose: 'organize-top-models',
+      runtime: 'acp',
+      provider: 'acp:doubao',
+      modelId: 'person-kimi-k3-2-flash',
+      thinkingLevel: null,
+      prompt: 'hi',
+    });
+    expect(capturedOpens[1]?.opts.model).toBe('doubao/person-kimi-k3-2-flash');
+
+    insertMachineWithAccount(true);
+    const exhaustedRes = await runStandaloneOarOneShot(state, {
+      teamId: s.team.id,
+      purpose: 'organize-top-models',
+      runtime: 'antigravity',
+      provider: 'antigravity',
+      modelId: 'gemini-pro-orchestrator-neon',
+      thinkingLevel: null,
+      prompt: 'hi',
+    });
+    expect(exhaustedRes).toBeNull();
+    expect(capturedOpens).toHaveLength(2);
   });
 });

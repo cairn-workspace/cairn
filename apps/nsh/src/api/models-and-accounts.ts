@@ -40,6 +40,7 @@ export function organizeTopModels(
   return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/top-models/organize`, {
     method: "POST",
     headers: { Origin: cleanOrigin },
+    timeoutMs: 75_000,
     body: {
       ...(opts.locale ? { locale: opts.locale } : {}),
       ...(opts.updatedAt !== undefined ? { updatedAt: opts.updatedAt } : {}),
