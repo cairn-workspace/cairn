@@ -28,6 +28,7 @@ export interface QuestionPrompt {
   options: QuestionOption[];
   multiSelect: boolean;
   command?: string;
+  attachments?: QuestionAttachment[];
 }
 
 export interface QuestionAnswer {
@@ -201,6 +202,42 @@ export function questionAttachmentsUncitedAcrossCard(card: QuestionCard): Questi
   return card.attachments.filter((att) => !cited.has(att.attachmentId));
 }
 
+export function questionHasPerQuestionAttachments(card: QuestionCard): boolean {
+  return card.questions.some((prompt) => (prompt.attachments?.length ?? 0) > 0);
+}
+
+export function questionAttachmentsForPrompt(card: QuestionCard, index: number): QuestionAttachment[] {
+  const prompt = card.questions[index];
+  if (!prompt) return [];
+  const boundIds = new Set<string>();
+  for (const q of card.questions) {
+    for (const att of q.attachments ?? []) {
+      boundIds.add(att.attachmentId);
+    }
+  }
+  const citedInPrompt = new Set<string>();
+  for (const piece of mentionPieces(prompt.question)) {
+    if ("mention" in piece && piece.mention.kind === "attachment") {
+      citedInPrompt.add(piece.mention.id);
+    }
+  }
+  const out: QuestionAttachment[] = [];
+  const seen = new Set<string>();
+  for (const att of prompt.attachments ?? []) {
+    if (citedInPrompt.has(att.attachmentId) || seen.has(att.attachmentId)) continue;
+    seen.add(att.attachmentId);
+    out.push(att);
+  }
+  if (index === 0) {
+    for (const att of questionAttachmentsUncitedAcrossCard(card)) {
+      if (boundIds.has(att.attachmentId) || seen.has(att.attachmentId)) continue;
+      seen.add(att.attachmentId);
+      out.push(att);
+    }
+  }
+  return out;
+}
+
 export function questionTextWithInlineAttachments(
   questionText: string,
   uncited: readonly QuestionAttachment[],
@@ -251,13 +288,17 @@ function sameQuestionMergeMeta(a?: QuestionMergeMeta, b?: QuestionMergeMeta): bo
 }
 
 function sameQuestionPrompt(a: QuestionPrompt, b: QuestionPrompt): boolean {
+  const aa = a.attachments ?? [];
+  const ba = b.attachments ?? [];
   return (
     a.header === b.header &&
     a.question === b.question &&
     a.multiSelect === b.multiSelect &&
     a.command === b.command &&
     a.options.length === b.options.length &&
-    a.options.every((opt, idx) => sameQuestionOption(opt, b.options[idx]!))
+    a.options.every((opt, idx) => sameQuestionOption(opt, b.options[idx]!)) &&
+    aa.length === ba.length &&
+    aa.every((att, idx) => sameQuestionAttachment(att, ba[idx]!))
   );
 }
 
@@ -347,19 +388,23 @@ export function questionCardOf(content: unknown): QuestionCard | null {
     status: row.status,
     replaced: cancelKind === "replaced",
     ...(cancelKind ? { cancelKind } : {}),
-    questions: (row.questions as (QuestionPrompt & { multiSelect?: boolean; command?: unknown; options?: (QuestionOption & { action?: unknown })[] })[]).map((q) => ({
-      header: q.header,
-      question: q.question,
-      options: (q.options ?? []).map((o) => ({
-        label: o.label,
-        ...(o.description !== undefined ? { description: o.description } : {}),
-        ...(o.recommended !== undefined ? { recommended: o.recommended } : {}),
-        ...(o.decision !== undefined ? { decision: o.decision } : {}),
-        ...(o.action === "revise" ? { action: "revise" as const } : {}),
-      })),
-      multiSelect: q.multiSelect === true,
-      ...(typeof q.command === "string" && q.command ? { command: q.command } : {}),
-    })),
+    questions: (row.questions as (QuestionPrompt & { multiSelect?: boolean; command?: unknown; attachments?: unknown; options?: (QuestionOption & { action?: unknown })[] })[]).map((q) => {
+      const qAttachments = parseQuestionAttachments(q.attachments);
+      return {
+        header: q.header,
+        question: q.question,
+        options: (q.options ?? []).map((o) => ({
+          label: o.label,
+          ...(o.description !== undefined ? { description: o.description } : {}),
+          ...(o.recommended !== undefined ? { recommended: o.recommended } : {}),
+          ...(o.decision !== undefined ? { decision: o.decision } : {}),
+          ...(o.action === "revise" ? { action: "revise" as const } : {}),
+        })),
+        multiSelect: q.multiSelect === true,
+        ...(typeof q.command === "string" && q.command ? { command: q.command } : {}),
+        ...(qAttachments.length > 0 ? { attachments: qAttachments } : {}),
+      };
+    }),
     answers: Array.isArray(row.answers) ? (row.answers as QuestionAnswer[]) : [],
     attachments: parseQuestionAttachments(row.attachments),
     ...(todoId ? { todoId } : {}),
