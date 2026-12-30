@@ -82,7 +82,7 @@ describe('Issue #6839: Session.configure and InstallProgress contracts', () => {
     let nextOk = true;
     const received: Array<Record<string, unknown>> = [];
     s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
-      const rec = event as unknown as Record<string, unknown>;
+      const rec: Record<string, unknown> = { ...event };
       received.push(rec);
       if (rec.type === 'oar.worker.control' && typeof rec.requestId === 'string') {
         queueMicrotask(() => {
