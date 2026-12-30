@@ -82,12 +82,14 @@ export function createFakeTeamWs(routes: Record<string, Route>) {
       },
       schedule(delayMs, fn) {
         const at = Date.now() + delayMs;
-        const entry: ScheduledTask = { timer: 0 as unknown as ReturnType<typeof setTimeout>, at };
-        entry.timer = setTimeout(() => {
-          const idx = conn.scheduled.indexOf(entry);
-          if (idx >= 0) conn.scheduled.splice(idx, 1);
-          if (!conn.closed) fn();
-        }, delayMs);
+        const entry: ScheduledTask = {
+          timer: setTimeout(() => {
+            const idx = conn.scheduled.indexOf(entry);
+            if (idx >= 0) conn.scheduled.splice(idx, 1);
+            if (!conn.closed) fn();
+          }, delayMs),
+          at,
+        };
         conn.scheduled.push(entry);
       },
       nextDelayMs() {

@@ -19,7 +19,7 @@ function makeBootstrap(todos: CairnTodo[], extra: Partial<CairnBootstrap> = {}):
     modelSources: { sources: [] },
     providers: { providers: [] },
     ...extra,
-  } as unknown as CairnBootstrap;
+  };
 }
 
 test("persistBootstrapCache fingerprints away volatile fields, coalesces status churn, and flushes structural changes immediately", async () => {
@@ -35,11 +35,11 @@ test("persistBootstrapCache fingerprints away volatile fields, coalesces status 
   };
 
   try {
-    const snapA1 = makeBootstrap([
-      { id: "t1", title: "Task 1", projectId: "p1", phase: "planning", lastProgressAt: 100 } as unknown as CairnTodo,
-    ]);
+    const todoA1: CairnTodo & { lastProgressAt: number } = { id: "t1", title: "Task 1", projectId: "p1", phase: "planning", lastProgressAt: 100 };
+    const todoA2: CairnTodo & { lastProgressAt: number } = { id: "t1", title: "Task 1", projectId: "p1", phase: "planning", lastProgressAt: 200 };
+    const snapA1 = makeBootstrap([todoA1]);
     const snapA2 = makeBootstrap(
-      [{ id: "t1", title: "Task 1", projectId: "p1", phase: "planning", lastProgressAt: 200 } as unknown as CairnTodo],
+      [todoA2],
       {
         topModels: { models: [], updatedAt: 999 },
       } as Partial<CairnBootstrap>,

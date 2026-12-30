@@ -31,13 +31,12 @@ function makeBootstrap(todos: CairnTodo[], extra: Partial<CairnBootstrap> = {}):
     coordinatorChief: {
       threadId: "c1",
       chief: {
-        conversationId: "c1",
-        context: { tokens: 1000, contextWindow: 100_000, resumeExpiresInMs: 60_000 },
+        context: { tokens: 1000, contextWindow: 100_000 },
         conversationModel: { choice: { provider: "codex", modelId: "gpt-5.4" } },
       },
     },
     chief: {
-      context: { tokens: 1000, contextWindow: 100_000, resumeExpiresInMs: 60_000 },
+      context: { tokens: 1000, contextWindow: 100_000 },
     },
     todos,
     machines: [],
@@ -46,7 +45,7 @@ function makeBootstrap(todos: CairnTodo[], extra: Partial<CairnBootstrap> = {}):
     modelSources: { sources: [] },
     providers: { providers: [] },
     ...extra,
-  } as unknown as CairnBootstrap;
+  };
 }
 
 test("showWorkspace skips global animateLayout('spring') when no visible list structure changed or while streaming", () => {
@@ -125,7 +124,7 @@ test("app requests parent-filtered /api/oar/sessions and skips redundant storage
   }) as typeof Storage.setItem;
 
   try {
-    const todoWorker = {
+    const todoWorker: CairnTodo & { updatedAt: number } = {
       id: "t-worker-1",
       projectId: "p1",
       title: "Active worker",
@@ -133,7 +132,7 @@ test("app requests parent-filtered /api/oar/sessions and skips redundant storage
       section: "working",
       oarSessionId: "oar-worker-1",
       updatedAt: BASE_AT + 10_000,
-    } as unknown as CairnTodo;
+    };
 
     const app = await open("../../App.tsx", {
       platform: "macos",

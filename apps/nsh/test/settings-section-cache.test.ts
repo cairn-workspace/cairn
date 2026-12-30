@@ -22,7 +22,7 @@ function setupHost() {
     chiefThreads: [],
     todos: [],
     machines: [],
-  } as unknown as CairnBootstrap);
+  });
   settingsCache.set({});
 }
 
