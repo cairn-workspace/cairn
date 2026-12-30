@@ -1,5 +1,5 @@
 import { machineCapabilitiesSchema } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { writeTopModels } from '../src/accounts/providers/top-models.js';
 import {
@@ -147,25 +147,20 @@ describe('runtimes that cannot carry Cairn worker tools are neither offered nor 
       .from(machineTable)
       .where(eq(machineTable.id, machineId))
       .get();
-    s.db
-      .update(machineTable)
-      .set({
-        capabilities: {
-          ...(existing?.capabilities ?? {}),
-          runtimes: [
-            {
-              runtime: 'bottega',
-              installState: 'available',
-              installable: false,
-              authState: 'logged_in',
-              models: [{ id: 'openai-codex/gpt-6-astra', name: 'GPT 6 Astra' }],
-              probedAt: Date.now(),
-            },
-          ],
-        } as unknown as NonNullable<typeof existing>['capabilities'],
-      })
-      .where(eq(machineTable.id, machineId))
-      .run();
+    const nextCaps = JSON.stringify({
+      ...(existing?.capabilities ?? {}),
+      runtimes: [
+        {
+          runtime: 'bottega',
+          installState: 'available',
+          installable: false,
+          authState: 'logged_in',
+          models: [{ id: 'openai-codex/gpt-6-astra', name: 'GPT 6 Astra' }],
+          probedAt: Date.now(),
+        },
+      ],
+    });
+    s.db.run(sql`UPDATE machine SET capabilities = ${nextCaps} WHERE id = ${machineId}`);
     disposables.push(s.machineHub.subscribeMachine(s.team.id, machineId, () => {}));
     return { s, machineId };
   }

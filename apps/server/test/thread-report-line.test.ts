@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { build, chiefMessage, chiefThread, todo } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { getTodo } from '../src/runtime/tasks/todo-read.js';
 import { setTodoPhase } from '../src/runtime/tasks/todos.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
 import { addChiefWatch, postThreadReport } from '../src/services/coordinator/wakes.js';
@@ -100,11 +101,8 @@ describe('D65 report line on every thread', () => {
 describe('thread-report dedupe', () => {
   test('posts only one report for same todo/build/phase and no fromThreadId mirror duplicate', () => {
     const { todoId } = startSession();
-    const record = H.s.db
-      .select()
-      .from(todo)
-      .where(eq(todo.id, todoId))
-      .get()! as unknown as Parameters<typeof postThreadReport>[1];
+    const record = getTodo({ db: H.s.db }, todoId);
+    if (record === null) throw new Error('expected todo record');
     const chiefRow = ensureChief(deps(), H.teamId);
 
     // A second coordinator thread for the same project (would previously trigger mirror).
