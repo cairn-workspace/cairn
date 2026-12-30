@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { RawEvent } from '@cairn/oar-runtime';
+import { getRoleProfile } from '@cairn/oar-runtime';
 import {
   type AccountVendor,
   canonicalHarnessWireModel,
@@ -107,6 +108,9 @@ export function mountMcpServers(
     | 'runtimeBinding'
   > & { readonly projectId: string | null; readonly socketDirectory: string },
 ): Promise<CoordinatorMcpMount> {
+  if (!getRoleProfile('coordinator').supportsHostTools) {
+    throw new Error('Role "coordinator" does not permit host MCP tools');
+  }
   const threadIdForTitle =
     typeof input.threadId === 'string' && input.threadId !== '' ? input.threadId : null;
   return mountCoordinatorMcpServers({

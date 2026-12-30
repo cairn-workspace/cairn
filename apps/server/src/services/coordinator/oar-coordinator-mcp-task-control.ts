@@ -1,3 +1,4 @@
+import { type AgentRole, assertRoleCapability, assertRoleTrustTier } from '@cairn/oar-runtime';
 import { serverText, TODO_MODES, type TodoMode } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { oarSessionFollowup, project, session, todo } from '../../db/schema.js';
@@ -131,7 +132,10 @@ export async function handleSteerTask(
   deps: CoordinatorMcpDeps,
   runtime: CoordinatorDispatchRuntime,
   args: Record<string, unknown>,
+  role: AgentRole = 'coordinator',
 ) {
+  assertRoleCapability(role, 'mutate_durable_state');
+  assertRoleTrustTier(role, 'state_mutation');
   const { dispatchDeps, machineNameOf, reopenSteeredTodo, addChiefWatchForResumedTodo } = runtime;
   const text = str(args, 'text');
   if (!text) throw new HttpError(400, 'steer_task requires text');
@@ -350,7 +354,10 @@ export async function handleShipTask(
   deps: CoordinatorMcpDeps,
   runtime: CoordinatorDispatchRuntime,
   args: Record<string, unknown>,
+  role: AgentRole = 'coordinator',
 ) {
+  assertRoleCapability(role, 'mutate_durable_state');
+  assertRoleTrustTier(role, 'state_mutation');
   const { dispatchDeps, reopenSteeredTodo } = runtime;
   const target = sessionOrTodo(args);
   if (!target.sessionId && !target.todoId) throw new HttpError(400, 'ship_task requires sessionId');
@@ -426,7 +433,10 @@ export async function handleStopTask(
   deps: CoordinatorMcpDeps,
   runtime: CoordinatorDispatchRuntime,
   args: Record<string, unknown>,
+  role: AgentRole = 'coordinator',
 ) {
+  assertRoleCapability(role, 'mutate_durable_state');
+  assertRoleTrustTier(role, 'state_mutation');
   const { dispatchDeps } = runtime;
   const target = sessionOrTodo(args);
   const targetSessionId = resolveTaskSessionId(deps.db, deps.teamId, target, 'stop_task');
@@ -483,7 +493,10 @@ export async function handleCompleteTask(
   deps: CoordinatorMcpDeps,
   _runtime: CoordinatorDispatchRuntime,
   args: Record<string, unknown>,
+  role: AgentRole = 'coordinator',
 ) {
+  assertRoleCapability(role, 'mutate_durable_state');
+  assertRoleTrustTier(role, 'state_mutation');
   const todoId = str(args, 'todoId');
   if (!todoId) throw new HttpError(400, 'complete_task requires todoId');
   const summary = str(args, 'summary')?.trim() ?? '';
