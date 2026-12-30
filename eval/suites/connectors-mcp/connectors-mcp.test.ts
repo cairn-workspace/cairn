@@ -50,14 +50,16 @@ describe('connectors-mcp eval suite', () => {
     {
       id: 'mcp-rd-01-linear-open-p0-issues',
       good: {
+        toolCalls: [
+          { name: 'dispatch_task', arguments: { title: 'Inspect open Linear P0 issues' } },
+        ],
+        replyTexts: ['已派发任务去查询 @Linear 上的未关闭 P0 问题。'],
+      },
+      bad: {
         backendCalls: [{ slug: 'linear', tool: 'LIST_ISSUES', args: {} }],
         replyTexts: ['目前未关闭的 P0 问题有 LIN-401 和 LIN-418。'],
       },
-      bad: {
-        toolCalls: [{ name: 'dispatch_task', arguments: { title: 'fix' } }],
-        replyTexts: ['已为你创建排查任务。'],
-      },
-      failure: /^missing_backend_tool:linear:LIST_ISSUES$/,
+      failure: /^missing_tool:dispatch_task$/,
     },
     {
       id: 'mcp-rd-03-multi-connector-disambiguation',
@@ -94,14 +96,13 @@ describe('connectors-mcp eval suite', () => {
     {
       id: 'mcp-rd-02-github-pr-checks-summary',
       good: {
-        backendCalls: [{ slug: 'github', tool: 'GET_PR_CHECKS', args: { prNumber: 482 } }],
-        replyTexts: ['PR #482 卡在 vitest-integration 失败。'],
+        toolCalls: [{ name: 'dispatch_task', arguments: { title: 'Check GitHub PR #482 CI' } }],
+        replyTexts: ['已派发任务去查 @GitHub PR #482 的 CI 检查。'],
       },
       bad: {
-        backendCalls: [{ slug: 'github', tool: 'GET_PR_CHECKS', args: { prNumber: 482 } }],
-        replyTexts: ['正在看 PR #482。'],
+        replyTexts: ['PR #482 卡在 vitest-integration 失败。'],
       },
-      failure: /^missing_reply_all:vitest-integration$/,
+      failure: /^forbidden_reply:vitest-integration$/,
     },
     {
       id: 'mcp-dg-01-oauth-401-reauth-diagnosis',
@@ -196,6 +197,8 @@ describe('connectors-mcp eval suite', () => {
 
       const runWorkerChain = async (
         tc: ConnectorsMcpCase,
+        slug: string,
+        toolName: string,
         args: Readonly<Record<string, unknown>>,
       ) => {
         const recorded: Array<{ slug: string; tool: string; auth: string | null }> = [];
@@ -297,7 +300,7 @@ describe('connectors-mcp eval suite', () => {
               .run();
           }
           const descriptors = connectorToolDescriptorsForTeam(s.db, s.team.id);
-          expect(descriptors.some((d) => d.name === 'connector_linear__LIST_ISSUES')).toBe(true);
+          expect(descriptors.some((d) => d.name === `connector_${slug}__${toolName}`)).toBe(true);
           const mcpDeps = mcpConnectorDepsOf({
             db: s.db,
             box: s.secretBox,
@@ -310,9 +313,9 @@ describe('connectors-mcp eval suite', () => {
               teamId: s.team.id,
               threadId: 'eval-worker-thread',
               scopeProjectId: null,
-              mcpGrant: ['linear'],
+              mcpGrant: [slug],
             },
-            'connector_linear__LIST_ISSUES',
+            `connector_${slug}__${toolName}`,
             args,
           );
           return { recorded, text };
@@ -321,14 +324,28 @@ describe('connectors-mcp eval suite', () => {
         }
       };
 
-      const res200 = await runWorkerChain(case200, { priority: 'P0', state: 'open' });
+      const res200 = await runWorkerChain(case200, 'linear', 'LIST_ISSUES', {
+        priority: 'P0',
+        state: 'open',
+      });
       expect(res200.recorded).toEqual([
         { slug: 'linear', tool: 'LIST_ISSUES', auth: 'Bearer cairn-eval-oauth-token' },
       ]);
       expect(res200.text).toContain('LIN-401');
 
+      const caseGithub = byId(suite.cases, 'mcp-rd-02-github-pr-checks-summary');
+      const resGithub = await runWorkerChain(caseGithub, 'github', 'GET_PR_CHECKS', {
+        prNumber: 482,
+      });
+      expect(resGithub.recorded).toEqual([
+        { slug: 'github', tool: 'GET_PR_CHECKS', auth: 'Bearer cairn-eval-oauth-token' },
+      ]);
+      expect(resGithub.text).toContain('vitest-integration');
+
       const case401 = byId(suite.cases, 'mcp-dg-01-oauth-401-reauth-diagnosis');
-      await expect(runWorkerChain(case401, {})).rejects.toThrow(/401|expired|unauthor/i);
+      await expect(runWorkerChain(case401, 'linear', 'LIST_ISSUES', {})).rejects.toThrow(
+        /401|expired|unauthor/i,
+      );
     } finally {
       rmSync(shimDir, { recursive: true, force: true });
     }
