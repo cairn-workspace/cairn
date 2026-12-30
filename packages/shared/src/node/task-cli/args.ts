@@ -94,6 +94,71 @@ const BOOLEAN_FLAGS = new Set([
   '--help',
 ]);
 
+const GLOBAL_FLAGS = new Set(['--home', '--host', '--json', '-h', '--help']);
+
+const EMPTY_FLAGS: ReadonlySet<string> = new Set();
+
+const SUBCOMMAND_FLAGS: Record<TaskCliSubcommand, ReadonlySet<string>> = {
+  run: new Set([
+    '--harness',
+    '--provider',
+    '--model',
+    '--effort',
+    '--machine',
+    '--helper-policy',
+    '--new-workspace',
+    '--workspace',
+    '--cwd',
+    '--title',
+    '--output-schema',
+    '--wait',
+    '--no-wait',
+    '--timeout',
+    '--poll-ms',
+    '-q',
+    '--quiet',
+  ]),
+  ls: new Set(['--all', '--section']),
+  wait: new Set(['--timeout', '--poll-ms', '--output-schema', '-q', '--quiet']),
+  logs: new Set(['--tail', '-f', '--follow']),
+  attach: EMPTY_FLAGS,
+  send: EMPTY_FLAGS,
+  status: EMPTY_FLAGS,
+  open: new Set(['--name']),
+  stop: new Set(['--chat', '--thread', '--project']),
+  steer: new Set(['--thread', '--project']),
+  cancel: EMPTY_FLAGS,
+  retry: EMPTY_FLAGS,
+  archive: EMPTY_FLAGS,
+  questions: new Set(['--task']),
+  answer: EMPTY_FLAGS,
+  approve: EMPTY_FLAGS,
+  decline: EMPTY_FLAGS,
+  artifacts: EMPTY_FLAGS,
+  helpers: EMPTY_FLAGS,
+  pr: EMPTY_FLAGS,
+  chat: new Set(['--project', '--thread', '--wait', '--no-wait', '--timeout', '--poll-ms']),
+  history: new Set(['--thread', '--project', '--limit']),
+  memory: new Set(['--project', '--thread']),
+  api: new Set(['--data']),
+};
+
+export function validateTaskCliSubcommandFlags(
+  subcommand: TaskCliSubcommand,
+  flags: ReadonlyMap<string, string | true>,
+): void {
+  const allowed = SUBCOMMAND_FLAGS[subcommand];
+  for (const flag of flags.keys()) {
+    if (!GLOBAL_FLAGS.has(flag) && !allowed.has(flag)) {
+      throw new TaskCliError(
+        `Unknown option ${flag} for ${subcommand}.`,
+        TASK_CLI_EXIT.usage,
+        'UNKNOWN_OPTION',
+      );
+    }
+  }
+}
+
 export interface ParsedTaskCliArgs {
   readonly subcommand: TaskCliSubcommand | null;
   readonly autoDomain: string | null;
