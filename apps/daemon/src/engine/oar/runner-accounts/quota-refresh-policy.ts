@@ -242,6 +242,8 @@ export class AutoProbeQuotaSyncTracker {
   recordOutcome(accountKey: string, nowMs: number, outcome: UsageProbeOutcome): void {
     const lastAttemptAt = Number.isFinite(nowMs) ? Math.max(0, Math.trunc(nowMs)) : 0;
     if (outcome.ok) {
+      const prev = this.records.get(accountKey);
+      if (prev !== undefined && prev.lastError === undefined) return;
       this.records.set(accountKey, { lastAttemptAt });
       return;
     }
