@@ -102,11 +102,15 @@ describe('provider-preset-meta browser-safe entrypoint', () => {
     }
   });
 
-  test('excludes DeepSeek-Flash from minimax and minimax-cn picks', () => {
-    expect(PROVIDER_PRESET_META.minimax?.picks).not.toContain('DeepSeek-Flash');
-    expect(PROVIDER_PRESET_META['minimax-cn']?.picks).not.toContain('DeepSeek-Flash');
-    expect(PROVIDER_PRESET_DEFAULTS.minimax?.picks).not.toContain('DeepSeek-Flash');
-    expect(PROVIDER_PRESET_DEFAULTS['minimax-cn']?.picks).not.toContain('DeepSeek-Flash');
+  test('excludes DeepSeek-Flash and MiniMax-M4-Highspeed from minimax and minimax-cn picks', () => {
+    for (const bad of ['DeepSeek-Flash', 'MiniMax-M4-Highspeed']) {
+      expect(PROVIDER_PRESET_META.minimax?.picks).not.toContain(bad);
+      expect(PROVIDER_PRESET_META['minimax-cn']?.picks).not.toContain(bad);
+      expect(PROVIDER_PRESET_DEFAULTS.minimax?.picks).not.toContain(bad);
+      expect(PROVIDER_PRESET_DEFAULTS['minimax-cn']?.picks).not.toContain(bad);
+    }
+    expect(PROVIDER_PRESET_META.minimax?.picks[0]).toBe('MiniMax-M4');
+    expect(PROVIDER_PRESET_META['minimax-cn']?.picks[0]).toBe('MiniMax-M4');
   });
 
   test('resolves authHeader defaults, detects anthropic preset mismatch, and masks API keys', () => {

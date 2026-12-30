@@ -119,13 +119,13 @@ export const PROVIDER_PRESET_META: Readonly<Record<string, ProviderPresetMeta>> 
       baseUrl: 'https://api.minimax.io/anthropic',
       api: 'anthropic-messages',
       authHeader: false,
-      picks: ['MiniMax-M4-Highspeed', 'MiniMax-M4', 'MiniMax-M3.1-Flash'],
+      picks: ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M2.7-highspeed'],
     },
     'minimax-cn': {
       baseUrl: 'https://api.minimaxi.com/anthropic',
       api: 'anthropic-messages',
       authHeader: false,
-      picks: ['MiniMax-M4-Highspeed', 'MiniMax-M4', 'MiniMax-M3.1-Flash'],
+      picks: ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M2.7-highspeed'],
     },
     moonshotai: {
       baseUrl: 'https://api.moonshot.ai/v1',
