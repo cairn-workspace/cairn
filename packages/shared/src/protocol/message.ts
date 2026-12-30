@@ -619,6 +619,16 @@ export const mergeConfirmationSchema = z.object({
 });
 export type MergeConfirmation = z.infer<typeof mergeConfirmationSchema>;
 
+export const askUserOriginSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('coordinator') }),
+  z.object({
+    kind: z.literal('worker'),
+    todoId: z.string().min(1),
+    title: z.string().min(1),
+  }),
+]);
+export type AskUserOrigin = z.infer<typeof askUserOriginSchema>;
+
 export const askUserQuestionContentSchema = z.object({
   kind: z.literal(ASK_USER_QUESTION_KIND),
   requestId: z.string().min(1),
@@ -640,6 +650,7 @@ export const askUserQuestionContentSchema = z.object({
   merge: mergeConfirmationSchema.optional(),
   attachments: z.array(askUserAttachmentSchema).max(ASK_USER_CARD_MAX_ATTACHMENTS).optional(),
   todoId: z.string().min(1).optional(),
+  origin: askUserOriginSchema.optional(),
   forwardedFrom: z
     .object({
       todoId: z.string().min(1),

@@ -4,6 +4,7 @@ import type { StageScrollSignal } from "./output-preview";
 
 export const STAGE_SCROLL_RETRACT_PX = 14;
 export const STAGE_SCROLL_EXPAND_PX = 44;
+export const STAGE_SWIPE_THRESHOLD_PX = 28;
 
 export type StageSurfaceKind = "html" | "app" | "media" | "panel";
 export type StageDockMode = "full" | "compact";
@@ -45,12 +46,15 @@ export interface StagePortalState {
   tailOpen: boolean;
   upAccum: number;
   unreadReply: boolean;
+  userCollapsed?: boolean;
 }
 
 export type StagePortalAction =
   | { type: "scroll"; deltaY: number; scrollY: number; atBottom: boolean }
   | { type: "hover-enter" }
   | { type: "expand-and-focus" }
+  | { type: "swipe-collapse" }
+  | { type: "swipe-expand" }
   | { type: "guard-activated" }
   | { type: "incoming-reply" }
   | { type: "toggle-tail" }
@@ -60,6 +64,18 @@ export type StagePortalAction =
   | { type: "reset"; initialDock: StageDockMode }
   | { type: "retract-to-default"; defaultDock: StageDockMode }
   | { type: "noop" };
+
+export function decideStageSwipe(
+  deltaY: number,
+  deltaX: number,
+  dock: StageDockMode,
+): "collapse" | "expand" | null {
+  if (Math.abs(deltaY) < STAGE_SWIPE_THRESHOLD_PX) return null;
+  if (Math.abs(deltaY) < Math.abs(deltaX)) return null;
+  if (dock === "full" && deltaY >= STAGE_SWIPE_THRESHOLD_PX) return "collapse";
+  if (dock === "compact" && deltaY <= -STAGE_SWIPE_THRESHOLD_PX) return "expand";
+  return null;
+}
 
 export type StageEscapeAction =
   | "close-popover"
@@ -177,6 +193,7 @@ export function createInitialStagePortalState(initialDock: StageDockMode = "full
     tailOpen: false,
     upAccum: 0,
     unreadReply: false,
+    userCollapsed: false,
   };
 }
 
@@ -193,10 +210,27 @@ export function reduceStagePortal(
         tailOpen: false,
         upAccum: 0,
         unreadReply: false,
+        userCollapsed: false,
+      };
+    case "swipe-collapse":
+      return {
+        ...state,
+        dock: "compact",
+        tailOpen: false,
+        upAccum: 0,
+        userCollapsed: true,
+      };
+    case "swipe-expand":
+    case "expand-and-focus":
+      return {
+        ...state,
+        dock: "full",
+        upAccum: 0,
+        userCollapsed: false,
       };
     case "hover-enter":
-    case "expand-and-focus":
     case "guard-activated":
+      if (state.userCollapsed) return state;
       return {
         ...state,
         dock: "full",
@@ -217,6 +251,7 @@ export function reduceStagePortal(
         dock: "full",
         upAccum: 0,
         unreadReply: nextOpen ? false : state.unreadReply,
+        userCollapsed: false,
       };
     }
     case "open-tail":
@@ -226,6 +261,7 @@ export function reduceStagePortal(
         dock: "full",
         upAccum: 0,
         unreadReply: false,
+        userCollapsed: false,
       };
     case "close-tail":
       return {
@@ -277,7 +313,7 @@ export function reduceStagePortal(
         ? state
         : { ...state, dock: "compact", upAccum: 0 };
     case "noop":
-      return pinned && state.dock !== "full" ? { ...state, dock: "full", upAccum: 0 } : state;
+      return !state.userCollapsed && pinned && state.dock !== "full" ? { ...state, dock: "full", upAccum: 0 } : state;
   }
 }
 
