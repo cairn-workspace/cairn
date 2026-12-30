@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'vitest';
+import type { SidecarLifecycleManager, SidecarSnapshot } from '../src/node/client-host/sidecar.js';
 import {
   classifyPublishedCheck,
   createTrayController,
   deriveTrayRunnerState,
+  deriveTrayRunnerStateFromSidecar,
   runnerCheckState,
   trayLabels,
 } from '../src/node/client-host/tray.js';
@@ -198,5 +200,87 @@ describe('client-host tray controller', () => {
       route: '/app/sessions/1',
     });
     expect(actions).toEqual([{ id: 'session-1', route: '/app/sessions/1' }]);
+  });
+
+  test('derives served only when local and server are both true and maps sidecar snapshot fields', () => {
+    expect(
+      deriveTrayRunnerState({
+        hasRunner: false,
+        runnerStarting: false,
+        hasServer: true,
+        hasBootError: false,
+        runnerDisabledByUser: false,
+        local: false,
+      }),
+    ).toBe('off');
+    expect(
+      deriveTrayRunnerState({
+        hasRunner: false,
+        runnerStarting: false,
+        hasServer: false,
+        hasBootError: false,
+        runnerDisabledByUser: false,
+        local: true,
+      }),
+    ).toBe('off');
+
+    const baseSnapshot: SidecarSnapshot = {
+      status: 'running',
+      origin: 'http://127.0.0.1:8787',
+      serverPid: null,
+      runnerPid: null,
+      externalRunnerPid: null,
+      runnerStarting: false,
+      runnerDisabledByUser: false,
+      lastBootError: null,
+      attemptCount: 1,
+    };
+    expect(deriveTrayRunnerStateFromSidecar({ ...baseSnapshot, runnerPid: 1001 }, true)).toBe('on');
+    expect(deriveTrayRunnerStateFromSidecar({ ...baseSnapshot, serverPid: 2002 }, true)).toBe(
+      'served',
+    );
+    expect(
+      deriveTrayRunnerStateFromSidecar(
+        {
+          ...baseSnapshot,
+          lastBootError: { message: 'boot failed', activeId: 'local', hostUrl: null },
+        },
+        true,
+      ),
+    ).toBe('failed');
+    expect(deriveTrayRunnerStateFromSidecar(baseSnapshot, true)).toBe('off');
+  });
+
+  test('defaults to local host and lidClosedAvailable=false when omitted', () => {
+    const snapshot: SidecarSnapshot = {
+      status: 'running',
+      origin: 'http://127.0.0.1:8787',
+      serverPid: 4242,
+      runnerPid: null,
+      externalRunnerPid: null,
+      runnerStarting: false,
+      runnerDisabledByUser: false,
+      lastBootError: null,
+      attemptCount: 1,
+    };
+    const fakeSidecar: SidecarLifecycleManager = {
+      getState: () => snapshot,
+      getAuthToken: () => null,
+      runnerInFlightCount: () => 0,
+      getBootError: () => null,
+      recordBootError: () => {},
+      clearBootError: () => {},
+      subscribe: () => () => {},
+      startLocal: async () => 'http://127.0.0.1:8787',
+      startLocalRunner: async () => false,
+      startRemoteRunner: async () => false,
+      setRunnerEnabled: async () => false,
+      retryBoot: async () => 'http://127.0.0.1:8787',
+      reapOrphans: async () => [],
+      shutdownAll: async () => {},
+    };
+    const controller = createTrayController({ sidecar: fakeSidecar });
+    expect(controller.getState().runner).toBe('served');
+    expect(controller.getState().lidClosedAvailable).toBe(false);
   });
 });

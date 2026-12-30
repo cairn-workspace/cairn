@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import {
   CAIRN_MDNS_SERVICE_TYPE,
+  createDefaultMdnsRunner,
   createMdnsDiscoveryCache,
   deduplicateDiscoveredLanHosts,
   isMdnsEnabled,
@@ -160,5 +161,61 @@ describe('client-host mDNS discovery', () => {
       ' 0:00:01  Cairn._cairn._tcp.local. can be reached at mac.local:abc',
     ].join('\n');
     expect(parseDnsSdLookupOutput(badLookup)).toEqual([]);
+  });
+
+  test('does not treat an adjacent can-be-reached-at line with = as TXT records', () => {
+    const stdout = [
+      ' 0:00:01  Alpha._cairn._tcp.local. can be reached at alpha.local.:8787 (interface 4)',
+      ' 0:00:01  instanceId=WRONG._cairn._tcp.local. can be reached at beta.local.:8788 (interface 4)',
+    ].join('\n');
+    const hosts = parseDnsSdLookupOutput(stdout);
+    expect(hosts).toHaveLength(2);
+    expect(hosts[0]).toMatchObject({
+      instanceId: 'alpha:8787',
+      port: 8787,
+    });
+    expect(hosts[1]).toMatchObject({
+      instanceId: 'beta:8788',
+      port: 8788,
+    });
+  });
+
+  test('prunes cache entries at the exact expiresAt === now boundary', async () => {
+    let clock = 1_000;
+    const avahiLine = [
+      '=',
+      'eth0',
+      'IPv4',
+      'ExactHost',
+      CAIRN_MDNS_SERVICE_TYPE,
+      'local',
+      'exact.local',
+      '192.168.1.44',
+      '8787',
+      '"instanceId=exact-1" "name=Exact"',
+    ].join(';');
+    const cache = createMdnsDiscoveryCache({
+      platform: 'linux',
+      ttlMs: 5_000,
+      now: () => clock,
+      env: {},
+      runner: { run: vi.fn().mockResolvedValue(avahiLine) },
+    });
+    await cache.discover(500);
+    expect(cache.list()).toHaveLength(1);
+    clock = 5_999;
+    expect(cache.list()).toHaveLength(1);
+    clock = 6_000;
+    expect(cache.list()).toEqual([]);
+  });
+
+  test('createDefaultMdnsRunner captures child stdout and resolves cleanly', async () => {
+    const runner = createDefaultMdnsRunner();
+    const out = await runner.run(
+      process.execPath,
+      ['-e', "process.stdout.write('mdns-ok')"],
+      2_000,
+    );
+    expect(out).toBe('mdns-ok');
   });
 });
