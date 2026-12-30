@@ -45,13 +45,13 @@ import {
 import { markConnected, markOffline } from '../machines/machines.js';
 import { acceptRunnerAccountChange } from '../machines/runner-account-changes.js';
 import { acceptRunnerReply } from '../machines/runner-replies.js';
+import { applyTaskAppReports } from '../runtime/tasks/task-apps.js';
+import { acceptWorkspaceFile } from '../runtime/tasks/workspace-file-read.js';
+import { acceptWorkspaceTestMerge } from '../runtime/tasks/workspace-test-merge.js';
 import {
   drainQueuedOarFollowupsForMachine,
   resendUnconfirmedOarWorkerInputsForMachine,
 } from '../services/oar/oar-worker-dispatch.js';
-import { applyTaskAppReports } from '../services/tasks/task-apps.js';
-import { acceptWorkspaceFile } from '../services/tasks/workspace-file-read.js';
-import { acceptWorkspaceTestMerge } from '../services/tasks/workspace-test-merge.js';
 import type { AppContext } from '../system/context.js';
 import { jsonBody } from './helpers.js';
 import {

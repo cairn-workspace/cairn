@@ -39,14 +39,11 @@ import {
   meteredDispatchPlanSchema,
   OAR_METERED_DISPATCH_ACTION,
 } from '../../services/oar/oar-worker-dispatch.js';
-import {
-  type ProjectWorkerMachineHub,
-  stopProjectWorkerSessions,
-} from '../../services/tasks/build-stop.js';
 import { isPersonalSpace } from '../../state/projects/project-scope.js';
 import { deleteProject } from '../../state/projects/projects.js';
 import type { ConversationStreamHub } from '../../system/events.js';
 import { localeOfTeam } from '../../system/user-locale.js';
+import { type ProjectWorkerMachineHub, stopProjectWorkerSessions } from '../tasks/build-stop.js';
 import { proposeAction, settlePendingProposal } from './proposal-store.js';
 
 export interface ExecuteActionDeps {

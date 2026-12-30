@@ -10,11 +10,11 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { chiefThread, todo } from '../../db/schema.js';
 import { HttpError, notFound, taskArchived } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
+import { getTodo, type TodoRow } from '../../runtime/tasks/todo-read.js';
+import { writeTodoPhase } from '../../runtime/tasks/todo-writers.js';
+import { archiveSupersededTodo, createAutonomousTodo } from '../../runtime/tasks/todos.js';
 import { TeamStreamHub } from '../../system/events.js';
 import { type DispatchOrigin, inheritTodoRequestState } from '../oar/dispatch-request-lineage.js';
-import { getTodo, type TodoRow } from '../tasks/todo-read.js';
-import { writeTodoPhase } from '../tasks/todo-writers.js';
-import { archiveSupersededTodo, createAutonomousTodo } from '../tasks/todos.js';
 import {
   type CoordinatorMcpDeps,
   findTeamProjectByIdOrName,

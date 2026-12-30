@@ -12,16 +12,16 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { build, chiefThread, schedule, session, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { liveCoordinatorInputs } from '../../services/coordinator/coordinator-inputs.js';
-import { scheduleChiefThreadTurn } from '../../services/coordinator/service.js';
-import { dispatchOarWorker } from '../../services/oar/oar-worker-dispatch.js';
 import {
   BuildContinuationPhaseError,
   type BuildDeps,
   sendBuildSteer,
-} from '../../services/tasks/builds.js';
-import { PhaseTransitionError } from '../../services/tasks/phase.js';
-import { writeTodoPhase } from '../../services/tasks/todo-writers.js';
+} from '../../runtime/tasks/builds.js';
+import { PhaseTransitionError } from '../../runtime/tasks/phase.js';
+import { writeTodoPhase } from '../../runtime/tasks/todo-writers.js';
+import { liveCoordinatorInputs } from '../../services/coordinator/coordinator-inputs.js';
+import { scheduleChiefThreadTurn } from '../../services/coordinator/service.js';
+import { dispatchOarWorker } from '../../services/oar/oar-worker-dispatch.js';
 import { projectOfTodo } from '../../state/projects/git.js';
 import { resolveAutomationModelChoice } from './automation-conversation.js';
 import {

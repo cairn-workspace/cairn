@@ -17,12 +17,12 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { dispatchOarWorkerSession } from '../src/runtime/tasks/queued-send.js';
 import {
   dispatchOarWorker,
   relayOarWorkerInput,
   resumeParkedOarWorkersForMachine,
 } from '../src/services/oar/oar-worker-dispatch.js';
-import { dispatchOarWorkerSession } from '../src/services/tasks/queued-send.js';
 import type { AppContext } from '../src/system/context.js';
 import { bootServer, insertMachine, machineHeaders, type TestServer } from './helpers.js';
 

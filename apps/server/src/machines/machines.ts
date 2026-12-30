@@ -1,7 +1,7 @@
 export {
   machineRunningCount,
   machineRunningCounts,
-} from '../services/tasks/dispatch-eligibility.js';
+} from '../runtime/tasks/dispatch-eligibility.js';
 export type { MachinePresenceFacet } from '../system/events.js';
 export { isChiefConversation, type MachineDeps, type StepRow } from './machine-deps.js';
 export {

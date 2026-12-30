@@ -30,8 +30,11 @@ import {
   chooseRunnerVendorAccount,
   isRunnerVendorAccountUsable,
 } from '../../machines/runner-account-eligibility.js';
+import {
+  missingCapabilityItems,
+  workerToolsRefusal,
+} from '../../runtime/tasks/dispatch-eligibility.js';
 import { earliestResumeAt } from '../coordinator/coordinator-account.js';
-import { missingCapabilityItems, workerToolsRefusal } from '../tasks/dispatch-eligibility.js';
 import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';
 import { writeSessionStatus } from './session-writers.js';
 

@@ -39,7 +39,7 @@ test('new write files cannot import legacy getters, aliases or namespace imports
 });
 
 test('current importers and new branded providers remain importable without disabling other seams', () => {
-  expect(lint('apps/server/src/services/tasks/builds.ts').status).toBe(0);
+  expect(lint('apps/server/src/runtime/tasks/builds.ts').status).toBe(0);
   expect(lint('apps/server/src/routes/resources.ts').status).toBe(0);
   expect(lint('apps/server/src/state/schedules/schedules.ts').status).toBe(0);
   expect(lintFixture("import { userTokenOrNull } from './github-connection.js';").status).toBe(0);

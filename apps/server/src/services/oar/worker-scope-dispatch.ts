@@ -7,7 +7,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import { machine, project, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
-import { writeTodoPhase } from '../tasks/todo-writers.js';
+import { writeTodoPhase } from '../../runtime/tasks/todo-writers.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
 import { writeSessionStatus } from './session-writers.js';
 import { buildOarWorkerEvent, workspaceOnRunner } from './worker-dispatch-event-plan.js';

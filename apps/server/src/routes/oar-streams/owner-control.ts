@@ -23,6 +23,8 @@ import {
   setWorkerSessionModel,
   workerSessionModel,
 } from '../../runtime/conversations/conversation-model.js';
+import { sendOarWorkerControl } from '../../runtime/tasks/queued-send.js';
+import { endMergeOfStoppedSession } from '../../runtime/tasks/task-ship.js';
 import {
   cascadeStopHelpersForParent,
   notifyHelperSlotChange,
@@ -53,8 +55,6 @@ import {
   settleOarWorkerTodoStopped,
 } from '../../services/oar/oar-worker-todo-sync.js';
 import { writeSessionStatus } from '../../services/oar/session-writers.js';
-import { sendOarWorkerControl } from '../../services/tasks/queued-send.js';
-import { endMergeOfStoppedSession } from '../../services/tasks/task-ship.js';
 import { markArtifactNotesSent } from '../../state/artifacts/artifact-notes.js';
 import { assertProjectWritable } from '../../state/projects/project-writable.js';
 import type { AppContext } from '../../system/context.js';

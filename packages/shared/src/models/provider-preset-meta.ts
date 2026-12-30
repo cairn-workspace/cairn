@@ -119,13 +119,13 @@ export const PROVIDER_PRESET_META: Readonly<Record<string, ProviderPresetMeta>> 
       baseUrl: 'https://api.minimax.io/anthropic',
       api: 'anthropic-messages',
       authHeader: false,
-      picks: ['MiniMax-M4-Highspeed', 'MiniMax-M4', 'MiniMax-M3.1-Flash', 'DeepSeek-Flash'],
+      picks: ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M2.7-highspeed'],
     },
     'minimax-cn': {
       baseUrl: 'https://api.minimaxi.com/anthropic',
       api: 'anthropic-messages',
       authHeader: false,
-      picks: ['MiniMax-M4-Highspeed', 'MiniMax-M4', 'MiniMax-M3.1-Flash', 'DeepSeek-Flash'],
+      picks: ['MiniMax-M4', 'MiniMax-M3.1-Flash', 'MiniMax-M2.7-highspeed'],
     },
     moonshotai: {
       baseUrl: 'https://api.moonshot.ai/v1',
@@ -255,3 +255,37 @@ export const PROVIDER_PRESET_META: Readonly<Record<string, ProviderPresetMeta>> 
       picks: ['glm-5.4', 'glm-5.3-flash'],
     },
   });
+
+function normalizeBaseUrl(url: string): string {
+  let trimmed = url.trim();
+  while (trimmed.endsWith('/')) {
+    trimmed = trimmed.slice(0, -1);
+  }
+  return trimmed.toLowerCase();
+}
+
+export function defaultAuthHeaderForProvider(providerId: string, api: ProviderApi): boolean {
+  const meta = PROVIDER_PRESET_META[providerId];
+  if (meta !== undefined) return meta.authHeader;
+  return api !== 'anthropic-messages';
+}
+
+export function isPresetAnthropicAuthHeaderMismatch(row: {
+  providerId: string;
+  api: ProviderApi;
+  baseUrl: string;
+  authHeader: boolean;
+}): boolean {
+  if (!row.authHeader || row.api !== 'anthropic-messages') return false;
+  const meta = PROVIDER_PRESET_META[row.providerId];
+  if (meta?.api !== 'anthropic-messages' || meta.authHeader !== false) return false;
+  return normalizeBaseUrl(row.baseUrl) === normalizeBaseUrl(meta.baseUrl);
+}
+
+export function maskProviderApiKey(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return null;
+  if (trimmed.length <= 8) return `••••${trimmed.slice(-2)}`;
+  return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
+}

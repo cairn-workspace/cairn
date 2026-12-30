@@ -13,6 +13,7 @@ import {
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { answerProposal } from '../src/runtime/actions/action-proposals.js';
+import { DEAD_TURN_MS } from '../src/runtime/tasks/dispatch-timeouts.js';
 import { coordinatorTurnRow } from '../src/services/coordinator/coordinator-inputs.js';
 import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
 import { finishCoordinatorTurn } from '../src/services/coordinator/coordinator-steps.js';
@@ -30,7 +31,6 @@ import {
   sendChiefMessage,
   sendChiefMessageFromComposer,
 } from '../src/services/coordinator/service.js';
-import { DEAD_TURN_MS } from '../src/services/tasks/dispatch-timeouts.js';
 import { handoffUnclaimedOwnershipWake, reconcileOwners } from '../src/system/owner.js';
 import {
   activeOrchestrationTodoIds,

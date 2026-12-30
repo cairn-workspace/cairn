@@ -15,13 +15,13 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
-import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { oarFailureReasonOf } from '../src/services/oar/oar-stream-tail-cache.js';
 import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
 import { resolveRunTarget } from '../src/services/oar/run-target.js';
 import { listRuns, readRunTrace } from '../src/services/oar/run-trace.js';
 import { bootServer } from './helpers.js';
+import { createEphemeralSecretBox } from './test-secret-box.js';
 
 const dirs: string[] = [];
 afterEach(() => {

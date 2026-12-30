@@ -18,7 +18,6 @@ import { seed } from '../src/db/seed.js';
 import { createImService } from '../src/integrations/im/core.js';
 import type { ImEnv } from '../src/integrations/im/types.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { MachineWakeHub } from '../src/machines/machine-wake-hub.js';
 import { issuePairingGrant, pairFromGrant } from '../src/machines/paired-devices.js';
 import { ConversationStreamHub, TeamStreamHub } from '../src/system/events.js';
@@ -30,6 +29,7 @@ import {
   req,
   type TestServer,
 } from './helpers.js';
+import { createEphemeralSecretBox } from './test-secret-box.js';
 
 const ETAG_RE = /^W\/"[0-9a-f]{40}"$/;
 const VARY_PARTS = ['accept-encoding', 'cookie', 'authorization'];

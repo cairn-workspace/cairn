@@ -10,12 +10,13 @@
 \*   "ignorePendingCleared"      outer ignores pending-boot.json removal and rolls back after commit
 \*   "deleteArchiveOnRollback"   outer drops the downloaded archive while rolling back
 \*   "commitKeepsPending"        bridge writes ok outcome without clearing pending-boot.json
+\*   "restageOverwritesRollbackTarget" restaging a newer candidate while pending overwrites rollback target with unbooted candidate
 
 EXTENDS Naturals
 
 CONSTANTS Mut
 
-GenNames == {"g0", "g1"}
+GenNames == {"g0", "g1", "g2"}
 NoGen == "none"
 MaxTicks == 3
 Outcomes == {"none", "activated", "ok", "rolled-back"}
@@ -50,21 +51,29 @@ Init ==
   /\ outcome = "none"
 
 MaterializeCandidate ==
-  /\ "g1" \notin present
-  /\ present' = present \cup {"g1"}
-  /\ UNCHANGED <<current, previous, lastGood, running, pendingFile,
-                 pendingRollback, watch, ticks, archiveKept, outcome>>
+  \E g \in {"g1", "g2"} :
+    /\ g \notin present
+    /\ present' = present \cup {g}
+    /\ UNCHANGED <<current, previous, lastGood, running, pendingFile,
+                   pendingRollback, watch, ticks, archiveKept, outcome>>
 
 \* C2/C3 staging materializes candidate before switching pointer. Old inner keeps
 \* running from its untouched generation directory; only current.json changes.
 StageAndSwitch(g) ==
   /\ g \in GenNames
   /\ g # current
-  /\ pendingFile = FALSE
+  /\ (~pendingFile \/ g # lastGood)
   /\ (Mut = "switchBeforeMaterialize" \/ g \in present)
-  /\ previous' = current
+  /\ LET nextRollback ==
+       IF pendingFile
+         THEN IF Mut = "restageOverwritesRollbackTarget"
+              THEN current
+              ELSE pendingRollback
+         ELSE lastGood
+     IN
+       /\ previous' = nextRollback
+       /\ pendingRollback' = nextRollback
   /\ current' = g
-  /\ pendingRollback' = lastGood
   /\ pendingFile' = TRUE
   /\ outcome' = "activated"
   /\ archiveKept' = TRUE

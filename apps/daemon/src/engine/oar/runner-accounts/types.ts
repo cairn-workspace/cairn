@@ -14,21 +14,26 @@ import {
   type MachineAccountUsage,
   type MachineAccountUsageWindow,
   OAR_RUNNER_ACCOUNT_VENDORS,
-  type OarManagedHarnessRuntime,
   type OarRunnerAccountVendor,
   type QuotaGroupHolds,
 } from '@cairn/shared';
 import type { ProviderCatalogCache } from '../provider-catalog-cache.js';
 import type { SessionlessRuntime } from '../sessionless.js';
 
-export type RunnerAccountRuntime = SessionlessRuntime &
-  Partial<Pick<Runtime, 'login' | 'logout' | 'redeemLimitReset'>>;
+type AccountUsageFn = NonNullable<Runtime['accountUsage']>;
+
+export type RunnerAccountRuntime = Omit<SessionlessRuntime, 'accountUsage'> &
+  Partial<Pick<Runtime, 'login' | 'logout' | 'redeemLimitReset'>> & {
+    readonly accountUsage?: (
+      installation: Parameters<AccountUsageFn>[0],
+      options?: Parameters<AccountUsageFn>[1],
+      usageDeps?: DoubaoUsageDeps,
+    ) => ReturnType<AccountUsageFn>;
+  };
 
 export function defaultRunnerAccountRuntime(vendor: RunnerAccountVendor): RunnerAccountRuntime {
   if (vendor === 'doubao') return doubaoRuntime;
-  return resolveOarHarnessRuntime(
-    vendor as OarManagedHarnessRuntime,
-  ) as unknown as RunnerAccountRuntime;
+  return resolveOarHarnessRuntime(vendor);
 }
 
 export const RUNNER_ACCOUNT_VENDORS: readonly OarRunnerAccountVendor[] = OAR_RUNNER_ACCOUNT_VENDORS;

@@ -141,8 +141,7 @@ async function postGithubPrWebhook(
 
 describe('send_later and subscribe_pr tools', () => {
   test('registers canonical tool names in TOOL_NAMES', () => {
-    expect(TOOL_NAMES.sendLater).toBe('send_later');
-    expect(TOOL_NAMES.subscribePr).toBe('subscribe_pr');
+    expect(TOOL_NAMES.watch).toBe('watch');
   });
 
   test('coordinator send_later persists a one-shot automation, wakes the thread when due, and disables itself', async () => {
@@ -150,11 +149,13 @@ describe('send_later and subscribe_pr tools', () => {
     const { projectId } = await setupProjectTodoAndWorker(s, machineId);
     const threadId = insertCoordinatorThread(s, projectId);
     const tools = buildCoordTools(s, projectId, threadId);
-    const sendLater = tools.find((t) => t.name === 'send_later');
-    expect(sendLater).toBeDefined();
+    const watch = tools.find((t) => t.name === 'watch');
+    expect(watch).toBeDefined();
 
     const runAt = Date.now() + 120_000;
-    const created = (await sendLater?.invoke({
+    const created = (await watch?.invoke({
+      action: 'create',
+      kind: 'timer',
       runAt,
       note: 'Check deploy status',
     })) as {
@@ -198,9 +199,11 @@ describe('send_later and subscribe_pr tools', () => {
       return true;
     };
 
-    const route = MACHINE_API_ROUTES.oarSendLater;
-    expect(route).toBe('/api/machine/oar/send-later');
+    const route = MACHINE_API_ROUTES.oarWatch;
+    expect(route).toBe('/api/machine/oar/watch');
     const res = await postMachine(s, token, route, {
+      action: 'create',
+      kind: 'timer',
       sessionId: workerId,
       runEpoch: 1,
       delaySeconds: 120,
@@ -239,9 +242,11 @@ describe('send_later and subscribe_pr tools', () => {
       githubRepo: 'acme/cairn',
     });
 
-    const route = MACHINE_API_ROUTES.oarSubscribePr;
-    expect(route).toBe('/api/machine/oar/subscribe-pr');
+    const route = MACHINE_API_ROUTES.oarWatch;
+    expect(route).toBe('/api/machine/oar/watch');
     const res = await postMachine(s, token, route, {
+      action: 'create',
+      kind: 'pr',
       sessionId: workerId,
       runEpoch: 1,
       prNumber: 42,
@@ -309,7 +314,9 @@ describe('send_later and subscribe_pr tools', () => {
       return true;
     };
 
-    const res = await postMachine(s, token, MACHINE_API_ROUTES.oarSubscribePr, {
+    const res = await postMachine(s, token, MACHINE_API_ROUTES.oarWatch, {
+      action: 'create',
+      kind: 'pr',
       sessionId: workerId,
       runEpoch: 1,
       prNumber: 42,
@@ -352,10 +359,12 @@ describe('send_later and subscribe_pr tools', () => {
     });
     const threadId = insertCoordinatorThread(s, projectId, 'coord-sub-pr');
     const tools = buildCoordTools(s, projectId, threadId);
-    const subscribePr = tools.find((t) => t.name === 'subscribe_pr');
-    expect(subscribePr).toBeDefined();
+    const watch = tools.find((t) => t.name === 'watch');
+    expect(watch).toBeDefined();
 
-    const created = (await subscribePr?.invoke({
+    const created = (await watch?.invoke({
+      action: 'create',
+      kind: 'pr',
       prNumber: 77,
       note: 'Continue after PR 77 lands',
     })) as {
@@ -401,10 +410,8 @@ describe('send_later and subscribe_pr tools', () => {
 
 describe('watch_url and unwatch_url tools', () => {
   test('registers canonical tool names and machine routes', () => {
-    expect(TOOL_NAMES.watchUrl).toBe('watch_url');
-    expect(TOOL_NAMES.unwatchUrl).toBe('unwatch_url');
-    expect(MACHINE_API_ROUTES.oarWatchUrl).toBe('/api/machine/oar/watch-url');
-    expect(MACHINE_API_ROUTES.oarUnwatchUrl).toBe('/api/machine/oar/unwatch-url');
+    expect(TOOL_NAMES.watch).toBe('watch');
+    expect(MACHINE_API_ROUTES.oarWatch).toBe('/api/machine/oar/watch');
   });
 
   test('coordinator watch_url stores only hashed token, wakes Chief thread with untrusted payload framing, clears payload, and auto-disables', async () => {
@@ -412,10 +419,12 @@ describe('watch_url and unwatch_url tools', () => {
     const { projectId } = await setupProjectTodoAndWorker(s, machineId);
     const threadId = insertCoordinatorThread(s, projectId, 'coord-watch-url');
     const tools = buildCoordTools(s, projectId, threadId);
-    const watchUrl = tools.find((t) => t.name === 'watch_url');
-    expect(watchUrl).toBeDefined();
+    const watch = tools.find((t) => t.name === 'watch');
+    expect(watch).toBeDefined();
 
-    const created = (await watchUrl?.invoke({
+    const created = (await watch?.invoke({
+      action: 'create',
+      kind: 'webhook',
       note: 'Deploy webhook callback',
     })) as {
       id: string;
@@ -529,7 +538,9 @@ describe('watch_url and unwatch_url tools', () => {
       return true;
     };
 
-    const res = await postMachine(s, token, MACHINE_API_ROUTES.oarWatchUrl, {
+    const res = await postMachine(s, token, MACHINE_API_ROUTES.oarWatch, {
+      action: 'create',
+      kind: 'webhook',
       sessionId: workerId,
       runEpoch: 1,
       note: 'Resume once external job completes',
@@ -592,7 +603,9 @@ describe('watch_url and unwatch_url tools', () => {
       return true;
     };
 
-    const res = await postMachine(s, token, MACHINE_API_ROUTES.oarWatchUrl, {
+    const res = await postMachine(s, token, MACHINE_API_ROUTES.oarWatch, {
+      action: 'create',
+      kind: 'webhook',
       sessionId: workerId,
       runEpoch: 1,
       note: 'Check vendor callback',
@@ -651,7 +664,9 @@ describe('watch_url and unwatch_url tools', () => {
       .run();
     s.db.update(todo).set({ latestBuildId: worker2Id }).where(eq(todo.id, todo2Id)).run();
 
-    const createRes = await postMachine(s, token, MACHINE_API_ROUTES.oarWatchUrl, {
+    const createRes = await postMachine(s, token, MACHINE_API_ROUTES.oarWatch, {
+      action: 'create',
+      kind: 'webhook',
       sessionId: workerId,
       runEpoch: 1,
       note: 'Cancelable watch',
@@ -660,7 +675,8 @@ describe('watch_url and unwatch_url tools', () => {
     const created = (await createRes.json()) as { id: string; webhookPath: string };
 
     // Cross-todo worker cancellation must be rejected.
-    const crossTodo = await postMachine(s, token, MACHINE_API_ROUTES.oarUnwatchUrl, {
+    const crossTodo = await postMachine(s, token, MACHINE_API_ROUTES.oarWatch, {
+      action: 'cancel',
       sessionId: worker2Id,
       runEpoch: 1,
       watchId: created.id,
@@ -683,11 +699,14 @@ describe('watch_url and unwatch_url tools', () => {
       dataDir: s.dataDir,
       attachmentsDir: s.dataDir,
     });
-    const otherWatch = otherCoordTools.find((t) => t.name === 'watch_url');
-    await expect(otherWatch?.invoke({ cancel: created.id })).rejects.toThrow(/not found/i);
+    const otherWatch = otherCoordTools.find((t) => t.name === 'watch');
+    await expect(otherWatch?.invoke({ action: 'cancel', watchId: created.id })).rejects.toThrow(
+      /not found/i,
+    );
 
     // Owning worker cancels cleanly.
-    const cancelRes = await postMachine(s, token, MACHINE_API_ROUTES.oarUnwatchUrl, {
+    const cancelRes = await postMachine(s, token, MACHINE_API_ROUTES.oarWatch, {
+      action: 'cancel',
       sessionId: workerId,
       runEpoch: 1,
       watchId: created.id,
@@ -707,13 +726,17 @@ describe('watch_url and unwatch_url tools', () => {
     // The Coordinator's watch_url cancels its own watch too.
     const threadId = insertCoordinatorThread(s, projectId, 'coord-unwatch-self');
     const coordTools = buildCoordTools(s, projectId, threadId);
-    const coordWatch = coordTools.find((t) => t.name === 'watch_url');
-    const coordCreated = (await coordWatch?.invoke({ note: 'temp watch' })) as {
+    const coordWatch = coordTools.find((t) => t.name === 'watch');
+    const coordCreated = (await coordWatch?.invoke({
+      action: 'create',
+      kind: 'webhook',
+      note: 'temp watch',
+    })) as {
       id: string;
       webhookPath: string;
     };
     expect(coordCreated.id).toBeTruthy();
-    const coordCancelled = await coordWatch?.invoke({ cancel: coordCreated.id });
+    const coordCancelled = await coordWatch?.invoke({ action: 'cancel', watchId: coordCreated.id });
     expect(coordCancelled).toEqual({ id: coordCreated.id, cancelled: true });
     expect(todoId).toBeTruthy();
     const afterCoordCancel = await s.app.request(coordCreated.webhookPath, {

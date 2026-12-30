@@ -1,5 +1,8 @@
 import {
+  defaultAuthHeaderForProvider,
   isDeprecatedPresetModel,
+  isPresetAnthropicAuthHeaderMismatch,
+  maskProviderApiKey,
   type ProviderCompat,
   type ProviderModel,
   type ProviderRecord,
@@ -44,7 +47,23 @@ export interface ProviderBody {
   apiKey?: string | null;
 }
 
-export function toProviderRecord(row: ProviderRow): ProviderRecord {
+function resolveApiKeyMask(row: ProviderRow, box?: SecretBox): string | null {
+  if (row.apiKeyCipher === null) return null;
+  if (!box) return '••••••••';
+  try {
+    return maskProviderApiKey(box.open(row.apiKeyCipher)) ?? '••••••••';
+  } catch {
+    return '••••••••';
+  }
+}
+
+export function normalizeProviderAuthHeader(row: ProviderRow): boolean {
+  return isPresetAnthropicAuthHeaderMismatch(row) ? false : row.authHeader;
+}
+
+export function toProviderRecord(row: ProviderRow, box?: SecretBox): ProviderRecord {
+  const authHeader = normalizeProviderAuthHeader(row);
+  const normalizedRow = authHeader === row.authHeader ? row : { ...row, authHeader };
   return {
     kind: 'custom',
     providerId: row.providerId,
@@ -52,9 +71,10 @@ export function toProviderRecord(row: ProviderRow): ProviderRecord {
     accountName: row.accountName ?? null,
     baseUrl: row.baseUrl,
     api: row.api,
-    authHeader: row.authHeader,
+    authHeader,
+    apiKeyMask: resolveApiKeyMask(row, box),
     compat: publicProviderCompat(row.compat),
-    configurationFingerprint: providerConfigurationFingerprint(row),
+    configurationFingerprint: providerConfigurationFingerprint(normalizedRow),
     models: row.models.filter((m) => !isDeprecatedPresetModel(row.providerId, m.id)),
     id: row.id,
     createdBy: row.createdBy,
@@ -131,7 +151,7 @@ export function createProvider(
       accountName: sanitizeAccountName(body.accountName),
       baseUrl: body.baseUrl,
       api: body.api,
-      authHeader: body.authHeader ?? true,
+      authHeader: body.authHeader ?? defaultAuthHeaderForProvider(body.providerId, body.api),
       ...replaceProviderCredential(
         body.compat ?? { supportsDeveloperRole: false },
         body.apiKey ? deps.box.seal(body.apiKey) : null,
@@ -145,7 +165,7 @@ export function createProvider(
   const row = getProviderRow(deps, input.teamId, id);
   if (!row) throw new Error('provider missing after insert');
   providerHealth.recordSuccess(`${input.teamId}/${row.providerId}`);
-  return toProviderRecord(row);
+  return toProviderRecord(row, deps.box);
 }
 
 export function openProviderKey(
@@ -159,8 +179,12 @@ export function openProviderKey(
     .where(and(eq(provider.teamId, teamId), eq(provider.providerId, providerId)))
     .get();
   if (!row) return null;
+  const authHeader = normalizeProviderAuthHeader(row);
+  if (authHeader !== row.authHeader) {
+    deps.db.update(provider).set({ authHeader }).where(eq(provider.id, row.id)).run();
+  }
   return {
-    row: { ...row, compat: publicProviderCompat(row.compat) },
+    row: { ...row, authHeader, compat: publicProviderCompat(row.compat) },
     apiKey: row.apiKeyCipher === null ? null : deps.box.open(row.apiKeyCipher),
   };
 }

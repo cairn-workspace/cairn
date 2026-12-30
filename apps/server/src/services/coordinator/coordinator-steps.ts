@@ -47,14 +47,14 @@ import {
   upsertChiefRow,
 } from '../../machines/machine-deps.js';
 import { settleMemoryEditTurn } from '../../memory/memory-edit-turns.js';
+import { harnessRuntimeForProvider } from '../../runtime/tasks/dispatch-eligibility.js';
+import { deliverThreadReplyDiagrams } from '../../runtime/tasks/reply-diagrams.js';
+import { deliverThreadExternalOutputs } from '../../runtime/tasks/reply-external-outputs.js';
+import { getTodo } from '../../runtime/tasks/todos.js';
 import { stepScopeProjectId } from '../../state/projects/picked-project.js';
 import { finishScheduledStep } from '../../state/schedules/schedules.js';
 import { emitLangfuseScore, emitRuntimeStepSpan } from '../../system/runtime-otel.js';
 import { turnProvenance, WAKE_PROMPT_PREFIX } from '../oar/turn-provenance.js';
-import { harnessRuntimeForProvider } from '../tasks/dispatch-eligibility.js';
-import { deliverThreadReplyDiagrams } from '../tasks/reply-diagrams.js';
-import { deliverThreadExternalOutputs } from '../tasks/reply-external-outputs.js';
-import { getTodo } from '../tasks/todos.js';
 import { formatCoalescedUserMessages } from './coordinator-inputs.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './coordinator-question-store.js';
 import {

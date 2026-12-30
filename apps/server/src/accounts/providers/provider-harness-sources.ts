@@ -30,7 +30,7 @@ import {
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine, provider, team } from '../../db/schema.js';
-import { workerToolsRefusal } from '../../services/tasks/dispatch-eligibility.js';
+import { workerToolsRefusal } from '../../runtime/tasks/dispatch-eligibility.js';
 import { getModelLiveness } from './model-liveness.js';
 import type { ThinkingChoice } from './provider-catalog.js';
 import { type ProviderDeps, toProviderRecord } from './provider-store.js';
@@ -53,7 +53,7 @@ export function listProviders(deps: CatalogDeps, teamId: string): ProviderRecord
     .where(eq(provider.teamId, teamId))
     .orderBy(asc(provider.createdAt), sql`rowid`)
     .all()
-    .map(toProviderRecord);
+    .map((row) => toProviderRecord(row, deps.box));
 }
 
 export type ProviderRow = typeof provider.$inferSelect;
@@ -71,7 +71,7 @@ export function getProvidersEnvelope(
     presets: providerPresets(),
     providers:
       snapshot?.providers !== undefined
-        ? snapshot.providers.map(toProviderRecord)
+        ? snapshot.providers.map((row) => toProviderRecord(row, deps.box))
         : listProviders(deps, teamId),
     order:
       snapshot?.providerOrder !== undefined
@@ -335,9 +335,15 @@ export function mapHarnessSourceModels(
       m.supportsFastMode === true ||
       modelSupportsFastMode(m.id, { runtime: harnessId, provider: harnessId });
     const free = isFreeModel(m.id, m.name, m);
+    const description =
+      typeof m.description === 'string' && m.description.trim() !== ''
+        ? m.description.trim().slice(0, 512)
+        : undefined;
     return {
       id: m.id,
       name: normalizeModelDisplayName(m.id, m.name, m),
+      ...(m.default === true ? { default: true as const } : {}),
+      ...(description !== undefined ? { description } : {}),
       liveness: getModelLiveness(teamId, harnessId, m.id),
       ...(m.thinkingLevels !== undefined ? { thinkingLevels: [...m.thinkingLevels] } : {}),
       ...(m.thinkingDefault !== undefined ? { thinkingDefault: m.thinkingDefault } : {}),

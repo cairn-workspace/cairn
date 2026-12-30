@@ -11,8 +11,6 @@ import type {
   RequestBody,
   RequestRecord,
   ResponseRecord,
-  Runtime,
-  Session,
   SessionOptions,
 } from '@botiverse/oar';
 import {
@@ -189,9 +187,9 @@ describe('multi-harness OAR adapter', () => {
       installation: vi.fn(async () => INSTALLATION),
       session: vi.fn(async (_installation: AvailableInstallation, options: SessionOptions) => {
         openedWith.push(options);
-        return fakeSession as unknown as Session;
+        return fakeSession;
       }),
-    } as unknown as Runtime;
+    };
 
     const piClient = createOarRuntimeClientFor('pi', { piRuntime: fakePiRuntime });
     const snapshot = await piClient.probeInstallation();

@@ -100,7 +100,7 @@ export const SINGLE_WRITER_REGISTRY: Readonly<Record<DurableStateKey, SingleWrit
   Object.freeze({
     'todo.phase': Object.freeze({
       state: 'todo.phase',
-      ownerModule: 'apps/server/src/services/tasks/todos.ts',
+      ownerModule: 'apps/server/src/runtime/tasks/todos.ts',
       description: 'Todo lifecycle phase transitions',
     }),
     'chief.watches': Object.freeze({
@@ -125,7 +125,7 @@ export const SINGLE_WRITER_REGISTRY: Readonly<Record<DurableStateKey, SingleWrit
     }),
     deleteTodo: Object.freeze({
       state: 'deleteTodo',
-      ownerModule: 'apps/server/src/services/tasks/todos.ts',
+      ownerModule: 'apps/server/src/runtime/tasks/todos.ts',
       description: 'Todo deletion and cascade cleanup',
     }),
     deleteProject: Object.freeze({

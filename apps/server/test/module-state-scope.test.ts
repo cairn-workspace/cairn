@@ -76,7 +76,7 @@ const ALLOWED: Record<string, string> = {
     'bounded LRU stat-validated cache of OAR .jsonl stream tails keyed on resolved filesystem path',
   'apps/server/src/services/oar/oar-session-meta-cache.ts:metaCache':
     'bounded LRU stat-validated cache of OAR .meta.json session metadata keyed on resolved filesystem path',
-  'apps/server/src/services/tasks/todo-read.ts:TERMINAL_SESSION_STATUSES': 'constant lookup table',
+  'apps/server/src/runtime/tasks/todo-read.ts:TERMINAL_SESSION_STATUSES': 'constant lookup table',
   'apps/server/src/integrations/skill-source-store.ts:skillSourcesCache':
     'bounded LRU stat-validated cache of skill-sources.json files keyed on resolved filesystem path',
   'apps/server/src/integrations/skills-discovery.ts:skillScanCache':
@@ -84,7 +84,7 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/integrations/skills-integrity.ts:skillHashCache':
     'bounded LRU stat-validated cache of skill directory content digests keyed on resolved filesystem path',
   'apps/server/src/integrations/notifications/push.ts:GONE_STATUSES': 'constant lookup table',
-  'apps/server/src/services/tasks/thread-pr.ts:PASSING_CONCLUSIONS': 'constant lookup table',
+  'apps/server/src/runtime/tasks/thread-pr.ts:PASSING_CONCLUSIONS': 'constant lookup table',
   'apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts:lastRunnerBootId':
     'per-machine last-seen runner bootId keyed on unique machineId for reconnect reconciliation',
   'apps/server/src/services/oar/worker-dispatch-followup-store.ts:SETTLED_OAR_FOLLOWUP_STATUSES':

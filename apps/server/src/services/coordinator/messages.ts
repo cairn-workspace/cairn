@@ -24,9 +24,9 @@ import {
   findClientMessage,
   replayAfterConflict,
 } from '../../runtime/conversations/client-message.js';
+import { choosesMerge, startConfirmedMerge } from '../../runtime/tasks/merge-confirm.js';
 import { isValidTimezone } from '../../state/schedules/schedules.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
-import { choosesMerge, startConfirmedMerge } from '../tasks/merge-confirm.js';
 import {
   askQuestionContentOf,
   cancelQuestion,

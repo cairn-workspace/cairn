@@ -174,3 +174,14 @@ export function estimateModelsSplitWidth(settingsContainerWidth: number): number
   const horizontalPadding = metrics.compact ? 28 : settingsContainerWidth < 760 ? 40 : 48;
   return Math.max(0, Math.round(settingsContainerWidth - metrics.sidebarWidth - horizontalPadding));
 }
+
+export const SETTINGS_CONTENT_MAX_WIDTH = 820;
+
+export function settingsTopBarRightInset(settingsContainerWidth: number): number {
+  if (!Number.isFinite(settingsContainerWidth) || settingsContainerWidth <= 0) return 24;
+  const metrics = settingsLayoutMetrics(settingsContainerWidth);
+  const rightPadding = metrics.compact ? 14 : settingsContainerWidth < 760 ? 20 : 24;
+  const paneWidth = Math.max(0, settingsContainerWidth - metrics.sidebarWidth);
+  const centeringOffset = Math.max(0, Math.round((paneWidth - SETTINGS_CONTENT_MAX_WIDTH) / 2));
+  return centeringOffset + rightPadding;
+}

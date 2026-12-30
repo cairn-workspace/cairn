@@ -4,7 +4,7 @@ import type { ImportSkillBody, SkillRecord } from '@cairn/shared';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { realpathOrResolve, requireRealpath, samePathOrInside } from '../../lib/local-source.js';
-import { NotFoundError } from '../../services/tasks/builds.js';
+import { NotFoundError } from '../../runtime/tasks/builds.js';
 import { readSkillSource, writeSkillSource } from '../skill-source-store.js';
 import {
   createLocalSkill,

@@ -36,13 +36,13 @@ import {
   effectRegistry,
   reconcileEffects,
 } from '../src/runtime/actions/external-effects.js';
+import { evaluatePresenceRouting } from '../src/runtime/tasks/thread-presence.js';
+import { createTodo, setTodoPhase } from '../src/runtime/tasks/todos.js';
 import {
   announceQuestion,
   createOrGetQuestion,
 } from '../src/services/coordinator/coordinator-questions.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
-import { evaluatePresenceRouting } from '../src/services/tasks/thread-presence.js';
-import { createTodo, setTodoPhase } from '../src/services/tasks/todos.js';
 import { createScheduler } from '../src/state/schedules/scheduler.js';
 import { createSchedule } from '../src/state/schedules/schedules.js';
 import {

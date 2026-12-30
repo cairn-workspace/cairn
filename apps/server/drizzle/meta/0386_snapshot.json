@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "dabfb354-ca4d-4f2e-b5ca-e0d8d489f35e",
+  "id": "ebf017f6-ada1-4abd-b128-bff64f369e7e",
   "prevId": "24611166-9ef9-478b-90c4-3ee6232942e2",
   "tables": {
     "step": {
@@ -3872,6 +3872,72 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "model_fact_cache": {
+      "name": "model_fact_cache",
+      "columns": {
+        "cacheKey": {
+          "name": "cacheKey",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "modelId": {
+          "name": "modelId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "summary": {
+          "name": "summary",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "sourceUrl": {
+          "name": "sourceUrl",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "fetchedAt": {
+          "name": "fetchedAt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "expiresAt": {
+          "name": "expiresAt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "project": {
       "name": "project",
       "columns": {
@@ -3967,6 +4033,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "preferredMachineId": {
+          "name": "preferredMachineId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "baseBranch": {
           "name": "baseBranch",
           "type": "text",
@@ -4025,13 +4098,6 @@
         },
         "personalOwnerId": {
           "name": "personalOwnerId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "preferredMachineId": {
-          "name": "preferredMachineId",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -4274,6 +4340,36 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "autoOrganize": {
+          "name": "autoOrganize",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "autoOrganizeIntervalHours": {
+          "name": "autoOrganizeIntervalHours",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 168
+        },
+        "lastOrganizedAt": {
+          "name": "lastOrganizedAt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "lastInputFingerprint": {
+          "name": "lastInputFingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {},
@@ -4503,6 +4599,14 @@
           "autoincrement": false,
           "default": "'code'"
         },
+        "mode": {
+          "name": "mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'execute'"
+        },
         "decisions": {
           "name": "decisions",
           "type": "text",
@@ -4570,14 +4674,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "mode": {
-          "name": "mode",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'explicit'"
         }
       },
       "indexes": {
@@ -10041,6 +10137,27 @@
           "notNull": false,
           "autoincrement": false
         },
+        "modelChoice": {
+          "name": "modelChoice",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "reportThreadId": {
+          "name": "reportThreadId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "maxRunMs": {
+          "name": "maxRunMs",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "kind": {
           "name": "kind",
           "type": "text",
@@ -10262,27 +10379,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
-        },
-        "modelChoice": {
-          "name": "modelChoice",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "reportThreadId": {
-          "name": "reportThreadId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "maxRunMs": {
-          "name": "maxRunMs",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
           "autoincrement": false
         }
       },
@@ -10676,13 +10772,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
-        },
-        "origin": {
-          "name": "origin",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
           "autoincrement": false
         }
       },

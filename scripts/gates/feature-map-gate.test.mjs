@@ -13,7 +13,7 @@ import {
   summarizeE2eReport,
 } from '../testing/nsh-feature-map.mjs';
 import { evaluateFeatureMap } from './feature-map-gate.mjs';
-import { generateFeatureMap } from './generate-feature-map.mjs';
+import { generateFeatureMap, scanCoordinatorTools } from './generate-feature-map.mjs';
 
 function makeTempRepo() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 's167-feature-map-'));
@@ -45,6 +45,12 @@ test('generates a complete feature map from the real repo covering routes, tools
   const map = generateFeatureMap(process.cwd());
   assert.ok(map.stats.apiRoutes > 20);
   assert.ok(map.stats.coordinatorTools > 5);
+  const coordToolNames = new Set(scanCoordinatorTools(process.cwd()).map((t) => t.name));
+  assert.ok(
+    coordToolNames.has('memory_search'),
+    'missing memory_search from SSOT coordinatorTools',
+  );
+  assert.ok(coordToolNames.has('memory_write'), 'missing memory_write from SSOT coordinatorTools');
   assert.ok(map.stats.runtimes > 5);
   const ids = new Set(map.features.map((f) => f.id));
   for (const required of [

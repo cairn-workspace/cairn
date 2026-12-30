@@ -15,7 +15,7 @@ import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { apiKey, type machine } from '../db/schema.js';
 import { hashCredential } from '../lib/hash.js';
-import { availableRuntimes } from '../services/tasks/dispatch-eligibility.js';
+import { availableRuntimes } from '../runtime/tasks/dispatch-eligibility.js';
 
 export function normalizeAccountsForDiff(
   accounts: MachineAccountsCapabilities | null | undefined,

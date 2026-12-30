@@ -301,6 +301,7 @@ export interface CairnModelChoice {
   thinkingLevel?: string | null;
   serviceTier?: string | null;
   roleNote?: string | null;
+  roleNoteSource?: "auto" | "manual";
   tags?: string[];
 }
 
@@ -369,6 +370,8 @@ export interface CairnProvider {
   kind?: string;
   baseUrl?: string;
   api?: string;
+  authHeader?: boolean;
+  apiKeyMask?: string | null;
   enabled?: boolean;
   models?: { id: string; name?: string; free?: boolean }[];
 }
@@ -446,6 +449,25 @@ export interface CairnBootstrap {
   topModels?: {
     models?: CairnModelChoice[] | null;
     updatedAt?: number | null;
+    autoOrganize?: boolean;
+    lastOrganizedAt?: number | null;
+    activeOrganizeJob?: {
+      jobId: string;
+      status: "running" | "completed" | "failed";
+      trigger: "manual" | "periodic";
+      startedAt: number;
+      finishedAt?: number;
+      count?: number;
+      models?: CairnModelChoice[];
+      updatedAt?: number | null;
+      previousModels?: CairnModelChoice[];
+      unverifiedCount?: number;
+      cacheHits?: number;
+      webLookups?: number;
+      skippedUnchanged?: boolean;
+      error?: string;
+      code?: string;
+    } | null;
   } | null;
   routingSettings?: {
     rules: {

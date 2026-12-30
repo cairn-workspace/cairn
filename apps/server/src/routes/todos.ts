@@ -19,19 +19,18 @@ import { AGENTS_REMOVED_MESSAGE } from '../lib/agents-removed.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { conflict, HttpError, notFound } from '../lib/errors.js';
 import { attachmentIdsInUserText } from '../runtime/conversations/attachment-authorization.js';
-import { requireCoordinatorRule } from '../services/coordinator/helpers.js';
 import {
   prepareStopForDone,
   stopActiveStepsAfterExit,
   stopActiveStepsForArchive,
-} from '../services/tasks/builds.js';
-import { listNeedsYou } from '../services/tasks/needs-you.js';
-import { orchestrateTodo } from '../services/tasks/orchestrate.js';
-import { PhaseTransitionError } from '../services/tasks/phase.js';
-import { proxyTaskAppPreviewRequest } from '../services/tasks/task-app-preview.js';
-import { actOnTaskApp, readTaskAppOutput } from '../services/tasks/task-apps.js';
-import { listTasks } from '../services/tasks/tasks.js';
-import { messageThreadAsUser } from '../services/tasks/thread-message.js';
+} from '../runtime/tasks/builds.js';
+import { listNeedsYou } from '../runtime/tasks/needs-you.js';
+import { orchestrateTodo } from '../runtime/tasks/orchestrate.js';
+import { PhaseTransitionError } from '../runtime/tasks/phase.js';
+import { proxyTaskAppPreviewRequest } from '../runtime/tasks/task-app-preview.js';
+import { actOnTaskApp, readTaskAppOutput } from '../runtime/tasks/task-apps.js';
+import { listTasks } from '../runtime/tasks/tasks.js';
+import { messageThreadAsUser } from '../runtime/tasks/thread-message.js';
 import {
   createTodo,
   deleteTodo,
@@ -39,8 +38,9 @@ import {
   listTodos,
   setTodoArchived,
   updateTodo,
-} from '../services/tasks/todos.js';
-import { requireTeamTodo } from '../services/tasks/tool-guards.js';
+} from '../runtime/tasks/todos.js';
+import { requireTeamTodo } from '../runtime/tasks/tool-guards.js';
+import { requireCoordinatorRule } from '../services/coordinator/helpers.js';
 import { markArtifactNotesSent } from '../state/artifacts/artifact-notes.js';
 import { assertProjectWritable, assertTodoWritable } from '../state/projects/project-writable.js';
 import type { AppContext } from '../system/context.js';

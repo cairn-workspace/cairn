@@ -8,9 +8,9 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { createTodo, getTodo } from '../src/runtime/tasks/todos.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import { forwardOarQuestion } from '../src/services/oar/oar-control-plane-hooks.js';
-import { createTodo, getTodo } from '../src/services/tasks/todos.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { insertMachine } from './helpers.js';
 

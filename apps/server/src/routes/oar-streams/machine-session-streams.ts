@@ -30,6 +30,7 @@ import {
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { isModelConfirmationMismatchError } from '../../machines/account-model-ineligibility.js';
 import { publishLinkedTodo } from '../../machines/runner-offline.js';
+import { isEndedOarSessionStatus } from '../../runtime/tasks/queued-send.js';
 import {
   notifyHelperSlotChange,
   promoteNextQueuedHelper,
@@ -54,7 +55,6 @@ import {
   formatTouchedFileOverlapAlert,
   processWorkerStreamTouchedFiles,
 } from '../../services/oar/worker-scope-stream.js';
-import { isEndedOarSessionStatus } from '../../services/tasks/queued-send.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody } from '../helpers.js';
 import { forwardRuntimeApprovalRecords } from './approval-bridge.js';

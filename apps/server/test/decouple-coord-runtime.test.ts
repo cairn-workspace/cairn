@@ -69,7 +69,7 @@ describe('neutral handoff text helpers', () => {
   });
 });
 
-describe('neutral lightweight summarizer', () => {
+describe('neutral direct one-shot summarizer', () => {
   function fakeModels() {
     const seen: Record<string, unknown>[] = [];
     const models = {

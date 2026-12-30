@@ -30,6 +30,7 @@ import {
   WORKER_HAND_BACK_INSTRUCTIONS,
 } from '../src/prompts/worker.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { ensureCoordinatorWorkspace } from '../src/services/coordinator/coordinator-workspace.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
@@ -1470,7 +1471,9 @@ describe('OAR worker dispatch', () => {
         kind: 'user',
         prompt: 'hello',
       });
-      expect(openedOptions[0]?.cwd).toBe(scratchDir);
+      expect(openedOptions[0]?.cwd).toBe(
+        ensureCoordinatorWorkspace(streamsDir, 'chief-thread-sup-ws'),
+      );
       const mcp = openedOptions[0]?.mcpServers?.[0];
       const args = mcp && 'args' in mcp ? (mcp.args ?? []) : [];
       const socketIdx = args.indexOf('--socket');

@@ -151,6 +151,8 @@ export const reportedModelSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   slot: z.string().optional(),
+  default: z.literal(true).optional(),
+  description: z.string().max(512).optional(),
   liveness: z.enum(['alive', 'dead', 'unknown']).optional(),
   thinkingLevels: z.array(thinkingLevelSchema).optional(),
   thinkingDetails: z.array(modelOptionDetailSchema).max(12).optional(),

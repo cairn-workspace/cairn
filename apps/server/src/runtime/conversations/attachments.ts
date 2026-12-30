@@ -1,21 +1,12 @@
-import {
-  closeSync,
-  constants,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  realpathSync,
-  writeSync,
-} from 'node:fs';
+import { closeSync, constants, mkdirSync, openSync, realpathSync, writeSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import {
   ATTACHMENT_MAX_BYTES,
   attachmentExtOf,
-  attachmentKindOf,
   isValidFileName,
   resolveAttachmentMime,
 } from '@cairn/shared';
-import { and, eq, or } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { attachment } from '../../db/schema.js';
 import type { AttachmentGrantPayload } from '../../lib/attachments-token.js';
@@ -285,21 +276,6 @@ export interface AttachmentRow {
   createdAt: number;
 }
 
-export function resolveToolAttachmentId(db: Db, teamId: string, reference: string): string {
-  const row = db
-    .select({ id: attachment.id })
-    .from(attachment)
-    .where(
-      and(
-        eq(attachment.teamId, teamId),
-        or(eq(attachment.id, reference), eq(attachment.storageKey, reference)),
-      ),
-    )
-    .get();
-  if (!row) throw new HttpError(404, `attachment ${reference}`);
-  return row.id;
-}
-
 export function requireAttachmentRow(db: Db, teamId: string, attachmentId: string): AttachmentRow {
   const row = db
     .select()
@@ -319,29 +295,4 @@ export function readAttachment(
 ): { row: AttachmentRow; absPath: string } {
   const row = requireAttachmentRow(deps.db, deps.teamId, attachmentId);
   return { row, absPath: join(deps.attachmentsDir, row.storageKey) };
-}
-
-export function readAttachmentMeta(
-  deps: { db: Db; attachmentsDir: string },
-  teamId: string,
-  attachmentId: string,
-): {
-  id: string;
-  fileName: string;
-  mimeType: string;
-  sizeBytes: number;
-  encoding: 'utf8' | 'base64';
-  content: string;
-} {
-  const row = requireAttachmentRow(deps.db, teamId, attachmentId);
-  const bytes = readFileSync(join(deps.attachmentsDir, row.storageKey));
-  const isText = attachmentKindOf(row.storageKey) === 'text';
-  return {
-    id: row.id,
-    fileName: row.fileName,
-    mimeType: row.mimeType,
-    sizeBytes: row.sizeBytes,
-    encoding: isText ? 'utf8' : 'base64',
-    content: isText ? bytes.toString('utf8') : bytes.toString('base64'),
-  };
 }

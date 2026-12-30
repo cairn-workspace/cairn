@@ -4,18 +4,18 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { completedWakePrompt } from '../src/services/oar/worker-todo-sync-prompts.js';
 import {
   currentVersion,
   listDesignPages,
   readDesignVersionHtml,
-} from '../src/services/tasks/artifact-versions.js';
+} from '../src/runtime/tasks/artifact-versions.js';
 import {
   deliverReplyExternalOutputs,
   deliverThreadExternalOutputs,
   detectEscapedOutputs,
   markEscapedOutputsInReply,
-} from '../src/services/tasks/reply-external-outputs.js';
+} from '../src/runtime/tasks/reply-external-outputs.js';
+import { completedWakePrompt } from '../src/services/oar/worker-todo-sync-prompts.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

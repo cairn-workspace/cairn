@@ -11,6 +11,7 @@ import { and, eq } from 'drizzle-orm';
 import { ProviderCredentialStateMachine } from './accounts/providers/provider-state-machine.js';
 import { seedDefaultRouting } from './accounts/providers/routing-migration.js';
 import { backfillTokenUsageCost } from './accounts/providers/token-usage-cost.js';
+import { startTopModelsOrganizeScheduler } from './accounts/providers/top-models-organize-scheduler.js';
 import { openDbWithHandle } from './db/client.js';
 import { todo } from './db/schema.js';
 import { seed } from './db/seed.js';
@@ -86,6 +87,7 @@ import {
 } from './runtime/actions/external-effects.js';
 import { attachTeamStreamSockets } from './runtime/conversations/team-stream-socket.js';
 import { backfillTranscriptOrigins } from './runtime/conversations/transcript-origin-backfill.js';
+import { backfillReplyDiagrams } from './runtime/tasks/reply-diagrams.js';
 import { createCoordinatorAutoDreamResolver } from './services/coordinator/autodream-model-runner.js';
 import { warnTeamsWithoutCoordinatorRule } from './services/coordinator/boot-guard.js';
 import {
@@ -103,7 +105,6 @@ import { backfillInfoReportVersions } from './services/coordinator/info-handoff.
 import { rebaseOarInputToUncached } from './services/oar/oar-input-rebase.js';
 import { reconcileLandedWaitingMergeTodos } from './services/oar/oar-worker-todo-sync.js';
 import { drainThenReleaseStreams } from './services/oar/stream-drain.js';
-import { backfillReplyDiagrams } from './services/tasks/reply-diagrams.js';
 import { killInFlightPick } from './state/projects/fs-pick.js';
 import { createScheduler } from './state/schedules/scheduler.js';
 import { createApp } from './system/app.js';
@@ -718,6 +719,17 @@ const autoDreamWatch = setInterval(() => {
 autoDreamWatch.unref();
 
 const feedbackOutboxWatch = startFeedbackOutboxWorker({ db: ctx.db });
+const topModelsAutoOrganizeWatch = startTopModelsOrganizeScheduler({
+  db: ctx.db,
+  box: ctx.secretBox,
+  dataDir: ctx.dataDir,
+  logger,
+  hub: ctx.hub,
+  resolveOarOneShot: () => {
+    const sup = ctx.oarCoordinatorSupervisor;
+    return sup ? (req) => sup.runOneShot(req) : undefined;
+  },
+});
 
 const COORDINATOR_CLOSE_MS = SHUTDOWN_TURN_DRAIN_MS;
 const SHUTDOWN_STEP_MS = 3_000;
@@ -731,6 +743,7 @@ async function shutdown(): Promise<void> {
   clearInterval(skillUpdateWatch);
   clearInterval(autoDreamWatch);
   clearInterval(feedbackOutboxWatch);
+  topModelsAutoOrganizeWatch.stop();
   scheduler.stop();
   killInFlightPick();
   const drained = drainThenReleaseStreams({

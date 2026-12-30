@@ -32,10 +32,10 @@ sequenceDiagram
 |---|---|
 | `apps/daemon/src/oar-git-receipt.ts`、`apps/daemon/src/oar-git-receipt/` | 采集可验证的 Git 状态（`build-receipt.ts`、`remote-git.ts`、`remote-landing.ts`、`custom-ship.ts`） |
 | `apps/server/src/services/coordinator/merge-authority.ts` | 在授权落地前校验主人的显式批准引文（`ownerQuote`） |
-| `apps/server/src/services/tasks/merge-confirm.ts` | 构建合并确认卡（`mergeCardOf`）并原子校验批准（`startConfirmedMerge`） |
-| `apps/server/src/services/tasks/task-ship.ts` | 校验精确 `headSha`（漂移时返回 `409 head-moved`）、向所属 Worker 下发仓库自有落地指令并执行重启/停止后的幂等对账（`advanceMergeQueues`） |
+| `apps/server/src/runtime/tasks/merge-confirm.ts` | 构建合并确认卡（`mergeCardOf`）并原子校验批准（`startConfirmedMerge`） |
+| `apps/server/src/runtime/tasks/task-ship.ts` | 校验精确 `headSha`（漂移时返回 `409 head-moved`）、向所属 Worker 下发仓库自有落地指令并执行重启/停止后的幂等对账（`advanceMergeQueues`） |
 | `apps/server/src/state/projects/main-catch-up.ts` | 当基线分支前进时执行 `testMerge` 预检并回传冲突详情 |
-| `apps/server/src/services/tasks/pr-autofix.ts`、`build-pr-probe.ts`、`thread-pr.ts` | 跟踪外部 GitHub PR 状态并仅在客观 `merged: true` 时收敛 `waiting_merge` / `needs_input` 任务 |
+| `apps/server/src/runtime/tasks/pr-autofix.ts`、`build-pr-probe.ts`、`thread-pr.ts` | 跟踪外部 GitHub PR 状态并仅在客观 `merged: true` 时收敛 `waiting_merge` / `needs_input` 任务 |
 | `apps/server/src/integrations/autonomous-merge.ts` | 仅在项目显式开启时使用的受控自动合并路径 |
 
 ## 不变量

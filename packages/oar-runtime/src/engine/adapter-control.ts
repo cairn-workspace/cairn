@@ -460,10 +460,15 @@ export interface OarRuntimeClient {
   ): Promise<OarRuntimeSession>;
 }
 
-function wrapOarRuntime(
-  runtime: Pick<Runtime, 'installation' | 'session'>,
-  label: string,
-): OarRuntimeClient {
+export interface OarSessionRuntime {
+  readonly installation?: Runtime['installation'];
+  readonly session: (
+    installation: AvailableInstallation,
+    options: SessionOptions,
+  ) => Promise<OarRuntimeSession>;
+}
+
+function wrapOarRuntime(runtime: OarSessionRuntime, label: string): OarRuntimeClient {
   return {
     async probeInstallation() {
       if (!runtime.installation) {
@@ -486,9 +491,9 @@ export function createBotiverseAntigravityClient(
 export { resolveDefaultPiRuntime } from '../harnesses/harness-registry.js';
 
 export interface CreateOarRuntimeClientOptions {
-  readonly piRuntime?: Runtime;
+  readonly piRuntime?: OarSessionRuntime;
   readonly acpClient?: OarRuntimeClient;
-  readonly runtimes?: Readonly<Partial<Record<Exclude<HarnessRuntime, 'acp'>, Runtime>>>;
+  readonly runtimes?: Readonly<Partial<Record<Exclude<HarnessRuntime, 'acp'>, OarSessionRuntime>>>;
 }
 
 export function createOarRuntimeClientFor(
@@ -501,7 +506,8 @@ export function createOarRuntimeClientFor(
     }
     return opts.acpClient;
   }
-  return wrapOarRuntime(resolveOarHarnessRuntime(runtime, opts), runtime);
+  const override = opts?.runtimes?.[runtime] ?? (runtime === 'pi' ? opts?.piRuntime : undefined);
+  return wrapOarRuntime(override ?? resolveOarHarnessRuntime(runtime), runtime);
 }
 
 export type OarWorkerLifecycleBindingOptions = Omit<

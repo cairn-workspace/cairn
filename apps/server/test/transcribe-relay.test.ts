@@ -6,13 +6,13 @@ import WebSocket from 'ws';
 import { openDbWithHandle } from '../src/db/client.js';
 import { machine, project } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
-import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { MachineWakeHub } from '../src/machines/machine-wake-hub.js';
 import {
   collectVocabularyHints,
   createTranscribeGateway,
 } from '../src/machines/transcribe-gateway.js';
 import { createTranscriptionRoutes } from '../src/routes/transcriptions.js';
+import { createEphemeralSecretBox } from './test-secret-box.js';
 
 function createHarness() {
   const db = openDbWithHandle(':memory:').db;

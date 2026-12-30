@@ -37,7 +37,7 @@ import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { SearchField } from "../../ui/search-field";
 import { TooltipZoom } from "../../ui/native-tooltip";
-import { seedSettingsWidth, SETTINGS_WINDOW_DEFAULT_SIZE, SETTINGS_WINDOW_MIN_SIZE, settingsLayoutMetrics, zoomSurfaceStyle } from "../../lib/window-layout";
+import { seedSettingsWidth, SETTINGS_WINDOW_DEFAULT_SIZE, SETTINGS_WINDOW_MIN_SIZE, settingsLayoutMetrics, settingsTopBarRightInset, zoomSurfaceStyle } from "../../lib/window-layout";
 import { GlassCircleButton, NavHistoryPill, SettingsIconBadge } from "../../ui/primitives";
 import {
   ADVANCED_NAV_ITEM,
@@ -446,7 +446,7 @@ export function SettingsWindow() {
         <CreateProjectSheet open={createProjectInSettings()} onClose={() => createProjectInSettings.set(false)} />
         <AccountLoginSheet window="settings" />
         <ShortcutsSheet open={shortcutsOpen()} onClose={() => shortcutsOpen.set(false)} />
-        <NoticeCorner right={8 + actionsWidth() + 10} room={layout().toastRoom}>
+        <NoticeCorner right={settingsTopBarRightInset(settingsWidth()) + actionsWidth() + 10} room={layout().toastRoom}>
           <If when={settingsOpen()}>
             <ToastBanner />
           </If>

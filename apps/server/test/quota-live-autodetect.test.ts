@@ -16,9 +16,9 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { advanceMergeQueues, startOarSessionShip } from '../src/runtime/tasks/task-ship.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
-import { advanceMergeQueues, startOarSessionShip } from '../src/services/tasks/task-ship.js';
 import { bootServer, insertMachine, machineHeaders, type TestServer } from './helpers.js';
 
 const HOUR_MS = 60 * 60 * 1000;

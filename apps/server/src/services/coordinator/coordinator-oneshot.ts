@@ -26,16 +26,21 @@ import { chiefTurnUsage } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { isRunnerVendorAccountUsable } from '../../machines/runner-account-eligibility.js';
 import { SUMMARY_SYSTEM_PROMPT } from '../../prompts/summary.js';
+import { harnessRuntimeForTeamProvider } from '../../runtime/tasks/dispatch-eligibility.js';
 import { emitSummaryCallSpan } from '../../system/runtime-otel.js';
 import { uncachedTokenTotals } from '../oar/oar-token-totals.js';
-import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
 import { localMachineRow } from './coordinator-account.js';
 import { coordinatorRoute } from './coordinator-route.js';
 import { routeOf } from './credentials.js';
 import { providerBinding } from './provider-binding.js';
 
 export type CoordinatorOneShotPurpose =
-  'autodream' | 'compaction-summary' | 'oar-handoff' | 'btw' | 'favorite-role-note';
+  | 'autodream'
+  | 'compaction-summary'
+  | 'oar-handoff'
+  | 'btw'
+  | 'favorite-role-note'
+  | 'organize-top-models';
 
 export interface OneShotTokenUsage {
   readonly input: number;

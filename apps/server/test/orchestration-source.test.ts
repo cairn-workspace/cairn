@@ -14,8 +14,8 @@ import {
 import { upsertGithubConnection } from '../src/integrations/github-connection.js';
 import type { FetchLike } from '../src/lib/github.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
+import { createTodo, getTodo } from '../src/runtime/tasks/todos.js';
 import { rewatchCreatingThread } from '../src/services/coordinator/service.js';
-import { createTodo, getTodo } from '../src/services/tasks/todos.js';
 import {
   bootServer,
   insertMachine,

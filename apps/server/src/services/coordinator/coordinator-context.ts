@@ -22,8 +22,8 @@ import type { Db } from '../../db/client.js';
 import { chiefThread, chiefTurnUsage, tokenUsage } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { compactionWindow } from '../../runtime/conversations/compaction-window.js';
-import { includingArchived } from '../tasks/active-records.js';
-import { stepRuntimeFor } from '../tasks/dispatch-eligibility.js';
+import { includingArchived } from '../../runtime/tasks/active-records.js';
+import { stepRuntimeFor } from '../../runtime/tasks/dispatch-eligibility.js';
 import { contextWindowOf } from './coordinator-mode.js';
 
 export {

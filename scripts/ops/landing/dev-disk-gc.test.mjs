@@ -468,3 +468,57 @@ test('loadPrStatesByBranch falls back gracefully on gh HTTP 401 and reclaimMerge
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('pruneCargoBuildDir enforces maxBytes cap by evicting oldest incremental and deps entries while preserving CACHEDIR.TAG (#8624)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cairn-gc-cap-'));
+  try {
+    const now = Date.now();
+    const debugDir = join(root, 'debug');
+    const incOld = join(debugDir, 'incremental', 'old-inc');
+    const incNew = join(debugDir, 'incremental', 'new-inc');
+    const depsDir = join(debugDir, 'deps');
+    mkdirSync(incOld, { recursive: true });
+    mkdirSync(incNew, { recursive: true });
+    mkdirSync(depsDir, { recursive: true });
+
+    writeFileSync(join(root, 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
+    const payload = Buffer.alloc(4096, 65);
+    writeFileSync(join(incOld, 'data.bin'), payload);
+    writeFileSync(join(incNew, 'data.bin'), payload);
+    writeFileSync(join(depsDir, 'libold.rlib'), payload);
+    writeFileSync(join(depsDir, 'libnew.rlib'), payload);
+
+    const setAge = (p, secAgo) => {
+      const t = new Date(now - secAgo * 1000);
+      utimesSync(p, t, t);
+    };
+    setAge(join(incOld, 'data.bin'), 600);
+    setAge(incOld, 600);
+    setAge(join(incNew, 'data.bin'), 100);
+    setAge(incNew, 100);
+    setAge(join(depsDir, 'libold.rlib'), 500);
+    setAge(join(depsDir, 'libnew.rlib'), 50);
+
+    const dry = pruneCargoBuildDir(root, {
+      dryRun: true,
+      nowMs: now,
+      maxBytes: 6000,
+    });
+    assert.ok(dry.removedCount >= 2);
+    assert.ok(dry.remainingBytes <= 6000);
+    assert.equal(existsSync(incOld), true);
+
+    const applied = pruneCargoBuildDir(root, {
+      dryRun: false,
+      nowMs: now,
+      maxBytes: 6000,
+    });
+    assert.ok(applied.removedCount >= 2);
+    assert.ok(applied.remainingBytes <= 6000);
+    assert.equal(existsSync(incOld), false);
+    assert.equal(existsSync(join(depsDir, 'libnew.rlib')), true);
+    assert.equal(existsSync(join(root, 'CACHEDIR.TAG')), true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

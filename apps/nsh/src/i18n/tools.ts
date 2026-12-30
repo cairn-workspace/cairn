@@ -66,6 +66,8 @@ export const TOOLS = {
   workflowRuns: { en: "Check CI Runs", zh: "查看 CI 运行", icon: "git-branch" },
   watchPage: { en: "Watch Web Page", zh: "关注网页", icon: "globe" },
   unwatchPage: { en: "Stop Watching Web Page", zh: "取消关注网页", icon: "globe" },
+  watch: { en: "Watch", zh: "创建监听", icon: "globe" },
+  cancelWatch: { en: "Cancel Watch", zh: "取消监听", icon: "globe" },
   readAttachment: { en: "Read Attachment", zh: "读取附件", icon: "file" },
   attachFile: { en: "Attach File", zh: "上传附件", icon: "file", changesSomething: true },
   showDiff: { en: "Show Changes", zh: "展示改动", icon: "file" },
@@ -123,7 +125,7 @@ const CAIRN_TOOLS: Record<ToolName, ToolId> = {
   [TOOL_NAMES.issues]: "issues",
   [TOOL_NAMES.pullRequests]: "pullRequests",
   [TOOL_NAMES.workflowRuns]: "workflowRuns",
-  [TOOL_NAMES.attachment]: "readAttachment",
+  [TOOL_NAMES.readAttachment]: "readAttachment",
   [TOOL_NAMES.conversation]: "readThread",
   [TOOL_NAMES.searchHistory]: "searchHistory",
   [TOOL_NAMES.readHistory]: "readHistory",
@@ -185,10 +187,16 @@ const CAIRN_TOOLS: Record<ToolName, ToolId> = {
   [TOOL_NAMES.mcpCallTool]: "callTool",
   [TOOL_NAMES.mcpExecuteJs]: "callTool",
   [TOOL_NAMES.offerApp]: "offerApp",
-  [TOOL_NAMES.sendLater]: "sendLater",
-  [TOOL_NAMES.subscribePr]: "watchPr",
-  [TOOL_NAMES.watchUrl]: "watchPage",
-  [TOOL_NAMES.unwatchUrl]: "unwatchPage",
+  [TOOL_NAMES.watch]: "watch",
+  [TOOL_NAMES.readMention]: "read",
+  [TOOL_NAMES.requestApproval]: "requestApproval",
+  [TOOL_NAMES.noActionNeeded]: "unnamed",
+  [TOOL_NAMES.getSecret]: "listSecrets",
+  [TOOL_NAMES.webSearch]: "webSearch",
+  [TOOL_NAMES.callHelper]: "callHelper",
+  [TOOL_NAMES.listHelpers]: "waitHelpers",
+  [TOOL_NAMES.readHelper]: "waitHelpers",
+  [TOOL_NAMES.cancelHelper]: "callHelper",
 };
 
 const ENGINE_TOOLS: Record<string, ToolId> = {
@@ -238,16 +246,20 @@ const ENGINE_TOOLS: Record<string, ToolId> = {
 
 const TOOL_OF = new Map<string, ToolId>([...Object.entries(ENGINE_TOOLS), ...Object.entries(CAIRN_TOOLS)]);
 
-const UNDONE_BY: Partial<Record<ToolId, { argument: string; is: ToolId }>> = {
+const UNDONE_BY: Partial<Record<ToolId, { argument: string; equals?: unknown; is: ToolId }>> = {
   archiveTasks: { argument: "restore", is: "restoreTasks" },
   archiveProject: { argument: "restore", is: "restoreProject" },
   watchPage: { argument: "cancel", is: "unwatchPage" },
+  watch: { argument: "action", equals: "cancel", is: "cancelWatch" },
 };
 
 export function toolIdOf(name: string, input: Record<string, unknown> = {}): ToolId | undefined {
   const tool = TOOL_OF.get(name.toLowerCase());
   const undo = tool && UNDONE_BY[tool];
-  return undo && input[undo.argument] ? undo.is : tool;
+  const matched =
+    undo !== undefined &&
+    (undo.equals !== undefined ? input[undo.argument] === undo.equals : Boolean(input[undo.argument]));
+  return matched ? undo.is : tool;
 }
 
 export const undoes = (step: ToolId | undefined, tool: ToolId | undefined): boolean => tool !== undefined && step !== undefined && UNDONE_BY[tool]?.is === step;

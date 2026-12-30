@@ -8,6 +8,7 @@ import {
   project,
   todo,
 } from '../src/db/schema.js';
+import { recordClientPresence } from '../src/runtime/tasks/thread-presence.js';
 import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
 import {
   ACTIVE_CHAT_QUIET_WINDOW_MS,
@@ -29,7 +30,6 @@ import {
   clearWorkerWakeCoalesceTimers,
   enqueueCoalescedWorkerWake,
 } from '../src/services/oar/oar-worker-wake-coalesce.js';
-import { recordClientPresence } from '../src/services/tasks/thread-presence.js';
 import { bootServer, req, seedRoute, type TestServer } from './helpers.js';
 
 const cleanups: Array<() => void> = [];
