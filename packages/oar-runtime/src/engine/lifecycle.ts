@@ -3,6 +3,8 @@ import type { OarStreamRecordPart } from './stream-mapper.js';
 
 export type WorkerLifecyclePhase = 'active' | 'warm_idle' | 'disposed';
 
+export type WorkerWarmRetention = 'reclaim_promptly' | 'preserve';
+
 /** The phase persisted on disk, restored when a restarted daemon re-enters an existing worker. */
 export type WorkerLifecycleState = WorkerLifecyclePhase;
 
@@ -36,6 +38,7 @@ export const realWorkerLifecycleClock: WorkerLifecycleClock = {
 };
 
 const DEFAULT_KEEPALIVE_TTL_MS = 5 * 60 * 1000;
+export const DEFAULT_FINISHED_KEEPALIVE_TTL_MS = 60 * 1000;
 
 /** A stream record stamped with the epoch and append-order global sequence that own it. */
 export interface OarBufferedRecord extends StreamRecordInput {
@@ -146,6 +149,7 @@ export class OarWorkerLifecycle {
   private buffer: OarBufferedRecord[];
   private keepaliveTimer: WorkerLifecycleTimer | undefined;
   private warmIdleState: number | undefined;
+  private warmRetentionValue: WorkerWarmRetention | undefined;
   private disposalStarted = false;
   private disposal: Promise<void> = Promise.resolve();
   private drainGeneration = 0;
@@ -230,6 +234,22 @@ export class OarWorkerLifecycle {
     return this.warmIdleState;
   }
 
+  get warmRetention(): WorkerWarmRetention | undefined {
+    return this.warmRetentionValue;
+  }
+
+  setWarmRetention(retention: WorkerWarmRetention, ttlMs?: number): void {
+    this.warmRetentionValue = retention;
+    if (this.lifecyclePhase !== 'warm_idle') return;
+    this.cancelKeepalive();
+    if (retention === 'preserve') return;
+    const effectiveTtl = Math.min(this.keepaliveTtlMs, ttlMs ?? DEFAULT_FINISHED_KEEPALIVE_TTL_MS);
+    const elapsed =
+      this.warmIdleState !== undefined ? Math.max(0, this.clock.now() - this.warmIdleState) : 0;
+    const remaining = Math.max(0, effectiveTtl - elapsed);
+    this.keepaliveTimer = this.clock.setTimer(remaining, () => this.handleKeepaliveExpiry());
+  }
+
   /** A keepalive keeps the live session warm for this long before it is disposed. */
   enterWarmIdle(): void {
     if (this.lifecyclePhase !== 'active') {
@@ -253,6 +273,7 @@ export class OarWorkerLifecycle {
     }
     this.cancelKeepalive();
     this.warmIdleState = undefined;
+    this.warmRetentionValue = undefined;
     this.lifecyclePhase = 'active';
     // A restored warm-idle worker may have been handed a freshly opened session whose id
     // differs from the persisted native id. From reuse onward the live session is
@@ -425,6 +446,7 @@ export class OarWorkerLifecycle {
     const from = this.lifecyclePhase;
     this.lifecyclePhase = 'disposed';
     this.warmIdleState = undefined;
+    this.warmRetentionValue = undefined;
     // Record the disposal intent and its pending marker before any async teardown so a
     // crash mid-dispose is recoverable, then hand listeners the real disposal promise:
     // a listener that calls resume() synchronously must wait for cleanup, not a stale
