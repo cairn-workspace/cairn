@@ -17,6 +17,7 @@ import { and, eq } from 'drizzle-orm';
 import { chiefMessage, chiefThread } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import { isValidTimezone } from '../../state/schedules/schedules.js';
 import {
   claimClientMessage,
   completeClientMessage,
@@ -25,7 +26,6 @@ import {
 } from '../conversations/client-message.js';
 import { maybeApproveProtectedSessionPullRequest } from '../integrations/pr-protected-approval.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
-import { isValidTimezone } from '../schedules/schedules.js';
 import { choosesMerge, startConfirmedMerge } from '../tasks/merge-confirm.js';
 import {
   askQuestionContentOf,

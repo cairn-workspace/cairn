@@ -137,7 +137,7 @@
         "apps/server/src/services/integrations/composio*.ts",
         "apps/server/src/services/integrations/connector-broker.ts",
         "apps/server/src/lib/webhook-token.ts",
-        "apps/server/src/services/schedules/schedule-webhook.ts",
+        "apps/server/src/state/schedules/schedule-webhook.ts",
         "apps/server/src/routes/schedule-webhook.ts",
         "**/remote*.ts",
         "**/sidecar.ts"

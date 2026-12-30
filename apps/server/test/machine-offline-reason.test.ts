@@ -14,7 +14,7 @@ import {
 import {
   captureCoordinatorWakeSnapshot,
   formatCoordinatorWakeSnapshot,
-} from '../src/services/schedules/wake-state-snapshot.js';
+} from '../src/state/schedules/wake-state-snapshot.js';
 import { bootServer, createTestApiKey, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

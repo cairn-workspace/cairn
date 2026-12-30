@@ -31,7 +31,6 @@ import {
   setQuotaResume,
   sweepQuotaWaitSteps,
 } from '../src/services/providers/quota-wait.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { restartFailedBuild } from '../src/services/tasks/build-restart.js';
 import { sendBuildSteer } from '../src/services/tasks/build-steer.js';
 import { applyBuildStepAction } from '../src/services/tasks/build-step-action.js';
@@ -40,6 +39,7 @@ import { sendOarWorkerControl } from '../src/services/tasks/queued-send.js';
 import { automaticRetryOwed } from '../src/services/tasks/retry-policy.js';
 import { queueTaskMessage } from '../src/services/tasks/task-message-queue.js';
 import { getTodo } from '../src/services/tasks/todos.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
 import { bootServer, insertMachine, machineToken, req, type TestServer } from './helpers.js';
 
 function insertOarTask(

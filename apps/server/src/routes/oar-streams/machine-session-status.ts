@@ -57,17 +57,17 @@ import {
   settleAutomaticAccountSwitchOnTurnEnd,
   withOarSessionAccount,
 } from '../../services/providers/automatic-account-switch.js';
-import { settleAutomationRun } from '../../services/schedules/automation-pipeline.js';
-import {
-  recordScheduledSessionFailure,
-  settleScheduledSessionCompletion,
-} from '../../services/schedules/schedules.js';
 import { settleFixedTaskApp } from '../../services/tasks/task-apps.js';
 import {
   advanceMergeQueueOfSession,
   settleOarSessionShipIfPending,
 } from '../../services/tasks/task-ship.js';
 import { oarFailureReasonOf, readOarStreamTail } from '../../services/tasks/todo-read.js';
+import { settleAutomationRun } from '../../state/schedules/automation-pipeline.js';
+import {
+  recordScheduledSessionFailure,
+  settleScheduledSessionCompletion,
+} from '../../state/schedules/schedules.js';
 import type { AppContext } from '../../system/context.js';
 import { emitOarWorkerSessionSpans } from '../../system/runtime-otel.js';
 import { jsonBody } from '../helpers.js';

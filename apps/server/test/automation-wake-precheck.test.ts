@@ -12,13 +12,13 @@ import {
 } from '../src/db/schema.js';
 import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
 import { settleChiefActiveRun } from '../src/services/coordinator/coordinator-turns.js';
-import { admitAutomationTrigger } from '../src/services/schedules/automation-pipeline.js';
-import { createScheduleRunner } from '../src/services/schedules/scheduler-fire.js';
+import { admitAutomationTrigger } from '../src/state/schedules/automation-pipeline.js';
+import { createScheduleRunner } from '../src/state/schedules/scheduler-fire.js';
 import {
   captureCoordinatorWakeSnapshot,
   injectCoordinatorWakeSnapshot,
   lastCheckedWakeDigest,
-} from '../src/services/schedules/wake-state-snapshot.js';
+} from '../src/state/schedules/wake-state-snapshot.js';
 import { bootServer, postProject, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

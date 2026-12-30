@@ -2,7 +2,7 @@ import type { ChiefThread } from '@cairn/shared';
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { chiefThread } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { isValidTimezone } from '../schedules/schedules.js';
+import { isValidTimezone } from '../../state/schedules/schedules.js';
 import { existingCoordinatorThread } from './coordinator-rows.js';
 import {
   type ChiefDeps,

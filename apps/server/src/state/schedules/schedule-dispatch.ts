@@ -5,7 +5,7 @@ import { type CommitEffects, runAfterCommit } from '../../db/commit-effects.js';
 import { databaseIdentity } from '../../db/identity.js';
 import { automationRun, build, dueEvent, project, schedule, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
-import { projectOfTodo } from '../projects/git.js';
+import { projectOfTodo } from '../../services/projects/git.js';
 import {
   automationTriggerKey,
   clearManualTriggerKeySql,

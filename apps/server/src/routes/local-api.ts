@@ -31,8 +31,8 @@ import type { OarApprovalSettlement } from '../services/oar/oar-control-plane-ho
 import type { OarWorkerDispatchDeps } from '../services/oar/oar-worker-dispatch.js';
 import { toProjectRecord } from '../services/projects/git.js';
 import { listedProjects } from '../services/projects/project-scope.js';
-import { runScheduleNow } from '../services/schedules/schedule-run.js';
-import { listSchedules } from '../services/schedules/schedules.js';
+import { runScheduleNow } from '../state/schedules/schedule-run.js';
+import { listSchedules } from '../state/schedules/schedules.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { listLocalApiPending } from '../system/local-api-pending.js';
 

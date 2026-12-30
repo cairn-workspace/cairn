@@ -16,21 +16,21 @@ import {
   sweepAttachmentBatches,
   sweepStepSessions,
   sweepUploadParts,
-} from '../conversations/attachment-gc.js';
-import { sweepIdleComposerDrafts } from '../conversations/composer-drafts.js';
-import { sweepCoordinatorQuotaRetries } from '../coordinator/coordinator-quota-resume.js';
-import { sweepOverlongChiefTurns } from '../coordinator/coordinator-turns.js';
-import { fireDueChiefWakes, sweepAbandonedChiefSteps } from '../coordinator/service.js';
-import { MACHINE_STALE_OFFLINE_MS, sweepStaleMachines } from '../machines/machines.js';
-import { sweepOfflineRunners } from '../machines/runner-offline.js';
-import { expireStalledStops } from '../oar/oar-stop-timeout.js';
-import { dispatchHostedCleanup } from '../projects/hosted-cleanup.js';
-import { sweepWaitingTaskTests } from '../projects/main-catch-up.js';
-import { sweepQuotaWaitSteps } from '../providers/quota-wait.js';
-import { retireSupersededWorkerSessions } from '../tasks/build-stop.js';
-import { sweepFailedRetries } from '../tasks/needs-you.js';
-import { repairStrandedWorkerTodos } from '../tasks/stranded-todo-repair.js';
-import { advanceMergeQueues } from '../tasks/task-ship.js';
+} from '../../services/conversations/attachment-gc.js';
+import { sweepIdleComposerDrafts } from '../../services/conversations/composer-drafts.js';
+import { sweepCoordinatorQuotaRetries } from '../../services/coordinator/coordinator-quota-resume.js';
+import { sweepOverlongChiefTurns } from '../../services/coordinator/coordinator-turns.js';
+import { fireDueChiefWakes, sweepAbandonedChiefSteps } from '../../services/coordinator/service.js';
+import { MACHINE_STALE_OFFLINE_MS, sweepStaleMachines } from '../../services/machines/machines.js';
+import { sweepOfflineRunners } from '../../services/machines/runner-offline.js';
+import { expireStalledStops } from '../../services/oar/oar-stop-timeout.js';
+import { dispatchHostedCleanup } from '../../services/projects/hosted-cleanup.js';
+import { sweepWaitingTaskTests } from '../../services/projects/main-catch-up.js';
+import { sweepQuotaWaitSteps } from '../../services/providers/quota-wait.js';
+import { retireSupersededWorkerSessions } from '../../services/tasks/build-stop.js';
+import { sweepFailedRetries } from '../../services/tasks/needs-you.js';
+import { repairStrandedWorkerTodos } from '../../services/tasks/stranded-todo-repair.js';
+import { advanceMergeQueues } from '../../services/tasks/task-ship.js';
 import { sweepOverlongAutomationRuns } from './automation-run-limit.js';
 import type { DueClock } from './due-events.js';
 import type { DueScheduleRow, SchedulerDeps } from './scheduler-fire.js';

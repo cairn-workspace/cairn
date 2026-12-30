@@ -2,14 +2,14 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { automationRun, schedule as scheduleTable } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
 import {
   MANUAL_TRIGGER_KEY_PREFIX,
   pauseSchedule,
   pauseTodoSchedule,
   setScheduleEnabled,
   updateSchedule,
-} from '../src/services/schedules/schedules.js';
+} from '../src/state/schedules/schedules.js';
 import {
   bootServer,
   insertMachine,

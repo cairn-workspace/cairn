@@ -14,10 +14,10 @@ import type { Db } from '../../db/client.js';
 import { chief, chiefMessage, chiefThread, coordinatorInput, project } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { tidyText } from '../../lib/tidy-text.js';
+import { isValidTimezone } from '../../state/schedules/schedules.js';
 import { PICKED_PROJECT_OPEN } from '../projects/picked-project.js';
 import { listedProjects } from '../projects/project-scope.js';
 import { coordinatorProfile, type RouteProfile } from '../providers/routing-rules.js';
-import { isValidTimezone } from '../schedules/schedules.js';
 import type { ChiefDeps, ChiefRow, ThreadRow } from './coordinator-store.js';
 
 export function extractText(content: unknown): string | null {

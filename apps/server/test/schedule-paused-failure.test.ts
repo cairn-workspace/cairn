@@ -10,7 +10,7 @@ import {
   recordScheduleFailure,
   setScheduleEnabled,
   updateSchedule,
-} from '../src/services/schedules/schedules.js';
+} from '../src/state/schedules/schedules.js';
 import { bootServer, postProject, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

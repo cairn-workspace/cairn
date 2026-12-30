@@ -31,6 +31,7 @@ import {
 import { imTurnFinished } from '../../integrations/im/runtime.js';
 import { nowMs } from '../../lib/ids.js';
 import { settleMemoryEditTurn } from '../../memory/memory-edit-turns.js';
+import { finishScheduledStep } from '../../state/schedules/schedules.js';
 import { emitLangfuseScore, emitRuntimeStepSpan } from '../../system/runtime-otel.js';
 import {
   isChiefConversation,
@@ -47,7 +48,6 @@ import { modelKey, ranModel } from '../providers/model-fallback.js';
 import { convertProviderSchedules } from '../providers/provider-schedule-conversion.js';
 import { coordinatorProfile } from '../providers/routing-rules.js';
 import { upsertTokenUsageWithCost } from '../providers/token-usage-cost.js';
-import { finishScheduledStep } from '../schedules/schedules.js';
 import { harnessRuntimeForProvider } from '../tasks/dispatch-eligibility.js';
 import { deliverThreadReplyDiagrams } from '../tasks/reply-diagrams.js';
 import { deliverThreadExternalOutputs } from '../tasks/reply-external-outputs.js';
