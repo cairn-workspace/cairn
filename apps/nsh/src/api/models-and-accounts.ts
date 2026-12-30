@@ -27,6 +27,26 @@ export function putTopModels(
   });
 }
 
+export function organizeTopModels(
+  host: HostConfig,
+  teamId: string,
+  opts: { locale?: string; updatedAt?: number | null } = {},
+): Promise<{
+  models: TopModelEntry[];
+  updatedAt: number | null;
+  previousModels: TopModelEntry[];
+}> {
+  const cleanOrigin = host.url.replace(/\/+$/, "");
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/top-models/organize`, {
+    method: "POST",
+    headers: { Origin: cleanOrigin },
+    body: {
+      ...(opts.locale ? { locale: opts.locale } : {}),
+      ...(opts.updatedAt !== undefined ? { updatedAt: opts.updatedAt } : {}),
+    },
+  });
+}
+
 export function setActiveMachineAccount(
   host: HostConfig,
   teamId: string,

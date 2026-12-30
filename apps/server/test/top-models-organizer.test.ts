@@ -1,0 +1,431 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { WORKSPACE_MARKERS } from '@cairn/shared';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { machine, project, routingRule } from '../src/db/schema.js';
+import { writeMemoryDocumentAtomic } from '../src/memory/memory-files.js';
+import { buildOarAppendSystemPrompt } from '../src/services/oar/oar-control-plane-hooks.js';
+import {
+  formatTopModelsPromptSection,
+  readTopModels,
+  writeTopModels,
+} from '../src/services/providers/top-models.js';
+import { organizeTeamTopModels } from '../src/services/providers/top-models-organizer.js';
+import { bootServer, type TestServer } from './helpers.js';
+
+const disposables: Array<() => void> = [];
+afterEach(() => {
+  while (disposables.length > 0) disposables.pop()?.();
+});
+
+const PAGE = { 'sec-fetch-site': 'same-origin' } as const;
+
+function makeServerWithSubscriptions() {
+  const dataDir = mkdtempSync(join(tmpdir(), 'cairn-organize-'));
+  const s = bootServer({ dataDir });
+  disposables.push(() => {
+    s.dispose();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+  const now = Date.now();
+  const resetsAt = new Date(now + 2 * 3600_000).toISOString();
+
+  s.db.delete(routingRule).run();
+  s.db
+    .insert(routingRule)
+    .values({
+      id: 'rule-coord-org',
+      teamId: s.team.id,
+      use: 'coordinator',
+      provider: 'antigravity',
+      modelId: 'gemini-pro-orchestrator-neon',
+      thinkingLevel: null,
+      createdAt: now,
+      updatedAt: now,
+    } as never)
+    .run();
+
+  s.db
+    .insert(machine)
+    .values({
+      id: 'mach-org',
+      teamId: s.team.id,
+      name: 'Mac Studio',
+      kind: 'local' as const,
+      tokenHash: 'hash-org',
+      online: true,
+      acceptsAutoDispatch: true,
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        runnerProtocolVersion: 6,
+        runtimes: [
+          {
+            runtime: 'antigravity',
+            installState: 'available',
+            version: '1.0.0',
+            installable: true,
+            authState: 'logged_in',
+            models: [
+              { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
+              { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
+              { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' },
+            ],
+            probedAt: now,
+          },
+        ],
+        antigravity: {
+          installed: true,
+          version: '1.0.0',
+          authenticated: true,
+          models: [
+            { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
+            { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
+            { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' },
+          ],
+        },
+        acp: {
+          agents: [
+            {
+              id: 'doubao',
+              name: '豆包',
+              status: 'available',
+              source: 'auto',
+              models: [
+                { id: 'person-kimi-k3-2-flash', name: 'Kimi K3.2 Flash' },
+                { id: 'person-deepseek-v4-1-flash-261017', name: 'DeepSeek V4.1' },
+              ],
+            },
+          ],
+        },
+        accounts: {
+          antigravity: {
+            activeAccountId: 'ag-1',
+            accounts: [
+              {
+                id: 'ag-1',
+                label: 'Pro',
+                state: 'signed-in',
+                paused: false,
+                usage: {
+                  updatedAt: now,
+                  windows: [
+                    {
+                      name: 'Gemini 5h',
+                      id: 'gemini-5h',
+                      usedPercent: 20,
+                      resetsAt,
+                      scope: { kind: 'models', name: 'Gemini models' },
+                    },
+                    {
+                      name: 'Claude 5h',
+                      id: '3p-5h',
+                      usedPercent: 92,
+                      resetsAt,
+                      scope: { kind: 'models', name: 'Claude and GPT models' },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+          doubao: {
+            activeAccountId: 'db-1',
+            accounts: [
+              {
+                id: 'db-1',
+                label: '豆包',
+                state: 'signed-in',
+                paused: false,
+                usage: {
+                  updatedAt: now,
+                  windows: [
+                    {
+                      name: '5h',
+                      id: '5h',
+                      usedPercent: 25,
+                      resetsAt,
+                      scope: { kind: 'account' },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      } as never,
+      createdAt: now,
+      updatedAt: now,
+    } as never)
+    .run();
+
+  s.db
+    .insert(project)
+    .values([
+      {
+        id: 'proj-ops',
+        teamId: s.team.id,
+        name: '市场周报与研究',
+        createdAt: now,
+        updatedAt: now,
+      } as never,
+      {
+        id: 'proj-old',
+        teamId: s.team.id,
+        name: '已归档老项目',
+        archivedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      } as never,
+    ])
+    .run();
+
+  writeMemoryDocumentAtomic(
+    { db: s.db, dataDir },
+    {
+      scope: { teamId: s.team.id, projectId: null },
+      relPath: WORKSPACE_MARKERS.memoryIndex,
+      content: '# User habits\n平时主要写方案、整理长文档和做跨部门沟通，偶尔排查脚本问题。',
+      actor: 'owner',
+    },
+  );
+
+  return { s, dataDir, now };
+}
+
+function callOrganize(
+  s: TestServer,
+  body: unknown = { locale: 'zh-CN' },
+  headers: Record<string, string> = PAGE,
+) {
+  return s.app.request(`/api/teams/${s.team.id}/top-models/organize`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  });
+}
+
+describe('AI top-models organizer and role-note routing', () => {
+  it('passes real catalog, quota health, memory, and unarchived projects, filters hallucinations, and preserves manual notes', async () => {
+    const { s, dataDir, now } = makeServerWithSubscriptions();
+    writeTopModels(s.db, s.team.id, [
+      {
+        provider: 'antigravity',
+        modelId: 'gemini-pro-orchestrator-neon',
+        thinkingLevel: null,
+        roleNote: '手写锁定：重大事项先让它规划',
+        roleNoteSource: 'manual',
+      },
+      {
+        provider: 'acp:doubao',
+        modelId: 'person-deepseek-v4-1-flash-261017',
+        thinkingLevel: 'medium',
+        roleNote: '旧自动备注',
+        roleNoteSource: 'auto',
+      },
+    ]);
+
+    let capturedPrompt = '';
+    const oarOneShot = vi.fn(async (req: { prompt: string; purpose: string }) => {
+      capturedPrompt = req.prompt;
+      expect(req.purpose).toBe('organize-top-models');
+      return {
+        text: JSON.stringify({
+          models: [
+            {
+              provider: 'antigravity',
+              modelId: 'gemini-pro-orchestrator-neon',
+              roleNote: '尝试覆盖手写备注',
+            },
+            {
+              provider: 'fake-provider',
+              modelId: 'hallucinated-99',
+              roleNote: '幻觉模型应被过滤',
+            },
+            {
+              provider: 'acp:doubao',
+              modelId: 'person-kimi-k3-2-flash',
+              roleNote: '长文档阅读、周报撰写与资料归纳',
+            },
+            {
+              provider: 'acp:doubao',
+              modelId: 'person-deepseek-v4-1-flash-261017',
+              roleNote: '复杂分析与偶发脚本排查',
+            },
+            {
+              provider: 'antigravity',
+              modelId: 'gemini-3.8-flash',
+              roleNote: '快速润色、轻量问答与沟通草稿',
+            },
+            {
+              provider: 'antigravity',
+              modelId: 'claude-sonnet-5-5',
+              roleNote: '备选深度推理',
+            },
+          ],
+        }),
+      };
+    });
+
+    const result = await organizeTeamTopModels(
+      { db: s.db, box: s.secretBox, dataDir, oarOneShot, now: () => now },
+      { teamId: s.team.id, locale: 'zh-CN' },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(capturedPrompt).toContain('Do NOT assume the user is only a programmer');
+    expect(capturedPrompt).toContain('平时主要写方案、整理长文档和做跨部门沟通');
+    expect(capturedPrompt).toContain('市场周报与研究');
+    expect(capturedPrompt).not.toContain('已归档老项目');
+    expect(capturedPrompt).toMatch(/claude-sonnet-5-5.*quota="low"/);
+    expect(capturedPrompt).toMatch(/gemini-3\.8-flash.*quota="healthy"/);
+
+    expect(result.previousModels).toHaveLength(2);
+    expect(result.models.map((m) => m.modelId)).toEqual([
+      'gemini-pro-orchestrator-neon',
+      'person-kimi-k3-2-flash',
+      'person-deepseek-v4-1-flash-261017',
+      'gemini-3.8-flash',
+      'claude-sonnet-5-5',
+    ]);
+    expect(result.models[0]).toMatchObject({
+      roleNote: '手写锁定：重大事项先让它规划',
+      roleNoteSource: 'manual',
+    });
+    expect(result.models[2]).toMatchObject({
+      thinkingLevel: 'medium',
+      roleNote: '复杂分析与偶发脚本排查',
+      roleNoteSource: 'auto',
+    });
+  });
+
+  it('keeps existing favorites untouched when AI fails or returns unreadable JSON', async () => {
+    const { s, dataDir, now } = makeServerWithSubscriptions();
+    writeTopModels(s.db, s.team.id, [
+      {
+        provider: 'antigravity',
+        modelId: 'gemini-pro-orchestrator-neon',
+        thinkingLevel: null,
+        roleNote: '保留原样',
+        roleNoteSource: 'manual',
+      },
+    ]);
+
+    const badJson = await organizeTeamTopModels(
+      {
+        db: s.db,
+        box: s.secretBox,
+        dataDir,
+        oarOneShot: async () => ({ text: 'not json at all' }),
+        now: () => now,
+      },
+      { teamId: s.team.id, locale: 'zh-CN' },
+    );
+    expect(badJson.ok).toBe(false);
+    if (!badJson.ok) expect(badJson.status).toBe(422);
+    expect(readTopModels(s.db, s.team.id).models).toEqual([
+      {
+        provider: 'antigravity',
+        modelId: 'gemini-pro-orchestrator-neon',
+        thinkingLevel: null,
+        roleNote: '保留原样',
+        roleNoteSource: 'manual',
+      },
+    ]);
+
+    const failed = await organizeTeamTopModels(
+      {
+        db: s.db,
+        box: s.secretBox,
+        dataDir,
+        oarOneShot: async () => {
+          throw new Error('upstream timeout');
+        },
+        now: () => now,
+      },
+      { teamId: s.team.id, locale: 'zh-CN' },
+    );
+    expect(failed.ok).toBe(false);
+    if (!failed.ok) expect(failed.status).toBe(503);
+    expect(readTopModels(s.db, s.team.id).models).toHaveLength(1);
+  });
+
+  it('enforces 403 same-origin, 409 stale updatedAt, and 400 when no runnable models exist on POST /top-models/organize', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+
+    const forbidden = await callOrganize(s, { locale: 'zh-CN' }, {});
+    expect(forbidden.status).toBe(403);
+
+    const written = writeTopModels(s.db, s.team.id, []);
+    const stale = await callOrganize(s, {
+      locale: 'zh-CN',
+      updatedAt: (written.updatedAt ?? 1) - 1,
+    });
+    expect(stale.status).toBe(409);
+
+    const empty = await callOrganize(s, { locale: 'zh-CN', updatedAt: written.updatedAt });
+    expect(empty.status).toBe(400);
+  });
+
+  it('returns 200 and persists models via POST /top-models/organize wired to oarCoordinatorSupervisor', async () => {
+    const { s } = makeServerWithSubscriptions();
+    s.ctx.oarCoordinatorSupervisor = {
+      runOneShot: vi.fn(async () => ({
+        text: '```json\n{"models":[{"provider":"acp:doubao","modelId":"person-kimi-k3-2-flash","roleNote":"阅读长文档并总结要点"}]}\n```',
+      })),
+    } as never;
+
+    const res = await callOrganize(s, { locale: 'zh-CN' });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      models: Array<{
+        provider: string;
+        modelId: string;
+        roleNote?: string;
+        roleNoteSource?: string;
+      }>;
+      previousModels: unknown[];
+      updatedAt: number;
+    };
+    expect(body.models).toEqual([
+      {
+        provider: 'acp:doubao',
+        modelId: 'person-kimi-k3-2-flash',
+        thinkingLevel: null,
+        roleNote: '阅读长文档并总结要点',
+        roleNoteSource: 'auto',
+      },
+    ]);
+    expect(body.previousModels).toEqual([]);
+    expect(typeof body.updatedAt).toBe('number');
+  });
+
+  it('exposes role-note matching guidance and injects worker role metadata into OAR appendSystemPrompt', () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    writeTopModels(s.db, s.team.id, [
+      {
+        provider: 'acp:doubao',
+        modelId: 'person-kimi-k3-2-flash',
+        thinkingLevel: null,
+        roleNote: '长文档与资料调研',
+        roleNoteSource: 'auto',
+      },
+    ]);
+    const section = formatTopModelsPromptSection(s.db, s.team.id, { includeRoleMetadata: true });
+    expect(section).toContain('Role match:');
+    expect(section).toContain('长文档与资料调研');
+
+    const workerPrompt = buildOarAppendSystemPrompt(s.db, {
+      teamId: s.team.id,
+      agentId: 'worker-1',
+      projectId: null,
+      helperPolicy: 'inherit',
+    });
+    expect(workerPrompt.appendSystemPrompt).toContain('长文档与资料调研');
+    expect(workerPrompt.appendSystemPrompt).toContain('Role match:');
+  });
+});

@@ -34,6 +34,7 @@ import {
   beginAccountLogin,
   bootstrapData,
   catalogLabel,
+  favoriteModelRows,
   modelCatalog,
   modelMetaOf,
   requestQuotaEnsureFresh,
@@ -75,7 +76,7 @@ import {
   removeAccount,
   signInItems,
 } from "./AccountParts";
-import { FavoriteModelsGroup } from "../conversation/FavoriteModelsGroup";
+import { FavoriteModelsPane } from "../conversation/FavoriteModelsGroup";
 import { FavoriteStar } from "../conversation/FavoriteStar";
 import { LimitResetRow } from "./LimitResetRow";
 import { ModelPickerControl } from "../conversation/ModelPickerControl";
@@ -707,7 +708,14 @@ export function ModelsSection() {
         : [];
     }),
   );
-  const current = () => shown().find((s) => s.key === picked() || s.offers.some((offer) => offer.key === picked())) ?? shown()[0] ?? null;
+  const favorites = () => favoriteModelRows();
+  const isFavoritesActive = () =>
+    !filter() && (picked() === "__favorites__" || (picked() === "" && favorites().length > 0));
+  const current = () =>
+    shown().find((s) => s.key === picked() || s.offers.some((offer) => offer.key === picked())) ??
+    shown()[0] ??
+    null;
+  const hasSplitContent = () => sources().length > 0 || favorites().length > 0;
   const canReorderProviders = () => !filter() && sources().length > 1;
   const measuredSplitWidth = signal(0);
   const splitWidth = () =>
@@ -719,7 +727,6 @@ export function ModelsSection() {
   return (
     <View class="gap-5">
       <DefaultModel onAddProvider={() => adding.set(true)} />
-      <FavoriteModelsGroup onInspectProvider={(provider) => picked.set(PROVIDER_SOLD_BY[provider] ?? provider)} />
       <ProjectModelOverrides />
       <View class="gap-1.5">
         <Text class="px-3.5 text-[13px] font-medium text-foreground">{t("models.title")}</Text>
@@ -729,8 +736,8 @@ export function ModelsSection() {
           class={`${splitLayout().stacked ? "" : "flex-row"} overflow-hidden rounded-[16px] bg-card`}
           style={{ ...(splitLayout().stacked ? {} : { height: 460 }), borderCurve: "continuous" }}
         >
-          <If when={modelsCollectionState(sources().length) === "loading"}><ModelsLoadingRows /></If>
-          <If when={modelsCollectionState(sources().length) === "empty"}>
+          <If when={modelsCollectionState(hasSplitContent() ? 1 : 0) === "loading"}><ModelsLoadingRows /></If>
+          <If when={modelsCollectionState(hasSplitContent() ? 1 : 0) === "empty"}>
             <View testID="models-empty-sources" class="flex-1 items-center justify-center px-8 py-10">
               <If when={!filter()}>
                 <View class="w-full max-w-[340px] items-center gap-3">
@@ -762,17 +769,43 @@ export function ModelsSection() {
               </If>
             </View>
           </If>
-          <If when={sources().length > 0}>
+          <If when={hasSplitContent()}>
             <View
               style={splitLayout().stacked ? { maxHeight: 200 } : { width: splitLayout().providerListWidth }}
               class={`${splitLayout().stacked ? "border-b-[0.5px]" : "border-r-[0.5px]"} shrink-0 border-hairline p-2 gap-2`}
             >
               <AppScroll fadeEdges class="flex-1" contentClass="gap-0.5">
+                <If when={!filter()}>
+                  <Button
+                    testID="source-favorites"
+                    selected={isFavoritesActive()}
+                    onPressDown={() => picked.set("__favorites__")}
+                    onPress={() => picked.set("__favorites__")}
+                    style={{ borderCurve: "continuous" }}
+                    class={`h-8 w-full flex-row items-center gap-2 rounded-[8px] px-2.5 ${
+                      isFavoritesActive() ? FILL.selected : "hover:bg-foreground/[0.055]"
+                    }`}
+                  >
+                    <Icon name="star" size={15} tone={isFavoritesActive() ? "fg" : "muted"} />
+                    <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+                      {t("models.favoritesTab")}
+                    </Text>
+                    <If when={favorites().length > 0}>
+                      <Text
+                        class="shrink-0 font-mono text-[11px] text-muted-foreground"
+                        style={{ fontVariant: ["tabular-nums"] }}
+                      >
+                        {favorites().length}
+                      </Text>
+                    </If>
+                  </Button>
+                  <View class="mx-1 my-1.5 border-b-[0.5px] border-hairline" />
+                </If>
                 <Each of={shown()} key={(s) => s.key}>
                   {(s) => (
                     <SourceRow
                       source={s()}
-                      active={current()?.key === s().key}
+                      active={!isFavoritesActive() && current()?.key === s().key}
                       canReorder={canReorderProviders()}
                       onPick={() => picked.set(s().key)}
                       onReorder={(draggedId, targetId, edge) => {
@@ -812,6 +845,15 @@ export function ModelsSection() {
               </View>
             </View>
             <AppScroll fadeEdges class="flex-1 min-w-0" contentClass="gap-3 p-3.5">
+              <If when={isFavoritesActive()}>
+                <FavoriteModelsPane
+                  onPinTab={() => {
+                    if (!picked()) picked.set("__favorites__");
+                  }}
+                  onInspectProvider={(provider) => picked.set(PROVIDER_SOLD_BY[provider] ?? provider)}
+                />
+              </If>
+              <If when={!isFavoritesActive()}>
               <If when={!current()}>
                 <EmptyLine
                   testID="models-empty-sources"
@@ -865,6 +907,7 @@ export function ModelsSection() {
                     </Each>
                   </>
                 )}
+              </If>
               </If>
             </AppScroll>
           </If>

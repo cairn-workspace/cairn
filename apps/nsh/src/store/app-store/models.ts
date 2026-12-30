@@ -24,7 +24,7 @@ import {
 } from "../../lib/model-settings";
 import type { DropEdge } from "../../ui/drag-reorder";
 import { sortByProviderOrder } from "../../lib/provider-order";
-import { cairnFetch, batchImportCairnProviders, createCairnProvider, updateCairnProvider, patchProject, putTopModels, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
+import { cairnFetch, batchImportCairnProviders, createCairnProvider, updateCairnProvider, patchProject, organizeTopModels, putTopModels, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
 import { batch, computed, signal } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, OptionDetail, ProviderModelGroup } from "../../api/types";
 import { fastTierInCatalog, mergeCatalogItem, tierPayloadForCatalog } from "./service-tiers";
@@ -148,6 +148,53 @@ export function reorderFavoriteModels(
   edge: DropEdge,
 ): Promise<boolean> {
   return reorderFavoriteModelsResult(draggedKey, targetKey, edge).then((res) => res.ok);
+}
+
+export type OrganizeFavoritesResult =
+  | { ok: true; count: number; previousModels: TopModelEntry[] }
+  | { ok: false; error: string };
+
+export function organizeFavoriteModelsResult(locale: string): Promise<OrganizeFavoritesResult> {
+  const saved = favoriteSaves.then(() => runOrganizeFavorites(locale));
+  favoriteSaves = saved.then((res) => res.ok);
+  return saved;
+}
+
+async function runOrganizeFavorites(locale: string): Promise<OrganizeFavoritesResult> {
+  const host = hostConfig();
+  const data = bootstrapData();
+  const teamId = data?.teamId;
+  if (!host || !teamId) {
+    return { ok: false, error: t("storeModels.connectFirst") };
+  }
+  const updatedAt = data.topModels?.updatedAt ?? null;
+  try {
+    const result = await organizeTopModels(host, teamId, { locale, updatedAt });
+    if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
+      bootstrapData.update((cur) =>
+        cur
+          ? {
+              ...cur,
+              topModels: {
+                models: result.models,
+                updatedAt: result.updatedAt,
+              },
+            }
+          : cur,
+      );
+    }
+    return {
+      ok: true,
+      count: result.models.length,
+      previousModels: result.previousModels,
+    };
+  } catch (err) {
+    const moved = isConflict(err);
+    if (moved) await sessionBridge.refreshBootstrapQuiet();
+    if (moved) return { ok: false, error: t("storeModels.favConflict") };
+    const detail = errorText(err).trim();
+    return { ok: false, error: detail || t("models.organizeFailed") };
+  }
 }
 
 export function applyFavoriteModelsPresetResult(entries: readonly TopModelEntry[]): Promise<HostActionResult> {

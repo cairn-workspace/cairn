@@ -92,6 +92,7 @@ import {
   updateTopModelRoleNote,
   writeTopModels,
 } from '../services/providers/top-models.js';
+import { organizeTeamTopModels } from '../services/providers/top-models-organizer.js';
 import { dailyUsage } from '../services/providers/usage-daily.js';
 import { conversationTeamId } from '../services/tasks/tool-guards.js';
 import { readTeamRoutingSettings } from '../system/bootstrap.js';
@@ -111,6 +112,12 @@ import { buildServerVersionResponse } from '../system/server-version.js';
 import { jsonBody, requireTeam, SESSION_COOKIE, zodJson, zodQuery } from './helpers.js';
 
 const deliveryFailedBodySchema = z.object({ deliveryId: z.string().min(1).max(128) }).strict();
+const organizeTopModelsBodySchema = z
+  .object({
+    locale: z.string().trim().max(32).optional(),
+    updatedAt: z.number().nullable().optional(),
+  })
+  .strict();
 
 const ACCESS_REFUSALS = {
   invalid: { status: 401, error: 'Unauthorized' },
@@ -679,7 +686,7 @@ export function createCoreRoutes(ctx: AppContext) {
             {
               teamId: id,
               purpose: 'favorite-role-note',
-              prompt: `Write a concise single-line role note (<= 80 chars, no quotes or markdown) describing what tasks the model "${item.provider}/${item.modelId}" is best suited for in a multi-model engineering team.`,
+              prompt: `Write a concise single-line plain-language role note in the user's primary workspace language (prefer Simplified Chinese <= 36 chars if unclear, no quotes or markdown) describing what everyday or work tasks (writing, research, analysis, planning, communication, or coding) the model "${item.provider}/${item.modelId}" is best suited for so the Coordinator knows when to choose it.`,
               timeoutMs: 20_000,
               reasoning: 'low',
             },
@@ -700,6 +707,53 @@ export function createCoreRoutes(ctx: AppContext) {
         }
       }
       return c.json(written);
+    })
+    .post('/api/teams/:id/top-models/organize', zodJson(organizeTopModelsBodySchema), async (c) => {
+      const id = requireTeam(ctx, c.req.param('id'));
+      if (!sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)) {
+        throw new HttpError(
+          403,
+          'frequently used models can only be changed by a person in Settings > Model',
+        );
+      }
+      const body = c.req.valid('json');
+      const current = readTopModels(ctx.db, id);
+      if (body.updatedAt !== undefined && body.updatedAt !== current.updatedAt) {
+        throw new HttpError(409, t('http.top_models.stale'));
+      }
+      const sup = ctx.oarCoordinatorSupervisor;
+      const oarOneShot = sup
+        ? (
+            req: Parameters<typeof runCoordinatorOneShot>[1] & {
+              runtime: string;
+              provider: string;
+              modelId: string;
+              thinkingLevel: string | null;
+            },
+          ) => sup.runOneShot(req)
+        : undefined;
+      const result = await organizeTeamTopModels(
+        {
+          db: ctx.db,
+          box: ctx.secretBox,
+          dataDir: ctx.dataDir,
+          logger: ctx.logger,
+          ...(oarOneShot !== undefined ? { oarOneShot } : {}),
+        },
+        {
+          teamId: id,
+          ...(body.locale !== undefined ? { locale: body.locale } : {}),
+        },
+      );
+      if (!result.ok) {
+        return c.json({ error: result.error, code: result.code }, result.status);
+      }
+      ctx.hub.publish(id, () => ({ type: 'reconcile', teamId: id }));
+      return c.json({
+        models: result.models,
+        updatedAt: result.updatedAt,
+        previousModels: result.previousModels,
+      });
     })
     .patch('/api/teams/:id/routing-rules/:use', zodJson(patchRoutingRuleBodySchema), (c) => {
       const id = requireTeam(ctx, c.req.param('id'));

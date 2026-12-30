@@ -2,8 +2,7 @@ import { isPhone } from "../../lib/phone";
 import { computed, effect, type JSX, signal, Text, untracked, View } from "nsh";
 import { modelQuotaBadgeText } from "../../lib/model-quota";
 import type { OptionDetail as Described } from "../../api/types";
-import { resolveModelProfile } from "../../../../../packages/shared/src/models/model-profiles";
-import { getLocale, t } from "../../i18n";
+import { t } from "../../i18n";
 import { defaultEffortFor, effortDisplayLabel } from "../../lib/format";
 import { isModelUnavailable, pickFallbackAvailableModel } from "../../lib/model-settings";
 import {
@@ -30,7 +29,6 @@ import { MacButton, NativePopover, NativePressButton, Tag } from "../../ui/primi
 import { SearchField } from "../../ui/search-field";
 import { OPTION_ROW } from "../../ui/surface-tokens";
 import { FavoriteStar } from "./FavoriteStar";
-import { ModelAdvisorPane } from "./ModelAdvisorPane";
 
 export { effortDisplayLabel };
 
@@ -310,7 +308,6 @@ export function ModelPickerControl(props: {
     }));
 
   const offersFavorites = () => favorites().length > 0 || kept() !== null;
-  const offersAdvisor = () => groups().length > 0;
 
   const unavailableFallback = () => {
     const selected =
@@ -323,7 +320,6 @@ export function ModelPickerControl(props: {
 
   const resolvedKey = () => {
     const cur = activeKey();
-    if (cur === "__advisor__" && offersAdvisor()) return cur;
     if (cur === "__favorites__" && offersFavorites()) return cur;
     if (groups().some((g) => g.key === cur)) return cur;
     if (favorites().length > 0) return "__favorites__";
@@ -345,7 +341,7 @@ export function ModelPickerControl(props: {
 
   const searching = () => query().trim().length > 0;
   const listHeight = () => {
-    const rows = groups().length + (offersFavorites() ? 1 : 0) + (offersAdvisor() ? 1 : 0);
+    const rows = groups().length + (offersFavorites() ? 1 : 0);
     const shown = Math.max(MODEL_PICKER.minRows, Math.min(MODEL_PICKER.maxRows, rows));
     return shown * OPTION_ROW.heightPx + 16;
   };
@@ -353,7 +349,6 @@ export function ModelPickerControl(props: {
 
   const rightTitle = () => {
     if (query().trim().length > 0) return t("modelPicker.searchResults");
-    if (resolvedKey() === "__advisor__") return t("modelPicker.advisorHeading");
     if (resolvedKey() === "__favorites__") return t("modelPicker.favorites");
     return currentGroup()?.label ?? t("modelPicker.modelsFallback");
   };
@@ -506,15 +501,6 @@ export function ModelPickerControl(props: {
             <View class="flex-row" style={{ height: listHeight() }}>
               <View class="border-r-[0.5px] border-foreground/[0.08] shrink-0" style={{ width: MODEL_PICKER.providerWidth }}>
                 <AppScroll fadeEdges class="flex-1" contentClass="p-2">
-                  <If when={offersAdvisor()}>
-                    <OptionRow
-                      testID="provider-tab-advisor"
-                      icon={<Icon name="sparkles" size={OPTION_ROW.iconPx} tone="fg" />}
-                      label={t("modelPicker.advisorTab")}
-                      selected={resolvedKey() === "__advisor__" && !searching()}
-                      onPressDown={() => showTab("__advisor__")}
-                    />
-                  </If>
                   <If when={offersFavorites()}>
                     <OptionRow
                       testID="provider-tab-favorites"
@@ -541,17 +527,6 @@ export function ModelPickerControl(props: {
               </View>
               <AppScroll fadeEdges class="flex-1 min-w-0" contentClass="p-2 pt-1">
                 <OptionHeading label={rightTitle()} />
-                <If when={resolvedKey() === "__advisor__" && !searching()}>
-                  <ModelAdvisorPane
-                    selectedProvider={props.selectedProvider}
-                    selectedModelId={props.selectedModelId}
-                    onApplyModel={(m, suggestedEffort) => {
-                      choose(m);
-                      if (suggestedEffort !== null) props.onChooseEffort(suggestedEffort);
-                    }}
-                  />
-                </If>
-                <If when={resolvedKey() !== "__advisor__" || searching()}>
                 <If when={loadingModels()}>
                   <View class="px-2 py-2 gap-1">
                     <LoadingLine testID="model-picker-loading" label={t("asyncCollection.loadingModels")} />
@@ -570,11 +545,7 @@ export function ModelPickerControl(props: {
                       label={m().label}
                       free={m().free}
                       available={m().available}
-                      roleNote={
-                        resolvedKey() === "__favorites__" && !searching()
-                          ? m().roleNote
-                          : resolveModelProfile(m().provider, m().modelId, m().label, getLocale()).shortTag
-                      }
+                      roleNote={resolvedKey() === "__favorites__" ? m().roleNote : null}
                       quotaText={
                         props.showQuota
                           ? modelQuotaBadgeText(
@@ -591,7 +562,6 @@ export function ModelPickerControl(props: {
                     />
                   )}
                 </Each>
-                </If>
               </AppScroll>
             </View>
             <EffortRail

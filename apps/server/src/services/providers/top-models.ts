@@ -561,6 +561,7 @@ export function formatTopModelsPromptSection(
     '## 常用模型 (Team Top Models)',
     'Use this ordered pool for `dispatch_task` and `call_helper` (use structured role notes when matching owner intent):',
     ...lines,
+    '- Role match: when a model\'s role note clearly fits the task better than #1, pass `model: "<provider>/<modelId>"` (strictly from this list).',
     '- Default: omit `model` on `dispatch_task` to select #1 (trying in list order if unavailable, falling back to Coordinator model only when empty).',
     '- Explicit preference: pass `model: "<provider>/<modelId>"` when the owner names a model in chat, Memory, or Project Instructions.',
   ].join('\n');

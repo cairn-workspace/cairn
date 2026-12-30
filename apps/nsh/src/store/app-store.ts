@@ -242,6 +242,7 @@ export {
   reorderFavoriteModels,
   reorderFavoriteModelsResult,
   applyFavoriteModelsPresetResult,
+  organizeFavoriteModelsResult,
   favoriteModelRows,
   resetProjectModelOverride,
   saveCoordinator,
