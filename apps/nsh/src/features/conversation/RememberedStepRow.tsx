@@ -10,7 +10,7 @@ import { holdTraceScroll } from "../../lib/trace-scroll-hold";
 import type { WorkStep } from "../../lib/work-trace";
 import { loadMemories, memories, removeMemory, traceLocale } from "../../store/app-store";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { FoldChevron } from "../../ui/fold-chevron";
 import { TYPE } from "../../ui/typography-tokens";
 import { StepExpandCard } from "./StepExpandCard";
@@ -103,16 +103,7 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
             {text().rememberedUndone}
           </Text>
         </If>
-        <If when={action.error()}>
-          {(message) => (
-            <InlineError
-              testID="work-remembered-error"
-              message={message()}
-              onRetry={() => void handleUndo()}
-              onDismiss={action.clearError}
-            />
-          )}
-        </If>
+        <InlineErrorSlot slotTestID="work-remembered-error-slot" testID="work-remembered-error" message={action.error()} onRetry={() => void handleUndo()} onDismiss={action.clearError} />
       </View>
       <Collapsible
         class="w-full"

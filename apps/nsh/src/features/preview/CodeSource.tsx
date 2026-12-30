@@ -4,7 +4,7 @@ import { t } from "../../i18n";
 import { deviceName } from "../../lib/format";
 import { bootstrapData, browseProjectFolder } from "../../store/app-store";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { FieldFrame } from "../../ui/fields";
 import { BrandMark, Icon } from "../../ui/icons";
 import { CONTROL_FILL, PopUpButton } from "../../ui/primitives";
@@ -174,9 +174,7 @@ export function CodeSourceField(props: { source: CodeSource; hint?: string; wron
           </View>
         </If>
       </If>
-      <If when={source.browseAction.error()}>
-        {(err) => <InlineError testID="code-source-error" compact message={err()} onDismiss={source.browseAction.clearError} />}
-      </If>
+      <InlineErrorSlot slotTestID="code-source-error-slot" testID="code-source-error" compact message={source.browseAction.error()} onDismiss={source.browseAction.clearError} />
     </View>
   );
 }

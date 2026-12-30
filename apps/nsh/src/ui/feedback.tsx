@@ -65,6 +65,50 @@ export function InlineError(props: {
   );
 }
 
+export const COMPACT_FEEDBACK_SLOT_HEIGHT = 40;
+export const DEFAULT_FEEDBACK_SLOT_HEIGHT = 44;
+
+export function InlineErrorSlot(props: {
+  slotTestID?: string;
+  testID?: string;
+  message: string | null | undefined;
+  detail?: string;
+  onRetry?: () => void;
+  retryLabel?: string;
+  retryTestID?: string;
+  onDismiss?: () => void;
+  dismissTestID?: string;
+  compact?: boolean;
+  slotHeight?: number;
+  class?: string;
+  errorClass?: string;
+}) {
+  const height = () =>
+    props.slotHeight ?? (props.compact ? COMPACT_FEEDBACK_SLOT_HEIGHT : DEFAULT_FEEDBACK_SLOT_HEIGHT);
+  return (
+    <View
+      testID={props.slotTestID}
+      class={`w-full overflow-hidden justify-center ${props.class ?? ""}`.trim()}
+      style={{ height: height() }}
+    >
+      <If when={Boolean(props.message)}>
+        <InlineError
+          testID={props.testID}
+          message={props.message ?? ""}
+          detail={props.detail}
+          onRetry={props.onRetry}
+          retryLabel={props.retryLabel}
+          retryTestID={props.retryTestID}
+          onDismiss={props.onDismiss}
+          dismissTestID={props.dismissTestID}
+          compact={props.compact}
+          class={props.errorClass}
+        />
+      </If>
+    </View>
+  );
+}
+
 export function InlineActionFeedback(props: {
   testID?: string;
   pending: boolean;
@@ -76,15 +120,22 @@ export function InlineActionFeedback(props: {
   retryLabel?: string;
   onDismiss?: () => void;
   compact?: boolean;
+  slotHeight?: number;
   class?: string;
 }) {
+  const height = () =>
+    props.slotHeight ?? (props.compact ? COMPACT_FEEDBACK_SLOT_HEIGHT : DEFAULT_FEEDBACK_SLOT_HEIGHT);
   return (
-    <>
+    <View
+      testID={props.testID ? `${props.testID}-slot` : undefined}
+      class={`w-full overflow-hidden justify-center ${props.class ?? ""}`.trim()}
+      style={{ height: height() }}
+    >
       <If when={props.pending}>
         <View
           testID={props.testID ? `${props.testID}-pending` : undefined}
           role="status"
-          class={`h-[18px] flex-row items-center gap-1.5 ${props.class ?? ""}`.trim()}
+          class="h-[18px] flex-row items-center gap-1.5"
         >
           <Spinner size={11} />
           <If when={Boolean(props.pendingLabel)}>
@@ -102,14 +153,13 @@ export function InlineActionFeedback(props: {
           retryLabel={props.retryLabel}
           onDismiss={props.onDismiss}
           compact={props.compact}
-          class={props.class}
         />
       </If>
       <If when={!props.pending && !props.error && Boolean(props.succeeded) && Boolean(props.successMessage)}>
         <View
           testID={props.testID ? `${props.testID}-success` : undefined}
           role="status"
-          class={`h-[18px] flex-row items-center gap-1.5 ${props.class ?? ""}`.trim()}
+          class="h-[18px] flex-row items-center gap-1.5"
         >
           <Icon name="check" size={12} tone="accent" />
           <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
@@ -117,7 +167,7 @@ export function InlineActionFeedback(props: {
           </Text>
         </View>
       </If>
-    </>
+    </View>
   );
 }
 

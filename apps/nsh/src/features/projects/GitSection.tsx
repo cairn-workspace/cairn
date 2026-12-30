@@ -6,7 +6,7 @@ import { presentRepoKind, projectRepoTarget } from "../../lib/git-settings";
 import { activeProjects, bootstrapData, connectionState, openProjectSettings, refreshBootstrapQuiet } from "../../store/app-store";
 import { loadWorktrees, saveGitSettingsResult, worktreesOpen } from "../../store/git-settings";
 import { ClippedText } from "../../ui/clipped-text";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { SkeletonRows } from "../../ui/loading";
 import { GlassIconButton, GlassPillGroup, SettingsGroup, SettingsPressRow, StatusBadge } from "../../ui/primitives";
@@ -108,18 +108,7 @@ export function GitSection() {
                 <StatusBadge label={t("git.autoFixDefaultBadge")} tone="running" />
               </If>
             </View>
-            <If when={autoFixError()}>
-              {(err) => (
-                <InlineError
-                  testID="git-autofix-error"
-                  compact
-                  class="mb-2"
-                  message={err().message}
-                  onRetry={() => void updateAutoFix(err().next)}
-                  onDismiss={() => autoFixError.set(null)}
-                />
-              )}
-            </If>
+            <InlineErrorSlot slotTestID="git-autofix-error-slot" testID="git-autofix-error" compact class="mb-2" message={autoFixError()?.message} onRetry={() => { const e = autoFixError(); if (e) void updateAutoFix(e.next); }} onDismiss={() => autoFixError.set(null)} />
           </SettingsGroup>
 
           <If when={settings()}>{(git) => <WorktreeSettings settings={git()} />}</If>
