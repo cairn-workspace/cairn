@@ -221,7 +221,7 @@ describe('worker Antigravity isolation and deferred account-switch banner (#7879
     const releaseTeam = s.hub.subscribe(s.team.id, {
       nextSeq: () => 1,
       send: async (ev) => {
-        teamEvents.push(ev as unknown as Record<string, unknown>);
+        teamEvents.push(Object.fromEntries(Object.entries(ev)));
       },
     });
     disposables.push(releaseTeam);
@@ -337,7 +337,7 @@ describe('worker Antigravity isolation and deferred account-switch banner (#7879
     const releaseTeam = s.hub.subscribe(s.team.id, {
       nextSeq: () => 1,
       send: async (ev) => {
-        teamEvents.push(ev as unknown as Record<string, unknown>);
+        teamEvents.push(Object.fromEntries(Object.entries(ev)));
       },
     });
     disposables.push(releaseTeam);

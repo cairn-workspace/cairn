@@ -148,7 +148,7 @@ describe('neutral provider catalog', () => {
 
 describe('neutral provider probe', () => {
   test('reports an invalid protocol without making a network request', async () => {
-    const fetch = async () => {
+    const fetch: typeof globalThis.fetch = async (): Promise<Response> => {
       throw new Error('probe must not call fetch');
     };
     await expect(
@@ -156,7 +156,7 @@ describe('neutral provider probe', () => {
         config: { kind: 'http', providerId: 'p', models: [{ id: 'm', name: 'm' }] },
         apiKey: null,
         model: 'm',
-        fetch: fetch as unknown as typeof globalThis.fetch,
+        fetch,
         timeoutMs: 1_000,
       }),
     ).resolves.toEqual({

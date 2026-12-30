@@ -1082,7 +1082,7 @@ describe('coordinator live activity, mid-turn steer ordering, and turn settlemen
     const liveEvents: Array<Record<string, unknown>> = [];
     const unsubscribe = s.convHub.subscribe(threadId, {
       send: async (event) => {
-        liveEvents.push(event as unknown as Record<string, unknown>);
+        liveEvents.push(Object.fromEntries(Object.entries(event)));
       },
     });
     disposables.push(unsubscribe);
