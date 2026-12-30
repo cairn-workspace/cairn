@@ -54,7 +54,14 @@ import { placeStartedTasks } from "../../lib/started-tasks";
 import { taskOriginConversation } from "../../lib/task-origin";
 import { resolveTaskAccountState } from "../../lib/task-account";
 import { createVoiceInput, type VoiceInput } from "../../lib/voice-input";
-import { createVoiceConversation, type VoiceConversation } from "../../lib/voice-conversation";
+import {
+  createVoiceConversation,
+  latestSpokenReplyFromTranscript,
+  latestWritingFromTranscript,
+  resolveVoiceHost,
+  unspokenMessageKey,
+  type VoiceConversation,
+} from "../../lib/voice-conversation";
 import { createVoiceSounds } from "../../lib/voice-sounds";
 import { learnCorrections } from "../../lib/voice-vocab";
 import { openMacPermissionPane } from "../../api/auth-and-machines";
@@ -247,35 +254,21 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     stop: () => stopActiveRun(),
     sending: sendingMessage,
     running: () => isRunningNow(),
-    reply: () => {
-      if (isOarView()) {
-        const last = groupedOar().findLast((item) => item.kind === "assistant" && item.text.trim().length > 0 && !item.streaming);
-        return last && last.kind === "assistant" ? { id: last.key, text: last.text } : null;
-      }
-      const last = messages().findLast((m) => m.role === "assistant" && extractMessageText(visibleReply(m.content)).trim().length > 0);
-      return last ? { id: last.id, text: extractMessageText(visibleReply(last.content)) } : null;
-    },
-    writing: () => {
-      if (isOarView()) {
-        const last = groupedOar().at(-1);
-        return last?.kind === "assistant" && last.streaming ? last.text : "";
-      }
-      return liveStreamText();
-    },
-    host: () => {
-      const host = hostConfig();
-      const teamId = bootstrapData()?.teamId;
-      return host && teamId ? { host, teamId } : null;
-    },
-    onUnspoken: (why) => {
-      const key =
-        why === "stand-in"
-          ? "voiceControls.talkStandIn"
-          : why === "no-voice"
-            ? "voiceControls.talkNoVoice"
-            : "voiceControls.talkFailed";
-      showToast(t(key), { tone: "warn" });
-    },
+    reply: () =>
+      latestSpokenReplyFromTranscript({
+        isOar: isOarView(),
+        oarItems: groupedOar(),
+        messages: messages(),
+        extractText: (raw) => extractMessageText(visibleReply(raw)),
+      }),
+    writing: () =>
+      latestWritingFromTranscript({
+        isOar: isOarView(),
+        oarItems: groupedOar(),
+        streamText: liveStreamText(),
+      }),
+    host: () => resolveVoiceHost(hostConfig, () => bootstrapData()?.teamId),
+    onUnspoken: (why) => showToast(t(unspokenMessageKey(why)), { tone: "warn" }),
   });
   composerTalk = talk;
   createVoiceSounds({ talking: talk.active, hearing: voice.active });

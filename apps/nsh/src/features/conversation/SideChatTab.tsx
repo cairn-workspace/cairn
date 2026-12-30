@@ -34,7 +34,11 @@ import {
 } from "../../lib/transcript-pane";
 import { TranscriptQuoteContext } from "../../lib/transcript-quote";
 import { createVoiceInput } from "../../lib/voice-input";
-import { createVoiceConversation } from "../../lib/voice-conversation";
+import {
+  createVoiceConversation,
+  resolveVoiceHost,
+  unspokenMessageKey,
+} from "../../lib/voice-conversation";
 import { createVoiceSounds } from "../../lib/voice-sounds";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../../lib/window-shortcuts";
 import {
@@ -210,20 +214,8 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
       if (!loading()) return "";
       return turns().at(-1)?.answer ?? "";
     },
-    host: () => {
-      const host = hostConfig();
-      const teamId = bootstrapData()?.teamId;
-      return host && teamId ? { host, teamId } : null;
-    },
-    onUnspoken: (why) => {
-      const key =
-        why === "stand-in"
-          ? "voiceControls.talkStandIn"
-          : why === "no-voice"
-            ? "voiceControls.talkNoVoice"
-            : "voiceControls.talkFailed";
-      showToast(t(key), { tone: "warn" });
-    },
+    host: () => resolveVoiceHost(hostConfig, () => bootstrapData()?.teamId),
+    onUnspoken: (why) => showToast(t(unspokenMessageKey(why)), { tone: "warn" }),
   });
   createVoiceSounds({ talking: talk.active, hearing: voice.active });
   cleanup(talk.end);

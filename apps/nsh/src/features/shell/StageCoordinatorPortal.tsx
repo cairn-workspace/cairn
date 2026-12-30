@@ -48,7 +48,12 @@ import {
 } from "../../lib/stage-portal-actions";
 import { readyAttachmentTokensFor, takeQuestionAttachmentsForScope } from "../../lib/question-answer-attachments";
 import { createVoiceInput } from "../../lib/voice-input";
-import { createVoiceConversation } from "../../lib/voice-conversation";
+import {
+  createVoiceConversation,
+  latestSpokenReplyFromTranscript,
+  resolveVoiceHost,
+  unspokenMessageKey,
+} from "../../lib/voice-conversation";
 import { createVoiceSounds } from "../../lib/voice-sounds";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../../lib/window-shortcuts";
 import { visibleReply } from "../../lib/work-trace";
@@ -292,25 +297,16 @@ export function StageCoordinatorPortal() {
     stop: () => stopActiveRun(),
     sending: sendingMessage,
     running: () => targetRunning(),
-    reply: () => {
-      const last = messages().findLast((m) => m.role === "assistant" && extractMessageText(visibleReply(m.content)).trim().length > 0);
-      return last ? { id: last.id, text: extractMessageText(visibleReply(last.content)) } : null;
-    },
+    reply: () =>
+      latestSpokenReplyFromTranscript({
+        isOar: false,
+        oarItems: [],
+        messages: messages(),
+        extractText: (raw) => extractMessageText(visibleReply(raw)),
+      }),
     writing: liveStreamText,
-    host: () => {
-      const host = hostConfig();
-      const teamId = bootstrapData()?.teamId;
-      return host && teamId ? { host, teamId } : null;
-    },
-    onUnspoken: (why) => {
-      const key =
-        why === "stand-in"
-          ? "voiceControls.talkStandIn"
-          : why === "no-voice"
-            ? "voiceControls.talkNoVoice"
-            : "voiceControls.talkFailed";
-      showToast(t(key), { tone: "warn" });
-    },
+    host: () => resolveVoiceHost(hostConfig, () => bootstrapData()?.teamId),
+    onUnspoken: (why) => showToast(t(unspokenMessageKey(why)), { tone: "warn" }),
   });
   createVoiceSounds({ talking: talk.active, hearing: voice.active });
   cleanup(talk.end);

@@ -54,7 +54,13 @@ import { InlineErrorSlot } from "../../ui/feedback";
 import { createScopedComposer } from "../../lib/use-scoped-composer";
 import { readyAttachmentTokensFor, takeQuestionAttachmentsForScope } from "../../lib/question-answer-attachments";
 import { createVoiceInput } from "../../lib/voice-input";
-import { createVoiceConversation } from "../../lib/voice-conversation";
+import {
+  createVoiceConversation,
+  latestSpokenReplyFromTranscript,
+  latestWritingFromTranscript,
+  resolveVoiceHost,
+  unspokenMessageKey,
+} from "../../lib/voice-conversation";
 import { createVoiceSounds } from "../../lib/voice-sounds";
 import {
   projectConversationTimeline,
@@ -493,35 +499,21 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     stop: () => stopTaskThreadRun(props.todoId),
     sending: () => thread().sending || sendAction.pending(),
     running,
-    reply: () => {
-      if (isOar()) {
-        const last = groupedOar().findLast((item) => item.kind === "assistant" && item.text.trim().length > 0 && !item.streaming);
-        return last && last.kind === "assistant" ? { id: last.key, text: last.text } : null;
-      }
-      const last = visibleMessages().findLast((m) => m.role === "assistant" && extractMessageText(visibleReply(m.content)).trim().length > 0);
-      return last ? { id: last.id, text: extractMessageText(visibleReply(last.content)) } : null;
-    },
-    writing: () => {
-      if (isOar()) {
-        const last = groupedOar().at(-1);
-        return last?.kind === "assistant" && last.streaming ? last.text : "";
-      }
-      return "";
-    },
-    host: () => {
-      const host = hostConfig();
-      const teamId = bootstrapData()?.teamId;
-      return host && teamId ? { host, teamId } : null;
-    },
-    onUnspoken: (why) => {
-      const key =
-        why === "stand-in"
-          ? "voiceControls.talkStandIn"
-          : why === "no-voice"
-            ? "voiceControls.talkNoVoice"
-            : "voiceControls.talkFailed";
-      showToast(tr(key), { tone: "warn" });
-    },
+    reply: () =>
+      latestSpokenReplyFromTranscript({
+        isOar: isOar(),
+        oarItems: groupedOar(),
+        messages: visibleMessages(),
+        extractText: (raw) => extractMessageText(visibleReply(raw)),
+      }),
+    writing: () =>
+      latestWritingFromTranscript({
+        isOar: isOar(),
+        oarItems: groupedOar(),
+        streamText: "",
+      }),
+    host: () => resolveVoiceHost(hostConfig, () => bootstrapData()?.teamId),
+    onUnspoken: (why) => showToast(tr(unspokenMessageKey(why)), { tone: "warn" }),
   });
   createVoiceSounds({ talking: talk.active, hearing: voice.active });
   cleanup(talk.end);
