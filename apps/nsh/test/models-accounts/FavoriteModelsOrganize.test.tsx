@@ -309,12 +309,13 @@ test("runs async 202 organize across Settings with periodic toggle, closes Setti
   await app.waitUntil(() => organizeCalls === 1);
 
   // Close Settings immediately while backend job is still running.
-  await app.keyboard.press("mod+w");
+  await app.window("settings").pressClose();
+  await app.waitUntil(() => !app.shows("settings-window"));
   await app.waitUntil(() => statusCalls >= 1 && app.shows("favorite-models-organize-undo"), {
     timeout: 8_000,
   });
-  await app.wait(200);
-  await captureStep(app, "03-main-global-toast-undo", {
+  await app.wait(250);
+  await captureStep(app.window("main"), "03-main-global-toast-undo", {
     label: "关闭设置后后台完成 · 主窗口弹出全局 Toast 与「撤回」",
     holdMs: 800,
   });
