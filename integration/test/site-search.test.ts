@@ -193,16 +193,9 @@ test.each([
         'href',
         library,
       );
-      await page.locator('[data-choice]').first().click();
-      await browserExpect(page.locator('[data-verdict]:visible')).toHaveCount(1);
-      const search = page.locator('#case-search');
-      await search.fill('no-such-case-7784');
-      await browserExpect(page.locator('[data-empty]')).toBeVisible();
-      await search.fill('mem-ku-07-port-rollback-chain');
-      const item = page.locator('details.case:visible');
-      await browserExpect(item).toHaveCount(1);
-      await item.locator(':scope > summary').click();
-      await browserExpect(item.locator('code').first()).toContainText('--suite memory');
+      await browserExpect(page.locator('[data-library]')).toContainText(
+        locale === 'zh-CN' ? '评测体系正在从零重建' : 'Evals are being rebuilt from scratch',
+      );
     } finally {
       await context.close();
     }

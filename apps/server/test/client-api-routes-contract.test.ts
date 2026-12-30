@@ -7,14 +7,7 @@ import { describe, expect, test } from 'vitest';
 import { createRoutes } from '../src/routes/index.js';
 import { bootServer } from './helpers.js';
 
-const RESERVED_SERVER_COMMANDS = new Set([
-  'local-api',
-  'token',
-  'password',
-  'pair',
-  'docs-search',
-  'eval',
-]);
+const RESERVED_SERVER_COMMANDS = new Set(['local-api', 'token', 'password', 'pair', 'docs-search']);
 
 function sampleInputForOp(op: (typeof CAIRN_API_OPS)[number]): Record<string, unknown> {
   const input: Record<string, unknown> = {};

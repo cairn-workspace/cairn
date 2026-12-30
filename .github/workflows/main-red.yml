@@ -3,7 +3,6 @@ name: main-red
 on:
   workflow_run:
     workflows:
-      - daily-eval
       - main-safety-net
       - nsh-build
       - nsh-cache

@@ -189,5 +189,3 @@ export function validateSingleWriterAllowlist(
   }
   return { ok: violations.length === 0, violations };
 }
-
-export const CHAIN_VERIFICATION_MATRIX_PATH = 'scripts/gates/chain-verification-matrix.json';
