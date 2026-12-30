@@ -2,7 +2,9 @@ import {
   appendDecisionsNote,
   extractCoordinatorBriefing,
   isIssueSourcedTask,
+  neutralizeIssueAttachmentTokens,
   ownerWordsOfWorkerPrompt,
+  redactSecrets,
   renderForwardedWorkerPrompt,
   renderTaskText,
   segmentKey,
@@ -12,12 +14,15 @@ import {
   type TaskSegment,
   type TurnOrigin,
 } from '@cairn/shared';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import type { todo } from '../../db/schema.js';
+import { build, message, type todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { attachmentIdsInUserText } from '../../runtime/conversations/attachment-authorization.js';
 import { ownerAuthorizedAttachmentIdsInText } from '../coordinator/coordinator-attachment-tool.js';
+import { extractText } from '../coordinator/helpers.js';
 import type { OarStreamStore } from './oar-stream-store.js';
+import { listSessionDeliverables } from './worker-artifact-check.js';
 
 type TodoRow = typeof todo.$inferSelect;
 
@@ -37,6 +42,63 @@ export interface ResolvedDispatchRequest {
 }
 
 const SUBSTANTIVE_TEXT_RE = /[\p{L}\p{N}]/u;
+const PRIOR_CONCLUSION_MAX_CHARS = 2000;
+
+function buildPriorWorkerHandoff(
+  deps: { db: Db; teamId: string },
+  originTodo: TodoRow,
+): { block: string; artifactIds: readonly string[] } | null {
+  const buildId = originTodo.latestBuildId;
+  if (buildId === null) return null;
+  const rawReply =
+    deps.db
+      .select({ content: message.content })
+      .from(message)
+      .where(
+        and(
+          eq(message.conversationId, buildId),
+          eq(message.role, 'assistant'),
+          sql`coalesce(case when json_valid(${message.content}) then json_extract(${message.content}, '$.kind') end, '') not in ('modelCall', 'toolcall')`,
+        ),
+      )
+      .orderBy(desc(message.createdAt), sql`rowid desc`)
+      .limit(10)
+      .all()
+      .map((row) => extractText(row.content)?.trim() ?? '')
+      .find((text) => text !== '') ??
+    (deps.db
+      .select({ line: build.reportLine })
+      .from(build)
+      .where(eq(build.id, buildId))
+      .get()
+      ?.line?.trim() ||
+      null);
+  const deliverables = listSessionDeliverables(deps.db, {
+    teamId: deps.teamId,
+    sessionId: buildId,
+    todoId: originTodo.id,
+  });
+  const lines: string[] = [
+    `[Prior Worker conclusion (sourceTodoId=${originTodo.id}, sessionId=${buildId}, mode=${originTodo.mode})]`,
+  ];
+  if (rawReply !== null) {
+    const chars = Array.from(rawReply);
+    const clipped =
+      chars.length > PRIOR_CONCLUSION_MAX_CHARS
+        ? `${chars.slice(0, PRIOR_CONCLUSION_MAX_CHARS).join('')}…`
+        : chars.join('');
+    lines.push(neutralizeIssueAttachmentTokens(String(redactSecrets(clipped).value)));
+  }
+  if (deliverables.length > 0) {
+    lines.push('Attached artifacts:');
+    for (const d of deliverables) {
+      lines.push(`- ${d.fileName} (attachment:${d.id})`);
+    }
+  }
+  lines.push(`Peer thread (read-only): todoId=${originTodo.id}, sessionId=${buildId}`);
+  lines.push('[End of prior Worker conclusion]');
+  return { block: lines.join('\n'), artifactIds: deliverables.map((d) => d.id) };
+}
 
 function clampBriefing(text: string): string {
   if (text.length <= TASK_BRIEFING_MAX_CHARS) return text;
@@ -81,6 +143,7 @@ export function inheritTodoRequestState(
     rawBriefing?: string | undefined;
     turnOrigin: DispatchOrigin;
     scopedTurnSegment?: TaskSegment | undefined;
+    includePriorWorkerHandoff?: boolean | undefined;
   },
 ): ResolvedDispatchRequest {
   const priorSessionMeta =
@@ -179,7 +242,13 @@ export function inheritTodoRequestState(
   };
 
   const renderedWorkerPrompt = renderForwardedWorkerPrompt(request);
-  const workerPrompt = appendTaskDecisionsOnce(renderedWorkerPrompt, originTodo.decisions);
+  const withDecisions = appendTaskDecisionsOnce(renderedWorkerPrompt, originTodo.decisions);
+  const priorHandoff =
+    opts.includePriorWorkerHandoff === true
+      ? buildPriorWorkerHandoff({ db: deps.db, teamId: deps.teamId }, originTodo)
+      : null;
+  const workerPrompt =
+    priorHandoff !== null ? `${withDecisions}\n\n${priorHandoff.block}` : withDecisions;
   const storedPrompt = renderTaskText(request);
 
   const ownerAttachmentTexts: string[] = [];
@@ -198,6 +267,7 @@ export function inheritTodoRequestState(
     ...originTodo.userSpecAttachmentIds,
     ...originTodo.userMessageAttachmentIds,
     ...(priorSessionMeta?.grantedAttachmentIds ?? []),
+    ...(priorHandoff?.artifactIds ?? []),
   ]);
   for (const seg of request.segments) {
     if (seg.author === 'owner' && seg.source.kind === 'answer') {
