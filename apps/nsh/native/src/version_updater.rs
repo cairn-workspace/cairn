@@ -402,6 +402,53 @@ pub(crate) fn install_macos_app_bundle_preserving_inode(
     Ok(())
 }
 
+pub(crate) fn cleanup_unreferenced_updater_backups(root: &Path, active_exe_paths: &[String]) -> usize {
+    let bridge = crate::platform::current_bridge();
+    let prefixes = bridge.stale_updater_backup_prefixes();
+    let normalized_active: Vec<String> = active_exe_paths
+        .iter()
+        .map(|p| bridge.normalize_process_path(p))
+        .collect();
+    let Ok(entries) = fs::read_dir(root) else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        let norm_name = bridge.normalize_process_path(name_str);
+        let is_backup = prefixes.iter().any(|prefix| {
+            let norm_prefix = bridge.normalize_process_path(prefix);
+            norm_name.starts_with(&norm_prefix)
+        });
+        if !is_backup {
+            continue;
+        }
+        let path = entry.path();
+        let norm_path = bridge.normalize_process_path(&path.to_string_lossy());
+        let referenced = normalized_active.iter().any(|exe| {
+            exe == &norm_path
+                || exe.starts_with(&format!("{norm_path}/"))
+                || exe.starts_with(&format!("{norm_path}\\"))
+                || exe.contains(&norm_name)
+        });
+        if referenced {
+            continue;
+        }
+        let ok = if path.is_dir() {
+            fs::remove_dir_all(&path).is_ok()
+        } else {
+            fs::remove_file(&path).is_ok()
+        };
+        if ok {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 fn spawn_macos_bundle_relaunch(old_pid: u32, bundle_path: &Path) -> io::Result<()> {
     let script = build_macos_relaunch_script(old_pid, bundle_path);
     Command::new("/bin/sh")
@@ -861,6 +908,7 @@ impl VersionUpdater {
             let root = resolve_root_or_current(&install_root).map_err(|e| e.to_string())?;
             let bridge = crate::platform::current_bridge();
             if bridge.uses_windows_update_handoff() {
+                crate::local_host::stop_for_update();
                 let spawn_result = if is_versioned_outer_installed(&root) {
                     let outer_exe = root.join("Cairn.exe");
                     retry_on_windows_lock(|| Command::new(&outer_exe).current_dir(&root).spawn())
@@ -898,9 +946,11 @@ impl VersionUpdater {
             let dir_root = bridge.update_install_root(&exe, &root);
             let exe_for_inst = bridge.update_install_exe(&exe, &dir_root);
             let _ = generation;
+            crate::local_host::stop_for_update();
             if bridge.uses_macos_app_bundle_relaunch() && is_macos_app_bundle(&dir_root) {
                 install_macos_app_bundle_preserving_inode(&dir_root, &archive)
                     .map_err(|e| format!("install failed: {e}"))?;
+                let _ = cleanup_unreferenced_updater_backups(&dir_root, &[]);
                 refresh_macos_launch_services(&dir_root);
                 spawn_macos_bundle_relaunch(std::process::id(), &dir_root)
                     .map_err(|e| format!("relaunch failed: {e}"))?;
@@ -910,6 +960,7 @@ impl VersionUpdater {
                 let new_exe = inst
                     .install(&archive)
                     .map_err(|e| format!("install failed: {e}"))?;
+                let _ = cleanup_unreferenced_updater_backups(&dir_root, &[]);
                 Command::new(&new_exe)
                     .spawn()
                     .map_err(|e| format!("relaunch failed: {e}"))?;
@@ -1664,6 +1715,41 @@ mod tests {
             b"GEN_2"
         );
         drop(_held_handle);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn cleanup_unreferenced_updater_backups_removes_stale_dirs_and_preserves_referenced_ones() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-updater-cleanup-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let live_contents = root.join("Contents");
+        let stale_nsh = root.join(".nsh-updater-old-34341-Contents");
+        let stale_contents = root.join(".Contents-old-34341-1");
+        let busy_nsh = root.join(".nsh-updater-old-99999-Contents");
+        fs::create_dir_all(live_contents.join("MacOS")).unwrap();
+        fs::create_dir_all(stale_nsh.join("Resources/local-host")).unwrap();
+        fs::create_dir_all(stale_contents.join("Resources/local-host")).unwrap();
+        fs::create_dir_all(busy_nsh.join("Resources/local-host")).unwrap();
+
+        let active_exe = busy_nsh
+            .join("Resources/local-host/server")
+            .to_string_lossy()
+            .into_owned();
+        let removed = cleanup_unreferenced_updater_backups(&root, &[active_exe]);
+        assert_eq!(removed, 2);
+        assert!(live_contents.is_dir());
+        assert!(!stale_nsh.exists());
+        assert!(!stale_contents.exists());
+        assert!(busy_nsh.is_dir());
+
+        let removed_after = cleanup_unreferenced_updater_backups(&root, &[]);
+        assert_eq!(removed_after, 1);
+        assert!(!busy_nsh.exists());
+        assert!(live_contents.is_dir());
+
         fs::remove_dir_all(&root).unwrap();
     }
 }
