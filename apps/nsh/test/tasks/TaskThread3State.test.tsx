@@ -87,7 +87,7 @@ test("TaskThreadTab surfaces persistent InlineError on send failure and recovers
   await app.type("task-thread-composer-input", "Please add a unit test too");
   const layoutTargets = {
     siblingTestIds: ["task-thread-composer-bar", "task-thread-tab-t1"],
-    actionButtonTestIds: ["task-thread-send-btn"],
+    actionButtonTestIds: ["task-thread-composer-input"],
   };
   await assertStableAcrossTransition(app, layoutTargets, async () => {
     await app.press("task-thread-send-btn");
