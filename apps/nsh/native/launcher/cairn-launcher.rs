@@ -1239,26 +1239,26 @@ mod tests {
             std::process::id(),
             SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
         ));
-        let gen = "0.2.0-deadbeef1234";
+        let generation = "0.2.0-deadbeef1234";
         let prev = "0.1.0-aaaaaaaaaaaa";
         fs::create_dir_all(dir.join("state")).unwrap();
-        fs::create_dir_all(dir.join("versions").join(gen)).unwrap();
-        fs::write(dir.join("versions").join(gen).join("Cairn.exe"), b"exe").unwrap();
+        fs::create_dir_all(dir.join("versions").join(generation)).unwrap();
+        fs::write(dir.join("versions").join(generation).join("Cairn.exe"), b"exe").unwrap();
         fs::write(
             dir.join("state").join("current.json"),
-            format_pointer_json(gen, Some(prev), 100),
+            format_pointer_json(generation, Some(prev), 100),
         )
         .unwrap();
         fs::write(
             dir.join("state").join("pending-boot.json"),
             format!(
-                r#"{{"candidate":"{gen}","rollbackTo":"{prev}","timeoutMs":20000,"archivePath":"a.zip"}}"#
+                r#"{{"candidate":"{generation}","rollbackTo":"{prev}","timeoutMs":20000,"archivePath":"a.zip"}}"#
             ),
         )
         .unwrap();
 
         let mut watch_attempts = 0usize;
-        let watch = load_boot_watch_with(&dir, gen, 500, |p| {
+        let watch = load_boot_watch_with(&dir, generation, 500, |p| {
             retry_transient_lock_with(true, 4, 0, || {
                 watch_attempts += 1;
                 if watch_attempts < 3 {
@@ -1269,7 +1269,7 @@ mod tests {
         })
         .expect("boot watch must survive transient lock");
         assert_eq!(watch_attempts, 3);
-        assert_eq!(watch.candidate, gen);
+        assert_eq!(watch.candidate, generation);
         assert_eq!(watch.rollback_to, prev);
 
         let mut ptr_attempts = 0usize;
@@ -1284,7 +1284,7 @@ mod tests {
         })
         .expect("pointer read must survive transient lock");
         assert_eq!(ptr_attempts, 3);
-        assert_eq!(resolved, gen);
+        assert_eq!(resolved, generation);
         fs::remove_dir_all(&dir).unwrap();
     }
 }
