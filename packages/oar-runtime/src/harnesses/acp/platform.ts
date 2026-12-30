@@ -405,6 +405,38 @@ function signalPosixTree(child: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
+function createChildExitWaiter(
+  child: ChildProcess,
+  alreadyExited: () => boolean,
+): { promise: Promise<void>; cleanup: () => void } {
+  if (alreadyExited() || typeof child.once !== 'function') {
+    return { promise: Promise.resolve(), cleanup: () => {} };
+  }
+  let settled = false;
+  let onDone: (() => void) | undefined;
+  const promise = new Promise<void>((resolve) => {
+    onDone = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    child.once('exit', onDone);
+    child.once('close', onDone);
+    child.once('error', onDone);
+    if (alreadyExited() || child.exitCode !== null || child.signalCode !== null) {
+      onDone();
+    }
+  });
+  const cleanup = () => {
+    if (onDone !== undefined && typeof child.off === 'function') {
+      child.off('exit', onDone);
+      child.off('close', onDone);
+      child.off('error', onDone);
+    }
+  };
+  return { promise, cleanup };
+}
+
 export async function terminateChildProcessTree(
   child: ChildProcess,
   graceMs = 3000,
@@ -438,57 +470,85 @@ export async function terminateChildProcessTree(
     }
   }
 
-  if (platform === 'win32') {
-    const pid = child.pid;
-    if (pid !== undefined && pid > 0) {
-      const taskkill = opts.runTaskkill ?? defaultRunTaskkill;
-      try {
-        await taskkill(pid);
-      } catch {
+  const synthesizedExit =
+    opts.onExited === undefined ? createChildExitWaiter(child, alreadyExited) : undefined;
+  const waitExited: Promise<unknown> =
+    opts.onExited !== undefined ? opts.onExited : (synthesizedExit?.promise ?? Promise.resolve());
+
+  try {
+    if (platform === 'win32') {
+      const pid = child.pid;
+      if (pid !== undefined && pid > 0) {
+        const taskkill = opts.runTaskkill ?? defaultRunTaskkill;
+        try {
+          await taskkill(pid);
+        } catch {
+          try {
+            child.kill();
+          } catch (err) {
+            if (errorCodeOf(err) !== 'ESRCH') {
+              warnPlatformError('fallback kill child process after taskkill failure', err);
+            }
+          }
+        }
+      } else {
         try {
           child.kill();
         } catch (err) {
           if (errorCodeOf(err) !== 'ESRCH') {
-            warnPlatformError('fallback kill child process after taskkill failure', err);
+            warnPlatformError('kill child process without pid', err);
           }
         }
       }
-    } else {
-      try {
-        child.kill();
-      } catch (err) {
-        if (errorCodeOf(err) !== 'ESRCH') {
-          warnPlatformError('kill child process without pid', err);
+      if (!alreadyExited()) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            waitExited,
+            new Promise<void>((resolve) => {
+              timer = setTimeout(resolve, graceMs);
+              timer.unref?.();
+            }),
+          ]);
+        } finally {
+          if (timer !== undefined) clearTimeout(timer);
         }
       }
+      return;
     }
-    if (opts.onExited !== undefined && !alreadyExited()) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await Promise.race([
-          opts.onExited,
-          new Promise<void>((resolve) => {
-            timer = setTimeout(resolve, graceMs);
-            timer.unref?.();
-          }),
-        ]);
-      } finally {
-        if (timer !== undefined) clearTimeout(timer);
-      }
-    }
-    return;
-  }
 
-  signalPosixTree(child, 'SIGTERM');
-  const escalate = setTimeout(() => {
-    if (!alreadyExited()) signalPosixTree(child, 'SIGKILL');
-  }, graceMs);
-  escalate.unref?.();
-  try {
-    if (opts.onExited !== undefined) {
-      await opts.onExited;
+    signalPosixTree(child, 'SIGTERM');
+    let postKillTimer: ReturnType<typeof setTimeout> | undefined;
+    let resolvePostKill: (() => void) | undefined;
+    const postKillFallback =
+      opts.onExited === undefined
+        ? new Promise<void>((resolve) => {
+            resolvePostKill = resolve;
+          })
+        : undefined;
+    const escalate = setTimeout(() => {
+      if (!alreadyExited()) {
+        signalPosixTree(child, 'SIGKILL');
+        if (resolvePostKill !== undefined) {
+          postKillTimer = setTimeout(resolvePostKill, Math.max(1000, graceMs));
+          postKillTimer.unref?.();
+        }
+      } else {
+        resolvePostKill?.();
+      }
+    }, graceMs);
+    escalate.unref?.();
+    try {
+      if (postKillFallback !== undefined) {
+        await Promise.race([waitExited, postKillFallback]);
+      } else {
+        await waitExited;
+      }
+    } finally {
+      clearTimeout(escalate);
+      if (postKillTimer !== undefined) clearTimeout(postKillTimer);
     }
   } finally {
-    clearTimeout(escalate);
+    synthesizedExit?.cleanup();
   }
 }

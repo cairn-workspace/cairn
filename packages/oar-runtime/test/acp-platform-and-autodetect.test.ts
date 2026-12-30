@@ -278,4 +278,65 @@ describe('ACP platform helpers, Windows shim unwrapping, and Doubao auto-detecti
       }),
     ).toEqual([]);
   });
+
+  test.skipIf(process.platform === 'win32')(
+    'escalates to SIGKILL on POSIX when opts.onExited is omitted and child ignores SIGTERM',
+    async () => {
+      const child = spawn(
+        process.execPath,
+        [
+          '-e',
+          "process.on('SIGTERM', () => {}); process.stdout.write('ready\\n'); setInterval(() => {}, 1000);",
+        ],
+        {
+          stdio: ['ignore', 'pipe', 'ignore'],
+          detached: true,
+        },
+      );
+      try {
+        await new Promise<void>((resolve, reject) => {
+          let buf = '';
+          child.stdout?.on('data', (chunk: Buffer) => {
+            buf += chunk.toString('utf8');
+            if (buf.includes('ready')) resolve();
+          });
+          child.once('error', reject);
+          child.once('exit', () => reject(new Error('child exited before ready')));
+        });
+        await terminateChildProcessTree(child, 150, { platform: process.platform });
+        expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
+        expect(child.signalCode).toBe('SIGKILL');
+      } finally {
+        if (child.exitCode === null && child.signalCode === null && child.pid !== undefined) {
+          try {
+            process.kill(-child.pid, 'SIGKILL');
+          } catch {}
+        }
+      }
+    },
+  );
+
+  test('waits for child exit on win32 when opts.onExited is omitted', async () => {
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+      stdio: 'ignore',
+    });
+    let taskkillFinished = false;
+    try {
+      await terminateChildProcessTree(child, 1000, {
+        platform: 'win32',
+        runTaskkill: async () => {
+          setTimeout(() => {
+            taskkillFinished = true;
+            child.kill('SIGKILL');
+          }, 60);
+        },
+      });
+      expect(taskkillFinished).toBe(true);
+      expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGKILL');
+      }
+    }
+  });
 });
