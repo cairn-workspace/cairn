@@ -194,10 +194,11 @@ export function recordCompactionMarker(
     .run();
   deps.hub?.publishMessage(evidence.threadId, {
     ...row,
-    content: JSON.stringify({
-      kind: COMPACTION_ROW_KIND,
-      ...(evidence.reason ? { reason: evidence.reason } : {}),
-    }),
+    content: JSON.stringify(
+      evidence.reason === 'model_change'
+        ? { kind: COMPACTION_ROW_KIND, reason: 'model_change' }
+        : { kind: COMPACTION_ROW_KIND },
+    ),
   });
   return id;
 }
