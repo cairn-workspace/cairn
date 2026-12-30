@@ -66,10 +66,13 @@ describe('feedback fingerprint normalization', () => {
     expect(whitespaceSummary).toBe(await expectedFor('mcp helper failed at <n>'));
 
     for (const nonString of [null, undefined, 42, { code: 'E1' }] as const) {
-      const fp = await computeFeedbackFingerprint({
-        message: 'MCP helper failed at 42',
-        errorSummary: nonString as unknown as string,
-      });
+      const payload = JSON.parse(
+        JSON.stringify({
+          message: 'MCP helper failed at 42',
+          ...(nonString !== undefined ? { errorSummary: nonString } : {}),
+        }),
+      );
+      const fp = await computeFeedbackFingerprint(payload);
       expect(fp).toBe(await expectedFor('mcp helper failed at <n>'));
     }
   });

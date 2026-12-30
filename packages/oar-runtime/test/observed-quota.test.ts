@@ -3,6 +3,7 @@ import type {
   ControlOutcome,
   DeliverOptions,
   DeliverResult,
+  Frame,
   RawEvent,
 } from '@botiverse/oar';
 import { describe, expect, test, vi } from 'vitest';
@@ -13,7 +14,12 @@ import {
 } from '../src/engine/adapter.js';
 import { extractObservedAccountQuota } from '../src/quota/observed-quota.js';
 
-function frameEvent(type: string, native: Record<string, unknown>, seq = 1): RawEvent {
+function frameEvent(
+  type: string,
+  native: Record<string, unknown>,
+  seq = 1,
+  events: Frame['body']['events'] = [],
+): Frame {
   return {
     sessionId: 'native-1',
     agentPath: [],
@@ -23,9 +29,9 @@ function frameEvent(type: string, native: Record<string, unknown>, seq = 1): Raw
     body: {
       type,
       native,
-      events: [],
+      events,
     },
-  } as unknown as RawEvent;
+  };
 }
 
 const INSTALLATION: AvailableInstallation = {
@@ -201,11 +207,14 @@ describe('extractObservedAccountQuota', () => {
     expect(
       extractObservedAccountQuota('claude', {
         sessionId: 'native-1',
+        agentPath: [],
         seq: 2,
-        at: '2026-12-26T08:00:00.000Z',
+        receivedAt: Date.parse('2026-12-26T08:00:00.000Z'),
         kind: 'request',
-        body: { id: 'r1', direction: 'toRuntime', payload: { kind: 'prompt', input: 'hi' } },
-      } as unknown as RawEvent),
+        id: 'r1',
+        direction: 'toRuntime',
+        body: { kind: 'compact' },
+      }),
     ).toBeNull();
   });
 
@@ -215,10 +224,9 @@ describe('extractObservedAccountQuota', () => {
         unifiedWindows: { five_hour: { utilization: 0.25, resetsAt: 1_798_275_600 } },
       },
     });
-    const endRecord = frameEvent('result', { subtype: 'success' }, 2);
-    (endRecord.body as unknown as { events: unknown[] }).events = [
+    const endRecord = frameEvent('result', { subtype: 'success' }, 2, [
       { kind: 'turn_ended', outcome: { kind: 'completed' } },
-    ];
+    ]);
 
     let observer: ((record: RawEvent) => void) | undefined;
     const fakeSession: OarRuntimeSession = {

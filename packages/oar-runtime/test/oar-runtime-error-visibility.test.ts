@@ -57,7 +57,7 @@ describe('oar-runtime error visibility (#6365)', () => {
   it('warns when codebuddy paid packages cycle bounds lookup throws', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     let callIndex = 0;
-    const fetchImpl = vi.fn(async () => {
+    const fetchImpl: typeof fetch = vi.fn<typeof fetch>(async () => {
       callIndex += 1;
       if (callIndex === 1) {
         return new Response(
@@ -73,7 +73,7 @@ describe('oar-runtime error visibility (#6365)', () => {
         );
       }
       throw new Error('paid packages timeout');
-    }) as unknown as typeof fetch;
+    });
 
     const snapshot = await readCodebuddyAccountUsage(
       INSTALLATION,
