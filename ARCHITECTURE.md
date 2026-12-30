@@ -81,6 +81,7 @@ flowchart TD
 14. [14. Domain Events & State Transition Catalog](./docs/architecture/14-domain-events-and-state-catalog.md)
 15. [15. Contributor & Local Engineering Guide](./docs/architecture/15-contributor-engineering-guide.md)
 16. [16. Agent Settings Control Plane](./docs/architecture/16-agent-settings-control-plane.md)
+17. [17. Coordination Tool Routing & Cross-Thread Protocols](./docs/architecture/17-coordination-tool-routing.md)
 
 ## Where to read next
 
