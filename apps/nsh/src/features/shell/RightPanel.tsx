@@ -112,7 +112,7 @@ import {
   NativePressButton,
   StatusDot,
 } from "../../ui/primitives";
-import { panelResizing } from "../../lib/panel-resize";
+import { panelHandleDragging, panelResizing } from "../../lib/panel-resize";
 import { PANEL_SLIDE_MS, rightSlide } from "../../ui/panel-slide";
 import { EmptyState } from "../../ui/search-field";
 import { copyThreadLink, openTask, openTaskMenu, quotaResumeMenuItems, renamingTask } from "../../ui/task-menu";
@@ -934,7 +934,7 @@ export function RightToolbar() {
     const open = rightOpen();
     const width = rightToolbarWidth(Boolean(activeHtmlPreviewTab()));
     const zoom = appZoom();
-    const resizing = panelResizing();
+    const resizing = panelHandleDragging();
     const changed =
       prevOpen !== null &&
       prevWidth !== null &&
