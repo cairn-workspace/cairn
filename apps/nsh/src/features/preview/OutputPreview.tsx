@@ -43,7 +43,6 @@ import {
   versionBumpKey,
 } from "../../store/app-store";
 import { type FallibleOutcome, useFallibleAction } from "../../ui/fallible-action";
-import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { Spinner } from "../../ui/loading";
 import { MacButton, PopUpButton } from "../../ui/primitives";
@@ -693,13 +692,6 @@ export function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }
                 </View>
               </If>
 
-              <InlineErrorSlot
-                compact
-                testID="preview-action-error"
-                message={versionAction.error()}
-                onDismiss={() => versionAction.clearError()}
-                class="px-3 pt-1.5"
-              />
 
               <View class="min-h-0 flex-1 flex-row">
                 <If when={comparing() ? compareVersion() : null}>

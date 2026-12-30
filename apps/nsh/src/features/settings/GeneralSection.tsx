@@ -56,7 +56,6 @@ import {
   toggleLocalRunner,
   togglingLocalRunner,
   unlockBusy,
-  unlockError,
   unlockStatus,
   notificationPermission,
   openNotificationSettings,
@@ -369,7 +368,6 @@ export function GeneralSection() {
                   </If>
                 </View>
               </SettingsRow>
-              <InlineErrorSlot testID="macos-unlock-error" message={unlockError()} class="py-2" />
             </If>
             <If when={localRunnerManaged()}>
               <SettingsRow

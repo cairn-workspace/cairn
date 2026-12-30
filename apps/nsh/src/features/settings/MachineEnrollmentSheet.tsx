@@ -6,9 +6,7 @@ import {
   denyMachineEnrollment,
   dismissMachineEnrollment,
   enrollmentActionBusy,
-  enrollmentError,
 } from "../../store/app-store";
-import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { FormSheet, SheetButton, SheetCard, SheetRow } from "../../ui/settings-parts";
 
@@ -81,7 +79,6 @@ export function MachineEnrollmentSheet() {
               </SheetRow>
             </SheetCard>
 
-            <InlineErrorSlot testID="machine-enrollment-error" message={enrollmentError()} />
           </View>
         )}
       </If>
