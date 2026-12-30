@@ -11,6 +11,7 @@
 \*   "deleteArchiveOnRollback"   outer drops the downloaded archive while rolling back
 \*   "commitKeepsPending"        bridge writes ok outcome without clearing pending-boot.json
 \*   "restageOverwritesRollbackTarget" restaging a newer candidate while pending overwrites rollback target with unbooted candidate
+\*   "switchBeforePending"       switch current.json before writing pending-boot.json and fail/crash in between (#8754)
 
 EXTENDS Naturals
 
@@ -159,6 +160,19 @@ BadGcDeletesRunning ==
   /\ UNCHANGED <<current, previous, lastGood, running, pendingFile,
                  pendingRollback, watch, ticks, archiveKept, outcome>>
 
+BadSwitchBeforePending(g) ==
+  /\ Mut = "switchBeforePending"
+  /\ g \in GenNames
+  /\ g # current
+  /\ g \in present
+  /\ (~pendingFile \/ g # lastGood)
+  /\ current' = g
+  /\ previous' = IF pendingFile THEN pendingRollback ELSE lastGood
+  /\ pendingFile' = FALSE
+  /\ outcome' = "activated"
+  /\ archiveKept' = TRUE
+  /\ UNCHANGED <<present, lastGood, running, pendingRollback, watch, ticks>>
+
 Next ==
   \/ MaterializeCandidate
   \/ \E g \in GenNames : StageAndSwitch(g)
@@ -169,6 +183,7 @@ Next ==
   \/ ObserveBootTimeout
   \/ TickClock
   \/ BadGcDeletesRunning
+  \/ \E g \in GenNames : BadSwitchBeforePending(g)
 
 Spec == Init /\ [][Next]_vars
 
@@ -204,5 +219,8 @@ RolledBackRestoresLastGood ==
 
 RolledBackRetainsArchive ==
   outcome = "rolled-back" => archiveKept
+
+UnbootedCandidateHasPendingWatch ==
+  (current # lastGood) => pendingFile
 
 ====
