@@ -762,7 +762,9 @@ export function buildOarAppendSystemPrompt(
     hasPolicy ? workerPrompts.WORKER_HAND_BACK_INSTRUCTIONS : '',
     hasPolicy ? REPLY_UI_VS_HTML_PROMPT : '',
     hasPolicy ? STEP_DESCRIPTION_PROMPT : '',
-    hasPolicy && helperPolicy !== 'none' ? formatTopModelsPromptSection(db, input.teamId) : '',
+    hasPolicy && helperPolicy !== 'none'
+      ? formatTopModelsPromptSection(db, input.teamId, { includeRoleMetadata: true })
+      : '',
   ]
     .filter((part) => part !== '')
     .join('\n\n');

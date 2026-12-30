@@ -158,6 +158,21 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   { method: 'PUT', path: '/api/teams/{id}/top-models', note: 'replace the Top Models list' },
   {
     method: 'PATCH',
+    path: '/api/teams/{id}/top-models/settings',
+    note: 'update periodic auto-organize setting (default false)',
+  },
+  {
+    method: 'POST',
+    path: '/api/teams/{id}/top-models/organize',
+    note: 'start background async favorite models organize job (202 Accepted)',
+  },
+  {
+    method: 'GET',
+    path: '/api/teams/{id}/top-models/organize/status',
+    note: 'read active or latest favorite models organize job status',
+  },
+  {
+    method: 'PATCH',
     path: '/api/teams/{id}/routing-rules/{use}',
     note: 'D60 PR8: upsert a routing_rule by use',
   },
