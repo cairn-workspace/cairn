@@ -103,7 +103,7 @@ async function noticeProvider(s: TestServer, sessionId: string): Promise<string>
   return body.session.account?.vendor ?? body.session.runtime;
 }
 
-describe('PUT /api/todos/:id/model', () => {
+describe('PUT /api/oar/sessions/:id/model', () => {
   test('a stopped task names the provider that ran out until its switch to another provider has moved it', async () => {
     const s = bootServer({ authToken: null });
     onTestFinished(() => s.dispose());
@@ -111,8 +111,8 @@ describe('PUT /api/todos/:id/model', () => {
     const projectId = await postProject(s.app, 'todo-model-pending-switch');
     const codebuddy = { provider: 'codebuddy', modelId: 'hy4flash-free', thinkingLevel: null };
 
-    const failedTodoId = await stoppedTaskOnClaude(s, projectId, machineId, 'sess-switch-failed');
-    const failed = await req(s.app, 'PUT', `/api/todos/${failedTodoId}/model`, {
+    await stoppedTaskOnClaude(s, projectId, machineId, 'sess-switch-failed');
+    const failed = await req(s.app, 'PUT', '/api/oar/sessions/sess-switch-failed/model', {
       model: codebuddy,
     });
     expect(failed.status).toBe(200);
@@ -130,8 +130,10 @@ describe('PUT /api/todos/:id/model', () => {
         finishSummary = resolve;
       });
     };
-    const pendingTodoId = await stoppedTaskOnClaude(s, projectId, machineId, 'sess-switch-pending');
-    const switching = req(s.app, 'PUT', `/api/todos/${pendingTodoId}/model`, { model: codebuddy });
+    await stoppedTaskOnClaude(s, projectId, machineId, 'sess-switch-pending');
+    const switching = req(s.app, 'PUT', '/api/oar/sessions/sess-switch-pending/model', {
+      model: codebuddy,
+    });
     await started;
     expect(await noticeProvider(s, 'sess-switch-pending')).toBe('claude');
 
@@ -190,8 +192,8 @@ describe('PUT /api/todos/:id/model', () => {
       return created.id;
     };
 
-    const activeTodoId = await makeTodoWithSession('active todo', 'sess-todo-active', 'active');
-    const activeRes = await req(s.app, 'PUT', `/api/todos/${activeTodoId}/model`, {
+    await makeTodoWithSession('active todo', 'sess-todo-active', 'active');
+    const activeRes = await req(s.app, 'PUT', '/api/oar/sessions/sess-todo-active/model', {
       model: { provider: 'codebuddy', modelId: 'hy4flash-free', thinkingLevel: null },
     });
     expect(activeRes.status).toBe(200);
@@ -200,11 +202,7 @@ describe('PUT /api/todos/:id/model', () => {
     expect(activeAfter?.runEpoch).toBe(1);
     expect(events.some((ev) => ev.type === 'oar.worker')).toBe(false);
 
-    const sameTodoId = await makeTodoWithSession(
-      'same model todo',
-      'sess-todo-same',
-      'rate_limited',
-    );
+    await makeTodoWithSession('same model todo', 'sess-todo-same', 'rate_limited');
     s.db
       .update(session)
       .set({ runtime: 'codebuddy' })
@@ -214,7 +212,7 @@ describe('PUT /api/todos/:id/model', () => {
       model: 'hy4flash-free',
       modelChoice: { provider: 'codebuddy', modelId: 'hy4flash-free', thinkingLevel: null },
     });
-    const sameRes = await req(s.app, 'PUT', `/api/todos/${sameTodoId}/model`, {
+    const sameRes = await req(s.app, 'PUT', '/api/oar/sessions/sess-todo-same/model', {
       model: { provider: 'codebuddy', modelId: 'hy4flash-free', thinkingLevel: null },
     });
     expect(sameRes.status).toBe(200);
@@ -223,12 +221,8 @@ describe('PUT /api/todos/:id/model', () => {
     expect(sameAfter?.runEpoch).toBe(1);
     expect(events.some((ev) => ev.type === 'oar.worker')).toBe(false);
 
-    const switchTodoId = await makeTodoWithSession(
-      'switch todo',
-      'sess-todo-switch',
-      'rate_limited',
-    );
-    const switchRes = await req(s.app, 'PUT', `/api/todos/${switchTodoId}/model`, {
+    await makeTodoWithSession('switch todo', 'sess-todo-switch', 'rate_limited');
+    const switchRes = await req(s.app, 'PUT', '/api/oar/sessions/sess-todo-switch/model', {
       model: { provider: 'codebuddy', modelId: 'hy4flash-free', thinkingLevel: null },
     });
     expect(switchRes.status).toBe(200);
@@ -239,5 +233,20 @@ describe('PUT /api/todos/:id/model', () => {
     expect(
       events.some((ev) => ev.type === 'oar.worker' && ev.sessionId === 'sess-todo-switch'),
     ).toBe(true);
+  });
+  test('GET and PUT /api/todos/:id/model are retired and return 404', async () => {
+    const s = bootServer({ authToken: null });
+    onTestFinished(() => s.dispose());
+    const projectId = await postProject(s.app, 'todo-model-retired');
+    const createdRes = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
+      title: 'retired route check',
+      spec: 'spec',
+    });
+    expect(createdRes.status).toBe(201);
+    const created = (await createdRes.json()) as { id: string };
+    const getRes = await req(s.app, 'GET', `/api/todos/${created.id}/model`);
+    expect(getRes.status).toBe(404);
+    const putRes = await req(s.app, 'PUT', `/api/todos/${created.id}/model`, { model: null });
+    expect(putRes.status).toBe(404);
   });
 });

@@ -13,7 +13,6 @@
     "GET /api/teams/:id/github/connection",
     "GET /api/teams/:id/memories/autodream/snapshots",
     "GET /api/teams/:id/memory-edits/current",
-    "GET /api/todos/:id/model",
     "PATCH /api/teams/:id/work-policies/:use",
     "POST /api/actions/journal/:id/undo",
     "POST /api/actions/proposals/:id/answer",
@@ -28,7 +27,6 @@
     "POST /api/teams/:id/memories/autodream/undo",
     "POST /api/teams/:id/memory-edits/:eid/stop",
     "POST /api/teams/:id/notifications/:entityId/read",
-    "POST /api/teams/:id/notifications/:entityId/unread",
-    "PUT /api/todos/:id/model"
+    "POST /api/teams/:id/notifications/:entityId/unread"
   ]
 }

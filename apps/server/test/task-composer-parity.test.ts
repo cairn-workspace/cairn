@@ -283,7 +283,7 @@ describe('task composer parity', () => {
       })
       .run();
 
-    const put = await s.app.request(`/api/todos/${todoId}/model`, {
+    const put = await s.app.request(`/api/oar/sessions/${sessionId}/model`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
