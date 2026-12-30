@@ -7,6 +7,7 @@ import {
   type ScrollRef,
   signal,
   Storage,
+  Text,
   untracked,
   View,
   type ViewRef,
@@ -79,6 +80,7 @@ import {
   openSideChatTab,
   reloadTaskThread,
   rightWidth,
+  runTodoAction,
   sendQueuedTaskThreadInput,
   sendTaskThreadMessage,
   serverAccountHost,
@@ -94,7 +96,9 @@ import {
   taskThreadOf,
 } from "../../store/app-store";
 import { createComposerEditor } from "../../ui/composer-editor";
+import { GlassFill } from "../../ui/glass-fill";
 import { Icon } from "../../ui/icons";
+import { MacButton } from "../../ui/primitives";
 import { NativeTooltip } from "../../ui/native-tooltip";
 import { EmptyState } from "../../ui/search-field";
 import { Reveal } from "../../ui/reveal";
@@ -123,6 +127,7 @@ import { LegacyTaskMessagesBody, TranscriptList } from "../conversation/Transcri
 
 export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const todo = computed(() => allTodos().find((t) => t.id === props.todoId));
+  const archived = computed(() => todo()?.archivedAt != null);
   effect(() => {
     const id = props.todoId;
     const sessionId = todo()?.oarSessionId ?? null;
@@ -344,6 +349,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   };
 
   const sendDraft = async (mode?: MessageArrival) => {
+    if (untracked(archived)) return;
     const words = untracked(composer.text);
     const quote = untracked(quoted);
     if (!untracked(() => scopedComposer.canSend(words)) || untracked(thread).sending || sendAction.pending()) return;
@@ -772,6 +778,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
               </TranscriptList>
 
               <If when={!helper()}>
+                <If when={!archived()}>
                 <SelectionCommentOverlay
                   testID="task-thread-selection-comment"
                   source={selectionSource}
@@ -785,6 +792,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                   bottom={composerHeight() + 14}
                   room={paneHeight()}
                 />
+                </If>
                 <SubDialogComposerDock
                   farFromLatest={() => (initialBottomSettled() || scrollCtrl.snapshot().held) && farFromLatest()}
                   composerHeight={composerHeight}
@@ -793,7 +801,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                   voice={voice}
                   withBottomPadding
                 >
-                  <If when={taskQuestion()}>
+                  <If when={archived() ? null : taskQuestion()}>
                     {(session) => (
                       <Reveal open>
                         <View class="pb-2">
@@ -819,8 +827,10 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       sendAction.clearError();
                     }}
                   />
-                  <SharedComposerShell
-                    testID="task-thread-composer-bar"
+                  <View class="relative">
+                    <View style={archived() ? { opacity: 0.42, pointerEvents: "none" } : undefined}>
+                      <SharedComposerShell
+                        testID="task-thread-composer-bar"
                     inputTestID="task-thread-composer-input"
                     sendTestID="task-thread-send-btn"
                     stopTestID="task-thread-stop-btn"
@@ -879,6 +889,35 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       </NativeTooltip>
                     }
                   />
+                    </View>
+                    <If when={archived()}>
+                      <View
+                        testID="task-archived-overlay"
+                        style={{
+                          position: "absolute",
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          borderRadius: 20,
+                          borderCurve: "continuous",
+                          overflow: "hidden",
+                        }}
+                        class="flex-row items-center justify-between gap-3 border border-foreground/[0.12] bg-panel/80 px-4 py-3"
+                      >
+                        <GlassFill corner={20} frosted />
+                        <Text class="flex-1 min-w-0 text-[13px] font-medium text-foreground/85" style={{ numberOfLines: 2 }}>
+                          {tr("taskThread.archivedReadOnly")}
+                        </Text>
+                        <MacButton
+                          testID="task-archived-restore-btn"
+                          variant="primary"
+                          label={tr("taskThread.restoreTask")}
+                          onPress={() => void runTodoAction(props.todoId, "unarchive")}
+                        />
+                      </View>
+                    </If>
+                  </View>
                 </SubDialogComposerDock>
               </If>
             </>

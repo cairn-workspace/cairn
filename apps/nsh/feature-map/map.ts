@@ -25,7 +25,8 @@ export type Situation =
   | "answer-needs-you" | "agent-asks-for-code"
   | "agent-asks-for-takeover"
   | "runtime-tells-more"
-  | "task-made-an-app";
+  | "task-made-an-app"
+  | "task-archived";
 
 export interface Feature {
   id: string;
@@ -186,6 +187,10 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "task-waiting", title: "还没开工的任务", after: "panel-tasks", enter: [{ press: "task-row-t-queue" }], shows: "task-before-log",
     use: "Before the first record: state, model and computer, one per line. The link `cairn://todo/<id>` opens any task too.", code: ["src/features/tasks/TaskBeforeLog.tsx"],
+  },
+  {
+    id: "task-archived", title: "已归档任务", given: "task-archived", after: "panel-tasks", enter: [{ press: "tasks-section-archived" }, { press: "task-row-t-arch" }], shows: "task-archived-overlay", also: ["task-archived-restore-btn"],
+    use: "Archived tasks open read-only with a frosted restore overlay over the composer; `task-archived-restore-btn` restores the task so it can continue.", code: ["src/features/tasks/TaskThreadTab.tsx", "src/features/shell/RightPanel.tsx", "src/features/tasks/TaskSelectionBar.tsx"],
   },
   {
     id: "question", title: "问题卡", enter: [{ press: "project-open-p2" }], shows: "question-panel",

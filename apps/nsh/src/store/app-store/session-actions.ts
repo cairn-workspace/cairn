@@ -5,6 +5,7 @@ import { enqueueOptimisticMutation } from "./mutation-outbox";
 import type { CodeRequestAnswer } from "../../../../../packages/shared/src/protocol/code-request";
 import type { ProjectCreateAnswer } from "../../../../../packages/shared/src/protocol/project-create-request";
 import { answerChiefQuestion, answerCodeRequest, answerProjectCreateRequest, answerSecretRequest, cancelChiefQuestion, deleteTodo, nshApiClient, retryChiefThread, stopAndDoneTodo, stopChiefThread, stopOarSession } from "../../api/cairn-client";
+import type { TaskSelectionAction } from "../../lib/task-selection";
 import type { HostConfig } from "../../api/types";
 import { hostConfig, bootstrapData, activeView, activeRun, liveActivity, liveStreamText, liveStreamThinking, activeTodos, allTodos, currentTodo, currentConversationId, errorText, type HostActionResult, withHost, withHostResult, messages, settledQuestions } from "./state";
 import { closeTaskTabByTodoId } from "./panels";
@@ -38,7 +39,7 @@ export async function startUpNextTodo(todoId: string): Promise<HostActionResult>
 
 export async function runTodoAction(
   todoId: string,
-  action: "archive" | "unarchive" | "stop-and-done" | "delete",
+  action: "start" | "archive" | "unarchive" | "stop-and-done" | "delete",
 ) {
   const host = hostConfig();
   if (!host) return;
@@ -55,6 +56,8 @@ export async function runTodoAction(
       const title = allTodos().find((todo) => todo.id === todoId)?.title ?? t("storeSessions.taskFallback");
       restoreTodo(todoId, title);
       return;
+    } else if (action === "start") {
+      await nshApiClient(host).todos.orchestrate(todoId);
     } else if (action === "stop-and-done") {
       await stopAndDoneTodo(host, todoId);
     } else if (action === "delete") {
@@ -68,6 +71,13 @@ export async function runTodoAction(
     await refreshBootstrapQuiet();
   } catch (err) {
     showToast(t("storeSessions.actionFailed", { message: errorText(err) }));
+  }
+}
+
+export async function runBatchTodoAction(todoIds: string[], action: TaskSelectionAction) {
+  const mapped = action === "stop" ? "stop-and-done" : action === "restore" ? "unarchive" : action;
+  for (const todoId of todoIds) {
+    await runTodoAction(todoId, mapped);
   }
 }
 

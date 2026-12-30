@@ -542,7 +542,7 @@ export {
   dismissQuestion,
   linkCode,
   retryActiveChief,
-  runTodoAction,
+  runTodoAction, runBatchTodoAction,
   saveSecret,
   stopActiveRun,
 } from "./app-store/session-actions";
