@@ -557,4 +557,45 @@ describe('runTaskCliCommand unit flows', () => {
     expect(directCode).toBe(0);
     expect(JSON.parse(calledBody)).toEqual({ limit: 9 });
   });
+  test('rejects blank or whitespace IDs and --task filter before issuing server requests', async () => {
+    const cases: ReadonlyArray<{ readonly argv: readonly string[]; readonly code: string }> = [
+      { argv: ['wait', '   ', '--json'], code: 'MISSING_TASK_ID' },
+      { argv: ['logs', '   ', '--json'], code: 'MISSING_TASK_ID' },
+      { argv: ['attach', '   ', '--json'], code: 'MISSING_TASK_ID' },
+      { argv: ['stop', '   ', '--json'], code: 'MISSING_TASK_ID' },
+      { argv: ['send', '   ', 'hello', '--json'], code: 'MISSING_TASK_ID' },
+      { argv: ['steer', '   ', '--json'], code: 'MISSING_MESSAGE_ID' },
+      { argv: ['questions', '--task=', '--json'], code: 'INVALID_OPTION' },
+      { argv: ['questions', '--task=   ', '--json'], code: 'INVALID_OPTION' },
+      { argv: ['memory', 'compaction', '   ', '--json'], code: 'MISSING_COMPACTION_ID' },
+    ];
+
+    for (const entry of cases) {
+      let out = '';
+      let err = '';
+      let fetched = false;
+      const exitCode = await runTaskCliCommand(entry.argv, {
+        command: 'cairn',
+        env: { CAIRN_HOME: '/tmp/nonexistent-cairn-home-for-blank-id-test' },
+        writeOut: (text: string) => {
+          out += text;
+        },
+        writeErr: (text: string) => {
+          err += text;
+        },
+        fetchImpl: async () => {
+          fetched = true;
+          throw new Error('unexpected network call');
+        },
+      });
+      expect(exitCode, entry.argv.join(' ')).toBe(2);
+      expect(fetched, entry.argv.join(' ')).toBe(false);
+      expect(err, entry.argv.join(' ')).toBe('');
+      expect(JSON.parse(out), entry.argv.join(' ')).toMatchObject({
+        ok: false,
+        exitCode: 2,
+        code: entry.code,
+      });
+    }
+  });
 });
