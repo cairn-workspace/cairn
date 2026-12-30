@@ -1,9 +1,8 @@
 import { WAKE_PROMPT_PREFIX } from '@cairn/shared';
-import { and, asc, eq, inArray, like, ne, notInArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefMessage, chiefThread, coordinatorInput } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { StepRow } from '../../machines/step-row.js';
 import type { StepSkillInjection } from '../../runtime/step-groups/skill-injection.js';
 
@@ -13,11 +12,6 @@ export function formatCoalescedUserMessages(messages: readonly string[]): string
   const items = messages.map((text) => text.trim()).filter((text) => text.length > 0);
   if (items.length <= 1) return items[0] ?? messages[0] ?? '';
   return items.join('\n\n');
-}
-
-export interface StoppedTurn {
-  stepId: string;
-  requestIds: string[];
 }
 
 export type CoordinatorTurnRow = StepRow;
@@ -94,15 +88,6 @@ function turnInputOf(db: Db, stepId: string): CoordinatorInput | undefined {
     .get();
 }
 
-export function coordinatorInputs(db: Db, threadId: string): CoordinatorInput[] {
-  return db
-    .select()
-    .from(coordinatorInput)
-    .where(eq(coordinatorInput.threadId, threadId))
-    .orderBy(sql`rowid`)
-    .all();
-}
-
 export type LiveCoordinatorInput = {
   input: CoordinatorInput;
   /** True when this row belongs to the turn currently claimed by the in-server runtime. */
@@ -168,11 +153,6 @@ export function inputRequestId(input: Pick<CoordinatorInput, 'id' | 'attempt'>):
   return input.attempt <= 1 ? input.id : `${input.id}#${input.attempt}`;
 }
 
-export function inputRequestIds(requestId: string): string[] {
-  const { id, attempt } = parseInputRequestId(requestId);
-  return Array.from({ length: attempt }, (_, index) => inputRequestId({ id, attempt: index + 1 }));
-}
-
 export function parseInputRequestId(requestId: string): { id: string; attempt: number } {
   const hash = requestId.lastIndexOf('#');
   if (hash === -1) return { id: requestId, attempt: 1 };
@@ -182,32 +162,6 @@ export function parseInputRequestId(requestId: string): { id: string; attempt: n
     : { id: requestId, attempt: 1 };
 }
 
-export function stoppedCoordinatorTurns(db: Db, threadId: string): StoppedTurn[] {
-  const prefix = 'chief-stop-';
-  const stops = db
-    .select({ id: chiefMessage.id })
-    .from(chiefMessage)
-    .where(and(eq(chiefMessage.threadId, threadId), like(chiefMessage.id, `${prefix}%`)))
-    .orderBy(asc(chiefMessage.createdAt), sql`rowid`)
-    .all();
-  const out: StoppedTurn[] = [];
-  for (const stop of stops) {
-    const stepId = stop.id.slice(prefix.length);
-    if (stepId === '') continue;
-    const inputs = db
-      .select()
-      .from(coordinatorInput)
-      .where(and(eq(coordinatorInput.threadId, threadId), eq(coordinatorInput.stepId, stepId)))
-      .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
-      .all();
-    const requestIds = inputs
-      .filter((input) => input.state === 'consumed')
-      .flatMap((input) => inputRequestIds(inputRequestId(input)));
-    if (requestIds.length > 0) out.push({ stepId, requestIds });
-  }
-  return out;
-}
-
 export function inputForRequestId(
   db: Db,
   requestId: string,
@@ -215,35 +169,6 @@ export function inputForRequestId(
   const ref = parseInputRequestId(requestId);
   const batch = db.select().from(coordinatorInput).where(eq(coordinatorInput.id, ref.id)).get();
   return { batch, stale: batch !== undefined && batch.attempt !== ref.attempt };
-}
-
-export function queueCoordinatorInput(
-  db: Db,
-  target: { id: string; buildId: string; ownerMessageIds?: string[] | null },
-  waiting: { id: string; buildId: string; ownerMessageIds?: string[] | null },
-  content: string,
-): void {
-  if (waiting.buildId !== target.buildId || waiting.id === target.id) {
-    throw new HttpError(409, 'Coordinator steer has no native claimed target');
-  }
-  const prior = db.select().from(coordinatorInput).where(eq(coordinatorInput.id, waiting.id)).get();
-  if (
-    prior !== undefined &&
-    (prior.stepId !== target.id || prior.threadId !== target.buildId || prior.kind !== 'steer')
-  )
-    throw new HttpError(409, 'Coordinator batch identity changed');
-  db.insert(coordinatorInput)
-    .values({
-      id: waiting.id,
-      threadId: target.buildId,
-      stepId: target.id,
-      kind: 'steer',
-      ownerMessageIds: waiting.ownerMessageIds ?? [],
-      content,
-      createdAt: nowMs(),
-    })
-    .onConflictDoNothing()
-    .run();
 }
 
 /**
@@ -314,63 +239,6 @@ export function steerQueuedCoordinatorTurns(
   });
 }
 
-export function requireCoordinatorConversation(
-  _db: Db,
-  _threadId: string,
-  _conversationId: string,
-): void {}
-
-export function pullCoordinatorInput(
-  db: Db,
-  stepId: string,
-  conversationId?: string,
-  admittedRequestIds: readonly string[] = [],
-): CoordinatorInput | null {
-  const target =
-    turnInputOf(db, stepId) ??
-    db
-      .select()
-      .from(coordinatorInput)
-      .where(eq(coordinatorInput.stepId, stepId))
-      .orderBy(sql`rowid`)
-      .get();
-  if (target === undefined) return null;
-  const bound = conversationId ?? target.conversationId ?? target.threadId;
-  for (const id of admittedRequestIds) {
-    const admitted = inputForRequestId(db, id).batch;
-    if (
-      admitted?.stepId !== stepId ||
-      admitted.conversationId !== bound ||
-      admitted.kind !== 'steer'
-    )
-      throw new HttpError(409, 'Invalid Coordinator admission exclusion');
-  }
-
-  const batch = db
-    .select()
-    .from(coordinatorInput)
-    .where(
-      and(
-        eq(coordinatorInput.stepId, stepId),
-        eq(coordinatorInput.kind, 'steer'),
-        eq(coordinatorInput.state, 'pending'),
-        admittedRequestIds.length === 0
-          ? undefined
-          : notInArray(coordinatorInput.id, [...admittedRequestIds]),
-      ),
-    )
-    .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
-    .get();
-  if (batch === undefined) return null;
-  if (batch.conversationId !== null && batch.conversationId !== bound)
-    throw new HttpError(409, 'Coordinator steer is bound to a different conversation');
-  db.update(coordinatorInput)
-    .set({ conversationId: bound })
-    .where(eq(coordinatorInput.id, batch.id))
-    .run();
-  return { ...batch, conversationId: bound };
-}
-
 export function consumeCoordinatorInput(
   db: Db,
   requestId: string,
@@ -423,58 +291,6 @@ export function consumeCoordinatorInput(
       .run();
   });
   return unchanged;
-}
-
-export function releaseCoordinatorInput(
-  db: Db,
-  requestId: string,
-  conversationId: string | null,
-): void {
-  const { batch, stale } = inputForRequestId(db, requestId);
-  if (batch === undefined || stale || batch.state !== 'pending') return;
-  if (batch.conversationId !== conversationId)
-    throw new HttpError(409, 'Coordinator input release has the wrong conversation');
-  if (conversationId !== null) requireCoordinatorConversation(db, batch.threadId, conversationId);
-  db.transaction(() => {
-    let successorStepId: string | null = null;
-    if (batch.kind === 'steer') {
-      const surviving = batch.ownerMessageIds.filter(
-        (id) =>
-          db
-            .select()
-            .from(chiefMessage)
-            .where(and(eq(chiefMessage.id, id), eq(chiefMessage.threadId, batch.threadId)))
-            .get() !== undefined,
-      );
-      if (surviving.length > 0) {
-        db.update(chiefMessage)
-          .set({ delivery: 'steer_missed' })
-          .where(inArray(chiefMessage.id, surviving))
-          .run();
-        successorStepId = newRecordId();
-        db.insert(coordinatorInput)
-          .values({
-            id: newRecordId(),
-            threadId: batch.threadId,
-            stepId: successorStepId,
-            kind: 'initial',
-            ownerMessageIds: surviving,
-            content: batch.content,
-            conversationId: batch.conversationId,
-            state: 'pending',
-            attempt: 1,
-            entryId: null,
-            successorStepId: null,
-            createdAt: batch.createdAt,
-          })
-          .run();
-      }
-    }
-    db.update(coordinatorInput)
-      .set({ state: 'released', successorStepId })
-      .where(eq(coordinatorInput.id, batch.id))
-      .run();
-  });
 }
 
 /**

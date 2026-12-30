@@ -566,7 +566,13 @@ export const streamCreateSessionRequestSchema = z.object({
 });
 export type StreamCreateSessionRequest = z.infer<typeof streamCreateSessionRequestSchema>;
 
-export const streamCreateSessionResponseSchema = z.object({ session: oarSessionSchema });
+export const oarWarmRetentionSchema = z.enum(['reclaim_promptly', 'preserve']);
+export type OarWarmRetention = z.infer<typeof oarWarmRetentionSchema>;
+
+export const streamCreateSessionResponseSchema = z.object({
+  session: oarSessionSchema,
+  warmRetention: oarWarmRetentionSchema.optional(),
+});
 export type StreamCreateSessionResponse = z.infer<typeof streamCreateSessionResponseSchema>;
 
 export const oarWorkerDispatchRequestSchema = z.object({

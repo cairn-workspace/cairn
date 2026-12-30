@@ -47,6 +47,21 @@ export function MentionChip(props: {
     return "bg-foreground/[0.08]";
   };
   const attachment = () => props.mention.kind === "attachment";
+  const displayLabel = () => {
+    if (props.mention.kind === "todo") {
+      return resolveTodo(props.mention.id, props.todos)?.title || props.mention.label;
+    }
+    if (props.mention.kind === "project") {
+      return projectOf(props.mention.id)?.name || props.mention.label;
+    }
+    if (props.mention.kind === "machine") {
+      return machineOf(props.mention.id)?.name || props.mention.label;
+    }
+    if (props.mention.kind === "skill") {
+      return skillOf(props.mention.id)?.name || props.mention.label;
+    }
+    return props.mention.label;
+  };
   const heightClass = () => (attachment() && isPhone ? "min-h-[34px] py-1" : "h-[20px]");
   return (
     <View
@@ -65,7 +80,7 @@ export function MentionChip(props: {
           ...(attachment() ? { textOverflow: "ellipsis-middle" as const } : {}),
         }}
       >
-        {props.mention.label}
+        {displayLabel()}
       </Text>
     </View>
   );

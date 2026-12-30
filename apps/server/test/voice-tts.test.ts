@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
-import { createDb } from '../src/db/client.js';
+import { openDbWithHandle } from '../src/db/client.js';
 import { machine } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 import { createSecret } from '../src/integrations/secrets.js';
@@ -27,7 +27,7 @@ function parseSseEvents(raw: string): Array<{ event: string; data: unknown }> {
 }
 
 function setupFixture() {
-  const db = createDb(':memory:');
+  const db = openDbWithHandle(':memory:').db;
   const seeded = seed(db);
   const machineHub = new MachineWakeHub();
   const secretBox = createEphemeralSecretBox();

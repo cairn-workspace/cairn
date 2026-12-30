@@ -1001,30 +1001,6 @@ export function workspaceUnreachableError(runner: { id: string; name: string } |
 
 export const DEFAULT_QUOTA_COOLDOWN_MS = 60_000;
 
-export function providerQuotaCooldownUntil(
-  db: Db,
-  teamId: string,
-  providerKey: string,
-  now = nowMs(),
-): number | null {
-  const row = db
-    .select()
-    .from(providerCredentialState)
-    .where(
-      and(
-        eq(providerCredentialState.provider, providerKey),
-        eq(providerCredentialState.credentialFingerprint, `${teamId}:${providerKey}`),
-      ),
-    )
-    .get();
-  if (row === undefined || row.state !== 'usage_limit') return null;
-  const until =
-    typeof row.resetAt === 'number' && Number.isFinite(row.resetAt)
-      ? row.resetAt
-      : row.updatedAt + DEFAULT_QUOTA_COOLDOWN_MS;
-  return until > now ? until : null;
-}
-
 function runnerAccountScopedForTeamCooldown(
   db: Db,
   teamId: string,
