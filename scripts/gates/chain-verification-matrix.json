@@ -3,13 +3,18 @@
   "docPointer": "docs/ops/verification-3-layer.md",
   "coreEvalPolicy": {
     "minRepeats": 3,
-    "allowedModelPatterns": ["^doubao/[a-z0-9._-]+$"],
+    "allowedModelPatterns": [
+      "^doubao/[a-z0-9._-]+$",
+      "^codebuddy/[a-z0-9._-]*free[a-z0-9._-]*$",
+      "^opencode/[a-z0-9._-]*free[a-z0-9._-]*$"
+    ],
     "forbiddenModelPatterns": [
       "mock",
       "stub",
       "fake",
       "synthetic",
       "prompt-only",
+      "paid",
       "claude",
       "gpt-4",
       "gpt-5",

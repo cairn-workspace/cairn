@@ -50,7 +50,14 @@ import {
   seedPriorMessagesForColdStart,
 } from '../../harness/acp-coordinator.js';
 import { type CairnCliDriver, startCairnCliDriver } from '../../harness/cairn-cli-driver.js';
-import { isClaudeModelSpec, isDoubaoModelSpec, runClaudePrompt } from '../../harness/cli-model.js';
+import {
+  isClaudeModelSpec,
+  isCodebuddyModelSpec,
+  isDoubaoModelSpec,
+  resolveOpenCodeBin,
+  runClaudePrompt,
+  runCodebuddyPrompt,
+} from '../../harness/cli-model.js';
 import { acquireEvalSlot } from '../../harness/eval-slot.js';
 import { seedBrokeredRoute } from '../../harness/script.js';
 import { createEvalChainMonitor } from '../../harness/trace-invariants.js';
@@ -299,6 +306,31 @@ async function runClaudeWithModel(
   }
 }
 
+async function runCodebuddyWithModel(
+  shimDir: string,
+  modelSpec: string,
+  prompt: string,
+  abandoned?: AbortSignal,
+): Promise<{
+  parsed: ParsedModelTurn;
+  usage: { prompt: number; completion: number; cached: number };
+}> {
+  const slotLease = await acquireEvalSlot({ label: 'eval', weight: 2 });
+  try {
+    const res = await runCodebuddyPrompt({
+      modelSpec,
+      prompt,
+      systemPrompt: CLAUDE_SHIM_SYSTEM_PROMPT,
+      cwd: shimDir,
+      timeoutMs: MODEL_CALL_TIMEOUT_MS,
+      ...(abandoned !== undefined ? { signal: abandoned } : {}),
+    });
+    return { parsed: extractFirstJson(res.text), usage: res.usage };
+  } finally {
+    slotLease.release();
+  }
+}
+
 async function runOpenCodeWithModel(
   shimDir: string,
   modelSpec: string,
@@ -308,7 +340,7 @@ async function runOpenCodeWithModel(
   parsed: ParsedModelTurn;
   usage: { prompt: number; completion: number; cached: number };
 }> {
-  const opencodeBin = process.env.OPENCODE_BIN ?? join(homedir(), '.local', 'bin', 'opencode');
+  const opencodeBin = resolveOpenCodeBin();
   const args = [
     'run',
     '--standalone',
@@ -572,13 +604,15 @@ export async function startShimBridge(
           try {
             result = isClaudeModelSpec(candidate)
               ? await runClaudeWithModel(shimDir, candidate, prompt, abandoned.signal)
-              : isDoubaoModelSpec(candidate)
-                ? (() => {
-                    throw new Error(
-                      'doubao models run via packages/oar-runtime ACP (not the text shim bridge)',
-                    );
-                  })()
-                : await runOpenCodeWithModel(shimDir, candidate, prompt, abandoned.signal);
+              : isCodebuddyModelSpec(candidate)
+                ? await runCodebuddyWithModel(shimDir, candidate, prompt, abandoned.signal)
+                : isDoubaoModelSpec(candidate)
+                  ? (() => {
+                      throw new Error(
+                        'doubao models run via packages/oar-runtime ACP (not the text shim bridge)',
+                      );
+                    })()
+                  : await runOpenCodeWithModel(shimDir, candidate, prompt, abandoned.signal);
             activeModel = candidate;
             break;
           } catch (err) {
