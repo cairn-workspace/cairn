@@ -12,6 +12,7 @@ on:
       - relay-deploy
       - runner-release
       - site-deploy
+      - Upstream Release Watch
       - Weekly Clock-Skew Test
     types: [completed]
     branches: [main]
