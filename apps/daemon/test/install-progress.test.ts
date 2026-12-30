@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   normalizeOarInstallProgress,
   RuntimeInstallProgressTracker,
-} from '../src/machine-oar-runner/install-progress.js';
+} from '../src/engine/machine-oar-runner/install-progress.js';
 
 describe('RuntimeInstallProgressTracker (#6839)', () => {
   test('throttles ~2/sec, clears on completed, keeps failed, injects installing runtime', () => {

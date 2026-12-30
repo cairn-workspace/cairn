@@ -22,7 +22,7 @@ function makeTempRepo() {
     `export const COORDINATOR_CORE_TOOL_NAMES = ['ask_user', 'dispatch_task'];\n`,
   );
   write(
-    'apps/daemon/src/runtime/oar/helper-crew.ts',
+    'apps/daemon/src/engine/oar/helper-crew.ts',
     `export const tools = [{ name: 'spawn_helper' }];\n`,
   );
   write(

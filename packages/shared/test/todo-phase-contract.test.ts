@@ -80,9 +80,7 @@ describe('manual moves fold phases into four columns (#351, #753)', () => {
     expect(boardColumnFor).toHaveLength(1);
     expect(boardColumnFor('todo')).toBe('todo');
     expect(boardColumnFor('queued')).toBe('running');
-    expect(boardColumnFor('planning')).toBe('running');
     expect(boardColumnFor('building')).toBe('running');
-    expect(boardColumnFor('confirm')).toBe('needs_attention');
     expect(boardColumnFor('failed')).toBe('needs_attention');
     expect(boardColumnFor('done')).toBe('done');
     expect(boardColumnFor('closed')).toBe('done');
@@ -102,9 +100,6 @@ describe('manual moves fold phases into four columns (#351, #753)', () => {
   it('canBoardDrop is the per-source manual matrix (#753)', () => {
     expect(canBoardDrop('todo', 'building')).toBe(true);
     expect(canBoardDrop('todo', 'done')).toBe(true);
-    expect(canBoardDrop('confirm', 'todo')).toBe(true);
-    expect(canBoardDrop('confirm', 'done')).toBe(true);
-    expect(canBoardDrop('confirm', 'building')).toBe(false);
     expect(canBoardDrop('failed', 'todo')).toBe(true);
     expect(canBoardDrop('failed', 'done')).toBe(true);
     expect(canBoardDrop('done', 'todo')).toBe(true);
@@ -115,10 +110,8 @@ describe('manual moves fold phases into four columns (#351, #753)', () => {
     expect(canBoardDrop('building', 'todo')).toBe(true);
     expect(canBoardDrop('building', 'done')).toBe(true);
     expect(canBoardDrop('todo', 'todo')).toBe(false);
-    expect(canBoardDrop('planning', 'building')).toBe(false);
     expect(canBoardDrop('closed', 'todo')).toBe(true);
     expect(canBoardDrop('done', 'failed')).toBe(false);
-    expect(canBoardDrop('done', 'confirm')).toBe(false);
   });
 });
 

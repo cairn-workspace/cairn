@@ -4,7 +4,7 @@ import {
   parseStoredCapabilities,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { openDb } from '../src/db/client.js';
+import { openDbWithHandle } from '../src/db/client.js';
 import { machine, team } from '../src/db/schema.js';
 import { providerFailureEvidenceOf } from '../src/routes/oar-streams/provider-failure.js';
 import {
@@ -29,7 +29,7 @@ function makeAccount(id: string): MachineAccountEntry {
 
 describe('issue #8150 L3: Antigravity 3p quota signal switches 3p peer without poisoning Gemini', () => {
   test('parses Resets-in structured rate_limited event, isolates hold to groupHolds["3p"], and keeps Gemini eligible', () => {
-    const db = openDb(':memory:');
+    const db = openDbWithHandle(':memory:').db;
     db.insert(team).values({ id: 't1', name: 'Team 1', createdAt: NOW }).run();
 
     const a1 = makeAccount('acct_3p_hit');

@@ -141,13 +141,13 @@ function resolveRecapLocale(texts: readonly string[], acceptLanguage?: string): 
 function statePhrase(phase: Phase, sessionStatus: string | null, locale: RecapLocale): string {
   if (locale === 'zh') {
     if (sessionStatus === 'disposed') {
-      if (phase === 'needs_input' || phase === 'confirm') return '执行器空闲回收，等待你的确认';
+      if (phase === 'needs_input') return '执行器空闲回收，等待你的确认';
       if (phase === 'done') return '任务已完成，执行器已空闲回收';
       if (phase === 'failed') return '运行失败，执行器已回收';
       return '线程休眠中（执行器已空闲回收）';
     }
     if (sessionStatus === 'warm_idle') {
-      if (phase === 'needs_input' || phase === 'confirm') return '执行器空闲，等待你的输入';
+      if (phase === 'needs_input') return '执行器空闲，等待你的输入';
       if (phase === 'done') return '任务已完成，执行器空闲';
       return '线程休眠中（执行器空闲）';
     }
@@ -155,7 +155,6 @@ function statePhrase(phase: Phase, sessionStatus: string | null, locale: RecapLo
     if (sessionStatus === 'parked_offline') return '因运行器离线已暂停';
     switch (phase) {
       case 'needs_input':
-      case 'confirm':
         return '已暂停，等待输入';
       case 'done':
         return '已完成';
@@ -166,7 +165,6 @@ function statePhrase(phase: Phase, sessionStatus: string | null, locale: RecapLo
       case 'waiting_merge':
         return '已进入合并队列';
       case 'building':
-      case 'planning':
         return '进行中';
       case 'queued':
         return '排队等待启动';
@@ -177,15 +175,13 @@ function statePhrase(phase: Phase, sessionStatus: string | null, locale: RecapLo
     }
   }
   if (sessionStatus === 'disposed') {
-    if (phase === 'needs_input' || phase === 'confirm')
-      return 'Worker is idle-evicted and waiting for your review';
+    if (phase === 'needs_input') return 'Worker is idle-evicted and waiting for your review';
     if (phase === 'done') return 'Work finished and the idle worker was evicted';
     if (phase === 'failed') return 'Run failed and the worker was evicted';
     return 'Thread is sleeping (worker idle-evicted)';
   }
   if (sessionStatus === 'warm_idle') {
-    if (phase === 'needs_input' || phase === 'confirm')
-      return 'Worker is idle and waiting for input';
+    if (phase === 'needs_input') return 'Worker is idle and waiting for input';
     if (phase === 'done') return 'Work completed and the worker is idle';
     return 'Thread is sleeping (worker idle)';
   }
@@ -193,7 +189,6 @@ function statePhrase(phase: Phase, sessionStatus: string | null, locale: RecapLo
   if (sessionStatus === 'parked_offline') return 'Paused while runner is offline';
   switch (phase) {
     case 'needs_input':
-    case 'confirm':
       return 'Paused waiting for input';
     case 'done':
       return 'Completed';
@@ -204,7 +199,6 @@ function statePhrase(phase: Phase, sessionStatus: string | null, locale: RecapLo
     case 'waiting_merge':
       return 'Ready in merge queue';
     case 'building':
-    case 'planning':
       return 'In progress';
     case 'queued':
       return 'Queued to start';
@@ -228,7 +222,6 @@ function nextStepPhrase(
     if (sessionStatus === 'parked_offline') return '下一步：重新连接运行器或转交任务。';
     switch (phase) {
       case 'needs_input':
-      case 'confirm':
         return hasChanges ? '下一步：检查变更或继续追问。' : '下一步：回复以继续该线程。';
       case 'failed':
         return '下一步：查看错误并重试。';
@@ -239,7 +232,6 @@ function nextStepPhrase(
       case 'done':
         return '下一步：核验结果或归档。';
       case 'building':
-      case 'planning':
         return '下一步：继续关注进度或发送 /btw。';
       default:
         return '下一步：准备好后开始或跟进。';
@@ -250,7 +242,6 @@ function nextStepPhrase(
   if (sessionStatus === 'parked_offline') return 'Next: reconnect the runner or hand off.';
   switch (phase) {
     case 'needs_input':
-    case 'confirm':
       return hasChanges
         ? 'Next: review the changes or send a follow-up.'
         : 'Next: reply to continue this thread.';
@@ -263,7 +254,6 @@ function nextStepPhrase(
     case 'done':
       return 'Next: verify results or archive.';
     case 'building':
-    case 'planning':
       return 'Next: monitor progress or send /btw.';
     default:
       return 'Next: start or follow up when ready.';

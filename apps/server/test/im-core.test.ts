@@ -36,7 +36,6 @@ import {
   runEffectRow,
 } from '../src/runtime/actions/external-effects.js';
 import { endingText, proposeAction } from '../src/runtime/actions/proposal-store.js';
-import { coordinatorInputs } from '../src/services/coordinator/coordinator-inputs.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import {
   announceQuestion,
@@ -1749,7 +1748,13 @@ describe('Wave 4B UX fixes', () => {
     const first = latestChiefStep();
     claimTurn(first.id);
     session.handlers.onMessage(inbound('55', '1+1?', '777'));
-    expect(coordinatorInputs(s.db, first.buildId)).toHaveLength(2);
+    expect(
+      s.db
+        .select()
+        .from(coordinatorInput)
+        .where(eq(coordinatorInput.threadId, first.buildId))
+        .all(),
+    ).toHaveLength(2);
     const queued = latestChiefStep();
     expect(queued.id).not.toBe(first.id);
     expect(queued.status).toBe('pending');

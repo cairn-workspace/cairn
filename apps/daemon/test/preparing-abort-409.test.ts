@@ -1,11 +1,11 @@
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { createPreparingStepTracker } from '../src/engine/machine-oar-runner/preparing-step.js';
+import { connectOarMachineRunner } from '../src/engine/machine-oar-runner.js';
 import { createDaemonLogger } from '../src/machine/log.js';
 import { saveMachineJson, statePaths } from '../src/machine/state.js';
 import { createMachineToolService } from '../src/machine/tools/service.js';
-import { createPreparingStepTracker } from '../src/machine-oar-runner/preparing-step.js';
-import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import { hydrateWorktreeDeps } from '../src/workspace/deps-template.js';
 import { commitEnv, runGit } from '../src/workspace/git/index.js';
 import { WorkspacePortAllocator } from '../src/workspace/port-allocator.js';

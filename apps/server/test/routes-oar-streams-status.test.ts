@@ -1,5 +1,5 @@
 import { type MachineCapabilities, newChiefThreadId, type OarSessionStatus } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import {
   attachment as attachmentTable,
@@ -8,6 +8,7 @@ import {
   machine as machineTable,
   notification as notificationTable,
   project as projectTable,
+  providerCredentialState,
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
@@ -17,16 +18,64 @@ import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { oarApprovalCardId } from '../src/services/oar/oar-control-plane-hooks.js';
-import { providerQuotaCooldownUntil } from '../src/services/oar/worker-dispatch-runner-selection.js';
+import { DEFAULT_QUOTA_COOLDOWN_MS } from '../src/services/oar/worker-dispatch-runner-selection.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
+
+function activeQuotaCooldownUntil(
+  db: TestServer['db'],
+  teamId: string,
+  providerKey: string,
+): number | null {
+  const row = db
+    .select()
+    .from(providerCredentialState)
+    .where(
+      and(
+        eq(providerCredentialState.provider, providerKey),
+        eq(providerCredentialState.credentialFingerprint, `${teamId}:${providerKey}`),
+      ),
+    )
+    .get();
+  if (row === undefined || row.state !== 'usage_limit') return null;
+  const until =
+    typeof row.resetAt === 'number' && Number.isFinite(row.resetAt)
+      ? row.resetAt
+      : row.updatedAt + DEFAULT_QUOTA_COOLDOWN_MS;
+  return until > Date.now() ? until : null;
+}
 
 describe('routes-oar-streams worker status sync and quota exit', () => {
   test.each([
-    { reported: 'rate_limited', expectedPhase: 'failed', expectsCooldown: true, closesCard: true },
-    { reported: 'interrupted', expectedPhase: 'failed', expectsCooldown: false, closesCard: true },
-    { reported: 'disposed', expectedPhase: 'stopped', expectsCooldown: false, closesCard: true },
-    { reported: 'failed', expectedPhase: 'failed', expectsCooldown: false, closesCard: true },
-    { reported: 'completed', expectedPhase: 'confirm', expectsCooldown: false, closesCard: true },
+    {
+      reported: 'rate_limited',
+      expectedPhase: 'needs_input',
+      expectsCooldown: true,
+      closesCard: false,
+    },
+    {
+      reported: 'interrupted',
+      expectedPhase: 'needs_input',
+      expectsCooldown: false,
+      closesCard: false,
+    },
+    {
+      reported: 'disposed',
+      expectedPhase: 'needs_input',
+      expectsCooldown: false,
+      closesCard: false,
+    },
+    {
+      reported: 'failed',
+      expectedPhase: 'needs_input',
+      expectsCooldown: false,
+      closesCard: false,
+    },
+    {
+      reported: 'completed',
+      expectedPhase: 'needs_input',
+      expectsCooldown: false,
+      closesCard: false,
+    },
     {
       reported: 'waiting_question',
       expectedPhase: 'needs_input',
@@ -148,7 +197,7 @@ describe('routes-oar-streams worker status sync and quota exit', () => {
         }
 
         if (expectsCooldown) {
-          expect(providerQuotaCooldownUntil(s.db, s.team.id, 'devin')).not.toBeNull();
+          expect(activeQuotaCooldownUntil(s.db, s.team.id, 'devin')).not.toBeNull();
         }
       } finally {
         s.dispose();

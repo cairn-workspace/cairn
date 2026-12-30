@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   type RunnerAccountRuntime,
   RunnerAccountsManager,
-} from '../src/runtime/oar/runner-accounts.js';
+} from '../src/engine/oar/runner-accounts.js';
 
 const ACCOUNT_ID = 'dc9a1fbd-8ea0-42bd-bcd0-80fa1b7b030d';
 const tempDirs: string[] = [];

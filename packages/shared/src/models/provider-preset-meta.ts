@@ -257,7 +257,11 @@ export const PROVIDER_PRESET_META: Readonly<Record<string, ProviderPresetMeta>> 
   });
 
 function normalizeBaseUrl(url: string): string {
-  return url.trim().replace(/\/+$/, '').toLowerCase();
+  let trimmed = url.trim();
+  while (trimmed.endsWith('/')) {
+    trimmed = trimmed.slice(0, -1);
+  }
+  return trimmed.toLowerCase();
 }
 
 export function defaultAuthHeaderForProvider(providerId: string, api: ProviderApi): boolean {

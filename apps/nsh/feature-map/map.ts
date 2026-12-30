@@ -348,11 +348,11 @@ export const FEATURES: readonly Feature[] = [
     use: "Subscription, API key, OpenAI-compatible service or a local model.", code: ["src/features/settings/ProviderChoices.tsx", "src/features/settings/ProviderSubscriptionTab.tsx"],
   },
   {
-    id: "edit-api-key-provider", title: "编辑 API Key 服务商", after: "settings-models", window: "settings", enter: [{ press: "api-key-provider-edit-minimax-cn" }], shows: "api-key-provider-edit-sheet",
+    id: "edit-api-key-provider", title: "编辑 API Key 服务商", after: "settings-models", window: "settings", enter: [{ press: "source-minimax-cn" }, { press: "api-key-provider-edit-minimax-cn" }], shows: "api-key-provider-edit-sheet",
     use: "Update API key, Base URL, protocol, auth header mode, and model list for a configured API-key provider.", code: ["src/features/settings/ApiKeyProviderCard.tsx"],
   },
   {
-    id: "delete-api-key-provider", title: "删除 API Key 服务商", after: "settings-models", window: "settings", enter: [{ press: "api-key-provider-delete-minimax-cn" }], shows: "api-key-provider-delete-sheet",
+    id: "delete-api-key-provider", title: "删除 API Key 服务商", after: "settings-models", window: "settings", enter: [{ press: "source-minimax-cn" }, { press: "api-key-provider-delete-minimax-cn" }], shows: "api-key-provider-delete-sheet",
     use: "Confirm and delete a configured API-key provider from Settings.", code: ["src/features/settings/ApiKeyProviderCard.tsx"],
   },
   {

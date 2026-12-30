@@ -1,7 +1,7 @@
 import type { MachineCapabilities } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { openDb } from '../src/db/client.js';
+import { openDbWithHandle } from '../src/db/client.js';
 import {
   machine as machineTable,
   project as projectTable,
@@ -79,7 +79,7 @@ function setupDispatchFixture(opts: {
   preferredLoad?: number;
   defaultCached?: string[];
 }) {
-  const db = openDb(':memory:');
+  const db = openDbWithHandle(':memory:').db;
   db.insert(teamTable)
     .values({
       id: 'team-1',

@@ -529,7 +529,7 @@ describe('todo CRUD (the demo surface: curl create/read/update/delete)', () => {
     );
     expect(closed.phase).toBe('closed');
     await expectErrorShape(
-      await req(s.app, 'PATCH', `/api/todos/${created.id}`, { phase: 'planning' }),
+      await req(s.app, 'PATCH', `/api/todos/${created.id}`, { phase: 'building' }),
       409,
     );
     const reopened = todoRecordSchema.parse(
@@ -542,7 +542,7 @@ describe('todo CRUD (the demo surface: curl create/read/update/delete)', () => {
     expect(moved.phase).toBe('done');
     expect(moved.v).toBe(reopened.v + 1);
     await expectErrorShape(
-      await req(s.app, 'PATCH', `/api/todos/${created.id}`, { phase: 'confirm' }),
+      await req(s.app, 'PATCH', `/api/todos/${created.id}`, { phase: 'needs_input' }),
       409,
     );
     const reordered = todoRecordSchema.parse(

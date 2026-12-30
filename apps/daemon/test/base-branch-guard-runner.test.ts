@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test } from 'vitest';
-import type { OarWorkerRunInput } from '../src/runtime/oar/worker-adapter.js';
+import type { OarWorkerRunInput } from '../src/engine/oar/worker-adapter.js';
 import { commitEnv, runGitOk } from '../src/workspace/git/index.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { IDENTITY, runFrames, seedBareMirror } from './ship-harness.js';

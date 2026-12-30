@@ -232,7 +232,11 @@ describe('M2b F9: query amplification remediation across tasks, ownership, messa
       });
       s.db
         .update(todo)
-        .set({ phase: i === 0 ? 'confirm' : 'building', latestBuildId: sid, phaseAt: now - 500 })
+        .set({
+          phase: i === 0 ? 'needs_input' : 'building',
+          latestBuildId: sid,
+          phaseAt: now - 500,
+        })
         .where(eq(todo.id, created.id))
         .run();
       if (i === 1) {

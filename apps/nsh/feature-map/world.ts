@@ -173,6 +173,7 @@ export const BOOTSTRAP = {
   providers: {
     providers: [
       { id: "prov-1", providerId: "opencode-go", label: "OpenCode Go", baseUrl: "https://opencode.ai/inference/go/openai/v1", enabled: true, models: [{ id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash" }] },
+      { id: "prov-2", providerId: "minimax-cn", label: "MiniMax CN", baseUrl: "https://api.minimaxi.com/anthropic", api: "anthropic-messages", authHeader: false, apiKeyMask: "sk-api-****9012", enabled: true, models: [{ id: "MiniMax-M2.7", name: "MiniMax M2.7" }] },
     ],
   },
   modelSources: {
@@ -183,6 +184,7 @@ export const BOOTSTRAP = {
       ] },
       { runtime: "codex", provider: "openai", providerLabel: "OpenAI", runnable: true, models: [{ id: "gpt-5.4", name: "GPT-5.4", thinkingLevels: ["low", "medium", "high"] }] },
       { runtime: "pi", provider: "opencode-go", providerLabel: "OpenCode Go", runnable: true, models: [{ id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", thinkingLevels: ["low", "high"], thinkingDefault: "high" }] },
+      { runtime: "pi", provider: "minimax-cn", providerLabel: "MiniMax CN", runnable: true, models: [{ id: "MiniMax-M2.7", name: "MiniMax M2.7" }] },
     ],
   },
   routingSettings: {

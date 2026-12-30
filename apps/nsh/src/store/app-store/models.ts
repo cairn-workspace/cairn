@@ -23,8 +23,8 @@ import {
 } from "../../lib/model-settings";
 import type { DropEdge } from "../../ui/drag-reorder";
 import { sortByProviderOrder } from "../../lib/provider-order";
-import { cairnFetch, batchImportCairnProviders, createCairnProvider, updateCairnProvider,
-  deleteCairnProvider, patchProject, putTopModels, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
+import { teamCoordinatorRoutingRulePath } from "../../../../../packages/shared/src/protocol/client-api/index";
+import { cairnFetch, batchImportCairnProviders, createCairnProvider, updateCairnProvider, deleteCairnProvider, patchProject, putTopModels, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
 import { batch, computed, signal } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, OptionDetail, ProviderModelGroup } from "../../api/types";
 import { fastTierInCatalog, mergeCatalogItem, tierPayloadForCatalog } from "./service-tiers";
@@ -365,7 +365,7 @@ export async function saveCoordinator(
   if (!host || !teamId) throw new Error(t("storeModels.connectFirst"));
   const saved = await cairnFetch<NonNullable<CairnBootstrap["routingSettings"]>["rules"][number]>(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/routing-rules/coordinator`,
+    teamCoordinatorRoutingRulePath(teamId),
     { method: "PATCH", body: { provider, modelId, thinkingLevel, expectedUpdatedAt, ...tierToSend({ provider, modelId, label: "", serviceTier }) } },
   );
   if (host !== hostConfig() || teamId !== bootstrapData()?.teamId) return;

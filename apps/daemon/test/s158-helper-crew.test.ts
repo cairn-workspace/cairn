@@ -13,9 +13,8 @@ import path from 'node:path';
 import { getRoleProfile, resolveRuntimeToolPolicy } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createOarHostTools } from '../src/cli.js';
-import type { DaemonConfig } from '../src/machine/config.js';
-import { defaultGitExec } from '../src/runtime/oar/helper-crew/git-workspace.js';
-import { SHARED_READONLY_HELPER_CONSTRAINT } from '../src/runtime/oar/helper-crew/types.js';
+import { defaultGitExec } from '../src/engine/oar/helper-crew/git-workspace.js';
+import { SHARED_READONLY_HELPER_CONSTRAINT } from '../src/engine/oar/helper-crew/types.js';
 import {
   HelperCrewManager,
   type HelperReportPayload,
@@ -25,7 +24,8 @@ import {
   type HelperSubagentInfo,
   type HelperSubagentReport,
   type HelperSubagents,
-} from '../src/runtime/oar/helper-crew.js';
+} from '../src/engine/oar/helper-crew.js';
+import type { DaemonConfig } from '../src/machine/config.js';
 
 const HELPER_HOST_TOOL_NAMES = [
   'list_helper_options',

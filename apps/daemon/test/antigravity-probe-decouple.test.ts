@@ -2,17 +2,17 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { probeAccountModels } from '../src/runtime/oar/runner-accounts/model-probe-cache.js';
+import { probeAccountModels } from '../src/engine/oar/runner-accounts/model-probe-cache.js';
 import {
   type ProbeAccountContext,
   probeRunnerAccount,
-} from '../src/runtime/oar/runner-accounts/probe.js';
+} from '../src/engine/oar/runner-accounts/probe.js';
 import type {
   RunnerAccountRuntime,
   RunnerAccountVendor,
   StoredAccountMeta,
-} from '../src/runtime/oar/runner-accounts/types.js';
-import { RUNNER_ACCOUNT_VENDORS } from '../src/runtime/oar/runner-accounts/types.js';
+} from '../src/engine/oar/runner-accounts/types.js';
+import { RUNNER_ACCOUNT_VENDORS } from '../src/engine/oar/runner-accounts/types.js';
 
 const tempDirs: string[] = [];
 

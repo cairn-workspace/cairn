@@ -6,7 +6,7 @@ import { runTaskCliCommand } from '@cairn/shared/task-cli';
 import { type ServerType, serve } from '@hono/node-server';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { openDb } from '../src/db/client.js';
+import { openDbWithHandle } from '../src/db/client.js';
 import { team as teamTable } from '../src/db/schema/core.js';
 import { bootServer, ownerHeaders } from './helpers.js';
 
@@ -293,7 +293,7 @@ describe('server feedback outbox pipeline', () => {
       releaseTestTempDir(dir);
     });
     const dbPath = join(dir, 'server.db');
-    const db1 = openDb(dbPath);
+    const db1 = openDbWithHandle(dbPath).db;
     db1
       .insert(teamTable)
       .values({ id: 'team-persist-1', name: 'Persist Test', createdAt: Date.now() })
@@ -321,7 +321,7 @@ describe('server feedback outbox pipeline', () => {
     (db1 as unknown as { $client: { close(): void } }).$client.close();
     db1Closed = true;
 
-    const db2 = openDb(dbPath);
+    const db2 = openDbWithHandle(dbPath).db;
     cleanups.push(() => {
       (db2 as unknown as { $client: { close(): void } }).$client.close();
     });

@@ -179,10 +179,17 @@ export function actionableProviderFailureReason(input: {
   fallback: string;
 }): string {
   const detailText = (input.detail ?? '').toLowerCase();
-  const baseLower = input.baseUrl.toLowerCase();
-  const isMiniMaxCn = input.providerId === 'minimax-cn' || baseLower.includes('minimaxi.com');
+  let baseHost = '';
+  try {
+    baseHost = new URL(input.baseUrl).hostname.toLowerCase();
+  } catch {
+    baseHost = '';
+  }
+  const hasDomain = (host: string, domain: string): boolean =>
+    host === domain || host.endsWith(`.${domain}`);
+  const isMiniMaxCn = input.providerId === 'minimax-cn' || hasDomain(baseHost, 'minimaxi.com');
   const isMiniMaxIntl =
-    !isMiniMaxCn && (input.providerId === 'minimax' || baseLower.includes('minimax.io'));
+    !isMiniMaxCn && (input.providerId === 'minimax' || hasDomain(baseHost, 'minimax.io'));
   const isInsufficientBalance =
     input.httpStatus === 402 ||
     /insufficient balance|\b1008\b|insufficient_quota/i.test(detailText);

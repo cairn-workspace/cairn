@@ -16,19 +16,43 @@ import {
   taskBranchForSession,
   workspaceCheckoutStreamPayload,
 } from '@cairn/shared';
-import { MemoryHold } from './backend/memory-hold.js';
-import type { FetchOarWorkerCredential } from './engine/oar-runtime-env.js';
-import { loadOptionalRunnerCapabilities } from './inventory/capabilities/runner-loader.js';
-import { probeDarwinMemoryPressureLevel } from './inventory/memory-probe.js';
-import { startLocalSessionAutoIndex } from './inventory/sessions/local-session-auto-index.js';
-import { startOutsideUsageReports } from './inventory/usage/outside-usage-reports.js';
-import { createMobileBridge } from './machine/mobile/mobile-bridge.js';
-import { mobileRuntime } from './machine/mobile/mobile-runtime-adapters.js';
-import { TaskApps } from './machine/task-apps.js';
+import { MemoryHold } from '../backend/memory-hold.js';
+import { loadOptionalRunnerCapabilities } from '../inventory/capabilities/runner-loader.js';
+import { probeDarwinMemoryPressureLevel } from '../inventory/memory-probe.js';
+import { startLocalSessionAutoIndex } from '../inventory/sessions/local-session-auto-index.js';
+import { startOutsideUsageReports } from '../inventory/usage/outside-usage-reports.js';
+import { createMobileBridge } from '../machine/mobile/mobile-bridge.js';
+import { mobileRuntime } from '../machine/mobile/mobile-runtime-adapters.js';
+import { TaskApps } from '../machine/task-apps.js';
 import {
   type CaffeinateSpawn,
   createTaskSleepPrevention,
-} from './machine/task-sleep-prevention.js';
+} from '../machine/task-sleep-prevention.js';
+import {
+  baseBranchGuardEnv,
+  baseGuardGitProblem,
+  grantShipTurn,
+  installBaseBranchGuardHooks,
+  protectBaseBranch,
+  revokeShipTurn,
+} from '../workspace/base-branch-guard.js';
+import { commitEnv, runGit } from '../workspace/git/index.js';
+import {
+  formatOarGithubPrepareError,
+  type OarSessionGitCredential,
+  openOarSessionGitCredential,
+} from '../workspace/git-credential.js';
+import {
+  type ActiveWorkspaceShipContext,
+  appendAtNextOarSeq,
+  isWorktreeClean,
+  LOCAL_OWNER_DIRTY_SHIP_REFUSAL,
+  listRemoteHeadRefs,
+  repoMissingGitReceipt,
+} from '../workspace/git-receipt/index.js';
+import { WorkspaceManager } from '../workspace/index.js';
+import { isScratchDir } from '../workspace/paths.js';
+import { WorkspacePortAllocator, worktreePortEnv } from '../workspace/port-allocator.js';
 import { createAccountProber } from './machine-oar-runner/capabilities.js';
 import { createRunnerDrainReporter } from './machine-oar-runner/drain-reporter.js';
 import { authenticatedMachineClient } from './machine-oar-runner/enrollment.js';
@@ -52,41 +76,17 @@ import {
   SCRATCH_NO_REPO_WORKER_NOTE,
 } from './machine-oar-runner/types.js';
 import { createWorkspaceReclaimer } from './machine-oar-runner/workspace-reclaim.js';
-import { isRunnerAccountVendor, RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
+import { isRunnerAccountVendor, RunnerAccountsManager } from './oar/runner-accounts.js';
 import {
   type OarWorkerAdapterOptions,
   type OarWorkerRunInput,
   runOarWorkerSession,
-} from './runtime/oar/worker-adapter.js';
+} from './oar/worker-adapter.js';
 import {
   type OarWorkerMachineStreamOptions,
   startOarWorkerMachineStream,
-} from './runtime/oar/worker-stream.js';
-import {
-  baseBranchGuardEnv,
-  baseGuardGitProblem,
-  grantShipTurn,
-  installBaseBranchGuardHooks,
-  protectBaseBranch,
-  revokeShipTurn,
-} from './workspace/base-branch-guard.js';
-import { commitEnv, runGit } from './workspace/git/index.js';
-import {
-  formatOarGithubPrepareError,
-  type OarSessionGitCredential,
-  openOarSessionGitCredential,
-} from './workspace/git-credential.js';
-import {
-  type ActiveWorkspaceShipContext,
-  appendAtNextOarSeq,
-  isWorktreeClean,
-  LOCAL_OWNER_DIRTY_SHIP_REFUSAL,
-  listRemoteHeadRefs,
-  repoMissingGitReceipt,
-} from './workspace/git-receipt/index.js';
-import { WorkspaceManager } from './workspace/index.js';
-import { isScratchDir } from './workspace/paths.js';
-import { WorkspacePortAllocator, worktreePortEnv } from './workspace/port-allocator.js';
+} from './oar/worker-stream.js';
+import type { FetchOarWorkerCredential } from './oar-runtime-env.js';
 
 export type {
   CachedAccountProber,
@@ -750,6 +750,8 @@ export async function connectOarMachineRunner(
   presence.setDispatcher(stream.dispatcher as unknown as DispatcherRef);
   const memoryHold = new MemoryHold({
     releaseIdleSessions: () => stream.dispatcher.reclaimIdleSessions(),
+    releaseCriticalIdleSessions: () =>
+      stream.dispatcher.reclaimIdleSessions({ includeProtected: true }),
     releaseExpiredIdleSessions: (maxIdleMs) => stream.dispatcher.reclaimIdleSessions({ maxIdleMs }),
     darwinPressureLevel: () => probeDarwinMemoryPressureLevel(),
   });

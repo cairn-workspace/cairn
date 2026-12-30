@@ -172,8 +172,8 @@ async function postPresence(
 }
 
 function moveToReview(svc: Parameters<typeof setTodoPhase>[0], todoId: string) {
-  setTodoPhase(svc, todoId, 'planning');
-  setTodoPhase(svc, todoId, 'confirm');
+  setTodoPhase(svc, todoId, 'building');
+  setTodoPhase(svc, todoId, 'needs_input');
 }
 
 describe('notify-once presence routing', () => {

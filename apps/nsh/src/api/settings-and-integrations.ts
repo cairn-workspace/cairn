@@ -1,3 +1,30 @@
+import {
+  projectTriggersSyncPath,
+  remoteDevicesPath,
+  remoteRoutesPath,
+  schedulePath,
+  scheduleRunPath,
+  schedulesActivityPath,
+  schedulesPath,
+  teamGlobalInstructionsPath,
+  teamImConnectionPath,
+  teamImConnectionReconnectPath,
+  teamImPairingRequestDecisionPath,
+  teamImPath,
+  teamImSlackPath,
+  teamImWechatLoginPath,
+  teamMcpComposioKeyPath,
+  teamMcpConnectorPath,
+  teamMcpConnectorsPath,
+  teamMcpGithubDevicePath,
+  teamMcpOauthStartPath,
+  teamSecretPath,
+  teamSecretsPath,
+  teamSkillFilePath,
+  teamSkillPath,
+  teamSkillsImportPath,
+  teamSkillStatePath,
+} from "../../../../packages/shared/src/protocol/client-api/index";
 import type { AutomationActivityResponse, TriggerSyncResult } from "../lib/automation-ledger";
 import { run } from "process";
 import type {
@@ -17,13 +44,13 @@ export async function fetchSettingsSectionData(
   section: "apps" | "secrets" | "remote" | "im",
 ): Promise<unknown> {
   if (section === "apps") {
-    return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/mcp-connectors`);
+    return cairnFetch(host, teamMcpConnectorsPath(teamId));
   }
   if (section === "secrets") {
-    return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/secrets`);
+    return cairnFetch(host, teamSecretsPath(teamId));
   }
   if (section === "im") {
-    const base = `/api/teams/${encodeURIComponent(teamId)}/im`;
+    const base = teamImPath(teamId);
     const [connections, requests] = await Promise.all([
       cairnFetch<{ connections?: unknown[] }>(host, `${base}/connections`),
       cairnFetch<{ requests?: unknown[] }>(host, `${base}/pairing-requests`),
@@ -31,8 +58,8 @@ export async function fetchSettingsSectionData(
     return { connections: connections.connections ?? [], requests: requests.requests ?? [] };
   }
   const [routes, devices] = await Promise.all([
-    cairnFetch(host, "/api/remote/routes").catch((e) => ({ error: String(e) })),
-    cairnFetch(host, "/api/remote/devices").catch((e) => ({ error: String(e) })),
+    cairnFetch(host, remoteRoutesPath()).catch((e) => ({ error: String(e) })),
+    cairnFetch(host, remoteDevicesPath()).catch((e) => ({ error: String(e) })),
   ]);
   return { routes, devices };
 }
@@ -66,11 +93,11 @@ export async function fetchComposioToolkits(
 }
 
 export function fetchSchedules(host: HostConfig, teamId: string): Promise<CairnSchedule[]> {
-  return cairnFetch(host, `/api/schedules?team=${encodeURIComponent(teamId)}`);
+  return cairnFetch(host, schedulesPath(teamId));
 }
 
 export function createSchedule(host: HostConfig, body: CreateScheduleInput): Promise<CairnSchedule> {
-  return cairnFetch(host, "/api/schedules", { method: "POST", body });
+  return cairnFetch(host, schedulesPath(), { method: "POST", body });
 }
 
 export function updateSchedule(
@@ -78,35 +105,30 @@ export function updateSchedule(
   id: string,
   body: Omit<CreateScheduleInput, "chiefThreadId"> & { chiefThreadId?: string; todoId?: string },
 ): Promise<CairnSchedule> {
-  return cairnFetch(host, `/api/schedules/${encodeURIComponent(id)}`, { method: "PUT", body });
+  return cairnFetch(host, schedulePath(id), { method: "PUT", body });
 }
 
 export function setScheduleEnabled(host: HostConfig, id: string, enabled: boolean): Promise<CairnSchedule> {
-  return cairnFetch(host, `/api/schedules/${encodeURIComponent(id)}`, { method: "PATCH", body: { enabled } });
+  return cairnFetch(host, schedulePath(id), { method: "PATCH", body: { enabled } });
 }
 
 export function deleteSchedule(host: HostConfig, id: string): Promise<unknown> {
-  return cairnFetch(host, `/api/schedules/${encodeURIComponent(id)}`, { method: "DELETE" });
+  return cairnFetch(host, schedulePath(id), { method: "DELETE" });
 }
 
 export function runSchedule(host: HostConfig, id: string): Promise<unknown> {
-  return cairnFetch(host, `/api/schedules/${encodeURIComponent(id)}/run`, { method: "POST", body: {} });
+  return cairnFetch(host, scheduleRunPath(id), { method: "POST", body: {} });
 }
 
 export function fetchAutomationActivity(
   host: HostConfig,
   opts?: { projectId?: string; status?: string; limit?: number },
 ): Promise<AutomationActivityResponse> {
-  const qs = new URLSearchParams();
-  if (opts?.projectId) qs.set("projectId", opts.projectId);
-  if (opts?.status) qs.set("status", opts.status);
-  if (opts?.limit) qs.set("limit", String(opts.limit));
-  const suffix = qs.toString() ? `?${qs.toString()}` : "";
-  return cairnFetch(host, `/api/schedules/activity${suffix}`);
+  return cairnFetch(host, schedulesActivityPath(opts));
 }
 
 export function syncProjectTriggers(host: HostConfig, projectId: string): Promise<TriggerSyncResult> {
-  return cairnFetch(host, `/api/projects/${encodeURIComponent(projectId)}/triggers/sync`, {
+  return cairnFetch(host, projectTriggersSyncPath(projectId), {
     method: "POST",
     body: {},
   });
@@ -130,7 +152,7 @@ export async function sendWebhookTest(
 }
 
 export async function connectApp(host: HostConfig, teamId: string, app: ConnectAppInput): Promise<ConnectAppResult> {
-  const base = `/api/teams/${encodeURIComponent(teamId)}/mcp-connectors`;
+  const base = teamMcpConnectorsPath(teamId);
   const slug = app.id.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32);
   if (app.source === "composio") {
     const { configured } = await cairnFetch<{ configured: boolean }>(host, `${base}/composio`);
@@ -170,13 +192,13 @@ export async function connectApp(host: HostConfig, teamId: string, app: ConnectA
 export function pollGithubDevice(host: HostConfig, teamId: string, attemptId: string): Promise<{ status: string }> {
   return cairnFetch(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/mcp-connectors/github/device/${encodeURIComponent(attemptId)}`,
+    teamMcpGithubDevicePath(teamId, attemptId),
     { method: "POST", body: {} },
   );
 }
 
 export function saveComposioKey(host: HostConfig, teamId: string, apiKey: string): Promise<unknown> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/mcp-connectors/composio/key`, {
+  return cairnFetch(host, teamMcpComposioKeyPath(teamId), {
     method: "PUT",
     body: { apiKey },
   });
@@ -191,26 +213,26 @@ export interface SecretInput {
 }
 
 export function createSecret(host: HostConfig, teamId: string, body: SecretInput): Promise<unknown> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/secrets`, { method: "POST", body });
+  return cairnFetch(host, teamSecretsPath(teamId), { method: "POST", body });
 }
 
 export function updateSecretValue(host: HostConfig, teamId: string, id: string, value: string): Promise<unknown> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/secrets/${encodeURIComponent(id)}`, {
+  return cairnFetch(host, teamSecretPath(teamId, id), {
     method: "PATCH",
     body: { value },
   });
 }
 
 export function deleteSecret(host: HostConfig, teamId: string, id: string): Promise<unknown> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/secrets/${encodeURIComponent(id)}`, { method: "DELETE" });
+  return cairnFetch(host, teamSecretPath(teamId, id), { method: "DELETE" });
 }
 
 export function connectSlack(host: HostConfig, teamId: string, body: { appToken: string; botToken: string }): Promise<unknown> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/im/slack`, { method: "POST", body });
+  return cairnFetch(host, teamImSlackPath(teamId), { method: "POST", body });
 }
 
 export function startWechatLogin(host: HostConfig, teamId: string): Promise<{ loginId: string; qr?: string; expiresAt: number }> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/im/wechat/login`, { method: "POST" });
+  return cairnFetch(host, teamImWechatLoginPath(teamId), { method: "POST" });
 }
 
 export function pollWechatLogin(
@@ -218,17 +240,17 @@ export function pollWechatLogin(
   teamId: string,
   loginId: string,
 ): Promise<{ status: "pending" | "expired" | "done" }> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/im/wechat/login/${encodeURIComponent(loginId)}`);
+  return cairnFetch(host, teamImWechatLoginPath(teamId, loginId));
 }
 
 export function deleteImConnection(host: HostConfig, teamId: string, id: string): Promise<unknown> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/im/connections/${encodeURIComponent(id)}`, {
+  return cairnFetch(host, teamImConnectionPath(teamId, id), {
     method: "DELETE",
   });
 }
 
 export function reconnectIm(host: HostConfig, teamId: string, id: string): Promise<unknown> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/im/connections/${encodeURIComponent(id)}/reconnect`, {
+  return cairnFetch(host, teamImConnectionReconnectPath(teamId, id), {
     method: "POST",
   });
 }
@@ -241,17 +263,17 @@ export function decideImRequest(
 ): Promise<unknown> {
   return cairnFetch(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/im/pairing-requests/${encodeURIComponent(id)}/${decision}`,
+    teamImPairingRequestDecisionPath(teamId, id, decision),
     { method: "POST" },
   );
 }
 
 export function fetchGlobalInstructions(host: HostConfig, teamId: string): Promise<{ content: string | null; conflicts?: unknown[] }> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/global-instructions`);
+  return cairnFetch(host, teamGlobalInstructionsPath(teamId));
 }
 
 export function saveGlobalInstructions(host: HostConfig, teamId: string, content: string): Promise<unknown> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/global-instructions`, { method: "PUT", body: { content } });
+  return cairnFetch(host, teamGlobalInstructionsPath(teamId), { method: "PUT", body: { content } });
 }
 
 export interface CreateStdioMcpInput {
@@ -267,7 +289,7 @@ export function createStdioMcpConnector(
   teamId: string,
   body: CreateStdioMcpInput,
 ): Promise<unknown> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/mcp-connectors`, {
+  return cairnFetch(host, teamMcpConnectorsPath(teamId), {
     method: "POST",
     body: {
       kind: "stdio",
@@ -283,32 +305,32 @@ export function createStdioMcpConnector(
 export function deleteConnector(host: HostConfig, teamId: string, connectorId: string): Promise<unknown> {
   return cairnFetch(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/mcp-connectors/${encodeURIComponent(connectorId)}`,
+    teamMcpConnectorPath(teamId, connectorId),
     { method: "DELETE" },
   );
 }
 
 export function deleteSkill(host: HostConfig, teamId: string, skillId: string): Promise<unknown> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/skills/${encodeURIComponent(skillId)}`, {
+  return cairnFetch(host, teamSkillPath(teamId, skillId), {
     method: "DELETE",
   });
 }
 
 export function setSkillEnabled(host: HostConfig, teamId: string, skillId: string, enabled: boolean): Promise<unknown> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/skills/${encodeURIComponent(skillId)}/state`, {
+  return cairnFetch(host, teamSkillStatePath(teamId, skillId), {
     method: "PATCH",
     body: { enabled },
   });
 }
 
 export function importSkill(host: HostConfig, teamId: string, source: { url: string } | { localPath: string }): Promise<unknown> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/skills/import`, { method: "POST", body: source });
+  return cairnFetch(host, teamSkillsImportPath(teamId), { method: "POST", body: source });
 }
 
 export async function fetchSkillText(host: HostConfig, teamId: string, skillId: string): Promise<string> {
   const reply = await cairnFetch<{ content: string }>(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/skills/${encodeURIComponent(skillId)}/file`,
+    teamSkillFilePath(teamId, skillId),
   );
   return reply.content;
 }
@@ -322,7 +344,7 @@ export const restoreArchivedSkill = (host: HostConfig, teamId: string, skillId: 
 export async function reconnectApp(host: HostConfig, teamId: string, connectorId: string): Promise<string> {
   const reply = await cairnFetch<{ authorizationUrl: string }>(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/mcp-connectors/oauth/start`,
+    teamMcpOauthStartPath(teamId),
     { method: "POST", body: { kind: "reconnect", connectorId } },
   );
   return reply.authorizationUrl;
