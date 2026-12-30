@@ -1,8 +1,10 @@
+import { Response as UndiciResponse } from 'undici';
 import { describe, expect, test } from 'vitest';
 import {
   assertBrokerUrlSafe,
   isBlockedHostname,
   isPrivateOrTailnetHost,
+  undiciResponseToWebResponse,
 } from '../src/integrations/connector-url-safety.js';
 import { assertAllowedMcpConnectorUrl } from '../src/integrations/mcp-servers-store.js';
 import { HttpError } from '../src/lib/errors.js';
@@ -82,5 +84,28 @@ describe('connector URL safety and trailing-dot FQDN normalization', () => {
       }),
     ).rejects.toMatchObject({ status: 403 });
     expect(lookupCalled).toBe(false);
+  });
+
+  test('undiciResponseToWebResponse streams body, preserves headers, and handles 204 null-body responses', async () => {
+    const undiciRes = new UndiciResponse('hello-stream', {
+      status: 201,
+      statusText: 'Created',
+      headers: [
+        ['content-type', 'text/plain'],
+        ['x-multi', 'a'],
+        ['x-multi', 'b'],
+      ],
+    });
+    const webRes = undiciResponseToWebResponse(undiciRes);
+    expect(webRes.status).toBe(201);
+    expect(webRes.statusText).toBe('Created');
+    expect(webRes.headers.get('content-type')).toBe('text/plain');
+    expect(webRes.headers.get('x-multi')).toContain('a');
+    expect(webRes.headers.get('x-multi')).toContain('b');
+    expect(await webRes.text()).toBe('hello-stream');
+
+    const emptyRes = undiciResponseToWebResponse(new UndiciResponse(null, { status: 204 }));
+    expect(emptyRes.status).toBe(204);
+    expect(emptyRes.body).toBeNull();
   });
 });
