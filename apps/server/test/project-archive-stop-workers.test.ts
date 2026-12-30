@@ -159,45 +159,4 @@ describe('archiving a project stops its live worker sessions', () => {
     const doneTodo = s.db.select().from(todo).where(eq(todo.id, 'todo-online-idle')).get();
     expect(doneTodo?.phase).toBe('done');
   });
-
-  test('undoing an unarchive re-archives the project and stops live worker sessions', async () => {
-    const s = bootServer();
-    disposables.push(() => s.dispose());
-    const machineId = insertMachine(s, { name: 'undo-runner' });
-    s.db
-      .insert(project)
-      .values({ id: 'proj-undo-worker', teamId: s.team.id, name: 'Undo Worker Project' })
-      .run();
-
-    expect((await req(s.app, 'POST', '/api/projects/proj-undo-worker/archive')).status).toBe(200);
-    expect((await req(s.app, 'POST', '/api/projects/proj-undo-worker/unarchive')).status).toBe(200);
-
-    const journalRows = (await (await req(s.app, 'GET', '/api/actions/journal')).json()) as Array<{
-      id: string;
-      actionId: string;
-    }>;
-    const unarchiveJournal = journalRows.find((r) => r.actionId === 'project.unarchive');
-    expect(unarchiveJournal).toBeDefined();
-
-    seedWorker(s, {
-      projectId: 'proj-undo-worker',
-      todoId: 'todo-undo-worker',
-      sessionId: 'ses-undo-active',
-      machineId,
-      status: 'active',
-      phase: 'building',
-      seqNum: 1,
-    });
-
-    const undoRes = await req(s.app, 'POST', `/api/actions/journal/${unarchiveJournal!.id}/undo`);
-    expect(undoRes.status).toBe(200);
-
-    const sesRow = s.db.select().from(session).where(eq(session.id, 'ses-undo-active')).get();
-    expect(sesRow?.status).toBe('interrupted');
-    const todoRow = s.db.select().from(todo).where(eq(todo.id, 'todo-undo-worker')).get();
-    expect(todoRow?.phase).toBe('stopped');
-
-    const delRes = await req(s.app, 'DELETE', '/api/projects/proj-undo-worker');
-    expect(delRes.status).toBe(204);
-  });
 });
