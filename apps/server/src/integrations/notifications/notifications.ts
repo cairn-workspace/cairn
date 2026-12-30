@@ -55,7 +55,10 @@ function noticeText(
   notice: ServerNotice | null | undefined,
   snippet: string | null,
 ): string | null {
-  return notice == null ? snippet : renderServerNotice(userLocale(deps.user), notice);
+  if (notice == null) return snippet;
+  const rendered = renderServerNotice(userLocale(deps.user), notice);
+  const trimmed = snippet?.trim();
+  return trimmed ? `${rendered}\n${trimmed}` : rendered;
 }
 
 function upsertAndPublish(
