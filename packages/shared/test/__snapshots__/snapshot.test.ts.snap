@@ -13894,13 +13894,21 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                           "minLength": 1,
                           "type": "string",
                         },
+                        "afterTodoId": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "type": "string",
+                        },
                         "message": {
                           "maxLength": 500,
                           "minLength": 1,
                           "type": "string",
                         },
                         "reason": {
-                          "const": "runner_memory_low",
+                          "enum": [
+                            "runner_memory_low",
+                            "prerequisite_todo",
+                          ],
                           "type": "string",
                         },
                         "requestedAt": {
@@ -32491,13 +32499,21 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
                   "minLength": 1,
                   "type": "string",
                 },
+                "afterTodoId": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string",
+                },
                 "message": {
                   "maxLength": 500,
                   "minLength": 1,
                   "type": "string",
                 },
                 "reason": {
-                  "const": "runner_memory_low",
+                  "enum": [
+                    "runner_memory_low",
+                    "prerequisite_todo",
+                  ],
                   "type": "string",
                 },
                 "requestedAt": {
