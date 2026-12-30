@@ -1,5 +1,5 @@
 import { OwnPopoverWindows } from "./anchored-popover";
-import { cleanup, type JSX, keymap, signal, colorScheme, View } from "nsh";
+import { cleanup, createMotion, Easing, type JSX, keymap, reduceMotion, signal, colorScheme, View } from "nsh";
 import { Dialog } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { isPhone } from "../lib/phone";
@@ -44,9 +44,25 @@ function SheetEscapeKey(props: { onClose: () => void }) {
 function SheetBody(props: { testID: string; label: string; width: number; children?: JSX.Element }) {
   const ready = signal(false);
   const gate = markGate(() => ready.set(true));
+  const quiet = reduceMotion();
+  const enter = createMotion({ initial: { opacity: quiet ? 1 : 0.92, translateY: quiet ? 0 : -6 } });
+  if (!quiet) {
+    void enter.play({
+      keyframes: { opacity: [0.92, 1], translateY: [-6, 0] },
+      duration: 140,
+      easing: Easing.out(Easing.cubic),
+    });
+  }
   return (
     <MarksShown.Provider value={gate}>
-      <View testID={props.testID} role="dialog" accessibilityLabel={props.label} onLayout={() => requestAnimationFrame(gate.settle)} style={{ width: props.width }} class="p-5">
+      <View
+        testID={props.testID}
+        role="dialog"
+        accessibilityLabel={props.label}
+        onLayout={() => requestAnimationFrame(gate.settle)}
+        style={{ width: props.width, opacity: enter.opacity, transform: enter.transform }}
+        class="p-5"
+      >
         <NativeSheet ready={ready()} class="absolute left-0 top-0 h-px w-px" />
         {props.children}
       </View>
