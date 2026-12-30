@@ -2,6 +2,8 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   canonicalPositioningModelId,
+  computeOrganizeInputFingerprint,
+  type ModelPositioningFact,
   positioningModelKey,
   promoteCurrentGenPrimary,
   resolveCandidatePositioningFacts,
@@ -316,5 +318,159 @@ describe('3-tier model positioning truth', () => {
     );
 
     expect(promoted[0]?.modelId).toBe('gpt-6.2-sol');
+  });
+
+  it('promoteCurrentGenPrimary demotes deprecated or unverified #1, prefers healthy vendorDefault, and falls back across tiers', () => {
+    const fact = (
+      provider: string,
+      modelId: string,
+      overrides: Partial<ModelPositioningFact> = {},
+    ): [string, ModelPositioningFact] => {
+      const key = positioningModelKey(provider, modelId);
+      return [
+        key,
+        {
+          provider,
+          modelId,
+          key,
+          source: 'runtime',
+          verified: true,
+          vendorDefault: false,
+          runtimeDescription: null,
+          contextWindow: null,
+          maxTokens: null,
+          reasoning: null,
+          input: null,
+          cost: null,
+          free: false,
+          deprecated: false,
+          olderGeneration: false,
+          newerSiblingId: null,
+          webSummary: null,
+          webSourceUrl: null,
+          fromCache: false,
+          ...overrides,
+        },
+      ];
+    };
+
+    const m = (provider: string, modelId: string) => ({
+      provider,
+      modelId,
+      thinkingLevel: null,
+    });
+
+    const healthyFirst = promoteCurrentGenPrimary(
+      [m('openai', 'gpt-6.2'), m('openai', 'gpt-6.2-default')],
+      new Map([
+        fact('openai', 'gpt-6.2', { verified: true, vendorDefault: false }),
+        fact('openai', 'gpt-6.2-default', { verified: true, vendorDefault: true }),
+      ]),
+      new Map([
+        [positioningModelKey('openai', 'gpt-6.2'), 'healthy'],
+        [positioningModelKey('openai', 'gpt-6.2-default'), 'healthy'],
+      ]),
+    );
+    expect(healthyFirst[0]?.modelId).toBe('gpt-6.2');
+
+    const missingFactFirst = promoteCurrentGenPrimary(
+      [m('openai', 'unknown-first'), m('openai', 'gpt-6.2-default')],
+      new Map([fact('openai', 'gpt-6.2-default', { verified: true, vendorDefault: true })]),
+      new Map([[positioningModelKey('openai', 'gpt-6.2-default'), 'healthy']]),
+    );
+    expect(missingFactFirst[0]?.modelId).toBe('unknown-first');
+
+    const deprecatedDemotedToHealthyDefault = promoteCurrentGenPrimary(
+      [
+        m('openai', 'old-dep'),
+        m('openai', 'unverified-default'),
+        m('openai', 'healthy-non-default'),
+        m('openai', 'low-default'),
+        m('openai', 'healthy-default'),
+      ],
+      new Map([
+        fact('openai', 'old-dep', { deprecated: true, verified: true }),
+        fact('openai', 'unverified-default', { verified: false, vendorDefault: true }),
+        fact('openai', 'healthy-non-default', { verified: true, vendorDefault: false }),
+        fact('openai', 'low-default', { verified: true, vendorDefault: true }),
+        fact('openai', 'healthy-default', { verified: true, vendorDefault: true }),
+      ]),
+      new Map([
+        [positioningModelKey('openai', 'old-dep'), 'healthy'],
+        [positioningModelKey('openai', 'unverified-default'), 'healthy'],
+        [positioningModelKey('openai', 'healthy-non-default'), 'healthy'],
+        [positioningModelKey('openai', 'low-default'), 'low'],
+        [positioningModelKey('openai', 'healthy-default'), 'healthy'],
+      ]),
+    );
+    expect(deprecatedDemotedToHealthyDefault[0]?.modelId).toBe('healthy-default');
+
+    const unverifiedDemotedToNonDefault = promoteCurrentGenPrimary(
+      [m('openai', 'unverified-top'), m('openai', 'low-verified'), m('openai', 'healthy-verified')],
+      new Map([
+        fact('openai', 'unverified-top', { verified: false }),
+        fact('openai', 'low-verified', { verified: true, vendorDefault: false }),
+        fact('openai', 'healthy-verified', { verified: true, vendorDefault: false }),
+      ]),
+      new Map([
+        [positioningModelKey('openai', 'unverified-top'), 'healthy'],
+        [positioningModelKey('openai', 'low-verified'), 'low'],
+        [positioningModelKey('openai', 'healthy-verified'), 'healthy'],
+      ]),
+    );
+    expect(unverifiedDemotedToNonDefault[0]?.modelId).toBe('healthy-verified');
+
+    const relaxedLowQuotaFallback = promoteCurrentGenPrimary(
+      [m('openai', 'unverified-top'), m('openai', 'unverified-2'), m('openai', 'low-verified')],
+      new Map([
+        fact('openai', 'unverified-top', { verified: false }),
+        fact('openai', 'unverified-2', { verified: false }),
+        fact('openai', 'low-verified', { verified: true, vendorDefault: false }),
+      ]),
+      new Map([
+        [positioningModelKey('openai', 'unverified-top'), 'healthy'],
+        [positioningModelKey('openai', 'unverified-2'), 'healthy'],
+        [positioningModelKey('openai', 'low-verified'), 'low'],
+      ]),
+    );
+    expect(relaxedLowQuotaFallback[0]?.modelId).toBe('low-verified');
+
+    const noReplacementKeepsOrder = promoteCurrentGenPrimary(
+      [m('openai', 'unverified-top'), m('openai', 'unverified-2')],
+      new Map([
+        fact('openai', 'unverified-top', { verified: false }),
+        fact('openai', 'unverified-2', { verified: false }),
+      ]),
+      new Map([
+        [positioningModelKey('openai', 'unverified-top'), 'healthy'],
+        [positioningModelKey('openai', 'unverified-2'), 'healthy'],
+      ]),
+    );
+    expect(noReplacementKeepsOrder.map((item) => item.modelId)).toEqual([
+      'unverified-top',
+      'unverified-2',
+    ]);
+  });
+
+  it('computeOrganizeInputFingerprint normalizes vendorDefault and free strictly against true', () => {
+    const baseCandidate = {
+      provider: 'openai',
+      modelId: 'gpt-6.2',
+      label: 'GPT-6.2',
+      providerLabel: 'OpenAI',
+      quotaHealth: 'healthy' as const,
+    };
+    const fp = (overrides: { vendorDefault?: true; free?: true }) =>
+      computeOrganizeInputFingerprint({
+        candidates: [{ ...baseCandidate, ...overrides }],
+        manualNotes: [],
+        memoryExcerpt: '',
+        projectNames: [],
+        locale: 'en-US',
+      });
+
+    expect(fp({})).toBe(fp({}));
+    expect(fp({ vendorDefault: true })).not.toBe(fp({}));
+    expect(fp({ free: true })).not.toBe(fp({}));
   });
 });
