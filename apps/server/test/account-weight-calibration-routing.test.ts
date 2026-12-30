@@ -5,12 +5,7 @@ import {
   remainingEffectiveCapacity,
   selectBalancedAccount,
 } from '../src/machines/account-pool-routing.js';
-import {
-  clearCalibratedAccountWeights,
-  getCalibratedAccountWeight,
-  pruneCalibratedAccountWeights,
-  recordTurnQuotaDelta,
-} from '../src/machines/account-weight-calibration.js';
+import { accountWeightCalibration } from '../src/machines/account-weight-calibration.js';
 
 const NOW = Date.parse('2026-12-30T12:00:00Z');
 
@@ -42,7 +37,7 @@ function makeUnlabeledAccount(
 
 describe('calibrated per-pool account weight in balanced routing (#8586)', () => {
   afterEach(() => {
-    clearCalibratedAccountWeights();
+    accountWeightCalibration.clearCalibratedAccountWeights();
   });
 
   test('routes unlabeled higher-tier account ahead of lower-tier peer once >=3 clean in-turn deltas exist in the same pool', () => {
@@ -54,7 +49,7 @@ describe('calibrated per-pool account weight in balanced routing (#8586)', () =>
 
     for (let i = 0; i < 3; i += 1) {
       expect(
-        recordTurnQuotaDelta({
+        accountWeightCalibration.recordTurnQuotaDelta({
           accountId: 'acct-a',
           vendor: 'antigravity',
           quotaGroup: 'gemini',
@@ -63,7 +58,7 @@ describe('calibrated per-pool account weight in balanced routing (#8586)', () =>
         }),
       ).toBe(true);
       expect(
-        recordTurnQuotaDelta({
+        accountWeightCalibration.recordTurnQuotaDelta({
           accountId: 'acct-b',
           vendor: 'antigravity',
           quotaGroup: 'gemini',
@@ -73,8 +68,12 @@ describe('calibrated per-pool account weight in balanced routing (#8586)', () =>
       ).toBe(true);
     }
 
-    expect(getCalibratedAccountWeight('acct-a', 'antigravity', 'gemini')).toBeCloseTo(1, 3);
-    expect(getCalibratedAccountWeight('acct-b', 'antigravity', 'gemini')).toBeCloseTo(6, 3);
+    expect(
+      accountWeightCalibration.getCalibratedAccountWeight('acct-a', 'antigravity', 'gemini'),
+    ).toBeCloseTo(1, 3);
+    expect(
+      accountWeightCalibration.getCalibratedAccountWeight('acct-b', 'antigravity', 'gemini'),
+    ).toBeCloseTo(6, 3);
     expect(remainingEffectiveCapacity(acctB, NOW, scope)).toBeGreaterThan(
       remainingEffectiveCapacity(acctA, NOW, scope),
     );
@@ -92,14 +91,14 @@ describe('calibrated per-pool account weight in balanced routing (#8586)', () =>
   test('manual weight override takes precedence over calibrated weight and pruning clears samples', () => {
     const scope = { vendor: 'antigravity' as const, model: 'gemini-3-pro' };
     for (let i = 0; i < 3; i += 1) {
-      recordTurnQuotaDelta({
+      accountWeightCalibration.recordTurnQuotaDelta({
         accountId: 'acct-a',
         vendor: 'antigravity',
         quotaGroup: 'gemini',
         deltaCairnTokens: 600_000,
         deltaUsedPercent: 2,
       });
-      recordTurnQuotaDelta({
+      accountWeightCalibration.recordTurnQuotaDelta({
         accountId: 'acct-b',
         vendor: 'antigravity',
         quotaGroup: 'gemini',
@@ -112,7 +111,9 @@ describe('calibrated per-pool account weight in balanced routing (#8586)', () =>
     const acctBManualOne = makeUnlabeledAccount('acct-b', 70, 1);
     expect(selectBalancedAccount([acctA, acctBManualOne], { now: NOW, scope })?.id).toBe('acct-a');
 
-    pruneCalibratedAccountWeights('acct-b');
-    expect(getCalibratedAccountWeight('acct-b', 'antigravity', 'gemini')).toBeUndefined();
+    accountWeightCalibration.pruneCalibratedAccountWeights('acct-b');
+    expect(
+      accountWeightCalibration.getCalibratedAccountWeight('acct-b', 'antigravity', 'gemini'),
+    ).toBeUndefined();
   });
 });

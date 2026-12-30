@@ -13,7 +13,7 @@ import {
   type SeparatedQuotaWindowInput,
   separatedEffectiveCapacity,
 } from '@cairn/shared';
-import { getCalibratedAccountWeight } from './account-weight-calibration.js';
+import { accountWeightCalibration } from './account-weight-calibration.js';
 
 export const WORKER_RESERVE_THRESHOLD_PERCENT = 85;
 export const COORDINATOR_SOFT_THRESHOLD_PERCENT = 90;
@@ -57,7 +57,11 @@ function resolveRoutingPlanWeight(
   }
   if (scope !== undefined) {
     const quotaGroup = resolveRoutingQuotaGroup(scope.vendor, scope.model);
-    const calibrated = getCalibratedAccountWeight(entry.id, scope.vendor, quotaGroup);
+    const calibrated = accountWeightCalibration.getCalibratedAccountWeight(
+      entry.id,
+      scope.vendor,
+      quotaGroup,
+    );
     if (calibrated !== undefined) {
       return calibrated;
     }
@@ -237,6 +241,7 @@ export function pruneAccountRoutingCursors(
   vendor: AccountVendor,
   accountId: string,
 ): void {
+  accountWeightCalibration.pruneCalibratedAccountWeights(accountId);
   const prefix = `${machineId}:${vendor}:`;
   for (const [key, cursor] of swrrCursors.entries()) {
     if (!key.startsWith(prefix)) continue;
