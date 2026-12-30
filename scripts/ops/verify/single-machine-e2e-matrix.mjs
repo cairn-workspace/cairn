@@ -267,8 +267,30 @@ export function verifyRepoPresetLabelsAndEndpoints(
   const metaPath = join(repoRoot, 'packages/shared/src/models/provider-preset-meta.ts');
   if (!existsSync(labelsPath)) {
     failures.push('missing packages/shared/src/models/provider-preset-labels.ts');
-  } else if (!readFileSync(labelsPath, 'utf8').includes("'minimax-cn': 'MiniMax CN'")) {
-    failures.push("missing 'minimax-cn': 'MiniMax CN' label");
+  } else {
+    const labelsText = readFileSync(labelsPath, 'utf8');
+    if (!labelsText.includes("'minimax-cn': 'MiniMax CN'")) {
+      failures.push("missing 'minimax-cn': 'MiniMax CN' label");
+    }
+    if (
+      !labelsText.includes("minimax: 'MiniMax'") &&
+      !labelsText.includes("'minimax': 'MiniMax'")
+    ) {
+      failures.push("missing minimax: 'MiniMax' label");
+    }
+    const seenLabels = new Map();
+    for (const match of labelsText.matchAll(
+      /(?:^|[{,])\s*(?:'([^']+)'|([a-zA-Z0-9_-]+))\s*:\s*'([^']+)'/gm,
+    )) {
+      const id = match[1] ?? match[2];
+      const label = match[3];
+      const prev = seenLabels.get(label);
+      if (prev) {
+        failures.push(`duplicate preset label "${label}" for ${prev} and ${id}`);
+      } else {
+        seenLabels.set(label, id);
+      }
+    }
   }
   if (!existsSync(metaPath)) {
     failures.push('missing packages/shared/src/models/provider-preset-meta.ts');
@@ -306,6 +328,59 @@ function main() {
     process.stdout.write(
       asJson ? `${JSON.stringify(out, null, 2)}\n` : `${out.matrices.join('\n')}\n`,
     );
+    return;
+  }
+  const inputIdx = args.indexOf('--input');
+  if (inputIdx !== -1) {
+    const inputPath = args[inputIdx + 1];
+    if (!inputPath || inputPath.startsWith('-')) {
+      const errOut = { ok: false, error: 'missing file path after --input' };
+      process.stdout.write(
+        asJson
+          ? `${JSON.stringify(errOut, null, 2)}\n`
+          : `[single-machine-e2e-matrix] FAIL: ${errOut.error}\n`,
+      );
+      process.exit(1);
+    }
+    const resolvedPath = resolve(inputPath);
+    if (!existsSync(resolvedPath)) {
+      const errOut = { ok: false, error: `input file not found: ${resolvedPath}` };
+      process.stdout.write(
+        asJson
+          ? `${JSON.stringify(errOut, null, 2)}\n`
+          : `[single-machine-e2e-matrix] FAIL: ${errOut.error}\n`,
+      );
+      process.exit(1);
+    }
+    let parsedInput;
+    try {
+      parsedInput = JSON.parse(readFileSync(resolvedPath, 'utf8'));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const errOut = { ok: false, error: `invalid JSON input: ${message}` };
+      process.stdout.write(
+        asJson
+          ? `${JSON.stringify(errOut, null, 2)}\n`
+          : `[single-machine-e2e-matrix] FAIL: ${errOut.error}\n`,
+      );
+      process.exit(1);
+    }
+    if (!parsedInput || typeof parsedInput !== 'object' || Array.isArray(parsedInput)) {
+      const errOut = { ok: false, error: 'input JSON must be an object' };
+      process.stdout.write(
+        asJson
+          ? `${JSON.stringify(errOut, null, 2)}\n`
+          : `[single-machine-e2e-matrix] FAIL: ${errOut.error}\n`,
+      );
+      process.exit(1);
+    }
+    const out = evaluateSingleMachineMatrix(parsedInput);
+    process.stdout.write(
+      asJson
+        ? `${JSON.stringify(out, null, 2)}\n`
+        : `[single-machine-e2e-matrix] ${out.ok ? 'PASS' : `FAIL (${out.failedMatrices.join(', ')})`}\n`,
+    );
+    if (!out.ok) process.exit(1);
     return;
   }
   if (args.includes('--check-repo')) {
