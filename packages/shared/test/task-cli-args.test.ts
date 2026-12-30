@@ -78,6 +78,19 @@ describe('parsePositiveInt and taskCliUsage', () => {
     expect(() => parsePositiveInt('0', '--limit')).toThrow(TaskCliError);
     expect(() => parsePositiveInt('-5', '--limit')).toThrow(TaskCliError);
     expect(() => parsePositiveInt('abc', '--limit')).toThrow(TaskCliError);
+    expect(parsePositiveInt(String(Number.MAX_SAFE_INTEGER), '--timeout')).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
+    for (const raw of ['9007199254740992', '99999999999999999999999']) {
+      try {
+        parsePositiveInt(raw, '--timeout');
+        expect.unreachable('expected unsafe integer error');
+      } catch (err) {
+        expect(err).toBeInstanceOf(TaskCliError);
+        expect((err as TaskCliError).exitCode).toBe(TASK_CLI_EXIT.usage);
+        expect((err as TaskCliError).code).toBe('INVALID_NUMBER');
+      }
+    }
   });
 
   test('formats usage with command name', () => {

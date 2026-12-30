@@ -6,7 +6,7 @@ import {
   REPLY_QUOTE_LIMIT,
   replyQuoteText,
   replySummary,
-} from '../src/reply-quote.js';
+} from '../src/protocol/reply-quote.js';
 
 const one = (sourceMessageId: string, quote: string, reply: string) =>
   encodeReplyQuotes([{ sourceMessageId, quote, reply }], '');

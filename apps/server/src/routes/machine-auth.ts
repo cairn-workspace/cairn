@@ -9,7 +9,6 @@ import {
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
-import type { AppContext } from '../context.js';
 import { type machine as machineTable, session } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { forwardedOrigin } from '../lib/forwarded-origin.js';
@@ -17,9 +16,9 @@ import { forwardedHostFor, isTrustedProxyPeer } from '../lib/request-origin.js';
 import { findMachineByBearer } from '../services/machines/machine-credential.js';
 import { publishLinkedTodo } from '../services/machines/runner-offline.js';
 import { readRunnerPackages } from '../services/machines/runner-packages.js';
-import { runnerUpdateOrchestratorOf } from '../services/machines/runner-update-orchestrator.js';
 import { resumeParkedOarWorkersForMachine } from '../services/oar/oar-worker-dispatch.js';
 import { readServerVersionInfo } from '../services/system/server-version.js';
+import type { AppContext } from '../system/context.js';
 import { githubAppOf } from './helpers.js';
 import { oarWorkerDispatchOf } from './oar-streams.js';
 
@@ -95,11 +94,9 @@ export function presenceUpdateFor(
   }
   if (effectiveCaps.runnerReleaseVersion === targetVersion) return undefined;
   if (!runnerNeedsVersionUpdate(effectiveCaps, targetVersion)) return undefined;
-  const updatePolicy = runnerUpdateOrchestratorOf(ctx).getPendingUpdatePolicy(row.id);
   return {
     targetVersion,
     ...(runnerNeedsUpdate(effectiveCaps) ? { required: true } : {}),
-    ...(updatePolicy !== undefined ? { updatePolicy } : {}),
   };
 }
 

@@ -1,6 +1,6 @@
-import type { AvailableInstallation } from '@botiverse/oar';
-import { singleFlightRuntimeProbe } from '@cairn/oar-runtime';
-import type { AccountState } from '@cairn/shared';
+import type { AvailableInstallation } from '@cairn/oar-runtime';
+import { mapRuntimeModels, singleFlightRuntimeProbe } from '@cairn/oar-runtime';
+import type { AccountState, OarRuntimeModel } from '@cairn/shared';
 import { computeBinaryFingerprint, type ProviderCatalogCache } from '../provider-catalog-cache.js';
 import type { RunnerAccountRuntime, RunnerAccountVendor, StateReason } from './types.js';
 
@@ -73,7 +73,11 @@ export async function probeAccountModels(input: {
   readonly withTimeout: <T>(promise: Promise<T>, timeoutMs: number, fallback: T) => Promise<T>;
   readonly isAuthRejection: (error: unknown) => boolean;
   readonly failureReason: (error: unknown) => 'timeout' | 'network' | 'cli-crash';
-}): Promise<{ readonly state: AccountState; readonly reason: StateReason }> {
+}): Promise<{
+  readonly state: AccountState;
+  readonly reason: StateReason;
+  readonly models?: OarRuntimeModel[];
+}> {
   let state = input.state;
   let reason = input.reason;
   const listModelsFn = input.runtime.listModels;
@@ -100,7 +104,7 @@ export async function probeAccountModels(input: {
     input.vendor === 'antigravity' ? (antigravityBinaryFingerprint(availableInst) ?? '') : '';
   const scopeKey =
     input.vendor === 'antigravity' && fingerprint !== ''
-      ? `account:${input.accountId}:${fingerprint}`
+      ? `binary:${fingerprint}`
       : `account:${input.accountId}`;
   const modelsRaw = await input.withTimeout(
     singleFlightRuntimeProbe(
@@ -123,6 +127,7 @@ export async function probeAccountModels(input: {
     input.probeTimeoutMs,
     null,
   );
+  let models: OarRuntimeModel[] | undefined;
   if (modelsRaw !== null && modelsRaw !== undefined) {
     if (Array.isArray(modelsRaw)) {
       if (modelsRaw.length === 0) {
@@ -131,8 +136,12 @@ export async function probeAccountModels(input: {
         if (input.vendor === 'antigravity' && input.isCurrentProbe()) {
           input.modelProbeCache?.delete(cacheKey);
         }
-      } else if (input.vendor === 'antigravity' && input.isCurrentProbe()) {
-        input.modelProbeCache?.set(cacheKey, fingerprint);
+      } else {
+        const mapped = mapRuntimeModels(input.vendor, modelsRaw);
+        if (mapped.length > 0) models = mapped;
+        if (input.vendor === 'antigravity' && input.isCurrentProbe()) {
+          input.modelProbeCache?.set(cacheKey, fingerprint);
+        }
       }
     } else if (typeof modelsRaw === 'object' && 'kind' in modelsRaw) {
       const res = modelsRaw as { kind?: unknown; models?: unknown };
@@ -143,8 +152,12 @@ export async function probeAccountModels(input: {
           if (input.vendor === 'antigravity' && input.isCurrentProbe()) {
             input.modelProbeCache?.delete(cacheKey);
           }
-        } else if (input.vendor === 'antigravity' && input.isCurrentProbe()) {
-          input.modelProbeCache?.set(cacheKey, fingerprint);
+        } else {
+          const mapped = mapRuntimeModels(input.vendor, res.models);
+          if (mapped.length > 0) models = mapped;
+          if (input.vendor === 'antigravity' && input.isCurrentProbe()) {
+            input.modelProbeCache?.set(cacheKey, fingerprint);
+          }
         }
       } else if (res.kind === 'error') {
         state = 'unknown';
@@ -164,5 +177,5 @@ export async function probeAccountModels(input: {
       }
     }
   }
-  return { state, reason };
+  return models !== undefined ? { state, reason, models } : { state, reason };
 }

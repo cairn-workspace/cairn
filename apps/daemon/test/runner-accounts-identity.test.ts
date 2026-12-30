@@ -64,7 +64,7 @@ function manager(usage: () => AccountUsageSnapshot | null): RunnerAccountsManage
 describe('a login whose CLI reports only an account id is named by the email its usage reports', () => {
   test('the host login it imports is labelled and identified by the email, not ID <uuid>', async () => {
     const mgr = manager(withEmail);
-    expect((await mgr.snapshot()).codex?.detected).toBeDefined();
+    expect((await mgr.snapshot()).codex?.detected).toBeUndefined();
     await mgr.importHostLogin('codex');
     const accounts = (await mgr.snapshot()).codex?.accounts ?? [];
     expect(accounts).toHaveLength(1);

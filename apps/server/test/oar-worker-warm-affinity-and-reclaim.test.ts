@@ -95,11 +95,7 @@ describe('warm-machine affinity scheduling with full-load spill', () => {
     setCapabilities(s, warmId, { cachedProjectIds: [projectId] });
     disposables.push(s.machineHub.subscribeMachine(s.team.id, coldId, () => {}));
     disposables.push(s.machineHub.subscribeMachine(s.team.id, warmId, () => {}));
-    s.db
-      .update(teamTable)
-      .set({ defaultMachineId: coldId })
-      .where(eq(teamTable.id, s.team.id))
-      .run();
+    s.db.update(teamTable).set({ defaultMachineId: null }).where(eq(teamTable.id, s.team.id)).run();
 
     insertRunningWorker(s, 'sess-warm-load-1', warmId, null);
 

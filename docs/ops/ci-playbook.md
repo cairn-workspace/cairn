@@ -15,12 +15,15 @@ Rules for adding or changing checks in `.github/workflows/ci.yml` so pull reques
 
 ## Gate Ownership
 
-| Path / area | Gate / doc |
+The canonical path-to-gate mapping across all 8 chains lives in `scripts/gates/chain-verification-matrix.json` and is enforced fail-closed by `scripts/gates/chain-verification-gate.mjs` (`docs/ops/verification-3-layer.md`). Do not duplicate path regexes here; update the matrix first.
+
+| Area | Enforcing gate / doc |
 |---|---|
-| `eval/` and key server/prompt dirs | `scripts/gates/eval-cli-only-gate.mjs`, `scripts/gates/eval-overfit-gate.mjs` (`docs/ops/eval-playbook.md`) |
-| Model prompts and composer files | `scripts/gates/prompt-approval-gate.mjs` (`docs/ops/prompts.md`) |
-| `apps/server/src/` runtime changes | `scripts/gates/backend-layer3-evidence-gate.mjs` |
-| `apps/nsh/` visual changes | `scripts/gates/nsh-visual-evidence-gate.mjs` |
+| All 8 chain contracts (core agent, routing, daemon/OAR, state machines, DB, `apps/nsh`, security, CI/ops) | `scripts/gates/chain-verification-matrix.json` + `scripts/gates/chain-verification-gate.mjs` (`docs/ops/verification-3-layer.md`) |
+| `eval/` CLI-only and anti-overfit guards | `scripts/gates/eval-cli-only-gate.mjs`, `scripts/gates/eval-overfit-gate.mjs` (`docs/ops/eval-playbook.md`) |
+| Model prompts and protected composer files | `scripts/gates/prompt-approval-gate.mjs` (`docs/ops/prompts.md`) |
+| `apps/server/src/` & `apps/daemon/src/` Layer 3 CLI evidence | `scripts/gates/backend-layer3-evidence-gate.mjs` |
+| `apps/nsh/` visual & interactive video evidence | `scripts/gates/nsh-visual-evidence-gate.mjs` |
 | `packages/oar-runtime/` boundaries | `scripts/gates/oar-boundary-gate.mjs` |
 | Cross-OS & Windows daemon compatibility | `cross-os` matrix job in `.github/workflows/ci.yml` (`macos-latest`, `windows-latest`) |
 

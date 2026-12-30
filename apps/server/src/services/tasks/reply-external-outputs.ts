@@ -28,25 +28,41 @@ export interface DetectedEscapedOutputs {
 }
 
 const NOTICE_PREFIX = 'Note (Cairn Outputs):';
+const URL_TAIL = '[^\\s)<>"\'\x60。，；：！？）)】》」』]+';
 const VENDOR_PATTERNS: readonly RegExp[] = [
-  /https?:\/\/(?:[\w-]+\.)*doubao\.com\/(?:page|share|canvas|artifact|app|site)\/[^\s)<>"'\x60]+/gi,
-  /https?:\/\/(?:[\w-]+\.)*coze\.(?:cn|com)\/(?:s|page|app|share|store)\/[^\s)<>"'\x60]+/gi,
-  /https?:\/\/(?:[\w-]+\.)*claude\.site\/[^\s)<>"'\x60]+/gi,
-  /https?:\/\/(?:[\w-]+\.)*manus\.space\/[^\s)<>"'\x60]+/gi,
-  /https?:\/\/(?:[\w-]+\.)*kimi\.(?:moonshot\.cn|com)\/(?:share|page)\/[^\s)<>"'\x60]+/gi,
-  /https?:\/\/(?:[\w-]+\.)*codebuddy\.cn\/(?:share|page|preview)\/[^\s)<>"'\x60]+/gi,
+  new RegExp(
+    `https?:\\/\\/(?:[\\w-]+\\.)*doubao\\.com\\/(?:page|share|canvas|artifact|app|site)\\/${URL_TAIL}`,
+    'gi',
+  ),
+  new RegExp(
+    `https?:\\/\\/(?:[\\w-]+\\.)*coze\\.(?:cn|com)\\/(?:s|page|app|share|store)\\/${URL_TAIL}`,
+    'gi',
+  ),
+  new RegExp(`https?:\\/\\/(?:[\\w-]+\\.)*claude\\.site\\/${URL_TAIL}`, 'gi'),
+  new RegExp(`https?:\\/\\/(?:[\\w-]+\\.)*manus\\.space\\/${URL_TAIL}`, 'gi'),
+  new RegExp(
+    `https?:\\/\\/(?:[\\w-]+\\.)*kimi\\.(?:moonshot\\.cn|com)\\/(?:share|page)\\/${URL_TAIL}`,
+    'gi',
+  ),
+  new RegExp(
+    `https?:\\/\\/(?:[\\w-]+\\.)*codebuddy\\.cn\\/(?:share|page|preview)\\/${URL_TAIL}`,
+    'gi',
+  ),
 ];
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function buildTmpPathRegex(): RegExp {
   const prefixes = new Set<string>(['/private/tmp', '/var/tmp', '/tmp']);
-  const osTmp = tmpdir().replace(/\/+$/, '');
+  const osTmp = tmpdir().replace(/[\\/]+$/, '');
   if (osTmp) prefixes.add(osTmp);
   const alt = [...prefixes]
     .sort((a, b) => b.length - a.length)
     .map(escapeRegExp)
     .join('|');
-  return new RegExp(`(?:^|[\\s(\x60"'\\[])((?:${alt})\\/[^\\s)\x60"'\\],;<>]+)`, 'g');
+  return new RegExp(
+    `(?:^|[\\s(\x60"'\\[（【])((?:${alt})[\\\\/][^\\s)\x60"'\\],;<>。，；：！？）)】》」』]+)`,
+    'g',
+  );
 }
 const MIME_BY_EXT: Readonly<Record<string, string>> = {
   '.html': 'text/html',
@@ -64,7 +80,7 @@ const MIME_BY_EXT: Readonly<Record<string, string>> = {
   '.webp': 'image/webp',
 };
 
-const trimPunct = (raw: string): string => raw.replace(/[.,;:!?]+$/, '');
+const trimPunct = (raw: string): string => raw.replace(/[.,;:!?。，；：！？）)】》」』*_]+$/, '');
 const escapeHtml = (s: string): string =>
   s
     .replaceAll('&', '&amp;')
@@ -103,8 +119,8 @@ export function detectEscapedOutputs(text: string): DetectedEscapedOutputs {
   return { vendorLinks: [...vendorLinks], externalFiles: [...externalFiles] };
 }
 
-export function markEscapedOutputsInReply(text: string): string {
-  if (text.includes(NOTICE_PREFIX)) return text;
+export function escapedOutputsNoticeForReply(text: string): string | null {
+  if (text.includes(NOTICE_PREFIX)) return null;
   const detected = detectEscapedOutputs(text);
   const notices: string[] = [];
   if (detected.vendorLinks.length > 0) {
@@ -117,7 +133,12 @@ export function markEscapedOutputsInReply(text: string): string {
       `${NOTICE_PREFIX} The temporary file referenced above is outside the workspace and has been brought into Cairn Outputs.`,
     );
   }
-  return notices.length === 0 ? text : `${text}\n\n${notices.join('\n')}`;
+  return notices.length === 0 ? null : notices.join('\n');
+}
+
+export function markEscapedOutputsInReply(text: string): string {
+  const notice = escapedOutputsNoticeForReply(text);
+  return notice === null ? text : `${text}\n\n${notice}`;
 }
 
 function renderVendorLinkHtml(url: string): string {

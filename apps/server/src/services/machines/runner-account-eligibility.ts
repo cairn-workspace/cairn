@@ -2,17 +2,19 @@ import {
   type AccountRoutingMode,
   type AccountVendor,
   activeQuotaHoldUntil,
+  DEFAULT_ACCOUNT_ROUTING_MODE,
   type MachineAccountEntry,
   type MachineCapabilities,
   type MachineVendorAccounts,
+  normalizeAccountRoutingMode,
   quotaGroupOfModel,
   quotaWindowMetersModel,
 } from '@cairn/shared';
+import { isAccountModelIneligible } from './account-model-ineligibility.js';
 import {
   type AccountRoutingRole,
   hasHeadroomForRole,
-  resolveRoutingQuotaGroup,
-  selectSwrrAccount,
+  selectBalancedAccount,
 } from './account-pool-routing.js';
 
 export interface AccountQuotaScope {
@@ -93,6 +95,41 @@ function hasQuotaToSpare(
   return hasHeadroomForRole(entry, now, scope, role);
 }
 
+function limitedByAnotherQuotaGroup(
+  entry: MachineAccountEntry,
+  scope: AccountQuotaScope | undefined,
+  group: ReturnType<typeof quotaGroupOfModel>,
+  now: number,
+): boolean {
+  if (entry.state !== 'limited' || scope === undefined || group === null) return false;
+  if (hasExhaustedQuotaWindowFor(entry, scope, now)) return false;
+  if (activeQuotaHoldUntil(entry, 'cooldownUntil', group, now) !== undefined) return false;
+  if (activeQuotaHoldUntil(entry, 'limitedUntil', group, now) !== undefined) return false;
+  const windows = entry.usage?.windows ?? [];
+  const otherWindowExhausted = windows.some((w) => {
+    if (w.usedPercent < 100) return false;
+    if (quotaWindowMetersModel(scope.vendor, w, scope.model)) return false;
+    if (w.resetsAt === undefined) return true;
+    const resetMs = Date.parse(w.resetsAt);
+    return !Number.isFinite(resetMs) || resetMs > now;
+  });
+  if (otherWindowExhausted) return true;
+  const otherGroupHeld = Object.entries(entry.groupHolds ?? {}).some(([otherGroup, hold]) => {
+    if (otherGroup === group || hold === undefined) return false;
+    return (
+      (typeof hold.limitedUntil === 'number' && hold.limitedUntil > now) ||
+      (typeof hold.cooldownUntil === 'number' && hold.cooldownUntil > now)
+    );
+  });
+  if (otherGroupHeld) return true;
+  return windows.some((w) => {
+    if (!quotaWindowMetersModel(scope.vendor, w, scope.model)) return false;
+    if (w.resetsAt === undefined) return true;
+    const resetMs = Date.parse(w.resetsAt);
+    return !Number.isFinite(resetMs) || resetMs > now;
+  });
+}
+
 export function isRunnerVendorAccountQuotaBlocked(
   entry: MachineAccountEntry,
   now: number,
@@ -109,11 +146,12 @@ export function isRunnerVendorAccountQuotaBlocked(
           return !Number.isFinite(resetMs) || resetMs > now;
         });
   const elapsed = scope !== undefined && limitedStateElapsed(entry, scope, now);
+  const isolatedFromOtherGroup = limitedByAnotherQuotaGroup(entry, scope, group, now);
   return (
     activeQuotaHoldUntil(entry, 'cooldownUntil', group, now) !== undefined ||
     activeQuotaHoldUntil(entry, 'limitedUntil', group, now) !== undefined ||
     hasExhausted ||
-    (entry.state === 'limited' && !elapsed)
+    (entry.state === 'limited' && !elapsed && !isolatedFromOtherGroup)
   );
 }
 
@@ -123,8 +161,12 @@ export function isRunnerVendorAccountUsable(
   scope?: AccountQuotaScope,
 ): boolean {
   if (isRunnerVendorAccountQuotaBlocked(entry, now, scope)) return false;
+  const group = scope !== undefined ? quotaGroupOfModel(scope.vendor, scope.model) : null;
   return (
-    entry.state === 'signed-in' || (scope !== undefined && limitedStateElapsed(entry, scope, now))
+    entry.state === 'signed-in' ||
+    (scope !== undefined &&
+      (limitedStateElapsed(entry, scope, now) ||
+        limitedByAnotherQuotaGroup(entry, scope, group, now)))
   );
 }
 
@@ -139,11 +181,17 @@ export function isRunnerVendorAccountSwitchDestination(
   return isRunnerVendorAccountUsable(entry, now, scope);
 }
 
+function hasKnownQuota(entry: MachineAccountEntry): boolean {
+  return (entry.usage?.windows?.length ?? 0) > 0;
+}
+
 function pickFromTier(
   tier: readonly MachineAccountEntry[],
   options: {
     readonly activeAccountId: string | null;
     readonly selectionMode: AccountRoutingMode;
+    readonly role: AccountRoutingRole;
+    readonly now: number;
     readonly machineId: string;
     readonly scope?: AccountQuotaScope | undefined;
     readonly inFlightByAccountId?: ReadonlyMap<string, number> | undefined;
@@ -151,13 +199,41 @@ function pickFromTier(
   },
 ): MachineAccountEntry | null {
   if (tier.length === 0) return null;
-  if (options.selectionMode === 'weight' && options.scope !== undefined) {
-    return selectSwrrAccount(tier, {
-      machineId: options.machineId,
-      vendor: options.scope.vendor,
-      quotaGroup: resolveRoutingQuotaGroup(options.scope.vendor, options.scope.model),
+  if (options.selectionMode === 'balanced') {
+    return selectBalancedAccount(tier, {
+      now: options.now,
+      scope: options.scope,
       inFlightByAccountId: options.inFlightByAccountId,
+      activeAccountId: options.activeAccountId,
+      preferActive: options.preferActive,
     });
+  }
+  if (options.selectionMode === 'manual') {
+    if (options.activeAccountId !== null) {
+      const active = tier.find((entry) => entry.id === options.activeAccountId);
+      if (active !== undefined) return active;
+    }
+    return tier[0] ?? null;
+  }
+  if (
+    options.role === 'worker' &&
+    options.inFlightByAccountId !== undefined &&
+    tier.length > 1 &&
+    tier.every((entry) => !hasKnownQuota(entry))
+  ) {
+    let minInFlight = Number.POSITIVE_INFINITY;
+    for (const entry of tier) {
+      const count = options.inFlightByAccountId.get(entry.id) ?? 0;
+      if (count < minInFlight) minInFlight = count;
+    }
+    const leastLoaded = tier.filter(
+      (entry) => (options.inFlightByAccountId?.get(entry.id) ?? 0) === minInFlight,
+    );
+    if (options.preferActive && options.activeAccountId !== null) {
+      const active = leastLoaded.find((entry) => entry.id === options.activeAccountId);
+      if (active !== undefined) return active;
+    }
+    return leastLoaded[0] ?? null;
   }
   if (options.preferActive && options.activeAccountId !== null) {
     const active = tier.find((entry) => entry.id === options.activeAccountId);
@@ -174,15 +250,26 @@ export function chooseRunnerVendorAccount(
   if (vendorAccounts === undefined || list === undefined || list.length === 0) return null;
   const usable = options.isUsable ?? isRunnerVendorAccountUsable;
   const role: AccountRoutingRole = options.role ?? 'worker';
-  const selectionMode: AccountRoutingMode =
-    options.selectionMode ?? vendorAccounts.routingMode ?? 'order';
+  const selectionMode: AccountRoutingMode = normalizeAccountRoutingMode(
+    options.selectionMode ?? vendorAccounts.routingMode ?? DEFAULT_ACCOUNT_ROUTING_MODE,
+  );
   const machineId = options.machineId ?? 'default';
   const excluded = options.excludeAccountIds;
 
+  const isModelBlocked = (entry: MachineAccountEntry): boolean =>
+    options.scope !== undefined &&
+    isAccountModelIneligible({
+      machineId,
+      vendor: options.scope.vendor,
+      accountId: entry.id,
+      model: options.scope.model,
+      now: options.now,
+    });
   const unpausedUsable = list.filter(
     (entry) =>
       !entry.paused &&
       !(excluded?.has(entry.id) ?? false) &&
+      !isModelBlocked(entry) &&
       usable(entry, options.now, options.scope),
   );
   const activeEntry =
@@ -191,6 +278,7 @@ export function chooseRunnerVendorAccount(
       ? list.find(
           (entry) =>
             entry.id === vendorAccounts.activeAccountId &&
+            !isModelBlocked(entry) &&
             usable(entry, options.now, options.scope),
         )
       : undefined;
@@ -210,7 +298,12 @@ export function chooseRunnerVendorAccount(
 
   if (options.boundAccountId !== undefined && !(excluded?.has(options.boundAccountId) ?? false)) {
     const bound = list.find((entry) => entry.id === options.boundAccountId);
-    if (bound !== undefined && usable(bound, options.now, options.scope)) {
+    if (
+      bound !== undefined &&
+      (!bound.paused || unpausedUsable.length === 0) &&
+      !isModelBlocked(bound) &&
+      usable(bound, options.now, options.scope)
+    ) {
       if (role === 'coordinator') {
         return bound;
       }
@@ -224,6 +317,8 @@ export function chooseRunnerVendorAccount(
   return pickFromTier(chosenTier, {
     activeAccountId: vendorAccounts.activeAccountId,
     selectionMode,
+    now: options.now,
+    role,
     machineId,
     scope: options.scope,
     inFlightByAccountId: options.inFlightByAccountId,
@@ -241,8 +336,9 @@ export function resolveNextRunnerVendorAccount(
   const list = vendorAccounts?.accounts;
   if (vendorAccounts === undefined || list === undefined || list.length === 0) return null;
   const role: AccountRoutingRole = options?.role ?? 'worker';
-  const selectionMode: AccountRoutingMode =
-    options?.selectionMode ?? vendorAccounts.routingMode ?? 'order';
+  const selectionMode: AccountRoutingMode = normalizeAccountRoutingMode(
+    options?.selectionMode ?? vendorAccounts.routingMode ?? DEFAULT_ACCOUNT_ROUTING_MODE,
+  );
   const machineId = options?.machineId ?? 'default';
   const excluded = options?.excludeAccountIds;
 
@@ -253,6 +349,18 @@ export function resolveNextRunnerVendorAccount(
     const candidate = list[(startIdx + offset) % list.length];
     if (candidate === undefined) continue;
     if (excluded?.has(candidate.id)) continue;
+    if (
+      scope !== undefined &&
+      isAccountModelIneligible({
+        machineId,
+        vendor: scope.vendor,
+        accountId: candidate.id,
+        model: scope.model,
+        now,
+      })
+    ) {
+      continue;
+    }
     if (isRunnerVendorAccountSwitchDestination(candidate, now, scope, fromAccountId)) {
       orderedCandidates.push(candidate);
     }
@@ -264,6 +372,8 @@ export function resolveNextRunnerVendorAccount(
   return pickFromTier(tier, {
     activeAccountId: null,
     selectionMode,
+    now,
+    role,
     machineId,
     scope,
     inFlightByAccountId: options?.inFlightByAccountId,

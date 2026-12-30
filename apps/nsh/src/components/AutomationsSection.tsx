@@ -1,8 +1,8 @@
-import { signal, Text, View } from "nsh";
+import { colorScheme, effect, signal, Text, View } from "nsh";
 import type { MenuItem } from "nsh/desktop";
 import { AlertDialog, Button, Input } from "nsh/base";
 import type { CairnSchedule } from "../api/types";
-import { AUTOMATION_TEMPLATES, type AutomationGroup, type AutomationTemplate } from "../data/automation-templates";
+import { AUTOMATION_TEMPLATES, type AutomationGroup, type AutomationTemplate } from "../lib/automation-templates";
 import { t, type I18nKey } from "../i18n";
 import {
   automationTitle,
@@ -14,6 +14,7 @@ import {
   describeSchedule,
   foreignZone,
   HOUR_STEPS,
+  MINUTE_STEPS,
   momentLabel,
   nextRun,
   parseCadence,
@@ -25,6 +26,8 @@ import {
   isRepoYamlSchedule,
   isWebhookSchedule,
 } from "../lib/automation-ledger";
+import { projectColorValue } from "../lib/project-colors";
+import { sortByTimestampDesc } from "../lib/recency-order";
 import {
   activeProjects,
   bootstrapData,
@@ -37,6 +40,7 @@ import {
   schedules,
   schedulesError,
   schedulesStatus,
+  settingsAutomationId,
   settingsQuery,
   startCoordinatorDraft,
   syncingTriggers,
@@ -44,9 +48,10 @@ import {
   toggleAutomation,
 } from "../store/app-store";
 import { AutomationLedgerPanel, WebhookEditorBlock } from "./AutomationLedgerPanel";
+import { AutomationTargetCard, type AutomationTargetFields } from "./AutomationWhereSection";
 import { ClippedText } from "../ui/clipped-text";
 import { InlineError } from "../ui/feedback";
-import { Icon } from "../ui/icons";
+import { CairnMark, Icon, projectIconName } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
 import { MomentField, nextFullHour } from "../ui/moment-field";
 import { FieldNote, FooterFact, NumberField, SHEET_TEXTAREA, ToggleChip } from "../ui/fields";
@@ -60,10 +65,8 @@ const GROUP_LABEL_KEYS: Record<AutomationGroup, I18nKey> = {
   local: "automations.group.local",
 };
 
-interface Draft {
+interface Draft extends AutomationTargetFields {
   id?: string;
-  todoId?: string | null;
-  projectId: string | null;
   prompt: string;
   cadence: Cadence;
   zone?: string | null;
@@ -77,7 +80,14 @@ const activeTab = signal<"rules" | "ledger">("rules");
 
 function newAutomation(template?: AutomationTemplate) {
   draft.set({
+    todoId: null,
     projectId: null,
+    machineId: null,
+    modelChoice: null,
+    reportThreadId: null,
+    reportProjectId: null,
+    reportToCoordinator: false,
+    maxRunMs: null,
     prompt: template ? template.prompt : "",
     cadence: template?.cadence ?? DEFAULT_CADENCE,
   });
@@ -102,10 +112,23 @@ function resolvedWebhookUrl(schedule: CairnSchedule): string | null {
 }
 
 function editAutomation(schedule: CairnSchedule) {
+  const reportThreadId = schedule.reportThreadId ?? null;
+  const coordThreadId = bootstrapData()?.coordinatorChief?.threadId ?? null;
+  const matched = reportThreadId
+    ? (bootstrapData()?.chiefThreads ?? []).find((th) => th.id === reportThreadId) ?? null
+    : null;
+  const reportToCoordinator = Boolean(reportThreadId && coordThreadId && reportThreadId === coordThreadId);
+  const reportProjectId = !reportToCoordinator ? (matched?.projectId ?? null) : null;
   draft.set({
     id: schedule.id,
     todoId: schedule.todoId,
     projectId: schedule.projectId,
+    machineId: schedule.machineId ?? null,
+    modelChoice: schedule.modelChoice ?? null,
+    reportThreadId,
+    reportProjectId,
+    reportToCoordinator,
+    maxRunMs: schedule.maxRunMs ?? null,
     prompt: schedule.prompt,
     cadence: scheduleCadence(schedule) ?? DEFAULT_CADENCE,
     zone: schedule.kind === "cron" ? foreignZone(schedule.tz) : null,
@@ -242,8 +265,7 @@ function AutomationSheet() {
   const cadence = () => current().cadence;
   const patch = (next: Partial<Draft>) => draft.set({ ...current(), ...next });
   const patchCadence = (next: Partial<Cadence>) => patch({ cadence: { ...cadence(), ...next } });
-  const projects = () => (bootstrapData()?.projects ?? []).filter((p) => !p.archivedAt);
-  const projectName = () => projects().find((p) => p.id === current().projectId)?.name ?? "Coordinator";
+  const projectName = () => (bootstrapData()?.projects ?? []).find((p) => p.id === current().projectId)?.name ?? "Coordinator";
   const toggleDay = (day: number) => {
     const days = cadence().days.includes(day) ? cadence().days.filter((d) => d !== day) : [...cadence().days, day];
     if (days.length > 0) patchCadence({ days });
@@ -252,8 +274,14 @@ function AutomationSheet() {
     saving.set(true);
     const saved = await saveAutomation({
       id: current().id,
-      todoId: current().todoId,
+      todoId: current().todoId ?? null,
       projectId: current().projectId,
+      machineId: current().machineId ?? null,
+      modelChoice: current().modelChoice ?? null,
+      reportThreadId: current().reportThreadId ?? null,
+      reportProjectId: current().reportProjectId ?? null,
+      reportToCoordinator: current().reportToCoordinator ?? false,
+      maxRunMs: current().maxRunMs ?? null,
       prompt: current().prompt,
       ...(current().webhook ? { kind: "webhook" as const } : cadence().every === "once" ? { at: cadence().at ?? undefined } : { cron: cadenceCron(cadence()), tz: current().zone ?? undefined }),
     });
@@ -267,6 +295,7 @@ function AutomationSheet() {
     }
     patch({ webhook: false });
     if (every === "once") patchCadence({ every: "once", at: cadence().at ?? nextFullHour() });
+    if (every === "minutes") patchCadence({ every: "minutes", minutes: cadence().minutes ?? MINUTE_STEPS[0] });
     if (every === "hours") patchCadence({ every: "hours", minute: 0 });
     if (every === "time") patchCadence({ every: "time" });
   };
@@ -289,26 +318,7 @@ function AutomationSheet() {
       onConfirm={() => void submit()}
       onClose={() => draft.set(null)}
     >
-      <SheetCard>
-        <SheetRow label={t("automations.whereLabel")}>
-          <PopUpButton
-            testID="automation-project"
-            accessibilityLabel={t("automations.whereLabel")}
-            look="plain"
-            icon={<Icon name={current().projectId === null ? "message" : "folder"} size={16} tone="fg" />}
-            value={projectName()}
-            disabled={Boolean(current().todoId)}
-            items={() => [
-              { label: "Coordinator", checked: current().projectId === null, onSelect: () => patch({ projectId: null }) },
-              ...projects().map((p) => ({
-                label: p.name,
-                checked: p.id === current().projectId,
-                onSelect: () => patch({ projectId: p.id }),
-              })),
-            ]}
-          />
-        </SheetRow>
-      </SheetCard>
+      <AutomationTargetCard current={current} patch={patch} />
       <SheetHeading label={t("automations.whatHeading")} />
       <Input
         testID="automation-prompt"
@@ -326,6 +336,7 @@ function AutomationSheet() {
           value={current().webhook ? "webhook" : cadence().every}
           options={[
             { id: "once", label: t("automations.everyOnce") },
+            { id: "minutes", label: t("automations.everyMinutes") },
             { id: "hours", label: t("automations.everyHours") },
             { id: "time", label: t("automations.everyTime") },
             { id: "webhook", label: t("automations.triggerWebhook") },
@@ -358,6 +369,18 @@ function AutomationSheet() {
                 )}
               </Each>
             </View>
+            <If when={cadence().every === "minutes"}>
+              <FieldNote text={t("automations.intervalPrefix")} />
+              <NumberField
+                testID="automation-minute-step"
+                accessibilityLabel={t("automations.minuteIntervalLabel")}
+                icon="clock"
+                value={cadence().minutes ?? MINUTE_STEPS[0]}
+                steps={MINUTE_STEPS}
+                onChange={(minutes) => patchCadence({ minutes })}
+              />
+              <FieldNote text={t("automations.minuteIntervalSuffix")} />
+            </If>
             <If when={cadence().every === "hours"}>
               <FieldNote text={t("automations.intervalPrefix")} />
               <NumberField
@@ -396,8 +419,21 @@ function AutomationSheet() {
 }
 
 export function AutomationsSection() {
+  effect(() => {
+    const targetId = settingsAutomationId();
+    if (!targetId) return;
+    const match = schedules().find((s) => s.id === targetId);
+    if (!match) return;
+    settingsAutomationId.set(null);
+    editAutomation(match);
+  });
   const matches = (text: string) => text.toLowerCase().includes(settingsQuery().trim().toLowerCase());
-  const mine = () => schedules().filter((s) => matches(`${s.prompt} ${s.todo?.title ?? ""} ${s.thread?.projectName ?? ""}`));
+  const mine = () =>
+    sortByTimestampDesc(
+      schedules().filter((s) => matches(`${s.prompt} ${s.todo?.title ?? ""} ${s.thread?.projectName ?? ""}`)),
+      (s) => s.lastRunAt ?? s.createdAt,
+      (s) => s.id,
+    );
   const templates = () => AUTOMATION_TEMPLATES.filter((t) => matches(`${t.title} ${t.prompt}`));
   const expanded = () => showAllTemplates() || settingsQuery().trim().length > 0;
   const groups = () =>

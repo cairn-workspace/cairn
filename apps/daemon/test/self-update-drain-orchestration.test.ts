@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { runnerPlatformKey } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { recordVersionFailure, updateSelfUpdateState } from '../src/self-update/state.js';
-import { createRunnerSelfUpdater } from '../src/self-update.js';
+import { createRunnerSelfUpdater } from '../src/updater/index.js';
+import { recordVersionFailure, updateSelfUpdateState } from '../src/updater/state.js';
 
 const tempDirs: string[] = [];
 function tempHome(prefix: string): string {

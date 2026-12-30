@@ -2,10 +2,7 @@ import { BRIEF_MARKER_END, PROJECT_INSTRUCTIONS_MAX, PROJECT_MEMORY_HEADING } fr
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { agentMemory, project } from '../src/db/schema.js';
-import {
-  projectTurnContext,
-  projectTurnContextTraced,
-} from '../src/services/projects/project-instructions.js';
+import { projectTurnContextTraced } from '../src/services/projects/project-instructions.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const RULES = 'Repository content is English. Never force push.';
@@ -62,14 +59,14 @@ describe('instructions cannot break the worker brief (D74 P1)', () => {
   });
 });
 
-describe('projectTurnContext and projectTurnContextTraced', () => {
+describe('projectTurnContextTraced', () => {
   test('returns null for null projectId, unknown projectId, or empty instructions without agentId', async () => {
     const id = await createProject('empty-proj');
     const teamId =
       s.db.select({ teamId: project.teamId }).from(project).where(eq(project.id, id)).get()
         ?.teamId ?? '';
     expect(
-      projectTurnContext(s.db, {
+      projectTurnContextTraced(s.db, {
         teamId,
         agentId: 'agent-1',
         projectId: null,
@@ -91,7 +88,7 @@ describe('projectTurnContext and projectTurnContextTraced', () => {
     ).toBeNull();
   });
 
-  test('injects project-only instructions, project memories, and thread scratchpad without leaking global memories', async () => {
+  test('injects project instructions only and ignores legacy SQLite agent_memory rows (#8182)', async () => {
     const id = await createProject('alpha\nproject');
     const teamId =
       s.db.select({ teamId: project.teamId }).from(project).where(eq(project.id, id)).get()
@@ -151,12 +148,10 @@ describe('projectTurnContext and projectTurnContextTraced', () => {
     });
     expect(withThread).not.toBeNull();
     expect(withThread?.text).toContain(RULES);
-    expect(withThread?.text).toContain(`${PROJECT_MEMORY_HEADING}alpha project）`);
-    expect(withThread?.text).toContain('PROJECT_THREAD_NOTE_BODY');
+    expect(withThread?.text).not.toContain(PROJECT_MEMORY_HEADING);
+    expect(withThread?.text).not.toContain('PROJECT_THREAD_NOTE_BODY');
     expect(withThread?.text).not.toContain('GLOBAL_SECRET_SHOULD_NOT_LEAK');
-    expect(withThread?.memoryIds).toContain('mem-proj-pad');
-    expect(withThread?.memoryIds).not.toContain('mem-global-pad');
-    expect(withThread?.memoryIds).toHaveLength(2);
+    expect(withThread?.memoryIds).toEqual([]);
     expect(withThread?.memoriesOmitted).toBe(0);
 
     const withoutThread = projectTurnContextTraced(s.db, {
@@ -164,15 +159,7 @@ describe('projectTurnContext and projectTurnContextTraced', () => {
       agentId: 'agent-1',
       projectId: id,
     });
-    expect(withoutThread?.memoryIds).not.toContain('mem-proj-pad');
-    expect(withoutThread?.memoryIds).toHaveLength(1);
-    expect(
-      projectTurnContext(s.db, {
-        teamId,
-        agentId: 'agent-1',
-        projectId: id,
-        threadId: 'thr-1',
-      }),
-    ).toBe(withThread?.text);
+    expect(withoutThread?.memoryIds).toEqual([]);
+    expect(withoutThread?.memoriesOmitted).toBe(0);
   });
 });

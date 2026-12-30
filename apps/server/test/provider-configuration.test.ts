@@ -8,13 +8,9 @@ import {
   providerConfigurationInput,
   providerCredentialId,
 } from '../src/services/providers/provider-configuration.js';
+import { listProviders } from '../src/services/providers/provider-harness-sources.js';
 import { testProviderConnection } from '../src/services/providers/provider-test.js';
-import {
-  createProvider,
-  listProviders,
-  markProviderModelTextOnly,
-  updateProvider,
-} from '../src/services/providers/providers.js';
+import { createProvider, updateProvider } from '../src/services/providers/providers.js';
 
 const KEY = 'fixture-provider-key';
 const NOW = 1_800_000_000_000;
@@ -126,20 +122,6 @@ it('keeps the connection fingerprint across model additions, removals, ordering 
       expect(f.save({ models }).configurationFingerprint).toBe(f.record.configurationFingerprint);
       expect(f.read().configurationFingerprint).toBe(f.record.configurationFingerprint);
     }
-  } finally {
-    f.close();
-  }
-});
-
-it('advances the version for model input discovery even after the clock moves backwards', () => {
-  const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW);
-  const f = fixture();
-  try {
-    const saved = f.save({ label: 'New label' });
-    clock.mockReturnValue(NOW - 100);
-    markProviderModelTextOnly(f.deps, f.input.teamId, f.record.providerId, 'small-model');
-    expect(f.read().updatedAt).toBe(saved.updatedAt + 1);
-    expect(f.read().models[0]!.input).toEqual(['text']);
   } finally {
     f.close();
   }

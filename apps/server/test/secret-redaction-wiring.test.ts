@@ -2,6 +2,9 @@ import { clearRegisteredSecretsForTest, registerSecretValue } from '@cairn/share
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { build, chiefMessage, message, project, secret, todo } from '../src/db/schema.js';
+import { createSlackAdapter } from '../src/integrations/im/slack.js';
+import type { ImOutboundMessage } from '../src/integrations/im/types.js';
+import { createWechatAdapter } from '../src/integrations/im/wechat.js';
 import { createServerLogger } from '../src/lib/logger.js';
 import { insertMessageRow } from '../src/services/conversations/transcript.js';
 import { buildCoordinatorDiagnostics } from '../src/services/coordinator/coordinator-diagnostics.js';
@@ -10,9 +13,6 @@ import {
   ensureChief,
   upsertChiefMessage,
 } from '../src/services/coordinator/coordinator-store.js';
-import { createSlackAdapter } from '../src/services/im/slack.js';
-import type { ImOutboundMessage } from '../src/services/im/types.js';
-import { createWechatAdapter } from '../src/services/im/wechat.js';
 import {
   createSecret,
   deleteSecret,

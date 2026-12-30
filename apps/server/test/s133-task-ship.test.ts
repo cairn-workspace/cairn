@@ -989,7 +989,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       });
       expect(inputRes.status).toBe(200);
       expect(workerFrameAtEpoch(sent, sessionId, 2)).toMatchObject({
-        prompt: 'ordinary opening instruction',
+        prompt: expect.stringContaining('ordinary opening instruction'),
         clientMessageId: 'cm-ordinary-opening',
       });
 
@@ -1026,7 +1026,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
 
       const epoch3 = workerFrameAtEpoch(sent, sessionId, 3);
       expect(epoch3).toMatchObject({
-        prompt: 'ordinary opening instruction',
+        prompt: expect.stringContaining('ordinary opening instruction'),
         clientMessageId: 'cm-ordinary-opening',
         accountId: 'acct-2',
       });
@@ -2222,7 +2222,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
     }
   });
 
-  it('Coordinator ship_task with the runner offline waits in line and merges when the runner is back', async () => {
+  it('Coordinator ship_task with the runner offline queues the ship follow-up and dispatches when the runner is back', async () => {
     const srv = bootServer();
     const { chiefThread, oarSessionFollowup } = await import('../src/db/schema.js');
     const { ensureChief } = await import('../src/services/coordinator/coordinator-store.js');
@@ -2277,25 +2277,29 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       const res = (await shipTool.invoke({
         sessionId: 'sess_coord_ship_offline',
         ownerQuote: 'merge when online',
-      })) as { ok: boolean; shipId: string; sessionId: string; queued: boolean };
+      })) as { ok: boolean; shipId: string; sessionId: string };
 
-      expect(res).toMatchObject({ ok: true, queued: true });
+      expect(res).toMatchObject({ ok: true });
+      expect('queued' in res).toBe(false);
       const shipTurn = () =>
         srv.db
           .select()
           .from(oarSessionFollowup)
           .where(eq(oarSessionFollowup.clientMessageId, `ship-${res.shipId}`))
           .get();
-      expect(shipTurn()).toBeUndefined();
-      const phase = () =>
-        srv.db.select().from(todo).where(eq(todo.id, 'todo_coord_ship_offline')).get()?.phase;
-      expect(phase()).toBe('done');
+      await vi.waitFor(() => expect(shipTurn()).toMatchObject({ state: 'queued_offline' }));
 
-      reconnect = srv.ctx.machineHub.subscribeMachine(srv.team.id, machineId, () => {});
-      const { advanceMergeQueues } = await import('../src/services/tasks/task-ship.js');
+      const sent: unknown[] = [];
+      reconnect = srv.ctx.machineHub.subscribeMachine(srv.team.id, machineId, (ev) => {
+        sent.push(ev);
+      });
+      const { drainQueuedOarFollowupsForMachine } = await import(
+        '../src/services/oar/worker-dispatch-followup-relay.js'
+      );
       const { oarWorkerDispatchOf } = await import('../src/routes/oar-streams.js');
-      advanceMergeQueues(oarWorkerDispatchOf(srv.ctx));
-      await vi.waitFor(() => expect(shipTurn()).toBeDefined());
+      await drainQueuedOarFollowupsForMachine(oarWorkerDispatchOf(srv.ctx), machineId);
+      await vi.waitFor(() => expect(shipTurn()?.state).not.toBe('queued_offline'));
+      expect(sent.length).toBeGreaterThan(0);
     } finally {
       unsubscribe();
       reconnect();

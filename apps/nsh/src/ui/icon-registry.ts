@@ -1,97 +1,90 @@
+export type IconSource = "raycast" | "lucide";
+
 export interface IconSpec {
-  sfSymbol: string;
-  lucide: string;
+  source: IconSource;
+  icon: string;
   filled?: boolean;
+  thin?: boolean;
 }
 
-const RAW_SPECS: ReadonlyArray<readonly [string, string, string, boolean?]> = [
-  ["clear", "xmark.circle.fill", "circle-x"], ["back", "chevron.left", "chevron-left"], ["forward", "chevron.right", "chevron-right"],
-  ["bar-chart", "chart.bar", "chart-bar"], ["chart-column", "chart.bar", "chart-column"], ["sidebar-left", "sidebar.left", "panel-left"],
-  ["panel-right", "sidebar.right", "panel-right"], ["search", "magnifyingglass", "search"], ["chevron-down", "chevron.down", "chevron-down"],
-  ["chevron-right", "chevron.right", "chevron-right"], ["chevron-up", "chevron.up", "chevron-up"], ["chevron-left", "chevron.left", "chevron-left"],
-  ["chevrons-up-down", "chevron.up.chevron.down", "chevrons-up-down"], ["folder", "folder", "folder"], ["layers", "square.3.layers.3d", "layers"],
-  ["monitor", "desktopcomputer", "monitor"], ["settings", "gearshape", "settings"], ["plus", "plus", "plus"],
-  ["minus", "minus", "minus"], ["arrow-up", "arrow.up", "arrow-up"], ["arrow-left", "arrow.left", "arrow-left"],
-  ["maximize", "arrow.up.left.and.arrow.down.right", "maximize"], ["minimize", "arrow.down.right.and.arrow.up.left", "minimize"], ["check", "checkmark", "check"],
-  ["close", "xmark", "x"], ["sparkles", "sparkles", "sparkles"], ["terminal", "terminal", "terminal"],
-  ["plug", "powerplug", "plug"], ["message", "bubble.left", "message-square"], ["help", "questionmark.circle", "circle-question-mark"],
-  ["check-circle", "checkmark.circle", "circle-check"], ["x-circle", "xmark.circle", "circle-x"], ["minus-circle", "minus.circle", "circle-minus"],
-  ["hourglass", "hourglass", "hourglass"], ["globe", "globe", "globe"], ["key", "key", "key"],
-  ["user", "person", "user"], ["shield", "shield", "shield"], ["shield-check", "checkmark.shield", "shield-check"],
-  ["eye", "eye", "eye"], ["eye-off", "eye.slash", "eye-off"], ["bell", "bell", "bell"],
-  ["box", "shippingbox", "box"], ["package", "shippingbox", "package"], ["cloud", "cloud", "cloud"],
-  ["coffee", "cup.and.saucer", "coffee"], ["compass", "safari", "compass"], ["code", "chevron.left.forwardslash.chevron.right", "code"],
-  ["rocket", "paperplane", "rocket"], ["zap", "bolt", "zap"], ["book-open", "book", "book-open"],
-  ["hash", "number", "hash"], ["star", "star", "star"], ["star-fill", "star.fill", "star", true],
-  ["heart", "heart", "heart"], ["cpu", "cpu", "cpu"], ["wrench", "wrench.and.screwdriver", "wrench"],
-  ["copy", "doc.on.doc", "copy"], ["quote", "text.quote", "quote"], ["paperclip", "paperclip", "paperclip"],
-  ["image", "photo", "image"], ["file", "doc", "file"], ["trash", "trash", "trash"],
-  ["trash-2", "trash", "trash"], ["log-out", "rectangle.portrait.and.arrow.right", "log-out"], ["download", "arrow.down.circle", "download"],
-  ["calendar", "calendar", "calendar"], ["external-link", "arrow.up.right.square", "external-link"], ["lock", "lock", "lock"],
-  ["play", "play", "play"], ["pause", "pause", "pause"], ["grid", "square.grid.2x2", "layout-grid"],
-  ["leaf", "leaf", "leaf"], ["mountain", "mountain.2", "mountain"], ["smartphone", "iphone", "smartphone"],
-  ["pen-tool", "pencil.tip", "pen-tool"], ["bug", "ladybug", "bug"], ["music", "music.note", "eighth-notes"],
-  ["camera", "camera", "camera"], ["map", "map", "map"], ["hard-drive", "internaldrive", "hard-drive"],
-  ["keyboard", "keyboard", "keyboard"], ["rss", "dot.radiowaves.up.forward", "rss"], ["gauge", "gauge.with.needle", "gauge"],
-  ["dna", "allergens", "dna"], ["droplet", "drop", "droplet"], ["wind", "wind", "wind"],
-  ["snowflake", "snowflake", "snowflake"], ["sun", "sun.max", "sun"], ["moon", "moon", "moon"],
-  ["tree-pine", "tree", "tree-pine"], ["bird", "bird", "bird"], ["anchor", "anchor.circle", "anchor"],
-  ["sailboat", "sailboat", "sailboat"], ["plane", "airplane", "plane"], ["car", "car", "car"],
-  ["bike", "bicycle", "person-cycling"], ["map-pin", "mappin", "map-pin"], ["flag", "flag", "flag"],
-  ["trophy", "trophy", "trophy"], ["medal", "medal", "medal"], ["target", "target", "target"],
-  ["lightbulb", "lightbulb", "lightbulb"], ["gamepad-2", "gamecontroller", "gamepad-2"], ["umbrella", "umbrella", "umbrella"],
-  ["film", "film", "film"], ["headphones", "headphones", "headphones"], ["microphone", "mic", "mic"],
-  ["microphone-off", "mic.slash", "mic-off"], ["clock", "clock", "clock"], ["list-filter", "line.3.horizontal.decrease", "list-filter"],
-  ["filter", "line.3.horizontal.decrease", "list-filter"], ["ellipsis-vertical", "ellipsis", "ellipsis-vertical"], ["list-checks", "checklist", "list-checks"],
-  ["eraser", "eraser", "eraser"], ["info", "info.circle", "info"], ["mail", "envelope", "mail"],
-  ["activity", "waveform.path.ecg", "activity"], ["link", "link", "link"], ["refresh", "arrow.clockwise", "refresh-cw"],
-  ["refresh-cw", "arrow.clockwise", "refresh-cw"], ["compose", "square.and.pencil", "square-pen"], ["network", "network", "network"],
-  ["memory-stick", "memorychip", "memory-stick"], ["palette", "paintpalette", "palette"], ["file-text", "doc.text", "file-text"],
-  ["laptop", "laptopcomputer", "laptop"], ["server", "server.rack", "server"], ["command", "command", "command"],
-  ["shift", "shift", "arrow-big-up"], ["control", "control", "chevron-up"], ["option", "option", "option"],
-  ["arrow-down", "arrow.down", "arrow-down"], ["return", "return", "corner-down-left"], ["pointer", "cursorarrow", "mouse-pointer-2"],
-  ["accessibility", "accessibility", "circle-person-arms-spread"], ["sliders", "slider.horizontal.3", "sliders-horizontal"], ["database", "cylinder.split.1x2", "database"],
-  ["flask", "flask", "flask-conical"], ["git-branch", "arrow.triangle.branch", "git-branch"], ["flame", "flame", "flame"],
-  ["share", "square.and.arrow.up", "share"], ["flask-conical", "flask", "flask-conical"], ["graduation-cap", "graduationcap", "graduation-cap"],
-  ["git-fork", "tuningfork", "git-fork"], ["git-merge", "arrow.triangle.merge", "git-merge"], ["braces", "curlybraces", "braces"],
-  ["binary", "01.square", "binary"], ["file-code", "doc.plaintext", "file-code"], ["folder-git", "folder.badge.gearshape", "folder-git"],
-  ["container", "cube.box", "container"], ["circuit-board", "cpu", "circuit-board"], ["webhook", "point.3.connected.trianglepath.dotted", "webhook"],
-  ["workflow", "arrow.triangle.swap", "workflow"], ["atom", "atom", "atom"], ["microscope", "magnifyingglass.circle", "microscope"],
-  ["brain", "brain", "brain"], ["orbit", "globe.americas", "orbit"], ["waves", "water.waves", "waves-horizontal"],
-  ["sprout", "leaf.arrow.triangle.circlepath", "sprout"], ["cat", "cat", "cat"], ["dog", "dog", "dog"],
-  ["fish", "fish", "fish"], ["puzzle", "puzzlepiece", "puzzle"], ["dices", "dice", "dices"],
-  ["ghost", "theatermasks", "ghost"], ["bot", "cpu", "bot"], ["magnet", "bolt.circle", "magnet"],
-  ["guitar", "guitars", "guitar"], ["clapperboard", "clapperboard", "clapperboard"], ["aperture", "camera.aperture", "aperture"],
-  ["castle", "building.columns", "castle"], ["git-pull-request", "arrow.triangle.pull", "git-pull-request"], ["folder-open", "folder.fill", "folder-open"],
-  ["send", "paperplane", "send"], ["plus-20", "plus", "plus"], ["menu-lines", "line.3.horizontal", "menu"],
+const RAW_SPECS: ReadonlyArray<readonly [string, IconSource, string, { filled?: boolean; thin?: boolean }?]> = [
+  ["clear", "raycast", "XMarkCircleFilled"], ["back", "raycast", "ChevronLeft"], ["forward", "raycast", "ChevronRight"],
+  ["bar-chart", "raycast", "BarChart"], ["chart-column", "raycast", "BarChart"], ["sidebar-left", "raycast", "AppWindowSidebarLeft"],
+  ["panel-right", "raycast", "AppWindowSidebarRight"], ["search", "raycast", "MagnifyingGlass"], ["chevron-down", "raycast", "ChevronDownSmall"],
+  ["chevron-right", "raycast", "ChevronRightSmall"], ["chevron-up", "raycast", "ChevronUpSmall"], ["chevron-left", "raycast", "ChevronLeftSmall"],
+  ["chevrons-up-down", "raycast", "ChevronUpDown"], ["folder", "raycast", "Folder"], ["layers", "raycast", "Layers"],
+  ["monitor", "raycast", "Desktop"], ["settings", "raycast", "Cog"], ["plus", "raycast", "Plus"],
+  ["plus-20", "raycast", "Plus", { thin: true }], ["minus", "raycast", "Minus"], ["arrow-up", "raycast", "ArrowUp"],
+  ["arrow-down", "raycast", "ArrowDown"], ["arrow-left", "raycast", "ArrowLeft"], ["maximize", "raycast", "ArrowsExpand"],
+  ["minimize", "raycast", "ArrowsContract"], ["check", "raycast", "Check"], ["close", "raycast", "Xmark"],
+  ["sparkles", "raycast", "Stars"], ["terminal", "raycast", "Terminal"], ["plug", "raycast", "Plug"],
+  ["message", "raycast", "SpeechBubble"], ["help", "raycast", "QuestionMarkCircle"], ["check-circle", "raycast", "CheckCircle"],
+  ["x-circle", "raycast", "XMarkCircle"], ["minus-circle", "raycast", "MinusCircle"], ["hourglass", "raycast", "Hourglass"],
+  ["globe", "raycast", "Globe01"], ["key", "raycast", "Key"], ["user", "raycast", "Person"],
+  ["shield", "raycast", "Shield01"], ["shield-check", "raycast", "Shield01"], ["eye", "raycast", "Eye"],
+  ["eye-off", "raycast", "EyeDisabled"], ["bell", "raycast", "Bell"], ["box", "raycast", "Box"],
+  ["package", "raycast", "Box"], ["cloud", "raycast", "Cloud"], ["coffee", "raycast", "MugSteam"],
+  ["compass", "raycast", "Compass"], ["code", "raycast", "Code"], ["rocket", "raycast", "Rocket"],
+  ["zap", "raycast", "Bolt"], ["book-open", "raycast", "Book"], ["hash", "raycast", "Hashtag"],
+  ["star", "raycast", "Star"], ["star-fill", "raycast", "Star", { filled: true }], ["heart", "raycast", "Heart"],
+  ["cpu", "raycast", "ComputerChip"], ["wrench", "raycast", "WrenchScrewdriver"], ["copy", "raycast", "CopyClipboard"],
+  ["quote", "raycast", "QuoteBlock"], ["paperclip", "raycast", "Paperclip"], ["image", "raycast", "Image"],
+  ["file", "raycast", "BlankDocument"], ["file-code", "raycast", "CodeBlock"], ["trash", "raycast", "Trash"],
+  ["trash-2", "raycast", "Trash"], ["log-out", "raycast", "Logout"], ["download", "raycast", "Download"],
+  ["calendar", "raycast", "Calendar"], ["external-link", "raycast", "ArrowNe"], ["lock", "raycast", "Lock"],
+  ["play", "raycast", "Play"], ["pause", "raycast", "Pause"], ["grid", "raycast", "AppWindowGrid2X2"],
+  ["leaf", "raycast", "Leaf"], ["mountain", "raycast", "Mountain"], ["smartphone", "raycast", "Mobile"],
+  ["pen-tool", "raycast", "FountainTip"], ["bug", "raycast", "Bug"], ["music", "raycast", "Music"],
+  ["camera", "raycast", "Camera"], ["map", "raycast", "Map"], ["hard-drive", "raycast", "HardDrive"],
+  ["keyboard", "raycast", "Keyboard"], ["rss", "raycast", "Rss"], ["gauge", "raycast", "Gauge"],
+  ["dna", "raycast", "Dna"], ["droplet", "raycast", "Raindrop"], ["wind", "raycast", "Wind"],
+  ["snowflake", "raycast", "Snowflake"], ["sun", "raycast", "Sun"], ["moon", "raycast", "Moon"],
+  ["tree-pine", "raycast", "Tree"], ["bird", "raycast", "Bird"], ["anchor", "raycast", "Anchor"],
+  ["sailboat", "raycast", "Boat"], ["plane", "raycast", "Airplane"], ["car", "raycast", "Car"],
+  ["bike", "raycast", "Bike"], ["map-pin", "raycast", "Pin"], ["flag", "raycast", "Flag"],
+  ["trophy", "raycast", "Trophy"], ["medal", "raycast", "Rosette"], ["target", "raycast", "BullsEye"],
+  ["lightbulb", "raycast", "LightBulb"], ["gamepad-2", "raycast", "GameController"], ["umbrella", "raycast", "Umbrella"],
+  ["film", "raycast", "FilmStrip"], ["headphones", "raycast", "Headphones"], ["microphone", "raycast", "Microphone"],
+  ["microphone-off", "raycast", "MicrophoneDisabled"], ["clock", "raycast", "Clock"], ["list-filter", "raycast", "Filter"],
+  ["filter", "raycast", "Filter"], ["ellipsis-vertical", "raycast", "EllipsisVertical"], ["list-checks", "raycast", "CheckList"],
+  ["eraser", "raycast", "Eraser"], ["info", "raycast", "Info01"], ["mail", "raycast", "Envelope"],
+  ["activity", "raycast", "Heartbeat"], ["link", "raycast", "Link"], ["refresh", "raycast", "ArrowClockwise"],
+  ["refresh-cw", "raycast", "ArrowClockwise"], ["compose", "raycast", "Pencil"], ["network", "raycast", "Network"],
+  ["memory-stick", "raycast", "MemoryStick"], ["palette", "raycast", "Swatch"], ["share", "raycast", "Upload"],
+  ["command", "raycast", "CommandSymbol"], ["control", "raycast", "ChevronUp"],
+  ["file-text", "lucide", "file-text"], ["laptop", "lucide", "laptop"], ["server", "lucide", "server"],
+  ["shift", "lucide", "arrow-big-up"], ["option", "lucide", "option"], ["return", "lucide", "corner-down-left"],
+  ["pointer", "lucide", "mouse-pointer-2"], ["accessibility", "lucide", "circle-person-arms-spread"], ["sliders", "lucide", "sliders-horizontal"],
+  ["database", "lucide", "database"], ["flask", "lucide", "flask-conical"], ["git-branch", "lucide", "git-branch"],
+  ["flame", "lucide", "flame"], ["flask-conical", "lucide", "flask-conical"], ["graduation-cap", "lucide", "graduation-cap"],
+  ["git-fork", "lucide", "git-fork"], ["git-merge", "lucide", "git-merge"], ["braces", "lucide", "braces"],
+  ["binary", "lucide", "binary"], ["folder-git", "lucide", "folder-git"], ["container", "lucide", "container"],
+  ["circuit-board", "lucide", "circuit-board"], ["webhook", "lucide", "webhook"], ["workflow", "lucide", "workflow"],
+  ["atom", "lucide", "atom"], ["microscope", "lucide", "microscope"], ["brain", "lucide", "brain"],
+  ["orbit", "lucide", "orbit"], ["waves", "lucide", "waves-horizontal"], ["sprout", "lucide", "sprout"],
+  ["cat", "lucide", "cat"], ["dog", "lucide", "dog"], ["fish", "lucide", "fish"],
+  ["puzzle", "lucide", "puzzle"], ["dices", "lucide", "dices"], ["ghost", "lucide", "ghost"],
+  ["bot", "lucide", "bot"], ["magnet", "lucide", "magnet"], ["guitar", "lucide", "guitar"],
+  ["clapperboard", "lucide", "clapperboard"], ["aperture", "lucide", "aperture"], ["castle", "lucide", "castle"],
+  ["git-pull-request", "lucide", "git-pull-request"], ["folder-open", "lucide", "folder-open"], ["send", "lucide", "send"],
+  ["menu-lines", "lucide", "menu"],
 ];
 
 export const ICON_SPECS: Record<string, IconSpec> = Object.fromEntries(
-  RAW_SPECS.map(([key, sfSymbol, lucide, filled]) => [key, filled ? { sfSymbol, lucide, filled } : { sfSymbol, lucide }]),
+  RAW_SPECS.map(([key, source, icon, opts]) => [key, opts ? { source, icon, ...opts } : { source, icon }]),
 );
 
-const EXTRA_SYSTEM_SYMBOLS = [
+export const RAYCAST_ICON_KEYS: readonly string[] = RAW_SPECS.filter(([, source]) => source === "raycast").map(([key]) => key);
+export const LUCIDE_FALLBACK_KEYS: readonly string[] = RAW_SPECS.filter(([, source]) => source === "lucide").map(([key]) => key);
+
+export const ALL_SF_SYMBOLS: readonly string[] = [
+  "desktopcomputer",
   "cup.and.saucer.fill",
   "gearshape.fill",
   "chevron.backward",
   "chevron.forward",
-] as const;
-
-export const ALL_SF_SYMBOLS: readonly string[] = Array.from(
-  new Set([
-    ...RAW_SPECS.map(([, sfSymbol]) => sfSymbol),
-    ...EXTRA_SYSTEM_SYMBOLS,
-  ]),
-);
+];
 
 export function isKnownIcon(name: string): boolean {
   return Object.hasOwn(ICON_SPECS, name);
-}
-
-export function sfSymbolFor(name: string): string {
-  return (ICON_SPECS[name] ?? ICON_SPECS.folder!).sfSymbol;
-}
-
-export function lucideNameFor(name: string): string {
-  return (ICON_SPECS[name] ?? ICON_SPECS.folder!).lucide;
 }

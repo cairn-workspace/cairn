@@ -10,13 +10,10 @@ import {
 } from '../src/services/coordinator/coordinator-question-store.js';
 import {
   chiefPendingMessages,
-  hasEarlierLiveChiefStep,
   hasRunningChiefTurn,
-  type StepRow,
   steerChiefMessage,
   stopChiefTurn,
   sweepOverlongChiefTurns,
-  waitingStepOf,
   withdrawChiefMessage,
 } from '../src/services/coordinator/coordinator-turns.js';
 import { H, registerChiefHarness } from './chief-harness.js';
@@ -255,23 +252,7 @@ describe('stopChiefTurn & sweepOverlongChiefTurns orphaned activeRun recovery', 
   });
 });
 
-describe('hasRunningChiefTurn, hasEarlierLiveChiefStep & chiefPendingMessages', () => {
-  function stepCandidate(stepId: string): StepRow {
-    return {
-      id: stepId,
-      buildId: H.threadId,
-      kind: 'chief',
-      status: 'pending',
-      machineId: null,
-      prompt: 'hello',
-      ownerMessageIds: [],
-      claimedAt: null,
-      createdAt: nowMs(),
-      finishedAt: null,
-      holdReason: null,
-    };
-  }
-
+describe('hasRunningChiefTurn & chiefPendingMessages', () => {
   test('hasRunningChiefTurn is true only for consumed initial input, false for pending or consumed steer', () => {
     expect(hasRunningChiefTurn(H.s.db, H.threadId)).toBe(false);
 
@@ -284,15 +265,6 @@ describe('hasRunningChiefTurn, hasEarlierLiveChiefStep & chiefPendingMessages', 
     const running = insertCoordinatorInput({ state: 'consumed', kind: 'initial' });
     setActiveRun({ phase: 'thinking', stepId: running.stepId });
     expect(hasRunningChiefTurn(H.s.db, H.threadId)).toBe(true);
-  });
-
-  test('hasEarlierLiveChiefStep distinguishes head pending initial turn from later queued turns', () => {
-    const first = insertCoordinatorInput({ state: 'pending', kind: 'initial' });
-    const second = insertCoordinatorInput({ state: 'pending', kind: 'initial' });
-
-    expect(hasEarlierLiveChiefStep(H.s.db, stepCandidate(first.stepId))).toBe(false);
-    expect(hasEarlierLiveChiefStep(H.s.db, stepCandidate(second.stepId))).toBe(true);
-    expect(hasEarlierLiveChiefStep(H.s.db, stepCandidate('missing-step-id'))).toBe(false);
   });
 
   test('chiefPendingMessages reports queued pending and steering steer messages while skipping claimed, steer_sent, and missing user rows', () => {
@@ -352,34 +324,7 @@ describe('hasRunningChiefTurn, hasEarlierLiveChiefStep & chiefPendingMessages', 
   });
 });
 
-describe('waitingStepOf, withdrawChiefMessage & steerChiefMessage', () => {
-  test('waitingStepOf returns unstarted step owning messageId and throws 409 CHIEF_MESSAGE_READ when claimed', () => {
-    const pendingMsg = newUuidv7();
-    const runningMsg = newUuidv7();
-    insertUserMessage(pendingMsg);
-    insertUserMessage(runningMsg);
-    const pending = insertCoordinatorInput({
-      state: 'pending',
-      kind: 'initial',
-      ownerMessageIds: [pendingMsg],
-    });
-    const running = insertCoordinatorInput({
-      state: 'consumed',
-      kind: 'initial',
-      ownerMessageIds: [runningMsg],
-    });
-    setActiveRun({ phase: 'thinking', stepId: running.stepId });
-
-    expect(waitingStepOf(H.s.db, H.threadId, pendingMsg).id).toBe(pending.id);
-    expect(() => waitingStepOf(H.s.db, H.threadId, runningMsg)).toThrowError(HttpError);
-    try {
-      waitingStepOf(H.s.db, H.threadId, runningMsg);
-    } catch (err) {
-      expect((err as HttpError).status).toBe(409);
-      expect((err as HttpError).reason).toBe(CHIEF_MESSAGE_READ);
-    }
-  });
-
+describe('withdrawChiefMessage & steerChiefMessage', () => {
   test('withdrawChiefMessage deletes pending user message, releases input, and rejects ended/running/non-user messages', async () => {
     const pendingMsg = newUuidv7();
     const endedMsg = newUuidv7();

@@ -4,16 +4,15 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefThread } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
+import { abortShadowCompactionSlot } from '../src/services/conversations/shadow-compaction.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { abortShadowCompactionSlot } from '../src/services/coordinator/shadow-compaction.js';
 import { writeMemoryDocumentAtomic } from '../src/services/memory/memory-files.js';
 import {
   clearSessionMemoryPrefix,
   freezeSessionMemoryPrefix,
   markSessionMemoryDelivered,
   promoteSessionMemoryPrefix,
-  resetSessionMemoryDelivered,
   resolveSessionMemoryPrompt,
 } from '../src/services/memory/memory-prefix-cache.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
@@ -580,22 +579,23 @@ describe('coordinator memory-prefix-cache consistency across compaction', () => 
     });
     expect(prompts[2]).not.toContain('Memory rule V2 UPDATED');
 
-    // Native compaction succeeds -> earlier [Memory update] turn was summarized away.
     const record = await supervisor.compactThread(threadId, 'context_threshold');
-    expect(record.route).toBe('native');
-    expect(scripted.compactCalls()).toBe(1);
+    expect(record.route).toBe('handoff');
+    expect(scripted.compactCalls()).toBe(0);
 
-    // Turn 4: V2 MUST be cleanly re-delivered as a [Memory update].
     await supervisor.runTurn({
       teamId: server.team.id,
       threadId,
       kind: 'user',
-      prompt: 'turn 4 after native idle compact',
+      prompt: 'turn 4 after handoff idle compact',
       messageId: 'ni4',
     });
-    const postCompactPrompt = prompts.find((p) => p.includes('turn 4 after native idle compact'));
-    expect(postCompactPrompt).toContain('Memory update');
-    expect(postCompactPrompt).toContain('Memory rule V2 UPDATED');
+    const freshPrompts = scripted.sessionPrompts.get('mem-compact-sess-2') ?? [];
+    const postCompactPrompt = freshPrompts.find((p) =>
+      p.includes('turn 4 after handoff idle compact'),
+    );
+    expect(postCompactPrompt).toBeDefined();
+    expect(postCompactPrompt).not.toContain('Memory update');
   });
 
   test('compactIdleThread native compaction does not spuriously re-deliver unchanged open-time memory', async () => {
@@ -638,17 +638,17 @@ describe('coordinator memory-prefix-cache consistency across compaction', () => 
       messageId: 'niu1',
     });
     const record = await supervisor.compactThread(threadId, 'context_threshold');
-    expect(record.route).toBe('native');
+    expect(record.route).toBe('handoff');
 
     await supervisor.runTurn({
       teamId: server.team.id,
       threadId,
       kind: 'user',
-      prompt: 'turn 2 after native compact',
+      prompt: 'turn 2 after handoff compact',
       messageId: 'niu2',
     });
-    const prompts = scripted.sessionPrompts.get('mem-compact-sess-1') ?? [];
-    const postCompactPrompt = prompts.find((p) => p.includes('turn 2 after native compact'));
+    const prompts = scripted.sessionPrompts.get('mem-compact-sess-2') ?? [];
+    const postCompactPrompt = prompts.find((p) => p.includes('turn 2 after handoff compact'));
     expect(postCompactPrompt).not.toContain('Memory update');
   });
 
@@ -709,7 +709,6 @@ describe('coordinator memory-prefix-cache consistency across compaction', () => 
       messageId: 'no2',
     });
 
-    // Turn 3 hits context overflow and recovers via native compaction.
     const overflowTurn = await supervisor.runTurn({
       teamId: server.team.id,
       threadId,
@@ -718,29 +717,28 @@ describe('coordinator memory-prefix-cache consistency across compaction', () => 
       messageId: 'no3',
     });
     expect(overflowTurn.status).toBe('completed');
-    expect(scripted.compactCalls()).toBe(1);
+    expect(scripted.compactCalls()).toBe(0);
     const report = supervisor.harnessReport(threadId);
     expect(
-      report?.compactions.some((c) => c.route === 'native' && c.trigger === 'context_overflow'),
+      report?.compactions.some((c) => c.route === 'handoff' && c.trigger === 'context_overflow'),
     ).toBe(true);
 
-    // Turn 4: V2 MUST be cleanly re-delivered as a [Memory update].
     await supervisor.runTurn({
       teamId: server.team.id,
       threadId,
       kind: 'user',
-      prompt: 'turn 4 after overflow native compact',
+      prompt: 'turn 4 after overflow handoff compact',
       messageId: 'no4',
     });
-    const prompts = scripted.sessionPrompts.get('mem-compact-sess-1') ?? [];
+    const prompts = scripted.sessionPrompts.get('mem-compact-sess-2') ?? [];
     const postOverflowPrompt = prompts.find((p) =>
-      p.includes('turn 4 after overflow native compact'),
+      p.includes('turn 4 after overflow handoff compact'),
     );
-    expect(postOverflowPrompt).toContain('Memory update');
-    expect(postOverflowPrompt).toContain('Memory rule V2 OVERFLOW_REDELIVER');
+    expect(postOverflowPrompt).toBeDefined();
+    expect(postOverflowPrompt).not.toContain('Memory update');
   });
 
-  test('promoteSessionMemoryPrefix, resetSessionMemoryDelivered, and abortShadowCompactionSlot preserve cache invariants', () => {
+  test('promoteSessionMemoryPrefix and abortShadowCompactionSlot preserve cache invariants', () => {
     const scope = {};
     const liveKey = 'thread-live';
     const shadowKey = 'thread-live:shadow:1';
@@ -752,23 +750,12 @@ describe('coordinator memory-prefix-cache consistency across compaction', () => 
         .prefixEntries,
     ).toEqual([{ title: 'Team Memory', content: 'v1' }]);
 
-    // Update live delivered state, then reset back to frozen prefix (native compaction behavior).
     markSessionMemoryDelivered(liveKey, [{ title: 'Team Memory', content: 'v2' }], scope);
     expect(
       resolveSessionMemoryPrompt(liveKey, [{ title: 'Team Memory', content: 'v2' }], 3, scope)
         .tailEntries,
     ).toEqual([]);
-    resetSessionMemoryDelivered(liveKey, scope);
-    expect(
-      resolveSessionMemoryPrompt(liveKey, [{ title: 'Team Memory', content: 'v2' }], 4, scope)
-        .tailEntries,
-    ).toEqual([{ title: 'Team Memory', content: 'v2' }]);
-    // Deleted open-time entry is also re-reported after reset.
-    expect(resolveSessionMemoryPrompt(liveKey, [], 5, scope).tailEntries).toEqual([
-      { title: 'Team Memory', content: '' },
-    ]);
 
-    // Shadow promotion atomically replaces live snapshot and removes shadow key.
     freezeSessionMemoryPrefix(shadowKey, [{ title: 'Team Memory', content: 'v2' }], 6, scope);
     expect(promoteSessionMemoryPrefix(shadowKey, liveKey, scope)).toBe(true);
     expect(promoteSessionMemoryPrefix(shadowKey, liveKey, scope)).toBe(false);
@@ -794,7 +781,6 @@ describe('coordinator memory-prefix-cache consistency across compaction', () => 
         promise: Promise.resolve(),
         prepared: {
           live: { id: 'shadow-live' },
-          pendingSystemPreamble: null,
           credentialFingerprint: 'fp',
           flush: 'done',
           route: 'handoff',

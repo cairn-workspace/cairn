@@ -223,6 +223,8 @@ export type SplitPiece = { text: string } | { source: string; block: UiBlock };
 
 const FENCE = /^\s*(`{3,}|~{3,})/;
 
+const INLINE_START = /^[ \t]*<(?:Badge|Button|Text)(?=[\s/>]|$)/;
+
 export function splitUi(text: string): SplitPiece[] {
   const pieces: SplitPiece[] = [];
   let from = 0;
@@ -236,6 +238,14 @@ export function splitUi(text: string): SplitPiece[] {
     if (mark && (fence === null || (mark[0] === fence[0] && mark.length >= fence.length))) fence = fence === null ? mark : null;
     else if (fence === null && BLOCK_START.test(words)) {
       const block = readUiBlock(text, line);
+      if (INLINE_START.test(words) && block.node?.type === "element") {
+        const lineEnd = newline < 0 ? text.length : newline;
+        const restOfLine = block.end <= lineEnd ? text.slice(block.end, lineEnd) : "";
+        if (restOfLine.trim().length > 0) {
+          line = next;
+          continue;
+        }
+      }
       if (line > from) pieces.push({ text: text.slice(from, line) });
       pieces.push({ source: text.slice(line, block.end), block });
       from = block.end;

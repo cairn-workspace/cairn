@@ -1,17 +1,11 @@
 import { createHmac } from 'node:crypto';
 import { BRAND, maskApiKey } from '@cairn/shared';
-import { timingSafeBytesEqual } from '@cairn/shared/timing-safe';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { apiKey, session, todo } from '../../db/schema.js';
+import { apiKey } from '../../db/schema.js';
 import { hashCredential } from '../../lib/hash.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { KeySecretBox } from '../../lib/secret-box.js';
-
-export interface StepGitScope {
-  projectId: string | null;
-  buildId: string;
-}
 
 export function issueStepGitCredential(
   deps: { db: Db; box: Pick<KeySecretBox, 'keyBytes'> },
@@ -54,51 +48,4 @@ const STEP_GIT_KEY_PREFIX = 'git-step-';
 
 function stepGitKeyName(stepId: string): string {
   return `${STEP_GIT_KEY_PREFIX}${stepId}`;
-}
-
-export function stepIdOfGitKey(name: string | null): string | null {
-  return name?.startsWith(STEP_GIT_KEY_PREFIX) === true
-    ? name.slice(STEP_GIT_KEY_PREFIX.length)
-    : null;
-}
-
-export interface ResolvedGitAuth {
-  keyId: string;
-  stepScope: StepGitScope | null;
-}
-
-export function resolveGitAuth(db: Db, secretHash: Buffer): ResolvedGitAuth | null {
-  return db.transaction((tx) => {
-    const rows = tx
-      .select({
-        id: apiKey.id,
-        name: apiKey.name,
-        keyHash: apiKey.keyHash,
-        claimGeneration: apiKey.claimGeneration,
-      })
-      .from(apiKey)
-      .where(eq(apiKey.gitAccess, true))
-      .all();
-    const row = rows.find((candidate) =>
-      timingSafeBytesEqual(Buffer.from(candidate.keyHash), secretHash),
-    );
-    if (row === undefined) return null;
-    const stepId = stepIdOfGitKey(row.name);
-    if (stepId === null) return { keyId: row.id, stepScope: null };
-    const scoped = tx
-      .select({ projectId: todo.projectId, status: session.status, runEpoch: session.runEpoch })
-      .from(session)
-      .innerJoin(todo, eq(todo.latestBuildId, session.id))
-      .where(and(eq(session.id, stepId), eq(session.kind, 'worker')))
-      .get();
-    if (
-      scoped === undefined ||
-      row.claimGeneration === null ||
-      row.claimGeneration !== scoped.runEpoch ||
-      !['opening', 'active', 'warm_idle'].includes(scoped.status)
-    ) {
-      return null;
-    }
-    return { keyId: row.id, stepScope: { projectId: scoped.projectId, buildId: stepId } };
-  });
 }

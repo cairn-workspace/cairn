@@ -1,57 +1,35 @@
+import { OAR_MANAGED_HARNESSES } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
-import { type AvailableInstallation, resolveDefaultCybionRuntime } from '../src/runtimes.js';
+import {
+  isOarHarnessRuntimeId,
+  OAR_HARNESS_RUNTIME_IDS,
+  resolveOarHarnessRuntime,
+} from '../src/harnesses/harness-registry.js';
 
-const INSTALLATION: AvailableInstallation = {
-  kind: 'available',
-  via: 'executable',
-  command: '/usr/local/bin/cybion',
-  version: 'test',
-};
-
-describe('resolveDefaultCybionRuntime', () => {
-  it('returns an unconfigured stub when env vars are missing or partial', async () => {
-    const empty = resolveDefaultCybionRuntime({});
-    expect(empty.id).toBe('cybion');
-    expect('withPlacement' in empty).toBe(false);
-    expect(empty.installation).toBeDefined();
-    await expect(empty.installation?.()).resolves.toEqual({
-      kind: 'unsupported',
-      code: 'unsupported_host',
-      reason:
-        'Cybion requires CAIRN_CYBION_BASE_URL and CAIRN_CYBION_API_KEY (or CYBION_BASE_URL / CYBION_API_KEY)',
-    });
-    await expect(empty.session(INSTALLATION, { cwd: process.cwd() })).rejects.toThrow(
-      'Cybion requires CAIRN_CYBION_BASE_URL and CAIRN_CYBION_API_KEY',
-    );
-
-    const onlyUrl = resolveDefaultCybionRuntime({
-      CAIRN_CYBION_BASE_URL: 'https://cybion.example.test',
-    });
-    expect('withPlacement' in onlyUrl).toBe(false);
-
-    const onlyKey = resolveDefaultCybionRuntime({
-      CAIRN_CYBION_API_KEY: 'secret-key',
-    });
-    expect('withPlacement' in onlyKey).toBe(false);
+describe('per-session MCP support invariant (#7787)', () => {
+  it('guarantees every managed harness supports per-session mcpServers and declares mcpTransports', () => {
+    expect(OAR_MANAGED_HARNESSES.length).toBeGreaterThanOrEqual(21);
+    for (const id of OAR_HARNESS_RUNTIME_IDS) {
+      const runtime = resolveOarHarnessRuntime(id);
+      expect(
+        runtime.refusedSessionOptions?.mcpServers,
+        `${id} must support per-session mcpServers`,
+      ).toBeUndefined();
+      const cap = runtime as { mcpTransports?: readonly string[] };
+      if (cap.mcpTransports !== undefined) {
+        expect(
+          cap.mcpTransports.length,
+          `${id} must not declare empty mcpTransports`,
+        ).toBeGreaterThan(0);
+      }
+    }
   });
 
-  it('constructs a real cybion runtime from CAIRN_CYBION_* env vars', () => {
-    const configured = resolveDefaultCybionRuntime({
-      CAIRN_CYBION_BASE_URL: ' https://cybion.example.test ',
-      CAIRN_CYBION_API_KEY: ' key-123 ',
-    });
-    expect(configured.id).toBe('cybion');
-    expect('withPlacement' in configured).toBe(true);
-  });
-
-  it('falls back to CYBION_* env vars when CAIRN_CYBION_* vars are absent or blank', () => {
-    const fallback = resolveDefaultCybionRuntime({
-      CAIRN_CYBION_BASE_URL: '   ',
-      CAIRN_CYBION_API_KEY: '',
-      CYBION_BASE_URL: 'https://fallback.example.test',
-      CYBION_API_KEY: 'fallback-key',
-    });
-    expect(fallback.id).toBe('cybion');
-    expect('withPlacement' in fallback).toBe(true);
+  it('excludes retired non-MCP runtimes (bottega, morph, cybion) from managed harnesses', () => {
+    const ids = OAR_MANAGED_HARNESSES.map((h) => h.id);
+    for (const retired of ['bottega', 'morph', 'cybion']) {
+      expect(ids).not.toContain(retired);
+      expect(isOarHarnessRuntimeId(retired)).toBe(false);
+    }
   });
 });

@@ -544,6 +544,8 @@ describe('presence-aware holding_updates smart batching', () => {
     expect(summary).not.toContain('## Failed');
     expect(summary).not.toContain('## Still working');
     expect(summary).not.toContain('## Needs you');
+    expect(summary).toContain('<mark>...</mark>');
+    expect(summary).toContain('<replies>[...]</replies>');
     expect(summary.split('\n')).toHaveLength(1);
   });
 

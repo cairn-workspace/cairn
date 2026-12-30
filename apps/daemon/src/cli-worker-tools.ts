@@ -1,15 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { createRequire as createTsxRequire } from 'node:module';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
+import { createSharedNoActionNeededTool } from '@cairn/oar-runtime';
 import { createAcpOarClient, createHomeAcpRuntime } from '@cairn/oar-runtime/acp';
 import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
 import {
   ASK_USER_TOOL_INPUT_SCHEMA,
+  askUserAttachmentIdsSchema,
   askUserQuestionSchema,
   BRAND,
+  CAIRN_WORKER_MCP_SERVER_NAME,
   MACHINE_API_ROUTES,
   OAR_WORKER_ASK_PARKED_REASON,
   TOOL_NAMES,
@@ -21,7 +24,6 @@ import { prepareFileAttachment } from './attach-file.js';
 import type { DaemonConfig } from './config.js';
 import { RunnerAccess } from './machine-credential.js';
 import type { MachineToolService } from './machine-tools/service.js';
-import { withRunnerProgram } from './mcp-programs.js';
 import { createRuntimeEnvResolver, type FetchOarWorkerCredential } from './oar-runtime-env.js';
 import { buildHelperHostTools, type HelperCrewManager } from './runtime/oar/helper-crew.js';
 import { productionOarLifecycleOptions } from './runtime/oar/lifecycle-store.js';
@@ -34,6 +36,7 @@ import {
   runOarWorkerSession,
 } from './runtime/oar/worker-adapter.js';
 import { loadMachineJson, type StatePaths } from './state.js';
+import { withRunnerProgram } from './sync/mcp-programs.js';
 
 export interface OarWorkerRuntimeOptions {
   readonly home: string;
@@ -90,6 +93,7 @@ export function buildOarWorkerRuntime(options: OarWorkerRuntimeOptions): OarWork
       ...(resolveStdioMcpServers !== undefined ? { resolveStdioMcpServers } : {}),
       hostToolsBridge: {
         directory: join(options.home, 'oar', 'host-tools'),
+        serverName: CAIRN_WORKER_MCP_SERVER_NAME,
         tools: options.tools ?? [],
         ...(options.createTools !== undefined ? { createTools: options.createTools } : {}),
         runnerCommand: options.runnerCommand,
@@ -114,8 +118,27 @@ export function nodeCliArgv(cliPath: string, rest: readonly string[]): string[] 
     : [resolvedCli, ...rest];
 }
 
+export function resolveDaemonMcpBridgeScript(cliPath = process.argv[1]): string | undefined {
+  if (cliPath === undefined || cliPath === '') return undefined;
+  const resolvedCli = resolve(cliPath);
+  const sibling = join(dirname(resolvedCli), 'cairn-oar-mcp-bridge.mjs');
+  if (existsSync(sibling)) return sibling;
+  if (resolvedCli.endsWith('.ts')) {
+    const workspaceBin = resolve(
+      dirname(resolvedCli),
+      '../../../packages/oar-runtime/bin/cairn-oar-mcp-bridge.mjs',
+    );
+    if (existsSync(workspaceBin)) return workspaceBin;
+  }
+  return undefined;
+}
+
 export function hostToolsRunnerCommand(): { command: string; args: readonly string[] } {
   const cliPath = process.argv[1];
+  const bridgeScript = resolveDaemonMcpBridgeScript(cliPath);
+  if (bridgeScript !== undefined) {
+    return { command: nodeExecPath(), args: [bridgeScript, 'mcp-bridge'] };
+  }
   if (cliPath !== undefined && cliPath !== '') {
     return { command: nodeExecPath(), args: nodeCliArgv(cliPath, ['mcp-bridge']) };
   }
@@ -253,6 +276,10 @@ export function createOarHostTools(
       inputSchema: ASK_USER_TOOL_INPUT_SCHEMA,
       invoke: async (args) => {
         const questions = askUserQuestionSchema.array().min(1).max(4).parse(args.questions);
+        const attachmentIds =
+          args.attachmentIds === undefined
+            ? undefined
+            : askUserAttachmentIdsSchema.parse(args.attachmentIds);
         const result = await transport.post<{
           answer?: string;
           cancelled?: boolean;
@@ -262,6 +289,7 @@ export function createOarHostTools(
           ...sessionBinding(),
           requestId: requestIdOf(args),
           questions,
+          ...(attachmentIds && attachmentIds.length > 0 ? { attachmentIds } : {}),
         });
         if (result.parked === true) {
           return result.reason ?? OAR_WORKER_ASK_PARKED_REASON;
@@ -296,9 +324,25 @@ export function createOarHostTools(
         return JSON.stringify({ approved: result.approved === true });
       },
     },
+    createSharedNoActionNeededTool(
+      {
+        record: ({ reason, evidence }) => {
+          const cleaned = (evidence ?? []).map((item) => item.trim()).filter((item) => item !== '');
+          return {
+            recorded: true,
+            duplicate: false,
+            kind: 'no_action',
+            reason,
+            verificationState: cleaned.length > 0 ? 'evidence_attached' : 'reported',
+          };
+        },
+      },
+      { audience: 'the owner' },
+    ),
     {
       name: 'web_search',
       alwaysLoad: true,
+      annotations: { readOnlyHint: true },
       description:
         'Search the live web using Cairn built-in multi-engine search with automatic fallback across configured search providers (no MCP server required).',
       inputSchema: {
@@ -357,6 +401,7 @@ export function createOarHostTools(
     {
       name: 'read_attachment',
       alwaysLoad: true,
+      annotations: { readOnlyHint: true },
       description:
         'Fetch an attachment this task references in human-authored text: the todo spec ' +
         'saved by a person, or a message a person sent. ' +
@@ -405,6 +450,8 @@ export function createOarHostTools(
     },
     {
       name: 'read_mention',
+      alwaysLoad: true,
+      annotations: { readOnlyHint: true },
       description:
         "Resolve a mentioned entity referenced in task text such as [label](skill:<id>), [label](project:<id>), [label](machine:<id>), [label](todo:<id>), or [label](app:<slug>). Pass ref as 'skill:<id>', 'project:<id>', 'machine:<id>', 'todo:<id>', or 'app:<slug>'. An app is a connected service: use its tools, named connector_<slug>__* or coming from its own MCP server when transport is stdio, for that part of the work, and tell the owner when it needs a new sign-in. [label](model:<provider/modelId>) names a model and needs no lookup: when the owner adds one mid-task, pass that ID as `model` to call_helper.",
       inputSchema: {
@@ -428,6 +475,7 @@ export function createOarHostTools(
     {
       name: 'get_secret',
       alwaysLoad: true,
+      annotations: { readOnlyHint: true },
       description: 'Read a granted secret value by name on demand; every access is audited.',
       inputSchema: {
         type: 'object',
@@ -479,6 +527,7 @@ export function createOarHostTools(
     },
     {
       name: TOOL_NAMES.sendLater,
+      alwaysLoad: true,
       description:
         'Schedule a one-shot Automation that wakes this task once at a future time with the provided note, then disables itself.',
       inputSchema: {
@@ -508,6 +557,7 @@ export function createOarHostTools(
     },
     {
       name: TOOL_NAMES.subscribePr,
+      alwaysLoad: true,
       description:
         'Subscribe this task to a GitHub pull_request merged webhook event via Cairn event triggers and disable automatically after firing once.',
       inputSchema: {
@@ -560,6 +610,7 @@ export function createOarHostTools(
     },
     {
       name: TOOL_NAMES.watchUrl,
+      alwaysLoad: true,
       description:
         'Create a one-shot webhook inbox URL backed by Cairn webhook schedules. Returns the one-time webhookUrl and id; when an external service POSTs to it (or timeoutSeconds elapses), this task wakes with the bounded payload wrapped as untrusted data and the watch disables itself.',
       inputSchema: {
@@ -592,6 +643,7 @@ export function createOarHostTools(
     },
     {
       name: TOOL_NAMES.unwatchUrl,
+      alwaysLoad: true,
       description:
         'Cancel an active watch_url webhook inbox by watchId so future POSTs are rejected with 401 and never wake this task.',
       inputSchema: {
@@ -618,6 +670,7 @@ export function createOarHostTools(
   ];
   const connectorTools: HostToolDefinition[] = (options?.connectorTools ?? []).map((tool) => ({
     name: tool.name,
+    alwaysLoad: false,
     ...(tool.description !== undefined ? { description: tool.description } : {}),
     inputSchema: tool.inputSchema,
     ...(tool.annotations !== undefined ? { annotations: tool.annotations as never } : {}),

@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { epochMs, phaseSchema, recordId } from '../records/common.js';
-import { SEARCH_FILTER_KEYS } from '../search-syntax.js';
+import { SEARCH_FILTER_KEYS } from '../tools/search-syntax.js';
+import { epochMs, phaseSchema, recordId } from './common.js';
 
 export const SEARCH_FILTER_PROBLEMS = [
   'empty',

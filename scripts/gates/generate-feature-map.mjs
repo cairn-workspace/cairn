@@ -178,7 +178,7 @@ const FEATURE_RULES = [
     id: 'mcp-servers',
     name: 'MCP Servers',
     category: 'tools',
-    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?mcp(?:-servers?)?(?:\/|$)/i],
+    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?mcp(?:-(?:servers?|connectors?))?(?:\/|$)/i],
     toolPatterns: [/mcp/i],
     fakeDeps: [],
   },
@@ -499,7 +499,7 @@ export function scanHostTools(cwd) {
 
 export function scanRuntimes(cwd) {
   const found = new Map();
-  const streamRel = 'packages/shared/src/records/stream.ts';
+  const streamRel = 'packages/shared/src/protocol/stream.ts';
   const streamRaw = readTextIfExists(path.join(cwd, streamRel));
   if (streamRaw) {
     const source = stripComments(streamRaw);
@@ -541,7 +541,7 @@ export function scanRuntimes(cwd) {
       }
     }
   }
-  const runtimesRel = 'packages/oar-runtime/src/runtimes.ts';
+  const runtimesRel = 'packages/oar-runtime/src/harnesses/runtimes.ts';
   const runtimesRaw = readTextIfExists(path.join(cwd, runtimesRel));
   if (runtimesRaw) {
     const source = stripComments(runtimesRaw);
@@ -619,7 +619,7 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
     'apps/server/src/services/tasks/todo-read.ts',
   ],
   'push-notifications': [
-    'apps/server/src/services/notifications/push.ts',
+    'apps/server/src/integrations/notifications/push.ts',
     'apps/server/src/routes/push.ts',
   ],
   'quota-wait': [
@@ -632,10 +632,10 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
   ],
   routing: ['apps/server/src/services/providers/routing-rules.ts'],
   search: [
-    'apps/server/src/services/memory/memory.ts',
-    'packages/oar-runtime/src/mcp-tool-economy.ts',
+    'apps/server/src/services/memory/memory-index.ts',
+    'packages/oar-runtime/src/mcp/mcp-tool-economy.ts',
   ],
-  'server-status': ['apps/server/src/app.ts'],
+  'server-status': ['apps/server/src/system/app.ts'],
   'steer-queue-stop': [
     'apps/server/src/services/oar/oar-worker-dispatch.ts',
     'apps/server/src/routes/oar-streams.ts',

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import type { AvailableInstallation } from '@cairn/oar-runtime';
 import {
   antigravityLocalCredentialPaths,
   type CodebuddyInitializeAccount,
@@ -10,7 +11,12 @@ import {
   probeCodexLocalAuth,
   queryCodebuddyInitializeAccount,
 } from '@cairn/oar-runtime';
-import type { MachineAccountEntry, MachineVendorAccounts } from '@cairn/shared';
+import {
+  accountVendorSignsInOncePerRunner,
+  type MachineAccountEntry,
+  type MachineVendorAccounts,
+} from '@cairn/shared';
+import { computeBinaryFingerprint, type ProviderCatalogCache } from '../provider-catalog-cache.js';
 import {
   computeCredentialFingerprint,
   type HostDiscoveryCacheEntry,
@@ -185,11 +191,13 @@ export function recordSignedOutInCache(params: {
   readonly diskCache: Partial<Record<RunnerAccountVendor, HostDiscoveryCacheEntry>>;
   readonly vendor: RunnerAccountVendor;
   readonly platform: NodeJS.Platform;
+  readonly fallbackFingerprint?: string;
 }): boolean {
   const probeEnv = baseVendorProbeEnv(params.vendor, process.env, params.platform);
-  const fingerprint = computeCredentialFingerprint(
-    localCredentialPathsForVendor(params.vendor, probeEnv, params.platform),
-  );
+  const fingerprint =
+    computeCredentialFingerprint(
+      localCredentialPathsForVendor(params.vendor, probeEnv, params.platform),
+    ) ?? params.fallbackFingerprint;
   if (fingerprint === undefined) {
     if (params.vendor in params.diskCache) {
       delete params.diskCache[params.vendor];
@@ -216,13 +224,16 @@ export function createHostDiscoveryCacheWriter(params: {
     identity: string | undefined,
     plan?: string,
     fingerprintPaths?: readonly string[],
+    fallbackFingerprint?: string,
   ) => {
     if (params.disableHostProbes) return;
     const probeEnv = baseVendorProbeEnv(vendor, process.env, params.platform);
     const fingerprint =
       computeCredentialFingerprint(
         fingerprintPaths ?? localCredentialPathsForVendor(vendor, probeEnv, params.platform),
-      ) ?? 'cli';
+      ) ??
+      fallbackFingerprint ??
+      'cli';
     const prev = diskCache[vendor];
     if (prev?.loggedIn === true && prev.identity === identity && prev.fingerprint === fingerprint) {
       return;
@@ -230,9 +241,22 @@ export function createHostDiscoveryCacheWriter(params: {
     diskCache[vendor] = { loggedIn: true, identity, plan, fingerprint, cachedAt: Date.now() };
     dirty = true;
   };
-  const persistSignedOut = (vendor: RunnerAccountVendor, seenOut: boolean) => {
+  const persistSignedOut = (
+    vendor: RunnerAccountVendor,
+    seenOut: boolean,
+    fallbackFingerprint?: string,
+  ) => {
     if (params.disableHostProbes || !seenOut) return;
-    if (recordSignedOutInCache({ diskCache, vendor, platform: params.platform })) dirty = true;
+    if (
+      recordSignedOutInCache({
+        diskCache,
+        vendor,
+        platform: params.platform,
+        fallbackFingerprint,
+      })
+    ) {
+      dirty = true;
+    }
   };
   const flush = () => {
     if (!dirty) return;
@@ -242,10 +266,25 @@ export function createHostDiscoveryCacheWriter(params: {
   return { diskCache, persistConfirmed, persistSignedOut, flush };
 }
 
+export function hasFreshWarmHostLoginCache(params: {
+  readonly platform: NodeJS.Platform;
+  readonly diskCache: Partial<Record<RunnerAccountVendor, HostDiscoveryCacheEntry>>;
+  readonly vendor: RunnerAccountVendor;
+  readonly fallbackFingerprint?: string;
+}): boolean {
+  const probeEnv = baseVendorProbeEnv(params.vendor, process.env, params.platform);
+  const localPaths = localCredentialPathsForVendor(params.vendor, probeEnv, params.platform);
+  const fp = computeCredentialFingerprint(localPaths) ?? params.fallbackFingerprint;
+  if (fp === undefined) return false;
+  if (isFreshCachedSignedOut(params.diskCache, params.vendor, fp)) return true;
+  return readFreshCachedHostLogin(params.diskCache, params.vendor, fp) !== undefined;
+}
+
 export function hydrateFastHostLogins(params: {
   readonly platform: NodeJS.Platform;
   readonly diskCache: Partial<Record<RunnerAccountVendor, HostDiscoveryCacheEntry>>;
   readonly hostLogins: Map<RunnerAccountVendor, { identity?: string }>;
+  readonly fallbackFingerprints?: ReadonlyMap<RunnerAccountVendor, string>;
   readonly getVendorOrderLength: (vendor: RunnerAccountVendor) => number;
   readonly getActiveAccountId: (vendor: RunnerAccountVendor) => string | null;
   readonly canSignIn: (vendor: RunnerAccountVendor) => boolean;
@@ -254,14 +293,16 @@ export function hydrateFastHostLogins(params: {
     identity: string | undefined,
     plan?: string,
     fingerprintPaths?: readonly string[],
+    fallbackFingerprint?: string,
   ) => void;
   readonly onVendorSnapshot?: (vendor: RunnerAccountVendor, data: MachineVendorAccounts) => void;
 }): void {
   for (const vendor of RUNNER_ACCOUNT_VENDORS) {
+    if (!accountVendorSignsInOncePerRunner(vendor)) continue;
     if (params.getVendorOrderLength(vendor) > 0) continue;
     const probeEnv = baseVendorProbeEnv(vendor, process.env, params.platform);
     const localPaths = localCredentialPathsForVendor(vendor, probeEnv, params.platform);
-    const fp = computeCredentialFingerprint(localPaths);
+    const fp = computeCredentialFingerprint(localPaths) ?? params.fallbackFingerprints?.get(vendor);
     if (isFreshCachedSignedOut(params.diskCache, vendor, fp)) continue;
     const cached = readFreshCachedHostLogin(params.diskCache, vendor, fp);
     if (cached !== undefined && !params.hostLogins.has(vendor)) {
@@ -347,4 +388,32 @@ export function emitPostImportVendorSnapshot(
     accounts,
     canSignIn: typeof ctx.runtimes[vendor].login === 'function',
   });
+}
+
+export interface HydratedCatalogInstall {
+  readonly installation: AvailableInstallation;
+  readonly fingerprint: string;
+}
+
+export function resolveHydratedCatalogInstallations(
+  catalogCache: ProviderCatalogCache | undefined,
+): Map<RunnerAccountVendor, HydratedCatalogInstall> {
+  const out = new Map<RunnerAccountVendor, HydratedCatalogInstall>();
+  if (catalogCache === undefined) return out;
+  for (const vendor of RUNNER_ACCOUNT_VENDORS) {
+    const stored = catalogCache.getEntry(vendor);
+    if (stored === undefined || stored.entry.installState !== 'available') continue;
+    const fp = computeBinaryFingerprint(stored.command, stored.entry.version);
+    if (fp === undefined || fp !== stored.fingerprint) continue;
+    out.set(vendor, {
+      installation: {
+        kind: 'available',
+        via: 'executable',
+        command: stored.command,
+        ...(stored.entry.version !== undefined ? { version: stored.entry.version } : {}),
+      },
+      fingerprint: fp,
+    });
+  }
+  return out;
 }

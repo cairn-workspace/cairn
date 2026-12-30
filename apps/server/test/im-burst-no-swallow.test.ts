@@ -1,20 +1,20 @@
 import { asc, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, coordinatorInput, imTurnOrigin } from '../src/db/schema.js';
-import {
-  consumeCoordinatorInput,
-  coordinatorTurnRow,
-} from '../src/services/coordinator/coordinator-inputs.js';
-import { claimPendingChiefStep } from '../src/services/coordinator/coordinator-steps.js';
-import { createImService, type ImService } from '../src/services/im/core.js';
-import { setImRuntime } from '../src/services/im/runtime.js';
+import { createImService, type ImService } from '../src/integrations/im/core.js';
+import { setImRuntime } from '../src/integrations/im/runtime.js';
 import type {
   ImAdapter,
   ImConnectionHandlers,
   ImEnv,
   ImInboundMessage,
   ImOutboundMessage,
-} from '../src/services/im/types.js';
+} from '../src/integrations/im/types.js';
+import {
+  consumeCoordinatorInput,
+  coordinatorTurnRow,
+} from '../src/services/coordinator/coordinator-inputs.js';
+import { claimPendingChiefStep } from '../src/services/coordinator/coordinator-steps.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 let s: TestServer;

@@ -1,4 +1,4 @@
-import { matchesInOrderWithinSegment, replaceDelimitedSpans } from '../linear-text.js';
+import { matchesInOrderWithinSegment, replaceDelimitedSpans } from '../tools/linear-text.js';
 import type { RemoteToolDef } from './chief-tools.js';
 import { OWN_BROWSER_TOOL, OWN_BROWSER_TOOL_DEF } from './own-browser.js';
 import { toolObjectSchema as obj, toolStringSchema as str } from './tool-parameters.js';

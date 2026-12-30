@@ -8,18 +8,17 @@ import {
   OAR_MANAGED_HARNESSES,
   type OarManagedHarnessRuntime,
   OPENAI_DEFAULT_TTL_MS,
+  PRE_TTL_IDLE_COMPACT_LEAD_MS,
+  PRE_TTL_IDLE_COMPACT_MIN_CONTEXT_TOKENS,
   WORKER_COMPACT_AT,
 } from '@cairn/shared';
+
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { chief, chiefThread } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
-import {
-  evaluatePreTtlIdleCompaction,
-  PRE_TTL_IDLE_COMPACT_LEAD_MS,
-  PRE_TTL_IDLE_COMPACT_MIN_CONTEXT_TOKENS,
-} from '../src/services/conversations/compaction-window.js';
+import { evaluatePreTtlIdleCompaction } from '../src/services/conversations/compaction-window.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
@@ -418,7 +417,7 @@ describe('s271: window-scaled compaction tiers, Wave 3 pre-TTL idle compaction, 
   });
 
   test('all 24 OAR harnesses run silent MEMORY.md flush BEFORE compaction on both native and handoff routes', async () => {
-    expect(OAR_MANAGED_HARNESSES.length).toBe(24);
+    expect(OAR_MANAGED_HARNESSES.length).toBe(21);
     const s = bootServer({});
     disposables.push(() => s.dispose());
 
@@ -464,18 +463,13 @@ describe('s271: window-scaled compaction tiers, Wave 3 pre-TTL idle compaction, 
 
       const record = await supervisor.compactThread(threadId, 'context_threshold');
       expect(record).toEqual({
-        route: supportsNativeCompact ? 'native' : 'handoff',
+        route: 'handoff',
         trigger: 'context_threshold',
         flush: 'done',
       });
       expect(scripted.prompts.some((p) => p.includes(COORDINATOR_MEMORY_FLUSH_PROMPT))).toBe(true);
-      if (supportsNativeCompact) {
-        expect(scripted.eventsOrder.indexOf('flush')).toBeLessThan(
-          scripted.eventsOrder.indexOf('native_compact:1'),
-        );
-      } else {
-        expect(scripted.getSessions()).toBe(2);
-      }
+      expect(scripted.getSessions()).toBe(2);
+      expect(scripted.eventsOrder.includes('native_compact:1')).toBe(false);
 
       const row = s.db
         .select({ memoryFlushedAt: chiefThread.memoryFlushedAt })
@@ -527,7 +521,7 @@ describe('s271: window-scaled compaction tiers, Wave 3 pre-TTL idle compaction, 
     expect(res.status).toBe('completed');
     const report = supervisor.harnessReport(threadId);
     expect(report?.compactions).toEqual([
-      { route: 'native', trigger: 'context_overflow', flush: 'skipped_overflow' },
+      { route: 'handoff', trigger: 'context_overflow', flush: 'skipped_overflow' },
     ]);
   });
 
@@ -577,7 +571,7 @@ describe('s271: window-scaled compaction tiers, Wave 3 pre-TTL idle compaction, 
     await new Promise((r) => setTimeout(r, 120));
     const report1h = longSupervisor.harnessReport(thread1h);
     expect(report1h?.compactions).toEqual([
-      { route: 'native', trigger: 'idle_pre_ttl', flush: 'done' },
+      { route: 'handoff', trigger: 'idle_pre_ttl', flush: 'done' },
     ]);
     expect(longScripted.prompts.some((p) => p.includes(COORDINATOR_MEMORY_FLUSH_PROMPT))).toBe(
       true,
@@ -685,7 +679,7 @@ describe('s271: window-scaled compaction tiers, Wave 3 pre-TTL idle compaction, 
 
     await new Promise((r) => setTimeout(r, 90));
     expect(cancellingSupervisor.harnessReport(threadId)?.compactions).toEqual([
-      { route: 'native', trigger: 'idle_pre_ttl', flush: 'done' },
+      { route: 'handoff', trigger: 'idle_pre_ttl', flush: 'done' },
     ]);
   });
 });

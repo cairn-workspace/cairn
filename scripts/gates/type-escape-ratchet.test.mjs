@@ -204,4 +204,34 @@ describe('type-escape-ratchet', () => {
     assert.equal(checkRes.status, 0);
     assert.match(checkRes.stdout, /asUnknownAs=0, asAny=0, biomeIgnore=0/);
   });
+
+  it('rejects net-new escapes vs --base-ref even when total stays below global baseline', () => {
+    const repo = createTempRepo();
+    writeRepoFile(repo, 'apps/server/src/legacy.ts', 'export const a = 1 as unknown as string;\n');
+    writeRepoFile(repo, 'apps/server/src/clean.ts', 'export const c = 3;\n');
+    git(repo, ['add', '.']);
+    git(repo, ['commit', '-m', 'base']);
+    const baseSha = git(repo, ['rev-parse', 'HEAD']);
+
+    // Global baseline has headroom (5 > current 1), mimicking main below cap.
+    writeRepoFile(
+      repo,
+      'scripts/gates/type-escape-baseline.json',
+      `${JSON.stringify({ asAny: 5, asUnknownAs: 5, biomeIgnore: 5 }, null, 2)}\n`,
+    );
+    git(repo, ['add', 'scripts/gates/type-escape-baseline.json']);
+
+    // PR introduces +1 new as unknown as; total is 2 <= 5, but net delta vs baseSha is +1.
+    writeRepoFile(repo, 'apps/server/src/clean.ts', 'export const c = 3 as unknown as number;\n');
+    const failRes = runCli(['--root', repo, '--min-files', '2', '--base-ref', baseSha]);
+    assert.equal(failRes.status, 1, `stdout=${failRes.stdout}\nstderr=${failRes.stderr}`);
+    assert.match(failRes.stderr, /net-new type escapes vs/);
+    assert.match(failRes.stderr, /asUnknownAs: \+1 net new/);
+    assert.match(failRes.stderr, /apps\/server\/src\/clean\.ts \(\+1\)/);
+
+    // Removing one legacy escape in the same PR yields net delta 0 -> passes.
+    writeRepoFile(repo, 'apps/server/src/legacy.ts', 'export const a = "clean";\n');
+    const passRes = runCli(['--root', repo, '--min-files', '2', '--base-ref', baseSha]);
+    assert.equal(passRes.status, 0, `stdout=${passRes.stdout}\nstderr=${passRes.stderr}`);
+  });
 });

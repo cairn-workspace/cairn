@@ -1,16 +1,11 @@
-import {
-  webSearchRequestSchema,
-  webSearchTestBodySchema,
-  webSearchUpdateBodySchema,
-} from '@cairn/shared';
+import { webSearchTestBodySchema, webSearchUpdateBodySchema } from '@cairn/shared';
 import { Hono } from 'hono';
-import type { AppContext } from '../../context.js';
 import {
-  executeWebSearch,
   readWebSearchConfig,
   saveWebSearchConfig,
   testWebSearchConnection,
 } from '../../services/integrations/web-search.js';
+import type { AppContext } from '../../system/context.js';
 import { requireTeam, zodJson } from '../helpers.js';
 
 export function createWebSearchResourceRoutes(ctx: AppContext) {
@@ -37,13 +32,6 @@ export function createWebSearchResourceRoutes(ctx: AppContext) {
       const body = c.req.valid('json');
       c.header('Cache-Control', 'no-store');
       const result = await testWebSearchConnection(deps(), teamId, body);
-      return c.json(result);
-    })
-    .post('/api/teams/:id/web-search/query', zodJson(webSearchRequestSchema), async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const body = c.req.valid('json');
-      c.header('Cache-Control', 'no-store');
-      const result = await executeWebSearch(deps(), teamId, body, c.req.raw.signal);
       return c.json(result);
     });
 }

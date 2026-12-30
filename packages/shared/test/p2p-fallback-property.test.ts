@@ -5,7 +5,7 @@ import {
   type NatProfile,
   type P2pFallbackReason,
   P2pRelaySessionController,
-} from '../src/e2ee-relay/p2p-fallback.js';
+} from '../src/protocol/e2ee-relay/p2p-fallback.js';
 
 const BASE_CONFIG = {
   backend: 'iroh' as const,

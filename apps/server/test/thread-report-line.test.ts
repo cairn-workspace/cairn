@@ -1,11 +1,10 @@
-import { THREAD_REPORT_LINE_MAX, threadReportContentSchema } from '@cairn/shared';
+import { threadReportContentSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { build, chiefMessage, chiefThread, todo } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
 import { addChiefWatch, postThreadReport } from '../src/services/coordinator/wakes.js';
-import { recordThreadReportLine } from '../src/services/oar/worker-questions.js';
 import { setTodoPhase } from '../src/services/tasks/todos.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
@@ -75,23 +74,16 @@ function reports(threadId?: string) {
     }));
 }
 
-describe('thread_report line hygiene', () => {
-  test('bidi overrides and zero-width characters are stripped from the stored line', () => {
-    const { buildId, stepRow } = startSession();
-    recordThreadReportLine(deps(), stepRow, '\uFEFFDone\u202E gnp.exe\u200B tested');
-    const stored = reportLineOf(buildId);
-    expect(stored).not.toMatch(/[\p{Cc}\p{Cf}]/u);
-    expect(stored).toBe('Done gnp.exe tested');
-  });
-});
-
 describe('D65 report line on every thread', () => {
   test('an unwatched thread reaching failed writes a coordinator report with the session own line', () => {
-    const { todoId, buildId, stepRow } = startSession();
-    recordThreadReportLine(deps(), stepRow, 'Export added; 12 tests pass, CSV and JSON verified.');
+    const { todoId, buildId } = startSession();
     H.s.db
       .update(build)
-      .set({ errorMessage: '401 Unauthorized: invalid x-api-key', failureCode: 'auth' })
+      .set({
+        reportLine: 'Export added; 12 tests pass, CSV and JSON verified.',
+        errorMessage: '401 Unauthorized: invalid x-api-key',
+        failureCode: 'auth',
+      })
       .where(eq(build.id, buildId))
       .run();
     setTodoPhase(deps(), todoId, 'failed');
@@ -102,36 +94,6 @@ describe('D65 report line on every thread', () => {
     expect(last.content.todoId).toBe(todoId);
     expect(last.content.line).toBe('Export added; 12 tests pass, CSV and JSON verified.');
     expect(reportLineOf(buildId)).toBe('Export added; 12 tests pass, CSV and JSON verified.');
-  });
-});
-
-describe('recordThreadReportLine', () => {
-  test('a line over the cap or an empty line is rejected and stores nothing', () => {
-    const { buildId, stepRow } = startSession();
-    expect(() =>
-      recordThreadReportLine(deps(), stepRow, 'x'.repeat(THREAD_REPORT_LINE_MAX + 1)),
-    ).toThrow(/200/);
-    expect(() => recordThreadReportLine(deps(), stepRow, '   ')).toThrow();
-    expect(() => recordThreadReportLine(deps(), stepRow, 42)).toThrow();
-    expect(reportLineOf(buildId)).toBeNull();
-  });
-
-  test('a line at exactly the cap is stored', () => {
-    const { buildId, stepRow } = startSession();
-    recordThreadReportLine(deps(), stepRow, 'y'.repeat(THREAD_REPORT_LINE_MAX));
-    expect(reportLineOf(buildId)).toHaveLength(THREAD_REPORT_LINE_MAX);
-  });
-
-  test('whitespace and control characters collapse before the cap is applied', () => {
-    const { buildId, stepRow } = startSession();
-    recordThreadReportLine(deps(), stepRow, `a\n\n  b\u0007\tc${' '.repeat(300)}d`);
-    expect(reportLineOf(buildId)).toBe('a b c d');
-  });
-
-  test('the stored line always stays within the report line cap', () => {
-    const { buildId, stepRow } = startSession();
-    recordThreadReportLine(deps(), stepRow, `${'word '.repeat(39)}end\u0000\u001b`);
-    expect(reportLineOf(buildId)!.length).toBeLessThanOrEqual(THREAD_REPORT_LINE_MAX);
   });
 });
 

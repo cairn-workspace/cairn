@@ -71,4 +71,19 @@ TypeOK ==
 ReadyNeverHasStaleLock == (phase = "ready") => (~staleLockPresent /\ xvfbAlive /\ pkgsInstalled)
 UnsupportedDistroNeverReady == (~distroSupported) => (phase # "ready")
 NoSudoWithoutPackagesNeverReady == (~pkgsInstalled /\ ~hasSudo) => (phase # "ready")
+
+KillXvfbMutStaysReady ==
+  /\ xvfbAlive = TRUE /\ phase = "ready"
+  /\ xvfbAlive' = FALSE /\ staleLockPresent' = TRUE
+  /\ UNCHANGED <<distroSupported, hasSudo, pkgsInstalled, dbusSessionReady, phase>>
+
+FinishInstallMutUnsupportedReady ==
+  /\ phase = "installing"
+  /\ IF ~pkgsInstalled /\ ~hasSudo
+       THEN /\ phase' = "failed" /\ UNCHANGED <<distroSupported, hasSudo, pkgsInstalled, xvfbAlive, staleLockPresent, dbusSessionReady>>
+       ELSE /\ pkgsInstalled' = TRUE /\ staleLockPresent' = FALSE /\ xvfbAlive' = TRUE /\ dbusSessionReady' = TRUE /\ phase' = "ready" /\ UNCHANGED <<distroSupported, hasSudo>>
+
+SpecMutReadyWithStaleLock == Init /\ [][StartInstall \/ FinishInstall \/ KillXvfbMutStaysReady]_vars
+SpecMutUnsupportedDistroReady == Init /\ [][StartInstall \/ FinishInstallMutUnsupportedReady \/ KillXvfbWithStaleLock]_vars
+
 ====

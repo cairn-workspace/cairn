@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { OAR_RUNNER_ONLY_ACCOUNT_VENDORS } from '@cairn/shared';
+import { accountVendorSignsInOncePerRunner, OAR_RUNNER_ONLY_ACCOUNT_VENDORS } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   isFreshCachedSignedOut,
@@ -274,61 +274,61 @@ describe('three-layer fast host discovery', () => {
     resolveSnap({});
   });
 
-  test('negative cache stops L1 from re-emitting stale devin credentials until the file changes', async () => {
-    const fakeHome = makeTempDir('cairn-devin-home-');
-    const devinDir = join(fakeHome, '.local', 'share', 'devin');
-    mkdirSync(devinDir, { recursive: true });
-    const credPath = join(devinDir, 'credentials.toml');
-    writeFileSync(credPath, 'windsurf_api_key = "expired-key"\n');
+  test('negative cache stops L1 from re-emitting stale codebuddy credentials until the file changes', async () => {
+    const fakeHome = makeTempDir('cairn-codebuddy-home-');
+    const storageDir = join(fakeHome, '.codebuddy', 'local_storage');
+    mkdirSync(storageDir, { recursive: true });
+    const credPath = join(storageDir, 'entry_1.info');
+    writeFileSync(credPath, JSON.stringify({ userId: 'expired-user' }));
 
     const prevHome = process.env.HOME;
-    const prevXdg = process.env.XDG_DATA_HOME;
     process.env.HOME = fakeHome;
-    process.env.XDG_DATA_HOME = join(fakeHome, '.local', 'share');
 
     try {
       let authKind: 'logged_out' | 'logged_in' = 'logged_out';
       const emitted: Array<{ detected: boolean }> = [];
       const { ctx } = createContext({
+        probeCodebuddyAccount: async () =>
+          authKind === 'logged_in'
+            ? { kind: 'logged_in', account: { nickname: 'fresh-user' } }
+            : { kind: 'logged_out' },
         onVendorSnapshot: (vendor, data) => {
-          if (vendor === 'devin') {
+          if (vendor === 'codebuddy') {
             emitted.push({ detected: data.detected !== undefined });
           }
         },
       });
       ctx.detectHostLogin = (v, i) => detectVendorHostLogin(ctx, v, i);
       ctx.hostLoginOf = (v, host) => resolveVendorHostLogin(ctx, v, host);
-      ctx.runtimes.devin = {
+      ctx.runtimes.codebuddy = {
         installation: async () => ({
           kind: 'available',
           via: 'executable',
-          command: '/usr/bin/devin',
+          command: '/usr/bin/codebuddy',
         }),
         authStatus: async () => ({ kind: authKind }),
       } as unknown as RunnerAccountRuntime;
 
       const snap1 = await buildAccountsSnapshot(ctx);
-      expect(snap1.devin?.detected).toBeUndefined();
+      expect(snap1.codebuddy?.detected).toBeUndefined();
 
       emitted.length = 0;
       const snap2 = await buildAccountsSnapshot(ctx);
-      expect(snap2.devin?.detected).toBeUndefined();
+      expect(snap2.codebuddy?.detected).toBeUndefined();
       expect(emitted.some((e) => e.detected)).toBe(false);
 
-      writeFileSync(credPath, 'windsurf_api_key = "fresh-valid-key-longer"\n');
+      writeFileSync(credPath, JSON.stringify({ userId: 'fresh-user-updated' }));
       authKind = 'logged_in';
       const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
       try {
         const snap3 = await buildAccountsSnapshot(ctx);
-        expect(snap3.devin?.detected).toBeDefined();
+        expect(snap3.codebuddy?.detected).toBeDefined();
       } finally {
         nowSpy.mockRestore();
       }
     } finally {
       if (prevHome === undefined) delete process.env.HOME;
       else process.env.HOME = prevHome;
-      if (prevXdg === undefined) delete process.env.XDG_DATA_HOME;
-      else process.env.XDG_DATA_HOME = prevXdg;
     }
   });
 });
@@ -476,7 +476,9 @@ process.stdin.on('data', (c) => {
   );
 
   test('every vendor preserves confirmed hostLogins and skips negative cache on timeout or thrown error', async () => {
-    for (const vendor of RUNNER_ACCOUNT_VENDORS) {
+    for (const vendor of RUNNER_ACCOUNT_VENDORS.filter((v) =>
+      accountVendorSignsInOncePerRunner(v),
+    )) {
       const fakeHome = makeTempDir(`cairn-3state-${vendor}-`);
       const prevHome = process.env.HOME;
       const prevXdg = process.env.XDG_DATA_HOME;
@@ -611,7 +613,9 @@ process.stdin.on('data', (c) => {
     process.env.HOME = fakeHome;
     process.env.XDG_DATA_HOME = join(fakeHome, '.local', 'share');
     try {
-      for (const vendor of RUNNER_ACCOUNT_VENDORS) {
+      for (const vendor of RUNNER_ACCOUNT_VENDORS.filter((v) =>
+        accountVendorSignsInOncePerRunner(v),
+      )) {
         const cachePath = join(makeTempDir('cairn-out-cache-'), 'host-discovery-cache.json');
         const { ctx } = createContext({
           probeTimeoutMs: 500,

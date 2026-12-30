@@ -1,8 +1,12 @@
 import type { AvailableInstallation, ControlOutcome, RawEvent } from '@botiverse/oar';
 import type { StreamAppendRequest, StreamAppendResponse } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
-import { type OarRuntimeClient, type OarRuntimeSession, runOarSession } from '../src/adapter.js';
-import { OUTPUT_LIMIT_REASON } from '../src/output-limit.js';
+import {
+  type OarRuntimeClient,
+  type OarRuntimeSession,
+  runOarSession,
+} from '../src/engine/adapter.js';
+import { OUTPUT_LIMIT_REASON } from '../src/quota/output-limit.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',

@@ -32,7 +32,7 @@ function ownerPost(s: TestServer, path: string, body?: unknown): Promise<Respons
   );
 }
 
-describe('POST /api/machines/:id/desktop/install & permission-settings', () => {
+describe('POST /api/machines/:id/desktop/install', () => {
   test('enforces owner auth, 404/409, and answers 202 after dispatch with installing progress + SSE', async () => {
     const s = boot(OWNER_TOKEN);
     const machineId = insertMachine(s, {
@@ -111,29 +111,8 @@ describe('POST /api/machines/:id/desktop/install & permission-settings', () => {
         machineId,
         online: true,
         facets: ['desktop'],
+        teamSeq: expect.any(Number),
       });
-
-      const permRes = await ownerPost(s, `/api/machines/${machineId}/desktop/permission-settings`, {
-        permission: 'screenRecording',
-      });
-      expect(permRes.status).toBe(202);
-      expect(await permRes.json()).toEqual({ ok: true });
-      expect(dispatched).toContainEqual({
-        type: 'machine.desktop.permission_settings',
-        permission: 'screenRecording',
-      });
-
-      const permDefault = await ownerPost(
-        s,
-        `/api/machines/${machineId}/desktop/permission-settings`,
-      );
-      expect(permDefault.status).toBe(202);
-      expect(dispatched).toContainEqual({ type: 'machine.desktop.permission_settings' });
-
-      const invalid = await ownerPost(s, `/api/machines/${machineId}/desktop/permission-settings`, {
-        permission: 'microphone',
-      });
-      expect(invalid.status).toBe(400);
     } finally {
       unsubMachine();
       unsubSse();
@@ -221,6 +200,7 @@ describe('POST /api/machines/:id/desktop/install & permission-settings', () => {
         machineId,
         online: true,
         facets: ['desktop'],
+        teamSeq: expect.any(Number),
       });
       const row = s.db.select().from(machineTable).where(eq(machineTable.id, machineId)).get();
       expect(row?.capabilities?.desktop).toEqual({ ready: true });

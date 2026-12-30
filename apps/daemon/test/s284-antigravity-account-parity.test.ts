@@ -2,7 +2,11 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { probeAntigravityLocalEmail, probeAntigravityLocalPlan } from '@cairn/oar-runtime';
+import {
+  accountProbeEnvFor,
+  probeAntigravityLocalEmail,
+  probeAntigravityLocalPlan,
+} from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
 
@@ -51,7 +55,13 @@ describe('s284 cross-platform Antigravity email and plan parity', () => {
   test('probeAntigravityLocalPlan queries ACP terminal-login tier even when acp-auth-state.json is absent', async () => {
     const dir = makeTempDir('s284-agy-acp-');
     const home = join(dir, 'home');
-    mkdirSync(home, { recursive: true });
+    const agyDir = join(home, '.gemini', 'antigravity-cli');
+    mkdirSync(agyDir, { recursive: true });
+    writeFileSync(
+      join(agyDir, 'antigravity-oauth-token-unified'),
+      JSON.stringify({ email: 'ultra@example.com', access_token: 'tok' }),
+      'utf8',
+    );
     const scriptPath = join(dir, 'fake-agy.cjs');
     const bin = join(dir, 'fake-agy');
     writeFileSync(
@@ -160,6 +170,16 @@ rl.on('line', (line) => {
       },
     });
     mgr.ensureAccount('antigravity', 'acct_1', 'Antigravity');
+    const acctHome = accountProbeEnvFor(runnerHome, 'antigravity', 'acct_1').HOME;
+    if (acctHome) {
+      const acctAgyDir = join(acctHome, '.gemini', 'antigravity-cli');
+      mkdirSync(acctAgyDir, { recursive: true });
+      writeFileSync(
+        join(acctAgyDir, 'antigravity-oauth-token-unified'),
+        JSON.stringify({ email: 'parity@example.com', access_token: 'tok' }),
+        'utf8',
+      );
+    }
 
     const firstSnap = await mgr.snapshot();
     expect(firstSnap.antigravity?.accounts[0]?.identity).toBe('parity@example.com');

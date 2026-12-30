@@ -10,10 +10,8 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine, mcpConnector } from '../../db/schema/machines.js';
-import { HttpError, notFound } from '../../lib/errors.js';
-import { newRecordId, nowMs } from '../../lib/ids.js';
 import { normalizeLocalSlug } from './local-slug.js';
-import { assertSafeStdioCommand } from './mcp-paste-parser.js';
+import { assertSafeStdioCommand } from './mcp-paste-shell.js';
 
 export interface LocalMcpDeps {
   readonly db: Db;
@@ -149,49 +147,4 @@ export function localMcpEntries(deps: LocalMcpDeps, teamId: string): LocalMcpEnt
     });
   }
   return [...byKey.values()].sort((a, b) => a.name.localeCompare(b.name));
-}
-
-export function importLocalMcp(deps: LocalMcpDeps, teamId: string, key: string): string {
-  const isAdded = addedMatchers(deps, teamId);
-  const found = detectedForTeam(deps, teamId).find(
-    (item) =>
-      item.key === key &&
-      builtinMcpConflictKind(item.entry) !== 'desktop_cua' &&
-      !isAdded(item.entry),
-  );
-  if (found === undefined) throw notFound('local MCP entry');
-  const { entry, machineId } = found;
-  const launch = entry.transport === 'stdio' ? portableLaunch(entry) : null;
-  if (entry.transport === 'stdio' && launch === null)
-    throw new HttpError(400, `stdio command "${entry.command ?? ''}" is not an allowed launcher`);
-  const now = nowMs();
-  const id = newRecordId();
-  deps.db
-    .insert(mcpConnector)
-    .values({
-      id,
-      teamId,
-      slug: normalizeLocalSlug(entry.name),
-      label: entry.name,
-      catalogId: null,
-      transport: entry.transport,
-      url: entry.url,
-      command: launch?.command ?? null,
-      args: launch?.args ?? null,
-      origin: 'local',
-      sourceHarness: entry.harness,
-      sourceMachineId: machineId,
-      machineAvailability: null,
-      headerNames: entry.secretNames,
-      valuesCipher: entry.valuesCipher,
-      authKind: entry.transport === 'http' && entry.secretNames.length > 0 ? 'static' : 'none',
-      status: 'unchecked',
-      statusReason: null,
-      toolCount: null,
-      checkedAt: null,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .run();
-  return id;
 }

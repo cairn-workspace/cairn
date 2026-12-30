@@ -1,10 +1,11 @@
 import {
-  AGENT_FAVORITE_LIST_CORRUPT,
   devinSweVariant,
   devinWireModelAtEffort,
   modelSourceVendor,
+  ROLE_NOTE_MAX,
+  type RoleNoteSource,
   roleNoteSchema,
-  roleTagsSchema,
+  roleNoteSourceSchema,
   type TopModel,
   type TopModelsEnvelope,
   topModelsSchema,
@@ -44,16 +45,23 @@ function canonicalModelId(providerId: string, modelId: string): string {
 
 function hydrated(model: TopModel): TopModel {
   const legacy = model.provider === 'devin' ? devinSweVariant(model.modelId) : null;
+  const { tags: _legacyTags, ...withoutTags } = model;
   const base =
     legacy === null
-      ? model
-      : { ...model, modelId: legacy.baseId, thinkingLevel: model.thinkingLevel ?? legacy.level };
+      ? withoutTags
+      : {
+          ...withoutTags,
+          modelId: legacy.baseId,
+          thinkingLevel: withoutTags.thinkingLevel ?? legacy.level,
+        };
   const roleNote = roleNoteSchema.nullable().optional().parse(base.roleNote);
-  const tags = roleTagsSchema.optional().parse(base.tags);
+  const roleNoteSource = roleNoteSourceSchema.optional().parse(base.roleNoteSource);
   return {
     ...base,
     ...(roleNote !== undefined ? { roleNote } : {}),
-    ...(tags !== undefined ? { tags } : {}),
+    ...(roleNote != null && roleNote !== '' && roleNoteSource !== undefined
+      ? { roleNoteSource }
+      : {}),
   };
 }
 
@@ -98,8 +106,33 @@ export function writeTopModels(
       normalized.push(item);
     }
   }
+  const prevHydrated = previous.map(hydrated);
+  const enriched: TopModel[] = normalized.map((model) => {
+    const prev = favoriteModelOf(prevHydrated, model);
+    const nextNote = model.roleNote?.trim() ?? '';
+    const prevNote = prev?.roleNote?.trim() ?? '';
+    let nextSource: RoleNoteSource | undefined;
+    if (nextNote !== '') {
+      if (model.roleNoteSource !== undefined) {
+        nextSource = model.roleNoteSource;
+      } else if (nextNote !== prevNote) {
+        nextSource = 'manual';
+      } else {
+        nextSource = prev?.roleNoteSource;
+      }
+    }
+    return {
+      ...model,
+      ...(nextNote !== ''
+        ? { roleNote: nextNote }
+        : model.roleNote === null
+          ? { roleNote: null }
+          : {}),
+      ...(nextSource !== undefined ? { roleNoteSource: nextSource } : {}),
+    };
+  });
   const serialized = JSON.stringify(
-    normalized.map((model) => {
+    enriched.map((model) => {
       const old = previous.find((candidate) => {
         const view = hydrated(candidate);
         return (
@@ -109,17 +142,27 @@ export function writeTopModels(
           view.thinkingLevel === model.thinkingLevel
         );
       });
-      const base = old ?? {
-        ...model,
-        modelId:
-          devinWireModelAtEffort(model.provider, model.modelId, model.thinkingLevel) ??
-          model.modelId,
-      };
-      return {
+      const { tags: _oldTags, ...oldClean } = old ?? {};
+      const base =
+        old !== undefined
+          ? oldClean
+          : {
+              ...model,
+              modelId:
+                devinWireModelAtEffort(model.provider, model.modelId, model.thinkingLevel) ??
+                model.modelId,
+            };
+      const out: Record<string, unknown> = {
         ...base,
         ...(model.roleNote !== undefined ? { roleNote: model.roleNote } : {}),
-        ...(model.tags !== undefined ? { tags: model.tags } : {}),
       };
+      if (model.roleNoteSource !== undefined) {
+        out.roleNoteSource = model.roleNoteSource;
+      } else {
+        delete out.roleNoteSource;
+      }
+      delete out.tags;
+      return out;
     }),
   );
   const previousVersion = stored.state === 'absent' ? 0 : stored.updatedAt;
@@ -128,7 +171,7 @@ export function writeTopModels(
     .values({ teamId, models: serialized, updatedAt })
     .onConflictDoUpdate({ target: teamTopModels.teamId, set: { models: serialized, updatedAt } })
     .run();
-  return { models: normalized, updatedAt };
+  return { models: enriched, updatedAt };
 }
 
 function favoriteModelOf(
@@ -140,26 +183,6 @@ function favoriteModelOf(
     (model) =>
       model.provider === ref.provider &&
       canonicalModelId(model.provider, model.modelId) === targetId,
-  );
-}
-
-export function isTopModelMember(
-  db: FavoriteStore,
-  teamId: string,
-  modelRef: string | undefined,
-): boolean {
-  if (!modelRef) return false;
-  const trimmed = modelRef.trim();
-  if (!trimmed) return false;
-  const models = readTopModels(db, teamId).models ?? [];
-  const slash = trimmed.indexOf('/');
-  if (slash > 0) {
-    const provider = trimmed.slice(0, slash);
-    const modelId = trimmed.slice(slash + 1);
-    return favoriteModelOf(models, { provider, modelId }) !== undefined;
-  }
-  return models.some(
-    (m) => canonicalModelId(m.provider, m.modelId) === canonicalModelId(m.provider, trimmed),
   );
 }
 
@@ -219,7 +242,6 @@ export interface LiveModelCatalogResult {
     modelId: string;
     thinkingLevel: string | null;
     roleNote?: string | null;
-    tags?: string[];
   }>;
   sources: LiveModelCatalogSource[];
   models: string[];
@@ -354,7 +376,6 @@ export function listLiveModelCatalog(
       modelId: m.modelId,
       thinkingLevel: m.thinkingLevel ?? null,
       ...(m.roleNote != null && m.roleNote !== '' ? { roleNote: m.roleNote } : {}),
-      ...(Array.isArray(m.tags) && m.tags.length > 0 ? { tags: m.tags } : {}),
     }));
 
   return { topModels, sources, models: flatModels };
@@ -533,15 +554,65 @@ export function formatTopModelsPromptSection(
   const lines = models.map((m, idx) => {
     const base = `${idx + 1}. \`${m.provider}/${m.modelId}\``;
     if (!includeMeta) return base;
-    const tagPart = Array.isArray(m.tags) && m.tags.length > 0 ? ` [${m.tags.join(', ')}]` : '';
     const notePart = m.roleNote != null && m.roleNote !== '' ? ` — ${m.roleNote}` : '';
-    return `${base}${tagPart}${notePart}`;
+    return `${base}${notePart}`;
   });
   return [
     '## 常用模型 (Team Top Models)',
-    'Use this ordered pool for `dispatch_task` and `call_helper` (use structured role notes/tags when matching owner intent):',
+    'Use this ordered pool for `dispatch_task` and `call_helper` (use structured role notes when matching owner intent):',
     ...lines,
     '- Default: omit `model` on `dispatch_task` to select #1 (trying in list order if unavailable, falling back to Coordinator model only when empty).',
     '- Explicit preference: pass `model: "<provider>/<modelId>"` when the owner names a model in chat, Memory, or Project Instructions.',
   ].join('\n');
+}
+
+export type UpdateTopModelRoleNoteResult =
+  | { ok: true; model: TopModel; updatedAt: number }
+  | { ok: false; reason: 'not_found' | 'manual_locked' | 'invalid_note'; model?: TopModel };
+
+export function updateTopModelRoleNote(
+  db: FavoriteStore,
+  teamId: string,
+  input: {
+    readonly provider: string;
+    readonly modelId: string;
+    readonly roleNote: string | null;
+    readonly source: RoleNoteSource;
+  },
+): UpdateTopModelRoleNoteResult {
+  const current = readTopModels(db, teamId);
+  const list = current.models ?? [];
+  const targetId = canonicalModelId(input.provider, input.modelId);
+  const index = list.findIndex(
+    (m) => m.provider === input.provider && canonicalModelId(m.provider, m.modelId) === targetId,
+  );
+  const existing = index === -1 ? undefined : list[index];
+  if (existing === undefined) return { ok: false, reason: 'not_found' };
+  if (
+    input.source === 'auto' &&
+    existing.roleNoteSource === 'manual' &&
+    existing.roleNote != null &&
+    existing.roleNote.trim() !== ''
+  ) {
+    return { ok: false, reason: 'manual_locked', model: existing };
+  }
+  const trimmed = input.roleNote === null ? null : input.roleNote.trim().slice(0, ROLE_NOTE_MAX);
+  if (trimmed !== null && trimmed === '') {
+    return { ok: false, reason: 'invalid_note', model: existing };
+  }
+  const updatedEntry: TopModel = {
+    ...existing,
+    roleNote: trimmed,
+    ...(trimmed !== null ? { roleNoteSource: input.source } : {}),
+  };
+  if (trimmed === null) {
+    delete (updatedEntry as { roleNoteSource?: RoleNoteSource }).roleNoteSource;
+  }
+  const nextList = list.map((item, idx) => (idx === index ? updatedEntry : item));
+  const written = writeTopModels(db, teamId, nextList);
+  return {
+    ok: true,
+    model: written.models?.[index] ?? updatedEntry,
+    updatedAt: written.updatedAt ?? Date.now(),
+  };
 }

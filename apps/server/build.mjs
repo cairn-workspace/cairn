@@ -2,14 +2,17 @@ import { execFileSync } from 'node:child_process';
 import {
   copyFileSync,
   cpSync,
+  existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import {
   assertSelfContainedBundle,
@@ -23,7 +26,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const bundleFormFlag = {
   name: 'cairn-bundle-form',
   setup(b) {
-    b.onLoad({ filter: /src[\\/]bundle-form\.ts$/ }, () => ({
+    b.onLoad({ filter: /src[\\/]system[\\/]bundle-form\.ts$/ }, () => ({
       contents: 'export const BUNDLED_FORM = true;',
       loader: 'js',
     }));
@@ -55,7 +58,7 @@ const serverBuildInfoPlugin = {
   setup(b) {
     const version = resolveBuildVersion({ cwd: root });
     const commit = resolveBuildCommit();
-    b.onLoad({ filter: /src[\\/]build-info\.ts$/ }, () => ({
+    b.onLoad({ filter: /src[\\/]system[\\/]build-info\.ts$/ }, () => ({
       contents: [
         `export const SERVER_BUILD_VERSION = ${JSON.stringify(version)};`,
         `export const SERVER_BUILD_COMMIT = ${JSON.stringify(commit)};`,
@@ -86,7 +89,7 @@ await build({
 });
 
 await build({
-  entryPoints: ['src/rehearse-migrations.ts'],
+  entryPoints: ['src/system/rehearse-migrations.ts'],
   outfile: 'dist/rehearse-migrations.mjs',
   bundle: true,
   platform: 'node',
@@ -279,4 +282,46 @@ const photonRequire = createRequire(import.meta.url);
 copyFileSync(
   photonRequire.resolve('@silvia-odwyer/photon/photon_rs_bg.wasm'),
   resolve(root, 'dist/photon_rs_bg.wasm'),
+);
+
+// Ship compressed Cairn docs corpus beside dist/index.mjs so packaged servers (desktop local-host,
+// npm installs, standalone VPS) answer cairn_docs_search / `cairn docs-search` without a git checkout.
+function collectDocsCorpus(repoRoot) {
+  const files = [];
+  const walk = (dir) => {
+    if (!existsSync(dir)) return;
+    const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+    for (const entry of entries) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile() && (entry.name.endsWith('.md') || entry.name.endsWith('.mdx'))) {
+        files.push(full);
+      }
+    }
+  };
+  walk(join(repoRoot, 'docs'));
+  walk(join(repoRoot, 'site', 'src', 'content', 'docs'));
+  walk(join(repoRoot, 'site', 'public', 'docs'));
+  const llmsTxt = join(repoRoot, 'site', 'public', 'llms.txt');
+  if (existsSync(llmsTxt)) files.push(llmsTxt);
+  return files.map((absPath) => ({
+    path: relative(repoRoot, absPath).split('\\').join('/'),
+    content: readFileSync(absPath, 'utf8'),
+  }));
+}
+
+const repoRoot = resolve(root, '../..');
+const bundledDocs = collectDocsCorpus(repoRoot);
+if (bundledDocs.length === 0) {
+  throw new Error(
+    `No Cairn documentation files found under ${repoRoot} for dist/cairn-docs.json.gz`,
+  );
+}
+writeFileSync(
+  resolve(root, 'dist/cairn-docs.json.gz'),
+  gzipSync(Buffer.from(JSON.stringify({ version: 1, documents: bundledDocs }), 'utf8'), {
+    level: 9,
+  }),
 );

@@ -1,14 +1,13 @@
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { type LocalErrorReason, PROJECT_LOCAL_ERROR_REASONS } from '@cairn/shared';
+import { runGit } from '@cairn/shared/git';
 import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { project } from '../src/db/schema.js';
-import { runGit } from '../src/lib/git.js';
 import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
 import { expandHomePath } from '../src/services/projects/git.js';
-import { readFile } from '../src/services/projects/git-read-ops.js';
 import { bootServer, req } from './helpers.js';
 
 const s = bootServer({
@@ -213,44 +212,33 @@ describe('retained local file mentions, branches and Coordinator document reads'
     const repo = await makeLocalRepo();
     const id = await createLocalProject(repo);
 
-    const file = await readFile(s, id, 'README.md');
-    expect(file.encoding).toBe('utf-8');
-    expect(file.content).toBe('# local-read-probe\n');
-    expect(file.size).toBe(Buffer.byteLength('# local-read-probe\n'));
-
     const branches = (await (await req(s.app, 'GET', `/api/projects/${id}/branches`)).json()) as {
       defaultBranch: string | null;
       branches: { name: string; isDefault: boolean }[];
     };
     expect(branches.defaultBranch).toBe('trunk');
     expect(branches.branches).toEqual([{ name: 'trunk', isDefault: true }]);
-
-    const files = (await (await req(s.app, 'GET', `/api/projects/${id}/files`)).json()) as {
-      files: { path: string }[];
-    };
-    expect(files.files.map((f) => f.path)).toContain('README.md');
   });
 
-  test('a vanished repository returns 404 with reason not_found for file mentions', async () => {
+  test('a vanished repository returns 404 with reason not_found for branch reads', async () => {
     const repo = await makeLocalRepo();
     const id = await createLocalProject(repo);
     rmSync(repo, { recursive: true, force: true });
-    const res = await req(s.app, 'GET', `/api/projects/${id}/files`);
+    const res = await req(s.app, 'GET', `/api/projects/${id}/branches`);
     expect(res.status).toBe(404);
     const body = (await res.json()) as { error?: string; reason?: LocalErrorReason };
     expect(body.reason).toBe<LocalErrorReason>('not_found');
   });
 
-  test('F3 the directory replaced by non-git content -> 200 plain folder files', async () => {
+  test('F3 the directory replaced by non-git content -> 200 empty plain folder branches', async () => {
     const repo = await makeLocalRepo();
     const id = await createLocalProject(repo);
     rmSync(repo, { recursive: true, force: true });
     mkdirSync(repo, { recursive: true });
     writeFileSync(join(repo, 'notes.txt'), 'plain');
-    const res = await req(s.app, 'GET', `/api/projects/${id}/files`);
+    const res = await req(s.app, 'GET', `/api/projects/${id}/branches`);
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { files: Array<{ path: string }> };
-    expect(body.files.map((f) => f.path)).toContain('notes.txt');
+    expect(await res.json()).toEqual({ defaultBranch: null, branches: [] });
   });
 
   test('F3b a foreign repo bound through the environment does not change the verdict', async () => {
@@ -263,34 +251,19 @@ describe('retained local file mentions, branches and Coordinator document reads'
     expect((await runGit(['init', foreign], { env: READ_GIT_ENV })).code).toBe(0);
     vi.stubEnv('GIT_DIR', join(foreign, '.git'));
     try {
-      const res = await req(s.app, 'GET', `/api/projects/${id}/files`);
+      const res = await req(s.app, 'GET', `/api/projects/${id}/branches`);
       expect(res.status).toBe(200);
-      const body = (await res.json()) as { files: Array<{ path: string }> };
-      expect(body.files.map((f) => f.path)).toContain('plain.md');
+      expect(await res.json()).toEqual({ defaultBranch: null, branches: [] });
     } finally {
       vi.unstubAllEnvs();
     }
-  });
-
-  test('F3c a directory that only sits inside another worktree -> 200 plain folder files without outer files', async () => {
-    const outer = tempDir('cairn-outer-worktree-');
-    expect((await runGit(['init', outer], { env: READ_GIT_ENV })).code).toBe(0);
-    writeFileSync(join(outer, 'outer.txt'), 'outer');
-    const inner = join(outer, 'replaced');
-    mkdirSync(inner);
-    writeFileSync(join(inner, 'inner.txt'), 'inner');
-    const id = await createLocalProject(inner);
-    const res = await req(s.app, 'GET', `/api/projects/${id}/files`);
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { files: Array<{ path: string }> };
-    expect(body.files.map((f) => f.path)).toEqual(['inner.txt']);
   });
 
   test('F4 repoKind=local with an empty localPath column -> an explicit 404 red (no reason)', async () => {
     const repo = await makeLocalRepo();
     const id = await createLocalProject(repo);
     s.db.update(project).set({ localPath: null }).where(eq(project.id, id)).run();
-    const res = await req(s.app, 'GET', `/api/projects/${id}/files`);
+    const res = await req(s.app, 'GET', `/api/projects/${id}/branches`);
     expect(res.status).toBe(404);
     const body = (await res.json()) as { error?: string; reason?: string };
     expect(String(body.error)).toContain('local repo');

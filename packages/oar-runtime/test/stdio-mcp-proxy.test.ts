@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { DetachedStdioTransport } from '../src/stdio-mcp-proxy.js';
+import { DetachedStdioTransport } from '../src/mcp/stdio-mcp-proxy.js';
 
 const cleanupPids: number[] = [];
 

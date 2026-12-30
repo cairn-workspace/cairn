@@ -11,7 +11,11 @@ import type {
   StreamAppendResponse,
 } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
-import { type OarRuntimeClient, type OarRuntimeSession, runOarSession } from '../src/adapter.js';
+import {
+  type OarRuntimeClient,
+  type OarRuntimeSession,
+  runOarSession,
+} from '../src/engine/adapter.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',

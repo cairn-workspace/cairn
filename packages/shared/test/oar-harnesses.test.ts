@@ -5,7 +5,7 @@ import {
   OAR_MANAGED_HARNESSES,
   oarRuntimeModelSchema,
   toHarnessRuntime,
-} from '../src/oar-harnesses.js';
+} from '../src/contracts/oar-harnesses.js';
 
 describe('OAR_HARNESS_CATALOG s245 runtimes', () => {
   it('registers built-in muse and 5 community runtimes with expected flags', () => {
@@ -18,6 +18,7 @@ describe('OAR_HARNESS_CATALOG s245 runtimes', () => {
       supportsModelSelection: true,
       credentialStorage: 'directory_isolated',
       nativeInstructionFiles: ['AGENTS.md'],
+      mcpLoadingTier: 'eager_needs_search',
     });
 
     const communityCases = [
@@ -69,6 +70,7 @@ describe('OAR_HARNESS_CATALOG s245 runtimes', () => {
         credentialStorage: expected.credentialStorage,
         community: true,
         nativeInstructionFiles: expected.nativeInstructionFiles,
+        mcpLoadingTier: 'eager_needs_search',
       });
     }
 

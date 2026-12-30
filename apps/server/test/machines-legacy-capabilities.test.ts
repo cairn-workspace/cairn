@@ -9,7 +9,7 @@ import {
   listAntigravitySources,
   listClaudeCodeSources,
   listDevinSources,
-} from '../src/services/providers/providers.js';
+} from '../src/services/providers/provider-harness-sources.js';
 import { bootServer, issueApiKey, req, seedRoute, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

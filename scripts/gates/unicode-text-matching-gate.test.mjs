@@ -8,7 +8,7 @@ import {
 
 describe('unicode-text-matching-gate', () => {
   it('scans only non-test source files under packages, apps/server/src, and apps/daemon/src', () => {
-    assert.equal(isScannedSourceFile('packages/oar-runtime/src/mcp-tool-economy.ts'), true);
+    assert.equal(isScannedSourceFile('packages/oar-runtime/src/mcp/mcp-tool-economy.ts'), true);
     assert.equal(isScannedSourceFile('apps/server/src/services/memory/memory-recall.ts'), true);
     assert.equal(isScannedSourceFile('apps/daemon/src/index.mjs'), true);
     assert.equal(
@@ -32,7 +32,7 @@ describe('unicode-text-matching-gate', () => {
     ].join('\n');
 
     const violations = findAsciiTextMatchingViolations(
-      'packages/oar-runtime/src/mcp-tool-economy.ts',
+      'packages/oar-runtime/src/mcp/mcp-tool-economy.ts',
       sample,
     );
 
@@ -51,7 +51,7 @@ describe('unicode-text-matching-gate', () => {
     ].join('\n');
 
     const violations = findAsciiTextMatchingViolations(
-      'packages/shared/src/records/connector-directory.ts',
+      'packages/shared/src/tools/connector-directory.ts',
       sample,
     );
 
@@ -60,13 +60,16 @@ describe('unicode-text-matching-gate', () => {
 
   it('skips explicitly allowlisted identifier files', () => {
     const sample = 'const slug = raw.toLowerCase().replace(/[^a-z0-9]+/g, "-");';
-    const violations = findAsciiTextMatchingViolations('packages/shared/src/repo-ref.ts', sample);
+    const violations = findAsciiTextMatchingViolations(
+      'packages/shared/src/tools/repo-ref.ts',
+      sample,
+    );
     assert.deepEqual(violations, []);
   });
 
   it('does not allowlist the four fixed text-matching sites', () => {
     assert.equal(
-      ALLOWLISTED_IDENTIFIER_FILES.has('packages/oar-runtime/src/mcp-tool-economy.ts'),
+      ALLOWLISTED_IDENTIFIER_FILES.has('packages/oar-runtime/src/mcp/mcp-tool-economy.ts'),
       false,
     );
     assert.equal(
@@ -78,7 +81,7 @@ describe('unicode-text-matching-gate', () => {
       false,
     );
     assert.equal(
-      ALLOWLISTED_IDENTIFIER_FILES.has('packages/shared/src/records/connector-directory.ts'),
+      ALLOWLISTED_IDENTIFIER_FILES.has('packages/shared/src/tools/connector-directory.ts'),
       false,
     );
   });

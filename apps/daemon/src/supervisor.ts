@@ -3,7 +3,7 @@ import { openSync } from 'node:fs';
 import { createRequire as createTsxRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { sleep } from '@cairn/shared';
+import { ENV_VARS, sleep } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { runnerLockHeldByOther } from '@cairn/shared/runner-lock';
 import { createDaemonLogger } from './log.js';
@@ -19,14 +19,14 @@ import {
   systemdManager,
   writeServiceEnv,
 } from './runner-service.js';
+import { clearDaemonJson, loadDaemonJson, statePaths, writeDaemonJson } from './state.js';
 import {
   CAIRN_RUNNER_PID_ENV,
   deferredSwapMarkerPath,
   detectSelfUpgradeEscape,
   type EscapeCheckOptions,
   writeDeferredSwapRequest,
-} from './self-update/escape-guard.js';
-import { clearDaemonJson, loadDaemonJson, statePaths, writeDaemonJson } from './state.js';
+} from './updater/escape-guard.js';
 
 const INITIAL_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 30_000;
@@ -297,11 +297,26 @@ export async function runSupervisor(opts: SupervisorOpts): Promise<void> {
 
   writeDaemonJson(paths, { pid: process.pid, startedAt: Date.now(), runner: 'cli' });
 
+  let killEscalationTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearKillEscalation = () => {
+    if (killEscalationTimer !== undefined) {
+      clearTimeout(killEscalationTimer);
+      killEscalationTimer = undefined;
+    }
+  };
   const onSignal = () => {
     if (stopping) return;
     stopping = true;
     stopController.abort();
-    runner?.kill('SIGTERM');
+    const active = runner;
+    if (active !== null) {
+      active.kill('SIGTERM');
+      clearKillEscalation();
+      killEscalationTimer = setTimeout(() => {
+        if (runner === active) active.kill('SIGKILL');
+      }, 5_000);
+      killEscalationTimer.unref?.();
+    }
   };
   process.on('SIGTERM', onSignal);
   process.on('SIGINT', onSignal);
@@ -313,11 +328,16 @@ export async function runSupervisor(opts: SupervisorOpts): Promise<void> {
       const exitCode = await new Promise<number | null>((resolve) => {
         const child = spawn(nodeExecPath(), nodeCliArgv(cliPath, opts.runnerArgv), {
           stdio: 'inherit',
-          env: { ...process.env, [CAIRN_RUNNER_PID_ENV]: String(process.pid) },
+          env: {
+            ...process.env,
+            [CAIRN_RUNNER_PID_ENV]: String(process.pid),
+            [ENV_VARS.parentPid]: String(process.pid),
+          },
         });
         runner = child;
         child.on('exit', (code) => {
           if (runner === child) runner = null;
+          clearKillEscalation();
           resolve(code);
         });
         child.on('error', () => {
@@ -345,6 +365,7 @@ export async function runSupervisor(opts: SupervisorOpts): Promise<void> {
       backoff = nextBackoffMs(backoff);
     }
   } finally {
+    clearKillEscalation();
     process.off('SIGTERM', onSignal);
     process.off('SIGINT', onSignal);
     clearDaemonJson(paths);

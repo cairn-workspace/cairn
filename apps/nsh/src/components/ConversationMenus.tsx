@@ -55,7 +55,7 @@ import { PhoneBack, TopBar } from "../ui/top-bar";
 import { hostWindow } from "../ui/host-window";
 import { OarRecordRow } from "./ConversationMessageParts";
 import { COLLAPSED_ACTIONS_RIGHT } from "./Sidebar";
-import { TraceReconnecting, traceText } from "./WorkTrace";
+import { traceText } from "./WorkTrace";
 
 interface ComposerAction {
   id: string;
@@ -82,8 +82,17 @@ export function ComposerPlusMenu(props: {
   popupWidth: number;
   composer: () => ViewRef | undefined;
   leave?: RoundLeave | null;
+  open?: () => boolean;
+  onOpenChange?: (open: boolean) => void;
+  popoverTestID?: string;
+  triggerTestID?: string;
 }) {
-  const open = signal(false);
+  const internalOpen = signal(false);
+  const open = () => (props.open ? props.open() : internalOpen());
+  const setOpen = (next: boolean) => {
+    if (props.onOpenChange) props.onOpenChange(next);
+    else internalOpen.set(next);
+  };
   const query = signal("");
   const highlighted = signal(0);
   const glyph = createMotion();
@@ -132,19 +141,19 @@ export function ComposerPlusMenu(props: {
   };
 
   const run = (a: ComposerAction) => {
-    open.set(false);
+    setOpen(false);
     query.set("");
     a.run();
   };
 
   return (
     <NativePopover
-      testID="composer-plus-popover"
+      testID={props.popoverTestID ?? "composer-plus-popover"}
       zoom={appZoom()}
       placeAgainst={props.composer}
       open={open()}
       onOpenChange={(next) => {
-        open.set(next);
+        setOpen(next);
         if (!next) query.set("");
       }}
       width={props.popupWidth}
@@ -159,7 +168,7 @@ export function ComposerPlusMenu(props: {
           testID="tooltip-composer-plus"
         >
           <NativePressButton
-            testID={props.leave ? props.leave.id : "composer-plus-btn"}
+            testID={props.leave ? props.leave.id : (props.triggerTestID ?? "composer-plus-btn")}
             active={open()}
             onHover={warmAnchor}
             onPressDown={() => {
@@ -254,6 +263,7 @@ export function WorkerHelpersMenu() {
 export function HelperTrace(props?: {
   view?: () => ReturnType<typeof helperView>;
   onClose?: () => void;
+  onAssistantView?: (key: string, view: ViewRef | null) => void;
 }) {
   const h = () => (props?.view ? props.view() : helperView());
   return (
@@ -282,11 +292,16 @@ export function HelperTrace(props?: {
           of={groupOarRecords(h()?.records ?? [], h()?.session.status === "active")}
           key={(r) => r.key}
         >
-          {(item) => <OarRecordRow item={item()} />}
+          {(item) => (
+            <View
+              ref={(el) => {
+                if (item().kind === "assistant") props?.onAssistantView?.(item().key, el ?? null);
+              }}
+            >
+              <OarRecordRow item={item()} />
+            </View>
+          )}
         </Each>
-        <If when={h()?.reconnecting}>
-          <TraceReconnecting />
-        </If>
       </View>
     </If>
   );
@@ -317,11 +332,17 @@ export function ThreadTitleMenu(props: { title: string; onCopyConversation: () =
               }
             : false,
           v.kind === "worker" && todo
-            ? {
-                label: t("convMenu.archiveTask"),
-                symbol: "archivebox",
-                onSelect: () => void runTodoAction(todo.id, "archive"),
-              }
+            ? todo.archivedAt != null
+              ? {
+                  label: t("convMenu.restoreTask"),
+                  symbol: "arrow.uturn.backward",
+                  onSelect: () => void runTodoAction(todo.id, "unarchive"),
+                }
+              : {
+                  label: t("convMenu.archiveTask"),
+                  symbol: "archivebox",
+                  onSelect: () => void runTodoAction(todo.id, "archive"),
+                }
             : false,
           v.kind === "worker" && todo ? { label: t("convMenu.renameTask"), symbol: "pencil", onSelect: () => renamingTask.set(todo) } : false,
           { label: t("convMenu.copyLink"), symbol: "link", onSelect: () => copyThreadLink(v) },

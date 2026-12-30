@@ -21,9 +21,6 @@ import { stepRuntimeFor } from '../tasks/dispatch-eligibility.js';
 import { contextWindowOf } from './coordinator-mode.js';
 
 export {
-  contextWindowOf,
-  coordinatorCacheAuditSnapshot,
-  DEFAULT_CONTEXT_WINDOW,
   prewarmCoordinator,
   setCoordinatorCacheAudit,
   setCoordinatorModelChange,
@@ -56,16 +53,6 @@ export type ContextBearingTurnUsage = {
   contextTokens: number;
   contextWindow: number | null;
   compactAt: number | null;
-};
-
-export type TurnUsageForColdResume = {
-  stepId: string;
-  threadId: string;
-  model: string;
-  createdAt: number;
-  cacheRead: number;
-  input: number;
-  contextTokens: number | null;
 };
 
 function latestTurnUsageStepId(db: Db, scope: SQL): string | null {
@@ -113,86 +100,6 @@ function lastContextBearingTurnUsageWhere(db: Db, scope: SQL): ContextBearingTur
     contextTokens: last.contextTokens,
     contextWindow: last.contextWindow,
     compactAt: last.compactAt,
-  };
-}
-
-function estimatedTurnUsage(db: Db, threadId: string): ContextBearingTurnUsage | null {
-  const threadRow = db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
-  if (threadRow === undefined) return null;
-  const last = db
-    .select()
-    .from(chiefTurnUsage)
-    .where(eq(chiefTurnUsage.threadId, threadId))
-    .orderBy(desc(chiefTurnUsage.createdAt))
-    .get();
-  const model =
-    last !== undefined && last.model !== '' ? last.model : activeRouterModel(db, threadRow.teamId);
-  if (model === null || model === '') return null;
-  const chars =
-    db.get<{ chars: number | null }>(sql`
-      select sum(length(content)) as chars from chief_message
-      where threadId = ${threadId} and role in ('user', 'assistant')
-        and id not like 'chief-digest-%' and id not like 'chief-report-%'`)?.chars ?? 0;
-  if (chars <= 0) return null;
-  const contextTokens = Math.ceil(chars / 3) + 4_000;
-  const contextWindow = contextWindowOf(db, threadRow.teamId, model);
-  return {
-    stepId: last?.stepId ?? threadId,
-    threadId,
-    model,
-    createdAt: last?.createdAt ?? threadRow.updatedAt,
-    cacheRead: 0,
-    cacheWrite: 0,
-    cacheWrite1h: 0,
-    input: contextTokens,
-    contextTokens,
-    contextWindow,
-    compactAt: compactionWindow(contextWindow).backgroundAt,
-  };
-}
-
-export function lastContextBearingTurnUsage(
-  db: Db,
-  threadId: string,
-): ContextBearingTurnUsage | null {
-  return (
-    lastContextBearingTurnUsageWhere(db, eq(chiefTurnUsage.threadId, threadId)) ??
-    estimatedTurnUsage(db, threadId)
-  );
-}
-
-export function lastTurnUsageForColdResume(
-  db: Db,
-  threadId: string,
-): TurnUsageForColdResume | null {
-  const scope = eq(chiefTurnUsage.threadId, threadId);
-  const bearing = lastContextBearingTurnUsageWhere(db, scope);
-  if (bearing !== null) return bearing;
-  const stepId = latestTurnUsageStepId(db, scope);
-  if (stepId == null) return null;
-  const raw = db
-    .select({
-      contextTokens: chiefTurnUsage.contextTokens,
-      model: chiefTurnUsage.model,
-      createdAt: chiefTurnUsage.createdAt,
-      cacheRead: chiefTurnUsage.cacheRead,
-      input: chiefTurnUsage.input,
-      threadId: chiefTurnUsage.threadId,
-      stepId: chiefTurnUsage.stepId,
-    })
-    .from(chiefTurnUsage)
-    .where(eq(chiefTurnUsage.stepId, stepId))
-    .orderBy(desc(chiefTurnUsage.createdAt))
-    .get();
-  if (raw === undefined) return null;
-  return {
-    stepId: raw.stepId,
-    threadId: raw.threadId,
-    model: raw.model,
-    createdAt: raw.createdAt,
-    cacheRead: raw.cacheRead,
-    input: raw.input,
-    contextTokens: raw.contextTokens ?? null,
   };
 }
 

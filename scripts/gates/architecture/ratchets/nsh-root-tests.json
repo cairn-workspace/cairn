@@ -1,0 +1,8 @@
+{
+  "slice": "nsh-root-tests",
+  "issue": 8200,
+  "root": "apps/nsh",
+  "locked": true,
+  "unplacedRootFiles": [],
+  "legacyDirs": []
+}

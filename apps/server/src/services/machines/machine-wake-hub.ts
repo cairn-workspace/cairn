@@ -2,13 +2,11 @@ import { randomBytes } from 'node:crypto';
 import type {
   AccountLoginMode,
   AccountVendor,
-  AcpAgentSpec,
   ComputerCall,
   ComputerScreenRequest,
   DesiredHarnessVersions,
   MachineStreamEvent,
   ManagedUpdateRuntime,
-  WorkspaceFileRawReadEvent,
   WorkspaceFileReadEvent,
   WorkspaceTestMergeEvent,
 } from '@cairn/shared';
@@ -39,8 +37,6 @@ export class MachineWakeHub {
     {
       teamId: string;
       connectionId: string;
-      // The computer the runner's stream comes from (`peerHostOf`), null when it cannot be told.
-      peerHost: string | null;
       send: (ev: MachineStreamEvent) => void;
       close: () => void;
       release: () => void;
@@ -128,7 +124,6 @@ export class MachineWakeHub {
     machineId: string,
     send: (ev: MachineStreamEvent) => void,
     close: () => void = () => {},
-    peerHost: string | null = null,
   ): () => void {
     this.revokeMachine(machineId);
     this.starting.delete(machineId);
@@ -145,22 +140,13 @@ export class MachineWakeHub {
         for (const listener of this.disconnectListeners) listener(machineId);
       }
     };
-    this.streamsByMachine.set(machineId, { teamId, connectionId, peerHost, send, close, release });
+    this.streamsByMachine.set(machineId, { teamId, connectionId, send, close, release });
     for (const listener of this.connectListeners) listener(machineId);
     return release;
   }
 
   connectionId(machineId: string): string | undefined {
     return this.streamsByMachine.get(machineId)?.connectionId;
-  }
-
-  // The team's connected runner on the computer `peerHost` names, when exactly one is; two runners behind one address
-  // cannot be told apart, so they name none.
-  machineAt(teamId: string, peerHost: string): string | null {
-    const found = [...this.streamsByMachine.entries()].filter(
-      ([, entry]) => entry.teamId === teamId && entry.peerHost === peerHost,
-    );
-    return found.length === 1 ? (found[0]?.[0] ?? null) : null;
   }
 
   dropConnection(machineId: string, connectionId: string, onExpire: () => void): boolean {
@@ -317,20 +303,6 @@ export class MachineWakeHub {
     );
   }
 
-  pushWorkspaceFileRawRead(
-    teamId: string,
-    machineId: string,
-    connectionId: string,
-    event: WorkspaceFileRawReadEvent,
-  ): boolean {
-    const entry = this.streamsByMachine.get(machineId);
-    return (
-      entry?.teamId === teamId &&
-      entry.connectionId === connectionId &&
-      this.sendToMachine(machineId, event)
-    );
-  }
-
   isConnected(machineId: string): boolean {
     return this.streamsByMachine.has(machineId);
   }
@@ -444,28 +416,6 @@ export class MachineWakeHub {
         type: 'runtime.reconcile',
         ...(desiredHarnessVersions !== undefined ? { desiredHarnessVersions } : {}),
       });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  pushAcpAgentAdd(machineId: string, agent: AcpAgentSpec): boolean {
-    const entry = this.streamsByMachine.get(machineId);
-    if (!entry) return false;
-    try {
-      entry.send({ type: 'acp.agent.add', agent });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  pushAcpAgentRemove(machineId: string, agentId: string): boolean {
-    const entry = this.streamsByMachine.get(machineId);
-    if (!entry) return false;
-    try {
-      entry.send({ type: 'acp.agent.remove', agentId });
       return true;
     } catch {
       return false;

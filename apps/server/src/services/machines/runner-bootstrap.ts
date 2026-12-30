@@ -10,7 +10,6 @@ import {
   runnerBootstrapErrorKindSchema,
   runnerBootstrapJobSchema,
   type TailnetDiscovery,
-  tailnetBootstrapRetryBodySchema,
   tailnetBootstrapStartBodySchema,
 } from '@cairn/shared';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
@@ -70,13 +69,10 @@ export interface RunnerBootstrapDeps {
 export interface RunnerBootstrap {
   discover(): Promise<TailnetDiscovery>;
   start(input: { peerId: string; loginUser?: string }): Promise<RunnerBootstrapJob>;
-  retry(id: string, input?: { loginUser?: string }): Promise<RunnerBootstrapJob>;
-  cancel(id: string): Promise<RunnerBootstrapJob>;
   get(id: string): RunnerBootstrapJob | null;
 }
 
 type JobRow = typeof runnerBootstrapJob.$inferSelect;
-type ActiveRun = { controller: AbortController; promise: Promise<void> };
 
 const ACTIVE_STATUSES = ['installing', 'enrolling', 'starting'] as const;
 const CHECK_URL_PATTERN = /https:\/\/login\.tailscale\.com\/[^\s"'<>]+/;
@@ -328,7 +324,6 @@ export async function spawnRunnerSsh(input: {
 
 export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstrap {
   const now = deps.now ?? Date.now;
-  const runs = new Map<string, ActiveRun>();
 
   const peerSnapshot = async (): Promise<{
     state: TailnetDiscovery['state'];
@@ -647,10 +642,6 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
         fail(id, failure.kind, failure.message);
       }
     })();
-    runs.set(id, { controller, promise });
-    void promise.finally(() => {
-      if (runs.get(id)?.promise === promise) runs.delete(id);
-    });
     return promise;
   };
 
@@ -752,44 +743,6 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
         throw new HttpError(409, 'Could not start a bootstrap job for this computer');
       }
       void execute(id);
-      return toView(requireRow(id));
-    },
-    async retry(id, input = {}) {
-      const body = tailnetBootstrapRetryBodySchema.parse(input);
-      const running = runs.get(id);
-      if (running !== undefined) await running.promise;
-      const row = requireRow(id);
-      const resumable =
-        ['failed', 'cancelled', 'interrupted'].includes(row.status) ||
-        row.errorKind === 'check-mode';
-      if (!resumable) {
-        if (ACTIVE_STATUSES.includes(row.status as (typeof ACTIVE_STATUSES)[number])) {
-          return toView(row);
-        }
-        throw new HttpError(409, 'This bootstrap job cannot be retried');
-      }
-      update(id, {
-        ...(body.loginUser !== undefined ? { loginUser: body.loginUser } : {}),
-        status: row.step,
-        errorKind: null,
-        message: null,
-        consentUrl: null,
-      });
-      void execute(id);
-      return toView(requireRow(id));
-    },
-    async cancel(id) {
-      const row = requireRow(id);
-      if (!ACTIVE_STATUSES.includes(row.status as (typeof ACTIVE_STATUSES)[number]))
-        return toView(row);
-      update(id, {
-        status: 'cancelled',
-        errorKind: 'cancelled',
-        message: 'Setup was cancelled. Installed files are kept for retry.',
-      });
-      const running = runs.get(id);
-      running?.controller.abort();
-      if (running !== undefined) await running.promise;
       return toView(requireRow(id));
     },
   };

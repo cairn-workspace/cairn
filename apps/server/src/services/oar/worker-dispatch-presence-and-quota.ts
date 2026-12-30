@@ -1,3 +1,4 @@
+import { isWorkspaceTaskRole } from '@cairn/oar-runtime';
 import {
   accountVendorOfHarnessRuntime,
   CLIENT_ERROR_CODES,
@@ -5,11 +6,13 @@ import {
   isNonEndedOarSessionStatus,
   WAITING_HOLD_OAR_STATUSES,
 } from '@cairn/shared';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine, session, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import { writeTodoPhase } from '../tasks/todo-writers.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
+import { writeSessionStatus } from './session-writers.js';
 import { isSupersededWorkerSession } from './superseded-session.js';
 
 import {
@@ -68,15 +71,13 @@ function noteLossAndMaybeInterrupt(
   const baseLoss = options.hadEpochProgress ? 0 : (row.dispatchLossCount ?? 0);
   const nextLoss = baseLoss + 1;
   if (nextLoss >= 2) {
-    db.update(session)
-      .set({
-        dispatchLossCount: nextLoss,
-        status: 'interrupted',
-        closedAt: row.closedAt ?? now,
-        updatedAt: now,
-      })
-      .where(eq(session.id, row.id))
-      .run();
+    writeSessionStatus(db, {
+      sessionId: row.id,
+      status: 'interrupted',
+      closedAt: row.closedAt ?? now,
+      updatedAt: now,
+      extra: { dispatchLossCount: nextLoss },
+    });
     return 'interrupted';
   }
   db.update(session)
@@ -188,17 +189,13 @@ export function reconcileOarWorkerPresence(
             : heldInfo.phase === 'warm_idle'
               ? 'warm_idle'
               : 'active';
-        deps.db
-          .update(session)
-          .set({ status: restoredStatus, updatedAt: now })
-          .where(
-            and(
-              eq(session.id, row.id),
-              eq(session.runEpoch, row.runEpoch),
-              eq(session.status, 'parked_offline'),
-            ),
-          )
-          .run();
+        writeSessionStatus(deps.db, {
+          sessionId: row.id,
+          status: restoredStatus,
+          expectedRunEpoch: row.runEpoch,
+          allowedFromStatuses: ['parked_offline'],
+          updatedAt: now,
+        });
       }
       if (row.status === 'stopping') {
         actions.push({
@@ -241,11 +238,13 @@ export function reconcileOarWorkerPresence(
     );
 
     if (row.status === 'warm_idle') {
-      deps.db
-        .update(session)
-        .set({ status: 'disposed', closedAt: row.closedAt ?? now, updatedAt: now })
-        .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
-        .run();
+      writeSessionStatus(deps.db, {
+        sessionId: row.id,
+        status: 'disposed',
+        expectedRunEpoch: row.runEpoch,
+        closedAt: row.closedAt ?? now,
+        updatedAt: now,
+      });
       for (const f of pendingFollowups) {
         if (f.state === 'resuming' && epochHasRecords(deps.store, row.id, row.runEpoch)) {
           updateFollowup(deps.db, f.id, { state: 'delivered', userRecordEmitted: 1 });
@@ -267,11 +266,13 @@ export function reconcileOarWorkerPresence(
         resuming?.text ??
         (typeof meta?.prompt === 'string' && meta.prompt.trim() !== '' ? meta.prompt : undefined);
       if (!promptText) {
-        deps.db
-          .update(session)
-          .set({ status: 'interrupted', closedAt: row.closedAt ?? now, updatedAt: now })
-          .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
-          .run();
+        writeSessionStatus(deps.db, {
+          sessionId: row.id,
+          status: 'interrupted',
+          expectedRunEpoch: row.runEpoch,
+          closedAt: row.closedAt ?? now,
+          updatedAt: now,
+        });
         for (const f of openingFollowups) {
           updateFollowup(deps.db, f.id, { state: 'queued_offline', targetEpoch: null });
         }
@@ -308,16 +309,14 @@ export function reconcileOarWorkerPresence(
         finishedTurns.set(row.id, boundaryOutcome);
         deps.db.transaction(
           () => {
-            const closed = deps.db
-              .update(session)
-              .set({
-                status: boundaryOutcome === 'completed' ? 'completed' : 'interrupted',
-                closedAt: row.closedAt ?? now,
-                updatedAt: now,
-              })
-              .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
-              .run();
-            if (closed.changes !== 1) return;
+            const closed = writeSessionStatus(deps.db, {
+              sessionId: row.id,
+              status: boundaryOutcome === 'completed' ? 'completed' : 'interrupted',
+              expectedRunEpoch: row.runEpoch,
+              closedAt: row.closedAt ?? now,
+              updatedAt: now,
+            });
+            if (closed !== 1) return;
             retargetFollowupsForEpochRestart(deps.db, {
               sessionId: row.id,
               fromEpoch: row.runEpoch,
@@ -340,11 +339,13 @@ export function reconcileOarWorkerPresence(
             meta.prompt.trim() === ''
           ) {
             if (decision !== 'interrupted') {
-              deps.db
-                .update(session)
-                .set({ status: 'interrupted', closedAt: row.closedAt ?? now, updatedAt: now })
-                .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
-                .run();
+              writeSessionStatus(deps.db, {
+                sessionId: row.id,
+                status: 'interrupted',
+                expectedRunEpoch: row.runEpoch,
+                closedAt: row.closedAt ?? now,
+                updatedAt: now,
+              });
             }
             retargetFollowupsForEpochRestart(deps.db, {
               sessionId: row.id,
@@ -353,18 +354,15 @@ export function reconcileOarWorkerPresence(
             });
             return undefined;
           }
-          const claimed = deps.db
-            .update(session)
-            .set({
-              status: 'opening',
-              runEpoch: nextEpoch,
-              machineId,
-              updatedAt: now,
-              closedAt: null,
-            })
-            .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
-            .run();
-          if (claimed.changes !== 1) return undefined;
+          const claimed = writeSessionStatus(deps.db, {
+            sessionId: row.id,
+            status: 'opening',
+            expectedRunEpoch: row.runEpoch,
+            closedAt: null,
+            updatedAt: now,
+            extra: { runEpoch: nextEpoch, machineId },
+          });
+          if (claimed !== 1) return undefined;
           const restartFollowup = resolveFollowupEpochRestartInTransaction(deps, {
             sessionId: row.id,
             fromEpoch: row.runEpoch,
@@ -459,7 +457,7 @@ export async function resumeQuotaParkedWorker(
   if (
     row === undefined ||
     row.teamId !== deps.teamId ||
-    row.kind !== 'worker' ||
+    !isWorkspaceTaskRole(row.kind) ||
     row.status === 'stopping' ||
     row.status === 'completed' ||
     row.status === 'failed' ||
@@ -633,11 +631,7 @@ export async function resumeQuotaParkedWorker(
   if (!continuesInPlace) {
     if (deps.handOffToRunner === undefined) return { kind: 'not_resumable' };
     if (row.status === 'parked_offline') {
-      deps.db
-        .update(session)
-        .set({ status: 'rate_limited', updatedAt: nowMs() })
-        .where(eq(session.id, row.id))
-        .run();
+      writeSessionStatus(deps.db, { sessionId: row.id, status: 'rate_limited' });
     }
     const handedOff = await deps.handOffToRunner({
       sessionId: row.id,
@@ -649,17 +643,18 @@ export async function resumeQuotaParkedWorker(
   const effectiveAccountId = selectedAccountId ?? priorMetadata?.accountId;
   const committed = deps.db.transaction(
     () => {
-      deps.db
-        .update(session)
-        .set({ status: 'opening', runEpoch, closedAt: null, updatedAt: nowMs() })
-        .where(eq(session.id, row.id))
-        .run();
+      writeSessionStatus(deps.db, {
+        sessionId: row.id,
+        status: 'opening',
+        closedAt: null,
+        extra: { runEpoch },
+      });
       if (linkedTodo !== undefined && linkedTodo.phase === 'queued') {
-        deps.db
-          .update(todo)
-          .set({ phase: 'building', phaseAt: nowMs(), v: sql`${todo.v} + 1` })
-          .where(eq(todo.id, linkedTodo.id))
-          .run();
+        writeTodoPhase(deps.db, {
+          target: { todoId: linkedTodo.id },
+          phase: 'building',
+          phaseAt: nowMs(),
+        });
       }
       const epochRestart = resolveFollowupEpochRestartInTransaction(deps, {
         sessionId: row.id,

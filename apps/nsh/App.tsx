@@ -1,12 +1,16 @@
 import { RenameTaskSheet } from "./src/components/RenameTaskSheet";
+import { FeedbackSheet } from "./src/components/FeedbackSheet";
 import { copyThreadLink, openTask, renameCurrentTask, stepTask } from "./src/ui/task-menu";
-import { cleanup, effect, fontScale, keymap, lifecycle, mount, platform, signal, untracked, UrlScheme, View } from "nsh";
+import { cleanup, effect, fontScale, keymap, lifecycle, linkedSignal, mount, platform, signal, untracked, UrlScheme, View, windowSize } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Application, currentWindow, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
 import trayIcon from "./assets/tray.svg";
 import trayAwakeIcon from "./assets/tray-awake.svg";
 import { openFind, stepFind } from "./src/components/ConversationFind";
-import { ConversationPane, copyConversation, copyLatestReply, focusComposer, modelPickerOpen, toggleVoiceInput } from "./src/components/ConversationPane";
+import { ConversationPane, copyConversation, copyLatestReply, focusComposer, toggleVoiceInput } from "./src/components/ConversationPane";
+import { toggleActiveModelPicker } from "./src/components/ConversationComposer";
+import { StageCoordinatorPortal } from "./src/components/StageCoordinatorPortal";
+import { requestStagePortalToggleTail } from "./src/lib/stage-portal";
 import { OnboardingFlow } from "./src/components/OnboardingFlow";
 import { AddProviderSheet } from "./src/components/ProviderChoices";
 import { detachThisComputer } from "./src/api/this-computer";
@@ -21,6 +25,7 @@ import { GithubCodeSheet } from "./src/components/AppsSection";
 import { SettingsWindow } from "./src/components/SettingsWindow";
 import { ChangelogWindow, UpdatedNotice } from "./src/components/UpdatedNotice";
 import { ShortcutsSheet } from "./src/components/ShortcutsSheet";
+import { SHORTCUTS } from "./src/lib/shortcuts";
 import { hasNativeControls, NativeDockBadge } from "./src/ui/native-controls";
 import { COLLAPSED_ACTIONS_RIGHT, Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
 import { TrayPopover } from "./src/components/TrayPopover";
@@ -29,7 +34,10 @@ import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
 import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
 import { SlidingPanel } from "./src/ui/sliding-panel";
 import { TooltipZoom } from "./src/ui/native-tooltip";
-import { MAIN_WINDOW_MIN_SIZE, mainWindowPanelBounds, zoomSurfaceStyle } from "./src/lib/window-layout";
+import { effectiveZoomedSize, MAIN_WINDOW_MIN_SIZE, mainWindowPanelBounds, zoomSurfaceStyle } from "./src/lib/window-layout";
+import { panelResizing } from "./src/lib/panel-resize";
+import { resetModifierKeys, syncModifierKey } from "./src/lib/modifier-keys";
+import { handleWindowKeyDown, pasteToActiveShortcutTarget, registerWindowModShortcutFallbacks } from "./src/lib/window-shortcuts";
 import { WINDOW_BACKDROP } from "./src/ui/surface-tokens";
 import { desktopWindowTitleBar } from "./src/ui/window-title-bar";
 import { ConnectionNotice } from "./src/components/ConnectionNotice";
@@ -86,7 +94,9 @@ import {
   refreshNotificationPermission,
   settingsOpen,
   settingsSection,
+  runnersPopoverOpen,
   shortcutsOpen,
+  toggleRightExpanded,
   traceLocale,
   resetZoom,
   stepZoom,
@@ -108,15 +118,18 @@ import {
   sidebarWidth,
   toggleRightPanel,
   tasksBySection,
+  appUpdatePhase,
+  relaunchIntoUpdate,
   toggleSidebar,
   toggleTrayPopover,
   widgetHeights,
   keepOpenTask,
   pickAndUploadFiles,
 } from "./src/store/app-store";
+import { flushClientErrorReportSpool, startClientErrorAutoReport } from "./src/lib/client-error-report";
 
-import { PhoneMenu } from "./src/mobile/PhoneMenu";
-import { PhoneShell } from "./src/mobile/PhoneShell";
+import { PhoneMenu } from "./src/features/shell/PhoneMenu.mobile";
+import { PhoneShell } from "./src/features/shell/PhoneShell.mobile";
 import { isPhone, usePhoneTextSize } from "./src/lib/phone";
 
 const isMac = platform.os === "macos";
@@ -156,6 +169,7 @@ function Workspace() {
   void connectAndBootstrap();
   effect(() => {
     if (lifecycle() === "active") untracked(() => void reconnect());
+    else resetModifierKeys();
   });
   void loadProjectOrder();
   void loadZoom();
@@ -170,6 +184,7 @@ function Workspace() {
   void loadServerAccounts();
   void noteAppVersion();
   startAppUpdateChecks();
+  cleanup(startClientErrorAutoReport());
   startHostEventStream();
   effect(() => {
     if (connectionState() === "connected") {
@@ -177,6 +192,11 @@ function Workspace() {
       cleanup(stopPresenceHeartbeat);
     } else {
       stopPresenceHeartbeat();
+    }
+  });
+  effect(() => {
+    if (connectionState() === "connected") {
+      untracked(() => void flushClientErrorReportSpool());
     }
   });
   effect(() => {
@@ -201,7 +221,14 @@ function Workspace() {
   const gettingReady = () =>
     onboardingDue() !== false && !onboardingOpen() && !needsPairing() && !["connected", "error"].includes(connectionState());
 
-  const railWidth = signal(rightWidth());
+  const railWidth = linkedSignal(() => rightWidth());
+  const draggingHandles = new Set<number>();
+  const syncHandleState = (index: number, state: "idle" | "hovered" | "pressed" | "dragging") => {
+    if (state === "dragging") draggingHandles.add(index);
+    else draggingHandles.delete(index);
+    const active = draggingHandles.size > 0;
+    if (panelResizing() !== active) panelResizing.set(active);
+  };
   const inWorkspace = () => !needsPairing() && !onboardingOpen() && !gettingReady();
   const noticePlace = () => {
     if (!inWorkspace()) return {};
@@ -210,57 +237,80 @@ function Workspace() {
     const side = sidebarOpen() ? sidebarWidth() : COLLAPSED_ACTIONS_RIGHT;
     return { right, room: Math.max(NOTICE_LEAST, rootSize().width - side - right - TITLE_ROOM) };
   };
-  const rootSize = signal({ width: 1280, height: 820 });
+  const measuredRootSize = signal<{ width: number; height: number } | null>(null);
+  const rootSize = () => {
+    const measured = measuredRootSize();
+    if (measured && measured.width > 0) return measured;
+    const seeded = effectiveZoomedSize(windowSize(), appZoom());
+    return seeded.width > 0 ? seeded : { width: 1280, height: 820 };
+  };
   effect(() => {
     if (needsPairing() || onboardingOpen() || searchOpen()) return;
     const next = () => switchRightTab(1);
     const previous = () => switchRightTab(-1);
     const bindings: Record<string, () => void> = {
-      "mod+f": openFind,
-      "mod+t": openNewTab,
-      "mod+shift+t": restoreRightTab,
-      "mod+shift+a": () => searchOpen.set("tabs"),
-      "ctrl+shift+`": () => setRightTab("terminal"),
+      [SHORTCUTS.findInChat.binding]: openFind,
+      [SHORTCUTS.newRightTab.binding]: openNewTab,
+      [SHORTCUTS.reopenRightTab.binding]: restoreRightTab,
+      [SHORTCUTS.searchTabs.binding]: () => searchOpen.set("tabs"),
+      [SHORTCUTS.tabTerminal.binding]: () => setRightTab("terminal"),
     };
     if (rightOpen()) {
-      bindings["mod+w"] = closeTabOrWindow;
+      bindings[SHORTCUTS.closeTab.binding] = closeTabOrWindow;
+      bindings[SHORTCUTS.toggleRightExpand.binding] = () => toggleRightExpanded();
       for (const key of ["mod+alt+right", "ctrl+tab", "mod+shift+]", "ctrl+pagedown"]) bindings[key] = next;
       for (const key of ["mod+alt+left", "ctrl+shift+tab", "mod+shift+[", "ctrl+pageup"]) bindings[key] = previous;
       for (let n = 1; n <= 9; n++) bindings[`mod+${n}`] = () => selectRightTabNumber(n);
     }
     cleanup(keymap.bind(bindings, { when: "always", overFocused: true }));
+    if (rightOpen()) {
+      cleanup(registerWindowModShortcutFallbacks({ [SHORTCUTS.toggleRightExpand.binding]: () => toggleRightExpanded() }));
+    }
   });
 
   const unbindKeys = keymap.bind({
-    "mod+,": () => openSettings(),
-    "mod+/": () => shortcutsOpen.update((v) => !v),
-    "mod+plus": () => stepZoom(1),
+    [SHORTCUTS.openSettings.binding]: () => openSettings(),
+    [SHORTCUTS.shortcutsHelp.binding]: () => shortcutsOpen.update((v) => !v),
+    [SHORTCUTS.zoomIn.binding]: () => stepZoom(1),
     "mod+shift+plus": () => stepZoom(1),
-    "mod+minus": () => stepZoom(-1),
-    "mod+0": resetZoom,
-    "mod+n": startNewConversation,
-    "mod+l": focusComposer,
-    "mod+alt+r": renameCurrentTask,
-    "mod+alt+up": () => stepTask(-1),
-    "mod+alt+down": () => stepTask(1),
-    "mod+[": goBack,
-    "mod+]": goForward,
-    "mod+k": () => searchOpen.update((v) => (v ? false : "all")),
-    "mod+shift+c": copyLatestReply,
-    "mod+shift+k": () => void pickAndUploadFiles(),
-    "mod+shift+d": toggleVoiceInput,
-    "mod+shift+m": () => modelPickerOpen.update((v) => !v),
-    "mod+shift+s": () => toggleTrayPopover(null),
-    "mod+\\": () => toggleSidebar(),
-    "mod+.": () => toggleRightPanel(),
-    "alt+shift+mod+t": () => setRightTab("tasks"),
-    "alt+shift+mod+o": () => setRightTab("outputs"),
+    [SHORTCUTS.zoomOut.binding]: () => stepZoom(-1),
+    [SHORTCUTS.zoomReset.binding]: resetZoom,
+    [SHORTCUTS.newChat.binding]: startNewConversation,
+    [SHORTCUTS.focusComposer.binding]: focusComposer,
+    [SHORTCUTS.renameTask.binding]: renameCurrentTask,
+    [SHORTCUTS.prevTask.binding]: () => stepTask(-1),
+    [SHORTCUTS.nextTask.binding]: () => stepTask(1),
+    [SHORTCUTS.goBack.binding]: goBack,
+    [SHORTCUTS.goForward.binding]: goForward,
+    [SHORTCUTS.globalSearch.binding]: () => searchOpen.update((v) => (v ? false : "all")),
+    [SHORTCUTS.copyReply.binding]: copyLatestReply,
+    [SHORTCUTS.attachFiles.binding]: () => void pickAndUploadFiles(),
+    [SHORTCUTS.voiceInput.binding]: toggleVoiceInput,
+    [SHORTCUTS.switchModel.binding]: toggleActiveModelPicker,
+    [SHORTCUTS.toggleStageTail.binding]: requestStagePortalToggleTail,
+    [SHORTCUTS.trayPanel.binding]: () => toggleTrayPopover(null),
+    [SHORTCUTS.toggleSidebar.binding]: () => toggleSidebar(),
+    [SHORTCUTS.toggleRightPanel.binding]: () => toggleRightPanel(),
+    [SHORTCUTS.openRunners.binding]: () => runnersPopoverOpen.update((v) => !v),
+    [SHORTCUTS.openWorktrees.binding]: () => openSettings("git"),
+    [SHORTCUTS.tabTasks.binding]: () => setRightTab("tasks"),
+    [SHORTCUTS.tabOutputs.binding]: () => setRightTab("outputs"),
     "alt+shift+mod+b": () => setRightTab("browser"),
-    "alt+shift+mod+c": () => setRightTab("computers"),
-    "alt+shift+mod+m": () => setRightTab("memory"),
+    [SHORTCUTS.tabComputers.binding]: () => setRightTab("computers"),
+    [SHORTCUTS.tabMemory.binding]: () => setRightTab("memory"),
   }, { when: "always", overFocused: true });
   cleanup(unbindKeys);
+  cleanup(registerWindowModShortcutFallbacks({
+    [SHORTCUTS.openSettings.binding]: () => openSettings(),
+    [SHORTCUTS.shortcutsHelp.binding]: () => shortcutsOpen.update((v) => !v),
+    [SHORTCUTS.goBack.binding]: goBack,
+    [SHORTCUTS.goForward.binding]: goForward,
+    [SHORTCUTS.toggleSidebar.binding]: () => toggleSidebar(),
+    [SHORTCUTS.toggleRightPanel.binding]: () => toggleRightPanel(),
+  }));
   cleanup(keymap.bind({ escape: () => searchOpen() && searchOpen.set(false) }));
+  cleanup(keymap.bind({ "mod+v": () => void pasteToActiveShortcutTarget() }, { when: "notEditing" }));
+  cleanup(keymap.bind({ [SHORTCUTS.restartUpdate.binding]: () => { if (appUpdatePhase() === "ready") void relaunchIntoUpdate(); } }, { when: "notEditing" }));
 
   const panelBounds = () => mainWindowPanelBounds(rootSize().width, { sidebarVisible: sidebarSlide.mounted(), rightVisible: rightSlide.mounted() });
 
@@ -272,7 +322,13 @@ function Workspace() {
     <View
       testID="workspace-root"
       class="flex-1"
-      onLayout={(e) => rootSize.set(e.bounds.size)}
+      focusable
+      onKeyDown={(e) => {
+        syncModifierKey(e, true);
+        handleWindowKeyDown(e);
+      }}
+      onKeyUp={(e) => syncModifierKey(e, false)}
+      onLayout={(e) => measuredRootSize.set(e.bounds.size)}
       style={zoomSurfaceStyle(appZoom())}
     >
       <PopoverRoot>
@@ -298,6 +354,10 @@ function Workspace() {
             axis="horizontal"
             handleClass="w-[2px] bg-transparent"
             handleAccessibilityLabel="调整面板宽度"
+            renderHandle={(ctx) => {
+              syncHandleState(ctx.index, ctx.state);
+              return <View class="w-[2px] flex-1 bg-transparent" />;
+            }}
             class="flex-1"
           >
             <ResizablePanel
@@ -305,13 +365,19 @@ function Workspace() {
               size={sidebarWidth()}
               minSize={panelBounds().sidebarMin}
               maxSize={panelBounds().sidebarMax}
-              onResize={(e) => sidebarWidth.set(e.size)}
+              onResize={(e) => {
+                const bounds = panelBounds();
+                sidebarWidth.set(Math.max(bounds.sidebarMin, Math.min(bounds.sidebarMax, e.size)));
+              }}
               style={{ zIndex: sidebarSlide.moving() ? 1 : 0, overflow: "visible" }}
             >
               <View
                 class="flex-1"
                 onLayout={(e) => {
-                  if (e.bounds.size.width > 0) sidebarLaidWidth.set(e.bounds.size.width);
+                  const next = e.bounds.size.width;
+                  if (next > 0 && Math.abs(next - sidebarLaidWidth()) >= 1) {
+                    sidebarLaidWidth.set(next);
+                  }
                 }}
               >
                 <SlidingPanel slide={sidebarSlide} side="left" width={sidebarLaidWidth()}>
@@ -320,7 +386,7 @@ function Workspace() {
               </View>
             </ResizablePanel>
 
-            <ResizablePanel visible={!rightExpanded()} minSize={panelBounds().centerMin} style={{ overflow: "visible" }}>
+            <ResizablePanel visible={!rightExpanded() || rightSlide.leaving()} minSize={rightSlide.leaving() ? 0 : panelBounds().centerMin} style={{ overflow: "visible" }}>
               <View
                 class="flex-1"
                 style={{
@@ -334,32 +400,40 @@ function Workspace() {
 
             <ResizablePanel
               visible={rightSlide.mounted()}
-              size={rightExpanded() ? undefined : rightWidth()}
+              size={rightSlide.leaving() ? railWidth() : rightExpanded() ? undefined : rightWidth()}
               minSize={panelBounds().rightMin}
               maxSize={rightExpanded() ? undefined : panelBounds().rightMax}
               onResize={(e) => {
-                if (!rightExpanded()) rightWidth.set(e.size);
+                if (rightExpanded()) return;
+                const bounds = panelBounds();
+                rightWidth.set(Math.max(bounds.rightMin, Math.min(bounds.rightMax, e.size)));
               }}
               style={{ zIndex: rightSlide.moving() ? 1 : 0, overflow: "visible" }}
             >
               <View
                 class="flex-1"
                 onLayout={(e) => {
-                  if (e.bounds.size.width > 0) railWidth.set(e.bounds.size.width);
+                  const next = e.bounds.size.width;
+                  if (next > 0 && Math.abs(next - railWidth()) >= 1) {
+                    railWidth.set(next);
+                  }
                 }}
               >
                 <SlidingPanel slide={rightSlide} side="right" width={railWidth()}>
-                  <RightPanel />
+                  <RightPanel collapsedLeftReserve={COLLAPSED_ACTIONS_RIGHT + 10} />
                 </SlidingPanel>
               </View>
             </ResizablePanel>
           </ResizablePanelGroup>
         </View>
         <TopActionsCapsule />
-        <RightToolbar width={railWidth() - (rightExpanded() && !sidebarOpen() ? COLLAPSED_ACTIONS_RIGHT + 64 : 0)} />
+        <RightToolbar />
       </If>
 
       <MediaViewer width={rootSize().width} height={rootSize().height} />
+      <If when={!isPhone && inWorkspace()}>
+        <StageCoordinatorPortal />
+      </If>
 
       <SearchPalette onNewConversation={startNewConversation} />
 
@@ -385,6 +459,7 @@ function Workspace() {
         }}
       />
       <RenameTaskSheet />
+      <FeedbackSheet />
       <AccountLoginSheet window="main" />
       <MachineEnrollmentSheet />
       <ShortcutsSheet open={shortcutsOpen() && !settingsOpen()} onClose={() => shortcutsOpen.set(false)} />

@@ -4,11 +4,13 @@ import {
   type HostToolDefinition,
 } from '@cairn/oar-runtime';
 import {
+  askUserAttachmentIdsSchema,
   askUserQuestionSchema,
   CODE_REQUEST_POSTED,
   CREATE_PROJECT_TOOL,
   isChiefConversationId,
   latestGitReceipt,
+  OAR_QUESTION_SESSION_PREFIX,
   PROJECT_CREATE_POSTED,
   projectArchiveAction,
   projectUnarchiveAction,
@@ -24,8 +26,9 @@ import { and, eq } from 'drizzle-orm';
 import { project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import { newRecordId } from '../../lib/ids.js';
-import { proposalCardId } from '../actions/action-proposals.js';
-import { executeAction } from '../actions/action-registry.js';
+import { proposalCardId } from '../../runtime/actions/action-proposals.js';
+import { executeAction } from '../../runtime/actions/action-registry.js';
+import { resolveQuestionAttachments } from '../conversations/question-attachments.js';
 import { listSkillFiles, readSkillFile, scanLocalSkills } from '../integrations/skills.js';
 import { listMachinesHealth } from '../machines/machine-health.js';
 import { readMemoryDocument } from '../memory/memory-files.js';
@@ -33,7 +36,7 @@ import { executeMemorySearchTool, executeMemoryWriteTool } from '../memory/memor
 import { oarQuestionAnswerText } from '../oar/oar-control-plane-hooks.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
 import { assertProjectWritable } from '../projects/project-writable.js';
-import { listLiveModelCatalog } from '../providers/top-models.js';
+import { listLiveModelCatalog, updateTopModelRoleNote } from '../providers/top-models.js';
 import { executeAutomationsTool } from '../schedules/automations-tool.js';
 import { TeamStreamHub } from '../system/events.js';
 import { stopActiveStepsForArchive } from '../tasks/build-stop.js';
@@ -42,8 +45,7 @@ import { setTodoArchived, setTodoPhase } from '../tasks/todos.js';
 import { resolveCoordinatorRuntimeInfo } from './agent-settings-control-plane.js';
 import { searchCairnDocs } from './cairn-docs-search.js';
 import { postCodeCard } from './code-cards.js';
-import { searchCoordinatorHistory } from './coordinator-history-search.js';
-import { ASK_PARKED_REASON } from './coordinator-question-store.js';
+import { ASK_PARKED_REASON, openWorkerCard } from './coordinator-question-store.js';
 import {
   ASK_PARK_MS,
   announceQuestion,
@@ -65,6 +67,7 @@ import {
   type AutomationsInput,
   bool,
   type CoordinatorMcpDeps,
+  findTeamProjectByIdOrName,
   type MemorySearchHandler,
   type MemorySearchInput,
   type MemoryWriteHandler,
@@ -80,6 +83,7 @@ import {
 import { postProjectCreateCard } from './project-create-cards.js';
 import { postSecretCard } from './secret-cards.js';
 import { safeTaskLink } from './service.js';
+import { searchCoordinatorHistory } from './thread-search-index.js';
 
 function defaultMemorySearch(deps: CoordinatorMcpDeps): MemorySearchHandler {
   return (input) => {
@@ -534,16 +538,22 @@ export async function handleListTasks(deps: CoordinatorMcpDeps, args: Record<str
             typeof value === 'string' && (TASK_LIST_SECTIONS as readonly string[]).includes(value),
         );
   const query = str(args, 'query');
+  const includeArchived = bool(args, 'includeArchived');
   const sinceHours = num(args, 'sinceHours');
   const limit = num(args, 'limit');
   const cursor = str(args, 'cursor');
-  const projectId = str(args, 'projectId') ?? deps.projectId ?? undefined;
+  const rawProjectId = str(args, 'projectId') ?? deps.projectId ?? undefined;
+  const projectId =
+    rawProjectId !== undefined
+      ? (findTeamProjectByIdOrName(deps.db, deps.teamId, rawProjectId)?.id ?? rawProjectId)
+      : undefined;
   return listCoordinatorTasks(
     { db: deps.db, store: deps.store },
     {
       teamId: deps.teamId,
       ...(status !== undefined ? { status } : {}),
       ...(query !== undefined ? { query } : {}),
+      ...(includeArchived !== undefined ? { includeArchived } : {}),
       ...(sinceHours !== undefined ? { sinceHours } : {}),
       ...(projectId !== undefined ? { projectId } : {}),
       ...(limit !== undefined ? { limit } : {}),
@@ -662,6 +672,51 @@ export async function handleListModels(deps: CoordinatorMcpDeps, args: Record<st
     ...(runnableOnly !== undefined ? { runnableOnly } : {}),
   });
 }
+export async function handleUpdateTopModelNote(
+  deps: CoordinatorMcpDeps,
+  args: Record<string, unknown>,
+) {
+  const rawModel = str(args, 'model');
+  let provider = str(args, 'provider');
+  let modelId = str(args, 'modelId');
+  if (rawModel?.includes('/')) {
+    const slash = rawModel.indexOf('/');
+    provider = provider ?? rawModel.slice(0, slash).trim();
+    modelId = modelId ?? rawModel.slice(slash + 1).trim();
+  }
+  const roleNote = str(args, 'roleNote');
+  if (!provider || !modelId) {
+    return { ok: false, reason: 'invalid_model', message: 'Provide model as "provider/modelId".' };
+  }
+  if (!roleNote) {
+    return { ok: false, reason: 'invalid_note', message: 'roleNote must be a non-empty string.' };
+  }
+  const res = updateTopModelRoleNote(deps.db, deps.teamId, {
+    provider,
+    modelId,
+    roleNote,
+    source: 'auto',
+  });
+  if (!res.ok) {
+    return {
+      ok: false,
+      reason: res.reason,
+      message:
+        res.reason === 'manual_locked'
+          ? 'This favorite model has a manually edited roleNote and cannot be overwritten automatically.'
+          : res.reason === 'not_found'
+            ? `Model "${provider}/${modelId}" is not in Team Top Models; this tool only updates roleNote on existing favorites.`
+            : 'Invalid roleNote.',
+    };
+  }
+  return {
+    ok: true,
+    model: `${res.model.provider}/${res.model.modelId}`,
+    roleNote: res.model.roleNote,
+    roleNoteSource: res.model.roleNoteSource,
+    updatedAt: res.updatedAt,
+  };
+}
 export async function handleMemorySearch(
   deps: CoordinatorMcpDeps,
   runtime: CoordinatorQueryRuntime,
@@ -762,18 +817,59 @@ export async function handleAskUser(
   const askedFor = ownerIds.length > 0 ? ownerIds : turnId !== null ? [turnId] : [];
   const rawProjectId = deps.turnProjectId?.();
   const projectId = rawProjectId !== undefined ? rawProjectId : (deps.projectId ?? null);
+  const attachmentIds =
+    args.attachmentIds === undefined
+      ? undefined
+      : parseWith(askUserAttachmentIdsSchema, args.attachmentIds, 'attachmentIds');
   const mergeSessionId = str(args, 'mergeSessionId');
+  const targetSessionId = str(args, 'targetSessionId');
+  if (mergeSessionId !== undefined && targetSessionId !== undefined) {
+    throw new HttpError(400, 'mergeSessionId and targetSessionId cannot both be set');
+  }
+  let targetTodoId: string | undefined;
+  if (targetSessionId !== undefined) {
+    const targetSession = deps.db
+      .select({ id: session.id, teamId: session.teamId })
+      .from(session)
+      .where(and(eq(session.id, targetSessionId), eq(session.teamId, deps.teamId)))
+      .get();
+    if (targetSession === undefined) {
+      throw notFound(`OAR session ${targetSessionId}`);
+    }
+    const existingOpen = openWorkerCard(deps.db, {
+      threadId,
+      sessionId: targetSessionId,
+      markerPrefix: OAR_QUESTION_SESSION_PREFIX,
+    });
+    if (existingOpen !== null) {
+      return { requestId: existingOpen.id, parked: true, alreadyOpen: true };
+    }
+    targetTodoId = deps.db
+      .select({ id: todo.id })
+      .from(todo)
+      .where(and(eq(todo.latestBuildId, targetSessionId), eq(todo.teamId, deps.teamId)))
+      .get()?.id;
+  }
   const [asked] = questions;
   if (mergeSessionId !== undefined && (asked === undefined || questions.length !== 1)) {
     throw new HttpError(400, 'a merge confirmation asks exactly one question');
   }
   const card =
     mergeSessionId === undefined || asked === undefined
-      ? { questions }
+      ? {
+          ...resolveQuestionAttachments({
+            db: deps.db,
+            teamId: deps.teamId,
+            questions,
+            ...(attachmentIds !== undefined ? { explicitAttachmentIds: attachmentIds } : {}),
+          }),
+          skipSanitize: true,
+        }
       : mergeCardOf(runtime.dispatchDeps, {
           sessionId: mergeSessionId,
           question: asked.question,
           locale: resolveCoordinatorUser(deps).locale ?? 'zh',
+          ...(attachmentIds !== undefined ? { attachmentIds } : {}),
         });
   const questionDeps = {
     db: deps.db,
@@ -782,11 +878,16 @@ export async function handleAskUser(
     ...(deps.user !== undefined ? { user: deps.user } : {}),
     ...(deps.vapidKeys !== undefined ? { vapidKeys: deps.vapidKeys } : {}),
   };
+  const boundAskedFor =
+    targetSessionId !== undefined
+      ? [...askedFor, `${OAR_QUESTION_SESSION_PREFIX}${targetSessionId}`]
+      : askedFor;
   createOrGetQuestion(questionDeps, {
     threadId,
     requestId,
     ...card,
-    askedFor,
+    ...(targetTodoId !== undefined ? { todoId: targetTodoId } : {}),
+    askedFor: boundAskedFor,
     projectId,
   });
   const parkMs = deps.askUserParkMs ?? ASK_PARK_MS;
@@ -868,8 +969,20 @@ export function handleRequestCode(deps: CoordinatorMcpDeps, args: Record<string,
   return { requestId: card.requestId, status: card.status, note: CODE_REQUEST_POSTED };
 }
 
-export async function handleGetRuntimeInfo(deps: Pick<CoordinatorMcpDeps, 'db' | 'teamId'>) {
-  return resolveCoordinatorRuntimeInfo(deps.db, deps.teamId);
+export async function handleGetRuntimeInfo(
+  deps: Pick<CoordinatorMcpDeps, 'db' | 'teamId'> &
+    Partial<Pick<CoordinatorMcpDeps, 'store' | 'sessionId' | 'threadId' | 'runtimeBinding'>>,
+) {
+  const live = deps.runtimeBinding?.();
+  return resolveCoordinatorRuntimeInfo(deps.db, deps.teamId, {
+    ...(deps.store !== undefined ? { store: deps.store } : {}),
+    ...(deps.sessionId !== undefined ? { sessionId: deps.sessionId } : {}),
+    ...(deps.threadId !== undefined ? { threadId: deps.threadId } : {}),
+    ...(live?.runtime !== undefined ? { runtime: live.runtime } : {}),
+    ...(live?.model !== undefined ? { model: live.model } : {}),
+    ...(live?.accountId !== undefined ? { accountId: live.accountId } : {}),
+    ...(live?.machineId !== undefined ? { machineId: live.machineId } : {}),
+  });
 }
 
 export async function handleListMachines(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
@@ -879,6 +992,7 @@ export async function handleListMachines(deps: CoordinatorMcpDeps, args: Record<
     machineHub: deps.machineHub,
     ...(onlineOnly !== undefined ? { onlineOnly } : {}),
     ...(tag !== undefined ? { tag } : {}),
+    hideMemoryStrain: true,
   });
 }
 
@@ -908,7 +1022,7 @@ export function cairnDocsSearchTool(): HostToolDefinition {
   return {
     name: TOOL_NAMES.cairnDocsSearch,
     description:
-      'Search Cairn documentation (docs/, site/src/content/docs/, and site/public/llms.txt) for installation, configuration, mobile setup, and architecture details. Returns ranked sections with file paths and public https://cairne.org/ URLs.',
+      'Search Cairn documentation (docs/, site/src/content/docs/, site/public/docs/, and site/public/llms.txt) for installation, configuration, mobile setup, and architecture details. Returns ranked sections with file paths and public https://cairne.org/ URLs.',
     inputSchema: {
       type: 'object',
       properties: {

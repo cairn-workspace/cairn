@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
-import { emitLangfuseScore } from '../src/runtime-otel.js';
+import { emitLangfuseScore } from '../src/system/runtime-otel.js';
 
 interface CapturedScore {
   url: string;

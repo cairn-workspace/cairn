@@ -13,15 +13,15 @@ import {
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, notification, todo, user } from '../src/db/schema.js';
-import { questionNoticeText } from '../src/services/coordinator/coordinator-question-store.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
-import { notificationDisplayText } from '../src/services/notifications/notification-router.js';
+import { notificationDisplayText } from '../src/integrations/notifications/notification-router.js';
 import {
   type NotificationDeps,
   notifyScheduleRun,
   notifyTodo,
-} from '../src/services/notifications/notifications.js';
-import { buildPushPayload } from '../src/services/notifications/push.js';
+} from '../src/integrations/notifications/notifications.js';
+import { buildPushPayload } from '../src/integrations/notifications/push.js';
+import { questionNoticeText } from '../src/services/coordinator/coordinator-question-store.js';
+import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
 import { convertProviderSchedules } from '../src/services/providers/provider-schedule-conversion.js';
 import { formatScheduleFailureNotice } from '../src/services/schedules/schedules.js';
 import { bootServer, postProject, req } from './helpers.js';
@@ -95,6 +95,7 @@ describe('server notice localization', () => {
       title: 'Checkout flow',
       option: 'Send',
       target: 'phone',
+      limit: '5m',
     };
     for (const reason of SERVER_NOTICE_REASONS) {
       const notice: ServerNotice = serverNotice(reason, vars);

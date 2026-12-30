@@ -7,7 +7,6 @@ import {
   needsYouQuerySchema,
   type RouteOverride,
   resumedAtBodySchema,
-  runTodoOnBodySchema,
   type TodoRecord,
   taskAppActionBodySchema,
   tasksQuerySchema,
@@ -15,11 +14,9 @@ import {
 } from '@cairn/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
 import { AGENTS_REMOVED_MESSAGE } from '../lib/agents-removed.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { conflict, HttpError, notFound } from '../lib/errors.js';
-import { markArtifactNotesSent } from '../services/artifacts/artifact-notes.js';
 import { attachmentIdsInUserText } from '../services/conversations/attachment-authorization.js';
 import {
   setTaskModel,
@@ -43,12 +40,8 @@ import {
 import { listNeedsYou } from '../services/tasks/needs-you.js';
 import { orchestrateTodo } from '../services/tasks/orchestrate.js';
 import { PhaseTransitionError } from '../services/tasks/phase.js';
-import {
-  proxyTaskAppPreviewRequest,
-  resolveTaskAppPreviewTarget,
-} from '../services/tasks/task-app-preview.js';
+import { proxyTaskAppPreviewRequest } from '../services/tasks/task-app-preview.js';
 import { actOnTaskApp, readTaskAppOutput } from '../services/tasks/task-apps.js';
-import { moveTaskToMachine } from '../services/tasks/task-move.js';
 import { listTasks } from '../services/tasks/tasks.js';
 import { messageThreadAsUser } from '../services/tasks/thread-message.js';
 import {
@@ -60,6 +53,8 @@ import {
   updateTodo,
 } from '../services/tasks/todos.js';
 import { requireTeamTodo } from '../services/tasks/tool-guards.js';
+import { markArtifactNotesSent } from '../state/artifacts/artifact-notes.js';
+import type { AppContext } from '../system/context.js';
 import {
   patchTodoBodySchema,
   requireProject,
@@ -266,17 +261,6 @@ export function createTodoRoutes(ctx: AppContext) {
       }
       return c.json(record);
     })
-    .post('/api/todos/:id/runner', zodJson(runTodoOnBodySchema), async (c) => {
-      const id = c.req.param('id');
-      const body = c.req.valid('json');
-      const prior = getTodo(svc, id);
-      if (prior === null || prior.teamId !== ctx.team.id) throw notFound(`todo ${id}`);
-      assertTodoWritable(svc.db, prior);
-      await moveTaskToMachine(svc, requireTeamTodo(svc.db, id, ctx.team.id), body.machineId);
-      const record = getTodo(svc, id);
-      if (!record) throw notFound(`todo ${id}`);
-      return c.json(record);
-    })
     .post('/api/todos/:id/app', zodJson(taskAppActionBodySchema), (c) => {
       const row = requireTeamTodo(ctx.db, c.req.param('id'), ctx.team.id);
       actOnTaskApp(ctx, row.id, c.req.valid('json').action);
@@ -285,17 +269,6 @@ export function createTodoRoutes(ctx: AppContext) {
     .get('/api/todos/:id/app/output', async (c) => {
       const row = requireTeamTodo(ctx.db, c.req.param('id'), ctx.team.id);
       return c.json(await readTaskAppOutput(ctx, row.id));
-    })
-    .get('/api/todos/:id/app/preview-target', (c) => {
-      const row = requireTeamTodo(ctx.db, c.req.param('id'), ctx.team.id);
-      c.header('cache-control', 'no-store');
-      return c.json(
-        resolveTaskAppPreviewTarget(ctx, {
-          teamId: ctx.team.id,
-          todoId: row.id,
-          viewerMachineId: c.req.query('viewerMachineId') || undefined,
-        }),
-      );
     })
     .all('/api/todos/:id/app/preview', (c) => {
       const row = requireTeamTodo(ctx.db, c.req.param('id'), ctx.team.id);

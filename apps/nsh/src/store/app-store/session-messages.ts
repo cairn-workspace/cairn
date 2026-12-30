@@ -6,9 +6,9 @@ import { isOfflineRetryableError } from "../../lib/offline-outbox";
 import { enqueueOfflineMessage, flushOfflineOutboxForHost, hasPendingOutboxForScope } from "./outbox";
 import { batch } from "nsh";
 import { ensureProjectChannel, fetchMessages, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, withdrawChiefMessage } from "../../api/cairn-client";
-import type { CairnChiefThread, CairnMessage, MessageArrival } from "../../api/types";
+import type { ActiveView, CairnChiefThread, CairnMessage, MessageArrival } from "../../api/types";
 import { appendOptimisticMessage, LOCAL_PARTIAL_PREFIX, reconcileFetchedSnapshot, reconcileServerAck } from "../../lib/thread-ledger";
-import { hostConfig, bootstrapData, activeView, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, liveActivity, pendingInputs, oarRecords, oarLoading, liveStreamText, liveStreamThinking, streamConnected, pendingAttachments, settingsOpen, activeTodos, currentConversationId, sameView, retryingTurn, errorText, coordinatorDraft, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, activeView, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, liveActivity, pendingInputs, oarRecords, oarLoading, liveStreamText, liveStreamThinking, streamConnected, MAIN_ATTACHMENT_SCOPE, pendingAttachments, prepareScopedAttachmentsForSend, settingsOpen, activeTodos, conversationIdForView, currentConversationId, sameView, retryingTurn, errorText, coordinatorDraft, sessionBridge } from "./state";
 import { notePresenceActivity } from "./local-host";
 import { refreshCurrentOarSession, loadWorkerRecords, loadCoordinatorRecords, patchCurrentOarQueued } from "./oar-streams";
 import { loadConversationModel } from "./models";
@@ -155,11 +155,34 @@ function patchChiefThreadPending(threadId: string, updater: (thread: CairnChiefT
   });
 }
 
-export async function submitMessage(raw: string, arrival?: MessageArrival, replyUiContext?: string | null): Promise<boolean> {
-  const notes = pendingAttachments().flatMap((a) => (a.note ? [a.note.id] : []));
-  const sent = await deliverMessage(raw, arrival, notes, replyUiContext);
+export interface SubmitMessageOptions {
+  deferQuestions?: boolean;
+  includeComposerAttachments?: boolean;
+}
+
+export async function submitMessageToTarget(
+  targetView: ActiveView,
+  raw: string,
+  arrival?: MessageArrival,
+  replyUiContext?: string | null,
+  opts?: SubmitMessageOptions,
+): Promise<boolean> {
+  const includeComposerAttachments = opts?.includeComposerAttachments ?? true;
+  const notes = includeComposerAttachments
+    ? pendingAttachments().flatMap((a) => (a.note ? [a.note.id] : []))
+    : [];
+  const sent = await deliverMessage(raw, arrival, notes, replyUiContext, targetView, opts);
   if (sent && notes.length > 0) notesLeft(notes);
   return sent;
+}
+
+export async function submitMessage(
+  raw: string,
+  arrival?: MessageArrival,
+  replyUiContext?: string | null,
+  opts?: SubmitMessageOptions,
+): Promise<boolean> {
+  return submitMessageToTarget(activeView(), raw, arrival, replyUiContext, opts);
 }
 
 async function deliverMessage(
@@ -167,25 +190,29 @@ async function deliverMessage(
   arrival?: MessageArrival,
   noteIds: readonly string[] = [],
   replyUiContext?: string | null,
+  targetView: ActiveView = activeView(),
+  opts?: SubmitMessageOptions,
 ): Promise<boolean> {
   const cleanReplyUiContext = replyUiContext?.trim() || undefined;
-  const readyAtts = pendingAttachments().filter((a) => !a.uploading && !a.error && a.token);
-  const attTokens = readyAtts.map((a) => a.token!).join("\n");
-  const trimmed = raw.trim();
-  const content = trimmed && attTokens ? `${trimmed}\n\n${attTokens}` : trimmed || attTokens;
-  if (!content) return false;
-  if (pendingAttachments().some((a) => a.error)) {
-    showToast(t("storeSessions.uploadFailedBeforeSend"));
-    return false;
-  }
-  if (pendingAttachments().some((a) => a.uploading)) {
-    showToast(t("storeSessions.waitUpload"));
-    return false;
-  }
+  const deferQuestions = opts?.deferQuestions === true;
+  const includeComposerAttachments = opts?.includeComposerAttachments ?? true;
   const host = hostConfig();
   if (!host) return false;
+  let content: string;
+  let restoreAttachments: () => void;
+  if (includeComposerAttachments) {
+    const prepared = prepareScopedAttachmentsForSend(MAIN_ATTACHMENT_SCOPE, raw);
+    if (!prepared.ok) return false;
+    content = prepared.content;
+    restoreAttachments = prepared.restore;
+  } else {
+    content = raw.trim();
+    if (!content) return false;
+    restoreAttachments = () => {};
+  }
 
-  const v = activeView();
+  const v = targetView;
+  const isActiveView = sameView(v, activeView());
   notePresenceActivity();
   sendingMessage.set(true);
   try {
@@ -195,7 +222,6 @@ async function deliverMessage(
       if (hasPendingOutboxForScope(host, workerScope)) {
         enqueueOfflineMessage({ host, clientMessageId: newClientMessageId(), scope: workerScope, content, arrival, noteIds });
         void flushOfflineOutboxForHost(host);
-        pendingAttachments.set([]);
         return true;
       }
       if (todo?.oarSessionId) {
@@ -211,13 +237,11 @@ async function deliverMessage(
             patchCurrentOarQueued(sessionId, (prev) => prev.filter((q) => q.clientMessageId !== cid));
             if (isOfflineRetryableError(err)) {
               enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: sessionId }, content, arrival, noteIds, error: errorText(err) });
-              pendingAttachments.set([]);
               return true;
             }
             throw err;
           }
           refreshCurrentOarSession(host);
-          pendingAttachments.set([]);
           return true;
         }
         pendingInputs.update((prev) => [...prev, { sessionId, id: cid, text: content }]);
@@ -227,12 +251,10 @@ async function deliverMessage(
           pendingInputs.update((prev) => prev.filter((p) => p.id !== cid));
           if (isOfflineRetryableError(err)) {
             enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: sessionId }, content, arrival, noteIds, error: errorText(err) });
-            pendingAttachments.set([]);
             return true;
           }
           throw err;
         }
-        pendingAttachments.set([]);
         return true;
       }
       const fallbackCid = newClientMessageId();
@@ -241,19 +263,20 @@ async function deliverMessage(
       } catch (err) {
         if (isOfflineRetryableError(err)) {
           enqueueOfflineMessage({ host, clientMessageId: fallbackCid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: null }, content, arrival, noteIds, error: errorText(err) });
-          pendingAttachments.set([]);
           return true;
         }
         throw err;
       }
-      pendingAttachments.set([]);
-      setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_SLOW_MS);
+      if (isActiveView) setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_SLOW_MS);
       return true;
     }
 
-    const convId = currentConversationId();
+    const convId = conversationIdForView(v);
     const teamId = bootstrapData()?.teamId;
-    if (!teamId) return false;
+    if (!teamId) {
+      restoreAttachments();
+      return false;
+    }
     const convScope = {
       kind: "conversation" as const,
       conversationId: convId ?? null,
@@ -268,37 +291,39 @@ async function deliverMessage(
         content,
         arrival,
         replyUiContext: cleanReplyUiContext,
+        ...(deferQuestions ? { deferQuestions: true } : {}),
         noteIds,
       });
       void flushOfflineOutboxForHost(host);
-      pendingAttachments.set([]);
       return true;
     }
     const clientMessageId = newClientMessageId();
     const localId = `local-${clientMessageId}`;
     const sendNow = Date.now();
-    const frozenText = arrival === "interrupt" ? liveStreamText() : "";
+    const frozenText = isActiveView && arrival === "interrupt" ? liveStreamText() : "";
     const partialId = frozenText.trim().length > 0 ? `${LOCAL_PARTIAL_PREFIX}${clientMessageId}` : null;
-    if (convId) noteLiveWrite(convId);
-    batch(() => {
-      messages.update((prev) => {
-        const tombstones = convId ? tombstonesFor(convId) : undefined;
-        const withPartial =
-          partialId !== null
-            ? [...prev, { id: partialId, role: "assistant", content: [{ type: "text", text: frozenText }], createdAt: sendNow - 1 }]
-            : prev;
-        return appendOptimisticMessage(
-          withPartial,
-          { id: localId, role: "user", content, clientMessageId, createdAt: sendNow },
-          tombstones,
-        );
+    if (isActiveView && convId) noteLiveWrite(convId);
+    if (isActiveView) {
+      batch(() => {
+        messages.update((prev) => {
+          const tombstones = convId ? tombstonesFor(convId) : undefined;
+          const withPartial =
+            partialId !== null
+              ? [...prev, { id: partialId, role: "assistant", content: [{ type: "text", text: frozenText }], createdAt: sendNow - 1 }]
+              : prev;
+          return appendOptimisticMessage(
+            withPartial,
+            { id: localId, role: "user", content, clientMessageId, createdAt: sendNow },
+            tombstones,
+          );
+        });
+        if (partialId !== null) {
+          liveStreamText.set("");
+          liveStreamThinking.set(false);
+          liveActivity.set("");
+        }
       });
-      if (partialId !== null) {
-        liveStreamText.set("");
-        liveStreamThinking.set(false);
-        liveActivity.set("");
-      }
-    });
+    }
     let response: unknown;
     try {
       const message = {
@@ -307,15 +332,18 @@ async function deliverMessage(
         projectId: v.kind === "project" ? v.projectId : null,
         ...(arrival ? { arrival } : {}),
         ...(cleanReplyUiContext ? { replyUiContext: cleanReplyUiContext } : {}),
+        ...(deferQuestions ? { deferQuestions: true } : {}),
       };
       response = convId ? await sendConversationMessage(host, convId, message) : await startConversation(host, teamId, message);
     } catch (err) {
-      let hadPartial = false;
-      messages.update((prev) => {
-        hadPartial = partialId !== null && prev.some((m) => m.id === partialId);
-        return prev.filter((m) => m.id !== localId && (partialId === null || m.id !== partialId));
-      });
-      if (hadPartial && liveStreamText().length === 0) liveStreamText.set(frozenText);
+      if (isActiveView) {
+        let hadPartial = false;
+        messages.update((prev) => {
+          hadPartial = partialId !== null && prev.some((m) => m.id === partialId);
+          return prev.filter((m) => m.id !== localId && (partialId === null || m.id !== partialId));
+        });
+        if (hadPartial && liveStreamText().length === 0) liveStreamText.set(frozenText);
+      }
       if (isOfflineRetryableError(err)) {
         enqueueOfflineMessage({
           host,
@@ -324,16 +352,16 @@ async function deliverMessage(
           content,
           arrival,
           replyUiContext: cleanReplyUiContext,
+          ...(deferQuestions ? { deferQuestions: true } : {}),
           noteIds,
           error: errorText(err),
         });
-        pendingAttachments.set([]);
         return true;
       }
       throw err;
     }
     const payload = response as { message?: CairnMessage; thread?: CairnChiefThread } | undefined;
-    if (payload?.message?.id) {
+    if (isActiveView && payload?.message?.id) {
       const saved = payload.message;
       if (convId) {
         noteLiveWrite(convId);
@@ -344,24 +372,26 @@ async function deliverMessage(
       messages.update((prev) => reconcileServerAck(prev, localId, saved, convId ? tombstonesFor(convId) : undefined));
     }
     if (convId && payload?.thread) {
-      if (payload.thread.activeRun !== undefined) activeRun.set(payload.thread.activeRun);
+      if (isActiveView && payload.thread.activeRun !== undefined) activeRun.set(payload.thread.activeRun);
       if (payload.thread.pending) {
         const nextPending = payload.thread.pending;
         patchChiefThreadPending(convId, (t) => ({ ...t, pending: nextPending }));
       }
     }
-    pendingAttachments.set([]);
     if (!convId) {
       await refreshBootstrapQuiet();
-      await syncFollowedConversation();
-      await loadCurrentMessages();
-    } else if (arrival === "queue") {
+      if (isActiveView) {
+        await syncFollowedConversation();
+        await loadCurrentMessages();
+      }
+    } else if (arrival === "queue" || !isActiveView) {
       scheduleBootstrapRefresh();
     } else if (!streamConnected()) {
       setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_FAST_MS);
     }
     return true;
   } catch (err) {
+    restoreAttachments();
     if (needsModel(err)) {
       modelNeededOpen.set(true);
     } else {

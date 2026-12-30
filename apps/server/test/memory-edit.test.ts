@@ -1,40 +1,27 @@
 import { chiefMemoryThreadId } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import {
-  agentMemory,
   chiefMessage,
   chiefThread,
   coordinatorInput,
   memoryEdit,
-  memoryEditReceipt,
   project,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { submitChiefMessage } from '../src/services/coordinator/messages.js';
 import { refuseRestrictedTurnTool } from '../src/services/coordinator/report-turn.js';
-import {
-  listChiefThreads,
-  retryFailedChiefTurns,
-  submitChiefMessage,
-} from '../src/services/coordinator/service.js';
-import { memoryDocumentVersion } from '../src/services/memory/memory.js';
-import { executeMemoryDocumentTool } from '../src/services/memory/memory-documents.js';
-import {
-  executeMemoryEditTool,
-  stopMemoryEdit,
-  submitMemoryEdit,
-} from '../src/services/memory/memory-edit.js';
+import { listChiefThreads, retryFailedChiefTurns } from '../src/services/coordinator/service.js';
+import { stopMemoryEdit, submitMemoryEdit } from '../src/services/memory/memory-edit.js';
 import {
   MEMORY_EDIT_CLARIFY_PREFIX,
   settleMemoryEditTurn,
 } from '../src/services/memory/memory-edit-turns.js';
-import { AGENT_ID, H, registerChiefHarness, toolDeps } from './chief-harness.js';
+import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 import { req } from './helpers.js';
 
 registerChiefHarness();
 
-const OWNER = { agentId: AGENT_ID, teamId: '', projectId: null as string | null };
-const owner = () => ({ ...OWNER, teamId: H.teamId });
 const deps = () => toolDeps();
 
 function submitEdit(text = '把部署口令改成 rotate-9') {
@@ -62,14 +49,6 @@ function editStep(editId: string) {
     finishedAt: null,
     holdReason: null,
   };
-}
-
-function saveDoc(file: string, content: string, scope = 'team') {
-  return executeMemoryDocumentTool(H.s.db, owner(), 'save_memory', {
-    scope,
-    file,
-    content,
-  }) as { baseVersion: string };
 }
 
 test('submit creates a dedicated side thread, one edit row and no main-thread message', async () => {
@@ -129,89 +108,6 @@ test('ordinary thread verbs cannot touch the memory side thread', () => {
   expect(() => retryFailedChiefTurns(deps(), H.teamId, tid)).toThrow(`chief thread ${tid}`);
 });
 
-test('committed tool calls write receipts; duplicate call ids replay without rewriting', () => {
-  const record = submitEdit();
-  saveDoc('notes', 'old content');
-  const doc = H.s.db
-    .select()
-    .from(agentMemory)
-    .where(and(eq(agentMemory.title, 'notes'), eq(agentMemory.teamId, H.teamId)))
-    .get()!;
-  const base = memoryDocumentVersion(doc);
-  const first = executeMemoryEditTool(H.s.db, owner(), record.id, 'call-1', 'update_memory', {
-    scope: 'team',
-    file: 'notes',
-    content: 'new content',
-    baseVersion: base,
-  });
-  expect(first.replayed).toBe(false);
-  const replay = executeMemoryEditTool(H.s.db, owner(), record.id, 'call-1', 'update_memory', {
-    scope: 'team',
-    file: 'notes',
-    content: 'new content',
-    baseVersion: base,
-  });
-  expect(replay.replayed).toBe(true);
-  const receipts = H.s.db
-    .select()
-    .from(memoryEditReceipt)
-    .where(eq(memoryEditReceipt.editId, record.id))
-    .all();
-  expect(receipts).toHaveLength(1);
-  const stored = JSON.parse(receipts[0]!.result) as { before: string; after: string };
-  expect(stored.before).toBe('old content');
-  expect(stored.after).toBe('new content');
-});
-
-test('mutating calls without baseVersion fail 400 and stale versions fail 409', () => {
-  const record = submitEdit();
-  saveDoc('notes', 'v1');
-  expect(() =>
-    executeMemoryEditTool(H.s.db, owner(), record.id, 'c1', 'update_memory', {
-      scope: 'team',
-      file: 'notes',
-      content: 'v2',
-    }),
-  ).toThrow(/400|base/);
-  expect(() =>
-    executeMemoryEditTool(H.s.db, owner(), record.id, 'c2', 'update_memory', {
-      scope: 'team',
-      file: 'notes',
-      content: 'v2',
-      baseVersion: 'bogus',
-    }),
-  ).toThrow(/409|stale|version/);
-  expect(
-    H.s.db.select().from(memoryEditReceipt).where(eq(memoryEditReceipt.editId, record.id)).all(),
-  ).toHaveLength(0);
-});
-
-test('a later failing call keeps earlier committed receipts (partial success)', () => {
-  const record = submitEdit();
-  saveDoc('a', 'one');
-  const docA = H.s.db.select().from(agentMemory).where(eq(agentMemory.title, 'a')).get()!;
-  executeMemoryEditTool(H.s.db, owner(), record.id, 'ok-1', 'update_memory', {
-    scope: 'team',
-    file: 'a',
-    content: 'one+',
-    baseVersion: memoryDocumentVersion(docA),
-  });
-  expect(() =>
-    executeMemoryEditTool(H.s.db, owner(), record.id, 'bad-1', 'update_memory', {
-      scope: 'team',
-      file: 'missing',
-      content: 'x',
-      baseVersion: 'anything',
-    }),
-  ).toThrow();
-  const receipts = H.s.db
-    .select()
-    .from(memoryEditReceipt)
-    .where(eq(memoryEditReceipt.editId, record.id))
-    .all();
-  expect(receipts.map((r) => r.callId)).toEqual(['ok-1']);
-});
-
 function settle(record: { id: string }, outcome: 'success' | 'stopped' | 'failed', reply?: string) {
   const row = H.s.db.select().from(memoryEdit).where(eq(memoryEdit.id, record.id)).get()!;
   if (reply !== undefined) {
@@ -266,19 +162,6 @@ test('settle reads replies stored as transcript part arrays', () => {
   const settled = H.s.db.select().from(memoryEdit).where(eq(memoryEdit.id, record.id)).get()!;
   expect(settled.status).toBe('awaiting_input');
   expect(settled.reply).toBe('哪份文件？');
-});
-
-test('a stopped turn with committed receipts settles partial, not stopped', () => {
-  const record = submitEdit();
-  saveDoc('a', 'one');
-  const docA = H.s.db.select().from(agentMemory).where(eq(agentMemory.title, 'a')).get()!;
-  executeMemoryEditTool(H.s.db, owner(), record.id, 'ok-1', 'update_memory', {
-    scope: 'team',
-    file: 'a',
-    content: 'one+',
-    baseVersion: memoryDocumentVersion(docA),
-  });
-  expect(settle(record, 'stopped').status).toBe('partial');
 });
 
 test('a stale turn finishing after a new attempt cannot overwrite it', () => {

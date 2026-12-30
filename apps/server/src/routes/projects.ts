@@ -1,33 +1,26 @@
 import { join } from 'node:path';
-import { inspectRepoInstructionFiles } from '@cairn/oar-runtime';
 import {
   codeRequestAnswerSchema,
   createProjectBodySchema,
-  type FsListResult,
   type FsPickResult,
-  type ProjectRepoInstructionFile,
   patchProjectBodySchema,
   projectCreateAnswerSchema,
-  REPO_INSTRUCTION_FILENAMES,
 } from '@cairn/shared';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
-import { actionJournal, actionProposal, build, project, todo } from '../db/schema.js';
+import { actionJournal, actionProposal, project } from '../db/schema.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { pairedDeviceIdOf, sameOriginPageWrite } from '../lib/token-auth.js';
-import { answerProposal } from '../services/actions/action-proposals.js';
-import { executeAction, undoJournalEntry } from '../services/actions/action-registry.js';
-import { answerCodeCard } from '../services/coordinator/code-cards.js';
+import { answerProposal } from '../runtime/actions/action-proposals.js';
+import { executeAction, undoJournalEntry } from '../runtime/actions/action-registry.js';
 import { installMissingCoordinatorRuntime } from '../services/coordinator/host-runtime-block.js';
-import { answerProjectCreateCard } from '../services/coordinator/project-create-cards.js';
+import { settleInteractionCard } from '../services/coordinator/interaction-card-settlement.js';
 import { OarStreamStore } from '../services/oar/oar-stream-store.js';
 import { oarWorkerDispatchOf } from '../services/oar/oar-worker-dispatch-context.js';
-import { listDir } from '../services/projects/fs-list.js';
 import { pickFolder } from '../services/projects/fs-pick.js';
-import { readBranches, readFiles, toProjectRecord } from '../services/projects/git.js';
+import { readBranches, toProjectRecord } from '../services/projects/git.js';
 import {
   backfillLocalProjectMachineIds,
   backfillWorkerSessionProjectIds,
@@ -36,8 +29,8 @@ import {
 } from '../services/projects/projects.js';
 import { listTeamProjects } from '../services/system/bootstrap.js';
 import { runDataMigrationOnce } from '../services/system/data-migrations.js';
-import { toBuildRecord } from '../services/tasks/builds.js';
 import { listTodos } from '../services/tasks/todos.js';
+import type { AppContext } from '../system/context.js';
 import {
   githubAppOf,
   jsonBody,
@@ -53,11 +46,6 @@ const projectsQuerySchema = z.object({
   teamId: z.string().optional(),
   includeArchived: z.string().optional(),
 });
-const projectFilesQuerySchema = z.object({
-  ref: z.string().optional(),
-  limit: z.string().optional(),
-});
-const fsListQuerySchema = z.object({ dir: z.string().optional() });
 const answerProposalBodySchema = z.object({
   decision: z.enum(['refuse', 'allow-once', 'always']),
 });
@@ -122,7 +110,7 @@ export function createProjectRoutes(ctx: AppContext) {
         id: actionId,
         input: { projectId: row.id },
         actor: 'user',
-        surface: 'web',
+        surface: 'app',
         teamId: ctx.team.id,
       },
     );
@@ -149,75 +137,6 @@ export function createProjectRoutes(ctx: AppContext) {
     .get('/api/projects/:id/todos', conditionalGet(), (c) => {
       const row = requireProject(ctx, c.req.param('id'));
       return c.json(listTodos(svc, { projectId: row.id }));
-    })
-    .get('/api/projects/:id/builds', conditionalGet(), (c) => {
-      const row = requireProject(ctx, c.req.param('id'));
-      const todoIds = ctx.db
-        .select({ id: todo.id })
-        .from(todo)
-        .where(and(eq(todo.projectId, row.id), isNull(todo.archivedAt)))
-        .all()
-        .map((r) => r.id);
-      if (todoIds.length === 0) return c.json([]);
-      const builds = ctx.db.select().from(build).where(inArray(build.todoId, todoIds)).all();
-      return c.json(builds.map(toBuildRecord));
-    })
-    .get('/api/projects/:id/files', zodQuery(projectFilesQuerySchema), async (c) => {
-      const row = requireProject(ctx, c.req.param('id'));
-      const q = c.req.valid('query');
-      return c.json(
-        await readFiles(
-          {
-            ...ctx,
-            box: ctx.secretBox,
-            githubApp: ctx.mcpGithubApp,
-          },
-          row.id,
-          q.ref,
-          q.limit,
-        ),
-      );
-    })
-    .get('/api/projects/:id/repo-instructions', async (c) => {
-      const row = requireProject(ctx, c.req.param('id'));
-      if (row.repoKind === 'local' && row.localPath !== null && row.localPath.trim() !== '') {
-        const seenRealPaths = new Set<string>();
-        const files: ProjectRepoInstructionFile[] = [];
-        for (const file of inspectRepoInstructionFiles(row.localPath)) {
-          if (file.realPath !== undefined) {
-            if (seenRealPaths.has(file.realPath)) continue;
-            seenRealPaths.add(file.realPath);
-          }
-          files.push({ path: file.path, bytes: file.bytes });
-        }
-        return c.json({ files });
-      }
-      if (row.repoKind === null || row.repoKind === 'local') {
-        return c.json({ files: [] as ProjectRepoInstructionFile[] });
-      }
-      try {
-        const listed = await readFiles(
-          {
-            ...ctx,
-            box: ctx.secretBox,
-            githubApp: ctx.mcpGithubApp,
-          },
-          row.id,
-          undefined,
-          '500',
-        );
-        const byPath = new Map(listed.files.map((entry) => [entry.path, entry]));
-        const files: ProjectRepoInstructionFile[] = [];
-        for (const filename of REPO_INSTRUCTION_FILENAMES) {
-          const entry = byPath.get(filename);
-          if (entry !== undefined) {
-            files.push({ path: filename, bytes: entry.size ?? 0 });
-          }
-        }
-        return c.json({ files });
-      } catch {
-        return c.json({ files: [] as ProjectRepoInstructionFile[] });
-      }
     })
     .get('/api/projects/:id/branches', async (c) => {
       const row = requireProject(ctx, c.req.param('id'));
@@ -291,35 +210,39 @@ export function createProjectRoutes(ctx: AppContext) {
     })
     .post('/api/teams/:id/code-requests', zodJson(codeRequestAnswerSchema), async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
-      const card = await answerCodeCard(
-        { ...svcOf(ctx), ...projectPatchDepsOf(ctx) },
-        teamId,
-        c.req.valid('json'),
-        pairedDeviceIdOf(c),
+      const settled = await settleInteractionCard(
+        { ...svcOf(ctx), reposDir: ctx.reposDir },
+        {
+          kind: 'code',
+          teamId,
+          answer: c.req.valid('json'),
+          pairedDeviceId: pairedDeviceIdOf(c),
+          projectPatchDeps: projectPatchDepsOf(ctx),
+        },
       );
-      return c.json({ card });
+      return c.json({ card: settled.kind === 'code' ? settled.card : null });
     })
     .post(
       '/api/teams/:id/project-create-requests',
       zodJson(projectCreateAnswerSchema),
       async (c) => {
         const teamId = requireTeam(ctx, c.req.param('id'));
-        const card = await answerProjectCreateCard(
-          { ...svcOf(ctx), ...projectPatchDepsOf(ctx), hub: ctx.hub },
-          teamId,
-          c.req.valid('json'),
-          pairedDeviceIdOf(c),
+        const settled = await settleInteractionCard(
+          { ...svcOf(ctx), reposDir: ctx.reposDir },
+          {
+            kind: 'project_create',
+            teamId,
+            answer: c.req.valid('json'),
+            pairedDeviceId: pairedDeviceIdOf(c),
+            projectCreateDeps: { ...svcOf(ctx), ...projectPatchDepsOf(ctx), hub: ctx.hub },
+          },
         );
-        return c.json({ card });
+        return c.json({ card: settled.kind === 'project_create' ? settled.card : null });
       },
     )
     .post('/api/fs/pick', async (c) => {
       const path = await pickFolder(ctx.user.locale ?? 'zh');
       return c.json({ path } satisfies FsPickResult);
-    })
-    .get('/api/fs/list', zodQuery(fsListQuerySchema), (c) => {
-      const result = listDir(c.req.valid('query').dir);
-      return c.json(result satisfies FsListResult);
     })
     .post('/api/projects/:id/archive', (c) => setProjectArchive(c, 'project.archive'))
     .post('/api/projects/:id/unarchive', (c) => setProjectArchive(c, 'project.unarchive'))
@@ -340,7 +263,7 @@ export function createProjectRoutes(ctx: AppContext) {
           id: 'project.delete',
           input: { projectId: id },
           actor: 'user',
-          surface: 'web',
+          surface: 'app',
           teamId: ctx.team.id,
         },
       );
@@ -402,7 +325,7 @@ export function createProjectRoutes(ctx: AppContext) {
             journalId: c.req.param('id'),
             teamId: ctx.team.id,
             actor: 'user',
-            surface: 'web',
+            surface: 'app',
           },
         ),
       );

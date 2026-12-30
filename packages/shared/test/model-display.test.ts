@@ -5,7 +5,7 @@ import {
   isFreeModelMetadata,
   normalizeModelDisplayName,
   stripFreeModelLabel,
-} from '../src/records/model-display.js';
+} from '../src/models/model-display.js';
 
 describe('formatModelDisplayName for Devin SWE variants', () => {
   it.each([

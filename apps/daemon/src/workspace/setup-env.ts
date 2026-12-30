@@ -12,15 +12,11 @@ import {
   WORKSPACE_MARKERS,
   type WorkspaceHookNoteData,
 } from '@cairn/shared';
-import { gitPrim } from '../git.js';
 import type { DaemonLogger } from '../log.js';
-import { hydrateWorktreeDeps } from '../workspace-deps-template.js';
-import {
-  runWorkspaceHook,
-  WorkspaceHookError,
-  workspaceHookErrorMessage,
-} from '../workspace-hooks.js';
-import { copyWorktreeIncludes, linkSharedDirectories } from '../workspace-include.js';
+import { hydrateWorktreeDeps } from './deps-template.js';
+import { gitPrim } from './git/index.js';
+import { runWorkspaceHook, WorkspaceHookError, workspaceHookErrorMessage } from './hooks.js';
+import { copyWorktreeIncludes, linkSharedDirectories } from './include.js';
 import { hasGitEntry, isBareish, isReadonlyExportDir } from './paths.js';
 import { removeStaleWorktree } from './reclaim.js';
 
@@ -124,6 +120,25 @@ async function recordingSetupDrift<T>(cwd: string, run: () => Promise<T>): Promi
   }
 }
 
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AbortError';
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (!signal?.aborted) return;
+  const reason = signal.reason;
+  if (reason instanceof Error && reason.name === 'AbortError') throw reason;
+  const message =
+    reason instanceof Error && reason.message !== ''
+      ? `workspace setup aborted: ${reason.message}`
+      : typeof reason === 'string' && reason !== ''
+        ? `workspace setup aborted: ${reason}`
+        : 'workspace setup aborted';
+  throw Object.assign(new Error(message, reason !== undefined ? { cause: reason } : undefined), {
+    name: 'AbortError',
+  });
+}
+
 export async function applyWorktreeEnvAndIncludes(
   logger: DaemonLogger,
   opts: {
@@ -132,11 +147,20 @@ export async function applyWorktreeEnvAndIncludes(
     workspacesRoot: string;
     projectId: string;
     sharedDirectories?: readonly string[];
+    signal?: AbortSignal;
     onBeforeDependencies?: () => void;
   },
 ): Promise<{ copiedIncludeFiles: string[]; linkedSharedDirectories: string[] }> {
-  const { sourceDir, convDir, workspacesRoot, projectId, sharedDirectories, onBeforeDependencies } =
-    opts;
+  const {
+    sourceDir,
+    convDir,
+    workspacesRoot,
+    projectId,
+    sharedDirectories,
+    signal,
+    onBeforeDependencies,
+  } = opts;
+  throwIfAborted(signal);
   const sourceIsBare = isBareish(sourceDir) && !hasGitEntry(sourceDir);
   const includeFileDir = existsSync(join(convDir, WORKSPACE_MARKERS.worktreeInclude))
     ? convDir
@@ -151,6 +175,7 @@ export async function applyWorktreeEnvAndIncludes(
   if (copiedIncludeFiles.length > 0) {
     logger.workspace(`Copied ${copiedIncludeFiles.length} .worktreeinclude file(s) into worktree`);
   }
+  throwIfAborted(signal);
   const linkedSharedDirectories =
     !sourceIsBare && sharedDirectories && sharedDirectories.length > 0
       ? linkSharedDirectories({
@@ -159,17 +184,23 @@ export async function applyWorktreeEnvAndIncludes(
           directories: sharedDirectories,
         })
       : [];
+  throwIfAborted(signal);
   onBeforeDependencies?.();
   if (process.env.CAIRN_DISABLE_DEPS_TEMPLATE !== '1') {
     const depResult = await hydrateWorktreeDeps({
       workspacesRoot,
       projectId,
       worktreeDir: convDir,
-    }).catch(() => ({ hydrated: false, strategy: 'skipped' as const }));
+      ...(signal !== undefined ? { signal } : {}),
+    }).catch((error: unknown) => {
+      if (signal?.aborted || isAbortError(error)) throw error;
+      return { hydrated: false, strategy: 'skipped' as const };
+    });
     if (depResult.hydrated) {
       logger.workspace(`Hydrated worktree dependencies via ${depResult.strategy}`);
     }
   }
+  throwIfAborted(signal);
   if (linkedSharedDirectories.length > 0) {
     logger.workspace(`Linked shared directories: ${linkedSharedDirectories.join(', ')}`);
   }
@@ -183,7 +214,9 @@ export async function runWorkspaceHookStage(
   name: 'setup' | 'resume',
   credentials: BoundGitCredentials | null,
   env?: NodeJS.ProcessEnv,
+  signal?: AbortSignal,
 ): Promise<WorkspaceHookNoteData[]> {
+  throwIfAborted(signal);
   try {
     const note = await recordingSetupDrift(cwd, () =>
       runWorkspaceHook({
@@ -192,11 +225,15 @@ export async function runWorkspaceHookStage(
         credentials,
         env,
         timeoutMs: ctx.hookTimeoutMs,
+        ...(signal !== undefined ? { signal } : {}),
         log: (line) => ctx.logger.workspace(line),
       }),
     );
     return note === null ? [] : [note];
   } catch (err) {
+    if (signal?.aborted || isAbortError(err)) {
+      throw err;
+    }
     if (err instanceof WorkspaceHookError) {
       if (name === 'resume') {
         ctx.logger.workspace(`resume hook failed (non-fatal, continuing): ${err.message}`);

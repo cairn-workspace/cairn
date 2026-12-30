@@ -1,20 +1,22 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BROWSER_AUTH_HEADER, chiefIdFormat, connectorActionId } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
   chief,
   chiefThread,
   computer,
+  feedbackReport,
   machine,
   project as projectTable,
   team as teamTable,
   user as userTable,
 } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
-import { answerProposal, proposalById } from '../src/services/actions/action-proposals.js';
-import { proposeAction } from '../src/services/actions/proposal-store.js';
+import { answerProposal, proposalById } from '../src/runtime/actions/action-proposals.js';
+import { proposeAction } from '../src/runtime/actions/proposal-store.js';
 import { createSecret } from '../src/services/integrations/secrets.js';
 import { BrowserScreenGateway } from '../src/services/machines/browser-screen.js';
 import { BROWSER_SECRET_AUTHORIZE_ACTION } from '../src/services/machines/browser-vault.js';
@@ -164,7 +166,12 @@ describe('s96: one access level for every signed-in member and paired device of 
         true,
       );
 
-      const missingFiles = await call(s, 'GET', '/api/projects/proj-local-missing/files', headers);
+      const missingFiles = await call(
+        s,
+        'GET',
+        '/api/projects/proj-local-missing/branches',
+        headers,
+      );
       expect(missingFiles.status, `${label} missing local files`).toBe(404);
       expect(((await missingFiles.json()) as { error?: string }).error).toContain(missingLocalDir);
 
@@ -177,9 +184,6 @@ describe('s96: one access level for every signed-in member and paired device of 
       expect(createLocal.status, `${label} POST /api/projects local`).toBe(201);
       expect(((await createLocal.json()) as { localPath?: string }).localPath).toBe(realLocalDir);
 
-      expect((await call(s, 'GET', '/api/fs/list', headers)).status, `${label} /api/fs/list`).toBe(
-        200,
-      );
       expect(
         (await call(s, 'GET', '/api/actions/journal', headers)).status,
         `${label} /api/actions/journal`,
@@ -189,27 +193,23 @@ describe('s96: one access level for every signed-in member and paired device of 
         `${label} /api/actions/proposals`,
       ).toBe(200);
 
-      const repoInstr = await call(
-        s,
-        'GET',
-        '/api/projects/proj-local-missing/repo-instructions',
-        headers,
-      );
-      expect(repoInstr.status, `${label} project repo-instructions`).toBe(200);
-      expect(((await repoInstr.json()) as { files: unknown[] }).files).toEqual([]);
-
       // 4. Remote logs (/api/feedback includeLogs)
       const fbRes = await call(s, 'POST', '/api/feedback', headers, {
         message: `feedback from ${label}`,
         includeLogs: true,
       });
       expect(fbRes.status, `${label} POST /api/feedback`).toBe(201);
-      const fbData = readFileSync(join(s.ctx.dataDir, 'feedback.jsonl'), 'utf8')
-        .trim()
-        .split('\n')
-        .map((line) => JSON.parse(line) as { message: string; logs?: string });
-      const lastFb = fbData.find((entry) => entry.message === `feedback from ${label}`);
-      expect(lastFb?.logs, `${label} feedback includes logs`).toContain(
+      const fbJson = (await fbRes.json()) as { reportId?: string; status?: string };
+      expect(fbJson.reportId, `${label} feedback reportId`).toBeTruthy();
+      const row = s.db
+        .select()
+        .from(feedbackReport)
+        .where(eq(feedbackReport.id, fbJson.reportId as string))
+        .get();
+      expect(row?.payload.message, `${label} feedback persisted message`).toBe(
+        `feedback from ${label}`,
+      );
+      expect(row?.payload.logs, `${label} feedback includes logs`).toContain(
         'diagnostic-line-from-server',
       );
 
@@ -223,9 +223,6 @@ describe('s96: one access level for every signed-in member and paired device of 
       const pwState = await call(s, 'GET', '/api/remote/sign-in-password', headers);
       expect(pwState.status, `${label} GET sign-in-password`).toBe(200);
       expect(await pwState.json()).toMatchObject({ available: true });
-
-      const oarRuntimes = await call(s, 'GET', '/api/oar/runtimes/antigravity', headers);
-      expect(oarRuntimes.status, `${label} GET /api/oar/runtimes/antigravity`).toBe(200);
 
       const oarSessions = await call(s, 'GET', '/api/oar/sessions', headers);
       expect(oarSessions.status, `${label} GET /api/oar/sessions`).toBe(200);
@@ -514,7 +511,7 @@ describe('s96: one access level for every signed-in member and paired device of 
     // Team A cannot access Team B projects, secrets, providers, top-models, or memories
     for (const [method, path, body] of [
       ['GET', '/api/projects?teamId=team-b', undefined],
-      ['GET', '/api/projects/team-b-proj/files', undefined],
+      ['GET', '/api/projects/team-b-proj/branches', undefined],
       ['GET', '/api/teams/team-b/secrets', undefined],
       ['GET', '/api/teams/team-b/providers', undefined],
       ['PUT', '/api/teams/team-b/top-models', { models: [] }],

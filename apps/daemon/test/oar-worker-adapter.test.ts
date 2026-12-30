@@ -178,7 +178,7 @@ class FakeOarSession implements OarRuntimeSession {
     this.frame([{ kind: 'text_delta', text: 'dispose-final', messageId: 'message-dispose-final' }]);
   }
 
-  private request(id: string, direction: 'toRuntime' | 'toApp', body: RequestBody): RequestRecord {
+  request(id: string, direction: 'toRuntime' | 'toApp', body: RequestBody): RequestRecord {
     const seq = this.nextSeq++;
     const record: RequestRecord = {
       sessionId: this.id,
@@ -206,11 +206,11 @@ class FakeOarSession implements OarRuntimeSession {
     };
   }
 
-  private respond(requestId: string, body: ResponseRecord['body']): ResponseRecord {
+  respond(requestId: string, body: ResponseRecord['body']): ResponseRecord {
     return this.emit(this.responseRecord(requestId, body));
   }
 
-  private frame(events: Frame['body']['events']): Frame {
+  frame(events: Frame['body']['events']): Frame {
     const seq = this.nextSeq++;
     const record: Frame = {
       sessionId: this.id,
@@ -545,7 +545,9 @@ describe('OAR worker adapter', () => {
     expect(attempts[0]).toMatchObject({ appendSystemPrompt: 'PROJECT INSTRUCTIONS' });
     expect(attempts[1]).not.toHaveProperty('appendSystemPrompt');
     expect(attempts[1]).toMatchObject({ cwd: '/tmp/project' });
-    expect(harness.session.promptCalls).toEqual(['Inspect the repository']);
+    expect(harness.session.promptCalls).toEqual([
+      '<system_instructions>\nPROJECT INSTRUCTIONS\n</system_instructions>\n\nInspect the repository',
+    ]);
 
     const drop = appendedRecords(harness).find(
       (record) =>
@@ -713,63 +715,33 @@ describe('OAR worker input delivery confirmation (b03)', () => {
           },
         } as unknown as DeliverResult;
       }
-      // accept and complete the turn so the run finishes
-      (harness.session as any).frame([
+      const req = harness.session.request('r2', 'toRuntime', { kind: 'prompt', input });
+      const res = harness.session.respond(req.id, { kind: 'accepted' });
+      harness.session.frame([
         { kind: 'text_delta', text: `ok:${input}`, messageId: `m-${input}` },
         { kind: 'turn_ended', outcome: { kind: 'completed' } },
       ]);
       return {
         landed: 'prompted',
         inputId,
-        result: {
-          kind: 'accepted',
-          seq: 0,
-          requestId: 'r2',
-          request: {} as any,
-          response: {} as any,
-        } as any,
+        result: { kind: 'accepted', seq: req.seq, requestId: req.id, request: req, response: res },
       };
     };
 
-    // prevent the initial prompt from auto-completing so we can feed inputs
-    (harness.session as any).prompt = async (input: string) => {
+    harness.session.prompt = async (input: string) => {
       harness.session.promptCalls.push(input);
-      return {
-        kind: 'accepted',
-        seq: 0,
-        requestId: 'p1',
-        request: {} as any,
-        response: {} as any,
-      } as any;
+      const req = harness.session.request('p1', 'toRuntime', { kind: 'prompt', input });
+      const res = harness.session.respond(req.id, { kind: 'accepted' });
+      return { kind: 'accepted', seq: req.seq, requestId: req.id, request: req, response: res };
     };
 
-    const queue = {
-      items: [
-        { text: 'first', clientMessageId: 'cm-1' },
-        { text: 'second', clientMessageId: 'cm-2' },
-      ] as Array<{ text: string; clientMessageId?: string }>,
-      closed: false,
-      waiters: [] as Array<(v: any) => void>,
-      push(input: any) {
-        const w = this.waiters.shift();
-        if (w) w(input);
-        else this.items.push(input);
-      },
-      next() {
-        const item = this.items.shift();
-        if (item !== undefined) return Promise.resolve(item);
-        if (this.closed) return Promise.resolve(null);
-        return new Promise((resolve) => this.waiters.push(resolve));
-      },
-      close() {
-        this.closed = true;
-        for (const w of this.waiters.splice(0)) w(null);
-      },
-    };
+    const queue = new OarWorkerInputQueue();
+    queue.push({ text: 'first', clientMessageId: 'cm-1' });
+    queue.push({ text: 'second', clientMessageId: 'cm-2' });
 
     const resultPromise = runOarWorkerSession(DISPATCH, {
       ...adapterOptions(harness),
-      inputs: queue as any,
+      inputs: queue,
     });
 
     // give the forwarder a moment to process, then close queue and complete
@@ -780,15 +752,15 @@ describe('OAR worker input delivery confirmation (b03)', () => {
     const result = await resultPromise;
     expect(delivered).toEqual(['first', 'second']);
     const records = appendedRecords(harness);
+    const payloadOf = (r: { payload: unknown }): Record<string, unknown> =>
+      typeof r.payload === 'object' && r.payload !== null
+        ? (r.payload as Record<string, unknown>)
+        : {};
     const confirmations = records.filter(
-      (r) =>
-        r.kind === 'lifecycle' &&
-        typeof r.payload === 'object' &&
-        r.payload !== null &&
-        (r.payload as any).event === 'input_delivery',
+      (r) => r.kind === 'lifecycle' && payloadOf(r).event === 'input_delivery',
     );
-    expect(confirmations.map((r) => (r.payload as any).outcome)).toEqual(['rejected', 'landed']);
-    expect(confirmations.map((r) => (r.payload as any).clientMessageId)).toEqual(['cm-1', 'cm-2']);
+    expect(confirmations.map((r) => payloadOf(r).outcome)).toEqual(['rejected', 'landed']);
+    expect(confirmations.map((r) => payloadOf(r).clientMessageId)).toEqual(['cm-1', 'cm-2']);
     // rejection must not fail the whole session
     expect(result.status).toBe('completed');
   });

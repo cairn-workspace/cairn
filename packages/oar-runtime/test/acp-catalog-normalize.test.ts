@@ -9,8 +9,8 @@ import {
   parseAgentInfo,
   parseCapabilitiesSummary,
   resolveRequestedEffortValue,
-} from '../src/acp/catalog-normalize.js';
-import { acpPresenceReport } from '../src/acp/oar-client.js';
+} from '../src/harnesses/acp/catalog-normalize.js';
+import { acpPresenceReport } from '../src/harnesses/acp/oar-client.js';
 
 describe('acp catalog-normalize', () => {
   it('normalizes config options and locates model and reasoning effort options', () => {

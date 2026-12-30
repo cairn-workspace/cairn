@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { derivePlaceholderTitle } from '../src/protocol/task-meta.js';
 import {
   MENTION_KINDS,
   mentionPieces,
@@ -6,8 +7,7 @@ import {
   mentionsIn,
   mentionToken,
   parseMentionLink,
-} from '../src/mentions.js';
-import { derivePlaceholderTitle } from '../src/task-meta.js';
+} from '../src/tools/mentions.js';
 
 describe('mentions in text', () => {
   test.each(MENTION_KINDS)('a %s survives being written and read back', (kind) => {
@@ -19,7 +19,7 @@ describe('mentions in text', () => {
     ]);
   });
 
-  test('pictures, links and attachments are not mentions', () => {
+  test('pictures and plain links are not mentions', () => {
     const text = '![a](attachment:x) [b](https://example.com) ![c](model:gw/m)';
     expect(mentionPieces(text)).toEqual([{ text }]);
   });
@@ -48,7 +48,11 @@ describe('mentions in text', () => {
       label: 'Llama',
     });
     expect(parseMentionLink('https://example.com', 'Docs')).toBeNull();
-    expect(parseMentionLink('attachment:x', 'File')).toBeNull();
+    expect(parseMentionLink('attachment:x', 'File')).toEqual({
+      kind: 'attachment',
+      id: 'x',
+      label: 'File',
+    });
     expect(parseMentionLink('todo:', 'Empty')).toBeNull();
     expect(parseMentionLink('todo:bad id', 'Space')).toBeNull();
   });

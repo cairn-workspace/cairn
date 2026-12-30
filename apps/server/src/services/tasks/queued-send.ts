@@ -27,6 +27,7 @@ import {
   resolveWorkerRoute,
   workerAccountOnRunner,
 } from '../oar/oar-worker-dispatch.js';
+import { writeSessionStatus } from '../oar/session-writers.js';
 
 interface QueuedReceipt {
   via: 'queue';
@@ -193,14 +194,6 @@ export function workerSessionForBuild(
   return task === undefined ? undefined : workerSessionForTodo(db, task);
 }
 
-export function liveWorkerSessionForBuild(
-  db: Db,
-  buildRow: { id: string; todoId?: string },
-): ReturnType<typeof workerSessionById> {
-  const row = workerSessionForBuild(db, buildRow);
-  return row !== undefined && isLiveOarSessionStatus(row.status) ? row : undefined;
-}
-
 type OarMachineChannel = Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
 
 export interface OarSessionControlDeps {
@@ -278,20 +271,19 @@ export function dispatchOarWorkerSession(
       })
       .run();
   } else {
-    deps.db
-      .update(session)
-      .set({
+    writeSessionStatus(deps.db, {
+      sessionId: input.sessionId,
+      status: 'opening',
+      closedAt: null,
+      updatedAt: now,
+      extra: {
         machineId: target.id,
         projectId: previous.projectId ?? input.projectId,
         dispatchClientMessageId,
-        status: 'opening',
         runtimeSessionId: null,
         runEpoch,
-        closedAt: null,
-        updatedAt: now,
-      })
-      .where(eq(session.id, input.sessionId))
-      .run();
+      },
+    });
   }
   if (input.grantAttachmentTexts !== undefined && input.grantAttachmentTexts.length > 0) {
     try {

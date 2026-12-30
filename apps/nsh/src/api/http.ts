@@ -1,13 +1,12 @@
 import { readFile } from "fs/promises";
 import { homedir } from "os";
 import process from "process";
-import { platform } from "nsh";
 import { localHostConfigPath } from "../lib/platform-guards";
 import {
   type CairnApiClient,
   type CairnHttpMethod,
   createCairnApiClient,
-} from "../../../../packages/shared/src/client-api/index";
+} from "../../../../packages/shared/src/protocol/client-api/index";
 import { requestError, unreachableError } from "../lib/request-error";
 import { isReadyHostConfig } from "./types";
 import type { CairnBootstrap, CairnTodo, HostConfig, TranscribeSessionResponse } from "./types";
@@ -30,7 +29,7 @@ interface RawHostFile {
 export async function loadLocalHostConfig(): Promise<HostConfig | null> {
   try {
     const home = homedir();
-    const cfgPath = localHostConfigPath(home, platform.os, process.env);
+    const cfgPath = localHostConfigPath(home, undefined, process.env);
     const raw = await readFile(cfgPath, "utf8");
     const parsed = JSON.parse(raw) as RawHostFile;
     const hosts = parsed.hosts;
@@ -73,18 +72,53 @@ function timeoutError(path: string, timeoutMs: number): Error {
   return err;
 }
 
+export type LocalHostReattachHandler = (staleHost: HostConfig) => Promise<HostConfig | null>;
+
+let localHostReattachHandler: LocalHostReattachHandler | null = null;
+
+export function setLocalHostReattachHandler(handler: LocalHostReattachHandler | null): void {
+  localHostReattachHandler = handler;
+}
+
+async function tryReattachLocalHost(
+  host: HostConfig,
+  override?: LocalHostReattachHandler | null,
+): Promise<HostConfig | null> {
+  if (host.source !== "this-computer") return null;
+  const handler = override === undefined ? localHostReattachHandler : override;
+  if (!handler) return null;
+  const refreshed = await handler(host).catch(() => null);
+  if (!isReadyHostConfig(refreshed)) return null;
+  if (refreshed.url.trim().replace(/\/+$/, "") === host.url.trim().replace(/\/+$/, "")) return null;
+  return refreshed;
+}
+
+const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function hostOrigin(rawUrl: string): string | null {
+  try {
+    return new URL(rawUrl.trim()).origin;
+  } catch {
+    return null;
+  }
+}
+
 export async function cairnFetch<T>(
   host: HostConfig,
   path: string,
   init?: { method?: string; body?: unknown; headers?: Record<string, string>; timeoutMs?: number },
+  reattachOverride?: LocalHostReattachHandler | null,
 ): Promise<T> {
   if (!isReadyHostConfig(host)) {
     throw unreachableError(path);
   }
+  const method = (init?.method ?? "GET").toUpperCase();
+  const origin = WRITE_METHODS.has(method) ? hostOrigin(host.url) : null;
   const url = `${host.url.trim().replace(/\/+$/, "")}${path}`;
   const headers: Record<string, string> = {
     Authorization: `Bearer ${host.token}`,
     Accept: "application/json",
+    ...(origin !== null ? { Origin: origin } : {}),
     ...init?.headers,
   };
   const bodyStr = init?.body !== undefined ? JSON.stringify(init.body) : undefined;
@@ -112,6 +146,10 @@ export async function cairnFetch<T>(
   } catch {
     if (timedOut && timeoutMs !== undefined) {
       throw timeoutError(path, timeoutMs);
+    }
+    const refreshed = await tryReattachLocalHost(host, reattachOverride);
+    if (refreshed) {
+      return cairnFetch<T>(refreshed, path, init, null);
     }
     throw unreachableError(url);
   } finally {
@@ -158,9 +196,23 @@ export async function fetchBootstrapIfChanged(
     "X-Cairn-Bootstrap-Mode": "skeleton",
   };
   if (priorEtag !== null) headers["If-None-Match"] = priorEtag;
-  const res = await fetch(url, { method: "GET", headers }).catch(() => {
-    throw unreachableError(url);
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, { method: "GET", headers });
+  } catch {
+    const refreshed = await tryReattachLocalHost(host);
+    if (refreshed) {
+      const retryUrl = `${refreshed.url.replace(/\/+$/, "")}/api/bootstrap`;
+      res = await fetch(retryUrl, {
+        method: "GET",
+        headers: { ...headers, Authorization: `Bearer ${refreshed.token}` },
+      }).catch(() => {
+        throw unreachableError(retryUrl);
+      });
+    } else {
+      throw unreachableError(url);
+    }
+  }
   if (res.status === 304) {
     if (priorEtag === null) throw requestError(304, "");
     return { status: "unchanged", etag: priorEtag };

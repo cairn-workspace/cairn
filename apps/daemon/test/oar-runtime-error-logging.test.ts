@@ -9,12 +9,10 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ORPHAN_SPOOL_MAX_AGE_MS } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createHelperSpoolStore } from '../src/runtime/oar/helper-upload.js';
-import {
-  createOarLifecycleStore,
-  ORPHAN_SPOOL_MAX_AGE_MS,
-} from '../src/runtime/oar/lifecycle-store.js';
+import { createOarLifecycleStore } from '../src/runtime/oar/lifecycle-store.js';
 import { removeAccountDirInsideStore } from '../src/runtime/oar/runner-accounts/storage.js';
 
 const tempDirs: string[] = [];

@@ -5,8 +5,11 @@ import { Button } from "nsh/base";
 import { pickSavePath } from "nsh/desktop";
 import { t } from "../i18n";
 import { formatCompactTokens, providerName } from "../lib/format";
+import { useFallibleAction } from "../ui/fallible-action";
+import { InlineError } from "../ui/feedback";
 import { TABULAR_STYLE, TYPE } from "../ui/typography-tokens";
 import {
+  outsideToolLabel,
   filterDaysByRange,
   formatUsageCostSummary,
   localDay,
@@ -32,7 +35,7 @@ import {
   loadDailyUsage,
   showToast,
 } from "../store/app-store";
-import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
+import { EngineMark, Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
 import { Skeleton, SkeletonRows } from "../ui/loading";
 import { MacButton, NativePopover, SegmentedControl } from "../ui/primitives";
 import { RefreshButton } from "../ui/refresh-button";
@@ -46,7 +49,7 @@ const CHART_HEIGHT = 128;
 const ROWS_SHOWN = 8;
 
 type SourceId = "coordinator" | "tasks" | "outside";
-type Breakdown = "models" | "projects" | "providers" | "machines" | "kinds" | "conversations";
+type Breakdown = "models" | "projects" | "providers" | "machines" | "kinds" | "conversations" | "tools";
 
 const SOURCES: readonly { id: SourceId; label: string; fill: string }[] = [
   { id: "coordinator", get label() { return t("usage.kind.coordinator"); }, fill: "bg-heat-4" },
@@ -217,7 +220,8 @@ export function UsageSection() {
   const hideProjects = signal(true);
   const initialShareHtml = signal("");
   const pngDataUrl = signal<string | null>(null);
-  const savingPng = signal(false);
+  const shareAction = useFallibleAction<"copy" | "save">({ resetOn: () => shareOpen() });
+  const lastShareOp = signal<"copy" | "save" | null>(null);
   let shareWebView: WebViewRef | undefined;
 
   const today = () => localDay();
@@ -264,12 +268,22 @@ export function UsageSection() {
         return s.providers.map((p) => ({ id: p.provider, label: p.label, tokens: p.tokens, mark: () => <SourceMark provider={p.provider} size={15} /> }));
       case "machines":
         return s.machines.map((m) => ({ id: m.id, label: machineName(m.id), tokens: m.tokens, mark: () => <MachineMark machine={machineOf(m.id)} size={18} /> }));
+      case "tools":
+        return s.tools.map((tool) => ({ id: tool.id, label: outsideToolLabel(tool.id), tokens: tool.tokens, mark: () => <EngineMark runtime={tool.id} size={15} /> }));
       case "kinds":
         return [
           { id: "input", label: t("usage.token.input"), tokens: s.input },
           { id: "output", label: t("usage.token.output"), tokens: s.output },
           { id: "cache-read", label: t("usage.token.cacheRead"), tokens: s.cacheRead },
-          { id: "cache-write", label: t("usage.token.cacheWrite"), tokens: s.cacheWrite },
+          {
+            id: "cache-write",
+            label: t("usage.token.cacheWrite"),
+            tokens: s.cacheWrite,
+            ...(s.cacheWrite5m > 0 || s.cacheWrite1h > 0
+              ? { note: `5m ${formatCompactTokens(s.cacheWrite5m)} / 1h ${formatCompactTokens(s.cacheWrite1h)}` }
+              : {}),
+          },
+          { id: "thinking", label: t("usage.token.thinking"), tokens: s.thinking },
         ].filter((k) => k.tokens > 0);
       case "conversations":
         return (conversationUsage()?.conversations ?? []).map((c) => ({
@@ -327,41 +341,35 @@ export function UsageSection() {
 
   const copySharePng = async () => {
     const url = pngDataUrl();
-    if (!url) {
-      showToast(t("usage.shareRendering"));
-      return;
-    }
-    try {
-      await Clipboard.writeImage(url);
-      showToast(t("usage.shareCopied"));
-    } catch (err) {
-      showToast(t("usage.shareCopyFailed", { message: err instanceof Error ? err.message : String(err) }));
-    }
+    if (!url) { showToast(t("usage.shareRendering")); return; }
+    lastShareOp.set("copy");
+    await shareAction.run(
+      async () => {
+        await Clipboard.writeImage(url);
+        showToast(t("usage.shareCopied"));
+      },
+      { key: "copy", formatError: (err) => t("usage.shareCopyFailed", { message: err instanceof Error ? err.message : String(err) }) },
+    );
   };
 
   const saveSharePng = async () => {
     const url = pngDataUrl();
-    if (!url) {
-      showToast(t("usage.shareRendering"));
-      return;
-    }
-    savingPng.set(true);
-    try {
-      const target = await pickSavePath({
-        fileName: `cairn-usage-${today()}.png`,
-        title: t("usage.shareExportTitle"),
-        buttonLabel: t("usage.shareSaveBtn"),
-        filters: [{ name: t("usage.shareFilterName"), extensions: ["png"] }],
-      });
-      if (!target) return;
-      const bytes = dataUrlToPngBytes(url);
-      await writeFile(target, bytes);
-      showToast(t("usage.shareSaved", { name: target.split("/").pop() ?? target }));
-    } catch (err) {
-      showToast(t("usage.shareSaveFailed", { message: err instanceof Error ? err.message : String(err) }));
-    } finally {
-      savingPng.set(false);
-    }
+    if (!url) { showToast(t("usage.shareRendering")); return; }
+    lastShareOp.set("save");
+    await shareAction.run(
+      async () => {
+        const target = await pickSavePath({
+          fileName: `cairn-usage-${today()}.png`,
+          title: t("usage.shareExportTitle"),
+          buttonLabel: t("usage.shareSaveBtn"),
+          filters: [{ name: t("usage.shareFilterName"), extensions: ["png"] }],
+        });
+        if (!target) return;
+        await writeFile(target, dataUrlToPngBytes(url));
+        showToast(t("usage.shareSaved", { name: target.split("/").pop() ?? target }));
+      },
+      { key: "save", formatError: (err) => t("usage.shareSaveFailed", { message: err instanceof Error ? err.message : String(err) }) },
+    );
   };
 
   return (
@@ -390,7 +398,7 @@ export function UsageSection() {
             shareOpen.set(next);
             if (!next) shareWebView = undefined;
           }}
-          holdOpen={savingPng()}
+          holdOpen={shareAction.pending()}
           zoom={1}
           width={540}
           estimatedHeight={468}
@@ -459,22 +467,15 @@ export function UsageSection() {
               />
             </View>
 
+            <If when={shareAction.error()}>
+              {(err) => (
+                <InlineError testID="usage-share-error" message={err()} onRetry={() => void (lastShareOp() === "copy" ? copySharePng() : saveSharePng())} onDismiss={shareAction.clearError} compact />
+              )}
+            </If>
             <View class="flex-row items-center gap-2">
               <View class="flex-1" />
-              <MacButton
-                testID="usage-export-copy-png"
-                label={t("usage.copyImage")}
-                disabled={!pngDataUrl()}
-                onPress={() => void copySharePng()}
-              />
-              <MacButton
-                testID="usage-export-save-png"
-                label={t("usage.savePng")}
-                variant="primary"
-                busy={savingPng()}
-                disabled={!pngDataUrl()}
-                onPress={() => void saveSharePng()}
-              />
+              <MacButton testID="usage-export-copy-png" label={t("usage.copyImage")} busy={shareAction.pendingKey() === "copy"} disabled={!pngDataUrl() || shareAction.pending()} onPress={() => void copySharePng()} />
+              <MacButton testID="usage-export-save-png" label={t("usage.savePng")} variant="primary" busy={shareAction.pendingKey() === "save"} disabled={!pngDataUrl() || shareAction.pending()} onPress={() => void saveSharePng()} />
             </View>
           </View>
         </NativePopover>
@@ -549,11 +550,13 @@ export function UsageSection() {
         <View class="flex-row items-center px-1 pt-1">
           <SegmentedControl
             testIDPrefix="usage-breakdown"
+            size="sm"
             value={breakdown()}
             options={[
               { id: "models", label: t("usage.tab.models") },
               { id: "projects", label: t("usage.tab.projects") },
               { id: "providers", label: t("usage.tab.providers") },
+              { id: "tools", label: t("usage.tab.tools") },
               { id: "machines", label: t("usage.tab.machines") },
               { id: "kinds", label: t("usage.tab.kinds") },
               { id: "conversations", label: t("usage.tab.conversations") },
@@ -562,7 +565,7 @@ export function UsageSection() {
           />
           <If when={!isPhone}>
             <Text class="flex-1 pr-1.5 text-right text-[12px] text-muted-foreground">
-              {breakdown() === "conversations" ? t("usage.noteConversations") : breakdown() === "machines" ? t("usage.noteMachines", { title: shownRange().title }) : shownRange().title}
+              {breakdown() === "conversations" ? t("usage.noteConversations") : breakdown() === "machines" ? t("usage.noteMachines", { title: shownRange().title }) : breakdown() === "tools" ? t("usage.noteTools", { title: shownRange().title }) : shownRange().title}
             </Text>
           </If>
         </View>

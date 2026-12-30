@@ -1,5 +1,5 @@
 import { connect as wsConnect, type WebSocketConnection } from "websocket";
-import { oarApprovalPath, oarRecordPath } from "../../../../packages/shared/src/client-api/index";
+import { oarApprovalPath, oarRecordPath } from "../../../../packages/shared/src/protocol/client-api/index";
 import type {
   CairnContextUsage,
   CairnConversationModel,
@@ -142,6 +142,7 @@ export function switchOarSessionAccount(
 export interface StreamTicketReply {
   ticket?: string;
   transport?: string;
+  testStreamPath?: string;
 }
 
 export async function requestStreamTicket(host: HostConfig): Promise<StreamTicketReply | null> {
@@ -205,21 +206,48 @@ export function setThreadModel(
 
 export interface TeamStreamHandlers {
   onStatus?: (connected: boolean) => void;
-  onHello?: (connectionId: string) => void;
+  onHello?: (connectionId: string, teamSeq?: number) => void;
   onConversationEvent?: (conversationId: string, event: Record<string, unknown>) => void;
   onNotification?: (event: Record<string, unknown>) => void;
   onTeamEvent?: (event: Record<string, unknown>) => void;
+  onOarRecords?: (sessionId: string, records: OarStreamRecord[]) => void;
+  onOarExpired?: (sessionId: string) => void;
 }
+
+export interface TeamStreamHandle {
+  close: () => void;
+  send: (frame: string) => boolean;
+  reconnectNow: () => void;
+}
+
+const TEAM_WS_SILENCE_LIMIT_MS = 45_000;
 
 export function connectTeamStream(
   host: HostConfig,
   teamId: string,
   handlers: TeamStreamHandlers,
-): { close: () => void } {
+): TeamStreamHandle {
   let closed = false;
   let activeConn: WebSocketConnection | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let silenceTimer: ReturnType<typeof setTimeout> | null = null;
   let attempt = 0;
+
+  const clearSilenceTimer = () => {
+    if (silenceTimer) {
+      clearTimeout(silenceTimer);
+      silenceTimer = null;
+    }
+  };
+
+  const armSilenceTimer = (conn: WebSocketConnection) => {
+    clearSilenceTimer();
+    if (closed) return;
+    silenceTimer = setTimeout(() => {
+      silenceTimer = null;
+      if (activeConn === conn && !closed) void conn.close().catch(() => {});
+    }, TEAM_WS_SILENCE_LIMIT_MS);
+  };
 
   const scheduleReconnect = () => {
     if (closed) return;
@@ -233,7 +261,7 @@ export function connectTeamStream(
 
   const dispatchEvent = (ev: Record<string, unknown>) => {
     if (ev.type === "hello" && typeof ev.connectionId === "string") {
-      handlers.onHello?.(ev.connectionId);
+      handlers.onHello?.(ev.connectionId, typeof ev.teamSeq === "number" ? ev.teamSeq : undefined);
     } else if (
       ev.type === "conversation" &&
       typeof ev.conversationId === "string" &&
@@ -243,6 +271,10 @@ export function connectTeamStream(
       handlers.onConversationEvent?.(ev.conversationId, ev.event as Record<string, unknown>);
     } else if (ev.type === "notification") {
       handlers.onNotification?.(ev);
+    } else if (ev.type === "oar.records" && typeof ev.sessionId === "string" && Array.isArray(ev.records)) {
+      handlers.onOarRecords?.(ev.sessionId, ev.records as OarStreamRecord[]);
+    } else if (ev.type === "oar.expired" && typeof ev.sessionId === "string") {
+      handlers.onOarExpired?.(ev.sessionId);
     } else if (ev.type !== "ping") {
       handlers.onTeamEvent?.(ev);
     }
@@ -262,24 +294,92 @@ export function connectTeamStream(
       const cleanOrigin = host.url.replace(/\/+$/, "");
       const wsBase = cleanOrigin.replace(/^http/i, "ws");
       const url = `${wsBase}/api/teams/${encodeURIComponent(teamId)}/stream?ticket=${encodeURIComponent(ticket)}`;
-      const conn = await wsConnect(url, {
-        
-        headers: {
-          Origin: cleanOrigin,
-          Authorization: `Bearer ${host.token}`,
-        },
-      });
+      const conn: WebSocketConnection = ticketReply.testStreamPath
+        ? (() => {
+            let localClosed = false;
+            let wakeRead: (() => void) | null = null;
+            let pendingNudge = false;
+            const nudgeRead = () => {
+              const fn = wakeRead;
+              if (fn) {
+                wakeRead = null;
+                fn();
+              } else {
+                pendingNudge = true;
+              }
+            };
+            return {
+              read: async () => {
+                while (!localClosed && !closed) {
+                  pendingNudge = false;
+                  const res = await cairnFetch<{
+                    frame?: string | null;
+                    closed?: boolean;
+                    empty?: boolean;
+                    nextDelayMs?: number;
+                  }>(
+                    host,
+                    `${ticketReply.testStreamPath}?ticket=${encodeURIComponent(ticket)}`,
+                  );
+                  if (res.closed) return null;
+                  if (res.empty) {
+                    if (pendingNudge) continue;
+                    await new Promise<void>((resolve) => {
+                      let timer: ReturnType<typeof setTimeout> | null = null;
+                      const done = () => {
+                        if (timer !== null) {
+                          clearTimeout(timer);
+                          timer = null;
+                        }
+                        if (wakeRead === done) wakeRead = null;
+                        resolve();
+                      };
+                      wakeRead = done;
+                      if (typeof res.nextDelayMs === "number") {
+                        timer = setTimeout(done, Math.max(5, res.nextDelayMs));
+                      }
+                    });
+                    continue;
+                  }
+                  return res.frame ?? null;
+                }
+                return null;
+              },
+              write: async (frame: string) => {
+                await cairnFetch(host, `${ticketReply.testStreamPath}?ticket=${encodeURIComponent(ticket)}`, {
+                  method: "POST",
+                  body: { frame },
+                });
+                nudgeRead();
+              },
+              close: async () => {
+                localClosed = true;
+                nudgeRead();
+                await cairnFetch(host, `${ticketReply.testStreamPath}?ticket=${encodeURIComponent(ticket)}`, {
+                  method: "DELETE",
+                }).catch(() => {});
+              },
+            } as unknown as WebSocketConnection;
+          })()
+        : await wsConnect(url, {
+            headers: {
+              Origin: cleanOrigin,
+              Authorization: `Bearer ${host.token}`,
+            },
+          });
       if (closed) {
         void conn.close().catch(() => {});
         return;
       }
       activeConn = conn;
       attempt = 0;
+      armSilenceTimer(conn);
       handlers.onStatus?.(true);
 
       while (!closed) {
         const frame = await conn.read();
         if (frame === null || closed) break;
+        armSilenceTimer(conn);
         if (typeof frame !== "string") continue;
         try {
           const parsed = JSON.parse(frame) as Record<string, unknown>;
@@ -294,6 +394,7 @@ export function connectTeamStream(
       }
     } catch {
     } finally {
+      clearSilenceTimer();
       activeConn = null;
       handlers.onStatus?.(false);
       if (!closed) scheduleReconnect();
@@ -305,6 +406,7 @@ export function connectTeamStream(
   return {
     close: () => {
       closed = true;
+      clearSilenceTimer();
       if (retryTimer) {
         clearTimeout(retryTimer);
         retryTimer = null;
@@ -314,6 +416,16 @@ export function connectTeamStream(
         activeConn = null;
         void c.close().catch(() => {});
       }
+    },
+    send: (frame: string) => {
+      if (closed || !activeConn) return false;
+      void activeConn.write(frame).catch(() => {});
+      return true;
+    },
+    reconnectNow: () => {
+      if (closed || !activeConn) return;
+      const c = activeConn;
+      void c.close().catch(() => {});
     },
   };
 }

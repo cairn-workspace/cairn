@@ -1,10 +1,10 @@
 import { existsSync, lstatSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { type OrphanCleanupInput, READONLY_EXPORT_MARKER } from '@cairn/shared';
-import { gitPrim } from '../git.js';
 import type { DaemonLogger } from '../log.js';
-import { projectDepsTemplateDir } from '../workspace-deps-template.js';
-import { archiveWorktreeMetadata, saveDirtyWorktreePatch } from '../workspace-include.js';
+import { projectDepsTemplateDir } from './deps-template.js';
+import { gitPrim } from './git/index.js';
+import { archiveWorktreeMetadata, saveDirtyWorktreePatch } from './include.js';
 import {
   baseRepoDirFromCommonGitDir,
   CONV_DIR_PATTERN,

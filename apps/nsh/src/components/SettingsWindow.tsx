@@ -1,10 +1,11 @@
 import { AdvancedSection } from "./AdvancedSection";
+import { currentPlatformOs } from "../lib/platform/index";
 import {
   type ScrollRef,
-  platform,
   signal,
   Text,
   View,
+  windowSize,
 } from "nsh";
 import { Button } from "nsh/base";
 import { Window } from "nsh/desktop";
@@ -14,6 +15,7 @@ import { FILL, SIDEBAR_GROUND, WINDOW_BACKDROP } from "../ui/surface-tokens";
 import {
   appZoom,
   appsCategory,
+  hostConfig,
   refreshAllAccountLogins,
   settingsQuery,
   settingsOpen,
@@ -26,7 +28,7 @@ import {
 import { Icon } from "../ui/icons";
 import { SearchField } from "../ui/search-field";
 import { TooltipZoom } from "../ui/native-tooltip";
-import { SETTINGS_WINDOW_MIN_SIZE, settingsLayoutMetrics, zoomSurfaceStyle } from "../lib/window-layout";
+import { seedSettingsWidth, SETTINGS_WINDOW_DEFAULT_SIZE, SETTINGS_WINDOW_MIN_SIZE, settingsLayoutMetrics, zoomSurfaceStyle } from "../lib/window-layout";
 import { GlassCircleButton, NavHistoryPill, SettingsIconBadge } from "../ui/primitives";
 import {
   ADVANCED_NAV_ITEM,
@@ -61,6 +63,7 @@ import { WebSearchSection } from "./WebSearchSection";
 import { accountDetail, GeneralSection } from "./GeneralSection";
 import { ImSection } from "./ImSection";
 import { RemoteSection, relayGuideOpen } from "./RemoteSection";
+import { openServerConnectionSheet } from "./ServerConnectionSheet";
 import { SecretsSection } from "./SecretsSection";
 
 export { accountDetail };
@@ -140,6 +143,11 @@ export function PageActions(props: { section: SettingsSectionId }) {
           accessibilityLabel={t("settings.action.addDevice")}
           menu={() => [
             { label: t("settings.remote.pairMenuLabel"), symbol: "plus", onSelect: () => void createPairingCode() },
+            {
+              label: hostConfig()?.source === "this-computer" ? t("settings.account.moveBtn") : t("settings.account.switchBtn"),
+              symbol: "server.rack",
+              onSelect: () => openServerConnectionSheet(hostConfig()?.source === "this-computer" ? "move" : "switch"),
+            },
             { label: t("settings.remote.relayMenuLabel"), symbol: "globe", onSelect: () => relayGuideOpen.set(true) },
           ]}
         />
@@ -283,7 +291,11 @@ export function SettingsWindow() {
     scroll?.scrollTo({ y: 0, animated: false });
   };
 
-  const settingsWidth = signal(0);
+  const measuredSettingsWidth = signal(0);
+  const settingsWidth = () =>
+    measuredSettingsWidth() > 0
+      ? measuredSettingsWidth()
+      : seedSettingsWidth(windowSize().width, appZoom());
   const layout = () => settingsLayoutMetrics(settingsWidth());
 
   return (
@@ -293,13 +305,13 @@ export function SettingsWindow() {
       onOpenChange={(e) => settingsOpen.set(e.open)}
       onClosePress={() => settingsOpen.set(false)}
       title={t("settings.windowTitle")}
-      defaultSize={{ width: 960, height: 720 }}
+      defaultSize={SETTINGS_WINDOW_DEFAULT_SIZE}
       minSize={SETTINGS_WINDOW_MIN_SIZE}
       backdrop={WINDOW_BACKDROP}
-      titleBar={desktopWindowTitleBar(platform.os)}
+      titleBar={desktopWindowTitleBar(currentPlatformOs())}
     >
       <TooltipZoom.Provider value={appZoom}>
-        <View testID="settings-zoom-surface" class="flex-1" onLayout={(e) => settingsWidth.set(e.bounds.size.width)} style={zoomSurfaceStyle(appZoom())}>
+        <View testID="settings-zoom-surface" class="flex-1" onLayout={(e) => measuredSettingsWidth.set(e.bounds.size.width)} style={zoomSurfaceStyle(appZoom())}>
         <PopoverRoot>
         <View testID="settings-window" class="flex-1 flex-row bg-background">
           <View

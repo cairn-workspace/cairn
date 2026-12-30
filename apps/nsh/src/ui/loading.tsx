@@ -1,4 +1,5 @@
-import { cleanup, colorScheme, createMotion, Easing, effect, Image, platform, reduceMotion, signal, Text, type TextStyle, token, untracked, View } from "nsh";
+import { cleanup, colorScheme, createMotion, Easing, effect, Image, reduceMotion, signal, Text, type TextStyle, token, untracked, View } from "nsh";
+import { isWindowsDesktop } from "../lib/platform/index";
 import { hasNativeControls, NativeSpinner } from "./native-controls";
 import { SHIMMER_MASK } from "./surface-tokens";
 
@@ -37,7 +38,7 @@ const GLINT_TRAVEL = 720;
 const GLINT_MS = 1500;
 
 export function ShimmerText(props: { children: string; class: string; style?: TextStyle; testID?: string }) {
-  if (platform.os === "windows") {
+  if (isWindowsDesktop()) {
     return (
       <View class="relative overflow-hidden">
         <Text testID={props.testID} class={`${props.class} text-foreground/65`} style={props.style}>

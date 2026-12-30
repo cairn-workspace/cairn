@@ -83,7 +83,13 @@ test('cutover preserves exact label identities and metadata, moved origins and s
           snoozeMode: _snoozeMode,
           ...rest
         } = row as Record<string, unknown>;
-        return { ...rest, turnOrigin: null, app: null, mergeRequestMessageId: null };
+        return {
+          ...rest,
+          turnOrigin: null,
+          app: null,
+          mergeRequestMessageId: null,
+          mode: 'execute',
+        };
       }),
     );
     expect(opened.db.all('SELECT * FROM build ORDER BY id')).toEqual(

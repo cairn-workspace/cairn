@@ -321,18 +321,17 @@ describe('Runner offline grace (docs/design/runner-offline-grace.md)', () => {
     expect(await (await goodbye(s, m.token, c.connectionId)).json()).toEqual({ applied: false });
   });
 
-  test('8: revoke during grace marks offline at once, refuses the token, and the old timer changes nothing', async () => {
+  test('8: deleting a machine during grace refuses the token and the old timer changes nothing', async () => {
     const s = boot();
     const m = await enroll(s, issueKey(s));
     const a = await openStream(s, m.token, m.machineId);
     await a.drop();
     const events = presenceEvents(s, m.machineId);
-    expect((await call(s.app, 'POST', `/api/machines/${m.machineId}/revoke`)).status).toBe(204);
-    expect(machineRow(s, m.machineId).online).toBe(false);
+    expect((await call(s.app, 'DELETE', `/api/machines/${m.machineId}`)).status).toBe(204);
     expect((await presence(s, m.token, a.connectionId)).status).toBe(401);
     expect((await call(s.app, 'GET', '/api/machine/me', { cred: m.token })).status).toBe(401);
     await sleep(GRACE_MS + 200);
-    expect(events).toEqual([false]);
+    expect(events).toEqual([]);
   });
 
   test('10: the stale sweep wins over a running grace with one event; still-current presence after a sweep brings it back', async () => {

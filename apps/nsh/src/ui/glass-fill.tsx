@@ -1,5 +1,6 @@
 import { Graphics } from "cairn/native";
-import { colorScheme, context, platform, Shader, shadersAvailable, signal, View } from "nsh";
+import { isWebPlatform } from "../lib/platform/index";
+import { colorScheme, context, Shader, shadersAvailable, signal, View } from "nsh";
 import { LIQUID_GLASS } from "./liquid-glass";
 import { GLASS_PANE } from "./surface-tokens";
 
@@ -10,7 +11,7 @@ const refused = signal(false);
 let cachedHasCard: boolean | undefined;
 
 function hasCard(): boolean {
-  if (platform.os === "web") return true;
+  if (isWebPlatform()) return true;
   if (cachedHasCard === undefined) cachedHasCard = Boolean(Graphics?.hasCard?.());
   return cachedHasCard;
 }

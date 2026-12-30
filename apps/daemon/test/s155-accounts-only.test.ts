@@ -101,11 +101,11 @@ describe('s155 accounts-only without system default', () => {
     process.env.HOME = fakeUserHome;
     delete process.env.CODEX_HOME;
     try {
-      const fakeCodexRuntime = {
+      const fakeCursorRuntime = {
         installation: async () => ({
           kind: 'available' as const,
           via: 'executable' as const,
-          command: 'codex',
+          command: 'cursor',
           version: '1.0.0',
         }),
         authStatus: async () => ({
@@ -119,29 +119,29 @@ describe('s155 accounts-only without system default', () => {
       };
       const mgr = new RunnerAccountsManager({
         home,
-        runtimes: onlyRuntime('codex', fakeCodexRuntime),
+        runtimes: onlyRuntime('cursor', fakeCursorRuntime),
       });
 
       const before = await mgr.snapshot();
-      expect(before.codex).toEqual({
+      expect(before.cursor).toEqual({
         activeAccountId: null,
         accounts: [],
         canSignIn: false,
         detected: { identity: 'ian@cairn.dev' },
       });
-      expect(mgr.listVendorAccounts('codex')).toEqual([]);
+      expect(mgr.listVendorAccounts('cursor')).toEqual([]);
 
-      const imported = await mgr.importHostLogin('codex');
-      const accounts = mgr.listVendorAccounts('codex');
+      const imported = await mgr.importHostLogin('cursor');
+      const accounts = mgr.listVendorAccounts('cursor');
       expect(accounts.map((a) => a.id)).toEqual([imported]);
       expect(accounts[0]?.label).toBe('ian@cairn.dev');
       expect(accounts[0]?.system).toBe(true);
-      expect(mgr.activeAccountId('codex')).toBe(imported);
-      expect(existsSync(join(home, 'accounts', 'codex', imported!, 'auth.json'))).toBe(false);
-      expect(mgr.resolveLaunchEnv('codex')?.env).toEqual({});
-      expect((await mgr.snapshot()).codex?.detected).toBeUndefined();
-      expect(await mgr.importHostLogin('codex')).toBe(imported);
-      expect(mgr.listVendorAccounts('codex')).toHaveLength(1);
+      expect(mgr.activeAccountId('cursor')).toBe(imported);
+      expect(existsSync(join(home, 'accounts', 'cursor', imported!, 'auth.json'))).toBe(false);
+      expect(mgr.resolveLaunchEnv('cursor')?.env).toEqual({});
+      expect((await mgr.snapshot()).cursor?.detected).toBeUndefined();
+      expect(await mgr.importHostLogin('cursor')).toBe(imported);
+      expect(mgr.listVendorAccounts('cursor')).toHaveLength(1);
     } finally {
       if (origHome === undefined) delete process.env.HOME;
       else process.env.HOME = origHome;
@@ -153,11 +153,11 @@ describe('s155 accounts-only without system default', () => {
   it('detects a login made after start, and never adds one by itself', async () => {
     const home = makeTempDir('s155-later-login-');
     let signedIn = false;
-    const fakeAgyRuntime = {
+    const fakeCursorRuntime = {
       installation: async () => ({
         kind: 'available' as const,
         via: 'executable' as const,
-        command: 'agy',
+        command: 'cursor',
         version: '1.5.31',
       }),
       authStatus: async () =>
@@ -167,20 +167,20 @@ describe('s155 accounts-only without system default', () => {
     };
     const mgr = new RunnerAccountsManager({
       home,
-      runtimes: onlyRuntime('antigravity', fakeAgyRuntime),
+      runtimes: onlyRuntime('cursor', fakeCursorRuntime),
     });
 
-    expect((await mgr.snapshot()).antigravity?.detected).toBeUndefined();
-    expect(await mgr.importHostLogin('antigravity')).toBeNull();
-    expect(mgr.listVendorAccounts('antigravity')).toEqual([]);
+    expect((await mgr.snapshot()).cursor?.detected).toBeUndefined();
+    expect(await mgr.importHostLogin('cursor')).toBeNull();
+    expect(mgr.listVendorAccounts('cursor')).toEqual([]);
 
     signedIn = true;
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.now() + 5_000);
-    expect((await mgr.snapshot()).antigravity?.detected).toEqual({
+    expect((await mgr.snapshot()).cursor?.detected).toEqual({
       identity: 'ultra@example.com',
     });
-    expect(mgr.listVendorAccounts('antigravity')).toEqual([]);
+    expect(mgr.listVendorAccounts('cursor')).toEqual([]);
     vi.useRealTimers();
   });
 });

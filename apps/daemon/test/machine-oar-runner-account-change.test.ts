@@ -261,20 +261,20 @@ describe('the runner confirms an owner account change', () => {
       runtimes: Object.fromEntries(
         RUNNER_ACCOUNT_VENDORS.map((vendor) => [
           vendor,
-          vendor !== 'antigravity'
+          vendor !== 'cursor'
             ? NOT_INSTALLED
             : {
                 ...NOT_INSTALLED,
                 installation: async () => ({
                   kind: 'available',
                   via: 'executable',
-                  command: 'agy',
+                  command: 'cursor',
                   version: '1.0.0',
                 }),
                 authStatus: async () => ({
                   kind: 'logged_in',
                   source: 'cli',
-                  account: { email: 'agy@example.com' },
+                  account: { email: 'cursor@example.com' },
                 }),
               },
         ]),
@@ -283,15 +283,14 @@ describe('the runner confirms an owner account change', () => {
     const { reported, timeline, push, runner } = await connectRunnerBuiltLikeTheCli(home, accounts);
     try {
       await vi.waitFor(
-        () =>
-          expect(reported.at(-1)?.antigravity?.detected).toEqual({ identity: 'agy@example.com' }),
+        () => expect(reported.at(-1)?.cursor?.detected).toEqual({ identity: 'cursor@example.com' }),
         { timeout: 5_000, interval: 10 },
       );
 
       push({
         type: 'machine.account.login.start',
-        loginId: 'L-import-agy',
-        vendor: 'antigravity',
+        loginId: 'L-import-cursor',
+        vendor: 'cursor',
         mode: 'import',
       });
 
@@ -300,23 +299,20 @@ describe('the runner confirms an owner account change', () => {
           expect(
             timeline.some(
               (ev) =>
-                ev.kind === 'login-event' &&
-                ev.vendor === 'antigravity' &&
-                ev.state === 'completed',
+                ev.kind === 'login-event' && ev.vendor === 'cursor' && ev.state === 'completed',
             ),
           ).toBe(true),
         { timeout: 5_000, interval: 10 },
       );
 
       const completedIdx = timeline.findIndex(
-        (ev) =>
-          ev.kind === 'login-event' && ev.vendor === 'antigravity' && ev.state === 'completed',
+        (ev) => ev.kind === 'login-event' && ev.vendor === 'cursor' && ev.state === 'completed',
       );
       const updatedPresenceIdx = timeline.findIndex(
         (ev) =>
           ev.kind === 'presence' &&
-          ev.accounts?.antigravity?.detected === undefined &&
-          (ev.accounts?.antigravity?.accounts.length ?? 0) === 1,
+          ev.accounts?.cursor?.detected === undefined &&
+          (ev.accounts?.cursor?.accounts.length ?? 0) === 1,
       );
       expect(updatedPresenceIdx).toBeGreaterThanOrEqual(0);
       expect(updatedPresenceIdx).toBeLessThan(completedIdx);

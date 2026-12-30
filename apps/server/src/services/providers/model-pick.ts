@@ -18,8 +18,8 @@ import {
 } from '@cairn/shared';
 import { and, eq, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { build, provider, session } from '../../db/schema.js';
-import { HttpError, notFound, taskArchived } from '../../lib/errors.js';
+import { provider, session } from '../../db/schema.js';
+import { HttpError, notFound } from '../../lib/errors.js';
 import { saveThreadModel } from '../conversations/conversation-model-store.js';
 import { wakeCoordinator } from '../coordinator/coordinator-context.js';
 import {
@@ -29,8 +29,6 @@ import {
   requireWritableThread,
   retryFailedChiefTurns,
 } from '../coordinator/service.js';
-import { assertTodoWritable } from '../projects/project-writable.js';
-import { getTodo } from '../tasks/todos.js';
 import { taskRunnableSources } from './providers.js';
 import { readWaitingQuotaWaits } from './quota-classifier.js';
 import { releaseParkedSteps } from './quota-wait.js';
@@ -230,24 +228,6 @@ function stoppedOarSession(
   };
 }
 
-function stoppedBuild(deps: { db: Db }, buildId: string): StoppedTurn | null {
-  const row = deps.db.select().from(build).where(eq(build.id, buildId)).get();
-  if (!row) {
-    const sess = deps.db
-      .select({ teamId: session.teamId })
-      .from(session)
-      .where(eq(session.id, buildId))
-      .get();
-    if (sess === undefined) throw notFound(`build ${buildId}`);
-    return stoppedOarSession(deps.db, sess.teamId, buildId, null);
-  }
-  const todoRecord = getTodo(deps, row.todoId);
-  if (!todoRecord) throw notFound(`todo ${row.todoId}`);
-  assertTodoWritable(deps.db, todoRecord);
-  if (todoRecord.latestBuildId !== buildId) return null;
-  return stoppedOarSession(deps.db, todoRecord.teamId, buildId, null);
-}
-
 function stoppedChiefTurn(deps: { db: Db }, teamId: string, threadId: string): StoppedTurn | null {
   const thread = getChiefThread(deps, threadId);
   if (thread === undefined || thread.teamId !== teamId) throw notFound(`chief thread ${threadId}`);
@@ -307,10 +287,6 @@ export function stoppedChiefModel(
   return outOfStop(stoppedChiefTurn({ db }, teamId, threadId));
 }
 
-export function stoppedBuildModel(db: Db, buildId: string): ConversationModelOut | null {
-  return outOfStop(stoppedBuild({ db }, buildId));
-}
-
 export function stoppedWorkerSessionModel(
   db: Db,
   teamId: string,
@@ -322,15 +298,6 @@ export function stoppedWorkerSessionModel(
 
 function chosenModel(body: PickModelBody): TopModel {
   return { provider: body.provider, modelId: body.modelId, thinkingLevel: body.thinkingLevel };
-}
-
-export function chiefModelChoices(
-  deps: ChiefDeps,
-  teamId: string,
-  threadId: string,
-): UsableFavorite[] {
-  const stopped = stoppedChiefTurn(deps, teamId, threadId);
-  return stopped === null ? [] : usableFavorites(deps.db, stopped);
 }
 
 export function rerunProviderFailedChiefTurn(

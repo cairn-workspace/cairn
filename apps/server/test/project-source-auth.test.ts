@@ -633,12 +633,12 @@ describe('project repository source authorization', () => {
     const errorOf = async (res: Response) => ((await res.json()) as { error?: string }).error ?? '';
     try {
       const { token } = await pairDevice(s);
-      const deviceMissing = await call(s.app, 'GET', '/api/projects/proj-missing/files', {
+      const deviceMissing = await call(s.app, 'GET', '/api/projects/proj-missing/branches', {
         cred: token,
       });
       expect(deviceMissing.status).toBe(404);
       expect(await errorOf(deviceMissing)).toContain(missing);
-      const deviceNotDir = await call(s.app, 'GET', '/api/projects/proj-notdir/files', {
+      const deviceNotDir = await call(s.app, 'GET', '/api/projects/proj-notdir/branches', {
         cred: token,
       });
       expect(deviceNotDir.status).toBe(404);
@@ -648,11 +648,11 @@ describe('project repository source authorization', () => {
       });
       expect(await errorOf(deviceBranches)).toContain(missing);
 
-      const ownerMissing = await call(s.app, 'GET', '/api/projects/proj-missing/files', {
+      const ownerMissing = await call(s.app, 'GET', '/api/projects/proj-missing/branches', {
         cred: OWNER,
       });
       expect(await errorOf(ownerMissing)).toContain(missing);
-      const ownerNotDir = await call(s.app, 'GET', '/api/projects/proj-notdir/files', {
+      const ownerNotDir = await call(s.app, 'GET', '/api/projects/proj-notdir/branches', {
         cred: OWNER,
       });
       expect(await errorOf(ownerNotDir)).toContain(notDir);

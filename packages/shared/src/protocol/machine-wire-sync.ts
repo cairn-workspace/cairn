@@ -1,13 +1,13 @@
 import { z } from 'zod';
-import { MAX_GLOBAL_INSTRUCTIONS_BYTES } from '../records/global-instructions.js';
-import { machineSyncHealthSchema } from '../records/machine.js';
-import { mcpConnectorToolSchema } from '../records/mcp-connector.js';
+import { MAX_GLOBAL_INSTRUCTIONS_BYTES } from '../contracts/global-instructions.js';
+import { mcpConnectorToolSchema } from '../tools/mcp-connector.js';
 import {
   MAX_COMPUTER_SKILL_FILES,
   MAX_COMPUTER_SKILLS,
   MAX_SKILL_FILE_BYTES,
   MAX_SYNC_SKILL_FILE_BYTES,
-} from '../records/skill.js';
+} from '../tools/skill.js';
+import { machineSyncHealthSchema } from './machine.js';
 
 export const machineSkillsManifestResponseSchema = z.object({
   selection: z.enum(['all', 'whitelist']),
@@ -247,12 +247,6 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
-    path: '/api/machine/workspace-file-raw/{requestId}',
-    reason:
-      '[design] Correlated runner response for a raw binary read in the producing step workspace',
-  },
-  {
-    method: 'POST',
     path: '/api/machine/tool/{requestId}',
     reason: '[design] Correlated runner response for a machine tool call the server dispatched',
   },
@@ -267,6 +261,12 @@ export const MACHINE_WIRE_EXTENSIONS = [
     path: '/api/machine/model-check/{requestId}',
     reason:
       "[design] Correlated runner answer to one real model turn the owner asked for from a subscription's 模型 section",
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/browser/ensure/{requestId}',
+    reason:
+      '[design] #8060 correlated runner reply after ensuring default managed app browser session',
   },
   {
     method: 'POST',

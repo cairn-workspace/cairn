@@ -1,5 +1,4 @@
 import {
-  derivePlaceholderTitle,
   PLACEHOLDER_TITLE_FALLBACK,
   type RouteOverride,
   type TaskDecision,
@@ -12,7 +11,8 @@ import { nowMs } from '../../lib/ids.js';
 import type { DispatchOrigin } from '../oar/dispatch-request-lineage.js';
 import { TeamStreamHub } from '../system/events.js';
 import { getTodo } from '../tasks/todo-read.js';
-import { createAutonomousTodo } from '../tasks/todos.js';
+import { writeTodoPhase } from '../tasks/todo-writers.js';
+import { archiveSupersededTodo, createAutonomousTodo } from '../tasks/todos.js';
 import {
   type CoordinatorMcpDeps,
   findTeamProjectByIdOrName,
@@ -20,13 +20,15 @@ import {
   resolveDispatchTodoOrigin,
 } from './oar-coordinator-mcp-validation.js';
 import { addChiefWatch, safeTaskLink } from './service.js';
+import { distillConciseTaskTitle } from './task-title.js';
 
 function normalizeRetryTitle(title: string): string {
   return title.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
 export function supersedePriorFailedTodos(
-  deps: Pick<CoordinatorMcpDeps, 'db' | 'teamId' | 'hub' | 'user'>,
+  deps: Pick<CoordinatorMcpDeps, 'db' | 'teamId' | 'hub' | 'user'> &
+    Partial<Pick<CoordinatorMcpDeps, 'convHub'>>,
   args: {
     readonly newTodoId: string;
     readonly projectId: string | null;
@@ -82,17 +84,17 @@ export function supersedePriorFailedTodos(
   const resolvedUser = resolveCoordinatorUser(deps as CoordinatorMcpDeps);
   const supersededIds: string[] = [];
   for (const prior of matched) {
-    deps.db
-      .update(todo)
-      .set({
-        supersededBy: args.newTodoId,
-        v: prior.v + 1,
-      })
-      .where(eq(todo.id, prior.id))
-      .run();
-    supersededIds.push(prior.id);
-    const updatedPrior = getTodo({ db: deps.db, user: resolvedUser }, prior.id);
-    if (updatedPrior) deps.hub?.publishTodoDoc(deps.teamId, updatedPrior);
+    const archived = archiveSupersededTodo(
+      {
+        db: deps.db,
+        user: resolvedUser,
+        ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+        ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+      },
+      prior.id,
+      args.newTodoId,
+    );
+    if (archived !== null) supersededIds.push(prior.id);
   }
   return supersededIds;
 }
@@ -127,20 +129,17 @@ export function linkWorkerTodoAndWatch(
     if (!target || target.teamId !== deps.teamId) return null;
     const projectRow = findTeamProjectByIdOrName(deps.db, deps.teamId, target.projectId ?? '');
     const now = nowMs();
-    deps.db
-      .update(todo)
-      .set({
-        latestBuildId: args.workerSessionId,
-        phase: args.parked ? 'queued' : 'building',
-        phaseAt: now,
-        ...(args.parked ? {} : { lastRunAt: now }),
-        ...(args.routeOverrideUpdate !== undefined
-          ? { routeOverride: args.routeOverrideUpdate }
-          : {}),
-        v: target.v + 1,
-      })
-      .where(eq(todo.id, target.id))
-      .run();
+    writeTodoPhase(deps.db, {
+      target: { todoId: target.id },
+      phase: args.parked ? 'queued' : 'building',
+      phaseAt: now,
+      latestBuildId: args.workerSessionId,
+      ...(args.parked ? {} : { lastRunAt: now }),
+      ...(args.routeOverrideUpdate !== undefined
+        ? { extra: { routeOverride: args.routeOverrideUpdate } }
+        : {}),
+      nextVersion: target.v + 1,
+    });
     const linked = getTodo({ db: deps.db, user: resolvedUser }, target.id) ?? target;
     deps.hub?.publishTodoDoc(deps.teamId, linked);
 
@@ -179,7 +178,7 @@ export function linkWorkerTodoAndWatch(
   const resolvedProjectId = projectRow?.id ?? null;
 
   const hub = deps.hub ?? new TeamStreamHub();
-  const title = args.title ?? (derivePlaceholderTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
+  const title = args.title ?? (distillConciseTaskTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
   const origin = args.origin ?? resolveDispatchTodoOrigin(deps, args.prompt);
   const created = createAutonomousTodo(
     { db: deps.db, hub, user: resolvedUser },
@@ -203,23 +202,21 @@ export function linkWorkerTodoAndWatch(
     },
   );
   const now = nowMs();
-  deps.db
-    .update(todo)
-    .set({
-      latestBuildId: args.workerSessionId,
-      phase: args.parked ? 'queued' : 'building',
-      phaseAt: now,
-      ...(args.parked ? {} : { lastRunAt: now }),
-      ...(args.routeOverrideUpdate !== undefined
-        ? { routeOverride: args.routeOverrideUpdate }
-        : {}),
-      ...(args.inheritedDecisions && args.inheritedDecisions.length > 0
-        ? { decisions: [...args.inheritedDecisions] }
-        : {}),
-      v: created.v + 1,
-    })
-    .where(eq(todo.id, created.id))
-    .run();
+  const extraPatch: Partial<typeof todo.$inferInsert> = {
+    ...(args.routeOverrideUpdate !== undefined ? { routeOverride: args.routeOverrideUpdate } : {}),
+    ...(args.inheritedDecisions && args.inheritedDecisions.length > 0
+      ? { decisions: [...args.inheritedDecisions] }
+      : {}),
+  };
+  writeTodoPhase(deps.db, {
+    target: { todoId: created.id },
+    phase: args.parked ? 'queued' : 'building',
+    phaseAt: now,
+    latestBuildId: args.workerSessionId,
+    ...(args.parked ? {} : { lastRunAt: now }),
+    ...(Object.keys(extraPatch).length > 0 ? { extra: extraPatch } : {}),
+    nextVersion: created.v + 1,
+  });
   const supersededIds = supersedePriorFailedTodos(deps, {
     newTodoId: created.id,
     projectId: resolvedProjectId,
@@ -270,7 +267,14 @@ export function recordTodoWithoutStarting(
     prompt: string;
     title: string | undefined;
     projectId: string | undefined;
-    model?: { provider: string; modelId: string } | null | undefined;
+    model?:
+      | {
+          provider: string;
+          modelId: string;
+          thinkingLevel?: 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
+        }
+      | null
+      | undefined;
     origin?: DispatchOrigin | undefined;
     sourceTodoId?: string | undefined;
     decisions?: readonly TaskDecision[] | undefined;
@@ -286,7 +290,7 @@ export function recordTodoWithoutStarting(
   const resolvedUser = resolveCoordinatorUser(deps);
   const hub = deps.hub ?? new TeamStreamHub();
   const origin = args.origin ?? resolveDispatchTodoOrigin(deps, args.prompt);
-  const title = args.title ?? (derivePlaceholderTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
+  const title = args.title ?? (distillConciseTaskTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
   const created = createAutonomousTodo(
     { db: deps.db, hub, user: resolvedUser },
     {
@@ -301,7 +305,17 @@ export function recordTodoWithoutStarting(
       ...(args.userSpecAttachmentIds && args.userSpecAttachmentIds.length > 0
         ? { userSpecAttachmentIds: [...args.userSpecAttachmentIds] }
         : {}),
-      ...(args.model ? { routeOverride: { model: { ...args.model, thinkingLevel: null } } } : {}),
+      ...(args.model
+        ? {
+            routeOverride: {
+              model: {
+                provider: args.model.provider,
+                modelId: args.model.modelId,
+                thinkingLevel: args.model.thinkingLevel ?? null,
+              },
+            },
+          }
+        : {}),
       output: projectRow?.repoKind ? 'code' : 'info',
       publish: false,
       ...(deps.threadId?.startsWith('chief-')

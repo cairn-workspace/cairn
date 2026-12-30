@@ -1,6 +1,6 @@
 import type { Frame, RequestRecord, ResponseRecord, TurnOutcome } from '@botiverse/oar';
 import { describe, expect, test } from 'vitest';
-import { classifyOarFailureClass, mapOarRawEvent } from '../src/stream-mapper.js';
+import { classifyOarFailureClass, mapOarRawEvent } from '../src/engine/stream-mapper.js';
 
 describe('classifyOarFailureClass', () => {
   test('prefers known concrete explicit failure classes and ignores unknown ones', () => {

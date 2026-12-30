@@ -150,7 +150,7 @@ describe('runtimes that cannot carry Cairn worker tools are neither offered nor 
     s.db
       .update(machineTable)
       .set({
-        capabilities: machineCapabilitiesSchema.parse({
+        capabilities: {
           ...(existing?.capabilities ?? {}),
           runtimes: [
             {
@@ -162,7 +162,7 @@ describe('runtimes that cannot carry Cairn worker tools are neither offered nor 
               probedAt: Date.now(),
             },
           ],
-        }),
+        } as unknown as NonNullable<typeof existing>['capabilities'],
       })
       .where(eq(machineTable.id, machineId))
       .run();
@@ -188,15 +188,15 @@ describe('runtimes that cannot carry Cairn worker tools are neither offered nor 
     expect(s.db.select().from(todoTable).all()).toEqual([]);
   });
 
-  test('a bottega favorite is refused as a runtime that cannot run workers, with no todo', async () => {
+  test('a retired bottega favorite is ignored and never dispatched as bottega', async () => {
     const { s, machineId } = seedBottega();
     writeTopModels(s.db, s.team.id, [
       { provider: 'bottega', modelId: 'openai-codex/gpt-6-astra', thinkingLevel: null },
     ]);
-    await expect(
-      tool(s, 'dispatch_task').invoke({ prompt: 'investigate', machineId }),
-    ).rejects.toThrow(/cannot run Cairn workers/);
-    expect(s.db.select().from(todoTable).all()).toEqual([]);
+    const res = (await tool(s, 'dispatch_task').invoke({ prompt: 'investigate', machineId })) as {
+      session?: { runtime?: string };
+    };
+    expect(res.session?.runtime).not.toBe('bottega');
   });
 });
 

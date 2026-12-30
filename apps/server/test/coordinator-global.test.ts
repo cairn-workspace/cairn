@@ -10,7 +10,8 @@ import {
   team as teamTable,
 } from '../src/db/schema.js';
 import { newUuidv7 } from '../src/lib/ids.js';
-import { enqueueChiefStep, upsertChiefMessage } from '../src/services/coordinator/service.js';
+import { upsertChiefMessage } from '../src/services/coordinator/coordinator-store.js';
+import { enqueueChiefStep } from '../src/services/coordinator/service.js';
 import { dueSchedules } from '../src/services/schedules/schedules.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { postProject, req } from './helpers.js';

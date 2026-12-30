@@ -17,6 +17,7 @@ import { MobileLiveView } from "./MobileLiveView";
 export interface MobileLiveTabProps {
   device: MobileDeviceTarget;
   initialControl?: MobileControlHolder;
+  active?: boolean;
 }
 
 function actionLabel(action: MobileToolbarAction): string {
@@ -97,6 +98,17 @@ export function MobileLiveTab(props: MobileLiveTabProps) {
   });
 
   cleanup(teardown);
+  effect(() => {
+    if (props.active !== false) return;
+    untracked(() => {
+      const host = hostConfig();
+      const sid = sessionId();
+      if (host && sid && heldByHuman) {
+        heldByHuman = false;
+        void releaseMobileControl(host, sid, "human", holderId);
+      }
+    });
+  });
 
   const mergedDevice = computed<MobileDeviceTarget>(() => ({
     ...props.device,

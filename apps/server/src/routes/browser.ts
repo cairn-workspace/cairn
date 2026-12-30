@@ -11,14 +11,17 @@ import {
 } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
-import type { AppContext } from '../context.js';
 import { computer, machine } from '../db/schema.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError } from '../lib/errors.js';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
-import { readAgentBrowserActivity } from '../services/machines/agent-browser-computer.js';
+import {
+  ensureMachineBrowser,
+  readAgentBrowserActivity,
+} from '../services/machines/agent-browser-computer.js';
 import { browserScreensOf } from '../services/machines/browser-screen.js';
 import { machineRowDisplayName } from '../services/machines/machine-display.js';
+import type { AppContext } from '../system/context.js';
 import { zodJson } from './helpers.js';
 
 const leaseIdBodySchema = computerControlLeaseSchema.pick({ leaseId: true }).strict();
@@ -85,6 +88,11 @@ export function createBrowserRoutes(ctx: AppContext) {
             : null,
       }));
       return c.json({ computers });
+    })
+    .post('/api/teams/:teamId/machines/:machineId/browser/ensure', async (c) => {
+      const teamId = checkedTeam(c);
+      const result = await ensureMachineBrowser(ctx, teamId, c.req.param('machineId'));
+      return c.json(result, result.created ? 201 : 200);
     })
     .use('/api/teams/:teamId/computers/:computerId/*', async (c, next) => {
       if (!['POST', 'PATCH', 'DELETE'].includes(c.req.method)) return next();

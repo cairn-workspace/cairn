@@ -2,7 +2,6 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { LANGFUSE_ATTR } from '@cairn/shared/genai-conventions';
 import { otlpRootSpanIdOfBuild, otlpTraceIdOfBuild } from '@cairn/shared/otel';
-import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import {
   build as buildTable,
@@ -11,10 +10,9 @@ import {
 } from '../src/db/schema.js';
 import {
   emitOarWorkerSessionSpans,
-  emitRuntimeBuildSpan,
   flushRuntimeOtel,
   shutdownRuntimeOtel,
-} from '../src/runtime-otel.js';
+} from '../src/system/runtime-otel.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 interface CapturedOtlp {
@@ -85,7 +83,7 @@ interface World {
   todoId: string;
 }
 
-function makeWorld(): World {
+function _makeWorld(): World {
   const s = bootServer();
   disposables.push(() => s.dispose());
   const suffix = Math.random().toString(36).slice(2);
@@ -126,72 +124,6 @@ const env = {
   CAIRN_OTEL_ENDPOINT: '',
   CAIRN_OTEL_HEADERS: 'x-langfuse-ingestion-version=4',
 };
-
-describe('emitRuntimeBuildSpan', () => {
-  test('pushes the invoke_agent root span covering the build lifetime', async () => {
-    const { s, buildId } = makeWorld();
-    const captured = capture();
-    emitRuntimeBuildSpan(s.db, buildId, 'done', env);
-    await flushRuntimeOtel();
-    expect(captured).toHaveLength(1);
-    const span = captured[0]!.body.resourceSpans[0]!.scopeSpans[0]!.spans[0]!;
-    expect(span.traceId).toBe(otlpTraceIdOfBuild(buildId));
-    expect(span.spanId).toBe(otlpRootSpanIdOfBuild(buildId));
-    expect(span.name).toBe('invoke_agent');
-    expect(span.parentSpanId).toBeUndefined();
-    const attrs = Object.fromEntries(span.attributes.map((a) => [a.key, a.value]));
-    expect(attrs['gen_ai.operation.name']).toEqual({ stringValue: 'invoke_agent' });
-    expect(attrs['cairn.build_id']).toEqual({ stringValue: buildId });
-    expect(attrs['cairn.base_sha']).toEqual({ stringValue: 'sha-base' });
-    expect(attrs['cairn.harness_hash']).toEqual({ stringValue: 'hash-harness' });
-  });
-
-  test.each(['failed', 'cancelled'] as const)(
-    'exports the todo and sanitized reason on a %s build root',
-    async (outcome) => {
-      const { s, buildId, todoId } = makeWorld();
-      s.db
-        .update(buildTable)
-        .set({ errorMessage: 'OAuth failed\nBearer secret at http://192.0.2.1' })
-        .where(eq(buildTable.id, buildId))
-        .run();
-      const captured = capture();
-      emitRuntimeBuildSpan(s.db, buildId, outcome, env);
-      await flushRuntimeOtel();
-      const span = captured[0]!.body.resourceSpans[0]!.scopeSpans[0]!.spans[0]!;
-      const attrs = Object.fromEntries(span.attributes.map((a) => [a.key, a.value]));
-      expect(span.status).toEqual({ code: 2, message: 'OAuth failed <redacted> at http://<ip>' });
-      expect(attrs['cairn.error_message']).toEqual({ stringValue: span.status?.message });
-      expect(attrs['cairn.todo_id']).toEqual({ stringValue: todoId });
-    },
-  );
-
-  test('marks failed and cancelled builds as error', async () => {
-    const { s, buildId } = makeWorld();
-    const captured = capture();
-    emitRuntimeBuildSpan(s.db, buildId, 'failed', env);
-    await flushRuntimeOtel();
-    emitRuntimeBuildSpan(s.db, buildId, 'cancelled', env);
-    await flushRuntimeOtel();
-    expect(captured).toHaveLength(2);
-    expect(captured[0]!.body.resourceSpans[0]!.scopeSpans[0]!.spans[0]!.status).toEqual({
-      code: 2,
-      message: 'failed',
-    });
-    expect(captured[1]!.body.resourceSpans[0]!.scopeSpans[0]!.spans[0]!.status).toEqual({
-      code: 2,
-      message: 'cancelled',
-    });
-  });
-
-  test('does nothing when no endpoint is configured', async () => {
-    const { s, buildId } = makeWorld();
-    const captured = capture();
-    emitRuntimeBuildSpan(s.db, buildId, 'done', {});
-    await flushRuntimeOtel();
-    expect(captured).toEqual([]);
-  });
-});
 
 describe('emitOarWorkerSessionSpans', () => {
   test('emits worker root invoke_agent, chat generation, and tool spans with secret redaction', async () => {

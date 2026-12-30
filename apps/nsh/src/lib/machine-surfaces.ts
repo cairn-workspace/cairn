@@ -78,6 +78,16 @@ export function machineSurfaces(
   if (!machine.online) return [];
   const own = computers.filter((c) => c.machine?.id === machine.id);
   const surfaces: MachineSurface[] = [];
+  const runningBrowser = own.find((c) => c.kind === "browser" && c.state === "running");
+  const page = runningBrowser?.activity?.title?.trim() || runningBrowser?.activity?.url || "";
+  surfaces.push({
+    id: "browser",
+    label: t("surfaces.browser"),
+    icon: "globe",
+    detail: page,
+    computerId: runningBrowser?.id,
+    available: true,
+  });
   const hideDesktop =
     isSelfMachine(machine, options?.selfMachineId) || isHeadlessDesktop(machine);
   const desktop = own.find((c) => c.kind === "desktop");
@@ -88,17 +98,6 @@ export function machineSurfaces(
       icon: "monitor",
       computerId: desktop.id,
       ...desktopDetail(machine),
-    });
-  }
-  for (const browser of own.filter((c) => c.kind === "browser" && c.state === "running")) {
-    const page = browser.activity?.title?.trim() || browser.activity?.url || "";
-    surfaces.push({
-      id: "browser",
-      label: t("surfaces.browser"),
-      icon: "globe",
-      detail: page,
-      computerId: browser.id,
-      available: true,
     });
   }
   surfaces.push({ id: "terminal", label: t("surfaces.terminal"), icon: "terminal", detail: "", available: true });

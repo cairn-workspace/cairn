@@ -3,16 +3,14 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { githubConnection, user } from '../src/db/schema.js';
 import type { FetchLike } from '../src/lib/github.js';
-import {
-  githubTokenOrNull,
-  upsertGithubConnection,
-} from '../src/services/integrations/github-connection.js';
+import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
 import {
   cancelGithubConnectionDevice,
   pollGithubConnectionDevice,
   startGithubConnectionDevice,
 } from '../src/services/integrations/github-connection-device.js';
 import { type GithubAuthFake, githubAuthFake } from './fakes/github-auth.js';
+import { readConnectionTokenOrNull } from './github-connection-helpers.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const APP = { clientId: 'Iv23shared', slug: 'cairnwright' };
@@ -327,7 +325,10 @@ describe('device-grant refresh', () => {
     gh.knowGrant(access, `${access}-refresh`);
   }
   const read = (server: TestServer, fetch: FetchLike) =>
-    githubTokenOrNull({ db: server.db, box: server.secretBox, githubFetch: fetch }, server.team.id);
+    readConnectionTokenOrNull(
+      { db: server.db, box: server.secretBox, githubFetch: fetch },
+      server.team.id,
+    );
 
   test('an expiring device token refreshes with the stored client ID and no secret', async () => {
     const gh = githubAuthFake();
@@ -395,7 +396,7 @@ describe('device-grant refresh', () => {
       );
       gh.knowGrant('gho_legacy', 'ghr_legacy');
       if (!keepsGrant) gh.revoke('ghr_legacy');
-      const token = await githubTokenOrNull(
+      const token = await readConnectionTokenOrNull(
         {
           db: server.db,
           box: server.secretBox,
@@ -408,4 +409,10 @@ describe('device-grant refresh', () => {
       expect(row(server)).toMatchObject({ appClientId: 'Iv23stored', disconnectedReason: null });
     },
   );
+});
+
+test('retired unused github-connection token helpers are no longer exported', async () => {
+  const mod = await import('../src/services/integrations/github-connection.js');
+  expect('githubTokenOrNull' in mod).toBe(false);
+  expect('openGithubToken' in mod).toBe(false);
 });

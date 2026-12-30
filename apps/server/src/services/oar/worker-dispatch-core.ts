@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isWorkspaceTaskRole } from '@cairn/oar-runtime';
 import {
   accountVendorOfHarnessRuntime,
   canonicalHarnessWireModel,
@@ -15,7 +16,9 @@ import { machine, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { coalesceClientMessage } from '../conversations/client-message.js';
+import { schedulePreParkAntigravityQuotaProbe } from '../machines/machine-account-quota-ensure-fresh.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
+import { writeSessionStatus } from './session-writers.js';
 
 import {
   buildOarWorkerEvent,
@@ -84,6 +87,23 @@ async function selectWorkerDispatchRoute(
   const first = candidates[0];
   if (first === undefined) throw new Error('worker routing produced no candidate');
   const attempt = async (route: WorkerRouteCandidate): Promise<DispatchTarget> => {
+    const guardPrePark = (target: DispatchTarget): DispatchTarget => {
+      if (
+        target.rateLimited !== undefined &&
+        input.explicitAccountId === undefined &&
+        accountVendorOfHarnessRuntime(route.runtime) === 'antigravity'
+      ) {
+        try {
+          schedulePreParkAntigravityQuotaProbe(deps, {
+            teamId: deps.teamId,
+            ...(route.model !== undefined ? { model: route.model } : {}),
+          });
+        } catch {
+          // Narrow probe is advisory only; dispatch must return its original rate-limited result.
+        }
+      }
+      return target;
+    };
     if (input.explicitAccountId === undefined) {
       const providerKey = providerKeyOf(route.runtime, route.model);
       const cooldownUntil = teamWideProviderQuotaCooldownUntil(
@@ -94,20 +114,22 @@ async function selectWorkerDispatchRoute(
         route.runtime,
       );
       if (cooldownUntil !== null) {
-        return {
+        return guardPrePark({
           runner: null,
           rateLimited: {
             vendor: accountVendorOfHarnessRuntime(route.runtime),
             limitedUntil: cooldownUntil,
           },
-        };
+        });
       }
     }
-    return resolveLocalProjectDispatchTarget(deps, {
-      ...input,
-      runtime: route.runtime,
-      model: route.model,
-    });
+    return guardPrePark(
+      await resolveLocalProjectDispatchTarget(deps, {
+        ...input,
+        runtime: route.runtime,
+        model: route.model,
+      }),
+    );
   };
   const movable = candidates.length > 1 && candidates.every((c) => c.source === 'top_models');
   if (!movable) return { route: first, target: await attempt(first) };
@@ -229,6 +251,22 @@ function dispatchFingerprint(input: {
     .digest('hex');
 }
 
+function activeDispatchDedupFingerprint(input: {
+  teamId: string;
+  parentChiefThreadId: string | null | undefined;
+  projectId: string | null | undefined;
+  runtime: string;
+  model: string | undefined;
+  prompt: string;
+  title?: string | undefined;
+}): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify([dispatchFingerprint(input), normalizePromptForDedup(input.title ?? '')]),
+    )
+    .digest('hex');
+}
+
 export function recordDeterministicDispatchFailure(input: {
   db: object;
   teamId: string;
@@ -319,6 +357,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       const candidates = resolveWorkerRouteCandidates(deps.db, deps.teamId, {
         ...(body.runtime !== undefined ? { explicitRuntime: body.runtime } : {}),
         overrideModel: body.routeOverrideModel ?? null,
+        ...(body.overrideEffort !== undefined ? { overrideEffort: body.overrideEffort } : {}),
         machineId: body.machineId,
       });
       const pinned = candidates[0];
@@ -343,17 +382,22 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         },
       );
       const { runner, rateLimited } = target;
-      const dedupKey = dispatchFingerprint({
+      const fingerprintInput = {
         teamId: deps.teamId,
         parentChiefThreadId: body.parentChiefThreadId ?? null,
         projectId,
         runtime: route.runtime,
         model: route.model,
         prompt: body.prompt,
+      };
+      const breakerKey = dispatchFingerprint(fingerprintInput);
+      const activeDedupKey = activeDispatchDedupFingerprint({
+        ...fingerprintInput,
+        title: body.title,
       });
       const guardStore = dispatchGuardStoreOf(deps.db);
       const currentTime = nowMs();
-      const breaker = guardStore.deterministicFailureBreaker.get(dedupKey);
+      const breaker = guardStore.deterministicFailureBreaker.get(breakerKey);
       if (breaker !== undefined) {
         if (currentTime - breaker.recordedAt <= DETERMINISTIC_CIRCUIT_BREAKER_WINDOW_MS) {
           throw new HttpError(
@@ -361,10 +405,10 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
             `Circuit breaker open: identical dispatch already failed with a deterministic validation/parameter error (${breaker.error}). Call list_models to verify valid model IDs or change the task parameters before retrying.`,
           );
         }
-        guardStore.deterministicFailureBreaker.delete(dedupKey);
+        guardStore.deterministicFailureBreaker.delete(breakerKey);
       }
       if (body.clientMessageId === undefined && body.parentChiefThreadId) {
-        const activeEntry = guardStore.activeDispatchIndex.get(dedupKey);
+        const activeEntry = guardStore.activeDispatchIndex.get(activeDedupKey);
         if (activeEntry !== undefined) {
           if (currentTime - activeEntry.recordedAt <= ACTIVE_DISPATCH_DEDUP_WINDOW_MS) {
             const activeRow = sessionRow(deps.db, activeEntry.sessionId);
@@ -372,7 +416,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
               return { row: activeRow, created: false };
             }
           }
-          guardStore.activeDispatchIndex.delete(dedupKey);
+          guardStore.activeDispatchIndex.delete(activeDedupKey);
         }
       }
       if (modelFallback !== undefined) {
@@ -423,6 +467,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         projectId,
         runner,
         model: route.model,
+        ...(route.choice !== undefined ? { modelChoice: route.choice } : {}),
         ...(route.effort !== undefined ? { effort: route.effort } : {}),
         ...(body.serviceTier !== undefined
           ? { serviceTier: body.serviceTier }
@@ -462,7 +507,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       );
       if (!delivery.dispatched) return { row: delivery.row, created: true };
       if (body.parentChiefThreadId) {
-        guardStore.activeDispatchIndex.set(dedupKey, {
+        guardStore.activeDispatchIndex.set(activeDedupKey, {
           teamId: deps.teamId,
           sessionId: row.id,
           recordedAt: nowMs(),
@@ -489,6 +534,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
     workerSessionId: row.id,
     machineId: row.machineId,
     status: row.status,
+    deduplicated: !dispatch.created,
     ...(dispatchedFallback !== undefined ? { modelFallback: dispatchedFallback } : {}),
     session: {
       ...row,
@@ -592,7 +638,7 @@ export function redispatchMeteredWorker(
   if (row === undefined || row.teamId !== deps.teamId) {
     throw notFound(`OAR session ${plan.sessionId}`);
   }
-  if (row.kind !== 'worker') {
+  if (!isWorkspaceTaskRole(row.kind)) {
     throw new HttpError(409, 'Only worker sessions can switch to a metered API key.');
   }
   if (row.status !== 'rate_limited') {
@@ -603,19 +649,17 @@ export function redispatchMeteredWorker(
   const runEpoch = row.runEpoch + 1;
   const committed = deps.db.transaction(
     () => {
-      deps.db
-        .update(session)
-        .set({
+      writeSessionStatus(deps.db, {
+        sessionId: row.id,
+        status: 'opening',
+        closedAt: null,
+        extra: {
           runtime: plan.runtime,
-          status: 'opening',
           runEpoch,
           machineId: runner.id,
           runtimeSessionId: null,
-          closedAt: null,
-          updatedAt: nowMs(),
-        })
-        .where(eq(session.id, row.id))
-        .run();
+        },
+      });
       const epochRestart = resolveFollowupEpochRestartInTransaction(deps, {
         sessionId: row.id,
         fromEpoch: row.runEpoch,

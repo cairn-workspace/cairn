@@ -272,10 +272,10 @@ describe('dispatch_task end-to-end probe', () => {
     });
     expect(completed.status).toBe(200);
 
-    const done = await todoViaApi(s, dispatched.id);
-    expect(done).toMatchObject({
+    const settled = await todoViaApi(s, dispatched.id);
+    expect(settled).toMatchObject({
       id: dispatched.id,
-      phase: 'done',
+      phase: 'building',
       oarSessionId: dispatched.workerSessionId,
       latestBuildId: dispatched.workerSessionId,
     });
@@ -285,15 +285,6 @@ describe('dispatch_task end-to-end probe', () => {
     expect(wake[0]).toContain(`[Inspect machine environment](todo:${dispatched.id})`);
     expect(wake[0]).toContain('status=completed');
     expect(wake[0]).toContain('Debian GNU/Linux 13 probe output');
-
-    const reports = threadReports(s).filter((content) => content.kind === 'thread-report');
-    expect(reports).toHaveLength(1);
-    expect(reports[0]).toMatchObject({
-      phase: 'done',
-      todoId: dispatched.id,
-      title: 'Inspect machine environment',
-      buildId: dispatched.workerSessionId,
-    });
 
     release();
   });

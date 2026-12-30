@@ -15,10 +15,10 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
+import { createImService } from '../src/integrations/im/core.js';
+import type { ImEnv } from '../src/integrations/im/types.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import { createImService } from '../src/services/im/core.js';
-import type { ImEnv } from '../src/services/im/types.js';
 import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
 import { issuePairingGrant, pairFromGrant } from '../src/services/machines/paired-devices.js';
 import { ConversationStreamHub, TeamStreamHub } from '../src/services/system/events.js';

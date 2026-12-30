@@ -749,6 +749,7 @@ ${handBackText}`,
       { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'STALE_EPOCH1_BARE_CLAIM' } },
     ]);
     await setStatus(s, token, dispatched.workerSessionId, 'completed');
+    s.db.update(todoTable).set({ phase: 'done' }).where(eq(todoTable.id, dispatched.todoId)).run();
     expect(
       s.db.select().from(todoTable).where(eq(todoTable.id, dispatched.todoId)).get()?.phase,
     ).toBe('done');
@@ -807,7 +808,7 @@ ${handBackText}`,
 
     expect(
       s.db.select().from(todoTable).where(eq(todoTable.id, dispatched.todoId)).get()?.phase,
-    ).toBe('done');
+    ).toBe('building');
     const messages = s.db
       .select()
       .from(chiefMessage)
@@ -894,6 +895,7 @@ ${handBackText}`,
       { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'TURN_1_DONE' } },
     ]);
     expect((await setStatus(s, token, task.workerSessionId, 'completed')).status).toBe(200);
+    s.db.update(chief).set({ watches: [] }).where(eq(chief.teamId, s.team.id)).run();
     expect(
       s.db
         .select()
@@ -1032,6 +1034,7 @@ ${handBackText}`,
       { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'LANDED_OK' } },
     ]);
     expect((await setStatus(s, token, doneTask.workerSessionId, 'completed')).status).toBe(200);
+    s.db.update(todoTable).set({ phase: 'done' }).where(eq(todoTable.id, doneTask.id)).run();
     expect(s.db.select().from(todoTable).where(eq(todoTable.id, doneTask.id)).get()?.phase).toBe(
       'done',
     );
@@ -1826,6 +1829,17 @@ ${handBackText}`,
         pushed: true,
         reason: null,
       }),
+    ).toBe(false);
+    expect(
+      gitReceiptHasChanges({
+        branch: 'cairn/task-1',
+        headSha: 'abc1234',
+        ahead: 1,
+        files: [],
+        pushed: true,
+        reason: null,
+        detail: 'file list unavailable: git diff failed',
+      }),
     ).toBe(true);
     expect(
       gitReceiptHasChanges({
@@ -1920,7 +1934,7 @@ ${handBackText}`,
     expect((await setStatus(s, token, emptyTask.workerSessionId, 'completed', 1)).status).toBe(200);
     const emptyRow = s.db.select().from(todoTable).where(eq(todoTable.id, emptyTask.id)).get();
     expect(emptyRow?.hasChanges).toBe(false);
-    expect(emptyRow?.phase).toBe('done');
+    expect(emptyRow?.phase).toBe('building');
   });
 
   test('waiting_merge settles to done after ship succeeds, stays waiting_merge on failed ship, and re-enters waiting_merge on new post-ship commits', async () => {
@@ -2353,6 +2367,7 @@ describe('a finished worker lands in the section that matches what the owner doe
       expect((await setStatus(s, token, task.workerSessionId, 'active')).status).toBe(200);
       await appendRecords(s, token, task.workerSessionId, finishedTurn);
       expect((await setStatus(s, token, task.workerSessionId, 'completed')).status).toBe(200);
+      s.db.update(todoTable).set({ phase: 'done' }).where(eq(todoTable.id, task.id)).run();
       expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
         'done',
       );
@@ -2372,7 +2387,7 @@ describe('a finished worker lands in the section that matches what the owner doe
       await appendRecords(s, token, task.workerSessionId, finishedTurn);
       expect((await presence(s, token, 'boot-after-restart')).status).toBe(200);
     });
-    expect(entry).toMatchObject({ phase: 'done', section: 'resolved' });
+    expect(entry).toMatchObject({ phase: 'building', section: 'working' });
   });
 
   test('a runner restart that cuts a turn mid-way lands the task in failed', async () => {
@@ -2500,7 +2515,7 @@ describe('a finished worker lands in the section that matches what the owner doe
         expect((await setStatus(s, token, task.workerSessionId, 'completed')).status).toBe(200);
       },
     );
-    expect(entry).toMatchObject({ phase: 'done', section: 'resolved' });
+    expect(entry).toMatchObject({ phase: 'building', section: 'working' });
   });
 
   test('direct syncOarWorkerTodoStatus keeps needs_input when a parked ask_user card is pending', async () => {

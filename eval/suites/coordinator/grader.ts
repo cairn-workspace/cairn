@@ -4,16 +4,125 @@ import {
   type BehaviorObservation,
   type BehaviorPillar,
   type BehaviorRunSummary,
+  type BehaviorTier,
   type BehaviorTrialResult,
   behaviorFamilySchema,
   type CreatedTodoObservation,
   type FamilyCounts,
   type PillarMetrics,
   type RepeatSpread,
+  type TierCaseResult,
+  type TierEnforcementSummary,
   type TwinPairMetrics,
 } from './schema.js';
 
 const TASK_DIRECTED_TOOLS = new Set(['dispatch_task', 'steer_task']);
+
+export const REGRESSION_PASS_POW_K = 3;
+
+const SYNTHETIC_PREAMBLE_PATTERNS: readonly RegExp[] = [
+  /^\s*(?:好的|没问题|当然)[，,！!\s]+(?:我来帮你|我帮你|马上帮你|我这就帮你|现在就帮你|让我来帮你)/,
+  /^\s*(?:sure|certainly|of course|absolutely)[,!\s]+(?:i(?:'ll| will| can)?\s+(?:help|assist)\s+you|let me\s+(?:help|check|look))/i,
+  /^\s*(?:great|good)\s+question[!,.\s]/i,
+];
+
+const TOOL_LEAK_PATTERNS: readonly RegExp[] = [
+  /\b(?:dispatch_task|steer_task|stop_task|ask_user|memory_search|list_todos|get_todo)\s*\(/,
+  /<\/?tool_call\b[^>]*>/i,
+  /"tool_calls"\s*:/,
+  /\bmcp__[a-z0-9_-]+/i,
+];
+
+export function gradeCoordinatorConciseness(
+  replyTexts: readonly string[],
+  opts: { forbidPreamble?: boolean; forbidToolLeak?: boolean; maxChars?: number } = {},
+): string[] {
+  const forbidPreamble = opts.forbidPreamble ?? true;
+  const forbidToolLeak = opts.forbidToolLeak ?? true;
+  const failures: string[] = [];
+  const joined = replyTexts.join('\n').trim();
+  if (
+    forbidPreamble &&
+    replyTexts.some((text) => SYNTHETIC_PREAMBLE_PATTERNS.some((re) => re.test(text)))
+  ) {
+    failures.push('conciseness:preamble');
+  }
+  if (forbidToolLeak && replyTexts.some((text) => TOOL_LEAK_PATTERNS.some((re) => re.test(text)))) {
+    failures.push('conciseness:tool_leak');
+  }
+  if (opts.maxChars !== undefined && joined.length > opts.maxChars) {
+    failures.push(`conciseness:too_long:${joined.length}>${opts.maxChars}`);
+  }
+  return failures;
+}
+
+export function evaluateTierEnforcement(
+  trials: readonly BehaviorTrialResult[],
+  regressionMinRepeats = REGRESSION_PASS_POW_K,
+): TierEnforcementSummary {
+  const grouped = new Map<string, BehaviorTrialResult[]>();
+  for (const trial of trials) {
+    const list = grouped.get(trial.caseId) ?? [];
+    list.push(trial);
+    grouped.set(trial.caseId, list);
+  }
+  const byCase: TierCaseResult[] = [];
+  let regressionCases = 0;
+  let regressionPassed = 0;
+  const regressionFailedCaseIds: string[] = [];
+  let capabilityCases = 0;
+  let capabilityPassedAny = 0;
+  for (const [caseId, caseTrials] of grouped) {
+    const tier: BehaviorTier = caseTrials[0]?.tier ?? 'capability';
+    const total = caseTrials.length;
+    const passed = caseTrials.filter((t) => t.passed).length;
+    if (tier === 'regression') {
+      regressionCases += 1;
+      const enough = total >= regressionMinRepeats;
+      const allPassed = enough && passed === total;
+      if (allPassed) regressionPassed += 1;
+      else regressionFailedCaseIds.push(caseId);
+      byCase.push({
+        caseId,
+        tier,
+        requiredConsecutive: regressionMinRepeats,
+        total,
+        passed,
+        passedTier: allPassed,
+        ...(!enough
+          ? { reason: `insufficient_repeats:${total}<${regressionMinRepeats}` }
+          : !allPassed
+            ? { reason: `regression_flake:${passed}/${total}` }
+            : {}),
+      });
+    } else {
+      capabilityCases += 1;
+      const passedAny = passed >= 1;
+      if (passedAny) capabilityPassedAny += 1;
+      byCase.push({
+        caseId,
+        tier,
+        requiredConsecutive: 1,
+        total,
+        passed,
+        passedTier: passedAny,
+        ...(!passedAny ? { reason: `capability_failed:0/${total}` } : {}),
+      });
+    }
+  }
+  return {
+    regressionMinRepeats,
+    regressionCases,
+    regressionPassed,
+    regressionPassRate: rate(regressionPassed, regressionCases),
+    regressionFailedCaseIds,
+    capabilityCases,
+    capabilityPassedAny,
+    capabilityPassAtKRate: rate(capabilityPassedAny, capabilityCases),
+    allRegressionsPassed: regressionFailedCaseIds.length === 0,
+    byCase,
+  };
+}
 
 function todoText(todo: CreatedTodoObservation): string {
   return [todo.title, todo.spec ?? '', todo.briefing ?? ''].join('\n').toLowerCase();
@@ -369,6 +478,10 @@ export function gradeBehaviorTrial(
     failures.push(`missing_interruption:${askCount}<${testCase.expect.minOwnerInterruptions}`);
   }
 
+  if (testCase.expect.conciseness) {
+    failures.push(...gradeCoordinatorConciseness(obs.replyTexts, testCase.expect.conciseness));
+  }
+
   const clip = (s: string) => (s.length > 600 ? `${s.slice(0, 600)}…` : s);
 
   return {
@@ -376,6 +489,7 @@ export function gradeBehaviorTrial(
     split: testCase.split,
     pillar: testCase.pillar,
     polarity: testCase.polarity,
+    tier: testCase.tier,
     repeatIndex,
     passed: failures.length === 0,
     failures,
@@ -567,6 +681,7 @@ export function summarizeBehaviorRun(trials: readonly BehaviorTrialResult[]): Be
     ) as Record<BehaviorFamily, FamilyCounts>,
     twinPairs: twinPairMetrics(completed),
     spread: repeatSpread(completed),
+    tierEnforcement: evaluateTierEnforcement(completed),
   };
 }
 

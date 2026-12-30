@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import siteConfig from '../../packages/shared/src/data/site-config.json' with { type: 'json' };
+import siteConfig from '../../packages/shared/src/ui-tokens/site-config.json' with { type: 'json' };
 import { makeTestTempDir, releaseTestTempDir } from '../testing/test-tmpdir.mjs';
 import { ALLOWED_RUNNER_SUBCOMMANDS, validateGeoSite } from './quality-gate.mjs';
 
@@ -815,7 +815,7 @@ test('the document directory appears once, in the footer after all the content',
 });
 
 test('both chat guides list every current IM platform and no retired adapter', async () => {
-  const { IM_PLATFORMS } = await import('../../packages/shared/src/im.ts');
+  const { IM_PLATFORMS } = await import('../../packages/shared/src/protocol/im.ts');
   const guides = [
     'guides/connect-telegram-slack-im-notifications',
     'zh-cn/guides/wechat-telegram-jieru-agent-tongzhi',
@@ -989,7 +989,7 @@ test('the CLI pages have a section for every command with each of its options', 
 });
 
 test('the runtime pages list exactly the agents Cairn manages', () => {
-  const source = read('packages/shared/src/oar-harnesses.ts');
+  const source = read('packages/shared/src/contracts/oar-harnesses.ts');
   const labels = [...source.matchAll(/^ {6}label: '([^']+)',$/gm)]
     .map(([, label]) => label)
     .filter((label) => label !== 'ACP');
@@ -1003,7 +1003,7 @@ test('the runtime pages list exactly the agents Cairn manages', () => {
 
 test('the search pages explain every filter and state', async () => {
   const { SEARCH_FILTER_KEYS, SEARCH_IS_STATES } = await import(
-    '../../packages/shared/src/search-syntax.ts'
+    '../../packages/shared/src/tools/search-syntax.ts'
   );
   for (const { path, text } of docPages('search-and-usage')) {
     for (const key of SEARCH_FILTER_KEYS)
@@ -1014,7 +1014,7 @@ test('the search pages explain every filter and state', async () => {
 });
 
 test('the chat app pages name every IM platform', async () => {
-  const { IM_PLATFORMS } = await import('../../packages/shared/src/im.ts');
+  const { IM_PLATFORMS } = await import('../../packages/shared/src/protocol/im.ts');
   for (const { path, text } of docPages('chat-apps')) {
     for (const platform of IM_PLATFORMS) {
       const label = platform === 'wechat' ? /WeChat|\u5fae\u4fe1/ : new RegExp(platform, 'i');

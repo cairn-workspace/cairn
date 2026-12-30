@@ -5,7 +5,6 @@ import { type FetchLike, githubAppUserRepos, githubUserRepos } from '../src/lib/
 import {
   hasGithubConnection,
   markGithubConnectionDisconnected,
-  openGithubToken,
   readGithubConnectionStatus,
   refreshingGithubFetch,
   saveRefreshedTokens,
@@ -13,6 +12,7 @@ import {
   upsertGithubConnection,
 } from '../src/services/integrations/github-connection.js';
 import { type GithubAuthFake, githubAuthFake } from './fakes/github-auth.js';
+import { openStoredGithubToken } from './github-connection-helpers.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const CLIENT = { clientId: 'cid-test', clientSecret: 'cs-test' };
@@ -131,7 +131,7 @@ describe('github connection token refresh (#1731)', () => {
       expect(rotated).not.toBe(access);
       const apiCall = gh.calls.find((c) => c.url.includes(REPOS_PATH));
       expect(apiCall?.auth).toBe(`Bearer ${rotated}`);
-      expect(openGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).toBe(rotated);
+      expect(openStoredGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).toBe(rotated);
       const row = connectionRow(s);
       const before = Date.now() + 28_800_000 - 60_000;
       const after = Date.now() + 28_800_000 + 1_000;
@@ -156,7 +156,7 @@ describe('github connection token refresh (#1731)', () => {
       expect(refreshCallsOf(gh)).toHaveLength(1);
       const rotated = [...gh.grants.keys()].at(-1);
       expect(rotated).not.toBe(access);
-      expect(openGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).toBe(rotated);
+      expect(openStoredGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).toBe(rotated);
     } finally {
       s.dispose();
     }
@@ -185,7 +185,7 @@ describe('github connection token refresh (#1731)', () => {
       );
       expect(access).toEqual({ reason: 'github-disconnected' });
       expect(hasGithubConnection(s.db, s.team.id)).toBe(false);
-      expect(openGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).toBeNull();
+      expect(openStoredGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).toBeNull();
     } finally {
       s.dispose();
     }
@@ -205,7 +205,7 @@ describe('github connection token refresh (#1731)', () => {
       const status = readGithubConnectionStatus({ db: s.db, box: s.secretBox }, s.team.id);
       expect(status).toEqual({ connected: true, login: 'octocat', scope: 'read:user,repo' });
       expect(hasGithubConnection(s.db, s.team.id)).toBe(true);
-      expect(openGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).toBe(second.access);
+      expect(openStoredGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).toBe(second.access);
     } finally {
       s.dispose();
     }
@@ -229,7 +229,7 @@ describe('github connection token refresh (#1731)', () => {
       expect(refreshCallsOf(gh)).toHaveLength(1);
       const rotated = [...gh.grants.keys()].at(-1);
       expect(repoAuth).toEqual([`Bearer ${access}`, `Bearer ${rotated}`]);
-      expect(openGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).toBe(rotated);
+      expect(openStoredGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).toBe(rotated);
     } finally {
       s.dispose();
     }
@@ -411,7 +411,9 @@ describe('github connection token refresh (#1731)', () => {
         .where(eq(githubConnection.teamId, other))
         .get();
       expect(otherAfter).toEqual(otherBefore);
-      expect(openGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).not.toBe('gho_shared');
+      expect(openStoredGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).not.toBe(
+        'gho_shared',
+      );
     } finally {
       s.dispose();
     }
@@ -454,8 +456,8 @@ describe('github connection token refresh (#1731)', () => {
       });
       expect(res.status).toBe(401);
       expect(refreshCallsOf(gh)).toHaveLength(0);
-      expect(openGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).toBe('gho_shared');
-      expect(openGithubToken({ db: s.db, box: s.secretBox }, other)).toBe('gho_shared');
+      expect(openStoredGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).toBe('gho_shared');
+      expect(openStoredGithubToken({ db: s.db, box: s.secretBox }, other)).toBe('gho_shared');
     } finally {
       s.dispose();
     }
@@ -495,7 +497,7 @@ describe('github connection token refresh (#1731)', () => {
         refreshToken: 'ghr_stale',
         expiresInSeconds: 3600,
       });
-      expect(openGithubToken(deps, s.team.id)).toBe('gho_new');
+      expect(openStoredGithubToken(deps, s.team.id)).toBe('gho_new');
     } finally {
       s.dispose();
     }
@@ -535,7 +537,7 @@ describe('github connection token refresh (#1731)', () => {
       expect(refreshCallsOf(gh)).toHaveLength(1);
       const row = connectionRow(s);
       expect(row?.connectionGeneration).toBeNull();
-      expect(openGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).not.toBe(access);
+      expect(openStoredGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).not.toBe(access);
     } finally {
       s.dispose();
     }
@@ -578,7 +580,7 @@ describe('github connection token refresh (#1731)', () => {
       const res = await reposRequest(s);
       expect(res.status).toBe(502);
       expect(refreshCallsOf(gh)).toHaveLength(0);
-      expect(openGithubToken({ db: s.db, box: s.secretBox }, other)).toBe('gho_shared');
+      expect(openStoredGithubToken({ db: s.db, box: s.secretBox }, other)).toBe('gho_shared');
     } finally {
       s.dispose();
     }

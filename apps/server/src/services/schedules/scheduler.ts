@@ -1,15 +1,18 @@
 import type { Scheduler } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { chief, dueEvent, project, schedule } from '../../db/schema.js';
-import { nowMs } from '../../lib/ids.js';
-import { dispatchActionWakes, sweepExpiredActionProposals } from '../actions/action-proposals.js';
-import { fireDueChiefWakes } from '../coordinator/service.js';
 import {
   notificationAwayEventId,
   processNotificationAwayDue,
   registerNotificationDelivery,
   setNotificationClockListener,
-} from '../notifications/notification-router.js';
+} from '../../integrations/notifications/notification-router.js';
+import { nowMs } from '../../lib/ids.js';
+import {
+  dispatchActionWakes,
+  sweepExpiredActionProposals,
+} from '../../runtime/actions/action-proposals.js';
+import { fireDueChiefWakes } from '../coordinator/service.js';
 import { dispatchHostedCleanup } from '../projects/hosted-cleanup.js';
 import { handoffUnclaimedOwnershipWake, ownershipHandoffEventId } from '../system/owner.js';
 import { createPrAutoFixWatcher, PR_WATCH_INTERVAL_MS } from '../tasks/pr-autofix.js';

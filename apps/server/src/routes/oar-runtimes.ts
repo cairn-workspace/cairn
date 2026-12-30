@@ -1,13 +1,13 @@
 import { MACHINE_API_ROUTES, redactText } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { type Context, Hono } from 'hono';
+import type { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
 import { machine } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
+import type { AppContext } from '../system/context.js';
 import { zodJson } from './helpers.js';
 
-export type SessionlessOperation =
+type SessionlessOperation =
   | 'installation'
   | 'installedSessionCapabilities'
   | 'listModels'
@@ -15,39 +15,24 @@ export type SessionlessOperation =
   | 'accountUsage'
   | 'checkUpdate';
 
-/** The host does not expose this AGY sessionless operation here. Never a guess. */
-export interface SessionlessUnsupported {
+interface SessionlessUnsupported {
   readonly kind: 'unsupported';
   readonly operation: SessionlessOperation;
   readonly reason: string;
   readonly code?: string;
 }
 
-/** The operation is exposed but could not complete. The reason is redacted for operators. */
-export interface SessionlessUnavailable {
+interface SessionlessUnavailable {
   readonly kind: 'unavailable';
   readonly operation: SessionlessOperation;
   readonly reason: string;
   readonly code?: string;
 }
 
-export type SessionlessResult<T> =
+type SessionlessResult<T> =
   { readonly kind: 'ok'; readonly value: T } | SessionlessUnsupported | SessionlessUnavailable;
 
-/**
- * A live AGY sessionless inspector. The daemon owns the probes and already redacts
- * operator summaries; the route re-scrubs as defence in depth.
- */
-export interface AgySessionlessInspector {
-  installation(): Promise<SessionlessResult<unknown>>;
-  installedSessionCapabilities(): Promise<SessionlessResult<unknown>>;
-  listModels(): Promise<SessionlessResult<unknown>>;
-  authStatus(): Promise<SessionlessResult<unknown>>;
-  accountUsage(): Promise<SessionlessResult<unknown>>;
-  checkUpdate(): Promise<SessionlessResult<unknown>>;
-}
-
-export interface AgySessionlessInventory {
+interface AgySessionlessInventory {
   installation: SessionlessResult<unknown>;
   capabilities: SessionlessResult<unknown>;
   models: SessionlessResult<unknown>;
@@ -56,17 +41,15 @@ export interface AgySessionlessInventory {
   update: SessionlessResult<unknown>;
 }
 
-/** The latest redacted snapshot a machine daemon reported for its team. */
-export interface AgySessionlessReport {
+interface AgySessionlessReport {
   readonly teamId: string;
   readonly machineId: string;
   readonly reportedAt: number;
   readonly inventory: AgySessionlessInventory;
 }
 
-declare module '../context.js' {
+declare module '../system/context.js' {
   interface AppContext {
-    agySessionless?: AgySessionlessInspector;
     agySessionlessReports?: Map<string, AgySessionlessReport>;
   }
 }
@@ -112,7 +95,6 @@ function sessionlessResultSchemaFor(operation: SessionlessOperation) {
   ]);
 }
 
-/** The six facets a daemon may report; any other key is rejected, not stored. */
 const inventoryReportSchema = z.strictObject({
   installation: sessionlessResultSchemaFor('installation'),
   capabilities: sessionlessResultSchemaFor('installedSessionCapabilities'),
@@ -127,101 +109,6 @@ function reportStoreOf(ctx: AppContext): Map<string, AgySessionlessReport> {
   return ctx.agySessionlessReports;
 }
 
-function latestReportForTeam(
-  reports: Map<string, AgySessionlessReport>,
-  teamId: string,
-): AgySessionlessReport | undefined {
-  let latest: AgySessionlessReport | undefined;
-  for (const report of reports.values()) {
-    if (report.teamId !== teamId) continue;
-    // Later entries win ties so a fresh report always replaces an older one.
-    if (latest === undefined || report.reportedAt >= latest.reportedAt) latest = report;
-  }
-  return latest;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error && error.message.trim() !== '' ? error.message : String(error);
-}
-
-function unsupported(operation: SessionlessOperation): SessionlessUnsupported {
-  return {
-    kind: 'unsupported',
-    operation,
-    code: 'capability_unavailable',
-    reason: 'no live AGY sessionless inspector is configured on this server',
-  };
-}
-
-function unavailable(
-  operation: SessionlessOperation,
-  reason: string,
-  code = 'operation_failed',
-): SessionlessUnavailable {
-  return { kind: 'unavailable', operation, reason: scrubText(reason), code };
-}
-
-async function facet(
-  operation: SessionlessOperation,
-  call: () => Promise<SessionlessResult<unknown>>,
-): Promise<SessionlessResult<unknown>> {
-  try {
-    return await call();
-  } catch (error) {
-    return unavailable(operation, `AGY sessionless probe failed: ${messageOf(error)}`);
-  }
-}
-
-function withoutInspector(): AgySessionlessInventory {
-  return {
-    installation: unsupported('installation'),
-    capabilities: unsupported('installedSessionCapabilities'),
-    models: unsupported('listModels'),
-    auth: unsupported('authStatus'),
-    quota: unsupported('accountUsage'),
-    update: unsupported('checkUpdate'),
-  };
-}
-
-/** Read every redacted AGY facet, or report each one unsupported when no inspector is wired. */
-export async function readAgySessionlessInventory(
-  inspector: AgySessionlessInspector | undefined,
-): Promise<AgySessionlessInventory> {
-  if (inspector === undefined) return withoutInspector();
-  const [installation, capabilities, models, auth, quota, update] = await Promise.all([
-    facet('installation', () => inspector.installation()),
-    facet('installedSessionCapabilities', () => inspector.installedSessionCapabilities()),
-    facet('listModels', () => inspector.listModels()),
-    facet('authStatus', () => inspector.authStatus()),
-    facet('accountUsage', () => inspector.accountUsage()),
-    facet('checkUpdate', () => inspector.checkUpdate()),
-  ]);
-  return redactDeep({
-    installation,
-    capabilities,
-    models,
-    auth,
-    quota,
-    update,
-  }) as AgySessionlessInventory;
-}
-
-export function createOarRuntimeRoutes(ctx: AppContext) {
-  const noStore = (c: Context): void => {
-    c.header('cache-control', 'no-store');
-  };
-
-  return new Hono().get('/api/oar/runtimes/antigravity', async (c) => {
-    noStore(c);
-    if (ctx.agySessionless !== undefined) {
-      return c.json(await readAgySessionlessInventory(ctx.agySessionless));
-    }
-    const report = latestReportForTeam(reportStoreOf(ctx), ctx.team.id);
-    return c.json(report?.inventory ?? withoutInspector());
-  });
-}
-
-/** Store a daemon's redacted AGY snapshot for the owner's team to read later. */
 export function registerMachineOarRuntimeRoutes(app: Hono, ctx: AppContext): void {
   app.post(MACHINE_API_ROUTES.oarRuntimesAntigravity, zodJson(inventoryReportSchema), (c) => {
     const machineId = c.get('authenticatedMachineId');

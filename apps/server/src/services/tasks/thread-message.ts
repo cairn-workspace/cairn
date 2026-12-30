@@ -1,7 +1,4 @@
 import {
-  type AskUserAnswer,
-  type AskUserQuestionContent,
-  askUserAnswersText,
   redactSecrets,
   TASK_CLOSED,
   THREAD_MESSAGE_EXCERPT_MAX,
@@ -15,8 +12,6 @@ import { build, chiefMessage, todo } from '../../db/schema.js';
 import { HttpError, taskArchived } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { tidyText } from '../../lib/tidy-text.js';
-import { effectDedupeKey } from '../actions/external-effects.js';
-import { addUserMessageAttachmentGrants } from '../conversations/attachment-authorization.js';
 import {
   claimClientMessage,
   coalesceClientMessage,
@@ -24,16 +19,8 @@ import {
   removedFromQueue,
   replayAfterConflict,
 } from '../conversations/client-message.js';
-import {
-  publishQuestion,
-  readQuestion,
-  writeQuestion,
-} from '../coordinator/coordinator-question-store.js';
-import { validateAnswers } from '../coordinator/coordinator-questions.js';
+import { hasPendingTaskCard } from '../coordinator/coordinator-question-store.js';
 import { coordinatorThreadRow, ensureChief } from '../coordinator/service.js';
-import { oarQuestionOwnerAnswerTexts } from '../oar/oar-control-plane-hooks.js';
-import { pendingWorkerQuestionIds, pendingWorkerQuestions } from '../oar/worker-question-store.js';
-import { settleQuestionAnswers } from '../oar/worker-questions.js';
 import { assertProjectWritable } from '../projects/project-writable.js';
 import { pauseAutomationsOnHumanTakeover } from '../schedules/automation-pipeline.js';
 import { type BuildDeps, endDeadBuildTurn, sendBuildSteer } from './builds.js';
@@ -112,10 +99,10 @@ async function deliver(
 ): Promise<{ conversationId: string; delivered: ThreadMessageDelivery }> {
   const nestedId = nestedLedgerId(row.id, body.clientMessageId);
   const sseClientMessageId = origin.origin === 'user' ? body.clientMessageId : undefined;
-  const pending = pendingWorkerQuestionIds(deps.db, buildId);
+  const hasPending = hasPendingTaskCard(deps.db, buildId);
   const deadTurnEnded = origin.origin === 'user' ? endDeadBuildTurn(deps, buildId) : false;
   const running = hasClaimedStep(deps, buildId);
-  if (!running && (pending.length > 0 || row.phase === 'needs_input')) {
+  if (!running && (hasPending || row.phase === 'needs_input')) {
     const sent = await sendBuildSteer(
       deps,
       buildId,
@@ -321,98 +308,4 @@ export async function messageThreadAsUser(
   const queuedFirst = settleStoredSend(deps, row, body, origin);
   if (queuedFirst === undefined) throw new Error('send receipt missing');
   return queuedFirst;
-}
-
-export interface QuestionAnswerResult {
-  todoId: string;
-  buildId: string;
-  requestId: string;
-  delivered: 'held-step' | 'waiting-other-questions' | ThreadMessageDelivery;
-}
-
-export async function answerTaskQuestion(
-  deps: BuildDeps,
-  teamId: string,
-  input: { todoId: string; requestId: string; answers: AskUserAnswer[] },
-  by: 'person' | 'coordinator',
-): Promise<QuestionAnswerResult> {
-  const row = deps.db
-    .select()
-    .from(todo)
-    .where(and(eq(todo.id, input.todoId), eq(todo.teamId, teamId)))
-    .get();
-  if (!row) throw new HttpError(404, `todo ${input.todoId}`);
-  if (row.archivedAt !== null) throw taskArchived();
-  if (row.projectId !== null) assertProjectWritable(deps.db, row.teamId, row.projectId);
-  if (row.latestBuildId === null) {
-    throw new HttpError(409, `thread #${row.seqNum} has not started yet`);
-  }
-  const buildId = row.latestBuildId;
-  const pending = pendingWorkerQuestions(deps.db, buildId);
-  const question = pending.find((q) => q.requestId === input.requestId);
-  if (question === undefined) {
-    throw new HttpError(
-      409,
-      `requestId ${input.requestId} is not pending on thread #${row.seqNum}${pending.length > 0 ? `; pending: ${pending.map((q) => q.requestId).join(', ')}` : ''}`,
-    );
-  }
-  const text = askUserAnswersText(question, input.answers);
-  const grantText = oarQuestionOwnerAnswerTexts({
-    questions: question.questions,
-    answers: input.answers,
-  }).join('\n');
-  const answer = { question, answer: text, by, grantText };
-  const result = { todoId: row.id, buildId, requestId: input.requestId };
-  const running = hasClaimedStep(deps, buildId);
-  const held = running && question.parkedAt === undefined;
-  if (held || (!running && pending.length > 1)) {
-    deps.db.transaction(() => {
-      settleQuestionAnswers(deps, buildId, [answer]);
-      if (by === 'person') addUserMessageAttachmentGrants(deps.db, row.id, teamId, grantText);
-    });
-    return { ...result, delivered: held ? 'held-step' : 'waiting-other-questions' };
-  }
-  const sent = await sendBuildSteer(
-    deps,
-    buildId,
-    {
-      content: `Answer to your question ${input.requestId}:\n${text}`,
-      clientMessageId: `answer-${input.requestId}-${effectDedupeKey(text)}`,
-    },
-    by === 'person'
-      ? { human: true, afterTurn: true, answer }
-      : { actor: 'Coordinator', afterTurn: true, answer },
-  );
-  return { ...result, buildId: sent.conversationId, delivered: sent.delivered };
-}
-
-export async function answerForwardedCard(
-  deps: BuildDeps,
-  teamId: string,
-  input: { threadId: string; requestId: string; answers: AskUserAnswer[] },
-): Promise<AskUserQuestionContent> {
-  const card = readQuestion(deps.db, input.threadId, input.requestId);
-  if (card === null || card.forwardedFrom === undefined) {
-    throw new HttpError(404, `question ${input.requestId}`);
-  }
-  if (card.status !== 'pending') {
-    throw new HttpError(409, `question ${input.requestId} already ${card.status}`);
-  }
-  const validated = validateAnswers(card, input.answers);
-  await answerTaskQuestion(
-    deps,
-    teamId,
-    {
-      todoId: card.forwardedFrom.todoId,
-      requestId: card.forwardedFrom.requestId,
-      answers: validated,
-    },
-    'person',
-  );
-  const settled = readQuestion(deps.db, input.threadId, input.requestId);
-  if (settled === null) throw new HttpError(404, `question ${input.requestId}`);
-  const answered: AskUserQuestionContent = { ...settled, answers: validated };
-  writeQuestion(deps.db, input.threadId, input.requestId, answered, nowMs());
-  publishQuestion(deps, input.threadId, input.requestId);
-  return answered;
 }

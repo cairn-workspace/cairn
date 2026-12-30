@@ -4,7 +4,7 @@ import {
   openFastReconnectSse,
   type SseDocumentVisibilityState,
   type SseFrame,
-} from '../src/sse-reconnect.js';
+} from '../src/protocol/sse-reconnect.js';
 
 function sseStream(chunks: string[], keepOpen = false): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -245,5 +245,34 @@ describe('openFastReconnectSse', () => {
 
     await vi.advanceTimersByTimeAsync(5_000);
     expect(fetchCalls).toBe(1);
+  });
+
+  test('invokes onHeartbeat for SSE comment lines without emitting events', async () => {
+    const frames: SseFrame[] = [];
+    let heartbeats = 0;
+
+    const fetchMock: typeof fetch = vi.fn(async () => {
+      return new Response(sseStream([': open\n\n: ping\n\nid: 7\ndata: {"ok":true}\n\n'], true), {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    });
+
+    const handle = openFastReconnectSse({
+      url: '/api/oar/sessions/s1/events',
+      fetchImpl: fetchMock,
+      windowTarget: null,
+      documentTarget: null,
+      onHeartbeat: () => {
+        heartbeats += 1;
+      },
+      onEvent: (frame) => frames.push(frame),
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(heartbeats).toBe(2);
+    expect(frames).toEqual([{ id: '7', event: 'message', data: '{"ok":true}' }]);
+
+    handle.close();
   });
 });

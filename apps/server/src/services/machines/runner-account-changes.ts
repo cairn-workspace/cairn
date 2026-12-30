@@ -8,9 +8,9 @@ import {
   runnerProtocolOf,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
-import type { AppContext } from '../../context.js';
 import { machine } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
+import type { AppContext } from '../../system/context.js';
 import { acceptRunnerReply, type RunnerReplyHub, requestRunnerReply } from './runner-replies.js';
 import { isServerHostMachineId } from './server-host-accounts.js';
 

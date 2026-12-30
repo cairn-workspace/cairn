@@ -10,10 +10,7 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import {
-  attachCoordinatorFile,
-  attachOarWorkerFile,
-} from '../src/services/conversations/agent-attachments.js';
+import { attachOarWorkerFile } from '../src/services/conversations/agent-attachments.js';
 import {
   artifactScopeKey,
   listDesignPages,
@@ -95,6 +92,20 @@ function seedThread(s: TestServer): typeof chiefThread.$inferSelect {
       sessionOpenedAt: at,
     })
     .run();
+  s.db
+    .insert(session)
+    .values({
+      id: threadId,
+      teamId: s.team.id,
+      kind: 'coordinator',
+      runtime: 'antigravity',
+      status: 'active',
+      runEpoch: 1,
+      epochCursors: {},
+      createdAt: at,
+      updatedAt: at,
+    })
+    .run();
   const row = s.db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
   if (row === undefined) throw new Error('missing seeded thread');
   return row;
@@ -153,32 +164,20 @@ describe('OAR Artifacts single-tool loop', () => {
   test('coordinator attach_file records thread-scoped artifacts visible through thread routes', () => {
     const s = bootServer();
     const threadRow = seedThread(s);
-    const deps = {
-      db: s.db,
-      hub: s.hub,
-      machineHub: s.machineHub,
-      convHub: s.convHub,
-      box: s.secretBox,
-      user: s.user,
-      reposDir: s.reposDir,
-      attachmentsDir: s.attachmentsDir,
-      skillsDir: s.skillsDir,
-    };
-    const stepRow = {
-      id: newRecordId(),
-      buildId: threadRow.id,
-      status: 'claimed',
-      scopeProjectId: null,
-      prompt: null,
-    };
-
-    attachCoordinatorFile(deps, stepRow, threadRow, {
+    const deps = { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub };
+    attachOarWorkerFile(deps, {
+      sessionId: threadRow.id,
+      requestId: newRecordId(),
+      threadId: threadRow.id,
       fileName: PAGE_NAME,
-      bytes: PAGE_V1,
+      contentBase64: PAGE_V1.toString('base64'),
     });
-    attachCoordinatorFile(deps, stepRow, threadRow, {
+    attachOarWorkerFile(deps, {
+      sessionId: threadRow.id,
+      requestId: newRecordId(),
+      threadId: threadRow.id,
       fileName: PAGE_NAME,
-      bytes: PAGE_V2,
+      contentBase64: PAGE_V2.toString('base64'),
     });
 
     const scopeKey = `thread:${threadRow.id}`;

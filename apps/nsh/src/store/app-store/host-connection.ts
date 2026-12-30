@@ -3,18 +3,21 @@ import { t } from "../../i18n";
 import { isLoginExpired, RequestError } from "../../lib/request-error";
 import type { SignInWay } from "../../lib/sign-in";
 import { showToast } from "../../lib/toast";
-import { clearHostCache, hostCacheKey, readCachedBootstrap, readCachedMessages, readSavedActiveView, reconcileActiveView, writeCachedBootstrap } from "../../lib/offline-cache";
+import { clearHostCache, hostCacheKey, readCachedBootstrap, readCachedMessages, readSavedActiveView, reconcileActiveView } from "../../lib/offline-cache";
+import { persistBootstrapCache, resetBootstrapCachePersistence } from "./offline-cache";
 import { clearHostOutbox, flushOfflineOutboxForHost, hydrateOfflineOutbox, setOutboxFlushedCallback } from "./outbox";
+import { flushPendingArtifactNotes, reloadArtifactNotes } from "./artifact-notes";
 import { flushMutationOutboxForHost, hydrateMutationOutbox, setMutationOutboxCallbacks } from "./mutation-outbox";
 import { batch, Storage } from "nsh";
 import { fetchBootstrapIfChanged, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice } from "../../api/cairn-client";
+import { setLocalHostReattachHandler } from "../../api/http";
 import type { HostConfig } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
-import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, oarRecords, foldedProjects, pendingAttachments, computerScreenSessions, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, currentConversationId, serverAccounts, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, errorText, occupiedServer, providerOrderOverride, settledQuestions, sessionBridge, type SignIn } from "./state";
+import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, oarRecords, foldedProjects, clearAllPendingAttachments, computerScreenSessions, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, currentConversationId, serverAccounts, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, errorText, occupiedServer, providerOrderOverride, settledQuestions, sessionBridge, type SignIn } from "./state";
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeWorkerStream, closeHelper, refreshCurrentOarSession, closeCoordinatorStream } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
-import { refreshPendingMachineEnrollments } from "./machines";
+import { refreshPendingMachineEnrollments, resolveDefaultMachineId } from "./machines";
 import { disposeAllTaskThreads } from "./task-threads";
 import { openOnboarding, readOnboardingDue } from "./ui-state";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
@@ -265,17 +268,26 @@ export async function useThisComputer(): Promise<boolean> {
 export async function signOutHost() {
   stopRetrying();
   const activeHost = hostConfig();
-  stopLiveStream();
-  resetLocalHostState();
-  sessionSyncState.activeViewTouched = false;
-  if (activeHost?.source === "this-computer") {
-    await stopThisComputer().catch(() => {});
-  } else if (activeHost?.token) {
-    if (activeHost.runsTasksHere) await stopThisComputer().catch(() => {});
-    await signOutDevice(activeHost).catch(() => {});
-  }
+  const stoppingLocal = activeHost?.source === "this-computer";
+  if (stoppingLocal) signingOutLocalHost = true;
+  try {
+    stopLiveStream();
+    resetLocalHostState();
+    sessionSyncState.activeViewTouched = false;
+    if (stoppingLocal) {
+      hostConfig.set(null);
+      await stopThisComputer().catch(() => {});
+    } else if (activeHost?.token) {
+      if (activeHost.runsTasksHere) await stopThisComputer().catch(() => {});
+      await signOutDevice(activeHost).catch(() => {});
+    }
   await Storage.removeItem(STORAGE_KEYS.HOST).catch(() => {});
-  if (activeHost) { void clearHostCache(hostCacheKey(activeHost)); void clearHostOutbox(hostCacheKey(activeHost)); }
+  if (activeHost) {
+    const key = hostCacheKey(activeHost);
+    resetBootstrapCachePersistence(key);
+    void clearHostCache(key);
+    void clearHostOutbox(key);
+  }
   if (activeHost && activeHost.source !== "this-computer") await persistSavedHosts(savedHosts().filter((item) => !sameHostEntry(item, activeHost)));
   closeWorkerStream();
   closeCoordinatorStream();
@@ -293,7 +305,7 @@ export async function signOutHost() {
     sessionSyncState.loadingToken = null;
     messages.set([]);
     oarRecords.set([]);
-    pendingAttachments.set([]);
+    clearAllPendingAttachments();
     pendingMachineEnrollments.set([]);
     dismissedEnrollmentIds.set({});
     enrollmentError.set(null);
@@ -301,8 +313,11 @@ export async function signOutHost() {
     connectionState.set("idle");
     connectionError.set(null);
     needsPairing.set(true);
-    settingsOpen.set(false);
-  });
+      settingsOpen.set(false);
+    });
+  } finally {
+    if (stoppingLocal) signingOutLocalHost = false;
+  }
 }
 
 const RETRY_FIRST_MS = 2000;
@@ -365,8 +380,8 @@ async function hydrateCachedWorkspace(found: SavedHostEntry) {
   const { cached, nextView } = snap;
   batch(() => {
     applyCachedSnapshot(cached, nextView);
-    const firstMachine = !selectedMachineId() ? (cached.machines.find((m) => m.online) ?? cached.machines[0]) : null;
-    if (firstMachine) selectedMachineId.set(firstMachine.id);
+    const resolvedMachine = resolveDefaultMachineId(cached, selectedMachineId());
+    if (resolvedMachine !== selectedMachineId()) selectedMachineId.set(resolvedMachine);
     if (Object.keys(foldedProjects()).length === 0) {
       foldedProjects.set(Object.fromEntries(cached.projects.slice(1).map((p) => [p.id, true])));
     }
@@ -431,7 +446,7 @@ export async function connect(chosen?: SavedHostEntry) {
     if (loaded.etag !== null) bootstrapEtagByHost.set(cacheKey, loaded.etag);
     stopRetrying();
     if (host.runsTasksHere) void runTasksHereFor(host).catch((err: unknown) => showToast(errorText(err), { tone: "error" }));
-    writeCachedBootstrap(cacheKey, data);
+    void persistBootstrapCache(cacheKey, data, { immediate: true });
     batch(() => {
       const nextView = reconcileActiveView(activeView(), data);
       if (!sameView(activeView(), nextView)) activeView.set(nextView);
@@ -440,10 +455,8 @@ export async function connect(chosen?: SavedHostEntry) {
       needsPairing.set(false);
       connectionState.set("connected");
       connectionError.set(null);
-      if (!selectedMachineId()) {
-        const firstOnline = data.machines.find((m) => m.online) ?? data.machines[0];
-        if (firstOnline) selectedMachineId.set(firstOnline.id);
-      }
+      const resolvedMachine = resolveDefaultMachineId(data, selectedMachineId());
+      if (resolvedMachine !== selectedMachineId()) selectedMachineId.set(resolvedMachine);
       if (Object.keys(foldedProjects()).length === 0) {
         const initial: Record<string, boolean> = {};
         data.projects.forEach((p, idx) => {
@@ -467,7 +480,7 @@ export async function connect(chosen?: SavedHostEntry) {
     void flushOfflineOutboxForHost(cfg);
     setMutationOutboxCallbacks({
       onFlushed: (item) => {
-        if (item.op.kind !== "rename-project" && item.op.kind !== "move-project-group") {
+        if (item.op.kind !== "rename-project" && item.op.kind !== "move-project-group" && item.op.kind !== "update-artifact-note" && item.op.kind !== "delete-artifact-note") {
           scheduleBootstrapRefresh();
         }
       },
@@ -485,6 +498,11 @@ export async function connect(chosen?: SavedHostEntry) {
           void refreshBootstrapQuiet();
           return;
         }
+        if (item.op.kind === "update-artifact-note" || item.op.kind === "delete-artifact-note") {
+          showToast(item.op.kind === "update-artifact-note" ? t("annotate.saveFailed") : t("annotate.removeFailed"), { tone: "error" });
+          void reloadArtifactNotes(cfg, item.op.teamId);
+          return;
+        }
         showToast(
           item.op.kind === "rename-todo"
             ? t("ui.taskMenu.renameFailed")
@@ -499,6 +517,7 @@ export async function connect(chosen?: SavedHostEntry) {
       },
     });
     void flushMutationOutboxForHost(cfg);
+    void flushPendingArtifactNotes(cfg);
     void refreshPendingMachineEnrollments(cfg, data.teamId);
     void loadSavedHosts();
     if (host.source === "this-computer" || host.runsTasksHere) {
@@ -517,6 +536,73 @@ export async function connect(chosen?: SavedHostEntry) {
   }
 }
 
+let localReattachFlight: Promise<HostConfig | null> | null = null;
+let signingOutLocalHost = false;
+let lastSameOriginProbe: { origin: string; at: number } | null = null;
+const SAME_ORIGIN_REATTACH_COOLDOWN_MS = 5_000;
+
+function normalizeOrigin(url: string | null | undefined): string {
+  return (url ?? "").trim().replace(/\/+$/, "");
+}
+
+export async function reattachLocalHost(
+  staleHost?: HostConfig,
+  deps?: { start?: () => Promise<HostConfig> },
+): Promise<HostConfig | null> {
+  if (signingOutLocalHost) return null;
+  const current = hostConfig();
+  if (!current || current.source !== "this-computer") return null;
+  const target = staleHost ?? current;
+  if (target.source !== "this-computer") return null;
+  const targetOrigin = normalizeOrigin(target.url);
+  if (staleHost && normalizeOrigin(current.url) !== targetOrigin) {
+    return current;
+  }
+  if (
+    !deps?.start &&
+    lastSameOriginProbe !== null &&
+    lastSameOriginProbe.origin === targetOrigin &&
+    Date.now() - lastSameOriginProbe.at < SAME_ORIGIN_REATTACH_COOLDOWN_MS
+  ) {
+    return null;
+  }
+  if (localReattachFlight) return localReattachFlight;
+  const startFn = deps?.start ?? startThisComputer;
+  localReattachFlight = (async () => {
+    try {
+      const refreshed = await startFn();
+      if (!isReadyHostConfig(refreshed)) return null;
+      const latest = hostConfig();
+      if (signingOutLocalHost || !latest || latest.source !== "this-computer") return null;
+      const refreshedOrigin = normalizeOrigin(refreshed.url);
+      const changed = normalizeOrigin(latest.url) !== refreshedOrigin;
+      if (!changed) {
+        if (!deps?.start) lastSameOriginProbe = { origin: refreshedOrigin, at: Date.now() };
+        return refreshed;
+      }
+      lastSameOriginProbe = null;
+      serverAccounts.set(null);
+      settingsCache.set({});
+      selectedHost.set(refreshed);
+      hostConfig.set(refreshed);
+      const teamId = bootstrapData()?.teamId;
+      if (teamId) {
+        ensureLiveStream(refreshed, teamId);
+        startHostEventStream();
+      }
+      return refreshed;
+    } catch {
+      if (!deps?.start) lastSameOriginProbe = { origin: targetOrigin, at: Date.now() };
+      return null;
+    } finally {
+      localReattachFlight = null;
+    }
+  })();
+  return localReattachFlight;
+}
+
+setLocalHostReattachHandler((stale) => reattachLocalHost(stale));
 sessionBridge.connect = connect;
 sessionBridge.connectAndBootstrap = connectAndBootstrap;
 sessionBridge.signInTo = signInTo;
+sessionBridge.reattachLocalHost = reattachLocalHost;

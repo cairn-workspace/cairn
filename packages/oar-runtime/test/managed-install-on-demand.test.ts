@@ -3,9 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   CORE_STARTUP_CATALOG_RUNTIMES,
   isCoreStartupCatalogRuntime,
+  mapRuntimeModels,
   probeAllManagedRuntimes,
   probeManagedRuntime,
-} from '../src/managed-install.js';
+} from '../src/harnesses/managed-install.js';
 
 describe('managed runtime on-demand catalog policy', () => {
   it('classifies core startup catalog runtimes separately from heavy on-demand runtimes', () => {
@@ -161,5 +162,28 @@ describe('managed runtime on-demand catalog policy', () => {
 
     expect(agy?.models?.map((m) => m.id)).toEqual(['gemini-4']);
     expect(agyListModels).toHaveBeenCalledTimes(1);
+  });
+
+  it('maps raw listModels entries for account model reporting with trim and 200-model cap', () => {
+    const raw = [
+      {
+        id: ' hy4std ',
+        displayName: 'Hy4 Std',
+        effortLevels: ['low', 'high'],
+        defaultEffort: 'low',
+      },
+      { id: '   ' },
+      { id: 'hy4flash-free', displayName: 'Hy4 Flash' },
+    ];
+    const models = mapRuntimeModels('codebuddy', raw);
+    expect(models.map((m) => m.id)).toEqual(['hy4std', 'hy4flash-free']);
+    expect(models[0]).toMatchObject({ id: 'hy4std', name: 'Hy4 Std' });
+    expect(models[0]?.thinkingLevels).toEqual(['low', 'high']);
+
+    const many = Array.from({ length: 260 }, (_, i) => ({
+      id: `m-${i}`,
+      displayName: `Model ${i}`,
+    }));
+    expect(mapRuntimeModels('codebuddy', many)).toHaveLength(200);
   });
 });

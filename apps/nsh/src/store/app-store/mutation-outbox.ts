@@ -1,5 +1,5 @@
 import { signal } from "nsh";
-import { answerApproval, archiveTodo, newClientMessageId, patchProject, renameTodo, saveProviderOrder, unarchiveTodo } from "../../api/cairn-client";
+import { answerApproval, archiveTodo, deleteArtifactNote, newClientMessageId, patchProject, renameTodo, saveProviderOrder, unarchiveTodo, updateArtifactNote } from "../../api/cairn-client";
 import type { HostConfig } from "../../api/types";
 import { hostCacheKey } from "../../lib/offline-cache";
 import {
@@ -44,7 +44,7 @@ export async function hydrateMutationOutbox(): Promise<void> {
 }
 
 export function applyOptimisticTodoPatch(op: MutationOp): void {
-  if (op.kind === "answer-approval") return;
+  if (op.kind === "answer-approval" || op.kind === "update-artifact-note" || op.kind === "delete-artifact-note") return;
   if (op.kind === "reorder-providers") {
     providerOrderOverride.set([...op.order]);
     bootstrapData.update((boot) =>
@@ -70,13 +70,26 @@ export function applyOptimisticTodoPatch(op: MutationOp): void {
       });
       return { ...boot, projects };
     }
-    const todos = boot.todos.map((todo) => {
-      if (todo.id !== op.todoId) return todo;
-      if (op.kind === "rename-todo") return { ...todo, title: op.title };
-      if (op.kind === "archive-todo") return { ...todo, archivedAt: Date.now() };
-      return { ...todo, archivedAt: null };
-    });
-    return { ...boot, todos };
+    const archived = boot.archivedTodos ?? [];
+    if (op.kind === "rename-todo") {
+      const todos = boot.todos.map((todo) => (todo.id === op.todoId ? { ...todo, title: op.title } : todo));
+      const archivedTodos = archived.map((todo) => (todo.id === op.todoId ? { ...todo, title: op.title } : todo));
+      return { ...boot, todos, archivedTodos };
+    }
+    if (op.kind === "archive-todo") {
+      const target = boot.todos.find((todo) => todo.id === op.todoId) ?? archived.find((todo) => todo.id === op.todoId);
+      if (!target) return boot;
+      const updated = { ...target, archivedAt: Date.now() };
+      const todos = boot.todos.filter((todo) => todo.id !== op.todoId);
+      const archivedTodos = [updated, ...archived.filter((todo) => todo.id !== op.todoId)];
+      return { ...boot, todos, archivedTodos };
+    }
+    const target = archived.find((todo) => todo.id === op.todoId) ?? boot.todos.find((todo) => todo.id === op.todoId);
+    if (!target) return boot;
+    const restored = { ...target, archivedAt: null };
+    const archivedTodos = archived.filter((todo) => todo.id !== op.todoId);
+    const todos = [restored, ...boot.todos.filter((todo) => todo.id !== op.todoId)];
+    return { ...boot, todos, archivedTodos };
   });
 }
 
@@ -105,8 +118,12 @@ async function deliverMutationItem(host: HostConfig, item: MutationOutboxItem): 
     await saveProviderOrder(host, item.op.teamId, item.op.order);
   } else if (item.op.kind === "rename-project") {
     await patchProject(host, item.op.projectId, { name: item.op.name });
-  } else {
+  } else if (item.op.kind === "move-project-group") {
     await patchProject(host, item.op.projectId, { group: item.op.group });
+  } else if (item.op.kind === "update-artifact-note") {
+    await updateArtifactNote(host, item.op.teamId, item.op.noteId, item.op.body);
+  } else {
+    await deleteArtifactNote(host, item.op.teamId, item.op.noteId);
   }
   onMutationFlushed?.(item);
 }

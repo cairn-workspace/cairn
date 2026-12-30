@@ -1,8 +1,7 @@
 import { TASK_CLOSED } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import type { Db } from '../../db/client.js';
 import { build, todo } from '../../db/schema.js';
-import { HttpError, taskArchived } from '../../lib/errors.js';
+import { HttpError } from '../../lib/errors.js';
 import {
   coalesceClientMessage,
   findClientMessage,
@@ -12,16 +11,11 @@ import { assertTodoWritable } from '../projects/project-writable.js';
 import { type BuildDeps, type BuildSteerResult, sendBuildSteer } from './builds.js';
 import {
   markAsQueuedSend,
-  type QueuedMessageRow,
   queuedSendUnderKey,
   replacingStrandedSend,
   workerSessionById,
 } from './queued-send.js';
 import { threadSendUnderKey } from './thread-message.js';
-
-export function readQueuedMessages(_db: Db, _conversationId: string): QueuedMessageRow[] {
-  return [];
-}
 
 export interface QueuedTaskMessageResult {
   conversationId: string;
@@ -96,32 +90,3 @@ export async function queueTaskMessage(
     ),
   );
 }
-
-export async function deliverQueuedMessage(
-  _deps: BuildDeps,
-  _conversationId: string,
-  _messageId: string,
-  _steer: boolean,
-): Promise<{ conversationId: string }> {
-  throw new HttpError(409, 'Queued message was already delivered');
-}
-
-export function cancelQueuedMessage(deps: BuildDeps, conversationId: string, messageId: string) {
-  void deps;
-  void messageId;
-  return { conversationId };
-}
-
-export function editQueuedMessage(
-  _deps: BuildDeps,
-  _conversationId: string,
-  _messageId: string,
-  _content: string,
-) {
-  throw new HttpError(409, 'Queued message was already delivered');
-}
-
-export async function drainTaskMessageQueue(
-  _deps: BuildDeps,
-  _conversationId: string,
-): Promise<void> {}

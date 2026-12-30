@@ -1,12 +1,12 @@
 import { expect, test } from "nsh/test";
-import type { MachineRecord } from "../../../packages/shared/src/records/machine";
-import type { MemoryRecord } from "../../../packages/shared/src/records/memory";
-import type { ProjectRecord } from "../../../packages/shared/src/records/project";
-import type { ProviderRecord } from "../../../packages/shared/src/records/provider";
-import type { ScheduleRecord } from "../../../packages/shared/src/records/schedule";
-import type { SkillRecord } from "../../../packages/shared/src/records/skill";
-import type { TodoRecord } from "../../../packages/shared/src/records/todo";
-import type { UserRecord } from "../../../packages/shared/src/records/user";
+import type { MachineRecord } from "../../../packages/shared/src/protocol/machine";
+import type { MemoryRecord } from "../../../packages/shared/src/protocol/memory";
+import type { ProjectRecord } from "../../../packages/shared/src/protocol/project";
+import type { ProviderRecord } from "../../../packages/shared/src/models/provider";
+import type { ScheduleRecord } from "../../../packages/shared/src/protocol/schedule";
+import type { SkillRecord } from "../../../packages/shared/src/tools/skill";
+import type { TodoRecord } from "../../../packages/shared/src/protocol/todo";
+import type { UserRecord } from "../../../packages/shared/src/protocol/user";
 import type {
   CairnMachine,
   CairnMemory,

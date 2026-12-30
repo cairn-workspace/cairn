@@ -1,7 +1,7 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { githubRepoRefOf, probeGithubPr } from '../src/github-probe.js';
+import { githubRepoRefOf, probeGithubPr } from '../src/workspace/github-probe.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const disposables: string[] = [];

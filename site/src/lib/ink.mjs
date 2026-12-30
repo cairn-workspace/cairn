@@ -7,4 +7,5 @@ export const INK = { light: pick(tokens.cssVars.light), dark: pick(tokens.cssVar
 
 const rule = (selector, { pen, marker }) => `${selector}{--pen:${pen};--marker:${marker}}`;
 
-export const inkCss = `${rule(':root', INK.light)}${rule(':root[data-theme="dark"]', INK.dark)}`;
+// Both routes must opt in before external stylesheets arrive on a cold navigation.
+export const inkCss = `@media(prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}${rule(':root', INK.light)}${rule(':root[data-theme="dark"]', INK.dark)}`;

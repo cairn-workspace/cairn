@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import {
   CLIENT_ERROR_CODES,
+  isHarnessRuntime,
   type MachineOarWorkerControlAction,
   type MachineOarWorkerControlResultBody,
   machineOarWorkerControlEventSchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Context } from 'hono';
-import type { AppContext } from '../../context.js';
 import { chiefThread, machine, session } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import {
@@ -20,6 +20,7 @@ import {
   oarStreamStoreOf,
   oarWorkerDispatchOf,
 } from '../../services/oar/oar-worker-dispatch-context.js';
+import type { AppContext } from '../../system/context.js';
 
 export function oarWorkerTodoSyncDepsOf(ctx: AppContext) {
   return {
@@ -97,6 +98,9 @@ export async function dispatchOarWorkerControlWithResult(
   const machineId = row.machineId;
   if (!machineId || !ctx.machineHub.isConnected(machineId)) {
     throw new HttpError(409, 'OAR runner is offline');
+  }
+  if (typeof row.runtime === 'string' && !isHarnessRuntime(row.runtime)) {
+    throw new HttpError(409, `Session runtime "${row.runtime}" is no longer supported`);
   }
   const requestId = `ctrl-${randomUUID()}`;
   const event = machineOarWorkerControlEventSchema.parse({

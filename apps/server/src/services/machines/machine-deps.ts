@@ -14,12 +14,12 @@ import {
   withCommitEffects,
 } from '../../db/commit-effects.js';
 import { build, chiefThread, type MessageFileSource, message, todo } from '../../db/schema.js';
+import type { VapidKeys } from '../../integrations/notifications/push.js';
 import type { FetchLike } from '../../lib/github.js';
 import type { KeySecretBox } from '../../lib/secret-box.js';
 import { upsertChiefMessage } from '../coordinator/coordinator-store.js';
 import type { DnsLookupFn } from '../integrations/connector-url-safety.js';
 import type { McpOAuthState } from '../integrations/mcp-servers.js';
-import type { VapidKeys } from '../notifications/push.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch-deps.js';
 import { publicFileSourceRow, resolveFileSource } from '../projects/file-source.js';
 import type { OAuthClientConfig } from '../providers/oauth.js';

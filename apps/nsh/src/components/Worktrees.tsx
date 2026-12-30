@@ -7,7 +7,8 @@ import { deviceName, formatBytes, formatRelativeAge } from "../lib/format";
 import { matchesGitQuery } from "../lib/git-settings";
 import { branchPrefixProblem, finishedWorktrees, splitBranch, whyKept, worktreeKey } from "../lib/worktrees";
 import { bootstrapData, settingsOpen, settingsQuery } from "../store/app-store";
-import { loadWorktrees, removeWorktrees, removingWorktrees, saveGitSettings, worktrees, worktreesError, worktreesOpen } from "../store/git-settings";
+import { loadWorktrees, removeWorktreesResult, removingWorktrees, saveGitSettingsResult, worktrees, worktreesError, worktreesOpen } from "../store/git-settings";
+import { InlineError } from "../ui/feedback";
 import { FieldFrame } from "../ui/fields";
 import { Icon, MachineMark } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
@@ -25,38 +26,74 @@ const projectOf = (tree: MachineWorktree) => bootstrapData()?.projects.find((p) 
 function BranchPrefixRow(props: { settings: GitSettings }) {
   const initial = () => props.settings.branchPrefix?.trim() || "cairn";
   const draft = linkedSignal(initial);
+  const saving = signal(false);
+  const saveError = signal<{ message: string; value: string } | null>(null);
   const problem = () => (draft().trim() === initial() ? null : branchPrefixProblem(draft()));
-  let sending: string | null = null;
-  const save = async () => {
-    const next = draft().trim();
-    if (next === sending || next === initial() || problem()) return;
-    sending = next;
-    const saved = await saveGitSettings({ branchPrefix: next });
-    sending = null;
-    if (!saved) draft.set(initial());
+  const save = async (override?: string) => {
+    const next = (override ?? draft()).trim();
+    if (saving() || next === initial() || branchPrefixProblem(next)) return;
+    if (override !== undefined) draft.set(next);
+    saving.set(true);
+    saveError.set(null);
+    const res = await saveGitSettingsResult({ branchPrefix: next });
+    saving.set(false);
+    if (!res.ok) saveError.set({ message: res.error, value: next });
   };
   return (
-    <SettingsRow label={t("worktrees.prefixLabel")} problem={problem()} description={t("worktrees.prefixDesc", { prefix: draft().trim() || "cairn" })}>
-      <FieldFrame width={200} class="pr-3">
-        <Input
-          {...LITERAL_TEXT} testID="git-branch-prefix"
-          accessibilityLabel={t("worktrees.prefixLabel")}
-          placeholder="cairn"
-          value={draft()}
-          onChange={(e) => draft.set(e.value)}
-          onSubmit={() => void save()}
-          onBlur={() => void save()}
-          class="h-7 min-w-0 flex-1 text-[13px] text-foreground"
-        />
-      </FieldFrame>
-    </SettingsRow>
+    <>
+      <SettingsRow label={t("worktrees.prefixLabel")} problem={problem()} description={t("worktrees.prefixDesc", { prefix: draft().trim() || "cairn" })}>
+        <FieldFrame width={200} class="pr-3">
+          <Input
+            {...LITERAL_TEXT} testID="git-branch-prefix"
+            accessibilityLabel={t("worktrees.prefixLabel")}
+            placeholder="cairn"
+            value={draft()}
+            onChange={(e) => {
+              draft.set(e.value);
+              saveError.set(null);
+            }}
+            onSubmit={() => void save()}
+            onBlur={() => void save()}
+            class="h-7 min-w-0 flex-1 text-[13px] text-foreground"
+          />
+          <If when={saving()}>
+            <Spinner size={12} />
+          </If>
+        </FieldFrame>
+      </SettingsRow>
+      <If when={saveError()}>
+        {(err) => (
+          <InlineError
+            testID="git-branch-prefix-error"
+            compact
+            class="mb-2"
+            message={err().message}
+            onRetry={() => void save(err().value)}
+            onDismiss={() => {
+              saveError.set(null);
+              draft.set(initial());
+            }}
+          />
+        )}
+      </If>
+    </>
   );
 }
 
 export function WorktreeSettings(props: { settings: GitSettings }) {
+  const autoArchivePending = signal(false);
+  const autoArchiveError = signal<{ message: string; next: boolean } | null>(null);
   effect(() => {
     if (props.settings) untracked(() => void loadWorktrees());
   });
+  const updateAutoArchive = async (autoArchiveMerged: boolean) => {
+    if (autoArchivePending()) return;
+    autoArchivePending.set(true);
+    autoArchiveError.set(null);
+    const res = await saveGitSettingsResult({ autoArchiveMerged });
+    autoArchivePending.set(false);
+    if (!res.ok) autoArchiveError.set({ message: res.error, next: autoArchiveMerged });
+  };
   return (
     <SettingsGroup title={t("worktrees.groupTitle")}>
       <BranchPrefixRow settings={props.settings} />
@@ -66,9 +103,22 @@ export function WorktreeSettings(props: { settings: GitSettings }) {
             testID="git-auto-archive"
             accessibilityLabel={t("worktrees.autoArchiveLabel")}
             checked={Boolean(props.settings.autoArchiveMerged)}
-            onChange={(autoArchiveMerged) => void saveGitSettings({ autoArchiveMerged })}
+            disabled={autoArchivePending()}
+            onChange={(autoArchiveMerged) => void updateAutoArchive(autoArchiveMerged)}
           />
         </SettingsRow>
+        <If when={autoArchiveError()}>
+          {(err) => (
+            <InlineError
+              testID="git-auto-archive-error"
+              compact
+              class="mb-2"
+              message={err().message}
+              onRetry={() => void updateAutoArchive(err().next)}
+              onDismiss={() => autoArchiveError.set(null)}
+            />
+          )}
+        </If>
       </If>
       <SettingsPressRow testID="git-worktrees-open" last onPress={() => worktreesOpen.set(true)}>
         <Text class="flex-1 text-[13px] text-foreground">{t("worktrees.allTitle")}</Text>
@@ -79,7 +129,17 @@ export function WorktreeSettings(props: { settings: GitSettings }) {
   );
 }
 
+const removeError = signal<{ message: string; failedTrees: readonly MachineWorktree[] } | null>(null);
+
+async function runRemove(trees: readonly MachineWorktree[]) {
+  if (removingWorktrees().size > 0) return;
+  removeError.set(null);
+  const res = await removeWorktreesResult(trees);
+  if (!res.ok) removeError.set({ message: res.error, failedTrees: res.failedTrees });
+}
+
 async function confirmRemove(trees: readonly MachineWorktree[]) {
+  if (removingWorktrees().size > 0) return;
   const one = trees.length === 1 ? trees[0]! : null;
   const answer = await AlertDialog.show({
     title: one ? t("worktrees.removeOneTitle", { name: splitBranch(one.branch).name }) : t("worktrees.removeManyTitle", { count: trees.length }),
@@ -91,7 +151,7 @@ async function confirmRemove(trees: readonly MachineWorktree[]) {
       { id: "remove", label: t("worktrees.remove"), role: "destructive" },
     ],
   });
-  if (answer.action === "remove") await removeWorktrees(trees);
+  if (answer.action === "remove") await runRemove(trees);
 }
 
 function WorktreeRow(props: { tree: MachineWorktree; last: boolean }) {
@@ -159,6 +219,7 @@ function WorktreeRow(props: { tree: MachineWorktree; last: boolean }) {
 
 function closeWorktrees() {
   settingsQuery.set("");
+  removeError.set(null);
   worktreesOpen.set(false);
 }
 
@@ -192,12 +253,27 @@ export function AllWorktrees() {
             label={t("worktrees.removeFinished", { count: finished().length })}
             busy={busy()}
             onPress={() => {
+              if (busy() || removingWorktrees().size > 0) return;
               busy.set(true);
               void confirmRemove(finished()).finally(() => busy.set(false));
             }}
           />
         </If>
       </View>
+      <If when={removeError()}>
+        {(err) => (
+          <InlineError
+            testID="git-worktrees-remove-error"
+            message={err().message}
+            onRetry={() => {
+              if (busy() || removingWorktrees().size > 0) return;
+              busy.set(true);
+              void runRemove(err().failedTrees).finally(() => busy.set(false));
+            }}
+            onDismiss={() => removeError.set(null)}
+          />
+        )}
+      </If>
       <If when={!worktrees() && !worktreesError()}>
         <SettingsGroup>
           <SkeletonRows inGroup count={4} label={t("worktrees.loading")} />

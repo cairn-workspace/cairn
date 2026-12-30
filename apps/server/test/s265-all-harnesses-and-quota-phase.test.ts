@@ -247,7 +247,7 @@ describe('s265 all-24-harness catalog, fail-closed routing, and SessionStatus->T
       const projId = 'proj-s265-phase';
       s.db.insert(projectTable).values({ id: projId, teamId: s.team.id, name: 's265' }).run();
       const cases: Array<{ status: OarSessionStatus; expectedPhase: string }> = [
-        { status: 'completed', expectedPhase: 'done' },
+        { status: 'completed', expectedPhase: 'confirm' },
         { status: 'failed', expectedPhase: 'failed' },
         { status: 'rate_limited', expectedPhase: 'failed' },
         { status: 'interrupted', expectedPhase: 'failed' },

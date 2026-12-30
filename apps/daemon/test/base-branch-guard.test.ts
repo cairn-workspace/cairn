@@ -9,8 +9,8 @@ import {
   installBaseBranchGuardHooks,
   protectBaseBranch,
   revokeShipTurn,
-} from '../src/base-branch-guard.js';
-import { commitEnv, runGitOk } from '../src/git.js';
+} from '../src/workspace/base-branch-guard.js';
+import { commitEnv, runGitOk } from '../src/workspace/git/index.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
 

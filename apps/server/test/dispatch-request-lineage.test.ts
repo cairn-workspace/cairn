@@ -17,11 +17,11 @@ import {
   team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
+import { imChatOfTodo } from '../src/integrations/im/task-origin.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { imChatOfTodo } from '../src/services/im/task-origin.js';
 import {
   appendTaskDecisionsOnce,
   mergeCoordinatorBriefings,
@@ -830,7 +830,7 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
       },
       { sessionId },
     );
-    expect(summarized.summaryKind).toBe('compaction_model');
+    expect(summarized.summaryKind).toBe('native');
     expect(summarized.brief).toContain('Original task request:');
     expect(summarized.brief).toContain('核心需求头：');
     expect(summarized.brief).toContain('核心需求尾');

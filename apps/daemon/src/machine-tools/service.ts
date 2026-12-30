@@ -303,6 +303,7 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
         .filter((tool) => tool.ready)
         .map((tool) => ({
           name: tool.name,
+          alwaysLoad: true,
           ...(tool.description !== undefined ? { description: tool.description } : {}),
           inputSchema: tool.inputSchema,
           invoke: async (args: Readonly<Record<string, unknown>>) => {

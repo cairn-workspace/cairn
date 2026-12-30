@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
+import { supportsSubagentsForRole } from '@cairn/oar-runtime';
 import type {
   HarnessRuntime,
   HelperPolicy,
   HelperReportDeliveryState,
   HelperReportOutcome,
   HelperWorkspaceMode,
+  MachineCapabilities,
 } from '@cairn/shared';
 import {
+  accountVendorOfHarnessRuntime,
   CLIENT_ERROR_CODES,
   DEFAULT_CHECKPOINT_EVERY_RECORDS,
   ENDED_OAR_SESSION_STATUSES,
@@ -24,6 +27,11 @@ import {
   session,
 } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import {
+  chooseRunnerVendorAccount,
+  isRunnerVendorAccountUsable,
+} from '../machines/runner-account-eligibility.js';
+import { type SessionStatus, writeSessionStatus } from './session-writers.js';
 
 export const DEFAULT_MAX_RUNNING_HELPERS = 4;
 const ACTIVE_HELPER_SLOT_STATUSES = [...TURN_RUNNING_OAR_SESSION_STATUSES, 'stopping'] as const;
@@ -152,18 +160,16 @@ export function promoteNextQueuedHelper(
       (STOPPED_PARENT_OAR_STATUSES as readonly string[]).includes(parent.status) ||
       (ENDED_OAR_SESSION_STATUSES as readonly string[]).includes(parent.status)
     ) {
-      const cancelled = db
-        .update(session)
-        .set({ status: 'interrupted', queuedAt: null, closedAt: now, updatedAt: now })
-        .where(
-          and(
-            eq(session.id, candidate.id),
-            eq(session.status, 'opening'),
-            isNotNull(session.queuedAt),
-          ),
-        )
-        .run();
-      if (cancelled.changes > 0) cancelledHelperIds.push(candidate.id);
+      const cancelled = writeSessionStatus(db, {
+        sessionId: candidate.id,
+        status: 'interrupted',
+        allowedFromStatuses: ['opening'],
+        requireQueuedAtNotNull: true,
+        closedAt: now,
+        updatedAt: now,
+        extra: { queuedAt: null },
+      });
+      if (cancelled > 0) cancelledHelperIds.push(candidate.id);
       continue;
     }
     if (runningCount >= limit) break;
@@ -227,7 +233,7 @@ export function registerHelperSession(
       `OAR session ${input.parentSessionId} not found`,
     );
   }
-  if (parent.kind !== 'worker') {
+  if (!supportsSubagentsForRole(parent.kind)) {
     refuseHelper('helper_depth_limit', 'only a worker can start helpers');
   }
   if ((STOPPED_PARENT_OAR_STATUSES as readonly string[]).includes(parent.status)) {
@@ -325,15 +331,14 @@ function settledHelperStatus(status: string): 'completed' | 'failed' | 'interrup
 
 function settleHelpers(db: Db, helpers: readonly HelperRow[], now: number): void {
   for (const helper of helpers) {
-    db.update(session)
-      .set({
-        status: settledHelperStatus(helper.status),
-        queuedAt: null,
-        closedAt: now,
-        updatedAt: now,
-      })
-      .where(and(eq(session.id, helper.id), eq(session.status, helper.status as 'active')))
-      .run();
+    writeSessionStatus(db, {
+      sessionId: helper.id,
+      status: settledHelperStatus(helper.status),
+      allowedFromStatuses: [helper.status as SessionStatus],
+      closedAt: now,
+      updatedAt: now,
+      extra: { queuedAt: null },
+    });
   }
 }
 
@@ -371,10 +376,12 @@ export function reconcileHelperSessions(
     if (over) {
       settleHelpers(db, [row], now);
     } else if (away && (row.status === 'opening' || row.status === 'active')) {
-      db.update(session)
-        .set({ status: 'parked_offline', updatedAt: now })
-        .where(and(eq(session.id, row.id), eq(session.status, row.status)))
-        .run();
+      writeSessionStatus(db, {
+        sessionId: row.id,
+        status: 'parked_offline',
+        allowedFromStatuses: [row.status],
+        updatedAt: now,
+      });
     } else continue;
     if (row.machineId !== null) {
       promoteNextQueuedHelper(db, { teamId: row.teamId, machineId: row.machineId, now });
@@ -541,4 +548,43 @@ export function resolveEffectiveHelperPolicy(input: {
   if (input.teamHelpersEnabled === false) return 'disabled';
   const taskPolicy = input.taskHelperPolicy ?? DEFAULT_HELPER_POLICY;
   return taskPolicy === 'none' ? 'disabled' : 'enabled';
+}
+
+export function resolveHelperInheritedAccountId(input: {
+  readonly runnerId: string;
+  readonly capabilities: MachineCapabilities | null | undefined;
+  readonly parentRuntime: HarnessRuntime;
+  readonly parentAccountId: string | undefined;
+  readonly helperRuntime: HarnessRuntime;
+  readonly switchesAccounts: boolean;
+  readonly now?: number | undefined;
+}): string | undefined {
+  const helperVendor = accountVendorOfHarnessRuntime(input.helperRuntime);
+  if (helperVendor === null) return undefined;
+  const vendorState = input.capabilities?.accounts?.[helperVendor];
+  if (vendorState === undefined || vendorState.accounts.length === 0) return undefined;
+
+  const now = input.now ?? Date.now();
+  const scope = { vendor: helperVendor };
+  const parentVendor = accountVendorOfHarnessRuntime(input.parentRuntime);
+  const trimmedParentAccountId = input.parentAccountId?.trim() || undefined;
+  if (parentVendor === helperVendor && trimmedParentAccountId !== undefined) {
+    const parentEntry = vendorState.accounts.find((entry) => entry.id === trimmedParentAccountId);
+    if (
+      parentEntry !== undefined &&
+      !parentEntry.paused &&
+      isRunnerVendorAccountUsable(parentEntry, now, scope)
+    ) {
+      return parentEntry.id;
+    }
+  }
+
+  const chosen = chooseRunnerVendorAccount(vendorState, {
+    now,
+    scope,
+    role: 'worker',
+    machineId: input.runnerId,
+    ...(input.switchesAccounts ? {} : { selectionMode: 'manual' as const }),
+  });
+  return chosen?.id ?? vendorState.activeAccountId ?? undefined;
 }

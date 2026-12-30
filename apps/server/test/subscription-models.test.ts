@@ -1,11 +1,9 @@
 import {
   type MachineCapabilities,
   type MachineStreamEvent,
-  type ModelSourcesEnvelope,
   type OarRuntimeInventoryEntry,
   type ProviderTestResult,
   RUNNER_PROTOCOL_VERSION,
-  type SubscriptionModelsRecord,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -96,65 +94,19 @@ function runner(
 
 const path = (s: TestServer, rest: string) => `/api/teams/${s.team.id}/subscription-models/${rest}`;
 
-async function record(s: TestServer, vendor = 'codebuddy'): Promise<SubscriptionModelsRecord> {
-  return (await (
-    await s.app.request(path(s, vendor), { headers: owner })
-  ).json()) as SubscriptionModelsRecord;
-}
-
-async function offeredCodebuddyModels(s: TestServer): Promise<string[][]> {
-  const res = await s.app.request(`/api/teams/${s.team.id}/model-sources`, { headers: owner });
-  const envelope = (await res.json()) as ModelSourcesEnvelope;
-  return envelope.sources
-    .filter((source) => source.runtime === 'codebuddy')
-    .map((source) => source.models.map((model) => model.id));
-}
-
 describe('a subscription chooses which of its discovered models the pickers offer', () => {
-  test('until the owner chooses, every model the runners discovered is listed and offered', async () => {
+  test('retired subscription-models and subscription-quota routes return 404', async () => {
     const s = boot();
-    runner(s, 'tw-dev', codebuddyRunner(['hy4flash', 'hy4std']));
-    runner(s, 'mac', codebuddyRunner(['hy4flash', 'minimax-m4']));
-    const listed = await record(s);
-    expect(listed.chosen).toBe(false);
-    expect(listed.models.map((model) => model.id)).toEqual(['hy4flash', 'minimax-m4', 'hy4std']);
-    expect(listed.models[0]?.name).toBe('HY4FLASH');
-    expect(listed.hosts.sort()).toEqual(['mac', 'tw-dev']);
-    expect(listed.testable).toBe(true);
-    const upstream = await (
-      await s.app.request(path(s, 'codebuddy/upstream'), { headers: owner })
-    ).json();
-    expect(upstream).toEqual({
-      status: 'ok',
-      models: listed.models.map(({ id, name }) => ({ id, name })),
-    });
-    expect(await offeredCodebuddyModels(s)).toEqual([
-      ['hy4flash', 'minimax-m4'],
-      ['hy4flash', 'hy4std'],
-    ]);
-  });
-
-  test('a choice limits what every runner offers, keeps the full upstream, and marks models no runner has', async () => {
-    const s = boot();
-    runner(s, 'tw-dev', codebuddyRunner(['hy4flash', 'hy4std']));
-    runner(s, 'mac', codebuddyRunner(['hy4flash', 'minimax-m4']));
-    const put = await s.app.request(path(s, 'codebuddy'), {
-      method: 'PUT',
-      headers: owner,
-      body: JSON.stringify({ models: ['minimax-m4', 'retired-model'] }),
-    });
-    expect(put.status).toBe(200);
-    const saved = (await put.json()) as SubscriptionModelsRecord;
-    expect(saved.chosen).toBe(true);
-    expect(saved.models.map((model) => model.id)).toEqual(['minimax-m4', 'retired-model']);
-    expect(saved.missing).toEqual(['retired-model']);
-    expect(saved.updatedAt).toBeGreaterThan(0);
-    expect(await offeredCodebuddyModels(s)).toEqual([['minimax-m4'], []]);
-    const upstream = (await (
-      await s.app.request(path(s, 'codebuddy/upstream'), { headers: owner })
-    ).json()) as { models: { id: string }[] };
-    expect(upstream.models.map((model) => model.id)).toEqual(['hy4flash', 'minimax-m4', 'hy4std']);
-    expect((await record(s, 'claude')).chosen).toBe(false);
+    const cases: Array<[string, string, string | undefined]> = [
+      ['GET', path(s, 'codebuddy'), undefined],
+      ['PUT', path(s, 'codebuddy'), JSON.stringify({ models: ['hy4flash'] })],
+      ['GET', path(s, 'codebuddy/upstream'), undefined],
+      ['GET', `/api/teams/${s.team.id}/subscription-quota/subscription/codebuddy`, undefined],
+    ];
+    for (const [method, url, body] of cases) {
+      const res = await s.app.request(url, { method, headers: owner, body });
+      expect(res.status, `${method} ${url}`).toBe(404);
+    }
   });
 
   test('a model test runs once on a signed-in runner and shows what the runner answered', async () => {

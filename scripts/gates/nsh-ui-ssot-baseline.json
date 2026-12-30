@@ -2,16 +2,12 @@
   "schemaVersion": 1,
   "description": "Ratchet baseline for ad-hoc role=alert and bg-status-error-soft banners outside apps/nsh/src/ui/. New occurrences are forbidden; use shared primitives such as InlineError from apps/nsh/src/ui/.",
   "files": {
-    "apps/nsh/src/components/AccountParts.tsx": 1,
     "apps/nsh/src/components/CodeCard.tsx": 1,
     "apps/nsh/src/components/CreateProjectCard.tsx": 1,
     "apps/nsh/src/components/GeneralSection.tsx": 1,
-    "apps/nsh/src/components/ImSection.tsx": 2,
     "apps/nsh/src/components/RememberedStepRow.tsx": 1,
-    "apps/nsh/src/components/ReplyUi.tsx": 1,
     "apps/nsh/src/components/Sidebar.tsx": 1,
-    "apps/nsh/src/components/SignInForm.tsx": 1,
-    "apps/nsh/src/mobile/PhoneMake.tsx": 1,
-    "apps/nsh/src/mobile/PhoneSessionsSheet.tsx": 1
+    "apps/nsh/src/features/tasks/PhoneMake.mobile.tsx": 1,
+    "apps/nsh/src/features/shell/PhoneSessionsSheet.mobile.tsx": 1
   }
 }

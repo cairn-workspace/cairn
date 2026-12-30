@@ -27,6 +27,7 @@ export const NSH_BUNDLE_PATHS = [
   'scripts/testing/install-nsh.mjs',
   ':(exclude)apps/*/test/*',
   ':(exclude)apps/nsh/*.test.tsx',
+  ':(exclude)apps/nsh/test/**/*.test.*',
   ':(exclude)packages/*/test/*',
   ':(exclude)*.md',
 ];

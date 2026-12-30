@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { runnerPlatformKey } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { createRunnerSelfUpdater } from '../src/self-update.js';
+import { createRunnerSelfUpdater } from '../src/updater/index.js';
 
 const tempDirs: string[] = [];
 

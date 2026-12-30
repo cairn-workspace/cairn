@@ -18,6 +18,7 @@ pnpm cairn eval report --runs /tmp/coordinator.json --html /tmp/eval.html
 ```
 
 Enforced by:
+- `scripts/gates/chain-verification-gate.mjs` + `scripts/gates/chain-verification-matrix.json` — fail-closed `[core-eval-3x3]` Before/After (`--repeats 3`, `incomplete: 0`, real CLI/free model) gate for prompts, tools, memory, task dispatch, coordination, and compaction.
 - `scripts/gates/eval-cli-only-gate.mjs` — directory placement, CLI registration, real CLI routing, and real daemon execution.
 - `scripts/gates/eval-overfit-gate.mjs` — code/exam separation (`approved` label) and zero benchmark decoy leakage into key production directories.
 - `packages/shared/merge-gate-paths.json` — marks `eval/**` as `humanQueue.evalConfig`.

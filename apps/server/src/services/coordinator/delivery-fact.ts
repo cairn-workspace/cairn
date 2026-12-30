@@ -21,11 +21,27 @@ export interface DeliveryFactInput {
   readonly branch?: string | null;
   readonly ship: TaskShip | null | undefined;
   readonly receipt:
-    | Pick<GitReceipt, 'repo' | 'branch' | 'headSha' | 'ahead' | 'ship' | 'additionalReceipts'>
+    | (Pick<GitReceipt, 'repo' | 'branch' | 'headSha' | 'ahead' | 'ship' | 'additionalReceipts'> &
+        Partial<Pick<GitReceipt, 'files' | 'reason' | 'detail'>>)
     | null
     | undefined;
   readonly hasChanges: boolean;
   readonly unmergedAfterShip?: boolean;
+}
+
+function receiptIndicatesChanges(receipt: DeliveryFactInput['receipt']): boolean {
+  if (receipt == null) return false;
+  if (receipt.reason === 'no_changes' || receipt.reason === 'repo_missing') return false;
+  if (Array.isArray(receipt.files)) {
+    if (receipt.files.length > 0) return true;
+    return (
+      receipt.ahead > 0 &&
+      (receipt.reason === 'commit_failed' ||
+        receipt.detail?.includes('file list unavailable') === true ||
+        receipt.detail?.includes('auto-commit failed') === true)
+    );
+  }
+  return receipt.ahead > 0;
 }
 
 function shortSha(sha: string | null | undefined): string {
@@ -108,17 +124,11 @@ export function deliveryFact(input: DeliveryFactInput): DeliveryFact {
   if (settled?.state === 'shipping') {
     return { landed: false, text: `merging into ${settled.target ?? base}, not finished yet` };
   }
-  if (settled?.state === 'queued') {
-    return {
-      landed: false,
-      text: `queued to merge into ${settled.target ?? base}, not started yet`,
-    };
-  }
   if (settled?.state === 'failed') {
     const tail = input.hasChanges ? `; ${unmergedTail}` : '';
     return { landed: false, text: `merge failed${reason}${tail}` };
   }
-  if (input.hasChanges || (receipt != null && receipt.ahead > 0)) {
+  if (input.hasChanges || receiptIndicatesChanges(receipt)) {
     return { landed: false, text: unmergedTail };
   }
   return { landed: false, noChange: true, text: 'no code changes, no commit and no PR' };

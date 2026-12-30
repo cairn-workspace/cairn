@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { commitEnv, runGit, runGitOk } from '../src/git.js';
+import { commitEnv, runGit, runGitOk } from '../src/workspace/git/index.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { IDENTITY, runFrames, seedBareMirror, treeSnapshot } from './ship-harness.js';
 import { testTempDir } from './test-temp-dir.js';

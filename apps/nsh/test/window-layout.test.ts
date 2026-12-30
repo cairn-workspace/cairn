@@ -4,7 +4,11 @@ import {
   SETTINGS_WINDOW_MIN_SIZE,
   mainWindowPanelBounds,
   modelsSplitLayout,
+  outputsGridColumns,
   settingsLayoutMetrics,
+  effectiveZoomedSize,
+  estimateModelsSplitWidth,
+  seedSettingsWidth,
   zoomSurfaceStyle,
 } from "../src/lib/window-layout";
 
@@ -30,11 +34,13 @@ describe("window responsive layout and zoom scaling", () => {
     expect(SETTINGS_WINDOW_MIN_SIZE.height).toBeLessThanOrEqual(440);
   });
 
-  test("mainWindowPanelBounds preserves defaults when wide and prevents overflow when zoomed or narrow", () => {
+  test("mainWindowPanelBounds uses relaxed bounds when wide and prevents overflow when zoomed or narrow", () => {
     const wide = mainWindowPanelBounds(1280, { sidebarVisible: true, rightVisible: true });
-    expect(wide.sidebarMin).toBe(232);
-    expect(wide.centerMin).toBe(360);
+    expect(wide.sidebarMin).toBe(220);
+    expect(wide.sidebarMax).toBe(420);
+    expect(wide.centerMin).toBe(320);
     expect(wide.rightMin).toBe(280);
+    expect(wide.rightMax).toBe(760);
 
     for (const width of [800, 680, 613, 520]) {
       const b = mainWindowPanelBounds(width, { sidebarVisible: true, rightVisible: true });
@@ -42,6 +48,16 @@ describe("window responsive layout and zoom scaling", () => {
       expect(b.sidebarMax).toBeGreaterThanOrEqual(b.sidebarMin);
       expect(b.rightMax).toBeGreaterThanOrEqual(b.rightMin);
     }
+  });
+
+  test("outputsGridColumns switches to one column below 280px", () => {
+    expect(outputsGridColumns(0)).toBe(1);
+    expect(outputsGridColumns(196)).toBe(1);
+    expect(outputsGridColumns(279)).toBe(1);
+    expect(outputsGridColumns(280)).toBe(2);
+    expect(outputsGridColumns(320)).toBe(2);
+    expect(outputsGridColumns(600)).toBe(3);
+    expect(outputsGridColumns(900)).toBe(4);
   });
 
   test("settingsLayoutMetrics shrinks sidebar and padding smoothly on narrow or zoomed viewports", () => {
@@ -64,5 +80,25 @@ describe("window responsive layout and zoom scaling", () => {
     expect(medium.providerListWidth).toBeGreaterThanOrEqual(148);
     expect(modelsSplitLayout(420, false).stacked).toBe(true);
     expect(modelsSplitLayout(800, true).stacked).toBe(true);
+  });
+
+  test("frame-0 seeding avoids wide defaults on narrow or zoomed viewports", () => {
+    expect(effectiveZoomedSize({ width: 720, height: 520 }, 1.2)).toEqual({ width: 600, height: 433 });
+    expect(effectiveZoomedSize({ width: 1280, height: 820 }, 1)).toEqual({ width: 1280, height: 820 });
+
+    const narrowSettingsWidth = seedSettingsWidth(720, 1.2);
+    expect(narrowSettingsWidth).toBe(600);
+    expect(settingsLayoutMetrics(narrowSettingsWidth).sidebarWidth).toBeLessThan(212);
+    expect(modelsSplitLayout(estimateModelsSplitWidth(narrowSettingsWidth), false).stacked).toBe(true);
+
+    const zoomedWideSettingsWidth = seedSettingsWidth(1280, 1.5);
+    expect(zoomedWideSettingsWidth).toBe(640);
+    expect(settingsLayoutMetrics(zoomedWideSettingsWidth).sidebarWidth).toBeLessThan(212);
+    expect(modelsSplitLayout(estimateModelsSplitWidth(zoomedWideSettingsWidth), false).stacked).toBe(true);
+
+    const standardSettingsWidth = seedSettingsWidth(1280, 1);
+    expect(standardSettingsWidth).toBe(960);
+    expect(settingsLayoutMetrics(standardSettingsWidth).sidebarWidth).toBe(212);
+    expect(modelsSplitLayout(estimateModelsSplitWidth(standardSettingsWidth), false).stacked).toBe(false);
   });
 });

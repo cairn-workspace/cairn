@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { Duplex } from 'node:stream';
 import type {
   ControlOutcome,
@@ -38,8 +38,8 @@ import {
   runOarWorkerSession,
 } from '../src/runtime/oar/worker-adapter.js';
 import type { WorkerPersistedState } from '../src/runtime/oar/worker-lifecycle.js';
-import { readSelfUpdateState } from '../src/self-update.js';
 import { statePaths } from '../src/state.js';
+import { readSelfUpdateState } from '../src/updater/index.js';
 import { testTempDir } from './test-temp-dir.js';
 
 /** A minimal conforming OAR runtime session that completes immediately on prompt. */
@@ -199,6 +199,7 @@ describe('daemon CLI OAR worker wiring', () => {
     expect(worker.runSession).toBe(runOarWorkerSession);
     expect(worker.adapter.hostToolsBridge).toEqual({
       directory: join(home, 'oar', 'host-tools'),
+      serverName: 'cairn-worker',
       tools,
       runnerCommand: '/opt/cairn/cairn-runner',
       runnerArgs: ['mcp-bridge'],
@@ -230,6 +231,12 @@ describe('daemon CLI OAR worker wiring', () => {
     const paths = statePaths(home, join(home, 'workspaces'));
     const config = testConfig(home);
 
+    const originalArgv1 = process.argv[1];
+    process.argv[1] = resolve(import.meta.dirname, '../src/cli.ts');
+    onTestFinished(() => {
+      if (originalArgv1 === undefined) process.argv.splice(1, 1);
+      else process.argv[1] = originalArgv1;
+    });
     const options = foregroundRunnerOptions({
       config,
       paths,
@@ -246,9 +253,9 @@ describe('daemon CLI OAR worker wiring', () => {
     expect(bridge).toBeDefined();
     expect(bridge?.directory).toBe(join(home, 'oar', 'host-tools'));
     expect(bridge?.runnerCommand).toBe(process.execPath);
-    // The same CLI entrypoint is respawned as the credential-free stdio bridge.
+    // The standalone MCP bridge script is respawned as the credential-free stdio bridge.
     expect(bridge?.runnerArgs?.at(-1)).toBe('mcp-bridge');
-    expect(bridge?.runnerArgs).toContain(process.argv[1]);
+    expect(bridge?.runnerArgs?.[0]).toMatch(/cairn-oar-mcp-bridge\.mjs$/);
     vi.stubEnv('AGENT_BROWSER_BINARY', process.execPath);
     vi.stubEnv('AGENT_BROWSER_EXECUTABLE_PATH', process.execPath);
     vi.stubGlobal(

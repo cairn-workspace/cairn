@@ -8,9 +8,7 @@ import {
   streamWriteCheckpointResponseSchema,
 } from '@cairn/shared';
 import type { Hono } from 'hono';
-import type { AppContext } from '../../context.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
-import { emitOarWorkerSessionSpans } from '../../runtime-otel.js';
 import {
   hasPendingParkedOarQuestion,
   parkPendingOarQuestionsForSession,
@@ -41,6 +39,7 @@ import {
   resumeRelayedFollowupsOnTerminalStatus,
 } from '../../services/oar/oar-worker-dispatch.js';
 import {
+  oarHandoffDepsOf,
   oarStreamStoreOf,
   oarWorkerDispatchOf,
 } from '../../services/oar/oar-worker-dispatch-context.js';
@@ -51,6 +50,7 @@ import {
   todoPhaseForWorkerSessionStatus,
   workerTurnNeedsOwner,
 } from '../../services/oar/oar-worker-todo-sync.js';
+import { notifyWorkerRoleCompaction } from '../../services/oar/worker-compaction.js';
 import { testWaitingTasksOfProject } from '../../services/projects/main-catch-up.js';
 import {
   holdAccountUntilQuotaReset,
@@ -68,9 +68,10 @@ import {
   settleOarSessionShipIfPending,
 } from '../../services/tasks/task-ship.js';
 import { oarFailureReasonOf, readOarStreamTail } from '../../services/tasks/todo-read.js';
+import type { AppContext } from '../../system/context.js';
+import { emitOarWorkerSessionSpans } from '../../system/runtime-otel.js';
 import { jsonBody } from '../helpers.js';
 import {
-  latestErrorPayloadOf,
   providerFailureEvidenceOf,
   recordWorkerFailure,
   recordWorkerProviderFailure,
@@ -124,12 +125,30 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
       allowStopping: true,
       reportedStatus: body.status,
     });
+    const recordFailureAndQuotaHold = (updated: typeof row): void => {
+      if (
+        row.status === updated.status ||
+        (updated.status !== 'failed' && updated.status !== 'rate_limited')
+      ) {
+        return;
+      }
+      recordWorkerProviderFailure(ctx, updated);
+      if (updated.status === 'rate_limited') {
+        const store = oarStreamStoreOf(ctx);
+        holdAccountUntilQuotaReset(ctx, {
+          row: updated,
+          store,
+          payload: store.readLatestErrorPayload(updated.id),
+        });
+      }
+    };
     if (row.kind === 'helper') {
       const helper = await oarStreamStoreOf(ctx).updateSessionStatus({
         sessionId,
         status: body.status,
         ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
       });
+      recordFailureAndQuotaHold(helper);
       if (
         helper.machineId !== null &&
         [
@@ -162,6 +181,18 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
       return c.json(streamCreateSessionResponseSchema.parse({ session: helper }));
     }
     const streamStore = oarStreamStoreOf(ctx);
+    if (row.kind === 'worker' && body.status === 'opening' && row.status !== 'opening') {
+      return c.json(
+        streamCreateSessionResponseSchema.parse({
+          session: withOarSessionAccount(streamStore, row),
+        }),
+      );
+    }
+    const existingMeta = streamStore.readSessionMetadata(sessionId);
+    const preparingUnchanged =
+      body.preparing !== undefined &&
+      existingMeta?.preparing?.step === body.preparing.step &&
+      existingMeta?.preparing?.since === body.preparing.since;
     const clearsPreparing =
       row.kind === 'worker' &&
       (row.status === 'stopping' ||
@@ -173,8 +204,10 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
           'rate_limited',
           'parked_offline',
         ].includes(body.status));
-    if (body.workspace !== undefined || (body.preparing !== undefined && !clearsPreparing)) {
-      const existingMeta = streamStore.readSessionMetadata(sessionId);
+    if (
+      body.workspace !== undefined ||
+      (body.preparing !== undefined && !clearsPreparing && !preparingUnchanged)
+    ) {
       const baseMeta =
         clearsPreparing && existingMeta?.preparing != null
           ? (() => {
@@ -300,7 +333,7 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
       )
     ) {
       clearSessionPreparing(ctx, updated.id);
-    } else if (updated.kind === 'worker' && body.preparing !== undefined) {
+    } else if (updated.kind === 'worker' && body.preparing !== undefined && !preparingUnchanged) {
       publishLinkedTodo(oarWorkerTodoSyncDepsOf(ctx), sessionId);
     }
     if (
@@ -321,20 +354,8 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
       ctx.hub.publish(updated.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
     }
 
-    if (
-      updated.kind === 'worker' &&
-      row.status !== updated.status &&
-      (updated.status === 'failed' || updated.status === 'rate_limited')
-    ) {
-      recordWorkerProviderFailure(ctx, updated);
-      if (updated.status === 'rate_limited') {
-        const streamStore = oarStreamStoreOf(ctx);
-        holdAccountUntilQuotaReset(ctx, {
-          row: updated,
-          store: streamStore,
-          payload: latestErrorPayloadOf(streamStore.readAll(updated.id)),
-        });
-      }
+    if (updated.kind === 'worker') {
+      recordFailureAndQuotaHold(updated);
     }
     if (
       updated.kind === 'worker' &&
@@ -610,6 +631,20 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
         ctx.logger?.warn(
           { err: error, sessionId, status: updated.status },
           'OAR follow-up drain failed',
+        );
+      }
+    }
+    if (updated.kind === 'worker' && ctx.user !== undefined && ctx.hub !== undefined) {
+      try {
+        notifyWorkerRoleCompaction(ctx, oarHandoffDepsOf(ctx), {
+          sessionId: updated.id,
+          status: updated.status,
+          runEpoch: updated.runEpoch,
+        });
+      } catch (error) {
+        ctx.logger?.warn(
+          { event: 'worker_compaction_schedule_failed', sessionId, err: error },
+          'worker role compaction scheduling failed',
         );
       }
     }

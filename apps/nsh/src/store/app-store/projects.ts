@@ -1,29 +1,33 @@
 import { t } from "../../i18n";
 import { animateLayout } from "../../lib/animate-layout";
+import { sortArchivedTodosDesc, sortTodosByRecencyDesc, sortTodosForQueue } from "../../lib/recency-order";
 import { showToast } from "../../lib/toast";
-import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../../packages/shared/src/sidebar-project-order";
+import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../../packages/shared/src/ui-tokens/sidebar-project-order";
 import {
   DEFAULT_SIDEBAR_GROUP,
   nextNewGroupName,
   normalizeInlineRename,
   planGroupDissolve,
   planGroupRename,
-} from "../../../../../packages/shared/src/sidebar-groups";
+} from "../../../../../packages/shared/src/ui-tokens/sidebar-groups";
 import { batch, signal, Storage } from "nsh";
 import { createProject, fetchGithubRepos, fetchProjectBranches, patchProject, pickLocalFolder } from "../../api/cairn-client";
 import type { CairnProject, CairnTodo, CreateProjectInput, GithubReposResponse, PatchProjectInput, ProjectBranchesResponse } from "../../api/types";
-import { hostConfig, bootstrapData, settingsProjectId, activeProjects, activeTodos, errorText, sessionBridge, foldedGroups } from "./state";
+import { isArchivedSidebarTodo, isCompletedSidebarTodo } from "../../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
+import { hostConfig, bootstrapData, settingsProjectId, activeProjects, activeTodos, allTodos, errorText, sessionBridge, foldedGroups } from "./state";
+import type { HostActionResult } from "./state";
 import { enqueueOptimisticMutation } from "./mutation-outbox";
 import { openSettings } from "./settings";
 
 export function todoSection(t: CairnTodo): string {
+  if (isArchivedSidebarTodo(t)) return "archived";
+  if (isCompletedSidebarTodo(t)) return "resolved";
   const raw = (t.section ?? "").trim();
   if (raw) return raw;
   const p = (t.phase ?? "").toLowerCase();
   if (p.includes("wait") || p.includes("ask") || p.includes("need")) return "needs_input";
   if (p.includes("fail") || p.includes("error")) return "failed";
   if (p.includes("run") || p.includes("work") || p.includes("plan") || p.includes("build")) return "working";
-  if (p.includes("done") || p.includes("complete") || p.includes("merged") || p.includes("landed")) return "resolved";
   return "up_next";
 }
 
@@ -47,15 +51,22 @@ export function tasksBySection(): {
     { id: "working", label: t("storeProjects.sec.working"), tone: "running" },
     { id: "up_next", label: t("storeProjects.sec.upNext"), tone: "done" },
     { id: "resolved", label: t("storeProjects.sec.resolved"), tone: "done" },
+    { id: "archived", label: t("storeProjects.sec.archived"), tone: "done" },
   ];
   const buckets = new Map<string, CairnTodo[]>();
-  for (const t of activeTodos()) {
+  for (const t of allTodos()) {
     const sec = todoSection(t);
     const list = buckets.get(sec) ?? [];
     list.push(t);
     buckets.set(sec, list);
   }
-  return defs.map((d) => ({ ...d, items: buckets.get(d.id) ?? [] })).filter((g) => g.items.length > 0);
+  return defs
+    .map((d) => {
+      const raw = buckets.get(d.id) ?? [];
+      const items = d.id === "up_next" ? sortTodosForQueue(raw) : d.id === "archived" ? sortArchivedTodosDesc(raw) : sortTodosByRecencyDesc(raw);
+      return { ...d, items };
+    })
+    .filter((g) => g.items.length > 0);
 }
 
 export const DEFAULT_PROJECT_GROUP = DEFAULT_SIDEBAR_GROUP;
@@ -270,12 +281,12 @@ export function openProjectSettings(projectId: string) {
   openSettings("projects");
 }
 
-export async function updateProjectGitSettings(
+export async function updateProjectGitSettingsResult(
   projectId: string,
   patch: PatchProjectInput,
-): Promise<boolean> {
+): Promise<HostActionResult> {
   const host = hostConfig();
-  if (!host) return false;
+  if (!host) return { ok: false, error: t("storeProjects.notConnected") };
   const previous = bootstrapData()?.projects.find((p) => p.id === projectId);
   bootstrapData.update((data) =>
     data
@@ -300,8 +311,8 @@ export async function updateProjectGitSettings(
       );
     }
     showToast(t("storeProjects.gitSaved"));
-    return true;
-  } catch {
+    return { ok: true };
+  } catch (err) {
     if (previous) {
       bootstrapData.update((data) =>
         data
@@ -312,9 +323,17 @@ export async function updateProjectGitSettings(
           : data,
       );
     }
+    const message = errorText(err);
     showToast(t("storeProjects.gitSaveFailed"));
-    return false;
+    return { ok: false, error: message };
   }
+}
+
+export async function updateProjectGitSettings(
+  projectId: string,
+  patch: PatchProjectInput,
+): Promise<boolean> {
+  return (await updateProjectGitSettingsResult(projectId, patch)).ok;
 }
 
 export function groupedProjects(): { name: string; projects: CairnProject[] }[] {
@@ -335,9 +354,23 @@ export function groupedProjects(): { name: string; projects: CairnProject[] }[] 
   return entries;
 }
 
+export function coordinatorTodos(): CairnTodo[] {
+  return sortTodosByRecencyDesc(
+    activeTodos().filter((item) => !item.projectId && !isCompletedSidebarTodo(item)),
+  );
+}
+
+export function sidebarTodosForProject(projectId: string): CairnTodo[] {
+  return sortTodosByRecencyDesc(
+    activeTodos().filter((t) => t.projectId === projectId && !isCompletedSidebarTodo(t)),
+  );
+}
+
 export function todosForProject(projectId: string): CairnTodo[] {
-  return activeTodos().filter(
-    (t) => t.projectId === projectId && ["needs_input", "working"].includes(todoSection(t)),
+  return sortTodosByRecencyDesc(
+    activeTodos().filter(
+      (t) => t.projectId === projectId && ["needs_input", "working"].includes(todoSection(t)),
+    ),
   );
 }
 

@@ -130,7 +130,7 @@ export function ProductScene() {
         </View>
         <TopActionsCapsule windowButtons />
       </If>
-      <If when={withPanel()}><RightToolbar width={PRODUCT_WINDOW.panel} /></If>
+      <If when={withPanel()}><RightToolbar /></If>
     </View>
   );
 }

@@ -7,7 +7,7 @@ import {
   isInlineAttachment,
   resolveAttachmentMime,
   servedAttachmentMime,
-} from '../src/attachment-types.js';
+} from '../src/protocol/attachment-types.js';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 

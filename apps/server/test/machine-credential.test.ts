@@ -10,7 +10,7 @@ import {
   mintMachineAccessToken,
   newMachineChallenge,
 } from '../src/services/machines/machine-credential.js';
-import { revokeMachineToken } from '../src/services/machines/machine-revoke.js';
+import { deleteMachineRecord } from '../src/services/machines/machine-revoke.js';
 import { bootServer, createTestApiKey, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'cairn-owner-credential-tests';
@@ -250,7 +250,8 @@ describe('machine device credentials', () => {
       Date.now() - MACHINE_ACCESS_TOKEN_TTL_MS - 1_000,
     ).token;
     expect((await get(s, '/api/machine/me', otherLapsed)).status).toBe(200);
-    revokeMachineToken(s, other.machineId);
+    deleteMachineRecord(s.db, s.team.id, other.machineId);
+    s.machineHub.revokeMachine(other.machineId);
     expect((await get(s, '/api/machine/me', otherLapsed)).status).toBe(401);
   });
 
@@ -274,7 +275,8 @@ describe('machine device credentials', () => {
   test('deleting the Runner from the app ends its access token and renewals at once', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     const r = await boundRunner(s, 'host-h');
-    revokeMachineToken(s, r.machineId);
+    deleteMachineRecord(s.db, s.team.id, r.machineId);
+    s.machineHub.revokeMachine(r.machineId);
     expect((await get(s, '/api/machine/me', r.access)).status).toBe(401);
     expect((await mint(s, r.machineId, r.device)).status).toBe(401);
   });

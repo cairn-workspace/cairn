@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { applySidebarProjectOrder } from '../src/sidebar-project-order.js';
+import { applySidebarProjectOrder } from '../src/ui-tokens/sidebar-project-order.js';
 
 const items = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
 const ordered = (order: string[]) => applySidebarProjectOrder(items, order).map((item) => item.id);

@@ -205,4 +205,56 @@ describe('TaskApps', () => {
     vi.restoreAllMocks();
     expect(held.size).toBe(0);
   });
+
+  test('suppresses expected shutdown AbortError logs while keeping live report errors visible (#7764)', async () => {
+    const logs: string[] = [];
+    const controller = new AbortController();
+    let calls = 0;
+    const aborting = new TaskApps({
+      home: join(dir, 'abort-home'),
+      ports: new WorkspacePortAllocator(),
+      signal: controller.signal,
+      log: (line) => logs.push(line),
+      report: () => {
+        calls += 1;
+        if (controller.signal.aborted) {
+          const err = new Error('This operation was aborted');
+          err.name = 'AbortError';
+          return Promise.reject(err);
+        }
+        return new Promise((_resolve, reject) => {
+          controller.signal.addEventListener(
+            'abort',
+            () => {
+              const err = new Error('This operation was aborted');
+              err.name = 'AbortError';
+              reject(err);
+            },
+            { once: true },
+          );
+        });
+      },
+    });
+
+    aborting.reportAll();
+    await vi.waitFor(() => expect(calls).toBe(1));
+    controller.abort();
+    aborting.reportAll();
+    await aborting.dispose();
+    expect(calls).toBe(1);
+    expect(logs).toEqual([]);
+
+    const liveLogs: string[] = [];
+    const live = new TaskApps({
+      home: join(dir, 'live-home'),
+      ports: new WorkspacePortAllocator(),
+      signal: new AbortController().signal,
+      log: (line) => liveLogs.push(line),
+      report: () => Promise.reject(new Error('network down')),
+    });
+    live.reportAll();
+    await vi.waitFor(() => expect(liveLogs.length).toBe(1));
+    expect(liveLogs[0]).toContain('web app report failed: Error: network down');
+    await live.dispose();
+  });
 });

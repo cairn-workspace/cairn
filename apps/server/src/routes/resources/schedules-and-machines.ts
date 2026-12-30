@@ -6,8 +6,6 @@ import {
   PHASE_VALUES,
   patchMachineBodySchema,
   patchScheduleBodySchema,
-  runnerUpdateAllRequestBodySchema,
-  runnerUpdateRequestBodySchema,
   SSE_EVENT_TYPES,
   THINKING_LEVELS,
   updateScheduleBodySchema,
@@ -15,12 +13,9 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../../context.js';
-import { machine, provider, schedule, team, todo } from '../../db/schema.js';
+import { machine, provider, team, todo } from '../../db/schema.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, notFound } from '../../lib/errors.js';
-import { peerHostOf } from '../../lib/peer-host.js';
-import { requestPeerOf } from '../../lib/request-origin.js';
 import { pairedDeviceIdOf } from '../../lib/token-auth.js';
 import { newWebhookToken } from '../../lib/webhook-token.js';
 import { githubConnectionInstallUrl } from '../../services/integrations/github-connection-device.js';
@@ -31,14 +26,12 @@ import {
   publishEnrollmentsChanged,
   rejectEnrollment,
 } from '../../services/machines/machine-enrollment.js';
-import { deleteMachineRecord, revokeMachineToken } from '../../services/machines/machine-revoke.js';
+import { deleteMachineRecord } from '../../services/machines/machine-revoke.js';
 import { machineRunningCount, toMachineRecord } from '../../services/machines/machines.js';
-import { runnerUpdateOrchestratorOf } from '../../services/machines/runner-update-orchestrator.js';
 import { search } from '../../services/memory/search.js';
 import { probeGuiSession } from '../../services/projects/fs-pick.js';
 import { outsideArchivedProject } from '../../services/projects/project-visibility.js';
 import { clearTeamRuleMachinePins } from '../../services/providers/routing-rules.js';
-import { listAutomationRuns } from '../../services/schedules/automation-pipeline.js';
 import { runScheduleNow } from '../../services/schedules/schedule-run.js';
 import {
   createSchedule,
@@ -49,35 +42,13 @@ import {
 } from '../../services/schedules/schedules.js';
 import { listTeamMachines } from '../../services/system/bootstrap.js';
 import type { MachinePresenceFacet } from '../../services/system/events.js';
-import { planDocumentDiff } from '../../services/tasks/documents.js';
-import {
-  integerQuery,
-  optionalNumber,
-  requestOrigin,
-  requireTeam,
-  svcOf,
-  zodJson,
-  zodQuery,
-} from '../helpers.js';
+import type { AppContext } from '../../system/context.js';
+import { requestOrigin, requireTeam, svcOf, zodJson, zodQuery } from '../helpers.js';
 
 export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
   const svc = svcOf(ctx);
 
   return new Hono()
-    .get(
-      '/api/documents/:id/diff',
-      zodQuery(z.object({ againstVersion: integerQuery({ min: 1, max: 2_147_483_647 }) })),
-      (c) => {
-        const diff = planDocumentDiff(
-          ctx.db,
-          ctx.team.id,
-          c.req.param('id'),
-          optionalNumber(c.req.valid('query').againstVersion),
-        );
-        return c.json(diff);
-      },
-    )
-
     .get('/api/schedules', zodQuery(z.object({ team: z.string().optional() })), (c) => {
       const teamId = requireTeam(ctx, c.req.valid('query').team ?? ctx.team.id);
       return c.json(listSchedules(svc, teamId));
@@ -140,19 +111,6 @@ export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
       c.json(runScheduleNow(svc, ctx.team.id, c.req.param('id'))),
     )
 
-    .get(
-      '/api/schedules/:id/runs',
-      zodQuery(z.object({ limit: integerQuery({ min: 1, max: 100 }) })),
-      (c) => {
-        const id = c.req.param('id');
-        const existing = ctx.db.select().from(schedule).where(eq(schedule.id, id)).get();
-        if (!existing || existing.teamId !== ctx.team.id) throw notFound(`schedule ${id}`);
-        return c.json(
-          listAutomationRuns(ctx.db, id, optionalNumber(c.req.valid('query').limit) ?? 20),
-        );
-      },
-    )
-
     .get('/api/search', zodQuery(z.object({ q: z.string().optional() })), (c) =>
       c.json(
         search(svc, {
@@ -197,57 +155,6 @@ export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
         return c.json(result);
       },
     )
-
-    .get('/api/teams/:team/machines/runner-update-all', (c) => {
-      const teamId = requireTeam(ctx, c.req.param('team'));
-      c.header('cache-control', 'no-store');
-      return c.json(runnerUpdateOrchestratorOf(ctx).getTeamStatus(ctx, teamId));
-    })
-
-    .post(
-      '/api/teams/:team/machines/runner-update-all',
-      zodJson(runnerUpdateAllRequestBodySchema),
-      (c) => {
-        const teamId = requireTeam(ctx, c.req.param('team'));
-        const body = c.req.valid('json');
-        const batch = runnerUpdateOrchestratorOf(ctx).startUpdateAll(ctx, teamId, {
-          ...(body.machineIds !== undefined ? { machineIds: body.machineIds } : {}),
-          ...(body.maxConcurrency !== undefined ? { maxConcurrency: body.maxConcurrency } : {}),
-          ...(body.targetVersion !== undefined ? { targetVersion: body.targetVersion } : {}),
-          ...(body.updatePolicy !== undefined ? { updatePolicy: body.updatePolicy } : {}),
-          ...(body.keepTerminals !== undefined ? { keepTerminals: body.keepTerminals } : {}),
-          ...(body.stopOnFailure !== undefined ? { stopOnFailure: body.stopOnFailure } : {}),
-        });
-        return c.json(batch, 202);
-      },
-    )
-
-    .post('/api/machines/:id/runner-update', zodJson(runnerUpdateRequestBodySchema), (c) => {
-      const id = c.req.param('id');
-      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
-      if (!row || row.retiredAt !== null) throw notFound(`machine ${id}`);
-      requireTeam(ctx, row.teamId);
-      const body = c.req.valid('json');
-      const result = runnerUpdateOrchestratorOf(ctx).triggerSingleRunnerUpdate(
-        ctx,
-        row.teamId,
-        id,
-        {
-          ...(body.targetVersion !== undefined ? { targetVersion: body.targetVersion } : {}),
-          ...(body.updatePolicy !== undefined ? { updatePolicy: body.updatePolicy } : {}),
-          ...(body.keepTerminals !== undefined ? { keepTerminals: body.keepTerminals } : {}),
-        },
-      );
-      return c.json(result, 202);
-    })
-
-    .get('/api/teams/:id/machines/here', (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
-      c.header('cache-control', 'no-store');
-      const host = peerHostOf(requestPeerOf(c, ctx.trustedProxies));
-      return c.json({ machineId: host === null ? null : ctx.machineHub.machineAt(id, host) });
-    })
 
     .patch('/api/machines/:id', zodJson(patchMachineBodySchema), (c) => {
       const id = c.req.param('id');
@@ -309,15 +216,6 @@ export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
       return c.body(null, 204);
     })
 
-    .post('/api/machines/:id/revoke', (c) => {
-      const id = c.req.param('id');
-      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
-      if (!row) throw notFound(`machine ${id}`);
-      requireTeam(ctx, row.teamId);
-      revokeMachineToken(ctx, id);
-      return c.body(null, 204);
-    })
-
     .post('/api/machines/:id/desktop/install', (c) => {
       const id = c.req.param('id');
       const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
@@ -356,50 +254,6 @@ export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
         type: 'machine.speech_model',
         modelId,
         action: c.req.method === 'POST' ? 'install' : 'remove',
-      });
-      if (!sent) throw new HttpError(409, 'machine is offline');
-      return c.json({ ok: true as const }, 202);
-    })
-
-    .post('/api/machines/:id/desktop/permission-settings', async (c) => {
-      const id = c.req.param('id');
-      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
-      if (!row || row.retiredAt !== null) throw notFound(`machine ${id}`);
-      requireTeam(ctx, row.teamId);
-      if (!row.online || !ctx.machineHub.isConnected(row.id)) {
-        throw new HttpError(409, 'machine is offline');
-      }
-      const rawBody = await c.req.json().catch(() => ({}));
-      const parsed = z
-        .object({
-          permission: z.enum(['accessibility', 'screenRecording']).optional(),
-        })
-        .safeParse(rawBody ?? {});
-      if (!parsed.success) throw new HttpError(400, 'invalid permission-settings body');
-      const sent = ctx.machineHub.sendToMachine(row.id, {
-        type: 'machine.desktop.permission_settings',
-        ...(parsed.data.permission !== undefined ? { permission: parsed.data.permission } : {}),
-      });
-      if (!sent) throw new HttpError(409, 'machine is offline');
-      return c.json({ ok: true as const }, 202);
-    })
-
-    .post('/api/machines/:id/desktop/start-driver', (c) => {
-      const id = c.req.param('id');
-      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
-      if (!row || row.retiredAt !== null) throw notFound(`machine ${id}`);
-      requireTeam(ctx, row.teamId);
-      if (!row.online || !ctx.machineHub.isConnected(row.id)) {
-        throw new HttpError(409, 'machine is offline');
-      }
-      if (row.capabilities?.osPlatform !== undefined && row.capabilities.osPlatform !== 'darwin') {
-        throw new HttpError(409, 'start-driver is only supported on macOS');
-      }
-      if (row.capabilities?.desktop?.reason === 'not-installed') {
-        throw new HttpError(409, 'CuaDriver is not installed on this machine');
-      }
-      const sent = ctx.machineHub.sendToMachine(row.id, {
-        type: 'machine.desktop.start_driver',
       });
       if (!sent) throw new HttpError(409, 'machine is offline');
       return c.json({ ok: true as const }, 202);

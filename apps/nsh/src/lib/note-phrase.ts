@@ -1,4 +1,4 @@
-import type { ArtifactNoteAnchor } from "../../../../packages/shared/src/records/artifact-note";
+import type { ArtifactNoteAnchor } from "../../../../packages/shared/src/protocol/artifact-note";
 import { type I18nKey, t } from "../i18n";
 
 const ROLES: Record<string, I18nKey> = {

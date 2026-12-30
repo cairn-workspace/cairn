@@ -131,7 +131,7 @@
       "includes": [
         "packages/shared/src/node/otel.ts",
         "packages/shared/src/node/genai-conventions.ts",
-        "packages/shared/src/records/provider-preset-data.ts"
+        "packages/shared/src/models/provider-preset-data.ts"
       ],
       "linter": {
         "rules": {
@@ -271,8 +271,8 @@
         "apps/server/src/db/client.ts",
         "apps/server/src/services/integrations/mcp-servers.ts",
         "apps/server/src/services/schedules/schedules.ts",
-        "packages/oar-runtime/src/mcp.ts",
-        "packages/oar-runtime/src/mcp-bridge.ts"
+        "packages/oar-runtime/src/mcp/mcp.ts",
+        "packages/oar-runtime/src/mcp/mcp-bridge.ts"
       ],
       "linter": {
         "rules": {

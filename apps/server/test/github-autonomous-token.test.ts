@@ -1,8 +1,6 @@
 import type { SecretBox } from '@cairn/shared';
-import { afterEach, expect, expectTypeOf, test, vi } from 'vitest';
-import { loadConfig } from '../src/config.js';
+import { afterEach, expect, test, vi } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
-import type { githubMergePull } from '../src/lib/github.js';
 import type { AppToken, UserToken } from '../src/lib/github-token.js';
 import * as app from '../src/services/integrations/github-app-token.js';
 import {
@@ -11,6 +9,7 @@ import {
   githubReadTokenAccess,
 } from '../src/services/integrations/github-autonomous-token.js';
 import * as connection from '../src/services/integrations/github-connection.js';
+import { loadConfig } from '../src/system/config.js';
 
 const repo = { owner: 'octo', repo: 'alpha' };
 afterEach(() => vi.restoreAllMocks());
@@ -56,11 +55,6 @@ test('autonomous resolver prefers App and records only safe fallback context', a
   expect(JSON.stringify(log.mock.calls).includes('fake-user')).toBe(false);
   user.mockResolvedValue(null);
   expect(await autonomousToken(deps, 'team', repo)).toBeNull();
-});
-
-test('merge signature rejects App identity and requires UserToken', () => {
-  expectTypeOf<AppToken>().not.toExtend<Parameters<typeof githubMergePull>[1]>();
-  expectTypeOf<UserToken>().toExtend<Parameters<typeof githubMergePull>[1]>();
 });
 
 test.each([autonomousToken, githubReadToken])(
