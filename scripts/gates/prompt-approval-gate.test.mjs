@@ -169,6 +169,42 @@ test('only the registry directories and the gate script are protected, matched b
   }
 });
 
+test('architecture contract SSOT files and docs/tla/ require the approved label while routine implementation files stay open', () => {
+  const lockedPaths = [
+    'docs/tla/runtime/Task.tla',
+    'apps/server/src/services/coordinator/prompt-split.ts',
+    'apps/server/src/state/projects/project-instructions.ts',
+    'packages/shared/src/protocol/tool-names.ts',
+    'packages/shared/src/tools/tool-surface.ts',
+    'packages/shared/src/contracts/mcp-tiering.ts',
+    'packages/oar-runtime/src/mcp/no-action-tool.ts',
+    'apps/server/src/services/coordinator/communication-tools.ts',
+    'packages/oar-runtime/src/engine/role-profile.ts',
+    'packages/oar-runtime/src/engine/worker-safety.ts',
+    'apps/server/src/services/coordinator/merge-authority.ts',
+    'apps/server/src/services/coordinator/holding-updates.ts',
+    'apps/server/src/services/coordinator/turn-outcome.ts',
+    'apps/server/src/memory/memory-conflict.ts',
+    'apps/server/src/memory/memory-prefix-cache.ts',
+  ];
+  for (const path of lockedPaths) {
+    assert.equal(isPromptApprovalPath(path), true, path);
+    assert.equal(evaluatePromptApproval({ changedFiles: [path], labels: [] }).ok, false, path);
+    assert.equal(
+      evaluatePromptApproval({ changedFiles: [path], labels: [APPROVAL_LABEL] }).ok,
+      true,
+      path,
+    );
+  }
+  for (const path of [
+    'apps/server/src/services/oar/worker-dispatch-core.ts',
+    'apps/server/src/memory/memory-files.ts',
+    'apps/server/src/app.ts',
+  ]) {
+    assert.equal(isPromptApprovalPath(path), false, path);
+  }
+});
+
 test('a label that only resembles approved does not count', () => {
   for (const label of ['Approved', 'approved ', 'not-approved', 'approved-by-bot']) {
     assert.equal(
