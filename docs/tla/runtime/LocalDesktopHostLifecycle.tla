@@ -60,7 +60,7 @@ StartRun ==
   /\ UNCHANGED <<hostState, parentAlive, hostVersion, appVersion, srvInFlight, rtFile, pendingSwap, interrupted, staleAttached, busySwapped, hostInAppDir, swapFailed, reattachDropped>>
 EndRun ==
   /\ hostState \in {"running", "parent_exited_draining"} /\ runInFlight > 0 /\ runInFlight' = runInFlight - 1
-  /\ UNCHANGED <<hostState, parentAlive, hostVersion, appVersion, srvInFlight, runInFlight, rtFile, pendingSwap, interrupted, staleAttached, busySwapped, hostInAppDir, swapFailed, reattachDropped>>
+  /\ UNCHANGED <<hostState, parentAlive, hostVersion, appVersion, srvInFlight, rtFile, pendingSwap, interrupted, staleAttached, busySwapped, hostInAppDir, swapFailed, reattachDropped>>
 ParentExit ==
   /\ parentAlive /\ hostState = "running" /\ parentAlive' = FALSE
   /\ IF Mut = "killOnParentExit"
