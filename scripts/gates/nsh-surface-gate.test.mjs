@@ -1112,3 +1112,91 @@ test('ANNOTATE_LAYER renders teardrop pins, pin-hover reverse target highlight, 
     rendered.some((el) => el.className === 'tip-foot' && el.textContent === 'Click to edit'),
   );
 });
+
+const RUNTIME_TRACE_ICON_FORBIDDEN_SYMBOLS = [
+  'ActivityGroupGlyph',
+  'trace-group-glyph',
+  'work-tool-mark',
+];
+
+function runtimeTraceDecorativeIconViolations(source, { allowStepFailureClose = false } = {}) {
+  const hits = [];
+  for (const symbol of RUNTIME_TRACE_ICON_FORBIDDEN_SYMBOLS) {
+    if (source.includes(symbol)) {
+      hits.push(`forbidden runtime trace symbol "${symbol}"`);
+    }
+  }
+  const { program } = parseSync('trace.tsx', source);
+  const attrStringValue = (element, name) => {
+    const attr = element.openingElement.attributes.find(
+      (a) => a.type === 'JSXAttribute' && a.name?.name === name,
+    );
+    return attr?.value?.type === 'Literal' ? attr.value.value : null;
+  };
+  const visit = (node, enclosingFn) => {
+    if (Array.isArray(node)) {
+      for (const child of node) visit(child, enclosingFn);
+      return;
+    }
+    if (!node || typeof node.type !== 'string') return;
+    const nextFn =
+      node.type === 'FunctionDeclaration' && node.id?.name ? node.id.name : enclosingFn;
+    if (node.type === 'JSXElement' && node.openingElement?.name?.name === 'Icon') {
+      const iconName = attrStringValue(node, 'name');
+      const allowedFailure =
+        allowStepFailureClose && nextFn === 'StepFailure' && iconName === 'close';
+      if (!allowedFailure) {
+        const line = source.slice(0, node.start).split('\n').length;
+        hits.push(
+          `L${line}: decorative <Icon name=${iconName ?? '<expr>'}> inside ${nextFn ?? '<top-level>'}`,
+        );
+      }
+    }
+    for (const value of Object.values(node)) {
+      if (value && typeof value === 'object') visit(value, nextFn);
+    }
+  };
+  visit(program.body, null);
+  return hits;
+}
+
+test('runtime trace minimal-icon detector catches decorative trace icons and allows StepFailure close icon', () => {
+  assert.deepEqual(
+    runtimeTraceDecorativeIconViolations(
+      'function StepFailure() { return <Icon name="close" size={12} />; }',
+      { allowStepFailureClose: true },
+    ),
+    [],
+  );
+  assert.ok(
+    runtimeTraceDecorativeIconViolations(
+      'function ToolStepRow() { return <View testID="work-tool-mark"><Icon name="terminal" size={16} /></View>; }',
+      { allowStepFailureClose: true },
+    ).length >= 2,
+  );
+  assert.ok(
+    runtimeTraceDecorativeIconViolations(
+      'function ActivityGroupGlyph() { return <View testID="trace-group-glyph"><Icon name="sparkles" size={15} /></View>; }',
+      { allowStepFailureClose: true },
+    ).length >= 3,
+  );
+});
+
+test('runtime execution traces render zero decorative icons (apps/nsh/AGENTS.md)', () => {
+  const workTrace = readFileSync(join(APP, 'src/features/conversation/WorkTrace.tsx'), 'utf8');
+  assert.deepEqual(
+    runtimeTraceDecorativeIconViolations(workTrace, { allowStepFailureClose: true }),
+    [],
+  );
+  for (const rel of [
+    'src/features/conversation/RememberedStepRow.tsx',
+    'src/features/conversation/HoldingUpdatesIndicator.tsx',
+  ]) {
+    const src = readFileSync(join(APP, rel), 'utf8');
+    assert.deepEqual(
+      runtimeTraceDecorativeIconViolations(src, { allowStepFailureClose: false }),
+      [],
+      `${rel} must not render decorative <Icon> elements during runtime execution`,
+    );
+  }
+});

@@ -16,6 +16,83 @@ export type StepPartition<T extends MinimalWorkStep = MinimalWorkStep> =
   | { kind: "single"; key: string; step: T }
   | { kind: "group"; key: string; steps: T[] };
 
+export interface WorkTraceDisclosureUiState {
+  userExpanded: boolean;
+  flat: boolean;
+  peeking: boolean;
+  userToggled: boolean;
+}
+
+export interface WorkTraceDisclosureInputs {
+  state?: "active" | "stopped" | "failed";
+  hasHeader: boolean;
+  hasLabel: boolean;
+  stepCount: number;
+  didWork: boolean;
+  singleQuietStep: boolean;
+}
+
+export interface WorkTraceDisclosureView {
+  pinned: boolean;
+  hideTrigger: boolean;
+  open: boolean;
+  reveal: boolean;
+  flat: boolean;
+}
+
+export const INITIAL_WORK_TRACE_UI_STATE: WorkTraceDisclosureUiState = {
+  userExpanded: false,
+  flat: false,
+  peeking: false,
+  userToggled: false,
+};
+
+export function deriveWorkTraceDisclosure(
+  inputs: WorkTraceDisclosureInputs,
+  ui: WorkTraceDisclosureUiState,
+): WorkTraceDisclosureView {
+  const active = inputs.state === "active";
+  const stopped = inputs.state === "stopped";
+  const pinned =
+    active ||
+    stopped ||
+    inputs.singleQuietStep ||
+    (inputs.state !== "failed" && inputs.stepCount > 0 && !inputs.didWork);
+  const open = pinned || ui.peeking || ui.userExpanded;
+  return {
+    pinned,
+    hideTrigger: pinned,
+    open,
+    reveal: !pinned && ui.userToggled,
+    flat: ui.flat && !active,
+  };
+}
+
+export function toggleWorkTraceTurn(currentlyOpen: boolean): WorkTraceDisclosureUiState {
+  return {
+    userExpanded: !currentlyOpen,
+    flat: true,
+    peeking: false,
+    userToggled: true,
+  };
+}
+
+export function setWorkTracePeeking(
+  ui: WorkTraceDisclosureUiState,
+  open: boolean,
+): WorkTraceDisclosureUiState {
+  return { ...ui, peeking: open };
+}
+
+export function reactivateWorkTrace(ui: WorkTraceDisclosureUiState): WorkTraceDisclosureUiState {
+  return {
+    ...ui,
+    userExpanded: false,
+    flat: false,
+    userToggled: false,
+  };
+}
+
 export function isGroupableExplorationStep<T extends MinimalWorkStep>(
   step: T,
   hasMark: (step: T) => boolean,

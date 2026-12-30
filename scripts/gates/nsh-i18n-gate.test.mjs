@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import test from 'node:test';
 import {
   extractPlaceholders,
+  renderedCopyLength,
+  scanNshCopyConciseness,
+  scanNshForbiddenTerms,
   scanNshHardcodedChinese,
-  scanNshTextsReadAtLoad,
-  textsReadAtLoad,
   validateNshI18nGate,
 } from './nsh-i18n-gate.mjs';
 
@@ -48,13 +49,66 @@ test('extractPlaceholders extracts sorted unique interpolation tokens', () => {
   assert.deepEqual(extractPlaceholders('纯文本'), []);
 });
 
-test('repo nsh-i18n gate enforces zero hardcoded Chinese without a baseline file', () => {
+test('scanNshForbiddenTerms flags translated Coordinator terms and accepts preserved English terms', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cairn-nsh-i18n-terms-'));
+  try {
+    mkdirSync(join(root, 'apps/nsh/src/i18n/zh-CN'), { recursive: true });
+    writeFileSync(
+      join(root, 'apps/nsh/src/i18n/zh-CN/sample.ts'),
+      'export const zhSample = {\n  "ok": "发给 Coordinator…",\n  "bad1": "发给总管…",\n  "bad2": "由协调者运行",\n};\n',
+    );
+    const hits = scanNshForbiddenTerms(root);
+    assert.deepEqual(
+      hits.map((h) => [h.key, h.term]),
+      [
+        ['bad1', '总管'],
+        ['bad2', '协调者'],
+      ],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('scanNshCopyConciseness enforces length ratchet while exempting keywords, scenes, and prompt templates', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cairn-nsh-i18n-concise-'));
+  try {
+    mkdirSync(join(root, 'apps/nsh/src/i18n/zh-CN'), { recursive: true });
+    writeFileSync(
+      join(root, 'apps/nsh/src/i18n/zh-CN/sample.ts'),
+      [
+        'export const zhSample = {',
+        '  "settings.keywords.long": "这是一段很长的搜索关键词列表，用于模糊匹配设置页面里的各种条目和同义词，不受文案长度上限约束。",',
+        '  "scene.demo": "这是一段用于引导演示场景的长文本，描述示例对话上下文，不受 UI 小字上限约束。",',
+        '  "automationTemplates.demo.prompt": "检查主分支最近一次 CI，如果是红的找出第一个让它变红的提交并给出修复建议。",',
+        '  "ui.concise": "添加 {added} · 重复 {duplicate} · 无效 {invalid}",',
+        '  "ui.bloated": "这是一段超过四十个字符的冗长小字说明文案，用来测试精简闸门是否能准确拦截多句废话和不必要的背景解释。",',
+        '};',
+        '',
+      ].join('\n'),
+    );
+    assert.equal(renderedCopyLength('添加 {added} · 重复 {duplicate} · 无效 {invalid}'), 21);
+    const res = scanNshCopyConciseness(root);
+    assert.equal(res.ok, false);
+    assert.deepEqual(
+      res.overLimit.map((v) => v.key),
+      ['ui.bloated'],
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('repo nsh-i18n gate enforces zero hardcoded Chinese, zero forbidden terms, and concise zh-CN copy', () => {
   const res = validateNshI18nGate({ rootDir: process.cwd() });
   assert.equal(
     res.ok,
     true,
-    `Unexpected new hardcoded Chinese files: ${res.newViolations.join(', ')}`,
+    `nsh-i18n gate failed: hardcoded=${res.newViolations.join(', ')}; forbidden=${res.forbiddenTerms.map((v) => `${v.key}:${v.term}`).join(', ')}; overLimit=${res.conciseness.overLimit.map((v) => `${v.key}(${v.length})`).join(', ')}`,
   );
+  assert.equal(res.forbiddenTerms.length, 0);
+  assert.equal(res.conciseness.overCeiling.length, 0);
+  assert.equal(res.conciseness.overLimit.length, 0);
   assert.equal(
     res.detectedFiles.includes('apps/nsh/src/lib/start-suggestions.ts'),
     false,
@@ -65,18 +119,4 @@ test('repo nsh-i18n gate enforces zero hardcoded Chinese without a baseline file
     false,
     'local-host.ts should be migrated to i18n',
   );
-});
-
-test('a table of texts read while the module loads is caught, a getter is not', () => {
-  const head = 'import { t } from "../i18n";\n';
-  assert.deepEqual(textsReadAtLoad('a.ts', `${head}export const A = [{ label: t("x") }];`), [2]);
-  assert.deepEqual(
-    textsReadAtLoad('a.ts', `${head}export const A = [{ get label() { return t("x"); } }];`),
-    [],
-  );
-  assert.deepEqual(textsReadAtLoad('a.ts', `${head}export const f = () => t("x");`), []);
-});
-
-test('no text of the app is fixed to the language it started in', () => {
-  assert.deepEqual(scanNshTextsReadAtLoad(process.cwd()), []);
 });

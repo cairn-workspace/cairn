@@ -95,9 +95,9 @@ Settle ==
      IN /\ phase' = "settled"
         /\ showTrigger' = nextShowTrigger
         /\ isOpen' = nextOpen
-        /\ doubleSnap' = doubleSnap \/ (autoCollapse /\ nextOpen)
-        /\ heightSpike' = heightSpike \/ (autoCollapse /\ Mut = "revealOnAutoCollapse")
-        /\ remountedThought' = remountedThought \/ (shape = "thinking" /\ peeking /\ Mut = "remountSingleThought")
+        /\ doubleSnap' = (doubleSnap \/ (autoCollapse /\ nextOpen))
+        /\ heightSpike' = (heightSpike \/ (autoCollapse /\ Mut = "revealOnAutoCollapse"))
+        /\ remountedThought' = (remountedThought \/ (shape = "thinking" /\ peeking /\ Mut = "remountSingleThought"))
         /\ peeking' = IF shape = "thinking" /\ Mut = "remountSingleThought" THEN FALSE ELSE peeking
         /\ staleOuter' = FALSE
         /\ UNCHANGED <<shape, userExpanded>>

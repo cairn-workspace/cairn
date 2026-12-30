@@ -235,7 +235,7 @@ const zh: typeof en = {
   phaseWriting: "正在输出",
   phaseWaiting: "等待你的回复",
   queuedHint: "已排队，等待当前步骤完成",
-  coordinator: "协调者",
+  coordinator: "Coordinator",
 };
 
 export const TRACE_TEXT: Record<TraceLocale, typeof en> = { zh, en };

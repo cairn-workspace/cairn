@@ -24,7 +24,7 @@ export const enUSProjects: Record<keyof typeof zhCNProjects, string> = {
   "githubRepo.refresh": "Refresh repositories",
   "githubRepo.loading": "Loading repositories…",
   "githubRepo.emptyTitle": "No accessible repositories",
-  "githubRepo.emptyDetail": "No repositories are visible to this GitHub account yet. You can still paste owner/repo above.",
+  "githubRepo.emptyDetail": "No visible repos yet. You can paste owner/repo above.",
   "githubRepo.noMatchTitle": "No matching repositories",
   "githubRepo.noMatchDetail": "You can still enter an owner/repo or repository URL directly.",
   "githubRepo.grantAccess": "Grant repository access",

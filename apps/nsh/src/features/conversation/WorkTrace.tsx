@@ -15,7 +15,15 @@ import { FoldChevron } from "../../ui/fold-chevron";
 import { Icon } from "../../ui/icons";
 import { ShimmerText } from "../../ui/loading";
 import { READING } from "../../ui/surface-tokens";
-import { isSingleQuietStep, partitionSettledSteps } from "../../lib/work-trace-disclosure";
+import {
+  deriveWorkTraceDisclosure,
+  INITIAL_WORK_TRACE_UI_STATE,
+  isSingleQuietStep,
+  partitionSettledSteps,
+  reactivateWorkTrace,
+  setWorkTracePeeking,
+  toggleWorkTraceTurn,
+} from "../../lib/work-trace-disclosure";
 import { MEASURE, TYPE } from "../../ui/typography-tokens";
 import { imageFileNameOf, localImage, localImageSrc } from "../../lib/message-attachments";
 import { isRememberedStep } from "../../lib/remembered-memory";
@@ -30,15 +38,17 @@ function TraceDisclosure(props: {
   open: boolean;
   toggle: () => void;
   hideTrigger?: boolean;
+  reveal?: boolean;
   level: "turn" | "row";
   fixed?: boolean;
   content: JSX.Element;
   children: JSX.Element;
 }) {
   const opacity = createAnimatedValue(props.open ? 1 : 0);
+  const useReveal = () => props.reveal ?? true;
   effect(() => {
     const open = props.open;
-    if (reduceMotion() || props.hideTrigger) {
+    if (reduceMotion() || props.hideTrigger || !useReveal()) {
       opacity.set(open ? 1 : 0);
       return;
     }
@@ -52,9 +62,9 @@ function TraceDisclosure(props: {
     <Collapsible
       class="w-full"
       open={props.open}
-      reveal
+      reveal={useReveal()}
       content={
-        <View style={{ opacity }} class={props.hideTrigger ? "min-w-0" : props.level === "turn" ? "min-w-0 pt-4" : "min-w-0 pb-2 pt-2"}>
+        <View style={{ opacity }} class={props.hideTrigger ? "min-w-0" : props.level === "turn" ? "min-w-0 pt-2" : "min-w-0 pb-2 pt-2"}>
           {props.content}
         </View>
       }
@@ -68,7 +78,7 @@ function TraceDisclosure(props: {
             holdTraceScroll();
             props.toggle();
           }}
-          class={`group self-start max-w-full flex-row items-center ${props.level === "turn" ? "gap-1" : "-mx-2 gap-2 px-2 py-2"}`}
+          class={`group self-start max-w-full flex-row items-center ${props.level === "turn" ? "-mx-2 gap-1 px-2 py-2" : "-mx-2 gap-2 px-2 py-2"}`}
         >
           {props.children}
           <If when={!props.fixed}>
@@ -322,7 +332,6 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; onToggle?: (open:
   const open = signal(false);
   const s = () => props.step;
   const isCheckout = () => s().title === WORKSPACE_CHECKOUT_STEP_TITLE;
-  const mark = () => (isCheckout() ? ("git-branch" as const) : stepMark(s()));
   const running = () => props.active && s().status === "running";
   return (
     <TraceDisclosure
@@ -335,13 +344,6 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; onToggle?: (open:
       }}
       content={<StepCard step={s()} running={running()} />}
     >
-      <If when={mark()}>
-        {(iconName) => (
-          <View testID="work-tool-mark">
-            <Icon name={iconName()} size={16} tone="muted" />
-          </View>
-        )}
-      </If>
       <If when={Boolean(s().description)}>
         <Text testID="work-tool-description" class={`shrink ${ROW_LABEL}`} style={{ numberOfLines: 1 }}>
           {s().description}
@@ -441,36 +443,6 @@ interface GroupLook {
   onToggle: (open: boolean) => void;
 }
 
-function ActivityGroupGlyph(props: { steps: WorkStep[] }) {
-  const icons = () => {
-    const out: string[] = [];
-    for (const s of props.steps) {
-      const name = s.kind === "tool" ? s.icon : "sparkles";
-      if (out.at(-1) !== name) out.push(name);
-    }
-    return out.slice(-2);
-  };
-  return (
-    <>
-      <If when={icons().length === 1}>
-        <View testID="trace-group-glyph" class="shrink-0">
-          <Icon name={icons()[0]!} size={15} tone="muted" />
-        </View>
-      </If>
-      <If when={icons().length >= 2}>
-        <View testID="trace-group-glyph" class="relative h-[18px] w-[20px] shrink-0">
-          <View class="absolute left-0 top-0 opacity-50">
-            <Icon name={icons()[0]!} size={12} tone="muted" />
-          </View>
-          <View class="absolute left-[6px] top-[4px] rounded-[4px] bg-background p-[1px]">
-            <Icon name={icons()[1]!} size={12} tone="muted" />
-          </View>
-        </View>
-      </If>
-    </>
-  );
-}
-
 function TraceGroup(props: GroupLook & { steps: WorkStep[] }) {
   const inner = signal(false);
   return (
@@ -484,7 +456,6 @@ function TraceGroup(props: GroupLook & { steps: WorkStep[] }) {
       }}
       content={<StepRows steps={props.steps} active={props.active} live={props.live} />}
     >
-      <ActivityGroupGlyph steps={props.steps} />
       <If when={props.current}>
         <ShimmerText testID="trace-current-step" class={`shrink ${TYPE.trace} text-muted-foreground`} style={{ numberOfLines: 1 }}>
           {stepLine(props.steps.at(-1)!, traceLocale())}
@@ -555,8 +526,7 @@ function TraceGroupWithImages(
     <View class="gap-2">
       <If when={allImgs().length >= 2}>
         <View class="gap-1.5">
-          <View class="flex-row items-center gap-1.5">
-            <Icon name="image" size={16} tone="muted" />
+          <View class="flex-row items-center py-2">
             <Text class={`${TYPE.trace} text-muted-foreground`}>
               {deduped() > 0
                 ? traceText().viewedImagesDeduped(allImgs().length, shownImgs().length)
@@ -595,9 +565,7 @@ export function WorkTraceDisclosure(props: {
   header?: JSX.Element;
   state?: TraceItem["state"];
 }) {
-  const outer = signal(false);
-  const flat = signal(false);
-  const peeking = signal(false);
+  const uiState = signal(INITIAL_WORK_TRACE_UI_STATE);
   const active = () => props.state === "active";
   const isStopped = () => props.state === "stopped";
   let shown = false;
@@ -607,28 +575,6 @@ export function WorkTraceDisclosure(props: {
   });
   cleanup(() => clearTimeout(showing));
   const live = () => shown && untracked(active);
-  effect(() => {
-    if (active()) {
-      wasActive = true;
-      if (untracked(flat)) queueMicrotask(() => { if (untracked(active)) flat.set(false); });
-      const nextOuter = peeking() || !onlyRow();
-      if (untracked(outer) !== nextOuter) queueMicrotask(() => { if (untracked(active)) outer.set(nextOuter); });
-      return;
-    }
-    if (wasActive) {
-      wasActive = false;
-      if (!untracked(peeking)) {
-        holdTraceScroll();
-        animateLayout("ease");
-        queueMicrotask(() => {
-          if (!untracked(active) && !untracked(peeking)) {
-            outer.set(false);
-            flat.set(false);
-          }
-        });
-      }
-    }
-  });
   const settled = () => !active() && !isStopped();
   const didWork = () => props.steps.some((s) => s.kind !== "thinking");
   const remembered = () => (settled() ? props.steps.filter(isRememberedStep) : []);
@@ -658,52 +604,81 @@ export function WorkTraceDisclosure(props: {
       isRemembered: isRememberedStep,
       hasMark: (step) => Boolean(stepMark(step)),
     });
+  const disclosure = computed(() =>
+    deriveWorkTraceDisclosure(
+      {
+        state: props.state,
+        hasHeader: Boolean(props.header),
+        hasLabel: Boolean(props.label),
+        stepCount: props.steps.length,
+        didWork: didWork(),
+        singleQuietStep: singleQuietStep(),
+      },
+      uiState(),
+    ),
+  );
+  effect(() => {
+    if (active()) {
+      wasActive = true;
+      const current = untracked(uiState);
+      if (current.userExpanded || current.flat || current.userToggled) {
+        queueMicrotask(() => {
+          if (untracked(active)) uiState.update(reactivateWorkTrace);
+        });
+      }
+      return;
+    }
+    if (wasActive) {
+      wasActive = false;
+      const current = untracked(uiState);
+      if (!current.peeking && !untracked(onlyRow)) {
+        holdTraceScroll();
+        animateLayout("fold");
+      }
+    }
+  });
   const title = () =>
     props.label ?? turnTitle(props.state === "failed", props.durationMs, traceLocale(), isStopped());
-  const pinned = () =>
-    active() || isStopped() || (props.state !== "failed" && props.steps.length > 0 && !didWork());
   return (
     <If when={active() || props.steps.length > 0 || Boolean(props.header)}>
-      <If
-        when={!singleQuietStep()}
-        else={
-          <View testID={props.testID ?? "oar-work-group"} class={`w-full ${MEASURE.workTrace}`}>
-            <StepRow step={sections()[0]!.steps[0]!} active={false} />
-          </View>
-        }
-      >
       <View testID={props.testID ?? "oar-work-group"} class={`w-full ${MEASURE.workTrace}`}>
         <TraceDisclosure
           testID={props.triggerTestID ?? "trace-turn"}
           level="turn"
-          open={pinned() || outer()}
-          hideTrigger={pinned()}
+          open={disclosure().open}
+          hideTrigger={disclosure().hideTrigger}
+          reveal={disclosure().reveal}
           fixed={sections().length === 0 && !props.header}
           toggle={() => {
-            flat.set(true);
-            outer.update((v) => !v);
+            uiState.set(toggleWorkTraceTurn(untracked(() => disclosure().open)));
           }}
           content={
             <View class={props.header ? "gap-2" : "gap-3"}>
               <If when={props.header}>{props.header}</If>
               <Each of={sections()} key={(x) => x.key}>
-                {(section) => (
-                  <Appear fresh={live()}>
+                {(section, idx) => (
+                  <Appear fresh={live() && idx() > 0}>
                   <View class="gap-3">
                     <If when={Boolean(section().note)}>
                       <Text class={`${READING} text-foreground/85`}>{section().note}</Text>
                     </If>
                     <If when={section().steps.length === 1 ? section().steps[0] : null}>
-                      {(only) => <StepRow step={only()} active={active()} onToggle={(open) => peeking.set(open)} />}
+                      {(only) => (
+                        <StepRow
+                          step={only()}
+                          active={active()}
+                          onToggle={(open) => uiState.update((cur) => setWorkTracePeeking(cur, open))}
+                        />
+                      )}
                     </If>
                     <If when={section().steps.length > 1}>
                       <TraceGroupWithImages
                         steps={section().steps}
-                        flat={flat() && !active()}
+                        flat={disclosure().flat}
                         nestedGroups={!props.label && !props.header}
                         active={active()}
                         current={active() && section().key === sections().at(-1)?.key}
-                        onToggle={(open) => peeking.set(open)}
+                        onToggle={(open) => uiState.update((cur) => setWorkTracePeeking(cur, open))}
                         live={live}
                         dedupImageNames={props.dedupImageNames}
                         stopped={
@@ -717,7 +692,11 @@ export function WorkTraceDisclosure(props: {
                 )}
               </Each>
               <If when={active() && props.steps.length === 0}>
-                <ShimmerText class={`${TYPE.trace} text-muted-foreground`}>{traceText().thinking}</ShimmerText>
+                <View class="py-2">
+                  <ShimmerText testID="work-thinking" class={`${TYPE.trace} text-muted-foreground`}>
+                    {traceText().thinking}
+                  </ShimmerText>
+                </View>
               </If>
             </View>
           }
@@ -732,7 +711,6 @@ export function WorkTraceDisclosure(props: {
           </View>
         </If>
       </View>
-      </If>
     </If>
   );
 }
@@ -740,7 +718,6 @@ export function WorkTraceDisclosure(props: {
 export function CheckoutBranchRow(props: { branch: string }) {
   return (
     <View testID="task-checkout-branch" class="flex-row items-center gap-2 py-2">
-      <Icon name="git-branch" size={16} tone="muted" />
       <Text class={`${TYPE.trace} text-muted-foreground shrink-0`}>{traceText().workingDirCreated}</Text>
       <Text class={`${TYPE.trace} font-mono text-muted-foreground/75 shrink`} style={{ numberOfLines: 1 }}>
         {props.branch}

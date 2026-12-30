@@ -147,7 +147,7 @@ test("task conversation marks Coordinator-relayed follow-ups with origin link wh
 
   expect(app.count("task-origin-link")).toBe(1);
   expect(app.count("coordinator-message-origin")).toBe(1);
-  expect(app.shows("来自 协调者")).toBe(true);
+  expect(app.shows("来自 Coordinator")).toBe(true);
   await maybeShoot(app, "coordinator-message-origin-oar");
 
   await app.press("started-task-t-legacy");
