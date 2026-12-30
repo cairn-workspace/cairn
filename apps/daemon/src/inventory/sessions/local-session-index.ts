@@ -64,15 +64,10 @@ interface SearchRow {
   score: number;
 }
 
-const LOCAL_SESSION_SOURCES = new Set<LocalSessionSource>([
-  'claude',
-  'codex',
-  'gemini',
-  'opencode',
-  'antigravity',
-]);
 function isLocalSessionSource(v: unknown): v is LocalSessionSource {
-  return typeof v === 'string' && LOCAL_SESSION_SOURCES.has(v as LocalSessionSource);
+  return (
+    v === 'claude' || v === 'codex' || v === 'gemini' || v === 'opencode' || v === 'antigravity'
+  );
 }
 export function parseStoredSessionMeta(row: unknown): StoredSessionMeta | null {
   if (typeof row !== 'object' || row === null) return null;
