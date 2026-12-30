@@ -100,3 +100,108 @@ describe('Unified Path 2 fallback transcript extractor (#8576)', () => {
     expect(tail).toContain('FINAL-OVERFLOW-STEP-MARKER');
   });
 });
+
+import {
+  extractFallbackTranscript,
+  FALLBACK_GOAL_MAX_CHARS,
+  FALLBACK_TRANSCRIPT_LINE_MAX_CHARS,
+  FALLBACK_TRANSCRIPT_MAX_CHARS,
+  sanitizeFallbackTranscriptText,
+} from '../src/runtime/conversations/fallback-transcript-extractor.js';
+
+describe('fallback-transcript-extractor direct unit coverage', () => {
+  test('sanitizeFallbackTranscriptText strips toolcall lines, noop tags, excess blank lines, and secrets', () => {
+    const token = ['ghp_', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890'].join('');
+    const raw = `[toolcall:bash {"cmd":"ls"}]\nHello <noop /> world\n\n\n\nLine 2 ${token}\n[toolcall:read]`;
+    const cleaned = sanitizeFallbackTranscriptText(raw);
+    expect(cleaned).not.toContain('[toolcall:');
+    expect(cleaned).not.toContain('<noop');
+    expect(cleaned).not.toContain(token);
+    expect(cleaned).not.toContain('\n\n\n');
+    expect(cleaned).toContain('Hello  world');
+    expect(cleaned).toContain('Line 2');
+  });
+
+  test('handles empty input, zero maxChars, maxLineChars=1, and whitespace collapsing', () => {
+    expect(FALLBACK_TRANSCRIPT_MAX_CHARS).toBe(120_000);
+    expect(FALLBACK_TRANSCRIPT_LINE_MAX_CHARS).toBe(1_200);
+    expect(FALLBACK_GOAL_MAX_CHARS).toBe(6_000);
+
+    const empty = extractFallbackTranscript({ lines: ['', '   ', '<noop />'] });
+    expect(empty).toEqual({ lines: [], text: '', truncated: false, preservedGoal: null });
+
+    const zeroBudget = extractFallbackTranscript({
+      lines: ['alpha', 'beta'],
+      maxChars: 0,
+      preserveGoalOnOverflow: false,
+    });
+    expect(zeroBudget).toEqual({ lines: [], text: '', truncated: true, preservedGoal: null });
+
+    const collapsed = extractFallbackTranscript({
+      lines: ['  one\n\ttwo   three  '],
+      maxLineChars: 10,
+      collapseWhitespace: true,
+    });
+    expect(collapsed.lines).toEqual(['one two t…']);
+    expect(collapsed.text).toBe('one two t…');
+    expect(collapsed.truncated).toBe(false);
+    expect(collapsed.preservedGoal).toBeNull();
+
+    const oneChar = extractFallbackTranscript({
+      lines: ['abcdef'],
+      maxLineChars: 1,
+    });
+    expect(oneChar.lines).toEqual(['a']);
+  });
+
+  test('selects newest lines within budget, preserves explicit or first-line goal on overflow, and respects preserveGoalOnOverflow=false', () => {
+    const noGoalPreserve = extractFallbackTranscript({
+      lines: ['first-line-11111', 'second-line-2222', 'third-line-33333'],
+      maxChars: 34,
+      preserveGoalOnOverflow: false,
+    });
+    expect(noGoalPreserve.truncated).toBe(true);
+    expect(noGoalPreserve.preservedGoal).toBeNull();
+    expect(noGoalPreserve.lines).toEqual(['second-line-2222', 'third-line-33333']);
+
+    const withFirstLineGoal = extractFallbackTranscript({
+      lines: ['GOAL0', 'middle-line-aaaa', 'middle-line-bbbb', 'latest-line-cccc'],
+      maxChars: 30,
+      preserveGoalOnOverflow: true,
+    });
+    expect(withFirstLineGoal.truncated).toBe(true);
+    expect(withFirstLineGoal.preservedGoal).toBe('GOAL0');
+    expect(withFirstLineGoal.lines[0]).toBe('GOAL0');
+    expect(withFirstLineGoal.text).toContain('latest-line-cccc');
+    expect(withFirstLineGoal.text.length).toBeLessThanOrEqual(30);
+
+    const alreadyPresentGoal = extractFallbackTranscript({
+      lines: ['o'.repeat(90), 'Original goal: keep me'],
+      goal: 'keep me',
+      maxChars: 100,
+      preserveGoalOnOverflow: true,
+    });
+    expect(alreadyPresentGoal.truncated).toBe(true);
+    expect(alreadyPresentGoal.lines).toEqual(['Original goal: keep me']);
+    expect(alreadyPresentGoal.preservedGoal).toBe('Original goal: keep me');
+
+    const tinyBudget = extractFallbackTranscript({
+      lines: ['first-line-very-long', 'second-line-very-long'],
+      maxChars: 8,
+      preserveGoalOnOverflow: true,
+    });
+    expect(tinyBudget.truncated).toBe(true);
+    expect(tinyBudget.text.length).toBeLessThanOrEqual(8);
+    expect(tinyBudget.preservedGoal).toBe('first-l…');
+  });
+
+  test('clips single oversized newest line when it exceeds remaining budget', () => {
+    const res = extractFallbackTranscript({
+      lines: ['short', 'abcdefghijklmnopqrstuvwxyz'],
+      maxChars: 10,
+      preserveGoalOnOverflow: false,
+    });
+    expect(res.truncated).toBe(true);
+    expect(res.lines).toEqual(['abcdefghi…']);
+  });
+});
