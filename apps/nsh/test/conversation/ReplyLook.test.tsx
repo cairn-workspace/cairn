@@ -19,7 +19,7 @@ test("charts show titles, checkboxes align with text, and settled answers keep s
     platform: "macos",
     colorScheme: "light",
     width: 760,
-    height: 860,
+    height: 1120,
   });
   await app.waitFor("reply-table");
   await app.waitFor("reply-line-chart");

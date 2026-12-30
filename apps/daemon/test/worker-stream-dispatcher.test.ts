@@ -1,6 +1,9 @@
 import type {
   MachineOarSessionStatusBody,
+  MachineOarWorkerControlEvent,
+  MachineOarWorkerControlResultBody,
   MachineOarWorkerEvent,
+  StreamAppendRequest,
   StreamAppendResponse,
 } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
@@ -299,5 +302,198 @@ describe('OarWorkerSessionDispatcher', () => {
     expect(disposed).toEqual(['sess-reclaim', 'sess-preserve']);
 
     await dispatcher.dispose();
+  });
+  it('routes setModel, answer_approval, configure, and setEffort control requests with accepted and rejected outcomes', async () => {
+    const controlResults: MachineOarWorkerControlResultBody[] = [];
+    let release!: () => void;
+    let attached!: () => void;
+    const waitAttached = new Promise<void>((r) => {
+      attached = r;
+    });
+    const dispatcher = new OarWorkerSessionDispatcher({
+      append: async (req) => okAppend(req.sessionId, req.runEpoch),
+      reportStatus: async () => {},
+      reportControlResult: async (_s, body) => {
+        controlResults.push(body);
+      },
+      runSession: async (_i, options) => {
+        options.control?.attach({
+          setModel: async (m: string) =>
+            m === 'ok-model'
+              ? { kind: 'accepted' }
+              : { kind: 'rejected', code: 'unsupported', reason: 'bad model' },
+          answerApproval: async (id: string) =>
+            id === 'req-ok'
+              ? { kind: 'answered' }
+              : { kind: 'rejected', code: 'not_found', reason: 'unknown approval' },
+          configure: async (c: { model?: string; effort?: string }) =>
+            c.model === 'cfg-ok'
+              ? { kind: 'accepted' }
+              : { kind: 'rejected', code: 'invalid', reason: 'bad config' },
+          setEffort: async (e: string) =>
+            e === 'high'
+              ? { kind: 'accepted' }
+              : { kind: 'rejected', code: 'unsupported', reason: 'bad effort' },
+          dispose: async () => {
+            release();
+          },
+        } as never);
+        attached();
+        await new Promise<void>((r) => {
+          release = r;
+        });
+        return { status: 'completed' } as never;
+      },
+    });
+    dispatcher.enqueue(makeWorkerEvent({ sessionId: 'sess-ctrl', runEpoch: 1 }));
+    await waitAttached;
+    const send = (requestId: string, payload: MachineOarWorkerControlEvent['payload']) =>
+      dispatcher.control({
+        type: 'oar.worker.control',
+        sessionId: 'sess-ctrl',
+        runEpoch: 1,
+        requestId,
+        payload,
+      });
+    await send('r1', { action: 'setModel', model: 'ok-model' });
+    await send('r2', { action: 'setModel', model: 'bad' });
+    await send('r3', {
+      action: 'answer_approval',
+      requestId: 'req-ok',
+      decision: { kind: 'allow_once' },
+    });
+    await send('r4', {
+      action: 'answer_approval',
+      requestId: 'req-bad',
+      decision: { kind: 'reject' },
+    });
+    await send('r5', { action: 'configure', model: 'cfg-ok', effort: 'medium' });
+    await send('r6', { action: 'configure', model: 'cfg-bad' });
+    await send('r7', { action: 'setEffort', effort: 'high' });
+    await send('r8', { action: 'setEffort', effort: 'low' });
+    expect(controlResults.map((r) => [r.requestId, r.ok, r.error])).toEqual([
+      ['r1', true, undefined],
+      ['r2', false, 'bad model'],
+      ['r3', true, undefined],
+      ['r4', false, 'unknown approval'],
+      ['r5', true, undefined],
+      ['r6', false, 'bad config'],
+      ['r7', true, undefined],
+      ['r8', false, 'bad effort'],
+    ]);
+    release();
+    await dispatcher.dispose();
+  });
+
+  it('skips synthetic runtime_exited error append when runner already appended an error record', async () => {
+    const appended: StreamAppendRequest[] = [];
+    const dispatcher = new OarWorkerSessionDispatcher({
+      append: async (req) => {
+        appended.push(req);
+        return okAppend(req.sessionId, req.runEpoch);
+      },
+      reportStatus: async () => {},
+      runSession: async (input, options) => {
+        await options.append({
+          sessionId: input.sessionId,
+          runEpoch: input.runEpoch,
+          records: [
+            { oarSeq: 0, at: Date.now(), kind: 'error', payload: { reason: 'explicit failure' } },
+          ],
+        });
+        return { status: 'failed', error: 'explicit failure' } as never;
+      },
+    });
+    dispatcher.enqueue(makeWorkerEvent({ sessionId: 'sess-err-dedup', runEpoch: 1 }));
+    await dispatcher.dispose();
+    const errorRecords = appended.flatMap((req) =>
+      req.records.filter((rec) => rec.kind === 'error'),
+    );
+    expect(errorRecords).toHaveLength(1);
+    expect(errorRecords[0]?.payload).toMatchObject({ reason: 'explicit failure' });
+  });
+
+  it('treats terminal close-rejection as delivered without onError while propagating non-terminal close-rejection', async () => {
+    const errors: unknown[] = [];
+    let nonTermRejected = false;
+    const closeErr = Object.assign(new Error('HTTP 404 session closed'), { status: 404 });
+    const dispatcher = new OarWorkerSessionDispatcher({
+      append: async (req) => okAppend(req.sessionId, req.runEpoch),
+      reportStatus: async (body) => {
+        if (body.sessionId === 'sess-term-close' && body.status === 'completed') throw closeErr;
+        if (body.sessionId === 'sess-nonterm-close' && body.status === 'active') throw closeErr;
+      },
+      onError: (err) => {
+        errors.push(err);
+      },
+      runSession: async (input, options) => {
+        if (input.sessionId === 'sess-term-close') {
+          await options.reportStatus({
+            sessionId: input.sessionId,
+            runEpoch: input.runEpoch,
+            status: 'completed',
+          });
+          return { status: 'completed' } as never;
+        }
+        try {
+          await options.reportStatus({
+            sessionId: input.sessionId,
+            runEpoch: input.runEpoch,
+            status: 'active',
+          });
+        } catch {
+          nonTermRejected = true;
+        }
+        return { status: 'completed' } as never;
+      },
+    });
+    dispatcher.enqueue(makeWorkerEvent({ sessionId: 'sess-term-close', runEpoch: 1 }));
+    dispatcher.enqueue(makeWorkerEvent({ sessionId: 'sess-nonterm-close', runEpoch: 1 }));
+    await dispatcher.dispose();
+    expect(nonTermRejected).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  it('graceful dispose releases warm-idle workers immediately while letting active turns drain', async () => {
+    const disposed: string[] = [];
+    let releaseActive!: () => void;
+    let releaseWarm!: () => void;
+    let readyCount = 0;
+    let bothReady!: () => void;
+    const waitReady = new Promise<void>((r) => {
+      bothReady = r;
+    });
+    const dispatcher = new OarWorkerSessionDispatcher({
+      append: async (req) => okAppend(req.sessionId, req.runEpoch),
+      reportStatus: async () => {},
+      runSession: async (input, options) => {
+        const isWarm = input.sessionId === 'sess-warm';
+        const done = new Promise<void>((r) => {
+          if (isWarm) releaseWarm = r;
+          else releaseActive = r;
+        });
+        options.control?.attach({
+          dispose: async () => {
+            disposed.push(input.sessionId);
+            if (isWarm) releaseWarm();
+            else releaseActive();
+          },
+        } as never);
+        if (isWarm) options.control?.setWarmIdle(true, 'preserve');
+        readyCount += 1;
+        if (readyCount === 2) bothReady();
+        await done;
+        return { status: 'completed' } as never;
+      },
+    });
+    dispatcher.enqueue(makeWorkerEvent({ sessionId: 'sess-warm', runEpoch: 1 }));
+    dispatcher.enqueue(makeWorkerEvent({ sessionId: 'sess-active', runEpoch: 1 }));
+    await waitReady;
+    const shutdown = dispatcher.dispose({ force: false });
+    await new Promise((r) => setTimeout(r, 15));
+    expect(disposed).toEqual(['sess-warm']);
+    releaseActive();
+    await shutdown;
+    expect(disposed).toEqual(['sess-warm']);
   });
 });

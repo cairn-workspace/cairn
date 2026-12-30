@@ -6,7 +6,8 @@ export type Step =
   | { key: string }
   | { type: string; into: string }
   | { choose: string }
-  | { link: string };
+  | { link: string }
+  | { scroll: string; by: number };
 
 export type Situation =
   | "task-asks-approval"
@@ -165,7 +166,7 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/features/tasks/TaskThreadTab.tsx", "src/features/conversation/ConversationSurface.tsx", "src/features/conversation/ConversationOarTranscript.tsx", "src/features/conversation/conversation-timeline.ts", "src/lib/task-artifact-anchors.ts", "src/features/tasks/TaskThreadBanners.tsx", "src/features/conversation/SharedComposerShell.tsx", "src/ui/task-menu.ts"],
   },
   {
-    id: "task-steps", title: "任务的每一步", after: "task", enter: [{ press: "trace-turn" }, { press: "work-tool-row >> nth=0" }], shows: "work-tool-card",
+    id: "task-steps", title: "任务的每一步", after: "task", enter: [{ scroll: "task-thread-scroll-t-merge", by: -500 }, { press: "trace-turn" }, { press: "work-tool-row >> nth=0" }], shows: "work-tool-card",
     use: "Pressing a step shows its command, output or diff; pressing again closes it.", code: ["src/features/conversation/WorkTrace.tsx"],
   },
   {
