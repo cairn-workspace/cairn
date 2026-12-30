@@ -62,16 +62,30 @@ export interface ClipboardReader {
 const targets = new Map<string, WindowShortcutTarget>();
 const lastInteractedId = signal<string | null>(null);
 const targetsVersion = signal(0);
+let targetsVersionBumpQueued = false;
+
+function scheduleTargetsVersionBump(): void {
+  if (targetsVersionBumpQueued) return;
+  targetsVersionBumpQueued = true;
+  queueMicrotask(() => {
+    targetsVersionBumpQueued = false;
+    targetsVersion.update((v) => v + 1);
+  });
+}
 
 export function registerShortcutTarget(target: WindowShortcutTarget): () => void {
   targets.set(target.id, target);
-  targetsVersion.update((v) => v + 1);
+  scheduleTargetsVersionBump();
   return () => {
     if (targets.get(target.id) === target) {
       targets.delete(target.id);
-      targetsVersion.update((v) => v + 1);
+      scheduleTargetsVersionBump();
     }
-    if (untracked(lastInteractedId) === target.id) lastInteractedId.set(null);
+    queueMicrotask(() => {
+      if (!targets.has(target.id) && untracked(lastInteractedId) === target.id) {
+        lastInteractedId.set(null);
+      }
+    });
   };
 }
 

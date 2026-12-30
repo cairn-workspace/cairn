@@ -67,7 +67,7 @@ Run `git fetch origin main` and read `AGENTS.md` and any linked docs from `origi
 | `scripts/gates/architecture/ratchets/*.json` | 0 | 6/6 locked |
 | `scripts/gates/api-route-ssot-baseline.json` | 0 | 0 hardcoded routes |
 | `scripts/gates/dune-slot-ratchet.json` | 0 | 0 exceptions (max 0) |
-| `scripts/gates/nsh-motion-baseline.json` | 67 | 20 files |
+| `scripts/gates/nsh-motion-baseline.json` | 52 | 19 files |
 | `scripts/gates/nsh-reachable-baseline.json` | 0 | 0 entries |
 | `scripts/gates/nsh-ui-ssot-baseline.json` | 0 | 0 files |
 | `scripts/gates/platform-parity-ratchet.json` | 0 | ts=0, rust=0 |
