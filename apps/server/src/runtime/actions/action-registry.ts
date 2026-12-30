@@ -483,6 +483,7 @@ function coveringGrant(
 }
 
 function archiveOn(
+  db: Db,
   tx: JournalTx,
   projectId: string,
   teamId: string,
@@ -513,7 +514,7 @@ function archiveOn(
     }
     for (const sid of sids) cancelQuotaWaitControl(tx, sid, archivedAt);
     removeChiefWatchesForProject(tx, teamId, row.id);
-    if (projectTodoIds.length > 0) dropHeldUpdatesForTodos(tx as unknown as Db, projectTodoIds);
+    if (projectTodoIds.length > 0) dropHeldUpdatesForTodos(db, projectTodoIds);
   }
   return { projectId: row.id, archivedAt };
 }
@@ -599,7 +600,7 @@ export function executeAction(
   const row = journalRow(request, entry.id, targetId, hash);
   const output = deps.db.transaction(
     (tx) => {
-      const next = archiveOn(tx, targetId, request.teamId, archived);
+      const next = archiveOn(deps.db, tx, targetId, request.teamId, archived);
       tx.insert(actionJournal).values(row).run();
       return entry.outputSchema.parse(next);
     },

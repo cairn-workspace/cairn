@@ -16,13 +16,17 @@ interface ParentPort {
   on(event: 'message', listener: (message: { data: unknown }) => void): void;
 }
 
+interface ProcessWithParentPort extends NodeJS.Process {
+  parentPort?: ParentPort;
+}
+
 export function ownerChannelFromEnv(env: NodeJS.ProcessEnv): OwnerChannel | undefined {
   return env[ENV_VARS.ownerChannel] === 'ipc' ? { key: null } : undefined;
 }
 
 export function listenOwnerChannel(channel: OwnerChannel | undefined): void {
   if (channel === undefined) return;
-  const parentPort = (process as unknown as { parentPort?: ParentPort }).parentPort;
+  const parentPort = (process as ProcessWithParentPort).parentPort;
   if (parentPort === undefined) {
     throw new Error(
       `${ENV_VARS.ownerChannel}=ipc is set but process.parentPort is absent — the channel key can only arrive over the desktop utility-process fork, so refusing to boot with every owner write closed`,

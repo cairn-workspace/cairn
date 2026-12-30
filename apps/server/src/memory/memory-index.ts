@@ -105,8 +105,12 @@ export interface MemoryFtsHit {
   superseded: boolean;
 }
 
+interface DbWithClient extends Db {
+  $client: BetterSqlite3.Database;
+}
+
 function sqliteOf(db: Db): BetterSqlite3.Database {
-  return (db as unknown as { $client: BetterSqlite3.Database }).$client;
+  return (db as DbWithClient).$client;
 }
 
 function ftsTableState(sqlite: BetterSqlite3.Database): 'missing' | 'fts5' | 'wrong' {
