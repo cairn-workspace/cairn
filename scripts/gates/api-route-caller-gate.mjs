@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const LIST_FILE = 'scripts/gates/api-route-callers.json';
 const ROUTES_DIR = 'apps/server/src/routes';
-const CALLER_DIRS = ['apps', 'packages', 'infra', 'scripts', 'eval', 'integration'];
+const CALLER_DIRS = ['apps', 'packages', 'infra', 'scripts', 'integration'];
 const SKIPPED_FILES = new Set(['packages/shared/src/protocol/rest.ts']);
 const SKIPPED_DIRS = new Set(['node_modules', 'dist', 'build', 'target', 'test', 'drizzle']);
 const SOURCE_RE = /\.(?:[cm]?[jt]sx?|rs|swift|sh)$/;

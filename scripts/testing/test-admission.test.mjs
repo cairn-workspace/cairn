@@ -55,7 +55,7 @@ function fixture(t) {
     releaseTestTempDir(root);
   });
   mkdirSync(join(root, 'scripts/testing'), { recursive: true });
-  for (const dir of ['apps/server', 'apps/web', 'apps/daemon', 'integration', 'eval'])
+  for (const dir of ['apps/server', 'apps/web', 'apps/daemon', 'integration'])
     mkdirSync(join(root, dir), { recursive: true });
   for (const name of [
     'heavy-slots.mjs',
@@ -222,7 +222,6 @@ for (const [dir, config] of [
   ['apps/server', 'vitest.config.ts'],
   ['apps/daemon', 'vitest.config.ts'],
   ['integration', 'vitest.config.ts'],
-  ['eval', 'vitest.config.ts'],
 ]) {
   test(`direct configuration admission: ${dir}/${config}`, async (t) => {
     const { root, start, writeOwner } = fixture(t);
@@ -380,7 +379,6 @@ test('every vitest project config invokes the local heavy-run guard and aligns m
     'apps/daemon/vitest.config.ts',
     'apps/server/vitest.config.ts',
     'integration/vitest.config.ts',
-    'eval/vitest.config.ts',
     ...globDirs,
   ];
   for (const file of configs) {
