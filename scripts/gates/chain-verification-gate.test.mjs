@@ -107,7 +107,17 @@ test('Chain 1 negative controls: missing block, repeats < 3, bad model, no uplif
     assert.match(lowRep.reason, /repeats >= 3/);
   }
 
-  for (const model of ['mock-model', 'synthetic/echo', 'claude-sonnet-4-5', 'gpt-5-mini']) {
+  for (const model of [
+    'mock-model',
+    'synthetic/echo',
+    'claude-sonnet-4-5',
+    'gpt-4o',
+    'gpt-5-mini',
+    'codebuddy/hy4.1-flash-paid',
+    'codebuddy/hy4flash',
+    'codebuddy/hy4flash-free-paid',
+    'opencode/pro-model',
+  ]) {
     const badModel = evaluateChainVerification({
       changedFiles: ['apps/server/src/services/coordinator/loop.ts', 'eval/cases/c.json'],
       prBody: validBlock({ model }),
@@ -147,12 +157,18 @@ test('Chain 1 negative controls: missing block, repeats < 3, bad model, no uplif
 
 test('Chain 1 positive controls, draft/merge_group skip, non-core pass, and parser', () => {
   const matrix = loadChainMatrix(MATRIX_PATH);
-  const uplift = evaluateChainVerification({
-    changedFiles: ['apps/server/src/prompts/chief.ts', 'eval/cases/coord-new.json'],
-    prBody: validBlock(),
-    matrix,
-  });
-  assert.equal(uplift.ok, true, uplift.reason);
+  for (const model of [
+    'doubao/person-deepseek-v4-1-flash-261017',
+    'codebuddy/hy4flash-free',
+    'opencode/iceman-free',
+  ]) {
+    const uplift = evaluateChainVerification({
+      changedFiles: ['apps/server/src/prompts/chief.ts', 'eval/cases/coord-new.json'],
+      prBody: validBlock({ model }),
+      matrix,
+    });
+    assert.equal(uplift.ok, true, `${model}: ${uplift.reason}`);
+  }
 
   const refactor = evaluateChainVerification({
     changedFiles: ['apps/server/src/services/coordinator/helper.ts'],

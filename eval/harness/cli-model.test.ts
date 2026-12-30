@@ -2,11 +2,18 @@ import { describe, expect, test } from 'vitest';
 import {
   DEFAULT_DOUBAO_EVAL_EFFORT,
   isClaudeModelSpec,
+  isCodebuddyModelSpec,
   isDoubaoModelSpec,
+  isFreeFallbackCliModelSpec,
+  isOpenCodeModelSpec,
   parseClaudeJsonOutput,
+  parseCodebuddyOutput,
   parseDoubaoJsonOutput,
+  parseOpenCodeJsonOutput,
+  resolveCodebuddyBin,
   resolveDoubaoBin,
   resolveDoubaoEffort,
+  resolveOpenCodeBin,
 } from './cli-model.js';
 
 describe('cli-model helper', () => {
@@ -155,5 +162,95 @@ describe('cli-model helper', () => {
       if (prev === undefined) delete process.env.CAIRN_EVAL_DOUBAO_EFFORT;
       else process.env.CAIRN_EVAL_DOUBAO_EFFORT = prev;
     }
+  });
+
+  test('isCodebuddyModelSpec, isOpenCodeModelSpec, and isFreeFallbackCliModelSpec classify free vs paid models', () => {
+    expect(isCodebuddyModelSpec('codebuddy/hy4flash-free')).toBe(true);
+    expect(isCodebuddyModelSpec('codebuddy/')).toBe(false);
+    expect(isCodebuddyModelSpec('opencode/iceman-free')).toBe(false);
+
+    expect(isOpenCodeModelSpec('opencode/iceman-free')).toBe(true);
+    expect(isOpenCodeModelSpec('opencode/')).toBe(false);
+    expect(isOpenCodeModelSpec('codebuddy/hy4flash-free')).toBe(false);
+
+    expect(isFreeFallbackCliModelSpec('codebuddy/hy4flash-free')).toBe(true);
+    expect(isFreeFallbackCliModelSpec('opencode/iceman-free')).toBe(true);
+    expect(isFreeFallbackCliModelSpec('codebuddy/hy4.1-flash-paid')).toBe(false);
+    expect(isFreeFallbackCliModelSpec('codebuddy/hy4flash-free-paid')).toBe(false);
+    expect(isFreeFallbackCliModelSpec('opencode/pro-model')).toBe(false);
+    expect(isFreeFallbackCliModelSpec('gpt-5-mini')).toBe(false);
+    expect(isFreeFallbackCliModelSpec('claude/haiku')).toBe(false);
+  });
+
+  test('resolveCodebuddyBin and resolveOpenCodeBin respect env overrides', () => {
+    const prevOarCb = process.env.OAR_CODEBUDDY_BIN;
+    const prevCb = process.env.CODEBUDDY_BIN;
+    const prevOarOc = process.env.OAR_OPENCODE_BIN;
+    const prevOc = process.env.OPENCODE_BIN;
+    try {
+      process.env.OAR_CODEBUDDY_BIN = '/custom/oar-codebuddy';
+      process.env.CODEBUDDY_BIN = '/custom/codebuddy';
+      expect(resolveCodebuddyBin()).toBe('/custom/oar-codebuddy');
+      delete process.env.OAR_CODEBUDDY_BIN;
+      expect(resolveCodebuddyBin()).toBe('/custom/codebuddy');
+
+      process.env.OAR_OPENCODE_BIN = '/custom/oar-opencode';
+      process.env.OPENCODE_BIN = '/custom/opencode';
+      expect(resolveOpenCodeBin()).toBe('/custom/oar-opencode');
+      delete process.env.OAR_OPENCODE_BIN;
+      expect(resolveOpenCodeBin()).toBe('/custom/opencode');
+    } finally {
+      if (prevOarCb === undefined) delete process.env.OAR_CODEBUDDY_BIN;
+      else process.env.OAR_CODEBUDDY_BIN = prevOarCb;
+      if (prevCb === undefined) delete process.env.CODEBUDDY_BIN;
+      else process.env.CODEBUDDY_BIN = prevCb;
+      if (prevOarOc === undefined) delete process.env.OAR_OPENCODE_BIN;
+      else process.env.OAR_OPENCODE_BIN = prevOarOc;
+      if (prevOc === undefined) delete process.env.OPENCODE_BIN;
+      else process.env.OPENCODE_BIN = prevOc;
+    }
+  });
+
+  test('parseCodebuddyOutput handles JSON results, plain text, and errors', () => {
+    expect(
+      parseCodebuddyOutput(
+        JSON.stringify({
+          is_error: false,
+          result: 'PONG',
+          usage: { input_tokens: 10, output_tokens: 2, cache_read_input_tokens: 3 },
+        }),
+      ),
+    ).toEqual({
+      text: 'PONG',
+      usage: { prompt: 13, completion: 2, cached: 3 },
+    });
+    expect(parseCodebuddyOutput('PONG\n')).toEqual({
+      text: 'PONG',
+      usage: { prompt: 0, completion: 0, cached: 0 },
+    });
+    expect(() =>
+      parseCodebuddyOutput(JSON.stringify({ is_error: true, result: 'quota exceeded' })),
+    ).toThrow(/codebuddy returned error: quota exceeded/);
+    expect(() => parseCodebuddyOutput('   ')).toThrow(/empty output/);
+  });
+
+  test('parseOpenCodeJsonOutput extracts text events, usage, and plain-text fallback', () => {
+    const ndjson = [
+      JSON.stringify({ type: 'text', part: { text: 'PO' } }),
+      JSON.stringify({ type: 'text', part: { text: 'NG' } }),
+      JSON.stringify({
+        type: 'step_finish',
+        part: { tokens: { input: 20, output: 4, cache: { read: 5 } } },
+      }),
+    ].join('\n');
+    expect(parseOpenCodeJsonOutput(ndjson)).toEqual({
+      text: 'PONG',
+      usage: { prompt: 20, completion: 4, cached: 5 },
+    });
+    expect(parseOpenCodeJsonOutput('PONG\n')).toEqual({
+      text: 'PONG',
+      usage: { prompt: 0, completion: 0, cached: 0 },
+    });
+    expect(() => parseOpenCodeJsonOutput('')).toThrow(/empty output/);
   });
 });
