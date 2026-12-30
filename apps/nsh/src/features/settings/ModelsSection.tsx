@@ -1,6 +1,6 @@
 import { estimateModelsSplitWidth, modelsSplitLayout, seedSettingsWidth } from "../../lib/window-layout";
 import { fieldWidth, isPhone } from "../../lib/phone";
-import { cleanup, computed, effect, signal, Text, View, windowSize } from "nsh";
+import { cleanup, computed, effect, signal, Text, untracked, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
 import { isFreeModel, stripFreeModelLabel } from "../../../../../packages/shared/src/models/model-display";
 import { ACCOUNT_VENDORS, PROVIDER_SOLD_BY } from "../../../../../packages/shared/src/models/runner-accounts";
@@ -592,6 +592,7 @@ function ModelLine(props: {
   model: ModelCatalogItem;
   providerId?: string;
   subscriptionVendor?: string | null;
+  onPinSource?: () => void;
 }) {
   const canTest = () => Boolean(props.providerId || props.subscriptionVendor) && props.model.runnable !== false;
   const isFree = () => props.model.free === true || isFreeModel(props.model.modelId, props.model.label);
@@ -610,7 +611,11 @@ function ModelLine(props: {
         <Text class="shrink-0 text-[11px] text-muted-foreground">{t("models.unavailable")}</Text>
       </If>
       <If when={props.model.runnable !== false}>
-        <FavoriteStar testID={`model-favorite-${props.model.modelId}`} model={props.model} />
+        <FavoriteStar
+          testID={`model-favorite-${props.model.modelId}`}
+          model={props.model}
+          onToggle={props.onPinSource}
+        />
       </If>
       <If when={canTest()}>
         <ConnectionTest
@@ -633,7 +638,7 @@ function ModelLine(props: {
   );
 }
 
-function OfferModels(props: { offer: Offer; titled: boolean }) {
+function OfferModels(props: { offer: Offer; titled: boolean; onPinSource?: () => void }) {
   const endpoint = () =>
     (bootstrapData()?.providers?.providers ?? []).find((p) => (p.providerId ?? p.id) === props.offer.key) ?? null;
   const vendor = () => accountVendorOf(props.offer.key);
@@ -655,6 +660,7 @@ function OfferModels(props: { offer: Offer; titled: boolean }) {
             model={m()}
             providerId={endpoint()?.id}
             subscriptionVendor={!endpoint()?.id ? vendor() : null}
+            onPinSource={props.onPinSource}
           />
         )}
       </Each>
@@ -719,7 +725,11 @@ export function ModelsSection() {
   effect(() => {
     requestQuotaEnsureFresh("open", "panel_open");
   });
-  const picked = signal("");
+  const initialFavorites = untracked(favoriteModelRows);
+  const initialSources = untracked(sources);
+  const picked = signal(
+    initialFavorites.length > 0 ? "__favorites__" : (initialSources[0]?.key ?? ""),
+  );
   const adding = signal(false);
   const retryingProbe = signal(false);
   const doubaoEmptyScanAction = useFallibleAction();
@@ -1010,7 +1020,18 @@ export function ModelsSection() {
                       </View>
                     </If>
                     <Each of={source().offers} key={(o) => o.key}>
-                      {(o) => <OfferModels offer={o()} titled={source().offers.length > 1} />}
+                      {(o) => (
+                        <OfferModels
+                          offer={o()}
+                          titled={source().offers.length > 1}
+                          onPinSource={() => {
+                            if (!picked()) {
+                              const key = current()?.key;
+                              if (key) picked.set(key);
+                            }
+                          }}
+                        />
+                      )}
                     </Each>
                   </>
                 )}

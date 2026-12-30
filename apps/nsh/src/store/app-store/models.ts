@@ -6,7 +6,7 @@ import type { ConnectionResult } from "../../ui/connection-test";
 import { joinWords } from "../../lib/task-standing";
 import { t } from "../../i18n";
 import type { FallibleOutcome } from "../../ui/fallible-action"; import { isConflict } from "../../lib/request-error";
-import { showToast } from "../../lib/toast";
+import { showToast, type ToastTone } from "../../lib/toast";
 import {
   accountVendorOf,
   configuredProviderKeySet,
@@ -432,13 +432,22 @@ export async function setTopModelsAutoOrganize(enabled: boolean): Promise<HostAc
   }
 }
 
-export function notifyNewModelSourceAdded(label?: string) {
-  if (organizingTopModels()) return;
-  const message = label?.trim()
-    ? t("models.newSubscriptionToastNamed", { name: label.trim() })
-    : t("models.newSubscriptionToast");
+export function notifyNewModelSourceAdded(
+  label?: string,
+  options?: { message?: string; tone?: ToastTone },
+) {
+  const message =
+    options?.message ??
+    (label?.trim()
+      ? t("models.newSubscriptionToastNamed", { name: label.trim() })
+      : t("models.newSubscriptionToast"));
+  const tone = options?.tone ?? "info";
+  if (organizingTopModels()) {
+    if (options?.message) showToast(message, { tone });
+    return;
+  }
   showToast(message, {
-    tone: "info",
+    tone,
     durationMs: 7500,
     action: {
       label: t("models.newSubscriptionOrganizeCta"),
