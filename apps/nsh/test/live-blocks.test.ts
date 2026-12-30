@@ -3,6 +3,7 @@ import { diagramDocument, drawDiagram, fitDrawing } from "../src/lib/diagram";
 import { DRAWN_DIAGRAM_TYPES } from "../../../packages/shared/src/protocol/reply-diagram";
 import { drawnPagesOf, onlyPage, pagesNotIn, readReply, splitReply } from "../src/lib/message-attachments";
 import { measuredPageHeight, outputPreviewDocument } from "../src/lib/output-preview";
+import { splitUi, UI_COMPONENTS } from "../src/lib/reply-ui/parse";
 import { widgetDocument } from "../src/lib/widget";
 import { REPLY_UI_VS_HTML_PROMPT } from "../../../packages/shared/src/prompts/reply-ui";
 
@@ -110,4 +111,13 @@ test("every part and icon the model is told about exists", () => {
   const icons = told.match(/#i-file\\?"\/><\/svg>` with ([a-z -]+);/)![1]!.split(" ");
   expect(icons.length > 30).toBe(true);
   for (const icon of icons) expect(widgetDocument(`<i class="k-icon"></i>#i-${icon}`, KIT_COLORS, false)).toContain(`id="i-${icon}"`);
+});
+
+test("every tag the model is told about is one the client draws, and the written example becomes a component", () => {
+  const taught = REPLY_UI_VS_HTML_PROMPT.slice(REPLY_UI_VS_HTML_PROMPT.indexOf("### ReplyUi"), REPLY_UI_VS_HTML_PROMPT.indexOf("### Widget"));
+  const names = [...taught.matchAll(/(?:<|`)([A-Z][A-Za-z]+)(?=[ `>])/g)].map(([, name]) => name!).filter((name) => !["Reset", "Draft", "Send"].includes(name));
+  expect(names.filter((name) => !UI_COMPONENTS.includes(name as (typeof UI_COMPONENTS)[number]))).toEqual([]);
+  expect(UI_COMPONENTS.filter((name) => !names.includes(name))).toEqual([]);
+  const pieces = splitUi(taught.slice(taught.indexOf("<script>\n"), taught.indexOf("Only these tags")));
+  expect(pieces.filter((piece) => "block" in piece).length).toBe(2);
 });
