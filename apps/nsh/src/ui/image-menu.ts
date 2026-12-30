@@ -10,7 +10,7 @@ export async function resolveImageDataUri(image: Pick<MessageImage, "attachmentI
     const path = image.attachmentId.slice(LOCAL_IMAGE.length);
     const bytes = await readFile(path);
     const mime = image.mime || "image/png";
-    return `data:${mime};base64,${bytes.toString("base64")}`;
+    return `data:${mime};base64,${Buffer.from(bytes).toString("base64")}`;
   }
   const host = hostConfig();
   if (!host) throw new Error("Not connected to host");
