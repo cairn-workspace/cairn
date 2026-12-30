@@ -520,30 +520,22 @@ export async function terminateChildProcessTree(
     signalPosixTree(child, 'SIGTERM');
     let postKillTimer: ReturnType<typeof setTimeout> | undefined;
     let resolvePostKill: (() => void) | undefined;
-    const postKillFallback =
-      opts.onExited === undefined
-        ? new Promise<void>((resolve) => {
-            resolvePostKill = resolve;
-          })
-        : undefined;
+    const postKillFallback = new Promise<void>((resolve) => {
+      resolvePostKill = resolve;
+    });
+    const postKillWaitMs = Math.min(1000, Math.max(200, graceMs));
     const escalate = setTimeout(() => {
       if (!alreadyExited()) {
         signalPosixTree(child, 'SIGKILL');
-        if (resolvePostKill !== undefined) {
-          postKillTimer = setTimeout(resolvePostKill, Math.max(1000, graceMs));
-          postKillTimer.unref?.();
-        }
+        postKillTimer = setTimeout(() => resolvePostKill?.(), postKillWaitMs);
+        postKillTimer.unref?.();
       } else {
         resolvePostKill?.();
       }
     }, graceMs);
     escalate.unref?.();
     try {
-      if (postKillFallback !== undefined) {
-        await Promise.race([waitExited, postKillFallback]);
-      } else {
-        await waitExited;
-      }
+      await Promise.race([waitExited, postKillFallback]);
     } finally {
       clearTimeout(escalate);
       if (postKillTimer !== undefined) clearTimeout(postKillTimer);
