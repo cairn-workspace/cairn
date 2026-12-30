@@ -557,4 +557,107 @@ describe('runTaskCliCommand unit flows', () => {
     expect(directCode).toBe(0);
     expect(JSON.parse(calledBody)).toEqual({ limit: 9 });
   });
+  test('rejects blank or whitespace IDs and --task filter before issuing server requests', async () => {
+    const cases: ReadonlyArray<{ readonly argv: readonly string[]; readonly code: string }> = [
+      { argv: ['wait', '   ', '--json'], code: 'MISSING_TASK_ID' },
+      { argv: ['logs', '   ', '--json'], code: 'MISSING_TASK_ID' },
+      { argv: ['attach', '   ', '--json'], code: 'MISSING_TASK_ID' },
+      { argv: ['stop', '   ', '--json'], code: 'MISSING_TASK_ID' },
+      { argv: ['send', '   ', 'hello', '--json'], code: 'MISSING_TASK_ID' },
+      { argv: ['steer', '   ', '--json'], code: 'MISSING_MESSAGE_ID' },
+      { argv: ['questions', '--task=', '--json'], code: 'INVALID_OPTION' },
+      { argv: ['questions', '--task=   ', '--json'], code: 'INVALID_OPTION' },
+      { argv: ['memory', 'compaction', '   ', '--json'], code: 'MISSING_COMPACTION_ID' },
+    ];
+
+    for (const entry of cases) {
+      let out = '';
+      let err = '';
+      let fetched = false;
+      const exitCode = await runTaskCliCommand(entry.argv, {
+        command: 'cairn',
+        env: { CAIRN_HOME: '/tmp/nonexistent-cairn-home-for-blank-id-test' },
+        writeOut: (text: string) => {
+          out += text;
+        },
+        writeErr: (text: string) => {
+          err += text;
+        },
+        fetchImpl: async () => {
+          fetched = true;
+          throw new Error('unexpected network call');
+        },
+      });
+      expect(exitCode, entry.argv.join(' ')).toBe(2);
+      expect(fetched, entry.argv.join(' ')).toBe(false);
+      expect(err, entry.argv.join(' ')).toBe('');
+      expect(JSON.parse(out), entry.argv.join(' ')).toMatchObject({
+        ok: false,
+        exitCode: 2,
+        code: entry.code,
+      });
+    }
+  });
+
+  test('trims compactionId and formats compaction summary lead or fallback', async () => {
+    const requestedPaths: string[] = [];
+    let summaryLead = '  Shipped CLI validation  ';
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = new URL(typeof input === 'string' ? input : input.toString());
+      requestedPaths.push(url.pathname);
+      if (url.pathname === '/api/instance') {
+        return new Response(JSON.stringify({ instance: { id: 'team_1' } }), { status: 200 });
+      }
+      if (url.pathname === '/api/teams/team_1/chief/threads') {
+        return new Response(JSON.stringify([{ id: 'ct_main', projectId: null, updatedAt: 100 }]), {
+          status: 200,
+        });
+      }
+      if (url.pathname === '/api/teams/team_1/chief/threads/ct_main/compactions/cmp_42') {
+        return new Response(
+          JSON.stringify({
+            markerId: 'cmp_42',
+            empty: false,
+            summary: { lead: summaryLead, decisions: ['d1'], pending: [] },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ error: `unexpected ${url.pathname}` }), { status: 404 });
+    };
+
+    let outWithLead = '';
+    const code1 = await runTaskCliCommand(
+      ['--host', '127.0.0.1:8787', 'memory', 'compaction', '  cmp_42  '],
+      {
+        command: 'cairn',
+        env: {},
+        writeOut: (chunk) => {
+          outWithLead += chunk;
+        },
+        writeErr: () => {},
+        fetchImpl,
+      },
+    );
+    expect(code1).toBe(0);
+    expect(outWithLead).toBe('Shipped CLI validation (decisions=1, pending=0)\n');
+
+    summaryLead = '   ';
+    let outFallback = '';
+    const code2 = await runTaskCliCommand(
+      ['--host', '127.0.0.1:8787', 'memory', 'compaction', '  cmp_42  '],
+      {
+        command: 'cairn',
+        env: {},
+        writeOut: (chunk) => {
+          outFallback += chunk;
+        },
+        writeErr: () => {},
+        fetchImpl,
+      },
+    );
+    expect(code2).toBe(0);
+    expect(outFallback).toBe('Compaction cmp_42 (decisions=1, pending=0)\n');
+    expect(requestedPaths).toContain('/api/teams/team_1/chief/threads/ct_main/compactions/cmp_42');
+  });
 });

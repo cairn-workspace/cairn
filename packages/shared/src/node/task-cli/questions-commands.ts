@@ -183,7 +183,10 @@ export async function executeQuestionsSubcommand(
 ): Promise<number> {
   switch (subcommand) {
     case 'questions': {
-      const taskFilter = flagStr(flags, '--task');
+      const taskFilter = flagStr(flags, '--task')?.trim();
+      if (taskFilter !== undefined && taskFilter.length === 0) {
+        throw new TaskCliError('--task must be non-empty.', TASK_CLI_EXIT.usage, 'INVALID_OPTION');
+      }
       const teamId = await resolveDefaultTeamId(client);
       const questions = await listPendingCards(client, teamId, taskFilter);
       if (json) {
