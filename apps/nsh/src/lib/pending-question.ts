@@ -61,6 +61,10 @@ const CANCEL_KINDS = new Set<string>([
   "replaced",
 ]);
 
+export type QuestionOrigin =
+  | { kind: "coordinator" }
+  | { kind: "worker"; todoId: string; title: string };
+
 export interface QuestionCard {
   requestId: string;
   status: "pending" | "answered" | "cancelled";
@@ -70,8 +74,47 @@ export interface QuestionCard {
   answers: QuestionAnswer[];
   attachments: QuestionAttachment[];
   todoId?: string;
+  origin?: QuestionOrigin;
   sessionId?: string;
   merge?: QuestionMergeMeta;
+}
+
+const collapsedQuestions = new Map<string, boolean>();
+
+export function isQuestionCollapsed(requestId: string): boolean {
+  return collapsedQuestions.get(requestId) === true;
+}
+
+export function setQuestionCollapsed(requestId: string, next: boolean): void {
+  if (next) collapsedQuestions.set(requestId, true);
+  else collapsedQuestions.delete(requestId);
+}
+
+export function resetCollapsedQuestions(): void {
+  collapsedQuestions.clear();
+}
+
+function parseQuestionOrigin(raw: unknown): QuestionOrigin | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const row = raw as Record<string, unknown>;
+  if (row.kind === "coordinator") return { kind: "coordinator" };
+  if (
+    row.kind === "worker" &&
+    typeof row.todoId === "string" &&
+    row.todoId.length > 0 &&
+    typeof row.title === "string" &&
+    row.title.length > 0
+  ) {
+    return { kind: "worker", todoId: row.todoId, title: row.title };
+  }
+  return undefined;
+}
+
+function sameQuestionOrigin(a: QuestionOrigin | undefined, b: QuestionOrigin | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.kind !== b.kind) return false;
+  if (a.kind === "coordinator") return true;
+  return b.kind === "worker" && a.todoId === b.todoId && a.title === b.title;
 }
 
 export interface PendingTaskQuestion {
@@ -233,6 +276,7 @@ export function sameQuestionCard(a: QuestionCard | null, b: QuestionCard | null)
     a.replaced === b.replaced &&
     a.cancelKind === b.cancelKind &&
     a.todoId === b.todoId &&
+    sameQuestionOrigin(a.origin, b.origin) &&
     a.sessionId === b.sessionId &&
     sameQuestionMergeMeta(a.merge, b.merge) &&
     a.questions.length === b.questions.length &&
@@ -279,14 +323,17 @@ export function questionCardOf(content: unknown): QuestionCard | null {
   if (row.kind !== "ask_user_question" || typeof row.requestId !== "string" || !Array.isArray(row.questions)) return null;
   if (row.status !== "pending" && row.status !== "answered" && row.status !== "cancelled") return null;
   const merge = parseMergeMeta(row.merge);
+  const origin = parseQuestionOrigin(row.origin);
   const forwarded = row.forwardedFrom && typeof row.forwardedFrom === "object"
     ? (row.forwardedFrom as Record<string, unknown>)
     : undefined;
   const todoId = typeof row.todoId === "string" && row.todoId
     ? row.todoId
-    : typeof forwarded?.todoId === "string" && forwarded.todoId
-      ? forwarded.todoId
-      : undefined;
+    : origin?.kind === "worker"
+      ? origin.todoId
+      : typeof forwarded?.todoId === "string" && forwarded.todoId
+        ? forwarded.todoId
+        : undefined;
   const sessionId = typeof row.sessionId === "string" && row.sessionId
     ? row.sessionId
     : merge?.sessionId ??
@@ -316,6 +363,7 @@ export function questionCardOf(content: unknown): QuestionCard | null {
     answers: Array.isArray(row.answers) ? (row.answers as QuestionAnswer[]) : [],
     attachments: parseQuestionAttachments(row.attachments),
     ...(todoId ? { todoId } : {}),
+    ...(origin ? { origin } : {}),
     ...(sessionId ? { sessionId } : {}),
     ...(merge ? { merge } : {}),
   };
