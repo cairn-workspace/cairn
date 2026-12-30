@@ -13,7 +13,7 @@ import { collectOutputs, replyTexts } from "../../lib/outputs";
 import { type Attachment, isMarkdownFile, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
 import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelMobileDevice, RightPanelTab, RightTabId } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, activeTodos, messages, oarRecords, rightOpen, rightExpanded, rightWidth, rightTabs, activeRightTabId, visitedRightTabIds, computerScreenSessions, artifacts, artifactStatus, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
+import { hostConfig, bootstrapData, activeView, activeTodos, allTodos, messages, oarRecords, rightOpen, rightExpanded, rightWidth, rightTabs, activeRightTabId, visitedRightTabIds, computerScreenSessions, artifacts, artifactStatus, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
 import { reportedTaskOf } from "../../lib/reported-tasks";
 import { startedIn } from "../../lib/started-tasks";
 import { draftScopeForView } from "../../lib/composer-drafts";
@@ -35,11 +35,11 @@ export function activeTaskTodo(): CairnTodo | null {
   if (rightOpen()) {
     const tab = activeRightTabObj();
     if (tab?.kind === "task-thread" && tab.todoId) {
-      return activeTodos().find((t) => t.id === tab.todoId) ?? null;
+      return allTodos().find((t) => t.id === tab.todoId) ?? null;
     }
   }
   const v = activeView();
-  if (v.kind === "worker") return activeTodos().find((t) => t.id === v.todoId) ?? null;
+  if (v.kind === "worker") return allTodos().find((t) => t.id === v.todoId) ?? null;
   return null;
 }
 

@@ -394,6 +394,10 @@ export function deleteTodo(host: HostConfig, todoId: string): Promise<unknown> {
   return nshApiClient(host).todos.delete(todoId);
 }
 
+export function orchestrateTodo(host: HostConfig, todoId: string): Promise<unknown> {
+  return nshApiClient(host).todos.orchestrate(todoId);
+}
+
 export async function fetchMemories(host: HostConfig, teamId: string): Promise<CairnMemory[]> {
   const data = await nshApiClient(host).memories.ls<CairnMemory[] | { memories?: CairnMemory[] }>(
     teamId,

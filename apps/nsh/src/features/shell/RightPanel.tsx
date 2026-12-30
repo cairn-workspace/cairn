@@ -37,6 +37,8 @@ import { SHORTCUTS } from "../../lib/shortcuts";
 import { DevicesEmptyOrLoading, machineCollectionState } from "./AsyncCollection";
 import { isMobileDevice, mobileDeviceMetaLine, toMobileDeviceTarget } from "../../lib/mobile-device";
 import { rowDetail, taskTone, withLatinSpaces } from "../../lib/task-standing";
+import { toggleTaskSelection } from "../../lib/task-selection";
+import { TaskSelectionBar } from "../tasks/TaskSelectionBar";
 import {
   RIGHT_TAB_LABELS,
   rightTabTitle,
@@ -224,13 +226,24 @@ function NewTabMenu() {
 }
 
 export const foldedTaskSections = signal<Record<string, boolean>>({ resolved: true, archived: true });
+export const selectedTaskIds = signal<Set<string>>(new Set());
 
 function TasksTab() {
   const sections = () => tasksBySection();
   const projectName = (id?: string | null) => bootstrapData()?.projects.find((p) => p.id === id)?.name ?? "";
+  const selectedTodos = computed(() => {
+    const ids = selectedTaskIds();
+    if (ids.size === 0) return [];
+    return allTodos().filter((todo) => ids.has(todo.id));
+  });
 
   return (
-    <TopBarScroll testID="tasks-tab" surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-3">
+    <View class="relative flex-1 min-h-0">
+    <TopBarScroll
+      testID="tasks-tab"
+      surface="panel"
+      contentClass={`grow px-3 pt-1 gap-3 ${selectedTodos().length > 0 ? "pb-20" : "pb-6"}`}
+    >
       <If when={!bootstrapData()}>
         <SkeletonRows label={t("rightPanel.loadingTasks")} />
       </If>
@@ -274,6 +287,10 @@ function TasksTab() {
                         testID={`task-row-${t().id}`}
                         isLast={idx() === shownItems().length - 1}
                         active={activeTaskTodo()?.id === t().id}
+                        selectable
+                        selected={selectedTaskIds().has(t().id)}
+                        selectionActive={selectedTodos().length > 0}
+                        onToggleSelect={() => selectedTaskIds.update((prev) => toggleTaskSelection(prev, t().id))}
                         title={withLatinSpaces(t().title)}
                         subtitle={withLatinSpaces(rowDetail(t(), projectName(t().projectId)))}
                         onPress={() => openTask(t())}
@@ -289,6 +306,10 @@ function TasksTab() {
         }}
       </Each>
     </TopBarScroll>
+    <If when={selectedTodos().length > 0}>
+      <TaskSelectionBar selected={selectedTodos()} onClear={() => selectedTaskIds.set(new Set())} />
+    </If>
+    </View>
   );
 }
 
