@@ -19,7 +19,6 @@ bootstrapData.set({
   coordinatorChief: {
     threadId: "c1",
     chief: {
-      conversationId: "c1",
       conversationModel: {
         choice: { provider: "antigravity", modelId: "gemini-neon", thinkingLevel: "low" },
       },
@@ -49,7 +48,7 @@ bootstrapData.set({
     ],
   },
   providers: { providers: [] },
-} as unknown as CairnBootstrap);
+});
 
 hostConfig.set({ id: "remote", name: "Test", url: "https://cairn.test", token: "tok-demo", source: "manual" });
 activeView.set({ kind: "coordinator" });

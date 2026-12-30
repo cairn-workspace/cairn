@@ -5,9 +5,9 @@ import { groupOarRecords } from "../src/lib/work-trace";
 const steps = (tool: string, input: Record<string, unknown>) =>
   groupOarRecords(
     [
-      { seq: 1, ts: 1, kind: "tool", payload: { toolCallId: "c1", name: tool, input, status: "in_progress" } },
-      { seq: 2, ts: 2, kind: "tool", payload: { toolCallId: "c1", name: tool, status: "completed", output: "{}" } },
-    ] as unknown as OarStreamRecord[],
+      { sessionId: "sess-1", globalSeq: 1, runEpoch: 1, oarSeq: 1, at: 1, kind: "tool", payload: { toolCallId: "c1", name: tool, input, status: "in_progress" } },
+      { sessionId: "sess-1", globalSeq: 2, runEpoch: 1, oarSeq: 2, at: 2, kind: "tool", payload: { toolCallId: "c1", name: tool, status: "completed", output: "{}" } },
+    ] satisfies OarStreamRecord[],
     false,
   ).flatMap((item) => (item.kind === "work" ? (item.steps ?? []) : []));
 

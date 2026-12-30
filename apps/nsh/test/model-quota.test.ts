@@ -46,6 +46,7 @@ test("eligibleSpareAccounts excludes limited, expired, and suspended accounts", 
       capabilities: {
         accounts: {
           antigravity: {
+            canSignIn: true,
             activeAccountId: "a1",
             accounts: [
               makeAccount("a1", {
@@ -61,7 +62,7 @@ test("eligibleSpareAccounts excludes limited, expired, and suspended accounts", 
           },
         },
       },
-    } as unknown as CairnMachine;
+    };
 
     const geminiQuota = modelQuotaBadgeText("antigravity", "gemini-pro-orchestrator-neon", [machine], null, now);
     expect(geminiQuota).toBe("5h 82% · 7d 64%");
