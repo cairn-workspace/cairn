@@ -112,11 +112,12 @@ async function requestLocalApi<T>(
   throw new CliError(reason, EXIT.failed);
 }
 
+const SEND_ONLY_FLAGS = new Set(['--thread', '--project', '--id', '--tz']);
+
 function parseCliArgs(argv: readonly string[]): {
   positional: string[];
   flags: Map<string, string | true>;
 } {
-  const valued = new Set(['--thread', '--project', '--id', '--tz']);
   const booleanFlags = new Set(['--json', '--help', '-h']);
   const positional: string[] = [];
   const flags = new Map<string, string | true>();
@@ -130,11 +131,19 @@ function parseCliArgs(argv: readonly string[]): {
       positional.push(arg);
       continue;
     }
+    if (arg.startsWith('--') && arg.includes('=')) {
+      const eqIdx = arg.indexOf('=');
+      const key = arg.slice(0, eqIdx);
+      const value = arg.slice(eqIdx + 1);
+      if (!SEND_ONLY_FLAGS.has(key)) throw new CliError(`Unknown option ${key}.`, EXIT.usage);
+      flags.set(key, value);
+      continue;
+    }
     if (booleanFlags.has(arg)) {
       flags.set(arg, true);
       continue;
     }
-    if (!valued.has(arg)) throw new CliError(`Unknown option ${arg}.`, EXIT.usage);
+    if (!SEND_ONLY_FLAGS.has(arg)) throw new CliError(`Unknown option ${arg}.`, EXIT.usage);
     const value = argv[++i];
     if (value === undefined) throw new CliError(`${arg} requires a value.`, EXIT.usage);
     flags.set(arg, value);
@@ -214,6 +223,13 @@ async function execute(
   if (!sub) {
     throw new CliError(usage, EXIT.usage);
   }
+  if (sub !== 'send') {
+    for (const flag of flags.keys()) {
+      if (SEND_ONLY_FLAGS.has(flag)) {
+        throw new CliError(`Unknown option ${flag} for ${sub}.`, EXIT.usage);
+      }
+    }
+  }
   const connect = () => readConnection(localApiStateDir(io.env));
 
   switch (sub) {
@@ -259,8 +275,9 @@ async function execute(
     case 'send': {
       const [rawText, ...extra] = rest;
       if (!rawText || extra.length > 0) throw new CliError(usage, EXIT.usage);
-      const target = await connect();
       const text = rawText === '-' ? await readStdinText(io.stdin) : rawText;
+      if (text.trim() === '') throw new CliError('Message text is required.', EXIT.usage);
+      const target = await connect();
       const threadId = flags.get('--thread');
       const projectId = flags.get('--project');
       const clientMessageId = flags.get('--id');
