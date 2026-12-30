@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { openDb } from '../src/db/client.js';
 import { machine, session, team } from '../src/db/schema.js';
-import { markPresence } from '../src/services/machines/machine-presence.js';
+import { markPresence } from '../src/machines/machine-presence.js';
 import { tryWorkerDispatchRunner } from '../src/services/oar/worker-dispatch-runner-selection.js';
 import { retireRunnerAccountOnQuota } from '../src/services/providers/account-switch-effects.js';
 import {

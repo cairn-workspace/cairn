@@ -6,8 +6,8 @@ import { createSecret } from '../src/integrations/secrets.js';
 import { detectSystemTtsEngine } from '../src/integrations/voice/system-tts.js';
 import { getVoiceStatus, streamSpokenSummaryTts } from '../src/integrations/voice/tts-adapters.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
+import { MachineWakeHub } from '../src/machines/machine-wake-hub.js';
 import { createVoiceRoutes } from '../src/routes/voice.js';
-import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
 
 function setupFixture() {
   const db = createDb(':memory:');

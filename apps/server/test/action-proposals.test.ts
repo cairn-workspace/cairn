@@ -16,6 +16,7 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
+import { BROWSER_SECRET_AUTHORIZE_ACTION } from '../src/machines/browser-vault.js';
 import {
   answerProposal,
   type Decision,
@@ -32,7 +33,6 @@ import {
 } from '../src/services/coordinator/coordinator-question-store.js';
 import { answerQuestion } from '../src/services/coordinator/coordinator-questions.js';
 import { upsertChiefMessage } from '../src/services/coordinator/coordinator-store.js';
-import { BROWSER_SECRET_AUTHORIZE_ACTION } from '../src/services/machines/browser-vault.js';
 import { bootServer, req } from './helpers.js';
 import { testCoordinatorMcpTool, testCoordinatorMcpTools } from './oar-coordinator-mcp-tools.js';
 

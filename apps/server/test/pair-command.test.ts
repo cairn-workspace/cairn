@@ -4,7 +4,7 @@ import { ENV_VARS, PAIRING_CODE_TTL_MS } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
-import { listPairingGrants, redeemPairingGrant } from '../src/services/machines/paired-devices.js';
+import { listPairingGrants, redeemPairingGrant } from '../src/machines/paired-devices.js';
 import { runPairCommand } from '../src/system/pair-command.js';
 
 const tempDirs: string[] = [];

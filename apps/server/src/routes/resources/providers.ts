@@ -19,8 +19,8 @@ import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import {
   getTeamDesiredHarnessVersions,
   setTeamDesiredHarnessVersions,
-} from '../../services/machines/desired-harness-versions.js';
-import { parseAccountVendor } from '../../services/machines/machine-accounts.js';
+} from '../../machines/desired-harness-versions.js';
+import { parseAccountVendor } from '../../machines/machine-accounts.js';
 import { batchImportApiKeys } from '../../services/providers/batch-import.js';
 import { refreshAllRelayCatalogs } from '../../services/providers/model-liveness.js';
 import { probeProviderModels } from '../../services/providers/provider-probe-models.js';

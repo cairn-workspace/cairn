@@ -20,15 +20,15 @@ import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { pairedDeviceIdOf } from '../../lib/token-auth.js';
 import { newWebhookToken } from '../../lib/webhook-token.js';
-import { search } from '../../memory/search.js';
-import { requestMachineDiskCleanup } from '../../services/machines/machine-disk-cleanup.js';
+import { requestMachineDiskCleanup } from '../../machines/machine-disk-cleanup.js';
 import {
   listPendingEnrollments,
   publishEnrollmentsChanged,
   rejectEnrollment,
-} from '../../services/machines/machine-enrollment.js';
-import { deleteMachineRecord } from '../../services/machines/machine-revoke.js';
-import { machineRunningCount, toMachineRecord } from '../../services/machines/machines.js';
+} from '../../machines/machine-enrollment.js';
+import { deleteMachineRecord } from '../../machines/machine-revoke.js';
+import { machineRunningCount, toMachineRecord } from '../../machines/machines.js';
+import { search } from '../../memory/search.js';
 import { clearTeamRuleMachinePins } from '../../services/providers/routing-rules.js';
 import { runScheduleNow } from '../../services/schedules/schedule-run.js';
 import {

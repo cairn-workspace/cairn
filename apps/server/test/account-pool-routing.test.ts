@@ -7,11 +7,11 @@ import {
   pacedRemainingEffectiveCapacity,
   pruneAccountRoutingCursors,
   WORKER_RESERVE_THRESHOLD_PERCENT,
-} from '../src/services/machines/account-pool-routing.js';
+} from '../src/machines/account-pool-routing.js';
 import {
   chooseRunnerVendorAccount,
   resolveNextRunnerVendorAccount,
-} from '../src/services/machines/runner-account-eligibility.js';
+} from '../src/machines/runner-account-eligibility.js';
 import {
   cleanupRemovedAccountRoutingState,
   MAX_ACCOUNT_SWITCHES_PER_TURN,

@@ -47,7 +47,7 @@
     "apps/server/src/services/coordinator/credentials.ts",
     "apps/server/src/services/coordinator/codex-login.ts",
     "apps/server/src/routes/machine.ts",
-    "apps/server/src/services/machines/machine*.ts",
+    "apps/server/src/machines/machine*.ts",
     "apps/daemon/src/machine/client.ts",
     "apps/server/src/integrations/mcp-servers.ts",
     "apps/server/src/integrations/composio.ts",
@@ -79,7 +79,7 @@
     ],
     "machineAndCommandBoundary": [
       "apps/server/src/routes/machine.ts",
-      "apps/server/src/services/machines/machine*.ts"
+      "apps/server/src/machines/machine*.ts"
     ],
     "externalEntryAuth": [
       "apps/server/src/integrations/mcp-servers.ts",

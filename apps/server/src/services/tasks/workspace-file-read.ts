@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { MachineWorkspaceFileReply, WorkspaceFileResult } from '@cairn/shared';
-import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
+import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 
 export type FileReadOutcome = WorkspaceFileResult | { status: 'offline' };
 

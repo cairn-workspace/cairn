@@ -46,10 +46,10 @@ flowchart TD
 
 ## 浏览器、桌面与 PTY
 
-1. **无头浏览器（`apps/server/src/services/machines/agent-browser-computer.ts`、`browser-session.ts`、`browser-screen.ts`、`browser-vault.ts`、`apps/daemon/src/browser/`）**：每个对话独立 Chrome for Testing 配置，主人可随时查看画面并接管登录/2FA。
+1. **无头浏览器（`apps/server/src/machines/agent-browser-computer.ts`、`browser-session.ts`、`browser-screen.ts`、`browser-vault.ts`、`apps/daemon/src/browser/`）**：每个对话独立 Chrome for Testing 配置，主人可随时查看画面并接管登录/2FA。
 2. **自有 Chrome**：仅在用户明确要求时连接，配对与 Cookie 始终留在本机。
-3. **桌面 CUA（`apps/server/src/services/machines/desktop-computer.ts`、`apps/daemon/src/desktop/`）**：在主人授权边界内提供结构化界面操作。
-4. **交互式 PTY（`apps/server/src/services/machines/manual-shell-gateway.ts`、`apps/daemon/src/pty/pty-session-manager.ts`）**：通过 WebSocket 子协议传输终端流，生命周期由 TLA+ 模型 `docs/tla/runtime/ManualShellPtyLifecycle.tla` 护航。
+3. **桌面 CUA（`apps/server/src/machines/desktop-computer.ts`、`apps/daemon/src/desktop/`）**：在主人授权边界内提供结构化界面操作。
+4. **交互式 PTY（`apps/server/src/machines/manual-shell-gateway.ts`、`apps/daemon/src/pty/pty-session-manager.ts`）**：通过 WebSocket 子协议传输终端流，生命周期由 TLA+ 模型 `docs/tla/runtime/ManualShellPtyLifecycle.tla` 护航。
 
 ## 相关决策
 

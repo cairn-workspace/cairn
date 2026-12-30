@@ -42,7 +42,7 @@ flowchart TD
    - 否则按实时活跃 Worker 数量排序。
    - **热项目亲和（Warm Project Affinity）**：`capabilities.cachedProjectIds` 包含当前 `projectId` 的执行机会优先承接，直到满足 `warmLoad < WARM_RUNNER_SPILL_LOAD`（`4`）且 `warmLoad - overallLoad < WARM_AFFINITY_SPILL_DELTA`（`2`）不再成立时，才溢出到全局最空闲的可用执行机。
    - 负载相同时优先选择 `defaultMachineId`。
-4. **第 4 阶段——执行机内账号选择**（`apps/server/src/services/machines/runner-account-eligibility.ts`、`apps/server/src/services/coordinator/coordinator-account.ts`）：
+4. **第 4 阶段——执行机内账号选择**（`apps/server/src/machines/runner-account-eligibility.ts`、`apps/server/src/services/coordinator/coordinator-account.ts`）：
    - 若 `activeAccountId` 对当前模型的额度分组可用（`isRunnerVendorAccountUsable`），优先继续使用。
    - 确认额度耗尽且开启自动切号时，`resolveNextRunnerVendorAccount` 按配置顺序环形推进（`(fromIdx + 1) % list.length`），跳过已暂停或受阻的账号。
    - `apps/server/src/services/providers/automatic-account-switch.ts` 持久化切换并迁移在途会话；若该机所有同厂商账号均受阻，则由 `apps/server/src/services/providers/quota-wait.ts` 将任务挂起为 `building`，等待最早重置时间点恢复。
@@ -87,7 +87,7 @@ flowchart LR
 | 关注点 | 权威模块 | 不变量 |
 |---|---|---|
 | 可用订阅模型列表 | `apps/server/src/services/providers/subscription-models.ts`、`provider-model-sources.ts` | 团队 `subscriptionModels` 是执行机发现模型的唯一真源 |
-| 账号准入门禁 | `apps/server/src/services/machines/runner-account-eligibility.ts`、`apps/server/src/services/tasks/dispatch-eligibility.ts` | 派发、`getModelSources`、`getModelRouting` 与 `listLiveModelCatalog` 共用同一判定函数 |
+| 账号准入门禁 | `apps/server/src/machines/runner-account-eligibility.ts`、`apps/server/src/services/tasks/dispatch-eligibility.ts` | 派发、`getModelSources`、`getModelRouting` 与 `listLiveModelCatalog` 共用同一判定函数 |
 | 多账号自动切换 | `apps/server/src/services/providers/automatic-account-switch.ts`、`automatic-account-switch-eligibility.ts`、`automatic-account-switch-records.ts`、`account-switch-effects.ts` | 当某账号受限时，在同一执行机上自动切换至其他可用账号 |
 | 限流分类与挂起 | `apps/server/src/services/providers/quota-classifier.ts`、`quota-wait.ts`、`apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts` | 等待恢复的会话保持 `building` 而非直接失败；实时心跳自动治愈过期受限标记 |
 | 耗尽自动用量回顾 | `apps/server/src/services/providers/quota-usage-recap.ts`、`packages/shared/src/records/runner-accounts.ts`、`apps/nsh/src/components/QuotaRecapDivider.tsx` | 基于 `accountId` 的五小时窗口纯 SQL 聚合，零额外模型 Token，原生展开零位移 |
@@ -144,7 +144,7 @@ flowchart LR
 
 ## 服务端本机账号
 
-当服务端主机同时承担执行机或执行 OAuth / 设备码登录时，相关逻辑收口在 `apps/server/src/services/machines/server-host-accounts.ts` 及同目录拆分模块（`server-host-accounts-auth.ts`、`server-host-accounts-login.ts`、`server-host-accounts-providers.ts`、`server-host-accounts-store.ts`、`server-host-accounts-types.ts`）。
+当服务端主机同时承担执行机或执行 OAuth / 设备码登录时，相关逻辑收口在 `apps/server/src/machines/server-host-accounts.ts` 及同目录拆分模块（`server-host-accounts-auth.ts`、`server-host-accounts-login.ts`、`server-host-accounts-providers.ts`、`server-host-accounts-store.ts`、`server-host-accounts-types.ts`）。
 
 ## 相关决策
 

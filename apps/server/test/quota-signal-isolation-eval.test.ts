@@ -6,12 +6,12 @@ import {
 import { describe, expect, test } from 'vitest';
 import { openDb } from '../src/db/client.js';
 import { machine, team } from '../src/db/schema.js';
-import { providerFailureEvidenceOf } from '../src/routes/oar-streams/provider-failure.js';
 import {
   chooseRunnerVendorAccount,
   isRunnerVendorAccountQuotaBlocked,
   isRunnerVendorAccountUsable,
-} from '../src/services/machines/runner-account-eligibility.js';
+} from '../src/machines/runner-account-eligibility.js';
+import { providerFailureEvidenceOf } from '../src/routes/oar-streams/provider-failure.js';
 import { retireRunnerAccountOnQuota } from '../src/services/providers/account-switch-effects.js';
 
 const NOW = 1_750_000_000_000;

@@ -4,13 +4,13 @@ import type { Hono } from 'hono';
 import { afterEach, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { machine as machineTable } from '../src/db/schema.js';
-import { listCoordinatorTaskMachines } from '../src/services/coordinator/coordinator-task-list.js';
-import { describeDispatchOutcome } from '../src/services/coordinator/coordinator-tool-summary.js';
 import {
   MACHINE_STALE_OFFLINE_MS,
   markConnected,
   sweepStaleMachines,
-} from '../src/services/machines/machines.js';
+} from '../src/machines/machines.js';
+import { listCoordinatorTaskMachines } from '../src/services/coordinator/coordinator-task-list.js';
+import { describeDispatchOutcome } from '../src/services/coordinator/coordinator-tool-summary.js';
 import {
   captureCoordinatorWakeSnapshot,
   formatCoordinatorWakeSnapshot,

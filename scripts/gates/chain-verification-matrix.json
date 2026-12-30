@@ -50,8 +50,8 @@
       "paths": [
         "packages/shared/src/models/account-weight.ts",
         "packages/shared/src/models/account-quota-scope.ts",
-        "apps/server/src/services/machines/account-pool-routing.ts",
-        "apps/server/src/services/machines/runner-account-eligibility.ts",
+        "apps/server/src/machines/account-pool-routing.ts",
+        "apps/server/src/machines/runner-account-eligibility.ts",
         "packages/oar-runtime/src/**/quota*"
       ],
       "gates": [

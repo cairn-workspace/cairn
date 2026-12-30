@@ -10,8 +10,8 @@ import {
   user as userTable,
 } from '../src/db/schema.js';
 import { createSecret } from '../src/integrations/secrets.js';
+import { deviceStreamsOf } from '../src/machines/paired-devices.js';
 import { isPersonDecider } from '../src/services/coordinator/person-decider.js';
-import { deviceStreamsOf } from '../src/services/machines/paired-devices.js';
 import { bootServer, redeemTestPairing, type TestServer } from './helpers.js';
 
 const OWNER = 'paired-full-rights-owner-token-0123456789abcdef';

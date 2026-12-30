@@ -6,7 +6,7 @@ import * as webpush from 'web-push';
 vi.mock('web-push', { spy: true });
 
 import { build, plan, project, pushSubscription, schedule, todo } from '../src/db/schema.js';
-import { upsertMessage } from '../src/services/machines/machine-deps.js';
+import { upsertMessage } from '../src/machines/machine-deps.js';
 import { createTodo, getTodo, setTodoPhase } from '../src/services/tasks/todos.js';
 import { bootServer, req } from './helpers.js';
 

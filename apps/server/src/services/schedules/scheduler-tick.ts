@@ -1,6 +1,8 @@
 import { sweepIdleChiefUnread } from '../../integrations/notifications/notifications.js';
 import { sweepPendingPushAlerts } from '../../integrations/notifications/push-alerts.js';
 import { nowMs } from '../../lib/ids.js';
+import { MACHINE_STALE_OFFLINE_MS, sweepStaleMachines } from '../../machines/machines.js';
+import { sweepOfflineRunners } from '../../machines/runner-offline.js';
 import {
   dispatchActionWakes,
   sweepExpiredActionProposals,
@@ -23,8 +25,6 @@ import { sweepIdleComposerDrafts } from '../conversations/composer-drafts.js';
 import { sweepCoordinatorQuotaRetries } from '../coordinator/coordinator-quota-resume.js';
 import { sweepOverlongChiefTurns } from '../coordinator/coordinator-turns.js';
 import { fireDueChiefWakes, sweepAbandonedChiefSteps } from '../coordinator/service.js';
-import { MACHINE_STALE_OFFLINE_MS, sweepStaleMachines } from '../machines/machines.js';
-import { sweepOfflineRunners } from '../machines/runner-offline.js';
 import { expireStalledStops } from '../oar/oar-stop-timeout.js';
 import { sweepQuotaWaitSteps } from '../providers/quota-wait.js';
 import { retireSupersededWorkerSessions } from '../tasks/build-stop.js';

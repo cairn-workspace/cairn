@@ -6,7 +6,7 @@ import {
   mergeMachineRowInTx,
   notifyRetiredMachines,
   retireHostnameDuplicatesInTx,
-} from '../src/services/machines/machine-dedup.js';
+} from '../src/machines/machine-dedup.js';
 import { createTodo } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine, postProject } from './helpers.js';
 

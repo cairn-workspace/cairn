@@ -1,4 +1,4 @@
-import type { MachineDeps } from '../machines/machine-deps.js';
+import type { MachineDeps } from '../../machines/machine-deps.js';
 
 export type CoordinatorMachineDepsInput = Omit<MachineDeps, 'workspacesDir'> & {
   workspacesDirOf: () => string;

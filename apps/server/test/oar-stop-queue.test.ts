@@ -19,10 +19,10 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { sweepOfflineRunners } from '../src/machines/runner-offline.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
 import { expireStalledStops } from '../src/services/oar/oar-stop-timeout.js';
 import {
   applyOarQuotaWait,

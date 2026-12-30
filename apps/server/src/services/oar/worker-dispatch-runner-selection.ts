@@ -22,13 +22,13 @@ import type { Db } from '../../db/client.js';
 import { machine, project, providerCredentialState, session, team } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
-import { earliestResumeAt } from '../coordinator/coordinator-account.js';
-import { WORKER_RESERVE_THRESHOLD_PERCENT } from '../machines/account-pool-routing.js';
-import { machineRowDisplayName } from '../machines/machine-display.js';
+import { WORKER_RESERVE_THRESHOLD_PERCENT } from '../../machines/account-pool-routing.js';
+import { machineRowDisplayName } from '../../machines/machine-display.js';
 import {
   chooseRunnerVendorAccount,
   isRunnerVendorAccountUsable,
-} from '../machines/runner-account-eligibility.js';
+} from '../../machines/runner-account-eligibility.js';
+import { earliestResumeAt } from '../coordinator/coordinator-account.js';
 import { isTeamAutomaticAccountSwitchingEnabled } from '../providers/account-switch-effects.js';
 import { missingCapabilityItems, workerToolsRefusal } from '../tasks/dispatch-eligibility.js';
 import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';

@@ -15,12 +15,12 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
+import { createPairedDevice } from '../src/machines/paired-devices.js';
 import {
   executeAction,
   oarMeteredDispatchAction,
   undoJournalEntry,
 } from '../src/runtime/actions/action-registry.js';
-import { createPairedDevice } from '../src/services/machines/paired-devices.js';
 import { bootServer, req } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 

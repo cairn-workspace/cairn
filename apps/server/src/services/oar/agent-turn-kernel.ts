@@ -9,8 +9,8 @@ import type { OtelObservation } from '@cairn/shared/genai-conventions';
 import { eq } from 'drizzle-orm';
 import { runAfterCommit } from '../../db/commit-effects.js';
 import { chiefThread } from '../../db/schema.js';
+import { type MachineDeps, type StepRow, stepTeamId } from '../../machines/machine-deps.js';
 import { finishCoordinatorTurn, recordStepUsage } from '../coordinator/coordinator-steps.js';
-import { type MachineDeps, type StepRow, stepTeamId } from '../machines/machine-deps.js';
 import { ranModel, recordProviderOutcome } from '../providers/model-fallback.js';
 import { coordinatorProfile, type RouteProfile } from '../providers/routing-rules.js';
 

@@ -9,7 +9,7 @@ import {
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { artifactNote, session as sessionTable, todo } from '../src/db/schema.js';
-import { listReclaimableMachineWorkspaces } from '../src/services/machines/machine-workspaces.js';
+import { listReclaimableMachineWorkspaces } from '../src/machines/machine-workspaces.js';
 import { settleFixedTaskApp } from '../src/services/tasks/task-apps.js';
 import {
   bootServer,

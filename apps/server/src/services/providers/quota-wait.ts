@@ -23,6 +23,12 @@ import {
 } from '../../db/schema.js';
 import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { nowMs } from '../../lib/ids.js';
+import { machineRowDisplayName } from '../../machines/machine-display.js';
+import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
+import {
+  isRunnerVendorAccountUsable,
+  runnerHasUsableVendorAccount,
+} from '../../machines/runner-account-eligibility.js';
 import {
   meteredDispatchCard,
   oarMeteredDispatchAction,
@@ -33,12 +39,6 @@ import { localeOfTeam } from '../../system/user-locale.js';
 import { earliestResumeAt } from '../coordinator/coordinator-account.js';
 import { announceQuestion } from '../coordinator/coordinator-questions.js';
 import { coordinatorThreadRow, ensureChief } from '../coordinator/coordinator-store.js';
-import { machineRowDisplayName } from '../machines/machine-display.js';
-import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
-import {
-  isRunnerVendorAccountUsable,
-  runnerHasUsableVendorAccount,
-} from '../machines/runner-account-eligibility.js';
 import {
   oarLifecycleTargetOf,
   resolveOarTargetThread,
