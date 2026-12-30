@@ -30,7 +30,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "2.16.1",
+    "@agentclientprotocol/sdk": "2.15.0",
     "@botiverse/oar": "0.159.1",
     "@modelcontextprotocol/server": "2.6.0",
     "@xterm/headless": "^6.0.0",

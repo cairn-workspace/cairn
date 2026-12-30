@@ -75,7 +75,6 @@ interface EventQuotaGateInput {
   readonly lastAttemptAt: number | undefined;
   readonly lastObservedAt: number | undefined;
   readonly consecutiveFailures: number;
-  readonly lastError: QuotaSyncErrorKind | undefined;
   readonly rateLimitBlockedUntil: number | undefined;
   readonly unsupportedLatched: boolean;
   readonly pending: 'inflight' | 'queued' | undefined;
@@ -140,8 +139,6 @@ function decideEventQuotaGate(input: EventQuotaGateInput): EventQuotaGateDecisio
     }
     return { action: 'skip', reason: 'cooldown' };
   }
-
-  if (input.lastError === 'rate_limited') return { action: 'probe' };
 
   const cooldownMs =
     input.consecutiveFailures > 0
@@ -360,7 +357,6 @@ export class EventQuotaRefresher {
       lastAttemptAt: rec?.lastAttemptAt,
       lastObservedAt: cached?.lastObservedAt,
       consecutiveFailures: rec?.consecutiveFailures ?? 0,
-      lastError: rec?.lastError,
       rateLimitBlockedUntil: this.deps.rateLimitTracker.blockedUntil(key),
       unsupportedLatched: nowMs < (rec?.unsupportedUntilMs ?? 0),
       pending: pending?.status,
@@ -396,7 +392,7 @@ export class EventQuotaRefresher {
       if (
         decision.reason === 'cooldown' &&
         retriesLeft > 0 &&
-        (this.deps.rateLimitTracker.blockedUntil(key) ?? 0) <= this.nowMs()
+        this.deps.rateLimitTracker.blockedUntil(key) === undefined
       ) {
         const lastAttemptAt = this.attempts.get(key)?.lastAttemptAt ?? 0;
         const elapsedMs = Math.max(0, this.nowMs() - lastAttemptAt);
@@ -480,7 +476,7 @@ export class EventQuotaRefresher {
     } else if (rec?.unsupportedUntilMs !== undefined && rec.unsupportedUntilMs > nowMs) {
       nextRetryAt = rec.unsupportedUntilMs;
       lastError = 'unsupported';
-    } else if (lastAttemptAt !== undefined && lastError !== 'rate_limited') {
+    } else if (lastAttemptAt !== undefined) {
       const failures = rec?.consecutiveFailures ?? 0;
       const cdMs = failures > 0 ? failureCooldownMs(failures) : EVENT_QUOTA_COOLDOWN_MS;
       const until = lastAttemptAt + cdMs;
@@ -630,11 +626,7 @@ export class EventQuotaRefresher {
 
     if (result.kind !== 'available') {
       if (isUsageRateLimitError(result)) {
-        this.deps.rateLimitTracker.recordRateLimit(
-          key,
-          this.nowMs(),
-          extractRetryAfterMs(result, this.nowMs()),
-        );
+        this.deps.rateLimitTracker.recordRateLimit(key, this.nowMs(), undefined);
         attemptRecord.lastError = 'rate_limited';
       } else {
         this.markNonRateFailure(key);

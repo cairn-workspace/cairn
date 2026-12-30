@@ -10,7 +10,7 @@ import {
   type TailscaleAccess,
   tailnetBootstrapStartBodySchema,
 } from '@cairn/shared';
-import { buildRelayPairingLink } from '@cairn/shared/e2ee-relay';
+import { buildHostPairingLink, buildRelayPairingLink } from '@cairn/shared/e2ee-relay';
 import { Hono } from 'hono';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError, parseWith } from '../lib/errors.js';
@@ -19,11 +19,12 @@ import {
   buildRemoteRoutes,
   createCachedTailscaleBinaryProbeReader,
   createCachedTailscaleServeReader,
+  pickPreferredPairingOrigin,
   probeTailscaleBinary,
   readTailscaleServeStatus,
   resolveTailscaleAccess,
 } from '../lib/remote-routes.js';
-import { hasProxyForwardingHeaders, requestPeerOf } from '../lib/request-origin.js';
+import { hasProxyForwardingHeaders, requestOrigin, requestPeerOf } from '../lib/request-origin.js';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
 import { requestIsSecure, setAuthCookie } from '../services/machines/browser-session.js';
 import { browseLanHosts, createCachedLanHostsBrowser } from '../services/machines/mdns.js';
@@ -172,12 +173,30 @@ export function createRemoteRoutes(ctx: AppContext) {
       c.header('cache-control', 'no-store');
       return c.json(listPairingGrants(ctx.db));
     })
-    .post('/api/remote/pairing', (c) => {
+    .post('/api/remote/pairing', async (c) => {
       const r = reqRemote();
       requireTokenAuthEnabled();
       c.header('cache-control', 'no-store');
       const issued = issuePairingGrant(ctx.db);
+      const tailscaleServeJson = await tailscaleServeReader();
+      const remoteRoutes = buildRemoteRoutes(r.environmentId, {
+        listenHost: r.listenHost,
+        listenPort: r.listenPort,
+        interfaces: (r.networkInterfaces ?? networkInterfaces)(),
+        tailscaleServeJson,
+      });
+      const callerOrigin = requestOrigin(c, ctx.webOrigin, ctx.trustedProxies);
+      const serverUrl = pickPreferredPairingOrigin(remoteRoutes.routes, callerOrigin);
       const relayUrl = resolveRelayUrl(process.env.CAIRN_RELAY_URL);
+      const hostPairingLink =
+        serverUrl !== null
+          ? buildHostPairingLink({
+              url: serverUrl,
+              code: issued.code,
+              environmentId: r.environmentId,
+              ...(relayUrl !== undefined ? { relayUrl } : {}),
+            })
+          : null;
       const bridge = ctx.relayBridge;
       const relayMeta =
         relayUrl !== undefined && bridge !== undefined
@@ -200,6 +219,9 @@ export function createRemoteRoutes(ctx: AppContext) {
         {
           ...issued,
           environmentId: r.environmentId,
+          serverUrl,
+          routes: remoteRoutes.routes,
+          ...(hostPairingLink !== null ? { hostPairingLink } : {}),
           ...relayMeta,
         },
         201,

@@ -4,6 +4,7 @@ import {
   buildRemoteRoutes,
   createCachedTailscaleBinaryProbeReader,
   createCachedTailscaleServeReader,
+  pickPreferredPairingOrigin,
   TAILSCALE_BINARY_PROBE_CACHE_TTL_MS,
   TAILSCALE_SERVE_CACHE_TTL_MS,
   type TailscaleBinaryProbe,
@@ -291,5 +292,73 @@ describe('createCachedTailscaleBinaryProbeReader', () => {
 
     expect(await raced()).toEqual({ installed: true, connected: true });
     expect(calls).toBe(2);
+  });
+});
+
+describe('pickPreferredPairingOrigin', () => {
+  it('rejects empty, malformed, non-http(s), loopback, wildcard, and placeholder origins', () => {
+    expect(pickPreferredPairingOrigin([], null)).toBeNull();
+    expect(pickPreferredPairingOrigin([], '   ')).toBeNull();
+    expect(pickPreferredPairingOrigin([], 'not-a-url')).toBeNull();
+    expect(pickPreferredPairingOrigin([], 'ftp://10.0.0.5:8787')).toBeNull();
+    expect(pickPreferredPairingOrigin([], 'http://127.0.0.1:8787')).toBeNull();
+    expect(pickPreferredPairingOrigin([], 'http://localhost:8787')).toBeNull();
+    expect(pickPreferredPairingOrigin([], 'http://[::1]:8787')).toBeNull();
+    expect(pickPreferredPairingOrigin([], 'http://0.0.0.0:8787')).toBeNull();
+    expect(pickPreferredPairingOrigin([], 'http://cairn.local:8787')).toBeNull();
+    expect(
+      pickPreferredPairingOrigin(
+        [
+          { kind: 'lan', url: 'http://127.0.0.1:8787' },
+          { kind: 'lan', url: 'http://0.0.0.0:8787' },
+          { kind: 'lan', url: 'http://cairn.local:8787' },
+          { kind: 'tailnet', url: 'ws://100.64.0.10:8787' },
+        ],
+        'http://127.0.0.1:8787',
+      ),
+    ).toBeNull();
+  });
+
+  it('orders HTTPS caller > HTTPS tailnet > HTTPS lan > HTTP caller > HTTP tailnet > HTTP lan', () => {
+    const routes = [
+      { kind: 'lan' as const, url: 'http://192.168.1.20:8787/' },
+      { kind: 'tailnet' as const, url: 'http://100.64.0.10:8787' },
+      { kind: 'lan' as const, url: 'https://lan.example.com' },
+      { kind: 'tailnet' as const, url: 'https://box.tail123.ts.net' },
+    ];
+
+    expect(pickPreferredPairingOrigin(routes, 'https://custom.example.com/path')).toBe(
+      'https://custom.example.com',
+    );
+    expect(pickPreferredPairingOrigin(routes, 'http://127.0.0.1:8787')).toBe(
+      'https://box.tail123.ts.net',
+    );
+    expect(
+      pickPreferredPairingOrigin(
+        routes.filter((r) => r.url !== 'https://box.tail123.ts.net'),
+        'http://192.168.1.99:8787',
+      ),
+    ).toBe('https://lan.example.com');
+    expect(
+      pickPreferredPairingOrigin(
+        [
+          { kind: 'lan', url: 'http://192.168.1.20:8787' },
+          { kind: 'tailnet', url: 'http://100.64.0.10:8787' },
+        ],
+        'http://192.168.1.99:8787',
+      ),
+    ).toBe('http://192.168.1.99:8787');
+    expect(
+      pickPreferredPairingOrigin(
+        [
+          { kind: 'lan', url: 'http://192.168.1.20:8787' },
+          { kind: 'tailnet', url: 'http://100.64.0.10:8787' },
+        ],
+        'http://127.0.0.1:8787',
+      ),
+    ).toBe('http://100.64.0.10:8787');
+    expect(
+      pickPreferredPairingOrigin([{ kind: 'lan', url: 'http://192.168.1.20:8787' }], null),
+    ).toBe('http://192.168.1.20:8787');
   });
 });

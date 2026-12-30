@@ -1,5 +1,6 @@
 import { LITERAL_TEXT } from "../../ui/literal-text";
 import { fieldWidth } from "../../lib/phone";
+import { collectPairingOrigins } from "../../lib/remote-url";
 import { Image, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t, type I18nKey } from "../../i18n";
@@ -201,11 +202,30 @@ function SecretValueSheet() {
 }
 
 function PairingSheet() {
+  const pickedOrigin = signal("");
   const minutes = () => Math.max(1, Math.round(((pairingCode()?.expiresAt ?? 0) - Date.now()) / 60_000));
+  const candidates = () => {
+    const info = pairingCode();
+    return collectPairingOrigins({
+      serverUrl: info?.serverUrl,
+      routes: info?.routes,
+      hostUrl: hostConfig()?.url,
+    });
+  };
+  const activeCandidate = () =>
+    candidates().find((c) => c.origin === pickedOrigin()) ?? candidates()[0] ?? null;
+  const activeUrl = () => activeCandidate()?.origin ?? "";
   const pairLink = () => {
     const info = pairingCode();
-    const url = hostConfig()?.url?.trim() ?? "";
+    const url = activeUrl();
     if (!info || !url) return "";
+    if (
+      info.hostPairingLink &&
+      info.serverUrl &&
+      url === info.serverUrl.trim().replace(/\/+$/, "")
+    ) {
+      return info.hostPairingLink;
+    }
     try {
       return buildHostPairingLink({
         url,
@@ -217,6 +237,10 @@ function PairingSheet() {
       return "";
     }
   };
+  const close = () => {
+    pickedOrigin.set("");
+    pairingCode.set(null);
+  };
   return (
     <FormSheet
       testID="pairing-sheet"
@@ -224,8 +248,11 @@ function PairingSheet() {
       icon={<SettingsIconBadge icon="globe" size={24} />}
       title={t("connect.addDeviceTitle")}
       confirm={t("connect.regenerate")}
-      onConfirm={() => void createPairingCode()}
-      onClose={() => pairingCode.set(null)}
+      onConfirm={() => {
+        pickedOrigin.set("");
+        void createPairingCode();
+      }}
+      onClose={close}
     >
       <View class="gap-3">
         <If when={pairLink() !== ""}>
@@ -247,13 +274,42 @@ function PairingSheet() {
             </View>
           </SheetCard>
         </If>
+        <If when={activeUrl() === ""}>
+          <SheetCard>
+            <View testID="pairing-no-remote-url" class="gap-1 py-3">
+              <Text class="text-[13px] font-medium text-foreground">{t("connect.pairNoRemoteUrl")}</Text>
+              <Text class="text-[12px] leading-[17px] text-muted-foreground">{t("connect.pairNoRemoteUrlHint")}</Text>
+            </View>
+          </SheetCard>
+        </If>
         <SheetCard>
-          <SheetRow label={t("connect.serverUrlLabel")}>
-            <Text class="font-mono text-[12px] text-foreground" style={{ userSelect: "text" }}>
-              {hostConfig()?.url ?? ""}
-            </Text>
-            <CopyButton text={() => hostConfig()?.url ?? ""} label={t("connect.copyUrl")} copiedLabel={t("connect.copiedUrl")} />
-          </SheetRow>
+          <If when={activeUrl() !== ""}>
+            <SheetRow label={t("connect.serverUrlLabel")}>
+              <If
+                when={candidates().length > 1}
+                else={
+                  <Text testID="pairing-server-url" class="font-mono text-[12px] text-foreground" style={{ userSelect: "text" }}>
+                    {activeUrl()}
+                  </Text>
+                }
+              >
+                <PopUpButton
+                  testID="pairing-origin-picker"
+                  accessibilityLabel={t("connect.pairOriginPickerLabel")}
+                  look="field"
+                  value={activeUrl()}
+                  items={() =>
+                    candidates().map((c) => ({
+                      label: `${c.label} · ${c.origin}`,
+                      checked: c.origin === activeUrl(),
+                      onSelect: () => pickedOrigin.set(c.origin),
+                    }))
+                  }
+                />
+              </If>
+              <CopyButton text={() => activeUrl()} label={t("connect.copyUrl")} copiedLabel={t("connect.copiedUrl")} />
+            </SheetRow>
+          </If>
           <If when={Boolean(pairingCode()?.relayUrl)}>
             <SheetRow label={t("connect.relayUrlLabel")}>
               <Text testID="pairing-relay-url" class="font-mono text-[12px] text-foreground" style={{ userSelect: "text" }}>

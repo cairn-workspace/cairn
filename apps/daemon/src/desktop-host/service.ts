@@ -110,6 +110,7 @@ export interface DesktopHostController {
     runnerDisabledByUser: boolean;
     lastBootError: BootErrorPayload | null;
   };
+  localAuthToken(): string | null;
   hostStatus(): HostStatus;
   currentTransition(): HostSwitchProgressEvent | null;
   trayState(): {
@@ -414,10 +415,14 @@ export function createDesktopHostController(
     return sidecar.getState().origin ?? remoteOrigin;
   };
 
+  const localTokenForOrigin = (origin: string): string | null =>
+    sidecar.getState().origin === origin ? sidecar.getAuthToken() : null;
+
   return {
     paths,
     clientId,
     bootState,
+    localAuthToken: () => sidecar.getAuthToken(),
     hostStatus: () => hostSwitch.getStatus(),
     currentTransition: () => hostSwitch.getCurrentTransition(),
     trayState,
@@ -456,7 +461,8 @@ export function createDesktopHostController(
     pushPresence: async (input) => {
       const origin = resolveOrigin(input.origin);
       if (origin === null) return { ok: true, status: 204 };
-      const storedToken = input.token ?? (await tokenStore.getToken({ origin }));
+      const storedToken =
+        input.token ?? localTokenForOrigin(origin) ?? (await tokenStore.getToken({ origin }));
       const reporter = createPresenceReporter({
         clientId,
         teamId: input.teamId,
@@ -539,7 +545,8 @@ export function createDesktopHostController(
       notifications.emit(input.deliveryId);
       const origin = resolveOrigin(input.origin);
       if (origin === null) return { ok: true, status: 204 };
-      const storedToken = input.token ?? (await tokenStore.getToken({ origin }));
+      const storedToken =
+        input.token ?? localTokenForOrigin(origin) ?? (await tokenStore.getToken({ origin }));
       const path = buildNotificationDeliveryFailedPath(input.teamId, input.entityId);
       const res = await fetchImpl(`${origin}${path}`, {
         method: 'POST',
@@ -563,8 +570,10 @@ export function createDesktopHostController(
     localDrainTarget: async () => {
       const snap = sidecar.getState();
       if (snap.serverPid === null || snap.origin === null) return null;
-      const storedToken = await tokenStore.getToken({ origin: snap.origin }).catch(() => null);
-      return { origin: snap.origin, token: storedToken };
+      const token =
+        sidecar.getAuthToken() ??
+        (await tokenStore.getToken({ origin: snap.origin }).catch(() => null));
+      return { origin: snap.origin, token };
     },
     close: async () => {
       unsubscribeSidecar();
@@ -696,10 +705,17 @@ export async function startDesktopHostServer(
         return;
       }
       if (method === 'GET' && path === '/host/boot') {
-        return sendJson(res, 200, controller.bootState());
+        const authToken = controller.localAuthToken();
+        return sendJson(
+          res,
+          200,
+          authToken ? { ...controller.bootState(), authToken } : controller.bootState(),
+        );
       }
       if (method === 'POST' && path === '/host/boot/retry') {
-        return sendJson(res, 200, await controller.bootActive());
+        const state = await controller.bootActive();
+        const authToken = controller.localAuthToken();
+        return sendJson(res, 200, authToken ? { ...state, authToken } : state);
       }
       if (method === 'POST' && path === '/host/remote-runner') {
         const body = await readJsonBody(req);
