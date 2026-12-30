@@ -12,14 +12,14 @@ import { HttpError } from '../lib/errors.js';
 // Direct dispatcher for explicitly authorized loopback/private/tailnet MCP hosts
 // so ambient HTTP_PROXY / HTTPS_PROXY / NODE_USE_ENV_PROXY never hijack local
 // or tailnet connections after assertBrokerUrlSafe approves them.
-const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
+const NULL_BODY_STATUSES: readonly number[] = [101, 204, 205, 304];
 
 export function toGlobalResponse(res: UndiciResponse): Response {
   const headers = new Headers();
   for (const [key, value] of res.headers) {
     headers.append(key, value);
   }
-  const body = NULL_BODY_STATUSES.has(res.status) ? null : res.body;
+  const body = NULL_BODY_STATUSES.includes(res.status) ? null : res.body;
   return new Response(body, {
     status: res.status,
     statusText: res.statusText,
