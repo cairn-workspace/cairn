@@ -4,7 +4,11 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   computeCredentialFingerprint,
+  HOST_DISCOVERY_CACHE_VERSION,
+  HOST_DISCOVERY_NEGATIVE_TTL_MS,
+  isFreshCachedSignedOut,
   loadHostDiscoveryCache,
+  readFreshCachedHostLogin,
   saveHostDiscoveryCache,
 } from '../src/engine/oar/runner-accounts/host-discovery-cache.js';
 
@@ -50,5 +54,87 @@ describe('host-discovery-cache error visibility', () => {
       ex,
     );
     expect(w).toEqual([]);
+  });
+  it('round-trips cache through nested directories and rejects invalid version or vendors payload', () => {
+    const d = mk();
+    const nestedPath = join(d, 'nested', 'deep', 'cache.json');
+    const entry = {
+      loggedIn: true,
+      identity: 'user@example.com',
+      plan: 'pro',
+      fingerprint: 'fp-1',
+      cachedAt: 1_000,
+    };
+    const w: string[] = [];
+    saveHostDiscoveryCache(nestedPath, { claude: entry }, (m) => w.push(m));
+    expect(w).toEqual([]);
+    expect(loadHostDiscoveryCache(nestedPath, (m) => w.push(m))).toEqual({ claude: entry });
+
+    const badVersion = join(d, 'bad-version.json');
+    writeFileSync(
+      badVersion,
+      JSON.stringify({ version: HOST_DISCOVERY_CACHE_VERSION + 1, vendors: { claude: entry } }),
+      'utf8',
+    );
+    expect(loadHostDiscoveryCache(badVersion, (m) => w.push(m))).toEqual({});
+
+    const nullVendors = join(d, 'null-vendors.json');
+    writeFileSync(
+      nullVendors,
+      JSON.stringify({ version: HOST_DISCOVERY_CACHE_VERSION, vendors: null }),
+      'utf8',
+    );
+    expect(loadHostDiscoveryCache(nullVendors, (m) => w.push(m))).toEqual({});
+
+    const stringVendors = join(d, 'string-vendors.json');
+    writeFileSync(
+      stringVendors,
+      JSON.stringify({ version: HOST_DISCOVERY_CACHE_VERSION, vendors: 'invalid' }),
+      'utf8',
+    );
+    expect(loadHostDiscoveryCache(stringVendors, (m) => w.push(m))).toEqual({});
+    expect(w).toEqual([]);
+  });
+
+  it('readFreshCachedHostLogin enforces loggedIn and fingerprint matching', () => {
+    const loggedIn = {
+      loggedIn: true,
+      identity: 'user@example.com',
+      fingerprint: 'fp-1',
+      cachedAt: 1_000,
+    };
+    const signedOut = {
+      loggedIn: false,
+      fingerprint: 'fp-1',
+      cachedAt: 1_000,
+    };
+    expect(readFreshCachedHostLogin({ claude: loggedIn }, 'claude', 'fp-1')).toEqual(loggedIn);
+    expect(readFreshCachedHostLogin({ claude: loggedIn }, 'claude', undefined)).toEqual(loggedIn);
+    expect(readFreshCachedHostLogin({ claude: loggedIn }, 'claude', 'fp-2')).toBeUndefined();
+    expect(readFreshCachedHostLogin({ claude: signedOut }, 'claude', 'fp-1')).toBeUndefined();
+    expect(readFreshCachedHostLogin({}, 'claude', 'fp-1')).toBeUndefined();
+  });
+
+  it('isFreshCachedSignedOut enforces loggedIn=false, fingerprint match, and inclusive TTL boundary', () => {
+    const signedOut = {
+      loggedIn: false,
+      fingerprint: 'fp-1',
+      cachedAt: 10_000,
+    };
+    const loggedIn = {
+      loggedIn: true,
+      fingerprint: 'fp-1',
+      cachedAt: 10_000,
+    };
+    const atBoundary = signedOut.cachedAt + HOST_DISCOVERY_NEGATIVE_TTL_MS;
+    expect(isFreshCachedSignedOut({ claude: signedOut }, 'claude', 'fp-1', atBoundary)).toBe(true);
+    expect(isFreshCachedSignedOut({ claude: signedOut }, 'claude', 'fp-1', atBoundary + 1)).toBe(
+      false,
+    );
+    expect(isFreshCachedSignedOut({ claude: signedOut }, 'claude', undefined, atBoundary)).toBe(
+      false,
+    );
+    expect(isFreshCachedSignedOut({ claude: signedOut }, 'claude', 'fp-2', atBoundary)).toBe(false);
+    expect(isFreshCachedSignedOut({ claude: loggedIn }, 'claude', 'fp-1', atBoundary)).toBe(false);
   });
 });
