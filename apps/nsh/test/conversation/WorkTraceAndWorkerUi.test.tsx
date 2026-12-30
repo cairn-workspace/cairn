@@ -267,7 +267,7 @@ test("captures all 8 real macOS Light-mode WorkTrace and Worker UI scenes", asyn
   const steerTexts = app.texts().join("\n");
   expect(steerTexts).toContain("请先修复右侧任务列表的排序问题");
   expect(steerTexts).toContain("顺便把已完成和已归档拆成两个折叠分组");
-  expect(steerTexts).toContain("总管附注");
+  expect(steerTexts).toContain("Coordinator 附注");
   expect(steerTexts).toContain("RightPanel.tsx");
   await capture(app, "worker-steer-briefing");
 });

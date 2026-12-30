@@ -129,13 +129,13 @@ test("batch paste import previews vendors, posts to batch-import API, and render
 
   await app.type("provider-batch-input", SAMPLE_ENV);
   await app.waitFor("provider-batch-preview-summary");
-  expect(app.shows("已识别 4 行 · 3 个可导入 · 1 个无效")).toBe(true);
+  expect(app.shows("4 行 · 3 可导入 · 1 无效")).toBe(true);
   await app.screenshot(`${shotDir}/01-batch-preview-light.png`).catch(() => undefined);
 
   await app.press("provider-batch-submit");
   await app.waitFor("provider-batch-results");
   expect(received).toEqual({ rawText: SAMPLE_ENV, validate: true });
-  expect(app.shows("已添加 2 · 重复 1 · 无效 1")).toBe(true);
+  expect(app.shows("添加 2 · 重复 1 · 无效 1")).toBe(true);
   expect(app.shows("provider-batch-result-1")).toBe(true);
   expect(app.shows("provider-batch-result-2")).toBe(true);
   expect(app.shows("provider-batch-result-3")).toBe(true);
@@ -154,11 +154,11 @@ test("batch paste import renders localized ZH-CN results in dark mode", async ()
 
   await app.type("provider-batch-input", SAMPLE_ENV);
   await app.waitFor("provider-batch-preview-summary");
-  expect(app.shows("已识别 4 行 · 3 个可导入 · 1 个无效")).toBe(true);
+  expect(app.shows("4 行 · 3 可导入 · 1 无效")).toBe(true);
 
   await app.press("provider-batch-submit");
   await app.waitFor("provider-batch-results");
-  expect(app.shows("已添加 2 · 重复 1 · 无效 1")).toBe(true);
+  expect(app.shows("添加 2 · 重复 1 · 无效 1")).toBe(true);
   await app.screenshot(`${shotDir}/03-batch-results-dark.png`).catch(() => undefined);
 });
 
@@ -203,7 +203,7 @@ test("batch paste import disables inputs while pending and recovers via inline e
   await app.waitFor("provider-batch-results");
   expect(attempts).toBe(2);
   expect(app.shows("provider-batch-feedback-error")).toBe(false);
-  expect(app.shows("已添加 2 · 重复 1 · 无效 1")).toBe(true);
+  expect(app.shows("添加 2 · 重复 1 · 无效 1")).toBe(true);
 });
 
 test("batch paste import disables DrawnSwitch validate toggle while pending", async () => {

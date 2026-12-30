@@ -30,7 +30,7 @@ export const enUSOnboarding: Record<keyof typeof zhCNOnboarding, string> = {
   "onboarding.back": "Back",
   "onboarding.jumpToStep": "Jump to step {step}",
   "onboarding.start.title": "You're all set",
-  "onboarding.start.detail": "Cairn is ready on this computer. You can adjust models, tools, or permissions anytime in Settings.",
+  "onboarding.start.detail": "Cairn is ready. Adjust models or permissions anytime in Settings.",
   "onboarding.start.hostLabel": "Workspace connection",
   "onboarding.start.hostLocal": "Running on this computer",
   "onboarding.start.hostRemote": "Connected to remote server",

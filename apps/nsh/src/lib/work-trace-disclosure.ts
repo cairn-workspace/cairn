@@ -16,6 +16,89 @@ export type StepPartition<T extends MinimalWorkStep = MinimalWorkStep> =
   | { kind: "single"; key: string; step: T }
   | { kind: "group"; key: string; steps: T[] };
 
+export interface WorkTraceDisclosureUiState {
+  userExpanded: boolean;
+  flat: boolean;
+  peeking: boolean;
+  userToggled: boolean;
+}
+
+export interface WorkTraceDisclosureInputs {
+  state?: "active" | "stopped" | "failed";
+  hasHeader: boolean;
+  hasLabel: boolean;
+  stepCount: number;
+  didWork: boolean;
+  singleQuietStep: boolean;
+  everActive?: boolean;
+}
+
+export interface WorkTraceDisclosureView {
+  pinned: boolean;
+  hideTrigger: boolean;
+  open: boolean;
+  reveal: boolean;
+  fadeTrigger: boolean;
+  flat: boolean;
+}
+
+export const INITIAL_WORK_TRACE_UI_STATE: WorkTraceDisclosureUiState = {
+  userExpanded: false,
+  flat: false,
+  peeking: false,
+  userToggled: false,
+};
+
+export function deriveWorkTraceDisclosure(
+  inputs: WorkTraceDisclosureInputs,
+  ui: WorkTraceDisclosureUiState,
+): WorkTraceDisclosureView {
+  const active = inputs.state === "active";
+  const stopped = inputs.state === "stopped";
+  const everActive = Boolean(inputs.everActive || active);
+  const pinned =
+    active ||
+    stopped ||
+    inputs.singleQuietStep ||
+    (inputs.state !== "failed" && inputs.stepCount > 0 && !inputs.didWork);
+  const open = pinned || ui.peeking || ui.userExpanded;
+  const reveal = !pinned && (ui.userToggled || everActive);
+  const fadeTrigger = !pinned && everActive && !ui.userToggled;
+  return {
+    pinned,
+    hideTrigger: pinned,
+    open,
+    reveal,
+    fadeTrigger,
+    flat: ui.flat && !active,
+  };
+}
+
+export function toggleWorkTraceTurn(currentlyOpen: boolean): WorkTraceDisclosureUiState {
+  return {
+    userExpanded: !currentlyOpen,
+    flat: true,
+    peeking: false,
+    userToggled: true,
+  };
+}
+
+export function setWorkTracePeeking(
+  ui: WorkTraceDisclosureUiState,
+  open: boolean,
+): WorkTraceDisclosureUiState {
+  return { ...ui, peeking: open };
+}
+
+export function reactivateWorkTrace(ui: WorkTraceDisclosureUiState): WorkTraceDisclosureUiState {
+  return {
+    ...ui,
+    userExpanded: false,
+    flat: false,
+    userToggled: false,
+  };
+}
+
 export function isGroupableExplorationStep<T extends MinimalWorkStep>(
   step: T,
   hasMark: (step: T) => boolean,

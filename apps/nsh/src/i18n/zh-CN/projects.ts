@@ -22,7 +22,7 @@ export const zhCNProjects = {
   "githubRepo.refresh": "刷新仓库列表",
   "githubRepo.loading": "正在加载仓库…",
   "githubRepo.emptyTitle": "没有可访问的仓库",
-  "githubRepo.emptyDetail": "这个 GitHub 账号下暂时没有可见仓库，也可以直接粘贴 owner/repo。",
+  "githubRepo.emptyDetail": "此账号暂无可见仓库，可直接粘贴 owner/repo。",
   "githubRepo.noMatchTitle": "没有匹配的仓库",
   "githubRepo.noMatchDetail": "可以继续直接输入 owner/repo 或仓库链接。",
   "githubRepo.grantAccess": "授权更多仓库",
