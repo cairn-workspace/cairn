@@ -218,6 +218,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const paneHeight = signal(0);
   const composerHeight = signal(68);
   const narrow = () => paneWidth() < 520;
+  const surfaceMode = (): ConversationSurfaceMode => (activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId) ? "worker" : "chief");
   const { composer, draftManager, currentDraftScope, sendAndEmpty } = createManagedComposer(
     () => {
       if (untracked(talk.active)) talk.saidIt();
@@ -256,14 +257,14 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     running: () => isRunningNow(),
     reply: () =>
       latestSpokenReplyFromTranscript({
-        isOar: isOarView(),
+        isOar: surfaceMode() === "worker",
         oarItems: groupedOar(),
         messages: messages(),
         extractText: (raw) => extractMessageText(visibleReply(raw)),
       }),
     writing: () =>
       latestWritingFromTranscript({
-        isOar: isOarView(),
+        isOar: surfaceMode() === "worker",
         oarItems: groupedOar(),
         streamText: liveStreamText(),
       }),
@@ -683,8 +684,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     const id = currentTodo()?.id;
     if (id !== undefined) void ensureTodoDetail(id);
   });
-  const surfaceMode = (): ConversationSurfaceMode => (activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId) ? "worker" : "chief");
-
   const taskReplies = computed(() => (surfaceMode() === "worker" ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : [])) : []));
   effect(() => {
     const next = drawnPagesOf(
