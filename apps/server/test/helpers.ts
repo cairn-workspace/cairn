@@ -35,7 +35,6 @@ import { newMcpOAuthState } from '../src/integrations/mcp-servers.js';
 import type { VapidKeys } from '../src/integrations/notifications/push.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { createStreamTicketBook } from '../src/machines/browser-session.js';
 import { MachineWakeHub } from '../src/machines/machine-wake-hub.js';
 import { manualShellsOf } from '../src/machines/manual-shell-gateway.js';
@@ -50,6 +49,7 @@ import { createApp } from '../src/system/app.js';
 import type { AppContext } from '../src/system/context.js';
 import { ConversationStreamHub, TeamStreamHub } from '../src/system/events.js';
 import { offlineIconFetch, rejectingGithubFetch } from './network-guard.js';
+import { createEphemeralSecretBox } from './test-secret-box.js';
 import { registerServerFileHooks } from './tmpdir-cleanup-setup.js';
 
 warmMemoryDbImage();

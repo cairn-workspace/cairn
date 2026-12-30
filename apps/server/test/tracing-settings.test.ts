@@ -8,7 +8,6 @@ import { grantedSecretNames } from '../src/integrations/secrets.js';
 import {
   emitLangfuseScore,
   emitSummaryCallSpan,
-  flushRuntimeOtel,
   shutdownRuntimeOtel,
 } from '../src/system/runtime-otel.js';
 import { bootServer, req, type TestServer } from './helpers.js';
@@ -49,7 +48,7 @@ const emit = async () => {
     startMs: Date.now(),
     endMs: Date.now(),
   });
-  await flushRuntimeOtel();
+  await shutdownRuntimeOtel();
 };
 
 beforeAll(async () => {
@@ -223,7 +222,7 @@ describe('tracing settings (#7059)', () => {
       endMs: 2,
       diagnostics: `saw ${SECRET_KEY}`,
     });
-    await flushRuntimeOtel();
+    await shutdownRuntimeOtel();
     expect(traces()).toHaveLength(1);
     expect(traces()[0]?.body).not.toContain(SECRET_KEY);
   });

@@ -10,10 +10,10 @@ import { openProviderKey } from '../src/accounts/providers/providers.js';
 import { MIGRATIONS_FOLDER, migrateDatabase } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
 import { bootServer, insertMachine, req, seedTaskModel, type TestServer } from './helpers.js';
+import { createEphemeralSecretBox } from './test-secret-box.js';
 
 describe('s126: delete server-side subscription tables, routes, and credential leaks', () => {
   const servers: TestServer[] = [];
