@@ -93,7 +93,7 @@ export function GitSection() {
                     testID="git-autofix-toggle"
                     accessibilityLabel={t("git.autoFixDefaultTitle")}
                     checked={git().autoFixNewPrs}
-                    disabled={autoFixAction.busy()}
+                    disabled={autoFixAction.pending()}
                     onChange={(autoFixNewPrs) => void updateAutoFix(autoFixNewPrs)}
                   />
                 )}
