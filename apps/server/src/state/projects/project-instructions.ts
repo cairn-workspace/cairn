@@ -82,7 +82,9 @@ export function projectTurnContextTraced(
         sections.push(formatProjectInstructionsSection(name, row.instructions));
       }
       const proactivity = projectMergeConfigSchema.parse(row.autonomy ?? {}).proactivity;
-      sections.push(`## Project Proactivity\nLevel: ${proactivity}`);
+      if (proactivity !== 'balanced') {
+        sections.push(`## Project Proactivity\nLevel: ${proactivity}`);
+      }
       if (repositoriesSection !== '') {
         sections.push(repositoriesSection);
       }

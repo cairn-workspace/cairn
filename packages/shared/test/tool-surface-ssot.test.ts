@@ -15,7 +15,13 @@ describe('Tool Surface SSOT and unified watch tool', () => {
 
   test('exports layered Tool Surface SSOT registry and shared watch schema', () => {
     const mod = shared as Record<string, unknown>;
-    expect(mod.L0_SHARED_TOOL_NAMES).toEqual(['ask_user', 'watch', 'read_attachment']);
+    expect(mod.L0_SHARED_TOOL_NAMES).toEqual([
+      'ask_user',
+      'watch',
+      'read_attachment',
+      'web_search',
+      'web_fetch',
+    ]);
     expect(Array.isArray(mod.COORDINATOR_CORE_TOOL_NAMES_SSOT)).toBe(true);
     expect(Array.isArray(mod.WORKER_CORE_TOOL_NAMES_SSOT)).toBe(true);
     expect(mod.WATCH_TOOL_INPUT_SCHEMA).toBeDefined();

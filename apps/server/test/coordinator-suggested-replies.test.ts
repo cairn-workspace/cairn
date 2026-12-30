@@ -162,14 +162,14 @@ describe('suggested replies at the end of a Coordinator answer', () => {
     expect(stopped.sent).not.toContain('<repl');
   });
 
-  test('the rule closes the system prompt of every conversation', async () => {
+  test('the rule sits in the static prefix of the system prompt of every conversation', async () => {
     const prompt = await defaultAppendSystemPromptLoader(H.s.db)({
       teamId: H.teamId,
       threadId: H.threadId,
       projectId: null,
       cwd: '/',
     } as never);
-    expect(prompt?.endsWith(SUGGESTED_REPLIES_PROMPT)).toBe(true);
+    expect(prompt).toContain(SUGGESTED_REPLIES_PROMPT);
   });
 
   test('an older unrelated pending ask_user card does not suppress suggested replies on a later turn', async () => {

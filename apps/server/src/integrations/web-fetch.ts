@@ -133,8 +133,8 @@ const NAMED_HTML_ENTITIES: Readonly<Record<string, string>> = {
   apos: "'",
 };
 
-const SKIP_CONTENT_TAGS = new Set(['script', 'style', 'noscript', 'svg']);
-const BLOCK_BREAK_TAGS = new Set([
+const SKIP_CONTENT_TAGS: readonly string[] = ['script', 'style', 'noscript', 'svg'];
+const BLOCK_BREAK_TAGS: readonly string[] = [
   'p',
   'div',
   'section',
@@ -152,7 +152,7 @@ const BLOCK_BREAK_TAGS = new Set([
   'tr',
   'blockquote',
   'pre',
-]);
+];
 
 function decodeHtmlEntities(input: string): string {
   return input.replace(/&(?:([a-z]+)|#(\d+)|#x([0-9a-f]+));/gi, (match, named, dec, hex) => {
@@ -233,11 +233,11 @@ function htmlToReadableText(html: string): string {
       i = lt + 1;
       continue;
     }
-    if (!isClose && !selfClosing && SKIP_CONTENT_TAGS.has(name)) {
+    if (!isClose && !selfClosing && SKIP_CONTENT_TAGS.includes(name)) {
       skipTag = name;
       continue;
     }
-    if (name === 'br' || (isClose && BLOCK_BREAK_TAGS.has(name))) {
+    if (name === 'br' || (isClose && BLOCK_BREAK_TAGS.includes(name))) {
       parts.push('\n');
     } else {
       parts.push(' ');

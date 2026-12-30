@@ -92,6 +92,8 @@ export const TOOLS = {
   deleteSecrets: { en: "Delete Keys", zh: "删除密钥", icon: "file", changesSomething: true },
   callHelper: { en: "Call Helper", zh: "调用助手", icon: "git-branch" },
   waitHelpers: { en: "Wait for Helpers", zh: "等待助手", icon: "git-branch" },
+  webFetch: { en: "Read Web Page", zh: "读取网页", icon: "globe" },
+  messageCoordinator: { en: "Message Coordinator", zh: "联系总管", icon: "message" },
   unnamed: { en: "Tool", zh: "工具", icon: "plug", changesSomething: true },
 } as const satisfies Record<string, ToolEntry>;
 
@@ -190,6 +192,8 @@ const CAIRN_TOOLS: Record<ToolName, ToolId> = {
   [TOOL_NAMES.noActionNeeded]: "unnamed",
   [TOOL_NAMES.getSecret]: "listSecrets",
   [TOOL_NAMES.webSearch]: "webSearch",
+  [TOOL_NAMES.webFetch]: "webFetch",
+  [TOOL_NAMES.messageCoordinator]: "messageCoordinator",
   [TOOL_NAMES.callHelper]: "callHelper",
   [TOOL_NAMES.listHelpers]: "waitHelpers",
   [TOOL_NAMES.readHelper]: "waitHelpers",

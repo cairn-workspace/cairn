@@ -120,6 +120,21 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/oar/web-fetch',
+    reason: '[design] OAR runner anonymous SSRF-guarded web fetch relay for its owned session',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/oar/message-coordinator',
+    reason: '[design] OAR runner structured Worker-to-Coordinator relay (trust=relay)',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/oar/message-task',
+    reason: '[design] OAR runner same-project sibling Worker relay (trust=relay, loop fuse)',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/oar/connectors',
     reason: '[design] OAR runner host-tool connector list lookup for its owned session',
   },
