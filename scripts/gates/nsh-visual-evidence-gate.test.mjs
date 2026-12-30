@@ -7,12 +7,15 @@ import test from 'node:test';
 import '../ops/verify/macmini-nsh-verify.test.mjs';
 import {
   detectVisualDiffFiles,
+  evaluateFallibleLayoutStability,
   evaluateVideoQuality,
   evaluateVisualEvidence,
   findEvidenceUrls,
+  findNewSurfaceReason,
   findNoVisualChangeReason,
   findStaticUiOnlyReason,
   findVideoUrls,
+  hasPairedBeforeAfterEvidence,
   hasVerificationMarker,
   hasVideoVerificationMarker,
   isInteractiveNshUiPath,
@@ -203,7 +206,8 @@ test('evaluateVisualEvidence enforces video + [video-self-verified] for interact
   const passWithMp4 = evaluateVisualEvidence({
     changedFiles: uiFiles,
     prTitle: 'feat(nsh): update notice action button',
-    prBody: 'https://raw.githubusercontent.com/xiechimon/cairn-evidence/main/qa/pr-7744.mp4',
+    prBody:
+      'https://raw.githubusercontent.com/xiechimon/cairn-evidence/main/qa/compare-before-after.mp4',
     prComments: ['Verified interaction [video-self-verified]'],
   });
   assert.equal(passWithMp4.ok, true);
@@ -211,14 +215,16 @@ test('evaluateVisualEvidence enforces video + [video-self-verified] for interact
   const passWithWebm = evaluateVisualEvidence({
     changedFiles: ['apps/nsh/App.tsx'],
     prTitle: 'fix(nsh): navigation transition',
-    prBody: 'https://example.test/demo.webm\n[video-self-verified]',
+    prBody:
+      'Before: https://example.test/before.webm\nAfter: https://example.test/after.webm\n[video-self-verified]',
   });
   assert.equal(passWithWebm.ok, true);
 
   const passWithVideoTag = evaluateVisualEvidence({
     changedFiles: ['apps/nsh/src/mobile/Home.tsx'],
     prTitle: 'feat(nsh): mobile swipe action',
-    prBody: '<video src="https://github.com/user-attachments/assets/abc-123"></video>',
+    prBody:
+      '<video src="https://github.com/user-attachments/assets/abc-123"></video>\n[new-surface: brand new mobile swipe drawer]',
     prComments: ['[video-self-verified]'],
   });
   assert.equal(passWithVideoTag.ok, true);
@@ -227,7 +233,7 @@ test('evaluateVisualEvidence enforces video + [video-self-verified] for interact
     changedFiles: uiFiles,
     prTitle: 'feat(nsh): tweak copy token',
     prBody:
-      '![after](https://example.test/after.png)\n[nsh-screenshot-verified]\n[static-ui-only: pure copy and color token update]',
+      '![compare](https://example.test/compare-copy-token.png)\n[nsh-screenshot-verified]\n[static-ui-only: pure copy and color token update]',
   });
   assert.equal(passStaticUiOnly.ok, true);
 
@@ -242,14 +248,15 @@ test('evaluateVisualEvidence enforces video + [video-self-verified] for interact
   const passChoreWithPng = evaluateVisualEvidence({
     changedFiles: uiFiles,
     prTitle: 'chore(nsh): cleanup component layout',
-    prBody: '![after](https://example.test/after.png)\n[nsh-screenshot-verified]',
+    prBody:
+      '![before](https://example.test/before.png)\n![after](https://example.test/after.png)\n[nsh-screenshot-verified]',
   });
   assert.equal(passChoreWithPng.ok, true);
 
   const passStoreHookWithPng = evaluateVisualEvidence({
     changedFiles: ['apps/nsh/src/store/app-store.ts'],
     prTitle: 'feat(nsh): update store slice',
-    prBody: '![after](https://example.test/after.png)\n[nsh-screenshot-verified]',
+    prBody: '![compare](https://example.test/compare-store.png)\n[nsh-screenshot-verified]',
   });
   assert.equal(passStoreHookWithPng.ok, true);
 
@@ -279,7 +286,7 @@ test('CLI enforces video evidence for interactive UI diffs and prints doc pointe
   mkdirSync(join(dir, 'apps/nsh/src/components'), { recursive: true });
   writeFileSync(
     join(dir, 'apps/nsh/src/components/Banner.tsx'),
-    'export const Banner = () => null;\n',
+    'export const Banner = () => <View><Text>Banner</Text></View>;\n',
   );
   git(['add', 'apps/nsh/src/components/Banner.tsx']);
   git(['commit', '-m', 'feat(nsh): add banner']);
@@ -320,7 +327,7 @@ test('CLI enforces video evidence for interactive UI diffs and prints doc pointe
 
   writeFileSync(
     bodyFile,
-    'Video: https://raw.githubusercontent.com/xiechimon/cairn-evidence/main/qa/banner.mp4\n',
+    'Video: https://raw.githubusercontent.com/xiechimon/cairn-evidence/main/qa/compare-before-after.mp4\n',
   );
   writeFileSync(commentsFile, JSON.stringify([{ body: '[video-self-verified]' }]));
 
@@ -356,18 +363,26 @@ test('CLI enforces video evidence for interactive UI diffs and prints doc pointe
 
   const optOutFile = join(dir, 'pr-optout.md');
   writeFileSync(optOutFile, '[no-visual-change: refactor props only]\n');
+  const nonVisualOptOutDir = initRepo(t);
+  mkdirSync(join(nonVisualOptOutDir.dir, 'apps/nsh/src/lib'), { recursive: true });
+  writeFileSync(
+    join(nonVisualOptOutDir.dir, 'apps/nsh/src/lib/banner-helper.ts'),
+    'export const bannerLabel = (s: string) => s.trim();\n',
+  );
+  nonVisualOptOutDir.git(['add', 'apps/nsh/src/lib/banner-helper.ts']);
+  nonVisualOptOutDir.git(['commit', '-m', 'refactor(nsh): extract banner helper']);
   const optOutRun = spawnSync(
     process.execPath,
     [
       GATE_SCRIPT,
       '--root',
-      dir,
+      nonVisualOptOutDir.dir,
       '--base',
-      baseSha,
+      nonVisualOptOutDir.baseSha,
       '--event',
       'pull_request',
       '--pr-title',
-      'feat(nsh): add interactive banner',
+      'refactor(nsh): extract banner helper',
       '--pr-body-file',
       optOutFile,
     ],
@@ -380,7 +395,10 @@ test('CLI enforces video evidence for interactive UI diffs and prints doc pointe
 test('runNshVisualEvidenceGate reports a failed gh api read when evidence is missing', (t) => {
   const { dir, git, baseSha } = initRepo(t);
   mkdirSync(join(dir, 'apps/nsh/src/ui'), { recursive: true });
-  writeFileSync(join(dir, 'apps/nsh/src/ui/Badge.tsx'), 'export const Badge = () => null;\n');
+  writeFileSync(
+    join(dir, 'apps/nsh/src/ui/Badge.tsx'),
+    'export const Badge = () => <View class="px-1" />;\n',
+  );
   git(['add', 'apps/nsh/src/ui/Badge.tsx']);
   git(['commit', '-m', 'feat(nsh): add badge']);
 
@@ -413,10 +431,13 @@ test('runNshVisualEvidenceGate reports a failed gh api read when evidence is mis
 test('a rerun reads the pull request as it is now, not as the event recorded it', (t) => {
   const { dir, git, baseSha } = initRepo(t);
   mkdirSync(join(dir, 'apps/nsh/src/ui'), { recursive: true });
-  writeFileSync(join(dir, 'apps/nsh/src/ui/Badge.tsx'), 'export const Badge = () => null;\n');
+  writeFileSync(
+    join(dir, 'apps/nsh/src/ui/Badge.tsx'),
+    'export const Badge = () => <View class="px-2" />;\n',
+  );
   git(['add', 'apps/nsh/src/ui/Badge.tsx']);
   git(['commit', '-m', 'feat(nsh): add badge']);
-  const withVideoEvidence = 'https://example.test/after.mp4\n[video-self-verified]';
+  const withVideoEvidence = 'https://example.test/compare-before-after.mp4\n[video-self-verified]';
   const run = (eventBody, liveBody) =>
     runNshVisualEvidenceGate({
       rootDir: dir,
@@ -587,4 +608,268 @@ test('CLI rejects mislabeled [no-visual-change] on real git style diff and allow
   );
   assert.equal(mislabeledRun.status, 1);
   assert.match(mislabeledRun.stderr, /\[no-visual-change\] rejected/);
+});
+
+test('auto-skips pure non-visual apps/nsh diffs without screenshot or [no-visual-change] (#8432)', () => {
+  const apiStoreImportDiff = [
+    'diff --git a/apps/nsh/src/api/types.ts b/apps/nsh/src/api/types.ts',
+    '--- a/apps/nsh/src/api/types.ts',
+    '+++ b/apps/nsh/src/api/types.ts',
+    '@@ -1 +1 @@',
+    '+export type FooId = string;',
+    'diff --git a/apps/nsh/src/lib/helper.ts b/apps/nsh/src/lib/helper.ts',
+    '--- a/apps/nsh/src/lib/helper.ts',
+    '+++ b/apps/nsh/src/lib/helper.ts',
+    '@@ -4 +4 @@',
+    '-export const trim = (s: string) => s.trim();',
+    '+export const trim = (s: string) => s.trimEnd();',
+    'diff --git a/apps/nsh/src/store/state.ts b/apps/nsh/src/store/state.ts',
+    '--- a/apps/nsh/src/store/state.ts',
+    '+++ b/apps/nsh/src/store/state.ts',
+    '@@ -2 +2 @@',
+    '+export const count = signal<number>(0);',
+    'diff --git a/apps/nsh/src/features/settings/Row.tsx b/apps/nsh/src/features/settings/Row.tsx',
+    '--- a/apps/nsh/src/features/settings/Row.tsx',
+    '+++ b/apps/nsh/src/features/settings/Row.tsx',
+    '@@ -1 +1 @@',
+    '-import { oldFn } from "../../lib/old";',
+    '+import { newFn } from "../../lib/new";',
+  ].join('\n');
+
+  const res = evaluateVisualEvidence({
+    changedFiles: [
+      'apps/nsh/src/api/types.ts',
+      'apps/nsh/src/lib/helper.ts',
+      'apps/nsh/src/store/state.ts',
+      'apps/nsh/src/features/settings/Row.tsx',
+    ],
+    diffText: apiStoreImportDiff,
+    prTitle: 'refactor(nsh): clean up api/store imports',
+    prBody: 'Pure refactor with no visual change marker and no screenshots.',
+  });
+  assert.equal(res.ok, true);
+  assert.match(res.reason, /auto-skipped non-visual/i);
+
+  // PascalCase JSX component tags still count as visual changes (never silently skipped).
+  const customJsxDiff = [
+    'diff --git a/apps/nsh/src/features/settings/Row.tsx b/apps/nsh/src/features/settings/Row.tsx',
+    '--- a/apps/nsh/src/features/settings/Row.tsx',
+    '+++ b/apps/nsh/src/features/settings/Row.tsx',
+    '@@ -10 +10 @@',
+    '+  return <MacButton label="Save" />;',
+  ].join('\n');
+  assert.deepEqual(detectVisualDiffFiles(customJsxDiff), [
+    'apps/nsh/src/features/settings/Row.tsx',
+  ]);
+});
+
+test('enforces paired before/after or compare- artifact (or [new-surface: ...]) immediately (#8432)', () => {
+  assert.equal(findNewSurfaceReason(['[new-surface: brand new modal]']), 'brand new modal');
+  assert.equal(findNewSurfaceReason(['[new-surface: ]']), null);
+  assert.equal(
+    hasPairedBeforeAfterEvidence({
+      texts: ['Attached compare clip'],
+      evidenceUrls: ['https://example.test/pr-8432/compare-before-after.mp4'],
+      videoUrls: ['https://example.test/pr-8432/compare-before-after.mp4'],
+    }),
+    true,
+  );
+  assert.equal(
+    hasPairedBeforeAfterEvidence({
+      texts: ['改前: https://example.test/b.png 改后: https://example.test/a.png'],
+      evidenceUrls: ['https://example.test/b.png', 'https://example.test/a.png'],
+      videoUrls: [],
+    }),
+    true,
+  );
+  assert.equal(
+    hasPairedBeforeAfterEvidence({
+      texts: ['Only after: https://example.test/after.mp4'],
+      evidenceUrls: ['https://example.test/after.mp4'],
+      videoUrls: ['https://example.test/after.mp4'],
+    }),
+    false,
+  );
+
+  const uiFiles = ['apps/nsh/src/features/settings/Banner.tsx'];
+  const afterOnlyVideo = evaluateVisualEvidence({
+    changedFiles: uiFiles,
+    prTitle: 'fix(nsh): align banner spacing',
+    prBody: 'https://example.test/pr-8432/recording-8432.mp4\n[video-self-verified]',
+  });
+  assert.equal(afterOnlyVideo.ok, false);
+  assert.match(afterOnlyVideo.reason, /before\/after|compare-/i);
+  assert.match(afterOnlyVideo.reason, /macmini-nsh-compare\.sh/);
+
+  const afterOnlyStatic = evaluateVisualEvidence({
+    changedFiles: uiFiles,
+    prTitle: 'fix(nsh): tweak copy',
+    prBody:
+      '![after](https://example.test/after.png)\n[nsh-screenshot-verified]\n[static-ui-only: copy tweak]',
+  });
+  assert.equal(afterOnlyStatic.ok, false);
+  assert.match(afterOnlyStatic.reason, /before\/after|compare-/i);
+
+  const pairedBeforeAfter = evaluateVisualEvidence({
+    changedFiles: uiFiles,
+    prTitle: 'fix(nsh): align banner spacing',
+    prBody:
+      'Before: https://example.test/before.mp4\nAfter: https://example.test/after.mp4\n[video-self-verified]',
+  });
+  assert.equal(pairedBeforeAfter.ok, true);
+
+  const compareMp4 = evaluateVisualEvidence({
+    changedFiles: uiFiles,
+    prTitle: 'fix(nsh): align banner spacing',
+    prBody: 'https://example.test/pr-8432/compare-before-after.mp4\n[video-self-verified]',
+  });
+  assert.equal(compareMp4.ok, true);
+
+  const comparePngStatic = evaluateVisualEvidence({
+    changedFiles: uiFiles,
+    prTitle: 'fix(nsh): tweak copy',
+    prBody:
+      '![compare](https://example.test/compare-banner.png)\n[nsh-screenshot-verified]\n[static-ui-only: copy tweak]',
+  });
+  assert.equal(comparePngStatic.ok, true);
+
+  const newSurfacePass = evaluateVisualEvidence({
+    changedFiles: uiFiles,
+    prTitle: 'feat(nsh): brand new modal',
+    prBody:
+      'https://example.test/pr-8432/modal.mp4\n[video-self-verified]\n[new-surface: brand new modal]',
+  });
+  assert.equal(newSurfacePass.ok, true);
+});
+
+test('rejects diffPct=0% and flicker failure markers in visual evidence (#8432)', () => {
+  const uiFiles = ['apps/nsh/src/features/settings/Banner.tsx'];
+  const zeroDiffText = evaluateVisualEvidence({
+    changedFiles: uiFiles,
+    prTitle: 'fix(nsh): adjust padding',
+    prBody: 'https://example.test/compare-before-after.mp4 (diffPct=0%)\n[video-self-verified]',
+  });
+  assert.equal(zeroDiffText.ok, false);
+  assert.match(zeroDiffText.reason, /diffPct|0% pixel diff/i);
+
+  const zeroDiffAllowedOnNewSurface = evaluateVisualEvidence({
+    changedFiles: uiFiles,
+    prTitle: 'feat(nsh): brand new screen',
+    prBody:
+      'https://example.test/after.mp4 (0% pixel diff)\n[video-self-verified]\n[new-surface: brand new screen]',
+  });
+  assert.equal(zeroDiffAllowedOnNewSurface.ok, true);
+
+  const flickerMarker = evaluateVisualEvidence({
+    changedFiles: uiFiles,
+    prTitle: 'fix(nsh): adjust padding',
+    prBody:
+      'https://example.test/compare-before-after.mp4 layout_shift_flicker detected\n[video-self-verified]',
+  });
+  assert.equal(flickerMarker.ok, false);
+  assert.match(flickerMarker.reason, /flicker/i);
+
+  const emptyFlash = evaluateVisualEvidence({
+    changedFiles: uiFiles,
+    prTitle: 'fix(nsh): adjust padding',
+    prBody:
+      'https://example.test/compare-before-after.mp4 empty_flash_frame\n[video-self-verified]',
+  });
+  assert.equal(emptyFlash.ok, false);
+  assert.match(emptyFlash.reason, /empty_flash_frame|flicker/i);
+
+  const afterFlickerFalse = evaluateVisualEvidence({
+    changedFiles: uiFiles,
+    prTitle: 'fix(nsh): adjust padding',
+    prBody:
+      'https://example.test/compare-before-after.mp4 afterFlicker.ok=false\n[video-self-verified]',
+  });
+  assert.equal(afterFlickerFalse.ok, false);
+  assert.match(afterFlickerFalse.reason, /flicker/i);
+
+  const probeZeroAndFlicker = evaluateVisualEvidence({
+    changedFiles: uiFiles,
+    prTitle: 'fix(nsh): adjust padding',
+    prBody: 'https://example.test/compare-before-after.mp4\n[video-self-verified]',
+    videoProbe: {
+      uniqueFrames: 4,
+      durationSec: 8,
+      isStatic: false,
+      maxDiffPct: 0,
+      flickerOk: false,
+    },
+  });
+  assert.equal(probeZeroAndFlicker.ok, false);
+  assert.match(probeZeroAndFlicker.reason, /maxDiffPct=0/);
+  assert.match(probeZeroAndFlicker.reason, /flickerOk=false/);
+});
+
+test('enforces assertZeroLayoutShift / assertStableAcrossTransition when editing fallible 3-state UI (#8432)', () => {
+  const fallibleDiff = [
+    'diff --git a/apps/nsh/src/features/settings/LimitRow.tsx b/apps/nsh/src/features/settings/LimitRow.tsx',
+    '--- a/apps/nsh/src/features/settings/LimitRow.tsx',
+    '+++ b/apps/nsh/src/features/settings/LimitRow.tsx',
+    '@@ -12 +12 @@',
+    '+  const action = useFallibleAction();',
+    '+  return <InlineErrorSlot message={action.error()} />;',
+  ].join('\n');
+
+  const missingCls = evaluateFallibleLayoutStability({
+    changedFiles: ['apps/nsh/src/features/settings/LimitRow.tsx'],
+    diffText: fallibleDiff,
+    testDiffText: '',
+    testFilesContent: [],
+  });
+  assert.equal(missingCls.ok, false);
+  assert.match(missingCls.reason, /assertZeroLayoutShift|assertStableAcrossTransition/);
+
+  const importOnlyDiff = [
+    'diff --git a/apps/nsh/src/features/settings/LimitRow.tsx b/apps/nsh/src/features/settings/LimitRow.tsx',
+    '--- a/apps/nsh/src/features/settings/LimitRow.tsx',
+    '+++ b/apps/nsh/src/features/settings/LimitRow.tsx',
+    '@@ -1 +1 @@',
+    '+import { InlineErrorSlot } from "../../ui/feedback";',
+  ].join('\n');
+  assert.equal(
+    evaluateFallibleLayoutStability({
+      changedFiles: ['apps/nsh/src/features/settings/LimitRow.tsx'],
+      diffText: importOnlyDiff,
+    }).ok,
+    true,
+  );
+
+  const withClsTest = evaluateFallibleLayoutStability({
+    changedFiles: [
+      'apps/nsh/src/features/settings/LimitRow.tsx',
+      'apps/nsh/test/settings/LimitRow.test.tsx',
+    ],
+    diffText: fallibleDiff,
+    testDiffText: '+  assertZeroLayoutShift(before, after, 1);',
+    testFilesContent: [],
+  });
+  assert.equal(withClsTest.ok, true);
+
+  const gateBlocksMissingClsEvenWithCompareVideo = evaluateVisualEvidence({
+    changedFiles: ['apps/nsh/src/features/settings/LimitRow.tsx'],
+    diffText: fallibleDiff,
+    prTitle: 'fix(nsh): add inline error state',
+    prBody: 'https://example.test/compare-before-after.mp4\n[video-self-verified]',
+  });
+  assert.equal(gateBlocksMissingClsEvenWithCompareVideo.ok, false);
+  assert.match(
+    gateBlocksMissingClsEvenWithCompareVideo.reason,
+    /assertZeroLayoutShift|assertStableAcrossTransition/,
+  );
+
+  const gatePassesWithClsAndCompareVideo = evaluateVisualEvidence({
+    changedFiles: [
+      'apps/nsh/src/features/settings/LimitRow.tsx',
+      'apps/nsh/test/settings/LimitRow.test.tsx',
+    ],
+    diffText: fallibleDiff,
+    testFilesContent: ['await assertStableAcrossTransition(app, opts, async () => {});'],
+    prTitle: 'fix(nsh): add inline error state',
+    prBody: 'https://example.test/compare-before-after.mp4\n[video-self-verified]',
+  });
+  assert.equal(gatePassesWithClsAndCompareVideo.ok, true);
 });
