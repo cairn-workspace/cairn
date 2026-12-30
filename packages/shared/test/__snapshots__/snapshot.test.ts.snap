@@ -13848,6 +13848,41 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 {
                   "additionalProperties": false,
                   "properties": {
+                    "deferredStart": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "accountId": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        "message": {
+                          "maxLength": 500,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        "reason": {
+                          "const": "runner_memory_low",
+                          "type": "string",
+                        },
+                        "requestedAt": {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer",
+                        },
+                        "threadId": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "reason",
+                        "message",
+                        "requestedAt",
+                      ],
+                      "type": "object",
+                    },
                     "effort": {
                       "enum": [
                         "off",
@@ -29870,6 +29905,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > pro
       ],
       "type": "string",
     },
+    "apiKeyMask": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
     "authHeader": {
       "type": "boolean",
     },
@@ -31982,6 +32023,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         {
           "additionalProperties": false,
           "properties": {
+            "deferredStart": {
+              "additionalProperties": false,
+              "properties": {
+                "accountId": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "message": {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "reason": {
+                  "const": "runner_memory_low",
+                  "type": "string",
+                },
+                "requestedAt": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer",
+                },
+                "threadId": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string",
+                },
+              },
+              "required": [
+                "reason",
+                "message",
+                "requestedAt",
+              ],
+              "type": "object",
+            },
             "effort": {
               "enum": [
                 "off",

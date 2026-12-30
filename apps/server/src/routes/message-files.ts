@@ -6,7 +6,7 @@ import { chiefMessage, machine, message } from '../db/schema.js';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
 import { isChiefConversation } from '../machines/machine-deps.js';
 import { pairedDeviceExists } from '../machines/paired-devices.js';
-import { messageFileReferences } from '../services/conversations/message-file-references.js';
+import { messageFileReferences } from '../runtime/conversations/message-file-references.js';
 import { requireTeamConversation } from '../services/tasks/tool-guards.js';
 import { requestWorkspaceFile } from '../services/tasks/workspace-file-read.js';
 import { eligibleFileSource, sameFileSource } from '../state/projects/file-source.js';

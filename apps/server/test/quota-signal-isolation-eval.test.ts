@@ -4,6 +4,7 @@ import {
   parseStoredCapabilities,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
+import { retireRunnerAccountOnQuota } from '../src/accounts/providers/account-switch-effects.js';
 import { openDbWithHandle } from '../src/db/client.js';
 import { machine, team } from '../src/db/schema.js';
 import {
@@ -12,7 +13,6 @@ import {
   isRunnerVendorAccountUsable,
 } from '../src/machines/runner-account-eligibility.js';
 import { providerFailureEvidenceOf } from '../src/routes/oar-streams/provider-failure.js';
-import { retireRunnerAccountOnQuota } from '../src/services/providers/account-switch-effects.js';
 
 const NOW = 1_750_000_000_000;
 

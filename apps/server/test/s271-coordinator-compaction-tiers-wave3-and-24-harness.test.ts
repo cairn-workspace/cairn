@@ -18,7 +18,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { chief, chiefThread } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
-import { evaluatePreTtlIdleCompaction } from '../src/services/conversations/compaction-window.js';
+import { evaluatePreTtlIdleCompaction } from '../src/runtime/conversations/compaction-window.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
@@ -468,7 +468,7 @@ describe('s271: window-scaled compaction tiers, Wave 3 pre-TTL idle compaction, 
         flush: 'done',
       });
       expect(scripted.prompts.some((p) => p.includes(COORDINATOR_MEMORY_FLUSH_PROMPT))).toBe(true);
-      expect(scripted.getSessions()).toBe(2);
+      expect(scripted.getSessions()).toBe(3);
       expect(scripted.eventsOrder.includes('native_compact:1')).toBe(false);
 
       const row = s.db

@@ -87,7 +87,7 @@ describe('thread-search-index find_thread and read_thread', () => {
     h.addMessage('thread-quota', 'user', [
       {
         type: 'text',
-        text: 'Why did we add per-session CAS settlement in apps/server/src/services/providers/quota-wait.ts?',
+        text: 'Why did we add per-session CAS settlement in apps/server/src/accounts/providers/quota-wait.ts?',
       },
     ]);
     h.addMessage('thread-quota', 'assistant', [
@@ -119,7 +119,7 @@ describe('thread-search-index find_thread and read_thread', () => {
       projectId: 'proj-alpha',
       messageCount: 2,
     });
-    expect(enResult.hits[0]?.files).toContain('apps/server/src/services/providers/quota-wait.ts');
+    expect(enResult.hits[0]?.files).toContain('apps/server/src/accounts/providers/quota-wait.ts');
     expect(enResult.hits[0]?.snippet.toLowerCase()).toContain('settlement');
 
     const cjkResult = findThread(h.s.db, { teamId: h.s.team.id, query: '发布窗口' });

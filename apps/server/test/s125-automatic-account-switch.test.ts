@@ -1,6 +1,7 @@
 import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { evaluateSessionAccountSwitchEligibility } from '../src/accounts/providers/automatic-account-switch.js';
 import {
   chiefMessage,
   machine as machineTable,
@@ -12,7 +13,6 @@ import {
   isRunnerVendorAccountSwitchDestination,
   resolveNextRunnerVendorAccount,
 } from '../src/machines/runner-account-eligibility.js';
-import { evaluateSessionAccountSwitchEligibility } from '../src/services/providers/automatic-account-switch.js';
 import {
   bootServer,
   insertMachine,

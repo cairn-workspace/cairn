@@ -9,11 +9,12 @@ import { mkdir, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { spawn } from "process";
 import { defaultAppOpenCommand, quickLookCommand } from "../../lib/platform-guards";
+import { markActiveShortcutTarget } from "../../lib/window-shortcuts";
 import { collectOutputs, replyTexts } from "../../lib/outputs";
 import { type Attachment, isMarkdownFile, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
 import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelMobileDevice, RightPanelTab, RightTabId } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, activeTodos, messages, oarRecords, rightOpen, rightExpanded, rightWidth, rightTabs, activeRightTabId, visitedRightTabIds, computerScreenSessions, artifacts, artifactStatus, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
+import { hostConfig, bootstrapData, activeView, activeTodos, allTodos, messages, oarRecords, rightOpen, rightExpanded, rightWidth, rightTabs, activeRightTabId, visitedRightTabIds, computerScreenSessions, artifacts, artifactStatus, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
 import { reportedTaskOf } from "../../lib/reported-tasks";
 import { startedIn } from "../../lib/started-tasks";
 import { draftScopeForView } from "../../lib/composer-drafts";
@@ -35,11 +36,11 @@ export function activeTaskTodo(): CairnTodo | null {
   if (rightOpen()) {
     const tab = activeRightTabObj();
     if (tab?.kind === "task-thread" && tab.todoId) {
-      return activeTodos().find((t) => t.id === tab.todoId) ?? null;
+      return allTodos().find((t) => t.id === tab.todoId) ?? null;
     }
   }
   const v = activeView();
-  if (v.kind === "worker") return activeTodos().find((t) => t.id === v.todoId) ?? null;
+  if (v.kind === "worker") return allTodos().find((t) => t.id === v.todoId) ?? null;
   return null;
 }
 
@@ -124,16 +125,35 @@ export function pruneVisitedRightTabs() {
   });
 }
 
+function syncRightTabShortcutTarget(tab: RightPanelTab | null | undefined) {
+  if (!tab || !rightOpen()) {
+    markActiveShortcutTarget("conversation");
+    return;
+  }
+  if (tab.kind === "side-chat") {
+    const scope = tab.sideChatScope ?? draftScopeForView(activeView());
+    markActiveShortcutTarget(`side-chat:${scope}`);
+  } else if (tab.kind === "task-thread" && tab.todoId) {
+    markActiveShortcutTarget(`task-thread:${tab.todoId}`);
+  } else {
+    markActiveShortcutTarget("conversation");
+  }
+}
+
 export function activateRightTab(tabId: string) {
   const hit = rightTabs().find((t) => t.id === tabId);
   if (!hit) return;
-  if (rightOpen() && activeRightTabId() === tabId) return;
+  if (rightOpen() && activeRightTabId() === tabId) {
+    syncRightTabShortcutTarget(hit);
+    return;
+  }
   const alreadyVisited = visitedRightTabIds().has(tabId);
   batch(() => {
     rightOpen.set(true);
     activeRightTabId.set(tabId);
     markRightTabVisited(tabId);
   });
+  syncRightTabShortcutTarget(hit);
   if (hit.kind === "task-thread") {
     if (hit.todoId) void ensureTaskThreadLoaded(hit.todoId);
     return;
@@ -151,7 +171,6 @@ export function openTaskTab(todo: Pick<CairnTodo, "id" | "title" | "projectId">,
   if (existing) {
     const needsSwitch = !rightOpen() || activeRightTabId() !== existing.id || Boolean(chooser) || existing.title !== todo.title;
     if (needsSwitch) {
-      if (rightOpen() && chooser) animateLayout("fold");
       batch(() => {
         if (chooser || existing.title !== todo.title) {
           rightTabs.set(
@@ -166,6 +185,7 @@ export function openTaskTab(todo: Pick<CairnTodo, "id" | "title" | "projectId">,
         rightOpen.set(true);
       });
     }
+    syncRightTabShortcutTarget(existing);
     void ensureTaskThreadLoaded(todo.id);
     return;
   }
@@ -176,7 +196,6 @@ export function openTaskTab(todo: Pick<CairnTodo, "id" | "title" | "projectId">,
     todoId: todo.id,
     projectId: todo.projectId ?? null,
   };
-  if (rightOpen()) animateLayout("fold");
   batch(() => {
     if (chooser && index === undefined) {
       rightTabs.set(tabs.map((t) => (t.id === chooser.id ? next : t)));
@@ -189,6 +208,7 @@ export function openTaskTab(todo: Pick<CairnTodo, "id" | "title" | "projectId">,
     markRightTabVisited(next.id);
     rightOpen.set(true);
   });
+  syncRightTabShortcutTarget(next);
   void ensureTaskThreadLoaded(todo.id);
 }
 
@@ -203,7 +223,6 @@ export async function openSideChatTab(opts?: { initialPrompt?: string; scope?: s
   const chooser = tabs.find((t) => t.id === activeRightTabId() && t.kind === "new-tab");
   const existing = tabs.find((t) => t.kind === "side-chat");
   if (existing) {
-    if (rightOpen() && chooser) animateLayout("fold");
     batch(() => {
       if (chooser || existing.sideChatScope !== scope) {
         rightTabs.set(
@@ -217,8 +236,8 @@ export async function openSideChatTab(opts?: { initialPrompt?: string; scope?: s
       markRightTabVisited(existing.id);
       rightOpen.set(true);
     });
+    syncRightTabShortcutTarget({ ...existing, sideChatScope: scope });
   } else {
-    if (rightOpen()) animateLayout("fold");
     const next: RightPanelTab = {
       id: nextRightTabId("side-chat"),
       kind: "side-chat",
@@ -232,6 +251,7 @@ export async function openSideChatTab(opts?: { initialPrompt?: string; scope?: s
       markRightTabVisited(next.id);
       rightOpen.set(true);
     });
+    syncRightTabShortcutTarget(next);
   }
   openSideChat(scope);
   const prompt = opts?.initialPrompt?.trim() ?? "";
@@ -247,7 +267,6 @@ export function addRightTab(tab: RightTabId, machine?: { id: string; name: strin
   const existing = tabs.find((t) => t.kind === tab && t.machineId === machine?.id);
   if (existing && (tab !== "terminal" || machine)) {
     if (chooser) {
-      if (rightOpen()) animateLayout("fold");
       batch(() => {
         rightTabs.set(tabs.filter((t) => t.id !== chooser.id));
         forgetRightTabVisited(chooser.id);
@@ -256,7 +275,6 @@ export function addRightTab(tab: RightTabId, machine?: { id: string; name: strin
     activateRightTab(existing.id);
     return;
   }
-  if (rightOpen()) animateLayout("fold");
   const locals = tabs.filter((t) => t.kind === "terminal" && !t.machineId).length;
   const title = machine ? machine.name : tab === "terminal" && locals > 0 ? t("storePanels.terminalN", { n: locals + 1 }) : RIGHT_TAB_LABELS[tab];
   const next: RightPanelTab = { id: nextRightTabId(tab), kind: tab, title, machineId: machine?.id, number: tab === "terminal" && !machine && locals > 0 ? locals + 1 : undefined };
@@ -267,13 +285,12 @@ export function addRightTab(tab: RightTabId, machine?: { id: string; name: strin
     markRightTabVisited(next.id);
     rightOpen.set(true);
   });
+  syncRightTabShortcutTarget(next);
   hydrateRightTabData(tab);
 }
 
 export function openNewTab() {
-  const existing = rightTabs().find((t) => t.kind === "new-tab");
-  if (existing) activateRightTab(existing.id);
-  else insertRightTab({ id: nextRightTabId("new"), kind: "new-tab", title: t("storePanels.newTab") });
+  insertRightTab({ id: nextRightTabId("new"), kind: "new-tab", title: t("storePanels.newTab") });
 }
 
 export function moveRightTab(id: string, beforeId: string | null) {
@@ -283,7 +300,6 @@ export function moveRightTab(id: string, beforeId: string | null) {
   const rest = tabs.filter((t) => t.id !== id);
   const at = beforeId ? rest.findIndex((t) => t.id === beforeId) : rest.length;
   if (at < 0) return;
-  animateLayout("fold");
   rightTabs.set([...rest.slice(0, at), moving, ...rest.slice(at)]);
 }
 
@@ -299,6 +315,7 @@ function insertRightTab(tab: RightPanelTab, index = rightTabs().length) {
     markRightTabVisited(tab.id);
     rightOpen.set(true);
   });
+  syncRightTabShortcutTarget(tab);
 }
 
 export function switchRightTab(direction: -1 | 1) {
@@ -369,7 +386,7 @@ export function closeRightTab(tabId: string, opts?: { recordClosed?: boolean }) 
   if (closing.kind === "task-thread" && closing.todoId) {
     disposeTaskThread(closing.todoId);
   }
-  if (nextList.length > 0) animateLayout("fold");
+  let nextActive: RightPanelTab | null = null;
   batch(() => {
     if (nextList.length === 0) {
       visitedRightTabIds.set(new Set());
@@ -383,9 +400,13 @@ export function closeRightTab(tabId: string, opts?: { recordClosed?: boolean }) 
         const neighbor = nextList[Math.min(idx, nextList.length - 1)];
         activeRightTabId.set(neighbor.id);
         markRightTabVisited(neighbor.id);
+        nextActive = neighbor;
+      } else {
+        nextActive = activeRightTabObj();
       }
     }
   });
+  syncRightTabShortcutTarget(nextActive);
 }
 
 export function toggleRightPanel() {
@@ -397,6 +418,7 @@ export function toggleRightPanel() {
       markRightTabVisited(activeRightTabObj()?.id ?? "");
     }
   });
+  syncRightTabShortcutTarget(rightOpen() ? activeRightTabObj() : null);
 }
 
 export function toggleRightExpanded() {
@@ -556,6 +578,7 @@ function openOutputPreview(item: OutputPreviewItem, index?: number) {
       markRightTabVisited(existing.id);
       rightOpen.set(true);
     });
+    syncRightTabShortcutTarget(existing);
     return;
   }
   if (rightOpen() && needsWidePreview) animateLayout("fold", PANEL_SLIDE_MS);
@@ -668,14 +691,15 @@ export function launchComputerScreen(computerId: string, title: string, control 
     if (control) void connectComputer(computerId, true).catch((err) => showToast(t("storePanels.controlSwitchFailed", { message: errorText(err) })));
     return;
   }
-  if (rightOpen()) animateLayout("fold");
   const id = nextRightTabId("comp");
+  const next: RightPanelTab = { id, kind: "computer-live", title, computerId, initialControl: control };
   batch(() => {
-    rightTabs.update((prev) => [...prev, { id, kind: "computer-live", title, computerId, initialControl: control }]);
+    rightTabs.update((prev) => [...prev, next]);
     activeRightTabId.set(id);
     markRightTabVisited(id);
     rightOpen.set(true);
   });
+  syncRightTabShortcutTarget(next);
 }
 
 export function openMobileLiveTab(
@@ -686,7 +710,6 @@ export function openMobileLiveTab(
   const chooser = tabs.find((t) => t.id === activeRightTabId() && t.kind === "new-tab");
   const existing = tabs.find((t) => t.kind === "mobile-live" && t.mobileDevice?.id === device.id);
   if (existing) {
-    if (rightOpen() && chooser) animateLayout("fold");
     batch(() => {
       rightTabs.set(
         tabs
@@ -698,6 +721,7 @@ export function openMobileLiveTab(
       markRightTabVisited(existing.id);
       rightOpen.set(true);
     });
+    syncRightTabShortcutTarget(existing);
     return;
   }
   const next: RightPanelTab = {
@@ -707,7 +731,6 @@ export function openMobileLiveTab(
     mobileDevice: device,
     mobileInitialControl: opts?.initialControl,
   };
-  if (rightOpen()) animateLayout("fold");
   batch(() => {
     if (chooser && opts?.index === undefined) {
       rightTabs.set(tabs.map((t) => (t.id === chooser.id ? next : t)));
@@ -720,4 +743,5 @@ export function openMobileLiveTab(
     markRightTabVisited(next.id);
     rightOpen.set(true);
   });
+  syncRightTabShortcutTarget(next);
 }

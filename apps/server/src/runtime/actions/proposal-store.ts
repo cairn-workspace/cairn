@@ -261,6 +261,7 @@ function insertCard(
     status: 'pending',
     questions: stripAllRecommendations(questions),
     answers: null,
+    origin: { kind: 'coordinator' },
     parkedAt: now,
     askedFor: [`${ACTION_PROPOSAL_CARD_MARKER}${proposalId}`],
   };

@@ -1,0 +1,167 @@
+import { expect, test } from "nsh/test";
+import { submitQuestionAnswerWithAttachments } from "../src/lib/question-answer-attachments";
+import { pendingAttachmentsFor, setPendingAttachmentsFor } from "../src/store/app-store";
+import { createQuestionSession } from "../src/features/conversation/QuestionPanel";
+import {
+  answerFor,
+  answerText,
+  formatReviseFeedbackAnswer,
+  type QuestionAnswer,
+  type QuestionCard,
+  sameQuestionCard,
+} from "../src/lib/pending-question";
+
+const IMG_TOKEN = "![mockup.png](attachment:team1/att-img.png)";
+const IMG_TOKEN_2 = "![detail.webp](attachment:team1/att-img2.webp)";
+const PDF_TOKEN = "[spec.pdf](attachment:team1/att-spec.pdf)";
+
+function makeFreeTextCard(): QuestionCard {
+  return {
+    requestId: "ask-att-1",
+    status: "pending",
+    replaced: false,
+    questions: [
+      { header: "Reference", question: "Share a screenshot or details", options: [], multiSelect: false },
+    ],
+    answers: [],
+    attachments: [],
+  };
+}
+
+function makeChoiceCard(): QuestionCard {
+  return {
+    requestId: "ask-att-2",
+    status: "pending",
+    replaced: false,
+    questions: [
+      {
+        header: "Direction",
+        question: "Which style should we use?",
+        options: [{ label: "Minimal" }, { label: "Dense" }],
+        multiSelect: false,
+      },
+    ],
+    answers: [],
+    attachments: [],
+  };
+}
+
+function makeApprovalCard(): QuestionCard {
+  return {
+    requestId: "ask-att-3",
+    status: "pending",
+    replaced: false,
+    questions: [
+      {
+        header: "Approval",
+        question: "Allow running deploy?",
+        options: [
+          { label: "Approve", decision: "allow" },
+          { label: "Decline", decision: "refuse" },
+        ],
+        multiSelect: false,
+      },
+    ],
+    answers: [],
+    attachments: [],
+  };
+}
+
+test("answerFor accepts image-only, text+image, and non-image file attachments on free-text questions", () => {
+  const prompt = makeFreeTextCard().questions[0]!;
+  expect(answerFor(prompt, { typed: "", checked: [], highlighted: 0, attachments: [IMG_TOKEN] })).toEqual({
+    header: "Reference",
+    attachments: [IMG_TOKEN],
+  });
+  expect(
+    answerFor(prompt, { typed: "Use this layout", checked: [], highlighted: 0, attachments: [IMG_TOKEN, PDF_TOKEN] }),
+  ).toEqual({
+    header: "Reference",
+    text: `Use this layout\n\n${PDF_TOKEN}`,
+    attachments: [IMG_TOKEN],
+  });
+  expect(answerFor(prompt, { typed: "", checked: [], highlighted: 0, attachments: [PDF_TOKEN] })).toEqual({
+    header: "Reference",
+    text: PDF_TOKEN,
+  });
+});
+
+test("answerFor attaches images alongside choices and rejects attachments on approval prompts", () => {
+  const choicePrompt = makeChoiceCard().questions[0]!;
+  expect(answerFor(choicePrompt, { typed: "", checked: [], highlighted: 1, attachments: [IMG_TOKEN] })).toEqual({
+    header: "Direction",
+    choices: ["Dense"],
+    attachments: [IMG_TOKEN],
+  });
+  const approvalPrompt = makeApprovalCard().questions[0]!;
+  expect(answerFor(approvalPrompt, { typed: "", checked: [], highlighted: 0, attachments: [IMG_TOKEN] })).toBeNull();
+});
+
+test("formatReviseFeedbackAnswer and answerText preserve image attachments", () => {
+  const revised = formatReviseFeedbackAnswer("Review", "Revise", "Match spacing", [IMG_TOKEN]);
+  expect(revised).toEqual({
+    header: "Review",
+    text: "Revise：Match spacing",
+    attachments: [IMG_TOKEN],
+  });
+  expect(answerText({ header: "Reference", attachments: [IMG_TOKEN, IMG_TOKEN_2] })).toBe("mockup.png、detail.webp");
+  expect(answerText({ header: "Reference", text: "See attached", attachments: [IMG_TOKEN] })).toBe(
+    "See attached · mockup.png",
+  );
+});
+
+test("sameQuestionCard compares answer attachments and createQuestionSession forwards attachments", () => {
+  const base = makeFreeTextCard();
+  const a1: QuestionCard = { ...base, status: "answered", answers: [{ header: "Reference", attachments: [IMG_TOKEN] }] };
+  const a2: QuestionCard = { ...base, status: "answered", answers: [{ header: "Reference", attachments: [IMG_TOKEN_2] }] };
+  expect(sameQuestionCard(a1, a2)).toBe(false);
+
+  const delivered: QuestionAnswer[][] = [];
+  let cleared = 0;
+  const session = createQuestionSession(
+    makeFreeTextCard(),
+    async (answers) => {
+      delivered.push([...answers]);
+    },
+    async () => {},
+    {
+      takeAttachments: () => ({
+        ok: true,
+        tokens: [IMG_TOKEN],
+        clear: () => {
+          cleared += 1;
+        },
+      }),
+    },
+  );
+  expect(session.submit("")).toBe(true);
+  expect(cleared).toBe(1);
+  expect(delivered).toEqual([[{ header: "Reference", attachments: [IMG_TOKEN] }]]);
+});
+
+
+test("submitQuestionAnswerWithAttachments blocks while uploading/errored and clears scope on success", () => {
+  const scope = "test:ask-user-attachments";
+  setPendingAttachmentsFor(scope, [
+    { id: "a1", fileName: "shot.png", mimeType: "image/png", sizeBytes: 120, uploading: true },
+  ]);
+  const calls: Array<{ typed: string; attachments?: readonly string[] }> = [];
+  let clearedDraft = 0;
+  const session = {
+    submit: (typed: string, attachments?: readonly string[]) => {
+      calls.push({ typed, attachments });
+      return true;
+    },
+  };
+  expect(submitQuestionAnswerWithAttachments({ session, typed: "", scope, clearDraft: () => { clearedDraft += 1; } })).toBe(false);
+  expect(calls).toEqual([]);
+  expect(pendingAttachmentsFor(scope).length).toBe(1);
+
+  setPendingAttachmentsFor(scope, [
+    { id: "a1", fileName: "shot.png", mimeType: "image/png", sizeBytes: 120, uploading: false, token: IMG_TOKEN },
+  ]);
+  expect(submitQuestionAnswerWithAttachments({ session, typed: "See screenshot", scope, clearDraft: () => { clearedDraft += 1; } })).toBe(true);
+  expect(calls).toEqual([{ typed: "See screenshot", attachments: [IMG_TOKEN] }]);
+  expect(clearedDraft).toBe(1);
+  expect(pendingAttachmentsFor(scope)).toEqual([]);
+});

@@ -17,9 +17,9 @@ import { HttpError } from '../../lib/errors.js';
 import {
   attachmentIdsInUserText,
   normalizeAttachmentIdRef,
-} from '../conversations/attachment-authorization.js';
-import { requireAttachmentRow } from '../conversations/attachments.js';
-import { downscaleImageToJpeg } from '../conversations/image-preview.js';
+} from '../../runtime/conversations/attachment-authorization.js';
+import { requireAttachmentRow } from '../../runtime/conversations/attachments.js';
+import { downscaleImageToJpeg } from '../../runtime/conversations/image-preview.js';
 import { oarQuestionOwnerAnswerTexts } from '../oar/oar-control-plane-hooks.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
 import { askQuestionContentOf } from './coordinator-question-store.js';

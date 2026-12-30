@@ -1,3 +1,4 @@
+import type { OAuthDeps } from '../../accounts/providers/oauth.js';
 import type { ComposioConnectorDeps } from '../../integrations/composio-connectors.js';
 import type { GithubConnectionDeviceDeps } from '../../integrations/github-connection-device.js';
 import { refreshMcpIcons } from '../../integrations/mcp-icons.js';
@@ -6,7 +7,6 @@ import {
   type McpConnectorDeps,
   publicOAuthFetch,
 } from '../../integrations/mcp-servers.js';
-import type { OAuthDeps } from '../../services/providers/oauth.js';
 import type { AppContext } from '../../system/context.js';
 
 export function mcpDepsOf(ctx: AppContext): McpConnectorDeps {

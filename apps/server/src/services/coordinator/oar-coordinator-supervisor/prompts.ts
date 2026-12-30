@@ -9,6 +9,7 @@ import {
   WORKSPACE_MARKERS,
 } from '@cairn/shared';
 import { and, desc, eq, gt, sql } from 'drizzle-orm';
+import { formatTopModelsPromptSection } from '../../../accounts/providers/top-models.js';
 import type { Db } from '../../../db/client.js';
 import { chiefMessage, project } from '../../../db/schema.js';
 import { scanLocalSkills } from '../../../integrations/skills.js';
@@ -28,19 +29,18 @@ import {
   SUGGESTED_REPLIES_PROMPT,
   TURN_CLOSING_PROMPT,
 } from '../../../prompts/coordinator.js';
-import { formatWorkspaceProjectsPromptSection } from '../../../state/projects/project-instructions.js';
 import {
   compactionStateBlock,
   earlierSummariesBlock,
   summarizedUntil,
-} from '../../conversations/compaction-state.js';
-import { formatShadowIncrementalTurns } from '../../conversations/shadow-compaction.js';
+} from '../../../runtime/conversations/compaction-state.js';
+import { formatShadowIncrementalTurns } from '../../../runtime/conversations/shadow-compaction.js';
+import { formatWorkspaceProjectsPromptSection } from '../../../state/projects/project-instructions.js';
 import { buildOarAppendSystemPrompt } from '../../oar/oar-control-plane-hooks.js';
 import {
   WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER,
   WORKER_ARTIFACT_CHECK_HEADER,
 } from '../../oar/worker-artifact-check.js';
-import { formatTopModelsPromptSection } from '../../providers/top-models.js';
 import { buildCoordinatorShipPromptSection } from '../../tasks/task-ship.js';
 import { askQuestionContentOf } from '../coordinator-question-store.js';
 import { assertCoordinatorStablePrefix } from '../prompt-split.js';

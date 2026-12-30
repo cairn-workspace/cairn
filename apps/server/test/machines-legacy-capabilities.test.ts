@@ -1,15 +1,15 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
+  listAntigravitySources,
+  listClaudeCodeSources,
+  listDevinSources,
+} from '../src/accounts/providers/provider-harness-sources.js';
+import {
   machine as machineTable,
   routingRule as routingRuleTable,
   team as teamTable,
 } from '../src/db/schema.js';
-import {
-  listAntigravitySources,
-  listClaudeCodeSources,
-  listDevinSources,
-} from '../src/services/providers/provider-harness-sources.js';
 import { bootServer, issueApiKey, req, seedRoute, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

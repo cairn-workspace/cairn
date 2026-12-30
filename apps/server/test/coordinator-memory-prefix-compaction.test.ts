@@ -12,7 +12,7 @@ import {
   resolveSessionMemoryPrompt,
 } from '../src/memory/memory-prefix-cache.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
-import { abortShadowCompactionSlot } from '../src/services/conversations/shadow-compaction.js';
+import { abortShadowCompactionSlot } from '../src/runtime/conversations/shadow-compaction.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
@@ -590,7 +590,7 @@ describe('coordinator memory-prefix-cache consistency across compaction', () => 
       prompt: 'turn 4 after handoff idle compact',
       messageId: 'ni4',
     });
-    const freshPrompts = scripted.sessionPrompts.get('mem-compact-sess-2') ?? [];
+    const freshPrompts = scripted.sessionPrompts.get('mem-compact-sess-3') ?? [];
     const postCompactPrompt = freshPrompts.find((p) =>
       p.includes('turn 4 after handoff idle compact'),
     );
@@ -647,7 +647,7 @@ describe('coordinator memory-prefix-cache consistency across compaction', () => 
       prompt: 'turn 2 after handoff compact',
       messageId: 'niu2',
     });
-    const prompts = scripted.sessionPrompts.get('mem-compact-sess-2') ?? [];
+    const prompts = scripted.sessionPrompts.get('mem-compact-sess-3') ?? [];
     const postCompactPrompt = prompts.find((p) => p.includes('turn 2 after handoff compact'));
     expect(postCompactPrompt).not.toContain('Memory update');
   });

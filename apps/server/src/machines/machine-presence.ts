@@ -9,11 +9,11 @@ import {
   SSE_EVENT_TYPES,
 } from '@cairn/shared';
 import { and, desc, eq, isNotNull, isNull, lt, notLike } from 'drizzle-orm';
+import { reconcileSharedIdentityCooldownsOnPresence } from '../accounts/providers/shared-identity-cooldown.js';
 import { chiefThread, machine } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { KeyedWakeup } from '../lib/wait-signal.js';
 import { prewarmCoordinator } from '../services/coordinator/coordinator-context.js';
-import { reconcileSharedIdentityCooldownsOnPresence } from '../services/providers/shared-identity-cooldown.js';
 import { NotFoundError } from '../services/tasks/builds.js';
 import type { MachinePresenceFacet } from '../system/events.js';
 import { syncAgentBrowserComputers } from './agent-browser-computer.js';

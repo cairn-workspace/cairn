@@ -7,8 +7,8 @@ import {
   compactionMarkerOf,
   recordCompactionMarker,
   saveCompactionSummary,
-} from '../../src/services/conversations/compaction-state.js';
-import { readCompactionSummary } from '../../src/services/conversations/compaction-summary.js';
+} from '../../src/runtime/conversations/compaction-state.js';
+import { readCompactionSummary } from '../../src/runtime/conversations/compaction-summary.js';
 import { H, registerChiefHarness } from '../chief-harness.js';
 
 registerChiefHarness();

@@ -17,9 +17,9 @@ const MIGRATED_SESSION_WRITER_FILES = [
   'services/coordinator/coordinator-step-helpers.ts',
   'services/coordinator/interaction-card-settlement.ts',
   'machines/runner-offline.ts',
-  'services/providers/automatic-account-switch-records.ts',
-  'services/providers/automatic-account-switch.ts',
-  'services/providers/quota-wait.ts',
+  'accounts/providers/automatic-account-switch-records.ts',
+  'accounts/providers/automatic-account-switch.ts',
+  'accounts/providers/quota-wait.ts',
   'services/tasks/build-stop.ts',
   'services/tasks/queued-send.ts',
 ] as const;

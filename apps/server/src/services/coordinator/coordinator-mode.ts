@@ -4,13 +4,13 @@ import {
   summarizePromptCacheAudit,
 } from '@cairn/shared/prompt-cache-audit';
 import { and, eq } from 'drizzle-orm';
-import type { Db } from '../../db/client.js';
-import { provider } from '../../db/schema.js';
 import {
   catalogContextWindow,
   DEFAULT_CONTEXT_WINDOW,
   stepModelContextWindow,
-} from '../providers/provider-catalog.js';
+} from '../../accounts/providers/provider-catalog.js';
+import type { Db } from '../../db/client.js';
+import { provider } from '../../db/schema.js';
 
 export { DEFAULT_CONTEXT_WINDOW };
 

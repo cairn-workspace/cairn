@@ -5,7 +5,7 @@ import { chiefMessage, coordinatorInput, secret } from '../src/db/schema.js';
 import { createSecret } from '../src/integrations/secrets.js';
 import { readWebSearchConfig } from '../src/integrations/web-search.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { compactionStateBlock } from '../src/services/conversations/compaction-state.js';
+import { compactionStateBlock } from '../src/runtime/conversations/compaction-state.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { postProject } from './helpers.js';

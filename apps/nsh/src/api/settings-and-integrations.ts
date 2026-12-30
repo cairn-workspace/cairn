@@ -302,6 +302,18 @@ export function createStdioMcpConnector(
   });
 }
 
+export function updateConnector(
+  host: HostConfig,
+  teamId: string,
+  connectorId: string,
+  body: { label: string },
+): Promise<unknown> {
+  return cairnFetch(host, teamMcpConnectorPath(teamId, connectorId), {
+    method: "PATCH",
+    body,
+  });
+}
+
 export function deleteConnector(host: HostConfig, teamId: string, connectorId: string): Promise<unknown> {
   return cairnFetch(
     host,

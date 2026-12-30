@@ -67,7 +67,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
   const triggerLabel = () =>
     formatBaseBranchTriggerLabel(props.project().baseBranch, branchesData()?.defaultBranch);
 
-  const activeError = () => saveAction.error() ?? loadError();
+  const activeError = () => loadError();
 
   const pickBranch = async (optionValue: string) => {
     if (saving()) return;

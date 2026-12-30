@@ -590,7 +590,7 @@ export function extractInventory(cwd) {
 
 const VERIFIED_FEATURE_CODE_ANCHORS = {
   'agent-computer': ['apps/server/src/services/coordinator/oar-coordinator-mcp.ts'],
-  composer: ['apps/server/src/services/conversations/composer-drafts.ts'],
+  composer: ['apps/server/src/runtime/conversations/composer-drafts.ts'],
   'coordinator-context': [
     'apps/server/src/services/coordinator/oar-coordinator-supervisor.ts',
     'apps/server/src/services/coordinator/prompts.ts',
@@ -623,14 +623,14 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
     'apps/server/src/routes/push.ts',
   ],
   'quota-wait': [
-    'apps/server/src/services/providers/provider-state-machine.ts',
+    'apps/server/src/accounts/providers/provider-state-machine.ts',
     'apps/server/src/services/oar/oar-worker-dispatch.ts',
   ],
   'research-loop': [
     'apps/server/src/services/oar/agent-turn-kernel.ts',
     'apps/server/src/services/coordinator/report-turn.ts',
   ],
-  routing: ['apps/server/src/services/providers/routing-rules.ts'],
+  routing: ['apps/server/src/accounts/providers/routing-rules.ts'],
   search: [
     'apps/server/src/memory/memory-index.ts',
     'packages/oar-runtime/src/mcp/mcp-tool-economy.ts',

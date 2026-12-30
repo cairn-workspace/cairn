@@ -10,12 +10,10 @@ import {
 import {
   favoriteModelRows,
   reorderFavoriteModelsResult,
-  toggleFavoriteModelResult,
   updateFavoriteModelRole,
 } from "../../store/app-store";
 import { type DropEdge, ReorderableRow } from "../../ui/drag-reorder";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineErrorSlot } from "../../ui/feedback";
 import { SHEET_INPUT } from "../../ui/fields";
 import { NativePressButton } from "../../ui/floating-primitives";
 import { ModelMark } from "../../ui/icons";
@@ -35,8 +33,6 @@ function FavoriteModelRow(props: {
   const editing = signal(false);
   const noteDraft = signal("");
   const saveAction = useFallibleAction();
-  const starRetryAction = useFallibleAction();
-  const starError = signal<string | null>(null);
 
   const isFree = () => props.entry.free === true || isFreeModel(props.entry.modelId, props.entry.label);
   const displayLabel = () => (isFree() ? stripFreeModelLabel(props.entry.label) : props.entry.label);
@@ -66,14 +62,6 @@ function FavoriteModelRow(props: {
     if (ok) editing.set(false);
   };
 
-  const retryStar = async () => {
-    starError.set(null);
-    const ok = await starRetryAction.run(
-      () => toggleFavoriteModelResult(props.entry.provider, props.entry.modelId),
-      { fallbackError: t("storeModels.favNotSaved") },
-    );
-    if (!ok) starError.set(starRetryAction.error());
-  };
 
   return (
     <ReorderableRow
@@ -97,7 +85,6 @@ function FavoriteModelRow(props: {
           model={{ provider: props.entry.provider, modelId: props.entry.modelId, label: props.entry.label }}
           alwaysVisible
           onToggle={props.onStar}
-          onError={(err) => starError.set(err)}
         />
         <View class={unavailable() ? "opacity-50" : ""}>
           <ModelMark provider={props.entry.provider} modelId={props.entry.modelId} size={15} />
@@ -184,22 +171,6 @@ function FavoriteModelRow(props: {
           </If>
         </View>
       </View>
-      <InlineErrorSlot
-        testID={`favorite-role-error-${props.entry.modelId}`}
-        message={editing() ? saveAction.error() : null}
-        onRetry={() => void commit()}
-        onDismiss={saveAction.clearError}
-        compact
-        class="pb-1.5 pl-8"
-      />
-      <InlineErrorSlot
-        testID={`favorite-star-error-${props.entry.modelId}`}
-        message={starError()}
-        onRetry={() => void retryStar()}
-        onDismiss={() => starError.set(null)}
-        compact
-        class="pb-1.5 pl-8"
-      />
     </ReorderableRow>
   );
 }
@@ -216,11 +187,9 @@ export function FavoriteModelsGroup(props: { onInspectProvider?: (provider: stri
   };
 
   const reorderAction = useFallibleAction();
-  const lastReorder = signal<{ draggedKey: string; targetKey: string; edge: DropEdge } | null>(null);
 
   const handleReorder = (draggedKey: string, targetKey: string, edge: DropEdge) => {
     kept.set(null);
-    lastReorder.set({ draggedKey, targetKey, edge });
     void reorderAction.run(() => reorderFavoriteModelsResult(draggedKey, targetKey, edge), {
       fallbackError: t("storeModels.favNotSaved"),
     });
@@ -244,17 +213,6 @@ export function FavoriteModelsGroup(props: { onInspectProvider?: (provider: stri
             )}
           </Each>
         </SettingsGroup>
-        <InlineErrorSlot
-          testID="favorite-models-reorder-error"
-          message={reorderAction.error()}
-          onRetry={() => {
-            const req = lastReorder();
-            if (req) handleReorder(req.draggedKey, req.targetKey, req.edge);
-          }}
-          onDismiss={reorderAction.clearError}
-          compact
-          class="pt-1.5"
-        />
       </View>
     </If>
   );

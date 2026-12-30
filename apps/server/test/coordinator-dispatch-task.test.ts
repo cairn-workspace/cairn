@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { readTopModels, writeTopModels } from '../src/accounts/providers/top-models.js';
 import {
   attachment as attachmentTable,
   chiefMessage as chiefMessageTable,
@@ -14,7 +15,6 @@ import {
 } from '../src/db/schema.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { readTopModels, writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

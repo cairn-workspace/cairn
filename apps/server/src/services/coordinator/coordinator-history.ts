@@ -2,7 +2,7 @@ import { and, desc, eq, lt, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefMessage, chiefThread } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { compactionMarkerOf } from '../conversations/compaction-state.js';
+import { compactionMarkerOf } from '../../runtime/conversations/compaction-state.js';
 
 const SNIPPET_CHARS = 200;
 const SNIPPET_LEAD_CHARS = 80;

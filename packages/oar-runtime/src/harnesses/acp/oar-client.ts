@@ -4,6 +4,7 @@ import {
   defineRuntime,
   type InstallationSnapshot,
   type RawEvent,
+  type ReadinessFailedInstallation,
   type Runtime,
   type RuntimeEventBody,
   type Session,
@@ -270,6 +271,7 @@ function createKernelAcpSession(
   let inFlightPrompt: Promise<void> | null = null;
   let inFlightAbortRequested = false;
   let inFlightTurnEnded = false;
+  let waitingPrompts = 0;
   let disposed = false;
   const settleCancelWaiters = new Set<() => void>();
 
@@ -350,12 +352,13 @@ function createKernelAcpSession(
     void promptPromise
       .catch(() => undefined)
       .finally(() => {
+        const wasAborted = inFlightPrompt === settlement && inFlightAbortRequested;
         finishTurn();
         if (disposed || kernel.unreachable() !== null) {
           held.length = 0;
           return;
         }
-        if (!turnInFlight) {
+        if (!wasAborted && waitingPrompts === 0 && !turnInFlight) {
           const next = held.shift();
           if (next !== undefined) startTurn(next.input, next.images);
         }
@@ -370,7 +373,12 @@ function createKernelAcpSession(
         { kind: 'prompt', input, ...(options?.inputId ? { inputId: options.inputId } : {}) },
         async () => {
           if (turnInFlight && (inFlightAbortRequested || inFlightTurnEnded)) {
-            await waitForInFlightSettlement(inFlightPrompt);
+            waitingPrompts += 1;
+            try {
+              await waitForInFlightSettlement(inFlightPrompt);
+            } finally {
+              waitingPrompts -= 1;
+            }
           }
           if (disposed) return { kind: 'rejected', code: 'disposed', reason: 'session disposed' };
           const unreachable = kernel.unreachable();
@@ -545,22 +553,41 @@ async function openKernelAcpSession(
 }
 
 export function createAcpOarClient(runtime: HomeAcpRuntime): OarRuntimeClient {
-  const usableAgent = async () =>
-    (await runtime.catalog()).agents.find((entry) => entry.status === 'available');
   return {
     async probeInstallation(): Promise<InstallationSnapshot> {
-      let usable = await usableAgent();
+      let catalog = await runtime.catalog();
+      let usable = catalog.agents.find((entry) => entry.status === 'available');
       if (usable === undefined) {
         runtime.invalidate();
-        usable = await usableAgent();
+        catalog = await runtime.catalog();
+        usable = catalog.agents.find((entry) => entry.status === 'available');
       }
-      if (usable === undefined) return { kind: 'not_found' };
+      if (usable !== undefined) {
+        return {
+          kind: 'available',
+          via: 'executable',
+          command: usable.name,
+          ...(usable.agentInfo?.version ? { version: usable.agentInfo.version } : {}),
+        } satisfies AvailableInstallation;
+      }
+      if (catalog.agents.length === 0) {
+        return { kind: 'not_found' };
+      }
+      const first = catalog.agents[0];
+      const reason = catalog.agents
+        .map((entry) => {
+          const detail =
+            entry.status === 'unavailable' && entry.error ? entry.error : 'unavailable';
+          return `${entry.agentId}: ${detail}`;
+        })
+        .join('; ');
       return {
-        kind: 'available',
+        kind: 'unsupported',
+        code: 'readiness_failed',
         via: 'executable',
-        command: usable.name,
-        ...(usable.agentInfo?.version ? { version: usable.agentInfo.version } : {}),
-      } satisfies AvailableInstallation;
+        command: first?.agentId ?? 'acp',
+        reason,
+      } satisfies ReadinessFailedInstallation;
     },
     async openSession(_installation, options: SessionOptions): Promise<OarRuntimeSession> {
       return await openKernelAcpSession(runtime, options);

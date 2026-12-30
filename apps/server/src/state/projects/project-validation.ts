@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import type { SecretBox } from '@cairn/shared';
 import { and, eq, isNull, sql } from 'drizzle-orm';
+import type { OAuthClientConfig } from '../../accounts/providers/oauth.js';
 import type { Db } from '../../db/client.js';
 import { machine, type project, team } from '../../db/schema.js';
 import { githubAppRegistration } from '../../integrations/github-app-registration.js';
@@ -19,7 +20,6 @@ import { githubRepoReachable } from '../../lib/github.js';
 import { githubAppGrantHint, isGithubAppScopedToken } from '../../lib/github-access-hint.js';
 import type { CairnSourceRoots } from '../../lib/local-source.js';
 import { pairedDeviceExists } from '../../machines/paired-devices.js';
-import type { OAuthClientConfig } from '../../services/providers/oauth.js';
 import type { ConversationStreamHub } from '../../system/events.js';
 import { expandHomePath, validateLocalRepoPath, validateRemoteLocalRepoPath } from './git.js';
 
@@ -30,6 +30,12 @@ export interface ProjectDeps {
   db: Db;
   reposDir: string;
   dataDir?: string;
+  machineHub?: {
+    sendToMachine?: (
+      machineId: string,
+      event: { type: 'machine.app.stop'; todoId: string },
+    ) => boolean;
+  };
 }
 
 export interface ProjectPatchDeps {

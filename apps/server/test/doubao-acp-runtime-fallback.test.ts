@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
+import { listAcpSources } from '../src/accounts/providers/provider-harness-sources.js';
 import { machine } from '../src/db/schema.js';
-import { listAcpSources } from '../src/services/providers/provider-harness-sources.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 describe('listAcpSources Doubao runtime fallback (#8203)', () => {

@@ -2,6 +2,13 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  formatTopModelsPromptSection,
+  listLiveModelCatalog,
+  readTopModels,
+  updateTopModelRoleNote,
+  writeTopModels,
+} from '../../src/accounts/providers/top-models.js';
 import { chiefTurnUsage, machine, routingRule, teamTopModels } from '../../src/db/schema.js';
 import { createCoordinatorAutoDreamResolver } from '../../src/services/coordinator/autodream-model-runner.js';
 import {
@@ -10,13 +17,6 @@ import {
 } from '../../src/services/coordinator/coordinator-oneshot.js';
 import { buildCoordinatorMcpTools } from '../../src/services/coordinator/oar-coordinator-mcp.js';
 import { coordinatorHandoffSummarizer } from '../../src/services/oar/oar-session-handoff.js';
-import {
-  formatTopModelsPromptSection,
-  listLiveModelCatalog,
-  readTopModels,
-  updateTopModelRoleNote,
-  writeTopModels,
-} from '../../src/services/providers/top-models.js';
 import { bootServer } from '../helpers.js';
 
 const disposers: Array<() => void> = [];
@@ -31,10 +31,10 @@ async function makeTeam() {
 }
 
 describe('#8020: retire lightweight-model & agent-maintained favorite roleNote', () => {
-  it('deletes apps/server/src/services/providers/lightweight-model.ts', () => {
+  it('deletes apps/server/src/accounts/providers/lightweight-model.ts', () => {
     const legacyPath = resolve(
       import.meta.dirname,
-      '../../src/services/providers/lightweight-model.ts',
+      '../../src/accounts/providers/lightweight-model.ts',
     );
     expect(existsSync(legacyPath)).toBe(false);
   });

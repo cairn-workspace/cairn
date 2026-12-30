@@ -1,8 +1,8 @@
 import { type ConversationUsage, searchResponseSchema, todoRecordSchema } from '@cairn/shared';
 import { afterAll, describe, expect, test } from 'vitest';
+import { dailyUsage } from '../src/accounts/providers/usage-daily.js';
 import { session, todo as todoTable, tokenUsage } from '../src/db/schema.js';
-import { conversationUsage } from '../src/services/conversations/conversation-usage.js';
-import { dailyUsage } from '../src/services/providers/usage-daily.js';
+import { conversationUsage } from '../src/runtime/conversations/conversation-usage.js';
 import { bootServer, postProject, req, type TestServer } from './helpers.js';
 
 const disposables: (() => void)[] = [];

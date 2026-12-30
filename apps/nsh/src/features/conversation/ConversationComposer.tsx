@@ -14,12 +14,13 @@ import { Button } from "nsh/base";
 import { t } from "../../i18n";
 import { openMacPermissionPane } from "../../api/auth-and-machines";
 import { fetchComposerDraft, saveComposerDraft } from "../../api/cairn-client";
+import { hasMarkdownList } from "../../lib/composer-doc";
 import { ComposerDraftManager, draftScopeForView } from "../../lib/composer-drafts";
 import { composerNeedsTwoRows } from "../../lib/composer-layout";
 import { composerBottomControlsWidth } from "../../lib/composer-shared-behavior";
 import { defaultEffortFor } from "../../lib/format";
 import { mentionsAsText } from "../../lib/mentions";
-import { answerFor } from "../../lib/pending-question";
+import { answerFor, pendingQuestions } from "../../lib/pending-question";
 import { createVoiceInput } from "../../lib/voice-input";
 import type { WindowQuestionControls } from "../../lib/window-shortcuts";
 import {
@@ -37,6 +38,7 @@ import {
   coordinatorModelChoice,
   currentModelMeta,
   hostConfig,
+  messages,
   modelMetaOf,
   openSettings,
   pendingAttachments,
@@ -47,11 +49,13 @@ import {
   selectionQuote,
   sendingMessage,
   setSideChatModelOverride,
+  settledQuestions,
   showToast,
   sideChatModelOverrideOf,
   submitMessage,
   taskModelChoiceOf,
 } from "../../store/app-store";
+import { isQuestionCollapsed } from "../../store/app-store/ui-state";
 import type { QuestionSession } from "./QuestionPanel";
 import { type ComposerEditorSession, createComposerEditor } from "../../ui/composer-editor";
 import { useFallibleAction } from "../../ui/fallible-action";
@@ -92,12 +96,13 @@ export function toWindowQuestionControls(
   typed: string,
   blur: () => void,
   onAnswer: (session: QuestionSession) => void,
+  attachments?: readonly string[],
 ): WindowQuestionControls | null {
   if (!session) return null;
   const prompt = session.card.questions[session.step()]!;
   const canSubmit = Boolean(
     session.reviseLabel() !== null ||
-      answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted() }),
+      answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted(), attachments }),
   );
   return {
     busy: session.busy(),
@@ -178,7 +183,9 @@ export function appendToComposer(text: string) {
     return;
   }
   if (!composerSession) return;
-  composerSession.setText(`${composerSession.text()}${text}`);
+  const existing = composerSession.text();
+  const sep = existing.length > 0 && !existing.endsWith("\n") && hasMarkdownList(text) ? "\n" : "";
+  composerSession.setText(`${existing}${sep}${text}`);
   composerSession.editor.focus();
 }
 
@@ -509,11 +516,17 @@ export function SelectionCommentOverlay(props: {
     const isBusy = (props.busy ? props.busy() : sendingMessage()) || sendAction.pending();
     if (!target || !note || isBusy) return;
     if (selectionQuote()?.source === target.source) selectionQuote.set(null);
+    const deferQuestions = pendingQuestions(messages(), settledQuestions()).some((card) =>
+      isQuestionCollapsed(card.requestId),
+    );
     const sent = await sendAction.run(
       async () => {
         const ok = props.onSend
           ? await props.onSend(target.text, note)
-          : await submitMessage(`> ${target.text.replace(/\n/g, "\n> ")}\n\n${note}`, undefined, undefined, { includeComposerAttachments: false });
+          : await submitMessage(`> ${target.text.replace(/\n/g, "\n> ")}\n\n${note}`, undefined, undefined, {
+              includeComposerAttachments: false,
+              ...(deferQuestions ? { deferQuestions: true } : {}),
+            });
         return ok ? { ok: true } : { ok: false, error: t("attachments.sendFailedOffline") };
       },
       { fallbackError: t("attachments.sendFailedOffline") },

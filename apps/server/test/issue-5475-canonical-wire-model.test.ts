@@ -1,6 +1,8 @@
 import { machineCapabilitiesSchema, OAR_MANAGED_HARNESSES } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
+import { upsertRoutingRule } from '../src/accounts/providers/routing-rules.js';
+import { writeTopModels } from '../src/accounts/providers/top-models.js';
 import { machine, todo } from '../src/db/schema.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import {
@@ -9,8 +11,6 @@ import {
   resolveWorkerRoute,
 } from '../src/services/oar/oar-worker-dispatch.js';
 import { resolveWorkerRouteCandidates } from '../src/services/oar/worker-dispatch-routing.js';
-import { upsertRoutingRule } from '../src/services/providers/routing-rules.js';
-import { writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, insertMachine, postProject, req } from './helpers.js';
 
 const disposables: (() => void)[] = [];

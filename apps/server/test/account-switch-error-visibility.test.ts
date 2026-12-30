@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { writeCoordinatorQuotaExhaustedNotice } from '../src/accounts/providers/account-switch-effects.js';
 import { chiefMessage } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import {
   coordinatorThreadRow,
   ensureChief,
 } from '../src/services/coordinator/coordinator-store.js';
-import { writeCoordinatorQuotaExhaustedNotice } from '../src/services/providers/account-switch-effects.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

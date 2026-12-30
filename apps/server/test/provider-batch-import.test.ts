@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from 'vitest';
-import { batchImportApiKeys } from '../src/services/providers/batch-import.js';
-import { createProvider, openProviderKey } from '../src/services/providers/providers.js';
+import { batchImportApiKeys } from '../src/accounts/providers/batch-import.js';
+import { createProvider, openProviderKey } from '../src/accounts/providers/providers.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

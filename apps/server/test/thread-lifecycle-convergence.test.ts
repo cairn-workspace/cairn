@@ -2,6 +2,7 @@ import { ASK_USER_QUESTION_KIND, type AskUserQuestionContent } from '@cairn/shar
 import Database from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { applyOarQuotaWait, quotaWaitForSession } from '../src/accounts/providers/quota-wait.js';
 import {
   chief,
   chiefMessage,
@@ -40,7 +41,6 @@ import {
   enqueueCoalescedWorkerWake,
 } from '../src/services/oar/oar-worker-wake-coalesce.js';
 import { settleOarWorkerTodoStopped } from '../src/services/oar/worker-todo-sync-prompts.js';
-import { applyOarQuotaWait, quotaWaitForSession } from '../src/services/providers/quota-wait.js';
 import { stopActiveStepsForArchive } from '../src/services/tasks/build-stop.js';
 import { recordClientPresence } from '../src/services/tasks/thread-presence.js';
 import {

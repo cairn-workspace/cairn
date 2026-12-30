@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { messageText } from '../src/services/conversations/conversation-page.js';
+import { messageText } from '../src/runtime/conversations/conversation-page.js';
 
 describe('conversation-page formatting', () => {
   test('messageText formats strings, arrays, text blocks, modelCall, toolcall, and structured blocks', () => {

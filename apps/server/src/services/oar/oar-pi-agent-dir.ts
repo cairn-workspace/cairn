@@ -5,11 +5,11 @@ import { join } from 'node:path';
 import type { SecretBox } from '@cairn/shared';
 import { isLoopbackUrl } from '@cairn/shared/loopback';
 import { eq } from 'drizzle-orm';
+import { resolvePiModelDefinition } from '../../accounts/providers/provider-catalog.js';
+import { openProviderKey } from '../../accounts/providers/providers.js';
 import type { Db } from '../../db/client.js';
 import { provider } from '../../db/schema.js';
 import { activeServerPiProviders } from '../../machines/server-host-accounts.js';
-import { resolvePiModelDefinition } from '../providers/provider-catalog.js';
-import { openProviderKey } from '../providers/providers.js';
 import {
   installCoordinatorPiTurnLockExtension,
   removeTurnLockFile,

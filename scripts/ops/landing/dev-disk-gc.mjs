@@ -8,6 +8,7 @@ export const DEFAULT_INCREMENTAL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_STALE_PROCESS_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 export const DEFAULT_PREVIEW_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 export const DEFAULT_TEMP_DIR_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_CARGO_MAX_BYTES = 16 * 1024 * 1024 * 1024;
 
 const TEMP_DIR_PREFIXES = [
   'cairn-qa-nsh-verify-',
@@ -17,6 +18,7 @@ const TEMP_DIR_PREFIXES = [
 ];
 
 const BYTES_PER_MB = 1024 * 1024;
+const BYTES_PER_GB = 1024 * 1024 * 1024;
 const MS_PER_HOUR = 60 * 60 * 1000;
 const MS_PER_MINUTE = 60 * 1000;
 const MS_PER_SECOND = 1000;
@@ -74,6 +76,108 @@ function safeRemoveDir(root, target, dryRun) {
   return bytes;
 }
 
+function safeRemoveEntry(root, target, dryRun) {
+  if (!isStrictlyInside(root, target)) {
+    throw new Error(`Refusing to remove path outside ${root}: ${target}`);
+  }
+  let stat;
+  try {
+    stat = lstatSync(target);
+  } catch {
+    return 0;
+  }
+  if (stat.isSymbolicLink()) return 0;
+  const bytes = measureDirBytes(target);
+  if (!dryRun) {
+    rmSync(target, { recursive: true, force: true });
+  }
+  return bytes;
+}
+
+function collectCapCandidates(resolvedRoot, removedSet) {
+  const candidates = [];
+  for (const profileDir of listProfileDirs(resolvedRoot)) {
+    const incSubdir = join(profileDir, 'incremental');
+    if (existsSync(incSubdir)) {
+      let entries = [];
+      try {
+        entries = readdirSync(incSubdir);
+      } catch {}
+      for (const name of entries) {
+        const p = join(incSubdir, name);
+        if (removedSet.has(p)) continue;
+        let st;
+        try {
+          st = lstatSync(p);
+        } catch {
+          continue;
+        }
+        if (st.isSymbolicLink()) continue;
+        candidates.push({
+          path: p,
+          priority: 0,
+          mtimeMs: newestMtimeMs(p),
+          kind: 'incremental-cap',
+        });
+      }
+    }
+    const depsSubdir = join(profileDir, 'deps');
+    if (existsSync(depsSubdir)) {
+      let entries = [];
+      try {
+        entries = readdirSync(depsSubdir);
+      } catch {}
+      for (const name of entries) {
+        const p = join(depsSubdir, name);
+        if (removedSet.has(p)) continue;
+        let st;
+        try {
+          st = lstatSync(p);
+        } catch {
+          continue;
+        }
+        if (st.isSymbolicLink()) continue;
+        candidates.push({ path: p, priority: 1, mtimeMs: newestMtimeMs(p), kind: 'deps-cap' });
+      }
+    }
+    const buildSubdir = join(profileDir, 'build');
+    if (existsSync(buildSubdir)) {
+      let crates = [];
+      try {
+        crates = readdirSync(buildSubdir);
+      } catch {}
+      for (const crateName of crates) {
+        const crateDir = join(buildSubdir, crateName);
+        let hashes = [];
+        try {
+          hashes = readdirSync(crateDir);
+        } catch {
+          continue;
+        }
+        for (const hashName of hashes) {
+          const p = join(crateDir, hashName);
+          if (removedSet.has(p)) continue;
+          let st;
+          try {
+            st = lstatSync(p);
+          } catch {
+            continue;
+          }
+          if (st.isSymbolicLink() || !st.isDirectory()) continue;
+          candidates.push({
+            path: p,
+            priority: 2,
+            mtimeMs: newestMtimeMs(p),
+            kind: 'build-hash-cap',
+          });
+        }
+      }
+    }
+  }
+  candidates.sort((a, b) => a.priority - b.priority || a.mtimeMs - b.mtimeMs);
+  return candidates;
+}
+
 function listProfileDirs(buildDir) {
   const profiles = [];
   let topEntries;
@@ -91,7 +195,11 @@ function listProfileDirs(buildDir) {
       continue;
     }
     if (stat.isSymbolicLink() || !stat.isDirectory()) continue;
-    if (existsSync(join(candidate, 'build')) || existsSync(join(candidate, 'incremental'))) {
+    if (
+      existsSync(join(candidate, 'build')) ||
+      existsSync(join(candidate, 'incremental')) ||
+      existsSync(join(candidate, 'deps'))
+    ) {
       profiles.push(candidate);
       continue;
     }
@@ -110,7 +218,11 @@ function listProfileDirs(buildDir) {
         continue;
       }
       if (nestedStat.isSymbolicLink() || !nestedStat.isDirectory()) continue;
-      if (existsSync(join(nested, 'build')) || existsSync(join(nested, 'incremental'))) {
+      if (
+        existsSync(join(nested, 'build')) ||
+        existsSync(join(nested, 'incremental')) ||
+        existsSync(join(nested, 'deps'))
+      ) {
         profiles.push(nested);
       }
     }
@@ -155,12 +267,13 @@ export function pruneCargoBuildDir(buildDir, options = {}) {
   }
   const resolvedRoot = resolve(buildDir);
   if (!existsSync(resolvedRoot)) {
-    return { freedBytes: 0, removedCount: 0, keptCount: 0, removed: [] };
+    return { freedBytes: 0, remainingBytes: 0, removedCount: 0, keptCount: 0, removed: [] };
   }
   const keepPerCrate = options.keepPerCrate ?? DEFAULT_KEEP_PER_CRATE;
   const maxAgeMs = options.maxAgeMs ?? DEFAULT_INCREMENTAL_MAX_AGE_MS;
   const dryRun = options.dryRun !== false;
   const nowMs = options.nowMs ?? Date.now();
+  const maxBytes = options.maxBytes ?? DEFAULT_CARGO_MAX_BYTES;
 
   let freedBytes = 0;
   let removedCount = 0;
@@ -256,7 +369,24 @@ export function pruneCargoBuildDir(buildDir, options = {}) {
     }
   }
 
-  return { freedBytes, removedCount, keptCount, removed };
+  const removedSet = new Set(removed.map((r) => r.path));
+  let remainingBytes = dryRun
+    ? Math.max(0, measureDirBytes(resolvedRoot) - freedBytes)
+    : measureDirBytes(resolvedRoot);
+  if (Number.isFinite(maxBytes) && maxBytes > 0 && remainingBytes > maxBytes) {
+    for (const candidate of collectCapCandidates(resolvedRoot, removedSet)) {
+      if (remainingBytes <= maxBytes) break;
+      const bytes = safeRemoveEntry(resolvedRoot, candidate.path, dryRun);
+      if (bytes <= 0 && dryRun) continue;
+      freedBytes += bytes;
+      remainingBytes = Math.max(0, remainingBytes - bytes);
+      removedCount += 1;
+      removed.push({ path: candidate.path, bytes, kind: candidate.kind });
+      removedSet.add(candidate.path);
+    }
+  }
+
+  return { freedBytes, remainingBytes, removedCount, keptCount, removed };
 }
 
 export function prunePreviewDir(previewDir, options = {}) {
@@ -696,6 +826,7 @@ function parseArgs(argv) {
     cargoOnly: false,
     procsOnly: false,
     keepPerCrate: DEFAULT_KEEP_PER_CRATE,
+    maxCargoBytes: DEFAULT_CARGO_MAX_BYTES,
     maxAgeMs: DEFAULT_STALE_PROCESS_MAX_AGE_MS,
     buildDir: join(homedir(), '.cargo', 'cairn-nsh-build'),
     worktreesDir: join(homedir(), 'Code', 'cairn-worktrees'),
@@ -714,6 +845,12 @@ function parseArgs(argv) {
       i += 1;
     } else if (token === '--max-age-hours' && argv[i + 1]) {
       args.maxAgeMs = Math.max(1, Number(argv[i + 1])) * MS_PER_HOUR;
+      i += 1;
+    } else if (token === '--max-cargo-bytes' && argv[i + 1]) {
+      args.maxCargoBytes = Math.max(0, Number(argv[i + 1]));
+      i += 1;
+    } else if (token === '--max-cargo-gb' && argv[i + 1]) {
+      args.maxCargoBytes = Math.max(0, Number(argv[i + 1])) * BYTES_PER_GB;
       i += 1;
     } else if (token === '--build-dir' && argv[i + 1]) {
       args.buildDir = argv[i + 1];
@@ -745,6 +882,7 @@ function runCli() {
   if (!args.procsOnly) {
     const cargoResult = pruneCargoBuildDir(args.buildDir, {
       keepPerCrate: args.keepPerCrate,
+      maxBytes: args.maxCargoBytes,
       dryRun: args.dryRun,
     });
     console.log(

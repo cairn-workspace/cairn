@@ -68,6 +68,7 @@ test("right-clicking chat image bubbles, attachment cards, and full-screen Viewe
       "GET *api/bootstrap": { status: 200, body: makeBootstrap("en") },
       "GET *messages*": { status: 200, body: { messages } },
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+      "GET *api/attachments/*/artifact": { status: 404, body: {} },
       "GET *api/attachments/pic1*": () => {
         pic1Fetches += 1;
         return { status: 200, headers: { "content-type": "image/svg+xml" }, body: SENT_CHART_SVG };
@@ -85,33 +86,31 @@ test("right-clicking chat image bubbles, attachment cards, and full-screen Viewe
   await app.wait(250);
   expect(app.texts().some((line) => line.startsWith("Could not load"))).toBe(false);
 
-  const fetchesBeforeBubbleCopy = pic1Fetches;
   await app.rightClick("message-image-pic1");
   await app.waitUntil(() => app.menu() !== null);
   await app.chooseMenuItem("Copy image");
   await app.waitUntil(() => app.menu() === null);
-  await app.waitUntil(() => pic1Fetches > fetchesBeforeBubbleCopy);
   await app.waitUntil(() => app.texts().some((line) => line === "Copied"));
+  expect(pic1Fetches).toBe(1);
   await app.screenshot(`${captureDir}/01-chat-image-copy-toast.png`).catch(() => undefined);
 
-  const fetchesBeforeCardCopy = card1Fetches;
   await app.rightClick("message-image-card1");
   await app.waitUntil(() => app.menu() !== null);
   await app.chooseMenuItem("Copy image");
   await app.waitUntil(() => app.menu() === null);
-  await app.waitUntil(() => card1Fetches > fetchesBeforeCardCopy);
+  await app.waitUntil(() => app.texts().some((line) => line === "Copied"));
+  expect(card1Fetches).toBe(1);
 
   await app.wait(150);
   await app.press("message-image-card1");
   await app.waitFor("media-viewer");
   await app.waitFor("viewer-picture-card1");
-  const fetchesBeforeViewerCopy = card1Fetches;
   await app.rightClick("viewer-picture-card1");
   await app.waitUntil(() => app.menu() !== null);
   await app.chooseMenuItem("Copy image");
   await app.waitUntil(() => app.menu() === null);
-  await app.waitUntil(() => card1Fetches > fetchesBeforeViewerCopy);
   await app.waitUntil(() => app.texts().some((line) => line === "Copied"));
+  expect(card1Fetches).toBe(1);
   await app.screenshot(`${captureDir}/02-viewer-image-copy-toast.png`).catch(() => undefined);
 });
 
@@ -147,11 +146,10 @@ test("right-clicking a received chat image in zh-CN shows 复制图片 and copie
   await app.waitFor("message-image-piczh");
   await app.waitUntil(() => picZhFetches >= 1);
   await app.wait(250);
-  const fetchesBeforeCopy = picZhFetches;
   await app.rightClick("message-image-piczh");
   await app.waitUntil(() => app.menu() !== null);
   await app.chooseMenuItem("复制图片");
   await app.waitUntil(() => app.menu() === null);
-  await app.waitUntil(() => picZhFetches > fetchesBeforeCopy);
   await app.waitUntil(() => app.texts().some((line) => line === "已复制"));
+  expect(picZhFetches).toBe(1);
 });

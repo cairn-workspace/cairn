@@ -40,6 +40,11 @@
         "packages/shared/src/coordination/**",
         "packages/oar-runtime/src/mcp/**"
       ],
+      "ignorePaths": [
+        "apps/server/src/services/coordinator/coordinator-account.ts",
+        "apps/server/src/services/coordinator/coordinator-account-switch.ts",
+        "apps/server/src/services/oar/worker-dispatch-runner-selection.ts"
+      ],
       "gates": [
         "scripts/gates/chain-verification-gate.mjs",
         "scripts/gates/eval-cli-only-gate.mjs",
@@ -57,6 +62,9 @@
         "packages/shared/src/models/account-quota-scope.ts",
         "apps/server/src/machines/account-pool-routing.ts",
         "apps/server/src/machines/runner-account-eligibility.ts",
+        "apps/server/src/services/coordinator/coordinator-account.ts",
+        "apps/server/src/services/coordinator/coordinator-account-switch.ts",
+        "apps/server/src/services/oar/worker-dispatch-runner-selection.ts",
         "packages/oar-runtime/src/**/quota*"
       ],
       "gates": [
@@ -131,8 +139,8 @@
         "apps/server/src/lib/owner-channel.ts",
         "apps/server/src/lib/attachments-token.ts",
         "apps/server/src/integrations/secrets.ts",
-        "apps/server/src/services/providers/credentials.ts",
-        "apps/server/src/services/providers/oauth.ts",
+        "apps/server/src/accounts/providers/credentials.ts",
+        "apps/server/src/accounts/providers/oauth.ts",
         "apps/server/src/integrations/github-connection*.ts",
         "apps/server/src/integrations/github-device-core.ts",
         "apps/server/src/services/coordinator/credentials.ts",

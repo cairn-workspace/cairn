@@ -5,8 +5,8 @@ import {
   type OarManagedHarnessRuntime,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
+import { accountVendorOfHarnessRuntime } from '../src/accounts/providers/automatic-account-switch.js';
 import { machineRuntimeAvailable } from '../src/machines/runtime-availability.js';
-import { accountVendorOfHarnessRuntime } from '../src/services/providers/automatic-account-switch.js';
 import {
   missingCapabilityItems,
   runnerVendorSignedIn,

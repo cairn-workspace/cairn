@@ -1,7 +1,13 @@
 import {
+  type AgentRole,
+  assertRoleCapability,
+  assertRoleTrustTier,
   createSharedNoActionNeededTool,
+  getRoleProfile,
   type HostToolDefinition,
   parseTurnEvidence,
+  roleAllowsTrustTier,
+  roleHasCapability,
   TURN_EVIDENCE_SCHEMA,
 } from '@cairn/oar-runtime';
 import { withoutRepliesTail } from '@cairn/shared';
@@ -45,9 +51,10 @@ function parseDedupeKey(raw: unknown): string | undefined {
 
 export function createReplyToOwnerTool(
   deps: CommunicationToolDeps,
-  options: { readonly audience?: string } = {},
+  options: { readonly audience?: string; readonly role?: AgentRole } = {},
 ): HostToolDefinition {
   const audience = options.audience ?? 'the owner';
+  const role: AgentRole = options.role ?? 'coordinator';
   return {
     name: 'reply_to_owner',
     alwaysLoad: true,
@@ -79,6 +86,8 @@ export function createReplyToOwnerTool(
       },
     },
     invoke: (args) => {
+      assertRoleCapability(role, 'ask_owner');
+      assertRoleTrustTier(role, 'owner_interaction');
       const ctx = deps.resolveTurn();
       if (!ctx.turnId || !ctx.threadId) {
         throw badRequest('reply_to_owner requires an active turn context');
@@ -128,7 +137,12 @@ export function createNoActionNeededTool(
 
 export function buildCoordinatorCommunicationTools(
   mcpDeps: CoordinatorMcpDeps,
+  role: AgentRole = 'coordinator',
 ): HostToolDefinition[] {
+  const roleProfile = getRoleProfile(role);
+  if (!roleProfile.supportsHostTools) {
+    return [];
+  }
   const commDeps: CommunicationToolDeps = {
     resolveTurn: () => ({
       turnId: mcpDeps.turnId?.() ?? null,
@@ -136,5 +150,10 @@ export function buildCoordinatorCommunicationTools(
     }),
     record: (input) => recordTurnOutcome({ db: mcpDeps.db, ...input }),
   };
-  return [createReplyToOwnerTool(commDeps), createNoActionNeededTool(commDeps)];
+  const tools: HostToolDefinition[] = [];
+  if (roleHasCapability(role, 'ask_owner') && roleAllowsTrustTier(role, 'owner_interaction')) {
+    tools.push(createReplyToOwnerTool(commDeps, { role }));
+  }
+  tools.push(createNoActionNeededTool(commDeps));
+  return tools;
 }

@@ -9,6 +9,11 @@ import {
   type StreamRecordInput,
 } from '@cairn/shared';
 import { resolveOarHarnessRuntime } from '../harnesses/harness-registry.js';
+import type {
+  DeliverMergeInput,
+  DeliverMergeResult,
+  DeliverOptions,
+} from '../harnesses/runtimes.js';
 import {
   type AvailableInstallation,
   type InputImage,
@@ -40,7 +45,6 @@ import {
   runtimeInputIdForClientMessage,
   VERIFIER_DISALLOWED_TOOLS,
 } from './adapter-control.js';
-import { cutIn } from './cut-in.js';
 import type {
   OarBufferedRecord,
   OarUnackedSpool,
@@ -594,6 +598,32 @@ export async function raceTerminal<T>(
   ]);
 }
 
+export const DEFAULT_INTERRUPT_STEER_MAX_WAIT_MS = 5_000;
+
+export function mergeDeliveredInputs(inputs: readonly DeliverMergeInput[]): DeliverMergeResult {
+  const combinedText = inputs.map((item) => item.input).join('\n\n');
+  const images = inputs.flatMap((item) => item.images ?? []);
+  return {
+    input: combinedText,
+    ...(images.length > 0 ? { images } : {}),
+  };
+}
+
+export function buildInterruptDeliverOptions(args?: {
+  readonly inputId?: string;
+  readonly images?: readonly InputImage[];
+  readonly maxWaitMs?: number;
+  readonly merge?: (inputs: readonly DeliverMergeInput[]) => DeliverMergeResult;
+}): DeliverOptions {
+  return {
+    when: 'interrupt',
+    maxWaitMs: args?.maxWaitMs ?? DEFAULT_INTERRUPT_STEER_MAX_WAIT_MS,
+    merge: args?.merge ?? mergeDeliveredInputs,
+    ...(args?.inputId !== undefined ? { inputId: args.inputId } : {}),
+    ...(args?.images !== undefined && args.images.length > 0 ? { images: args.images } : {}),
+  };
+}
+
 export async function forwardOarWorkerInputs(args: {
   readonly session: OarRuntimeSession;
   readonly pump: OarStreamRecordPump;
@@ -651,10 +681,13 @@ export async function forwardOarWorkerInputs(args: {
     try {
       deliveredResult = await raceTerminal(
         isInterrupt
-          ? cutIn(args.session, input.text, {
-              ...deliverOptions,
-              ...(input.maxWaitMs !== undefined ? { maxWaitMs: input.maxWaitMs } : {}),
-            })
+          ? args.session.deliver(
+              input.text,
+              buildInterruptDeliverOptions({
+                ...deliverOptions,
+                ...(input.maxWaitMs !== undefined ? { maxWaitMs: input.maxWaitMs } : {}),
+              }),
+            )
           : args.session.deliver(input.text, deliverOptions),
         args.terminalSeen,
       );

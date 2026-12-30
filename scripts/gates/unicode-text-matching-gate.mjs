@@ -11,14 +11,14 @@ const ASCII_TEXT_REGEX_RE = /\/(?:\[\^?(?:a-zA-Z0-9|A-Za-z0-9|a-z0-9|A-Z0-9)\]\+
 
 export const ALLOWLISTED_IDENTIFIER_FILES = new Map([
   ['apps/server/src/system/config.ts', 'env and config identifiers'],
-  ['apps/server/src/services/conversations/visual-page-text.ts', 'HTML entity and markup tokens'],
-  ['apps/server/src/services/providers/oauth.ts', 'OAuth tokens and schemes'],
+  ['apps/server/src/runtime/conversations/visual-page-text.ts', 'HTML entity and markup tokens'],
+  ['apps/server/src/accounts/providers/oauth.ts', 'OAuth tokens and schemes'],
   ['apps/server/src/machines/manual-shell-gateway.ts', 'shell gateway identifiers'],
   ['apps/server/src/lib/local-source.ts', 'local source path slugs'],
   ['apps/server/src/memory/memory-file-layout.ts', 'memory filename slugs'],
   ['apps/server/src/machines/browser-screen.ts', 'browser screen identifiers'],
   ['apps/server/src/integrations/composio.ts', 'Composio slug identifiers'],
-  ['apps/server/src/services/providers/upstream-models.ts', 'upstream model IDs'],
+  ['apps/server/src/accounts/providers/upstream-models.ts', 'upstream model IDs'],
   ['apps/server/src/services/tasks/retry-parking.ts', 'retry parking keys'],
   ['apps/server/src/services/oar/oar-control-plane-hooks.ts', 'hook identifiers'],
   ['apps/server/src/services/oar/oar-pi-agent-dir.ts', 'agent directory filenames'],

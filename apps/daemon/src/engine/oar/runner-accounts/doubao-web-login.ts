@@ -72,6 +72,9 @@ export async function runDoubaoWebQuotaLogin(
       loginEnv.DOUBAO_WEB_SESSION_FILE?.trim() ||
       join(accountDirFor(ctx.home, vendor, targetAccountId), 'web-session.json');
 
+    let latestQr: string | undefined;
+    let scannedNotified = false;
+
     const result = await startDoubaoWebQrLogin(
       {
         env: { ...loginEnv, DOUBAO_WEB_SESSION_FILE: sessionPath },
@@ -80,7 +83,20 @@ export async function runDoubaoWebQuotaLogin(
         pollIntervalMs: ctx.doubaoWebPollIntervalMs ?? DOUBAO_WEB_QR_DEFAULT_POLL_INTERVAL_MS,
         signal: controller.signal,
         onScan: (qrPngBase64) => {
+          latestQr = qrPngBase64;
           void emit({ loginId, vendor, state: 'scan', qr: qrPngBase64 });
+        },
+        onStatus: (status) => {
+          if (status === 'scanned' && !scannedNotified) {
+            scannedNotified = true;
+            void emit({
+              loginId,
+              vendor,
+              state: 'scan',
+              ...(latestQr !== undefined ? { qr: latestQr } : {}),
+              identity: 'qr:scanned',
+            });
+          }
         },
       },
       ctx.doubaoUsageDeps,
@@ -97,12 +113,15 @@ export async function runDoubaoWebQuotaLogin(
       ctx.saveState();
       ctx.notifyChange();
       ctx.onAccountSignedIn?.(vendor, targetAccountId);
+      const resolvedIdentity =
+        meta.lastIdentity ??
+        (scannedNotified ? label?.trim() || ACCOUNT_VENDOR_NAMES.doubao : undefined);
       await emit({
         loginId,
         vendor,
         state: 'completed',
         accountId: targetAccountId,
-        ...(meta.lastIdentity !== undefined ? { identity: meta.lastIdentity } : {}),
+        ...(resolvedIdentity !== undefined ? { identity: resolvedIdentity } : {}),
       });
       return;
     }

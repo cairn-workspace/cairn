@@ -461,4 +461,62 @@ describe('memory retrieval rerank and bi-temporal search metadata', () => {
     expect(res.guidance).toContain('updatedAtIso');
     expect(res.guidance?.toLowerCase()).toContain('chronological');
   });
+
+  test('merges authoritative temporal neighbors ahead of penalized non-authoritative lexical hits', () => {
+    const dataDir = makeTempDir();
+    const db = openMemoryDb();
+    const scope = { teamId: 'team-1' };
+
+    const items = [
+      {
+        relPath: 'memory/ca-rotation.md',
+        ts: '2026-10-08T10:00:00Z',
+        content: '# CA Rotation\n\nCompleted root CA rotation for ingress.\n',
+      },
+      {
+        relPath: 'memory/ssh-audit.md',
+        ts: '2026-10-03T10:00:00Z',
+        content: '# SSH Audit\n\nFinished contractor key verification.\n',
+      },
+      {
+        relPath: 'memory/sandbox-note.md',
+        ts: '2026-10-09T10:00:00Z',
+        content:
+          '# Sandbox Note\n\nSandbox mock drill for ingress rotation test, not production.\n',
+      },
+    ];
+    for (const item of items) {
+      const written = writeMemoryDocumentAtomic(
+        { db, dataDir },
+        {
+          scope,
+          relPath: item.relPath,
+          content: item.content,
+          createOnly: true,
+          actor: 'coordinator',
+        },
+      );
+      const d = new Date(item.ts);
+      utimesSync(written.document.absPath, d, d);
+    }
+
+    reconcileMemoryFts(db, dataDir, { teamId: 'team-1' });
+    const { hits } = searchMemoryFts(db, {
+      teamId: 'team-1',
+      query: 'What happened before root CA rotation for ingress?',
+      limit: 5,
+    });
+    const paths = hits.map((h) => h.relPath);
+    expect(paths[0]).toBe('memory/ca-rotation.md');
+    expect(paths.indexOf('memory/ssh-audit.md')).toBeGreaterThan(-1);
+    expect(paths.indexOf('memory/ssh-audit.md')).toBeLessThan(
+      paths.indexOf('memory/sandbox-note.md'),
+    );
+
+    const res = executeMemorySearchTool(
+      { db, dataDir, teamId: 'team-1' },
+      { action: 'search', query: 'What happened before root CA rotation for ingress?' },
+    ) as { guidance?: string };
+    expect(res.guidance).toContain('already include');
+  });
 });
