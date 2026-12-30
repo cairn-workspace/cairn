@@ -120,38 +120,45 @@ test("archived task opens read-only with restore overlay and multi-select shows 
     },
   });
 
+  await app.waitFor("right-toggle-btn");
+  await app.press("right-toggle-btn");
   await app.waitFor("tasks-section-archived");
-  await app.click("tasks-section-archived");
+  await app.press("tasks-section-archived");
   await app.waitFor("task-row-t-arch");
-  await app.click("task-row-t-arch");
+  await app.press("task-row-t-arch");
 
   await app.waitFor("task-archived-overlay");
   await app.waitFor("task-archived-restore-btn");
+  await app.wait(500);
   await snap(app, "01-archived-readonly-overlay");
 
-  await app.click("task-archived-restore-btn");
+  await app.press("task-archived-restore-btn");
   await app.waitFor(() => hits.includes("unarchive:t-arch"));
-  await app.waitFor(() => app.query("task-archived-overlay") == null);
+  await app.waitFor(() => !app.shows("task-archived-overlay"));
+  await app.wait(500);
   await snap(app, "02-archived-restored");
 
-  await app.click("right-tab-tasks");
+  await app.press("right-pill-tasks");
   await app.waitFor("task-row-t-run");
-  await app.click("task-select-t-run");
+  await app.press("task-select-t-run");
   await app.waitFor("task-selection-bar");
-  expect(app.query("task-batch-stop-btn")).not.toBeNull();
-  expect(app.query("task-batch-archive-btn")).not.toBeNull();
-  expect(app.query("task-batch-delete-btn")).not.toBeNull();
-  expect(app.query("task-batch-start-btn")).toBeNull();
-  expect(app.query("task-batch-restore-btn")).toBeNull();
+  expect(app.shows("task-batch-stop-btn")).toBe(true);
+  expect(app.shows("task-batch-archive-btn")).toBe(true);
+  expect(app.shows("task-batch-delete-btn")).toBe(true);
+  expect(app.shows("task-batch-start-btn")).toBe(false);
+  expect(app.shows("task-batch-restore-btn")).toBe(false);
+  await app.wait(500);
   await snap(app, "03-multiselect-running");
 
-  await app.click("task-select-t-wait");
+  await app.press("task-select-t-wait");
   await app.waitFor("task-batch-start-btn");
-  expect(app.query("task-batch-stop-btn")).not.toBeNull();
+  expect(app.shows("task-batch-stop-btn")).toBe(true);
+  await app.wait(500);
   await snap(app, "04-multiselect-mixed");
 
-  await app.click("task-batch-start-btn");
+  await app.press("task-batch-start-btn");
   await app.waitFor(() => hits.includes("start:t-wait"));
-  await app.waitFor(() => app.query("task-selection-bar") == null);
+  await app.waitFor(() => !app.shows("task-selection-bar"));
+  await app.wait(500);
   await snap(app, "05-multiselect-after-action");
 });
