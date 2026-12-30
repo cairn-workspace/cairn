@@ -116,12 +116,31 @@ export async function runOarWorkerSession(
   // replayed into the epoch the lifecycle actually runs (a resumed epoch may differ).
   const openDropParts: OarStreamRecordPart[] = [];
 
-  const enqueueParts = (parts: readonly OarStreamRecordPart[]): void => {
-    // Once the pump hits a terminal append error (e.g. 409/404), the epoch is closed and must not
-    // accept further records or advance sequence numbers.
+  const annotateSteerRestart = (
+    parts: readonly OarStreamRecordPart[],
+  ): readonly OarStreamRecordPart[] => {
+    if (interruptDeliveriesInFlight === 0) return parts;
+    return parts.map((part) => {
+      if (part.kind !== 'lifecycle') return part;
+      if (typeof part.payload !== 'object' || part.payload === null) return part;
+      const payload = part.payload as Record<string, unknown>;
+      const ev = typeof payload.event === 'string' ? payload.event : '';
+      const out = typeof payload.outcome === 'string' ? payload.outcome : '';
+      const isAbortEvent =
+        ev === 'abort_requested' ||
+        ev === 'turn_aborted' ||
+        (ev === 'turn_ended' && /^(aborted|cancelled|canceled|interrupted|stopped)$/.test(out));
+      if (!isAbortEvent) return part;
+      return {
+        ...part,
+        payload: { ...payload, steerRestart: true, reason: 'steer_restart' },
+      };
+    });
+  };
+
+  const enqueueParts = (rawParts: readonly OarStreamRecordPart[]): void => {
+    const parts = annotateSteerRestart(rawParts);
     if (pump?.failure !== undefined) return;
-    // The lifecycle stamps epoch/globalSeq while active; records that trail a disposal still
-    // go straight to the pump so nothing accepted by the server is dropped.
     if (lifecycle?.phase === 'active') {
       pump?.enqueueStamped(
         lifecycle
