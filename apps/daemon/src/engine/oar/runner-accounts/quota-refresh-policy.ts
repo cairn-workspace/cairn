@@ -1,5 +1,9 @@
-import type { MachineAccountUsage } from '@cairn/shared';
-import type { RunnerAccountVendor } from './types.js';
+import type {
+  MachineAccountEntry,
+  MachineAccountQuotaSync,
+  MachineAccountUsage,
+} from '@cairn/shared';
+import type { AccountSnapshotOptions, RunnerAccountVendor, UsageProbeOutcome } from './types.js';
 
 const DEFAULT_USAGE_PROBE_TTL_MS = 5 * 60_000;
 const CLAUDE_USAGE_PROBE_TTL_MS = 15 * 60_000;
@@ -30,16 +34,23 @@ export function isUsageRateLimitError(error: unknown): boolean {
   for (let cur: unknown = error; cur !== undefined && !seen.has(cur); ) {
     seen.add(cur);
     if (cur && typeof cur === 'object') {
-      const status = (cur as { status?: unknown; statusCode?: unknown }).status;
-      const statusCode = (cur as { statusCode?: unknown }).statusCode;
-      if (status === 429 || statusCode === 429) return true;
-      if (cur instanceof Error) {
-        if (RATE_LIMIT_ERROR_RE.test(cur.message)) return true;
-        cur = cur.cause;
+      const rec = cur as {
+        status?: unknown;
+        statusCode?: unknown;
+        message?: unknown;
+        reason?: unknown;
+        detail?: unknown;
+        cause?: unknown;
+      };
+      if (rec.status === 429 || rec.statusCode === 429) return true;
+      if (cur instanceof Error && RATE_LIMIT_ERROR_RE.test(cur.message)) return true;
+      if (typeof rec.message === 'string' && RATE_LIMIT_ERROR_RE.test(rec.message)) return true;
+      if (typeof rec.reason === 'string' && RATE_LIMIT_ERROR_RE.test(rec.reason)) return true;
+      if (typeof rec.detail === 'string' && RATE_LIMIT_ERROR_RE.test(rec.detail)) return true;
+      if (rec.cause !== undefined) {
+        cur = rec.cause;
         continue;
       }
-      const msg = (cur as { message?: unknown }).message;
-      if (typeof msg === 'string' && RATE_LIMIT_ERROR_RE.test(msg)) return true;
     } else if (typeof cur === 'string' && RATE_LIMIT_ERROR_RE.test(cur)) {
       return true;
     }
@@ -83,17 +94,26 @@ export function extractRetryAfterMs(error: unknown, nowMs: number): number | und
           string,
           unknown
         >;
-        const raw =
+        let raw: unknown =
           typeof headers.get === 'function'
             ? headers.get('retry-after')
             : (headers['retry-after'] ?? headers['Retry-After']);
+        if (raw === undefined && typeof headers.get !== 'function') {
+          for (const [k, v] of Object.entries(headers)) {
+            if (k.toLowerCase() === 'retry-after') {
+              raw = v;
+              break;
+            }
+          }
+        }
         if (typeof raw === 'string') {
           const parsed = parseRetryAfterHeader(raw, nowMs);
           if (parsed !== undefined) return parsed;
         }
       }
-      if (cur instanceof Error) {
-        cur = cur.cause;
+      const cause = (cur as { cause?: unknown }).cause;
+      if (cause !== undefined) {
+        cur = cause;
         continue;
       }
     }
@@ -193,4 +213,102 @@ export class QuotaRateLimitTracker {
   clear(accountKey: string): void {
     this.states.delete(accountKey);
   }
+}
+
+type AutoProbeQuotaSyncError = NonNullable<MachineAccountQuotaSync['lastError']>;
+
+const AUTH_DETAIL_RE =
+  /requires sign-in|reauth|credentials_(?:missing|rejected)|not_authenticated/i;
+const UNSUPPORTED_DETAIL_RE = /\bunsupported\b/i;
+
+function classifyAutoProbeError(outcome: UsageProbeOutcome): AutoProbeQuotaSyncError {
+  if (outcome.errorCode === 'rate_limited') return 'rate_limited';
+  if (outcome.errorCode === 'timeout') return 'timeout';
+  if (outcome.detail !== undefined) {
+    if (AUTH_DETAIL_RE.test(outcome.detail)) return 'auth';
+    if (UNSUPPORTED_DETAIL_RE.test(outcome.detail)) return 'unsupported';
+  }
+  return 'failed';
+}
+
+interface AutoProbeSyncRecord {
+  readonly lastAttemptAt: number;
+  readonly lastError?: AutoProbeQuotaSyncError;
+}
+
+export class AutoProbeQuotaSyncTracker {
+  private readonly records = new Map<string, AutoProbeSyncRecord>();
+
+  recordOutcome(accountKey: string, nowMs: number, outcome: UsageProbeOutcome): void {
+    const lastAttemptAt = Number.isFinite(nowMs) ? Math.max(0, Math.trunc(nowMs)) : 0;
+    if (outcome.ok) {
+      this.records.set(accountKey, { lastAttemptAt });
+      return;
+    }
+    this.records.set(accountKey, { lastAttemptAt, lastError: classifyAutoProbeError(outcome) });
+  }
+
+  getQuotaSync(
+    accountKey: string,
+    nowMs: number,
+    rateLimitBlockedUntil: number | undefined,
+  ): MachineAccountQuotaSync | undefined {
+    const rec = this.records.get(accountKey);
+    const blocked =
+      rateLimitBlockedUntil !== undefined && rateLimitBlockedUntil > nowMs
+        ? rateLimitBlockedUntil
+        : undefined;
+    if (rec === undefined && blocked === undefined) return undefined;
+    const lastError = blocked !== undefined ? 'rate_limited' : rec?.lastError;
+    return {
+      refreshing: false,
+      ...(rec !== undefined ? { lastAttemptAt: rec.lastAttemptAt } : {}),
+      ...(blocked !== undefined ? { nextRetryAt: blocked } : {}),
+      ...(lastError !== undefined ? { lastError } : {}),
+    };
+  }
+
+  clear(accountKey: string): void {
+    this.records.delete(accountKey);
+  }
+}
+
+export function withAutoProbeSyncOptions(
+  vendor: RunnerAccountVendor,
+  accountId: string,
+  tracker: AutoProbeQuotaSyncTracker,
+  now: () => number,
+  options?: AccountSnapshotOptions,
+): AccountSnapshotOptions | undefined {
+  if (vendor === 'antigravity' || vendor === 'doubao') return options;
+  const key = `${vendor}:${accountId}`;
+  const upstream = options?.onUsageOutcome;
+  return {
+    ...options,
+    onUsageOutcome: (outcome) => {
+      tracker.recordOutcome(key, now(), outcome);
+      upstream?.(outcome);
+    },
+  };
+}
+
+export function attachVendorQuotaSync(
+  vendor: RunnerAccountVendor,
+  accounts: readonly MachineAccountEntry[],
+  eventSyncOf: (vendor: RunnerAccountVendor, accountId: string) => MachineAccountQuotaSync,
+  autoProbeSync: AutoProbeQuotaSyncTracker,
+  rateLimitTracker: QuotaRateLimitTracker,
+  nowMs: number,
+): MachineAccountEntry[] {
+  if (vendor === 'antigravity' || vendor === 'doubao') {
+    return accounts.map((entry) => ({
+      ...entry,
+      quotaSync: eventSyncOf(vendor, entry.id),
+    }));
+  }
+  return accounts.map((entry) => {
+    const key = `${vendor}:${entry.id}`;
+    const quotaSync = autoProbeSync.getQuotaSync(key, nowMs, rateLimitTracker.blockedUntil(key));
+    return quotaSync !== undefined ? { ...entry, quotaSync } : entry;
+  });
 }
