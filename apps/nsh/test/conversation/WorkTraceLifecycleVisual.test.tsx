@@ -301,7 +301,7 @@ test("visual acceptance: copy restraint, zero runtime trace icons, and smooth mu
   }
 
   // 7. Turn 2 unified collapse into 用时 10 秒 (zero CLS, zero double-snap)
-  await app.waitFor("trace-turn", { timeout: 8000 });
+  await app.waitFor("id:task-thread-tab-t-lifecycle >> trace-turn", { timeout: 8000 });
   await app.waitFor("三组命令已执行完毕：文案精简闸门、运行态无图标规范与平滑收拢过渡全部通过验证。", {
     timeout: 6000,
   });
@@ -318,8 +318,8 @@ test("visual acceptance: copy restraint, zero runtime trace icons, and smooth mu
   }
 
   // 8. Expand 用时 10 秒 -> clean scannable timeline with 思考了 2 秒 + 3 bursts and zero decorative icons
-  await app.press("trace-turn");
-  await app.waitFor("work-tool-row");
+  await app.press("id:task-thread-tab-t-lifecycle >> trace-turn");
+  await app.waitFor("id:task-thread-tab-t-lifecycle >> work-tool-row");
   await captureStep(app, "08-expanded-steps-minimal-icons", { holdMs: 650 });
   if (!isBeforeCapture) {
     expect(app.shows("trace-group-glyph")).toBe(false);
