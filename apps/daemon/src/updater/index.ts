@@ -53,13 +53,7 @@ export const RUNNER_SELF_UPDATE_DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 export const RUNNER_SELF_UPDATE_DRAIN_CAP_MS = 30 * 60_000;
 export const RUNNER_SELF_UPDATE_FEED_RETRY_MS = 2 * 60_000;
 
-export {
-  CAIRN_RUNNER_PID_ENV,
-  type DeferredSwapRequest,
-  type EscapeCheckOptions,
-  type ProcessParentLookup,
-  type RunnerEscapeCheck,
-} from './escape-guard.js';
+export { CAIRN_RUNNER_PID_ENV } from './escape-guard.js';
 export {
   type CreateRunnerSelfUpdaterOptions,
   classifyRunnerInstall,
@@ -71,7 +65,6 @@ export {
   RUNNER_PREBOOT_DEADLINE_MS,
   RUNNER_PROBATION_SUSTAINED_MS,
   type RunnerSelfUpdater,
-  type RunnerUpdateNotifyOptions,
   readDeferredSwapRequest,
   readHealthyRecord,
   readRunnerReleaseVersion,

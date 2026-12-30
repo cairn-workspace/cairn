@@ -90,7 +90,6 @@ export type {
   OarMachineRunnerOptions,
   OarRunnerRelease,
   OarRunnerSelfUpdateControls,
-  OarRunnerSelfUpdateWiring,
 } from './machine-oar-runner/types.js';
 
 export async function connectOarMachineRunner(

@@ -1,7 +1,6 @@
 import {
   commitEnv,
   GIT_NET_RETRY_DELAYS_MS,
-  type GitCredentialFallbackOpts,
   type GitFallbackReason,
   gitCredentialEnv,
   machineGitEnv,
@@ -27,7 +26,6 @@ import { bindGitWorktreeDispatch, gitWorktreePrim } from './worktree.js';
 export {
   commitEnv,
   GIT_NET_RETRY_DELAYS_MS,
-  type GitCredentialFallbackOpts,
   type GitFallbackReason,
   type GitRunResult,
   gitCredentialEnv,

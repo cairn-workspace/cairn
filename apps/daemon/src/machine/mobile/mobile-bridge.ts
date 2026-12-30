@@ -23,7 +23,6 @@ export type {
   MobileDeviceAdapter,
   MobileInputResult,
   MobileRawFrame,
-  MobileStreamHandle,
 } from './mobile-adapters.js';
 
 class MobileDeviceBusyError extends Error {
