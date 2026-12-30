@@ -1304,8 +1304,8 @@ export function buildBusyHostWorkerSpec({
   const escapedHeartbeat = String(heartbeatFile).replace(/'/g, "''");
   const script = [
     `for ($i = 0; $i -lt ${iterations}; $i++) {`,
-    `  Add-Content -LiteralPath '${escapedHeartbeat}' -Value ('beat-' + $i) -Encoding ASCII`,
-    '  Start-Sleep -Milliseconds 700',
+    `  [System.IO.File]::AppendAllText('${escapedHeartbeat}', "beat-$i\`r\`n")`,
+    '  [System.Threading.Thread]::Sleep(700)',
     '}',
   ].join('\n');
   return {
@@ -1372,7 +1372,7 @@ export function evaluateBusyHostEvidence({
 }
 
 export const BUSY_HOST_HELPER_MIN_BUDGET_MS = 15 * 60 * 1000;
-export const BUSY_HOST_STARTUP_TIMEOUT_MS = 20_000;
+export const BUSY_HOST_STARTUP_TIMEOUT_MS = 60_000;
 export const BUSY_HOST_POST_SWAP_TIMEOUT_MS = 3_000;
 export const BUSY_HOST_POLL_INTERVAL_MS = 250;
 
@@ -1533,18 +1533,7 @@ export async function runOneInstallPath({
   };
   let busyCtx = null;
   let busyBeatsBeforeQuit = 0;
-  const started = launch(exePath, { workDir: cwdDir, logPath: appLogPath });
-  const checks = [{ name: 'previous-version-launched', ok: alive(started.pid), pid: started.pid }];
-  if (!alive(started.pid)) {
-    return {
-      passed: false,
-      label,
-      installDir,
-      checks,
-      failureReason: 'Previous version exited immediately on launch',
-    };
-  }
-
+  const checks = [];
   try {
     if (busyHost) {
       busyCtx = setupBusyHostScenario({
@@ -1567,6 +1556,8 @@ export async function runOneInstallPath({
       checks.push({
         name: 'busy-external-work-active-before-update',
         ok: preOk,
+        workerAlive: preHeartbeat.workerAlive,
+        timedOut: preHeartbeat.workerAlive && !preOk,
         beatsBeforeQuit: busyBeatsBeforeQuit,
       });
       if (!preOk) {
@@ -1579,6 +1570,17 @@ export async function runOneInstallPath({
           ...collectDiagnostics(),
         };
       }
+    }
+    const started = launch(exePath, { workDir: cwdDir, logPath: appLogPath });
+    checks.push({ name: 'previous-version-launched', ok: alive(started.pid), pid: started.pid });
+    if (!alive(started.pid)) {
+      return {
+        passed: false,
+        label,
+        installDir,
+        checks,
+        failureReason: 'Previous version exited immediately on launch',
+      };
     }
     try {
       const stageInfo = await waitFor(
