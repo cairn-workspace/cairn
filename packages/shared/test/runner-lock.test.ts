@@ -74,7 +74,9 @@ describe('the per-home runner lock', () => {
   test('concurrent multi-process acquireRunnerLock admits exactly one winner', async () => {
     const dir = home();
     const lockUrl = new URL('../src/node/runner-lock.ts', import.meta.url).href;
-    const tsxBin = fileURLToPath(new URL('../../../node_modules/.bin/tsx', import.meta.url));
+    const tsxCli = fileURLToPath(
+      new URL('../../../node_modules/tsx/dist/cli.mjs', import.meta.url),
+    );
     const script = `
       import { acquireRunnerLock, releaseRunnerLock } from ${JSON.stringify(lockUrl)};
       (async () => {
@@ -88,7 +90,10 @@ describe('the per-home runner lock', () => {
     `;
     const runChild = () =>
       new Promise<{ pid: number; res: { acquired: boolean; pid?: number } }>((ok, fail) => {
-        const child = spawn(tsxBin, ['-e', script], { stdio: ['ignore', 'pipe', 'pipe'] });
+        const child = spawn(process.execPath, [tsxCli, '-e', script], {
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        child.on('error', fail);
         let out = '';
         let err = '';
         child.stdout.on('data', (d) => {
