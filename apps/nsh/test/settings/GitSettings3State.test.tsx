@@ -132,6 +132,7 @@ test("BranchPrefixRow surfaces inline error on failure and recovers on retry", a
   );
   await app.screenshot(`${captureDir}/01-git-section-toast-only-error.png`).catch(() => undefined);
 
+  await app.press("git-branch-prefix");
   await app.keyboard.press("Enter");
   await app.waitUntil(() => counts().gitPatchCounts.branchPrefix === 2);
 });
