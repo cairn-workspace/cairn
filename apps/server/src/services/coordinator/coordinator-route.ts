@@ -1,14 +1,14 @@
 import { isAcpProviderId, isHarnessRuntime } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
-import type { Db } from '../../db/client.js';
-import { routingRule } from '../../db/schema.js';
 import {
   defaultCoordinatorRule,
   providerRefusal,
   resolveRuleProvider,
   type TeamRoutingSnapshot,
   withProjectCoordinatorModel,
-} from '../providers/routing-rules.js';
+} from '../../accounts/providers/routing-rules.js';
+import type { Db } from '../../db/client.js';
+import { routingRule } from '../../db/schema.js';
 import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
 
 export type CoordinatorRouteRefusal =

@@ -12,7 +12,7 @@ import {
 import { machineDisplayName } from '@cairn/shared/machine-display-name';
 import type { Db } from '../../db/client.js';
 import { type RunnerReplyHub, requestRunnerReply } from '../../machines/runner-replies.js';
-import { coordinatorHarnessForVendor } from '../coordinator/host-runtime-block.js';
+import { coordinatorHarnessForVendor } from '../../services/coordinator/host-runtime-block.js';
 import { listActiveTeamMachines } from './providers.js';
 
 const MODEL_CHECK_REPLY_MS = 120_000;

@@ -54,6 +54,17 @@ vi.mock('node:fs', async (importOriginal) => {
   };
 });
 
+import { getModelRouting } from '../src/accounts/providers/model-routing.js';
+import {
+  createProvider,
+  getModelSources,
+  getProvidersEnvelope,
+} from '../src/accounts/providers/providers.js';
+import {
+  OAR_QUOTA_CONTROL_KIND,
+  OAR_QUOTA_CONTROL_PREFIX,
+} from '../src/accounts/providers/quota-classifier.js';
+import { upsertRoutingRule } from '../src/accounts/providers/routing-rules.js';
 import {
   build,
   chiefMessage,
@@ -71,17 +82,6 @@ import {
   clearOarStreamTailCache,
   readCachedOarStreamTailSummary,
 } from '../src/services/oar/oar-stream-tail-cache.js';
-import { getModelRouting } from '../src/services/providers/model-routing.js';
-import {
-  createProvider,
-  getModelSources,
-  getProvidersEnvelope,
-} from '../src/services/providers/providers.js';
-import {
-  OAR_QUOTA_CONTROL_KIND,
-  OAR_QUOTA_CONTROL_PREFIX,
-} from '../src/services/providers/quota-classifier.js';
-import { upsertRoutingRule } from '../src/services/providers/routing-rules.js';
 import { listTasks } from '../src/services/tasks/tasks.js';
 import { readOarStreamTail, toTodoRecords } from '../src/services/tasks/todo-read.js';
 import { createTodo, listTodos } from '../src/services/tasks/todos.js';

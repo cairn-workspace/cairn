@@ -9,15 +9,18 @@ import {
   stepFailureCodeSchema,
 } from '@cairn/shared';
 import { and, asc, desc, eq, inArray, isNull, like, notLike, sql } from 'drizzle-orm';
-import type { Db } from '../../db/client.js';
-import { chief, chiefThread, coordinatorInput, machine, provider } from '../../db/schema.js';
-import { loadTeamModelCatalog, resolveTeamModelEntry } from '../providers/model-catalog.js';
-import { modelKey } from '../providers/model-fallback.js';
+import {
+  loadTeamModelCatalog,
+  resolveTeamModelEntry,
+} from '../../accounts/providers/model-catalog.js';
+import { modelKey } from '../../accounts/providers/model-fallback.js';
 import {
   coordinatorProfile,
   type RouteProfile,
   type TeamRoutingSnapshot,
-} from '../providers/routing-rules.js';
+} from '../../accounts/providers/routing-rules.js';
+import type { Db } from '../../db/client.js';
+import { chief, chiefThread, coordinatorInput, machine, provider } from '../../db/schema.js';
 import {
   antigravityUsable,
   antigravityUsesHostLogin,

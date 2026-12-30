@@ -1,14 +1,14 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { session as sessionTable } from '../src/db/schema.js';
-import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
   applyOarQuotaWait,
   type QuotaWaitDeps,
   quotaWaitForSession,
   releaseParkedSteps,
   sweepQuotaWaitSteps,
-} from '../src/services/providers/quota-wait.js';
+} from '../src/accounts/providers/quota-wait.js';
+import { session as sessionTable } from '../src/db/schema.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { bootServer, insertMachine, postProject } from './helpers.js';
 
 const disposables: Array<() => void> = [];

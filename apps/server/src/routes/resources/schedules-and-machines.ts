@@ -13,6 +13,7 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { clearTeamRuleMachinePins } from '../../accounts/providers/routing-rules.js';
 import { machine, provider, team, todo } from '../../db/schema.js';
 import { githubConnectionInstallUrl } from '../../integrations/github-connection-device.js';
 import { githubAppOfDeps } from '../../integrations/mcp-servers.js';
@@ -29,7 +30,6 @@ import {
 import { deleteMachineRecord } from '../../machines/machine-revoke.js';
 import { machineRunningCount, toMachineRecord } from '../../machines/machines.js';
 import { search } from '../../memory/search.js';
-import { clearTeamRuleMachinePins } from '../../services/providers/routing-rules.js';
 import { probeGuiSession } from '../../state/projects/fs-pick.js';
 import { outsideArchivedProject } from '../../state/projects/project-visibility.js';
 import { runScheduleNow } from '../../state/schedules/schedule-run.js';

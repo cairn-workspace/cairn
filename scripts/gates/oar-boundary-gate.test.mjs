@@ -127,4 +127,25 @@ describe('oar-boundary-gate', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it('rejects ad-hoc abort()+deliver() cut-in wrappers outside packages/oar-runtime/src (#8546)', () => {
+    const root = makeTempRepo();
+    try {
+      writeRel(
+        root,
+        'apps/server/src/bad-cut-in.ts',
+        [
+          'export async function adHocSteer(session: { abort: () => Promise<void>; deliver: (t: string) => Promise<void> }, text: string) {',
+          '  await session.abort();',
+          '  return await session.deliver(text);',
+          '}',
+        ].join('\n'),
+      );
+      const res = scanOarBoundary(root);
+      assert.equal(res.ok, false);
+      assert.ok(res.violations.some((v) => v.rule === 'adhoc_cut_in_wrapper'));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

@@ -10,13 +10,11 @@ import {
   antigravityRuntime,
   type ContextBreakdown,
   type ContextCompactionPlan,
-  type CutInOptions,
   classifyOarSessionError,
   createAcpOarRuntime,
   createHomeAcpRuntime,
   createOarHarnessRegistry,
   createOarSessionLifecycle,
-  cutIn,
   type DeliverOptions,
   declaredSessionCapabilities,
   ensureHostToolsReadyAfterOpen,
@@ -63,14 +61,14 @@ import {
 } from '@cairn/shared';
 import { chmodPosixSync } from '@cairn/shared/posix-fs';
 import { eq } from 'drizzle-orm';
+import type {
+  ProviderCredentialStateMachine,
+  ProviderFailureEvidence,
+} from '../../accounts/providers/provider-state-machine.js';
 import type { Db } from '../../db/client.js';
 import { session } from '../../db/schema.js';
 import { CAIRN_TURN_LOCK_ENV } from '../oar/oar-pi-turn-lock-extension.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
-import type {
-  ProviderCredentialStateMachine,
-  ProviderFailureEvidence,
-} from '../providers/provider-state-machine.js';
 
 export type CoordinatorHarnessRuntime = HarnessRuntime;
 
@@ -498,7 +496,6 @@ export interface LiveCoordinatorSession {
   readonly installation?: AvailableInstallation;
   prompt(input: string): Promise<OarControlOutcome>;
   deliver(input: string, options?: DeliverOptions): Promise<OarDeliverResult>;
-  cutIn(input: string, options?: CutInOptions): Promise<OarDeliverResult>;
   abort(): Promise<OarControlOutcome>;
   withdraw?(inputId: string): Promise<OarControlOutcome>;
   compact?(): Promise<{ readonly kind: string; readonly reason?: string }>;
@@ -1012,9 +1009,6 @@ export async function openCoordinatorOarSession(
     },
     deliver(input: string, options?: DeliverOptions) {
       return activeSession.deliver(input, options);
-    },
-    cutIn(input: string, options?: CutInOptions) {
-      return cutIn(activeSession, input, options);
     },
     abort() {
       return activeSession.abort();

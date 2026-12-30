@@ -6,6 +6,7 @@ import type {
 } from '@cairn/shared';
 import { isChiefConversationId, redactPostContent, stripSystemReminder } from '@cairn/shared';
 import { and, eq, sql } from 'drizzle-orm';
+import type { OAuthClientConfig } from '../accounts/providers/oauth.js';
 import type { Db } from '../db/client.js';
 import {
   type CommitEffects,
@@ -21,7 +22,6 @@ import type { FetchLike } from '../lib/github.js';
 import type { KeySecretBox } from '../lib/secret-box.js';
 import { upsertChiefMessage } from '../services/coordinator/coordinator-store.js';
 import type { OarWorkerDispatchDeps } from '../services/oar/oar-worker-dispatch-deps.js';
-import type { OAuthClientConfig } from '../services/providers/oauth.js';
 import { includingArchived } from '../services/tasks/active-records.js';
 import { publicFileSourceRow, resolveFileSource } from '../state/projects/file-source.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';

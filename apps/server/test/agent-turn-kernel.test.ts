@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { providerHealth } from '../src/accounts/providers/provider-health.js';
 import { chiefMessage, notification, schedule } from '../src/db/schema.js';
 import type { MachineDeps, StepRow } from '../src/machines/machine-deps.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
@@ -9,7 +10,6 @@ import {
   recordTurnProviderOutcome,
   settleCoordinatorTurn,
 } from '../src/services/oar/agent-turn-kernel.js';
-import { providerHealth } from '../src/services/providers/provider-health.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

@@ -8,6 +8,7 @@ import {
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
+import { getModelSources } from '../src/accounts/providers/providers.js';
 import {
   machine as machineTable,
   project as projectTable,
@@ -20,7 +21,6 @@ import { sha256Hex } from '../src/lib/crypto.js';
 import { todoPhaseForWorkerSessionStatus } from '../src/services/oar/oar-worker-todo-sync.js';
 import { resolveWorkerRouteCandidates } from '../src/services/oar/worker-dispatch-routing.js';
 import { DEFAULT_QUOTA_COOLDOWN_MS } from '../src/services/oar/worker-dispatch-runner-selection.js';
-import { getModelSources } from '../src/services/providers/providers.js';
 import {
   harnessRuntimeForProvider,
   harnessRuntimeForTeamProvider,

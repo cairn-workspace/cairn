@@ -6,6 +6,7 @@ import {
   parseGithubRepoInput,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
+import { issueStepGitCredential } from '../../accounts/providers/credentials.js';
 import type { Db } from '../../db/client.js';
 import { project, todo } from '../../db/schema.js';
 import { autonomousToken } from '../../integrations/github-autonomous-token.js';
@@ -17,7 +18,6 @@ import {
   readLocalCheckoutOriginUrl,
 } from '../../state/projects/git.js';
 import type { AppContext } from '../../system/context.js';
-import { issueStepGitCredential } from '../providers/credentials.js';
 
 export const GITHUB_ACCESS_TOKEN_USERNAME = 'x-access-token';
 const FORCE_GITHUB_REFRESH_COOLDOWN_MS = 30_000;

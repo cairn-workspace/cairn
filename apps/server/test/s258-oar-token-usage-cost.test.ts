@@ -11,6 +11,11 @@ import type {
 import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
+  backfillTokenUsageCost,
+  costFromRates,
+} from '../src/accounts/providers/token-usage-cost.js';
+import { dailyUsage } from '../src/accounts/providers/usage-daily.js';
+import {
   build as buildTable,
   chiefThread,
   chiefTurnUsage,
@@ -23,11 +28,6 @@ import { conversationUsage } from '../src/runtime/conversations/conversation-usa
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import {
-  backfillTokenUsageCost,
-  costFromRates,
-} from '../src/services/providers/token-usage-cost.js';
-import { dailyUsage } from '../src/services/providers/usage-daily.js';
 import { bootServer, postProject, type TestServer } from './helpers.js';
 
 const RATES = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };
@@ -583,7 +583,7 @@ describe('s258 OAR token_usage cost population, backfill, and conversationUsage 
     const offenders: string[] = [];
     for (const filePath of walkTsFiles(srcRoot)) {
       const rel = relative(srcRoot, filePath).replace(/\\/g, '/');
-      if (rel === 'services/providers/token-usage-cost.ts') continue;
+      if (rel === 'accounts/providers/token-usage-cost.ts') continue;
       const content = readFileSync(filePath, 'utf8');
       if (/\.insert\(\s*tokenUsage\s*\)/.test(content)) {
         offenders.push(rel);

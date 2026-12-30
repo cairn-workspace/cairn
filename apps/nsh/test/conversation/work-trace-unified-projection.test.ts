@@ -223,3 +223,36 @@ test("buildConversationFindBlocks and buildConversationReadLines route by Conver
     { from: "agent", text: "chief reply" },
   ]);
 });
+
+test("keeps prior turn non-stopped across Coordinator and Worker on internal ACP steer restart (#8546)", () => {
+  const records: OarStreamRecord[] = [
+    rec(1, "user", 1000, { text: "inspect build" }),
+    rec(2, "tool", 1200, {
+      toolCallId: "c-acp-1",
+      toolName: "bash",
+      arguments: { command: "pnpm test" },
+      status: "running",
+    }),
+    rec(3, "lifecycle", 1500, { event: "abort_requested", reason: "steer_restart", steerRestart: true }),
+    rec(4, "lifecycle", 1550, { event: "turn_ended", outcome: "aborted", reason: "steer_restart", steerRestart: true }),
+    rec(5, "user", 1600, { text: "focus on unit tests only", control: "steer" }),
+    rec(6, "tool", 1700, {
+      toolCallId: "c-acp-2",
+      toolName: "bash",
+      arguments: { command: "pnpm test:unit" },
+      status: "running",
+    }),
+  ];
+  const messages: CairnMessage[] = [
+    msg("m-u1", "user", 1000, "inspect build"),
+    msg("m-u2", "user", 1600, "focus on unit tests only"),
+  ];
+
+  const workerWork = groupOarRecords(records, true).filter((i) => i.kind === "work");
+  const coord = placeCoordinatorWork(messages, records, true);
+
+  expect(workerWork.length).toBeGreaterThan(0);
+  expect(workerWork.some((w) => w.state === "stopped")).toBe(false);
+  expect(coord.trailing?.state).not.toBe("stopped");
+  expect([...coord.before.values()].some((w) => w.state === "stopped")).toBe(false);
+});

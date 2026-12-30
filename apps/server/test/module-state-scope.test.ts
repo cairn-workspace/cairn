@@ -60,17 +60,17 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/memory/memory-edit.ts:CONTINUABLE_STATUSES': 'constant lookup table',
   'apps/server/src/memory/memory-index.ts:GENERIC_QUERY_WORDS': 'constant lookup table',
   'apps/server/src/memory/memory-multihop.ts:GENERIC_BRIDGE_WORDS': 'constant lookup table',
-  'apps/server/src/services/providers/model-liveness.ts:catalogCache':
+  'apps/server/src/accounts/providers/model-liveness.ts:catalogCache':
     'probe cache keyed on teamId+provider; teamIds are unique per database',
-  'apps/server/src/services/providers/model-liveness.ts:minProbeCache':
+  'apps/server/src/accounts/providers/model-liveness.ts:minProbeCache':
     'same teamId-keyed probe cache',
-  'apps/server/src/services/providers/model-liveness.ts:catalogAttemptAt':
+  'apps/server/src/accounts/providers/model-liveness.ts:catalogAttemptAt':
     'same teamId+provider-keyed catalog refresh attempt timestamps',
-  'apps/server/src/services/providers/model-liveness.ts:inFlightCatalogRefreshes':
+  'apps/server/src/accounts/providers/model-liveness.ts:inFlightCatalogRefreshes':
     'same teamId+provider-keyed single-flight catalog refresh deduplication',
-  'apps/server/src/services/providers/model-liveness.ts:cacheKeyGenerations':
+  'apps/server/src/accounts/providers/model-liveness.ts:cacheKeyGenerations':
     'same teamId+provider-keyed cache invalidation generation counters',
-  'apps/server/src/services/providers/model-liveness.ts:teamGenerations':
+  'apps/server/src/accounts/providers/model-liveness.ts:teamGenerations':
     'same teamId-keyed cache invalidation generation counters',
   'apps/server/src/services/oar/oar-stream-tail-cache.ts:tailCache':
     'bounded LRU stat-validated cache of OAR .jsonl stream tails keyed on resolved filesystem path',
@@ -106,15 +106,15 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/integrations/mcp-paste-shell.ts:FORBIDDEN_SHELL_EXECUTABLES':
     'constant lookup table',
   'apps/server/src/integrations/mcp-paste-shell.ts:FORBIDDEN_SHELL_FLAGS': 'constant lookup table',
-  'apps/server/src/services/providers/automatic-account-switch.ts:pendingAutomaticSwitches':
+  'apps/server/src/accounts/providers/automatic-account-switch.ts:pendingAutomaticSwitches':
     'in-flight automatic account switch states keyed on unique sessionId:runEpoch; cleared on settle',
-  'apps/server/src/services/providers/account-circuit-breaker.ts:manualSelectionSeqByScope':
+  'apps/server/src/accounts/providers/account-circuit-breaker.ts:manualSelectionSeqByScope':
     'monotonic manual account selection counters keyed on unique teamId:machineId:vendor',
-  'apps/server/src/services/providers/account-circuit-breaker.ts:settingDisableSeqByTeam':
+  'apps/server/src/accounts/providers/account-circuit-breaker.ts:settingDisableSeqByTeam':
     'monotonic automatic-switch disable counters keyed on unique teamId',
-  'apps/server/src/services/providers/account-circuit-breaker.ts:turnAttempts':
+  'apps/server/src/accounts/providers/account-circuit-breaker.ts:turnAttempts':
     'per-turn account switch attempt counters keyed on unique turnKey; pruned on reset',
-  'apps/server/src/services/providers/account-circuit-breaker.ts:vendorBreakers':
+  'apps/server/src/accounts/providers/account-circuit-breaker.ts:vendorBreakers':
     'per-vendor anti-ping-pong circuit breaker timestamps keyed on unique teamId:vendor:quotaGroup',
   'apps/server/src/machines/account-pool-routing.ts:swrrCursors':
     'in-memory SWRR routing cursors keyed on unique machineId:vendor:quotaGroup; pruned on account deletion',

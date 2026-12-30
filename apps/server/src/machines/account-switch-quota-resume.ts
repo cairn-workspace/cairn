@@ -1,17 +1,17 @@
 import type { AccountVendor } from '@cairn/shared';
 import { and, eq, notInArray } from 'drizzle-orm';
+import {
+  type QuotaWaitDeps,
+  quotaWaitForSession,
+  reconcileTeamLiveRunnerQuotaStates,
+  releaseOarQuotaWaitForHandoff,
+} from '../accounts/providers/quota-wait.js';
 import { session } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import {
   oarStreamStoreOf,
   quotaWaitDispatchPorts,
 } from '../services/oar/oar-worker-dispatch-context.js';
-import {
-  type QuotaWaitDeps,
-  quotaWaitForSession,
-  reconcileTeamLiveRunnerQuotaStates,
-  releaseOarQuotaWaitForHandoff,
-} from '../services/providers/quota-wait.js';
 import type { AppContext } from '../system/context.js';
 
 type SessionRuntime = (typeof session.$inferSelect)['runtime'];

@@ -99,6 +99,11 @@ const HARNESS_HOME_LITERAL_RE = new RegExp(
   'g',
 );
 
+const CUT_IN_IMPORT_OR_CALL_RE = /(?:['"`][^'"`]*cut-in(?:\.js)?['"`]|\bcutIn\s*\()/g;
+const ABORT_CALL_RE = /\b([A-Za-z_$][\w$.]*)\.abort\s*\(/;
+const TOP_LEVEL_DECL_RE = /^(?:export\s+)?(?:async\s+)?(?:function|class)\b/;
+const CUT_IN_WINDOW_LINES = 15;
+
 const EXCLUDED_FILES = new Set([
   'scripts/gates/oar-boundary-gate.mjs',
   'packages/shared/src/models/antigravity-local.ts',
@@ -171,6 +176,43 @@ export function scanOarBoundary(rootDir) {
           match: m[0],
           detail: `Direct harness binary spawn (${m[1]}) outside packages/oar-runtime/src/`,
         });
+      }
+
+      for (const m of line.matchAll(CUT_IN_IMPORT_OR_CALL_RE)) {
+        violations.push({
+          rule: 'adhoc_cut_in_wrapper',
+          file: relPosix,
+          line: idx + 1,
+          match: m[0],
+          detail:
+            'Ad-hoc cutIn/cut-in usage outside packages/oar-runtime/src/; route via native session.deliver(text, { when: "interrupt" })',
+        });
+      }
+
+      const abortMatch = ABORT_CALL_RE.exec(line);
+      if (abortMatch) {
+        const receiver = escapeRegex(abortMatch[1]);
+        const deliverRe = new RegExp(`\\b${receiver}\\.deliver\\s*\\(`);
+        for (
+          let look = idx + 1;
+          look < Math.min(lines.length, idx + 1 + CUT_IN_WINDOW_LINES);
+          look += 1
+        ) {
+          const nextLine = lines[look];
+          if (isCommentLine(nextLine)) continue;
+          if (TOP_LEVEL_DECL_RE.test(nextLine.trimStart())) break;
+          if (deliverRe.test(nextLine)) {
+            violations.push({
+              rule: 'adhoc_cut_in_wrapper',
+              file: relPosix,
+              line: idx + 1,
+              match: `${abortMatch[1]}.abort() + ${abortMatch[1]}.deliver()`,
+              detail:
+                'Ad-hoc abort()+deliver() cut-in wrapper outside packages/oar-runtime/src/; use native session.deliver(text, { when: "interrupt" })',
+            });
+            break;
+          }
+        }
       }
 
       for (const m of line.matchAll(HARNESS_HOME_LITERAL_RE)) {

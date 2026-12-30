@@ -18,6 +18,7 @@ import {
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { z } from 'zod';
+import { releaseOarQuotaWaitForHandoff } from '../../accounts/providers/quota-wait.js';
 import type { Db } from '../../db/client.js';
 import { machine, session, team, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
@@ -32,7 +33,6 @@ import {
   type OarOneShotExecutor,
   runCoordinatorOneShot,
 } from '../coordinator/coordinator-oneshot.js';
-import { releaseOarQuotaWaitForHandoff } from '../providers/quota-wait.js';
 import { getTodo } from '../tasks/todo-read.js';
 import { writeTodoPhase } from '../tasks/todo-writers.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
