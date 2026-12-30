@@ -1,6 +1,6 @@
 import { colorScheme, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { RIGHT_TAB_DEFS, RightTabBody } from "../../components/RightPanel";
+import { RIGHT_TAB_DEFS, RightTabBody } from "./RightPanel";
 import { t } from "../../i18n";
 import type { RightPanelTab } from "../../api/types";
 import { popupMenu } from "../../lib/popup-menu";

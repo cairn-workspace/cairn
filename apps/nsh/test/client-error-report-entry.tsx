@@ -1,6 +1,6 @@
 import { mount, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { GeneralSection } from "../src/components/GeneralSection";
+import { GeneralSection } from "../src/features/settings/GeneralSection";
 import {
   errorReportStatus,
   notifyClientTechnicalFailure,

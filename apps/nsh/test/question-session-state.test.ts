@@ -1,6 +1,6 @@
 import { computed, signal } from "nsh";
 import { expect, test } from "nsh/test";
-import { createQuestionSession } from "../src/components/QuestionPanel";
+import { createQuestionSession } from "../src/features/conversation/QuestionPanel";
 import { mentionPieces, mentionsAsText } from "../src/lib/mentions";
 import {
   type QuestionAttachment,

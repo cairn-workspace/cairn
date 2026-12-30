@@ -3,7 +3,7 @@ import {
   projectRepositoryLabel,
   WORKSPACE_MARKERS,
 } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { project } from '../../db/schema.js';
 import { readMemoryDocument } from '../memory/memory-files.js';
@@ -102,4 +102,51 @@ export function projectTurnContextTraced(
         memoriesOmitted: 0,
       }
     : null;
+}
+
+const MAX_WORKSPACE_PROJECTS_IN_PROMPT = 20;
+
+export function formatWorkspaceProjectsPromptSection(
+  db: Db,
+  teamId: string,
+  projectId: string | null,
+): string {
+  const rows = db
+    .select({
+      id: project.id,
+      name: project.name,
+      repoKind: project.repoKind,
+      githubRepo: project.githubRepo,
+      localPath: project.localPath,
+      localMachineId: project.localMachineId,
+      baseBranch: project.baseBranch,
+      repositories: project.repositories,
+    })
+    .from(project)
+    .where(and(listedProjects(teamId), isNull(project.archivedAt)))
+    .orderBy(asc(project.name))
+    .all();
+  if (rows.length === 0) return '';
+  const sanitize = (value: string) => value.replace(/[\r\n]+/g, ' ').trim();
+  const bound = projectId !== null ? rows.find((row) => row.id === projectId) : undefined;
+  if (bound !== undefined) {
+    return [
+      '## Thread Scope',
+      `Bound to project \`${sanitize(bound.name)}\` (id: \`${bound.id}\`).`,
+    ].join('\n');
+  }
+  const lines = rows.slice(0, MAX_WORKSPACE_PROJECTS_IN_PROMPT).map((row) => {
+    const repos = repositoriesOfProjectRow(row) ?? [];
+    const primaryRepo = repos[0] !== undefined ? projectRepositoryLabel(repos[0]).trim() : '';
+    const repoPart = primaryRepo !== '' ? ` (${primaryRepo})` : '';
+    return `- \`${sanitize(row.name)}\`${repoPart}`;
+  });
+  const more =
+    rows.length > lines.length ? [`- …and ${rows.length - lines.length} more projects`] : [];
+  return [
+    '## Workspace Projects',
+    'Thread scope: global (no project bound). Active projects:',
+    ...lines,
+    ...more,
+  ].join('\n');
 }

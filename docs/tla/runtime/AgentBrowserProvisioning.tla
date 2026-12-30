@@ -2,7 +2,11 @@
 \* Formal lifecycle model for Cairn's managed agent-browser + Chrome provisioner
 \* (apps/daemon/src/backend/agent-browser-provisioner.ts).
 
+\* Negative controls (Mut): "keepRetryOnStop", "armRetryWhileInFlight", "keepRetryWhenReady".
+
 EXTENDS Integers
+
+CONSTANT Mut
 
 VARIABLES
   platform,
@@ -47,7 +51,7 @@ FinishBrowserOk ==
        THEN /\ attemptInFlight' = FALSE
             /\ retryArmed' = FALSE
        ELSE /\ attemptInFlight' = TRUE
-            /\ retryArmed' = FALSE
+            /\ retryArmed' = IF Mut = "armRetryWhileInFlight" THEN TRUE ELSE FALSE
   /\ UNCHANGED <<platform, chromeReady, systemChrome, stopped>>
 
 FinishChromeOk ==
@@ -56,7 +60,7 @@ FinishChromeOk ==
   /\ ~chromeReady
   /\ chromeReady' = TRUE
   /\ attemptInFlight' = FALSE
-  /\ retryArmed' = FALSE
+  /\ retryArmed' = IF Mut = "keepRetryWhenReady" THEN TRUE ELSE FALSE
   /\ UNCHANGED <<platform, browserReady, systemChrome, stopped>>
 
 FinishChromeFail ==
@@ -79,7 +83,7 @@ RetryTimerFire ==
 Stop ==
   /\ ~stopped
   /\ stopped' = TRUE
-  /\ retryArmed' = FALSE
+  /\ retryArmed' = IF Mut = "keepRetryOnStop" THEN retryArmed ELSE FALSE
   /\ UNCHANGED <<platform, browserReady, chromeReady, systemChrome, attemptInFlight>>
 
 Next ==

@@ -1,5 +1,5 @@
 import { signal, untracked, View } from "nsh";
-import { ConversationPane } from "../../components/ConversationPane";
+import { ConversationPane } from "../conversation/ConversationPane";
 import { footRoom } from "../../lib/phone";
 import { phoneRootTab } from "../../store/app-store";
 import { phoneCanvasStyle } from "../../ui/surface-tokens";

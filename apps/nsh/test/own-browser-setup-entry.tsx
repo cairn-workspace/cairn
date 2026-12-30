@@ -1,5 +1,5 @@
 import { mount, signal, Text, View } from "nsh";
-import { OwnBrowserSetupCard } from "../src/components/OwnBrowserSetupCard";
+import { OwnBrowserSetupCard } from "../src/features/preview/OwnBrowserSetupCard";
 import type { OwnBrowserSetupCardData } from "../src/lib/own-browser-setup";
 import { MacButton } from "../src/ui/primitives";
 

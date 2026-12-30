@@ -1,6 +1,6 @@
 import { mount } from "nsh";
 import { Window } from "nsh/desktop";
-import { ProductScene, scenePaused } from "./src/components/ProductScene";
+import { ProductScene, scenePaused } from "./src/features/shell/ProductScene";
 import { resolveLocale, setLocale } from "./src/i18n";
 
 const page = globalThis as unknown as {
