@@ -19,6 +19,8 @@ EXTENDS Naturals, FiniteSets
 \*   "skipFingerprintLock"  blockConcurrencyWhile lock on Level 2 is skipped so
 \*                          sibling reports on f1 both read fpIssue as absent and
 \*                          both create GitHub issues (breaks SingleIssuePerFingerprint)
+\*   "receiptBeforeCommit"  Level 1 persists a receipt without requiring Level 2
+\*                          to have committed `seen:<reportId>` (breaks ReceiptImpliesProcessed)
 
 CONSTANT Mut
 
@@ -138,7 +140,7 @@ FinishLevel1(r) ==
   /\ steps < MaxSteps
   /\ r \in inReport
   /\ r \notin inFp
-  /\ r \in seenInFp
+  /\ (r \in seenInFp \/ Mut = "receiptBeforeCommit")
   /\ receipts' = receipts \cup {r}
   /\ inReport' = inReport \ {r}
   /\ UNCHANGED <<inFp, observed, seenInFp, fpIssue, ghIssues, processed, cnt>>

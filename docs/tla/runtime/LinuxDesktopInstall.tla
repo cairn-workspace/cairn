@@ -84,6 +84,13 @@ FinishInstallMutUnsupportedReady ==
        ELSE /\ pkgsInstalled' = TRUE /\ staleLockPresent' = FALSE /\ xvfbAlive' = TRUE /\ dbusSessionReady' = TRUE /\ phase' = "ready" /\ UNCHANGED <<distroSupported, hasSudo>>
 
 SpecMutReadyWithStaleLock == Init /\ [][StartInstall \/ FinishInstall \/ KillXvfbMutStaysReady]_vars
+FinishInstallMutNoSudoReady ==
+  /\ phase = "installing"
+  /\ IF ~distroSupported
+       THEN /\ phase' = "failed" /\ UNCHANGED <<distroSupported, hasSudo, pkgsInstalled, xvfbAlive, staleLockPresent, dbusSessionReady>>
+       ELSE /\ staleLockPresent' = FALSE /\ xvfbAlive' = TRUE /\ dbusSessionReady' = TRUE /\ phase' = "ready" /\ UNCHANGED <<distroSupported, hasSudo, pkgsInstalled>>
+
 SpecMutUnsupportedDistroReady == Init /\ [][StartInstall \/ FinishInstallMutUnsupportedReady \/ KillXvfbWithStaleLock]_vars
+SpecMutNoSudoWithoutPackagesReady == Init /\ [][StartInstall \/ FinishInstallMutNoSudoReady \/ KillXvfbWithStaleLock]_vars
 
 ====

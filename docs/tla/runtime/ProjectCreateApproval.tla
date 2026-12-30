@@ -7,7 +7,8 @@
 \*
 \* Mut selects the implementation ("none") or a negative control:
 \*   "createWithoutApproval"  inserts a project row directly during RequestCreate before approval
-\*   "doubleCreateOnRetry"    inserts a second project row when an already-created card is retried
+\*   "doubleCreateOnRetry"       inserts a second project row when an already-created card is retried
+\*   "markCreatedWithoutProject" marks card created on OwnerApprove without inserting a project row
 
 EXTENDS Naturals
 
@@ -38,8 +39,10 @@ RequestCreate(c) ==
 OwnerApprove(c) ==
   /\ cardStatus[c] = "waiting"
   /\ cardStatus' = [cardStatus EXCEPT ![c] = "created"]
-  /\ cardProjects' = [cardProjects EXCEPT ![c] = @ + 1]
-  /\ totalProjects' = totalProjects + 1
+  /\ IF Mut = "markCreatedWithoutProject"
+       THEN UNCHANGED <<cardProjects, totalProjects>>
+       ELSE /\ cardProjects' = [cardProjects EXCEPT ![c] = @ + 1]
+            /\ totalProjects' = totalProjects + 1
   /\ wakeCount' = wakeCount + 1
 
 OwnerDecline(c) ==
