@@ -16,11 +16,11 @@ import {
 } from '../src/db/schema.js';
 import { createSecret } from '../src/integrations/secrets.js';
 import { hashCredential } from '../src/lib/hash.js';
+import { BrowserScreenGateway } from '../src/machines/browser-screen.js';
+import { BROWSER_SECRET_AUTHORIZE_ACTION } from '../src/machines/browser-vault.js';
+import { createPairedDevice } from '../src/machines/paired-devices.js';
 import { answerProposal, proposalById } from '../src/runtime/actions/action-proposals.js';
 import { proposeAction } from '../src/runtime/actions/proposal-store.js';
-import { BrowserScreenGateway } from '../src/services/machines/browser-screen.js';
-import { BROWSER_SECRET_AUTHORIZE_ACTION } from '../src/services/machines/browser-vault.js';
-import { createPairedDevice } from '../src/services/machines/paired-devices.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const AUTH_TOKEN = 's96-no-owner-tier-auth-token-0123456789abcdef';

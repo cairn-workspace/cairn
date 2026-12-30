@@ -3,8 +3,8 @@ import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefMessage, chiefThread, coordinatorInput } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import type { StepRow } from '../../machines/step-row.js';
 import type { StepSkillInjection } from '../../runtime/step-groups/skill-injection.js';
-import type { StepRow } from '../machines/step-row.js';
 
 export const STEER_WITHDRAW_HOLD = 'steer_withdraw';
 

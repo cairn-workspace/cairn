@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { chiefThread } from '../../../db/schema.js';
 import { HttpError, notFound } from '../../../lib/errors.js';
 import { nowMs } from '../../../lib/ids.js';
+import { isRunnerVendorAccountUsable } from '../../../machines/runner-account-eligibility.js';
 import {
   clearSessionMemoryPrefix,
   promoteSessionMemoryPrefix,
@@ -28,7 +29,6 @@ import {
   runWithShadowTimeout,
   type ShadowCompactionInspection,
 } from '../../../runtime/conversations/shadow-compaction.js';
-import { isRunnerVendorAccountUsable } from '../../machines/runner-account-eligibility.js';
 import { localMachineRow } from '../coordinator-account.js';
 import { shouldForceCoordinatorCompactionHandoff } from '../coordinator-compaction-routing.js';
 import { carryHarnessSessions } from '../left-harness-sessions.js';

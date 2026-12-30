@@ -15,9 +15,9 @@ import {
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { nowMs } from '../src/lib/ids.js';
+import { moveMachineVendorSessions } from '../src/machines/machine-accounts.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { renderWakeState } from '../src/services/coordinator/wake-state.js';
-import { moveMachineVendorSessions } from '../src/services/machines/machine-accounts.js';
 import { handoffOarSession } from '../src/services/oar/oar-session-handoff.js';
 import {
   redispatchMeteredWorker,

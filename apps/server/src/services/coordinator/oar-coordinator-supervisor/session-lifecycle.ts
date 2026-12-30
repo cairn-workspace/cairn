@@ -11,9 +11,9 @@ import { eq, sql } from 'drizzle-orm';
 import { chiefTurnUsage, session } from '../../../db/schema.js';
 import { connectorToolDefsForTeam } from '../../../integrations/connector-broker.js';
 import { nowMs } from '../../../lib/ids.js';
+import { activeServerPiProviders } from '../../../machines/server-host-accounts.js';
 import { clearSessionMemoryPrefix } from '../../../memory/memory-prefix-cache.js';
 import { abortShadowCompactionSlot } from '../../../runtime/conversations/shadow-compaction.js';
-import { activeServerPiProviders } from '../../machines/server-host-accounts.js';
 import {
   cleanupCoordinatorSessionArtifacts,
   syncCoordinatorPiAgentDir,

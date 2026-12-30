@@ -15,7 +15,7 @@ import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
 import { pairedDevice } from '../src/db/schema.js';
 import { createServerLogger } from '../src/lib/logger.js';
-import { issuePairingGrant } from '../src/services/machines/paired-devices.js';
+import { issuePairingGrant } from '../src/machines/paired-devices.js';
 import { bootServer } from './helpers.js';
 
 vi.setConfig({ testTimeout: 40_000 });

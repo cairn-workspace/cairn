@@ -9,7 +9,10 @@ import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { build, machine, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
-import { coordinatorMachineNames, selectActiveTeamMachines } from '../machines/machine-display.js';
+import {
+  coordinatorMachineNames,
+  selectActiveTeamMachines,
+} from '../../machines/machine-display.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
 import { safeTaskLink } from './helpers.js';
 

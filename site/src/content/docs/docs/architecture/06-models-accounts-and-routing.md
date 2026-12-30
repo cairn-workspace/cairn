@@ -42,7 +42,7 @@ flowchart TD
    - Otherwise, eligible runners are ranked by live active worker count.
    - **Warm Project Affinity**: runners whose `capabilities.cachedProjectIds` includes the task's `projectId` are preferred while `warmLoad < WARM_RUNNER_SPILL_LOAD` (`4`) and `warmLoad - overallLoad < WARM_AFFINITY_SPILL_DELTA` (`2`). Beyond either threshold, new tasks spill to the globally least-busy eligible runner.
    - Equal-load ties break in favor of `defaultMachineId`.
-4. **Stage 4 — Account Selection on the Chosen Runner** (`apps/server/src/services/machines/runner-account-eligibility.ts`, `apps/server/src/services/coordinator/coordinator-account.ts`, governed by [`docs/ops/account-routing-playbook.md`](https://github.com/cairn-workspace/cairn/blob/main/docs/ops/account-routing-playbook.md)):
+4. **Stage 4 — Account Selection on the Chosen Runner** (`apps/server/src/machines/runner-account-eligibility.ts`, `apps/server/src/services/coordinator/coordinator-account.ts`, governed by [`docs/ops/account-routing-playbook.md`](https://github.com/cairn-workspace/cairn/blob/main/docs/ops/account-routing-playbook.md)):
    - **Strict non-subscription fence**: automatic rotation applies only to subscription accounts and never spills into metered/PAYG API keys.
    - **Stickiness (`StaysWhileUsable`) vs opening selection**: bound sessions keep their current account while usable to preserve Prompt Cache. Opening selection (`order` sequential drain or SWRR `weight` with live in-flight session penalty) runs at cold start and on cache-cleared Coordinator `handoff` compaction reopens unless manually pinned.
    - **Coordinator headroom reserve (`85%`)**: workers soft-yield when an account reaches the reserve threshold and another non-reserved usable spare exists, preserving headroom for interactive Coordinator turns.
@@ -121,7 +121,7 @@ Tools breakdown rows render `<EngineMark runtime={tool.id}>` (reusing `engineBra
 | Concern | Canonical Modules | Invariant |
 |---|---|---|
 | Offered subscription models | `apps/server/src/services/providers/subscription-models.ts`, `provider-model-sources.ts` | Team `subscriptionModels` is the single source of truth for runner-discovered models exposed in routing and pickers |
-| Account eligibility gate | `apps/server/src/services/machines/runner-account-eligibility.ts`, `apps/server/src/services/tasks/dispatch-eligibility.ts` | One eligibility predicate governs dispatch, `getModelSources`, `getModelRouting`, and `listLiveModelCatalog` |
+| Account eligibility gate | `apps/server/src/machines/runner-account-eligibility.ts`, `apps/server/src/services/tasks/dispatch-eligibility.ts` | One eligibility predicate governs dispatch, `getModelSources`, `getModelRouting`, and `listLiveModelCatalog` |
 | Automatic account switching | `apps/server/src/services/providers/automatic-account-switch.ts`, `automatic-account-switch-eligibility.ts`, `automatic-account-switch-records.ts`, `account-switch-effects.ts` | Switches across eligible accounts on the owning machine when a turn hits a provider limit |
 | Limit classification & parking | `apps/server/src/services/providers/quota-classifier.ts`, `quota-wait.ts`, `apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts` | Parked sessions stay visibly `building` rather than failing destructively; live presence heals stale limit rows |
 | Exhaustion usage recap | `apps/server/src/services/providers/quota-usage-recap.ts`, `packages/shared/src/records/runner-accounts.ts`, `apps/nsh/src/components/QuotaRecapDivider.tsx` | Pure-SQL rolling five-hour per-`accountId` summary with zero extra model tokens and zero-shift native disclosure |
@@ -180,7 +180,7 @@ Following the repository reference order (Amp, then Paseo, then Orca; subscripti
 
 ## Server-Host Accounts
 
-When the server machine also runs local harnesses or signs in through OAuth/device flows, account lifecycle lives in `apps/server/src/services/machines/server-host-accounts.ts` split cleanly across `server-host-accounts-auth.ts`, `server-host-accounts-login.ts`, `server-host-accounts-providers.ts`, `server-host-accounts-store.ts`, and `server-host-accounts-types.ts`.
+When the server machine also runs local harnesses or signs in through OAuth/device flows, account lifecycle lives in `apps/server/src/machines/server-host-accounts.ts` split cleanly across `server-host-accounts-auth.ts`, `server-host-accounts-login.ts`, `server-host-accounts-providers.ts`, `server-host-accounts-store.ts`, and `server-host-accounts-types.ts`.
 
 ## Related Decisions
 

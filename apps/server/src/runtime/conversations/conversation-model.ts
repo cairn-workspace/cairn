@@ -12,11 +12,11 @@ import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefThread, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
+import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 import { coordinatorModelChanging } from '../../services/coordinator/coordinator-mode.js';
 import { requireWritableThread } from '../../services/coordinator/helpers.js';
 import { installMissingCoordinatorRuntime } from '../../services/coordinator/host-runtime-block.js';
 import type { ChiefDeps } from '../../services/coordinator/service.js';
-import type { MachineWakeHub } from '../../services/machines/machine-wake-hub.js';
 import type { OarStreamStore } from '../../services/oar/oar-stream-store.js';
 import { taskDefaultModel, workerRunModel } from '../../services/oar/oar-worker-dispatch.js';
 import {

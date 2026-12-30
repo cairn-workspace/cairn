@@ -13,6 +13,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { autonomousMergeAdmission, build, schedule, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, newUuidv7, nowMs } from '../../lib/ids.js';
+import { withPublishFencedTransaction } from '../../machines/machine-deps.js';
 import { addUserMessageAttachmentGrants } from '../../runtime/conversations/attachment-authorization.js';
 import {
   claimClientMessage,
@@ -26,7 +27,6 @@ import {
   ASK_CLOSED_BY_MESSAGE_REASON,
   closeTaskCardsForSession,
 } from '../coordinator/coordinator-question-store.js';
-import { withPublishFencedTransaction } from '../machines/machine-deps.js';
 import {
   appendFollowupToParkedOfflineSession,
   drainOarSessionFollowups,

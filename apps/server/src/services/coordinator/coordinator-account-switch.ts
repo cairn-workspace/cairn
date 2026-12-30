@@ -8,12 +8,12 @@ import {
 } from '@cairn/shared';
 import type { Logger } from 'pino';
 import { nowMs } from '../../lib/ids.js';
-import { machineRowDisplayName } from '../machines/machine-display.js';
+import { machineRowDisplayName } from '../../machines/machine-display.js';
 import {
   isRunnerVendorAccountSwitchDestination,
   isRunnerVendorAccountUsable,
   resolveNextRunnerVendorAccount,
-} from '../machines/runner-account-eligibility.js';
+} from '../../machines/runner-account-eligibility.js';
 import {
   currentManualSelectionSeq,
   currentSettingDisableSeq,

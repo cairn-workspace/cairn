@@ -11,12 +11,12 @@ import type { Db } from '../../db/client.js';
 import { build, clientMessage, session, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
+import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 import {
   completeClientMessage,
   findClientMessage,
   removedFromQueue,
 } from '../../runtime/conversations/client-message.js';
-import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import {
   buildOarWorkerEvent,
   grantWorkerAttachments,

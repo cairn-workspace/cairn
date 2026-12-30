@@ -10,11 +10,11 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chief, chiefThread, project, provider } from '../../db/schema.js';
 import { t } from '../../lib/ui.js';
-import { coordinatorToolDefs } from '../coordinator/coordinator-tool-defs.js';
 import {
   activeServerPiProviderFor,
   serverVendorForPiProvider,
-} from '../machines/server-host-accounts.js';
+} from '../../machines/server-host-accounts.js';
+import { coordinatorToolDefs } from '../coordinator/coordinator-tool-defs.js';
 import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
 import {
   defaultCoordinatorChoice,

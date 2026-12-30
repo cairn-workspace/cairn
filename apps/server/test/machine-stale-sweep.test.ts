@@ -6,7 +6,7 @@ import {
   type MachineDeps,
   markPresence,
   sweepStaleMachines,
-} from '../src/services/machines/machines.js';
+} from '../src/machines/machines.js';
 import { createScheduler } from '../src/state/schedules/scheduler.js';
 import { bootServer, type TestServer } from './helpers.js';
 

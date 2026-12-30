@@ -11,7 +11,7 @@ import {
 import pino from 'pino';
 import { afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { createClerkVerifier } from '../src/lib/clerk-auth.js';
-import { issueBrowserSession } from '../src/services/machines/browser-session.js';
+import { issueBrowserSession } from '../src/machines/browser-session.js';
 import { loadConfig } from '../src/system/config.js';
 import { bootServer, type TestServer } from './helpers.js';
 

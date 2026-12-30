@@ -54,13 +54,6 @@ import {
   sameOriginPageWrite,
 } from '../lib/token-auth.js';
 import { t } from '../lib/ui.js';
-import { conversationUsage } from '../runtime/conversations/conversation-usage.js';
-import {
-  startTeamStreamSession,
-  streamSessionsOf,
-} from '../runtime/conversations/team-stream-session.js';
-import { runCoordinatorOneShot } from '../services/coordinator/coordinator-oneshot.js';
-import { installMissingCoordinatorRuntime } from '../services/coordinator/host-runtime-block.js';
 import {
   AUTH_COOKIE,
   clearAuthCookie,
@@ -70,12 +63,12 @@ import {
   revokeAllExternalBrowserSessions,
   revokeBrowserSession,
   setAuthCookie,
-} from '../services/machines/browser-session.js';
+} from '../machines/browser-session.js';
 import {
   listTeamWorktrees,
   requestRemoveMachineWorktree,
   updateTeamGitSettings,
-} from '../services/machines/machine-worktrees.js';
+} from '../machines/machine-worktrees.js';
 import {
   createPairedDevice,
   deviceStreamsOf,
@@ -83,7 +76,14 @@ import {
   pairedDeviceExists,
   pairedDeviceIdOfToken,
   revokePairedDevice,
-} from '../services/machines/paired-devices.js';
+} from '../machines/paired-devices.js';
+import { conversationUsage } from '../runtime/conversations/conversation-usage.js';
+import {
+  startTeamStreamSession,
+  streamSessionsOf,
+} from '../runtime/conversations/team-stream-session.js';
+import { runCoordinatorOneShot } from '../services/coordinator/coordinator-oneshot.js';
+import { installMissingCoordinatorRuntime } from '../services/coordinator/host-runtime-block.js';
 import { noteAutomaticAccountSwitchingChanged } from '../services/providers/automatic-account-switch.js';
 import { getModelRouting } from '../services/providers/model-routing.js';
 import { upsertRoutingRule } from '../services/providers/routing-rules.js';

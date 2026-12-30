@@ -1,4 +1,6 @@
 import {
+  assertRoleCapability,
+  assertRoleTrustTier,
   CLIENT_ERROR_CODES,
   MACHINE_API_ROUTES,
   machineOarWorkerCredentialRequestSchema,
@@ -6,6 +8,7 @@ import {
   OAR_WORKER_ASK_PARKED_REASON,
   oarQuestionParkMsForRuntime,
   redactSecrets,
+  roleAllowsTrustTier,
   sleep,
   webProviderSchema,
 } from '@cairn/shared';
@@ -152,6 +155,7 @@ async function waitForOarQuestionResolution(
 
 export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): void {
   app.post(MACHINE_API_ROUTES.oarQuestions, async (c) => {
+    assertRoleCapability('worker', 'ask_owner');
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(oarHostToolQuestionBodySchema, await jsonBody(c), 'body');
     const bound = hostToolWorkerSession(ctx, runner, body);
@@ -277,6 +281,7 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
   });
 
   app.post(MACHINE_API_ROUTES.oarApprovals, async (c) => {
+    assertRoleCapability('worker', 'ask_owner');
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(oarHostToolApprovalBodySchema, await jsonBody(c), 'body');
     const bound = hostToolWorkerSession(ctx, runner, body);
@@ -368,6 +373,7 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
   });
 
   app.post(MACHINE_API_ROUTES.oarSecrets, async (c) => {
+    assertRoleTrustTier('worker', 'workspace_exec');
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(oarHostToolSecretBodySchema, await jsonBody(c), 'body');
     const bound = hostToolWorkerSession(ctx, runner, body);
@@ -417,6 +423,7 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
   });
 
   app.post(MACHINE_API_ROUTES.oarWebSearch, async (c) => {
+    assertRoleTrustTier('worker', 'read_only');
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(
       oarHostToolConnectorListBodySchema.extend({
@@ -446,6 +453,7 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
   });
 
   app.post(MACHINE_API_ROUTES.oarConnectors, async (c) => {
+    assertRoleTrustTier('worker', 'workspace_exec');
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(oarHostToolConnectorListBodySchema, await jsonBody(c), 'body');
     hostToolWorkerSession(ctx, runner, body);
@@ -454,6 +462,7 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
   });
 
   app.post(MACHINE_API_ROUTES.oarConnectorsCall, async (c) => {
+    assertRoleTrustTier('worker', 'workspace_exec');
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(oarHostToolConnectorCallBodySchema, await jsonBody(c), 'body');
     const bound = hostToolWorkerSession(ctx, runner, body);
@@ -563,11 +572,9 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
       },
       'OAR worker credential requested',
     );
-    const stdioMcpServers = stdioMcpServerSpecs(
-      { db: ctx.db, box: ctx.secretBox },
-      runner.teamId,
-      runner.id,
-    );
+    const stdioMcpServers = roleAllowsTrustTier('worker', 'workspace_exec')
+      ? stdioMcpServerSpecs({ db: ctx.db, box: ctx.secretBox }, runner.teamId, runner.id)
+      : [];
     const git = await resolveOarSessionGitCredential(ctx, {
       teamId: runner.teamId,
       sessionId: bound.id,

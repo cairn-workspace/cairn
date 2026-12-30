@@ -25,7 +25,7 @@ import {
   redeemPairingGrant,
   revokePairedDevice,
   touchPairedDevice,
-} from '../src/services/machines/paired-devices.js';
+} from '../src/machines/paired-devices.js';
 
 const tempDirs: string[] = [];
 const dbHandles: Array<{ close(): void }> = [];

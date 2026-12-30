@@ -1,8 +1,8 @@
 import type { AccountVendor, GitIdentity, SecretBox, TodoRecord } from '@cairn/shared';
 import type { Logger } from 'pino';
 import type { Db } from '../../db/client.js';
+import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 import type { ConversationStreamHub } from '../../system/events.js';
-import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 
 export type OarWorkerSessionHub = Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;

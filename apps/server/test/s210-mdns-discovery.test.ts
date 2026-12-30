@@ -13,7 +13,7 @@ import {
   isMdnsEnabled,
   LAN_HOSTS_CACHE_TTL_MS,
   startMdnsAdvertiser,
-} from '../src/services/machines/mdns.js';
+} from '../src/machines/mdns.js';
 
 describe('server mDNS LAN discovery (s210)', () => {
   it('builds minimal public-only TXT metadata and strips tokens, secrets, and teamId', () => {

@@ -423,7 +423,14 @@ async function defaultTriggerHostUpdate(
   request: HostUpdateRequest,
   env: NodeJS.ProcessEnv,
 ): Promise<void> {
-  const parentPort = (process as unknown as { parentPort?: ParentPortLike }).parentPort;
+  const rawParentPort: unknown =
+    'parentPort' in process ? Reflect.get(process, 'parentPort') : undefined;
+  const parentPort =
+    typeof rawParentPort === 'object' &&
+    rawParentPort !== null &&
+    typeof Reflect.get(rawParentPort, 'postMessage') === 'function'
+      ? (rawParentPort as ParentPortLike)
+      : undefined;
   if (parentPort !== undefined) {
     parentPort.postMessage({
       type: HOST_UPDATE_REQUEST_MESSAGE,

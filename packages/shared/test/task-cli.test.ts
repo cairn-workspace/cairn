@@ -368,4 +368,58 @@ describe('runTaskCliCommand unit flows', () => {
     expect(plainOut).toBe('');
     expect(plainErr).toContain('--bogus-flag');
   });
+
+  test('rejects flags that belong to other subcommands with usage exit code', async () => {
+    const cases: Array<[string[], string]> = [
+      [['ls', '--limit', '5'], '--limit'],
+      [['ls', '--model', 'gpt-4'], '--model'],
+      [['status', '--all'], '--all'],
+      [['logs', 't1', '--limit', '10'], '--limit'],
+      [['wait', 't1', '--all'], '--all'],
+      [['stop', 't1', '--limit', '5'], '--limit'],
+    ];
+    for (const [argv, flag] of cases) {
+      let out = '';
+      let err = '';
+      const code = await runTaskCliCommand(argv, {
+        command: 'cairn',
+        env: {},
+        writeOut: (s) => {
+          out += s;
+        },
+        writeErr: (s) => {
+          err += s;
+        },
+      });
+      expect(code).toBe(2);
+      expect(out).toBe('');
+      expect(err).toContain(flag);
+      expect(err).toContain(argv[0]);
+    }
+
+    let jsonOut = '';
+    let jsonErr = '';
+    const jsonCode = await runTaskCliCommand(['ls', '--limit', 'abc', '--json'], {
+      command: 'cairn',
+      env: {},
+      writeOut: (s) => {
+        jsonOut += s;
+      },
+      writeErr: (s) => {
+        jsonErr += s;
+      },
+    });
+    expect(jsonCode).toBe(2);
+    expect(jsonErr).toBe('');
+    const parsed = JSON.parse(jsonOut) as {
+      ok: boolean;
+      exitCode: number;
+      code: string;
+      error: string;
+    };
+    expect(parsed.ok).toBe(false);
+    expect(parsed.exitCode).toBe(2);
+    expect(parsed.code).toBe('UNKNOWN_OPTION');
+    expect(parsed.error).toContain('--limit');
+  });
 });
