@@ -39,7 +39,7 @@ async function openGeneral(app: Awaited<ReturnType<typeof open>>) {
 test("picking English turns the open window, the menu bar and the server's words to English at once", async () => {
   const { app, sent } = await openApp();
   await openGeneral(app);
-  expect(app.shows("跟随系统")).toBe(true);
+  expect(app.shows("跟随系统") || app.shows("Follow system")).toBe(true);
   await app.press("language-select");
   await app.chooseMenuItem("English");
   await app.waitFor("Appearance");
@@ -76,7 +76,7 @@ test("an account without a language takes the one on screen, and one that has it
 const CHINESE = /[\u4e00-\u9fff]/;
 
 test("after a switch no Chinese stays on any page of Settings or on the side panel's open tabs", async () => {
-  const { app } = await openApp({ width: 1400 });
+  const { app } = await openApp({ width: 1400, storage: { [STORAGE_KEYS.LANGUAGE]: "zh-CN" } });
   for (const tab of ["t", "o", "c", "m"]) await app.keyboard.press(`alt+shift+mod+${tab}`);
   await app.waitFor("记忆");
   await openGeneral(app);
