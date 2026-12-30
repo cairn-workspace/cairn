@@ -1,12 +1,13 @@
-import { Text, View } from "nsh";
+import { effect, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
 import { Icon, type IconSize } from "./icons";
 import { Spinner } from "./loading";
 import { MacButton } from "./primitives";
+import { Reveal } from "./reveal";
 import { FILL } from "./surface-tokens";
 
-export function InlineError(props: {
+interface ErrorProps {
   testID?: string;
   message: string;
   detail?: string;
@@ -17,7 +18,9 @@ export function InlineError(props: {
   dismissTestID?: string;
   compact?: boolean;
   class?: string;
-}) {
+}
+
+function InlineError(props: ErrorProps) {
   const retryId = () => props.retryTestID ?? (props.testID ? `${props.testID}-retry` : undefined);
   const dismissId = () => props.dismissTestID ?? (props.testID ? `${props.testID}-dismiss` : undefined);
   return (
@@ -65,6 +68,11 @@ export function InlineError(props: {
   );
 }
 
+/** Whole-section load failure replacement (replaces skeleton/empty body; never used inline between siblings). */
+export function LoadErrorState(props: ErrorProps) {
+  return <InlineError {...props} />;
+}
+
 export const COMPACT_FEEDBACK_SLOT_HEIGHT = 40;
 export const DEFAULT_FEEDBACK_SLOT_HEIGHT = 44;
 
@@ -83,29 +91,79 @@ export function InlineErrorSlot(props: {
   class?: string;
   errorClass?: string;
 }) {
-  const height = () =>
-    props.slotHeight ?? (props.compact ? COMPACT_FEEDBACK_SLOT_HEIGHT : DEFAULT_FEEDBACK_SLOT_HEIGHT);
+  const latched = signal<(ErrorProps & { errorClass?: string }) | null>(null);
+  const open = () => Boolean(props.message);
+  effect(() => {
+    const msg = props.message;
+    if (!msg) return;
+    untracked(() => {
+      latched.set({
+        testID: props.testID,
+        message: msg,
+        detail: props.detail,
+        onRetry: props.onRetry,
+        retryLabel: props.retryLabel,
+        retryTestID: props.retryTestID,
+        onDismiss: props.onDismiss,
+        dismissTestID: props.dismissTestID,
+        compact: props.compact,
+        errorClass: props.errorClass,
+      });
+    });
+  });
+
+  if (props.slotHeight !== undefined) {
+    return (
+      <View
+        testID={props.slotTestID}
+        class={`w-full overflow-hidden justify-center ${props.class ?? ""}`.trim()}
+        style={{ height: props.slotHeight }}
+      >
+        <If when={Boolean(props.message)}>
+          <InlineError
+            testID={props.testID}
+            message={props.message ?? ""}
+            detail={props.detail}
+            onRetry={props.onRetry}
+            retryLabel={props.retryLabel}
+            retryTestID={props.retryTestID}
+            onDismiss={props.onDismiss}
+            dismissTestID={props.dismissTestID}
+            compact={props.compact}
+            class={props.errorClass}
+          />
+        </If>
+      </View>
+    );
+  }
+
   return (
-    <View
+    <Reveal
       testID={props.slotTestID}
-      class={`w-full overflow-hidden justify-center ${props.class ?? ""}`.trim()}
-      style={{ height: height() }}
+      open={open()}
+      onClosed={() => {
+        if (!untracked(open)) latched.set(null);
+      }}
     >
-      <If when={Boolean(props.message)}>
-        <InlineError
-          testID={props.testID}
-          message={props.message ?? ""}
-          detail={props.detail}
-          onRetry={props.onRetry}
-          retryLabel={props.retryLabel}
-          retryTestID={props.retryTestID}
-          onDismiss={props.onDismiss}
-          dismissTestID={props.dismissTestID}
-          compact={props.compact}
-          class={props.errorClass}
-        />
+      <If when={latched()}>
+        {(snap) => (
+          <View class={`w-full ${props.class ?? ""}`.trim()}>
+            <InlineError
+              testID={props.message ? props.testID : snap().testID}
+              message={props.message || snap().message}
+              detail={props.message ? props.detail : snap().detail}
+              onRetry={props.message ? props.onRetry : snap().onRetry}
+              retryLabel={props.message ? props.retryLabel : snap().retryLabel}
+              retryTestID={props.message ? props.retryTestID : snap().retryTestID}
+              onDismiss={props.message ? props.onDismiss : snap().onDismiss}
+              dismissTestID={props.message ? props.dismissTestID : snap().dismissTestID}
+              compact={props.compact ?? snap().compact}
+              class={props.errorClass ?? snap().errorClass}
+            />
+          </View>
+        )}
       </If>
-    </View>
+    </Reveal>
   );
 }
 
@@ -123,14 +181,10 @@ export function InlineActionFeedback(props: {
   slotHeight?: number;
   class?: string;
 }) {
-  const height = () =>
-    props.slotHeight ?? (props.compact ? COMPACT_FEEDBACK_SLOT_HEIGHT : DEFAULT_FEEDBACK_SLOT_HEIGHT);
-  return (
-    <View
-      testID={props.testID ? `${props.testID}-slot` : undefined}
-      class={`w-full overflow-hidden justify-center ${props.class ?? ""}`.trim()}
-      style={{ height: height() }}
-    >
+  const active = () =>
+    props.pending || Boolean(props.error) || (Boolean(props.succeeded) && Boolean(props.successMessage));
+  const body = () => (
+    <>
       <If when={props.pending}>
         <View
           testID={props.testID ? `${props.testID}-pending` : undefined}
@@ -167,7 +221,25 @@ export function InlineActionFeedback(props: {
           </Text>
         </View>
       </If>
-    </View>
+    </>
+  );
+
+  if (props.slotHeight !== undefined) {
+    return (
+      <View
+        testID={props.testID ? `${props.testID}-slot` : undefined}
+        class={`w-full overflow-hidden justify-center ${props.class ?? ""}`.trim()}
+        style={{ height: props.slotHeight }}
+      >
+        {body()}
+      </View>
+    );
+  }
+
+  return (
+    <Reveal testID={props.testID ? `${props.testID}-slot` : undefined} open={active()}>
+      <View class={`w-full ${props.class ?? ""}`.trim()}>{body()}</View>
+    </Reveal>
   );
 }
 

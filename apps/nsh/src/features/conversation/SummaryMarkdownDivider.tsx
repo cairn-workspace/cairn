@@ -8,7 +8,7 @@ import { compactionHeadline } from "../../lib/format";
 import { bootstrapData, currentConversationId, hostConfig, openSettings } from "../../store/app-store";
 import { CopyButton } from "../../ui/copy-button";
 import { EventDivider } from "../../ui/event-divider";
-import { InlineError } from "../../ui/feedback";
+import { LoadErrorState } from "../../ui/feedback";
 import { LoadingLine } from "../../ui/loading";
 import { FoldChevron } from "../../ui/fold-chevron";
 import { Icon } from "../../ui/icons";
@@ -85,7 +85,7 @@ export function SummaryMarkdownCard(props: {
             <LoadingLine label={t("quotaRecap.compactionLoading")} />
           </If>
           <If when={!props.loading && Boolean(props.error)}>
-            <InlineError testID={`summary-error-${props.id}`} message={props.error ?? ""} />
+            <LoadErrorState testID={`summary-error-${props.id}`} message={props.error ?? ""} />
           </If>
           <If when={!props.loading && !props.error && props.markdown.length > 0}>
             <MarkdownBody

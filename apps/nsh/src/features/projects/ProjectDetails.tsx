@@ -6,7 +6,7 @@ import type { CairnProject } from "../../api/types";
 import { t, type I18nKey } from "../../i18n";
 import type { ProjectColorName } from "../../lib/project-colors";
 import { archiveProjectResult, saveProjectDetails, saveProjectDetailsResult } from "../../store/project-settings";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { FieldFrame, SHEET_TEXTAREA } from "../../ui/fields";
 import { projectIconName } from "../../ui/icons";
 import { MacButton, SettingsGroup, SettingsRow } from "../../ui/primitives";
@@ -114,16 +114,13 @@ export function ProjectTextField(props: { project: CairnProject; field: keyof ty
         style={{ borderCurve: "continuous" }}
         class={`min-h-[72px] max-h-[220px] ${SHEET_TEXTAREA}`}
       />
-      <If when={error()}>
-        {(msg) => (
-          <InlineError
-            testID={`project-${props.field}-error`}
-            message={msg()}
-            onRetry={() => void save()}
-            onDismiss={() => error.set(null)}
-          />
-        )}
-      </If>
+      <InlineErrorSlot
+        testID={`project-${props.field}-error`}
+        message={error()}
+        onRetry={() => void save()}
+        onDismiss={() => error.set(null)}
+        class="pt-1.5"
+      />
     </View>
   );
 }
@@ -152,18 +149,13 @@ export function ProjectArchiveRow(props: { project: CairnProject }) {
           onPress={() => void handleArchive()}
         />
       </SettingsRow>
-      <If when={error()}>
-        {(msg) => (
-          <View class="px-3 pb-2">
-            <InlineError
-              testID="project-archive-error"
-              message={msg()}
-              onRetry={() => void handleArchive()}
-              onDismiss={() => error.set(null)}
-            />
-          </View>
-        )}
-      </If>
+      <InlineErrorSlot
+        testID="project-archive-error"
+        message={error()}
+        onRetry={() => void handleArchive()}
+        onDismiss={() => error.set(null)}
+        class="px-3 pb-2"
+      />
     </SettingsGroup>
   );
 }

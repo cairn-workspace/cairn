@@ -10,7 +10,7 @@ import {
   secretBeingChanged,
 } from "../../store/app-store";
 import { Icon } from "../../ui/icons";
-import { InlineError } from "../../ui/feedback";
+import { LoadErrorState } from "../../ui/feedback";
 import { SkeletonRows } from "../../ui/loading";
 import {
   MacButton,
@@ -53,7 +53,7 @@ export function SecretsSection() {
           <SkeletonRows inGroup label={t("settings.secrets.loading")} icon={false} />
         </If>
         <If when={Boolean(entry()?.error)}>
-          <InlineError
+          <LoadErrorState
             testID="secrets-load-error"
             message={t("settings.secrets.loadError", { error: entry()?.error ?? "" })}
             onRetry={() => void loadSettingsSection("secrets", { force: true })}

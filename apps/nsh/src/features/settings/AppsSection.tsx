@@ -25,7 +25,7 @@ import {
   settingsQuery,
   submitComposioKey,
 } from "../../store/app-store";
-import { InlineError } from "../../ui/feedback";
+import { LoadErrorState } from "../../ui/feedback";
 import { AppBrandTile, Icon } from "../../ui/icons";
 import { SkeletonRows } from "../../ui/loading";
 import { GlassIconButton, GlassPillGroup, MacButton, SettingsGroup, SettingsRow } from "../../ui/primitives";
@@ -321,7 +321,7 @@ export function AppsSection() {
   return (
     <View testID="settings-apps-section" class="gap-5">
       <If when={Boolean(entry()?.error)}>
-        <InlineError
+        <LoadErrorState
           testID="apps-load-error"
           message={t("apps.loadError")}
           detail={entry()?.error ?? ""}

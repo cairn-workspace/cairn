@@ -13,7 +13,7 @@ import {
 } from "../../store/app-store";
 import { AppBrandTile } from "../../ui/icons";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot, LoadErrorState } from "../../ui/feedback";
 import { SkeletonRows } from "../../ui/loading";
 import {
   MacButton,
@@ -59,7 +59,7 @@ export function ImSection() {
   return (
     <View class="gap-4">
       <If when={Boolean(entry()?.error)}>
-        <InlineError
+        <LoadErrorState
           testID="im-load-error"
           message={t("settings.im.loadError")}
           detail={entry()?.error ?? ""}
@@ -199,18 +199,13 @@ export function ImSection() {
         </Each>
       </SettingsGroup>
 
-      <View class="h-[40px] justify-center">
-        <If when={action.error()}>
-          {(message) => (
-            <InlineError
-              compact
-              testID="im-action-error"
-              message={message()}
-              onDismiss={action.clearError}
-            />
-          )}
-        </If>
-      </View>
+      <InlineErrorSlot
+        compact
+        testID="im-action-error"
+        message={action.error()}
+        onDismiss={action.clearError}
+        class="pt-1.5"
+      />
     </View>
   );
 }

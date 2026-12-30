@@ -57,7 +57,7 @@ import {
 import { MultiAccountPolicyRow } from "./MultiAccountPolicyRow";
 import { ReorderableRow, reorderIds } from "../../ui/drag-reorder";
 import { ClippedText } from "../../ui/clipped-text";
-import { EmptyLine, InlineError } from "../../ui/feedback";
+import { EmptyLine, LoadErrorState } from "../../ui/feedback";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../../ui/icons";
 import { ConnectionTest } from "../../ui/connection-test";
 import { LoadingLine } from "../../ui/loading";
@@ -828,7 +828,7 @@ export function ModelsSection() {
                       <EmptyLine testID="models-empty-offers" text={t("models.emptyOffers")} />
                     </If>
                     <If when={source().offers.length === 0 && source().vendor === "doubao" && doubaoEmptyReason().kind === "probe-error"}>
-                      <InlineError
+                      <LoadErrorState
                         testID="models-doubao-probe-error"
                         message={t("models.doubaoProbeFailed")}
                         detail={(() => {
