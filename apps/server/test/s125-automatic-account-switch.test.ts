@@ -137,7 +137,7 @@ describe('s125 automatic account switching (Orca model)', () => {
 
     const sentFrames: Array<Record<string, unknown>> = [];
     const rel = s.machineHub.subscribeMachine(s.team.id, machineId, (frame) => {
-      sentFrames.push(frame as unknown as Record<string, unknown>);
+      sentFrames.push({ ...frame });
     });
     disposables.push(rel);
 
@@ -239,7 +239,7 @@ describe('s125 automatic account switching (Orca model)', () => {
 
     const sentFrames: Array<Record<string, unknown>> = [];
     const rel = s.machineHub.subscribeMachine(s.team.id, machineId, (frame) => {
-      sentFrames.push(frame as unknown as Record<string, unknown>);
+      sentFrames.push({ ...frame });
     });
     disposables.push(rel);
 
@@ -339,7 +339,7 @@ describe('s125 automatic account switching (Orca model)', () => {
 
     const sentFrames: Array<Record<string, unknown>> = [];
     const relMachine = s.machineHub.subscribeMachine(s.team.id, machineId, (frame) => {
-      sentFrames.push(frame as unknown as Record<string, unknown>);
+      sentFrames.push({ ...frame });
     });
     disposables.push(relMachine);
 
@@ -347,7 +347,7 @@ describe('s125 automatic account switching (Orca model)', () => {
     const relTeam = s.hub.subscribe(s.team.id, {
       nextSeq: () => 1,
       send: async (ev) => {
-        teamEvents.push(ev as unknown as Record<string, unknown>);
+        teamEvents.push({ ...ev });
       },
     });
     disposables.push(relTeam);
@@ -550,7 +550,7 @@ describe('s125 automatic account switching (Orca model)', () => {
       .run();
 
     const runner = runnerConfirmingAccountChanges(s, machineId);
-    const sentFrames = runner.frames as unknown as Array<Record<string, unknown>>;
+    const sentFrames = runner.frames;
     disposables.push(runner.release);
 
     const dispatchRes = await s.app.request('/api/oar/worker-sessions', {
@@ -674,7 +674,7 @@ describe('s125 automatic account switching (Orca model)', () => {
 
     const sentFrames: Array<Record<string, unknown>> = [];
     const rel = s.machineHub.subscribeMachine(s.team.id, machineId, (frame) => {
-      sentFrames.push(frame as unknown as Record<string, unknown>);
+      sentFrames.push({ ...frame });
     });
     disposables.push(rel);
 
@@ -792,7 +792,7 @@ describe('s125 automatic account switching (Orca model)', () => {
 
     const sentFrames: Array<Record<string, unknown>> = [];
     const rel = s.machineHub.subscribeMachine(s.team.id, machineId, (frame) => {
-      sentFrames.push(frame as unknown as Record<string, unknown>);
+      sentFrames.push({ ...frame });
     });
     disposables.push(rel);
 
@@ -1065,7 +1065,7 @@ describe('s125 automatic account switching (Orca model)', () => {
       const sentFrames: Array<Record<string, unknown>> = [];
       const targetType = `machine.account.${mode}`;
       const release = s.machineHub.subscribeMachine(s.team.id, machineId, (frame) => {
-        const rec = frame as unknown as Record<string, unknown>;
+        const rec: Record<string, unknown> = { ...frame };
         sentFrames.push(rec);
         if (typeof rec.requestId !== 'string' || typeof rec.type !== 'string') return;
         if (!rec.type.startsWith('machine.account.')) return;
