@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { buildAppsAfterByMessage, placedWorkEqual, placedWorkMapEqual } from "../../src/features/conversation/conversation-timeline";
+import { buildAppsAfterByMessage, buildConversationFindBlocks, buildConversationReadLines, placedWorkEqual, placedWorkMapEqual } from "../../src/features/conversation/conversation-timeline";
 import {
   OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
@@ -187,6 +187,41 @@ test("placedWorkEqual and placedWorkMapEqual detect structural equality and step
   );
   expect(appsMap.get("m-1")).toEqual(["t-2"]);
   expect(appsMap.get("m-2")).toEqual(["t-1"]);
+});
+
+test("buildConversationFindBlocks and buildConversationReadLines route by ConversationSurfaceMode", () => {
+  const workerItems = projectConversationTimeline({
+    mode: "worker",
+    records: [
+      rec(1, "user", 1000, { text: "worker prompt" }),
+      rec(2, "assistant", 1500, { text: "worker reply" }),
+    ],
+    active: false,
+  }).items;
+  const visibleMessages: CairnMessage[] = [
+    msg("m-u1", "user", 1000, "chief prompt"),
+    msg("m-a1", "assistant", 1500, "chief reply"),
+  ];
+
+  const workerBlocks = buildConversationFindBlocks({ mode: "worker", groupedOar: workerItems, visibleMessages });
+  expect(workerBlocks.some((b) => b.text.includes("worker reply"))).toBe(true);
+  expect(workerBlocks.some((b) => b.text.includes("chief reply"))).toBe(false);
+
+  const chiefBlocks = buildConversationFindBlocks({ mode: "chief", groupedOar: workerItems, visibleMessages });
+  expect(chiefBlocks.some((b) => b.text.includes("chief reply"))).toBe(true);
+  expect(chiefBlocks.some((b) => b.text.includes("worker reply"))).toBe(false);
+
+  const workerLines = buildConversationReadLines({ mode: "worker", groupedOar: workerItems, visibleMessages });
+  expect(workerLines).toEqual([
+    { from: "owner", text: "worker prompt" },
+    { from: "agent", text: "worker reply" },
+  ]);
+
+  const chiefLines = buildConversationReadLines({ mode: "chief", groupedOar: workerItems, visibleMessages });
+  expect(chiefLines).toEqual([
+    { from: "owner", text: "chief prompt" },
+    { from: "agent", text: "chief reply" },
+  ]);
 });
 
 test("keeps prior turn non-stopped across Coordinator and Worker on internal ACP steer restart (#8546)", () => {

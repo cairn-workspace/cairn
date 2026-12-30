@@ -151,7 +151,7 @@ ServerReject ==
   /\ inFlight
   /\ inFlight' = FALSE
   /\ inFlightKind' = "none"
-  /\ optimisticSettled' = "none"
+  /\ optimisticSettled' = IF Mut = "keepSettledOnReject" THEN optimisticSettled ELSE "none"
   /\ UNCHANGED <<serverStatus, reviseMode, lastTargetThread, lastPayloadShape>>
 
 (* Owner sends a direct message into the task thread, superseding the card. *)

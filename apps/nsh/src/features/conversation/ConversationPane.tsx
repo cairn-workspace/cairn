@@ -164,7 +164,7 @@ import { createScopedComposer } from "../../lib/use-scoped-composer";
 import { readyAttachmentTokensFor, takeQuestionAttachmentsForScope } from "../../lib/question-answer-attachments";
 import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
 import { liveQuickReplies } from "../../../../../packages/shared/src/protocol/quick-replies";
-import { MainConversationSurface } from "./ConversationSurface";
+import { type ConversationSurfaceMode, MainConversationSurface } from "./ConversationSurface";
 import { Button } from "nsh/base";
 import { startSuggestions } from "../../lib/start-suggestions";
 import { FloatingSurface } from "../../ui/floating-primitives";
@@ -221,7 +221,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       if (!untracked(voice.active) && !untracked(talk.active)) void sendDraft("queue");
     },
     () =>
-      isOarView()
+      surfaceMode() === "worker"
         ? lastSentOarText(groupedOar(), unechoedInputs(), offlineWorkerMessages(), queuedOarInputs())
         : lastSentConversationText(messages(), offlineConversationMessages()),
   );
@@ -377,7 +377,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     getReplyView: (key) => assistantViews.get(key),
     getViewportHeight: () => paneHeight(),
     scrollMeta: () => ({
-      hasEarlier: isOarView() && !helperView() && hasEarlierRecords(),
+      hasEarlier: surfaceMode() === "worker" && !helperView() && hasEarlierRecords(),
       earlierLoading: earlierLoading(),
       earlierError: Boolean(earlierError()),
       running: isRunningNow(),
@@ -400,7 +400,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const isTopOfReplyMode = () => activeView().kind === "worker" || Boolean(helperView());
 
   const triggerEarlierLoad = (retry = false) => {
-    if (!isOarView() || helperView()) return;
+    if (surfaceMode() === "chief" || helperView()) return;
     if (!hasEarlierRecords() || earlierLoading() || (!retry && Boolean(earlierError()))) return;
     const prevCount = untracked(oarRecords).length;
     scrollCtrl.beginEarlierPrepend();
@@ -663,14 +663,14 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
 
   const findBlocks = (): FindBlock[] =>
     buildConversationFindBlocks({
-      isOarView: isOarView(),
+      mode: surfaceMode(),
       groupedOar: groupedOar(),
       visibleMessages: visibleMessages(),
     });
 
   readLines = () =>
     buildConversationReadLines({
-      isOarView: isOarView(),
+      mode: surfaceMode(),
       groupedOar: groupedOar(),
       visibleMessages: visibleMessages(),
     });
@@ -680,12 +680,12 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     const id = currentTodo()?.id;
     if (id !== undefined) void ensureTodoDetail(id);
   });
-  const isOarView = computed(() => activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId));
+  const surfaceMode = (): ConversationSurfaceMode => (activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId) ? "worker" : "chief");
 
-  const taskReplies = computed(() => (isOarView() ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : [])) : []));
+  const taskReplies = computed(() => (surfaceMode() === "worker" ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : [])) : []));
   effect(() => {
     const next = drawnPagesOf(
-      isOarView()
+      surfaceMode() === "worker"
         ? taskReplies()
         : (readLines?.() ?? []).flatMap((line) => (line.from === "agent" ? [line.text] : [])),
     );
@@ -705,7 +705,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const canSend = () => scopedComposer.canSend(draft());
 
   const pendingQueue = computed(() => {
-    if (isOarView()) {
+    if (surfaceMode() === "worker") {
       const todo = currentTodo();
       if (!todo) return [];
       return pendingQuestionsForTask({
@@ -733,7 +733,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       const current = livePendingCard();
       return current && current.requestId === found.card.requestId ? current : found.card;
     };
-    const quick = !isOarView() && !found.card.merge && quickAnswersOf(found.card) !== null;
+    const quick = surfaceMode() === "chief" && !found.card.merge && quickAnswersOf(found.card) !== null;
     return {
       session: createQuestionSession(
         readCard,
@@ -744,7 +744,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       quick,
     };
   });
-  const secretWanted = computed(() => (isOarView() ? null : waitingSecret(messages())), {
+  const secretWanted = computed(() => (surfaceMode() === "worker" ? null : waitingSecret(messages())), {
     equals: (a, b) => a?.requestId === b?.requestId,
   });
   const secretViews = new Map<string, ViewRef>();
@@ -1015,7 +1015,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         </If>
 
         <MainConversationSurface
-          isOarView={isOarView}
+          mode={surfaceMode}
           groupedOar={groupedOar}
           taskOrigin={taskOrigin}
           checkoutBranch={checkoutBranch}
@@ -1143,7 +1143,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                     <QuestionPanel
                       session={session()}
                       live={activeQuestion() !== null}
-                      inTaskView={isOarView()}
+                      inTaskView={surfaceMode() === "worker"}
                       queuedCount={queuedQuestionCount()}
                       onOpenTask={(todo) => openTask(todo)}
                     />

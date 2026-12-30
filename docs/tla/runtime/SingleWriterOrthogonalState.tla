@@ -139,7 +139,9 @@ StopBuild ==
 ArchiveTask ==
   /\ phase \in {"todo", "done", "failed", "stopped"} /\ ver < 5
   /\ phase' = "closed" /\ ver' = ver + 1
-  /\ SyncProjection("closed", sessionStatus)
+  /\ IF Mut = "archiveKeepsActiveExec"
+     THEN /\ execution' = execution /\ blockedBy' = "none" /\ archived' = TRUE
+     ELSE SyncProjection("closed", sessionStatus)
   /\ UNCHANGED <<sessionStatus, staleSnapshotVer, hasChanges, ownerCompleted, staleOverwriteHappened>>
 
 StaleWriterAttempt ==

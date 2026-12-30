@@ -10,7 +10,7 @@ use nsh_platform_macos::{
     objc2::{
         DefinedClass, MainThreadMarker, MainThreadOnly, Message, class, define_class,
         msg_send, rc::{Allocated, Retained},
-        runtime::{AnyObject, NSObjectProtocol},
+        runtime::{AnyObject, Bool, NSObjectProtocol},
         sel,
     },
 };
@@ -410,24 +410,28 @@ define_class!(
 
         #[unsafe(method(present))]
         fn present(&self) {
-            let Some(window) = self.window() else { return };
-            if !self.ivars().ready.get() || self.ivars().parent.borrow().is_some() {
-                return;
-            }
-            let Some(parent) = window.parentWindow() else {
-                window.setAlphaValue(1.0);
-                return;
-            };
-            parent.removeChildWindow(&window);
-            window.orderOut(None);
-            window.setAlphaValue(1.0);
-            parent.beginSheet_completionHandler(&window, None);
-            *self.ivars().parent.borrow_mut() = Some(parent);
+            self.present_now();
         }
     }
 );
 
 impl SheetAnchor {
+    fn present_now(&self) {
+        let Some(window) = self.window() else { return };
+        if !self.ivars().ready.get() || self.ivars().parent.borrow().is_some() {
+            return;
+        }
+        let Some(parent) = window.parentWindow() else {
+            window.setAlphaValue(1.0);
+            return;
+        };
+        parent.removeChildWindow(&window);
+        window.orderOut(None);
+        window.setAlphaValue(1.0);
+        parent.beginSheet_completionHandler(&window, None);
+        *self.ivars().parent.borrow_mut() = Some(parent);
+    }
+
     fn present_soon(&self) {
         unsafe {
             let _: () = msg_send![self, performSelector: sel!(present), withObject: None::<&AnyObject>, afterDelay: 0.0f64];
@@ -452,12 +456,17 @@ impl NativeComponent for Sheet {
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
         if name == "ready" && value.and_then(JsonValue::as_bool) == Some(true) {
             self.0.ivars().ready.set(true);
-            self.0.present_soon();
+            if self.0.window().is_some() {
+                self.0.present_now();
+            } else {
+                self.0.present_soon();
+            }
         }
     }
 }
 
-const SHEET_LEAVES_S: f64 = 0.2;
+const SHEET_LEAVES_S: f64 = 0.15;
+const SHEET_LIFT_PX: f64 = 8.0;
 const SHEET_SHADE: f64 = 0.17;
 const PARENT_CORNER: f64 = 18.0;
 
@@ -517,58 +526,38 @@ fn shade_over(parent: &NSWindow) -> Retained<NSWindow> {
 
 fn fade_away(content: &NSView, sheet: &NSWindow, parent: &NSWindow) {
     let Some(picture) = picture_of(content) else { return };
-    let leaving = stand_in(sheet.frame(), sheet.styleMask(), &picture);
+    let sheet_frame = sheet.frame();
+    let leaving = stand_in(sheet_frame, sheet.styleMask(), &picture);
     leaving.setOpaque(sheet.isOpaque());
     leaving.setBackgroundColor(Some(&sheet.backgroundColor()));
-    for window in [shade_over(parent), leaving] {
-        unsafe {
-            parent.addChildWindow_ordered(&window, NSWindowOrderingMode::Above);
+    let mut lifted_frame = sheet_frame;
+    lifted_frame.origin.y += SHEET_LIFT_PX;
+    let shade = shade_over(parent);
+    unsafe {
+        parent.makeKeyAndOrderFront(None);
+        for (window, lift) in [(&shade, false), (&leaving, true)] {
+            parent.addChildWindow_ordered(window, NSWindowOrderingMode::Above);
             for kind in [NSWindowButton::CloseButton, NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton] {
                 if let Some(button) = window.standardWindowButton(kind) {
                     button.setAlphaValue(0.0);
                 }
             }
-            let animator: Retained<AnyObject> = msg_send![&window, animator];
-            let fade: Retained<Leaving> = Leaving::new(window, animator);
-            let _: () = msg_send![&fade, performSelector: sel!(start), withObject: None::<&AnyObject>, afterDelay: 0.0f64];
-        }
-    }
-}
-
-struct LeavingIvars {
-    window: Retained<NSWindow>,
-    animator: Retained<AnyObject>,
-}
-
-define_class!(
-    #[unsafe(super(NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "CairnLeavingWindow"]
-    #[ivars = LeavingIvars]
-    struct Leaving;
-
-    impl Leaving {
-        #[unsafe(method(start))]
-        fn start(&self) {
             let context = class!(NSAnimationContext);
-            unsafe {
-                let _: () = msg_send![context, beginGrouping];
-                let current: Retained<AnyObject> = msg_send![context, currentContext];
-                let _: () = msg_send![&current, setDuration: SHEET_LEAVES_S];
-                let _: () = msg_send![&self.ivars().animator, setAlphaValue: 0.0f64];
-                let _: () = msg_send![context, endGrouping];
-                let _: () = msg_send![&self.ivars().window, performSelector: sel!(close), withObject: None::<&AnyObject>, afterDelay: SHEET_LEAVES_S];
+            let _: () = msg_send![context, beginGrouping];
+            let current: Retained<AnyObject> = msg_send![context, currentContext];
+            let _: () = msg_send![&current, setDuration: SHEET_LEAVES_S];
+            let _: () = msg_send![&current, setAllowsImplicitAnimation: Bool::YES];
+            let animator: Retained<AnyObject> = msg_send![window, animator];
+            let _: () = msg_send![&animator, setAlphaValue: 0.0f64];
+            if lift {
+                let _: () = msg_send![&animator, setFrame: lifted_frame, display: Bool::NO];
             }
+            let _: () = msg_send![context, endGrouping];
+            let _: () = msg_send![window, performSelector: sel!(close), withObject: None::<&AnyObject>, afterDelay: SHEET_LEAVES_S];
         }
     }
-);
-
-impl Leaving {
-    fn new(window: Retained<NSWindow>, animator: Retained<AnyObject>) -> Retained<Self> {
-        let this = Self::alloc(main_thread()).set_ivars(LeavingIvars { window, animator });
-        unsafe { msg_send![super(this), init] }
-    }
 }
+
 
 pub fn register(components: &Components) {
     components.register("cairn.switch", Rc::new(|context| Box::new(Toggle::new(context)) as Box<dyn NativeComponent>));

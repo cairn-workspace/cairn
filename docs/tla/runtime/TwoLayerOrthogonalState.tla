@@ -110,7 +110,7 @@ CompleteTask ==
 ExplicitOwnerStop ==
   /\ lifecycle = "running"
   /\ lifecycle' = "stopped"
-  /\ waitReason' = "none"
+  /\ waitReason' = (IF Mut = "stopKeepsSystemWait" /\ waitReason = "system" THEN "system" ELSE "none")
   /\ pendingCard' = FALSE
   /\ processState' = "cold"
 
