@@ -277,7 +277,7 @@ function decodeDataUri(uri: string): { mime: string; data: Uint8Array } | null {
 
 export async function pasteClipboardToTarget(
   target: Pick<WindowShortcutTarget, "focusComposer" | "appendText" | "pasteFiles">,
-  reader: ClipboardReader = Clipboard as unknown as ClipboardReader,
+  reader: ClipboardReader = Clipboard,
 ): Promise<"files" | "text" | "empty"> {
   target.focusComposer();
   if (typeof reader.readText === "function") {
@@ -326,7 +326,7 @@ export async function pasteClipboardToTarget(
 }
 
 export async function pasteToActiveShortcutTarget(
-  reader: ClipboardReader = Clipboard as unknown as ClipboardReader,
+  reader: ClipboardReader = Clipboard,
 ): Promise<"files" | "text" | "empty" | "ignored"> {
   const target = resolveActiveShortcutTarget();
   if (!target || target.isOverlayOpen() || target.isComposerFocused()) return "ignored";

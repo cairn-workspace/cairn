@@ -64,6 +64,13 @@ export function annotationHandshakeMessage(generation: number): string {
 const numbers = (value: unknown, keys: readonly string[]): value is Record<string, number> =>
   typeof value === "object" && value !== null && keys.every((key) => Number.isFinite((value as Record<string, unknown>)[key]));
 
+function pageRectOf(value: unknown): PageRect | null {
+  if (!numbers(value, ["x", "y", "width", "height"])) return null;
+  const { x, y, width, height } = value;
+  if (x === undefined || y === undefined || width === undefined || height === undefined) return null;
+  return { x, y, width, height };
+}
+
 const PNG = "data:image/png;base64,";
 const MAX_CROP_CHARS = 12_000_000;
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.slice(0, max) : "");
@@ -104,7 +111,7 @@ export function annotationEvent(data: string): PageAnnotationEvent | null {
     return generation === undefined ? { kind: "failed", reason } : { kind: "failed", reason, generation };
   }
   if (raw.kind === "leave") return { kind: "leave" };
-  const rect = numbers(raw.rect, ["x", "y", "width", "height"]) ? (raw.rect as unknown as PageRect) : null;
+  const rect = pageRectOf(raw.rect);
   if (raw.kind === "moved" && rect) return { kind: "moved", rect };
   if (typeof raw.id !== "string") return null;
   if (raw.kind === "open" && rect) return { kind: "open", id: raw.id, rect };
