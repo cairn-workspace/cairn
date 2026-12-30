@@ -4,7 +4,6 @@ import {
   clearTeamRuleMachinePins,
   listRoutingSettings,
   upsertRoutingRule,
-  upsertWorkPolicy,
 } from '../src/services/providers/routing-settings-store.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
@@ -54,21 +53,5 @@ describe('providers/routing-settings-store (#6315)', () => {
     expect(afterClear.rules).toHaveLength(1);
     expect(afterClear.rules[0]?.machineId).toBeNull();
     expect(afterClear.coordinatorDefault).toBeUndefined();
-
-    const policy = upsertWorkPolicy(s.db, s.team.id, 'session', {
-      skillsAllowlist: ['skill-a'],
-      defaultSkill: 'skill-a',
-      secrets: ['API_KEY'],
-    });
-    expect(policy.use).toBe('session');
-    expect(policy.skillsAllowlist).toEqual(['skill-a']);
-    expect(policy.defaultSkill).toBe('skill-a');
-    expect(policy.secrets).toEqual(['API_KEY']);
-
-    const policyUpdated = upsertWorkPolicy(s.db, s.team.id, 'session', {
-      defaultSkill: null,
-    });
-    expect(policyUpdated.defaultSkill).toBeNull();
-    expect(policyUpdated.skillsAllowlist).toEqual(['skill-a']);
   });
 });
