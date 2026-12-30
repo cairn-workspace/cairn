@@ -139,8 +139,11 @@ CompleteTurnWithReceipt ==
             /\ receiptReason' = "commit_failed"
             /\ todoPhase' = IF ahead > 0 THEN "waiting_merge" ELSE "done"
           ELSE IF fUnavail /\ ahead > 0 THEN
-            /\ receiptReason' = "file_list_unavailable"
-            /\ todoPhase' = "waiting_merge"
+            IF Mut = "swallowFileListUnavailable"
+            THEN /\ receiptReason' = "no_changes"
+                 /\ todoPhase' = "done"
+            ELSE /\ receiptReason' = "file_list_unavailable"
+                 /\ todoPhase' = "waiting_merge"
           ELSE IF ahead = 0 THEN
             /\ receiptReason' = "no_changes"
             /\ todoPhase' = "done"

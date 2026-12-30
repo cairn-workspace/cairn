@@ -61,7 +61,7 @@ Materialize(g) ==
 \* Publish one atomic current.json switch; running processes are never killed.
 SwitchToCandidate(g) ==
   /\ pendingBoot = NoProc
-  /\ g \in present
+  /\ (g \in present \/ Mut = "switchToMissingGen")
   /\ g # current
   /\ previous' = current
   /\ rollbackTo' = lastGood
@@ -69,7 +69,7 @@ SwitchToCandidate(g) ==
   /\ pendingBoot' = g
   /\ archiveKept' = TRUE
   /\ lastResult' = "none"
-  /\ blockedByRetired' = FALSE
+  /\ blockedByRetired' = (Mut = "retiredJunkBlocksUpdate" /\ retiredJunk)
   /\ UNCHANGED <<lastGood, present, intact, procGen, retiredJunk>>
 
 BootHealthy ==
@@ -84,7 +84,7 @@ BootHealthy ==
 
 BootFailed ==
   /\ pendingBoot \in GenNames
-  /\ current' = rollbackTo
+  /\ current' = (IF Mut = "failBootKeepsCandidate" THEN current ELSE rollbackTo)
   /\ previous' = rollbackTo
   /\ archiveKept' = (Mut # "deleteArchiveOnFail")
   /\ lastResult' = "failed"
