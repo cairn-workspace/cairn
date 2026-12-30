@@ -390,8 +390,7 @@ export class AcpProcess {
     if (this.disposePromise !== undefined) return this.disposePromise;
     this.disposePromise = (async () => {
       await terminateChildProcessTree(this.child, graceMs, {
-        isExited: () =>
-          this.exitResolved || this.child.exitCode !== null || this.child.signalCode !== null,
+        isExited: () => this.exitResolved,
         onExited: this.exitPromise,
       });
       if (!this.exitResolved) {
