@@ -13,7 +13,7 @@ import {
   readWebSearchConfig,
   saveWebSearchConfig,
   testWebSearchConnection,
-} from '../src/services/integrations/web-search.js';
+} from '../src/integrations/web-search.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 let s: TestServer;

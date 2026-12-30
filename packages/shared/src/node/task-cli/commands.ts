@@ -118,7 +118,7 @@ async function waitForTask(
   const deadline = Date.now() + options.timeoutMs;
   let todo = await api.todos.get<TodoSummary>(taskId);
 
-  const settledPhases = new Set([...TERMINAL_PHASES, 'confirm']);
+  const settledPhases = new Set([...TERMINAL_PHASES, 'needs_input']);
   while (!settledPhases.has(todo.phase)) {
     if (Date.now() >= deadline) {
       throw new TaskCliError(

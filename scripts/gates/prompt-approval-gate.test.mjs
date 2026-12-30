@@ -7,6 +7,7 @@ import test from 'node:test';
 import {
   APPROVAL_LABEL,
   evaluatePromptApproval,
+  findNewUiComponentsInDiff,
   isPromptApprovalPath,
   isSafeCiTuningOnlyDiff,
   runPromptApprovalGate,
@@ -135,8 +136,8 @@ test('only the registry directories and the gate script are protected, matched b
     'apps/server/src/services/oar/oar-control-plane-hooks.ts',
     'apps/server/src/services/coordinator/oar-coordinator-mcp.ts',
     'packages/oar-runtime/src/mcp/mcp-tool-economy.ts',
-    'apps/daemon/src/runtime/oar/runner-accounts/login.ts',
-    'apps/daemon/src/runtime/oar/runner-accounts/probe.ts',
+    'apps/daemon/src/engine/oar/runner-accounts/login.ts',
+    'apps/daemon/src/engine/oar/runner-accounts/probe.ts',
   ]) {
     assert.equal(isPromptApprovalPath(path), true, path);
   }
@@ -445,4 +446,126 @@ test('protects apps/nsh/src/lib/platform/capabilities.ts via owner approved labe
     labels: [APPROVAL_LABEL],
   });
   assert.equal(allowed.ok, true);
+});
+
+test('negative control: PR #8104 replay blocks new exported SettledQuestionReceiptRow without approved label', (t) => {
+  const { dir, base } = repoWithChange(t, (d) => {
+    write(
+      d,
+      'apps/nsh/src/features/conversation/QuestionPanel.tsx',
+      'export function QuestionInConversation() { return null; }\n',
+    );
+  });
+  const baseWithPanel = git(dir, ['rev-parse', 'HEAD']);
+  write(
+    dir,
+    'apps/nsh/src/features/conversation/QuestionPanel.tsx',
+    [
+      'export function QuestionInConversation() { return null; }',
+      'export function SettledQuestionReceiptRow() { return null; }',
+      '',
+    ].join('\n'),
+  );
+  git(dir, ['add', '.']);
+  git(dir, ['commit', '-m', 'add receipt row']);
+  assert.ok(base !== baseWithPanel);
+
+  const blocked = quietRun({
+    rootDir: dir,
+    baseRef: baseWithPanel,
+    eventName: 'pull_request',
+    repo: 'o/r',
+    prNumber: '8104',
+    fetchLabels: () => [],
+  });
+  assert.equal(blocked.code, 1, blocked.output);
+  assert.match(blocked.output, /SettledQuestionReceiptRow/);
+  assert.match(blocked.output, /visual approval/);
+
+  const allowed = quietRun({
+    rootDir: dir,
+    baseRef: baseWithPanel,
+    eventName: 'pull_request',
+    repo: 'o/r',
+    prNumber: '8104',
+    fetchLabels: () => [APPROVAL_LABEL],
+  });
+  assert.equal(allowed.code, 0, allowed.output);
+});
+
+test('negative control: blocks new local PascalCase component and new .tsx file under apps/nsh/src/', (t) => {
+  const { dir } = repoWithChange(t, (d) => {
+    write(
+      d,
+      'apps/nsh/src/features/conversation/ConversationChiefTranscript.tsx',
+      'export function ConversationChiefTranscript() { return null; }\n',
+    );
+  });
+  const baseWithTranscript = git(dir, ['rev-parse', 'HEAD']);
+  write(
+    dir,
+    'apps/nsh/src/features/conversation/ConversationChiefTranscript.tsx',
+    [
+      'export function ConversationChiefTranscript() { return null; }',
+      'function SneakyBottomCard() { return null; }',
+      '',
+    ].join('\n'),
+  );
+  write(
+    dir,
+    'apps/nsh/src/features/conversation/NewWidget.tsx',
+    'export const NewWidget = () => null;\n',
+  );
+  git(dir, ['add', '.']);
+  git(dir, ['commit', '-m', 'add local card and new widget']);
+
+  const blocked = quietRun({
+    rootDir: dir,
+    baseRef: baseWithTranscript,
+    eventName: 'pull_request',
+    repo: 'o/r',
+    prNumber: '9001',
+    fetchLabels: () => [],
+  });
+  assert.equal(blocked.code, 1, blocked.output);
+  assert.match(blocked.output, /SneakyBottomCard/);
+  assert.match(blocked.output, /NewWidget\.tsx/);
+
+  const mqBlocked = quietRun({
+    rootDir: dir,
+    baseRef: baseWithTranscript,
+    eventName: 'merge_group',
+    repo: 'o/r',
+    fetchCommitPulls: () => ['9001'],
+    fetchLabels: () => [],
+  });
+  assert.equal(mqBlocked.code, 1, mqBlocked.output);
+  assert.match(mqBlocked.output, /SneakyBottomCard/);
+
+  const mqAllowed = quietRun({
+    rootDir: dir,
+    baseRef: baseWithTranscript,
+    eventName: 'merge_group',
+    repo: 'o/r',
+    fetchCommitPulls: () => ['9001'],
+    fetchLabels: () => [APPROVAL_LABEL],
+  });
+  assert.equal(mqAllowed.code, 0, mqAllowed.output);
+});
+
+test('positive control: allows editing existing component, deleting a component, or adding *.test.tsx', () => {
+  const findings = findNewUiComponentsInDiff({
+    addedFiles: ['apps/nsh/src/features/conversation/Widget.test.tsx'],
+    fileDiffs: {
+      'apps/nsh/src/features/conversation/QuestionPanel.tsx': [
+        '-export function QuestionInConversation(props: { a: number }) {',
+        '+export function QuestionInConversation(props: { a: number; b?: string }) {',
+        '-export function SettledQuestionReceiptRow() {',
+        '-  return null;',
+        '-}',
+        '+const MAX_HEIGHT = 40;',
+      ].join('\n'),
+    },
+  });
+  assert.deepEqual(findings, []);
 });

@@ -270,7 +270,7 @@ export async function runOarWorkerSession(
       },
       options,
     );
-    await reportStatusWithRetry(
+    const warmResponse = await reportStatusWithRetry(
       options.reportStatus,
       {
         sessionId: input.sessionId,
@@ -280,7 +280,18 @@ export async function runOarWorkerSession(
       },
       options,
     );
-    options.control?.setWarmIdle(true);
+    const warmRetention =
+      warmResponse !== null &&
+      typeof warmResponse === 'object' &&
+      'warmRetention' in warmResponse &&
+      (warmResponse.warmRetention === 'preserve' ||
+        warmResponse.warmRetention === 'reclaim_promptly')
+        ? warmResponse.warmRetention
+        : undefined;
+    if (warmRetention !== undefined) {
+      warming.setWarmRetention(warmRetention);
+    }
+    options.control?.setWarmIdle(true, warmRetention);
     warmHolding = true;
     try {
       const stopped = (options.control?.terminal ?? new Promise<never>(() => {})).then(() => null);

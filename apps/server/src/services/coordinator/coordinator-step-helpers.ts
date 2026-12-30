@@ -1,9 +1,9 @@
 import { canonicalHarnessWireModel, isHarnessRuntime } from '@cairn/shared';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { chiefThread, coordinatorInput, session } from '../../db/schema.js';
+import { connectorSlugs } from '../../integrations/mcp-servers.js';
 import { nowMs } from '../../lib/ids.js';
 import { readDeployLease } from '../../system/deploy-lease.js';
-import { connectorSlugs } from '../integrations/mcp-servers.js';
 import {
   type MachineDeps,
   publishStepStatus,

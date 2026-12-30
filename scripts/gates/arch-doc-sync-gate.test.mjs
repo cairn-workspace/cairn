@@ -16,8 +16,8 @@ const GATE_SCRIPT = resolve(import.meta.dirname, 'arch-doc-sync-gate.mjs');
 const PR_7650_TITLE =
   'fix(daemon,oar-runtime): bound probe concurrency and retry only incomplete runtimes';
 const PR_7650_FILES = [
-  'apps/daemon/src/runtime/oar/presence-capabilities.ts',
-  'apps/daemon/src/runtime/oar/provider-refresh-schedule.ts',
+  'apps/daemon/src/engine/oar/presence-capabilities.ts',
+  'apps/daemon/src/engine/oar/provider-refresh-schedule.ts',
   'apps/daemon/test/presence-incomplete-probe-retry.test.ts',
   'packages/oar-runtime/src/managed-install.ts',
   'packages/oar-runtime/test/probe-all-concurrency.test.ts',
@@ -102,7 +102,7 @@ describe('arch-doc-sync-gate', () => {
     });
   });
 
-  it('fails on real PR #7650 body (touches apps/daemon/src/runtime/ with no Prior Art section)', () => {
+  it('fails on real PR #7650 body (touches apps/daemon/src/engine/ with no Prior Art section)', () => {
     const result = evaluatePriorArtCheck({
       title: PR_7650_TITLE,
       body: PR_7650_BODY,
@@ -110,7 +110,7 @@ describe('arch-doc-sync-gate', () => {
     });
     assert.equal(result.ok, false);
     assert.equal(result.required, true);
-    assert.ok(result.coreFiles.includes('apps/daemon/src/runtime/oar/presence-capabilities.ts'));
+    assert.ok(result.coreFiles.includes('apps/daemon/src/engine/oar/presence-capabilities.ts'));
     assert.ok(result.coreFiles.includes('packages/oar-runtime/src/managed-install.ts'));
   });
 

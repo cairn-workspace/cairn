@@ -1,3 +1,4 @@
+import { oarSessionsPath } from "../../../../../packages/shared/src/protocol/client-api/index";
 import { isOfflineRetryableError } from "../../lib/offline-outbox";
 import { enqueueOfflineMessage, flushOfflineOutboxForHost, hasPendingOutboxForScope } from "./outbox";
 import { batch, signal } from "nsh"; import { getLocale, t } from "../../i18n"; import { joinWords } from "../../lib/task-standing";
@@ -172,7 +173,7 @@ async function loadThreadChildren(host: HostConfig, todoId: string, parent: stri
   try {
     const { sessions } = await cairnFetch<{ sessions: ChildSession[] }>(
       host,
-      `/api/oar/sessions?kind=helper&parentSessionId=${encodeURIComponent(parent)}&limit=200`,
+      oarSessionsPath({ kind: "helper", parentSessionId: parent, limit: 200 }),
     );
     if (threadRequests.get(todoId) !== request || !Array.isArray(sessions)) return;
     if (activeTodos().find((t) => t.id === todoId)?.oarSessionId !== parent) return;

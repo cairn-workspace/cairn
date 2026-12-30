@@ -92,7 +92,6 @@ export function createCoordinatorDispatchRuntime(
       .get();
     if (!linked) return;
     if (
-      linked.phase === 'confirm' ||
       linked.phase === 'done' ||
       linked.phase === 'needs_input' ||
       linked.phase === 'waiting_merge' ||
@@ -105,7 +104,7 @@ export function createCoordinatorDispatchRuntime(
         phase: 'building',
         phaseAt: at,
         nextVersion: linked.v + 1,
-        ...(linked.phase === 'confirm' ? { extra: { mergeRequestMessageId: null } } : {}),
+        ...(linked.phase === 'needs_input' ? { extra: { mergeRequestMessageId: null } } : {}),
       });
       deps.hub?.publish(deps.teamId, () => ({ type: 'todo.updated', todoId: linked.id }));
     }

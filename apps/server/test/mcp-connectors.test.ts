@@ -4,11 +4,11 @@ import { McpServer, WebStandardStreamableHTTPServerTransport } from '@modelconte
 import { eq } from 'drizzle-orm';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { githubConnection, mcpConnector } from '../src/db/schema.js';
-import type { DnsLookupFn } from '../src/services/integrations/connector-url-safety.js';
+import type { DnsLookupFn } from '../src/integrations/connector-url-safety.js';
 import {
   adoptGithubConnectorGrants,
   pollGithubConnectorDevice,
-} from '../src/services/integrations/mcp-github-connector.js';
+} from '../src/integrations/mcp-github-connector.js';
 import {
   checkMcpConnector,
   createMcpConnector,
@@ -17,9 +17,9 @@ import {
   type McpConnectorDeps,
   refreshMcpConnectorToken,
   updateMcpConnector,
-} from '../src/services/integrations/mcp-servers.js';
-import { connectorEndpointBySlug } from '../src/services/integrations/mcp-servers-runtime.js';
-import { createPublicOAuthFetch } from '../src/services/integrations/mcp-servers-store.js';
+} from '../src/integrations/mcp-servers.js';
+import { connectorEndpointBySlug } from '../src/integrations/mcp-servers-runtime.js';
+import { createPublicOAuthFetch } from '../src/integrations/mcp-servers-store.js';
 import { githubAuthFake } from './fakes/github-auth.js';
 import { bootServer, req } from './helpers.js';
 

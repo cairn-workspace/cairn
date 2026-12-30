@@ -1,8 +1,9 @@
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
-import { createDb } from '../src/db/client.js';
+import { openDbWithHandle } from '../src/db/client.js';
 import { machine } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
+import { createSecret } from '../src/integrations/secrets.js';
 import {
   CLOUD_TTS_PROVIDER_SPECS,
   streamSpokenSummaryTts,
@@ -10,7 +11,6 @@ import {
 } from '../src/integrations/voice/tts-adapters.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { createVoiceRoutes } from '../src/routes/voice.js';
-import { createSecret } from '../src/services/integrations/secrets.js';
 import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
 
 function parseSseEvents(raw: string): Array<{ event: string; data: unknown }> {
@@ -27,7 +27,7 @@ function parseSseEvents(raw: string): Array<{ event: string; data: unknown }> {
 }
 
 function setupFixture() {
-  const db = createDb(':memory:');
+  const db = openDbWithHandle(':memory:').db;
   const seeded = seed(db);
   const machineHub = new MachineWakeHub();
   const secretBox = createEphemeralSecretBox();

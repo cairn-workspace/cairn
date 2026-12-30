@@ -10,6 +10,7 @@ import {
 
 export interface OarSessionTodoMeta {
   readonly model: string | null;
+  readonly accountId: string | null;
   readonly preparing: OarPreparing | undefined;
 }
 
@@ -20,7 +21,7 @@ interface CachedSessionMetaEntry {
 }
 
 const MAX_CACHED_SESSION_META = 1024;
-const EMPTY_TODO_META: OarSessionTodoMeta = { model: null, preparing: undefined };
+const EMPTY_TODO_META: OarSessionTodoMeta = { model: null, accountId: null, preparing: undefined };
 const metaCache = new Map<string, CachedSessionMetaEntry>();
 
 function touchEntry(key: string, entry: CachedSessionMetaEntry): void {
@@ -40,9 +41,17 @@ function parseTodoMeta(raw: unknown): OarSessionTodoMeta {
   const record = raw as Record<string, unknown>;
   const model =
     typeof record.model === 'string' && record.model.trim() !== '' ? record.model.trim() : null;
+  const rawAccountId =
+    typeof record.accountId === 'string' && record.accountId.trim() !== ''
+      ? record.accountId.trim()
+      : typeof record.nativeSessionAccountId === 'string' &&
+          record.nativeSessionAccountId.trim() !== ''
+        ? record.nativeSessionAccountId.trim()
+        : null;
   const preparingParsed = oarPreparingSchema.safeParse(record.preparing);
   return {
     model,
+    accountId: rawAccountId,
     preparing: preparingParsed.success ? preparingParsed.data : undefined,
   };
 }

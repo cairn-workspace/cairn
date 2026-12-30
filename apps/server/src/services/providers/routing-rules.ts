@@ -32,7 +32,6 @@ import {
   clearTeamRuleMachinePins,
   listRoutingSettings,
   upsertRoutingRule,
-  upsertWorkPolicy,
 } from './routing-settings-store.js';
 import type { RouteProfile } from './routing-types.js';
 
@@ -46,7 +45,6 @@ export {
   resolveRuleProvider,
   type TeamRoutingSnapshot,
   upsertRoutingRule,
-  upsertWorkPolicy,
 };
 
 const USE_DISPLAY_NAMES: Record<RouteUse, string> = {

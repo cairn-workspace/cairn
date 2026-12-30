@@ -5,7 +5,7 @@ import { imageFileNameOf, LOCAL_IMAGE, readReply } from "../../lib/message-attac
 import { oarEntryGroupState } from "../../lib/message-grouping";
 import type { resolveTaskAccountState } from "../../lib/task-account";
 import type { taskOriginConversation } from "../../lib/task-origin";
-import type { groupOarRecords } from "../../lib/work-trace";
+import type { TraceItem } from "../../lib/work-trace";
 import {
   type currentOarSession,
   type outboxForWorker,
@@ -14,7 +14,7 @@ import {
   withdrawOfflineMessage,
 } from "../../store/app-store";
 import { createSelectionHandlers } from "../../lib/transcript-pane";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { LoadingLine, SkeletonMessages } from "../../ui/loading";
 import { NoticeCard } from "../../ui/notice-card";
 import { TEXT_SELECTION_CLASS } from "../../ui/surface-tokens";
@@ -34,7 +34,7 @@ type QueuedInputItem = NonNullable<NonNullable<ReturnType<typeof currentOarSessi
 
 export interface OarTranscriptProps {
   todo: () => CairnTodo | null | undefined;
-  groupedOar: () => ReturnType<typeof groupOarRecords>;
+  groupedOar: () => TraceItem[];
   taskOrigin: () => ReturnType<typeof taskOriginConversation>;
   checkoutBranch: () => string | null;
   unechoedInputs: () => ReturnType<typeof pendingInputs>;
@@ -102,15 +102,15 @@ export function OarTranscript(props: OarTranscriptProps) {
               <LoadingLine label={traceText().loadingEarlier} />
             </View>
           </If>
-          <If when={!props.earlierLoading() && Boolean(props.earlierError())}>
-            <InlineError
+          <View>
+            <InlineErrorSlot
               testID="earlier-records-error"
-              message={props.earlierError() ?? ""}
+              message={!props.earlierLoading() ? props.earlierError() : null}
               onRetry={props.onRetryEarlier}
               compact
+              class="pb-4"
             />
-          </If>
-          <View class="gap-0">
+            <View class="gap-0">
             <Each of={props.groupedOar()} key={(item) => item.key}>
               {(item, idx) => {
                 const nextAssistantText = computed(() => {
@@ -187,6 +187,7 @@ export function OarTranscript(props: OarTranscriptProps) {
                 );
               }}
             </Each>
+            </View>
           </View>
           <TaskBranchAndPending
             branch={props.checkoutBranch}

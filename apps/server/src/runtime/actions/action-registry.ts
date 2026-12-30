@@ -38,13 +38,13 @@ import {
   meteredDispatchPlanSchema,
   OAR_METERED_DISPATCH_ACTION,
 } from '../../services/oar/oar-worker-dispatch.js';
-import { isPersonalSpace } from '../../services/projects/project-scope.js';
-import { deleteProject } from '../../services/projects/projects.js';
 import { cancelQuotaWaitControl } from '../../services/providers/quota-classifier.js';
 import {
   type ProjectWorkerMachineHub,
   stopProjectWorkerSessions,
 } from '../../services/tasks/build-stop.js';
+import { isPersonalSpace } from '../../state/projects/project-scope.js';
+import { deleteProject } from '../../state/projects/projects.js';
 import type { ConversationStreamHub } from '../../system/events.js';
 import { localeOfTeam } from '../../system/user-locale.js';
 import { proposeAction, settlePendingProposal } from './proposal-store.js';

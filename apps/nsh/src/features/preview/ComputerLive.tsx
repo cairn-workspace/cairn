@@ -28,7 +28,9 @@ import {
   type Stage,
 } from "../../lib/takeover-motion";
 import { errorText, hostConfig } from "../../store/app-store/state";
-import { computers, computerScreenSessions, connectComputer, disconnectComputer, showToast } from "../../store/app-store";
+import { computers, computerScreenSessions, connectComputer, disconnectComputer } from "../../store/app-store";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { EmptyState } from "../../ui/search-field";
 import { Spinner } from "../../ui/loading";
 import { DOT_VIEWPORT_GROUND, DOT_VIEWPORT_SHADOW, TAKEOVER_COLORS } from "../../ui/surface-tokens";
@@ -51,6 +53,8 @@ interface Flight {
 export function ComputerLive(props: { computerId: string; initialControl?: boolean; active?: boolean }) {
   const session = () => computerScreenSessions()[props.computerId];
   const asked = signal<boolean | null>(null);
+  const controlAction = useFallibleAction<"control">({ resetOn: () => props.computerId });
+  const lastControlTarget = signal<boolean | null>(null);
   const controlling = computed(() => asked() ?? Boolean(session()?.leaseId));
   const failure = signal<string | null>(null);
   const ratio = signal(SCREEN_RATIO);
@@ -163,10 +167,17 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
   };
 
   const ask = async (control: boolean) => {
-    if (asked() !== null || Boolean(session()?.leaseId) === control) return;
+    if (controlAction.pending() || Boolean(session()?.leaseId) === control) return;
+    lastControlTarget.set(control);
     asked.set(control);
-    await connectComputer(props.computerId, control).catch((err) => showToast(t("computerLive.controlSwitchFailed", { error: errorText(err) })));
-    asked.set(null);
+    try {
+      await controlAction.run(() => connectComputer(props.computerId, control), {
+        key: "control",
+        formatError: (err) => t("computerLive.controlSwitchFailed", { error: errorText(err) }),
+      });
+    } finally {
+      asked.set(null);
+    }
   };
 
   return (
@@ -250,6 +261,21 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
           top={stage().seat.y + SEAT.height + COMPUTER_SAY_GAP}
           controlling={controlling()}
         />
+        <View
+          class="absolute left-3 right-3 top-3"
+          style={{ pointerEvents: controlAction.error() !== null ? "auto" : "none" }}
+        >
+          <InlineErrorSlot
+            testID="computer-live-control-error"
+            compact
+            message={controlAction.error()}
+            onRetry={() => {
+              const target = lastControlTarget();
+              if (target !== null) void ask(target);
+            }}
+            onDismiss={controlAction.clearError}
+          />
+        </View>
         <Canvas testID="computer-live-pointer" class="absolute inset-0" style={{ pointerEvents: "none" }} draw={paintHand} />
       </View>
     </If>

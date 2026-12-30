@@ -10,14 +10,14 @@ import {
   accountVendorSignsOutOnRemoval,
 } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { CLAUDE_SYNC_TOKEN_FILE } from '../src/runtime/oar/account-sync-material.js';
+import { CLAUDE_SYNC_TOKEN_FILE } from '../src/engine/oar/account-sync-material.js';
 import {
   defaultRunnerAccountRuntime,
   RUNNER_ACCOUNT_VENDORS,
   type RunnerAccountRuntime,
   RunnerAccountsManager,
   type RunnerAccountVendor,
-} from '../src/runtime/oar/runner-accounts.js';
+} from '../src/engine/oar/runner-accounts.js';
 
 const tempDirs: string[] = [];
 afterEach(() => {

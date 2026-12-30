@@ -8,7 +8,7 @@ import {
   backfillLocalProjectMachineIds,
   backfillWorkerSessionProjectIds,
   researchProjectId,
-} from '../src/services/projects/project-backfill.js';
+} from '../src/state/projects/project-backfill.js';
 
 function createMemoryStore(entries: Record<string, OarSessionStreamMetadata | null>) {
   return {

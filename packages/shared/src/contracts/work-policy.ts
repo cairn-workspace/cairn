@@ -18,13 +18,3 @@ export const workPolicyRecordSchema = z.object({
   updatedAt: epochMs,
 });
 export type WorkPolicyRecord = z.infer<typeof workPolicyRecordSchema>;
-
-export const patchWorkPolicyBodySchema = z
-  .object({
-    tools: z.array(z.string()).optional(),
-    skillsAllowlist: z.array(z.string()).nullable().optional(),
-    defaultSkill: z.string().nullable().optional(),
-    secrets: z.array(z.string()).optional(),
-  })
-  .refine((body) => Object.keys(body).length > 0, { message: 'empty patch' });
-export type PatchWorkPolicyBody = z.infer<typeof patchWorkPolicyBodySchema>;

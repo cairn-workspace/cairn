@@ -3,11 +3,11 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { StreamRecordInput } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
+import type { OarMachineRunnerHandle } from '../../apps/daemon/src/engine/machine-oar-runner/types.js';
+import { connectOarMachineRunner } from '../../apps/daemon/src/engine/machine-oar-runner.js';
+import type { RunnerAccountsManager } from '../../apps/daemon/src/engine/oar/runner-accounts.js';
 import { saveMachineJson, statePaths } from '../../apps/daemon/src/machine/state.js';
 import { createMachineToolService } from '../../apps/daemon/src/machine/tools/service.js';
-import type { OarMachineRunnerHandle } from '../../apps/daemon/src/machine-oar-runner/types.js';
-import { connectOarMachineRunner } from '../../apps/daemon/src/machine-oar-runner.js';
-import type { RunnerAccountsManager } from '../../apps/daemon/src/runtime/oar/runner-accounts.js';
 import { WorkspacePortAllocator } from '../../apps/daemon/src/workspace/port-allocator.js';
 import { fakeLogger } from '../../apps/daemon/test/fake-logger.js';
 import {

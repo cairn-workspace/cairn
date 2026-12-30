@@ -1,6 +1,7 @@
 import { effect, type JSX, Text, View } from "nsh";
 import type { CairnTodo } from "../api/types";
 import { t } from "../i18n";
+import { executionAccountBadge } from "../lib/accounts";
 import { effortDisplayLabel, formatRelativeAge, machineSpecs, projectSubtitle } from "../lib/format";
 import { aboutApp, CATEGORY_LABELS } from "../lib/mcp-directory";
 import type { Mention } from "../lib/mentions";
@@ -136,6 +137,7 @@ function taskCard(id: string, report?: ThreadReportItem, todos?: readonly CairnT
       [
         { mark: <ProjectMark project={project} size={15} />, text: project?.name },
         { mark: machineId && <MentionIcon mention={{ kind: "machine", id: machineId, label: "" }} size={15} />, text: machine?.name },
+        { mark: glyph("user"), text: executionAccountBadge(todo.execution) },
         { mark: glyph("clock"), text: formatRelativeAge(todo.lastRunAt) },
       ],
     ],

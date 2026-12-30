@@ -4,6 +4,7 @@ import { machine } from '../../db/schema.js';
 import { conflict, notFound, taskArchived } from '../../lib/errors.js';
 import { t } from '../../lib/ui.js';
 import { CORRECTION_PROMPT } from '../../prompts/merge-gate.js';
+import { assertProjectWritable } from '../../state/projects/project-writable.js';
 import type { ConversationStreamHub } from '../../system/events.js';
 import {
   existingProjectChannelThread,
@@ -11,7 +12,6 @@ import {
   sendChiefMessage,
 } from '../coordinator/service.js';
 import { machineRowDisplayName } from '../machines/machine-display.js';
-import { assertProjectWritable } from '../projects/project-writable.js';
 import { getTodo, isCorrectionTask, type TodoDeps } from './todos.js';
 
 export interface OrchestrateDeps extends TodoDeps {

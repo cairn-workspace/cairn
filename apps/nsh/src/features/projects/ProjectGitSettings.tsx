@@ -260,7 +260,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
           </NativePopover>
         </SettingsRow>
       </If>
-      <InlineErrorSlot slotTestID={`git-settings-error-slot-${props.project.id}`} testID={`git-settings-error-${props.project.id}`} compact class="mb-2" message={patchError()?.message} onRetry={() => { const e = patchError(); if (e) void applyInlinePatch(e.patch); }} onDismiss={() => patchError.set(null)} />
+      <InlineErrorSlot slotTestID={`git-settings-error-slot-${props.project.id}`} testID={`git-settings-error-${props.project.id}`} compact class="pb-2" message={patchError()?.message} onRetry={() => { const e = patchError(); if (e) void applyInlinePatch(e.patch); }} onDismiss={() => patchError.set(null)} />
       </SettingsGroup>
     </View>
   );

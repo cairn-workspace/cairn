@@ -8,7 +8,7 @@ import {
   probeAntigravityLocalPlan,
 } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
-import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
+import { RunnerAccountsManager } from '../src/engine/oar/runner-accounts.js';
 
 const dirs: string[] = [];
 

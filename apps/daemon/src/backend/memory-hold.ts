@@ -122,6 +122,7 @@ export function resolveMemoryHoldThresholds(
 
 export interface MemoryHoldOptions {
   releaseIdleSessions: () => Promise<number> | number;
+  releaseCriticalIdleSessions?: () => Promise<number> | number;
   releaseExpiredIdleSessions?: (maxIdleMs: number) => Promise<number> | number;
   darwinPressureLevel?: () => DarwinMemoryPressureLevel | null;
   env?: Record<string, string | undefined>;
@@ -178,7 +179,9 @@ export class MemoryHold {
           ? 'low'
           : 'ok';
     let released = 0;
-    if (level !== 'ok') {
+    if (level === 'critical') {
+      released = await (this.opts.releaseCriticalIdleSessions ?? this.opts.releaseIdleSessions)();
+    } else if (level === 'low') {
       released = await this.opts.releaseIdleSessions();
     } else if (idleTtlMs > 0 && this.opts.releaseExpiredIdleSessions !== undefined) {
       released = await this.opts.releaseExpiredIdleSessions(idleTtlMs);

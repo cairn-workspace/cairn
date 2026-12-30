@@ -9,10 +9,10 @@ import {
 } from '@cairn/oar-runtime';
 import type { StreamAppendRequest } from '@cairn/shared';
 import { beforeEach, describe, expect, test } from 'vitest';
+import { connectOarMachineRunner } from '../src/engine/machine-oar-runner.js';
+import { type OarWorkerRunInput, runOarWorkerSession } from '../src/engine/oar/worker-adapter.js';
 import { saveMachineJson, statePaths } from '../src/machine/state.js';
 import { createMachineToolService } from '../src/machine/tools/service.js';
-import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
-import { type OarWorkerRunInput, runOarWorkerSession } from '../src/runtime/oar/worker-adapter.js';
 import { commitEnv, runGit } from '../src/workspace/git/index.js';
 import { fakeLogger } from './fake-logger.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';

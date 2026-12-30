@@ -4,11 +4,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type BetterSqlite3 from 'better-sqlite3';
 import { openMemoryDb } from '../../../apps/server/src/db/client.js';
+import { writeMemoryDocumentAtomic } from '../../../apps/server/src/memory/memory-files.js';
 import {
   reconcileMemoryFts,
   searchMemoryFts,
-  writeMemoryDocumentAtomic,
-} from '../../../apps/server/src/memory/memory-files.js';
+} from '../../../apps/server/src/memory/memory-index.js';
 import { type EvalAcpRuntime, runEvalAcpScratchPrompt } from '../../harness/acp-coordinator.js';
 import { isClaudeModelSpec, isDoubaoModelSpec, runClaudePrompt } from '../../harness/cli-model.js';
 import { loadMemoryCases } from './datasets/index.js';

@@ -17,11 +17,11 @@ import {
   type MachineAccountSyncEventBody,
 } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { createAccountSyncAgent } from '../src/runtime/oar/account-sync-agent.js';
-import type { SetupTokenEvents } from '../src/runtime/oar/claude-setup-token.js';
-import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
-import type { SessionlessRuntime } from '../src/runtime/oar/sessionless.js';
-import type { MachineAccountSyncStreamEvent } from '../src/runtime/oar/worker-stream.js';
+import { createAccountSyncAgent } from '../src/engine/oar/account-sync-agent.js';
+import type { SetupTokenEvents } from '../src/engine/oar/claude-setup-token.js';
+import { RunnerAccountsManager } from '../src/engine/oar/runner-accounts.js';
+import type { SessionlessRuntime } from '../src/engine/oar/sessionless.js';
+import type { MachineAccountSyncStreamEvent } from '../src/engine/oar/worker-stream.js';
 
 const temps: string[] = [];
 afterEach(() => {

@@ -15,10 +15,10 @@ import {
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
+import { upsertGithubConnection } from '../src/integrations/github-connection.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
 import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
 import {
   OAR_QUOTA_CONTROL_KIND,

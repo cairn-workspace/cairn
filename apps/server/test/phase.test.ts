@@ -15,9 +15,7 @@ describe('the nine-value authority (02 §4.1)', () => {
   test('the main timeline edges (the full 02 §4.2 chain) are legal one by one', () => {
     const spine: [Phase, Phase][] = [
       ['todo', 'queued'],
-      ['queued', 'planning'],
-      ['planning', 'confirm'],
-      ['confirm', 'building'],
+      ['needs_input', 'building'],
       ['building', 'done'],
     ];
     for (const [from, to] of spine) {
@@ -26,7 +24,7 @@ describe('the nine-value authority (02 §4.1)', () => {
   });
 
   test('side edges: reject-and-replan / direct execution / failed rerun / close-reopen', () => {
-    expect(canTransitionPhase('confirm', 'planning')).toBe(true);
+    expect(canTransitionPhase('needs_input', 'building')).toBe(true);
     expect(canTransitionPhase('queued', 'building')).toBe(true);
     expect(canTransitionPhase('failed', 'queued')).toBe(true);
     expect(canTransitionPhase('todo', 'closed')).toBe(true);
@@ -43,13 +41,13 @@ describe('the nine-value authority (02 §4.1)', () => {
 
   test('the scheduled rerun edge (02 §9.2 trigger -> a fresh rerun in a new build)', () => {
     expect(canTransitionPhase('done', 'queued')).toBe(true);
-    expect(canTransitionPhase('confirm', 'queued')).toBe(true);
+    expect(canTransitionPhase('needs_input', 'queued')).toBe(true);
   });
 
   test('illegal edges rejected (skips / backwards / edges out of terminal states)', () => {
     expect(canTransitionPhase('todo', 'done')).toBe(false);
     expect(canTransitionPhase('todo', 'building')).toBe(false);
-    expect(canTransitionPhase('confirm', 'todo')).toBe(false);
+    expect(canTransitionPhase('needs_input', 'todo')).toBe(false);
     expect(canTransitionPhase('done', 'todo')).toBe(false);
     expect(canTransitionPhase('done', 'building')).toBe(false);
     for (const from of PHASE_VALUES) {

@@ -45,13 +45,13 @@ import {
   parseMeteredDispatchPlan,
   redispatchMeteredWorker,
 } from '../../services/oar/oar-worker-dispatch.js';
+import { releaseOarQuotaWaitForHandoff } from '../../services/providers/quota-wait.js';
+import { deleteTodo } from '../../services/tasks/todos.js';
 import {
   deleteProjectInTx,
   finalizeProjectDelete,
   type ProjectTx,
-} from '../../services/projects/projects.js';
-import { releaseOarQuotaWaitForHandoff } from '../../services/providers/quota-wait.js';
-import { deleteTodo } from '../../services/tasks/todos.js';
+} from '../../state/projects/projects.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import { localeOfTeam } from '../../system/user-locale.js';
 import {

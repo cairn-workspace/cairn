@@ -12,6 +12,7 @@ import { build, chiefMessage, todo } from '../../db/schema.js';
 import { HttpError, taskArchived } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { tidyText } from '../../lib/tidy-text.js';
+import { assertProjectWritable } from '../../state/projects/project-writable.js';
 import {
   claimClientMessage,
   coalesceClientMessage,
@@ -21,7 +22,6 @@ import {
 } from '../conversations/client-message.js';
 import { hasPendingTaskCard } from '../coordinator/coordinator-question-store.js';
 import { coordinatorThreadRow, ensureChief } from '../coordinator/service.js';
-import { assertProjectWritable } from '../projects/project-writable.js';
 import { pauseAutomationsOnHumanTakeover } from '../schedules/automation-pipeline.js';
 import { type BuildDeps, endDeadBuildTurn, sendBuildSteer } from './builds.js';
 import {
@@ -77,16 +77,10 @@ const CONTINUE_PHASES: ReadonlySet<string> = new Set([
   'waiting_merge',
   'done',
   'stopped',
-  'confirm',
   'failed',
 ]);
 // No turn is running in these phases, so the follow-up always opens the next one.
-const NO_TURN_PHASES: ReadonlySet<string> = new Set([
-  'stopped',
-  'confirm',
-  'waiting_merge',
-  'failed',
-]);
+const NO_TURN_PHASES: ReadonlySet<string> = new Set(['stopped', 'waiting_merge', 'failed']);
 
 async function deliver(
   deps: BuildDeps,
@@ -111,7 +105,7 @@ async function deliver(
     );
     return { conversationId: sent.conversationId, delivered: sent.delivered };
   }
-  if (running || CONTINUE_PHASES.has(row.phase) || (deadTurnEnded && row.phase === 'planning')) {
+  if (running || CONTINUE_PHASES.has(row.phase) || (deadTurnEnded && row.phase === 'building')) {
     const sent = await sendBuildSteer(
       deps,
       buildId,

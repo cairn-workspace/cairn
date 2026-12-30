@@ -9,8 +9,8 @@ import {
   buildHostToolsBridgeMcpServer,
   type HostToolDefinition,
   startHostToolsBridge,
-} from '../src/runtime/oar/mcp.js';
-import { runStdioMcpBridge } from '../src/runtime/oar/mcp-bridge.js';
+} from '../src/engine/oar/mcp.js';
+import { runStdioMcpBridge } from '../src/engine/oar/mcp-bridge.js';
 
 interface JsonRpcMessage {
   jsonrpc: '2.0';

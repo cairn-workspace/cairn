@@ -30,7 +30,7 @@ import {
   forwardOarQuestion,
 } from '../src/services/oar/oar-control-plane-hooks.js';
 import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
-import { deleteProject } from '../src/services/projects/projects.js';
+import { deleteProject } from '../src/state/projects/projects.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-w29b-test';

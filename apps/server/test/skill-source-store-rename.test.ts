@@ -5,7 +5,7 @@ import {
   moveSkillSourceSync,
   readSkillSource,
   writeSkillSource,
-} from '../src/services/integrations/skill-source-store.js';
+} from '../src/integrations/skill-source-store.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 let s: TestServer;

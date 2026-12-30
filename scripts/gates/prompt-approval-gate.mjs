@@ -27,8 +27,8 @@ const PROTECTED_FILES = [
   'apps/server/src/services/oar/oar-control-plane-hooks.ts',
   'apps/server/src/services/coordinator/oar-coordinator-mcp.ts',
   'packages/oar-runtime/src/mcp/mcp-tool-economy.ts',
-  'apps/daemon/src/runtime/oar/runner-accounts/login.ts',
-  'apps/daemon/src/runtime/oar/runner-accounts/probe.ts',
+  'apps/daemon/src/engine/oar/runner-accounts/login.ts',
+  'apps/daemon/src/engine/oar/runner-accounts/probe.ts',
 ];
 
 export function isPromptApprovalPath(filePath) {
@@ -39,13 +39,120 @@ export function isPromptApprovalPath(filePath) {
   );
 }
 
-export function evaluatePromptApproval({ changedFiles = [], labels = [] } = {}) {
-  const protectedFiles = changedFiles.filter(isPromptApprovalPath);
+const UI_COMPONENT_NAME_RE = /^[A-Z][A-Za-z0-9_]*[a-z][A-Za-z0-9_]*$/;
+const ADDED_OR_REMOVED_FN_RE =
+  /^[+-]\s*(?:export\s+)?(?:async\s+)?function\s+([A-Z][A-Za-z0-9_]*)\s*\(/;
+const ADDED_OR_REMOVED_CONST_RE =
+  /^[+-]\s*(?:export\s+)?const\s+([A-Z][A-Za-z0-9_]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:\([^)]*\)|[A-Za-z0-9_]+)\s*=>/;
+
+function isNonTestNshTsx(filePath) {
+  const normalized = String(filePath ?? '')
+    .replaceAll('\\', '/')
+    .replace(/^\.\//, '');
+  return (
+    normalized.startsWith('apps/nsh/src/') &&
+    normalized.endsWith('.tsx') &&
+    !normalized.endsWith('.test.tsx')
+  );
+}
+
+export function findNewUiComponentsInDiff({ addedFiles = [], fileDiffs = {} } = {}) {
+  const findings = [];
+  for (const rawFile of addedFiles) {
+    const file = String(rawFile).replaceAll('\\', '/').replace(/^\.\//, '');
+    if (isNonTestNshTsx(file)) {
+      findings.push({ file, kind: 'new-file', name: file.split('/').pop() ?? file });
+    }
+  }
+  const addedSet = new Set(
+    addedFiles.map((f) => String(f).replaceAll('\\', '/').replace(/^\.\//, '')),
+  );
+  for (const [rawFile, diffText] of Object.entries(fileDiffs)) {
+    const file = String(rawFile).replaceAll('\\', '/').replace(/^\.\//, '');
+    if (!isNonTestNshTsx(file) || addedSet.has(file)) continue;
+    const addedNames = new Set();
+    const removedNames = new Set();
+    for (const line of String(diffText ?? '').split(/\r?\n/)) {
+      if (line.startsWith('+++') || line.startsWith('---')) continue;
+      if (!line.startsWith('+') && !line.startsWith('-')) continue;
+      const fnMatch = ADDED_OR_REMOVED_FN_RE.exec(line);
+      const constMatch = fnMatch ? null : ADDED_OR_REMOVED_CONST_RE.exec(line);
+      const name = fnMatch?.[1] ?? constMatch?.[1] ?? '';
+      if (!name || !UI_COMPONENT_NAME_RE.test(name)) continue;
+      if (line.startsWith('+')) addedNames.add(name);
+      else removedNames.add(name);
+    }
+    for (const name of [...addedNames].sort()) {
+      if (!removedNames.has(name)) {
+        findings.push({ file, kind: 'new-component', name });
+      }
+    }
+  }
+  return findings;
+}
+
+function addedFilesOf(rootDir, baseRef) {
+  const range = baseRef ? `${baseRef}...HEAD` : 'origin/main...HEAD';
+  const raw = execFileSync('git', ['diff', '--name-status', '--no-renames', '-z', range], {
+    cwd: rootDir,
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const tokens = raw.split('\0').filter(Boolean);
+  const added = [];
+  for (let i = 0; i + 1 < tokens.length; i += 2) {
+    if (tokens[i] === 'A') added.push(tokens[i + 1]);
+  }
+  return added;
+}
+
+function detectNewUiComponents({ rootDir, baseRef, changedFiles }) {
+  const tsxChanged = changedFiles.filter(isNonTestNshTsx);
+  if (tsxChanged.length === 0) return [];
+  const addedFiles = addedFilesOf(rootDir, baseRef).filter(isNonTestNshTsx);
+  const addedSet = new Set(addedFiles);
+  const range = baseRef ? `${baseRef}...HEAD` : 'origin/main...HEAD';
+  const fileDiffs = {};
+  for (const file of tsxChanged) {
+    if (addedSet.has(file)) continue;
+    fileDiffs[file] = execFileSync('git', ['diff', '-U0', range, '--', file], {
+      cwd: rootDir,
+      encoding: 'utf8',
+      maxBuffer: 16 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  }
+  return findNewUiComponentsInDiff({ addedFiles, fileDiffs });
+}
+
+function formatNewUiComponentSummary(newUiComponents) {
+  return newUiComponents.map((item) => `${item.name} (${item.file})`).join(', ');
+}
+
+export function evaluatePromptApproval({
+  changedFiles = [],
+  labels = [],
+  newUiComponents = [],
+} = {}) {
+  const protectedFiles = [
+    ...new Set([
+      ...changedFiles.filter(isPromptApprovalPath),
+      ...newUiComponents.map((c) => c.file),
+    ]),
+  ];
   if (protectedFiles.length === 0) {
     return { ok: true, protectedFiles, reason: 'no owner-approved files changed' };
   }
   if (labels.includes(APPROVAL_LABEL)) {
     return { ok: true, protectedFiles, reason: `label "${APPROVAL_LABEL}" present` };
+  }
+  if (newUiComponents.length > 0) {
+    return {
+      ok: false,
+      protectedFiles,
+      reason: `new UI component(s) require owner visual approval: ${formatNewUiComponentSummary(newUiComponents)}; the owner must review screenshots and add the "${APPROVAL_LABEL}" label to the pull request, then re-run this check`,
+    };
   }
   return {
     ok: false,
@@ -187,7 +294,19 @@ export function runPromptApprovalGate({
     error(`[prompt-approval-gate] FAIL: unable to list changed files: ${err.message}`);
     return { code: 2, ok: false };
   }
-  const protectedChanged = changedFiles.filter(isPromptApprovalPath);
+  let newUiComponents;
+  try {
+    newUiComponents = detectNewUiComponents({ rootDir, baseRef, changedFiles });
+  } catch (err) {
+    error(`[prompt-approval-gate] FAIL: unable to inspect new UI components: ${err.message}`);
+    return { code: 2, ok: false };
+  }
+  const protectedChanged = [
+    ...new Set([
+      ...changedFiles.filter(isPromptApprovalPath),
+      ...newUiComponents.map((c) => c.file),
+    ]),
+  ];
   if (protectedChanged.length === 0) {
     log(
       `[prompt-approval-gate] PASS (no owner-approved files changed; files=${changedFiles.length})`,
@@ -257,12 +376,16 @@ export function runPromptApprovalGate({
         );
         return { code: 2, ok: false };
       }
-      const res = evaluatePromptApproval({ changedFiles, labels });
+      const res = evaluatePromptApproval({ changedFiles, labels, newUiComponents });
       if (!res.ok) unapproved.push(num);
     }
     if (unapproved.length > 0) {
+      const uiHint =
+        newUiComponents.length > 0
+          ? `; new UI component(s): ${formatNewUiComponentSummary(newUiComponents)}`
+          : '';
       error(
-        `[prompt-approval-gate] FAIL: merge_group PR(s) ${unapproved.map((n) => `#${n}`).join(', ')} modified owner-approved files (${protectedChanged.join(', ')}) without the "${APPROVAL_LABEL}" label (see docs/ops/prompts.md; re-run \`node scripts/gates/prompt-approval-gate.mjs\`)`,
+        `[prompt-approval-gate] FAIL: merge_group PR(s) ${unapproved.map((n) => `#${n}`).join(', ')} modified owner-approved files (${protectedChanged.join(', ')})${uiHint} without the "${APPROVAL_LABEL}" label (see docs/ops/prompts.md; re-run \`node scripts/gates/prompt-approval-gate.mjs\`)`,
       );
       return { code: 1, ok: false };
     }
@@ -288,7 +411,7 @@ export function runPromptApprovalGate({
     return { code: 2, ok: false };
   }
 
-  const result = evaluatePromptApproval({ changedFiles, labels });
+  const result = evaluatePromptApproval({ changedFiles, labels, newUiComponents });
   if (result.ok) {
     log(`[prompt-approval-gate] PASS (${result.reason}; files=${result.protectedFiles.length})`);
     return { code: 0, ok: true, result };

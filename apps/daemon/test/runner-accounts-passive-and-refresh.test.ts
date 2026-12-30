@@ -11,11 +11,11 @@ import { utcInstantFromDate } from '@botiverse/oar';
 import type { ObservedAccountQuota } from '@cairn/oar-runtime';
 import type { MachineCapabilities } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { createCachedAccountProber } from '../src/machine-oar-runner/capabilities.js';
+import { createCachedAccountProber } from '../src/engine/machine-oar-runner/capabilities.js';
 import {
   type RunnerAccountRuntime,
   RunnerAccountsManager,
-} from '../src/runtime/oar/runner-accounts.js';
+} from '../src/engine/oar/runner-accounts.js';
 
 const tempDirs: string[] = [];
 

@@ -14,10 +14,10 @@ import {
   team,
   todo,
 } from '../../db/schema.js';
+import { stdioConnectorStatus } from '../../integrations/mcp-servers.js';
 import { hashCredential } from '../../lib/hash.js';
 import { nowMs } from '../../lib/ids.js';
 import type { MachinePresenceFacet } from '../../system/events.js';
-import { stdioConnectorStatus } from '../integrations/mcp-servers.js';
 import { includingArchived } from '../tasks/active-records.js';
 import type { MachineDeps } from './machine-deps.js';
 

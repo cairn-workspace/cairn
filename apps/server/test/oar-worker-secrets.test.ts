@@ -8,11 +8,11 @@ import {
   todo,
   workPolicy,
 } from '../src/db/schema.js';
+import { createSecret } from '../src/integrations/secrets.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { createSecret } from '../src/services/integrations/secrets.js';
 import { handoffOarSession } from '../src/services/oar/oar-session-handoff.js';
 import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';

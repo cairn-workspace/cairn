@@ -6,7 +6,7 @@ import {
   machine as machineTable,
   type session as sessionTable,
 } from '../src/db/schema.js';
-import { createSecret } from '../src/services/integrations/secrets.js';
+import { createSecret } from '../src/integrations/secrets.js';
 import { acceptRunnerAccountChange } from '../src/services/machines/runner-account-changes.js';
 import {
   isRunnerVendorAccountSwitchDestination,
@@ -19,6 +19,7 @@ import {
   machineHeaders,
   machineToken,
   runnerConfirmingAccountChanges,
+  seedPolicy,
   type TestServer,
 } from './helpers.js';
 
@@ -646,12 +647,7 @@ describe('s125 automatic account switching (Orca model)', () => {
         kind: 'env',
       },
     );
-    const wpRes = await s.app.request(`/api/teams/${s.team.id}/work-policies/session`, {
-      method: 'PATCH',
-      headers: ownerHeaders(),
-      body: JSON.stringify({ secrets: [apiKeySecret.id] }),
-    });
-    expect(wpRes.status).toBe(200);
+    seedPolicy(s, 'session', { secrets: [apiKeySecret.id] });
 
     const machineId = insertMachine(s, { name: 'tw-dev' });
     const token = machineToken(s, machineId);
@@ -980,12 +976,7 @@ describe('s125 automatic account switching (Orca model)', () => {
         kind: 'env',
       },
     );
-    const wpRes = await s.app.request(`/api/teams/${s.team.id}/work-policies/session`, {
-      method: 'PATCH',
-      headers: ownerHeaders(),
-      body: JSON.stringify({ secrets: [secret.id] }),
-    });
-    expect(wpRes.status).toBe(200);
+    seedPolicy(s, 'session', { secrets: [secret.id] });
     const now = Date.now();
 
     const row = {

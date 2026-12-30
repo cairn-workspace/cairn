@@ -148,7 +148,7 @@ async function startAuthGitHttpServer(bareRepoDir: string, validToken: () => str
 describe('execution-plane OAR session git credential invariants and transport', () => {
   test('invariant: runner never resets workspace prepare to credentials:null and threads gitCredentialEnv through oar-git-receipt', () => {
     const runnerSrc = readFileSync(
-      new URL('../src/machine-oar-runner.ts', import.meta.url),
+      new URL('../src/engine/machine-oar-runner.ts', import.meta.url),
       'utf8',
     );
     const receiptSrc = readFileSync(

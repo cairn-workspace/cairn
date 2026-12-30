@@ -2,7 +2,7 @@ import { BRIEF_MARKER_END, PROJECT_INSTRUCTIONS_MAX, PROJECT_MEMORY_HEADING } fr
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { agentMemory, project } from '../src/db/schema.js';
-import { projectTurnContextTraced } from '../src/services/projects/project-instructions.js';
+import { projectTurnContextTraced } from '../src/state/projects/project-instructions.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const RULES = 'Repository content is English. Never force push.';

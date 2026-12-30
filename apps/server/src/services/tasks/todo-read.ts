@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type {
   GithubRepoRef,
   GitIdentity,
+  HarnessRuntime,
   OarPreparing,
   OarStructuredError,
   Phase,
@@ -18,15 +19,18 @@ import type {
   UserRecord,
 } from '@cairn/shared';
 import {
+  accountVendorOfHarnessRuntime,
+  accountVendorOfProvider,
   BRAND,
+  businessStateFromPhase,
   ENDED_OAR_SESSION_STATUSES,
   ENV_VARS,
   IN_PROGRESS_PHASES,
   missingSetupCommand,
+  normalizeLegacyPhase,
   type StreamFileRecord,
   systemRowOf,
   WORKSPACE_HOOK_ROW_KIND,
-  workStateOfPhase,
 } from '@cairn/shared';
 import { and, asc, desc, eq, inArray, isNull, like, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -149,9 +153,9 @@ const TERMINAL_SESSION_STATUSES = new Set<string>([...ENDED_OAR_SESSION_STATUSES
 function readOarSessionMetaExecution(
   deps: Pick<TodoDeps, 'homeDir' | 'streamsDir'>,
   sessionId: string,
-): { model: string | null; preparing: OarPreparing | undefined } {
+): { model: string | null; accountId: string | null; preparing: OarPreparing | undefined } {
   if (!/^[A-Za-z0-9][A-Za-z0-9-_]*$/.test(sessionId)) {
-    return { model: null, preparing: undefined };
+    return { model: null, accountId: null, preparing: undefined };
   }
   return readCachedOarSessionMetaExecution(join(oarStreamsDirOf(deps), `${sessionId}.meta.json`));
 }
@@ -160,7 +164,9 @@ function todoExecutionOf(
   row: TodoRow,
   sessionRow: { runtime: string; machineId: string | null; status: string } | undefined,
   metaModel: string | null,
+  metaAccountId: string | null,
   metaPreparing: OarPreparing | undefined,
+  machineRow: typeof machine.$inferSelect | undefined,
 ): TodoExecution | undefined {
   const overrideModel = row.routeOverride?.model ?? null;
   const runtime = sessionRow?.runtime;
@@ -189,11 +195,25 @@ function todoExecutionOf(
     provider = overrideModel.provider;
     modelId = overrideModel.modelId;
   }
+  const accountId = metaAccountId?.trim() || undefined;
+  const accountVendor =
+    (runtime !== undefined ? accountVendorOfHarnessRuntime(runtime as HarnessRuntime) : null) ??
+    accountVendorOfProvider(provider);
+  const accountEntry =
+    accountId !== undefined && accountVendor !== null
+      ? machineRow?.capabilities?.accounts?.[accountVendor]?.accounts.find(
+          (entry) => entry.id === accountId,
+        )
+      : undefined;
+  const accountLabel = accountEntry?.label?.trim() || undefined;
+  const accountIdentity = accountEntry?.identity?.trim() || undefined;
+  const accountPlan = accountEntry?.plan?.trim() || undefined;
   if (
     runtime === undefined &&
     modelId === undefined &&
     provider === undefined &&
     machineId === undefined &&
+    accountId === undefined &&
     preparing === undefined
   ) {
     return undefined;
@@ -203,6 +223,10 @@ function todoExecutionOf(
     ...(modelId !== undefined ? { modelId } : {}),
     ...(provider !== undefined ? { provider } : {}),
     ...(machineId !== undefined ? { machineId } : {}),
+    ...(accountId !== undefined ? { accountId } : {}),
+    ...(accountLabel !== undefined ? { accountLabel } : {}),
+    ...(accountIdentity !== undefined ? { accountIdentity } : {}),
+    ...(accountPlan !== undefined ? { accountPlan } : {}),
     ...(preparing !== undefined ? { preparing } : {}),
   };
 }
@@ -374,6 +398,7 @@ function todoRelations(
   const oarSessionIds = new Set<string>();
   const oarSessionsById = new Map<string, SessionRow>();
   const sessionMetaModels = new Map<string, string | null>();
+  const sessionMetaAccountIds = new Map<string, string | null>();
   const sessionMetaPreparings = new Map<string, OarPreparing | undefined>();
   const sessionShips = new Map<string, TaskShip>();
   const unarchivedBuildIds = new Set<string>();
@@ -396,6 +421,7 @@ function todoRelations(
         if (unarchivedBuildIds.has(s.id) || !TERMINAL_SESSION_STATUSES.has(s.status)) {
           const metaExec = readOarSessionMetaExecution(deps, s.id);
           sessionMetaModels.set(s.id, metaExec.model);
+          sessionMetaAccountIds.set(s.id, metaExec.accountId);
           sessionMetaPreparings.set(s.id, metaExec.preparing);
         }
         if (s.ship != null) sessionShips.set(s.id, s.ship);
@@ -428,7 +454,9 @@ function todoRelations(
         workerSession.status === 'active' ||
         workerSession.status === 'parked_offline' ||
         workerSession.mergeConflict?.state === 'handing_back');
-    if (!runningOrCatchingUp) continue;
+    const hasAccountId =
+      row.archivedAt === null && sessionMetaAccountIds.get(row.latestBuildId) != null;
+    if (!runningOrCatchingUp && !hasAccountId) continue;
     const mid = workerSession.machineId;
     if (seenNeededMachines.has(mid)) continue;
     seenNeededMachines.add(mid);
@@ -504,7 +532,9 @@ function todoRelations(
         row,
         row.latestBuildId !== null ? oarSessionsById.get(row.latestBuildId) : undefined,
         row.latestBuildId !== null ? (sessionMetaModels.get(row.latestBuildId) ?? null) : null,
+        row.latestBuildId !== null ? (sessionMetaAccountIds.get(row.latestBuildId) ?? null) : null,
         row.latestBuildId !== null ? sessionMetaPreparings.get(row.latestBuildId) : undefined,
+        machineRow,
       ),
       quotaWait:
         activeQuotaWait !== null &&
@@ -664,8 +694,17 @@ function todoRecordOf(
     projectId: row.projectId,
     title: row.title,
     spec: row.spec,
-    phase: row.phase,
-    workState: workStateOfPhase(row.phase),
+    phase: normalizeLegacyPhase(row.phase),
+    ...(() => {
+      const business = businessStateFromPhase(row.phase, { archivedAt: row.archivedAt });
+      const waitReason =
+        business.lifecycle === 'running' &&
+        business.waitReason === 'none' &&
+        (workerQuotaWait !== null || waitingOn !== undefined)
+          ? 'system'
+          : business.waitReason;
+      return { lifecycle: business.lifecycle, waitReason };
+    })(),
     phaseAt: row.phaseAt,
     archivedAt: row.archivedAt,
     ...(row.decisions.length > 0 ? { decisions: row.decisions } : {}),

@@ -18,12 +18,12 @@ import {
 } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import type { Db } from '../../db/client.js';
-import { BUNDLED_FORM } from '../../system/bundle-form.js';
 import {
   connectorToolDefsForTeam,
   executeConnectorToolCall,
-} from '../integrations/connector-broker.js';
-import { connectorSlugs } from '../integrations/mcp-servers.js';
+} from '../../integrations/connector-broker.js';
+import { connectorSlugs } from '../../integrations/mcp-servers.js';
+import { BUNDLED_FORM } from '../../system/bundle-form.js';
 import {
   buildAgentSettingsControlPlaneTools,
   FORBIDDEN_COORDINATOR_TOOL_NAMES,

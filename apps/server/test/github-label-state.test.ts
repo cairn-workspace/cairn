@@ -1,7 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
-import { deleteProject } from '../src/services/projects/projects.js';
+import { upsertGithubConnection } from '../src/integrations/github-connection.js';
 import {
   createAutonomousTodo,
   deleteTodo,
@@ -9,6 +8,7 @@ import {
   isCorrectionTask,
   updateAutonomousTodo,
 } from '../src/services/tasks/todos.js';
+import { deleteProject } from '../src/state/projects/projects.js';
 import { bootServer, postProject, req } from './helpers.js';
 
 async function labelWorld() {

@@ -26,7 +26,7 @@ import {
   listProjectedMemoryFiles,
   memoryFileRecord,
 } from '../memory/memory-route-projection.js';
-import { assertProjectWritable } from '../services/projects/project-writable.js';
+import { assertProjectWritable } from '../state/projects/project-writable.js';
 import type { AppContext } from '../system/context.js';
 import { requireTeam, svcOf, zodJson, zodQuery } from './helpers.js';
 

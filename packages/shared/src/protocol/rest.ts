@@ -163,11 +163,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   },
   {
     method: 'PATCH',
-    path: '/api/teams/{id}/work-policies/{use}',
-    note: 'D60 PR8: upsert a work_policy by use',
-  },
-  {
-    method: 'PATCH',
     path: '/api/teams/{id}/git-settings',
     note: 'update team branchPrefix and autoFixNewPrs default (#6370)',
   },
@@ -440,11 +435,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     method: 'GET',
     path: '/api/oar/sessions/{id}/handoff-targets',
     note: 'runners a worker stopped on its quota can continue on: online, passing the worker dispatch check for its runtime and model, and reachable by its pushed work -> {targets: [{machineId, name}]}',
-  },
-  {
-    method: 'POST',
-    path: '/api/oar/sessions/{id}/ship',
-    note: 's133 (Amp Ship): resumes a finished project task session in its own worktree and branch with the project shipInstruction (or default rebase+push prompt) -> 202 {shipId} or 409 {reason}',
   },
   {
     method: 'GET',

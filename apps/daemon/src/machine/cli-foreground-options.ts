@@ -26,16 +26,12 @@ import {
   type WorkerConnectorToolDescriptor,
   workerToolTransport,
 } from '../engine/cli-worker-tools.js';
-import {
-  OUTSIDE_USAGE_COMMAND,
-  scanOutsideUsageInProcess,
-} from '../inventory/usage/outside-usage-process.js';
 import type {
   OarMachineRunnerOptions,
   OarRunnerRelease,
   OarRunnerSelfUpdateControls,
-} from '../machine-oar-runner.js';
-import { HelperCrewManager, type HelperOptionItem } from '../runtime/oar/helper-crew.js';
+} from '../engine/machine-oar-runner.js';
+import { HelperCrewManager, type HelperOptionItem } from '../engine/oar/helper-crew.js';
 import {
   backfillHelperSpools,
   createHelperSpoolStore,
@@ -43,10 +39,14 @@ import {
   reportHelperStatusOnServer,
   uploadHelperSession,
   waitForHelperSlotOnServer,
-} from '../runtime/oar/helper-upload.js';
-import { createOarPresenceCapabilitiesCollector } from '../runtime/oar/presence-capabilities.js';
-import { createProviderCatalogCache } from '../runtime/oar/provider-catalog-cache.js';
-import { isRunnerAccountVendor, RunnerAccountsManager } from '../runtime/oar/runner-accounts.js';
+} from '../engine/oar/helper-upload.js';
+import { createOarPresenceCapabilitiesCollector } from '../engine/oar/presence-capabilities.js';
+import { createProviderCatalogCache } from '../engine/oar/provider-catalog-cache.js';
+import { isRunnerAccountVendor, RunnerAccountsManager } from '../engine/oar/runner-accounts.js';
+import {
+  OUTSIDE_USAGE_COMMAND,
+  scanOutsideUsageInProcess,
+} from '../inventory/usage/outside-usage-process.js';
 import {
   createRunnerSelfUpdater,
   type RunnerSelfUpdater,
@@ -278,7 +278,7 @@ export function foregroundRunnerOptions(
         }
         const helpersEnabled = worker.helperPolicy !== 'none';
         let helperCrew: HelperCrewManager | undefined;
-        let workerTools: readonly import('../runtime/oar/mcp.js').HostToolDefinition[] = [];
+        let workerTools: readonly import('../engine/oar/mcp.js').HostToolDefinition[] = [];
         if (helpersEnabled) {
           const runtimesRegistry = createOarHarnessRegistry();
           const reportHelperError = (error: unknown) =>

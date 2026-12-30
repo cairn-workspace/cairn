@@ -13,10 +13,7 @@ import { basename, join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { skillAudit } from '../src/db/schema.js';
-import {
-  readSkillSource,
-  writeSkillSource,
-} from '../src/services/integrations/skill-source-store.js';
+import { readSkillSource, writeSkillSource } from '../src/integrations/skill-source-store.js';
 import { bootServer, req } from './helpers.js';
 
 const roots: string[] = [];
