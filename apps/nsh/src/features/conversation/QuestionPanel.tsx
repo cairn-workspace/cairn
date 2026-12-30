@@ -15,7 +15,9 @@ import {
   type QuestionAnswer,
   type QuestionAttachment,
   type QuestionCard,
+  questionAttachmentsForPrompt,
   questionAttachmentsUncitedAcrossCard,
+  questionHasPerQuestionAttachments,
   quickAnswersOf,
   reviseOptionOf,
   setQuestionCollapsed,
@@ -320,12 +322,23 @@ export function QuestionPanel(props: {
   const total = () => card().questions.length;
   const prompt = () => card().questions[Math.min(props.session.step(), Math.max(0, total() - 1))]!;
   const expandedFor = signal<string | null>(null);
-  const expanded = () => expandedFor() === card().requestId;
+  const expandKey = () => `${card().requestId}:${props.session.step()}`;
+  const expanded = () => expandedFor() === expandKey();
+  const promptAttachmentList = () =>
+    questionHasPerQuestionAttachments(card())
+      ? questionAttachmentsForPrompt(card(), props.session.step())
+      : questionAttachmentsUncitedAcrossCard(card());
+  const promptAttachmentPool = () => {
+    const own = prompt().attachments ?? [];
+    if (own.length === 0) return card().attachments;
+    const seen = new Set(own.map((a) => a.attachmentId));
+    return [...own, ...card().attachments.filter((a) => !seen.has(a.attachmentId))];
+  };
   const trailingAttachments = () =>
     trailingQuestionAttachmentsOf(
-      questionAttachmentsUncitedAcrossCard(card()),
+      promptAttachmentList(),
       expanded(),
-      () => expandedFor.set(card().requestId),
+      () => expandedFor.set(expandKey()),
     );
   const inputFocused = signal(false);
   const isTyping = () => (props.typing ?? false) || props.session.draft().trim().length > 0;
@@ -484,7 +497,7 @@ export function QuestionPanel(props: {
         <View testID="question-text" class="px-2 pb-2.5 pt-2">
           <FindableText
             plain={withLatinSpaces(prompt().question)}
-            attachments={card().attachments}
+            attachments={promptAttachmentPool()}
             trailingAttachments={trailingAttachments()}
             class="text-[14px] leading-[23px] text-foreground"
           />
@@ -670,13 +683,19 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
     });
   });
   const expandedFor = signal<string | null>(null);
-  const expanded = () => expandedFor() === props.card.requestId;
-  const trailingAttachments = () =>
-    trailingQuestionAttachmentsOf(
-      questionAttachmentsUncitedAcrossCard(props.card),
-      expanded(),
-      () => expandedFor.set(props.card.requestId),
+  const trailingFor = (idx: number) => {
+    const key = `${props.card.requestId}:${idx}`;
+    return trailingQuestionAttachmentsOf(
+      questionAttachmentsForPrompt(props.card, idx),
+      expandedFor() === key,
+      () => expandedFor.set(key),
     );
+  };
+  const poolFor = (own?: readonly QuestionAttachment[]) => {
+    if (!own || own.length === 0) return props.card.attachments;
+    const seen = new Set(own.map((a) => a.attachmentId));
+    return [...own, ...props.card.attachments.filter((a) => !seen.has(a.attachmentId))];
+  };
   return (
     <View testID={settled() ? `question-receipt-${props.card.requestId}` : undefined} class="w-full gap-2">
       <Each of={props.card.questions} key={(q) => q.question}>
@@ -684,8 +703,8 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
           <QuestionLine
             findKey={`question-${props.card.requestId}-${index()}`}
             question={question().question}
-            attachments={props.card.attachments}
-            trailingAttachments={index() === 0 ? trailingAttachments() : undefined}
+            attachments={poolFor(question().attachments)}
+            trailingAttachments={trailingFor(index())}
             outcome={settled() ? outcomeOf(props.card, index()) : null}
             answered={props.card.status === "answered"}
           />
