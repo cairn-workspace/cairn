@@ -343,7 +343,7 @@ export async function executeChatSubcommand(
       return TASK_CLI_EXIT.done;
     }
     case 'steer': {
-      const messageId = positional[0];
+      const messageId = positional[0]?.trim();
       if (!messageId) {
         throw new TaskCliError(
           'Message ID is required.',

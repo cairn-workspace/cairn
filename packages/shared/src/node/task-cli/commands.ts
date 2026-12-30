@@ -421,14 +421,8 @@ export async function executeTaskSubcommand(
       return streamTaskLogs(client, taskId, { tail: 25, follow: true, json, attach: true }, io);
     }
     case 'send': {
-      const [taskId, ...rest] = positional;
-      if (!taskId) {
-        throw new TaskCliError(
-          `Task ID is required.\n${taskCliUsage(io.command)}`,
-          TASK_CLI_EXIT.usage,
-          'MISSING_TASK_ID',
-        );
-      }
+      const taskId = requireTaskId(positional, io.command);
+      const rest = positional.slice(1);
       const wantsDash = rest.includes('-');
       const inlineText = rest
         .filter((part) => part !== '-')
