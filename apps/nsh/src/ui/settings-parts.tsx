@@ -397,7 +397,7 @@ export function FormSheet(props: {
         <ConfirmKey
           mode={props.enterMode}
           onConfirm={() => {
-            if (!props.disabled && !props.busy) props.onConfirm?.();
+            if (props.open && !props.disabled && !props.busy) props.onConfirm?.();
           }}
         />
       </If>
