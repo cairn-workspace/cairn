@@ -34,8 +34,7 @@ const AGAIN_AFTER_MS = 7000;
 const TASKS_TAB = "tab-tasks";
 const TASK_TAB = "tab-scene-task";
 
-const workspaceOf = (todos: CairnTodo[]) =>
-  ({
+const workspaceOf = (todos: CairnTodo[]): CairnBootstrap => ({
     teamId: "scene",
     user: { id: "u", name: "Lin", locale: getLocale() === "en-US" ? "en" : "zh" },
     projects: [
@@ -59,7 +58,7 @@ const workspaceOf = (todos: CairnTodo[]) =>
     },
     routingSettings: { rules: [], ruleIssues: [] },
     topModels: { models: [{ provider: "anthropic", modelId: "claude-sonnet-5-5", thinkingLevel: "high" }], updatedAt: 0 },
-  }) as unknown as CairnBootstrap;
+  });
 
 export function ProductScene() {
   const play = createScenePlay({ withEarlier: true, againAfterMs: AGAIN_AFTER_MS, paused: scenePaused });
