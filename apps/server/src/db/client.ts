@@ -162,7 +162,3 @@ export function openMemoryDb(): Db {
   sqliteClients.set(db, sqlite);
   return db;
 }
-
-export function warmMemoryDbImage(): void {
-  migratedImage();
-}
