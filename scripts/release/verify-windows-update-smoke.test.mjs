@@ -2040,3 +2040,86 @@ test('waitForBusyHostHeartbeat tolerates slow PowerShell cold-start (>3.5s) and 
   assert.doesNotMatch(smokeSource, /await sleepFn\(3500\);/);
   assert.match(smokeSource, /waitForBusyHostHeartbeat\(/);
 });
+
+test('busy-host worker warms up before Cairn.exe launch, avoids slow cmdlet imports, and cleans up if app exits immediately (#7719)', async () => {
+  assert.ok(
+    smokeExports.BUSY_HOST_STARTUP_TIMEOUT_MS >= 60_000,
+    `expected BUSY_HOST_STARTUP_TIMEOUT_MS >= 60000, got ${smokeExports.BUSY_HOST_STARTUP_TIMEOUT_MS}`,
+  );
+  const spec = buildBusyHostWorkerSpec({
+    runtimeDir: 'D:\\rt',
+    heartbeatFile: 'D:\\rt\\hb.log',
+    iterations: 10,
+  });
+  const cmdText = spec.args.join(' ');
+  assert.match(cmdText, /\[System\.IO\.File\]::AppendAllText\(/);
+  assert.match(cmdText, /\[System\.Threading\.Thread\]::Sleep\(700\)/);
+  assert.doesNotMatch(cmdText, /\bAdd-Content\b/);
+  assert.doesNotMatch(cmdText, /\bStart-Sleep\b/);
+
+  const dir = mkdtempSync(path.join(tmpdir(), 'smoke-busy-order-'));
+  try {
+    const workDir = path.join(dir, 'work');
+    const prevZip = path.join(dir, 'prev.zip');
+    writeFileSync(prevZip, 'zip');
+    const order = [];
+    const killed = [];
+    let nextPid = 9000;
+    const res = await runOneInstallPath({
+      label: 'quit-with-busy-host',
+      action: 'quit',
+      busyHost: true,
+      opts: { workDir, previousZip: prevZip },
+      server: { baseUrl: 'http://127.0.0.1:9', archiveServedFully: () => false },
+      expectedHashes: new Map(),
+      publicKey: 'pub',
+      deps: {
+        extractZip: (_zip, destDir) => writeAppFixture(path.join(destDir, 'Cairn'), 'old'),
+        spawn: (command, _args, spawnOpts) => {
+          const pid = ++nextPid;
+          order.push(`spawn:${path.basename(command)}`);
+          if (/powershell\.exe$/i.test(command)) {
+            writeFileSync(path.join(spawnOpts.cwd, 'heartbeat.log'), 'beat-0\n', 'utf8');
+          }
+          return {
+            pid,
+            on: () => {},
+            kill: () => {
+              killed.push(pid);
+            },
+          };
+        },
+        launchApp: () => {
+          order.push('launchApp');
+          return { pid: 5555 };
+        },
+        isPidAlive: (pid) => pid !== 5555,
+        sleep: async () => {},
+        listProcessesUnder: () => [],
+        listRelatedProcesses: () => [],
+        gracefulCloseProcesses: async () => ({ allExited: true, remainingPids: [], attempts: [] }),
+        log: () => {},
+      },
+    });
+    assert.equal(res.passed, false);
+    assert.equal(res.failureReason, 'Previous version exited immediately on launch');
+    assert.ok(
+      order.indexOf('launchApp') > 0,
+      `expected busy helpers before launchApp, got ${JSON.stringify(order)}`,
+    );
+    const busyCheck = res.checks.find((c) => c.name === 'busy-external-work-active-before-update');
+    assert.ok(
+      busyCheck &&
+        busyCheck.ok === true &&
+        busyCheck.workerAlive === true &&
+        busyCheck.timedOut === false,
+    );
+    assert.equal(
+      killed.length,
+      2,
+      `expected both busy helpers killed in finally, got ${JSON.stringify(killed)}`,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
