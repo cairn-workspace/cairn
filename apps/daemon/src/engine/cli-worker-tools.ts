@@ -34,6 +34,7 @@ import { RunnerAccess } from '../machine/credential.js';
 import { loadMachineJson, type StatePaths } from '../machine/state.js';
 import type { MachineToolService } from '../machine/tools/service.js';
 import { withRunnerProgram } from '../sync/mcp-programs.js';
+import { createWorkerHistoryHostTools } from './cli-worker-history-tools.js';
 import { buildHelperHostTools, type HelperCrewManager } from './oar/helper-crew.js';
 import { productionOarLifecycleOptions } from './oar/lifecycle-store.js';
 import type { HostToolDefinition } from './oar/mcp.js';
@@ -684,6 +685,7 @@ export function createOarHostTools(
         return JSON.stringify(result);
       },
     },
+    ...createWorkerHistoryHostTools(transport, sessionBinding),
   ];
   const ownerTools = new Set(['ask_user', 'request_approval']);
   const workspaceWriteTools = new Set(['attach_file', 'offer_app']);

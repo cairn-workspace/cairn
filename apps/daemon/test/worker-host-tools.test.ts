@@ -96,6 +96,8 @@ describe('worker HostTools', () => {
       'subscribe_pr',
       'watch_url',
       'unwatch_url',
+      'search_history',
+      'read_history',
     ]);
     const askUser = toolOf(tools, 'ask_user');
     expect(askUser.description).toContain('prototype');
