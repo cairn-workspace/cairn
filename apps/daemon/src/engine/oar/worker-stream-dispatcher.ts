@@ -205,6 +205,7 @@ export class OarWorkerSessionDispatcher {
         liveControls.delete(event.runEpoch);
         if (liveControls.size === 0) this.controls.delete(event.sessionId);
       }
+      control.settleUnattached();
       queue.close();
     });
   }
@@ -377,6 +378,10 @@ export class OarWorkerSessionDispatcher {
     inputs: OarWorkerInputQueue,
     control: OarWorkerControl,
   ): Promise<void> {
+    if (control.terminalState !== undefined || control.closed) {
+      control.settleUnattached();
+      return;
+    }
     let terminalAttempted: MachineOarSessionStatusBody | undefined;
     let terminalReported = false;
     const noteClosed = (error: unknown): boolean => {
@@ -522,7 +527,9 @@ export class OarWorkerSessionDispatcher {
     eventOrOptions?: MachineOarWorkerDisposeEvent | { readonly force?: boolean },
   ): void | Promise<void> {
     if (eventOrOptions !== undefined && 'sessionId' in eventOrOptions) {
-      this.heldStarts.delete(this.epochKey(eventOrOptions.sessionId, eventOrOptions.runEpoch));
+      const key = this.epochKey(eventOrOptions.sessionId, eventOrOptions.runEpoch);
+      this.heldStarts.delete(key);
+      this.abortedEpochs.add(key);
       const control = this.controls.get(eventOrOptions.sessionId)?.get(eventOrOptions.runEpoch);
       if (!control) return;
       void control
