@@ -6,6 +6,7 @@ import {
   parsePositiveInt,
   parseTaskCliArgs,
   taskCliUsage,
+  validateTaskCliSubcommandFlags,
 } from '../src/node/task-cli/args.js';
 import { TASK_CLI_EXIT, TaskCliError } from '../src/node/task-cli/errors.js';
 
@@ -95,5 +96,45 @@ describe('parsePositiveInt and taskCliUsage', () => {
 
   test('formats usage with command name', () => {
     expect(taskCliUsage('cairn')).toContain('cairn [--home <path> | --host <target>] run');
+  });
+});
+
+describe('validateTaskCliSubcommandFlags', () => {
+  test('accepts global flags and subcommand-specific flags', () => {
+    const statusParsed = parseTaskCliArgs(['--home', '/tmp/cairn', '--json', 'status']);
+    expect(statusParsed.subcommand).toBe('status');
+    expect(() => validateTaskCliSubcommandFlags('status', statusParsed.flags)).not.toThrow();
+
+    const lsParsed = parseTaskCliArgs(['ls', '--all', '--section', 'active', '--json']);
+    expect(() => validateTaskCliSubcommandFlags('ls', lsParsed.flags)).not.toThrow();
+
+    const runParsed = parseTaskCliArgs(['run', 'hello', '--harness', 'claude', '--wait']);
+    expect(() => validateTaskCliSubcommandFlags('run', runParsed.flags)).not.toThrow();
+
+    const apiParsed = parseTaskCliArgs(['api', 'tasks.list', '--data', '{}']);
+    expect(() => validateTaskCliSubcommandFlags('api', apiParsed.flags)).not.toThrow();
+  });
+
+  test('rejects options belonging to other subcommands with UNKNOWN_OPTION', () => {
+    const cases: Array<readonly [string[], 'ls' | 'status' | 'cancel' | 'run', string]> = [
+      [['ls', '--harness', 'claude'], 'ls', '--harness'],
+      [['status', '--all'], 'status', '--all'],
+      [['cancel', 't1', '--timeout', '5'], 'cancel', '--timeout'],
+      [['run', 'hello', '--tail', '10'], 'run', '--tail'],
+    ];
+
+    for (const [argv, subcommand, badFlag] of cases) {
+      const parsed = parseTaskCliArgs(argv);
+      try {
+        validateTaskCliSubcommandFlags(subcommand, parsed.flags);
+        expect.unreachable(`expected ${badFlag} to be rejected for ${subcommand}`);
+      } catch (err) {
+        expect(err).toBeInstanceOf(TaskCliError);
+        expect((err as TaskCliError).exitCode).toBe(TASK_CLI_EXIT.usage);
+        expect((err as TaskCliError).code).toBe('UNKNOWN_OPTION');
+        expect((err as TaskCliError).message).toContain(badFlag);
+        expect((err as TaskCliError).message).toContain(subcommand);
+      }
+    }
   });
 });
