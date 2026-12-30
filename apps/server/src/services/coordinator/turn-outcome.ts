@@ -26,7 +26,49 @@ export interface RecordTurnOutcomeInput {
   readonly reason?: NoActionReason | null | undefined;
   readonly evidence?: readonly string[] | undefined;
   readonly dedupeKey?: string | null | undefined;
+  readonly suggestedReplies?: readonly string[] | undefined;
+  readonly droppedSuggestedRepliesCount?: number | undefined;
   readonly now?: number | undefined;
+}
+
+export interface TurnOutcomeSuggestedReplies {
+  readonly suggestedReplies?: readonly string[] | undefined;
+  readonly droppedCount: number;
+}
+
+const turnOutcomeSuggestedRepliesByDb = new WeakMap<Db, Map<string, TurnOutcomeSuggestedReplies>>();
+
+function rememberTurnOutcomeSuggestedReplies(
+  db: Db,
+  turnId: string,
+  suggestedReplies: readonly string[] | undefined,
+  droppedCount: number,
+): void {
+  if (suggestedReplies === undefined && droppedCount <= 0) return;
+  let byTurn = turnOutcomeSuggestedRepliesByDb.get(db);
+  if (!byTurn) {
+    byTurn = new Map<string, TurnOutcomeSuggestedReplies>();
+    turnOutcomeSuggestedRepliesByDb.set(db, byTurn);
+  }
+  if (byTurn.size >= 1000) {
+    const oldest = byTurn.keys().next().value;
+    if (oldest !== undefined) byTurn.delete(oldest);
+  }
+  byTurn.set(turnId, {
+    ...(suggestedReplies !== undefined ? { suggestedReplies: [...suggestedReplies] } : {}),
+    droppedCount,
+  });
+}
+
+export function takeTurnOutcomeSuggestedReplies(
+  db: Db,
+  turnId: string,
+): TurnOutcomeSuggestedReplies | undefined {
+  const byTurn = turnOutcomeSuggestedRepliesByDb.get(db);
+  if (!byTurn) return undefined;
+  const entry = byTurn.get(turnId);
+  if (entry !== undefined) byTurn.delete(turnId);
+  return entry;
 }
 
 export interface RecordTurnOutcomeResult {
@@ -224,6 +266,14 @@ export function recordTurnOutcome(input: RecordTurnOutcomeInput): RecordTurnOutc
     }
   }
 
+  if (input.kind === 'reply') {
+    rememberTurnOutcomeSuggestedReplies(
+      input.db,
+      turnId,
+      input.suggestedReplies,
+      input.droppedSuggestedRepliesCount ?? 0,
+    );
+  }
   const verificationState: TurnVerificationState =
     evidence.length > 0 ? 'evidence_attached' : 'reported';
   try {
