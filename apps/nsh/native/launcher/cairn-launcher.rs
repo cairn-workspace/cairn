@@ -242,6 +242,26 @@ fn retire_old_flat_local(install_root: &Path) -> usize {
     moved
 }
 
+#[allow(dead_code)]
+fn write_launcher_manifest(install_root: &Path) -> io::Result<()> {
+    let generation = fs::read_to_string(install_root.join("state").join("current.json"))
+        .ok()
+        .and_then(|text| read_generation_from_pointer_json(&text).ok())
+        .unwrap_or_else(|| "handoff".to_string());
+    let json = format!(
+        "{{\"generation\":\"{}\"}}",
+        escape_json_str(&generation)
+    );
+    atomic_write_text(&install_root.join("launcher").join("manifest.json"), &json)
+}
+
+#[allow(dead_code)]
+fn finalize_handoff_promotion(install_root: &Path, launch_after: bool) -> io::Result<bool> {
+    write_launcher_manifest(install_root)?;
+    retire_old_flat_local(install_root);
+    Ok(consume_handoff_launch_intent(install_root, launch_after))
+}
+
 #[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct HandoffArgs {
@@ -715,8 +735,10 @@ mod win {
         if !copied {
             return 7;
         }
-        retire_old_flat_local(&root);
-        let should_launch = consume_handoff_launch_intent(&root, launch_after);
+        let should_launch = match finalize_handoff_promotion(&root, launch_after) {
+            Ok(v) => v,
+            Err(_) => return 9,
+        };
         if should_launch
             && Command::new(&target_outer)
                 .current_dir(&root)
@@ -943,5 +965,45 @@ mod tests {
         assert!(!boot_watch_timed_out(100_000, 105_000, 20_000));
         assert!(!boot_watch_timed_out(100_000, 120_000, 20_000));
         assert!(boot_watch_timed_out(100_000, 120_001, 20_000));
+    }
+
+    #[test]
+    fn finalize_handoff_promotion_writes_launcher_manifest_and_retires_flat_payload() {
+        let dir = std::env::temp_dir().join(format!(
+            "cairn-handoff-manifest-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let generation = "0.1.9999-bbbbbbbbbbbb";
+        fs::create_dir_all(dir.join("nsh")).unwrap();
+        fs::create_dir_all(dir.join("state")).unwrap();
+        fs::write(dir.join("Cairn.exe"), b"outer-exe").unwrap();
+        fs::write(dir.join("nsh/lib.dll"), b"old-dll").unwrap();
+        fs::write(dir.join("unins000.exe"), b"inno").unwrap();
+        fs::write(
+            dir.join("state/current.json"),
+            format_pointer_json(generation, None, 100),
+        )
+        .unwrap();
+        fs::write(dir.join("state/handoff-launch"), "1\n").unwrap();
+
+        let should_launch = finalize_handoff_promotion(&dir, false).unwrap();
+        assert!(should_launch);
+        assert!(!dir.join("state/handoff-launch").exists());
+        assert!(!dir.join("nsh").exists());
+        assert!(dir.join("Cairn.exe").is_file());
+        assert!(dir.join("unins000.exe").is_file());
+
+        let manifest_path = dir.join("launcher/manifest.json");
+        assert!(manifest_path.is_file());
+        let manifest_text = fs::read_to_string(&manifest_path).unwrap();
+        assert_eq!(
+            extract_json_string(&manifest_text, "generation").as_deref(),
+            Some(generation)
+        );
+        fs::remove_dir_all(&dir).unwrap();
     }
 }
