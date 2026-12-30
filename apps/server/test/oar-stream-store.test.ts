@@ -1419,14 +1419,20 @@ describe('OAR stream store', () => {
         receivedRecords.push(event.records.map((r) => r.globalSeq));
       }
     });
-    const spy = vi
-      .spyOn(
-        store as unknown as { persistCheckpoint: (...args: unknown[]) => unknown },
-        'persistCheckpoint',
-      )
-      .mockImplementationOnce(() => {
-        throw new Error('checkpoint db error');
-      });
+    const origPersist = Reflect.get(store, 'persistCheckpoint');
+    let threwOnce = false;
+    Object.defineProperty(store, 'persistCheckpoint', {
+      configurable: true,
+      value(...args: unknown[]) {
+        if (!threwOnce) {
+          threwOnce = true;
+          throw new Error('checkpoint db error');
+        }
+        return typeof origPersist === 'function'
+          ? Reflect.apply(origPersist, this, args)
+          : undefined;
+      },
+    });
     try {
       const res = await store.append({
         sessionId: session.id,
@@ -1464,7 +1470,7 @@ describe('OAR stream store', () => {
         },
       });
     } finally {
-      spy.mockRestore();
+      Reflect.deleteProperty(store, 'persistCheckpoint');
       unsubscribe();
     }
   });

@@ -608,21 +608,25 @@ describe('L2-5: get_runtime_info truthification from active session and ACP vend
     expect(sessionId).toBeDefined();
 
     // Also verify invoking the mounted MCP tool directly returns the live truth.
-    const supervisorAny = coordinator.supervisor as unknown as {
-      state: {
-        threads: Map<
-          string,
-          {
-            mcpMount: {
-              tools: Array<{ name: string; invoke: (args: object) => Promise<unknown> }>;
-            };
-          }
-        >;
-      };
-    };
-    const tool = supervisorAny.state.threads
-      .get('chief-live-1')
-      ?.mcpMount.tools.find((t) => t.name === 'get_runtime_info');
+    const supState: unknown = Reflect.get(coordinator.supervisor, 'state');
+    const threads: unknown =
+      typeof supState === 'object' && supState !== null ? Reflect.get(supState, 'threads') : null;
+    const threadObj: unknown = threads instanceof Map ? threads.get('chief-live-1') : null;
+    const mcpMount: unknown =
+      typeof threadObj === 'object' && threadObj !== null
+        ? Reflect.get(threadObj, 'mcpMount')
+        : null;
+    const rawTools: unknown =
+      typeof mcpMount === 'object' && mcpMount !== null ? Reflect.get(mcpMount, 'tools') : null;
+    const tool = Array.isArray(rawTools)
+      ? rawTools.find(
+          (entry): entry is { name: string; invoke: (args: object) => Promise<unknown> } =>
+            typeof entry === 'object' &&
+            entry !== null &&
+            Reflect.get(entry, 'name') === 'get_runtime_info' &&
+            typeof Reflect.get(entry, 'invoke') === 'function',
+        )
+      : undefined;
     expect(tool).toBeDefined();
     const capturedRuntimeInfo = await tool?.invoke({});
 
