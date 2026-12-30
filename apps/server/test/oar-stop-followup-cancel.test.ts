@@ -8,9 +8,9 @@ import {
   session as sessionTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
+import { stopOarWorker } from '../src/runtime/tasks/build-stop.js';
 import { drainQueuedOarFollowupsForMachine } from '../src/services/oar/oar-worker-dispatch.js';
 import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
-import { stopOarWorker } from '../src/services/tasks/build-stop.js';
 import { bootServer, machineHeaders, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-stop-followup-cancel';

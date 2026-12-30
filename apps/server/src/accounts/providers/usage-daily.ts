@@ -3,7 +3,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { project } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { TASK_USAGE_OWNERS } from '../../services/tasks/task-usage-owners.js';
+import { TASK_USAGE_OWNERS } from '../../runtime/tasks/task-usage-owners.js';
 import { loadTeamModelCatalog, resolveTeamModelEntry } from './model-catalog.js';
 import {
   addOutsideUsage,

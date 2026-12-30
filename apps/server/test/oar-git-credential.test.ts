@@ -22,10 +22,10 @@ import {
 import { upsertGithubConnection } from '../src/integrations/github-connection.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { stopActiveStepsAfterExit } from '../src/runtime/tasks/build-stop.js';
+import { updateTodo } from '../src/runtime/tasks/todos.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
-import { stopActiveStepsAfterExit } from '../src/services/tasks/build-stop.js';
-import { updateTodo } from '../src/services/tasks/todos.js';
 import { githubAuthFake } from './fakes/github-auth.js';
 import { bootServer, insertMachine, seedTaskModel, type TestServer } from './helpers.js';
 

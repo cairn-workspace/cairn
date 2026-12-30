@@ -4,8 +4,8 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { machine, session as sessionTable, todo } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { writeTodoPhase } from '../src/runtime/tasks/todo-writers.js';
 import { writeSessionStatus } from '../src/services/oar/session-writers.js';
-import { writeTodoPhase } from '../src/services/tasks/todo-writers.js';
 import { bootServer } from './helpers.js';
 
 const SERVER_SRC = join(import.meta.dirname, '..', 'src');
@@ -20,8 +20,8 @@ const MIGRATED_SESSION_WRITER_FILES = [
   'accounts/providers/automatic-account-switch-records.ts',
   'accounts/providers/automatic-account-switch.ts',
   'accounts/providers/quota-wait.ts',
-  'services/tasks/build-stop.ts',
-  'services/tasks/queued-send.ts',
+  'runtime/tasks/build-stop.ts',
+  'runtime/tasks/queued-send.ts',
 ] as const;
 
 describe('single-writer session status and optimistic todo phase locks (#8327)', () => {

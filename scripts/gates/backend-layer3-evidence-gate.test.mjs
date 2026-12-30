@@ -40,7 +40,7 @@ function makeTempGitRepo(t) {
 test('isBackendRuntimePath matches server and daemon runtime source files and excludes tests and types-only files', () => {
   assert.equal(isBackendRuntimePath('apps/server/src/routes/foo.ts'), true);
   assert.equal(isBackendRuntimePath('apps/daemon/src/runner/main.ts'), true);
-  assert.equal(isBackendRuntimePath('apps/server/src/services/tasks/todos.mjs'), true);
+  assert.equal(isBackendRuntimePath('apps/server/src/runtime/tasks/todos.mjs'), true);
 
   assert.equal(isBackendRuntimePath('apps/server/src/routes/foo.test.ts'), false);
   assert.equal(isBackendRuntimePath('apps/daemon/src/runner/main.spec.ts'), false);
@@ -86,14 +86,14 @@ test('negative controls: missing marker fails, raw curl or fetch /api/ fails, re
 
 test('honors no-runtime-behavior-change opt-out and skips draft or merge_group events', () => {
   const optOut = evaluateBackendLayer3Evidence({
-    changedFiles: ['apps/server/src/services/tasks/todos.ts'],
+    changedFiles: ['apps/server/src/runtime/tasks/todos.ts'],
     prBody: '[no-runtime-behavior-change: internal type extraction only]',
   });
   assert.equal(optOut.ok, true);
   assert.match(optOut.reason, /no-runtime-behavior-change/);
 
   const emptyOptOut = evaluateBackendLayer3Evidence({
-    changedFiles: ['apps/server/src/services/tasks/todos.ts'],
+    changedFiles: ['apps/server/src/runtime/tasks/todos.ts'],
     prBody: '[no-runtime-behavior-change:   ]',
   });
   assert.equal(emptyOptOut.ok, false);

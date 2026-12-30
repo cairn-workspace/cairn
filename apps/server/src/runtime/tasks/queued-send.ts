@@ -13,11 +13,6 @@ import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 import {
-  completeClientMessage,
-  findClientMessage,
-  removedFromQueue,
-} from '../../runtime/conversations/client-message.js';
-import {
   buildOarWorkerEvent,
   grantWorkerAttachments,
   isLiveOarInputStatus,
@@ -26,8 +21,13 @@ import {
   resolveOarWorkerRunner,
   resolveWorkerRoute,
   workerAccountOnRunner,
-} from '../oar/oar-worker-dispatch.js';
-import { writeSessionStatus } from '../oar/session-writers.js';
+} from '../../services/oar/oar-worker-dispatch.js';
+import { writeSessionStatus } from '../../services/oar/session-writers.js';
+import {
+  completeClientMessage,
+  findClientMessage,
+  removedFromQueue,
+} from '../conversations/client-message.js';
 
 interface QueuedReceipt {
   via: 'queue';

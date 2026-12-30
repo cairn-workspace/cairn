@@ -19,6 +19,7 @@ import {
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { attachOarWorkerFile } from '../src/runtime/conversations/agent-attachments.js';
+import { getTodo } from '../src/runtime/tasks/todo-read.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
@@ -35,7 +36,6 @@ import {
   WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER,
   WORKER_ARTIFACT_CHECK_HEADER,
 } from '../src/services/oar/worker-artifact-check.js';
-import { getTodo } from '../src/services/tasks/todo-read.js';
 import { bootServer, seedResearchProject } from './helpers.js';
 
 const TINY_PNG_BASE64 =

@@ -21,14 +21,14 @@ import {
   sweepUploadParts,
 } from '../../runtime/conversations/attachment-gc.js';
 import { sweepIdleComposerDrafts } from '../../runtime/conversations/composer-drafts.js';
+import { retireSupersededWorkerSessions } from '../../runtime/tasks/build-stop.js';
+import { sweepFailedRetries } from '../../runtime/tasks/needs-you.js';
+import { repairStrandedWorkerTodos } from '../../runtime/tasks/stranded-todo-repair.js';
+import { advanceMergeQueues } from '../../runtime/tasks/task-ship.js';
 import { sweepCoordinatorQuotaRetries } from '../../services/coordinator/coordinator-quota-resume.js';
 import { sweepOverlongChiefTurns } from '../../services/coordinator/coordinator-turns.js';
 import { fireDueChiefWakes, sweepAbandonedChiefSteps } from '../../services/coordinator/service.js';
 import { expireStalledStops } from '../../services/oar/oar-stop-timeout.js';
-import { retireSupersededWorkerSessions } from '../../services/tasks/build-stop.js';
-import { sweepFailedRetries } from '../../services/tasks/needs-you.js';
-import { repairStrandedWorkerTodos } from '../../services/tasks/stranded-todo-repair.js';
-import { advanceMergeQueues } from '../../services/tasks/task-ship.js';
 import { dispatchHostedCleanup } from '../../state/projects/hosted-cleanup.js';
 import { sweepWaitingTaskTests } from '../../state/projects/main-catch-up.js';
 import { sweepOverlongAutomationRuns } from './automation-run-limit.js';

@@ -30,7 +30,7 @@ import {
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine, provider, team } from '../../db/schema.js';
-import { workerToolsRefusal } from '../../services/tasks/dispatch-eligibility.js';
+import { workerToolsRefusal } from '../../runtime/tasks/dispatch-eligibility.js';
 import { getModelLiveness } from './model-liveness.js';
 import type { ThinkingChoice } from './provider-catalog.js';
 import { type ProviderDeps, toProviderRecord } from './provider-store.js';

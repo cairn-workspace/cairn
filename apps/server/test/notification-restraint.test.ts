@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { session, todo } from '../src/db/schema.js';
+import { listNeedsYou } from '../src/runtime/tasks/needs-you.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
-import { listNeedsYou } from '../src/services/tasks/needs-you.js';
 import { bootServer, postProject, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

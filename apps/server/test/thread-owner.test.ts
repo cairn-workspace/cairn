@@ -9,10 +9,10 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
+import type { BuildDeps } from '../src/runtime/tasks/builds.js';
+import { listNeedsYou } from '../src/runtime/tasks/needs-you.js';
+import { getTodo, setTodoArchived } from '../src/runtime/tasks/todos.js';
 import { forwardOarQuestion } from '../src/services/oar/oar-control-plane-hooks.js';
-import type { BuildDeps } from '../src/services/tasks/builds.js';
-import { listNeedsYou } from '../src/services/tasks/needs-you.js';
-import { getTodo, setTodoArchived } from '../src/services/tasks/todos.js';
 import { registerChiefHarness } from './chief-harness.js';
 import { bootServer, seedTaskModel, type TestServer } from './helpers.js';
 

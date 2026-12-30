@@ -19,7 +19,7 @@ import { upsertGithubConnection } from '../src/integrations/github-connection.js
 import { hashCredential } from '../src/lib/hash.js';
 import { newRecordId } from '../src/lib/ids.js';
 import { sweepStepSessions } from '../src/runtime/conversations/attachment-gc.js';
-import { recordBuildFeedback } from '../src/services/tasks/build-provenance.js';
+import { recordBuildFeedback } from '../src/runtime/tasks/build-provenance.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

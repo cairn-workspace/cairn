@@ -7,7 +7,7 @@ import {
 } from '../src/db/schema.js';
 import { sweepOfflineRunners } from '../src/machines/runner-offline.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
-import { createTodo } from '../src/services/tasks/todos.js';
+import { createTodo } from '../src/runtime/tasks/todos.js';
 import { bootServer, insertMachine, seedResearchProject } from './helpers.js';
 
 const disposables: Array<() => void> = [];

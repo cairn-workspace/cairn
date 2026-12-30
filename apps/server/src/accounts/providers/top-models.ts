@@ -17,7 +17,7 @@ import { machine, provider, teamTopModels } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { machineRowDisplayName } from '../../machines/machine-display.js';
 import { runnerHasUsableVendorAccount } from '../../machines/runner-account-eligibility.js';
-import { harnessRuntimeForTeamProvider } from '../../services/tasks/dispatch-eligibility.js';
+import { harnessRuntimeForTeamProvider } from '../../runtime/tasks/dispatch-eligibility.js';
 import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
 import { getModelLiveness } from './model-liveness.js';
 import { getModelSources, listActiveTeamMachines } from './providers.js';

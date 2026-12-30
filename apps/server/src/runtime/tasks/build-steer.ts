@@ -14,26 +14,26 @@ import { autonomousMergeAdmission, build, schedule, todo } from '../../db/schema
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, newUuidv7, nowMs } from '../../lib/ids.js';
 import { withPublishFencedTransaction } from '../../machines/machine-deps.js';
-import { addUserMessageAttachmentGrants } from '../../runtime/conversations/attachment-authorization.js';
-import {
-  claimClientMessage,
-  completeClientMessage,
-  findClientMessage,
-  replayAfterConflict,
-} from '../../runtime/conversations/client-message.js';
-import { insertMessageRow } from '../../runtime/conversations/transcript.js';
-import { projectOfTodo } from '../../state/projects/git.js';
 import {
   ASK_CLOSED_BY_MESSAGE_REASON,
   closeTaskCardsForSession,
-} from '../coordinator/coordinator-question-store.js';
+} from '../../services/coordinator/coordinator-question-store.js';
 import {
   appendFollowupToParkedOfflineSession,
   drainOarSessionFollowups,
   enqueueOarWorkerFollowup,
   grantWorkerAttachments,
-} from '../oar/oar-worker-dispatch.js';
-import { writeSessionStatus } from '../oar/session-writers.js';
+} from '../../services/oar/oar-worker-dispatch.js';
+import { writeSessionStatus } from '../../services/oar/session-writers.js';
+import { projectOfTodo } from '../../state/projects/git.js';
+import { addUserMessageAttachmentGrants } from '../conversations/attachment-authorization.js';
+import {
+  claimClientMessage,
+  completeClientMessage,
+  findClientMessage,
+  replayAfterConflict,
+} from '../conversations/client-message.js';
+import { insertMessageRow } from '../conversations/transcript.js';
 import {
   BuildContinuationPhaseError,
   type BuildDeps,
