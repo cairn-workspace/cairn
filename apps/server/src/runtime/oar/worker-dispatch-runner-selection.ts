@@ -26,7 +26,6 @@ import { HttpError, notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import {
   collectSharedInFlightByAccountId,
-  noteAccountDispatchReservation,
   WORKER_RESERVE_THRESHOLD_PERCENT,
 } from '../../machines/account-pool-routing.js';
 import { machineRowDisplayName } from '../../machines/machine-display.js';
@@ -325,15 +324,6 @@ export function workerAccountOnRunner(
     inFlightByAccountId,
   );
   if (account.kind === 'eligible' && account.accountId !== undefined) {
-    if (vendor !== null) {
-      noteAccountDispatchReservation({
-        teamId: deps.teamId,
-        machineId: runner.id,
-        vendor,
-        accountId: account.accountId,
-        now,
-      });
-    }
     return account.accountId;
   }
   return vendor === null

@@ -30,8 +30,13 @@ export interface AccountRoutingScope {
 }
 
 const swrrCursors = new Map<string, Map<string, number>>();
-const dispatchReservations = new Map<string, number[]>();
+interface DispatchReservationEntry {
+  readonly id: number;
+  readonly expiresAt: number;
+}
+const dispatchReservations = new Map<string, DispatchReservationEntry[]>();
 const DISPATCH_RESERVATION_TTL_MS = 5_000;
+let nextReservationId = 1;
 const CAPACITY_EPSILON = 1e-9;
 
 function reservationKey(
@@ -49,25 +54,26 @@ function liveReservationsFor(
   vendor: AccountVendor,
   accountId: string,
   now: number,
-): number[] {
+): DispatchReservationEntry[] {
   const key = reservationKey(teamId, machineId, vendor, accountId);
   const existing = dispatchReservations.get(key);
   if (existing === undefined) return [];
-  const alive = existing.filter((exp) => exp > now);
+  const alive = existing.filter((entry) => entry.expiresAt > now);
   if (alive.length === 0) dispatchReservations.delete(key);
   else if (alive.length !== existing.length) dispatchReservations.set(key, alive);
   return alive;
 }
 
-export function noteAccountDispatchReservation(input: {
+export function acquireAccountDispatchReservation(input: {
   readonly teamId: string;
   readonly machineId: string;
   readonly vendor: AccountVendor;
   readonly accountId: string;
   readonly now?: number | undefined;
-}): void {
+}): () => void {
   const now = input.now ?? Date.now();
   const key = reservationKey(input.teamId, input.machineId, input.vendor, input.accountId);
+  const id = nextReservationId++;
   const alive = liveReservationsFor(
     input.teamId,
     input.machineId,
@@ -75,8 +81,18 @@ export function noteAccountDispatchReservation(input: {
     input.accountId,
     now,
   );
-  alive.push(now + DISPATCH_RESERVATION_TTL_MS);
+  alive.push({ id, expiresAt: now + DISPATCH_RESERVATION_TTL_MS });
   dispatchReservations.set(key, alive);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const current = dispatchReservations.get(key);
+    if (current === undefined) return;
+    const remaining = current.filter((entry) => entry.id !== id);
+    if (remaining.length === 0) dispatchReservations.delete(key);
+    else dispatchReservations.set(key, remaining);
+  };
 }
 
 export function collectSharedInFlightByAccountId(

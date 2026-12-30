@@ -16,10 +16,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
-import {
-  collectSharedInFlightByAccountId,
-  noteAccountDispatchReservation,
-} from '../../machines/account-pool-routing.js';
+import { collectSharedInFlightByAccountId } from '../../machines/account-pool-routing.js';
 import {
   type AccountQuotaScope,
   chooseRunnerVendorAccount,
@@ -194,13 +191,6 @@ export function selectCoordinatorAccount(
       ),
     };
   }
-  noteAccountDispatchReservation({
-    teamId: input.teamId,
-    machineId: row.id,
-    vendor,
-    accountId: account.id,
-    now,
-  });
   const resolvedEnv = accountLaunchEnv(deps.homeDir, vendor, account);
   return {
     kind: 'selected',

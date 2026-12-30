@@ -2,8 +2,8 @@ import type { MachineAccountEntry, MachineVendorAccounts } from '@cairn/shared';
 import { effectiveAccountPlanWeight, quotaRenewedSinceHold } from '@cairn/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  acquireAccountDispatchReservation,
   collectSharedInFlightByAccountId,
-  noteAccountDispatchReservation,
   pacedRemainingEffectiveCapacity,
   resetAccountDispatchReservationsForTest,
 } from '../src/machines/account-pool-routing.js';
@@ -624,7 +624,7 @@ describe('issue #8582: 8-account deterministic routing eval (T1-T9)', () => {
     expect(earliestResumeAt(exhaustedPool, NOW, claudeScope, 'A')).toBe(NOW + 2 * H);
   });
 
-  it('T9: counts short-TTL burst reservations together with shared Coordinator+Worker in-flight sessions', () => {
+  it('T9: counts shared Coordinator+Worker in-flight DB sessions and scoped burst reservations that release immediately', () => {
     const fakeDb = {
       select: () => ({
         from: () => ({
@@ -638,14 +638,14 @@ describe('issue #8582: 8-account deterministic routing eval (T1-T9)', () => {
       readSessionMetadata: (id: string) =>
         id === 'sess_coord' ? { accountId: 'acct_a' } : { accountId: 'acct_a' },
     };
-    noteAccountDispatchReservation({
+    const releaseA = acquireAccountDispatchReservation({
       teamId: 't1',
       machineId: 'm1',
       vendor: 'antigravity',
       accountId: 'acct_a',
       now: NOW,
     });
-    noteAccountDispatchReservation({
+    const releaseB = acquireAccountDispatchReservation({
       teamId: 't1',
       machineId: 'm1',
       vendor: 'antigravity',
@@ -663,7 +663,22 @@ describe('issue #8582: 8-account deterministic routing eval (T1-T9)', () => {
     expect(live.get('acct_a')).toBe(3);
     expect(live.get('acct_b')).toBe(1);
 
-    // After 5s TTL, reservations expire while active DB sessions remain counted
+    // Calling release removes the exact reservation immediately without waiting for TTL
+    releaseA();
+    const afterReleaseA = collectSharedInFlightByAccountId(fakeDb, fakeStore, {
+      teamId: 't1',
+      machineId: 'm1',
+      runtime: 'antigravity',
+      vendor: 'antigravity',
+      now: NOW + 1_000,
+    });
+    expect(afterReleaseA.get('acct_a')).toBe(2);
+    expect(afterReleaseA.get('acct_b')).toBe(1);
+
+    // Idempotent double-release does not throw or affect other reservations
+    releaseA();
+
+    // After 5s TTL, unreleased reservations expire while active DB sessions remain counted
     const afterTtl = collectSharedInFlightByAccountId(fakeDb, fakeStore, {
       teamId: 't1',
       machineId: 'm1',
@@ -673,5 +688,6 @@ describe('issue #8582: 8-account deterministic routing eval (T1-T9)', () => {
     });
     expect(afterTtl.get('acct_a')).toBe(2);
     expect(afterTtl.get('acct_b')).toBeUndefined();
+    releaseB();
   });
 });
