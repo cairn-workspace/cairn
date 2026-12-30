@@ -459,6 +459,8 @@ describe('issue #8582: 8-account deterministic routing eval (T1-T9)', () => {
       routingMode: 'balanced',
       accounts: ['Ultra', 'Pro1', 'Pro2', 'Pro3'].map((id) => ({
         id,
+        label: id,
+        paused: false,
         state: 'signed-in' as const,
         plan: id === 'Ultra' ? 'Google AI Ultra' : 'Google AI Pro',
         usage: {
@@ -495,6 +497,8 @@ describe('issue #8582: 8-account deterministic routing eval (T1-T9)', () => {
     // T5: Expiring weekly quota preferred
     const expiring: MachineAccountEntry = {
       id: 'A_expiring',
+      label: 'A_expiring',
+      paused: false,
       state: 'signed-in',
       plan: 'Google AI Pro',
       usage: {
@@ -513,6 +517,8 @@ describe('issue #8582: 8-account deterministic routing eval (T1-T9)', () => {
     };
     const fresh: MachineAccountEntry = {
       id: 'B_fresh',
+      label: 'B_fresh',
+      paused: false,
       state: 'signed-in',
       plan: 'Google AI Pro',
       usage: {
@@ -550,6 +556,7 @@ describe('issue #8582: 8-account deterministic routing eval (T1-T9)', () => {
     const exhaustedPool: MachineAccountEntry[] = [
       {
         id: 'A',
+        label: 'A',
         state: 'limited',
         plan: 'Google AI Pro',
         paused: false,
@@ -569,6 +576,7 @@ describe('issue #8582: 8-account deterministic routing eval (T1-T9)', () => {
       },
       {
         id: 'B',
+        label: 'B',
         state: 'limited',
         plan: 'Google AI Pro',
         paused: false,
@@ -588,6 +596,7 @@ describe('issue #8582: 8-account deterministic routing eval (T1-T9)', () => {
       },
       {
         id: 'C_paused',
+        label: 'C_paused',
         state: 'signed-in',
         plan: 'Google AI Pro',
         paused: true,
@@ -630,12 +639,14 @@ describe('issue #8582: 8-account deterministic routing eval (T1-T9)', () => {
         id === 'sess_coord' ? { accountId: 'acct_a' } : { accountId: 'acct_a' },
     };
     noteAccountDispatchReservation({
+      teamId: 't1',
       machineId: 'm1',
       vendor: 'antigravity',
       accountId: 'acct_a',
       now: NOW,
     });
     noteAccountDispatchReservation({
+      teamId: 't1',
       machineId: 'm1',
       vendor: 'antigravity',
       accountId: 'acct_b',

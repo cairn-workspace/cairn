@@ -327,6 +327,7 @@ export function workerAccountOnRunner(
   if (account.kind === 'eligible' && account.accountId !== undefined) {
     if (vendor !== null) {
       noteAccountDispatchReservation({
+        teamId: deps.teamId,
         machineId: runner.id,
         vendor,
         accountId: account.accountId,

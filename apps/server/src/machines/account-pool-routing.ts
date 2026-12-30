@@ -34,17 +34,23 @@ const dispatchReservations = new Map<string, number[]>();
 const DISPATCH_RESERVATION_TTL_MS = 5_000;
 const CAPACITY_EPSILON = 1e-9;
 
-function reservationKey(machineId: string, vendor: AccountVendor, accountId: string): string {
-  return `${machineId}:${vendor}:${accountId}`;
+function reservationKey(
+  teamId: string,
+  machineId: string,
+  vendor: AccountVendor,
+  accountId: string,
+): string {
+  return `${teamId}:${machineId}:${vendor}:${accountId}`;
 }
 
 function liveReservationsFor(
+  teamId: string,
   machineId: string,
   vendor: AccountVendor,
   accountId: string,
   now: number,
 ): number[] {
-  const key = reservationKey(machineId, vendor, accountId);
+  const key = reservationKey(teamId, machineId, vendor, accountId);
   const existing = dispatchReservations.get(key);
   if (existing === undefined) return [];
   const alive = existing.filter((exp) => exp > now);
@@ -54,14 +60,21 @@ function liveReservationsFor(
 }
 
 export function noteAccountDispatchReservation(input: {
+  readonly teamId: string;
   readonly machineId: string;
   readonly vendor: AccountVendor;
   readonly accountId: string;
   readonly now?: number | undefined;
 }): void {
   const now = input.now ?? Date.now();
-  const key = reservationKey(input.machineId, input.vendor, input.accountId);
-  const alive = liveReservationsFor(input.machineId, input.vendor, input.accountId, now);
+  const key = reservationKey(input.teamId, input.machineId, input.vendor, input.accountId);
+  const alive = liveReservationsFor(
+    input.teamId,
+    input.machineId,
+    input.vendor,
+    input.accountId,
+    now,
+  );
   alive.push(now + DISPATCH_RESERVATION_TTL_MS);
   dispatchReservations.set(key, alive);
 }
@@ -100,11 +113,11 @@ export function collectSharedInFlightByAccountId(
       if (acctId) counts.set(acctId, (counts.get(acctId) ?? 0) + 1);
     }
   }
-  const prefix = `${input.machineId}:${input.vendor}:`;
+  const prefix = `${input.teamId}:${input.machineId}:${input.vendor}:`;
   for (const key of [...dispatchReservations.keys()]) {
     if (!key.startsWith(prefix)) continue;
     const accountId = key.slice(prefix.length);
-    const alive = liveReservationsFor(input.machineId, input.vendor, accountId, now);
+    const alive = liveReservationsFor(input.teamId, input.machineId, input.vendor, accountId, now);
     if (alive.length > 0) {
       counts.set(accountId, (counts.get(accountId) ?? 0) + alive.length);
     }
@@ -336,5 +349,8 @@ export function pruneAccountRoutingCursors(
     cursor.delete(accountId);
     if (cursor.size === 0) swrrCursors.delete(key);
   }
-  dispatchReservations.delete(reservationKey(machineId, vendor, accountId));
+  const resSuffix = `:${machineId}:${vendor}:${accountId}`;
+  for (const key of [...dispatchReservations.keys()]) {
+    if (key.endsWith(resSuffix)) dispatchReservations.delete(key);
+  }
 }

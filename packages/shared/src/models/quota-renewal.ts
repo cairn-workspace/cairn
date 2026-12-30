@@ -54,12 +54,16 @@ export function quotaRenewedSinceHold(
   );
   let renewed = false;
   let allActiveHealthy = windows.length > 0;
+  let hasCoveringWindow = false;
   for (const window of windows) {
     const resetsAt = window.resetsAt === undefined ? Number.NaN : Date.parse(window.resetsAt);
     const active = !Number.isFinite(resetsAt) || resetsAt > now;
     if (window.usedPercent >= 100 && active) return false;
     if (active && window.usedPercent > FRESH_PROBE_RECOVERY_MAX_USED_PERCENT) {
       allActiveHealthy = false;
+    }
+    if (active && (window.durationMs ?? 0) >= until - heldAt) {
+      hasCoveringWindow = true;
     }
     const startedAt = windowStartedAt(window, usage.updatedAt);
     if (startedAt !== undefined && startedAt > heldAt) {
@@ -72,6 +76,9 @@ export function quotaRenewedSinceHold(
   }
   if (renewed) return true;
   return (
-    group !== null && allActiveHealthy && usage.updatedAt - heldAt >= STALE_HOLD_MIN_PROBE_AGE_MS
+    group !== null &&
+    hasCoveringWindow &&
+    allActiveHealthy &&
+    usage.updatedAt - heldAt >= STALE_HOLD_MIN_PROBE_AGE_MS
   );
 }
