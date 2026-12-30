@@ -50,11 +50,11 @@ test("right-clicking chat image bubbles, attachment cards, and full-screen Viewe
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
       "GET *api/attachments/pic1*": () => {
         pic1Fetches += 1;
-        return { status: 200, headers: { "content-type": "image/png" }, body: Buffer.from(SAMPLE_PNG_B64, "base64") };
+        return { status: 200, headers: { "content-type": "image/png" }, body: SAMPLE_PNG_B64 };
       },
       "GET *api/attachments/card1*": () => {
         card1Fetches += 1;
-        return { status: 200, headers: { "content-type": "image/png" }, body: Buffer.from(SAMPLE_PNG_B64, "base64") };
+        return { status: 200, headers: { "content-type": "image/png" }, body: SAMPLE_PNG_B64 };
       },
     },
   });
@@ -80,6 +80,7 @@ test("right-clicking chat image bubbles, attachment cards, and full-screen Viewe
   await app.waitUntil(() => card1Fetches > fetchesBeforeCardCopy);
 
   await app.press("message-image-pic1");
+  await app.waitFor("media-viewer");
   await app.waitFor("viewer-picture-pic1");
   const fetchesBeforeViewerCopy = pic1Fetches;
   await app.rightClick("viewer-picture-pic1");
@@ -114,7 +115,7 @@ test("right-clicking a received chat image in zh-CN shows 复制图片 and copie
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
       "GET *api/attachments/piczh*": () => {
         picZhFetches += 1;
-        return { status: 200, headers: { "content-type": "image/png" }, body: Buffer.from(SAMPLE_PNG_B64, "base64") };
+        return { status: 200, headers: { "content-type": "image/png" }, body: SAMPLE_PNG_B64 };
       },
     },
   });
