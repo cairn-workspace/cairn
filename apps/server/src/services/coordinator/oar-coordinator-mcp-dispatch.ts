@@ -1,9 +1,11 @@
 import {
+  DISPATCH_REJECT_CODES,
   devinSweVariant,
   neutralizeIssueAttachmentTokens,
   type RouteOverride,
   renderForwardedWorkerPrompt,
   renderTaskText,
+  segmentKey,
   type TaskDecision,
   type TaskSegment,
   THINKING_LEVELS,
@@ -42,11 +44,14 @@ import {
 import {
   linkWorkerTodoAndWatch,
   recordTodoWithoutStarting,
+  updateRecordedTodoWithoutStarting,
 } from './oar-coordinator-mcp-todo-link.js';
 import {
   type CoordinatorMcpDeps,
   findTeamProjectByIdOrName,
+  parseOwnerMessageIds,
   resolveDispatchTodoOrigin,
+  resolveExplicitOwnerSegments,
   str,
   threadAuthorizedAttachmentIdsInText,
 } from './oar-coordinator-mcp-validation.js';
@@ -133,6 +138,44 @@ function favoriteThinkingLevelForModel(
   return matched?.thinkingLevel ?? null;
 }
 
+function mergeExplicitOwnerOrigin(
+  base: DispatchOrigin,
+  explicitSegments: readonly TaskSegment[],
+): DispatchOrigin {
+  if (explicitSegments.length === 0) return base;
+  const baseSegments = base.request?.segments ?? [];
+  const seenKeys = new Set(explicitSegments.map((seg) => segmentKey(seg.source)));
+  const seenTexts = new Set(explicitSegments.map((seg) => seg.text.normalize('NFC').trim()));
+  const tailTurnSegments = baseSegments.filter((seg) => {
+    const key = segmentKey(seg.source);
+    const norm = seg.text.normalize('NFC').trim();
+    if (seenKeys.has(key) || seenTexts.has(norm)) return false;
+    seenKeys.add(key);
+    seenTexts.add(norm);
+    return true;
+  });
+  return {
+    turnOrigin: base.turnOrigin,
+    request: {
+      segments: [...explicitSegments, ...tailTurnSegments],
+      siblings: base.request?.siblings ?? [],
+      difficulty: base.request?.difficulty ?? null,
+      titleSource: base.request?.titleSource ?? 'coordinator',
+      titleSourceRef: base.request?.titleSourceRef ?? null,
+      ...(base.request?.briefing !== undefined ? { briefing: base.request.briefing } : {}),
+    },
+  };
+}
+
+function isRunnerMemoryLowError(err: unknown): err is HttpError {
+  return (
+    err instanceof HttpError &&
+    err.status === 409 &&
+    (err.reason === DISPATCH_REJECT_CODES.runnerMemoryLow ||
+      err.fields?.code === DISPATCH_REJECT_CODES.runnerMemoryLow)
+  );
+}
+
 export async function handleDispatchTask(
   deps: CoordinatorMcpDeps,
   runtime: CoordinatorDispatchRuntime,
@@ -209,6 +252,11 @@ async function dispatchTask(
   if (lineageTodoId !== undefined && (!lineageTodoRow || lineageTodoRow.teamId !== deps.teamId)) {
     throw notFound(`todo ${lineageTodoId}`);
   }
+  const explicitOwnerMessageIds = parseOwnerMessageIds(args);
+  const explicitOwner =
+    explicitOwnerMessageIds !== undefined && explicitOwnerMessageIds.length > 0
+      ? resolveExplicitOwnerSegments(deps, explicitOwnerMessageIds)
+      : { segments: [] as TaskSegment[], attachmentIds: [] as string[] };
   const explicitMachineId = str(args, 'machineId');
   const machineId = explicitMachineId ?? targetTodoRow?.routeOverride?.machineId;
   const modelArg = str(args, 'model');
@@ -223,12 +271,6 @@ async function dispatchTask(
         }
       : null;
   if (args.start === false) {
-    if (targetTodoRow !== null) {
-      throw new HttpError(
-        400,
-        'start: false records a new task; this todo already exists. Call dispatch_task with its todoId and no start flag to run it.',
-      );
-    }
     if (supersedesTodoId !== undefined) {
       throw new HttpError(
         400,
@@ -250,18 +292,64 @@ async function dispatchTask(
                     explicitThinkingLevel ?? favoriteThinkingLevelForModel(deps, resolved) ?? null,
                 };
           })()
-        : null);
+        : targetTodoRow?.routeOverride?.model !== undefined && explicitThinkingLevel !== undefined
+          ? {
+              provider: targetTodoRow.routeOverride.model.provider,
+              modelId: targetTodoRow.routeOverride.model.modelId,
+              thinkingLevel: explicitThinkingLevel,
+            }
+          : null);
+    if (targetTodoRow !== null) {
+      if (targetTodoRow.latestBuildId !== null) {
+        throw new HttpError(
+          400,
+          'This todo already has a Worker session; use steer_task to adjust it.',
+        );
+      }
+      if (targetTodoRow.phase !== 'todo') {
+        throw new HttpError(400, 'Only unstarted Up next tasks can be updated with start: false.');
+      }
+      const turnOrigin = mergeExplicitOwnerOrigin(
+        resolveDispatchTodoOrigin(
+          deps,
+          rawPrompt ?? rawBriefing ?? targetTodoRow.spec ?? targetTodoRow.title ?? '',
+        ),
+        explicitOwner.segments,
+      );
+      return updateRecordedTodoWithoutStarting(deps, targetTodoRow, {
+        rawPrompt,
+        rawBriefing,
+        title,
+        projectId: str(args, 'projectId'),
+        machineId: explicitMachineId,
+        model: recordedModel,
+        turnOrigin,
+        extraUserSpecAttachmentIds: explicitOwner.attachmentIds,
+      });
+    }
     if (lineageTodoRow !== null) {
-      const turnOrigin = resolveDispatchTodoOrigin(
-        deps,
-        rawPrompt ?? rawBriefing ?? lineageTodoRow.spec ?? lineageTodoRow.title ?? '',
+      const turnOrigin = mergeExplicitOwnerOrigin(
+        resolveDispatchTodoOrigin(
+          deps,
+          rawPrompt ?? rawBriefing ?? lineageTodoRow.spec ?? lineageTodoRow.title ?? '',
+        ),
+        explicitOwner.segments,
       );
       const resolved = inheritTodoRequestState(
         { db: deps.db, store: deps.store, teamId: deps.teamId },
         lineageTodoRow,
         { rawPrompt, rawBriefing, turnOrigin },
       );
+      const userSpecAttachmentIds = [
+        ...new Set([
+          ...resolved.inheritedUserSpecAttachmentIds,
+          ...explicitOwner.attachmentIds,
+          ...threadAuthorizedAttachmentIdsInText(deps, resolved.storedPrompt),
+        ]),
+      ];
       return recordTodoWithoutStarting(deps, {
+        machineId: explicitMachineId,
+        requiredCapabilities: lineageTodoRow.routeOverride?.requiredCapabilities,
         model: recordedModel,
         prompt: resolved.storedPrompt,
         title: title ?? lineageTodoRow.title,
@@ -269,10 +357,13 @@ async function dispatchTask(
         origin: resolved.origin,
         sourceTodoId: lineageTodoRow.id,
         decisions: resolved.inheritedDecisions,
-        userSpecAttachmentIds: resolved.inheritedUserSpecAttachmentIds,
+        userSpecAttachmentIds,
       });
     }
-    const turnOrigin = resolveDispatchTodoOrigin(deps, rawPrompt ?? rawBriefing ?? title ?? '');
+    const turnOrigin = mergeExplicitOwnerOrigin(
+      resolveDispatchTodoOrigin(deps, rawPrompt ?? rawBriefing ?? title ?? ''),
+      explicitOwner.segments,
+    );
     const turnRequest = turnOrigin.request;
     const substantiveTurnRequest = turnRequest?.segments.some((seg) =>
       hasSubstantiveSegmentContent(seg, deps.teamId),
@@ -288,13 +379,21 @@ async function dispatchTask(
             }
           : turnOrigin;
       const renderedPrompt = renderTaskText(mergedOrigin.request ?? substantiveTurnRequest);
+      const userSpecAttachmentIds = [
+        ...new Set([
+          ...explicitOwner.attachmentIds,
+          ...threadAuthorizedAttachmentIdsInText(deps, renderedPrompt),
+        ]),
+      ];
       const titlePlan = planTaskTitle(title, renderedPrompt);
       const saved = recordTodoWithoutStarting(deps, {
+        machineId: explicitMachineId,
         model: recordedModel,
         prompt: renderedPrompt,
         title: titlePlan.title,
         projectId: str(args, 'projectId'),
         origin: mergedOrigin,
+        userSpecAttachmentIds,
       });
       if (titlePlan.needsModelRefine) {
         scheduleAsyncTaskTitleRefine(deps, {
@@ -309,13 +408,21 @@ async function dispatchTask(
     if (recordPrompt === undefined) {
       throw new HttpError(400, 'start: false needs a prompt or briefing to record.');
     }
+    const userSpecAttachmentIds = [
+      ...new Set([
+        ...explicitOwner.attachmentIds,
+        ...threadAuthorizedAttachmentIdsInText(deps, recordPrompt),
+      ]),
+    ];
     const titlePlan = planTaskTitle(title, recordPrompt);
     const saved = recordTodoWithoutStarting(deps, {
+      machineId: explicitMachineId,
       model: recordedModel,
       prompt: recordPrompt,
       title: titlePlan.title,
       projectId: str(args, 'projectId'),
       origin: { turnOrigin: turnOrigin.turnOrigin },
+      userSpecAttachmentIds,
     });
     if (titlePlan.needsModelRefine) {
       scheduleAsyncTaskTitleRefine(deps, {
@@ -442,7 +549,10 @@ async function dispatchTask(
   const startedAt = nowMs();
   const originTodoRow = targetTodoRow ?? lineageTodoRow;
   const originFallback = rawPrompt ?? rawBriefing ?? originTodoRow?.spec ?? effectiveTitle ?? '';
-  const turnOrigin = resolveDispatchTodoOrigin(deps, originFallback);
+  const turnOrigin = mergeExplicitOwnerOrigin(
+    resolveDispatchTodoOrigin(deps, originFallback),
+    explicitOwner.segments,
+  );
 
   let finalOrigin: DispatchOrigin;
   let workerPrompt: string;
@@ -563,29 +673,105 @@ async function dispatchTask(
   const grantAttachmentIds = [
     ...new Set([
       ...threadAuthorizedAttachmentIdsInText(deps, workerPrompt),
+      ...explicitOwner.attachmentIds,
       ...inheritedAttachmentIds,
     ]),
   ];
+  const mergedUserSpecAttachmentIds = [
+    ...new Set([
+      ...inheritedUserSpecAttachmentIds,
+      ...explicitOwner.attachmentIds,
+      ...threadAuthorizedAttachmentIdsInText(deps, storedPrompt),
+    ]),
+  ];
 
-  const dispatched = await dispatchOarWorker(dispatchDeps, {
-    prompt: workerPrompt,
-    parentChiefThreadId: deps.threadId ?? null,
-    title: resolvedTitle,
-    ...(projectId !== undefined ? { projectId } : {}),
-    ...(machineId !== undefined ? { machineId } : {}),
-    ...(accountId !== undefined ? { accountId } : {}),
-    ...(clientMessageId !== undefined ? { clientMessageId } : {}),
-    ...(effectiveRouteModel !== null ? { routeOverrideModel: effectiveRouteModel } : {}),
-    ...(explicitThinkingLevel !== undefined ? { overrideEffort: explicitThinkingLevel } : {}),
-    ...(requiredCapabilities !== undefined ? { requiredCapabilities } : {}),
-    ...(helperPolicy !== undefined ? { helperPolicy } : {}),
-    ...(issueId !== undefined ? { issueId } : {}),
-    ...(plannedScopes !== undefined && plannedScopes.length > 0 ? { plannedScopes } : {}),
+  let dispatched: Awaited<ReturnType<typeof dispatchOarWorker>>;
+  try {
+    dispatched = await dispatchOarWorker(dispatchDeps, {
+      prompt: workerPrompt,
+      parentChiefThreadId: deps.threadId ?? null,
+      title: resolvedTitle,
+      ...(projectId !== undefined ? { projectId } : {}),
+      ...(machineId !== undefined ? { machineId } : {}),
+      ...(accountId !== undefined ? { accountId } : {}),
+      ...(clientMessageId !== undefined ? { clientMessageId } : {}),
+      ...(effectiveRouteModel !== null ? { routeOverrideModel: effectiveRouteModel } : {}),
+      ...(explicitThinkingLevel !== undefined ? { overrideEffort: explicitThinkingLevel } : {}),
+      ...(requiredCapabilities !== undefined ? { requiredCapabilities } : {}),
+      ...(helperPolicy !== undefined ? { helperPolicy } : {}),
+      ...(issueId !== undefined ? { issueId } : {}),
+      ...(plannedScopes !== undefined && plannedScopes.length > 0 ? { plannedScopes } : {}),
 
-    grantPromptAttachments: false,
-    ...(ownerAttachmentTexts.length > 0 ? { grantAttachmentTexts: [...ownerAttachmentTexts] } : {}),
-    ...(grantAttachmentIds.length > 0 ? { grantAttachmentIds } : {}),
-  });
+      grantPromptAttachments: false,
+      ...(ownerAttachmentTexts.length > 0
+        ? { grantAttachmentTexts: [...ownerAttachmentTexts] }
+        : {}),
+      ...(grantAttachmentIds.length > 0 ? { grantAttachmentIds } : {}),
+    });
+  } catch (err) {
+    if (isRunnerMemoryLowError(err)) {
+      const deferredStart: NonNullable<RouteOverride['deferredStart']> = {
+        reason: 'runner_memory_low',
+        message: (err.message.trim() || 'Runner memory is critically low').slice(0, 500),
+        requestedAt: nowMs(),
+        ...(deps.threadId ? { threadId: deps.threadId } : {}),
+        ...(accountId !== undefined ? { accountId } : {}),
+      };
+      const saved =
+        targetTodoRow !== null &&
+        targetTodoRow.latestBuildId === null &&
+        targetTodoRow.phase === 'todo'
+          ? updateRecordedTodoWithoutStarting(deps, targetTodoRow, {
+              rawPrompt,
+              rawBriefing,
+              title,
+              projectId: str(args, 'projectId'),
+              machineId: explicitMachineId,
+              model: effectiveRouteModel,
+              deferredStart,
+              turnOrigin,
+              extraUserSpecAttachmentIds: mergedUserSpecAttachmentIds,
+            })
+          : recordTodoWithoutStarting(deps, {
+              prompt: storedPrompt,
+              title: resolvedTitle,
+              projectId,
+              machineId,
+              requiredCapabilities,
+              model: effectiveRouteModel,
+              deferredStart,
+              origin: finalOrigin,
+              ...(lineageTodoRow !== null ? { sourceTodoId: lineageTodoRow.id } : {}),
+              ...(inheritedDecisions.length > 0 ? { decisions: inheritedDecisions } : {}),
+              ...(mergedUserSpecAttachmentIds.length > 0
+                ? { userSpecAttachmentIds: mergedUserSpecAttachmentIds }
+                : {}),
+            });
+      if (titlePlan.needsModelRefine && targetTodoRow === null) {
+        scheduleAsyncTaskTitleRefine(deps, {
+          todoId: saved.todoId,
+          initialTitle: saved.title,
+          sourceText: titleSourceText,
+        });
+      }
+      return {
+        ok: true,
+        started: false,
+        deferred: true,
+        reason: DISPATCH_REJECT_CODES.runnerMemoryLow,
+        reasonMessage: err.message,
+        autoStartOnMemoryRecovery: true,
+        id: saved.id,
+        todoId: saved.todoId,
+        seqNum: saved.seqNum,
+        title: saved.title,
+        link: saved.link,
+        projectId: saved.projectId,
+        summary: `Runner memory is critically low (${err.message}); saved ${saved.link} under Up next and will start it automatically once memory recovers.`,
+      };
+    }
+    throw err;
+  }
   const routeOverrideUpdate: RouteOverride | undefined =
     explicitMachineId !== undefined ||
     parsedModel !== null ||
@@ -626,7 +812,9 @@ async function dispatchTask(
     ...(targetTodoId !== undefined ? { targetTodoId } : {}),
     ...(routeOverrideUpdate !== undefined ? { routeOverrideUpdate } : {}),
     ...(inheritedDecisions.length > 0 ? { inheritedDecisions } : {}),
-    ...(inheritedUserSpecAttachmentIds.length > 0 ? { inheritedUserSpecAttachmentIds } : {}),
+    ...(mergedUserSpecAttachmentIds.length > 0
+      ? { inheritedUserSpecAttachmentIds: mergedUserSpecAttachmentIds }
+      : {}),
   });
   const todoResult =
     linkedTodo !== null
