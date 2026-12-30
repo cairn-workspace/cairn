@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { READONLY_EXPORT_MARKER } from '@cairn/shared';
@@ -7,6 +8,7 @@ import {
   assertLocalRepoAccessible,
   baseRepoDirFromCommonGitDir,
   CONV_DIR_PATTERN,
+  hasGitRepoOrBare,
   isBareish,
   isProjectCloneDir,
   isReadonlyExportDir,
@@ -101,5 +103,38 @@ describe('workspace/paths', () => {
     const dir = makeTempDir();
     expect(await lastWorkspaceActivity(dir)).toBeGreaterThan(0);
     expect(await lastWorkspaceActivity(join(dir, 'nope'))).toBe(0);
+  });
+
+  it('detects git repos and bare directories independently via hasGitRepoOrBare', () => {
+    const emptyDir = makeTempDir();
+    expect(hasGitRepoOrBare(emptyDir)).toBe(false);
+
+    const gitOnlyDir = makeTempDir();
+    mkdirSync(join(gitOnlyDir, '.git'));
+    expect(hasGitRepoOrBare(gitOnlyDir)).toBe(true);
+
+    const bareOnlyDir = makeTempDir();
+    writeFileSync(join(bareOnlyDir, 'HEAD'), 'ref: refs/heads/main\n');
+    expect(hasGitRepoOrBare(bareOnlyDir)).toBe(true);
+  });
+
+  it('prefers newer git HEAD commit time over directory mtime in lastWorkspaceActivity', async () => {
+    const repoDir = makeTempDir();
+    execFileSync('git', ['init', '-q'], { cwd: repoDir });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoDir });
+    execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repoDir });
+    writeFileSync(join(repoDir, 'file.txt'), 'hello\n');
+    execFileSync('git', ['add', 'file.txt'], { cwd: repoDir });
+    const commitIso = '2026-06-15T12:00:00Z';
+    const commitMs = Date.parse(commitIso);
+    execFileSync('git', ['commit', '-q', '-m', 'init'], {
+      cwd: repoDir,
+      env: { ...process.env, GIT_AUTHOR_DATE: commitIso, GIT_COMMITTER_DATE: commitIso },
+    });
+    const oldTime = new Date('2020-01-01T00:00:00Z');
+    utimesSync(repoDir, oldTime, oldTime);
+
+    const activity = await lastWorkspaceActivity(repoDir);
+    expect(activity).toBe(commitMs);
   });
 });
