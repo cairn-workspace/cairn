@@ -16,11 +16,7 @@ describe('OarStreamRecordPump terminal failure callback error visibility (#6365)
         throw new Error('terminal callback exploded');
       },
     } as never);
-    const markTerminal = (
-      pump as unknown as { markTerminal: (error: unknown) => void }
-    ).markTerminal.bind(pump);
-
-    markTerminal(new Error('pump failed'));
+    pump.fail(new Error('pump failed'));
 
     expect(warnSpy).toHaveBeenCalledTimes(1);
     const logged = String(warnSpy.mock.calls[0]?.[0] ?? '');

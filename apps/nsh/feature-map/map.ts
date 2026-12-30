@@ -6,7 +6,8 @@ export type Step =
   | { key: string }
   | { type: string; into: string }
   | { choose: string }
-  | { link: string };
+  | { link: string }
+  | { scroll: string; by: number };
 
 export type Situation =
   | "task-asks-approval"
@@ -165,7 +166,7 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/features/tasks/TaskThreadTab.tsx", "src/features/conversation/ConversationSurface.tsx", "src/features/conversation/ConversationOarTranscript.tsx", "src/features/conversation/conversation-timeline.ts", "src/lib/task-artifact-anchors.ts", "src/features/tasks/TaskThreadBanners.tsx", "src/features/conversation/SharedComposerShell.tsx", "src/ui/task-menu.ts"],
   },
   {
-    id: "task-steps", title: "任务的每一步", after: "task", enter: [{ press: "trace-turn" }, { press: "work-tool-row >> nth=0" }], shows: "work-tool-card",
+    id: "task-steps", title: "任务的每一步", after: "task", enter: [{ scroll: "task-thread-scroll-t-merge", by: -500 }, { press: "trace-turn" }, { press: "work-tool-row >> nth=0" }], shows: "work-tool-card",
     use: "Pressing a step shows its command, output or diff; pressing again closes it.", code: ["src/features/conversation/WorkTrace.tsx"],
   },
   {
@@ -351,6 +352,14 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "add-provider", title: "添加模型来源", after: "settings-models", window: "settings", enter: [{ press: "provider-add" }], shows: "provider-sheet",
     use: "Subscription, API key, OpenAI-compatible service or a local model.", code: ["src/features/settings/ProviderChoices.tsx", "src/features/settings/ProviderSubscriptionTab.tsx"],
+  },
+  {
+    id: "edit-api-key-provider", title: "编辑 API Key 服务商", after: "settings-models", window: "settings", enter: [{ press: "source-minimax-cn" }, { press: "api-key-provider-edit-minimax-cn" }], shows: "api-key-provider-edit-sheet",
+    use: "Update API key, Base URL, protocol, auth header mode, and model list for a configured API-key provider.", code: ["src/features/settings/ApiKeyProviderCard.tsx"],
+  },
+  {
+    id: "delete-api-key-provider", title: "删除 API Key 服务商", after: "settings-models", window: "settings", enter: [{ press: "source-minimax-cn" }, { press: "api-key-provider-delete-minimax-cn" }], shows: "api-key-provider-delete-sheet",
+    use: "Confirm and delete a configured API-key provider from Settings.", code: ["src/features/settings/ApiKeyProviderCard.tsx"],
   },
   {
     id: "auto-switch", title: "多账号策略", after: "settings-models", window: "settings", enter: [], shows: "multi-account-policy-menu",

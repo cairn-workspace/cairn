@@ -1,11 +1,11 @@
-import type { RawEvent } from '@botiverse/oar';
+import type { Frame, RawEvent } from '@botiverse/oar';
 import { describe, expect, test } from 'vitest';
 import { extractObservedAccountQuota } from '../src/quota/observed-quota.js';
 
 function agyFrame(
   type: string,
   native: Record<string, unknown> | null,
-  extra?: { receivedAt?: number; events?: unknown[] },
+  extra?: { receivedAt?: number; events?: Frame['body']['events'] },
 ): RawEvent {
   return {
     sessionId: 'agy-1',
@@ -15,10 +15,10 @@ function agyFrame(
     kind: 'frame',
     body: {
       type,
-      ...(native !== null ? { native } : {}),
+      native: native ?? undefined,
       events: extra?.events ?? [],
     },
-  } as unknown as RawEvent;
+  };
 }
 
 describe('extractObservedAccountQuota (antigravity)', () => {

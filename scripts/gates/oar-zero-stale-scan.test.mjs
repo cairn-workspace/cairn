@@ -142,7 +142,7 @@ describe('oar zero-stale scan', () => {
     assert.equal(body.strict.ok, true);
     assert.equal(area(body, 'apps/server/src').stepTableDefinitions.count, 1);
     assert.equal(area(body, 'apps/server/src').legacyStepSymbols.count, 0);
-    assert.equal(body.strict.checks.length, 32);
+    assert.equal(body.strict.checks.length, 37);
     assert.deepEqual(
       body.strict.checks.map((check) => `${check.area}:${check.detector}:${check.ok}`),
       [
@@ -172,6 +172,11 @@ describe('oar zero-stale scan', () => {
         'eval:legacyCoordinatorSymbols:true',
         'eval:retiredRuntimeDeps:true',
         'packages/oar-runtime/src:retiredRuntimeDeps:true',
+        'apps/server/src:retiredTerminology:true',
+        'apps/daemon/src:retiredTerminology:true',
+        'integration:retiredTerminology:true',
+        'eval:retiredTerminology:true',
+        'packages/oar-runtime/src:retiredTerminology:true',
         'repo:agents-md-path:true',
         'repo:merge-gate-exact-path:true',
         'repo:merge-gate-empty-glob:true',
@@ -190,7 +195,7 @@ describe('oar zero-stale scan', () => {
     const { status, body } = json(root, ['--strict']);
     assert.equal(status, 1);
     assert.equal(body.strict.ok, false);
-    assert.equal(body.strict.checks.length, 32);
+    assert.equal(body.strict.checks.length, 37);
     assert.deepEqual(body.strict.violations, [
       {
         area: 'apps/server/test',
@@ -210,7 +215,7 @@ describe('oar zero-stale scan', () => {
     const { status, body } = json(root, ['--strict']);
     assert.equal(status, 1);
     assert.equal(body.strict.ok, false);
-    assert.equal(body.strict.checks.length, 32);
+    assert.equal(body.strict.checks.length, 37);
     assert.deepEqual(body.strict.violations, [
       {
         area: 'apps/server/test',
@@ -731,6 +736,30 @@ describe('oar zero-stale scan', () => {
       .filter((v) => v.kind === 'agents-md-path')
       .map((v) => v.path);
     assert.deepEqual(paths, ['docs/missing.md']);
+  });
+
+  test('--strict fails on retired terminology across guarded runtime areas', () => {
+    const cases = [
+      ['apps/server/src', 'apps/server/src/a.ts', 'export const k = "providers.summary";'],
+      ['apps/daemon/src', 'apps/daemon/src/b.ts', 'import { x } from "./lightweight-model";'],
+      ['integration', 'integration/c.ts', '/* lightweight\n * compaction model */'],
+      ['eval', 'eval/d.ts', 'export const mode = "cutIn";'],
+      [
+        'packages/oar-runtime/src',
+        'packages/oar-runtime/src/e.ts',
+        'const s = "lightweight summarizer";',
+      ],
+    ];
+    for (const [areaName, path, content] of cases) {
+      const root = fixture({ [path]: content });
+      const result = json(root, ['--strict']);
+      assert.equal(result.status, 1, path);
+      assert.equal(result.body.strict.ok, false, path);
+      assert.equal(result.body.strict.violations.length, 1, path);
+      assert.equal(result.body.strict.violations[0].area, areaName, path);
+      assert.equal(result.body.strict.violations[0].detector, 'retiredTerminology', path);
+      assert.deepEqual(result.body.strict.violations[0].files, [path], path);
+    }
   });
 
   test('the repository itself passes strict path integrity', () => {

@@ -230,6 +230,7 @@ export interface CreateProviderInput {
   label: string;
   baseUrl: string;
   api: "anthropic-messages" | "openai-completions" | "openai-responses";
+  authHeader?: boolean;
   apiKey?: string | null;
   models?: { id: string; name: string }[];
 }
@@ -265,6 +266,16 @@ export function updateCairnProvider(
   return cairnFetch(host, teamProviderPath(teamId, id), {
     method: "PATCH",
     body,
+  });
+}
+
+export function deleteCairnProvider(
+  host: HostConfig,
+  teamId: string,
+  id: string,
+): Promise<unknown> {
+  return cairnFetch(host, teamProviderPath(teamId, id), {
+    method: "DELETE",
   });
 }
 

@@ -14,21 +14,9 @@ import { fchmodPosixSync } from '@cairn/shared/posix-fs';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import * as webpush from 'web-push';
 import type { Db } from '../../db/client.js';
-import { type CommitEffects, runAfterCommit } from '../../db/commit-effects.js';
-import { externalEffect, project, pushDelivery, pushSubscription, todo } from '../../db/schema.js';
+import { externalEffect, pushDelivery, pushSubscription } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { safeDecodeURIComponent } from '../../lib/safe-uri.js';
-import {
-  cancelPendingEffects,
-  drainEffects,
-  effectDedupeKey,
-  effectRegistry,
-  failEffect,
-  recordEffect,
-  retryEffect,
-  runEffectRow,
-} from '../../runtime/actions/external-effects.js';
-import { isViewingThread } from '../../runtime/tasks/thread-presence.js';
+import { cancelPendingEffects } from '../../runtime/actions/external-effects.js';
 import {
   type ApnsConfig,
   type ApnsTransport,
@@ -288,29 +276,6 @@ export async function sendPushToUser(
   return { status: 'failed', id };
 }
 
-function todoIdFromPushHref(href: string): string | null | undefined {
-  const webMatch = /^\/app\/todo\/([^/?#]+)/.exec(href);
-  if (webMatch?.[1] !== undefined) return safeDecodeURIComponent(webMatch[1]);
-  const nativeMatch = /^cairn:\/\/todo\/([^/?#]+)/i.exec(href);
-  if (nativeMatch?.[1] !== undefined) return safeDecodeURIComponent(nativeMatch[1]);
-  const nativeQuery = /^cairn:\/\/todo\?(?:.*&)?id=([^&#]+)/i.exec(href);
-  if (nativeQuery?.[1] !== undefined) return safeDecodeURIComponent(nativeQuery[1]);
-  return undefined;
-}
-
-export function isSilencedTodoPush(db: Db, teamId: string, href: string): boolean {
-  const todoId = todoIdFromPushHref(href);
-  if (todoId === undefined) return false;
-  if (todoId === null) return true;
-  const row = db
-    .select({ todoArchivedAt: todo.archivedAt, projectArchivedAt: project.archivedAt })
-    .from(todo)
-    .leftJoin(project, eq(project.id, todo.projectId))
-    .where(and(eq(todo.id, todoId), eq(todo.teamId, teamId)))
-    .get();
-  return row?.todoArchivedAt != null || row?.projectArchivedAt != null;
-}
-
 export function retireTodoPushState(db: Db, teamId: string, todoIds: readonly string[]): void {
   if (todoIds.length === 0) return;
   cancelPendingEffects(
@@ -322,105 +287,4 @@ export function retireTodoPushState(db: Db, teamId: string, todoIds: readonly st
       inArray(externalEffect.scopeId, [...todoIds]),
     ),
   );
-}
-
-interface WebPushPayload {
-  userId: string;
-  teamId: string;
-  msg: PushMessage;
-  deliveryId?: string;
-}
-
-function webPushPayload(payload: unknown): WebPushPayload | null {
-  if (typeof payload !== 'object' || payload === null) return null;
-  const p = payload as Partial<WebPushPayload>;
-  if (typeof p.userId !== 'string' || typeof p.teamId !== 'string') return null;
-  const msg = p.msg;
-  if (
-    typeof msg !== 'object' ||
-    msg === null ||
-    typeof msg.title !== 'string' ||
-    typeof msg.body !== 'string' ||
-    typeof msg.href !== 'string' ||
-    typeof msg.tag !== 'string'
-  )
-    return null;
-  return { userId: p.userId, teamId: p.teamId, msg, deliveryId: p.deliveryId };
-}
-
-function pushScopeOf(href: string): { kind: 'todo' | 'chiefThread'; id: string } | null {
-  const todoId = todoIdFromPushHref(href);
-  if (todoId !== undefined) {
-    return todoId === null ? null : { kind: 'todo', id: todoId };
-  }
-  const nativeChief = /^cairn:\/\/(?:chief|coordinator)\/([^/?#]+)/i.exec(href);
-  if (nativeChief?.[1] !== undefined) {
-    const id = safeDecodeURIComponent(nativeChief[1]);
-    return id === null ? null : { kind: 'chiefThread', id };
-  }
-  const nativeChiefQuery = /^cairn:\/\/(?:chief|coordinator)\?(?:.*&)?id=([^&#]+)/i.exec(href);
-  if (nativeChiefQuery?.[1] !== undefined) {
-    const id = safeDecodeURIComponent(nativeChiefQuery[1]);
-    return id === null ? null : { kind: 'chiefThread', id };
-  }
-  const chiefMatch = /[?&]chief=([^&#]+)/.exec(href);
-  if (chiefMatch?.[1] !== undefined) {
-    const id = safeDecodeURIComponent(chiefMatch[1]);
-    return id === null ? null : { kind: 'chiefThread', id };
-  }
-  return null;
-}
-
-export function pushToUserSafely(
-  db: Db,
-  vapid: VapidKeys | null,
-  userId: string,
-  teamId: string,
-  msg: PushMessage,
-  deliveryId?: string,
-  effects: CommitEffects = {},
-): void {
-  if (
-    vapid === null ||
-    isSilencedTodoPush(db, teamId, msg.href) ||
-    isViewingThread(db, userId, teamId, msg.href)
-  )
-    return;
-  const keys = vapid;
-  effectRegistry.set('web-push', {
-    policy: 'replay-safe',
-    scopeGone: (d, row) => {
-      const p = webPushPayload(row.payload);
-      return p !== null && isSilencedTodoPush(d, p.teamId, p.msg.href);
-    },
-    send: async (row) => {
-      const p = webPushPayload(row.payload);
-      if (p === null) throw failEffect('web-push payload is malformed');
-      const outcome = await sendPushToUser(db, keys, p.userId, p.teamId, p.msg, {
-        id: p.deliveryId ?? p.msg.tag,
-        required: false,
-      });
-      if (outcome.status === 'delivered') return outcome;
-      if (outcome.status === 'no-subscription' || outcome.status === 'all-expired')
-        throw failEffect(`web push ${outcome.status}`, false);
-      throw retryEffect(`web push ${outcome.status}`);
-    },
-  });
-  const scope = pushScopeOf(msg.href) ?? { kind: 'team' as const, id: teamId };
-  const { row } = recordEffect(db, {
-    teamId,
-    scopeKind: scope.kind,
-    scopeId: scope.id,
-    kind: 'web-push',
-    dedupeKey: effectDedupeKey('web-push', userId, msg.tag),
-    payload: { userId, teamId, msg, deliveryId },
-  });
-  runAfterCommit(effects, 'dispatchPush', () => {
-    void runEffectRow(db, effectRegistry, row.id).catch(() => {
-      process.stderr.write('web push delivery failed\n');
-    });
-    void drainEffects(db, effectRegistry).catch(() => {
-      process.stderr.write('web push delivery failed\n');
-    });
-  });
 }

@@ -3,7 +3,6 @@ import type { Db } from '../../db/client.js';
 import { databaseIdentity } from '../../db/identity.js';
 import { user } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
-import { safeDecodeURIComponent } from '../../lib/safe-uri.js';
 import { observeClientPresenceForHolding } from '../../services/coordinator/holding-updates.js';
 
 export const PRESENCE_TTL_MS = 75_000;
@@ -147,33 +146,6 @@ export function clearClientPresence(
   if (existing === undefined) return false;
   if (seq !== undefined && seq < existing.seq) return false;
   return map.delete(key);
-}
-
-export function entityIdFromHref(href: string): string | null {
-  const nativePath = /^cairn:\/\/(?:todo|chief|coordinator)\/([^/?#]+)/i.exec(href);
-  if (nativePath?.[1] !== undefined) return safeDecodeURIComponent(nativePath[1]);
-  const nativeQuery = /^cairn:\/\/(?:todo|chief|coordinator)\?(?:.*&)?id=([^&#]+)/i.exec(href);
-  if (nativeQuery?.[1] !== undefined) return safeDecodeURIComponent(nativeQuery[1]);
-  const todoPath = /^\/app\/todo\/([^/?#]+)/.exec(href);
-  if (todoPath?.[1] !== undefined) return safeDecodeURIComponent(todoPath[1]);
-  const threadQuery = /^\/app\?(?:.*&)?thread=([^&#]+)/.exec(href);
-  if (threadQuery?.[1] !== undefined) return safeDecodeURIComponent(threadQuery[1]);
-  const chiefQuery = /^\/app\?(?:.*&)?chief=([^&#]+)/.exec(href);
-  if (chiefQuery?.[1] !== undefined) return safeDecodeURIComponent(chiefQuery[1]);
-  return null;
-}
-
-export function isViewingThread(db: Db, userId: string, teamId: string, href: string): boolean {
-  const entityId = entityIdFromHref(href);
-  if (entityId === null) return false;
-  const entries = activeEntries(db, userId, nowMs());
-  return entries.some(
-    (entry) =>
-      entry.teamId === teamId &&
-      entry.focused &&
-      entry.activeThreadId === entityId &&
-      isHumanPresent(entry),
-  );
 }
 
 function pickBestTarget(candidates: readonly ClientPresenceRecord[]): ClientPresenceRecord | null {

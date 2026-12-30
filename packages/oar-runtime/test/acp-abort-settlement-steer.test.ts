@@ -136,7 +136,7 @@ function createFakeAcpHarness(opts: {
   };
 }
 
-test('cutIn succeeds without busy rejection when acp.prompt settles asynchronously after acp.abort', async () => {
+test('steer succeeds without busy rejection when acp.prompt settles asynchronously after acp.abort', async () => {
   const harness = createFakeAcpHarness({
     sessionId: 'acp-cutin-async',
     onAbort: (active) => {
@@ -281,7 +281,7 @@ test('aborting and steering session A leaves sibling session B untouched', async
 });
 
 test.skipIf(process.platform === 'win32')(
-  'real ACP subprocess cutIn succeeds when session/cancel resolves session/prompt asynchronously',
+  'real ACP subprocess steer succeeds when session/cancel resolves session/prompt asynchronously',
   async () => {
     const dir = mkdtempSync(join(tmpdir(), 'cairn-acp-abort-settle-'));
     tempDirs.push(dir);

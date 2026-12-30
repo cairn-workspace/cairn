@@ -24,7 +24,7 @@ import {
 import type { DropEdge } from "../../ui/drag-reorder";
 import { sortByProviderOrder } from "../../lib/provider-order";
 import { teamCoordinatorRoutingRulePath } from "../../../../../packages/shared/src/protocol/client-api/index";
-import { cairnFetch, batchImportCairnProviders, createCairnProvider, updateCairnProvider, patchProject, putTopModels, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
+import { cairnFetch, batchImportCairnProviders, createCairnProvider, updateCairnProvider, deleteCairnProvider, patchProject, putTopModels, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
 import { batch, computed, signal } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, OptionDetail, ProviderModelGroup } from "../../api/types";
 import { fastTierInCatalog, mergeCatalogItem, tierPayloadForCatalog } from "./service-tiers";
@@ -47,6 +47,42 @@ export async function saveProviderFromOnboarding(input: CreateProviderInput, exi
     return false;
   } finally {
     providerSaving.set(false);
+  }
+}
+
+export async function updateProviderFromSettings(
+  id: string,
+  patch: Partial<CreateProviderInput>,
+): Promise<HostActionResult> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) {
+    return { ok: false, error: t("storeModels.connectBeforeSave") };
+  }
+  providerSaving.set(true);
+  try {
+    await updateCairnProvider(host, teamId, id, patch);
+    await sessionBridge.refreshBootstrapQuiet();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: errorText(err) };
+  } finally {
+    providerSaving.set(false);
+  }
+}
+
+export async function deleteProviderFromSettings(id: string): Promise<HostActionResult> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) {
+    return { ok: false, error: t("storeModels.connectBeforeSave") };
+  }
+  try {
+    await deleteCairnProvider(host, teamId, id);
+    await sessionBridge.refreshBootstrapQuiet();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: errorText(err) };
   }
 }
 
