@@ -236,6 +236,8 @@ test("models header refresh button, glass search, decimal quota, and relative co
   await app.waitFor("project-row-p1");
   await app.keyboard.press("mod+,");
   await app.waitFor("models-split-card");
+  await app.waitFor("source-antigravity");
+  await app.press("source-antigravity");
   await app.waitFor("models-refresh");
   await app.waitFor("models-search-open");
   await app.wait(300);

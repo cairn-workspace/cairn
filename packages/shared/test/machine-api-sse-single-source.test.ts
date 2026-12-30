@@ -81,6 +81,7 @@ describe('SSE event type constants', () => {
       sessionUpdated: 'session.updated',
       projectUpdated: 'project.updated',
       todoDeleted: 'todo.deleted',
+      topModelsOrganize: 'top_models.organize',
     });
     expect(
       machinePresenceEventSchema.parse({

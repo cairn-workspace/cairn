@@ -24,6 +24,7 @@ import {
   type TeamRoutingSnapshot,
 } from '../accounts/providers/routing-rules.js';
 import { readTopModels } from '../accounts/providers/top-models.js';
+import { getActiveTopModelsOrganizeJob } from '../accounts/providers/top-models-organize-jobs.js';
 import type { Db } from '../db/client.js';
 import {
   machine,
@@ -440,7 +441,10 @@ export async function buildBootstrapPayload(
       providers: teamProviders,
     }),
     routingSettings: readTeamRoutingSettings(ctx, teamId, routingSnapshot),
-    topModels: readTopModels(ctx.db, teamId, ctx.logger),
+    topModels: {
+      ...readTopModels(ctx.db, teamId, ctx.logger),
+      activeOrganizeJob: getActiveTopModelsOrganizeJob(teamId),
+    },
     skills: listTeamSkills(ctx, teamId),
     claudeSubscriptions: [],
     devinSubscriptions: [],

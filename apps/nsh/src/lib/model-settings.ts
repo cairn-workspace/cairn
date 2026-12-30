@@ -9,6 +9,7 @@ export interface TopModelEntry {
   thinkingLevel: string | null;
   serviceTier?: string | null;
   roleNote?: string | null;
+  roleNoteSource?: "auto" | "manual";
 }
 
 export interface ResolvedFavoriteModel {
@@ -21,6 +22,7 @@ export interface ResolvedFavoriteModel {
   thinkingLevel: string | null;
   serviceTier?: string | null;
   roleNote: string | null;
+  roleNoteSource?: "auto" | "manual";
   available: boolean;
   free?: boolean;
   thinkingLevels?: readonly string[];
@@ -182,11 +184,20 @@ export function resolveFavoriteModels(
       if (!catalogByKey.has(key)) catalogByKey.set(key, { model, groupLabel: group.label });
     }
   }
+  const sourceByKey = new Map<string, "auto" | "manual">();
+  for (const raw of topModels ?? []) {
+    const id = modelIdentityOf(raw);
+    if (!id) continue;
+    if (raw.roleNoteSource === "auto" || raw.roleNoteSource === "manual") {
+      sourceByKey.set(favoriteModelKey(id), raw.roleNoteSource);
+    }
+  }
   return normalizeTopModels(topModels).map((entry) => {
     const key = favoriteModelKey(entry);
     const live = pickableByKey.get(key);
     const meta = live ?? catalogByKey.get(key);
     const label = meta?.model.label || fallbackLabel(entry.provider, entry.modelId);
+    const roleNoteSource = sourceByKey.get(key);
     return {
       id: `fav:${key}`,
       key,
@@ -197,6 +208,7 @@ export function resolveFavoriteModels(
       thinkingLevel: entry.thinkingLevel,
       ...(entry.serviceTier != null ? { serviceTier: entry.serviceTier } : {}),
       roleNote: entry.roleNote ?? null,
+      ...(roleNoteSource ? { roleNoteSource } : {}),
       available: live !== undefined,
       ...(meta?.model.free ? { free: true } : {}),
       ...(meta?.model.thinkingLevels ? { thinkingLevels: meta.model.thinkingLevels } : {}),

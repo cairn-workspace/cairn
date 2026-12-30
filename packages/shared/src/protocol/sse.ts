@@ -4,6 +4,7 @@ import {
   accountSwitchReasonSchema,
   accountSwitchStateSchema,
 } from '../models/runner-accounts.js';
+import { topModelsOrganizeJobSummarySchema } from '../models/top-models.js';
 import { addVendorLoginUrlIssue } from '../tools/external-url.js';
 import { buildRecordSchema } from './build.js';
 import { recordId } from './common.js';
@@ -21,6 +22,7 @@ export const SSE_EVENT_TYPES = {
   sessionUpdated: 'session.updated',
   projectUpdated: 'project.updated',
   todoDeleted: 'todo.deleted',
+  topModelsOrganize: 'top_models.organize',
 } as const;
 
 export const SSE_CHANNELS = [
@@ -225,6 +227,11 @@ export type AccountSwitchEvent = z.infer<typeof accountSwitchEventSchema>;
 
 export const accountSyncEventSchema = z.object({ type: z.literal('account_sync') });
 
+export const topModelsOrganizeEventSchema = topModelsOrganizeJobSummarySchema.extend({
+  type: z.literal(SSE_EVENT_TYPES.topModelsOrganize),
+});
+export type TopModelsOrganizeEvent = z.infer<typeof topModelsOrganizeEventSchema>;
+
 const oarSubscribeControlFrameSchema = z.object({
   type: z.literal('oar.subscribe'),
   sessionId: recordId,
@@ -267,6 +274,7 @@ export const teamStreamEventSchema = z.discriminatedUnion('type', [
   accountLoginEventSchema,
   accountSwitchEventSchema,
   accountSyncEventSchema,
+  topModelsOrganizeEventSchema,
   streamHelloEventSchema,
   conversationEnvelopeEventSchema,
   oarRecordsEventSchema,

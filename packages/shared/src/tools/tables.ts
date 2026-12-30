@@ -68,6 +68,7 @@ export const DB_TABLES = [
   'im_connection',
   'im_pairing_request',
   'team_top_models',
+  'model_fact_cache',
   'external_effect',
   'im_seen_inbound',
   'im_turn_origin',
@@ -83,6 +84,7 @@ export const JOIN_ONLY_TABLES = ['todo_github_label', 'todo_run'] as const;
 export const INTERNAL_ONLY_TABLES = [
   'memory_consolidation',
   'team_top_models',
+  'model_fact_cache',
   'action_journal',
   'action_proposal',
   'action_subscriber',
