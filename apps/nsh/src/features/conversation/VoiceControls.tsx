@@ -45,7 +45,7 @@ export function VoiceButton(props: { voice: VoiceInput; testID?: string }) {
 
   const handleMouseDown = () => {
     const mode = untracked(voicePrefs).triggerMode;
-    if (mode === "click") return;
+    if (mode === "click" || untracked(props.voice.active)) return;
     pressDownAt = Date.now();
     holdStarted = false;
     clearHold();
@@ -71,13 +71,15 @@ export function VoiceButton(props: { voice: VoiceInput; testID?: string }) {
   };
 
   const handlePress = () => {
+    clearHold();
     const mode = untracked(voicePrefs).triggerMode;
     if (mode === "hold") return;
     if (holdStarted) {
       holdStarted = false;
       return;
     }
-    props.voice.start();
+    if (untracked(props.voice.active)) props.voice.finish();
+    else props.voice.start();
   };
 
   return (
@@ -466,12 +468,14 @@ function GlowLight(props: { talk: VoiceConversation; voice: VoiceInput; width: n
 
 export function VoiceControls(props: { voice: VoiceInput; onSend: () => void; onClosed: () => void }) {
   const fade = createMotion({ initial: { opacity: 0 } });
+  let fadeSeq = 0;
   effect(() => {
     const open = props.voice.active();
+    const mySeq = (fadeSeq += 1);
     void fade
       .play({ keyframes: { opacity: [open ? 1 : 0] }, duration: open ? 200 : 140, easing: "easeOut" })
-      .then(({ finished }) => {
-        if (finished && !open) props.onClosed();
+      .then(() => {
+        if (mySeq === fadeSeq && !open && !untracked(props.voice.active)) props.onClosed();
       });
   });
   effect(() => {
@@ -535,14 +539,16 @@ export function UnderVoice(props: { voice: VoiceInput; covered?: boolean; childr
   const fade = createMotion();
   const hidden = signal(false);
   const isCovered = () => props.covered ?? props.voice.active();
+  let fadeSeq = 0;
   effect(() => {
     const listening = isCovered();
+    const mySeq = (fadeSeq += 1);
     untracked(() => {
       if (!listening) hidden.set(false);
       void fade
         .play({ keyframes: { opacity: [listening ? 0 : 1] }, duration: listening ? 120 : 200, easing: "easeOut" })
         .then(({ finished }) => {
-          if (finished && listening) hidden.set(true);
+          if (mySeq === fadeSeq && finished && listening && untracked(isCovered)) hidden.set(true);
         });
     });
   });

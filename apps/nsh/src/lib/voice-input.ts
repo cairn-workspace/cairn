@@ -19,6 +19,8 @@ const TAKE_MS = 100;
 const TOKEN_PREFIX = "cairn-transcribe.";
 const FRAME_BYTES = 32_000;
 const COMMIT = JSON.stringify({ type: "commit" });
+const ASKING_TIMEOUT_MS = 3_000;
+const FINISHING_TIMEOUT_MS = 2_500;
 export const BAR_MS = 50;
 const BARS_KEPT = 240;
 
@@ -147,13 +149,27 @@ export function parseRunnerFrame(raw: string): RunnerFrame | null {
   }
 }
 
+export type VoiceEditorPort = Pick<
+  RichEditorSession,
+  "selection" | "doc" | "characters" | "textBetween" | "run" | "setContent" | "setEditable" | "focus"
+>;
+
+export type VoiceSpeechSession = Pick<SpeechSession, "on" | "stop" | "abort">;
+
+export type VoiceSpeechPort = {
+  available(): Promise<boolean>;
+  start(options?: { lang?: string; interim?: boolean }): VoiceSpeechSession;
+};
+
 export function createVoiceInput(input: {
-  editor: RichEditorSession;
+  editor: VoiceEditorPort;
   onProblem: (problem: VoiceProblem) => void;
   host?: () => HostConfig | null;
   teamId?: () => string | undefined;
   machines?: () => readonly CairnMachine[];
+  speech?: VoiceSpeechPort;
 }) {
+  const speech = input.speech ?? Speech;
   const phase = signal<VoicePhase>("off");
   const seconds = signal(0);
   const heard = signal<readonly HeardLevel[]>([]);
@@ -163,17 +179,20 @@ export function createVoiceInput(input: {
   const partialStable = signal("");
   const partialTentative = signal("");
   const systemAvailable = signal(isPlatformCapabilityNative("system_dictation", currentPlatformOs()));
-  void Speech.available().then((yes) => systemAvailable.set(yes));
+  void speech.available().then((yes) => systemAvailable.set(yes));
   const modelInUse = () => speechModelInUse(input.machines?.() ?? [], voicePrefs().engine);
 
-  let session: SpeechSession | null = null;
+  let session: VoiceSpeechSession | null = null;
   let runnerSocket: TranscribeSocketLike | null = null;
   let runnerActive = false;
   let mockActive = false;
+  let sessionToken = 0;
   let runnerToken = 0;
   let ticking: ReturnType<typeof setInterval> | undefined;
   let waveTimer: ReturnType<typeof setInterval> | undefined;
   let takeTimer: ReturnType<typeof setInterval> | undefined;
+  let askingTimer: ReturnType<typeof setTimeout> | undefined;
+  let finishingTimer: ReturnType<typeof setTimeout> | undefined;
   let lastTake: Uint8Array = new Uint8Array();
   let pendingSendAfterEnd: (() => void) | null = null;
   let lastVoiceText: string | null = null;
@@ -239,6 +258,17 @@ export function createVoiceInput(input: {
     lastVoiceText = text;
   };
 
+  const clearWatchdogs = () => {
+    if (askingTimer !== undefined) {
+      clearTimeout(askingTimer);
+      askingTimer = undefined;
+    }
+    if (finishingTimer !== undefined) {
+      clearTimeout(finishingTimer);
+      finishingTimer = undefined;
+    }
+  };
+
   const close = (runPendingSend = false) => {
     const sendCb = runPendingSend ? pendingSendAfterEnd : null;
     pendingSendAfterEnd = null;
@@ -246,7 +276,9 @@ export function createVoiceInput(input: {
     runnerSocket = null;
     runnerActive = false;
     mockActive = false;
+    sessionToken += 1;
     runnerToken += 1;
+    clearWatchdogs();
     clearInterval(ticking);
     ticking = undefined;
     stopHearing();
@@ -275,6 +307,8 @@ export function createVoiceInput(input: {
     if (session || runnerActive || !untracked(systemAvailable)) return;
     fallback.set(null);
     pendingSendAfterEnd = null;
+    clearWatchdogs();
+    const myToken = (sessionToken += 1);
     source.set("system");
     machineName.set(null);
     captureSpan();
@@ -282,22 +316,32 @@ export function createVoiceInput(input: {
     seconds.set(0);
     phase.set("asking");
     input.editor.setEditable(false);
-    const mine = Speech.start({ lang: untracked(voicePrefs).language, interim: true });
+    const mine = speech.start({ lang: untracked(voicePrefs).language, interim: true });
     session = mine;
+    askingTimer = setTimeout(() => {
+      if (sessionToken !== myToken || session !== mine || untracked(phase) !== "asking") return;
+      close(false);
+      mine.abort();
+      input.onProblem(voiceProblem("unavailable"));
+    }, ASKING_TIMEOUT_MS);
     mine.on("start", () => {
-      if (session !== mine) return;
+      if (sessionToken !== myToken || session !== mine) return;
+      if (askingTimer !== undefined) {
+        clearTimeout(askingTimer);
+        askingTimer = undefined;
+      }
       if (untracked(phase) === "asking") phase.set("listening");
       openMicrophone();
       startHearing(Microphone.level);
       countSeconds();
     });
     mine.on("result", ({ text }) => {
-      if (session !== mine || !text) return;
+      if (sessionToken !== myToken || session !== mine || !text) return;
       if (docSize() !== size) return leave();
       write(text);
     });
     mine.on("end", ({ error }) => {
-      if (session !== mine) return;
+      if (sessionToken !== myToken || session !== mine) return;
       const quiet = error === "no-speech" ? talking?.onSilence : undefined;
       close(!error || quiet !== undefined);
       if (quiet) quiet();
@@ -437,12 +481,18 @@ export function createVoiceInput(input: {
   });
 
   const finish = () => {
-    if (untracked(phase) === "finishing") return;
+    const currentPhase = untracked(phase);
+    if (currentPhase === "finishing" || currentPhase === "off") return;
     if (mockActive) {
       close(true);
       return;
     }
+    if (currentPhase === "asking" && !runnerActive) {
+      leave();
+      return;
+    }
     if (runnerActive) {
+      const myToken = runnerToken;
       phase.set("finishing");
       clearInterval(ticking);
       ticking = undefined;
@@ -452,12 +502,30 @@ export function createVoiceInput(input: {
         runnerSocket.send(COMMIT);
       }
       stopHearing();
+      clearWatchdogs();
+      finishingTimer = setTimeout(() => {
+        if (runnerToken !== myToken || !runnerActive) return;
+        const sock = runnerSocket;
+        close(true);
+        sock?.close();
+      }, FINISHING_TIMEOUT_MS);
       return;
     }
     stopHearing();
-    if (!session) return;
+    const mine = session;
+    if (!mine) {
+      close(false);
+      return;
+    }
+    const myToken = sessionToken;
     phase.set("finishing");
-    session.stop();
+    clearWatchdogs();
+    finishingTimer = setTimeout(() => {
+      if (sessionToken !== myToken || session !== mine) return;
+      close(true);
+      mine.abort();
+    }, FINISHING_TIMEOUT_MS);
+    mine.stop();
   };
 
   const finishAndSend = (onSend: () => void) => {

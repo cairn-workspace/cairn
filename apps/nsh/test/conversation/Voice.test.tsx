@@ -190,3 +190,22 @@ test("moving to another conversation ends dictation and keeps the words where th
   expect(refused).toBe(true);
   expect(draftText(app)).not.toContain("迟到的话");
 });
+
+test("repeatedly clicking the mic button 10 times does not freeze voice input or lock the composer", async () => {
+  const { app } = await openApp();
+  for (let i = 0; i < 10; i += 1) {
+    await app.press("id:composer-mic-btn");
+    if (app.shows("id:voice-done")) {
+      await app.press("id:voice-done");
+    } else if (app.shows("id:voice-cancel")) {
+      await app.press("id:voice-cancel");
+    }
+  }
+  await done(app);
+  await app.press("id:composer-mic-btn");
+  await listening(app);
+  await hear(app, "连点后还能说话");
+  await app.press("id:voice-done");
+  await done(app);
+  expect(draftText(app)).toContain("连点后还能说话");
+});
