@@ -3,10 +3,12 @@ import { Window } from "nsh/desktop";
 import { ProductScene, scenePaused } from "./src/features/shell/ProductScene";
 import { resolveLocale, setLocale } from "./src/i18n";
 
-const page = globalThis as unknown as {
+type ScenePageGlobal = typeof globalThis & {
   document: { referrer: string };
   parent: { addEventListener(type: "message", run: (e: { data: unknown }) => void): void };
 };
+
+const page = globalThis as ScenePageGlobal;
 
 setLocale(resolveLocale(new URL(page.document.referrer).searchParams.get("lang")));
 page.parent.addEventListener("message", ({ data }) => {

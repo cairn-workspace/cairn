@@ -1,4 +1,6 @@
 import { connect as wsConnect, type WebSocketConnection } from "websocket";
+
+type StreamConnection = Pick<WebSocketConnection, "read" | "write" | "close">;
 import {
   authStreamTicketPath,
   chiefThreadModelPath,
@@ -243,7 +245,7 @@ export function connectTeamStream(
   handlers: TeamStreamHandlers,
 ): TeamStreamHandle {
   let closed = false;
-  let activeConn: WebSocketConnection | null = null;
+  let activeConn: StreamConnection | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let silenceTimer: ReturnType<typeof setTimeout> | null = null;
   let attempt = 0;
@@ -255,7 +257,7 @@ export function connectTeamStream(
     }
   };
 
-  const armSilenceTimer = (conn: WebSocketConnection) => {
+  const armSilenceTimer = (conn: StreamConnection) => {
     clearSilenceTimer();
     if (closed) return;
     silenceTimer = setTimeout(() => {
@@ -309,7 +311,7 @@ export function connectTeamStream(
       const cleanOrigin = host.url.replace(/\/+$/, "");
       const wsBase = cleanOrigin.replace(/^http/i, "ws");
       const url = `${wsBase}/api/teams/${encodeURIComponent(teamId)}/stream?ticket=${encodeURIComponent(ticket)}`;
-      const conn: WebSocketConnection = ticketReply.testStreamPath
+      const conn: StreamConnection = ticketReply.testStreamPath
         ? (() => {
             let localClosed = false;
             let wakeRead: (() => void) | null = null;
@@ -374,7 +376,7 @@ export function connectTeamStream(
                   method: "DELETE",
                 }).catch(() => {});
               },
-            } as unknown as WebSocketConnection;
+            };
           })()
         : await wsConnect(url, {
             headers: {

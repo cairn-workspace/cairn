@@ -71,5 +71,5 @@ Run `git fetch origin main` and read `AGENTS.md` and any linked docs from `origi
 | `scripts/gates/nsh-reachable-baseline.json` | 0 | 0 entries |
 | `scripts/gates/nsh-ui-ssot-baseline.json` | 0 | 0 files |
 | `scripts/gates/platform-parity-ratchet.json` | 0 | ts=0, rust=0 |
-| `scripts/gates/type-escape-baseline.json` | 8 | asUnknownAs=6, asAny=0, biomeIgnore=2 |
+| `scripts/gates/type-escape-baseline.json` | 5 | asUnknownAs=4, asAny=0, biomeIgnore=1 |
 <!-- END:DIRECTORY-TOPOLOGY -->
