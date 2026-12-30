@@ -39,16 +39,6 @@ const BLOCK_HEADER_RE =
   /^provenance=(watch:[^\s\n]+)\s+status=(completed|failed|stopped)\n([\s\S]*)$/;
 const FOLD_DELIMITER = '\n\n---\n\n';
 
-const pendingCoalesceTimers = new Map<string, ReturnType<typeof setTimeout>>();
-
-/** Clear all armed sibling-active coalesce timers (used in test cleanup). */
-export function clearWorkerWakeCoalesceTimers(): void {
-  for (const timer of pendingCoalesceTimers.values()) {
-    clearTimeout(timer);
-  }
-  pendingCoalesceTimers.clear();
-}
-
 export interface WorkerWakeEntry {
   readonly todoId: string;
   readonly sessionId: string;
@@ -400,9 +390,7 @@ export function enqueueCoalescedWorkerWake(
     const willHold =
       presenceStatus === 'away' ||
       quietRemainingMs > 0 ||
-      (siblingsActive &&
-        (wasIdle || alreadyHeld || pendingCoalesceTimers.has(threadId)) &&
-        coalesceMs > 0);
+      (siblingsActive && (wasIdle || alreadyHeld) && coalesceMs > 0);
     const activeRun =
       threadState?.activeRun != null && existingPhase !== 'holding_updates'
         ? threadState.activeRun
@@ -470,11 +458,7 @@ export function enqueueCoalescedWorkerWake(
     return { stepId, folded, deferredMs: quietRemainingMs };
   }
 
-  if (
-    siblingsActive &&
-    (wasIdle || alreadyHeld || pendingCoalesceTimers.has(threadId)) &&
-    coalesceMs > 0
-  ) {
+  if (siblingsActive && (wasIdle || alreadyHeld) && coalesceMs > 0) {
     runAfterCommit(deps, 'holdWorkerWakeConcurrent', () => {
       registerHeldWorkerWake(deps.db, {
         threadId,
@@ -497,11 +481,6 @@ export function enqueueCoalescedWorkerWake(
   }
 
   const flushNow = () => {
-    const armed = pendingCoalesceTimers.get(threadId);
-    if (armed !== undefined) {
-      clearTimeout(armed);
-      pendingCoalesceTimers.delete(threadId);
-    }
     if (getThreadHoldingUpdates(deps.db, threadId, eventNow) !== null) {
       registerHeldWorkerWake(deps.db, {
         threadId,

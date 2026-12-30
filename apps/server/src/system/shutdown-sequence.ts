@@ -1,3 +1,6 @@
+import type { Db } from '../db/client.js';
+import { clearSmartPresenceAndHolding } from '../services/coordinator/holding-updates.js';
+
 export const SHUTDOWN_DEADLINE_MS = 3_000;
 
 export const SHUTDOWN_TURN_DRAIN_MS = 10 * 60_000;
@@ -27,4 +30,8 @@ export async function runShutdownSteps(
 ): Promise<void> {
   await Promise.all(concurrent.map((step) => bounded(step)));
   if (final !== undefined) await bounded(final);
+}
+
+export function clearShutdownHoldingState(db: Db): void {
+  clearSmartPresenceAndHolding(db);
 }

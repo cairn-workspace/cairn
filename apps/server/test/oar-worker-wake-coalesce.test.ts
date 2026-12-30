@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { coordinatorInput } from '../src/db/schema.js';
+import { chiefThread, coordinatorInput } from '../src/db/schema.js';
 import { claimPendingChiefStep } from '../src/services/coordinator/coordinator-steps.js';
 import {
   enqueueCoalescedWorkerWake,
@@ -197,6 +197,24 @@ describe('oar worker wake coalesce', () => {
     expect(pending[0]!.id).not.toBe(turn1.id);
     expect(pending[0]!.content).toContain('todo-b');
     expect(pending[0]!.content).toContain('B completed output');
+  });
+
+  test('flushes immediately when no sibling workers are active even with positive wakeCoalesceMs', () => {
+    const result = enqueueCoalescedWorkerWake({ ...deps(), wakeCoalesceMs: 5_000 }, H.threadId, {
+      todoId: 'todo-solo',
+      sessionId: 'sess-solo',
+      status: 'completed',
+      body: 'Solo completed',
+      scopeProjectId: H.projectId,
+      createdAt: 10,
+    });
+    expect(result.deferredMs).toBe(0);
+    const thread = H.s.db
+      .select({ activeRun: chiefThread.activeRun })
+      .from(chiefThread)
+      .where(eq(chiefThread.id, H.threadId))
+      .get();
+    expect(thread?.activeRun?.phase).toBe('chief');
   });
 });
 
