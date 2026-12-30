@@ -25,7 +25,7 @@ import type {
 import type { TaskApp, TaskAppAction, TaskAppOutput } from "../../../../packages/shared/src/protocol/task-app";
 import { requestError } from "../lib/request-error";
 import type { SearchResponse } from "../../../../packages/shared/src/protocol/search";
-import { CONVERSATION_SEND_TIMEOUT_MS, nshApiClient } from "./http";
+import { CONVERSATION_SEND_TIMEOUT_MS, hostWriteHeaders, nshApiClient } from "./http";
 
 export async function fetchMessages(
   host: HostConfig,
@@ -266,11 +266,16 @@ export async function uploadAttachment(
   const form = new FormData();
   form.set("grant", grant.grant);
   form.set("file", file, file.name);
+  const isSameOrigin = (() => {
+    try {
+      return new URL(uploadTarget).origin === new URL(base).origin;
+    } catch {
+      return false;
+    }
+  })();
   const upRes = await fetch(uploadTarget, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${host.token}`,
-    },
+    headers: isSameOrigin ? hostWriteHeaders(host) : { Authorization: `Bearer ${host.token}` },
     body: form,
   });
   if (!upRes.ok) throw requestError(upRes.status, await upRes.text().catch(() => ""));
@@ -404,11 +409,10 @@ export async function fetchWorkspaceMessageFile(
   const url = `${host.url.replace(/\/+$/, "")}/api/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/file`;
   const res = await fetch(url, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${host.token}`,
+    headers: hostWriteHeaders(host, {
       Accept: "application/json",
       "Content-Type": "application/json",
-    },
+    }),
     body: JSON.stringify({ path }),
   }).catch(() => null);
   if (!res) return { status: "offline" };
