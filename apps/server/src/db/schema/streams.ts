@@ -111,6 +111,7 @@ export const oarSessionFollowup = sqliteTable(
     machineId: text('machine_id').notNull(),
     clientMessageId: text('client_message_id').notNull(),
     text: text('text').notNull(),
+    origin: text('origin'),
     state: text('state').$type<FollowupState>().notNull(),
     targetEpoch: integer('target_epoch'),
     userRecordEmitted: integer('user_record_emitted').notNull().default(0),

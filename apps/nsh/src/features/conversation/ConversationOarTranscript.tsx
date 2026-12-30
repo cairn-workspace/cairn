@@ -48,6 +48,7 @@ export interface OarTranscriptProps {
   recordsLoading: () => boolean;
   recordsError: () => string | null;
   onReload?: () => void;
+  hasEarlier?: () => boolean;
   earlierLoading: () => boolean;
   earlierError: () => string | null;
   onRetryEarlier: () => void;
@@ -113,7 +114,7 @@ export function OarTranscript(props: OarTranscriptProps) {
         nextInlineImgs,
         prevTokenUsage: entry.kind === "assistant" ? prevWork?.tokenUsage : undefined,
         prevChangedFiles: settledAssistant && prevWork ? extractChangedFiles(prevWork.steps ?? []) : [],
-        group: oarEntryGroupState(list, i, hasOrigin, firstIdx),
+        group: oarEntryGroupState(list, i, hasOrigin, firstIdx, props.hasEarlier?.() ?? false),
       });
     }
     return map;
@@ -166,7 +167,7 @@ export function OarTranscript(props: OarTranscriptProps) {
                 const meta = () => rowMeta().get(item().key);
                 const group = () =>
                   meta()?.group ??
-                  oarEntryGroupState(props.groupedOar(), idx(), props.taskOrigin() !== null, firstUserIdx());
+                  oarEntryGroupState(props.groupedOar(), idx(), props.taskOrigin() !== null, firstUserIdx(), props.hasEarlier?.() ?? false);
                 const prevChangedFiles = () => meta()?.prevChangedFiles ?? [];
                 return (
                   <View

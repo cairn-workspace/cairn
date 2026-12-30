@@ -508,6 +508,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
           runEpoch: worker.runEpoch,
           text: prompt,
           clientMessageId: `schedule-${row.id}-${now}`,
+          origin: { kind: 'automation', source: 'schedule' },
         }),
       );
       if (!sent) throw new HttpError(409, 'Runner is offline.');
@@ -522,6 +523,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
         row.machineId ?? todoRow.routeOverride?.machineId ?? worker?.machineId ?? undefined;
       const dispatched = await dispatchOarWorker(oar, {
         prompt,
+        promptOrigin: { kind: 'automation', source: 'schedule' },
         ...(targetMachineId !== undefined ? { machineId: targetMachineId } : {}),
         clientMessageId: `schedule-${row.id}-${now}`,
         projectId: row.projectId,

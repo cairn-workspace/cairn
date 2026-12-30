@@ -1,4 +1,5 @@
 import {
+  type InputOrigin,
   LIVE_OR_WARM_OAR_SESSION_STATUSES,
   machineOarWorkerDisposeEventSchema,
   type OarWorkerShipSpec,
@@ -107,6 +108,7 @@ export type FollowupRow = {
   machineId: string;
   clientMessageId: string;
   text: string;
+  origin: string | null;
   state: FollowupState;
   targetEpoch: number | null;
   userRecordEmitted: number;
@@ -425,6 +427,7 @@ export function insertFollowup(
     machineId: string;
     clientMessageId: string;
     text: string;
+    origin?: string | null;
     state: FollowupState;
     targetEpoch: number | null;
     userRecordEmitted: boolean;
@@ -438,6 +441,7 @@ export function insertFollowup(
     machineId: input.machineId,
     clientMessageId: input.clientMessageId,
     text: input.text,
+    origin: input.origin ?? null,
     state: input.state,
     targetEpoch: input.targetEpoch,
     userRecordEmitted: input.userRecordEmitted ? 1 : 0,
@@ -454,6 +458,7 @@ export function insertFollowup(
       machineId: row.machineId,
       clientMessageId: row.clientMessageId,
       text: row.text,
+      origin: row.origin,
       state: row.state,
       targetEpoch: row.targetEpoch,
       userRecordEmitted: row.userRecordEmitted,
@@ -736,7 +741,15 @@ function isCoordinatorFollowup(
   sessionId: string,
   followup: FollowupRow,
 ): boolean {
-  if (followup.clientMessageId?.startsWith('steer-followup-')) return true;
+  if (followup.origin === 'coordinator') return true;
+  if (followup.origin === 'user' || followup.origin === 'system') return false;
+  if (
+    followup.clientMessageId?.startsWith('steer-followup-') ||
+    followup.clientMessageId?.startsWith('ship-') ||
+    followup.clientMessageId?.startsWith('main-catch-up-')
+  ) {
+    return true;
+  }
   if (!db || !followup.clientMessageId) return false;
   const row = db
     .select({ origin: message.origin })
@@ -751,14 +764,62 @@ function isCoordinatorFollowup(
   return row?.origin === 'synthetic' || row?.origin === 'task-prompt';
 }
 
+export function resolveFollowupInputOrigin(
+  db: Db | undefined,
+  sessionId: string,
+  followup: FollowupRow,
+): InputOrigin {
+  if (followup.origin === 'system' || followup.clientMessageId?.startsWith('schedule-')) {
+    return { kind: 'automation', source: 'schedule' };
+  }
+  if (isCoordinatorFollowup(db, sessionId, followup)) {
+    return { kind: 'user', source: 'coordinator' };
+  }
+  return { kind: 'user', source: 'owner' };
+}
+
+export function enrichLegacyUserRecordOrigin(
+  db: Db,
+  sessionId: string,
+  payload: Record<string, unknown>,
+): Record<string, unknown> {
+  if (payload.origin !== undefined) return payload;
+  const clientMessageId =
+    typeof payload.clientMessageId === 'string' && payload.clientMessageId.trim() !== ''
+      ? payload.clientMessageId
+      : null;
+  if (clientMessageId === null) return payload;
+  const followup = getFollowup(db, sessionId, clientMessageId);
+  if (followup !== undefined) {
+    return { ...payload, origin: resolveFollowupInputOrigin(db, sessionId, followup) };
+  }
+  if (clientMessageId.startsWith('schedule-')) {
+    return { ...payload, origin: { kind: 'automation', source: 'schedule' } };
+  }
+  if (
+    clientMessageId.startsWith('steer-followup-') ||
+    clientMessageId.startsWith('ship-') ||
+    clientMessageId.startsWith('main-catch-up-')
+  ) {
+    return { ...payload, origin: { kind: 'user', source: 'coordinator' } };
+  }
+  return payload;
+}
+
 function followupUserRecordBatch(followup: FollowupRow, coordinatorOrigin: boolean) {
+  const origin =
+    followup.origin === 'system' || followup.clientMessageId?.startsWith('schedule-')
+      ? ('system' as const)
+      : coordinatorOrigin
+        ? ('coordinator' as const)
+        : ('user' as const);
   return [
     {
       kind: 'user' as const,
       payload: {
         text: followup.text,
         ...(followup.clientMessageId ? { clientMessageId: followup.clientMessageId } : {}),
-        ...(coordinatorOrigin ? { origin: 'coordinator' as const } : {}),
+        origin,
       },
     },
   ];

@@ -42,6 +42,7 @@ import {
   clearPendingOarWorkerInput,
   confirmPendingOarWorkerInput,
   drainOarSessionFollowups,
+  enrichLegacyUserRecordOrigin,
   markOarFollowupDeliveredFromRecord,
   markOarFollowupInputRejected,
   noteOarFollowupUserEchoFromRecord,
@@ -198,7 +199,18 @@ export function registerMachineOarSessionStreamRoutes(app: Hono, ctx: AppContext
     if (body.sessionId !== sessionId) throw new HttpError(400, 'path and body sessionId differ');
     const { row } = machineSession(ctx, c, sessionId);
     try {
-      const { acceptedRecords, ...response } = await oarStreamStoreOf(ctx).append(body);
+      const enrichedBody = {
+        ...body,
+        records: body.records.map((record) =>
+          record.kind === 'user' && isRecord(record.payload)
+            ? {
+                ...record,
+                payload: enrichLegacyUserRecordOrigin(ctx.db, sessionId, record.payload),
+              }
+            : record,
+        ),
+      };
+      const { acceptedRecords, ...response } = await oarStreamStoreOf(ctx).append(enrichedBody);
       if (row.kind === 'worker' && acceptedRecords.length > 0) {
         const streamStore = oarStreamStoreOf(ctx);
         const existingMeta = streamStore.readSessionMetadata(sessionId);

@@ -589,6 +589,7 @@ export function buildOarWorkerEvent(
     runEpoch: number;
     clientMessageId: string;
     prompt: string;
+    promptOrigin?: InputOrigin | undefined;
     projectId: string | null;
     runner: { id: string; name: string } | null;
     model?: string | undefined;

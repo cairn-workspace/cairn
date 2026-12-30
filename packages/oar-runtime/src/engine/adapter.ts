@@ -599,6 +599,7 @@ export async function runOarWorkerSession(
             ...(followUp.clientMessageId !== undefined
               ? { clientMessageId: followUp.clientMessageId }
               : {}),
+            ...(followUp.origin !== undefined ? { origin: followUp.origin } : {}),
           },
         },
       ]);

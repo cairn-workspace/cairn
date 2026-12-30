@@ -726,6 +726,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     recordsLoading: () => !helper() && isOar() && thread().recordsLoading,
                     recordsError: () => (!helper() && isOar() ? thread().recordsError : null),
                     onReload: () => void reloadTaskThread(props.todoId),
+                    hasEarlier: () => !helper() && isOar() && hasEarlier(),
                     earlierLoading: () => !helper() && isOar() && thread().earlierLoading,
                     earlierError: () => (!helper() && isOar() ? thread().earlierError : null),
                     onRetryEarlier: () => triggerEarlierLoad(true),
