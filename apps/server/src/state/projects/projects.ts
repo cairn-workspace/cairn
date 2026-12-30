@@ -2,6 +2,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { type CreateProjectBody, isTaskAppLive, type ProjectRepository } from '@cairn/shared';
 import { eq, inArray, or, sql } from 'drizzle-orm';
+import { sqliteClientOf } from '../../db/client.js';
 import {
   agentMemory,
   build,
@@ -25,6 +26,7 @@ import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { CairnSourceRoots } from '../../lib/local-source.js';
 import { retireTodoDeliverables } from '../../machines/machine-deliverables.js';
+import { clearCjkDualFts } from '../../memory/cjk-fts5.js';
 import { deleteTodosByIds } from '../../runtime/tasks/todo-writers.js';
 import { dropHeldUpdatesForTodos } from '../../services/coordinator/holding-updates.js';
 import { removeChiefWatchesForProject } from '../../services/coordinator/watch-store.js';
@@ -233,7 +235,21 @@ export function deleteProjectInTx(
     .where(or(eq(memoryCorrection.projectId, id), inArray(memoryCorrection.buildId, buildIds)))
     .run();
   tx.delete(memoryEdit).where(eq(memoryEdit.projectId, id)).run();
+  const ftsDocKeys = tx
+    .select({ docKey: memoryFtsMeta.docKey })
+    .from(memoryFtsMeta)
+    .where(eq(memoryFtsMeta.projectId, id))
+    .all()
+    .map((r) => r.docKey);
   tx.delete(memoryFtsMeta).where(eq(memoryFtsMeta.projectId, id)).run();
+  if (ftsDocKeys.length > 0) {
+    const docmapTable = tx.get<{ name: string }>(
+      sql`select name from sqlite_master where type = 'table' and name = 'memory_fts_docmap'`,
+    );
+    if (docmapTable !== undefined) {
+      clearCjkDualFts(sqliteClientOf(deps.db), ftsDocKeys);
+    }
+  }
   retireTodoDeliverables(deps.db, todoIds);
   const threadIds = tx
     .select({ id: chiefThread.id })
