@@ -141,7 +141,7 @@ export function createComposerEditor(
   };
 }
 
-export function ComposerEditor(props: { testID: string; session: ComposerEditorSession; placeholder: string; autoFocus?: boolean; minHeight?: number; class?: string; onPasteFiles: (paste: RichEditorPastedFiles) => void }) {
+export function ComposerEditor(props: { testID: string; session: ComposerEditorSession; placeholder: string; autoFocus?: boolean; onFocusIn?: () => void; onFocusOut?: () => void; minHeight?: number; class?: string; onPasteFiles: (paste: RichEditorPastedFiles) => void }) {
   const contentHeight = signal(LINE_PX);
   const composing = signal(false);
   const resetHeight = (programmatic = false) => {
@@ -156,6 +156,8 @@ export function ComposerEditor(props: { testID: string; session: ComposerEditorS
       editor={props.session.editor}
       placeholder={props.placeholder}
       autoFocus={props.autoFocus}
+      onFocusIn={props.onFocusIn}
+      onFocusOut={props.onFocusOut}
       accessibilityLabel={t("ui.composer.messageLabel")}
       onChange={() => {
         props.session.sync();

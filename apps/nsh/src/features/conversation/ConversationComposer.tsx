@@ -504,9 +504,11 @@ export function SelectionCommentOverlay(props: {
 }) {
   const source = () => props.source ?? "main";
   const commentTarget = signal<{ source: string; text: string; pageBounds?: Bounds } | null>(null);
+  const commentFocused = signal(false);
   const sendAction = useFallibleAction({ resetOn: () => commentTarget()?.text ?? "" });
   const close = () => {
     commentEditor.setText("");
+    commentFocused.set(false);
     commentTarget.set(null);
     sendAction.clearError();
   };
@@ -582,9 +584,13 @@ export function SelectionCommentOverlay(props: {
       );
       return;
     }
-    if (untracked(note).trim().length === 0 && untracked(commentTarget) !== null) {
+    if (!untracked(commentFocused) && untracked(note).trim().length === 0 && untracked(commentTarget) !== null) {
       queueMicrotask(() => {
-        if (untracked(note).trim().length === 0 && untracked(selectionQuote)?.source !== source()) {
+        if (
+          !untracked(commentFocused) &&
+          untracked(note).trim().length === 0 &&
+          untracked(selectionQuote)?.source !== source()
+        ) {
           commentTarget.set(null);
         }
       });
@@ -601,6 +607,9 @@ export function SelectionCommentOverlay(props: {
             at={sel().pageBounds!}
             area={props.area}
             placement="top"
+            autoFocus={false}
+            onFocusIn={() => commentFocused.set(true)}
+            onFocusOut={() => commentFocused.set(false)}
             placeholder={voice.active() ? t("convPane.placeholderListening") : t("composer.quotePlaceholder")}
             busy={(props.busy ? props.busy() : sendingMessage()) || sendAction.pending()}
             voice={voice}
