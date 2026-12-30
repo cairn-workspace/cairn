@@ -1,4 +1,5 @@
 import { Clipboard, type KeyEvent, signal, untracked } from "nsh";
+import { normalizePastedFileName } from "./attachment-naming";
 import { currentPlatformOs } from "./platform/index";
 import { handleTypeToFocus } from "./type-to-focus";
 
@@ -314,7 +315,7 @@ export async function pasteClipboardToTarget(
         if (parsed && parsed.data.byteLength > 0) {
           const ext = parsed.mime.split("/")[1] ?? "png";
           await target.pasteFiles({
-            files: [{ name: `pasted.${ext}`, mime: parsed.mime, data: parsed.data }],
+            files: [{ name: normalizePastedFileName(`pasted.${ext}`, parsed.mime), mime: parsed.mime, data: parsed.data }],
           });
           return "files";
         }

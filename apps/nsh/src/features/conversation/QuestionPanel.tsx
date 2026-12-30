@@ -461,7 +461,7 @@ export function QuestionPanel(props: {
         <PagerButton testID="question-collapse" icon={open() ? "chevron-down" : "chevron-up"} label={open() ? t("question.collapse") : t("question.expand")} disabled={false} onPress={() => props.session.setCollapsed(open())} />
       </View>
       <Reveal open={open()}>
-        <AppScroll testID="question-body-scroll" style={{ maxHeight: 340 }}>
+        <AppScroll testID="question-body-scroll" style={{ maxHeight: 200 }}>
         <View testID="question-text" class="px-2 pb-2.5 pt-2">
           <FindableText
             plain={withLatinSpaces(prompt().question)}
@@ -512,6 +512,8 @@ export function QuestionPanel(props: {
             </View>
           )}
         </If>
+        </AppScroll>
+        <View class="pt-1">
         <Each of={prompt().options} key={(o) => o.label}>
           {(option, index) => (
             <Button
@@ -563,7 +565,7 @@ export function QuestionPanel(props: {
             </Button>
           )}
         </Each>
-        </AppScroll>
+        </View>
       </Reveal>
     </FloatingSurface>
   );

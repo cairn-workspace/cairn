@@ -30,7 +30,7 @@ import {
   submitComposioKeyResult,
 } from "../../store/app-store/settings";
 import { useFallibleAction, type FallibleAction } from "../../ui/fallible-action";
-import { InlineError, InlineErrorSlot } from "../../ui/feedback";
+import { InlineError } from "../../ui/feedback";
 import { AppBrandTile, Icon } from "../../ui/icons";
 import { SkeletonRows, Spinner } from "../../ui/loading";
 import { GlassIconButton, GlassPillGroup, MacButton, SettingsGroup, SettingsRow } from "../../ui/primitives";
@@ -439,14 +439,13 @@ export function AppsSection() {
       <If when={entry()?.loading && connectedApps().length === 0}>
         <SkeletonRows label={t("apps.loading")} />
       </If>
-      <InlineErrorSlot
-        compact
-        slotHeight={40}
-        slotTestID="apps-action-error-slot"
-        testID="apps-action-error"
-        message={appsAction.error()}
-        onDismiss={appsAction.clearError}
-      />
+      <If when={Boolean(appsAction.error())}>
+        <InlineError
+          testID="apps-action-error"
+          message={appsAction.error()!}
+          onDismiss={appsAction.clearError}
+        />
+      </If>
       <If when={connected().length > 0 && appsCategory() === "all"}>
         <View>
           <SectionHeader title={t("apps.connectedHeading")} />

@@ -2,7 +2,6 @@ import { expect, test } from "nsh/test";
 import { t } from "../../src/i18n";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import {
-  assertStableAcrossTransition,
   assertZeroLayoutShift,
   captureLayoutSnapshot,
 } from "../assert-layout-stability";
@@ -72,7 +71,7 @@ test("Notion OAuth stays persistently pending after openUrl until cancelled with
   expect(app.shows("catalog-add-notion")).toBe(true);
 });
 
-test("OAuth start failure displays inline error in AppsSection with zero layout shift", async () => {
+test("OAuth start failure displays inline error in AppsSection without permanent idle gap", async () => {
   const app = await openApps({
     "GET *api/teams/*/mcp-connectors": { status: 200, body: { connectors: [] } },
     "POST *api/teams/*/mcp-connectors/oauth/start": {
@@ -83,16 +82,11 @@ test("OAuth start failure displays inline error in AppsSection with zero layout 
 
   await app.waitFor("catalog-add-notion");
   await app.waitFor("catalog-slack");
-  await app.wait(80);
+  expect(app.shows("apps-action-error")).toBe(false);
+  expect(app.shows("apps-action-error-slot")).toBe(false);
 
-  await assertStableAcrossTransition(
-    app,
-    { siblingTestIds: ["catalog-notion", "catalog-slack"] },
-    async () => {
-      await app.press("catalog-add-notion");
-      await app.waitFor("apps-action-error");
-    },
-  );
+  await app.press("catalog-add-notion");
+  await app.waitFor("apps-action-error");
   expect(app.shows("catalog-pending-notion")).toBe(false);
   expect(app.texts().some((line) => line.includes("Upstream OAuth metadata timeout"))).toBe(true);
 });

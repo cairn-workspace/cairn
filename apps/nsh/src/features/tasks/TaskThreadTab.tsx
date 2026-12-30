@@ -3,6 +3,7 @@ import {
   cleanup,
   computed,
   effect,
+  linkedSignal,
   type ScrollRef,
   signal,
   Storage,
@@ -190,7 +191,10 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const composerHeight = signal(72);
   const quoted = signal<{ msgId: string; text: string } | null>(null);
   const farFromLatest = signal(false);
-  const initialBottomSettled = signal(false);
+  const initialBottomSettled = linkedSignal<boolean>(() => {
+    void helper()?.session.id;
+    return false;
+  });
   let initialSettleTimer: ReturnType<typeof setTimeout> | undefined;
   let prevHasItems = false;
   let scrollRef: ScrollRef | undefined;
@@ -476,7 +480,6 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     if (view?.session.id !== prevHelperId) {
       prevHelperId = view?.session.id;
       prevHasItems = false;
-      initialBottomSettled.set(false);
       clearTimeout(initialSettleTimer);
       assistantViews.clear();
       scrollCtrl.reset({ pinned: true, held: false });
@@ -503,7 +506,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     const isInitialArrival = !prevHasItems && hasItems;
     prevHasItems = hasItems;
     if (!hasItems && !thread().recordsLoading && !thread().messagesLoading) {
-      initialBottomSettled.set(true);
+      queueMicrotask(() => { if (!untracked(initialBottomSettled)) initialBottomSettled.set(true); });
     }
     if (nextMode === "bottom" && isInitialArrival) {
       scroller.syncReplyFollow({ latestReplyKey: latestAssistantKey, hasItems, settleMs: 700, delayMs: 0 });

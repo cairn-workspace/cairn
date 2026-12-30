@@ -1,7 +1,8 @@
 import { barTop, isPhone } from "../../lib/phone";
-import { cleanup, computed, createMotion, Easing, effect, Image, keymap, reduceMotion, type ScrollRef, signal, Text, untracked, Video, View, type ViewRef, WebView } from "nsh";
+import { cleanup, computed, createMotion, Easing, effect, Image, keymap, linkedSignal, reduceMotion, type ScrollRef, signal, Text, untracked, Video, View, type ViewRef, WebView } from "nsh";
 import { Button } from "nsh/base";
 import { attachmentSource } from "../../api/cairn-client";
+import { prefetchAttachmentSource } from "../../api/projects-and-conversations";
 import type { PendingAttachment } from "../../api/types"; import { t } from "../../i18n";
 import type { OutboxItemStatus } from "../../lib/offline-outbox";
 import { formatMessageTime } from "../../lib/format";
@@ -17,7 +18,7 @@ import { CopyButton, MessageActions } from "../../ui/copy-button";
 import { DocumentShape, Icon } from "../../ui/icons";
 import { Skeleton, Spinner } from "../../ui/loading";
 import { NativeTooltip } from "../../ui/native-tooltip";
-import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW, READING, REMOVE_SHADOW, TEXT_SELECTION_CLASS, VIEWER_CONTROL } from "../../ui/surface-tokens";
+import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW, INTERACTION_CURSOR, READING, REMOVE_SHADOW, TEXT_SELECTION_CLASS, VIEWER_CONTROL } from "../../ui/surface-tokens";
 import { FindableText } from "./ConversationFind";
 import { LoadedImage, NoteTile, openPendingNote, SentNotes, splitNotes, ViewerAnnotate, ViewerPicture } from "../preview/NoteParts";
 import { SendQueuedNow } from "./QueuedMessageActions";
@@ -39,10 +40,10 @@ export function AttachmentImage(props: {
       testID={`message-image-${props.image.attachmentId}`}
       accessibilityLabel={t("attachments.viewNamed", { label: props.image.label })}
       onPress={() => void openAttachment(props.image)}
-      style={{ cursor: "pointer" }}
+      style={{ cursor: INTERACTION_CURSOR.media }}
       class={`${props.align === "end" ? "self-end" : "self-start"} hover:opacity-90 transition-opacity duration-150`}
     >
-      <LoadedImage outlined image={props.image} radius={14} box={(size) => fitImage(size, { width: Math.min(420, props.maxWidth ?? 420), height: 320 })} onNatural={notifyTranscriptMediaLoaded} />
+      <LoadedImage outlined cursor={INTERACTION_CURSOR.media} image={props.image} radius={14} box={(size) => fitImage(size, { width: Math.min(420, props.maxWidth ?? 420), height: 320 })} onNatural={notifyTranscriptMediaLoaded} />
     </Button>
   );
 }
@@ -81,7 +82,7 @@ function AttachmentCard(props: {
       onMouseLeave={() => cardHovered.set(false)}
       style={{
         ...CARD,
-        cursor: "pointer",
+        cursor: INTERACTION_CURSOR.media,
         borderRadius: 14,
         borderCurve: "continuous",
         boxShadow: isHovered()
@@ -94,7 +95,7 @@ function AttachmentCard(props: {
       }}
       class="bg-background hover:opacity-95 transition-opacity duration-150"
     >
-      <If when={image()}>{(value) => <LoadedImage outlined image={value()} radius={12} box={() => CARD} />}</If>
+      <If when={image()}>{(value) => <LoadedImage outlined cursor={INTERACTION_CURSOR.media} image={value()} radius={12} box={() => CARD} />}</If>
       <If when={file()}>
         {(value) => (
           <View class="flex-1 overflow-hidden border-[0.5px] border-hairline bg-foreground/[0.09]" style={{ borderRadius: 12, borderCurve: "continuous" }}>
@@ -183,14 +184,14 @@ export function OutputCard(props: { output: Output; among: readonly Output[]; wi
       testID={`artifact-${props.output.key}`}
       accessibilityLabel={t("attachments.openNamed", { label: props.output.name })}
       onPress={() => void open()}
-      style={{ cursor: "pointer" }}
+      style={{ cursor: INTERACTION_CURSOR.media }}
       class="gap-1.5 hover:opacity-90 transition-opacity duration-150"
     >
       <View
         class="overflow-hidden border-[0.5px] border-hairline bg-foreground/[0.05]"
         style={{ width: props.width, height: height(), borderRadius: 12, borderCurve: "continuous" }}
       >
-        <If when={image()}>{(value) => <LoadedImage image={value()} radius={12} box={() => ({ width: props.width, height: height() })} />}</If>
+        <If when={image()}>{(value) => <LoadedImage cursor={INTERACTION_CURSOR.media} image={value()} radius={12} box={() => ({ width: props.width, height: height() })} />}</If>
         <If when={props.output.type === "page" && props.thumbnail}>
           <PageThumbnail attachmentId={props.output.attachmentId} width={props.width} />
         </If>
@@ -421,7 +422,7 @@ function PendingTile(props: { file: PendingAttachment; scope?: string }) {
             height: TILE,
             borderRadius: 12,
             borderCurve: "continuous",
-            ...(image() || note() || item() ? { cursor: "pointer" } : {}),
+            ...(image() || note() || item() ? { cursor: INTERACTION_CURSOR.media } : {}),
           }}
           class={`${FILE_TILE} ${image() ? "hover:opacity-90 transition-opacity duration-150" : ""}`}
         >
@@ -438,7 +439,7 @@ function PendingTile(props: { file: PendingAttachment; scope?: string }) {
               />
             }
           >
-            {(value) => <LoadedImage outlined image={value()} radius={12} box={() => ({ width: TILE, height: TILE })} />}
+            {(value) => <LoadedImage outlined cursor={INTERACTION_CURSOR.media} image={value()} radius={12} box={() => ({ width: TILE, height: TILE })} />}
           </If>
         </Button>
       </NativeTooltip>
@@ -584,7 +585,7 @@ export function PageCard(props: { part: MessageFile; drawn: boolean }) {
         const next = quantizeThumbnailWidth(e.bounds.size.width);
         if (next > 0 && untracked(width) !== next) width.set(next);
       }}
-      style={{ width: PAGE_CARD.width, borderRadius: 12, borderCurve: "continuous", cursor: "pointer" }}
+      style={{ width: PAGE_CARD.width, borderRadius: 12, borderCurve: "continuous", cursor: INTERACTION_CURSOR.media }}
       class={`max-w-full self-start ${FILE_TILE}`}
     >
       <View testID="page-card-picture" class="w-full border-b-[0.5px] border-hairline" style={{ height: PAGE_CARD.picture }}>
@@ -683,7 +684,7 @@ export function UserBubble(props: {
         <Button
           testID={origin.testID ?? "task-origin-link"}
           onPress={onPress()}
-          style={{ cursor: "pointer" }}
+          style={{ cursor: INTERACTION_CURSOR.link }}
           class={`shrink-0 flex-row items-center gap-1 rounded-md hover:bg-foreground/[0.055] active:bg-foreground/[0.14] ${
             compact ? "px-1.5 py-0.5" : "px-1.5 py-0.5"
           }`}
@@ -750,7 +751,7 @@ export function UserBubble(props: {
                     <Button
                       testID="coordinator-briefing-toggle"
                       onPress={() => briefingExpanded.update((v) => !v)}
-                      style={{ cursor: "pointer" }}
+                      style={{ cursor: INTERACTION_CURSOR.link }}
                       class="self-start rounded-md px-1 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
                     >
                       <Text class="text-[11px] font-medium text-muted-foreground">
@@ -862,8 +863,14 @@ export function MediaViewer(props: { width: number; height: number }) {
   const isOpen = computed(() => shown() !== null);
   const current = () => shown()?.items[shown()!.index] ?? null;
   const count = () => shown()?.items.length ?? 0;
-  const switchDir = signal<-1 | 0 | 1>(0);
-  const lastFittedBox = signal<Pixels | null>(null);
+  const switchDir = linkedSignal<-1 | 0 | 1>(() => {
+    void isOpen();
+    return 0;
+  });
+  const lastFittedBox = linkedSignal<Pixels | null>(() => {
+    void isOpen();
+    return null;
+  });
   const close = () => mediaViewer.set(null);
   const step = (by: number) => {
     switchDir.set(by < 0 ? -1 : 1);
@@ -873,11 +880,7 @@ export function MediaViewer(props: { width: number; height: number }) {
   const motion = createMotion({ initial: { opacity: 1 } });
   const slideMotion = createMotion({ initial: { opacity: 1, translateX: 0 } });
   effect(() => {
-    if (!isOpen()) {
-      switchDir.set(0);
-      lastFittedBox.set(null);
-      return;
-    }
+    if (!isOpen()) return;
     if (reduceMotion()) {
       motion.reset();
       return;
@@ -890,6 +893,16 @@ export function MediaViewer(props: { width: number; height: number }) {
     if (!id) {
       prevAttachmentId = null;
       return;
+    }
+    const view = untracked(shown);
+    const host = untracked(hostConfig);
+    if (view && host && view.items.length > 1) {
+      for (const offset of [-1, 1]) {
+        const neighbor = view.items[(view.index + offset + view.items.length) % view.items.length];
+        if (neighbor?.kind === "image") {
+          void prefetchAttachmentSource(host, neighbor);
+        }
+      }
     }
     const dir = untracked(switchDir);
     if (prevAttachmentId !== null && prevAttachmentId !== id && dir !== 0 && !reduceMotion()) {

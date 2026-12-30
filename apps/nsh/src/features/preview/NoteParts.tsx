@@ -1,4 +1,4 @@
-import { cleanup, effect, Image, signal, Text, token, untracked, View } from "nsh";
+import { cleanup, computed, effect, Image, linkedSignal, signal, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
 import { parseArtifactNoteLabel } from "../../../../../packages/shared/src/protocol/artifact-note";
 import { attachmentSource, getCachedAttachmentSource } from "../../api/cairn-client";
@@ -37,15 +37,6 @@ function getCachedNaturalSize(attachmentId: string): Pixels | null {
   return hit;
 }
 
-function resolveWarmImageSrc(image: MessageImage): string | null {
-  if (image.attachmentId.startsWith(LOCAL_IMAGE)) {
-    return localImageSrc(image.attachmentId.slice(LOCAL_IMAGE.length));
-  }
-  const host = hostConfig();
-  if (!host) return null;
-  return getCachedAttachmentSource(image.attachmentId, host, image.mime);
-}
-
 export function LoadedImage(props: {
   outlined?: boolean;
   image: MessageImage;
@@ -54,31 +45,50 @@ export function LoadedImage(props: {
   cursor?: "pointer" | "default";
   onNatural?: (size: Pixels) => void;
 }) {
-  const initialSrc = resolveWarmImageSrc(props.image);
-  const src = signal<string | null>(initialSrc);
-  const natural = signal<Pixels | null>(initialSrc ? getCachedNaturalSize(props.image.attachmentId) : null);
-  const failed = signal(false);
-  effect(() => {
+  const sourceKey = computed(() => {
     const host = hostConfig();
     const image = props.image;
-    if (untracked(failed)) failed.set(false);
+    return `${host?.url ?? ""}|${image.attachmentId}|${image.mime}`;
+  });
+  const resolveSync = (): { src: string | null; natural: Pixels | null; needsFetch: boolean } => {
+    const image = props.image;
     if (image.attachmentId.startsWith(LOCAL_IMAGE)) {
-      const nextSrc = localImageSrc(image.attachmentId.slice(LOCAL_IMAGE.length));
-      if (untracked(src) !== nextSrc) src.set(nextSrc);
-      const cachedNatural = getCachedNaturalSize(image.attachmentId);
-      if (untracked(natural) !== cachedNatural) natural.set(cachedNatural);
-      return;
+      return {
+        src: localImageSrc(image.attachmentId.slice(LOCAL_IMAGE.length)),
+        natural: getCachedNaturalSize(image.attachmentId),
+        needsFetch: false,
+      };
     }
-    if (!host) return;
+    const host = hostConfig();
+    if (!host) return { src: null, natural: null, needsFetch: false };
     const warm = getCachedAttachmentSource(image.attachmentId, host, image.mime);
     if (warm) {
-      if (untracked(src) !== warm) src.set(warm);
-      const cachedNatural = getCachedNaturalSize(image.attachmentId);
-      if (untracked(natural) !== cachedNatural) natural.set(cachedNatural);
-      return;
+      return {
+        src: warm,
+        natural: getCachedNaturalSize(image.attachmentId),
+        needsFetch: false,
+      };
     }
-    if (untracked(src) !== null) src.set(null);
-    if (untracked(natural) !== null) natural.set(null);
+    return { src: null, natural: null, needsFetch: true };
+  };
+  const src = linkedSignal<string | null>(() => {
+    void sourceKey();
+    return resolveSync().src;
+  });
+  const natural = linkedSignal<Pixels | null>(() => {
+    void sourceKey();
+    return resolveSync().natural;
+  });
+  const failed = linkedSignal<boolean>(() => {
+    void sourceKey();
+    return false;
+  });
+  effect(() => {
+    void sourceKey();
+    const host = hostConfig();
+    const image = props.image;
+    if (image.attachmentId.startsWith(LOCAL_IMAGE) || !host) return;
+    if (getCachedAttachmentSource(image.attachmentId, host, image.mime)) return;
     let live = true;
     attachmentSource(host, image.attachmentId, image.mime)
       .then((uri) => live && src.set(uri))
