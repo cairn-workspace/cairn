@@ -50,7 +50,7 @@ import {
 import { AutomationLedgerPanel, WebhookEditorBlock } from "./AutomationLedgerPanel";
 import { AutomationTargetCard, type AutomationTargetFields } from "./AutomationWhereSection";
 import { ClippedText } from "../../ui/clipped-text";
-import { InlineError } from "../../ui/feedback";
+import { LoadErrorState } from "../../ui/feedback";
 import { CairnMark, Icon, projectIconName } from "../../ui/icons";
 import { SkeletonRows } from "../../ui/loading";
 import { MomentField, nextFullHour } from "../../ui/moment-field";
@@ -481,7 +481,7 @@ export function AutomationsSection() {
         <SkeletonRows label={t("automations.loading")} />
       </If>
       <If when={schedulesStatus() === "error"}>
-        <InlineError
+        <LoadErrorState
           testID="automations-load-error"
           message={t("automations.loadError")}
           detail={schedulesError()}

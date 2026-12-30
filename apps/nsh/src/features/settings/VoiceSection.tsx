@@ -141,7 +141,7 @@ function ModelRow(props: { machineId: string; model: SpeechModelState; recommend
           />
         </If>
       </EngineRow>
-      <InlineErrorSlot slotTestID={`voice-model-error-slot-${props.model.id}`} testID={`voice-model-error-${props.model.id}`} message={action.error()} onRetry={() => { const method = lastMethod(); if (method) void change(method); }} onDismiss={action.clearError} compact class="mb-1.5" />
+      <InlineErrorSlot slotTestID={`voice-model-error-slot-${props.model.id}`} testID={`voice-model-error-${props.model.id}`} message={action.error()} onRetry={() => { const method = lastMethod(); if (method) void change(method); }} onDismiss={action.clearError} compact class="pb-1.5" />
     </View>
   );
 }

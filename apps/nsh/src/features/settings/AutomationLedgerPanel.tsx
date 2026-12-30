@@ -16,7 +16,7 @@ import {
   showToast,
   testWebhookAutomation,
 } from "../../store/app-store";
-import { EmptyLine, InlineError } from "../../ui/feedback";
+import { EmptyLine, LoadErrorState } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { SkeletonRows } from "../../ui/loading";
 import { MacButton, SettingsGroup, StatusDot } from "../../ui/primitives";
@@ -101,7 +101,7 @@ export function AutomationLedgerPanel() {
         <SkeletonRows label={t("automations.loading")} />
       </If>
       <If when={automationActivityStatus() === "error"}>
-        <InlineError
+        <LoadErrorState
           testID="automations-ledger-error"
           message={t("automations.loadError")}
           detail={automationActivityError() ?? undefined}

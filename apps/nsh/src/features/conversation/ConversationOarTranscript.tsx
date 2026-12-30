@@ -14,7 +14,7 @@ import {
   withdrawOfflineMessage,
 } from "../../store/app-store";
 import { createSelectionHandlers } from "../../lib/transcript-pane";
-import { InlineError } from "../../ui/feedback";
+import { LoadErrorState } from "../../ui/feedback";
 import { LoadingLine, SkeletonMessages } from "../../ui/loading";
 import { NoticeCard } from "../../ui/notice-card";
 import { TEXT_SELECTION_CLASS } from "../../ui/surface-tokens";
@@ -103,7 +103,7 @@ export function OarTranscript(props: OarTranscriptProps) {
             </View>
           </If>
           <If when={!props.earlierLoading() && Boolean(props.earlierError())}>
-            <InlineError
+            <LoadErrorState
               testID="earlier-records-error"
               message={props.earlierError() ?? ""}
               onRetry={props.onRetryEarlier}

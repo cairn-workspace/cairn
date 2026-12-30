@@ -15,7 +15,7 @@ import {
   switchToSavedHost,
 } from "../../store/app-store";
 import { CopyButton } from "../../ui/copy-button";
-import { InlineError } from "../../ui/feedback";
+import { LoadErrorState } from "../../ui/feedback";
 import { FoldChevron } from "../../ui/fold-chevron";
 import { DeviceMark } from "../../ui/icons";
 import { SkeletonRows } from "../../ui/loading";
@@ -82,7 +82,7 @@ export function RemoteSection() {
         {t("settings.remote.subtitle")}
       </Text>
       <If when={Boolean(entry()?.error)}>
-        <InlineError
+        <LoadErrorState
           testID="remote-load-error"
           message={t("settings.im.loadError")}
           detail={entry()?.error ?? ""}

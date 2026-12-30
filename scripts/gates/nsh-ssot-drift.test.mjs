@@ -129,7 +129,7 @@ test('new fallible async components in apps/nsh/src/features enforce the 3-state
     const content = readFileSync(join(entry.parentPath, entry.name), 'utf8');
     const hasAsync = /\basync\s*\(|\basync\s+function\b|\bawait\s+/.test(content);
     const has3State =
-      /\b(?:useFallibleAction|InlineActionFeedback|InlineErrorSlot|InlineError|FormSheet)\b/.test(
+      /\b(?:useFallibleAction|InlineActionFeedback|InlineErrorSlot|LoadErrorState|FormSheet)\b/.test(
         content,
       );
     if (hasAsync && !has3State) {
@@ -143,7 +143,7 @@ test('new fallible async components in apps/nsh/src/features enforce the 3-state
   assert.deepEqual(
     violations,
     [],
-    `Async components must use useFallibleAction + InlineActionFeedback/InlineError (or FormSheet): ${violations.join(', ')}`,
+    `Async components must use useFallibleAction + InlineActionFeedback/InlineErrorSlot/LoadErrorState (or FormSheet): ${violations.join(', ')}`,
   );
   assert.deepEqual(
     staleAllowlist,

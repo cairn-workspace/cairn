@@ -13,7 +13,7 @@ import {
 } from "../../store/app-store";
 import { isPhone } from "../../lib/phone";
 import { archivedProjects, deleteProjectPermanentlyResult, loadArchivedProjects, restoreProjectResult } from "../../store/project-settings";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { AppSheet } from "../../ui/app-sheet";
 import { ClippedText } from "../../ui/clipped-text";
 import { Icon, projectIconName } from "../../ui/icons";
@@ -154,18 +154,16 @@ export function ProjectsSection() {
                 </SettingsPressRow>
               )}
             </Each>
-            <If when={restoreError()}>
-              {(err) => (
-                <View class="px-3 pb-2">
-                  <InlineError
-                    testID="project-restore-error"
-                    message={err().message}
-                    onRetry={() => void handleRestore(err().project)}
-                    onDismiss={() => restoreError.set(null)}
-                  />
-                </View>
-              )}
-            </If>
+            <InlineErrorSlot
+              testID="project-restore-error"
+              message={restoreError()?.message}
+              onRetry={() => {
+                const err = restoreError();
+                if (err) void handleRestore(err.project);
+              }}
+              onDismiss={() => restoreError.set(null)}
+              class="px-3 pb-2"
+            />
           </SettingsGroup>
         </If>
 
@@ -255,15 +253,12 @@ export function ProjectsSection() {
               <Text class="text-[13px] leading-[18px] text-muted-foreground">
                 {t("projectsSection.deleteConfirmDesc")}
               </Text>
-              <If when={deleteError()}>
-                {(msg) => (
-                  <InlineError
-                    testID="project-delete-error"
-                    message={msg()}
-                    onRetry={() => void confirmPermanentDelete()}
-                  />
-                )}
-              </If>
+              <InlineErrorSlot
+                testID="project-delete-error"
+                message={deleteError()}
+                onRetry={() => void confirmPermanentDelete()}
+                class="pt-1.5"
+              />
               <View class="mt-2 flex-row items-center justify-end gap-2">
                 <MacButton
                   testID="project-delete-sheet-cancel"

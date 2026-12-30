@@ -383,6 +383,7 @@ export function FormSheet(props: {
         <View class="mt-3 h-[40px] justify-center">
           <InlineActionFeedback
             compact
+            slotHeight={40}
             testID={props.testID}
             pending={false}
             error={props.error ?? null}

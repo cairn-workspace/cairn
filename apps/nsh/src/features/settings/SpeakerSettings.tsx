@@ -10,7 +10,7 @@ import { formatBytes } from "../../lib/format";
 import { createReplySpeaker, refusedKey } from "../../lib/reply-speaker";
 import { localModelOf, type SpeakerPref, updateVoicePrefs, voicePrefs } from "../../lib/voice-prefs";
 import { bootstrapData, hostConfig, showToast } from "../../store/app-store";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot, LoadErrorState } from "../../ui/feedback";
 import { SHEET_INPUT } from "../../ui/fields";
 import { Icon } from "../../ui/icons";
 import { LITERAL_TEXT } from "../../ui/literal-text";
@@ -212,9 +212,7 @@ function KeySheet(props: { cloud: CloudVoice; onClose: () => void; onSaved: () =
           <Text class="flex-1 text-[12px] text-muted-foreground">{t(meta.noteKey)}</Text>
           <MacButton testID="speaker-get-key" label={t("speakerSettings.getKey")} onPress={() => void openUrl(meta.keys)} />
         </View>
-        <If when={failure().length > 0}>
-          <InlineError testID="speaker-save-error" message={t("speakerSettings.saveError")} detail={failure()} />
-        </If>
+        <InlineErrorSlot testID="speaker-save-error" message={failure().length > 0 ? t("speakerSettings.saveError") : null} detail={failure() || undefined} />
       </View>
     </FormSheet>
   );
@@ -333,7 +331,7 @@ export function SpeakerSettings(props: { machine?: CairnMachine | null } = {}) {
         </If>
       </SettingsGroup>
       <If when={problem()}>
-        <InlineError testID="speaker-load-error" message={t("speakerSettings.loadError")} detail={problem()} onRetry={() => void load()} />
+        <LoadErrorState testID="speaker-load-error" message={t("speakerSettings.loadError")} detail={problem()} onRetry={() => void load()} />
       </If>
       <Each of={editing() ? [editing()!] : []} key={(one) => one.provider}>
         {(one) => <KeySheet cloud={one()} onClose={() => editing.set(null)} onSaved={load} />}
