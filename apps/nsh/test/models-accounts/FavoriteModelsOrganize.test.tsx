@@ -309,7 +309,7 @@ test("runs async 202 organize across Settings with periodic toggle, closes Setti
   await app.waitUntil(() => organizeCalls === 1);
 
   // Close Settings immediately while backend job is still running.
-  await app.window("settings").keyboard.press("mod+w");
+  await app.keyboard.press("mod+w");
   await app.waitUntil(() => statusCalls >= 1 && app.shows("favorite-models-organize-undo"), {
     timeout: 8_000,
   });
