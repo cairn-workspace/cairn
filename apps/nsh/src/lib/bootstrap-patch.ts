@@ -180,7 +180,7 @@ export function applyTeamEventPatch(
   if (type === SSE_EVENT_TYPES.sessionUpdated) {
     return { handled: true, next: boot, changed: false };
   }
-  if (type === "computer.state" || type === "account_login" || type === "machine_enrollments") {
+  if (type === "computer.state" || type === "account_login" || type === "machine_enrollments" || type === SSE_EVENT_TYPES.topModelsOrganize) {
     return { handled: true, next: boot, changed: false };
   }
   if (type === "account_switch") {

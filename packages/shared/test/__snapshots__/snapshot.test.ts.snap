@@ -2729,6 +2729,14 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "items": {
             "additionalProperties": false,
             "properties": {
+              "default": {
+                "const": true,
+                "type": "boolean",
+              },
+              "description": {
+                "maxLength": 512,
+                "type": "string",
+              },
               "free": {
                 "type": "boolean",
               },
@@ -3098,6 +3106,14 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "items": {
             "additionalProperties": false,
             "properties": {
+              "default": {
+                "const": true,
+                "type": "boolean",
+              },
+              "description": {
+                "maxLength": 512,
+                "type": "string",
+              },
               "free": {
                 "type": "boolean",
               },
@@ -14983,6 +14999,260 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
     {
       "additionalProperties": false,
       "properties": {
+        "cacheHits": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+        "code": {
+          "maxLength": 128,
+          "type": "string",
+        },
+        "count": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+        "error": {
+          "maxLength": 1000,
+          "type": "string",
+        },
+        "finishedAt": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+        "jobId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string",
+        },
+        "models": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "modelId": {
+                "minLength": 1,
+                "type": "string",
+              },
+              "provider": {
+                "minLength": 1,
+                "type": "string",
+              },
+              "roleNote": {
+                "anyOf": [
+                  {
+                    "maxLength": 280,
+                    "type": "string",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "roleNoteSource": {
+                "enum": [
+                  "auto",
+                  "manual",
+                ],
+                "type": "string",
+              },
+              "serviceTier": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "default",
+                      "fast",
+                      "priority",
+                      "flex",
+                    ],
+                    "type": "string",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "tags": {
+                "items": {
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^\\P{C}+$",
+                  "type": "string",
+                },
+                "maxItems": 16,
+                "type": "array",
+              },
+              "thinkingLevel": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "off",
+                      "minimal",
+                      "low",
+                      "medium",
+                      "high",
+                      "xhigh",
+                      "max",
+                    ],
+                    "type": "string",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+            },
+            "required": [
+              "provider",
+              "modelId",
+              "thinkingLevel",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
+        "previousModels": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "modelId": {
+                "minLength": 1,
+                "type": "string",
+              },
+              "provider": {
+                "minLength": 1,
+                "type": "string",
+              },
+              "roleNote": {
+                "anyOf": [
+                  {
+                    "maxLength": 280,
+                    "type": "string",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "roleNoteSource": {
+                "enum": [
+                  "auto",
+                  "manual",
+                ],
+                "type": "string",
+              },
+              "serviceTier": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "default",
+                      "fast",
+                      "priority",
+                      "flex",
+                    ],
+                    "type": "string",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+              "tags": {
+                "items": {
+                  "maxLength": 32,
+                  "minLength": 1,
+                  "pattern": "^\\P{C}+$",
+                  "type": "string",
+                },
+                "maxItems": 16,
+                "type": "array",
+              },
+              "thinkingLevel": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "off",
+                      "minimal",
+                      "low",
+                      "medium",
+                      "high",
+                      "xhigh",
+                      "max",
+                    ],
+                    "type": "string",
+                  },
+                  {
+                    "type": "null",
+                  },
+                ],
+              },
+            },
+            "required": [
+              "provider",
+              "modelId",
+              "thinkingLevel",
+            ],
+            "type": "object",
+          },
+          "type": "array",
+        },
+        "skippedUnchanged": {
+          "type": "boolean",
+        },
+        "startedAt": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+        "status": {
+          "enum": [
+            "running",
+            "completed",
+            "failed",
+          ],
+          "type": "string",
+        },
+        "trigger": {
+          "enum": [
+            "manual",
+            "periodic",
+          ],
+          "type": "string",
+        },
+        "type": {
+          "const": "top_models.organize",
+          "type": "string",
+        },
+        "unverifiedCount": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+        "updatedAt": {
+          "type": [
+            "number",
+            "null",
+          ],
+        },
+        "webLookups": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+      },
+      "required": [
+        "jobId",
+        "status",
+        "trigger",
+        "startedAt",
+        "type",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "connectionId": {
           "minLength": 1,
           "type": "string",
@@ -16889,6 +17159,7 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > storage table lis
   "im_connection",
   "im_pairing_request",
   "team_top_models",
+  "model_fact_cache",
   "external_effect",
   "im_seen_inbound",
   "im_turn_origin",
@@ -17085,6 +17356,21 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "PUT",
     "note": "replace the Top Models list",
     "path": "/api/teams/{id}/top-models",
+  },
+  {
+    "method": "PATCH",
+    "note": "update periodic auto-organize setting (default false)",
+    "path": "/api/teams/{id}/top-models/settings",
+  },
+  {
+    "method": "POST",
+    "note": "start background async favorite models organize job (202 Accepted)",
+    "path": "/api/teams/{id}/top-models/organize",
+  },
+  {
+    "method": "GET",
+    "note": "read active or latest favorite models organize job status",
+    "path": "/api/teams/{id}/top-models/organize/status",
   },
   {
     "method": "PATCH",
@@ -18645,6 +18931,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "default": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "description": {
+                                  "maxLength": 512,
+                                  "type": "string",
+                                },
                                 "free": {
                                   "type": "boolean",
                                 },
@@ -19151,6 +19445,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "default": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "description": {
+                                  "maxLength": 512,
+                                  "type": "string",
+                                },
                                 "free": {
                                   "type": "boolean",
                                 },
@@ -19657,6 +19959,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "default": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "description": {
+                                  "maxLength": 512,
+                                  "type": "string",
+                                },
                                 "free": {
                                   "type": "boolean",
                                 },
@@ -20163,6 +20473,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "default": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "description": {
+                                  "maxLength": 512,
+                                  "type": "string",
+                                },
                                 "free": {
                                   "type": "boolean",
                                 },
@@ -20669,6 +20987,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "default": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "description": {
+                                  "maxLength": 512,
+                                  "type": "string",
+                                },
                                 "free": {
                                   "type": "boolean",
                                 },
@@ -21175,6 +21501,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "default": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "description": {
+                                  "maxLength": 512,
+                                  "type": "string",
+                                },
                                 "free": {
                                   "type": "boolean",
                                 },
@@ -21681,6 +22015,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "default": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "description": {
+                                  "maxLength": 512,
+                                  "type": "string",
+                                },
                                 "free": {
                                   "type": "boolean",
                                 },
@@ -22187,6 +22529,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "default": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "description": {
+                                  "maxLength": 512,
+                                  "type": "string",
+                                },
                                 "free": {
                                   "type": "boolean",
                                 },
@@ -22693,6 +23043,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "default": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "description": {
+                                  "maxLength": 512,
+                                  "type": "string",
+                                },
                                 "free": {
                                   "type": "boolean",
                                 },
@@ -23199,6 +23557,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "default": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "description": {
+                                  "maxLength": 512,
+                                  "type": "string",
+                                },
                                 "free": {
                                   "type": "boolean",
                                 },
@@ -23705,6 +24071,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "default": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "description": {
+                                  "maxLength": 512,
+                                  "type": "string",
+                                },
                                 "free": {
                                   "type": "boolean",
                                 },
@@ -24211,6 +24585,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "default": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "description": {
+                                  "maxLength": 512,
+                                  "type": "string",
+                                },
                                 "free": {
                                   "type": "boolean",
                                 },
@@ -24717,6 +25099,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "default": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "description": {
+                                  "maxLength": 512,
+                                  "type": "string",
+                                },
                                 "free": {
                                   "type": "boolean",
                                 },
@@ -25223,6 +25613,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "default": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "description": {
+                                  "maxLength": 512,
+                                  "type": "string",
+                                },
                                 "free": {
                                   "type": "boolean",
                                 },
@@ -25729,6 +26127,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "default": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "description": {
+                                  "maxLength": 512,
+                                  "type": "string",
+                                },
                                 "free": {
                                   "type": "boolean",
                                 },
@@ -26235,6 +26641,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "default": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "description": {
+                                  "maxLength": 512,
+                                  "type": "string",
+                                },
                                 "free": {
                                   "type": "boolean",
                                 },
@@ -26741,6 +27155,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "default": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "description": {
+                                  "maxLength": 512,
+                                  "type": "string",
+                                },
                                 "free": {
                                   "type": "boolean",
                                 },
@@ -27673,6 +28095,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                   "items": {
                     "additionalProperties": false,
                     "properties": {
+                      "default": {
+                        "const": true,
+                        "type": "boolean",
+                      },
+                      "description": {
+                        "maxLength": 512,
+                        "type": "string",
+                      },
                       "free": {
                         "type": "boolean",
                       },
@@ -28445,6 +28875,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     "items": {
                       "additionalProperties": false,
                       "properties": {
+                        "default": {
+                          "const": true,
+                          "type": "boolean",
+                        },
+                        "description": {
+                          "maxLength": 512,
+                          "type": "string",
+                        },
                         "free": {
                           "type": "boolean",
                         },

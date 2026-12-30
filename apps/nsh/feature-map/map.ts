@@ -362,7 +362,7 @@ export const FEATURES: readonly Feature[] = [
     use: "Confirm and delete a configured API-key provider from Settings.", code: ["src/features/settings/ApiKeyProviderCard.tsx"],
   },
   {
-    id: "auto-switch", title: "多账号策略", after: "settings-models", window: "settings", enter: [], shows: "multi-account-policy-menu",
+    id: "auto-switch", title: "多账号策略", after: "settings-models", window: "settings", enter: [{ press: "source-claude" }], shows: "multi-account-policy-menu",
     use: "On by default. Toggling saves directly without a confirmation dialog; a task moves to the next account of the same vendor after its current turn.", code: ["src/features/settings/ModelsSection.tsx", "src/features/settings/MultiAccountPolicyRow.tsx"],
   },
   {

@@ -335,9 +335,15 @@ export function mapHarnessSourceModels(
       m.supportsFastMode === true ||
       modelSupportsFastMode(m.id, { runtime: harnessId, provider: harnessId });
     const free = isFreeModel(m.id, m.name, m);
+    const description =
+      typeof m.description === 'string' && m.description.trim() !== ''
+        ? m.description.trim().slice(0, 512)
+        : undefined;
     return {
       id: m.id,
       name: normalizeModelDisplayName(m.id, m.name, m),
+      ...(m.default === true ? { default: true as const } : {}),
+      ...(description !== undefined ? { description } : {}),
       liveness: getModelLiveness(teamId, harnessId, m.id),
       ...(m.thinkingLevels !== undefined ? { thinkingLevels: [...m.thinkingLevels] } : {}),
       ...(m.thinkingDefault !== undefined ? { thinkingDefault: m.thinkingDefault } : {}),

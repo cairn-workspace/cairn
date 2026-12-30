@@ -1,4 +1,4 @@
-import { signal, Text, untracked, View } from "nsh";
+import { cleanup, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 import { isFreeModel, stripFreeModelLabel } from "../../../../../packages/shared/src/models/model-display";
 import { t } from "../../i18n";
@@ -9,15 +9,22 @@ import {
 } from "../../lib/model-settings";
 import {
   favoriteModelRows,
+  organizingTopModels,
+  pickableModelGroups,
   reorderFavoriteModelsResult,
+  setOnOrganizeSettled,
+  setTopModelsAutoOrganize,
+  topModelsAutoOrganize,
+  triggerOrganizeFavoriteModels,
   updateFavoriteModelRole,
 } from "../../store/app-store";
+import { ToggleSwitch } from "../../ui/settings-parts";
 import { type DropEdge, ReorderableRow } from "../../ui/drag-reorder";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { SHEET_INPUT } from "../../ui/fields";
 import { NativePressButton } from "../../ui/floating-primitives";
-import { ModelMark } from "../../ui/icons";
-import { MacButton, SettingsGroup, Tag } from "../../ui/primitives";
+import { Icon, ModelMark } from "../../ui/icons";
+import { MacButton, Tag } from "../../ui/primitives";
 import { ELEVATION } from "../../ui/surface-tokens";
 import { FavoriteStar } from "./FavoriteStar";
 
@@ -79,7 +86,7 @@ function FavoriteModelRow(props: {
       onReorder={props.onReorder}
       class={`${props.last ? "" : "border-b-[0.5px] border-hairline"} ${props.entry.starred ? "" : "opacity-50"}`}
     >
-      <View class="min-h-[38px] flex-row items-center gap-2 py-1">
+      <View class="min-h-[44px] flex-row items-center gap-2 py-1.5">
         <FavoriteStar
           testID={`favorite-group-star-${props.entry.modelId}`}
           model={{ provider: props.entry.provider, modelId: props.entry.modelId, label: props.entry.label }}
@@ -91,7 +98,7 @@ function FavoriteModelRow(props: {
         </View>
         <Text
           testID={`favorite-model-label-${props.entry.modelId}`}
-          class={`min-w-0 shrink-0 text-[13px] font-medium ${unavailable() ? "text-muted-foreground" : "text-foreground"}`}
+          class={`min-w-0 shrink text-[13px] font-medium ${unavailable() ? "text-muted-foreground" : "text-foreground"}`}
           style={{ numberOfLines: 1 }}
         >
           {displayLabel()}
@@ -153,7 +160,7 @@ function FavoriteModelRow(props: {
                 onChange={(e) => noteDraft.set(e.value)}
                 onSubmit={() => void commit()}
                 placeholder={t("models.roleNotePlaceholder")}
-                class={`${SHEET_INPUT} w-[200px]`}
+                class={`${SHEET_INPUT} w-[156px]`}
               />
               <MacButton
                 testID={`favorite-role-cancel-${props.entry.modelId}`}
@@ -175,30 +182,104 @@ function FavoriteModelRow(props: {
   );
 }
 
-export function FavoriteModelsGroup(props: { onInspectProvider?: (provider: string) => void } = {}) {
+export function FavoriteModelsPane(
+  props: { onInspectProvider?: (provider: string) => void; onPinTab?: () => void } = {},
+) {
   const kept = signal<ResolvedFavoriteModel[] | null>(null);
   const live = () => favoriteModelRows();
   const rows = () => mergeKeptFavoriteRows(kept(), live());
   const firstStarredKey = () => rows().find((row) => row.starred)?.key ?? null;
   const canReorder = () => live().length > 1;
+  const canOrganize = () => pickableModelGroups().length > 0;
+  const organizing = () => organizingTopModels();
+  const autoOrganizeSaving = signal(false);
+
+  setOnOrganizeSettled(() => kept.set(null));
+  cleanup(() => setOnOrganizeSettled(null));
 
   const keepRows = () => {
+    props.onPinTab?.();
     if (untracked(kept) === null) kept.set(untracked(live));
   };
 
   const reorderAction = useFallibleAction();
 
   const handleReorder = (draggedKey: string, targetKey: string, edge: DropEdge) => {
+    props.onPinTab?.();
     kept.set(null);
     void reorderAction.run(() => reorderFavoriteModelsResult(draggedKey, targetKey, edge), {
       fallbackError: t("storeModels.favNotSaved"),
     });
   };
 
+  const handleOrganize = () => {
+    if (organizing() || !canOrganize()) return;
+    props.onPinTab?.();
+    void triggerOrganizeFavoriteModels();
+  };
+
+  const toggleAutoOrganize = async (next: boolean) => {
+    if (autoOrganizeSaving()) return;
+    props.onPinTab?.();
+    autoOrganizeSaving.set(true);
+    try {
+      await setTopModelsAutoOrganize(next);
+    } finally {
+      autoOrganizeSaving.set(false);
+    }
+  };
+
   return (
-    <If when={rows().length > 0}>
-      <View testID="favorite-models-group">
-        <SettingsGroup title={t("models.favoritesGroup")} note={t("models.favoritesNote")}>
+    <View testID="favorite-models-group" class="flex-1 gap-2">
+      <If when={rows().length === 0}>
+        <View testID="favorite-models-empty" class="flex-1 items-center justify-center px-6 py-14">
+          <View class="w-full max-w-[360px] items-center gap-3">
+            <View
+              class="h-10 w-10 items-center justify-center rounded-[12px] border border-foreground/[0.10] bg-foreground/[0.045]"
+              style={{ borderCurve: "continuous" }}
+            >
+              <Icon name="sparkles" size={18} tone="muted" />
+            </View>
+            <View class="items-center gap-1">
+              <Text class="text-center text-[14px] font-medium text-foreground">
+                {t("models.organizeEmptyTitle")}
+              </Text>
+              <Text class="text-center text-[12px] leading-[18px] text-muted-foreground">
+                {t("models.organizeEmptyDesc")}
+              </Text>
+            </View>
+            <If when={canOrganize()}>
+              <MacButton
+                testID="favorite-models-organize"
+                variant="primary"
+                busy={organizing()}
+                disabled={organizing()}
+                label={organizing() ? t("models.organizing") : t("models.organizeEmptyCta")}
+                onPress={() => void handleOrganize()}
+              />
+            </If>
+          </View>
+        </View>
+      </If>
+      <If when={rows().length > 0}>
+        <View class="flex-row items-start justify-between gap-3 border-b-[0.5px] border-hairline pb-2.5">
+          <View class="min-w-0 flex-1 gap-0.5">
+            <Text class="text-[13px] font-medium text-foreground">{t("models.favoritesGroup")}</Text>
+            <Text class="text-[12px] leading-[16px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              {t("models.favoritesPaneHint")}
+            </Text>
+          </View>
+          <If when={canOrganize()}>
+            <MacButton
+              testID="favorite-models-organize"
+              busy={organizing()}
+              disabled={organizing()}
+              label={organizing() ? t("models.organizing") : t("models.organize")}
+              onPress={() => void handleOrganize()}
+            />
+          </If>
+        </View>
+        <View>
           <Each of={rows()} key={(m) => m.key}>
             {(entry, index) => (
               <FavoriteModelRow
@@ -212,8 +293,26 @@ export function FavoriteModelsGroup(props: { onInspectProvider?: (provider: stri
               />
             )}
           </Each>
-        </SettingsGroup>
+        </View>
+      </If>
+      <View
+        testID="favorite-models-auto-organize-row"
+        class="mt-2 flex-row items-center justify-between gap-3 border-t-[0.5px] border-hairline pt-2.5"
+      >
+        <View class="min-w-0 flex-1 gap-0.5">
+          <Text class="text-[12px] font-medium text-foreground">{t("models.autoOrganizeLabel")}</Text>
+          <Text class="text-[11px] leading-[15px] text-muted-foreground">
+            {t("models.autoOrganizeHint")}
+          </Text>
+        </View>
+        <ToggleSwitch
+          testID="favorite-models-auto-organize-toggle"
+          accessibilityLabel={t("models.autoOrganizeLabel")}
+          checked={topModelsAutoOrganize()}
+          disabled={autoOrganizeSaving()}
+          onChange={(next) => void toggleAutoOrganize(next)}
+        />
       </View>
-    </If>
+    </View>
   );
 }

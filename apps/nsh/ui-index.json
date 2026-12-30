@@ -91,6 +91,10 @@
       "name": "连不上服务器"
     },
     {
+      "id": "connector-detail",
+      "name": "连接器详情"
+    },
+    {
       "id": "coordinator",
       "name": "Coordinator 对话"
     },
@@ -99,12 +103,20 @@
       "name": "自定义 MCP"
     },
     {
+      "id": "delete-api-key-provider",
+      "name": "删除 API Key 服务商"
+    },
+    {
       "id": "disk-card",
       "name": "磁盘提醒"
     },
     {
       "id": "disk-cleanup",
       "name": "清理空间"
+    },
+    {
+      "id": "edit-api-key-provider",
+      "name": "编辑 API Key 服务商"
     },
     {
       "id": "feedback",
@@ -371,6 +383,10 @@
       "name": "任务等你同意"
     },
     {
+      "id": "task-archived",
+      "name": "已归档任务"
+    },
+    {
       "id": "task-computer-offline",
       "name": "执行电脑离线"
     },
@@ -449,6 +465,14 @@
       "file": "src/features/projects/ProjectRepositories.tsx"
     },
     {
+      "testId": "api-key-provider-delete-sheet",
+      "file": "src/features/settings/ApiKeyProviderCard.tsx"
+    },
+    {
+      "testId": "api-key-provider-edit-sheet",
+      "file": "src/features/settings/ApiKeyProviderCard.tsx"
+    },
+    {
       "testId": "automation-sheet",
       "file": "src/features/settings/AutomationsSection.tsx"
     },
@@ -463,6 +487,10 @@
     {
       "testId": "computer-live-takeover-overlay",
       "file": "src/features/preview/ComputerLive.tsx"
+    },
+    {
+      "testId": "connector-detail-sheet",
+      "file": "src/features/settings/ConnectorDetailSheet.tsx"
     },
     {
       "testId": "create-project-sheet",
@@ -621,6 +649,10 @@
       "file": "src/features/tasks/TaskApp.tsx"
     },
     {
+      "testId": "task-archived-overlay",
+      "file": "src/features/tasks/TaskThreadTab.tsx"
+    },
+    {
       "testId": "tracing-sheet",
       "file": "src/features/settings/TracingSection.tsx"
     },
@@ -702,9 +734,12 @@
       "EventDivider"
     ],
     "src/ui/feedback.tsx": [
+      "COMPACT_FEEDBACK_SLOT_HEIGHT",
+      "DEFAULT_FEEDBACK_SLOT_HEIGHT",
       "EmptyLine",
       "InlineActionFeedback",
-      "InlineError"
+      "InlineErrorSlot",
+      "StatusIconBadge"
     ],
     "src/ui/fields.tsx": [
       "FIELD_FOCUS",
@@ -935,6 +970,8 @@
       "GLASS_PANE",
       "HEATMAP_BG_CLASSES",
       "HOVER_FADE",
+      "INTERACTION_CURSOR",
+      "MEDIA_HOVER_CLASS",
       "MOBILE_BEZEL_COLORS",
       "ONBOARDING_HERO_BADGE_SHADOW",
       "ONBOARDING_HERO_RING_SHADOW",

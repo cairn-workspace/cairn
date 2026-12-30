@@ -56,4 +56,4 @@ export const DEFAULT_COORDINATOR_REANCHOR_NOTE = [
 ].join('\n');
 
 export const COORDINATOR_HELPER_BOUNDARY_NOTE =
-  'Pick Worker `model` from 常用模型 (`team_top_models`) only if the user names one; else omit `model` (uses 1st available) and split cross-machine work into sibling tasks. Set `helperPolicy: "none"` ONLY for trivial 1-step tasks (typo, 1-line copy, simple lookup); else omit `helperPolicy` (`inherit`). Workers run their own `call_helper`; never manage/merge/expand helpers unless asked (1 brief clause; `inspect_task` for detail).';
+  'Pick Worker `model` from 常用模型 (`team_top_models`) when the user names one OR when a model’s role note clearly fits the task better than #1; else omit `model` (uses 1st available) and split cross-machine work into sibling tasks. Set `helperPolicy: "none"` ONLY for trivial 1-step tasks (typo, 1-line copy, simple lookup); else omit `helperPolicy` (`inherit`). Workers run their own `call_helper`; never manage/merge/expand helpers unless asked (1 brief clause; `inspect_task` for detail).';

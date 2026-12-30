@@ -72,6 +72,8 @@ test("surfaces Free badge for HY4.4 Flash suffix and metadata-flagged models in 
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-models");
   await app.waitFor("models-split-card");
+  await app.waitFor("source-codebuddy");
+  await app.press("source-codebuddy");
   await app.waitFor("model-free-badge-hy4.4-flash-free");
   expect(app.shows("model-free-badge-hy4.4-flash-free")).toBe(true);
   expect(app.shows("model-free-badge-hy4.4-flash")).toBe(true);
