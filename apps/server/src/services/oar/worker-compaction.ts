@@ -10,6 +10,7 @@ import {
 import { type CompactionRoleThresholdOverrides, compactionThresholdsForRole } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { session, todo } from '../../db/schema.js';
+import type { Db } from '../../db/types.js';
 import {
   armRoleIdlePreTtlCompaction,
   modelCacheTtlMs,
@@ -28,6 +29,10 @@ import {
   type ShadowIncrementalTurn,
 } from '../../runtime/conversations/shadow-compaction.js';
 import {
+  hasPendingParkedOarQuestion,
+  hasPendingTaskCard,
+} from '../coordinator/coordinator-question-store.js';
+import {
   collectHandoffFacts,
   deterministicHandoffBrief,
   estimateLastTurnCacheUsage,
@@ -41,6 +46,7 @@ import {
   type WorkerForkSummarizeResult,
 } from './oar-session-handoff.js';
 import { isSupersededWorkerSession } from './superseded-session.js';
+import { hasPendingQuestionFollowup } from './worker-dispatch-followup-store.js';
 
 const DEFAULT_FALLBACK_WINDOW = 500_000;
 const APPLIED_COMPACTION_COOLDOWN_MS = 10 * 60_000;
@@ -166,6 +172,7 @@ export interface WorkerCompactionEngineDeps {
     boundaryAtMs: number,
   ) => ShadowIncrementalTurn[];
   readonly isIdleForEpoch: (sessionId: string, runEpoch: number) => boolean;
+  readonly shouldArmIdlePreTtl?: (sessionId: string, runEpoch: number) => boolean;
   readonly applyHandoff: (input: {
     readonly sessionId: string;
     readonly baseRunEpoch: number;
@@ -200,6 +207,12 @@ export class WorkerCompactionEngine {
 
   private now(): number {
     return this.deps.now ? this.deps.now() : Date.now();
+  }
+
+  private canArmIdlePreTtl(sessionId: string, runEpoch: number): boolean {
+    return this.deps.shouldArmIdlePreTtl
+      ? this.deps.shouldArmIdlePreTtl(sessionId, runEpoch)
+      : false;
   }
 
   inspect(sessionId: string): ShadowCompactionInspection & { hasIdleTimer: boolean } {
@@ -257,6 +270,8 @@ export class WorkerCompactionEngine {
       return;
     }
 
+    if (!this.canArmIdlePreTtl(sessionId, runEpoch)) return;
+
     const armed = armRoleIdlePreTtlCompaction({
       role: 'worker',
       ttlMs: ctx.ttlMs,
@@ -268,7 +283,11 @@ export class WorkerCompactionEngine {
         : {}),
       isStillIdle: () => {
         this.idleTimers.delete(sessionId);
-        return !this.disposed && this.deps.isIdleForEpoch(sessionId, runEpoch);
+        return (
+          !this.disposed &&
+          this.deps.isIdleForEpoch(sessionId, runEpoch) &&
+          this.canArmIdlePreTtl(sessionId, runEpoch)
+        );
       },
       onFire: () => {
         void this.startShadow(sessionId, 'idle_pre_ttl', runEpoch);
@@ -284,6 +303,7 @@ export class WorkerCompactionEngine {
   ): Promise<void> {
     if (this.disposed || this.slots.has(sessionId)) return;
     if (!this.deps.isIdleForEpoch(sessionId, runEpoch)) return;
+    if (trigger === 'idle_pre_ttl' && !this.canArmIdlePreTtl(sessionId, runEpoch)) return;
     const slot: ShadowCompactionSlot<WorkerPreparedBrief> = {
       state: 'preparing',
       trigger,
@@ -464,6 +484,22 @@ export class WorkerCompactionEngine {
   }
 }
 
+export function isWorkerAwaitingHumanInput(db: Db, sessionId: string): boolean {
+  if (
+    hasPendingTaskCard(db, sessionId) ||
+    hasPendingParkedOarQuestion(db, sessionId) ||
+    hasPendingQuestionFollowup(db, sessionId)
+  ) {
+    return true;
+  }
+  const linked = db
+    .select({ phase: todo.phase, archivedAt: todo.archivedAt })
+    .from(todo)
+    .where(eq(todo.latestBuildId, sessionId))
+    .get();
+  return linked !== undefined && linked.archivedAt === null && linked.phase === 'needs_input';
+}
+
 const enginesByHost = new WeakMap<object, WorkerCompactionEngine>();
 
 /**
@@ -562,6 +598,7 @@ export function notifyWorkerRoleCompaction(
         if (meta?.pendingModelSwitchEpoch !== undefined) return false;
         return true;
       },
+      shouldArmIdlePreTtl: (sessionId) => isWorkerAwaitingHumanInput(deps.db, sessionId),
       applyHandoff: (applyInput) => applyWorkerShadowHandoff(deps, applyInput),
       readLastCompactionAt: (sessionId) =>
         deps.store.readSessionMetadata(sessionId)?.compaction?.lastAt,
