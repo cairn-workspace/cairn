@@ -149,7 +149,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.dispatchTask,
       description:
-        'Delegate coding, prototyping, or verification asynchronously to an isolated Worker; returns at once, so end your turn to wait for completion. Route each task (via list_tasks, includeArchived: true for archived): unarchived with a Worker session -> steer_task; never started -> dispatch_task with todoId (pass start: false to update Up next without starting); archived -> dispatch_task with sourceTodoId; bare dispatch_task only for independent new deliverables (distinct title per task). If runner memory is critically low, saves/updates under Up next automatically for recovery auto-start. If multi-project thread names no project, ask via ask_user. An @-named app (`[name](app:<slug>)`) reaches the Worker; use connector_<slug>__* yourself for read-only checks.',
+        'Delegate coding, prototyping, or verification asynchronously to a fresh isolated Worker; returns at once, so end your turn to wait for completion. Route each task (via list_tasks, includeArchived: true for archived): unarchived with a Worker session -> steer_task; never started -> dispatch_task with todoId (pass start: false to update Up next without starting); archived -> dispatch_task with sourceTodoId; bare dispatch_task is only for genuinely independent new deliverables (distinct title per task). Low runner memory saves/updates under Up next for recovery auto-start. Multi-project thread naming no project -> ask via ask_user. An @-named app (`[name](app:<slug>)`) reaches the Worker; use connector_<slug>__* yourself for read-only checks.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -255,7 +255,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.steerTask,
       description:
-        'Steer an unarchived task (mid-run adjustments, pre-landing rework, or continuing a named task): tasks with a Worker session (running, done, failed, stopped, needs_input, or waiting_merge) resume in place via followup_resume; unstarted Up next tasks (todoId) append the note and owner words/ownerMessageIds in place without starting a Worker. Never steer unrelated work into an in-flight task or archived tasks.',
+        'Steer an in-flight OAR Worker (mid-run adjustments or added constraints, pre-landing verification rework on a just-finished task, or continue a task the owner explicitly named): unarchived tasks with a session (running, done, failed, stopped, needs_input, or waiting_merge) resume in place via followup_resume; unstarted Up next tasks (todoId) append the note and ownerMessageIds in place without starting a Worker. Never steer unrelated work into an in-flight task or archived tasks.',
       inputSchema: {
         type: 'object',
         properties: {

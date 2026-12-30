@@ -9,7 +9,16 @@ import { inheritTodoRequestState } from './dispatch-request-lineage.js';
 import { dispatchOarWorker, isRunnerEligibleForDispatch } from './oar-worker-dispatch.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from './oar-worker-dispatch-context.js';
 
-const inFlightDeferredTodoClaims = new Set<string>();
+const inFlightDeferredClaimsByDb = new WeakMap<object, Set<string>>();
+
+function inFlightClaimsFor(db: object): Set<string> {
+  let set = inFlightDeferredClaimsByDb.get(db);
+  if (set === undefined) {
+    set = new Set<string>();
+    inFlightDeferredClaimsByDb.set(db, set);
+  }
+  return set;
+}
 
 function isRunnerMemoryLowError(err: unknown): boolean {
   return (
@@ -76,6 +85,7 @@ export async function resumeMemoryDeferredTodosForMachine(
     team: { id: teamId },
   });
 
+  const inFlightDeferredTodoClaims = inFlightClaimsFor(ctx.db);
   let resumed = 0;
   for (const row of candidates) {
     if (inFlightDeferredTodoClaims.has(row.id)) continue;

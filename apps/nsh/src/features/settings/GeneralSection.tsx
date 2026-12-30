@@ -314,8 +314,6 @@ export function GeneralSection() {
         </View>
         <InlineErrorSlot
           compact
-          slotHeight={36}
-          slotTestID="sign-out-error-slot"
           testID="sign-out-error"
           message={signOutAction.error()}
           onDismiss={signOutAction.clearError}

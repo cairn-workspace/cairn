@@ -1,5 +1,6 @@
 import { Share } from "nsh-extra";
 import { isPhone } from "../../lib/phone";
+import { animateLayout, PANEL_SLIDE_MS } from "../../lib/animate-layout";
 import { t } from "../../i18n";
 import { markTodoRead } from "./manual-unread";
 import { showToast } from "../../lib/toast";
@@ -307,6 +308,7 @@ export function setRightTab(tab: RightTabId) {
 }
 
 function insertRightTab(tab: RightPanelTab, index = rightTabs().length) {
+  if (rightOpen()) animateLayout("fold");
   batch(() => {
     rightTabs.update((tabs) => [...tabs.slice(0, index), tab, ...tabs.slice(index)]);
     activeRightTabId.set(tab.id);
@@ -420,6 +422,7 @@ export function toggleRightPanel() {
 }
 
 export function toggleRightExpanded() {
+  animateLayout("fold", PANEL_SLIDE_MS);
   rightExpanded.update((x) => !x);
 }
 
@@ -561,6 +564,7 @@ function openOutputPreview(item: OutputPreviewItem, index?: number) {
   const needsWidePreview = !isPhone && rightWidth() < OUTPUT_PREVIEW_PANEL_MIN_WIDTH;
   const existing = rightTabs().find((t) => t.kind === "output-preview" && t.outputItem?.id === item.id);
   if (existing) {
+    if (rightOpen() && needsWidePreview) animateLayout("fold", PANEL_SLIDE_MS);
     batch(() => {
       if (
         existing.outputItem?.html !== item.html ||
@@ -577,6 +581,7 @@ function openOutputPreview(item: OutputPreviewItem, index?: number) {
     syncRightTabShortcutTarget(existing);
     return;
   }
+  if (rightOpen() && needsWidePreview) animateLayout("fold", PANEL_SLIDE_MS);
   batch(() => {
     if (needsWidePreview) rightWidth.set(OUTPUT_PREVIEW_PANEL_MIN_WIDTH);
     insertRightTab({ id: nextRightTabId("out"), kind: "output-preview", title: item.title, outputItem: item }, index);
