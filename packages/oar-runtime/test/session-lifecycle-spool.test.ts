@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -165,5 +165,60 @@ describe('issue #8184: unified SessionLifecycleSpool', () => {
     expect(spool.readSpool('old')).toEqual([]);
     spool.discardSpool('sess-legacy');
     expect(spool.readSpool('sess-legacy')).toEqual([]);
+  });
+
+  test('sweeps expired legacy orphans, preserves fresh/unrelated files, discards cold on-disk spools, and degrades safely on unreadable spool', () => {
+    const dir = makeDir();
+    const expiredLegacy = join(dir, 'worker-expired-legacy.unacked.json');
+    const freshJsonl = join(dir, 'worker-fresh.unacked.jsonl');
+    const unrelatedExpired = join(dir, 'other-old.unacked.jsonl');
+    const coldSpool = join(dir, 'worker-cold.unacked.jsonl');
+
+    writeFileSync(expiredLegacy, '[]', 'utf8');
+    writeFileSync(freshJsonl, '{"sessionId":"fresh","seq":1,"kind":"delta"}\n', 'utf8');
+    writeFileSync(unrelatedExpired, '{"sessionId":"other","seq":1,"kind":"delta"}\n', 'utf8');
+    writeFileSync(coldSpool, '{"sessionId":"cold","seq":1,"kind":"delta"}\n', 'utf8');
+
+    const expired = new Date(Date.now() - ORPHAN_SPOOL_MAX_AGE_MS - 60_000);
+    utimesSync(expiredLegacy, expired, expired);
+    utimesSync(unrelatedExpired, expired, expired);
+
+    const spool = createSessionLifecycleSpool<TestState, TestRecord>({
+      directory: dir,
+      filePrefix: 'worker-',
+      orphanPrefix: 'worker-',
+      spoolSuffix: '.unacked.jsonl',
+      legacySpoolSuffix: '.unacked.json',
+      logTag: 'lifecycle-store',
+      isState: isTestState,
+      isRecord: isTestRecord,
+    });
+
+    expect(existsSync(expiredLegacy)).toBe(false);
+    expect(existsSync(freshJsonl)).toBe(true);
+    expect(existsSync(unrelatedExpired)).toBe(true);
+
+    spool.discardSpool('cold');
+    expect(existsSync(coldSpool)).toBe(false);
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const dirCollision = join(dir, 'worker-bad-dir.unacked.jsonl');
+    mkdirSync(dirCollision);
+    expect(spool.readSpool('bad-dir')).toEqual([]);
+    expect(warn).toHaveBeenCalled();
+
+    const nestedDir = join(makeDir(), 'nested', 'spools');
+    const nestedSpool = createSessionLifecycleSpool<TestState, TestRecord>({
+      directory: nestedDir,
+      filePrefix: 'worker-',
+      spoolSuffix: '.unacked.jsonl',
+      logTag: 'lifecycle-store',
+      isState: isTestState,
+      isRecord: isTestRecord,
+    });
+    nestedSpool.appendSpool('s-nested', [{ sessionId: 's-nested', seq: 1, kind: 'delta' }]);
+    expect(nestedSpool.readSpool('s-nested')).toEqual([
+      { sessionId: 's-nested', seq: 1, kind: 'delta' },
+    ]);
   });
 });
