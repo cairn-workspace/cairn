@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'vitest';
-import { openMemoryDb } from '../src/db/client.js';
 import { actionProposal, team } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import {
@@ -7,6 +6,7 @@ import {
   restrictedTurnKind,
   turnForcesOutboundApproval,
 } from '../src/services/coordinator/report-turn.js';
+import { openMemoryDb } from './test-db.js';
 
 const MAIL_PROMPT = '[wake:mail] provenance=mail:msg-1\nnew mail';
 const MEMORY_EDIT_PROMPT = '[wake:wake] provenance=memory-edit:edit-42\nedit note';

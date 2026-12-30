@@ -3,12 +3,12 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { openMemoryDb } from '../src/db/client.js';
 import { machine as machineTable } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, insertMachine, machineHeaders, type TestServer } from './helpers.js';
+import { openMemoryDb } from './test-db.js';
 
 const OWNER_TOKEN = 'owner-token-oar-secret-redaction';
 // Obvious fixtures only: never put a real credential in this file.

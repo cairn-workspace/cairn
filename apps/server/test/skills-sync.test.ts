@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { openMemoryDb } from '../src/db/client.js';
 import { machine, mcpConnector, skillState, team } from '../src/db/schema.js';
 import { localMcpEntries } from '../src/integrations/mcp-local.js';
 import {
@@ -15,6 +14,7 @@ import {
   type SkillsSyncDeps,
 } from '../src/integrations/skills-sync.js';
 import { importLocalMcp } from './mcp-local-test-helper.js';
+import { openMemoryDb } from './test-db.js';
 
 const testBox: SecretBox = {
   seal: (plaintext) => `sealed:${Buffer.from(plaintext, 'utf8').toString('base64')}`,

@@ -12,7 +12,6 @@ import { OAR_MANAGED_HARNESSES } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { ProviderCredentialStateMachine } from '../src/accounts/providers/provider-state-machine.js';
-import { openMemoryDb } from '../src/db/client.js';
 import {
   chief,
   chiefThread,
@@ -27,6 +26,7 @@ import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oa
 import { sendChiefMessage } from '../src/services/coordinator/service.js';
 import { teamWideProviderQuotaCooldownUntil } from '../src/services/oar/worker-dispatch-runner-selection.js';
 import { bootServer, insertMachine, machineToken, seedRoute, type TestServer } from './helpers.js';
+import { openMemoryDb } from './test-db.js';
 
 const OWNER_TOKEN = 'owner-token-provider-state-machine';
 const disposables: Array<() => Promise<void> | void> = [];

@@ -5,8 +5,8 @@ import type {
 } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
 import { getModelSources } from '../src/accounts/providers/providers.js';
-import { openMemoryDb } from '../src/db/client.js';
 import { machine, team } from '../src/db/schema.js';
+import { openMemoryDb } from './test-db.js';
 
 const staleReport: ClaudeCodeReport = {
   installed: true,

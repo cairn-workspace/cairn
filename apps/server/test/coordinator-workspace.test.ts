@@ -11,7 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { type Db, openMemoryDb } from '../src/db/client.js';
+import type { Db } from '../src/db/client.js';
 import { chief, chiefThread } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 import {
@@ -21,6 +21,7 @@ import {
   ensureCoordinatorWorkspace,
   sweepCoordinatorWorkspaces,
 } from '../src/services/coordinator/coordinator-workspace.js';
+import { openMemoryDb } from './test-db.js';
 
 const tempDirs: string[] = [];
 

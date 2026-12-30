@@ -1,6 +1,4 @@
 {
   "clones": [],
-  "unusedExports": {
-    "apps/server/src/db/client.ts": ["openMemoryDb"]
-  }
+  "unusedExports": {}
 }

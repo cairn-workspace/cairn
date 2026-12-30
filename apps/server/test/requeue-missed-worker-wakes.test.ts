@@ -1,12 +1,13 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { type Db, openMemoryDb } from '../src/db/client.js';
+import type { Db } from '../src/db/client.js';
 import { chiefMessage, chiefThread, coordinatorInput, team } from '../src/db/schema.js';
 import {
   failedTurnsSinceLastRun,
   requeueMissedWorkerWakes,
   TURN_ERROR_ID_PREFIX,
 } from '../src/services/coordinator/retry.js';
+import { openMemoryDb } from './test-db.js';
 
 function seedThread(db: Db): string {
   const now = 1_700_000_000_000;

@@ -15,13 +15,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { openMemoryDb } from '../src/db/client.js';
 import { dataMigration } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 import { readSkillSource, writeSkillSource } from '../src/integrations/skill-source-store.js';
 import { pathsOverlap, rollbackLocalSkillCreate } from '../src/integrations/skills.js';
 import { prepareSkillsHome, SKILLS_HOME_MIGRATION_ID } from '../src/integrations/skills-home.js';
 import { bootServer, req } from './helpers.js';
+import { openMemoryDb } from './test-db.js';
 
 const roots: string[] = [];
 function makeRoot(): string {

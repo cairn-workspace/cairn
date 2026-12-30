@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { openMemoryDb } from '../src/db/client.js';
 import { HttpError } from '../src/lib/errors.js';
 import {
   appendMemoryJournal,
@@ -22,6 +21,7 @@ import {
   executeMemoryWriteTool,
 } from '../src/memory/memory-tools-vnext.js';
 import { boundMemoryPrompt } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+import { openMemoryDb } from './test-db.js';
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {

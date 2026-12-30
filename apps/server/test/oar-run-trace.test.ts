@@ -4,7 +4,6 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { openMemoryDb } from '../src/db/client.js';
 import {
   chiefMessage,
   chiefThread,
@@ -21,6 +20,7 @@ import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
 import { resolveRunTarget } from '../src/services/oar/run-target.js';
 import { listRuns, readRunTrace } from '../src/services/oar/run-trace.js';
 import { bootServer } from './helpers.js';
+import { openMemoryDb } from './test-db.js';
 import { createEphemeralSecretBox } from './test-secret-box.js';
 
 const dirs: string[] = [];

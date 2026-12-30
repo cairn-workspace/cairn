@@ -5,7 +5,7 @@ import Database from 'better-sqlite3';
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { type Db, MIGRATIONS_FOLDER, openMemoryDb } from '../src/db/client.js';
+import { type Db, MIGRATIONS_FOLDER } from '../src/db/client.js';
 import {
   chiefMessage,
   chiefThread,
@@ -29,6 +29,7 @@ import { H, registerChiefHarness } from './chief-harness.js';
 import { bootServer, req } from './helpers.js';
 import { migrateAll, migrateUpTo } from './migrate-helpers.js';
 import { seedOwnerMessage } from './owner-message.js';
+import { openMemoryDb } from './test-db.js';
 
 const DAY = 86_400_000;
 

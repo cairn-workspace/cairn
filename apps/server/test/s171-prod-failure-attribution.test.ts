@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { OAR_MANAGED_HARNESSES } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { openMemoryDb } from '../src/db/client.js';
 import { team } from '../src/db/schema.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { readRunTrace } from '../src/services/oar/run-trace.js';
+import { openMemoryDb } from './test-db.js';
 
 const tempDirs: string[] = [];
 

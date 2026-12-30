@@ -2,10 +2,11 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { openDbWithHandle, openMemoryDb } from '../src/db/client.js';
+import { openDbWithHandle } from '../src/db/client.js';
 import { tokenUsage } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { openMemoryDb } from './test-db.js';
 
 const dirs: string[] = [];
 function streamDir(): string {

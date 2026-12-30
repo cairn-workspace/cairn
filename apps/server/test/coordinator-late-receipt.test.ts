@@ -1,11 +1,11 @@
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
-import { openMemoryDb } from '../src/db/client.js';
 import { chiefThread, coordinatorInput, team } from '../src/db/schema.js';
 import {
   consumeCoordinatorInput,
   releasePendingInitialInputs,
 } from '../src/services/coordinator/coordinator-inputs.js';
+import { openMemoryDb } from './test-db.js';
 
 const THREAD = 'chief-thread-late-receipt';
 const STEP = 'step-late-receipt';

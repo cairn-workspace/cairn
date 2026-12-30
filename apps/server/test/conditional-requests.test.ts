@@ -2,7 +2,6 @@ import type { RemoteRoutesResponse } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { openMemoryDb } from '../src/db/client.js';
 import {
   chief,
   chiefThread,
@@ -29,6 +28,7 @@ import {
   req,
   type TestServer,
 } from './helpers.js';
+import { openMemoryDb } from './test-db.js';
 import { createEphemeralSecretBox } from './test-secret-box.js';
 
 const ETAG_RE = /^W\/"[0-9a-f]{40}"$/;
