@@ -493,14 +493,17 @@ export class OarWorkerSessionDispatcher {
   async reclaimIdleSessions(options?: {
     readonly maxIdleMs?: number;
     readonly now?: number;
+    readonly includeProtected?: boolean;
   }): Promise<number> {
     const now = options?.now ?? Date.now();
     const maxIdleMs = options?.maxIdleMs;
+    const includeProtected = options?.includeProtected === true;
     const pending: Promise<void>[] = [];
     let reclaimed = 0;
     for (const [sessionId, epochControls] of this.controls) {
       for (const control of epochControls.values()) {
         if (!control.warmIdle) continue;
+        if (!includeProtected && control.warmRetention === 'preserve') continue;
         if (maxIdleMs !== undefined) {
           const idleSince = control.warmIdleSince ?? now;
           if (now - idleSince < maxIdleMs) continue;

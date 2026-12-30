@@ -2,12 +2,15 @@ import {
   MACHINE_API_ROUTES,
   machineOarSessionStatusBodySchema,
   machineOarWorkerControlResultBodySchema,
+  type OarWarmRetention,
   SSE_EVENT_TYPES,
   streamCreateSessionResponseSchema,
   streamWriteCheckpointRequestSchema,
   streamWriteCheckpointResponseSchema,
 } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
+import { todo } from '../../db/schema.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import {
   hasPendingParkedOarQuestion,
@@ -367,12 +370,24 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
         updated.status === 'interrupted')
     ) {
       settleFixedTaskApp(ctx, updated.id, updated.status === 'completed' ? 'completed' : 'ended');
-      if (row.status === 'waiting_question' && updated.status === 'completed') {
+      const waitingQuestionEnded =
+        row.status === 'waiting_question' &&
+        (updated.status === 'completed' ||
+          updated.status === 'disposed' ||
+          updated.status === 'interrupted' ||
+          updated.status === 'failed');
+      if (waitingQuestionEnded) {
         parkPendingOarQuestionsForSession(oarControlPlaneDepsOf(ctx), updated.id);
       }
-      const warmIdleDisposed = row.status === 'warm_idle' && updated.status === 'disposed';
+      const warmIdleEnded =
+        row.status === 'warm_idle' &&
+        (updated.status === 'disposed' ||
+          updated.status === 'interrupted' ||
+          updated.status === 'failed');
+      const preserveParkedQuestions =
+        updated.status === 'completed' || warmIdleEnded || waitingQuestionEnded;
       closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), updated.id, {
-        includeParked: updated.status !== 'completed' && !warmIdleDisposed,
+        includeParked: !preserveParkedQuestions,
       });
       const settledShip = settleOarSessionShipIfPending({
         db: ctx.db,
@@ -417,7 +432,15 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
     }
     const parkedForQuestion =
       updated.kind === 'worker' &&
-      updated.status === 'completed' &&
+      (updated.status === 'completed' ||
+        (row.status === 'waiting_question' &&
+          (updated.status === 'disposed' ||
+            updated.status === 'interrupted' ||
+            updated.status === 'failed')) ||
+        (row.status === 'warm_idle' &&
+          (updated.status === 'disposed' ||
+            updated.status === 'interrupted' ||
+            updated.status === 'failed'))) &&
       (hasPendingParkedOarQuestion(ctx.db, updated.id) ||
         hasPendingQuestionFollowup(ctx.db, updated.id));
     let automationQuiet = false;
@@ -649,10 +672,47 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
       }
     }
     const finalSession = sessionRow(ctx, sessionId) ?? updated;
+    const warmRetention = resolveWorkerWarmRetention(ctx, finalSession);
     return c.json(
       streamCreateSessionResponseSchema.parse({
         session: withOarSessionAccount(oarStreamStoreOf(ctx), finalSession),
+        ...(warmRetention !== undefined ? { warmRetention } : {}),
       }),
     );
   });
+}
+
+const PRESERVED_TODO_PHASES = new Set([
+  'needs_input',
+  'waiting_merge',
+  'building',
+  'confirm',
+  'queued',
+]);
+
+function resolveWorkerWarmRetention(
+  ctx: Parameters<typeof oarStreamStoreOf>[0],
+  sessionRowValue: { readonly id: string; readonly kind: string; readonly status: string },
+): OarWarmRetention | undefined {
+  if (sessionRowValue.kind !== 'worker') return undefined;
+  if (
+    sessionRowValue.status === 'waiting_question' ||
+    hasPendingParkedOarQuestion(ctx.db, sessionRowValue.id) ||
+    hasPendingQuestionFollowup(ctx.db, sessionRowValue.id)
+  ) {
+    return 'preserve';
+  }
+  const linked = ctx.db
+    .select({ phase: todo.phase, archivedAt: todo.archivedAt })
+    .from(todo)
+    .where(eq(todo.latestBuildId, sessionRowValue.id))
+    .get();
+  if (
+    linked !== undefined &&
+    linked.archivedAt === null &&
+    PRESERVED_TODO_PHASES.has(linked.phase)
+  ) {
+    return 'preserve';
+  }
+  return 'reclaim_promptly';
 }
