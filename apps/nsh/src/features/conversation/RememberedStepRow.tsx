@@ -103,8 +103,15 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
             {text().rememberedUndone}
           </Text>
         </If>
-        <InlineErrorSlot slotTestID="work-remembered-error-slot" testID="work-remembered-error" message={action.error()} onRetry={() => void handleUndo()} onDismiss={action.clearError} />
       </View>
+      <InlineErrorSlot
+        slotTestID="work-remembered-error-slot"
+        testID="work-remembered-error"
+        compact
+        message={action.error()}
+        onRetry={() => void handleUndo()}
+        onDismiss={action.clearError}
+      />
       <Collapsible
         class="w-full"
         open={open()}
