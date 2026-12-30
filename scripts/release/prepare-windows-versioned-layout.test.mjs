@@ -214,3 +214,77 @@ test('compileOuterLauncher skips absent SDK dirs, merges INCLUDE without duplica
     `rustc args missing .res resource link: ${JSON.stringify(rsArgs)}`,
   );
 });
+
+test('formatGenerationId enforces version charset, length cap, leading dot/dash, and Windows reserved LPT/COM stems', () => {
+  const hash = '0123456789abcdef0123456789abcdef';
+  assert.throws(() => formatGenerationId('', hash), /invalid version/);
+  assert.throws(() => formatGenerationId('   ', hash), /invalid version/);
+  assert.throws(() => formatGenerationId('1.0/../../evil', hash), /invalid version/);
+  assert.throws(() => formatGenerationId('1.0 beta', hash), /invalid version/);
+
+  const maxAllowed = formatGenerationId('1'.repeat(103), hash);
+  assert.equal(maxAllowed.length, 120);
+  assert.throws(() => formatGenerationId('1'.repeat(104), hash), /unsafe generation id/);
+  assert.throws(() => formatGenerationId('.1.0.0', hash), /unsafe generation id/);
+  assert.throws(() => formatGenerationId('-1.0.0', hash), /unsafe generation id/);
+  assert.throws(() => formatGenerationId('LPT1.0.0', hash), /unsafe generation id/);
+  assert.throws(() => formatGenerationId('COM1.0.0', hash), /unsafe generation id/);
+});
+
+test('compileOuterLauncher handles forward-slash Windows drive rc.exe and WindowsSdkVersion env fallback', (t) => {
+  const tmp = makeTempDir(t);
+  const umFwd = 'C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/um';
+  const { deps: fwdDeps, calls: fwdCalls } = mockLauncherDeps([umFwd]);
+  fwdDeps.rcExe = 'C:/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64/rc.exe';
+  compileOuterLauncher({ version: '0.1.10001', outExe: path.join(tmp, 'fwd.exe'), deps: fwdDeps });
+  const fwdInc = fwdCalls[0].args
+    .filter((a) => a.startsWith('/i'))
+    .map((a) => a.slice(2).replaceAll('\\', '/').toLowerCase());
+  assert.ok(
+    fwdInc.includes(umFwd.toLowerCase()),
+    `expected forward-slash Windows SDK include in ${JSON.stringify(fwdInc)}`,
+  );
+
+  const fallbackUm = 'C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.22621.0\\um';
+  const { deps: envDeps, calls: envCalls } = mockLauncherDeps([fallbackUm], {
+    WindowsSdkVersion: '10.0.22621.0\\',
+  });
+  compileOuterLauncher({ version: '0.1.10002', outExe: path.join(tmp, 'env.exe'), deps: envDeps });
+  const envInc = envCalls[0].args
+    .filter((a) => a.startsWith('/i'))
+    .map((a) => a.slice(2).replaceAll('\\', '/').toLowerCase());
+  assert.ok(envInc.includes(fallbackUm.replaceAll('\\', '/').toLowerCase()));
+
+  const customRcDir = 'D:\\Tools\\CustomRc';
+  const customUm = `${customRcDir}\\Include\\10.0.22621.0\\um`;
+  const { deps: customDeps, calls: customCalls } = mockLauncherDeps([customUm], {
+    WindowsSdkVersion: '10.0.22621.0',
+  });
+  customDeps.rcExe = `${customRcDir}\\rc.exe`;
+  compileOuterLauncher({
+    version: '0.1.10003',
+    outExe: path.join(tmp, 'custom.exe'),
+    deps: customDeps,
+  });
+  const customInc = customCalls[0].args
+    .filter((a) => a.startsWith('/i'))
+    .map((a) => a.slice(2).replaceAll('\\', '/').toLowerCase());
+  assert.ok(customInc.includes(customUm.replaceAll('\\', '/').toLowerCase()));
+});
+
+test('assertSafeStageDir respects platform default case sensitivity when caseInsensitive option is omitted', (t) => {
+  const tmp = makeTempDir(t);
+  const appDir = path.join(tmp, 'CairnApp');
+  const diffCaseStage = path.join(tmp, 'cairnapp');
+  if (process.platform === 'win32') {
+    assert.throws(
+      () => assertSafeStageDir(appDir, diffCaseStage, { tmpdir: tmp }),
+      /must not equal or contain/,
+    );
+  } else {
+    assert.equal(
+      assertSafeStageDir(appDir, diffCaseStage, { tmpdir: tmp }),
+      path.resolve(diffCaseStage),
+    );
+  }
+});
