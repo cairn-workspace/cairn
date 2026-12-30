@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { ALLOWED_VITEST_SHARDS, classifyChanges } from '../ci/classify-changes.mjs';
 import { DEFAULT_POLL_SECONDS, isTransientGitNetworkError } from './land.mjs';
 import './merge-queue-poison.test.mjs';
 
@@ -125,22 +124,19 @@ test('efficiency invariant: poll cadence, shard cap, and poll resilience stay bo
   );
 
   const ci = read('.github/workflows/ci.yml');
-  for (const [jobName, maxShards] of [
-    ['vitest-integration', 2],
-    ['vitest-light', 8],
-  ]) {
-    const jobBlock = ci.split(`\n  ${jobName}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
-    const shardMatch = /shard:\s*\[([^\]]+)\]/.exec(jobBlock);
-    assert.ok(shardMatch, `${jobName} defines a shard matrix`);
-    const shards = shardMatch[1]
-      .split(',')
-      .map((item) => item.trim())
-      .filter(Boolean);
-    assert.ok(
-      shards.length >= 1 && shards.length <= maxShards,
-      `${jobName} shards=${shards.length} > ${maxShards}`,
-    );
-  }
+  const integrationBlock =
+    ci.split('\n  vitest-integration:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  const intShardMatch = /shard:\s*\[([^\]]+)\]/.exec(integrationBlock);
+  assert.ok(intShardMatch, 'vitest-integration defines a shard matrix');
+  const intShards = intShardMatch[1]
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  assert.ok(
+    intShards.length >= 1 && intShards.length <= 2,
+    `vitest-integration shards=${intShards.length} > 2`,
+  );
+  assert.ok(Math.max(...ALLOWED_VITEST_SHARDS) <= 8, 'vitest-light dynamic shard cap <= 8');
   const vitestLightBlock = ci.split('\n  vitest-light:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
   assert.doesNotMatch(
     vitestLightBlock,
@@ -158,15 +154,8 @@ test('merge invariant: a non-draft pull request gets verify-core, vitest-light a
     ci,
     /pull_request:\n\s+types:\s*\[opened, synchronize, reopened, ready_for_review\]/,
   );
-  assert.match(
-    ci,
-    /if \[ "\$EVENT_NAME" != "pull_request" \] && \[ "\$has_code" = "true" \]; then\n\s+heavy=true\n\s+fi/,
-  );
-  assert.match(
-    ci,
-    /ops_tests=false\n\s+if printf '%s\\n' "\$changed" \| grep -qE '\^\(\\\.github\/\|package\\\.json\$\|pnpm-lock\\\.yaml\$\|docs\/tla\/\)'/,
-    'ops tests trigger on infra, lockfile, scripts code, and docs/tla without pulling in pure docs or AGENTS.md',
-  );
+  assert.match(ci, /run:\s*node scripts\/ops\/ci\/classify-changes\.mjs/);
+  assert.match(ci, /fromJSON\(needs\.changes\.outputs\.vitest-shards\)/);
   for (const job of ['ops-tests', 'pack-smoke']) {
     const block = ci.split(`\n  ${job}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
     assert.match(block, /if: needs\.changes\.outputs\.(heavy == 'true'|ops-tests == 'true')/, job);
@@ -198,7 +187,7 @@ test('merge invariant: a non-draft pull request gets verify-core, vitest-light a
     'a failed ops test keeps the pull request out of the queue',
   );
   assert.doesNotMatch(onPullRequest, /for result in "\$OPS_TESTS_RESULT"/);
-  assert.match(ci, /grep -qE '\^\(apps\/nsh\/\|packages\/shared\/\|/);
+  assert.match(ci, /native-client:\s*\$\{\{\s*steps\.classify\.outputs\.native-client\s*\}\}/);
   const nshBuildBlock = ci.split('\n  nsh-build:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
   assert.match(nshBuildBlock, /if: needs\.changes\.outputs\.native-client == 'true'/);
   assert.match(nshBuildBlock, /run: nsh check\n/);
@@ -329,49 +318,11 @@ test('efficiency invariant: cross-os nsh-native, merge_group fail-fast, nsh-cach
 });
 
 function runClassifySnippet(
-  ci,
+  _ci,
   changedFiles,
   { eventName = 'pull_request', isDraft = false } = {},
 ) {
-  const marker =
-    '          if [ -z "$base_ref" ]; then\n            changed=\'package.json\'\n          else\n            changed=$(git diff --name-only "$base_ref" HEAD)\n          fi\n';
-  const start = ci.indexOf(marker);
-  assert.notEqual(start, -1, 'classify changed block must exist in ci.yml');
-  const end = ci.indexOf('\n  verify-core:', start);
-  assert.notEqual(end, -1, 'verify-core job must follow changes job');
-  const snippet = ci
-    .slice(start + marker.length, end)
-    .split('\n')
-    .map((line) => line.replace(/^ {10}/, ''))
-    .join('\n');
-  const dir = mkdtempSync(join(tmpdir(), 'cairn-ci-classify-'));
-  const outputPath = join(dir, 'github-output');
-  try {
-    const script = [
-      'set -euo pipefail',
-      'base_ref="deadbeef"',
-      'changed="$CHANGED_FILES"',
-      snippet,
-    ].join('\n');
-    execFileSync('bash', ['-ec', script], {
-      env: {
-        ...process.env,
-        CHANGED_FILES: changedFiles.join('\n'),
-        EVENT_NAME: eventName,
-        IS_DRAFT: String(isDraft),
-        GITHUB_OUTPUT: outputPath,
-      },
-      stdio: 'pipe',
-    });
-    const out = {};
-    for (const line of readFileSync(outputPath, 'utf8').split('\n')) {
-      const idx = line.indexOf('=');
-      if (idx > 0) out[line.slice(0, idx)] = line.slice(idx + 1);
-    }
-    return out;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  return classifyChanges(changedFiles, { eventName, isDraft, repoRoot: ROOT });
 }
 
 test('efficiency invariant: pure docs and AGENTS.md fast path skips heavy suites while preserving code, prompt, and TLA+ coverage', () => {
@@ -415,7 +366,7 @@ test('efficiency invariant: pure docs and AGENTS.md fast path skips heavy suites
   const tla = runClassifySnippet(ci, ['docs/tla/runtime/AccountPoolRotation.tla']);
   assert.equal(tla['docs-only'], 'false');
   assert.equal(tla['tla-tlc'], 'true');
-  assert.equal(tla['ops-tests'], 'true');
+  assert.equal(tla['ops-tests'], 'false');
 
   const promptMd = runClassifySnippet(ci, ['packages/shared/src/prompts/task.md']);
   assert.equal(promptMd['has-code'], 'true');

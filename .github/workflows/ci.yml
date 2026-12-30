@@ -27,6 +27,7 @@ jobs:
       base-sha: ${{ steps.classify.outputs.base-sha }}
       vitest-light: ${{ steps.classify.outputs.vitest-light }}
       vitest-scope: ${{ steps.classify.outputs.vitest-scope }}
+      vitest-shards: ${{ steps.classify.outputs.vitest-shards }}
       needs-integration: ${{ steps.classify.outputs.needs-integration }}
       pr-integration: ${{ steps.classify.outputs.pr-integration }}
       heavy: ${{ steps.classify.outputs.heavy }}
@@ -52,141 +53,7 @@ jobs:
           EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           EVENT_NAME: ${{ github.event_name }}
           IS_DRAFT: ${{ github.event.pull_request.draft }}
-        run: |
-          base_ref=""
-          if [ "$EVENT_NAME" = "pull_request" ] && git rev-parse --verify -q HEAD^2 >/dev/null 2>&1; then
-            base_ref=$(git rev-parse HEAD^1)
-          elif [ "$EVENT_NAME" = "merge_group" ] && git rev-parse --verify -q origin/main >/dev/null; then
-            base_ref=$(git merge-base origin/main HEAD)
-          elif [ -n "${EVENT_BASE:-}" ] && ! printf '%s\n' "$EVENT_BASE" | grep -qE '^0+$' && git cat-file -e "${EVENT_BASE}^{commit}" 2>/dev/null; then
-            base_ref=$(git merge-base "$EVENT_BASE" HEAD 2>/dev/null || printf '%s' "$EVENT_BASE")
-          fi
-          if [ -z "$base_ref" ]; then
-            changed='package.json'
-          else
-            changed=$(git diff --name-only "$base_ref" HEAD)
-          fi
-
-          code_changed=$(printf '%s\n' "$changed" | grep -Ev '^(docs/|.+\.(md|mdx)$)' || true)
-          prompt_or_wf=$(printf '%s\n' "$changed" | grep -E '^(packages/shared/src/prompts/|apps/server/src/prompts/|\.github/)' || true)
-          if [ -n "$prompt_or_wf" ]; then
-            code_changed=$(printf '%s\n%s\n' "$code_changed" "$prompt_or_wf" | sed '/^$/d')
-          fi
-
-          has_code=false
-          if [ -n "$code_changed" ]; then
-            has_code=true
-          fi
-
-          has_docs=false
-          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(docs/|site/|.+\.(md|mdx)$|ARCHITECTURE\.md$|CONTRIBUTING\.md$|SECURITY\.md$)'; then
-            has_docs=true
-          fi
-
-          vitest_light=false
-          if [ "$has_code" = "true" ]; then
-            if [ "$code_changed" = package.json ] || printf '%s\n' "$code_changed" | grep -qE '^(apps/server/|apps/daemon/|packages/|scripts/|\.github/workflows/ci\.yml$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|vitest)'; then
-              vitest_light=true
-            fi
-          fi
-
-          native_client=false
-          if [ "$has_code" = "true" ]; then
-            if [ "$code_changed" = package.json ] || printf '%s\n' "$code_changed" | grep -qE '^(apps/nsh/|packages/shared/|scripts/testing/verify-cairn/scripts/|scripts/testing/install-nsh\.mjs$|scripts/testing/nsh-test-shard\.mjs$|scripts/testing/nsh-test-timings\.json$|scripts/site/|\.github/workflows/ci\.yml$)'; then
-              native_client=true
-            fi
-          fi
-
-          vitest_scope=all
-          if [ "$EVENT_NAME" = "pull_request" ] && [ "$vitest_light" = "true" ] && [ -n "$code_changed" ]; then
-            if ! printf '%s\n' "$code_changed" | grep -qvE '^apps/server/'; then
-              vitest_scope=apps/server/
-            elif ! printf '%s\n' "$code_changed" | grep -qvE '^apps/daemon/'; then
-              vitest_scope=apps/daemon/
-            fi
-          fi
-
-          needs_integration=false
-          pr_integration=false
-          backend_shared_changed=$(printf '%s\n' "$code_changed" | grep -Ev '^packages/shared/src/(i18n|ui-tokens)/' || true)
-          if [ "$has_code" = "true" ]; then
-            if printf '%s\n' "$code_changed" | grep -qE '^(apps/server/|apps/daemon/|integration/|packages/shared/|packages/oar-runtime/|scripts/|\.github/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)'; then
-              needs_integration=true
-            fi
-            if printf '%s\n' "$backend_shared_changed" | grep -qE '^(packages/oar-runtime/|packages/shared/|integration/|apps/server/src/services/coordinator/|apps/daemon/src/engine/oar/)'; then
-              pr_integration=true
-            fi
-          fi
-          heavy=false
-          if [ "$EVENT_NAME" != "pull_request" ] && [ "$has_code" = "true" ]; then
-            heavy=true
-          fi
-
-          ops_tests=false
-          if printf '%s\n' "$changed" | grep -qE '^(\.github/|package\.json$|pnpm-lock\.yaml$|docs/tla/)' \
-            || printf '%s\n' "$code_changed" | grep -qE '^scripts/'; then
-            ops_tests=true
-          fi
-
-          tla_tlc=false
-          if printf '%s\n' "$changed" | grep -qE '^(docs/tla/|scripts/gates/tla-tlc-check\.|\.github/workflows/ci\.yml$)'; then
-            tla_tlc=true
-          fi
-
-          macos_cross_os=false
-          nsh_native=false
-          windows_daemon=false
-          if [ "$has_code" = "true" ]; then
-            if [ "$code_changed" = package.json ] || printf '%s\n' "$code_changed" | grep -qE '^(apps/nsh/native/|apps/nsh/nsh\.json$|packages/shared/src/shell-env|packages/shared/test/shell-env|apps/server/src/lib/env-proxy|apps/server/test/env-proxy|scripts/testing/install-nsh\.mjs$|\.github/workflows/ci\.yml$)'; then
-              macos_cross_os=true
-            fi
-            if [ "$code_changed" = package.json ] || printf '%s\n' "$code_changed" | grep -qE '^(apps/nsh/native/|apps/nsh/nsh\.json$|apps/nsh/\.cargo/|apps/nsh/Cargo\.|apps/nsh/tsconfig\.json$|scripts/testing/install-nsh\.mjs$|\.github/workflows/ci\.yml$|(.*/)?Cargo\.(toml|lock)$|(.*/)?rust-toolchain(\.toml)?$)'; then
-              nsh_native=true
-            fi
-            if [ "$code_changed" = package.json ] || printf '%s\n' "$backend_shared_changed" | grep -qE '^(apps/daemon/|packages/oar-runtime/|packages/shared/|\.github/workflows/ci\.yml$)'; then
-              windows_daemon=true
-            fi
-          fi
-
-          cross_os=false
-          if [ "$macos_cross_os" = true ] || [ "$windows_daemon" = true ]; then
-            cross_os=true
-          fi
-
-          docs_only=false
-          if [ "$has_code" = "false" ] && [ "$tla_tlc" = "false" ] && [ "$ops_tests" = "false" ]; then
-            docs_only=true
-          fi
-
-          # Draft code PRs are rejected by `check`; skip heavy suites so WIP claim PRs do not starve queue runners.
-          if [ "$EVENT_NAME" = "pull_request" ] && [ "${IS_DRAFT:-false}" = "true" ] && [ "$has_code" = "true" ]; then
-            vitest_light=false
-            pr_integration=false
-            ops_tests=false
-            tla_tlc=false
-            native_client=false
-            cross_os=false
-            macos_cross_os=false
-            windows_daemon=false
-            nsh_native=false
-          fi
-
-          printf 'has-code=%s\n' "$has_code" >> "$GITHUB_OUTPUT"
-          printf 'has-docs=%s\n' "$has_docs" >> "$GITHUB_OUTPUT"
-          printf 'docs-only=%s\n' "$docs_only" >> "$GITHUB_OUTPUT"
-          printf 'base-sha=%s\n' "$base_ref" >> "$GITHUB_OUTPUT"
-          printf 'vitest-light=%s\n' "$vitest_light" >> "$GITHUB_OUTPUT"
-          printf 'vitest-scope=%s\n' "$vitest_scope" >> "$GITHUB_OUTPUT"
-          printf 'needs-integration=%s\n' "$needs_integration" >> "$GITHUB_OUTPUT"
-          printf 'pr-integration=%s\n' "$pr_integration" >> "$GITHUB_OUTPUT"
-          printf 'heavy=%s\n' "$heavy" >> "$GITHUB_OUTPUT"
-          printf 'ops-tests=%s\n' "$ops_tests" >> "$GITHUB_OUTPUT"
-          printf 'tla-tlc=%s\n' "$tla_tlc" >> "$GITHUB_OUTPUT"
-          printf 'native-client=%s\n' "$native_client" >> "$GITHUB_OUTPUT"
-          printf 'cross-os=%s\n' "$cross_os" >> "$GITHUB_OUTPUT"
-          printf 'macos-cross-os=%s\n' "$macos_cross_os" >> "$GITHUB_OUTPUT"
-          printf 'windows-daemon=%s\n' "$windows_daemon" >> "$GITHUB_OUTPUT"
-          printf 'nsh-native=%s\n' "$nsh_native" >> "$GITHUB_OUTPUT"
+        run: node scripts/ops/ci/classify-changes.mjs
 
   verify-core:
     needs: changes
@@ -478,6 +345,9 @@ jobs:
       - name: Workflow silent-skip lint gate
         if: needs.changes.outputs.docs-only != 'true'
         run: node scripts/gates/workflow-silent-skip-gate.mjs
+      - name: CI routing boundary gate
+        if: needs.changes.outputs.docs-only != 'true'
+        run: node scripts/gates/ci-routing-boundary-gate.mjs
       - name: Issue reference gate (warn-only)
         if: github.event_name == 'pull_request'
         env:
@@ -560,7 +430,7 @@ jobs:
       - name: Production operations tests
         run: node --test scripts/ops/deploy/backup-server-db.test.mjs scripts/ops/landing/push-test.test.mjs scripts/ops/deploy/host-units.test.mjs scripts/ops/deploy/restore-drill.test.mjs scripts/ops/deploy/restore-drill-service.test.mjs scripts/ops/security/secret-scan.test.mjs scripts/ops/security/secret-redaction.test.mjs scripts/ops/verify/agent-passage.test.mjs scripts/ops/verify/self-use-scorecard.test.mjs scripts/ops/deploy/seed-prod-scale-state.test.mjs scripts/ops/landing/github-ci-evidence.test.mjs
       - name: Test-selection and isolation tests
-        run: node --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/gate-doc-pointer.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/test-habits-ratchet.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/large-blob-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/issue-fields-gate.test.mjs scripts/gates/pr-size-split-gate.test.mjs scripts/gates/nsh-visual-evidence-gate.test.mjs scripts/gates/ui-flicker-detector.test.mjs scripts/gates/backend-layer3-evidence-gate.test.mjs scripts/gates/tla-state-machine-gate.test.mjs scripts/gates/red-on-parent-evidence-gate.test.mjs scripts/gates/prompt-approval-gate.test.mjs scripts/gates/prompt-injection-boundary-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-retired-web-client-gate.test.mjs scripts/gates/nsh-ui-ssot-gate.test.mjs scripts/gates/recency-order-gate.test.mjs scripts/gates/workflow-silent-skip-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/gates/tla-inventory-gate.test.mjs scripts/gates/tla-tlc-check.test.mjs scripts/gates/backend-cli-acceptance-gate.test.mjs scripts/testing/nsh-test-shard.test.mjs scripts/testing/vitest-balanced-shard.test.mjs scripts/gates/feature-map-gate.test.mjs scripts/gates/migration-main-gate.test.mjs scripts/gates/unicode-text-matching-gate.test.mjs scripts/testing/clock-skew.test.mjs scripts/testing/install-nsh.test.mjs scripts/testing/install-ps1.test.mjs scripts/testing/install-sh.test.mjs scripts/testing/nsh-automation-ledger.test.mjs scripts/testing/nsh-first-ten-minutes.test.mjs scripts/testing/nsh-window-title-bar.test.mjs scripts/testing/scrub-git-env.test.mjs scripts/testing/temp-environment.test.mjs scripts/testing/test-temp-run-runners.test.mjs scripts/testing/test-temp-run.test.mjs scripts/testing/test-tmpdir.test.mjs scripts/testing/verify-stack-isolation.test.mjs scripts/ops/quality/ci-perf-audit.test.mjs scripts/ops/quality/trim-caches.test.mjs
+        run: node --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/gate-doc-pointer.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/test-habits-ratchet.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/large-blob-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/issue-fields-gate.test.mjs scripts/gates/pr-size-split-gate.test.mjs scripts/gates/nsh-visual-evidence-gate.test.mjs scripts/gates/ui-flicker-detector.test.mjs scripts/gates/backend-layer3-evidence-gate.test.mjs scripts/gates/tla-state-machine-gate.test.mjs scripts/gates/red-on-parent-evidence-gate.test.mjs scripts/gates/prompt-approval-gate.test.mjs scripts/gates/prompt-injection-boundary-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-retired-web-client-gate.test.mjs scripts/gates/nsh-ui-ssot-gate.test.mjs scripts/gates/recency-order-gate.test.mjs scripts/gates/workflow-silent-skip-gate.test.mjs scripts/gates/ci-routing-boundary-gate.test.mjs scripts/ops/ci/classify-changes.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/gates/tla-inventory-gate.test.mjs scripts/gates/tla-tlc-check.test.mjs scripts/gates/backend-cli-acceptance-gate.test.mjs scripts/testing/nsh-test-shard.test.mjs scripts/testing/vitest-balanced-shard.test.mjs scripts/gates/feature-map-gate.test.mjs scripts/gates/migration-main-gate.test.mjs scripts/gates/unicode-text-matching-gate.test.mjs scripts/testing/clock-skew.test.mjs scripts/testing/install-nsh.test.mjs scripts/testing/install-ps1.test.mjs scripts/testing/install-sh.test.mjs scripts/testing/nsh-automation-ledger.test.mjs scripts/testing/nsh-first-ten-minutes.test.mjs scripts/testing/nsh-window-title-bar.test.mjs scripts/testing/scrub-git-env.test.mjs scripts/testing/temp-environment.test.mjs scripts/testing/test-temp-run-runners.test.mjs scripts/testing/test-temp-run.test.mjs scripts/testing/test-tmpdir.test.mjs scripts/testing/verify-stack-isolation.test.mjs scripts/ops/quality/ci-perf-audit.test.mjs scripts/ops/quality/trim-caches.test.mjs
       - name: Native client updater mirror tests
         run: pnpm exec tsx --test scripts/testing/nsh-update-mirror.test.mjs
 
@@ -572,7 +442,7 @@ jobs:
     strategy:
       fail-fast: ${{ github.event_name == 'merge_group' }}
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: ${{ fromJSON(needs.changes.outputs.vitest-shards) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

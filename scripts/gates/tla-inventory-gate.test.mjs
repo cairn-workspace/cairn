@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -190,4 +191,33 @@ test('checkTlaInventory accepts Mut spec when all referenced negative controls h
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('docs/tla is the sole location for tracked .tla/.cfg files and legacy skill model dirs are removed', () => {
+  for (const oldModelDir of [
+    '.agents/skills/verify-merge-gate/model',
+    '.agents/skills/verify-step-claim/model',
+  ]) {
+    assert.equal(existsSync(join(ROOT, oldModelDir)), false, `${oldModelDir} should be moved`);
+  }
+  for (const suite of ['runtime', 'merge-gate', 'step-claim']) {
+    const suiteDir = join(ROOT, 'docs/tla', suite);
+    assert.equal(existsSync(suiteDir), true, `${suiteDir} should exist`);
+    const files = readdirSync(suiteDir);
+    assert.ok(
+      files.some((f) => f.endsWith('.tla')),
+      `${suite} should contain .tla files`,
+    );
+    assert.ok(
+      files.some((f) => f.endsWith('.cfg')),
+      `${suite} should contain .cfg files`,
+    );
+  }
+  const strayTla = execFileSync('git', ['ls-files', '-z', '*.tla', '*.cfg'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  })
+    .split('\0')
+    .filter((rel) => rel && !rel.startsWith('docs/tla/'));
+  assert.deepEqual(strayTla, []);
 });

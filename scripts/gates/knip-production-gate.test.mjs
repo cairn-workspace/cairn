@@ -241,33 +241,6 @@ test('scheme C wave 3 organizes server domains, routes, coordinator naming, and 
 });
 
 test('scheme C wave 4 isolates shared node code, zeroes cycle baseline, unifies tla, and adds entrypoint', () => {
-  for (const oldModelDir of [
-    '.agents/skills/verify-merge-gate/model',
-    '.agents/skills/verify-step-claim/model',
-  ]) {
-    assert.equal(existsSync(join(root, oldModelDir)), false, `${oldModelDir} should be moved`);
-  }
-  for (const suite of ['runtime', 'merge-gate', 'step-claim']) {
-    const suiteDir = join(root, 'docs/tla', suite);
-    assert.equal(existsSync(suiteDir), true, `${suiteDir} should exist`);
-    const files = readdirSync(suiteDir);
-    assert.ok(
-      files.some((f) => f.endsWith('.tla')),
-      `${suite} should contain .tla files`,
-    );
-    assert.ok(
-      files.some((f) => f.endsWith('.cfg')),
-      `${suite} should contain .cfg files`,
-    );
-  }
-  const strayTla = execFileSync('git', ['ls-files', '-z', '*.tla', '*.cfg'], {
-    cwd: root,
-    encoding: 'utf8',
-  })
-    .split('\0')
-    .filter((rel) => rel && !rel.startsWith('docs/tla/'));
-  assert.deepEqual(strayTla, []);
-
   assert.equal(existsSync(join(root, 'scripts/gates/import-cycle-baseline.json')), false);
 
   assert.equal(existsSync(join(root, 'packages/shared/src/node/index.ts')), true);

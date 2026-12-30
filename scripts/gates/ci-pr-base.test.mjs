@@ -4,19 +4,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
+import { resolveBaseRef } from '../ops/ci/classify-changes.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..');
 const CI_YML = readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
-
-function extractBaseRefScript() {
-  const start = CI_YML.indexOf('          base_ref=""');
-  const end = CI_YML.indexOf('          if [ -z "$base_ref" ]; then', start);
-  assert.ok(start !== -1 && end !== -1, 'base_ref block must exist in .github/workflows/ci.yml');
-  return CI_YML.slice(start, end)
-    .split('\n')
-    .map((line) => line.replace(/^ {10}/, ''))
-    .join('\n');
-}
 
 function git(cwd, args) {
   return execFileSync('git', args, {
@@ -32,8 +23,11 @@ function git(cwd, args) {
   }).trim();
 }
 
+test('ci.yml delegates base_ref resolution to scripts/ops/ci/classify-changes.mjs', () => {
+  assert.match(CI_YML, /run:\s*node scripts\/ops\/ci\/classify-changes\.mjs/);
+});
+
 test('ci.yml uses HEAD^1 for pull_request merge refs and EVENT_BASE for merge_group (#6305)', () => {
-  const snippet = extractBaseRefScript();
   const dir = mkdtempSync(join(tmpdir(), 'cairn-ci-pr-base-'));
   try {
     git(dir, ['init', '-b', 'main']);
@@ -55,18 +49,11 @@ test('ci.yml uses HEAD^1 for pull_request merge refs and EVENT_BASE for merge_gr
 
     git(dir, ['merge', '--no-ff', 'pr-branch', '-m', 'merge ref']);
 
-    const runSnippet = (eventName, eventBase) =>
-      execFileSync('bash', ['-ec', `${snippet}\nprintf '%s\\n' "$base_ref"`], {
-        cwd: dir,
-        encoding: 'utf8',
-        env: { ...process.env, EVENT_NAME: eventName, EVENT_BASE: eventBase },
-      }).trim();
-
-    const prBase = runSnippet('pull_request', staleBaseSha);
+    const prBase = resolveBaseRef({ eventName: 'pull_request', eventBase: staleBaseSha, cwd: dir });
     assert.equal(prBase, newerMainSha);
     assert.equal(git(dir, ['diff', '--name-only', prBase, 'HEAD']), 'my-pr.ts');
 
-    const mgBase = runSnippet('merge_group', staleBaseSha);
+    const mgBase = resolveBaseRef({ eventName: 'merge_group', eventBase: staleBaseSha, cwd: dir });
     assert.equal(mgBase, staleBaseSha);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -74,7 +61,6 @@ test('ci.yml uses HEAD^1 for pull_request merge refs and EVENT_BASE for merge_gr
 });
 
 test('a merge-queue run is classified by every entry it lands, not only its own', () => {
-  const snippet = extractBaseRefScript();
   const dir = mkdtempSync(join(tmpdir(), 'cairn-ci-queue-base-'));
   try {
     git(dir, ['init', '-b', 'main']);
@@ -89,11 +75,7 @@ test('a merge-queue run is classified by every entry it lands, not only its own'
     git(dir, ['checkout', '-b', 'queue']);
     const entryAhead = commit('web.tsx');
     commit('docs.md');
-    const base = execFileSync('bash', ['-ec', `${snippet}\nprintf '%s\\n' "$base_ref"`], {
-      cwd: dir,
-      encoding: 'utf8',
-      env: { ...process.env, EVENT_NAME: 'merge_group', EVENT_BASE: entryAhead },
-    }).trim();
+    const base = resolveBaseRef({ eventName: 'merge_group', eventBase: entryAhead, cwd: dir });
     assert.equal(git(dir, ['diff', '--name-only', base, 'HEAD']), 'docs.md\nweb.tsx');
   } finally {
     rmSync(dir, { recursive: true, force: true });
