@@ -18,7 +18,7 @@ import {
 } from "../../store/app-store";
 import { executionEngineKey } from "../../lib/brand-identity";
 import { EngineMark, hasEngineMark, Icon, MachineMark, SourceMark } from "../../ui/icons";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { LITERAL_TEXT } from "../../ui/literal-text";
 import { Spinner } from "../../ui/loading";
 import { PhoneSheet } from "../../ui/phone-sheet";
@@ -302,16 +302,12 @@ export function PhoneSessionsSheet() {
   return (
     <PhoneSheet testID="phone-sessions-sheet" label={t("phoneSessions.title")} open={sessionsSheetOpen()} fullHeight surfaceClass={dark() ? "bg-[#000000]" : "bg-popover"} header={header} onClose={close}>
       <View class="gap-3 px-4 pt-2 pb-6">
-        <If when={error()}>
-          {(message) => (
-            <InlineError
-              testID="phone-sessions-error"
-              message={message()}
-              onDismiss={() => error.set(null)}
-              class="rounded-[14px] px-3.5 py-2.5"
-            />
-          )}
-        </If>
+        <InlineErrorSlot
+          testID="phone-sessions-error"
+          message={error()}
+          onDismiss={() => error.set(null)}
+          errorClass="rounded-[14px] px-3.5 py-2.5"
+        />
         <If when={mode() === "list"}>
           <ActionRow testID="phone-sessions-new-folder" label={t("phoneSessions.newFolder")} dark={dark()} onPress={() => openFolderForm()} />
           <If when={activeSessions().length > 0}>

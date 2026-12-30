@@ -6,7 +6,7 @@ import {
   listSecretsWithEnvValues,
   openSecretGrants,
   updateSecret,
-} from '../src/services/integrations/secrets.js';
+} from '../src/integrations/secrets.js';
 import { issueBrowserSession } from '../src/services/machines/browser-session.js';
 import { issuePairingGrant, pairFromGrant } from '../src/services/machines/paired-devices.js';
 import { bootServer, req, type TestServer } from './helpers.js';

@@ -12,11 +12,15 @@ import { nodeExecPath } from '../node-exec-path.js';
 import { pidAlive } from '../parent-watch.js';
 import { runnerLockHeldByOther } from '../runner-lock.js';
 import {
+  allocatePreferredServerPort,
+  ensureSidecarAccessToken,
   killProcessGroupOnHost,
   runSidecarBestEffort,
   signalProcessAndChild,
   warnSidecar,
 } from './sidecar-utils.js';
+
+export { allocatePreferredServerPort };
 
 export type SidecarPlatform = 'darwin' | 'win32' | 'linux';
 
@@ -78,6 +82,7 @@ export interface SidecarProcessAdapter {
   killProcessGroup(pid: number, signal: NodeJS.Signals): void;
   isPidAlive(pid: number): boolean;
   allocateLoopbackPort(): Promise<number>;
+  allocateServerPort?: () => Promise<number>;
   currentPid(): number;
 }
 
@@ -168,6 +173,7 @@ export interface SidecarLifecycleOptions {
 
 export interface SidecarLifecycleManager {
   getState(): SidecarSnapshot;
+  getAuthToken(): string | null;
   runnerInFlightCount(): number;
   getBootError(): BootErrorPayload | null;
   recordBootError(payload: BootErrorPayload): void;
@@ -374,6 +380,7 @@ export async function waitForServerHealth(
     readonly maxAttempts?: number;
     readonly intervalMs?: number;
     readonly timeoutMs?: number;
+    readonly authToken?: string;
     readonly isServerExited?: () => boolean;
   },
 ): Promise<HealthCheckResult> {
@@ -382,13 +389,19 @@ export async function waitForServerHealth(
   const timeoutMs = options.timeoutMs ?? DEFAULT_HEALTH_TIMEOUT_MS;
   const normalizedOrigin = stripTrailingSlashes(origin);
   const healthUrl = `${normalizedOrigin}/api/server/version`;
+  const headers =
+    options.authToken !== undefined ? { Authorization: `Bearer ${options.authToken}` } : undefined;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     if (options.isServerExited?.()) {
       throw new Error(`Local Cairn server exited before becoming healthy at ${healthUrl}`);
     }
     try {
-      const response = await options.http.fetch(healthUrl, { method: 'GET', timeoutMs });
+      const response = await options.http.fetch(healthUrl, {
+        method: 'GET',
+        ...(headers !== undefined ? { headers } : {}),
+        timeoutMs,
+      });
       if (response.ok) {
         return { ok: true, attempts: attempt };
       }
@@ -584,9 +597,14 @@ export async function ensureLocalRunnerEnrolled(
 export function createNodeSidecarAdapters(): SidecarAdapters {
   const processAdapter: SidecarProcessAdapter = {
     spawn(spec) {
+      const inheritedEnv: NodeJS.ProcessEnv = { ...process.env };
+      if (spec.env.CAIRN_DESKTOP_BUNDLED === '1') {
+        delete inheritedEnv[ENV_VARS.auth];
+        delete inheritedEnv[ENV_VARS.token];
+      }
       const child = spawn(spec.command, [...spec.args], {
         cwd: spec.cwd,
-        env: { ...process.env, ...spec.env },
+        env: { ...inheritedEnv, ...spec.env },
         detached: spec.detached,
         windowsHide: spec.windowsHide,
         stdio: spec.ipc ? ['pipe', 'ignore', 'ignore', 'ipc'] : ['pipe', 'ignore', 'ignore'],
@@ -672,6 +690,9 @@ export function createNodeSidecarAdapters(): SidecarAdapters {
           });
         });
       });
+    },
+    allocateServerPort() {
+      return allocatePreferredServerPort();
     },
     currentPid() {
       return process.pid;
@@ -760,6 +781,7 @@ export function createSidecarLifecycleManager(
 
   let status: SidecarLifecycleStatus = 'idle';
   let origin: string | null = null;
+  let localAuthToken: string | null = null;
   let server: ManagedChildHandle | null = null;
   let runner: ManagedChildHandle | null = null;
   let externalRunnerPid: number | null = null;
@@ -818,6 +840,7 @@ export function createSidecarLifecycleManager(
     runnerDisabledByUser = false;
     remoteRunnerTarget = null;
     origin = null;
+    localAuthToken = null;
 
     if (activeRunner !== null) {
       await activeRunner.terminate(shutdownGraceMs);
@@ -860,13 +883,15 @@ export function createSidecarLifecycleManager(
         serverEntry: options.serverEntry,
         runnerEntry: options.runnerEntry,
       });
-      const port = await adapters.process.allocateLoopbackPort();
+      const authToken = ensureSidecarAccessToken(paths.homeDir, adapters.fs, platform);
+      const port = await (adapters.process.allocateServerPort
+        ? adapters.process.allocateServerPort()
+        : adapters.process.allocateLoopbackPort());
       const localOrigin = `http://127.0.0.1:${port}`;
       const env: Record<string, string> = {
-        HOST: '127.0.0.1',
+        HOST: '0.0.0.0',
         PORT: String(port),
         [ENV_VARS.home]: paths.homeDir,
-        [ENV_VARS.auth]: 'off',
         CAIRN_DESKTOP_BUNDLED: '1',
         [ENV_VARS.parentPid]: String(adapters.process.currentPid()),
       };
@@ -887,6 +912,7 @@ export function createSidecarLifecycleManager(
       server = spawnedServer;
       knownPids.add(spawnedServer.pid);
       origin = localOrigin;
+      localAuthToken = authToken;
       emit();
 
       try {
@@ -896,11 +922,13 @@ export function createSidecarLifecycleManager(
           maxAttempts: options.healthMaxAttempts,
           intervalMs: options.healthIntervalMs,
           timeoutMs: options.healthTimeoutMs,
+          authToken,
           isServerExited: () => spawnedServer.isExited(),
         });
       } catch (healthError) {
         server = null;
         origin = null;
+        localAuthToken = null;
         await spawnedServer.terminate(shutdownGraceMs);
         knownPids.delete(spawnedServer.pid);
         throw healthError;
@@ -1036,7 +1064,7 @@ export function createSidecarLifecycleManager(
   const startLocalRunner = async (originOverride?: string): Promise<boolean> => {
     const targetOrigin = originOverride ?? origin;
     if (targetOrigin === null) return false;
-    return startRunner(targetOrigin, null).catch(() => false);
+    return startRunner(targetOrigin, null, localAuthToken ?? undefined).catch(() => false);
   };
 
   const startRemoteRunner = async (remote: {
@@ -1140,6 +1168,7 @@ export function createSidecarLifecycleManager(
 
   return {
     getState,
+    getAuthToken: () => (livePid(server) !== null ? localAuthToken : null),
     runnerInFlightCount,
     getBootError: () => lastBootError,
     recordBootError,

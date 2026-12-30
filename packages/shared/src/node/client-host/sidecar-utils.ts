@@ -1,3 +1,64 @@
+import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:net';
+import { posix, win32 } from 'node:path';
+import {
+  ACCESS_TOKEN_FILE_NAME,
+  formatAccessTokenFile,
+  parseAccessTokenFile,
+} from '../../tools/access-token-file.js';
+
+const DEFAULT_LOCAL_SERVER_PORT = 8787;
+
+function probePortFree(port: number, host: string): Promise<number | null> {
+  return new Promise((resolve) => {
+    const server = createServer();
+    server.unref();
+    server.once('error', () => resolve(null));
+    server.listen({ port, host, exclusive: true }, () => {
+      const address = server.address();
+      const bound = address !== null && typeof address !== 'string' ? address.port : null;
+      server.close(() => resolve(bound));
+    });
+  });
+}
+
+export async function allocatePreferredServerPort(
+  preferredPort: number = DEFAULT_LOCAL_SERVER_PORT,
+): Promise<number> {
+  if (Number.isInteger(preferredPort) && preferredPort > 0 && preferredPort <= 65535) {
+    const loopbackFree = await probePortFree(preferredPort, '127.0.0.1');
+    if (loopbackFree === preferredPort) {
+      const wildcardFree = await probePortFree(preferredPort, '0.0.0.0');
+      if (wildcardFree === preferredPort) return preferredPort;
+    }
+  }
+  const ephemeral = await probePortFree(0, '0.0.0.0');
+  if (ephemeral === null) {
+    throw new Error('Failed to bind 0.0.0.0:0 for local Cairn server');
+  }
+  return ephemeral;
+}
+
+export function ensureSidecarAccessToken(
+  homeDir: string,
+  fs: {
+    readText(filePath: string): string | null;
+    writeTextPrivate(filePath: string, content: string): void;
+  },
+  platform: 'darwin' | 'win32' | 'linux',
+): string {
+  const pathLib = platform === 'win32' ? win32 : posix;
+  const tokenPath = pathLib.join(homeDir, ACCESS_TOKEN_FILE_NAME);
+  const existing = fs.readText(tokenPath);
+  if (existing !== null) {
+    const parsed = parseAccessTokenFile(existing);
+    if (parsed !== null) return parsed;
+  }
+  const generated = randomBytes(32).toString('hex');
+  fs.writeTextPrivate(tokenPath, formatAccessTokenFile(generated));
+  return generated;
+}
+
 export function warnSidecar(
   action: string,
   err: unknown,

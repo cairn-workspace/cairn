@@ -15,7 +15,6 @@
     "GET /api/teams/:id/memory-edits/current",
     "POST /api/actions/journal/:id/undo",
     "POST /api/actions/proposals/:id/answer",
-    "POST /api/oar/sessions/:id/ship",
     "POST /api/oar/sessions/:id/side-question",
     "POST /api/server/host-migration/export",
     "POST /api/teams/:id/chief/threads/:tid/handoff",

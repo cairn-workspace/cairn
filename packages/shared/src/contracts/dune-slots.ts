@@ -130,7 +130,7 @@ export const SINGLE_WRITER_REGISTRY: Readonly<Record<DurableStateKey, SingleWrit
     }),
     deleteProject: Object.freeze({
       state: 'deleteProject',
-      ownerModule: 'apps/server/src/services/projects/projects.ts',
+      ownerModule: 'apps/server/src/state/projects/projects.ts',
       description: 'Project deletion and cascade cleanup',
     }),
     'OarStreamStore.projection': Object.freeze({

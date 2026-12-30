@@ -17443,11 +17443,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/oar/sessions/{id}/handoff-targets",
   },
   {
-    "method": "POST",
-    "note": "s133 (Amp Ship): resumes a finished project task session in its own worktree and branch with the project shipInstruction (or default rebase+push prompt) -> 202 {shipId} or 409 {reason}",
-    "path": "/api/oar/sessions/{id}/ship",
-  },
-  {
     "method": "GET",
     "note": "#231 [设计]：收码 → token 密封落 provider 行（02 §8）→ 302 回 providers 页",
     "path": "/api/oauth/callback",

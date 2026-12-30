@@ -96,3 +96,23 @@ export function resolveRunnerInstallOrigin(input: {
   if (first) return { origin: first.origin, source: first.source, loopbackOnly: false };
   return { origin: null, source: null, loopbackOnly: true };
 }
+
+export function collectPairingOrigins(input: {
+  serverUrl?: string | null;
+  routes?: readonly Pick<RemoteRoute, "kind" | "url">[] | null;
+  hostUrl?: string | null;
+}): RunnerInstallCandidate[] {
+  const fromRoutes = collectRunnerInstallOrigins({
+    hostUrl: input.hostUrl,
+    routes: input.routes,
+  });
+  const preferred = input.serverUrl && !isLoopbackOrigin(input.serverUrl) ? normalizeOrigin(input.serverUrl) : null;
+  if (!preferred) return fromRoutes;
+  const existingIdx = fromRoutes.findIndex((item) => item.origin === preferred);
+  if (existingIdx === 0) return fromRoutes;
+  if (existingIdx > 0) {
+    const picked = fromRoutes[existingIdx]!;
+    return [picked, ...fromRoutes.slice(0, existingIdx), ...fromRoutes.slice(existingIdx + 1)];
+  }
+  return [{ origin: preferred, source: "host", label: t("remoteUrl.host") }, ...fromRoutes];
+}

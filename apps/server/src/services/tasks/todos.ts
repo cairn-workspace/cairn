@@ -39,6 +39,12 @@ import {
   todoGithubLabel,
   todoTransition,
 } from '../../db/schema.js';
+import { userTokenOrNull } from '../../integrations/github-connection.js';
+import {
+  assertGithubLabelsInProject,
+  correctionFromGithubLabels,
+  todoGithubLabelIds,
+} from '../../integrations/github-labels.js';
 import {
   notifyTodo,
   retireEntityNotifications,
@@ -47,6 +53,9 @@ import { retireTodoPushState } from '../../integrations/notifications/push.js';
 import { conflict, HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { t } from '../../lib/ui.js';
+import { projectOfTodo } from '../../state/projects/git.js';
+import { isPersonalSpace } from '../../state/projects/project-scope.js';
+import { assertProjectWritable } from '../../state/projects/project-writable.js';
 import { TeamStreamHub } from '../../system/events.js';
 import { reconcileOwners } from '../../system/owner.js';
 import { insertGateAnnouncement } from '../conversations/transcript.js';
@@ -59,16 +68,7 @@ import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
 import { triggerChiefWakes } from '../coordinator/service.js';
 import { wakeTodoIdsFromPrompt } from '../coordinator/wake-state.js';
 import { removeChiefWatchesForTodos } from '../coordinator/watch-store.js';
-import { userTokenOrNull } from '../integrations/github-connection.js';
-import {
-  assertGithubLabelsInProject,
-  correctionFromGithubLabels,
-  todoGithubLabelIds,
-} from '../integrations/github-labels.js';
 import { retireTodoDeliverables } from '../machines/machine-deliverables.js';
-import { projectOfTodo } from '../projects/git.js';
-import { isPersonalSpace } from '../projects/project-scope.js';
-import { assertProjectWritable } from '../projects/project-writable.js';
 import {
   cancelQuotaWaitControl,
   cancelQuotaWaitControlsForTodo,

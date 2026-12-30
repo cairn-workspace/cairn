@@ -2,11 +2,11 @@ import { githubReposResponseSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { githubConnection } from '../src/db/schema.js';
-import type { FetchLike } from '../src/lib/github.js';
 import {
   deleteGithubConnection,
   upsertGithubConnection,
-} from '../src/services/integrations/github-connection.js';
+} from '../src/integrations/github-connection.js';
+import type { FetchLike } from '../src/lib/github.js';
 import { openStoredGithubToken } from './github-connection-helpers.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 

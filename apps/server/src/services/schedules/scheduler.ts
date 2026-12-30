@@ -12,9 +12,9 @@ import {
   dispatchActionWakes,
   sweepExpiredActionProposals,
 } from '../../runtime/actions/action-proposals.js';
+import { dispatchHostedCleanup } from '../../state/projects/hosted-cleanup.js';
 import { handoffUnclaimedOwnershipWake, ownershipHandoffEventId } from '../../system/owner.js';
 import { fireDueChiefWakes } from '../coordinator/service.js';
-import { dispatchHostedCleanup } from '../projects/hosted-cleanup.js';
 import { createPrAutoFixWatcher, PR_WATCH_INTERVAL_MS } from '../tasks/pr-autofix.js';
 import { createDueRunner, type DueClock } from './due-events.js';
 import { createScheduleRunner, type SchedulerDeps } from './scheduler-fire.js';

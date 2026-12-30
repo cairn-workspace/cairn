@@ -28,15 +28,12 @@ import {
 import * as tar from 'tar';
 import type { Db } from '../db/client.js';
 import { defaultOwnerName, seed } from '../db/seed.js';
+import { invalidateSkillSourcesCache } from '../integrations/skill-source-store.js';
+import { invalidateSkillHashCacheUnder, invalidateSkillScanCache } from '../integrations/skills.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
 import { newMachineToken } from '../lib/keys.js';
 import { createAesGcmEnvelopeCodec, type KeySecretBox } from '../lib/secret-box.js';
-import { invalidateSkillSourcesCache } from '../services/integrations/skill-source-store.js';
-import {
-  invalidateSkillHashCacheUnder,
-  invalidateSkillScanCache,
-} from '../services/integrations/skills.js';
 import { clearOarStreamTailCache } from '../services/oar/oar-stream-tail-cache.js';
 
 type SqliteDb = {

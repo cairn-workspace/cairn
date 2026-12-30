@@ -124,12 +124,6 @@ function openConnection(source: string | Buffer): Database.Database {
   return sqlite;
 }
 
-export function openDb(dbPath: string): Db {
-  return openDbWithHandle(dbPath).db;
-}
-
-export const createDb = openDb;
-
 let migratedMemoryImage: Buffer | null = null;
 
 function migratedImage(): Buffer {

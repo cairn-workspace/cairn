@@ -6,11 +6,12 @@ import {
   OAR_MANAGED_HARNESSES,
   type OarSessionStatus,
 } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
   machine as machineTable,
   project as projectTable,
+  providerCredentialState,
   provider as providerTable,
   session as sessionTable,
   todo as todoTable,
@@ -18,14 +19,37 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { todoPhaseForWorkerSessionStatus } from '../src/services/oar/oar-worker-todo-sync.js';
 import { resolveWorkerRouteCandidates } from '../src/services/oar/worker-dispatch-routing.js';
-import { providerQuotaCooldownUntil } from '../src/services/oar/worker-dispatch-runner-selection.js';
+import { DEFAULT_QUOTA_COOLDOWN_MS } from '../src/services/oar/worker-dispatch-runner-selection.js';
 import { getModelSources } from '../src/services/providers/providers.js';
 import {
   harnessRuntimeForProvider,
   harnessRuntimeForTeamProvider,
   workerToolsRefusal,
 } from '../src/services/tasks/dispatch-eligibility.js';
-import { bootServer, insertMachine } from './helpers.js';
+import { bootServer, insertMachine, type TestServer } from './helpers.js';
+
+function activeQuotaCooldownUntil(
+  db: TestServer['db'],
+  teamId: string,
+  providerKey: string,
+): number | null {
+  const row = db
+    .select()
+    .from(providerCredentialState)
+    .where(
+      and(
+        eq(providerCredentialState.provider, providerKey),
+        eq(providerCredentialState.credentialFingerprint, `${teamId}:${providerKey}`),
+      ),
+    )
+    .get();
+  if (row === undefined || row.state !== 'usage_limit') return null;
+  const until =
+    typeof row.resetAt === 'number' && Number.isFinite(row.resetAt)
+      ? row.resetAt
+      : row.updatedAt + DEFAULT_QUOTA_COOLDOWN_MS;
+  return until > Date.now() ? until : null;
+}
 
 describe('s265 all-24-harness catalog, fail-closed routing, and SessionStatus->TodoPhase', () => {
   test('catalog-driven model-sources surfaces all 24 OAR harnesses', async () => {
@@ -299,7 +323,7 @@ describe('s265 all-24-harness catalog, fail-closed routing, and SessionStatus->T
         );
       }
 
-      expect(providerQuotaCooldownUntil(s.db, s.team.id, 'devin')).not.toBeNull();
+      expect(activeQuotaCooldownUntil(s.db, s.team.id, 'devin')).not.toBeNull();
       for (const h of OAR_MANAGED_HARNESSES) {
         if (h.id === 'pi') continue;
         s.ctx.providerCredentialStateMachine.recordFailure({
@@ -308,10 +332,7 @@ describe('s265 all-24-harness catalog, fail-closed routing, and SessionStatus->T
           failure: 'quota',
           reason: 'usage limit reached',
         });
-        expect(
-          providerQuotaCooldownUntil(s.db, s.team.id, h.id),
-          `${h.id} cooldown`,
-        ).not.toBeNull();
+        expect(activeQuotaCooldownUntil(s.db, s.team.id, h.id), `${h.id} cooldown`).not.toBeNull();
       }
     } finally {
       s.dispose();

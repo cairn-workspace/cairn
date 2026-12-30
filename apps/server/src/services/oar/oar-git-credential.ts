@@ -8,15 +8,15 @@ import {
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { project, todo } from '../../db/schema.js';
+import { autonomousToken } from '../../integrations/github-autonomous-token.js';
 import { githubAppTokenExpiry, isAppToken, tokenValue } from '../../lib/github-token.js';
-import type { AppContext } from '../../system/context.js';
-import { autonomousToken } from '../integrations/github-autonomous-token.js';
 import {
   githubCloneUrl,
   githubRepoOfProject,
   hostedCloneUrl,
   readLocalCheckoutOriginUrl,
-} from '../projects/git.js';
+} from '../../state/projects/git.js';
+import type { AppContext } from '../../system/context.js';
 import { issueStepGitCredential } from '../providers/credentials.js';
 
 export const GITHUB_ACCESS_TOKEN_USERNAME = 'x-access-token';

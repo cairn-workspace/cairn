@@ -23,6 +23,13 @@ import {
   reconcileWorkerStaleMemoryHints,
 } from '../../memory/memory-conflict.js';
 import { appendWorkerCloseJournal } from '../../memory/memory-journal.js';
+import { githubRepoOfProject, projectOfTodo } from '../../state/projects/git.js';
+import {
+  clearMainCatchUp,
+  isCatchUpTurn,
+  markMainCatchUpStuck,
+  markMainCaughtUp,
+} from '../../state/projects/main-catch-up.js';
 import type { TeamStreamHub } from '../../system/events.js';
 import {
   closeTaskCardsForSession,
@@ -35,13 +42,6 @@ import {
   wakeWatchingThreadsForWorkerCompletion,
 } from '../coordinator/wakes.js';
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
-import { githubRepoOfProject, projectOfTodo } from '../projects/git.js';
-import {
-  clearMainCatchUp,
-  isCatchUpTurn,
-  markMainCatchUpStuck,
-  markMainCaughtUp,
-} from '../projects/main-catch-up.js';
 import { readWaitingQuotaWaits } from '../providers/quota-classifier.js';
 import { canTransitionPhase } from '../tasks/phase.js';
 import { continueMergeAfterCatchUp } from '../tasks/task-ship.js';
@@ -198,7 +198,9 @@ async function syncOarWorkerTodoStatusInner(
     (LIVE_OR_WARM_OAR_SESSION_STATUSES as readonly string[]).includes(options.fromStatus);
   const warmIdleDisposal =
     status === 'disposed' &&
-    (options.fromStatus === 'warm_idle' || options.fromStatus === 'completed');
+    (options.fromStatus === 'warm_idle' ||
+      options.fromStatus === 'completed' ||
+      options.fromStatus === 'waiting_question');
   const isProcessColdStatus =
     status === 'disposed' ||
     status === 'interrupted' ||
@@ -206,7 +208,8 @@ async function syncOarWorkerTodoStatusInner(
     status === 'rate_limited';
   const isSettledTodoPhase = (phase: string) =>
     isSharedSettledTodoPhase(phase) ||
-    (phase === 'needs_input' && warmIdleDisposal) ||
+    (phase === 'needs_input' &&
+      (warmIdleDisposal || hasPendingParkedOarQuestion(deps.db, sessionRow.id))) ||
     (isProcessColdStatus && isOwnerWaitingTodoPhase(phase));
   const disposalAfterSettled = isProcessColdStatus && isSettledTodoPhase(record.phase);
   const duplicateCompleted =
@@ -513,11 +516,12 @@ async function syncOarWorkerTodoStatusInner(
   }
 
   if (status === 'disposed') {
+    const keepParked = hasPendingParkedOarQuestion(deps.db, sessionRow.id);
     closeTaskCardsForSession(
       { db: deps.db, ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}) },
       sessionRow.id,
       'The worker stopped before this question was answered.',
-      { cancelKind: 'task_ended' },
+      { cancelKind: 'task_ended', includeParked: !keepParked },
     );
     clearMainCatchUp(deps, sessionRow.id);
     if (catchingUp) endMergeTurn(deps, sessionRow.id);

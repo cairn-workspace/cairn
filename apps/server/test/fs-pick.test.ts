@@ -8,7 +8,7 @@ import {
   killInFlightPick,
   pickFolder,
   probeGuiSession,
-} from '../src/services/projects/fs-pick.js';
+} from '../src/state/projects/fs-pick.js';
 import { bootServer, req } from './helpers.js';
 
 vi.mock('node:child_process', async (importOriginal) => {

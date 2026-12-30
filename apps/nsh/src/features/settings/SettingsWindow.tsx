@@ -25,6 +25,8 @@ import {
   createPairingCode,
   secretFormOpen,
 } from "../../store/app-store";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { SearchField } from "../../ui/search-field";
 import { TooltipZoom } from "../../ui/native-tooltip";
@@ -78,16 +80,16 @@ const SEARCH_HINT: Partial<Record<SettingsSectionId, I18nKey>> = {
 };
 
 const createProjectInSettings = signal(false);
-const refreshingModels = signal(false);
+const refreshModelsAction = useFallibleAction<"refresh">();
 
 const refreshModels = async () => {
-  if (refreshingModels()) return;
-  refreshingModels.set(true);
-  try {
-    await refreshAllAccountLogins();
-  } finally {
-    refreshingModels.set(false);
-  }
+  await refreshModelsAction.run(
+    async () => {
+      const ok = await refreshAllAccountLogins();
+      return ok ? { ok: true } : { ok: false, error: t("storeMachines.refreshAccountsFailed") };
+    },
+    { key: "refresh", fallbackError: t("storeMachines.refreshAccountsFailed") },
+  );
 };
 
 export function PageActions(props: { section: SettingsSectionId }) {
@@ -104,7 +106,7 @@ export function PageActions(props: { section: SettingsSectionId }) {
           testID="models-refresh"
           icon="refresh"
           accessibilityLabel={t("settings.action.refreshModels")}
-          loading={refreshingModels()}
+          loading={refreshModelsAction.pending()}
           onPress={() => void refreshModels()}
         />
       </If>
@@ -381,6 +383,16 @@ export function SettingsWindow() {
               }}
               contentClass={layout().contentPaddingClass}
             >
+              <If when={activeId() === "models"}>
+                <InlineErrorSlot
+                  testID="models-refresh-error"
+                  compact
+                  class="pb-3"
+                  message={refreshModelsAction.error()}
+                  onRetry={() => void refreshModels()}
+                  onDismiss={() => refreshModelsAction.clearError()}
+                />
+              </If>
               <SettingsSectionBody section={activeId()} onManageAccounts={() => navigateTo("models")} onOpen={navigateTo} />
             </TopBarScroll>
           </View>

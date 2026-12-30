@@ -13,6 +13,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { autonomousMergeAdmission, build, schedule, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, newUuidv7, nowMs } from '../../lib/ids.js';
+import { projectOfTodo } from '../../state/projects/git.js';
 import { addUserMessageAttachmentGrants } from '../conversations/attachment-authorization.js';
 import {
   claimClientMessage,
@@ -33,7 +34,6 @@ import {
   grantWorkerAttachments,
 } from '../oar/oar-worker-dispatch.js';
 import { writeSessionStatus } from '../oar/session-writers.js';
-import { projectOfTodo } from '../projects/git.js';
 import {
   BuildContinuationPhaseError,
   type BuildDeps,

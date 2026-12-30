@@ -15,6 +15,7 @@ import {
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { chiefMessage, chiefThread } from '../../db/schema.js';
+import { maybeApproveProtectedSessionPullRequest } from '../../integrations/pr-protected-approval.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import {
@@ -23,7 +24,6 @@ import {
   findClientMessage,
   replayAfterConflict,
 } from '../conversations/client-message.js';
-import { maybeApproveProtectedSessionPullRequest } from '../integrations/pr-protected-approval.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
 import { isValidTimezone } from '../schedules/schedules.js';
 import { choosesMerge, startConfirmedMerge } from '../tasks/merge-confirm.js';
