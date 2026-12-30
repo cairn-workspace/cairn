@@ -315,7 +315,7 @@ describe('Antigravity quota truth regressions (red on parent)', () => {
       isLoginCancelled: () => false,
       importHostLogin: async () => 'acct-fresh-1',
       onAccountSignedIn,
-    } as unknown as Parameters<typeof startRunnerLogin>[0];
+    } as never;
 
     await startRunnerLogin(ctx, {
       loginId: 'login-test-1',
@@ -367,13 +367,11 @@ describe('Antigravity quota truth regressions (red on parent)', () => {
     expect(entry?.quotaSync).toBeDefined();
     expect(typeof entry?.quotaSync?.refreshing).toBe('boolean');
 
-    const resetFn = (
-      manager as unknown as {
-        resetAccountProbeCache?: (v: 'antigravity', id: string) => void;
-      }
-    ).resetAccountProbeCache;
+    const resetFn: unknown = Reflect.get(manager, 'resetAccountProbeCache');
     expect(typeof resetFn).toBe('function');
-    resetFn?.call(manager, 'antigravity', 'acct-starter');
+    if (typeof resetFn === 'function') {
+      Reflect.apply(resetFn, manager, ['antigravity', 'acct-starter']);
+    }
 
     // Find state.json on disk and verify lastPlan was purged so re-auth cannot resurrect Starter.
     const foundStatePaths: string[] = [];

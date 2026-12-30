@@ -6,13 +6,8 @@ import {
   createPresenceController,
   DEFAULT_CLEANUP_PROBE_TTL_MS,
 } from '../src/engine/machine-oar-runner/presence.js';
-import type { CachedAccountProber } from '../src/engine/machine-oar-runner/types.js';
-import type { MachineClient } from '../src/machine/client.js';
-import type { DesktopController } from '../src/machine/desktop/desktop-stream.js';
 import { createDaemonLogger } from '../src/machine/log.js';
 import { statePaths } from '../src/machine/state.js';
-import type { MachineToolService } from '../src/machine/tools/service.js';
-import type { WorkspaceDiskGuard } from '../src/workspace/disk.js';
 import { measureDiskCleanupGroups } from '../src/workspace/disk-cleanup.js';
 import { WorkspaceManager } from '../src/workspace/index.js';
 import { WorktreeSizeCache } from '../src/workspace/worktree-catalog.js';
@@ -107,7 +102,7 @@ describe('disk cleanup probe throttling and WorktreeSizeCache reuse (#8058)', ()
         presenceCalls.push(body);
         return { ok: true };
       }),
-    } as unknown as MachineClient;
+    } as never;
 
     const ac = new AbortController();
     const workspaces = new WorkspaceManager({ logger: createDaemonLogger({}) });
@@ -120,17 +115,17 @@ describe('disk cleanup probe throttling and WorktreeSizeCache reuse (#8058)', ()
         autoUpdate: () => ({ supported: false, state: 'unsupported', reason: 'development' }),
       },
       probeCapabilities: async () => ({ runtimes: [] }),
-      machineTools: { list: () => [] } as unknown as MachineToolService,
-      desktop: { refresh: async () => ({ ready: false }) } as unknown as DesktopController,
+      machineTools: { list: () => [] } as never,
+      desktop: { refresh: async () => ({ ready: false }) } as never,
       accountProber: {
         probe: async () => undefined,
         markDirty: () => {},
-      } as unknown as CachedAccountProber,
+      } as never,
       client,
       machineId: 'm-1',
       diskGuard: {
         check: async () => ({ freeMb: 10_000, status: 'ok' }),
-      } as unknown as WorkspaceDiskGuard,
+      } as never,
       reclaimOnHeartbeat: async () => 0,
       listCachedProjectIds: () => [],
       workspaces,

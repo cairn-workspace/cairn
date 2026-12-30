@@ -1,9 +1,6 @@
 import { chmodSync, rmSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  type LoginFlowContext,
-  startRunnerLogin,
-} from '../src/engine/oar/runner-accounts/login.js';
+import { startRunnerLogin } from '../src/engine/oar/runner-accounts/login.js';
 import {
   createLocalTranscribeService,
   type TranscribeEngine,
@@ -30,7 +27,7 @@ describe('daemon error visibility (#6365)', () => {
       vendors: {
         claude: { accounts: {} },
       },
-    } as unknown as LoginFlowContext;
+    } as never;
 
     await startRunnerLogin(ctx, {
       loginId: 'login-1',

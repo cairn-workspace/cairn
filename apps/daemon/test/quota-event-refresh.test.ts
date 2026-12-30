@@ -130,7 +130,7 @@ function createHarness(options: {
     accountUsage: vi.fn(options.accountUsage),
     listModels,
     login,
-  } as unknown as RunnerAccountRuntime;
+  } as never;
 
   const runtimes = Object.fromEntries(
     RUNNER_ACCOUNT_VENDORS.map((v): [RunnerAccountVendor, RunnerAccountRuntime] => [
@@ -197,9 +197,9 @@ describe('EventQuotaRefresher narrow event gate', () => {
       accountIds: ['a1', 'a2', 'a3', 'a4'],
       accountUsage: async () => ({ kind: 'available', rateLimited: false, windows: [] }),
     });
-    h.accountState['a2'] = 'signed-out';
-    h.accountState['a3'] = 'suspended';
-    h.accountState['a4'] = 'unknown';
+    h.accountState.a2 = 'signed-out';
+    h.accountState.a3 = 'suspended';
+    h.accountState.a4 = 'unknown';
 
     const res = h.refresher.ensureFresh({
       trigger: 'panel_open',
@@ -521,14 +521,14 @@ describe('EventQuotaRefresher narrow event gate', () => {
     });
     h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] });
     await h.refresher.whenIdle();
-    expect(cachedPercents(h, 'a1')['w']).toBe(61);
+    expect(cachedPercents(h, 'a1').w).toBe(61);
 
     hang = true;
     await h.advance(11 * 60_000);
     h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] });
     await h.advance(200);
     await h.refresher.whenIdle();
-    expect(cachedPercents(h, 'a1')['w']).toBe(61);
+    expect(cachedPercents(h, 'a1').w).toBe(61);
     await h.advance(30_000);
     expect(h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).skipped).toEqual({
       'antigravity:a1': 'cooldown',
@@ -552,20 +552,20 @@ describe('EventQuotaRefresher narrow event gate', () => {
     // Case 1: deleted mid-flight.
     h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] });
     await vi.waitFor(() => expect(calls).toBe(1));
-    if (h.vendors.antigravity) delete h.vendors.antigravity.accounts['a1'];
-    h.accountState['a1'] = undefined;
+    if (h.vendors.antigravity) delete h.vendors.antigravity.accounts.a1;
+    h.accountState.a1 = undefined;
     release({
       kind: 'available',
       rateLimited: false,
       windows: [{ id: 'w', name: 'w', usedPercent: 99 }],
     });
     await h.refresher.whenIdle();
-    expect(cachedPercents(h, 'a1')['w']).toBeUndefined();
+    expect(cachedPercents(h, 'a1').w).toBeUndefined();
 
     // Case 2: signed out mid-flight.
     h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a2'] });
     await vi.waitFor(() => expect(calls).toBe(2));
-    h.accountState['a2'] = 'signed-out';
+    h.accountState.a2 = 'signed-out';
     release({
       kind: 'available',
       rateLimited: false,

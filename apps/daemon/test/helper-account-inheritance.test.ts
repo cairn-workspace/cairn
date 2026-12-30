@@ -60,7 +60,7 @@ function makeCapturingRuntime(
         dispose: async () => {},
       } as never;
     },
-  } as unknown as Runtime;
+  } as never;
 }
 
 describe('L2-5: Helper inherits parent Worker account on same vendor when usable', () => {
