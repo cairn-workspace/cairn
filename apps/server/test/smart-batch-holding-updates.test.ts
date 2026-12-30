@@ -26,10 +26,7 @@ import {
   ensureChief,
   sendChiefMessageFromComposer,
 } from '../src/services/coordinator/service.js';
-import {
-  clearWorkerWakeCoalesceTimers,
-  enqueueCoalescedWorkerWake,
-} from '../src/services/oar/oar-worker-wake-coalesce.js';
+import { enqueueCoalescedWorkerWake } from '../src/services/oar/oar-worker-wake-coalesce.js';
 import { bootServer, req, seedRoute, type TestServer } from './helpers.js';
 
 const cleanups: Array<() => void> = [];
@@ -37,7 +34,6 @@ const cleanups: Array<() => void> = [];
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
-  clearWorkerWakeCoalesceTimers();
   setCoordinatorWake(() => {});
   while (cleanups.length > 0) cleanups.pop()?.();
 });

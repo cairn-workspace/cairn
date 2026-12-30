@@ -1,5 +1,14 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { runShutdownSteps, SHUTDOWN_TURN_DRAIN_MS } from '../src/system/shutdown-sequence.js';
+import { openMemoryDb } from '../src/db/client.js';
+import {
+  isStepHeldBySmartBatch,
+  registerHeldWorkerWake,
+} from '../src/services/coordinator/holding-updates.js';
+import {
+  clearShutdownHoldingState,
+  runShutdownSteps,
+  SHUTDOWN_TURN_DRAIN_MS,
+} from '../src/system/shutdown-sequence.js';
 
 function deferred() {
   let resolve!: () => void;
@@ -113,4 +122,39 @@ test('the shutdown waits for a turn that is still answering', async () => {
   await running;
   expect(finished).toBe(true);
   expect(shutdownDone).toBe(true);
+});
+
+test('clearShutdownHoldingState cancels armed holding timers and clears held state', async () => {
+  vi.useFakeTimers();
+  const db = openMemoryDb();
+  const wakeMachine = vi.fn();
+  const now = 1_700_000_000_000;
+  const reg = registerHeldWorkerWake(db, {
+    threadId: 'thread-shutdown-1',
+    teamId: 'team-1',
+    userId: 'user-1',
+    stepId: 'step-1',
+    reason: 'concurrent_workers',
+    item: {
+      todoId: 'todo-1',
+      title: 'Task 1',
+      status: 'completed',
+    },
+    delayMs: 5_000,
+    now,
+    wakeMachine,
+  });
+  expect(reg.heldCount).toBe(1);
+  expect(isStepHeldBySmartBatch(db, 'thread-shutdown-1', 'step-1', now)).toBe(true);
+  expect(vi.getTimerCount()).toBe(1);
+
+  clearShutdownHoldingState(db);
+
+  expect(isStepHeldBySmartBatch(db, 'thread-shutdown-1', 'step-1', now)).toBe(false);
+  expect(vi.getTimerCount()).toBe(0);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(wakeMachine).not.toHaveBeenCalled();
+
+  clearShutdownHoldingState(db);
+  expect(isStepHeldBySmartBatch(db, 'thread-shutdown-1', 'step-1', now)).toBe(false);
 });

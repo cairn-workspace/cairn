@@ -137,7 +137,11 @@ import {
 } from './system/server-owner.js';
 import { maybeRetriggerIdleHostUpdate, readServerVersionInfo } from './system/server-version.js';
 import { createHttpDrain } from './system/shutdown-http.js';
-import { runShutdownSteps, SHUTDOWN_TURN_DRAIN_MS } from './system/shutdown-sequence.js';
+import {
+  clearShutdownHoldingState,
+  runShutdownSteps,
+  SHUTDOWN_TURN_DRAIN_MS,
+} from './system/shutdown-sequence.js';
 import { startupMessage } from './system/startup-log.js';
 import { fillSystemAvatar } from './system/system-avatar.js';
 
@@ -732,6 +736,7 @@ async function shutdown(): Promise<void> {
   clearInterval(autoDreamWatch);
   clearInterval(feedbackOutboxWatch);
   scheduler.stop();
+  clearShutdownHoldingState(ctx.db);
   killInFlightPick();
   const drained = drainThenReleaseStreams({
     drain: drainHttp,

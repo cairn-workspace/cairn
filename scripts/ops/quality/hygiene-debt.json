@@ -1,9 +1,10 @@
 {
   "clones": [],
   "unusedExports": {
-    "apps/server/src/db/client.ts": ["openMemoryDb", "warmMemoryDbImage"],
-    "apps/server/src/services/coordinator/holding-updates.ts": ["clearSmartPresenceAndHolding"],
-    "apps/server/src/services/oar/oar-worker-wake-coalesce.ts": ["clearWorkerWakeCoalesceTimers"],
+    "apps/server/src/db/client.ts": [
+      "openMemoryDb",
+      "warmMemoryDbImage"
+    ],
     "apps/server/src/services/oar/worker-dispatch-followup-store.ts": [
       "setOarInputDeliveryTimeoutMsForTest"
     ]

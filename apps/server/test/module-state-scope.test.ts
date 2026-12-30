@@ -91,8 +91,6 @@ const ALLOWED: Record<string, string> = {
     'constant lookup table',
   'apps/server/src/services/oar/worker-dispatch-followup-store.ts:pendingOarInputs':
     'in-flight runner input ack waiters keyed on unique inputId; cleared on settle or timeout',
-  'apps/server/src/services/oar/oar-worker-wake-coalesce.ts:pendingCoalesceTimers':
-    'per-thread sibling-active coalesce debounce timers keyed on unique threadIds; cleared on flush and by clearWorkerWakeCoalesceTimers()',
   'apps/server/src/routes/helpers.ts:SINGLETON_INSTANCE_ALIASES': 'constant lookup table',
   'apps/server/src/services/oar/oar-pi-turn-lock-extension.ts:PASSTHROUGH_TOOLS':
     'constant lookup table inside the generated extension source',
