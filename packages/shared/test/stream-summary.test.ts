@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import { gitReceiptStreamPayload } from '../src/records/stream.js';
-import { EMPTY_STREAM_SUMMARY, foldStreamSummary } from '../src/records/stream-summary.js';
+import { describe, expect, it, test } from 'vitest';
+import {
+  gitReceiptStreamPayload,
+  TASK_SHIP_STATES,
+  taskShipSchema,
+} from '../src/protocol/stream.js';
+import { EMPTY_STREAM_SUMMARY, foldStreamSummary } from '../src/protocol/stream-summary.js';
 
 const receipt = (headSha: string, files: string[]) =>
   gitReceiptStreamPayload({
@@ -88,4 +92,11 @@ describe('stream summary fold', () => {
     expect(whole.editedFiles).not.toBe(head.editedFiles);
     expect(head.editedFiles).toEqual(['src/login.ts']);
   });
+});
+
+test('TASK_SHIP_STATES and taskShipSchema retire queued state and ahead queue count', () => {
+  expect(TASK_SHIP_STATES).toEqual(['shipping', 'shipped', 'failed']);
+  expect(taskShipSchema.safeParse({ state: 'queued', target: 'main', at: 1 }).success).toBe(false);
+  const parsed = taskShipSchema.parse({ state: 'shipping', target: 'main', at: 1, ahead: 2 });
+  expect('ahead' in parsed).toBe(false);
 });

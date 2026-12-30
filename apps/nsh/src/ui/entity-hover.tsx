@@ -29,7 +29,7 @@ import {
 } from "../store/app-store";
 import type { FloatingPlacement } from "./floating-primitives";
 import { AppMark, CairnMark, Icon, ProjectMark, SourceMark } from "./icons";
-import { appOf, attachmentOf, machineOf, MentionIcon, modelMentionId, projectOf, resolveTodo, skillOf } from "./mention-icon";
+import { appOf, machineOf, MentionIcon, modelMentionId, projectOf, resolveAttachmentMention, resolveTodo, skillOf } from "./mention-icon";
 import { NativeTooltip } from "./native-tooltip";
 import { Tag } from "./primitives";
 import { reportSign, StateSign, TaskSign } from "./state-sign";
@@ -217,7 +217,7 @@ function cardOf(entity: Entity, report?: ThreadReportItem, todos?: readonly Cair
     case "agent":
       return { rows: [] };
     case "attachment": {
-      const att = attachmentOf(entity.id, attachments);
+      const att = resolveAttachmentMention(entity as Mention, attachments);
       if (!att) return gone(t("hover.unusable"));
       const kindLabel = fileTypeName(att.ext);
       const tag = att.seq && att.seq > 0 ? `${kindLabel} · v${att.seq}` : kindLabel;

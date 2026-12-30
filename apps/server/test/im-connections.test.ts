@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { createImConnectionManager } from '../src/services/im/connections.js';
-import type { ImAdapter, ImLiveSession } from '../src/services/im/types.js';
+import { createImConnectionManager } from '../src/integrations/im/connections.js';
+import type { ImAdapter, ImLiveSession } from '../src/integrations/im/types.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 let s: TestServer;

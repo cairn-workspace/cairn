@@ -105,7 +105,8 @@ jobs:
       - name: Install nsh (sha256-verified)
         run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
 
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - id: rust-toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Cache nsh Rust build artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -115,8 +116,13 @@ jobs:
             ~/.cargo/cairn-nsh-build
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
-          key: nsh-release-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
-          restore-keys: nsh-release-${{ runner.os }}-${{ runner.arch }}-
+          key: nsh-release-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
+          restore-keys: |
+            nsh-release-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-
+            nsh-release-${{ runner.os }}-${{ runner.arch }}-
+            nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-
+            nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-
+            nsh-cross-os-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Stamp the release version and updater source into nsh.json
         env:
@@ -230,7 +236,8 @@ jobs:
         shell: pwsh
         run: node scripts/testing/install-nsh.mjs --dest "$env:RUNNER_TEMP\nsh" >> $env:GITHUB_PATH
 
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - id: rust-toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Cache nsh Rust build artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -240,8 +247,13 @@ jobs:
             ~/.cargo/cairn-nsh-build
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
-          key: nsh-release-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
-          restore-keys: nsh-release-${{ runner.os }}-${{ runner.arch }}-
+          key: nsh-release-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
+          restore-keys: |
+            nsh-release-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-
+            nsh-release-${{ runner.os }}-${{ runner.arch }}-
+            nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-
+            nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-
+            nsh-cross-os-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Stamp the release version and updater source into nsh.json
         shell: bash
@@ -348,7 +360,8 @@ jobs:
       - name: Install nsh (sha256-verified)
         run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
 
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+      - id: rust-toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
 
       - name: Install Linux desktop build dependencies
         run: |
@@ -379,8 +392,13 @@ jobs:
             ~/.cargo/cairn-nsh-build
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
-          key: nsh-release-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
-          restore-keys: nsh-release-${{ runner.os }}-${{ runner.arch }}-
+          key: nsh-release-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
+          restore-keys: |
+            nsh-release-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-
+            nsh-release-${{ runner.os }}-${{ runner.arch }}-
+            nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-
+            nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-
+            nsh-cross-os-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Stamp the release version and updater source into nsh.json
         env:
@@ -464,7 +482,8 @@ jobs:
       - name: Install nsh (sha256-verified)
         run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
 
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - id: rust-toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Cache nsh Rust screenshot build artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -474,8 +493,13 @@ jobs:
             ~/.cargo/cairn-nsh-build
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
-          key: nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
-          restore-keys: nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-
+          key: nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
+          restore-keys: |
+            nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-
+            nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-
+            nsh-release-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-
+            nsh-release-${{ runner.os }}-${{ runner.arch }}-
+            nsh-cross-os-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Capture macOS native screenshots
         run: |
@@ -497,7 +521,6 @@ jobs:
   screenshots-windows:
     needs: [decide]
     if: needs.decide.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == false)
-    continue-on-error: true
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:
@@ -522,7 +545,8 @@ jobs:
         shell: pwsh
         run: node scripts/testing/install-nsh.mjs --dest "$env:RUNNER_TEMP\nsh" >> $env:GITHUB_PATH
 
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - id: rust-toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Cache nsh Rust screenshot build artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -532,8 +556,13 @@ jobs:
             ~/.cargo/cairn-nsh-build
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
-          key: nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
-          restore-keys: nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-
+          key: nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
+          restore-keys: |
+            nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-
+            nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-
+            nsh-release-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-
+            nsh-release-${{ runner.os }}-${{ runner.arch }}-
+            nsh-cross-os-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Capture Windows native screenshots
         shell: bash
@@ -553,8 +582,189 @@ jobs:
           name: cairn-screenshots-${{ inputs.channel || 'stable' }}-windows-x86_64
           path: apps/nsh/dist/nsh-screenshots/*.png
 
+  verify-windows-upgrade:
+    needs: [decide, build-windows]
+    if: needs.decide.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == false)
+    environment: desktop-release
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_release == false) && github.sha || needs.decide.outputs.sha || github.sha }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Checkout workflow release tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          path: .ci-release-tools
+          sparse-checkout: |
+            apps/nsh/nsh.json
+            scripts/release/verify-windows-installer-acceptance.mjs
+            scripts/release/verify-windows-update-smoke.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Install nsh (sha256-verified)
+        shell: bash
+        run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+
+      - name: Download candidate Windows artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cairn-nsh-${{ inputs.channel || 'stable' }}-windows-x86_64
+          path: dist/candidate-windows
+
+      - name: Run Windows Inno install, graceful-exit and uninstall acceptance
+        shell: bash
+        env:
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          SETUPS=(dist/candidate-windows/Cairn-"$BUILD_VERSION"-windows-*-setup.exe)
+          test "${#SETUPS[@]}" -ge 1 || { echo "::error::candidate Windows setup.exe not found"; exit 1; }
+          node .ci-release-tools/scripts/release/verify-windows-installer-acceptance.mjs \
+            --setup-exe "${SETUPS[0]}" \
+            --work-dir "$RUNNER_TEMP/win-inno-acceptance" \
+            --expect-version "$BUILD_VERSION"
+
+      - name: Fetch published previous Windows archive (or record explicit skip reason)
+        id: previous
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-stable' }}
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/previous-windows "$RUNNER_TEMP/previous-meta"
+          ASSETS="$(gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" --json assets --jq '.assets[].name' || true)"
+          SKIP_REASON=""
+          PREVIOUS_ZIP=
+          PUBLISHED=""
+          PREVIOUS_VERSION=""
+          if grep -qx 'latest.json' <<< "$ASSETS"; then
+            gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" --dir "$RUNNER_TEMP/previous-meta" --pattern latest.json
+            PUBLISHED="$(node -e 'const fs=require("fs"); const d=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); process.stdout.write(String(d.version||""));' "$RUNNER_TEMP/previous-meta/latest.json")"
+            test -n "$PUBLISHED"
+            if [ "$PUBLISHED" = "$BUILD_VERSION" ]; then
+              SKIP_REASON="Published version $PUBLISHED equals candidate build version $BUILD_VERSION (re-publish); running candidate self-update positive control smoke"
+            else
+              gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" --dir dist/previous-windows \
+                --pattern "Cairn-$PUBLISHED-windows-*.zip"
+              shopt -s nullglob
+              ZIPS=(dist/previous-windows/Cairn-"$PUBLISHED"-windows-*.zip)
+              test "${#ZIPS[@]}" -ge 1
+              PREVIOUS_ZIP="${ZIPS[0]}"
+            fi
+          else
+            SKIP_REASON="Release tag $RELEASE_TAG has no published latest.json (first release on this channel); running candidate self-update positive control smoke"
+          fi
+          if [ -z "$PREVIOUS_ZIP" ]; then
+            test -n "$SKIP_REASON"
+            echo "::notice::$SKIP_REASON"
+          else
+            PREVIOUS_VERSION="$PUBLISHED"
+          fi
+          printf 'previous_zip=%s\nskip_reason=%s\nprevious_version=%s\n' "$PREVIOUS_ZIP" "$SKIP_REASON" "$PREVIOUS_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Stamp release and run real Windows N-1 to N upgrade smoke
+        shell: bash
+        env:
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
+          NSH_CHANNEL: ${{ inputs.channel || 'stable' }}
+          CAIRN_NSH_UPDATE_PRIVATE_KEY: ${{ secrets.CAIRN_NSH_UPDATE_PRIVATE_KEY }}
+          PREVIOUS_ZIP: ${{ steps.previous.outputs.previous_zip }}
+          SKIP_REASON: ${{ steps.previous.outputs.skip_reason }}
+          PREVIOUS_VERSION: ${{ steps.previous.outputs.previous_version }}
+          # First build containing #8233 Windows manual-restart handoff fix (commit 42e1721e, BUILD_VERSION 0.1.10150)
+          WINDOWS_SELF_UPDATE_FLOOR: '0.1.10150'
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/nsh:$PATH"
+          test -n "$CAIRN_NSH_UPDATE_PRIVATE_KEY" || { echo "::error::missing secret CAIRN_NSH_UPDATE_PRIVATE_KEY"; exit 1; }
+          node scripts/release/nsh-stamp-release.mjs \
+            --config apps/nsh/nsh.json \
+            --version "$BUILD_VERSION" \
+            --build "${BUILD_VERSION##*.}" \
+            --repo "${{ github.repository }}" \
+            --channel "$NSH_CHANNEL"
+          KEY_FILE="$RUNNER_TEMP/nsh-update-secret.key"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          printf '%s\n' "$CAIRN_NSH_UPDATE_PRIVATE_KEY" > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+          shopt -s nullglob
+          CANDIDATES=(dist/candidate-windows/Cairn-"$BUILD_VERSION"-windows-*.zip)
+          test "${#CANDIDATES[@]}" -ge 1 || { echo "::error::candidate Windows zip not found"; exit 1; }
+          CANDIDATE_ZIP="${CANDIDATES[0]}"
+          if [ -n "$PREVIOUS_ZIP" ]; then
+            node .ci-release-tools/scripts/release/verify-windows-update-smoke.mjs \
+              --candidate-zip "$CANDIDATE_ZIP" \
+              --previous-zip "$PREVIOUS_ZIP" \
+              --previous-version "$PREVIOUS_VERSION" \
+              --require-previous-floor "$WINDOWS_SELF_UPDATE_FLOOR" \
+              --key-file "$KEY_FILE" \
+              --entry apps/nsh \
+              --work-dir "$RUNNER_TEMP/win-upgrade-smoke" \
+              --mode both
+          else
+            test -n "$SKIP_REASON"
+            node .ci-release-tools/scripts/release/verify-windows-update-smoke.mjs \
+              --candidate-zip "$CANDIDATE_ZIP" \
+              --key-file "$KEY_FILE" \
+              --entry apps/nsh \
+              --work-dir "$RUNNER_TEMP/win-upgrade-smoke" \
+              --synthetic-previous \
+              --skip-reason "$SKIP_REASON"
+          fi
+          BUSY_WORK="$RUNNER_TEMP/win-upgrade-smoke-busy-host"
+          if [ -n "$PREVIOUS_ZIP" ]; then
+            node .ci-release-tools/scripts/release/verify-windows-update-smoke.mjs \
+              --candidate-zip "$CANDIDATE_ZIP" \
+              --previous-zip "$PREVIOUS_ZIP" \
+              --previous-version "$PREVIOUS_VERSION" \
+              --require-previous-floor "$WINDOWS_SELF_UPDATE_FLOOR" \
+              --key-file "$KEY_FILE" \
+              --entry apps/nsh \
+              --work-dir "$BUSY_WORK" \
+              --mode busy-host
+          else
+            test -n "$SKIP_REASON"
+            node .ci-release-tools/scripts/release/verify-windows-update-smoke.mjs \
+              --candidate-zip "$CANDIDATE_ZIP" \
+              --key-file "$KEY_FILE" \
+              --entry apps/nsh \
+              --work-dir "$BUSY_WORK" \
+              --mode busy-host \
+              --synthetic-previous \
+              --skip-reason "$SKIP_REASON"
+          fi
+
+      - name: Upload Windows upgrade smoke diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-upgrade-smoke-diagnostics-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/win-upgrade-smoke/summary.json
+            ${{ runner.temp }}/win-upgrade-smoke/**/*.log
+            ${{ runner.temp }}/win-inno-acceptance/summary.json
+            ${{ runner.temp }}/win-inno-acceptance/logs/*.log
+            ${{ runner.temp }}/win-upgrade-smoke-busy-host/summary.json
+            ${{ runner.temp }}/win-upgrade-smoke-busy-host/**/*.log
+          if-no-files-found: ignore
+
   release:
-    needs: [decide, build-macos, build-windows, build-linux]
+    needs: [decide, build-macos, build-windows, build-linux, verify-windows-upgrade, screenshots-windows]
     environment: desktop-release
     runs-on: ubuntu-latest
     timeout-minutes: 20

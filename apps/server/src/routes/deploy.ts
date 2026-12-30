@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
 import { readDeployLease, updateDeployLease } from '../services/system/deploy-lease.js';
+import type { AppContext } from '../system/context.js';
 import { zodJson } from './helpers.js';
 
 const ownerSchema = z.object({ owner: z.string().uuid() }).strict();

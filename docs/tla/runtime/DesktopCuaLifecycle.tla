@@ -3,7 +3,11 @@
 \* Linux auto-provisioning, and server presence reconciliation
 \* (apps/daemon/src/desktop/desktop-stream.ts + machine-oar-runner.ts).
 
+\* Negative controls (Mut): "overwritePinnedMac", "skipReconcileAfterFail", "readyWithoutMacTcc".
+
 EXTENDS Integers
+
+CONSTANT Mut
 
 VARIABLES
   platform,
@@ -21,7 +25,7 @@ LocalReason ==
   IF runnerPhase = "installing" THEN "installing"
   ELSE IF runnerPhase = "failed" THEN "install-failed"
   ELSE IF installedVersion = "none" THEN "not-installed"
-  ELSE IF platform = "darwin" /\ ~tccGranted THEN "needs-permission"
+  ELSE IF platform = "darwin" /\ ~tccGranted /\ Mut # "readyWithoutMacTcc" THEN "needs-permission"
   ELSE IF platform = "linux" /\ ~displayLive THEN "not-installed"
   ELSE "ready"
 
@@ -48,7 +52,7 @@ LinuxBootAutoProvision ==
 OwnerClickInstall ==
   /\ runnerPhase # "installing"
   /\ serverDbReason' = "installing"
-  /\ IF platform = "darwin" /\ installedVersion = "pinned"
+  /\ IF platform = "darwin" /\ installedVersion = "pinned" /\ Mut # "overwritePinnedMac"
        THEN /\ runnerPhase' = "idle"
             /\ pendingReconcile' = TRUE
        ELSE /\ runnerPhase' = "installing"
@@ -67,7 +71,7 @@ FinishInstallDownload ==
 FinishInstallFail ==
   /\ runnerPhase = "installing"
   /\ runnerPhase' = "failed"
-  /\ pendingReconcile' = TRUE
+  /\ pendingReconcile' = IF Mut = "skipReconcileAfterFail" THEN FALSE ELSE TRUE
   /\ UNCHANGED <<platform, displayLive, installedVersion, tccGranted, serverDbReason, overwriteCount>>
 
 SendPresenceReconcile ==

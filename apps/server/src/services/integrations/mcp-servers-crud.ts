@@ -9,7 +9,7 @@ import { and, eq } from 'drizzle-orm';
 import { mcpConnector } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { assertSafeStdioCommand } from './mcp-paste-parser.js';
+import { assertSafeStdioCommand } from './mcp-paste-shell.js';
 import {
   assertAllowedMcpConnectorUrl,
   assertSlugFree,

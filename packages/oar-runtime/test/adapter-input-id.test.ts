@@ -6,9 +6,9 @@ import {
   type OarRuntimeSession,
   type OarWorkerInput,
   OarWorkerInputSource,
-} from '../src/adapter.js';
-import { OarStreamRecordPump } from '../src/record-pump.js';
-import type { OarStreamRecordPart } from '../src/stream-mapper.js';
+} from '../src/engine/adapter.js';
+import { OarStreamRecordPump } from '../src/engine/record-pump.js';
+import type { OarStreamRecordPart } from '../src/engine/stream-mapper.js';
 
 const ACCEPTED: OarControlOutcome = { kind: 'accepted' };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;

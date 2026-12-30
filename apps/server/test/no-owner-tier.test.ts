@@ -15,8 +15,8 @@ import {
   user as userTable,
 } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
-import { answerProposal, proposalById } from '../src/services/actions/action-proposals.js';
-import { proposeAction } from '../src/services/actions/proposal-store.js';
+import { answerProposal, proposalById } from '../src/runtime/actions/action-proposals.js';
+import { proposeAction } from '../src/runtime/actions/proposal-store.js';
 import { createSecret } from '../src/services/integrations/secrets.js';
 import { BrowserScreenGateway } from '../src/services/machines/browser-screen.js';
 import { BROWSER_SECRET_AUTHORIZE_ACTION } from '../src/services/machines/browser-vault.js';
@@ -223,9 +223,6 @@ describe('s96: one access level for every signed-in member and paired device of 
       const pwState = await call(s, 'GET', '/api/remote/sign-in-password', headers);
       expect(pwState.status, `${label} GET sign-in-password`).toBe(200);
       expect(await pwState.json()).toMatchObject({ available: true });
-
-      const oarRuntimes = await call(s, 'GET', '/api/oar/runtimes/antigravity', headers);
-      expect(oarRuntimes.status, `${label} GET /api/oar/runtimes/antigravity`).toBe(200);
 
       const oarSessions = await call(s, 'GET', '/api/oar/sessions', headers);
       expect(oarSessions.status, `${label} GET /api/oar/sessions`).toBe(200);

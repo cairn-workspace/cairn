@@ -1,9 +1,4 @@
-import {
-  accountVendorOfHarnessRuntime,
-  cacheTtlMsFor,
-  parseStoredCapabilities,
-  resolveCacheRetentionTier,
-} from '@cairn/shared';
+import { accountVendorOfHarnessRuntime, parseStoredCapabilities } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { chiefThread } from '../../../db/schema.js';
 import { HttpError, notFound } from '../../../lib/errors.js';
@@ -14,31 +9,32 @@ import {
   scheduleCompactionSummary,
   summarizeUpToNow,
 } from '../../conversations/compaction-summary.js';
-import { evaluatePreTtlIdleCompaction } from '../../conversations/compaction-window.js';
-import { isRunnerVendorAccountUsable } from '../../machines/runner-account-eligibility.js';
 import {
-  clearSessionMemoryPrefix,
-  promoteSessionMemoryPrefix,
-  resetSessionMemoryDelivered,
-} from '../../memory/memory-prefix-cache.js';
-import { localMachineRow } from '../coordinator-account.js';
-import { shouldForceCoordinatorCompactionHandoff } from '../coordinator-compaction-routing.js';
-import { carryHarnessSessions } from '../left-harness-sessions.js';
-import type { LiveCoordinatorSession } from '../oar-coordinator-runtime.js';
-import type { ShadowCompactionSlot, WrittenSummary } from '../shadow-compaction.js';
+  armRoleIdlePreTtlCompaction,
+  modelCacheTtlMs,
+} from '../../conversations/compaction-window.js';
+import { decideRoleCompactionRoute } from '../../conversations/role-compaction.js';
+import type {
+  ShadowCompactionSlot,
+  WrittenSummary,
+} from '../../conversations/shadow-compaction.js';
 import {
   abortShadowCompactionSlot,
   DEFAULT_SHADOW_COMPACTION_TIMEOUT_MS,
   runWithShadowTimeout,
   type ShadowCompactionInspection,
-} from '../shadow-compaction.js';
-import { recordNativeSessionAccount } from '../thread-account.js';
+} from '../../conversations/shadow-compaction.js';
+import { isRunnerVendorAccountUsable } from '../../machines/runner-account-eligibility.js';
 import {
-  buildColdStartHandoff,
-  freezeMemoryPrefix,
-  systemPreambleOf,
-  withHandoff,
-} from './prompts.js';
+  clearSessionMemoryPrefix,
+  promoteSessionMemoryPrefix,
+} from '../../memory/memory-prefix-cache.js';
+import { localMachineRow } from '../coordinator-account.js';
+import { shouldForceCoordinatorCompactionHandoff } from '../coordinator-compaction-routing.js';
+import { carryHarnessSessions } from '../left-harness-sessions.js';
+import type { LiveCoordinatorSession } from '../oar-coordinator-runtime.js';
+import { recordNativeSessionAccount } from '../thread-account.js';
+import { buildColdStartHandoff, freezeMemoryPrefix, withHandoff } from './prompts.js';
 import {
   openScratchSession,
   type ScratchSession,
@@ -84,14 +80,12 @@ export function resolveModelCacheTtlMs(
   state: SupervisorState,
   managed: ManagedThreadSession,
 ): number | null {
-  const model = managed.model ?? managed.runtime;
-  const slash = model.indexOf('/');
-  const providerId = slash > 0 ? model.slice(0, slash) : '';
-  const api = providerId.startsWith('anthropic') ? 'anthropic-messages' : undefined;
-  return cacheTtlMsFor(resolveCacheRetentionTier(state.deps.env), model, {
-    total: managed.lastTurnCacheWrite ?? 0,
-    oneHour: managed.lastTurnCacheWrite1h ?? 0,
-    ...(api !== undefined ? { api } : {}),
+  return modelCacheTtlMs({
+    model: managed.model,
+    fallbackModel: managed.runtime,
+    cacheWrite: managed.lastTurnCacheWrite,
+    cacheWrite1h: managed.lastTurnCacheWrite1h,
+    env: state.deps.env,
   });
 }
 
@@ -100,37 +94,38 @@ export function schedulePreTtlIdleCompaction(
   managed: ManagedThreadSession,
 ): void {
   clearIdleCompactionTimer(state, managed);
-  const decision = evaluatePreTtlIdleCompaction({
+  const armed = armRoleIdlePreTtlCompaction({
+    role: 'coordinator',
     ttlMs: resolveModelCacheTtlMs(state, managed),
     contextTokens: managed.lastContextTokens,
     cacheRead: managed.lastTurnCacheRead,
     ...(state.deps.preTtlIdleLeadMs !== undefined ? { leadMs: state.deps.preTtlIdleLeadMs } : {}),
-  });
-  if (!decision.eligible || decision.delayMs === null) return;
-  const delayMs = state.deps.preTtlIdleDelayOverrideMs ?? decision.delayMs;
-  const timer = setTimeout(() => {
-    managed.idleCompactTimer = null;
-    if (
-      state.threads.get(managed.threadId) !== managed ||
-      managed.inFlight !== null ||
-      managed.processingQueue ||
-      managed.queue.length > 0
-    ) {
-      return;
-    }
-    void compactThread(state, managed.threadId, 'idle_pre_ttl').catch((error: unknown) => {
-      state.deps.logger?.warn(
-        {
-          event: 'oar_coordinator_idle_pre_ttl_compaction_failed',
-          threadId: managed.threadId,
-          error,
-        },
-        'Wave 3 pre-TTL idle compaction failed; continuing on the current session',
+    ...(state.deps.preTtlIdleDelayOverrideMs !== undefined
+      ? { delayOverrideMs: state.deps.preTtlIdleDelayOverrideMs }
+      : {}),
+    isStillIdle: () => {
+      managed.idleCompactTimer = null;
+      return (
+        state.threads.get(managed.threadId) === managed &&
+        managed.inFlight === null &&
+        !managed.processingQueue &&
+        managed.queue.length === 0
       );
-    });
-  }, delayMs);
-  timer.unref?.();
-  managed.idleCompactTimer = timer;
+    },
+    onFire: () => {
+      void compactThread(state, managed.threadId, 'idle_pre_ttl').catch((error: unknown) => {
+        state.deps.logger?.warn(
+          {
+            event: 'oar_coordinator_idle_pre_ttl_compaction_failed',
+            threadId: managed.threadId,
+            error,
+          },
+          'Wave 3 pre-TTL idle compaction failed; continuing on the current session',
+        );
+      });
+    },
+  });
+  managed.idleCompactTimer = armed.timer;
 }
 
 export function shadowCompactionState(
@@ -165,7 +160,6 @@ export function applyReadyShadowSwap(
   recordNativeSessionAccount(state.deps.store, prepared.live.sessionId, prepared.accountId);
   managed.live = prepared.live;
   managed.sessionId = prepared.live.sessionId;
-  managed.pendingSystemPreamble = prepared.pendingSystemPreamble;
   managed.credentialFingerprint = prepared.credentialFingerprint;
   if (prepared.accountId !== undefined) managed.accountId = prepared.accountId;
   if (prepared.accountEnv !== undefined) managed.accountEnv = prepared.accountEnv;
@@ -230,30 +224,35 @@ export function startShadowCompaction(
     try {
       const prepared = await runWithShadowTimeout(
         (async () => {
-          scratchRef.current = await openScratchSession(state, managed, 'shadow-flush');
-          const scratch = scratchRef.current;
-          if (abortController.signal.aborted) {
+          const reroute = compactionRerouteDecision(state, managed);
+          let written: WrittenSummary | null = null;
+          let flushResult: 'done' | 'failed' = 'failed';
+          if (!reroute.currentExhausted) {
+            scratchRef.current = await openScratchSession(state, managed, 'shadow-flush');
+            const scratch = scratchRef.current;
+            if (abortController.signal.aborted) {
+              await scratch.close();
+              throw new Error('shadow compaction aborted');
+            }
+            written = await summarizeUpToNow(
+              {
+                db: state.deps.db,
+                logger: state.deps.logger,
+                summarize: (prompt) => scratch.ask(prompt),
+              },
+              managed,
+            );
+            flushResult = await flushMemory(
+              state,
+              managed,
+              scratch,
+              written === null
+                ? buildColdStartHandoff(state.deps.db, managed.teamId, managed.threadId)
+                : null,
+            );
             await scratch.close();
-            throw new Error('shadow compaction aborted');
+            scratchRef.current = null;
           }
-          const written = await summarizeUpToNow(
-            {
-              db: state.deps.db,
-              logger: state.deps.logger,
-              summarize: (prompt) => scratch.ask(prompt),
-            },
-            managed,
-          );
-          const flushResult = await flushMemory(
-            state,
-            managed,
-            scratch,
-            written === null
-              ? buildColdStartHandoff(state.deps.db, managed.teamId, managed.threadId)
-              : null,
-          );
-          await scratch.close();
-          scratchRef.current = null;
 
           if (abortController.signal.aborted || state.threads.get(managed.threadId) !== managed) {
             throw new Error('shadow compaction aborted');
@@ -272,7 +271,9 @@ export function startShadowCompaction(
             runtime: managed.runtime,
             cwd: managed.cwd,
           });
-          const fresh = resolveFreshSessionCredentials(state, managed);
+          const fresh = resolveFreshSessionCredentials(state, managed, {
+            dropStickiness: reroute.forceHandoff,
+          });
           const nextEnv = fresh.env;
           const nextAccountId = fresh.accountId;
           const nextAccountEnv = fresh.accountEnv;
@@ -294,7 +295,6 @@ export function startShadowCompaction(
 
           return {
             live: prewarmedLiveRef.current,
-            pendingSystemPreamble: systemPreambleOf(prewarmedLiveRef.current, appendSystemPrompt),
             credentialFingerprint: nextCredentialFingerprint,
             ...(nextAccountId !== undefined ? { accountId: nextAccountId } : {}),
             ...(nextAccountEnv !== undefined ? { accountEnv: nextAccountEnv } : {}),
@@ -416,32 +416,6 @@ export async function compactAfterOverflow(
   abortShadowCompactionSlot(managed.shadowCompaction, (live) => live.dispose());
   managed.shadowCompaction = null;
   const reroute = compactionRerouteDecision(state, managed);
-  if (
-    !reroute.forceHandoff &&
-    managed.live.harness.compaction.route === 'native' &&
-    managed.live.compact
-  ) {
-    const outcome = await managed.live.compact().catch((error: unknown) => ({
-      kind: 'failed',
-      reason: String(error),
-    }));
-    if (outcome.kind !== 'completed') {
-      state.deps.logger?.warn(
-        { event: 'oar_coordinator_native_compact_failed', threadId: managed.threadId, outcome },
-        'native compaction did not complete; continuing in a fresh session with a handoff',
-      );
-    }
-    if (outcome.kind === 'completed') {
-      managed.compactDue = false;
-      resetSessionMemoryDelivered(managed.threadId, state.deps.db);
-      noteCompaction(state, managed, {
-        route: 'native',
-        trigger: 'context_overflow',
-        flush: 'skipped_overflow',
-      });
-      return 'native';
-    }
-  }
   await reopenFreshSession(state, managed, { dropStickiness: reroute.forceHandoff });
   recordCompactionAndSchedule(state, managed, 'context_overflow');
   noteCompaction(state, managed, {
@@ -574,27 +548,13 @@ export async function compactIdleThread(
   if (state.threads.get(managed.threadId) !== managed) {
     return { route: 'handoff', trigger, flush };
   }
-  if (
-    !reroute.forceHandoff &&
-    !reroute.currentExhausted &&
-    managed.live.harness.compaction.route === 'native' &&
-    managed.live.compact
-  ) {
-    const outcome = await managed.live.compact();
-    if (state.threads.get(managed.threadId) !== managed) {
-      return { route: 'native', trigger, flush };
-    }
-    if (outcome.kind === 'completed') {
-      managed.compactDue = false;
-      managed.lastContextTokens = undefined;
-      managed.lastTurnCacheRead = 0;
-      managed.lastTurnCacheWrite = 0;
-      managed.lastTurnCacheWrite1h = 0;
-      resetSessionMemoryDelivered(managed.threadId, state.deps.db);
-      recordCompactionAndSchedule(state, managed, trigger);
-      return { route: 'native', trigger, flush };
-    }
-  }
+  const route = decideRoleCompactionRoute({
+    role: 'coordinator',
+    trigger,
+    currentExhausted: reroute.currentExhausted,
+    nativeCompactAvailable: false,
+    manualCompactionSupported: false,
+  });
   if (!reroute.currentExhausted) {
     await reopenFreshSession(state, managed, { dropStickiness: reroute.forceHandoff });
   }
@@ -604,7 +564,7 @@ export async function compactIdleThread(
   managed.lastTurnCacheWrite1h = 0;
   recordCompactionAndSchedule(state, managed, trigger);
   return {
-    route: 'handoff',
+    route,
     trigger,
     flush,
   };

@@ -4,11 +4,11 @@ import { zstdDecompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../../scripts/testing/test-tmpdir.mjs';
 import { routingRule } from '../../src/db/schema.js';
+import { createDirectOneShotModels } from '../../src/services/coordinator/coordinator-oneshot.js';
 import {
   coordinatorApiKey,
   coordinatorProviders,
 } from '../../src/services/coordinator/credentials.js';
-import { createLightweightModels } from '../../src/services/providers/lightweight-model.js';
 import { createProvider } from '../../src/services/providers/providers.js';
 import { bootServer } from '../helpers.js';
 
@@ -40,7 +40,7 @@ afterEach(() => {
 
 describe('Codex subscription credential for the in-server Coordinator', () => {
   it('maps the keyless openai-codex provider onto the pi-ai Codex responses API', () => {
-    const models = createLightweightModels();
+    const models = createDirectOneShotModels();
     models.useProvider(
       {
         kind: 'http',
@@ -68,7 +68,7 @@ describe('Codex subscription credential for the in-server Coordinator', () => {
   ])(
     'sends supported reasoning for $modelId at $reasoning',
     async ({ modelId, reasoning, expected }) => {
-      const models = createLightweightModels();
+      const models = createDirectOneShotModels();
       const payload = Buffer.from(
         JSON.stringify({ 'https://api.openai.com/auth': { chatgpt_account_id: 'test' } }),
       ).toString('base64url');
@@ -114,7 +114,7 @@ describe('Codex subscription credential for the in-server Coordinator', () => {
   );
 
   it('passes subscription credentials as the API key required by the Codex stream', async () => {
-    const models = createLightweightModels();
+    const models = createDirectOneShotModels();
     const token = jwt(Math.floor(Date.now() / 1000) + 3600);
     models.useProvider(
       {

@@ -21,7 +21,6 @@ export const MACHINE_API_ROUTES = {
   computerSkillsFiles: '/api/machine/computer-skills/files',
   tool: '/api/machine/tool/:requestId',
   workspaceFile: '/api/machine/workspace-file/:requestId',
-  workspaceFileRaw: '/api/machine/workspace-file-raw/:requestId',
   workspaceTestMerge: '/api/machine/workspace-test-merge/:requestId',
   accountsChange: '/api/machine/accounts/change/:requestId',
   accountsSyncEvent: '/api/machine/accounts/sync/event',
@@ -72,8 +71,6 @@ export const machineApiPath = {
   tool: (requestId: string) => `/api/machine/tool/${encodeURIComponent(requestId)}`,
   workspaceFile: (requestId: string) =>
     `/api/machine/workspace-file/${encodeURIComponent(requestId)}`,
-  workspaceFileRaw: (requestId: string) =>
-    `/api/machine/workspace-file-raw/${encodeURIComponent(requestId)}`,
   workspaceTestMerge: (requestId: string) =>
     `/api/machine/workspace-test-merge/${encodeURIComponent(requestId)}`,
   accountsChange: (requestId: string) =>

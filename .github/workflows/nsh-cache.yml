@@ -11,8 +11,6 @@ on:
       - '.github/actions/nsh-rust-cache/**'
       - '.github/workflows/nsh-cache.yml'
       - 'scripts/ops/quality/trim-caches.mjs'
-  pull_request:
-    paths: *inputs
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
@@ -22,7 +20,7 @@ permissions:
 
 concurrency:
   group: nsh-cache-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   trim:

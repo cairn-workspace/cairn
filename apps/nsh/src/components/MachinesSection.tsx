@@ -33,8 +33,8 @@ import {
 } from "../lib/local-capabilities";
 import { collectRunnerInstallOrigins, type RunnerInstallCandidate } from "../lib/remote-url";
 import { linuxDistroLabel } from "../lib/system-icons";
-import { PUBLISHED_PACKAGES } from "../../../../packages/shared/src/brand";
-import { MANAGED_UPDATE_RUNTIMES } from "../../../../packages/shared/src/records/model-source";
+import { PUBLISHED_PACKAGES } from "../../../../packages/shared/src/ui-tokens/brand";
+import { MANAGED_UPDATE_RUNTIMES } from "../../../../packages/shared/src/models/model-source";
 import {
   bootstrapData,
   checkMachineRuntimeUpdates,
@@ -50,7 +50,12 @@ import {
   removeMachine,
   selfMachineId,
   settingsCache,
+  selectedMachineId,
+  setDefaultMachine,
+  settingDefaultMachineId,
   settingsMachineId,
+  toggleMachineAcceptDispatch,
+  togglingMachineDispatch,
   renameMachineAccount,
   showToast,
   traceLocale,
@@ -62,7 +67,8 @@ import { CopyButton } from "../ui/copy-button";
 import { CuaDriverPermissionsCard } from "../ui/cua-permissions-card";
 import { Icon, MachineMark, Mark, SourceMark } from "../ui/icons";
 import { SegmentedControl } from "../ui/option-row";
-import { GlassIconButton, GlassPillGroup, MacButton, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, StatusBadge, StatusDot } from "../ui/primitives";
+import { GlassIconButton, GlassPillGroup, MacButton, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, SettingsRow, StatusBadge, StatusDot } from "../ui/primitives";
+import { ToggleSwitch } from "../ui/settings-parts";
 import { BackButton } from "../ui/top-bar";
 import { RefreshButton } from "../ui/refresh-button";
 import { useFallibleAction } from "../ui/fallible-action";
@@ -417,6 +423,9 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                     <View class="flex-1 min-w-0 gap-0.5">
                       <View class="flex-row items-center gap-2">
                         <ClippedText class="text-[13px] font-medium text-foreground" text={deviceName(m())} />
+                        <If when={m().id === selectedMachineId()}>
+                          <StatusBadge label={t("machinesSec.defaultRunner")} tone="running" />
+                        </If>
                         <If when={m().acceptsAutoDispatch === false}>
                           <Text class="text-[11px] text-status-waiting">{t("machinesSec.pausedDispatch")}</Text>
                         </If>
@@ -586,6 +595,24 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                       </Text>
                     </If>
                   </View>
+                  <View class="shrink-0">
+                    <If
+                      when={machine().id === selectedMachineId()}
+                      else={
+                        <MacButton
+                          testID={`machine-detail-set-default-${machine().id}`}
+                          label={t("machinesSec.setDefault")}
+                          busy={settingDefaultMachineId() === machine().id}
+                          disabled={Boolean(settingDefaultMachineId())}
+                          onPress={() => void setDefaultMachine(machine().id)}
+                        />
+                      }
+                    >
+                      <View testID={`machine-detail-default-badge-${machine().id}`}>
+                        <StatusBadge label={t("machinesSec.defaultRunner")} tone="running" />
+                      </View>
+                    </If>
+                  </View>
                 </View>
                 <View class="pb-1 border-t-[0.5px] border-hairline">
                   <PopoverDetailRow label={t("machinesSec.hostname")} value={machine().hostname ?? machine().id} mono />
@@ -599,6 +626,21 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                       value={t("machinesSec.syncValue", { skills: machine().syncHealth?.syncedSkillsCount ?? 0, mcp: machine().syncHealth?.syncedMcpCount ?? 0 })}
                     />
                   </If>
+                </View>
+                <View class="border-t-[0.5px] border-hairline">
+                  <SettingsRow
+                    label={t("machinesSec.acceptAutoDispatch")}
+                    description={t("machinesSec.acceptAutoDispatchDesc")}
+                    bordered={false}
+                  >
+                    <ToggleSwitch
+                      testID={`machine-detail-auto-dispatch-${machine().id}`}
+                      accessibilityLabel={t("machinesSec.acceptAutoDispatch")}
+                      checked={machine().acceptsAutoDispatch !== false}
+                      disabled={togglingMachineDispatch()}
+                      onChange={() => void toggleMachineAcceptDispatch(machine().id)}
+                    />
+                  </SettingsRow>
                 </View>
               </SettingsGroup>
 

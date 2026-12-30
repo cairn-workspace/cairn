@@ -9,18 +9,14 @@ import {
   sleep,
   webProviderSchema,
 } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, like, ne } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../../context.js';
-import { session, todo } from '../../db/schema.js';
+import { chiefMessage, oarSessionFollowup, session, todo } from '../../db/schema.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
-import { proposalCardId } from '../../services/actions/action-proposals.js';
-import {
-  bindWorkerQuestionAttachments,
-  resolveQuestionAttachments,
-} from '../../services/conversations/question-attachments.js';
+import { proposalCardId } from '../../runtime/actions/action-proposals.js';
+import { resolveQuestionAttachments } from '../../services/conversations/question-attachments.js';
 import {
   chiefQuestionWakeups,
   publishQuestion,
@@ -66,8 +62,10 @@ import {
   parkOarWorkerTodoForQuestion,
   surfaceWorkerSessionAttachments,
 } from '../../services/oar/oar-worker-todo-sync.js';
+import { writeSessionStatus } from '../../services/oar/session-writers.js';
 import { workPolicyFor } from '../../services/providers/routing-rules.js';
 import { isEndedOarSessionStatus } from '../../services/tasks/queued-send.js';
+import type { AppContext } from '../../system/context.js';
 import { jsonBody } from '../helpers.js';
 import {
   oarHostToolApprovalBodySchema,
@@ -172,32 +170,61 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
     });
     const cardCreatedAt =
       surfaced.latestCreatedAt === null ? nowMs() : Math.max(nowMs(), surfaced.latestCreatedAt + 1);
+    const latestFollowup = ctx.db
+      .select({ createdAt: oarSessionFollowup.createdAt })
+      .from(oarSessionFollowup)
+      .where(eq(oarSessionFollowup.sessionId, bound.id))
+      .orderBy(desc(oarSessionFollowup.createdAt))
+      .limit(1)
+      .get();
+    const latestPriorQuestion = ctx.db
+      .select({ createdAt: chiefMessage.createdAt })
+      .from(chiefMessage)
+      .where(
+        and(
+          eq(chiefMessage.threadId, targetThread.id),
+          eq(chiefMessage.role, 'system'),
+          ne(chiefMessage.id, body.requestId),
+          like(chiefMessage.content, '%"kind":"ask_user"%'),
+        ),
+      )
+      .orderBy(desc(chiefMessage.createdAt))
+      .limit(1)
+      .get();
+    const sessionMeta = ctx.db
+      .select({ createdAt: session.createdAt })
+      .from(session)
+      .where(eq(session.id, bound.id))
+      .get();
+    const roundSince = Math.max(
+      sessionMeta?.createdAt ?? 0,
+      latestFollowup?.createdAt ?? 0,
+      latestPriorQuestion?.createdAt ?? 0,
+    );
     const resolvedAttachments = resolveQuestionAttachments({
       db: ctx.db,
       teamId: runner.teamId,
       questions: body.questions,
       ...(body.attachmentIds !== undefined ? { explicitAttachmentIds: body.attachmentIds } : {}),
       sessionId: bound.id,
-      includeSessionDeliverables: true,
+      deliverablesSince: roundSince,
     });
     const forwarded = forwardOarQuestion(controlDeps, {
       teamId: runner.teamId,
       sessionId: bound.id,
       parentChiefThreadId: bound.parentChiefThreadId,
       createdAt: cardCreatedAt,
+      skipSanitize: true,
       record: {
         kind: 'ask_user',
         requestId: body.requestId,
         questions: resolvedAttachments.questions,
+        ...(resolvedAttachments.attachments.length > 0
+          ? { attachments: resolvedAttachments.attachments }
+          : {}),
         ...(body.provenance !== undefined ? { provenance: body.provenance } : {}),
         ...(body.askedFor !== undefined ? { askedFor: body.askedFor } : {}),
       },
-    });
-    bindWorkerQuestionAttachments(controlDeps, {
-      threadId: forwarded.threadId,
-      requestId: forwarded.requestId,
-      resolved: resolvedAttachments,
-      createdAt: cardCreatedAt,
     });
     await store.updateSessionStatus({
       sessionId: bound.id,
@@ -223,12 +250,13 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
     });
     if (resolved.kind === 'answered') {
       const text = oarQuestionAnswerText(resolved.content);
-      const resumed = ctx.db
-        .update(session)
-        .set({ status: 'active', updatedAt: Date.now() })
-        .where(and(eq(session.id, bound.id), eq(session.status, 'waiting_question')))
-        .run();
-      if (resumed.changes > 0) {
+      const resumed = writeSessionStatus(ctx.db, {
+        sessionId: bound.id,
+        status: 'active',
+        allowedFromStatuses: ['waiting_question'],
+        updatedAt: Date.now(),
+      });
+      if (resumed > 0) {
         reopenTodoForFollowup(oarWorkerDispatchOf(ctx), bound.id);
       }
       return c.json({ requestId: forwarded.requestId, answer: text });
@@ -297,23 +325,25 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
           (candidate) => candidate.label === choice,
         );
         const approved = option?.decision === 'allow-once' || choice === 'Approve';
-        const resumed = ctx.db
-          .update(session)
-          .set({ status: 'active', updatedAt: Date.now() })
-          .where(and(eq(session.id, bound.id), eq(session.status, 'waiting_approval')))
-          .run();
-        if (resumed.changes > 0) {
+        const resumed = writeSessionStatus(ctx.db, {
+          sessionId: bound.id,
+          status: 'active',
+          allowedFromStatuses: ['waiting_approval'],
+          updatedAt: Date.now(),
+        });
+        if (resumed > 0) {
           reopenTodoForFollowup(oarWorkerDispatchOf(ctx), bound.id);
         }
         return c.json({ requestId: body.requestId, approved });
       }
       if (content?.status === 'cancelled') {
-        const resumed = ctx.db
-          .update(session)
-          .set({ status: 'active', updatedAt: Date.now() })
-          .where(and(eq(session.id, bound.id), eq(session.status, 'waiting_approval')))
-          .run();
-        if (resumed.changes > 0) {
+        const resumed = writeSessionStatus(ctx.db, {
+          sessionId: bound.id,
+          status: 'active',
+          allowedFromStatuses: ['waiting_approval'],
+          updatedAt: Date.now(),
+        });
+        if (resumed > 0) {
           reopenTodoForFollowup(oarWorkerDispatchOf(ctx), bound.id);
         }
         return c.json({ requestId: body.requestId, approved: false, cancelled: true });
@@ -455,6 +485,7 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
       threadId,
       scopeProjectId,
       untrustedTurn: true,
+      subscribe: false,
       mcpGrant: connectorSlugs(ctx.db, runner.teamId),
       assertTurnClaim: () => {
         const fresh = sessionRow(ctx, bound.id);

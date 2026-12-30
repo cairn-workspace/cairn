@@ -1,26 +1,39 @@
+import { isWorkspaceTaskRole } from '@cairn/oar-runtime';
 import {
   type GitReceipt,
   isEndedPhase,
   isSettledTodoPhase as isSharedSettledTodoPhase,
   LIVE_OR_WARM_OAR_SESSION_STATUSES,
+  OAR_QUESTION_SESSION_PREFIX,
   parseWorkerHandBack,
   parseWorkerStaleMemoryHints,
   type RunVerificationSummary,
   SSE_EVENT_TYPES,
   type TodoRecord,
+  taskShipSchema,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { session, todo } from '../../db/schema.js';
+import { findMatchingGithubPrUrl } from '../../lib/github-pr-url.js';
 import { nowMs } from '../../lib/ids.js';
-import { hasPendingParkedOarQuestion } from '../coordinator/coordinator-question-store.js';
+import {
+  closeTaskCardsForSession,
+  hasPendingParkedOarQuestion,
+  openWorkerCard,
+} from '../coordinator/coordinator-question-store.js';
 import { baseBranchOf } from '../coordinator/delivery-fact.js';
+import {
+  hasWatchingCoordinator,
+  wakeWatchingThreadsForWorkerCompletion,
+} from '../coordinator/wakes.js';
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
 import {
   type ReconcileStaleMemoryHintsResult,
   reconcileWorkerStaleMemoryHints,
 } from '../memory/memory-conflict.js';
 import { appendWorkerCloseJournal } from '../memory/memory-journal.js';
+import { githubRepoOfProject, projectOfTodo } from '../projects/git.js';
 import {
   clearMainCatchUp,
   isCatchUpTurn,
@@ -32,6 +45,7 @@ import type { TeamStreamHub } from '../system/events.js';
 import { canTransitionPhase } from '../tasks/phase.js';
 import { continueMergeAfterCatchUp } from '../tasks/task-ship.js';
 import { getTodo } from '../tasks/todo-read.js';
+import { writeTodoPhase } from '../tasks/todo-writers.js';
 import { setTodoPhase } from '../tasks/todos.js';
 import { reconcileHelperSessions } from './hierarchical-workers.js';
 import { expireStalledStops } from './oar-stop-timeout.js';
@@ -42,7 +56,9 @@ import {
 } from './oar-worker-dispatch.js';
 import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';
 import { extractVerificationEvidence } from './verification-evidence.js';
+import { enrichDeliverablesWithVisualInspection } from './worker-artifact-check.js';
 import { parseWorkerNeedsOwner } from './worker-hand-back.js';
+import { ingestNeedsOwnerWorkspaceAttachments } from './worker-needs-owner-attachments.js';
 import { clearPendingScopeWait, resumeScopeUnblockedWorkers } from './worker-scope-dispatch.js';
 import { releaseWorkerScopeLease } from './worker-scope-leases.js';
 import {
@@ -70,6 +86,7 @@ import {
   type OarWorkerTerminalStatus,
   type OarWorkerTodoSyncDeps,
   ownerFollowupTextOf,
+  receiptLandedOnBase,
   recordsForEpoch,
   type SurfacedDeliverable,
   wakeThreadOf,
@@ -104,7 +121,7 @@ export async function syncOarWorkerTodoStatus(
   status: OarWorkerTerminalStatus,
   options: { fromStatus?: string } = {},
 ): Promise<TodoRecord | null> {
-  if (sessionRow.kind !== 'worker') return null;
+  if (!isWorkspaceTaskRole(sessionRow.kind)) return null;
   if (status !== 'active') {
     clearPendingScopeWait(deps.db, sessionRow.id);
     const { unblockedSessionIds } = releaseWorkerScopeLease(deps.db, sessionRow.id);
@@ -150,11 +167,13 @@ async function syncOarWorkerTodoStatusInner(
       return record;
     }
     const at = nowMs();
-    deps.db
-      .update(todo)
-      .set({ phase: 'building', phaseAt: at, lastRunAt: at, v: record.v + 1 })
-      .where(eq(todo.id, record.id))
-      .run();
+    writeTodoPhase(deps.db, {
+      target: { todoId: record.id },
+      phase: 'building',
+      phaseAt: at,
+      lastRunAt: at,
+      nextVersion: record.v + 1,
+    });
     const updated = getTodo(deps, record.id);
     if (updated !== null) deps.hub.publishTodoDoc(updated.teamId, updated);
     restoreChiefWatchForWorkerSession(deps, { teamId: record.teamId, sessionId: sessionRow.id });
@@ -261,6 +280,10 @@ async function syncOarWorkerTodoStatusInner(
           record: currentRecord,
           threadId,
         });
+  const inspectedDeliverables = enrichDeliverablesWithVisualInspection(
+    deps.attachmentsDir,
+    surfaced,
+  );
   const announce = () => announceDeliverables(deps.store, sessionRow.id, surfaced);
   const epochRecords = recordsForEpoch(records, targetEpoch);
   const verification = extractVerificationEvidence(epochRecords) ?? null;
@@ -303,12 +326,14 @@ async function syncOarWorkerTodoStatusInner(
       }
       return settled;
     }
+    const baseBranch = baseBranchOf(deps.db, currentRecord.projectId);
     const unmerged = hasUnmergedRepoChanges({
       latestReceipt,
       settledShip,
       hasRecordedChanges: currentRecord.hasChanges,
-      baseBranch: baseBranchOf(deps.db, currentRecord.projectId),
+      baseBranch,
     });
+    const landedOnBase = receiptLandedOnBase(gitReceipt, baseBranch, latestRecord.hasChanges);
     const handBack = parseWorkerHandBack(result);
     if (handBack?.scope === 'whole') {
       return settleWorkerFailed(deps, {
@@ -320,14 +345,105 @@ async function syncOarWorkerTodoStatusInner(
         gitReceipt,
         ownerFollowup,
         deliverables: announce(),
-        allDeliverables: surfaced,
+        allDeliverables: inspectedDeliverables,
         verification,
         phase: 'failed',
       });
     }
-    const completedPhase: 'needs_input' | 'waiting_merge' | 'done' =
-      parseWorkerNeedsOwner(result) !== null ? 'needs_input' : unmerged ? 'waiting_merge' : 'done';
-    if (currentRecord.phase !== completedPhase) {
+    const completedPhase: 'needs_input' | 'waiting_merge' | 'confirm' | 'done' | 'building' | null =
+      parseWorkerNeedsOwner(result) !== null
+        ? 'needs_input'
+        : unmerged
+          ? 'waiting_merge'
+          : settledShip?.state === 'shipped' ||
+              currentRecord.hasChanges ||
+              landedOnBase ||
+              currentRecord.phase === 'waiting_merge'
+            ? 'done'
+            : currentRecord.mode === 'plan' ||
+                deps.quietWakes === true ||
+                (sessionRow.parentChiefThreadId === null &&
+                  !hasWatchingCoordinator(deps.db, currentRecord.teamId, currentRecord.id))
+              ? 'confirm'
+              : currentRecord.phase === 'needs_input'
+                ? 'building'
+                : null;
+    let effectiveResult = result;
+    let effectiveSurfaced = surfaced;
+    let effectiveInspected = inspectedDeliverables;
+    if (
+      completedPhase === 'needs_input' &&
+      effectiveResult !== null &&
+      deps.attachmentsDir !== undefined
+    ) {
+      const workspaceMeta = deps.store.readSessionMetadata(sessionRow.id)?.workspace;
+      const workspaceDir = workspaceMeta?.repoKind === 'local' ? workspaceMeta.localPath : null;
+      const ingested = ingestNeedsOwnerWorkspaceAttachments(
+        {
+          db: deps.db,
+          attachmentsDir: deps.attachmentsDir,
+          ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+        },
+        {
+          sessionId: sessionRow.id,
+          todoId: currentRecord.id,
+          threadId,
+          workspaceDir,
+          text: effectiveResult,
+        },
+      );
+      effectiveResult = ingested.text;
+      if (ingested.attachedIds.length > 0 && deps.quietWakes !== true) {
+        effectiveSurfaced = surfaceWorkerDeliverables(deps, {
+          sessionId: sessionRow.id,
+          record: currentRecord,
+          threadId,
+        });
+        effectiveInspected = enrichDeliverablesWithVisualInspection(
+          deps.attachmentsDir,
+          effectiveSurfaced,
+        );
+      }
+    }
+    if (
+      unmerged &&
+      currentRecord.projectId !== null &&
+      gitReceipt?.headSha != null &&
+      gitReceipt.branch !== '' &&
+      gitReceipt.branch !== baseBranchOf(deps.db, currentRecord.projectId) &&
+      (settledShip === null ||
+        settledShip.prUrl === undefined ||
+        (settledShip.headSha !== undefined && settledShip.headSha !== gitReceipt.headSha))
+    ) {
+      const repoRef = githubRepoOfProject(
+        projectOfTodo(deps.db, {
+          projectId: currentRecord.projectId,
+          teamId: currentRecord.teamId,
+        }),
+      );
+      const prMatch = repoRef !== null ? findMatchingGithubPrUrl(result, repoRef) : null;
+      if (prMatch !== null) {
+        const at = nowMs();
+        deps.db
+          .update(session)
+          .set({
+            ship: taskShipSchema.parse({
+              state: 'shipped',
+              target: gitReceipt.branch,
+              headSha: gitReceipt.headSha,
+              prUrl: prMatch.url,
+              ...(settledShip?.ownerMessageId !== undefined
+                ? { ownerMessageId: settledShip.ownerMessageId }
+                : {}),
+              at,
+            }),
+            updatedAt: at,
+          })
+          .where(eq(session.id, sessionRow.id))
+          .run();
+      }
+    }
+    if (completedPhase !== null && currentRecord.phase !== completedPhase) {
       if (canTransitionPhase(currentRecord.phase, completedPhase)) {
         setTodoPhase(
           deps,
@@ -361,21 +477,36 @@ async function syncOarWorkerTodoStatusInner(
       status: 'completed',
       body: completedWakePrompt(
         currentRecord,
-        result,
-        announce(),
-        surfaced,
+        effectiveResult,
+        announceDeliverables(deps.store, sessionRow.id, effectiveSurfaced),
+        effectiveInspected,
         sessionRow.id,
         gitReceipt,
         ownerFollowup,
         staleMemoryOutcome,
         verification,
+        completedPhase === 'needs_input' &&
+          openWorkerCard(deps.db, {
+            threadId,
+            sessionId: sessionRow.id,
+            markerPrefix: OAR_QUESTION_SESSION_PREFIX,
+          }) !== null,
       ),
       scopeProjectId: record.projectId,
     });
+    if (completedPhase === null && deps.quietWakes !== true) {
+      wakeWatchingThreadsForWorkerCompletion(deps, currentRecord, threadId);
+    }
     return getTodo(deps, record.id);
   }
 
   if (status === 'disposed') {
+    closeTaskCardsForSession(
+      { db: deps.db, ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}) },
+      sessionRow.id,
+      'The worker stopped before this question was answered.',
+      { cancelKind: 'task_ended' },
+    );
     clearMainCatchUp(deps, sessionRow.id);
     if (catchingUp) endMergeTurn(deps, sessionRow.id);
     if (canTransitionPhase(record.phase, 'stopped')) {
@@ -420,7 +551,7 @@ async function syncOarWorkerTodoStatusInner(
     gitReceipt,
     ownerFollowup,
     deliverables: announce(),
-    allDeliverables: surfaced,
+    allDeliverables: inspectedDeliverables,
     verification,
     phase: settledShip?.state === 'failed' && currentRecord.hasChanges ? 'waiting_merge' : 'failed',
   });
@@ -464,6 +595,12 @@ function settleWorkerFailed(
   },
 ): TodoRecord | null {
   const { record, currentRecord, threadId } = input;
+  closeTaskCardsForSession(
+    { db: deps.db, ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}) },
+    input.sessionId,
+    'The worker ended before this question was answered.',
+    { cancelKind: 'task_ended' },
+  );
   const { stepId: wakeStepId } = wakeUnlessQuiet(deps, threadId, {
     todoId: record.id,
     sessionId: input.sessionId,
@@ -502,13 +639,20 @@ export function markReconciledWorkerTodoFailed(
   deps: { db: Db; hub?: Pick<TeamStreamHub, 'publishTodoDoc'> | undefined },
   sessionId: string,
 ): void {
+  closeTaskCardsForSession(
+    { db: deps.db },
+    sessionId,
+    'The worker failed while opening before this question was answered.',
+    { cancelKind: 'task_ended' },
+  );
   const row = linkedTodo(deps.db, sessionId);
   if (row === undefined || row.phase === 'failed' || isEndedPhase(row.phase)) return;
-  deps.db
-    .update(todo)
-    .set({ phase: 'failed', phaseAt: nowMs(), v: row.v + 1 })
-    .where(eq(todo.id, row.id))
-    .run();
+  writeTodoPhase(deps.db, {
+    target: { todoId: row.id },
+    phase: 'failed',
+    phaseAt: nowMs(),
+    nextVersion: row.v + 1,
+  });
   const updated = getTodo({ db: deps.db }, row.id);
   if (updated !== null) deps.hub?.publishTodoDoc(updated.teamId, updated);
 }

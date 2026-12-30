@@ -2,11 +2,14 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  classifySidebarTodo,
+  isArchivedSidebarTodo,
   isCompletedSidebarTodo,
+  isResolvedSidebarTodo,
   planSidebarTaskTree,
   resolveUpNextExpanded,
   SIDEBAR_UP_NEXT_COLLAPSE_THRESHOLD,
-} from '../src/sidebar-task-tree.js';
+} from '../src/ui-tokens/sidebar-task-tree.js';
 
 describe('sidebar-task-tree', () => {
   it('classifies done, resolved, merged, closed, and archived tasks as excluded from sidebar', () => {
@@ -35,6 +38,25 @@ describe('sidebar-task-tree', () => {
     expect(isCompletedSidebarTodo({ section: 'needs_input', phase: 'waiting' })).toBe(false);
     expect(isCompletedSidebarTodo({ section: 'failed', phase: 'error' })).toBe(false);
     expect(isCompletedSidebarTodo({ section: 'up_next', phase: 'queued' })).toBe(false);
+  });
+
+  it('distinguishes resolved (unarchived done) from archived (archivedAt or closed)', () => {
+    expect(isResolvedSidebarTodo({ section: 'resolved', phase: 'done' })).toBe(true);
+    expect(isArchivedSidebarTodo({ section: 'resolved', phase: 'done' })).toBe(false);
+    expect(classifySidebarTodo({ section: 'resolved', phase: 'done' })).toBe('resolved');
+    expect(classifySidebarTodo({ section: '', phase: 'merged' })).toBe('resolved');
+
+    expect(
+      isArchivedSidebarTodo({ section: 'archived', phase: 'done', archivedAt: 1700000000 }),
+    ).toBe(true);
+    expect(
+      isResolvedSidebarTodo({ section: 'archived', phase: 'done', archivedAt: 1700000000 }),
+    ).toBe(false);
+    expect(
+      classifySidebarTodo({ section: 'working', phase: 'building', archivedAt: 1700000000 }),
+    ).toBe('archived');
+    expect(classifySidebarTodo({ section: 'closed', phase: 'closed' })).toBe('archived');
+    expect(classifySidebarTodo({ section: '', phase: 'closed' })).toBe('archived');
   });
 
   it('removes completed/archived tasks and orders active groups failed -> needs_input -> working -> up_next', () => {
@@ -100,7 +122,7 @@ describe('sidebar-task-tree', () => {
     for (const rel of [
       'apps/nsh/src/components/Sidebar.tsx',
       'apps/nsh/src/components/SidebarProjectsSection.tsx',
-      'apps/nsh/src/mobile/PhoneDrawer.tsx',
+      'apps/nsh/src/features/shell/PhoneDrawer.mobile.tsx',
     ]) {
       const src = readFileSync(resolve(root, rel), 'utf8');
       expect(src, `${rel} must use shared SidebarTaskTree`).toContain('SidebarTaskTree');

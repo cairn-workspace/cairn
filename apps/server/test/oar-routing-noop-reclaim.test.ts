@@ -14,6 +14,8 @@ import {
   team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
+import { createImService } from '../src/integrations/im/core.js';
+import { notifyChiefMessage } from '../src/integrations/notifications/notifications.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
 import { isStrictNoop } from '../src/lib/noop.js';
@@ -23,15 +25,11 @@ import {
   ensureChief,
 } from '../src/services/coordinator/coordinator-store.js';
 import { promoteSilentResultReply } from '../src/services/coordinator/steps.js';
-import { createImService } from '../src/services/im/core.js';
-import { notifyChiefMessage } from '../src/services/notifications/notifications.js';
 import {
   forwardOarApproval,
   forwardOarQuestion,
 } from '../src/services/oar/oar-control-plane-hooks.js';
 import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
-import { forwardWorkerQuestions } from '../src/services/oar/worker-question-forward.js';
-import { forwardCardId, writeWorkerQuestion } from '../src/services/oar/worker-question-store.js';
 import { deleteProject } from '../src/services/projects/projects.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
@@ -168,28 +166,22 @@ describe('W29-B: parentChiefThreadId routing, <noop/> suppression, real sessions
         phaseAt: nowMs(),
       })
       .run();
-    writeWorkerQuestion(
-      { db: s.db },
-      dispatched.workerSessionId,
-      'wq-channel-1',
-      {
-        kind: 'ask_user_question',
-        requestId: 'wq-channel-1',
-        status: 'pending',
-        questions: [{ header: 'Confirm', question: 'Proceed?', options: [{ label: 'Yes' }] }],
-        answers: null,
-      },
-      nowMs(),
-    );
-    const todoRow = s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()!;
-    forwardWorkerQuestions(
+    const forwarded = forwardOarQuestion(
       { db: s.db, hub: s.ctx.hub, convHub: s.ctx.convHub, user: s.user },
-      todoRow,
+      {
+        teamId: s.team.id,
+        sessionId: dispatched.workerSessionId,
+        record: {
+          kind: 'question',
+          requestId: 'wq-channel-1',
+          questions: [{ header: 'Confirm', question: 'Proceed?', options: [{ label: 'Yes' }] }],
+        },
+      },
     );
     const forwardedCard = s.db
       .select()
       .from(chiefMessage)
-      .where(eq(chiefMessage.id, forwardCardId('wq-channel-1')))
+      .where(eq(chiefMessage.id, forwarded.requestId))
       .get();
     expect(forwardedCard?.threadId).toBe(channelId);
 
@@ -890,35 +882,37 @@ describe('W29-B: parentChiefThreadId routing, <noop/> suppression, real sessions
       })
       .run();
     const wqId = 'wq-archived-1';
-    writeWorkerQuestion(
-      { db: s.db },
-      dispatched2.workerSessionId,
-      wqId,
-      {
-        kind: 'ask_user_question',
+    const firstForward = forwardOarQuestion(deps, {
+      teamId: s.team.id,
+      sessionId: dispatched2.workerSessionId,
+      record: {
+        kind: 'question',
         requestId: wqId,
-        status: 'pending',
         questions: [{ header: 'Q', question: 'Still visible?', options: [{ label: 'Yes' }] }],
-        answers: null,
       },
-      nowMs(),
-    );
-    const todoRow = s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()!;
-    forwardWorkerQuestions(deps, todoRow);
-    const cardId = forwardCardId(wqId);
+    });
     expect(
-      s.db.select().from(chiefMessage).where(eq(chiefMessage.id, cardId)).get()?.threadId,
+      s.db.select().from(chiefMessage).where(eq(chiefMessage.id, firstForward.requestId)).get()
+        ?.threadId,
     ).toBe(activeChannelId);
 
-    // Now archive activeChannelId and re-forward -> must move to globalThread.id, never strand!
     s.db
       .update(chiefThread)
       .set({ archivedAt: nowMs() })
       .where(eq(chiefThread.id, activeChannelId))
       .run();
-    forwardWorkerQuestions(deps, todoRow);
+    const secondForward = forwardOarQuestion(deps, {
+      teamId: s.team.id,
+      sessionId: dispatched2.workerSessionId,
+      record: {
+        kind: 'question',
+        requestId: 'wq-archived-2',
+        questions: [{ header: 'Q', question: 'Still visible?', options: [{ label: 'Yes' }] }],
+      },
+    });
     expect(
-      s.db.select().from(chiefMessage).where(eq(chiefMessage.id, cardId)).get()?.threadId,
+      s.db.select().from(chiefMessage).where(eq(chiefMessage.id, secondForward.requestId)).get()
+        ?.threadId,
     ).toBe(globalThread.id);
   });
 });

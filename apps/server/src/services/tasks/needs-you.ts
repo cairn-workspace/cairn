@@ -3,7 +3,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { build, session, todo } from '../../db/schema.js';
 import { HttpError, NotFoundError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { pendingWorkerQuestions } from '../oar/worker-question-store.js';
+import { hasPendingTaskCard } from '../coordinator/coordinator-question-store.js';
 import { outsideArchivedProject } from '../projects/project-visibility.js';
 import { OWNED_CANDIDATE, ownershipOf } from '../system/owner-state.js';
 import type { BuildDeps } from './build-core.js';
@@ -76,7 +76,7 @@ export async function sweepFailedRetries(deps: BuildDeps): Promise<void> {
       row.sourceKind === 'research-citation-check'
     )
       continue;
-    if (pendingWorkerQuestions(deps.db, row.latestBuildId).length > 0) continue;
+    if (hasPendingTaskCard(deps.db, row.latestBuildId)) continue;
     const buildRow = deps.db.select().from(build).where(eq(build.id, row.latestBuildId)).get();
     if (buildRow === undefined || !automaticRetryOwed(deps.db, buildRow)) continue;
     if (nowMs() < automaticRetryDueAt(row.phaseAt, buildRow)) continue;

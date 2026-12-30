@@ -1,5 +1,6 @@
 import { closeSync, fsyncSync, openSync, truncateSync } from 'node:fs';
 import { stat as statFile } from 'node:fs/promises';
+import { foldsStreamTokenUsageForRole } from '@cairn/oar-runtime';
 import {
   createStreamViewCheckpointAccumulator,
   foldStreamViewCheckpointRecord,
@@ -22,6 +23,10 @@ import {
   sameFileIdentity,
   statFingerprint,
 } from './oar-stream-file-io.js';
+import {
+  createProviderFailureFoldState,
+  foldProviderFailureRecord,
+} from './oar-stream-provider-failure.js';
 import type {
   CachedStreamEntry,
   SessionRow,
@@ -104,6 +109,7 @@ export class OarStreamCache {
         fileFingerprint: statFingerprint(path),
         workerUsage: { scopes: {} },
         viewFold: createStreamViewCheckpointAccumulator(),
+        providerFailure: createProviderFailureFoldState(),
       };
       this.positions.set(row.id, emptyPosition);
       return emptyPosition;
@@ -117,6 +123,7 @@ export class OarStreamCache {
       fileFingerprint: statFingerprint(path),
       workerUsage: { scopes: {} },
       viewFold: createStreamViewCheckpointAccumulator(),
+      providerFailure: createProviderFailureFoldState(),
     };
     for (const record of records) {
       const key = String(record.runEpoch);
@@ -132,8 +139,10 @@ export class OarStreamCache {
         fingerprintFrame({ at: record.at, kind: record.kind, payload: record.payload }),
       );
       position.maxGlobalSeq = record.globalSeq;
-      if (row.kind === 'worker') consumeWorkerUsageRecord(position.workerUsage, record);
+      if (foldsStreamTokenUsageForRole(row.kind))
+        consumeWorkerUsageRecord(position.workerUsage, record);
       foldStreamViewCheckpointRecord(position.viewFold, record);
+      foldProviderFailureRecord(position.providerFailure, record);
     }
     this.positions.set(row.id, position);
     return position;

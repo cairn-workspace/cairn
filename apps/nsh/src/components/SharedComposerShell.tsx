@@ -6,12 +6,13 @@ import type { VoiceInput } from "../lib/voice-input";
 import { dimmedBehind } from "../ui/app-focus";
 import { ComposerEditor, type ComposerEditorSession } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
-import { SendArrow } from "../ui/icons";
+import { isQueueChordHeld } from "../lib/modifier-keys";
+import { Icon, SendArrow } from "../ui/icons";
 import { type RoundAction, RoundButton } from "../ui/round-button";
 import { glassOverPage } from "../ui/surface-tokens";
 import { TalkGlow, TalkMicButton, UnderVoice, VoiceButton, VoiceControls, VoiceStrip } from "./VoiceControls";
 
-function SendButton(props: { testID: string; enabled: boolean; busy: boolean; onPress: () => void }) {
+function SendButton(props: { testID: string; enabled: boolean; busy: boolean; queueMode?: boolean; onPress: () => void }) {
   return (
     <Button
       testID={props.testID}
@@ -23,7 +24,16 @@ function SendButton(props: { testID: string; enabled: boolean; busy: boolean; on
       }`}
     >
       <View class={props.enabled ? "" : "opacity-60"}>
-        <SendArrow tone={props.enabled ? "primary-fg" : "muted"} />
+        <If when={Boolean(props.queueMode)}>
+          <View testID="send-glyph-return">
+            <Icon name="return" size={15} tone={props.enabled ? "primary-fg" : "muted"} />
+          </View>
+        </If>
+        <If when={!props.queueMode}>
+          <View testID="send-glyph-arrow">
+            <SendArrow tone={props.enabled ? "primary-fg" : "muted"} />
+          </View>
+        </If>
       </View>
     </Button>
   );
@@ -55,6 +65,7 @@ export function SharedComposerShell(props: {
   singleRow?: boolean;
   stopLabel?: string;
   onSend: () => void;
+  onQueueSend?: () => void;
   onStop?: () => void;
   editorClass?: string;
   controlsClass?: string;
@@ -125,13 +136,16 @@ export function SharedComposerShell(props: {
         />
       );
     }
+    const queueMode = Boolean(props.running) && props.canSend && isQueueChordHeld();
     return (
       <SendButton
         testID={props.sendTestID}
         enabled={props.canSend}
         busy={props.busy}
+        queueMode={queueMode}
         onPress={() => {
           if (props.voice && untracked(props.voice.active)) props.voice.finish();
+          else if (queueMode && props.onQueueSend) props.onQueueSend();
           else props.onSend();
         }}
       />

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync, type Stats, statSync } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
@@ -10,21 +10,33 @@ import { fileURLToPath } from 'node:url';
 import { createZstdDecompress } from 'node:zlib';
 import type { OutsideUsageHour, OutsideUsageRow } from '@cairn/shared';
 import {
-  fileGuardHash,
+  type AppendCollector,
+  claudeProjectsDirs,
+  codexSessionDirs,
+  count,
+  devinDbFiles,
+  type OutsideUsageScan,
+  openCodeDbPaths,
+  parsed,
+  recentFiles,
+  record,
+  sameFingerprint,
+  scanAppendableFile,
+  settled,
+  text,
+  VOLATILE_MTIME_MS,
+} from './outside-usage-files.js';
+import { scanPiOutsideUsage } from './outside-usage-pi.js';
+import {
   OutsideUsageCache,
   type OutsideUsageFileState,
   type OutsideUsageRecord,
 } from './parse-cache.js';
+
 import { bytesField, numberField, packedNumbers } from './protobuf-fields.js';
 import { withWalDatabase } from './sqlite-wal.js';
 
-export interface OutsideUsageScan {
-  readonly userHome: string;
-  readonly cairnDirs: readonly string[];
-  readonly since: number;
-  /** Daemon-private SQLite file; omitted (or ':memory:') keeps the parse state in memory. */
-  readonly cachePath?: string;
-}
+export type { OutsideUsageScan } from './outside-usage-files.js';
 
 type Counts = Pick<OutsideUsageRow, 'input' | 'output' | 'cacheRead' | 'cacheWrite'>;
 type Fail = (error: unknown) => void;
@@ -33,8 +45,6 @@ type ToolReader = (
   cache: OutsideUsageCache,
   fail: Fail,
 ) => Promise<void> | void;
-
-const VOLATILE_MTIME_MS = 2_000;
 
 function hostDay(at: number): string {
   const d = new Date(at);
@@ -194,68 +204,6 @@ export function ownedByCairn(folder: string, cairnDirs: readonly string[]): bool
   });
 }
 
-async function recentFiles(
-  dir: string,
-  suffixes: string | readonly string[],
-  since: number,
-): Promise<string[]> {
-  if (!existsSync(dir)) return [];
-  const list = typeof suffixes === 'string' ? [suffixes] : suffixes;
-  const found: string[] = [];
-  for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile() || !list.some((suffix) => entry.name.endsWith(suffix))) continue;
-    const path = join(entry.parentPath, entry.name);
-    const info: Stats | null = await stat(path).catch(() => null);
-    if (info !== null && info.mtimeMs >= since) found.push(path);
-  }
-  return found;
-}
-
-function sameFingerprint(state: OutsideUsageFileState, info: Stats): boolean {
-  return state.ino === Number(info.ino) && state.size === info.size && state.mtime === info.mtimeMs;
-}
-
-function settled(info: Stats): boolean {
-  return info.mtimeMs < Date.now() - VOLATILE_MTIME_MS;
-}
-
-/**
- * Read complete lines from `start` (a byte offset on a newline boundary) to the
- * end of the file. Returns the offset just past the last newline; an
- * unterminated trailing line is visited but not committed, so it is read again
- * once its newline arrives.
- */
-async function readAppendedLines(
-  path: string,
-  start: number,
-  visit: (line: string) => void,
-): Promise<number> {
-  const stream = createReadStream(path, { start, highWaterMark: 1 << 20 });
-  let committed = start;
-  let lineStart = start;
-  let carry: Buffer = Buffer.alloc(0);
-  try {
-    for await (const chunk of stream) {
-      const buf: Buffer =
-        carry.length === 0 ? (chunk as Buffer) : Buffer.concat([carry, chunk as Buffer]);
-      let from = 0;
-      for (;;) {
-        const newline = buf.indexOf(0x0a, from);
-        if (newline === -1) break;
-        if (newline > from) visit(buf.subarray(from, newline).toString('utf8'));
-        from = newline + 1;
-        committed = lineStart + from;
-      }
-      carry = buf.subarray(from);
-      lineStart = committed;
-    }
-  } finally {
-    stream.destroy();
-  }
-  if (carry.length > 0) visit(carry.toString('utf8'));
-  return committed;
-}
-
 async function eachCompressedLine(path: string, visit: (line: string) => void): Promise<void> {
   const source = createReadStream(path, { highWaterMark: 1 << 20 });
   const decoder = createZstdDecompress();
@@ -265,21 +213,6 @@ async function eachCompressedLine(path: string, visit: (line: string) => void): 
     visit(line);
   }
 }
-
-const count = (value: unknown): number =>
-  typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
-
-function parsed(line: string): Record<string, unknown> | null {
-  try {
-    return JSON.parse(line) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-}
-
-const record = (value: unknown): Record<string, unknown> =>
-  typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
-const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
 function codexCounts(usage: Record<string, unknown>): Counts {
   const cacheRead = count(usage.cached_input_tokens ?? usage.cache_read_input_tokens);
@@ -292,70 +225,12 @@ function codexCounts(usage: Record<string, unknown>): Counts {
   };
 }
 
-interface AppendCollector {
-  readonly line: (line: string) => void;
-  readonly finish: () => { mode: string; lastTotal: number };
-}
-
-/**
- * Walk an appendable JSONL file through the cache: skip it while its
- * fingerprint is unchanged, reset it when it shrank or the guard hash before
- * the saved offset no longer matches, and resume from the last committed
- * newline otherwise. Records and the file state commit in one transaction; a
- * file modified in the last 2 s is read but its state is not saved, so the next
- * pass reads it again.
- */
-async function scanAppendableFile(
-  tool: string,
-  path: string,
-  cache: OutsideUsageCache,
-  openCollector: (prev: OutsideUsageFileState | null) => AppendCollector,
-): Promise<void> {
-  const before = await stat(path);
-  const prev = cache.fileState(tool, path);
-  if (prev !== null && sameFingerprint(prev, before)) return;
-  let start = 0;
-  let reset = prev === null;
-  if (prev !== null) {
-    reset =
-      before.size < prev.offset ||
-      (prev.offset > 0 && fileGuardHash(path, prev.offset) !== prev.guardHash);
-    start = reset ? 0 : prev.offset;
-  }
-  const collector = openCollector(reset ? null : prev);
-  cache.begin();
-  try {
-    if (reset) cache.deleteFileRecords(tool, path);
-    const offset = await readAppendedLines(path, start, collector.line);
-    const { mode, lastTotal } = collector.finish();
-    const after = await stat(path).catch(() => null);
-    const stable =
-      after !== null &&
-      after.ino === before.ino &&
-      after.size === before.size &&
-      after.mtimeMs === before.mtimeMs;
-    if (stable && settled(before)) {
-      cache.saveFileState({
-        tool,
-        path,
-        ino: Number(before.ino),
-        size: before.size,
-        mtime: before.mtimeMs,
-        offset,
-        guardHash: offset > 0 ? fileGuardHash(path, offset) : '',
-        mode,
-        lastTotal,
-      });
-    }
-    cache.commit();
-  } catch (error) {
-    cache.rollback();
-    throw error;
-  }
-}
-
 async function scanClaude(scan: OutsideUsageScan, cache: OutsideUsageCache, fail: Fail) {
-  const files = await recentFiles(join(scan.userHome, '.claude', 'projects'), '.jsonl', scan.since);
+  const files = (
+    await Promise.all(
+      claudeProjectsDirs(scan.userHome).map((dir) => recentFiles(dir, '.jsonl', scan.since)),
+    )
+  ).flat();
   for (const file of files) {
     try {
       const fallbackSession = basename(file).replace(/\.jsonl$/, '');
@@ -568,8 +443,8 @@ async function scanCodexCompressed(file: string, cache: OutsideUsageCache): Prom
 async function scanCodex(scan: OutsideUsageScan, cache: OutsideUsageCache, fail: Fail) {
   const files = (
     await Promise.all(
-      ['sessions', 'archived_sessions'].map((dir) =>
-        recentFiles(join(scan.userHome, '.codex', dir), ['.jsonl', '.jsonl.zst'], scan.since),
+      codexSessionDirs(scan.userHome).map((dir) =>
+        recentFiles(dir, ['.jsonl', '.jsonl.zst'], scan.since),
       ),
     )
   ).flat();
@@ -583,25 +458,75 @@ async function scanCodex(scan: OutsideUsageScan, cache: OutsideUsageCache, fail:
   }
 }
 
-function withDatabase(path: string, read: (db: DatabaseSync) => void): void {
-  const db = new DatabaseSync(path, { readOnly: true });
-  try {
-    read(db);
-  } finally {
-    db.close();
-  }
+interface WalFingerprint {
+  readonly ino: number;
+  readonly size: number;
+  readonly mtimeMs: number;
 }
 
-async function scanOpenCode(scan: OutsideUsageScan, cache: OutsideUsageCache): Promise<void> {
-  const path = join(scan.userHome, '.local', 'share', 'opencode', 'opencode.db');
-  if (!existsSync(path)) return;
-  const before = await stat(path);
+function walDbFingerprint(path: string): WalFingerprint {
+  const main = statSync(path);
+  const wal = statSync(`${path}-wal`, { throwIfNoEntry: false });
+  return {
+    ino: Number(main.ino),
+    size: main.size + (wal?.size ?? 0),
+    mtimeMs: Math.max(main.mtimeMs, wal?.mtimeMs ?? 0),
+  };
+}
+
+function sameWalDbFingerprint(
+  prev: { ino: number; size: number; mtime: number },
+  fp: WalFingerprint,
+): boolean {
+  return prev.ino === fp.ino && prev.size === fp.size && prev.mtime === fp.mtimeMs;
+}
+
+function afterWalStable(before: WalFingerprint, after: WalFingerprint | null): boolean {
+  return (
+    after !== null &&
+    after.ino === before.ino &&
+    after.size === before.size &&
+    after.mtimeMs === before.mtimeMs
+  );
+}
+
+function hasTables(db: DatabaseSync, names: readonly string[]): boolean {
+  const placeholders = names.map(() => '?').join(', ');
+  const rows = db
+    .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (${placeholders})`)
+    .all(...names);
+  return rows.length === names.length;
+}
+
+function isEnoent(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'ENOENT'
+  );
+}
+
+async function scanOpenCodeDb(
+  path: string,
+  cache: OutsideUsageCache,
+  fail: (error: unknown) => void,
+): Promise<void> {
+  let before: WalFingerprint;
+  try {
+    before = walDbFingerprint(path);
+  } catch (error) {
+    if (isEnoent(error)) return;
+    fail(error);
+    return;
+  }
   const prev = cache.fileState('opencode', path);
-  if (prev !== null && sameFingerprint(prev, before)) return;
+  if (prev !== null && sameWalDbFingerprint(prev, before)) return;
   cache.begin();
   try {
     cache.deleteFileRecords('opencode', path);
-    withDatabase(path, (db) => {
+    withWalDatabase(path, (db) => {
+      if (!hasTables(db, ['session_message', 'session_v2'])) return;
       const rows = db
         .prepare(
           `SELECT m.id AS id, m.session_id AS sessionId, m.time_created AS at, s.directory AS folder,
@@ -632,17 +557,12 @@ async function scanOpenCode(scan: OutsideUsageScan, cache: OutsideUsageCache): P
         });
       }
     });
-    const after = await stat(path).catch(() => null);
-    const stable =
-      after !== null &&
-      after.ino === before.ino &&
-      after.size === before.size &&
-      after.mtimeMs === before.mtimeMs;
-    if (stable && settled(before)) {
+    const after = existsSync(path) ? walDbFingerprint(path) : null;
+    if (afterWalStable(before, after) && before.mtimeMs < Date.now() - VOLATILE_MTIME_MS) {
       cache.saveFileState({
         tool: 'opencode',
         path,
-        ino: Number(before.ino),
+        ino: before.ino,
         size: before.size,
         mtime: before.mtimeMs,
         offset: 0,
@@ -654,13 +574,24 @@ async function scanOpenCode(scan: OutsideUsageScan, cache: OutsideUsageCache): P
     cache.commit();
   } catch (error) {
     cache.rollback();
-    throw error;
+    fail(error);
+  }
+}
+
+async function scanOpenCode(
+  scan: OutsideUsageScan,
+  cache: OutsideUsageCache,
+  fail: (error: unknown) => void,
+): Promise<void> {
+  for (const path of openCodeDbPaths(scan.userHome)) {
+    await scanOpenCodeDb(path, cache, fail);
   }
 }
 
 const AGY = { reply: 1, steps: 2, usage: 4, model: 19, input: 2, output: 3, cacheRead: 5 } as const;
 
 function agyFolder(db: DatabaseSync): string {
+  if (!hasTables(db, ['trajectory_metadata_blob'])) return '';
   const row = db.prepare('SELECT data FROM trajectory_metadata_blob LIMIT 1').get();
   const workspace = row?.data instanceof Uint8Array ? bytesField(row.data, 1) : undefined;
   const uri = workspace === undefined ? undefined : bytesField(workspace, 1);
@@ -717,24 +648,29 @@ async function scanAntigravityDir(
 ) {
   for (const file of await recentFiles(dir, '.db', scan.since)) {
     try {
-      const before = await stat(file);
+      let before: WalFingerprint;
+      try {
+        before = walDbFingerprint(file);
+      } catch (error) {
+        if (isEnoent(error)) continue;
+        throw error;
+      }
       const prev = cache.fileState(tool, file);
-      if (prev !== null && sameFingerprint(prev, before)) continue;
+      if (prev !== null && sameWalDbFingerprint(prev, before)) continue;
       cache.begin();
       try {
         cache.deleteFileRecords(tool, file);
-        withWalDatabase(file, (db) => agyReplies(db, cache, file, tool, provider));
-        const after = await stat(file).catch(() => null);
-        const stable =
-          after !== null &&
-          after.ino === before.ino &&
-          after.size === before.size &&
-          after.mtimeMs === before.mtimeMs;
-        if (stable && settled(before)) {
+        withWalDatabase(file, (db) => {
+          if (hasTables(db, ['gen_metadata', 'steps'])) {
+            agyReplies(db, cache, file, tool, provider);
+          }
+        });
+        const after = existsSync(file) ? walDbFingerprint(file) : null;
+        if (afterWalStable(before, after) && before.mtimeMs < Date.now() - VOLATILE_MTIME_MS) {
           cache.saveFileState({
             tool,
             path: file,
-            ino: Number(before.ino),
+            ino: before.ino,
             size: before.size,
             mtime: before.mtimeMs,
             offset: 0,
@@ -765,6 +701,14 @@ async function scanAntigravity(scan: OutsideUsageScan, cache: OutsideUsageCache,
     fail,
   );
   await scanAntigravityDir(
+    'antigravity',
+    join(scan.userHome, '.gemini', 'antigravity', 'conversations'),
+    'antigravity',
+    scan,
+    cache,
+    fail,
+  );
+  await scanAntigravityDir(
     'antigravity-acp',
     join(scan.userHome, '.gemini', 'antigravity-acp', 'conversations'),
     'antigravity',
@@ -777,11 +721,15 @@ async function scanAntigravity(scan: OutsideUsageScan, cache: OutsideUsageCache,
 const sumDetailTokens = (list: unknown, field: string): number =>
   Array.isArray(list) ? list.reduce<number>((sum, item) => sum + count(record(item)[field]), 0) : 0;
 
-async function scanDevin(scan: OutsideUsageScan, cache: OutsideUsageCache): Promise<void> {
-  const path = join(scan.userHome, '.local', 'share', 'devin', 'cli', 'sessions.db');
-  if (!existsSync(path)) return;
+async function scanDevinDb(path: string, cache: OutsideUsageCache): Promise<void> {
   const walInfo = () => statSync(`${path}-wal`, { throwIfNoEntry: false }) ?? null;
-  const before = await stat(path);
+  let before: Stats;
+  try {
+    before = await stat(path);
+  } catch (error) {
+    if (isEnoent(error)) return;
+    throw error;
+  }
   const beforeWal = walInfo();
   const size = before.size + (beforeWal?.size ?? 0);
   const mtime = Math.max(before.mtimeMs, beforeWal?.mtimeMs ?? 0);
@@ -803,61 +751,65 @@ async function scanDevin(scan: OutsideUsageScan, cache: OutsideUsageCache): Prom
     if (startCursor === 0) cache.deleteFileRecords('devin', path);
     const db = new DatabaseSync(path, { readOnly: true });
     try {
-      const stmt = db.prepare(
-        `SELECT m.row_id AS rowId, m.session_id AS sessionId, m.created_at AS createdAt,
+      if (!hasTables(db, ['message_nodes', 'sessions'])) {
+        // Placeholder or uninitialized DB shell; skip cleanly.
+      } else {
+        const stmt = db.prepare(
+          `SELECT m.row_id AS rowId, m.session_id AS sessionId, m.created_at AS createdAt,
           s.model AS sessionModel, s.working_directory AS folder, m.chat_message AS chat
         FROM message_nodes m JOIN sessions s ON s.id = m.session_id
         WHERE m.row_id > ? AND m.chat_message LIKE '%"input_tokens"%'
         ORDER BY m.row_id ASC LIMIT 2000`,
-      );
-      for (;;) {
-        let maxRow = cursor;
-        const rows = stmt.all(cursor);
-        if (rows.length === 0) break;
-        for (const r of rows) {
-          const rowId = Number(r.rowId);
-          if (Number.isFinite(rowId)) cursor = Math.max(cursor, rowId);
-          maxRow = Math.max(maxRow, rowId);
-          if (typeof r.chat !== 'string') continue;
-          const chat = parsed(r.chat);
-          if (chat === null) continue;
-          const md = record(chat.metadata);
-          const metrics = record(md.metrics);
-          if (metrics.input_tokens === undefined || metrics.input_tokens === null) continue;
-          const key = text(chat.message_id) || text(md.request_id);
-          if (key === '') continue;
-          const rawCreated = Number(r.createdAt);
-          const isoAt = Date.parse(text(md.created_at));
-          const at = Number.isFinite(isoAt)
-            ? isoAt
-            : Number.isFinite(rawCreated)
-              ? rawCreated < 1e12
-                ? rawCreated * 1000
-                : rawCreated
-              : 0;
-          if (at <= 0) continue;
-          const input = count(metrics.input_tokens);
-          const output = count(metrics.output_tokens);
-          const cacheRead = count(metrics.cache_read_tokens);
-          const cacheWrite = count(metrics.cache_creation_tokens);
-          if (input + output + cacheRead + cacheWrite === 0) continue;
-          cache.putRecord({
-            tool: 'devin',
-            dedupeKey: key,
-            file: path,
-            at,
-            model: text(r.sessionModel) || text(md.generation_model) || 'devin',
-            folder: text(r.folder),
-            provider: 'devin',
-            sessionId: text(r.sessionId),
-            input,
-            output,
-            cacheRead,
-            cacheWrite,
-          });
+        );
+        for (;;) {
+          let maxRow = cursor;
+          const rows = stmt.all(cursor);
+          if (rows.length === 0) break;
+          for (const r of rows) {
+            const rowId = Number(r.rowId);
+            if (Number.isFinite(rowId)) cursor = Math.max(cursor, rowId);
+            maxRow = Math.max(maxRow, rowId);
+            if (typeof r.chat !== 'string') continue;
+            const chat = parsed(r.chat);
+            if (chat === null) continue;
+            const md = record(chat.metadata);
+            const metrics = record(md.metrics);
+            if (metrics.input_tokens === undefined || metrics.input_tokens === null) continue;
+            const key = text(chat.message_id) || text(md.request_id);
+            if (key === '') continue;
+            const rawCreated = Number(r.createdAt);
+            const isoAt = Date.parse(text(md.created_at));
+            const at = Number.isFinite(isoAt)
+              ? isoAt
+              : Number.isFinite(rawCreated)
+                ? rawCreated < 1e12
+                  ? rawCreated * 1000
+                  : rawCreated
+                : 0;
+            if (at <= 0) continue;
+            const input = count(metrics.input_tokens);
+            const output = count(metrics.output_tokens);
+            const cacheRead = count(metrics.cache_read_tokens);
+            const cacheWrite = count(metrics.cache_creation_tokens);
+            if (input + output + cacheRead + cacheWrite === 0) continue;
+            cache.putRecord({
+              tool: 'devin',
+              dedupeKey: key,
+              file: path,
+              at,
+              model: text(r.sessionModel) || text(md.generation_model) || 'devin',
+              folder: text(r.folder),
+              provider: 'devin',
+              sessionId: text(r.sessionId),
+              input,
+              output,
+              cacheRead,
+              cacheWrite,
+            });
+          }
+          cursor = maxRow;
+          await yieldToLoop();
         }
-        cursor = maxRow;
-        await yieldToLoop();
       }
     } finally {
       db.close();
@@ -892,12 +844,26 @@ async function scanDevin(scan: OutsideUsageScan, cache: OutsideUsageCache): Prom
   }
 }
 
+async function scanDevin(
+  scan: OutsideUsageScan,
+  cache: OutsideUsageCache,
+  fail: Fail,
+): Promise<void> {
+  for (const path of devinDbFiles(scan.userHome)) {
+    try {
+      await scanDevinDb(path, cache);
+    } catch (error) {
+      cache.rollback();
+      fail(error);
+    }
+  }
+}
+
 async function scanCodeBuddy(scan: OutsideUsageScan, cache: OutsideUsageCache, fail: Fail) {
-  const files = await recentFiles(
-    join(scan.userHome, '.codebuddy', 'projects'),
-    '.jsonl',
-    scan.since,
-  );
+  const roots = ['.codebuddy', '.workbuddy'].map((d) => join(scan.userHome, d, 'projects'));
+  const files = (
+    await Promise.all(roots.map((dir) => recentFiles(dir, '.jsonl', scan.since)))
+  ).flat();
   for (const file of files) {
     try {
       const fallbackSession = basename(file).replace(/\.jsonl$/, '');
@@ -1050,6 +1016,7 @@ const READERS: Record<string, ToolReader> = {
   devin: scanDevin,
   codebuddy: scanCodeBuddy,
   grok: scanGrok,
+  pi: scanPiOutsideUsage,
 };
 
 export async function scanOutsideUsage(
@@ -1072,14 +1039,20 @@ export async function scanOutsideUsage(
     const projects = new Map<string, string>();
     const speeds = new Map<string, Set<string>>();
     const tiers = new Map<string, Set<string>>();
+    const originCache = new Map<string, string>();
     const originFor = (entry: OutsideUsageRecord): string => {
       const session =
         entry.sessionId !== undefined && entry.sessionId !== ''
           ? entry.sessionId
           : `${entry.folder}:${hostDay(entry.at)}`;
-      return createHash('sha256').update(`${entry.tool}:${session}`).digest('hex').slice(0, 32);
+      const memoKey = `${entry.tool}:${session}`;
+      const cached = originCache.get(memoKey);
+      if (cached !== undefined) return cached;
+      const hash = createHash('sha256').update(memoKey).digest('hex').slice(0, 32);
+      originCache.set(memoKey, hash);
+      return hash;
     };
-    for (const entry of cache.rowsSince(scan.since)) {
+    for (const entry of cache.iterateRowsSince(scan.since)) {
       const { tool, provider, at, model, folder } = entry;
       if (!(at >= scan.since) || ownedByCairn(folder, scan.cairnDirs)) continue;
       const costUsd = entry.costUsd ?? 0;

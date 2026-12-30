@@ -4578,53 +4578,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
-        "path": {
-          "maxLength": 1024,
-          "minLength": 1,
-          "type": "string",
-        },
-        "rangeEnd": {
-          "maximum": 9007199254740991,
-          "minimum": 0,
-          "type": "integer",
-        },
-        "rangeStart": {
-          "maximum": 9007199254740991,
-          "minimum": 0,
-          "type": "integer",
-        },
-        "rangeSuffix": {
-          "exclusiveMinimum": 0,
-          "maximum": 9007199254740991,
-          "type": "integer",
-        },
-        "requestId": {
-          "format": "uuid",
-          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-          "type": "string",
-        },
-        "type": {
-          "const": "workspace.file.raw",
-          "type": "string",
-        },
-        "workspace": {
-          "maxLength": 8192,
-          "minLength": 32,
-          "pattern": "^[A-Za-z0-9_-]+$",
-          "type": "string",
-        },
-      },
-      "required": [
-        "type",
-        "requestId",
-        "path",
-        "workspace",
-      ],
-      "type": "object",
-    },
-    {
-      "additionalProperties": false,
-      "properties": {
         "baseBranch": {
           "maxLength": 256,
           "minLength": 1,
@@ -4752,6 +4705,7 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "enum": [
             "import",
             "replace",
+            "web_quota",
           ],
           "type": "string",
         },
@@ -5156,6 +5110,31 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
         "requestId",
         "scopeKey",
         "action",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string",
+        },
+        "scopeKey": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string",
+        },
+        "type": {
+          "const": "browser.ensure",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "requestId",
+        "scopeKey",
       ],
       "type": "object",
     },
@@ -6307,7 +6286,10 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "type": "string",
         },
         "vendor": {
-          "const": "antigravity",
+          "enum": [
+            "antigravity",
+            "doubao",
+          ],
           "type": "string",
         },
       },
@@ -9845,6 +9827,12 @@ exports[`body/envelope schema snapshots > createProjectBody > createProjectBody.
       "minLength": 1,
       "type": "string",
     },
+    "preferredMachineId": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
     "repoKind": {
       "enum": [
         "hosted",
@@ -9906,10 +9894,111 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
             },
           ],
         },
+        "maxRunMs": {
+          "anyOf": [
+            {
+              "maximum": 86400000,
+              "minimum": 1000,
+              "type": "integer",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
         "missedRunWindowMs": {
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991,
           "type": "integer",
+        },
+        "modelChoice": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "modelId": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "provider": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "roleNote": {
+                  "anyOf": [
+                    {
+                      "maxLength": 280,
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "roleNoteSource": {
+                  "enum": [
+                    "auto",
+                    "manual",
+                  ],
+                  "type": "string",
+                },
+                "serviceTier": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "default",
+                        "fast",
+                        "priority",
+                        "flex",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "tags": {
+                  "items": {
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "pattern": "^\\P{C}+$",
+                    "type": "string",
+                  },
+                  "maxItems": 16,
+                  "type": "array",
+                },
+                "thinkingLevel": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "off",
+                        "minimal",
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+              },
+              "required": [
+                "provider",
+                "modelId",
+                "thinkingLevel",
+              ],
+              "type": "object",
+            },
+            {
+              "type": "null",
+            },
+          ],
         },
         "precheckCommand": {
           "anyOf": [
@@ -9941,6 +10030,17 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         },
         "prompt": {
           "type": "string",
+        },
+        "reportThreadId": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
         },
         "skipIfRunning": {
           "type": "boolean",
@@ -9995,10 +10095,111 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
             },
           ],
         },
+        "maxRunMs": {
+          "anyOf": [
+            {
+              "maximum": 86400000,
+              "minimum": 1000,
+              "type": "integer",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
         "missedRunWindowMs": {
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991,
           "type": "integer",
+        },
+        "modelChoice": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "modelId": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "provider": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "roleNote": {
+                  "anyOf": [
+                    {
+                      "maxLength": 280,
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "roleNoteSource": {
+                  "enum": [
+                    "auto",
+                    "manual",
+                  ],
+                  "type": "string",
+                },
+                "serviceTier": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "default",
+                        "fast",
+                        "priority",
+                        "flex",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "tags": {
+                  "items": {
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "pattern": "^\\P{C}+$",
+                    "type": "string",
+                  },
+                  "maxItems": 16,
+                  "type": "array",
+                },
+                "thinkingLevel": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "off",
+                        "minimal",
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+              },
+              "required": [
+                "provider",
+                "modelId",
+                "thinkingLevel",
+              ],
+              "type": "object",
+            },
+            {
+              "type": "null",
+            },
+          ],
         },
         "precheckCommand": {
           "anyOf": [
@@ -10030,6 +10231,17 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         },
         "prompt": {
           "type": "string",
+        },
+        "reportThreadId": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
         },
         "skipIfRunning": {
           "type": "boolean",
@@ -10083,10 +10295,111 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
             },
           ],
         },
+        "maxRunMs": {
+          "anyOf": [
+            {
+              "maximum": 86400000,
+              "minimum": 1000,
+              "type": "integer",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
         "missedRunWindowMs": {
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991,
           "type": "integer",
+        },
+        "modelChoice": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "modelId": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "provider": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "roleNote": {
+                  "anyOf": [
+                    {
+                      "maxLength": 280,
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "roleNoteSource": {
+                  "enum": [
+                    "auto",
+                    "manual",
+                  ],
+                  "type": "string",
+                },
+                "serviceTier": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "default",
+                        "fast",
+                        "priority",
+                        "flex",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "tags": {
+                  "items": {
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "pattern": "^\\P{C}+$",
+                    "type": "string",
+                  },
+                  "maxItems": 16,
+                  "type": "array",
+                },
+                "thinkingLevel": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "off",
+                        "minimal",
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+              },
+              "required": [
+                "provider",
+                "modelId",
+                "thinkingLevel",
+              ],
+              "type": "object",
+            },
+            {
+              "type": "null",
+            },
+          ],
         },
         "precheckCommand": {
           "anyOf": [
@@ -10118,6 +10431,17 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         },
         "prompt": {
           "type": "string",
+        },
+        "reportThreadId": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
         },
         "skipIfRunning": {
           "type": "boolean",
@@ -10410,10 +10734,111 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
             },
           ],
         },
+        "maxRunMs": {
+          "anyOf": [
+            {
+              "maximum": 86400000,
+              "minimum": 1000,
+              "type": "integer",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
         "missedRunWindowMs": {
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991,
           "type": "integer",
+        },
+        "modelChoice": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "modelId": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "provider": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "roleNote": {
+                  "anyOf": [
+                    {
+                      "maxLength": 280,
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "roleNoteSource": {
+                  "enum": [
+                    "auto",
+                    "manual",
+                  ],
+                  "type": "string",
+                },
+                "serviceTier": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "default",
+                        "fast",
+                        "priority",
+                        "flex",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "tags": {
+                  "items": {
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "pattern": "^\\P{C}+$",
+                    "type": "string",
+                  },
+                  "maxItems": 16,
+                  "type": "array",
+                },
+                "thinkingLevel": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "off",
+                        "minimal",
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+              },
+              "required": [
+                "provider",
+                "modelId",
+                "thinkingLevel",
+              ],
+              "type": "object",
+            },
+            {
+              "type": "null",
+            },
+          ],
         },
         "precheckCommand": {
           "anyOf": [
@@ -10445,6 +10870,17 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         },
         "prompt": {
           "type": "string",
+        },
+        "reportThreadId": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
         },
         "skipIfRunning": {
           "type": "boolean",
@@ -10740,6 +11176,14 @@ exports[`body/envelope schema snapshots > createTodoBody > createTodoBody.json 1
     },
     "machineId": {
       "minLength": 1,
+      "type": "string",
+    },
+    "mode": {
+      "enum": [
+        "plan",
+        "execute",
+        "lookup",
+      ],
       "type": "string",
     },
     "model": {
@@ -12810,6 +13254,15 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 "null",
               ],
             },
+            "mode": {
+              "default": "execute",
+              "enum": [
+                "plan",
+                "execute",
+                "lookup",
+              ],
+              "type": "string",
+            },
             "oarSessionId": {
               "type": [
                 "string",
@@ -13426,6 +13879,13 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                             },
                           ],
                         },
+                        "roleNoteSource": {
+                          "enum": [
+                            "auto",
+                            "manual",
+                          ],
+                          "type": "string",
+                        },
                         "serviceTier": {
                           "anyOf": [
                             {
@@ -13545,11 +14005,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 {
                   "additionalProperties": false,
                   "properties": {
-                    "ahead": {
-                      "maximum": 1000,
-                      "minimum": 0,
-                      "type": "integer",
-                    },
                     "at": {
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
@@ -13588,7 +14043,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                     },
                     "state": {
                       "enum": [
-                        "queued",
                         "shipping",
                         "shipped",
                         "failed",
@@ -13803,6 +14257,22 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
               ],
               "type": "object",
             },
+            "workState": {
+              "enum": [
+                "unstarted",
+                "queued",
+                "planning",
+                "confirm",
+                "building",
+                "needs_input",
+                "waiting_merge",
+                "done",
+                "failed",
+                "stopped",
+                "closed",
+              ],
+              "type": "string",
+            },
           },
           "required": [
             "id",
@@ -13827,6 +14297,7 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
             "sourceKind",
             "sourceRef",
             "output",
+            "mode",
             "owner",
           ],
           "type": "object",
@@ -14138,6 +14609,7 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                               "route_switch_provider_unavailable",
                               "schedule_failed_retry",
                               "schedule_failed_paused",
+                              "schedule_run_limit_reached",
                               "local_merge_failed",
                               "stall_permission_wait_chief",
                               "stall_permission_wait_worker",
@@ -16410,29 +16882,9 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/teams/{id}/machines",
   },
   {
-    "method": "GET",
-    "note": "multi-runner Update All batch status",
-    "path": "/api/teams/{team}/machines/runner-update-all",
-  },
-  {
-    "method": "POST",
-    "note": "trigger multi-runner Update All with graceful drain",
-    "path": "/api/teams/{team}/machines/runner-update-all",
-  },
-  {
-    "method": "POST",
-    "note": "trigger single-runner update with graceful drain",
-    "path": "/api/machines/{id}/runner-update",
-  },
-  {
     "method": "POST",
     "note": "owner-only unified runner account login relay start (returns 202 { loginId })",
     "path": "/api/teams/{id}/machines/{mid}/accounts/{vendor}/login",
-  },
-  {
-    "method": "POST",
-    "note": "owner-only per-account manual quota refresh on a specific runner",
-    "path": "/api/teams/{id}/machines/{mid}/accounts/{vendor}/{accountId}/quota/refresh",
   },
   {
     "method": "GET",
@@ -16456,7 +16908,7 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   },
   {
     "method": "POST",
-    "note": "owner-only fan-out asking connected runners to ensure Antigravity account quota freshness via the event refresher (returns 202 { ok, dispatched, machineIds })",
+    "note": "owner-only fan-out asking connected runners to ensure Antigravity and Doubao account quota freshness via the event refresher (optional vendor antigravity|doubao; omitted fans out to both) (returns 202 { ok, dispatched, machineIds })",
     "path": "/api/teams/{id}/accounts/quota/ensure-fresh",
   },
   {
@@ -16468,26 +16920,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "POST",
     "note": "owner-only start syncing an account from one runner to others (returns 202 { syncId })",
     "path": "/api/teams/{id}/account-syncs",
-  },
-  {
-    "method": "PATCH",
-    "note": "owner-only turn adding later runners automatically on or off",
-    "path": "/api/teams/{id}/account-syncs/{syncId}",
-  },
-  {
-    "method": "POST",
-    "note": "owner-only retry the named runners that failed",
-    "path": "/api/teams/{id}/account-syncs/{syncId}/retry",
-  },
-  {
-    "method": "POST",
-    "note": "owner-only relay the pasted authorization code to the authorizing runner",
-    "path": "/api/teams/{id}/account-syncs/{syncId}/code",
-  },
-  {
-    "method": "POST",
-    "note": "owner-only end a pending authorization; its waiting runners need authorizing again",
-    "path": "/api/teams/{id}/account-syncs/{syncId}/cancel",
   },
   {
     "method": "GET",
@@ -16530,11 +16962,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/server/drain-status",
   },
   {
-    "method": "POST",
-    "note": "asks the host updater to update the server when safe",
-    "path": "/api/server/update",
-  },
-  {
     "method": "GET",
     "note": "whether target host is empty enough to receive a migration",
     "path": "/api/server/host-migration/status",
@@ -16570,11 +16997,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/teams/{id}/mcp-connectors/local",
   },
   {
-    "method": "POST",
-    "note": "add one found entry to the team MCP list",
-    "path": "/api/teams/{id}/mcp-connectors/local/import",
-  },
-  {
     "method": "GET",
     "note": "curated remote MCP directory and Composio key status",
     "path": "/api/teams/{id}/mcp-connectors/directory",
@@ -16598,11 +17020,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "POST",
     "note": "connect or initiate OAuth for a Composio toolkit",
     "path": "/api/teams/{id}/mcp-connectors/composio/connect",
-  },
-  {
-    "method": "POST",
-    "note": "complete Composio OAuth and verify connector tools",
-    "path": "/api/teams/{id}/mcp-connectors/composio/{cid}/complete",
   },
   {
     "method": "GET",
@@ -16939,20 +17356,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   {
     "method": "POST",
     "path": "/api/teams/{id}/providers",
-  },
-  {
-    "method": "GET",
-    "note": "#1686: VAPID public-key endpoint for pushManager.subscribe applicationServerKey",
-    "path": "/api/teams/{id}/push/key",
-  },
-  {
-    "method": "POST",
-    "note": "#1686: Web Push subscription upload with shared validation and endpoint upsert",
-    "path": "/api/teams/{id}/push/subscriptions",
-  },
-  {
-    "method": "DELETE",
-    "path": "/api/teams/{id}/push/subscriptions",
   },
   {
     "method": "POST",
@@ -18340,6 +18743,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
+                          },
                           "state": {
                             "enum": [
                               "signed-in",
@@ -18810,6 +19248,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 64,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
                           },
                           "state": {
                             "enum": [
@@ -19282,6 +19755,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
+                          },
                           "state": {
                             "enum": [
                               "signed-in",
@@ -19752,6 +20260,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 64,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
                           },
                           "state": {
                             "enum": [
@@ -20224,6 +20767,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
+                          },
                           "state": {
                             "enum": [
                               "signed-in",
@@ -20694,6 +21272,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 64,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
                           },
                           "state": {
                             "enum": [
@@ -21166,6 +21779,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
+                          },
                           "state": {
                             "enum": [
                               "signed-in",
@@ -21636,6 +22284,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 64,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
                           },
                           "state": {
                             "enum": [
@@ -22108,6 +22791,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
+                          },
                           "state": {
                             "enum": [
                               "signed-in",
@@ -22578,6 +23296,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 64,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
                           },
                           "state": {
                             "enum": [
@@ -23050,6 +23803,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
+                          },
                           "state": {
                             "enum": [
                               "signed-in",
@@ -23520,6 +24308,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 64,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
                           },
                           "state": {
                             "enum": [
@@ -23992,6 +24815,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
+                          },
                           "state": {
                             "enum": [
                               "signed-in",
@@ -24462,6 +25320,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 64,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
                           },
                           "state": {
                             "enum": [
@@ -24934,6 +25827,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
+                          },
                           "state": {
                             "enum": [
                               "signed-in",
@@ -25405,6 +26333,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
+                          },
                           "state": {
                             "enum": [
                               "signed-in",
@@ -25875,6 +26838,41 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 64,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "quotaSync": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "lastAttemptAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "lastError": {
+                                "enum": [
+                                  "timeout",
+                                  "rate_limited",
+                                  "unsupported",
+                                  "auth",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                              "nextRetryAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "partial": {
+                                "type": "boolean",
+                              },
+                              "refreshing": {
+                                "type": "boolean",
+                              },
+                            },
+                            "required": [
+                              "refreshing",
+                            ],
+                            "type": "object",
                           },
                           "state": {
                             "enum": [
@@ -28392,6 +29390,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > not
                       "route_switch_provider_unavailable",
                       "schedule_failed_retry",
                       "schedule_failed_paused",
+                      "schedule_run_limit_reached",
                       "local_merge_failed",
                       "stall_permission_wait_chief",
                       "stall_permission_wait_worker",
@@ -28776,6 +29775,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > pro
     "name": {
       "type": "string",
     },
+    "preferredMachineId": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
     "repoKind": {
       "enum": [
         "hosted",
@@ -29155,12 +30160,113 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
         "null",
       ],
     },
+    "maxRunMs": {
+      "anyOf": [
+        {
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer",
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
     "missedRunWindowMs": {
       "anyOf": [
         {
           "maximum": 9007199254740991,
           "minimum": -9007199254740991,
           "type": "integer",
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
+    "modelChoice": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "modelId": {
+              "minLength": 1,
+              "type": "string",
+            },
+            "provider": {
+              "minLength": 1,
+              "type": "string",
+            },
+            "roleNote": {
+              "anyOf": [
+                {
+                  "maxLength": 280,
+                  "type": "string",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
+            "roleNoteSource": {
+              "enum": [
+                "auto",
+                "manual",
+              ],
+              "type": "string",
+            },
+            "serviceTier": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "default",
+                    "fast",
+                    "priority",
+                    "flex",
+                  ],
+                  "type": "string",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
+            "tags": {
+              "items": {
+                "maxLength": 32,
+                "minLength": 1,
+                "pattern": "^\\P{C}+$",
+                "type": "string",
+              },
+              "maxItems": 16,
+              "type": "array",
+            },
+            "thinkingLevel": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "off",
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh",
+                    "max",
+                  ],
+                  "type": "string",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
+          },
+          "required": [
+            "provider",
+            "modelId",
+            "thinkingLevel",
+          ],
+          "type": "object",
         },
         {
           "type": "null",
@@ -29204,6 +30310,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
     },
     "prompt": {
       "type": "string",
+    },
+    "reportThreadId": {
+      "type": [
+        "string",
+        "null",
+      ],
     },
     "retryCount": {
       "maximum": 9007199254740991,
@@ -30278,6 +31390,15 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         "null",
       ],
     },
+    "mode": {
+      "default": "execute",
+      "enum": [
+        "plan",
+        "execute",
+        "lookup",
+      ],
+      "type": "string",
+    },
     "oarSessionId": {
       "type": [
         "string",
@@ -30894,6 +32015,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
                     },
                   ],
                 },
+                "roleNoteSource": {
+                  "enum": [
+                    "auto",
+                    "manual",
+                  ],
+                  "type": "string",
+                },
                 "serviceTier": {
                   "anyOf": [
                     {
@@ -31013,11 +32141,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         {
           "additionalProperties": false,
           "properties": {
-            "ahead": {
-              "maximum": 1000,
-              "minimum": 0,
-              "type": "integer",
-            },
             "at": {
               "maximum": 9007199254740991,
               "minimum": -9007199254740991,
@@ -31056,7 +32179,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
             },
             "state": {
               "enum": [
-                "queued",
                 "shipping",
                 "shipped",
                 "failed",
@@ -31271,6 +32393,22 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
       ],
       "type": "object",
     },
+    "workState": {
+      "enum": [
+        "unstarted",
+        "queued",
+        "planning",
+        "confirm",
+        "building",
+        "needs_input",
+        "waiting_merge",
+        "done",
+        "failed",
+        "stopped",
+        "closed",
+      ],
+      "type": "string",
+    },
   },
   "required": [
     "id",
@@ -31295,6 +32433,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
     "sourceKind",
     "sourceRef",
     "output",
+    "mode",
     "owner",
   ],
   "type": "object",

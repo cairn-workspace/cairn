@@ -9,16 +9,14 @@ import {
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
 import { actionJournal, actionProposal, project } from '../db/schema.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { pairedDeviceIdOf, sameOriginPageWrite } from '../lib/token-auth.js';
-import { answerProposal } from '../services/actions/action-proposals.js';
-import { executeAction, undoJournalEntry } from '../services/actions/action-registry.js';
-import { answerCodeCard } from '../services/coordinator/code-cards.js';
+import { answerProposal } from '../runtime/actions/action-proposals.js';
+import { executeAction, undoJournalEntry } from '../runtime/actions/action-registry.js';
 import { installMissingCoordinatorRuntime } from '../services/coordinator/host-runtime-block.js';
-import { answerProjectCreateCard } from '../services/coordinator/project-create-cards.js';
+import { settleInteractionCard } from '../services/coordinator/interaction-card-settlement.js';
 import { OarStreamStore } from '../services/oar/oar-stream-store.js';
 import { oarWorkerDispatchOf } from '../services/oar/oar-worker-dispatch-context.js';
 import { pickFolder } from '../services/projects/fs-pick.js';
@@ -32,6 +30,7 @@ import {
 import { listTeamProjects } from '../services/system/bootstrap.js';
 import { runDataMigrationOnce } from '../services/system/data-migrations.js';
 import { listTodos } from '../services/tasks/todos.js';
+import type { AppContext } from '../system/context.js';
 import {
   githubAppOf,
   jsonBody,
@@ -111,7 +110,7 @@ export function createProjectRoutes(ctx: AppContext) {
         id: actionId,
         input: { projectId: row.id },
         actor: 'user',
-        surface: 'web',
+        surface: 'app',
         teamId: ctx.team.id,
       },
     );
@@ -211,26 +210,34 @@ export function createProjectRoutes(ctx: AppContext) {
     })
     .post('/api/teams/:id/code-requests', zodJson(codeRequestAnswerSchema), async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
-      const card = await answerCodeCard(
-        { ...svcOf(ctx), ...projectPatchDepsOf(ctx) },
-        teamId,
-        c.req.valid('json'),
-        pairedDeviceIdOf(c),
+      const settled = await settleInteractionCard(
+        { ...svcOf(ctx), reposDir: ctx.reposDir },
+        {
+          kind: 'code',
+          teamId,
+          answer: c.req.valid('json'),
+          pairedDeviceId: pairedDeviceIdOf(c),
+          projectPatchDeps: projectPatchDepsOf(ctx),
+        },
       );
-      return c.json({ card });
+      return c.json({ card: settled.kind === 'code' ? settled.card : null });
     })
     .post(
       '/api/teams/:id/project-create-requests',
       zodJson(projectCreateAnswerSchema),
       async (c) => {
         const teamId = requireTeam(ctx, c.req.param('id'));
-        const card = await answerProjectCreateCard(
-          { ...svcOf(ctx), ...projectPatchDepsOf(ctx), hub: ctx.hub },
-          teamId,
-          c.req.valid('json'),
-          pairedDeviceIdOf(c),
+        const settled = await settleInteractionCard(
+          { ...svcOf(ctx), reposDir: ctx.reposDir },
+          {
+            kind: 'project_create',
+            teamId,
+            answer: c.req.valid('json'),
+            pairedDeviceId: pairedDeviceIdOf(c),
+            projectCreateDeps: { ...svcOf(ctx), ...projectPatchDepsOf(ctx), hub: ctx.hub },
+          },
         );
-        return c.json({ card });
+        return c.json({ card: settled.kind === 'project_create' ? settled.card : null });
       },
     )
     .post('/api/fs/pick', async (c) => {
@@ -256,7 +263,7 @@ export function createProjectRoutes(ctx: AppContext) {
           id: 'project.delete',
           input: { projectId: id },
           actor: 'user',
-          surface: 'web',
+          surface: 'app',
           teamId: ctx.team.id,
         },
       );
@@ -318,7 +325,7 @@ export function createProjectRoutes(ctx: AppContext) {
             journalId: c.req.param('id'),
             teamId: ctx.team.id,
             actor: 'user',
-            surface: 'web',
+            surface: 'app',
           },
         ),
       );

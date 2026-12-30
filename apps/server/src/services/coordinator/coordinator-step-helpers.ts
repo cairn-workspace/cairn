@@ -11,8 +11,10 @@ import {
 } from '../machines/machine-deps.js';
 import { settleCoordinatorTurn } from '../oar/agent-turn-kernel.js';
 import { resolveHarnessEffort } from '../oar/oar-worker-dispatch.js';
+import { writeSessionStatus } from '../oar/session-writers.js';
 import { readDeployLease } from '../system/deploy-lease.js';
 import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
+import { reconcileSupersededFailedTodosOnStartup } from '../tasks/todo-archive-cleanup.js';
 import {
   coordinatorTurnRow,
   promoteOrphanedPendingSteers,
@@ -35,6 +37,7 @@ import { installMissingCoordinatorRuntime, runtimeBlockMessage } from './host-ru
 import { createCoordinatorLifecycleStore } from './oar-coordinator-runtime.js';
 import type { OarCoordinatorSupervisor } from './oar-coordinator-supervisor.js';
 import { requeueParkedTurnsAhead } from './retry.js';
+import { pruneStaleChiefWatches } from './watch-store.js';
 
 export interface CoordinatorLoggerLike {
   info(obj: object, message: string): void;
@@ -303,15 +306,19 @@ export function createCoordinatorStepHelpers(h: CoordinatorStepHelpersDeps) {
       )
       .all();
     for (const orphan of orphanedSessions) {
-      db.update(session)
-        .set({ status: 'disposed', closedAt: now, updatedAt: now })
-        .where(eq(session.id, orphan.id))
-        .run();
+      writeSessionStatus(db, {
+        sessionId: orphan.id,
+        status: 'disposed',
+        closedAt: now,
+        updatedAt: now,
+      });
       const persisted = lifecycleStore.load(orphan.id);
       if (persisted !== undefined && persisted.phase !== 'disposed') {
         lifecycleStore.save({ ...persisted, phase: 'disposed' });
       }
     }
+    reconcileSupersededFailedTodosOnStartup(db, now);
+    pruneStaleChiefWatches(db);
     for (const threadId of liveThreads()) {
       promoteOrphanedPendingSteers(db, threadId);
       settleStaleActiveRunIfIdle(threadId);

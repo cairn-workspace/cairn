@@ -32,13 +32,13 @@ const CANONICAL_WIRING = [
   },
   {
     file: 'apps/nsh/src/store/app-store/projects.ts',
-    helpers: ['sortTodosByRecencyDesc', 'sortTodosForQueue'],
+    helpers: ['sortArchivedTodosDesc', 'sortTodosByRecencyDesc', 'sortTodosForQueue'],
     importRe: /from\s+['"]\.\.\/\.\.\/lib\/recency-order['"]/,
   },
   {
-    file: 'apps/nsh/src/mobile/PhoneSessionsSheet.tsx',
+    file: 'apps/nsh/src/features/shell/PhoneSessionsSheet.mobile.tsx',
     helpers: ['sortTodosByRecencyDesc'],
-    importRe: /from\s+['"]\.\.\/lib\/recency-order['"]/,
+    importRe: /from\s+['"]\.\.\/\.\.\/lib\/recency-order['"]/,
   },
   {
     file: 'apps/nsh/src/components/Memories.tsx',
@@ -233,6 +233,9 @@ if (isEntrypoint) {
     console.log(result.message);
   } else {
     console.error(result.message);
+    console.error(
+      `[recency-order-gate] See apps/nsh/AGENTS.md; re-run \`node scripts/gates/recency-order-gate.mjs\``,
+    );
     process.exit(result.code);
   }
 }

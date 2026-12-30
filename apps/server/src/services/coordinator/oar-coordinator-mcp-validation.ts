@@ -22,12 +22,12 @@ import {
   todo,
   user,
 } from '../../db/schema.js';
+import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { HttpError } from '../../lib/errors.js';
 import { attachmentIdsInUserText } from '../conversations/attachment-authorization.js';
 import type { ConnectorBrokerDeps } from '../integrations/connector-broker.js';
 import { coordinatorMachineNames } from '../machines/machine-display.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
-import type { VapidKeys } from '../notifications/push.js';
 import type { DispatchOrigin } from '../oar/dispatch-request-lineage.js';
 import { oarQuestionOwnerAnswerTexts } from '../oar/oar-control-plane-hooks.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
@@ -131,6 +131,16 @@ export interface CoordinatorMcpDeps {
   readonly turnId?: () => string | null;
   readonly turnProjectId?: () => string | null | undefined;
   readonly turnAbortSignal?: () => AbortSignal | undefined;
+  readonly refineTaskTitle?: (
+    requestText: string,
+    options?: { readonly timeoutMs?: number; readonly signal?: AbortSignal },
+  ) => Promise<string | null>;
+  readonly runtimeBinding?: () => {
+    readonly runtime?: string | undefined;
+    readonly model?: string | undefined;
+    readonly accountId?: string | undefined;
+    readonly machineId?: string | undefined;
+  };
   readonly askUserParkMs?: number;
   readonly vapidKeys?: VapidKeys | null;
   readonly onMcpToolCall?: (event: CoordinatorMcpToolEvent) => void;
@@ -159,6 +169,12 @@ export const COORDINATOR_ASK_USER_INPUT_SCHEMA = {
       type: 'string',
       minLength: 1,
       description: 'workerSessionId of the finished task this question asks to merge.',
+    },
+    targetSessionId: {
+      type: 'string',
+      minLength: 1,
+      description:
+        'workerSessionId of a needs_input task that has no open Worker card yet; binds the card to that task so the answer routes directly to the Worker.',
     },
   },
 } as const;

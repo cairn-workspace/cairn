@@ -1,8 +1,9 @@
-import { platform, Text, View } from "nsh";
+import { Text, View } from "nsh";
+import { usesAppleKeyboardSymbols } from "../lib/platform/index";
 import { isPhone } from "../lib/phone";
 import { Icon } from "./icons";
 
-const isMac = platform.os === "macos";
+const isMac = usesAppleKeyboardSymbols();
 
 const KEY_ICONS: Record<string, string | undefined> = {
   "↵": "return",

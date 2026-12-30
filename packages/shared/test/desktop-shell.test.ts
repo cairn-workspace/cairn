@@ -18,12 +18,12 @@ import {
   resolveUpdateFeedBase,
   runnerReleaseManifestSchema,
   runnerUpdateFrom,
-} from '../src/desktop-shell.js';
+} from '../src/protocol/desktop-shell.js';
 import {
   RUNNER_PROTOCOL_VERSION,
   runnerNeedsVersionUpdate,
-} from '../src/records/machine-capabilities.js';
-import { isServerVersionNewer } from '../src/server-version.js';
+} from '../src/protocol/machine-capabilities.js';
+import { isServerVersionNewer } from '../src/protocol/server-version.js';
 
 const SHA = 'ab'.repeat(32);
 

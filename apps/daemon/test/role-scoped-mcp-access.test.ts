@@ -146,6 +146,7 @@ describe('Role-scoped MCP access and two-tier loading (#7775)', () => {
     const requiredL1Builtins = [
       'ask_user',
       'request_approval',
+      'no_action_needed',
       'web_search',
       'attach_file',
       'read_attachment',
@@ -169,6 +170,7 @@ describe('Role-scoped MCP access and two-tier loading (#7775)', () => {
     for (const name of requiredL1Builtins) {
       expect(byName.get(name)?.alwaysLoad, `${name} must be L1 alwaysLoad: true`).toBe(true);
     }
+    expect(byName.get('reply_to_owner')).toBeUndefined();
 
     expect(byName.get('connector_github__list_issues')?.alwaysLoad).toBe(false);
     expect(byName.get('connector_github__create_issue')?.alwaysLoad).toBe(false);
@@ -202,6 +204,18 @@ describe('Role-scoped MCP access and two-tier loading (#7775)', () => {
       },
       {
         name: 'request_approval',
+        alwaysLoad: true,
+        inputSchema: { type: 'object', properties: {} },
+        invoke: async () => '',
+      },
+      {
+        name: 'reply_to_owner',
+        alwaysLoad: true,
+        inputSchema: { type: 'object', properties: {} },
+        invoke: async () => '',
+      },
+      {
+        name: 'no_action_needed',
         alwaysLoad: true,
         inputSchema: { type: 'object', properties: {} },
         invoke: async () => '',

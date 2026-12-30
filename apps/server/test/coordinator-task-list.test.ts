@@ -1,11 +1,12 @@
 import { describe, expect, onTestFinished, test } from 'vitest';
-import { build, session, todo } from '../src/db/schema.js';
+import { build, project, session, todo } from '../src/db/schema.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import {
   linkedTaskRefForSession,
   listCoordinatorTasks,
   taskMatchesQuery,
 } from '../src/services/coordinator/coordinator-task-list.js';
+import { handleListTasks } from '../src/services/coordinator/oar-coordinator-mcp-query.js';
 import { bootServer, seedResearchProject } from './helpers.js';
 
 describe('taskMatchesQuery', () => {
@@ -207,5 +208,129 @@ describe('listCoordinatorTasks attention ordering and error fallback', () => {
     expect(needsInputItem?.note).toContain('配色');
     expect(result.summary).toContain('DATABASE_URL missing');
     expect(result.summary).toContain('inspect_task');
+  });
+});
+
+describe('listCoordinatorTasks and handleListTasks visibility scope', () => {
+  function seedVisibilityRows(s: ReturnType<typeof bootServer>) {
+    const proj = seedResearchProject(s.db, s.team.id);
+    const now = Date.now();
+    s.db
+      .insert(todo)
+      .values([
+        {
+          id: 'vis-open',
+          teamId: s.team.id,
+          projectId: proj.id,
+          seqNum: 201,
+          title: '登录限流改造',
+          spec: 'rate limit login',
+          phase: 'building',
+          phaseAt: now - 30_000,
+          v: 1,
+        },
+        {
+          id: 'vis-arch',
+          teamId: s.team.id,
+          projectId: proj.id,
+          seqNum: 202,
+          title: '订单导出 CSV 格式兼容',
+          spec: 'legacy csv encoding',
+          phase: 'done',
+          phaseAt: now - 60 * 60_000,
+          archivedAt: now - 30_000,
+          v: 1,
+        },
+        {
+          id: 'vis-old-done',
+          teamId: s.team.id,
+          projectId: proj.id,
+          seqNum: 203,
+          title: 'Stripe webhook 密钥轮换',
+          spec: 'rotate stripe signing secret',
+          phase: 'done',
+          phaseAt: now - 30 * 60 * 60_000,
+          lastRunAt: now - 30 * 60 * 60_000,
+          v: 1,
+        },
+      ])
+      .run();
+    return now;
+  }
+
+  test('default list hides archived and >24h resolved items and marks archived=false', async () => {
+    const s = bootServer({ authToken: null });
+    onTestFinished(() => s.dispose());
+    const store = oarStreamStoreOf(s.ctx);
+    seedVisibilityRows(s);
+
+    const res = await listCoordinatorTasks({ db: s.db, store }, { teamId: s.team.id, limit: 30 });
+    const byId = new Map(res.tasks.map((t) => [t.todoId, t]));
+    expect(byId.has('vis-open')).toBe(true);
+    expect(byId.get('vis-open')?.archived).toBe(false);
+    expect(byId.has('vis-arch')).toBe(false);
+    expect(byId.has('vis-old-done')).toBe(false);
+  });
+
+  test('includeArchived: true returns archived=true items and lifts the 24h resolved cutoff', async () => {
+    const s = bootServer({ authToken: null });
+    onTestFinished(() => s.dispose());
+    const store = oarStreamStoreOf(s.ctx);
+    seedVisibilityRows(s);
+
+    const res = await listCoordinatorTasks(
+      { db: s.db, store },
+      { teamId: s.team.id, includeArchived: true, limit: 30 },
+    );
+    const byId = new Map(res.tasks.map((t) => [t.todoId, t]));
+    expect(byId.get('vis-arch')?.archived).toBe(true);
+    expect(byId.get('vis-old-done')?.archived).toBe(false);
+    expect(byId.get('vis-open')?.archived).toBe(false);
+  });
+
+  test('explicit non-empty query finds >24h resolved non-archived items while still excluding archived ones', async () => {
+    const s = bootServer({ authToken: null });
+    onTestFinished(() => s.dispose());
+    seedVisibilityRows(s);
+
+    const viaHandler = await handleListTasks(
+      { db: s.db, store: oarStreamStoreOf(s.ctx), teamId: s.team.id } as never,
+      { query: 'Stripe' },
+    );
+    const qIds = viaHandler.tasks.map((t) => t.todoId);
+    expect(qIds).toContain('vis-old-done');
+    expect(qIds).not.toContain('vis-arch');
+
+    const archViaHandler = await handleListTasks(
+      { db: s.db, store: oarStreamStoreOf(s.ctx), teamId: s.team.id } as never,
+      { includeArchived: true },
+    );
+    expect(archViaHandler.tasks.map((t) => t.todoId)).toContain('vis-arch');
+  });
+
+  test('handleListTasks resolves projectId passed as project name', async () => {
+    const s = bootServer({ authToken: null });
+    onTestFinished(() => s.dispose());
+    const now = Date.now();
+    s.db.insert(project).values({ id: 'proj-web', teamId: s.team.id, name: 'web-app' }).run();
+    s.db
+      .insert(todo)
+      .values({
+        id: 'todo-web-1',
+        teamId: s.team.id,
+        projectId: 'proj-web',
+        title: 'Add dark mode toggle',
+        phase: 'building',
+        phaseAt: now,
+        seqNum: 99,
+        ownerId: s.user.id,
+      })
+      .run();
+
+    const res = await handleListTasks(
+      { db: s.db, store: oarStreamStoreOf(s.ctx), teamId: s.team.id } as never,
+      { projectId: 'web-app', limit: 15 },
+    );
+    expect(res.tasks.map((t) => t.todoId)).toContain('todo-web-1');
   });
 });

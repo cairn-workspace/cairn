@@ -6,11 +6,11 @@ import { resolveLocalMachineId } from "../../lib/local-machine-id";
 import { accountDisplay, pruneAccountFromMap, pruneMachineAccountFromBootstrap } from "../../lib/accounts";
 import { joinWords } from "../../lib/task-standing";
 import { showToast } from "../../lib/toast";
-import { accountVendorReportsQuota, idOfAccountIdIdentity, isAccountVendor } from "../../../../../packages/shared/src/records/runner-accounts";
+import { accountVendorReportsQuota, idOfAccountIdIdentity, isAccountVendor } from "../../../../../packages/shared/src/models/runner-accounts";
 import { batch, computed, openUrl, signal } from "nsh";
 import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, redeemLimitReset, refreshAccountLogins, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
 import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
-import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, withHost, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, settingDefaultMachineId, selectedMachineId, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, type HostActionResult, withHost, withHostResult, sessionBridge } from "./state";
 import { refreshHostBootState, refreshHostTrayState } from "./local-host";
 import { requestQuotaEnsureFresh } from "./quota-ensure";
 import { updateTaskThreadSession } from "./task-threads";
@@ -119,8 +119,13 @@ export async function dropMachineAccount(hostId: string, vendor: string, account
   });
 }
 
-export async function useLimitReset(hostId: string, vendor: string, accountId: string, resetId?: string): Promise<boolean> {
-  return withHost(t("limitReset.failed"), async (host, teamId) => {
+export async function useLimitResetResult(
+  hostId: string,
+  vendor: string,
+  accountId: string,
+  resetId?: string,
+): Promise<HostActionResult> {
+  return withHostResult(t("limitReset.failed"), async (host, teamId) => {
     await redeemLimitReset(host, teamId, hostId, vendor, accountId, {
       idempotencyKey: crypto.randomUUID(),
       ...(resetId ? { resetId } : {}),
@@ -128,6 +133,10 @@ export async function useLimitReset(hostId: string, vendor: string, accountId: s
     showToast(t("limitReset.done"));
     await refreshAccounts(hostId);
   });
+}
+
+export async function useLimitReset(hostId: string, vendor: string, accountId: string, resetId?: string): Promise<boolean> {
+  return (await useLimitResetResult(hostId, vendor, accountId, resetId)).ok;
 }
 
 export async function renameMachineAccount(
@@ -196,7 +205,7 @@ export interface AccountLogin {
   hostName: string;
   vendor: string;
   window: LoginSheetWindow;
-  mode?: "import" | "replace";
+  mode?: "import" | "replace" | "web_quota";
   accountId?: string;
   label?: string;
   loginId?: string;
@@ -215,11 +224,11 @@ export const importingAccounts = signal(false);
 export async function importDetectedAccounts(
   targets: readonly { hostId: string; hostName: string; vendor: string }[],
   window: LoginSheetWindow,
-): Promise<{ imported: string[]; interactive: boolean }> {
+): Promise<{ imported: string[]; interactive: boolean; failed: number; lastError: string }> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   if (!host || !teamId || targets.length === 0 || importingAccounts()) {
-    return { imported: [], interactive: false };
+    return { imported: [], interactive: false, failed: 0, lastError: "" };
   }
   importingAccounts.set(true);
   const imported: string[] = [];
@@ -278,16 +287,14 @@ export async function importDetectedAccounts(
     if (imported.length > 0) {
       await sessionBridge.refreshBootstrapQuiet();
     }
-    if (!interactive) {
-      if (imported.length > 0 && failed === 0) {
-        showToast(t("addProvider.toastImported", { count: imported.length }));
-      } else if (imported.length > 0 && failed > 0) {
-        showToast(t("addProvider.toastImportedPartial", { ok: imported.length, failed }));
-      } else if (failed > 0) {
-        showToast(t("addProvider.toastImportFailed", { message: lastError || "unknown" }));
-      }
+    if (imported.length > 0 && failed === 0) {
+      showToast(t("addProvider.toastImported", { count: imported.length }), { tone: "ok" });
+    } else if (imported.length > 0 && failed > 0) {
+      showToast(t("addProvider.toastImportedPartial", { ok: imported.length, failed }), { tone: "warn" });
+    } else if (!interactive && failed > 0) {
+      showToast(t("addProvider.toastImportFailed", { message: lastError || "unknown" }), { tone: "error" });
     }
-    return { imported, interactive };
+    return { imported, interactive, failed, lastError };
   } finally {
     importingAccounts.set(false);
   }
@@ -449,6 +456,51 @@ export function toggleTrayPopover(
     return;
   }
   openTrayPopover(bounds);
+}
+
+export function resolveDefaultMachineId(
+  data: { defaultMachineId?: string | null; machines: ReadonlyArray<{ id: string; online?: boolean }> },
+  current: string | null,
+): string | null {
+  if (data.defaultMachineId && data.machines.some((m) => m.id === data.defaultMachineId)) {
+    return data.defaultMachineId;
+  }
+  if (current && data.machines.some((m) => m.id === current)) {
+    return current;
+  }
+  const fallback = data.machines.find((m) => m.online) ?? data.machines[0];
+  return fallback?.id ?? null;
+}
+
+export async function setDefaultMachine(machineId: string): Promise<boolean> {
+  if (settingDefaultMachineId()) return false;
+  const host = hostConfig();
+  const data = bootstrapData();
+  if (!host || !data) return false;
+  const target = data.machines.find((m) => m.id === machineId);
+  if (!target) return false;
+  if (data.defaultMachineId === machineId && selectedMachineId() === machineId) return true;
+  const prevSelected = selectedMachineId();
+  const prevBootstrapDefault = data.defaultMachineId ?? null;
+  const applyDefault = (nextId: string | null) => {
+    selectedMachineId.set(nextId);
+    const cur = bootstrapData();
+    if (!cur) return;
+    bootstrapData.set({ ...cur, defaultMachineId: nextId });
+  };
+  settingDefaultMachineId.set(machineId);
+  applyDefault(machineId);
+  try {
+    await patchMachine(host, machineId, { isDefault: true });
+    showToast(t("storeMachines.setDefaultDone", { name: target.name || target.hostname || target.id }));
+    return true;
+  } catch {
+    applyDefault(prevBootstrapDefault ?? prevSelected);
+    showToast(t("storeMachines.setDefaultFailed"));
+    return false;
+  } finally {
+    settingDefaultMachineId.set(null);
+  }
 }
 
 export async function toggleMachineAcceptDispatch(machineId: string) {

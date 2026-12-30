@@ -11,8 +11,8 @@ import {
   parseAttachmentTokenLines,
   renderAttachmentTokensToLabels,
   stripAttachmentTokensForQuestion,
-} from '../src/attachment-token.js';
-import { sanitizeAskUserQuestions } from '../src/records/message.js';
+} from '../src/protocol/attachment-token.js';
+import { sanitizeAskUserQuestions } from '../src/protocol/message.js';
 
 const KEY = 'team_abc/att_xyz123.png';
 

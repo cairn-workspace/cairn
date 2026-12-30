@@ -1,13 +1,13 @@
 import { REPLY_UI_VS_HTML_PROMPT, STEP_DESCRIPTION_PROMPT } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { AppContext } from '../src/context.js';
 import { chiefMessage, notification, project } from '../src/db/schema.js';
 import {
   buildWorkerHelperInstructions,
   WORKER_HAND_BACK_INSTRUCTIONS,
 } from '../src/prompts/worker.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import type { AppContext } from '../src/system/context.js';
 import {
   bootServer,
   insertMachine,

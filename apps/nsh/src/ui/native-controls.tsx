@@ -1,6 +1,7 @@
-import { nativeComponent, platform } from "nsh";
+import { nativeComponent } from "nsh";
+import { hasNativeMacControls } from "../lib/platform/index";
 
-export const hasNativeControls = platform.os === "macos";
+export const hasNativeControls = hasNativeMacControls();
 
 export const NativeSwitch = nativeComponent<{ checked: boolean; disabled?: boolean }, { change: { checked: boolean } }>("cairn.switch", {
   props: ["checked", "disabled"],

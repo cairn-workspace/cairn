@@ -7,7 +7,7 @@ import {
   buildCombinedGitReceipt,
   prepareAdditionalWorkspaces,
 } from '../src/machine-oar-runner/multi-repo.js';
-import { WorkspaceManager } from '../src/workspace.js';
+import { WorkspaceManager } from '../src/workspace/index.js';
 
 const tempDirs: string[] = [];
 

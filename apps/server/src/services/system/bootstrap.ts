@@ -16,7 +16,6 @@ import {
 } from '@cairn/shared';
 import { sortArchivedTodosDesc, sortByTimestampDesc } from '@cairn/shared/recency-order';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import type { AppContext } from '../../context.js';
 import type { Db } from '../../db/client.js';
 import {
   machine,
@@ -29,9 +28,11 @@ import {
   todo,
 } from '../../db/schema.js';
 import { toTeamRecord } from '../../db/seed.js';
+import { listUnreadEntityIds } from '../../integrations/notifications/notifications.js';
 import { nowMs } from '../../lib/ids.js';
 import { svcOf } from '../../routes/helpers.js';
-import { chiefThreadEnvelope } from '../coordinator/coordinator-envelope.js';
+import type { AppContext } from '../../system/context.js';
+import { bootstrapChiefEnvelopes } from '../coordinator/coordinator-envelope.js';
 import { listChiefThreads } from '../coordinator/service.js';
 import { githubLoginOf } from '../integrations/github-connection.js';
 import { skillSourceStatus } from '../integrations/skill-import.js';
@@ -39,8 +40,8 @@ import { skillLifecycles } from '../integrations/skill-lifecycle.js';
 import { readAllSkillSources, type SkillSourceRecord } from '../integrations/skill-source-store.js';
 import { scanTeamSkillsWithMeta } from '../integrations/skills.js';
 import { getTeamDesiredHarnessVersions } from '../machines/desired-harness-versions.js';
+import { selectActiveTeamMachines } from '../machines/machine-display.js';
 import { machineRunningCounts, toMachineRecord } from '../machines/machines.js';
-import { listUnreadEntityIds } from '../notifications/notifications.js';
 import { toProjectRecord } from '../projects/git.js';
 import { listedProjects } from '../projects/project-scope.js';
 import { getModelRouting } from '../providers/model-routing.js';
@@ -135,13 +136,7 @@ export function listTeamMachines(
   teamId: string,
   preloadedMachines?: readonly (typeof machine.$inferSelect)[],
 ) {
-  const rows =
-    preloadedMachines ??
-    ctx.db
-      .select()
-      .from(machine)
-      .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-      .all();
+  const rows = preloadedMachines ?? selectActiveTeamMachines(ctx.db, teamId);
   const running = runningThreadsByMachine(ctx.db, teamId);
   const runningCounts = machineRunningCounts(
     ctx.db,
@@ -385,7 +380,10 @@ export async function buildBootstrapPayload(
     }),
   );
   const responseTodos = skeleton ? todos.map(trimTodoForSkeleton) : todos;
-  const responseArchivedTodos = skeleton ? [] : sortArchivedTodosDesc(archivedTodos);
+  const sortedArchivedTodos = sortArchivedTodosDesc(archivedTodos);
+  const responseArchivedTodos = skeleton
+    ? sortedArchivedTodos.map(trimTodoForSkeleton)
+    : sortedArchivedTodos;
   const responseTasks: TasksQuery = skeleton
     ? {
         entries: rawTasks.entries.map<TasksQuery['entries'][number]>((entry) =>
@@ -405,6 +403,12 @@ export async function buildBootstrapPayload(
     autoFixNewPrs: targetTeamRow?.gitAutoFixNewPrs ?? DEFAULT_GIT_AUTO_FIX_NEW_PRS,
     autoArchiveMerged: targetTeamRow?.gitAutoArchiveMerged ?? DEFAULT_GIT_AUTO_ARCHIVE_MERGED,
   };
+  const { chief, coordinatorChief } = bootstrapChiefEnvelopes(
+    svc,
+    teamId,
+    coordinatorThread?.id ?? null,
+    routingSnapshot,
+  );
   return {
     user: ctx.user,
     githubLogin: githubLoginOf(ctx.db, teamId),
@@ -415,15 +419,9 @@ export async function buildBootstrapPayload(
     todos: responseTodos,
     archivedTodos: responseArchivedTodos,
     tasks: responseTasks,
-    chief: chiefThreadEnvelope(svc, teamId, undefined, routingSnapshot),
+    chief,
     chiefThreads,
-    coordinatorChief:
-      coordinatorThread === null
-        ? null
-        : {
-            threadId: coordinatorThread.id,
-            chief: chiefThreadEnvelope(svc, teamId, coordinatorThread.id, routingSnapshot),
-          },
+    coordinatorChief,
     machines: responseMachines,
     providers: {
       ...getProvidersEnvelope(keysvc, teamId, { providers: teamProviders, providerOrder }),

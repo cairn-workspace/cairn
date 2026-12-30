@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'vitest';
-import type { DesktopTrayState } from '../src/desktop-shell.js';
 import {
   classifyPublishedCheck,
   createTrayController,
@@ -7,6 +6,7 @@ import {
   runnerCheckState,
   trayLabels,
 } from '../src/node/client-host/tray.js';
+import type { DesktopTrayState } from '../src/protocol/desktop-shell.js';
 
 describe('client-host tray controller', () => {
   test('derives runner state and check item state matching desktop shell transitions', () => {

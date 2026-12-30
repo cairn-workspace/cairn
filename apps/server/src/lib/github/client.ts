@@ -42,38 +42,65 @@ const KNOWN_RESPONSE_HEADERS = [
   'x-ratelimit-reset',
 ] as const;
 
+interface AdaptedHeaders {
+  get(name: string): string | null;
+  has(name: string): boolean;
+  entries(): IterableIterator<[string, string]>;
+  [Symbol.iterator](): IterableIterator<[string, string]>;
+  forEach(cb: (value: string, key: string) => void): void;
+}
+
+interface AdaptedFetchResponse {
+  ok: boolean;
+  status: number;
+  url: string;
+  headers: Headers | AdaptedHeaders;
+  json(): Promise<unknown>;
+  text(): Promise<string>;
+}
+
+function hasHeaderEntries(headers: {
+  get(name: string): string | null;
+}): headers is { get(name: string): string | null; entries(): IterableIterator<[string, string]> } {
+  return 'entries' in headers && typeof headers.entries === 'function';
+}
+
+function readResponseUrl(res: Awaited<ReturnType<FetchLike>>, fallback: string): string {
+  return 'url' in res && typeof res.url === 'string' ? res.url : fallback;
+}
+
 function adaptFetchResponse(
   res: Awaited<ReturnType<FetchLike>>,
   requestUrl: string,
   onBodyError?: (err: unknown) => void,
-): Response {
-  const rawHeaders = res.headers as unknown as {
-    get(name: string): string | null;
-    entries?: () => IterableIterator<[string, string]>;
-  };
+): Response | AdaptedFetchResponse {
   const wrapBody = <T>(fn: () => Promise<T>): Promise<T> =>
     fn().catch((err) => {
       onBodyError?.(err);
       throw err;
     });
-  if (typeof rawHeaders.entries === 'function') {
-    if (!onBodyError) return res as unknown as Response;
-    const headers = new Headers(res.headers as unknown as Record<string, string>);
-    if (res.ok && !headers.get('content-type')?.includes('json')) {
+  if (hasHeaderEntries(res.headers)) {
+    if (!onBodyError && res instanceof Response) return res;
+    const headers = new Headers();
+    for (const [k, v] of res.headers.entries()) {
+      headers.append(k, v);
+    }
+    if (onBodyError && res.ok && !headers.get('content-type')?.includes('json')) {
       headers.set('content-type', 'application/json');
     }
     return {
       ok: res.ok,
       status: res.status,
-      url: (res as { url?: string }).url ?? requestUrl,
+      url: readResponseUrl(res, requestUrl),
       headers,
       json: () => wrapBody(() => res.json()),
       text: () =>
-        res.ok
+        res.ok && onBodyError
           ? wrapBody(() => res.json()).then((d) => (d === undefined ? '' : JSON.stringify(d)))
           : wrapBody(() => res.text()),
-    } as unknown as Response;
+    };
   }
+  const rawHeaders = res.headers;
   const collectEntries = (): Array<[string, string]> => {
     const out: Array<[string, string]> = [];
     for (const key of KNOWN_RESPONSE_HEADERS) {
@@ -82,7 +109,7 @@ function adaptFetchResponse(
     }
     return out;
   };
-  const headers = {
+  const headers: AdaptedHeaders = {
     get: (name: string) => rawHeaders.get(name),
     has: (name: string) => rawHeaders.get(name) !== null,
     entries: () => collectEntries()[Symbol.iterator](),
@@ -94,14 +121,14 @@ function adaptFetchResponse(
   return {
     ok: res.ok,
     status: res.status,
-    url: (res as { url?: string }).url ?? requestUrl,
+    url: readResponseUrl(res, requestUrl),
     headers,
     json: () => wrapBody(() => res.json()),
     text: () =>
       res.ok && onBodyError
         ? wrapBody(() => res.json()).then((d) => (d === undefined ? '' : JSON.stringify(d)))
         : wrapBody(() => res.text()),
-  } as unknown as Response;
+  };
 }
 
 export function createOctokit(
@@ -111,12 +138,13 @@ export function createOctokit(
   onBodyError?: (err: unknown) => void,
 ): Octokit {
   const tokenFetch = githubTokenFetch(fetchImpl, token);
-  const wrappedFetch: typeof fetch = async (input, init) => {
+  const wrappedFetch = async (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ): Promise<Response | AdaptedFetchResponse> => {
     const url =
       typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-    const headers = new Headers(
-      init?.headers ? (init.headers as Record<string, string>) : undefined,
-    );
+    const headers = new Headers(init?.headers);
     headers.set('accept', API_HEADERS.accept);
     headers.set('x-github-api-version', API_HEADERS['x-github-api-version']);
     headers.set('user-agent', USER_AGENT);

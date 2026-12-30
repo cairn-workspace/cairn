@@ -133,7 +133,7 @@ describe.skipIf(process.platform === 'win32')('Doubao is a runtime Cairn install
   });
 
   it('resolves Doubao on Windows from %APPDATA%\\npm and %LOCALAPPDATA%\\Programs\\doubao without OAR_DOUBAO_BIN', async () => {
-    const { resolveDoubaoBinary } = await import('../src/doubao-binary.js');
+    const { resolveDoubaoBinary } = await import('../src/harnesses/doubao-binary.js');
     const npmCmd = 'C:\\Users\\Alice\\AppData\\Roaming\\npm\\doubao.cmd';
     expect(
       resolveDoubaoBinary({

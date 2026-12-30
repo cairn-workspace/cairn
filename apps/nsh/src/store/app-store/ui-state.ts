@@ -5,15 +5,18 @@ import { animateLayout } from "../../lib/animate-layout";
 import { t } from "../../i18n";
 import { showToast } from "../../lib/toast";
 import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/color-schemes";
-import { appInfo, batch, Notifications, platform, setColorScheme, setTheme, Storage, signal } from "nsh";
-import { isAvailable, Window } from "nsh/desktop";
-import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
-import { checkUpdateWithFallback, createAppUpdateController, DEFAULT_RELAUNCH_WATCHDOG_MS, fetchLatestManifestVersion, fetchReleaseNotesBundleForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, nonEmptyNotes, parseStructuredReleaseNotes, resolveAppUpdateCheckIntervalMs, resolveOnboardingUpdateMode, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, runInstallAndRestartWithRetry, type AppUpdateState, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
+import { appInfo, batch, Notifications, setColorScheme, setTheme, Storage, signal } from "nsh";
+import { isWindowsDesktop } from "../../lib/platform/index";
+import { Application, isAvailable, Window } from "nsh/desktop";
+import { VersionUpdater } from "cairn/native";
+import { checkForUpdate, downloadUpdate, shellInfo } from "nsh/updater";
+import { checkUpdateWithFallback, createAppUpdateController, createUpdateCheckScheduler, DEFAULT_RELAUNCH_WATCHDOG_MS, fetchLatestManifestVersion, fetchReleaseNotesBundleForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, nonEmptyNotes, parseStructuredReleaseNotes, resolveAppUpdateCheckIntervalMs, resolveOnboardingUpdateMode, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, parseAppUpdateOutcome, shouldReportAppUpdateFailure, type AppUpdateApi, type AppUpdateOutcomeSnapshot, type AppUpdateState, type UpdateCheckScheduler, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
 import nshConfig from "../../../nsh.json";
 import { detachThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
 import { sidebarOpen, phoneDrawerOpen, foldedProjects, foldedCoordinator, foldedGroups, settingsOpen, onboardingDue, onboardingOpen, onboardingStep, macPerms, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
+import { notifyClientTechnicalFailure } from "../../lib/client-error-report";
 
 export type PhoneRootTab = "chat" | "tasks" | "tabs";
 
@@ -40,7 +43,7 @@ export function applyColorScheme(id: ColorSchemeId) {
 }
 
 export async function loadLook() {
-  if (platform.os === "windows" || isPhone) {
+  if (isWindowsDesktop() || isPhone) {
     setTheme(colorSchemeTheme("graphite"));
   }
   const [mode, scheme] = await Promise.all([
@@ -320,11 +323,12 @@ export async function noteAppVersion(version = getAppVersionInfo().version) {
 
 const appUpdateState = signal<AppUpdateState>(IDLE_APP_UPDATE);
 const appUpdateManualFailure = signal(false);
+const appUpdateLastOutcomeSignal = signal<AppUpdateOutcomeSnapshot | null>(null);
 let activeUpdateSource: UpdaterSourceSpec | null = null;
 let lastFailedDownloadSourceId: string | null = null;
 let preferredCheckSourceId: string | null = null;
-const appUpdate = createAppUpdateController(
-  {
+let activeUpdateCheckManual = false;
+const appUpdateApi: AppUpdateApi = {
     peekLatestVersion: async (signal) => {
       const latest = await fetchLatestManifestVersion(resolveOrderedUpdaterSources(configuredUpdaterConfig()), signal);
       if (latest) {
@@ -377,15 +381,67 @@ const appUpdate = createAppUpdateController(
         throw err;
       }
     },
-    installAndRestart: async () => {
-      await runInstallAndRestartWithRetry({
-        prepareInstall: () => detachThisComputer(),
-        installAndRestart: () => installAndRestart(),
-      });
+    prepareGeneration: async (version) => {
+      if (isWindowsDesktop()) {
+        const root = await VersionUpdater.currentInstallRoot();
+        const staged = await VersionUpdater.stageAndActivate(root, version, "", 20_000);
+        return { generation: staged.generation };
+      }
+      if (typeof VersionUpdater.verifyDownloadedArchive === "function") {
+        await VersionUpdater.verifyDownloadedArchive();
+      }
+      return { generation: version };
     },
-    installOnQuit: () => installOnQuit(),
-  },
+    launchStaged: async (input) => {
+      const root = await VersionUpdater.currentInstallRoot();
+      await Promise.race([
+        Promise.resolve().then(() => detachThisComputer()).catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, 5_000)),
+      ]);
+      await VersionUpdater.launchStaged(root, input.generation, "");
+    },
+    quitApp: () => {
+      Application.quit();
+    },
+    scheduleQuitHandoff: async () => {
+      if (!isWindowsDesktop()) return;
+      try {
+        const root = await VersionUpdater.currentInstallRoot();
+        await VersionUpdater.scheduleQuitHandoff(root);
+      } catch {
+      }
+    },
+    markBootHealthy: async () => {
+      try {
+        const root = await VersionUpdater.currentInstallRoot();
+        return await VersionUpdater.markBootHealthy(root);
+      } catch {
+        return false;
+      }
+    },
+    readLastUpdateResult: async () => {
+      try {
+        const root = await VersionUpdater.currentInstallRoot();
+        const raw = await VersionUpdater.lastUpdateResultJson(root);
+        return raw ? parseAppUpdateOutcome(raw) : null;
+      } catch {
+        return null;
+      }
+    },
+    shouldBackOff: async (version, cooldownMs) => {
+      try {
+        const root = await VersionUpdater.currentInstallRoot();
+        return await VersionUpdater.shouldBackOff(root, version, cooldownMs);
+      } catch {
+        return false;
+      }
+    },
+};
+
+const appUpdate = createAppUpdateController(
+  appUpdateApi,
   (next) => {
+    const prevPhase = appUpdateState().phase;
     if (next.phase !== "failed") appUpdateManualFailure.set(false);
     if ((next.phase === "downloading" || next.phase === "ready") && next.version) {
       const notesZh = nonEmptyNotes(next.notesZh);
@@ -411,7 +467,24 @@ const appUpdate = createAppUpdateController(
       }
     }
     if (next.phase === "failed" && next.version !== null) appUpdateManualFailure.set(true);
+    if (next.phase === "failed") void refreshAppUpdateLastOutcome();
     appUpdateState.set(next);
+    if (
+      shouldReportAppUpdateFailure({
+        phase: next.phase,
+        prevPhase,
+        version: next.version,
+        error: next.error,
+        manual: activeUpdateCheckManual,
+      })
+    ) {
+      const detail = next.error ?? "unknown update error";
+      void notifyClientTechnicalFailure({
+        source: "update",
+        errorSummary: next.version ? `Update to ${next.version} failed: ${detail}` : `App update failed: ${detail}`,
+        technicalDetail: detail,
+      });
+    }
   },
   { relaunchWatchdogMs: DEFAULT_RELAUNCH_WATCHDOG_MS },
 );
@@ -421,6 +494,14 @@ export const appUpdatePhase = () => appUpdateState().phase;
 export const appUpdateVersion = () => appUpdateState().version;
 export const appUpdateProgress = () => appUpdateState().progress;
 export const appUpdateError = () => appUpdateState().error;
+export const appUpdateLastOutcome = () => appUpdateLastOutcomeSignal();
+
+export async function refreshAppUpdateLastOutcome(): Promise<void> {
+  const reader = appUpdateApi.readLastUpdateResult;
+  if (!reader) return;
+  const next = await reader().catch(() => null);
+  appUpdateLastOutcomeSignal.set(next);
+}
 export const appUpdateSidebarFailed = () =>
   appUpdateState().phase === "failed" && (appUpdateState().version !== null || appUpdateManualFailure());
 
@@ -455,9 +536,17 @@ export async function checkAppUpdate(manual: boolean) {
     }
     return;
   }
-  await appUpdate.check();
-  if (!manual) return;
+  appUpdateScheduler?.clearPendingRetry();
+  if (manual) appUpdateScheduler?.resetRetryBurst();
+  activeUpdateCheckManual = manual;
+  try {
+    await appUpdate.check({ manual });
+  } finally {
+    activeUpdateCheckManual = false;
+  }
   const state = appUpdateState();
+  appUpdateScheduler?.noteCheckOutcome(state);
+  if (!manual) return;
   if (state.phase === "failed") {
     appUpdateManualFailure.set(true);
     showToast(t("storeUi.checkUpdateFailed", { error: state.error ?? "" }), { tone: "error" });
@@ -481,15 +570,30 @@ export async function relaunchIntoUpdate() {
 }
 
 export function cancelAppUpdate() {
+  appUpdateScheduler?.clearPendingRetry();
   appUpdate.cancel();
 }
 
 const APP_UPDATE_FIRST_CHECK_MS = 5000;
-let appUpdateTimer: ReturnType<typeof setInterval> | null = null;
+const APP_UPDATE_BOOT_HEALTH_COMMIT_MS = 3_000;
+let appUpdateScheduler: UpdateCheckScheduler | null = null;
 
 export function startAppUpdateChecks() {
-  if (appUpdateTimer) return;
+  if (appUpdateScheduler) return;
+  void refreshAppUpdateLastOutcome();
+  setTimeout(() => {
+    void (async () => {
+      if (appUpdateApi.markBootHealthy) {
+        await appUpdateApi.markBootHealthy().catch(() => false);
+      }
+      await refreshAppUpdateLastOutcome();
+    })();
+  }, APP_UPDATE_BOOT_HEALTH_COMMIT_MS);
   const intervalMs = resolveAppUpdateCheckIntervalMs(configuredUpdaterUrl());
-  setTimeout(() => void checkAppUpdate(false), APP_UPDATE_FIRST_CHECK_MS);
-  appUpdateTimer = setInterval(() => void checkAppUpdate(false), intervalMs);
+  appUpdateScheduler = createUpdateCheckScheduler({
+    intervalMs,
+    firstCheckMs: APP_UPDATE_FIRST_CHECK_MS,
+    onCheck: () => void checkAppUpdate(false),
+  });
+  appUpdateScheduler.start();
 }

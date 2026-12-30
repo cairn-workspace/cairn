@@ -119,7 +119,7 @@ export function SegmentButton(props: {
         borderCurve: "continuous",
         ...(props.minWidth !== undefined ? { minWidth: props.minWidth } : {}),
       }}
-      class={`${props.fullWidth ? "flex-1 min-w-0 " : ""}${size().height} ${radius()} ${size().px} flex-row gap-1.5 items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : FILL.idle}`}
+      class={`${props.fullWidth ? "flex-1 min-w-0 " : ""}${size().height} ${radius()} ${size().px} flex-row gap-1.5 items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : "hover:bg-foreground/[0.055]"}`}
     >
       <If when={props.icon}>{(name) => <Icon name={name()} size={12} tone={props.selected ? "fg" : "muted"} />}</If>
       <Text

@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { diagramDocument, drawDiagram, fitDrawing } from "../src/lib/diagram";
-import { DRAWN_DIAGRAM_TYPES } from "../../../packages/shared/src/records/reply-diagram";
+import { DRAWN_DIAGRAM_TYPES } from "../../../packages/shared/src/protocol/reply-diagram";
 import { drawnPagesOf, onlyPage, pagesNotIn, readReply, splitReply } from "../src/lib/message-attachments";
 import { measuredPageHeight, outputPreviewDocument } from "../src/lib/output-preview";
 import { widgetDocument } from "../src/lib/widget";

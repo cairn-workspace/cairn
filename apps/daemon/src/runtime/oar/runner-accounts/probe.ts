@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
-import type { AvailableInstallation } from '@botiverse/oar';
+import type { AvailableInstallation } from '@cairn/oar-runtime';
 import {
   type OpencodeAuthProbeResult,
   probeAntigravityLocalEmail,
-  probeAntigravityLocalPlan,
+  probeAntigravityLocalPlanStatus,
   probeSafeEnv,
   resolveOarHarnessRuntime,
   runtimePrimaryStoreFile,
@@ -145,6 +145,17 @@ export function probeDevinLocalAuth(probeEnv: Readonly<Record<string, string>>):
   }
 }
 
+export interface AntigravityPlanCacheEntry {
+  readonly plan?: string;
+  readonly expiresAt: number;
+  readonly negativeKind?: 'auth-rejected' | 'signed-out' | 'timeout' | 'error';
+  readonly failures?: number;
+}
+
+const ANTIGRAVITY_PLAN_CACHE_TTL_MS = 5 * 60_000;
+const ANTIGRAVITY_PLAN_NEGATIVE_BASE_MS = 30_000;
+const ANTIGRAVITY_PLAN_NEGATIVE_MAX_MS = 10 * 60_000;
+
 export interface ProbeAccountContext {
   readonly runtimes: Record<RunnerAccountVendor, RunnerAccountRuntime>;
   readonly disableHostProbes: boolean;
@@ -163,7 +174,7 @@ export interface ProbeAccountContext {
   readonly lastProbedUsage: Map<string, ProbedUsageRecord>;
   readonly lastProbedModels?: Map<string, OarRuntimeModel[]>;
   readonly rateLimitTracker?: QuotaRateLimitTracker;
-  readonly antigravityPlanCache: Map<string, { plan: string; expiresAt: number }>;
+  readonly antigravityPlanCache: Map<string, AntigravityPlanCacheEntry>;
   readonly antigravityModelProbeCache?: AntigravityModelProbeCache;
   readonly catalogCache?: ProviderCatalogCache;
   accountCliEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string>;
@@ -410,27 +421,51 @@ export async function probeRunnerAccount(
     vendor === 'antigravity' &&
     !ctx.disableHostProbes &&
     state === 'signed-in' &&
-    plan === undefined &&
     instAvailable
   ) {
     const command = (inst as { command?: unknown }).command;
     if (typeof command === 'string' && command.trim() !== '') {
       const cacheKey = `${meta.id}:${identity ?? ''}`;
       const cached = ctx.antigravityPlanCache.get(cacheKey);
-      if (cached !== undefined && cached.expiresAt > nowMs) {
-        plan = cached.plan;
+      if (
+        cached !== undefined &&
+        (cached.negativeKind === 'auth-rejected' || cached.negativeKind === 'signed-out')
+      ) {
+        void 0;
+      } else if (cached !== undefined && cached.expiresAt > nowMs) {
+        if (cached.plan !== undefined) {
+          plan = cached.plan;
+        }
       } else {
-        const probedPlan = await probeAntigravityLocalPlan(command, probeEnv, {
+        const probed = await probeAntigravityLocalPlanStatus(command, probeEnv, {
           timeoutMs: Math.min(ctx.probeTimeoutMs, 4_000),
         });
-        if (probedPlan !== undefined) {
-          plan = probedPlan;
+        if (probed.kind === 'ok') {
+          plan = probed.plan;
           if (isCurrentProbe()) {
             ctx.antigravityPlanCache.set(cacheKey, {
-              plan: probedPlan,
-              expiresAt: nowMs + 5 * 60_000,
+              plan: probed.plan,
+              expiresAt: nowMs + ANTIGRAVITY_PLAN_CACHE_TTL_MS,
             });
           }
+        } else if (probed.kind === 'auth-rejected' || probed.kind === 'signed-out') {
+          if (isCurrentProbe()) {
+            ctx.antigravityPlanCache.set(cacheKey, {
+              negativeKind: probed.kind,
+              expiresAt: Number.POSITIVE_INFINITY,
+            });
+          }
+        } else if (isCurrentProbe()) {
+          const failures = (cached?.failures ?? 0) + 1;
+          const backoffMs = Math.min(
+            ANTIGRAVITY_PLAN_NEGATIVE_BASE_MS * 2 ** (failures - 1),
+            ANTIGRAVITY_PLAN_NEGATIVE_MAX_MS,
+          );
+          ctx.antigravityPlanCache.set(cacheKey, {
+            negativeKind: probed.kind,
+            failures,
+            expiresAt: nowMs + backoffMs,
+          });
         }
       }
     }

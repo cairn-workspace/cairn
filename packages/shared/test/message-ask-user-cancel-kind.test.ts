@@ -3,12 +3,12 @@ import {
   AGENT_ASK_CLOSED_BY_MESSAGE_REASON,
   AGENT_TURN_END_REASON,
   OAR_TASK_ENDED_REASON,
-} from '../src/agent-text.js';
+} from '../src/protocol/agent-text.js';
 import {
   ASK_USER_CANCEL_KINDS,
   askUserQuestionContentSchema,
   resolveAskUserCancelKind,
-} from '../src/records/message.js';
+} from '../src/protocol/message.js';
 
 const BASE_CARD = {
   kind: 'ask_user_question' as const,

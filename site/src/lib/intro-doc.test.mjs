@@ -35,7 +35,7 @@ test('Chinese intro leads with one assistant for all your agents rather than mem
   const { raw, description, firstParagraph, bullets } = parseIntro('src/content/docs/zh-cn/docs/intro.mdx');
   assert.match(description, /一个.*助手.*所有.*agents/i);
   assert.doesNotMatch(description, /agent harness|Coordinator|thread/i);
-  assert.match(firstParagraph, /一个.*助手.*所有.*agents/i);
+  assert.match(firstParagraph, /一个.*助手.*所有.*Agent/i);
   assert.doesNotMatch(firstParagraph, /agent harness|Coordinator|thread/i);
   assert.equal(bullets.length, 4);
   assert.match(bullets[0], /一个助手.*所有.*agents/i);

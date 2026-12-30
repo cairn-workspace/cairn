@@ -1,10 +1,15 @@
 import {
+  devinSweVariant,
   neutralizeIssueAttachmentTokens,
   type RouteOverride,
   renderForwardedWorkerPrompt,
   renderTaskText,
   type TaskDecision,
+  type TaskSegment,
+  THINKING_LEVELS,
+  type ThinkingLevel,
   TOOL_NAMES,
+  thinkingLevelSchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { chiefThread, machine } from '../../db/schema.js';
@@ -18,6 +23,7 @@ import {
 import { dispatchOarWorker } from '../oar/oar-worker-dispatch.js';
 import {
   listLiveModelCatalog,
+  readTopModels,
   resolveTopModelRef,
   validateLiveModelRef,
 } from '../providers/top-models.js';
@@ -28,6 +34,7 @@ import { quotedOwnerMessage, recordMergeRequest } from './merge-authority.js';
 import {
   type CoordinatorDispatchRuntime,
   createCoordinatorDispatchRuntime,
+  handleCompleteTask,
   handleShipTask,
   handleSteerTask,
   handleStopTask,
@@ -45,10 +52,12 @@ import {
 } from './oar-coordinator-mcp-validation.js';
 import { modelNamedByOwner } from './owner-named-model.js';
 import { safeTaskLink } from './service.js';
+import { planTaskTitle, scheduleAsyncTaskTitleRefine } from './task-title.js';
 
 export {
   type CoordinatorDispatchRuntime,
   createCoordinatorDispatchRuntime,
+  handleCompleteTask,
   handleShipTask,
   handleSteerTask,
   handleStopTask,
@@ -65,6 +74,64 @@ export const DISPATCH_SCOPE_TOOL_PROPERTIES = {
     description: 'Optional repo-relative paths/prefixes to reserve against colliding workers.',
   },
 } as const;
+
+function normalizeThinkingLevelArg(
+  raw: string | undefined,
+  paramName: string,
+): ThinkingLevel | undefined {
+  if (raw === undefined) return undefined;
+  const normalized = raw.trim().toLowerCase() === 'none' ? 'off' : raw.trim().toLowerCase();
+  const parsed = thinkingLevelSchema.safeParse(normalized);
+  if (!parsed.success) {
+    throw new HttpError(
+      400,
+      `Invalid ${paramName} "${raw}". Valid values: ${THINKING_LEVELS.join(', ')}.`,
+    );
+  }
+  return parsed.data;
+}
+
+function parseExplicitThinkingLevel(args: Record<string, unknown>): ThinkingLevel | undefined {
+  const effort = normalizeThinkingLevelArg(str(args, 'effort'), 'effort');
+  const thinkingLevel = normalizeThinkingLevelArg(str(args, 'thinkingLevel'), 'thinkingLevel');
+  if (effort !== undefined && thinkingLevel !== undefined && effort !== thinkingLevel) {
+    throw new HttpError(
+      400,
+      `effort ("${effort}") and thinkingLevel ("${thinkingLevel}") conflict; pass only one or matching values.`,
+    );
+  }
+  return effort ?? thinkingLevel;
+}
+
+function normalizeProviderAlias(providerId: string): string {
+  const trimmed = providerId.trim();
+  return trimmed === 'claude' ? 'claude-code' : trimmed;
+}
+
+function canonicalModelId(providerId: string, modelId: string): string {
+  return providerId === 'devin' ? (devinSweVariant(modelId)?.baseId ?? modelId) : modelId;
+}
+
+function sameModelRef(
+  a: { readonly provider: string; readonly modelId: string } | null | undefined,
+  b: { readonly provider: string; readonly modelId: string } | null | undefined,
+): boolean {
+  if (a == null || b == null) return false;
+  const provA = normalizeProviderAlias(a.provider);
+  const provB = normalizeProviderAlias(b.provider);
+  return (
+    provA === provB && canonicalModelId(provA, a.modelId) === canonicalModelId(provB, b.modelId)
+  );
+}
+
+function favoriteThinkingLevelForModel(
+  deps: Pick<CoordinatorMcpDeps, 'db' | 'teamId'>,
+  ref: { readonly provider: string; readonly modelId: string },
+): ThinkingLevel | null {
+  const topModels = readTopModels(deps.db, deps.teamId).models ?? [];
+  const matched = topModels.find((item) => sameModelRef(item, ref));
+  return matched?.thinkingLevel ?? null;
+}
 
 export async function handleDispatchTask(
   deps: CoordinatorMcpDeps,
@@ -97,6 +164,19 @@ async function dispatchTask(
   const targetTodoId = str(args, 'todoId');
   const sourceTodoId = str(args, 'sourceTodoId');
   const supersedesTodoId = str(args, 'supersedesTodoId');
+  const rawScopeQuote = str(args, 'scopeQuote');
+  if (args.scopeQuote !== undefined && rawScopeQuote === undefined) {
+    throw new HttpError(
+      400,
+      'scopeQuote must be a non-empty verbatim substring of the owner message',
+    );
+  }
+  if (args.start === false && rawScopeQuote !== undefined) {
+    throw new HttpError(
+      400,
+      'scopeQuote scopes a Worker dispatch now; omit start: false (or use prompt/briefing to record a task)',
+    );
+  }
   if (
     targetTodoId !== undefined &&
     (sourceTodoId !== undefined || supersedesTodoId !== undefined)
@@ -132,7 +212,16 @@ async function dispatchTask(
   const explicitMachineId = str(args, 'machineId');
   const machineId = explicitMachineId ?? targetTodoRow?.routeOverride?.machineId;
   const modelArg = str(args, 'model');
+  const explicitThinkingLevel = parseExplicitThinkingLevel(args);
   const ownerModel = modelNamedByOwner(deps, modelArg, machineId);
+  const ownerModelWithThinking =
+    ownerModel !== null
+      ? {
+          ...ownerModel,
+          thinkingLevel:
+            explicitThinkingLevel ?? favoriteThinkingLevelForModel(deps, ownerModel) ?? null,
+        }
+      : null;
   if (args.start === false) {
     if (targetTodoRow !== null) {
       throw new HttpError(
@@ -146,6 +235,22 @@ async function dispatchTask(
         'start: false records a task without starting it; use sourceTodoId instead of supersedesTodoId.',
       );
     }
+    const recordedModel =
+      ownerModelWithThinking ??
+      (modelArg !== undefined
+        ? (() => {
+            const resolved = resolveTopModelRef(deps.db, deps.teamId, modelArg, {
+              ...(machineId !== undefined ? { machineId } : {}),
+            });
+            return resolved === null
+              ? null
+              : {
+                  ...resolved,
+                  thinkingLevel:
+                    explicitThinkingLevel ?? favoriteThinkingLevelForModel(deps, resolved) ?? null,
+                };
+          })()
+        : null);
     if (lineageTodoRow !== null) {
       const turnOrigin = resolveDispatchTodoOrigin(
         deps,
@@ -157,7 +262,7 @@ async function dispatchTask(
         { rawPrompt, rawBriefing, turnOrigin },
       );
       return recordTodoWithoutStarting(deps, {
-        model: ownerModel,
+        model: recordedModel,
         prompt: resolved.storedPrompt,
         title: title ?? lineageTodoRow.title,
         projectId: str(args, 'projectId') ?? lineageTodoRow.projectId ?? undefined,
@@ -182,25 +287,44 @@ async function dispatchTask(
               request: { ...substantiveTurnRequest, briefing: rawBriefing },
             }
           : turnOrigin;
-      return recordTodoWithoutStarting(deps, {
-        model: ownerModel,
-        prompt: renderTaskText(mergedOrigin.request ?? substantiveTurnRequest),
-        title,
+      const renderedPrompt = renderTaskText(mergedOrigin.request ?? substantiveTurnRequest);
+      const titlePlan = planTaskTitle(title, renderedPrompt);
+      const saved = recordTodoWithoutStarting(deps, {
+        model: recordedModel,
+        prompt: renderedPrompt,
+        title: titlePlan.title,
         projectId: str(args, 'projectId'),
         origin: mergedOrigin,
       });
+      if (titlePlan.needsModelRefine) {
+        scheduleAsyncTaskTitleRefine(deps, {
+          todoId: saved.todoId,
+          initialTitle: saved.title,
+          sourceText: renderedPrompt,
+        });
+      }
+      return saved;
     }
     const recordPrompt = rawPrompt ?? rawBriefing;
     if (recordPrompt === undefined) {
       throw new HttpError(400, 'start: false needs a prompt or briefing to record.');
     }
-    return recordTodoWithoutStarting(deps, {
-      model: ownerModel,
+    const titlePlan = planTaskTitle(title, recordPrompt);
+    const saved = recordTodoWithoutStarting(deps, {
+      model: recordedModel,
       prompt: recordPrompt,
-      title,
+      title: titlePlan.title,
       projectId: str(args, 'projectId'),
       origin: { turnOrigin: turnOrigin.turnOrigin },
     });
+    if (titlePlan.needsModelRefine) {
+      scheduleAsyncTaskTitleRefine(deps, {
+        todoId: saved.todoId,
+        initialTitle: saved.title,
+        sourceText: recordPrompt,
+      });
+    }
+    return saved;
   }
   const rawProjectId =
     str(args, 'projectId') ??
@@ -258,6 +382,7 @@ async function dispatchTask(
       ? {
           provider: targetTodoRow.routeOverride.model.provider,
           modelId: targetTodoRow.routeOverride.model.modelId,
+          thinkingLevel: targetTodoRow.routeOverride.model.thinkingLevel ?? null,
         }
       : null;
   if (inheritedModel !== null) {
@@ -282,7 +407,34 @@ async function dispatchTask(
       }
     }
   }
-  const effectiveRouteModel = parsedModel ?? inheritedModel;
+  const resolvedParsedThinkingLevel: ThinkingLevel | null =
+    parsedModel !== null
+      ? (explicitThinkingLevel ??
+        favoriteThinkingLevelForModel(deps, parsedModel) ??
+        (sameModelRef(targetTodoRow?.routeOverride?.model, parsedModel)
+          ? (targetTodoRow?.routeOverride?.model?.thinkingLevel ?? null)
+          : null))
+      : null;
+  const effectiveThinkingLevel: ThinkingLevel | null =
+    parsedModel !== null
+      ? resolvedParsedThinkingLevel
+      : inheritedModel !== null
+        ? (explicitThinkingLevel ?? inheritedModel.thinkingLevel ?? null)
+        : (explicitThinkingLevel ?? null);
+  const effectiveRouteModel =
+    parsedModel !== null
+      ? {
+          provider: parsedModel.provider,
+          modelId: parsedModel.modelId,
+          thinkingLevel: resolvedParsedThinkingLevel,
+        }
+      : inheritedModel !== null
+        ? {
+            provider: inheritedModel.provider,
+            modelId: inheritedModel.modelId,
+            thinkingLevel: effectiveThinkingLevel,
+          }
+        : null;
   const requiredCapabilities =
     targetTodoRow?.routeOverride?.requiredCapabilities ??
     lineageTodoRow?.routeOverride?.requiredCapabilities;
@@ -306,11 +458,40 @@ async function dispatchTask(
   )
     ? turnRequest
     : undefined;
+
+  let scopedTurnSegment: TaskSegment | undefined;
+  if (rawScopeQuote !== undefined) {
+    const quote = rawScopeQuote.trim();
+    const ownerSegments = (turnRequest?.segments ?? []).filter(
+      (seg) => seg.author === 'owner' && seg.text.includes(quote),
+    );
+    const matched = substantiveTurnRequest !== undefined ? ownerSegments[0] : undefined;
+    if (matched === undefined) {
+      throw new HttpError(
+        400,
+        substantiveTurnRequest === undefined
+          ? 'scopeQuote requires a current owner chat message; on automation/wake turns pass prompt instead'
+          : 'scopeQuote must be copied verbatim (exact substring) from the current owner message',
+      );
+    }
+    scopedTurnSegment = {
+      ...matched,
+      text: quote,
+      source:
+        matched.source.kind === 'chat' ? { ...matched.source, span: 'quote' } : matched.source,
+    };
+  }
+
   if (originTodoRow !== null) {
     const resolved = inheritTodoRequestState(
       { db: deps.db, store: deps.store, teamId: deps.teamId },
       originTodoRow,
-      { rawPrompt, rawBriefing, turnOrigin },
+      {
+        rawPrompt,
+        rawBriefing,
+        turnOrigin,
+        ...(scopedTurnSegment !== undefined ? { scopedTurnSegment } : {}),
+      },
     );
     finalOrigin = resolved.origin;
     workerPrompt = resolved.workerPrompt;
@@ -320,10 +501,14 @@ async function dispatchTask(
     inheritedDecisions = resolved.inheritedDecisions;
     inheritedUserSpecAttachmentIds = resolved.inheritedUserSpecAttachmentIds;
   } else if (substantiveTurnRequest !== undefined) {
+    const baseTurnRequest =
+      scopedTurnSegment !== undefined
+        ? { ...substantiveTurnRequest, segments: [scopedTurnSegment] }
+        : substantiveTurnRequest;
     finalOrigin =
       rawBriefing !== undefined
-        ? { ...turnOrigin, request: { ...substantiveTurnRequest, briefing: rawBriefing } }
-        : turnOrigin;
+        ? { ...turnOrigin, request: { ...baseTurnRequest, briefing: rawBriefing } }
+        : { ...turnOrigin, request: baseTurnRequest };
     const request = finalOrigin.request ?? substantiveTurnRequest;
     workerPrompt = renderForwardedWorkerPrompt(request);
     storedPrompt = renderTaskText(request);
@@ -360,6 +545,21 @@ async function dispatchTask(
     ownerAttachmentTexts = [];
   }
 
+  const inheritedTitle = title === undefined ? originTodoRow?.title : undefined;
+  const titleSourceText =
+    originTodoRow !== null
+      ? (rawPrompt ?? rawBriefing ?? storedPrompt)
+      : scopedTurnSegment !== undefined
+        ? scopedTurnSegment.text
+        : substantiveTurnRequest !== undefined
+          ? renderTaskText(substantiveTurnRequest)
+          : (rawPrompt ?? rawBriefing ?? storedPrompt);
+  const titlePlan =
+    inheritedTitle !== undefined
+      ? { title: inheritedTitle, needsModelRefine: false }
+      : planTaskTitle(title, titleSourceText);
+  const resolvedTitle = titlePlan.title;
+
   const grantAttachmentIds = [
     ...new Set([
       ...threadAuthorizedAttachmentIdsInText(deps, workerPrompt),
@@ -370,11 +570,13 @@ async function dispatchTask(
   const dispatched = await dispatchOarWorker(dispatchDeps, {
     prompt: workerPrompt,
     parentChiefThreadId: deps.threadId ?? null,
+    title: resolvedTitle,
     ...(projectId !== undefined ? { projectId } : {}),
     ...(machineId !== undefined ? { machineId } : {}),
     ...(accountId !== undefined ? { accountId } : {}),
     ...(clientMessageId !== undefined ? { clientMessageId } : {}),
     ...(effectiveRouteModel !== null ? { routeOverrideModel: effectiveRouteModel } : {}),
+    ...(explicitThinkingLevel !== undefined ? { overrideEffort: explicitThinkingLevel } : {}),
     ...(requiredCapabilities !== undefined ? { requiredCapabilities } : {}),
     ...(helperPolicy !== undefined ? { helperPolicy } : {}),
     ...(issueId !== undefined ? { issueId } : {}),
@@ -385,7 +587,9 @@ async function dispatchTask(
     ...(grantAttachmentIds.length > 0 ? { grantAttachmentIds } : {}),
   });
   const routeOverrideUpdate: RouteOverride | undefined =
-    explicitMachineId !== undefined || parsedModel !== null
+    explicitMachineId !== undefined ||
+    parsedModel !== null ||
+    (inheritedModel !== null && explicitThinkingLevel !== undefined)
       ? {
           ...(targetTodoRow?.routeOverride ?? {}),
           ...(explicitMachineId !== undefined && dispatched.machineId !== null
@@ -396,16 +600,24 @@ async function dispatchTask(
                 model: {
                   provider: parsedModel.provider,
                   modelId: parsedModel.modelId,
-                  thinkingLevel: null,
+                  thinkingLevel: resolvedParsedThinkingLevel,
                 },
               }
-            : {}),
+            : inheritedModel !== null && explicitThinkingLevel !== undefined
+              ? {
+                  model: {
+                    provider: inheritedModel.provider,
+                    modelId: inheritedModel.modelId,
+                    thinkingLevel: explicitThinkingLevel,
+                  },
+                }
+              : {}),
         }
       : undefined;
   const linkedTodo = linkWorkerTodoAndWatch(deps, {
     workerSessionId: dispatched.workerSessionId,
     prompt: storedPrompt,
-    title: effectiveTitle,
+    title: resolvedTitle,
     projectId,
     parked: dispatched.status === 'parked_offline' || dispatched.status === 'rate_limited',
     origin: finalOrigin,
@@ -428,15 +640,18 @@ async function dispatchTask(
           record: { projectId: linkedTodo.projectId },
         }
       : {};
-  if (linkedTodo !== null && deps.threadId?.startsWith('chief-')) {
+  const deduplicated = dispatched.deduplicated === true;
+  let dispatchCallMessageId: string | undefined;
+  if (!deduplicated && linkedTodo !== null && deps.threadId?.startsWith('chief-')) {
     const threadRow = deps.db
       .select({ id: chiefThread.id })
       .from(chiefThread)
       .where(and(eq(chiefThread.id, deps.threadId), eq(chiefThread.teamId, deps.teamId)))
       .get();
     if (threadRow) {
+      dispatchCallMessageId = `dispatch-call-${dispatched.workerSessionId}`;
       const storedCall = upsertChiefMessage(deps.db, {
-        id: `dispatch-call-${dispatched.workerSessionId}`,
+        id: dispatchCallMessageId,
         threadId: deps.threadId,
         projectId: linkedTodo.projectId,
         role: 'assistant',
@@ -467,6 +682,14 @@ async function dispatchTask(
       deps.convHub?.publishMessage(deps.threadId, storedCall);
     }
   }
+  if (titlePlan.needsModelRefine && !deduplicated && linkedTodo !== null) {
+    scheduleAsyncTaskTitleRefine(deps, {
+      todoId: linkedTodo.id,
+      initialTitle: linkedTodo.title,
+      sourceText: titleSourceText,
+      ...(dispatchCallMessageId !== undefined ? { dispatchMessageId: dispatchCallMessageId } : {}),
+    });
+  }
   const resolvedMachineName =
     explicitMachineId === undefined
       ? null
@@ -486,13 +709,21 @@ async function dispatchTask(
     offlineReason: targetOfflineReason,
     ...(dispatched.modelFallback !== undefined ? { modelFallback: dispatched.modelFallback } : {}),
   });
+  const dedupSummary = linkedTodo
+    ? `Reused existing in-flight task "${linkedTodo.title}" (${linkedTodo.id}) instead of starting a duplicate; an identical dispatch (same title and prompt in this coordinator thread) is still active within the 2-minute dedup window.`
+    : 'Reused an existing in-flight worker session instead of starting a duplicate worker (2-minute active dedup window).';
+  const dedupNote =
+    'No new worker was started for this call (deduplicated: true); the returned workerSessionId and todoId belong to that existing task, not a newly created one. To add or change work on that existing task, use steer_task with its task/todoId. To intentionally start a separate task in the same turn, call dispatch_task with a distinct title or an explicit clientMessageId.';
   return {
     ...dispatched,
     ...todoResult,
     ...(resolvedMachineName !== null ? { machineName: resolvedMachineName } : {}),
     ...(parsedModel !== null ? { model: `${parsedModel.provider}/${parsedModel.modelId}` } : {}),
+    ...(effectiveThinkingLevel !== null
+      ? { effort: effectiveThinkingLevel, thinkingLevel: effectiveThinkingLevel }
+      : {}),
     asyncDispatch: true,
-    summary: plain.summary,
-    note: plain.note,
+    summary: deduplicated ? dedupSummary : plain.summary,
+    note: deduplicated ? dedupNote : plain.note,
   };
 }

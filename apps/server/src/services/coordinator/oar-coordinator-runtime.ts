@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import {
   type AnswerQuestionOutcome,
   type AvailableInstallation,
+  antigravityPerAccountRuntime,
+  antigravityRuntime,
   type ContextBreakdown,
   type ContextCompactionPlan,
   type CutInOptions,
@@ -16,10 +18,13 @@ import {
   cutIn,
   type DeliverOptions,
   declaredSessionCapabilities,
+  ensureHostToolsReadyAfterOpen,
   ensureStandardCliPathsInEnv,
   forkOarRuntimeSession,
   type HarnessDegradation,
   type HomeAcpRuntime,
+  type HostToolsReadinessProbe,
+  HostToolsUnavailableError,
   type InstallationSnapshot,
   type McpServer,
   type ModelRequest,
@@ -45,6 +50,7 @@ import {
   UnsupportedOptionError,
   type UserQuestionAnswer,
   type WorkerPersistedState,
+  withAcpToolPermissionPolicy,
 } from '@cairn/oar-runtime';
 import {
   asRecord,
@@ -363,6 +369,22 @@ class CoordinatorResumeTimeoutError extends Error {
   }
 }
 
+function extractReadinessProbe(
+  bridge: Partial<HostToolsReadinessProbe> | undefined,
+): HostToolsReadinessProbe | undefined {
+  if (
+    bridge !== undefined &&
+    typeof bridge.resetOpenReadiness === 'function' &&
+    typeof bridge.lastToolsListCompletedAt === 'function'
+  ) {
+    return {
+      resetOpenReadiness: bridge.resetOpenReadiness.bind(bridge),
+      lastToolsListCompletedAt: bridge.lastToolsListCompletedAt.bind(bridge),
+    };
+  }
+  return undefined;
+}
+
 async function reopenWithTimeout(
   reopen: () => Promise<OarRuntimeSession>,
   timeoutMs: number,
@@ -413,6 +435,8 @@ export interface CoordinatorSessionOpenOptions {
   readonly accountEnv?: Readonly<Record<string, string>>;
   readonly appendSystemPrompt?: string;
   readonly mcpServers?: readonly McpServer[];
+  readonly hostToolsBridge?: Partial<HostToolsReadinessProbe>;
+  readonly verifyHostToolsHandshake?: boolean;
   readonly keepaliveTtlMs?: number;
   readonly resumeTimeoutMs?: number;
   readonly forceFreshNativeSession?: boolean;
@@ -647,7 +671,7 @@ async function prepareCoordinatorNativeOpen(opts: CoordinatorNativeOpenOptions):
     opts.mcpServers,
   );
   const turnLockFile = opts.env?.[CAIRN_TURN_LOCK_ENV];
-  const baseOptions: SessionOptions = {
+  const base: SessionOptions = {
     ...sanitized,
     ...(opts.runtime === 'claude' ? { userConfiguration: { exclude: ['mcp'] } } : {}),
     ...(typeof turnLockFile === 'string' ||
@@ -661,6 +685,13 @@ async function prepareCoordinatorNativeOpen(opts: CoordinatorNativeOpenOptions):
         }
       : {}),
   };
+  const baseOptions: SessionOptions =
+    opts.runtime === 'acp'
+      ? withAcpToolPermissionPolicy(base, {
+          kind: 'mcp-server-allowlist',
+          allowedServerNames: (opts.mcpServers ?? []).map((server) => server.name),
+        })
+      : base;
   return { runtimeImpl, client, installation: installationSnapshot, baseOptions };
 }
 
@@ -703,6 +734,32 @@ export async function openCoordinatorOarSession(
     );
   };
 
+  const resolvedRuntime = opts.registry.get(opts.runtime);
+  const candidateProbe = extractReadinessProbe(opts.hostToolsBridge);
+  const verifyHostToolsReadiness =
+    candidateProbe !== undefined &&
+    (opts.verifyHostToolsHandshake === true ||
+      (opts.verifyHostToolsHandshake === undefined &&
+        opts.runtime === 'antigravity' &&
+        opts.reopenSession === undefined &&
+        (resolvedRuntime === antigravityRuntime ||
+          resolvedRuntime === antigravityPerAccountRuntime)));
+  const readinessProbe = verifyHostToolsReadiness ? candidateProbe : undefined;
+
+  const openWithReadinessGate = (
+    openAttempt: () => Promise<OarRuntimeSession>,
+    reopenAttempt: (previous: OarRuntimeSession) => Promise<OarRuntimeSession> = openAttempt,
+  ): Promise<OarRuntimeSession> =>
+    ensureHostToolsReadyAfterOpen({
+      readiness: readinessProbe,
+      openAttempt,
+      reopenAttempt,
+      disposeSession: (sessionToDispose) => sessionToDispose.dispose().catch(() => {}),
+      onLifecyclePart: (part) => {
+        openDropParts.push(part);
+      },
+    });
+
   let openedSession: OarRuntimeSession;
   let resumedSession: OarRuntimeSession | undefined;
   let recoveredFreshNative = false;
@@ -710,27 +767,35 @@ export async function openCoordinatorOarSession(
     // Re-entering a persisted session: resume into runEpoch + 1 using the persisted nativeSessionId.
     // If the native session file is missing (for example after migrating cwd to an isolated workspace),
     // open a fresh native session cleanly and let the supervisor inject a bounded handoff summary.
+    const targetNativeSessionId = persistedState.nativeSessionId;
     try {
-      openedSession = await reopenWithTimeout(
-        () => reopenFn(persistedState.nativeSessionId),
-        opts.resumeTimeoutMs ?? COORDINATOR_RESUME_TIMEOUT_MS,
+      openedSession = await openWithReadinessGate(() =>
+        reopenWithTimeout(
+          () => reopenFn(targetNativeSessionId),
+          opts.resumeTimeoutMs ?? COORDINATOR_RESUME_TIMEOUT_MS,
+        ),
       );
       resumedSession = openedSession;
     } catch (error) {
       if (
         !(error instanceof CoordinatorResumeTimeoutError) &&
+        !(error instanceof HostToolsUnavailableError) &&
         !isMissingNativeSessionError(error)
       ) {
         throw error;
       }
       recoveredFreshNative = true;
-      openedSession = await openWithAppendFallback(client, installation, baseOptions, (parts) =>
-        openDropParts.push(...parts),
+      openedSession = await openWithReadinessGate(() =>
+        openWithAppendFallback(client, installation, baseOptions, (parts) =>
+          openDropParts.push(...parts),
+        ),
       );
     }
   } else {
-    openedSession = await openWithAppendFallback(client, installation, baseOptions, (parts) =>
-      openDropParts.push(...parts),
+    openedSession = await openWithReadinessGate(() =>
+      openWithAppendFallback(client, installation, baseOptions, (parts) =>
+        openDropParts.push(...parts),
+      ),
     );
   }
 
@@ -772,7 +837,7 @@ export async function openCoordinatorOarSession(
       if (resumedSession !== undefined && resumedSession.id === nativeSessionId) {
         return resumedSession;
       }
-      const reopened = await reopenFn(nativeSessionId);
+      const reopened = await openWithReadinessGate(() => reopenFn(nativeSessionId));
       resumedSession = reopened;
       return reopened;
     },

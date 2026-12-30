@@ -1,17 +1,17 @@
+import { isWorkspaceTaskRole } from '@cairn/oar-runtime';
 import {
   accountVendorOfHarnessRuntime,
   type HarnessRuntime,
   type InputOrigin,
   type OarHandoffTargetsResponse,
   oarSessionStatusSchema,
+  parseStoredCapabilities,
   type RequiredCapabilities,
   recordId,
-  redactSecrets,
   type SecretBox,
   SSE_EVENT_TYPES,
   SYSTEM_INPUT,
   type TopModel,
-  thinkingLevelSchema,
   topModelSchema,
   type UserRecord,
 } from '@cairn/shared';
@@ -24,19 +24,17 @@ import { HttpError, notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { requireOfferedModel } from '../conversations/conversation-model.js';
 import { saveTaskModel } from '../conversations/conversation-model-store.js';
-import { coordinatorProviders } from '../coordinator/credentials.js';
-import { historyExcerpt } from '../coordinator/handoff-text.js';
-import { providerBinding } from '../coordinator/provider-binding.js';
+import { composeRoleHandoffBrief } from '../conversations/role-compaction.js';
+import {
+  type OarOneShotExecutor,
+  runCoordinatorOneShot,
+} from '../coordinator/coordinator-oneshot.js';
 import { machineRowDisplayName } from '../machines/machine-display.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
-import { createLightweightModels, summarizerFor } from '../providers/lightweight-model.js';
 import { releaseOarQuotaWaitForHandoff } from '../providers/quota-wait.js';
 import type { TeamStreamHub } from '../system/events.js';
 import { getTodo } from '../tasks/todo-read.js';
-import {
-  estimateSessionContextForHandoff,
-  selectHandoffCompactionTier,
-} from './handoff-compaction-policy.js';
+import { writeTodoPhase } from '../tasks/todo-writers.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import {
   buildOarWorkerEventPlan,
@@ -49,6 +47,7 @@ import {
   workerAccountOnRunner,
   workerRunModel,
 } from './oar-worker-dispatch.js';
+import { writeSessionStatus } from './session-writers.js';
 import { isSupersededWorkerSession } from './superseded-session.js';
 
 export const oarHandoffRequestSchema = z.object({
@@ -142,46 +141,24 @@ function handoffSummarizePrompt(input: OarHandoffSummarizerInput): string {
  */
 export function coordinatorHandoffSummarizer(deps: {
   db: Db;
-  box: SecretBox;
+  box?: SecretBox;
+  oarOneShot?: OarOneShotExecutor;
 }): OarHandoffSummarize {
   return async (input) => {
-    const providers = coordinatorProviders(deps, input.teamId, input.projectId);
-    if (providers === null) return null;
-    const route = providers.summary;
-    const binding = providerBinding(deps, input.teamId, route);
-    const models = createLightweightModels();
-    const keys = new Set<string>();
-    models.useProvider(
-      binding.config,
-      async () => {
-        const key = await binding.resolveKey();
-        if (key) keys.add(key);
-        return key;
-      },
-      binding.observe,
-    );
-    const thinkingLevel = thinkingLevelSchema.safeParse(route.thinkingLevel);
-    const summarize = summarizerFor(
-      models.models,
+    const res = await runCoordinatorOneShot(
+      { db: deps.db, box: deps.box, oarOneShot: deps.oarOneShot },
       {
-        provider: route.provider,
-        modelId: route.modelId,
-        ...(thinkingLevel.success
-          ? { thinkingLevel: thinkingLevel.data }
-          : { thinkingLevel: null }),
-      },
-      {
-        stage: 'oar-handoff',
+        teamId: input.teamId,
+        projectId: input.projectId,
+        purpose: 'oar-handoff',
+        prompt: handoffSummarizePrompt(input),
         timeoutMs: HANDOFF_SUMMARIZE_TIMEOUT_MS,
-        scrub: (message) => {
-          let result = message;
-          for (const key of keys) result = result.split(key).join('[redacted]');
-          return result;
-        },
+        reasoning: 'low',
+        validateCompactionSummary: true,
       },
     );
-    const raw = await summarize(handoffSummarizePrompt(input));
-    return raw.trim() === '' ? null : raw;
+    if (!res.ok) return null;
+    return res.text.trim() === '' ? null : res.text;
   };
 }
 
@@ -320,7 +297,7 @@ export async function oarHandoffTargets(
   sessionId: string,
 ): Promise<OarHandoffTargetsResponse['targets']> {
   const row = teamSession(deps, sessionId);
-  if (row.kind !== 'worker' || row.status !== 'rate_limited') return [];
+  if (!isWorkspaceTaskRole(row.kind) || row.status !== 'rate_limited') return [];
   const metadata = deps.store.readSessionMetadata(sessionId);
   const linkedTodoRow = linkedTodoOf(deps, sessionId);
   const route = handoffRoute(deps, row, metadata, linkedTodoRow, undefined);
@@ -387,13 +364,15 @@ export function composeHandoffPromptWithOrigin(
 
 interface AssembleHandoffBriefArgs {
   readonly facts: HandoffFacts;
-  readonly sessionId: string;
-  readonly runtime: string | null | undefined;
   readonly projectId: string | null;
   readonly targetAccountId?: string | undefined;
 }
 
-/** Single Brief assembler for both handoffOarSession and automatic account-switch continuation. */
+/**
+ * Single Brief assembler for account-switch, manual handoff, and Worker compaction.
+ * Always uses one summary-model channel (`deps.summarize`) with `Original task request:`
+ * preservation and a single deterministic fallback; there are no context-size tiers.
+ */
 async function assembleHandoffBrief(
   deps: Pick<OarSessionHandoffDeps, 'store' | 'teamId' | 'summarize' | 'logger'>,
   args: AssembleHandoffBriefArgs,
@@ -403,45 +382,22 @@ async function assembleHandoffBrief(
   readonly diffStat: string;
 }> {
   const facts = args.facts;
-  const { contextTokens, contextWindow } = estimateSessionContextForHandoff(
-    deps.store,
-    args.sessionId,
-  );
-  const tier = selectHandoffCompactionTier(args.runtime, contextTokens, contextWindow);
-  let summaryKind: OarHandoffSummaryKind = 'deterministic';
-  let brief: string | null = null;
-  if (tier === 'summary' && deps.summarize !== undefined) {
+  let rawSummaryText: string | null = null;
+  if (deps.summarize !== undefined) {
     try {
       const summarized = await deps.summarize({
         teamId: deps.teamId,
         projectId: args.projectId,
         goal: facts.goal,
-        tail: facts.stepLines.join('\n') || '(no prior steps recorded)',
+        tail:
+          facts.summaryTail !== undefined && facts.summaryTail !== ''
+            ? facts.summaryTail
+            : facts.stepLines.join('\n') || '(no prior steps recorded)',
         diffStat: facts.diffStat,
         rateLimitLine: facts.rateLimitLine,
         ...(args.targetAccountId !== undefined ? { targetAccountId: args.targetAccountId } : {}),
       });
-      const rawSummaryText =
-        summarized === null ? '' : String(redactSecrets(summarized).value ?? '').trim();
-      if (rawSummaryText !== '') {
-        const redactedGoal =
-          facts.goal === '(no goal recorded)'
-            ? ''
-            : String(redactSecrets(facts.goal).value ?? '').trim();
-        const goalBlock =
-          redactedGoal !== '' && !rawSummaryText.includes(redactedGoal)
-            ? historyExcerpt(redactedGoal, Math.min(redactedGoal.length, 4_000), 'goal clipped')
-            : '';
-        const header = goalBlock !== '' ? 'Original task request:\n' : '';
-        const divider = goalBlock !== '' ? '\n\nHandoff summary:\n' : '';
-        const summaryBudget = Math.max(
-          1,
-          HANDOFF_BRIEF_MAX_CHARS - header.length - goalBlock.length - divider.length,
-        );
-        const cleaned = historyExcerpt(rawSummaryText, summaryBudget, 'summary clipped');
-        brief = `${header}${goalBlock}${divider}${cleaned}`.slice(0, HANDOFF_BRIEF_MAX_CHARS);
-        summaryKind = 'native';
-      }
+      rawSummaryText = summarized;
     } catch (error) {
       deps.logger?.warn(
         { component: 'oar-session-handoff', event: 'compaction_summary_failed', err: error },
@@ -449,8 +405,17 @@ async function assembleHandoffBrief(
       );
     }
   }
-  if (brief === null) brief = deterministicHandoffBrief(facts);
-  return { brief, summaryKind, diffStat: facts.diffStat };
+  const composed = composeRoleHandoffBrief({
+    goal: facts.goal,
+    rawSummaryText,
+    fallbackBrief: deterministicHandoffBrief(facts),
+    maxChars: HANDOFF_BRIEF_MAX_CHARS,
+  });
+  return {
+    brief: composed.brief,
+    summaryKind: composed.summaryKind,
+    diffStat: facts.diffStat,
+  };
 }
 
 export async function buildWorkerHandoffContinuationBrief(
@@ -473,18 +438,8 @@ export async function buildWorkerHandoffContinuationBrief(
     sessionId: input.sessionId,
     linkedTodoRow,
   });
-  const runtime =
-    input.runtime ??
-    deps.db
-      .select({ runtime: session.runtime })
-      .from(session)
-      .where(eq(session.id, input.sessionId))
-      .get()?.runtime ??
-    null;
   return assembleHandoffBrief(deps, {
     facts,
-    sessionId: input.sessionId,
-    runtime,
     projectId,
     ...(input.targetAccountId !== undefined ? { targetAccountId: input.targetAccountId } : {}),
   });
@@ -495,7 +450,7 @@ export async function handoffOarSession(
   input: { sessionId: string; machineId?: string; accountId?: string; model?: TopModel | null },
 ): Promise<OarHandoffResponse> {
   const row = teamSession(deps, input.sessionId);
-  if (row.kind !== 'worker')
+  if (!isWorkspaceTaskRole(row.kind))
     throw new HttpError(409, 'Only worker sessions support workspace handoff.');
   if (row.status !== 'rate_limited')
     throw new HttpError(
@@ -572,8 +527,6 @@ export async function handoffOarSession(
   });
   const { brief, summaryKind } = await assembleHandoffBrief(deps, {
     facts,
-    sessionId: input.sessionId,
-    runtime: route.runtime,
     projectId,
     ...(targetAccountId !== undefined ? { targetAccountId } : {}),
   });
@@ -581,25 +534,21 @@ export async function handoffOarSession(
   const nextEpoch = row.runEpoch + 1;
   const committed = deps.db.transaction(
     () => {
-      const claimed = deps.db
-        .update(session)
-        .set({
-          runtime: route.runtime,
+      const claimed = {
+        changes: writeSessionStatus(deps.db, {
+          sessionId: input.sessionId,
           status: 'opening',
-          runEpoch: nextEpoch,
-          machineId: runner.id,
-          runtimeSessionId: null,
+          allowedFromStatuses: ['rate_limited'],
+          expectedRunEpoch: row.runEpoch,
           closedAt: null,
-          updatedAt: nowMs(),
-        })
-        .where(
-          and(
-            eq(session.id, input.sessionId),
-            eq(session.status, 'rate_limited'),
-            eq(session.runEpoch, row.runEpoch),
-          ),
-        )
-        .run();
+          extra: {
+            runtime: route.runtime,
+            runEpoch: nextEpoch,
+            machineId: runner.id,
+            runtimeSessionId: null,
+          },
+        }),
+      };
       if (claimed.changes !== 1) {
         throw new HttpError(409, 'OAR session is no longer rate_limited; handoff aborted.');
       }
@@ -621,12 +570,11 @@ export async function handoffOarSession(
         repinTask(deps, freshTodo.id, runner.id);
       }
       if (freshTodo !== undefined && freshTodo.phase !== 'building') {
-        const ts = nowMs();
-        deps.db
-          .update(todo)
-          .set({ phase: 'building', phaseAt: ts, v: sql`${todo.v} + 1` })
-          .where(eq(todo.id, freshTodo.id))
-          .run();
+        writeTodoPhase(deps.db, {
+          target: { todoId: freshTodo.id },
+          phase: 'building',
+          phaseAt: nowMs(),
+        });
       }
       const epochRestart = resolveFollowupEpochRestartInTransaction(deps, {
         sessionId: input.sessionId,
@@ -686,4 +634,120 @@ export async function handoffOarSession(
     summaryKind,
     brief,
   });
+}
+
+/**
+ * Atomic epoch handoff for a Worker shadow or `idle_pre_ttl` compaction that has
+ * already prepared its Brief. Only applies when the session is still `warm_idle`
+ * at `baseRunEpoch`, has no pending ship or switch, and is not superseded. Queued
+ * owner follow-ups are preserved via `resolveFollowupEpochRestartInTransaction`.
+ */
+export async function applyWorkerShadowHandoff(
+  deps: OarSessionHandoffDeps,
+  input: {
+    readonly sessionId: string;
+    readonly baseRunEpoch: number;
+    readonly brief: string;
+    readonly trigger: 'context_threshold' | 'idle_pre_ttl';
+  },
+): Promise<boolean> {
+  const row = deps.db.select().from(session).where(eq(session.id, input.sessionId)).get();
+  if (row === undefined || !isWorkspaceTaskRole(row.kind) || row.status !== 'warm_idle')
+    return false;
+  if (row.runEpoch !== input.baseRunEpoch || row.machineId === null) return false;
+  if (isSupersededWorkerSession(deps.db, input.sessionId)) return false;
+  const metadata = deps.store.readSessionMetadata(input.sessionId);
+  if (metadata?.pendingAccountSwitchEpoch !== undefined) return false;
+  if (metadata?.pendingModelSwitchEpoch !== undefined) return false;
+  if (metadata?.pendingShip !== undefined && metadata?.pendingShip !== null) return false;
+
+  const runnerRow = deps.db.select().from(machine).where(eq(machine.id, row.machineId)).get();
+  if (runnerRow === undefined) return false;
+  const linkedTodoRow = linkedTodoOf(deps, input.sessionId);
+  const projectId = sessionProjectId(deps, input.sessionId, metadata, linkedTodoRow);
+  const wireModel = typeof metadata?.model === 'string' ? metadata.model : undefined;
+  const currentId = metadata?.accountId;
+  const vendor = accountVendorOfHarnessRuntime(row.runtime);
+  const caps = parseStoredCapabilities(runnerRow.capabilities);
+  const currentEntry =
+    vendor !== null && currentId !== undefined
+      ? caps?.accounts?.[vendor]?.accounts?.find((e) => e.id === currentId)
+      : undefined;
+  const currentStillUsable =
+    currentId !== undefined &&
+    (currentEntry === undefined ||
+      (!currentEntry.paused &&
+        currentEntry.state === 'signed-in' &&
+        !(typeof currentEntry.limitedUntil === 'number' && currentEntry.limitedUntil > nowMs())));
+  const healthyAccountId = workerAccountOnRunner(deps, runnerRow, row.runtime, wireModel);
+  const targetAccountId = currentStillUsable ? currentId : (healthyAccountId ?? currentId);
+  const nextEpoch = row.runEpoch + 1;
+
+  const committed = deps.db.transaction(
+    () => {
+      const claimed = {
+        changes: writeSessionStatus(deps.db, {
+          sessionId: input.sessionId,
+          status: 'opening',
+          allowedFromStatuses: ['warm_idle'],
+          expectedRunEpoch: input.baseRunEpoch,
+          closedAt: null,
+          extra: { runEpoch: nextEpoch, runtimeSessionId: null },
+        }),
+      };
+      if (claimed.changes !== 1) return null;
+      if (isSupersededWorkerSession(deps.db, input.sessionId)) return null;
+      const epochRestart = resolveFollowupEpochRestartInTransaction(deps, {
+        sessionId: input.sessionId,
+        fromEpoch: row.runEpoch,
+        nextEpoch,
+      });
+      const composedPrompt = composeHandoffPromptWithOrigin(
+        briefOrKeep(input.brief),
+        epochRestart,
+        'append_brief',
+      );
+      const eventPlan = buildOarWorkerEventPlan(deps, {
+        sessionId: input.sessionId,
+        runtime: row.runtime,
+        prompt: composedPrompt.prompt,
+        promptOrigin: composedPrompt.promptOrigin,
+        runEpoch: nextEpoch,
+        clientMessageId:
+          epochRestart?.clientMessageId ?? `oar-compact-${input.sessionId}-${nextEpoch}`,
+        projectId,
+        runner: { id: runnerRow.id, name: machineRowDisplayName(runnerRow) },
+        ...(wireModel !== undefined ? { model: wireModel } : {}),
+        ...(targetAccountId !== undefined ? { accountId: targetAccountId } : {}),
+        ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
+      });
+      return { epochRestart, eventPlan };
+    },
+    { behavior: 'immediate' },
+  );
+  if (committed === null) return false;
+
+  emitFollowupEpochRestartUserEcho(deps, {
+    sessionId: input.sessionId,
+    runEpoch: row.runEpoch,
+    restart: committed.epochRestart,
+  });
+  committed.eventPlan.recordMetadata();
+  const afterMeta = deps.store.readSessionMetadata(input.sessionId);
+  deps.store.writeSessionMetadata(input.sessionId, {
+    ...(afterMeta ?? {}),
+    ...(metadata?.prompt !== undefined ? { prompt: metadata.prompt } : {}),
+    compaction: {
+      lastAt: nowMs(),
+      trigger: input.trigger,
+      route: 'handoff',
+    },
+  });
+  deps.machineHub.sendToMachine(runnerRow.id, committed.eventPlan.event);
+  deps.hub.publish(deps.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
+  return true;
+}
+
+function briefOrKeep(brief: string): string {
+  return brief.trim() !== '' ? brief : 'Continue the current task.';
 }

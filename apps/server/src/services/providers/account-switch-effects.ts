@@ -116,12 +116,13 @@ export function retireRunnerAccountOnQuota(
     fromAccountId: string;
     nextAccount: MachineAccountEntry | null;
     model: string | undefined;
+    quotaGroup?: ReturnType<typeof quotaGroupOfModel>;
     resetsAt: number | null;
     now: number;
   },
 ): void {
   const { machineRow, caps, vendor, fromAccountId, nextAccount, resetsAt, now } = input;
-  const quotaGroup = quotaGroupOfModel(vendor, input.model);
+  const quotaGroup = input.quotaGroup ?? quotaGroupOfModel(vendor, input.model);
   const hasExplicitReset = resetsAt !== null && resetsAt > now;
   const limitedUntil = hasExplicitReset ? resetsAt : now + DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS;
   const cooldownUntil =

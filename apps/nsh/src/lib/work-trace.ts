@@ -1,21 +1,21 @@
-import { inputRepeatFilter } from "../../../../packages/shared/src/records/input-record";
+import { inputRepeatFilter } from "../../../../packages/shared/src/protocol/input-record";
 import {
   GIT_RECEIPT_STREAM_TYPE,
   OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
-} from "../../../../packages/shared/src/records/stream";
+} from "../../../../packages/shared/src/protocol/stream";
 import {
   WORKSPACE_CHECKOUT_STREAM_TYPE,
   workspaceCheckoutOfStreamPayload,
-} from "../../../../packages/shared/src/records/stream-workspace-checkout";
-import { ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
+} from "../../../../packages/shared/src/protocol/stream-workspace-checkout";
+import { extractCoordinatorBriefing, ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/protocol/task-request";
 import { NEEDS_OWNER_LABEL } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import { withoutRepliesTail } from "../../../../packages/shared/src/protocol/replies-tail";
 import {
   stripWorkerHandBackLines,
   withoutPartialHandBackLine,
 } from "../../../../packages/shared/src/protocol/worker-hand-back";
-import { isCairnMcpServerName, unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
+import { isCairnMcpServerName, unwrapCairnToolCall } from "../../../../packages/shared/src/tools/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 import { t } from "../i18n";
 import { type ToolIcon, type ToolId, undoes } from "../i18n/tools";
@@ -97,6 +97,7 @@ export interface TraceItem {
   key: string;
   kind: "assistant" | "user" | "work" | "question" | "approval" | "error";
   text: string;
+  briefing?: string;
   title?: string;
   durationMs?: number;
   tokenUsage?: StepTokenUsage;
@@ -105,6 +106,7 @@ export interface TraceItem {
   state?: "active" | "stopped" | "failed";
   sender?: "coordinator" | "owner";
   approval?: ApprovalAsk;
+  streaming?: boolean;
 }
 export function obj(x: unknown): Data {
   return x && typeof x === "object" && !Array.isArray(x) ? (x as Data) : {};
@@ -518,6 +520,28 @@ function thoughtTracker() {
 }
 
 const TURN_ENDS = ["turn_ended", "turn_aborted"];
+const STOP_LIFECYCLE_EVENTS = ["abort_requested", "turn_aborted", "cancelled", "stopped"];
+
+function extractStreamTokenUsage(p: Data): StepTokenUsage | null {
+  const u = obj(p.usage ?? p.tokenUsage ?? p);
+  const input = Number(u.input ?? u.inputTokens ?? 0) || 0;
+  const output = Number(u.output ?? u.outputTokens ?? 0) || 0;
+  const cacheRead = Number(u.cacheRead ?? u.cacheReadTokens ?? 0) || 0;
+  const cacheWrite = Number(u.cacheWrite ?? u.cacheWriteTokens ?? 0) || 0;
+  const total = input + output + cacheRead + cacheWrite;
+  return total > 0 ? { input, output, cacheRead, cacheWrite, total } : null;
+}
+
+function mergeStepTokenUsage(prev: StepTokenUsage | undefined, next: StepTokenUsage): StepTokenUsage {
+  if (!prev) return { ...next };
+  return {
+    input: prev.input + next.input,
+    output: prev.output + next.output,
+    cacheRead: prev.cacheRead + next.cacheRead,
+    cacheWrite: prev.cacheWrite + next.cacheWrite,
+    total: prev.total + next.total,
+  };
+}
 const endsThought = (rec: OarStreamRecord): boolean => {
   if (rec.kind === "lifecycle") return TURN_ENDS.includes(str(obj(rec.payload).event));
   if (rec.kind === "assistant") {
@@ -619,29 +643,16 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     }
     if (
       rec.kind === "lifecycle" &&
-      underway &&
-      ["abort_requested", "turn_aborted", "cancelled", "stopped"].includes(str(p.event))
-    )
-      underway.state = "stopped";
+      STOP_LIFECYCLE_EVENTS.includes(str(p.event))
+    ) {
+      if (underway) underway.state = "stopped";
+      if (prev?.kind === "assistant") prev.state = "stopped";
+    }
     if (rec.kind === "usage") {
-      const u = obj(p.usage ?? p.tokenUsage ?? p);
-      const input = Number(u.input ?? u.inputTokens ?? 0) || 0;
-      const output = Number(u.output ?? u.outputTokens ?? 0) || 0;
-      const cacheRead = Number(u.cacheRead ?? u.cacheReadTokens ?? 0) || 0;
-      const cacheWrite = Number(u.cacheWrite ?? u.cacheWriteTokens ?? 0) || 0;
-      const total = input + output + cacheRead + cacheWrite;
-      if (total > 0) {
+      const usage = extractStreamTokenUsage(p);
+      if (usage) {
         const target = out[out.reduce((n, item, i) => (item.kind === "work" ? i : n), -1)];
-        if (target) {
-          const prevU = target.tokenUsage ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
-          target.tokenUsage = {
-            input: prevU.input + input,
-            output: prevU.output + output,
-            cacheRead: prevU.cacheRead + cacheRead,
-            cacheWrite: prevU.cacheWrite + cacheWrite,
-            total: prevU.total + total,
-          };
-        }
+        if (target) target.tokenUsage = mergeStepTokenUsage(target.tokenUsage, usage);
       }
       continue;
     }
@@ -691,12 +702,14 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
           str(p.clientMessageId).startsWith("steer-followup-"))
           ? ("coordinator" as const)
           : undefined;
+      const briefing = rec.kind === "user" ? extractCoordinatorBriefing(text) : undefined;
       out.push({
         key,
         at,
         kind: rec.kind,
         title: str(p.title),
         ...(sender ? { sender } : {}),
+        ...(briefing ? { briefing } : {}),
         ...(rec.kind === "approval" ? { approval: approvalOf(rec.sessionId, p) } : {}),
         text: rec.kind === "user" ? ownerWordsOfWorkerPrompt(text) : text,
       });
@@ -706,7 +719,9 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
   const rows: TraceItem[] = [];
   for (const item of out) {
     if (item.kind === "assistant") {
-      item.text = ownerWordsOfReply(item.text, active && item === out.at(-1));
+      const liveAssistant = active && !settled && item === out.at(-1);
+      item.text = ownerWordsOfReply(item.text, liveAssistant);
+      if (liveAssistant) item.streaming = true;
       if (!item.text.trim()) continue;
     }
     if (item.kind !== "work") {
@@ -757,6 +772,7 @@ export interface PlacedWork {
   steps: WorkStep[];
   durationMs: number;
   state?: TraceItem["state"];
+  tokenUsage?: StepTokenUsage;
 }
 
 const momentOf = (value: unknown): number =>
@@ -777,6 +793,8 @@ export function placeCoordinatorWork(
 ): { before: Map<string, PlacedWork>; trailing?: PlacedWork; folded: Set<string> } {
   const spans = new Map<WorkStep, { turn: number; startedAt: number; endedAt: number }>();
   const turnStarts: number[] = [];
+  const usageByTurn = new Map<number, StepTokenUsage>();
+  const stoppedTurns = new Set<number>();
   const spoken: { turn: number; startedAt: number; text: string; open: boolean }[] = [];
   let turn = 0;
   let open: WorkStep[] = [];
@@ -809,12 +827,19 @@ export function placeCoordinatorWork(
       if (speech?.open) speech.text += typeof p.text === "string" ? p.text : "";
       else spoken.push({ turn, startedAt: rec.at, text: typeof p.text === "string" ? p.text : "", open: true });
     } else if (speech && ["tool", "thinking", "user"].includes(rec.kind)) speech.open = false;
-    if (rec.kind === "lifecycle" && TURN_ENDS.includes(str(p.event)))
-      settleOpen(
-        p.event === "turn_aborted" || /^(cancelled|canceled|interrupted|stopped|aborted)$/.test(str(p.status, p.outcome))
-          ? "stopped"
-          : "done",
-      );
+    if (rec.kind === "lifecycle" && STOP_LIFECYCLE_EVENTS.includes(str(p.event))) {
+      stoppedTurns.add(turn);
+      settleOpen("stopped");
+    } else if (rec.kind === "lifecycle" && TURN_ENDS.includes(str(p.event))) {
+      const wasStopped = /^(cancelled|canceled|interrupted|stopped|aborted)$/.test(str(p.status, p.outcome));
+      if (wasStopped) stoppedTurns.add(turn);
+      settleOpen(wasStopped ? "stopped" : "done");
+    }
+    if (rec.kind === "usage" && !housekeeping) {
+      const usage = extractStreamTokenUsage(p);
+      if (usage) usageByTurn.set(turn, mergeStepTokenUsage(usageByTurn.get(turn), usage));
+      continue;
+    }
     if (rec.kind === "thinking" && !housekeeping) {
       const step = thoughts.add(p, `${session}-${rec.globalSeq}`, rec.at) ?? thoughts.current();
       if (step) spans.set(step, { turn, startedAt: spans.get(step)?.startedAt ?? rec.at, endedAt: rec.at });
@@ -828,7 +853,7 @@ export function placeCoordinatorWork(
     )
       continue;
     const added: WorkStep[] = [];
-    const step = tool(added, calls, p, JSON.stringify([session, p.agentPath ?? []]), `${session}-${rec.globalSeq}`, rec.at);
+    const step = tool(added, calls, p, JSON.stringify([session, p.agentPath ?? []]), `${session}-${rec.globalSeq}`, rec.at, { sessionId: rec.sessionId, globalSeq: rec.globalSeq });
     if (added.length > 0) open.push(step);
     spans.set(step, { turn, startedAt: spans.get(step)?.startedAt ?? rec.at, endedAt: rec.at });
   }
@@ -967,13 +992,30 @@ export function placeCoordinatorWork(
     if (next) before.set(next.id, created);
     else trailing = created;
   }
+  const usageAppliedTurns = new Set<number>();
+  const applyTurnMetadata = (group: PlacedWork) => {
+    const finalSpan = group.steps.length > 0 ? spans.get(group.steps.at(-1)!) : undefined;
+    if (!finalSpan) return;
+    if (stoppedTurns.has(finalSpan.turn)) group.state = "stopped";
+    if (!usageAppliedTurns.has(finalSpan.turn)) {
+      const usage = usageByTurn.get(finalSpan.turn);
+      if (usage) {
+        group.tokenUsage = usage;
+        usageAppliedTurns.add(finalSpan.turn);
+      }
+    }
+  };
   for (const [id, group] of before) {
     const answerAt = answerById.get(id);
     const finalSpan = group.steps.length > 0 ? spans.get(group.steps.at(-1)!) : undefined;
     if (answerAt !== undefined && finalSpan && answerAt < (turnStarts[finalSpan.turn] ?? Number.POSITIVE_INFINITY))
       group.durationMs += Math.max(0, answerAt - finalSpan.endedAt);
+    applyTurnMetadata(group);
   }
-  if (trailing && running) trailing.state = "active";
+  if (trailing) {
+    applyTurnMetadata(trailing);
+    if (running && trailing.state !== "stopped") trailing.state = "active";
+  }
   return trailing ? { before, trailing, folded } : { before, folded };
 }
 
@@ -987,4 +1029,61 @@ export type ChildSession = {
 };
 export function childrenOf(parent: string, sessions: ChildSession[]) {
   return sessions.filter((s) => s.kind === "helper" && s.parentSessionId === parent);
+}
+
+export type WorkTraceSource =
+  | { kind: "placed"; work: PlacedWork }
+  | { kind: "oar"; item: TraceItem }
+  | { kind: "message"; msg: CairnMessage; state?: TraceItem["state"] };
+
+export interface WorkTraceProjection {
+  steps: WorkStep[];
+  durationMs?: number;
+  state?: TraceItem["state"];
+  tokenUsage?: StepTokenUsage;
+}
+
+export function projectWorkTrace(source: WorkTraceSource): WorkTraceProjection {
+  if (source.kind === "placed") {
+    return {
+      steps: source.work.steps,
+      durationMs: source.work.durationMs,
+      state: source.work.state,
+      tokenUsage: source.work.tokenUsage,
+    };
+  }
+  if (source.kind === "oar") {
+    return {
+      steps: source.item.steps ?? [],
+      durationMs: source.item.durationMs,
+      state: source.item.state,
+      tokenUsage: source.item.tokenUsage,
+    };
+  }
+  return {
+    steps: extractMessageWorkSteps(source.msg),
+    durationMs: messageDuration(source.msg.content),
+    state: source.state,
+  };
+}
+
+export type ConversationTimelineInput =
+  | { mode: "worker"; records: OarStreamRecord[]; active: boolean }
+  | { mode: "coordinator"; messages: CairnMessage[]; records: OarStreamRecord[]; running: boolean };
+
+export type ConversationTimelineProjection =
+  | { mode: "worker"; items: TraceItem[] }
+  | { mode: "coordinator"; before: Map<string, PlacedWork>; trailing?: PlacedWork; folded: Set<string> };
+
+export function projectConversationTimeline(input: Extract<ConversationTimelineInput, { mode: "worker" }>): Extract<ConversationTimelineProjection, { mode: "worker" }>;
+export function projectConversationTimeline(input: Extract<ConversationTimelineInput, { mode: "coordinator" }>): Extract<ConversationTimelineProjection, { mode: "coordinator" }>;
+export function projectConversationTimeline(input: ConversationTimelineInput): ConversationTimelineProjection;
+export function projectConversationTimeline(input: ConversationTimelineInput): ConversationTimelineProjection {
+  if (input.mode === "worker") {
+    return { mode: "worker", items: groupOarRecords(input.records, input.active) };
+  }
+  return {
+    mode: "coordinator",
+    ...placeCoordinatorWork(input.messages, input.records, input.running),
+  };
 }

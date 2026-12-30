@@ -1,4 +1,5 @@
-import { platform, signal, Storage, untracked } from "nsh";
+import { signal, Storage, untracked } from "nsh";
+import { currentPlatformOs, isPlatformCapabilityNative } from "./platform/index";
 import { insertContentAt, type RichEditorSession, type RichNodeJSON, setTextSelection } from "nsh/base";
 import { Microphone } from "cairn/native";
 import { Speech, type SpeechErrorCode, type SpeechSession } from "nsh-extra";
@@ -8,7 +9,7 @@ import type { CairnMachine, HostConfig, SpeechModelState, TranscribeSessionRespo
 import { deviceName } from "./format";
 import { type I18nKey, t } from "../i18n";
 import { isNoCapableRunnerError } from "./request-error";
-import { probeMicCapability } from "../mobile/phone-voice-bridge";
+import { probeMicCapability } from "./phone-voice-bridge";
 import { STORAGE_KEYS } from "./storage-keys";
 import { updateVoicePrefs, type VoiceEnginePref, voicePrefs } from "./voice-prefs";
 import { voiceVocabState } from "./voice-vocab";
@@ -161,7 +162,7 @@ export function createVoiceInput(input: {
   const fallback = signal<VoiceFallbackPrompt | null>(null);
   const partialStable = signal("");
   const partialTentative = signal("");
-  const systemAvailable = signal(platform.os === "macos");
+  const systemAvailable = signal(isPlatformCapabilityNative("system_dictation", currentPlatformOs()));
   void Speech.available().then((yes) => systemAvailable.set(yes));
   const modelInUse = () => speechModelInUse(input.machines?.() ?? [], voicePrefs().engine);
 

@@ -267,7 +267,10 @@ export async function loadCoordinatorRecords(host: HostConfig, threadId: string)
   const request = ++coordinatorRequest;
   const stale = () => request !== coordinatorRequest || currentConversationId() !== threadId;
   try {
-    const { sessions } = await cairnFetch<{ sessions?: ChildSession[] }>(host, "/api/oar/sessions?kind=coordinator&limit=1000");
+    const { sessions } = await cairnFetch<{ sessions?: ChildSession[] }>(
+      host,
+      `/api/oar/sessions?kind=coordinator&parentChiefThreadId=${encodeURIComponent(threadId)}&limit=100`,
+    );
     if (stale() || !Array.isArray(sessions)) return;
     const own = sessions.filter((s) => s.parentChiefThreadId === threadId);
     const newest = own[0];
@@ -303,7 +306,7 @@ async function loadChildren(host: HostConfig, parent: string, request: number, q
   try {
     const { sessions } = await cairnFetch<{ sessions: ChildSession[] }>(
       host,
-      "/api/oar/sessions?kind=helper&limit=1000",
+      `/api/oar/sessions?kind=helper&parentSessionId=${encodeURIComponent(parent)}&limit=200`,
     );
     if (recordRequest !== request || currentTodo()?.oarSessionId !== parent || !Array.isArray(sessions))
       return;

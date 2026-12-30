@@ -1,21 +1,21 @@
 ---
 title: Install
-description: Install the desktop app, or run the Cairn server yourself, and know where your data is kept.
+description: Install Cairn on your Mac, pair an iPhone, or host the server on Linux.
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
 
-Start with the native desktop app if you can. It contains the client, the Coordinator, the database, and a Runner. Run the server yourself when it should live on a Linux machine or stay on without a desktop.
+Cairn for Mac includes the client, server, database and a Runner. You can also host the server on Linux or [pair an iPhone](/docs/remote-access/#set-up-a-phone) to follow tasks.
 
 ## Desktop app vs. standalone server
 
-| Dimension | Desktop app (macOS / Windows) | Standalone server (Linux / headless host) |
+| Dimension | Desktop app (macOS) | Standalone server (Linux / headless host) |
 |---|---|---|
 | **Included pieces** | Native client, bundled Server, and a local Runner | Control-plane Server only (connect Runners separately) |
-| **Setup** | One-line installer or direct DMG / EXE download | Clone repo with Git, Node.js 22/24 LTS, and pnpm, or run Docker |
+| **Setup** | One-line installer or direct DMG download | Clone repo with Git, Node.js 22/24 LTS, and pnpm, or run Docker |
 | **Client access** | Built-in native desktop window & menu bar / tray | Connect from the Cairn desktop app or paired remote client |
 | **Updates** | Automatic in-app updates | Pull latest source or rebuild container image |
-| **Best for** | Day-to-day personal use on macOS or Windows | Always-on headless Linux servers, home labs, or VPS hosts |
+| **Best for** | Day-to-day personal use on macOS | Always-on headless Linux servers, home labs, or VPS hosts |
 
 ## Let your agent install Cairn (Recommended)
 
@@ -24,7 +24,6 @@ Paste this into Claude Code, Codex, Cursor, or Antigravity:
 ```text
 Install Cairn on this computer:
 - macOS: run https://cairne.org/install.sh, then open Cairn.app.
-- Windows: run https://cairne.org/install.ps1, then launch Cairn.exe.
 ```
 
 ## Terminal install
@@ -41,26 +40,34 @@ curl -fsSL https://cairne.org/install.sh | sh
 brew tap cairn-workspace/tap && HOMEBREW_CASK_OPTS="--no-quarantine" brew install --cask cairn
 ```
 
-**Windows**
-
-```powershell
-irm https://cairne.org/install.ps1 | iex
-```
-
 ## Desktop app (direct download)
 
-Download it from the [Stable release](https://github.com/cairn-workspace/cairn/releases/tag/nsh-stable).
+[Download Cairn](/#download) for your computer.
 
-| System | File | Install |
-|---|---|---|
-| **macOS 13+**, Apple silicon / Intel | `-darwin-arm64.dmg` / `-darwin-x64.dmg` | Drag Cairn to Applications and open it from there. |
-| **Windows**, x64 | `-windows-x86_64-setup.exe` | Run the installer (portable/updater `.zip` is also available). |
+### Windows
+
+Windows x64 defaults to Canary so you can try fixes early. Switch to Stable if you prefer fewer changes.
+
+1. Double-click the installer ending in `-windows-x86_64-setup.exe`.
+2. Choose an installation folder and follow the prompts.
+3. Open Cairn and connect your account.
+
+When you [report a Windows issue](https://github.com/cairn-workspace/cairn/issues/new?template=bug_report.md), include your Windows and Cairn versions and steps to reproduce it.
+
+### Mac
+
+Cairn requires macOS 13 or later and defaults to Stable. Choose **About This Mac** from the Apple menu to check your chip.
+
+- **Apple silicon** — choose `-darwin-arm64.dmg`. You can also try Canary.
+- **Intel** — choose `-darwin-x64.dmg` from Stable.
+
+Open the disk image, drag Cairn to Applications and open it from there.
 
 On a Mac the app is not notarized yet, so macOS Sequoia and later may block the first launch of a browser-downloaded DMG. Run `xattr -cr /Applications/Cairn.app` in Terminal, or go to **System Settings → Privacy & Security** and choose **Open Anyway**.
 
 You do not need Node.js, an agent program or an account with us. The app signs you in as the owner and updates itself; see [Desktop app](/docs/desktop-app/).
 
-There is no ready-made desktop app for **Linux** at the moment. Self-host the server as described below, and use the native desktop app on macOS or Windows.
+**Linux** runs the server only. Connect to it from Cairn for Mac.
 
 ## The first launch
 

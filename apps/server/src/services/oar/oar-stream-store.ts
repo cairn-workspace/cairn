@@ -5,10 +5,14 @@ import {
   fdatasyncSync,
   mkdirSync,
   openSync,
-  readFileSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import {
+  foldsStreamTokenUsageForRole,
+  isNonSubagentWorkspaceRole,
+  streamViewKindForRole,
+} from '@cairn/oar-runtime';
 import {
   CLIENT_ERROR_CODES,
   DEFAULT_CHECKPOINT_EVERY_RECORDS,
@@ -41,6 +45,10 @@ import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { upsertTokenUsageWithCost } from '../providers/token-usage-cost.js';
 import { recordWorkerUsageMinute } from '../providers/worker-usage-minutes.js';
+import {
+  readCachedOarSessionMetadata,
+  seedOarSessionMetadataCache,
+} from './oar-session-meta-cache.js';
 import { OarStreamCache } from './oar-stream-cache.js';
 import {
   consumeWorkerUsageRecord,
@@ -48,6 +56,10 @@ import {
   oarStreamPath,
   redactStreamRecordPayload,
 } from './oar-stream-file-io.js';
+import {
+  foldProviderFailureRecord,
+  resolveProviderFailurePayload,
+} from './oar-stream-provider-failure.js';
 import {
   admitOarSessionWrite,
   type CreateOarSessionIfAbsentInput,
@@ -58,7 +70,6 @@ import {
   type OarSessionStreamMetadata,
   type OarStreamAppendResult,
   type OpeningSessionFailureReason,
-  oarSessionStreamMetadataSchema,
   type ReconciledOpeningSession,
   type ReconcileOpeningSessionsInput,
   type SessionRow,
@@ -68,6 +79,7 @@ import {
   type WorkerTokenCounts,
   type WriteStreamCheckpointInput,
 } from './oar-stream-store-types.js';
+import { writeSessionStatus } from './session-writers.js';
 
 export {
   admitOarSessionWrite,
@@ -79,7 +91,6 @@ export {
   type OarSessionStreamMetadata,
   type OarStreamAppendResult,
   type OpeningSessionFailureReason,
-  oarSessionStreamMetadataSchema,
   oarStreamPath,
   type ReconciledOpeningSession,
   type ReconcileOpeningSessionsInput,
@@ -236,6 +247,12 @@ export class OarStreamStore implements RecordStream {
     const filters = [eq(session.teamId, input.teamId)];
     if (input.kind !== undefined) filters.push(eq(session.kind, input.kind));
     if (input.status !== undefined) filters.push(eq(session.status, input.status));
+    if (input.parentSessionId !== undefined) {
+      filters.push(eq(session.parentSessionId, input.parentSessionId));
+    }
+    if (input.parentChiefThreadId !== undefined) {
+      filters.push(eq(session.parentChiefThreadId, input.parentChiefThreadId));
+    }
     return this.deps.db
       .select()
       .from(session)
@@ -266,16 +283,14 @@ export class OarStreamStore implements RecordStream {
       const reason: OpeningSessionFailureReason | null =
         now - row.updatedAt >= timeoutMs ? 'opening_timeout' : null;
       if (reason === null) continue;
-      const changed = this.deps.db
-        .update(session)
-        .set({
-          status: 'failed',
-          closedAt: row.closedAt ?? now,
-          updatedAt: now,
-        })
-        .where(and(eq(session.id, row.id), eq(session.status, 'opening')))
-        .run();
-      if (changed.changes > 0) {
+      const changed = writeSessionStatus(this.deps.db, {
+        sessionId: row.id,
+        status: 'failed',
+        allowedFromStatuses: ['opening'],
+        closedAt: row.closedAt ?? now,
+        updatedAt: now,
+      });
+      if (changed > 0) {
         const meta = this.readSessionMetadata(row.id);
         const message = 'worker did not open before timeout';
         void this.appendServerOwned(
@@ -315,11 +330,13 @@ export class OarStreamStore implements RecordStream {
    */
   setRunEpoch(sessionId: string, runEpoch: number): void {
     this.requireSession(sessionId);
-    this.deps.db
-      .update(session)
-      .set({ runEpoch, status: 'active', closedAt: null, updatedAt: this.now() })
-      .where(eq(session.id, sessionId))
-      .run();
+    writeSessionStatus(this.deps.db, {
+      sessionId,
+      status: 'active',
+      closedAt: null,
+      updatedAt: this.now(),
+      extra: { runEpoch },
+    });
   }
 
   async updateSessionStatus(input: UpdateOarSessionStatusInput): Promise<SessionRow> {
@@ -333,24 +350,19 @@ export class OarStreamStore implements RecordStream {
       nextStatus === 'completed' ||
       nextStatus === 'failed' ||
       nextStatus === 'disposed' ||
-      (row.kind === 'helper' && nextStatus === 'interrupted');
+      (isNonSubagentWorkspaceRole(row.kind) && nextStatus === 'interrupted');
     const settledTurn = nextStatus === 'warm_idle' || nextStatus === 'completed';
-    this.deps.db
-      .update(session)
-      .set({
-        status: nextStatus,
+    writeSessionStatus(this.deps.db, {
+      sessionId: input.sessionId,
+      status: nextStatus,
+      closedAt: terminal ? (row.closedAt ?? now) : input.status === 'active' ? null : row.closedAt,
+      updatedAt: now,
+      extra: {
         runtimeSessionId: input.runtimeSessionId ?? row.runtimeSessionId,
         ...(settledTurn ? { dispatchLossCount: 0 } : {}),
         ...(terminal ? { queuedAt: null } : {}),
-        closedAt: terminal
-          ? (row.closedAt ?? now)
-          : input.status === 'active'
-            ? null
-            : row.closedAt,
-        updatedAt: now,
-      })
-      .where(eq(session.id, input.sessionId))
-      .run();
+      },
+    });
     return this.requireSession(input.sessionId);
   }
 
@@ -492,7 +504,7 @@ export class OarStreamStore implements RecordStream {
       const prevMaxGlobalSeq = position.maxGlobalSeq;
       position.maxGlobalSeq = accepted[accepted.length - 1]?.globalSeq ?? position.maxGlobalSeq;
       position.syncedGlobalSeq = position.maxGlobalSeq;
-      if (row.kind === 'worker') {
+      if (foldsStreamTokenUsageForRole(row.kind)) {
         for (const record of accepted) {
           const folded = consumeWorkerUsageRecord(position.workerUsage, record);
           if (folded === null) continue;
@@ -512,8 +524,9 @@ export class OarStreamStore implements RecordStream {
           : 0;
       const shouldCheckpoint = checkpointTargetSeq > prevMaxGlobalSeq;
       let autoCheckpointState: StreamViewCheckpointState | null = null;
-      const autoViewKind = row.kind === 'coordinator' ? 'coordinator' : 'worker';
+      const autoViewKind = streamViewKindForRole(row.kind);
       for (const record of accepted) {
+        foldProviderFailureRecord(position.providerFailure, record);
         foldStreamViewCheckpointRecord(position.viewFold, record);
         if (shouldCheckpoint && record.globalSeq === checkpointTargetSeq) {
           try {
@@ -527,21 +540,20 @@ export class OarStreamStore implements RecordStream {
           }
         }
       }
-      this.deps.db
-        .update(session)
-        .set({
+      writeSessionStatus(this.deps.db, {
+        sessionId: input.sessionId,
+        status:
+          !serverOwned &&
+          input.backfill !== true &&
+          (row.status === 'opening' || row.status === 'parked_offline')
+            ? 'active'
+            : row.status,
+        updatedAt: this.now(),
+        extra: {
           nextGlobalSeq: position.maxGlobalSeq + 1,
           epochCursors: { ...position.cursors },
-          status:
-            !serverOwned &&
-            input.backfill !== true &&
-            (row.status === 'opening' || row.status === 'parked_offline')
-              ? 'active'
-              : row.status,
-          updatedAt: this.now(),
-        })
-        .where(eq(session.id, input.sessionId))
-        .run();
+        },
+      });
       this.publish(input.sessionId, {
         type: 'records',
         sessionId: input.sessionId,
@@ -698,6 +710,16 @@ export class OarStreamStore implements RecordStream {
     return foldStreamSummary(EMPTY_STREAM_SUMMARY, this.cache.readFileRecords(sessionId));
   }
 
+  readProviderFailurePayload(sessionId: string): Record<string, unknown> | null {
+    const row = this.requireSession(sessionId);
+    return resolveProviderFailurePayload(this.cache.positionFor(row).providerFailure);
+  }
+
+  readLatestErrorPayload(sessionId: string): Record<string, unknown> {
+    const row = this.requireSession(sessionId);
+    return this.cache.positionFor(row).providerFailure.latestErrorPayload ?? {};
+  }
+
   /** Synchronous full read for trace/list projections; reads never rewrite the file. */
   readAll(sessionId: string): StreamRecord[] {
     this.requireSession(sessionId);
@@ -715,24 +737,17 @@ export class OarStreamStore implements RecordStream {
   writeSessionMetadata(sessionId: string, metadata: OarSessionStreamMetadata): void {
     this.requireSession(sessionId);
     const path = this.metadataPath(sessionId);
-    writeFileSync(path, `${JSON.stringify(redactSecrets(metadata).value)}\n`, {
+    const redacted = redactSecrets(metadata).value;
+    writeFileSync(path, `${JSON.stringify(redacted)}\n`, {
       encoding: 'utf8',
       mode: 0o600,
     });
     chmodSync(path, 0o600);
+    seedOarSessionMetadataCache(path, redacted);
   }
 
   readSessionMetadata(sessionId: string): OarSessionStreamMetadata | null {
-    const path = this.metadataPath(sessionId);
-    if (!existsSync(path)) return null;
-    try {
-      const parsed = oarSessionStreamMetadataSchema.safeParse(
-        JSON.parse(readFileSync(path, 'utf8')) as unknown,
-      );
-      return parsed.success ? parsed.data : null;
-    } catch {
-      return null;
-    }
+    return readCachedOarSessionMetadata(this.metadataPath(sessionId));
   }
 
   async writeCheckpoint(input: WriteStreamCheckpointInput): Promise<StreamViewCheckpoint> {

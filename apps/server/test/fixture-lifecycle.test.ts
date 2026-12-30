@@ -70,7 +70,7 @@ describe('bootServer fixture lifecycle', () => {
         runId,
         fixtureFile,
         source: `import { expect, test, vi } from 'vitest';
-import * as appMod from '../src/app.js';
+import * as appMod from '../src/system/app.js';
 import { bootServer } from './helpers.js';
 
 test('startup failure cleans owned dirs', () => {

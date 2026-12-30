@@ -59,6 +59,9 @@ function buildTodoScheduleRecord(
     todoId: row.todoId,
     chiefThreadId: null,
     machineId: row.machineId,
+    modelChoice: row.modelChoice ?? null,
+    reportThreadId: row.reportThreadId ?? null,
+    maxRunMs: row.maxRunMs ?? null,
     kind: row.kind,
     cron: row.cron,
     prompt: row.prompt,
@@ -108,6 +111,9 @@ function buildThreadScheduleRecord(
     todoId: null,
     chiefThreadId: row.chiefThreadId,
     machineId: row.machineId,
+    modelChoice: row.modelChoice ?? null,
+    reportThreadId: row.reportThreadId ?? null,
+    maxRunMs: row.maxRunMs ?? null,
     kind: row.kind,
     cron: row.cron,
     prompt: row.prompt,
@@ -305,6 +311,28 @@ function assertScheduleTargetActive(
   assertScheduleProjectWritable(db, teamId, target);
 }
 
+function assertValidScheduleReportThreadId(
+  db: Db,
+  teamId: string,
+  reportThreadId: string | null,
+): void {
+  if (reportThreadId === null) return;
+  if (isChiefSideThreadId(reportThreadId)) {
+    throw new HttpError(400, 'report thread cannot be a side thread');
+  }
+  const threadRow = db
+    .select({ id: chiefThread.id, teamId: chiefThread.teamId, archivedAt: chiefThread.archivedAt })
+    .from(chiefThread)
+    .where(eq(chiefThread.id, reportThreadId))
+    .get();
+  if (!threadRow || threadRow.teamId !== teamId) {
+    throw new HttpError(404, `report thread ${reportThreadId} not found`);
+  }
+  if (threadRow.archivedAt !== null) {
+    throw new HttpError(400, 'report thread is archived');
+  }
+}
+
 function assertValidScheduleMachineId(db: Db, teamId: string, machineId: string | null): void {
   if (machineId === null) return;
   const row = db
@@ -368,7 +396,11 @@ export function createSchedule(
     chiefThreadId = threadRow.id;
   }
   const machineId = input.machineId ?? null;
+  const modelChoice = input.modelChoice ?? null;
+  const reportThreadId = input.reportThreadId ?? null;
+  const maxRunMs = input.maxRunMs ?? null;
   assertValidScheduleMachineId(deps.db, input.teamId, machineId);
+  assertValidScheduleReportThreadId(deps.db, input.teamId, reportThreadId);
   assertScheduleTargetActive(deps.db, input.teamId, { todoId, chiefThreadId, projectId });
   const tz = input.tz ?? ownerTimeZone(deps.db, input.teamId);
   assertValidTimezone(tz);
@@ -399,6 +431,9 @@ export function createSchedule(
     todoId,
     chiefThreadId,
     machineId,
+    modelChoice,
+    reportThreadId,
+    maxRunMs,
     kind: input.kind,
     at,
     cron,
@@ -484,7 +519,12 @@ export function updateSchedule(
     throw new HttpError(400, 'invalid projectId: target belongs to another project');
   }
   const machineId = input.machineId !== undefined ? input.machineId : existing.machineId;
+  const modelChoice = input.modelChoice !== undefined ? input.modelChoice : existing.modelChoice;
+  const reportThreadId =
+    input.reportThreadId !== undefined ? input.reportThreadId : existing.reportThreadId;
+  const maxRunMs = input.maxRunMs !== undefined ? input.maxRunMs : existing.maxRunMs;
   assertValidScheduleMachineId(deps.db, input.teamId, machineId);
+  assertValidScheduleReportThreadId(deps.db, input.teamId, reportThreadId);
   assertScheduleTargetActive(deps.db, input.teamId, existing);
   const nextPrompt = input.prompt ?? existing.prompt;
   if (
@@ -562,6 +602,9 @@ export function updateSchedule(
       .update(schedule)
       .set({
         machineId,
+        modelChoice,
+        reportThreadId,
+        maxRunMs,
         kind: input.kind,
         at,
         cron,

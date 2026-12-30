@@ -25,6 +25,7 @@ import { settleLandedWaitingMergeTodo } from '../projects/main-catch-up.js';
 import type { TeamStreamHub } from '../system/events.js';
 import { advanceMergeQueueOfSession, endMerge } from '../tasks/task-ship.js';
 import { getTodo } from '../tasks/todo-read.js';
+import { writeTodoPhase } from '../tasks/todo-writers.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
 import { enqueueCoalescedWorkerWake } from './oar-worker-wake-coalesce.js';
@@ -331,6 +332,7 @@ export interface SurfacedDeliverable {
   readonly fileName: string;
   readonly mimeType?: string | null;
   readonly storageKey: string;
+  readonly hasEmbeddedVisualMedia?: boolean | null;
 }
 
 export interface SurfacedSessionAttachments {
@@ -358,14 +360,16 @@ export function ownerFollowupTextOf(
 export function directTerminalPhase(
   deps: OarWorkerTodoSyncDeps,
   record: TodoRecord,
-  to: 'needs_input' | 'waiting_merge' | 'done' | 'failed' | 'stopped',
+  to: 'needs_input' | 'waiting_merge' | 'confirm' | 'done' | 'building' | 'failed' | 'stopped',
 ): TodoRecord | null {
   const at = nowMs();
-  deps.db
-    .update(todo)
-    .set({ phase: to, phaseAt: at, lastRunAt: at, v: record.v + 1 })
-    .where(eq(todo.id, record.id))
-    .run();
+  writeTodoPhase(deps.db, {
+    target: { todoId: record.id },
+    phase: to,
+    phaseAt: at,
+    lastRunAt: at,
+    nextVersion: record.v + 1,
+  });
   const updated = getTodo(deps, record.id);
   if (updated === null) return null;
   deps.hub.publishTodoDoc(updated.teamId, updated);

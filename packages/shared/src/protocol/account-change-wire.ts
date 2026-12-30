@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { accountVendorSchema } from '../records/machine-capabilities.js';
+import { accountVendorSchema } from './machine-capabilities.js';
 
 export const ACCOUNT_CHANGE_REPLY_MIN_RUNNER_PROTOCOL = 8;
 

@@ -49,11 +49,23 @@ test('checkEvalCliOnlyInvariants catches retired paths, prompt/synthetic modes, 
     );
     writeFileSync(
       join(tmp, 'eval/suites/worker-tools/real-cli-driver.ts'),
+      'export const duplicate = true;',
+    );
+    writeFileSync(
+      join(tmp, 'eval/harness/worker-sandbox-driver.ts'),
       's.machineHub.subscribeMachine(t, m, () => {});',
     );
     writeFileSync(
       join(tmp, 'eval/suites/reply-drawing/model.ts'),
       'export const call = () => runDoubaoPrompt({});',
+    );
+    writeFileSync(
+      join(tmp, 'eval/suites/memory/http-model.ts'),
+      'export const call = () => runDoubaoPrompt({});',
+    );
+    writeFileSync(
+      join(tmp, 'eval/harness/cli-model.ts'),
+      'export async function runDoubaoPrompt() {}',
     );
     writeFileSync(join(tmp, 'eval/suites/reply-drawing/runner.ts'), 'runBehaviorCase();');
     writeFileSync(
@@ -77,6 +89,8 @@ test('checkEvalCliOnlyInvariants catches retired paths, prompt/synthetic modes, 
     assert.ok(res.violations.some((v) => v.includes('--mode synthetic')));
     assert.ok(res.violations.some((v) => v.includes('eval/suites/coordinator/runner.ts')));
     assert.ok(res.violations.some((v) => v.includes('eval/suites/reply-drawing/model.ts')));
+    assert.ok(res.violations.some((v) => v.includes('eval/suites/memory/http-model.ts')));
+    assert.ok(res.violations.some((v) => v.includes('eval/harness/cli-model.ts')));
     assert.ok(
       res.violations.some(
         (v) => v.includes('eval/suites/unclosed-monitor/') && v.includes('createEvalChainMonitor'),
@@ -86,6 +100,9 @@ test('checkEvalCliOnlyInvariants catches retired paths, prompt/synthetic modes, 
     assert.ok(res.violations.some((v) => v.includes('eval/suites/memory/real-coordinator.ts')));
     assert.ok(res.violations.some((v) => v.includes('connectOarMachineRunner')));
     assert.ok(res.violations.some((v) => v.includes('subscribeMachine')));
+    assert.ok(
+      res.violations.some((v) => v.includes('eval/suites/worker-tools/real-cli-driver.ts')),
+    );
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

@@ -1,6 +1,6 @@
 import type { RawEvent } from '@botiverse/oar';
 import { describe, expect, test } from 'vitest';
-import { extractObservedAccountQuota } from '../src/observed-quota.js';
+import { extractObservedAccountQuota } from '../src/quota/observed-quota.js';
 
 function agyFrame(
   type: string,

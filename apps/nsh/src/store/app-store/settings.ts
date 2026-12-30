@@ -7,7 +7,7 @@ import { connectApp, createSchedule, createStdioMcpConnector, type CreateStdioMc
 import type { ConnectAppInput, HostConfig, SettingsSectionId } from "../../api/types";
 import type { RawComposioToolkit } from "../../lib/mcp-directory";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
-import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsRequest, settingsSection, pendingAddProvider, settingsMachineId, settingsSkillId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, type HostActionResult, withHost, withHostResult, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, archivedSkills, globalInstructions, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsRequest, settingsSection, pendingAddProvider, settingsMachineId, settingsSkillId, settingsAutomationId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, type HostActionResult, withHost, withHostResult, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, archivedSkills, globalInstructions, sessionBridge } from "./state";
 
 let artifactRequest = 0;
 const WECHAT_POLL_INTERVAL_MS = 5_000;
@@ -21,6 +21,11 @@ export function openMachineSettings(machineId: string) {
 export function openSkillSettings(skillId: string) {
   settingsSkillId.set(skillId);
   openSettings("skills");
+}
+
+export function openAutomationSettings(scheduleId: string) {
+  settingsAutomationId.set(scheduleId);
+  openSettings("automations");
 }
 
 const KNOWN_SETTINGS_SECTIONS = new Set<SettingsSectionId>([
@@ -286,6 +291,11 @@ export interface AutomationDraft {
   todoId?: string | null;
   projectId: string | null;
   machineId?: string | null;
+  modelChoice?: { provider: string; modelId: string; thinkingLevel: string | null } | null;
+  reportThreadId?: string | null;
+  reportProjectId?: string | null;
+  reportToCoordinator?: boolean;
+  maxRunMs?: number | null;
   prompt: string;
   kind?: "cron" | "once" | "webhook";
   cron?: string;
@@ -295,14 +305,31 @@ export interface AutomationDraft {
 
 export async function saveAutomation(draft: AutomationDraft): Promise<boolean> {
   const saved = await withHost(t("storeSettings.saveAutomationFailed"), async (host, teamId) => {
+    let reportThreadId: string | null = null;
+    if (!draft.todoId) {
+      if (draft.reportProjectId) {
+        reportThreadId = await ensureProjectChannel(host, teamId, draft.reportProjectId).then((ch) => ch.threadId ?? ch.id ?? null);
+      } else if (draft.reportToCoordinator) {
+        reportThreadId = bootstrapData()?.coordinatorChief?.threadId ?? null;
+      } else {
+        reportThreadId = draft.reportThreadId ?? null;
+      }
+    }
     const base = {
       ...(draft.kind === "webhook" ? { kind: "webhook" as const } : draft.at === undefined ? { kind: "cron" as const, cron: draft.cron } : { kind: "once" as const, at: draft.at }),
       projectId: draft.projectId,
       machineId: draft.machineId ?? null,
+      modelChoice: draft.modelChoice ?? null,
+      reportThreadId,
+      maxRunMs: draft.maxRunMs ?? null,
       tz: draft.tz ?? deviceZone(),
       prompt: draft.prompt.trim(),
     };
-    if (draft.id && draft.todoId) return updateSchedule(host, draft.id, { ...base, todoId: draft.todoId });
+    if (draft.todoId) {
+      return draft.id
+        ? updateSchedule(host, draft.id, { ...base, todoId: draft.todoId })
+        : createSchedule(host, { ...base, todoId: draft.todoId });
+    }
     const thread = draft.projectId
       ? await ensureProjectChannel(host, teamId, draft.projectId).then((ch) => ch.threadId ?? ch.id)
       : bootstrapData()?.coordinatorChief?.threadId;

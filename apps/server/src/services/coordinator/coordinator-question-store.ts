@@ -373,6 +373,27 @@ function closeByMessage(
   publishQuestion(deps, threadId, requestId);
 }
 
+export function deferQuestionsForOwnerMessage(
+  deps: StoreDeps,
+  threadId: string,
+  projectId: string | null,
+  at = nowMs(),
+): void {
+  const rows = deps.db.select().from(chiefMessage).where(eq(chiefMessage.threadId, threadId)).all();
+  for (const row of rows) {
+    if (projectId !== null && row.projectId !== projectId) continue;
+    const content = closableCard(row);
+    if (content === null) continue;
+    const next: AskUserQuestionContent = {
+      ...content,
+      parkedAt: content.parkedAt ?? at,
+      deferredAt: content.deferredAt ?? at,
+    };
+    writeQuestion(deps.db, threadId, row.id, next, row.createdAt);
+    publishQuestion(deps, threadId, row.id);
+  }
+}
+
 export function closeQuestionsForOwnerMessage(
   deps: StoreDeps,
   threadId: string,
@@ -408,6 +429,61 @@ export function questionAnswerSent(db: Db, sessionId: string, requestId: string)
 function isOarQuestionCardForSession(content: AskUserQuestionContent, sessionId: string): boolean {
   const expected = `${OAR_QUESTION_SESSION_PREFIX}${sessionId}`;
   return (content.askedFor ?? []).includes(expected);
+}
+
+export function pendingTaskCardIds(db: Db, sessionId: string): string[] {
+  const patterns = oarSessionMarkers(sessionId).map((marker) => `%${marker}%`);
+  const rows = db
+    .select({ id: chiefMessage.id, content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(
+      and(
+        eq(chiefMessage.role, 'assistant'),
+        or(...patterns.map((pattern) => like(chiefMessage.content, pattern))),
+      ),
+    )
+    .all();
+  return rows
+    .flatMap((row) => {
+      const content = askQuestionContentOf(row.content);
+      return content !== null &&
+        content.status === 'pending' &&
+        oarCardSessionIdOf(content) === sessionId &&
+        !questionAnswerSent(db, sessionId, row.id)
+        ? [row.id]
+        : [];
+    })
+    .sort();
+}
+
+export function hasPendingTaskCard(db: Db, sessionId: string): boolean {
+  return pendingTaskCardIds(db, sessionId).length > 0;
+}
+
+export function pendingTaskCardIdsBySession(
+  db: Db,
+  sessionIds: readonly string[],
+): Map<string, string[]> {
+  const wanted = new Set(sessionIds);
+  const grouped = new Map<string, string[]>();
+  if (wanted.size === 0) return grouped;
+  const rows = db
+    .select({ id: chiefMessage.id, content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(and(eq(chiefMessage.role, 'assistant'), pendingChiefQuestionSql()))
+    .all();
+  for (const row of rows) {
+    const content = askQuestionContentOf(row.content);
+    if (content === null || content.status !== 'pending') continue;
+    const sessionId = oarCardSessionIdOf(content);
+    if (sessionId === null || !wanted.has(sessionId)) continue;
+    if (questionAnswerSent(db, sessionId, row.id)) continue;
+    const list = grouped.get(sessionId);
+    if (list === undefined) grouped.set(sessionId, [row.id]);
+    else list.push(row.id);
+  }
+  for (const list of grouped.values()) list.sort();
+  return grouped;
 }
 
 export function hasPendingParkedOarQuestion(db: Db, sessionId: string): boolean {
@@ -514,8 +590,16 @@ export function closeTaskCardsForSession(
   {
     includeParked = true,
     parkedOnly = false,
+    questionOnly = false,
     cancelKind,
-  }: { includeParked?: boolean; parkedOnly?: boolean; cancelKind?: AskUserCancelKind } = {},
+    supersededByMessage,
+  }: {
+    includeParked?: boolean;
+    parkedOnly?: boolean;
+    questionOnly?: boolean;
+    cancelKind?: AskUserCancelKind;
+    supersededByMessage?: string;
+  } = {},
 ): number {
   const resolvedCancelKind = cancelKind ?? resolveAskUserCancelKind({ cancelReason: reason });
   const patterns = oarSessionMarkers(sessionId).map((marker) => `%${marker}%`);
@@ -535,15 +619,25 @@ export function closeTaskCardsForSession(
     if (content === null || content.status !== 'pending') continue;
     if (oarCardSessionIdOf(content) !== sessionId) continue;
     if (questionAnswerSent(deps.db, sessionId, row.id)) continue;
-    const isParkedQuestion =
-      content.parkedAt !== undefined && isOarQuestionCardForSession(content, sessionId);
+    const isQuestionCard = isOarQuestionCardForSession(content, sessionId);
+    if (questionOnly && !isQuestionCard) continue;
+    const isParkedQuestion = content.parkedAt !== undefined && isQuestionCard;
     if (parkedOnly && !isParkedQuestion) continue;
     if (!includeParked && isParkedQuestion) continue;
+    const trimmedMessage = supersededByMessage?.trim();
     writeQuestion(
       deps.db,
       row.threadId,
       row.id,
-      { ...content, status: 'cancelled', cancelKind: resolvedCancelKind, cancelReason: reason },
+      {
+        ...content,
+        status: 'cancelled',
+        cancelKind: resolvedCancelKind,
+        cancelReason: reason,
+        ...(trimmedMessage !== undefined && trimmedMessage !== ''
+          ? { supersededByMessage: trimmedMessage.slice(0, 600) }
+          : {}),
+      },
       nowMs(),
     );
     publishQuestion(deps, row.threadId, row.id);
@@ -558,7 +652,7 @@ export function closeQuestionsOwnerWrotePast(db: Db): number {
   let closed = 0;
   for (const row of rows) {
     const content = closableCard(row);
-    if (content === null) continue;
+    if (content === null || content.deferredAt !== undefined) continue;
     const wrotePast = ownerWrites.some(
       (write) =>
         write.threadId === row.threadId &&

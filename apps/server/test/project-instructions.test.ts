@@ -88,7 +88,7 @@ describe('projectTurnContextTraced', () => {
     ).toBeNull();
   });
 
-  test('injects project-only instructions, project memories, and thread scratchpad without leaking global memories', async () => {
+  test('injects project instructions only and ignores legacy SQLite agent_memory rows (#8182)', async () => {
     const id = await createProject('alpha\nproject');
     const teamId =
       s.db.select({ teamId: project.teamId }).from(project).where(eq(project.id, id)).get()
@@ -148,12 +148,10 @@ describe('projectTurnContextTraced', () => {
     });
     expect(withThread).not.toBeNull();
     expect(withThread?.text).toContain(RULES);
-    expect(withThread?.text).toContain(`${PROJECT_MEMORY_HEADING}alpha project）`);
-    expect(withThread?.text).toContain('PROJECT_THREAD_NOTE_BODY');
+    expect(withThread?.text).not.toContain(PROJECT_MEMORY_HEADING);
+    expect(withThread?.text).not.toContain('PROJECT_THREAD_NOTE_BODY');
     expect(withThread?.text).not.toContain('GLOBAL_SECRET_SHOULD_NOT_LEAK');
-    expect(withThread?.memoryIds).toContain('mem-proj-pad');
-    expect(withThread?.memoryIds).not.toContain('mem-global-pad');
-    expect(withThread?.memoryIds).toHaveLength(2);
+    expect(withThread?.memoryIds).toEqual([]);
     expect(withThread?.memoriesOmitted).toBe(0);
 
     const withoutThread = projectTurnContextTraced(s.db, {
@@ -161,7 +159,7 @@ describe('projectTurnContextTraced', () => {
       agentId: 'agent-1',
       projectId: id,
     });
-    expect(withoutThread?.memoryIds).not.toContain('mem-proj-pad');
-    expect(withoutThread?.memoryIds).toHaveLength(1);
+    expect(withoutThread?.memoryIds).toEqual([]);
+    expect(withoutThread?.memoriesOmitted).toBe(0);
   });
 });

@@ -1,13 +1,16 @@
 import { RenameTaskSheet } from "./src/components/RenameTaskSheet";
 import { FeedbackSheet } from "./src/components/FeedbackSheet";
 import { copyThreadLink, openTask, renameCurrentTask, stepTask } from "./src/ui/task-menu";
-import { cleanup, effect, fontScale, keymap, lifecycle, mount, platform, signal, untracked, UrlScheme, View } from "nsh";
+import { cleanup, effect, fontScale, keymap, lifecycle, linkedSignal, mount, platform, signal, untracked, UrlScheme, View, windowSize } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Application, currentWindow, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
 import trayIcon from "./assets/tray.svg";
 import trayAwakeIcon from "./assets/tray-awake.svg";
 import { openFind, stepFind } from "./src/components/ConversationFind";
-import { ConversationPane, copyConversation, copyLatestReply, focusComposer, modelPickerOpen, toggleVoiceInput } from "./src/components/ConversationPane";
+import { ConversationPane, copyConversation, copyLatestReply, focusComposer, toggleVoiceInput } from "./src/components/ConversationPane";
+import { toggleActiveModelPicker } from "./src/components/ConversationComposer";
+import { StageCoordinatorPortal } from "./src/components/StageCoordinatorPortal";
+import { requestStagePortalToggleTail } from "./src/lib/stage-portal";
 import { OnboardingFlow } from "./src/components/OnboardingFlow";
 import { AddProviderSheet } from "./src/components/ProviderChoices";
 import { detachThisComputer } from "./src/api/this-computer";
@@ -31,9 +34,10 @@ import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
 import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
 import { SlidingPanel } from "./src/ui/sliding-panel";
 import { TooltipZoom } from "./src/ui/native-tooltip";
-import { MAIN_WINDOW_MIN_SIZE, mainWindowPanelBounds, rightPanelTargetGeometry, zoomSurfaceStyle } from "./src/lib/window-layout";
-import { dragCollapseFloor, evaluatePanelDragCollapse, panelResizing, settlePanelDragWidth } from "./src/lib/panel-drag-collapse";
-import { handleWindowKeyDown, pasteToActiveShortcutTarget } from "./src/lib/window-shortcuts";
+import { effectiveZoomedSize, MAIN_WINDOW_MIN_SIZE, mainWindowPanelBounds, zoomSurfaceStyle } from "./src/lib/window-layout";
+import { panelResizing } from "./src/lib/panel-resize";
+import { resetModifierKeys, syncModifierKey } from "./src/lib/modifier-keys";
+import { handleWindowKeyDown, pasteToActiveShortcutTarget, registerWindowModShortcutFallbacks } from "./src/lib/window-shortcuts";
 import { WINDOW_BACKDROP } from "./src/ui/surface-tokens";
 import { desktopWindowTitleBar } from "./src/ui/window-title-bar";
 import { ConnectionNotice } from "./src/components/ConnectionNotice";
@@ -114,15 +118,18 @@ import {
   sidebarWidth,
   toggleRightPanel,
   tasksBySection,
+  appUpdatePhase,
+  relaunchIntoUpdate,
   toggleSidebar,
   toggleTrayPopover,
   widgetHeights,
   keepOpenTask,
   pickAndUploadFiles,
 } from "./src/store/app-store";
+import { flushClientErrorReportSpool, startClientErrorAutoReport } from "./src/lib/client-error-report";
 
-import { PhoneMenu } from "./src/mobile/PhoneMenu";
-import { PhoneShell } from "./src/mobile/PhoneShell";
+import { PhoneMenu } from "./src/features/shell/PhoneMenu.mobile";
+import { PhoneShell } from "./src/features/shell/PhoneShell.mobile";
 import { isPhone, usePhoneTextSize } from "./src/lib/phone";
 
 const isMac = platform.os === "macos";
@@ -162,6 +169,7 @@ function Workspace() {
   void connectAndBootstrap();
   effect(() => {
     if (lifecycle() === "active") untracked(() => void reconnect());
+    else resetModifierKeys();
   });
   void loadProjectOrder();
   void loadZoom();
@@ -176,6 +184,7 @@ function Workspace() {
   void loadServerAccounts();
   void noteAppVersion();
   startAppUpdateChecks();
+  cleanup(startClientErrorAutoReport());
   startHostEventStream();
   effect(() => {
     if (connectionState() === "connected") {
@@ -183,6 +192,11 @@ function Workspace() {
       cleanup(stopPresenceHeartbeat);
     } else {
       stopPresenceHeartbeat();
+    }
+  });
+  effect(() => {
+    if (connectionState() === "connected") {
+      untracked(() => void flushClientErrorReportSpool());
     }
   });
   effect(() => {
@@ -207,32 +221,13 @@ function Workspace() {
   const gettingReady = () =>
     onboardingDue() !== false && !onboardingOpen() && !needsPairing() && !["connected", "error"].includes(connectionState());
 
-  const railWidth = signal(rightWidth());
-  const sidebarDragSize = signal<number | null>(null);
-  const rightDragSize = signal<number | null>(null);
-  const sidebarDragVisual = signal({ shift: 0, opacity: 1 });
-  const rightDragVisual = signal({ shift: 0, opacity: 1 });
+  const railWidth = linkedSignal(() => rightWidth());
   const draggingHandles = new Set<number>();
   const syncHandleState = (index: number, state: "idle" | "hovered" | "pressed" | "dragging") => {
     if (state === "dragging") draggingHandles.add(index);
     else draggingHandles.delete(index);
     const active = draggingHandles.size > 0;
-    if (panelResizing() !== active) {
-      panelResizing.set(active);
-      if (!active) {
-        const bounds = panelBounds();
-        if (sidebarDragSize() !== null) {
-          sidebarWidth.set(settlePanelDragWidth(sidebarDragSize()!, bounds.sidebarMin, bounds.sidebarMax, sidebarWidth()));
-          sidebarDragSize.set(null);
-        }
-        if (rightDragSize() !== null) {
-          rightWidth.set(settlePanelDragWidth(rightDragSize()!, bounds.rightMin, bounds.rightMax, rightWidth()));
-          rightDragSize.set(null);
-        }
-        if (sidebarDragVisual().shift !== 0 || sidebarDragVisual().opacity !== 1) sidebarDragVisual.set({ shift: 0, opacity: 1 });
-        if (rightDragVisual().shift !== 0 || rightDragVisual().opacity !== 1) rightDragVisual.set({ shift: 0, opacity: 1 });
-      }
-    }
+    if (panelResizing() !== active) panelResizing.set(active);
   };
   const inWorkspace = () => !needsPairing() && !onboardingOpen() && !gettingReady();
   const noticePlace = () => {
@@ -242,7 +237,13 @@ function Workspace() {
     const side = sidebarOpen() ? sidebarWidth() : COLLAPSED_ACTIONS_RIGHT;
     return { right, room: Math.max(NOTICE_LEAST, rootSize().width - side - right - TITLE_ROOM) };
   };
-  const rootSize = signal({ width: 1280, height: 820 });
+  const measuredRootSize = signal<{ width: number; height: number } | null>(null);
+  const rootSize = () => {
+    const measured = measuredRootSize();
+    if (measured && measured.width > 0) return measured;
+    const seeded = effectiveZoomedSize(windowSize(), appZoom());
+    return seeded.width > 0 ? seeded : { width: 1280, height: 820 };
+  };
   effect(() => {
     if (needsPairing() || onboardingOpen() || searchOpen()) return;
     const next = () => switchRightTab(1);
@@ -262,6 +263,9 @@ function Workspace() {
       for (let n = 1; n <= 9; n++) bindings[`mod+${n}`] = () => selectRightTabNumber(n);
     }
     cleanup(keymap.bind(bindings, { when: "always", overFocused: true }));
+    if (rightOpen()) {
+      cleanup(registerWindowModShortcutFallbacks({ [SHORTCUTS.toggleRightExpand.binding]: () => toggleRightExpanded() }));
+    }
   });
 
   const unbindKeys = keymap.bind({
@@ -282,7 +286,8 @@ function Workspace() {
     [SHORTCUTS.copyReply.binding]: copyLatestReply,
     [SHORTCUTS.attachFiles.binding]: () => void pickAndUploadFiles(),
     [SHORTCUTS.voiceInput.binding]: toggleVoiceInput,
-    [SHORTCUTS.switchModel.binding]: () => modelPickerOpen.update((v) => !v),
+    [SHORTCUTS.switchModel.binding]: toggleActiveModelPicker,
+    [SHORTCUTS.toggleStageTail.binding]: requestStagePortalToggleTail,
     [SHORTCUTS.trayPanel.binding]: () => toggleTrayPopover(null),
     [SHORTCUTS.toggleSidebar.binding]: () => toggleSidebar(),
     [SHORTCUTS.toggleRightPanel.binding]: () => toggleRightPanel(),
@@ -295,20 +300,19 @@ function Workspace() {
     [SHORTCUTS.tabMemory.binding]: () => setRightTab("memory"),
   }, { when: "always", overFocused: true });
   cleanup(unbindKeys);
+  cleanup(registerWindowModShortcutFallbacks({
+    [SHORTCUTS.openSettings.binding]: () => openSettings(),
+    [SHORTCUTS.shortcutsHelp.binding]: () => shortcutsOpen.update((v) => !v),
+    [SHORTCUTS.goBack.binding]: goBack,
+    [SHORTCUTS.goForward.binding]: goForward,
+    [SHORTCUTS.toggleSidebar.binding]: () => toggleSidebar(),
+    [SHORTCUTS.toggleRightPanel.binding]: () => toggleRightPanel(),
+  }));
   cleanup(keymap.bind({ escape: () => searchOpen() && searchOpen.set(false) }));
   cleanup(keymap.bind({ "mod+v": () => void pasteToActiveShortcutTarget() }, { when: "notEditing" }));
+  cleanup(keymap.bind({ [SHORTCUTS.restartUpdate.binding]: () => { if (appUpdatePhase() === "ready") void relaunchIntoUpdate(); } }, { when: "notEditing" }));
 
   const panelBounds = () => mainWindowPanelBounds(rootSize().width, { sidebarVisible: sidebarSlide.mounted(), rightVisible: rightSlide.mounted() });
-  const rightGeometry = () => rightPanelTargetGeometry({
-    containerWidth: rootSize().width,
-    sidebarOpen: sidebarSlide.mounted(),
-    sidebarWidth: sidebarLaidWidth(),
-    rightWidth: rightWidth(),
-    rightExpanded: rightExpanded(),
-    dividerPx: DIVIDER_PX,
-    collapsedActionsReserve: COLLAPSED_ACTIONS_RIGHT + 64,
-    laidOutRailWidth: railWidth(),
-  });
 
   return (
     <TooltipZoom.Provider value={appZoom}>
@@ -319,8 +323,12 @@ function Workspace() {
       testID="workspace-root"
       class="flex-1"
       focusable
-      onKeyDown={handleWindowKeyDown}
-      onLayout={(e) => rootSize.set(e.bounds.size)}
+      onKeyDown={(e) => {
+        syncModifierKey(e, true);
+        handleWindowKeyDown(e);
+      }}
+      onKeyUp={(e) => syncModifierKey(e, false)}
+      onLayout={(e) => measuredRootSize.set(e.bounds.size)}
       style={zoomSurfaceStyle(appZoom())}
     >
       <PopoverRoot>
@@ -354,47 +362,20 @@ function Workspace() {
           >
             <ResizablePanel
               visible={sidebarSlide.mounted()}
-              size={sidebarDragSize() ?? sidebarWidth()}
-              minSize={dragCollapseFloor(panelBounds().sidebarMin)}
+              size={sidebarWidth()}
+              minSize={panelBounds().sidebarMin}
               maxSize={panelBounds().sidebarMax}
               onResize={(e) => {
                 const bounds = panelBounds();
-                const outcome = evaluatePanelDragCollapse({
-                  size: e.size,
-                  minSize: bounds.sidebarMin,
-                  maxSize: bounds.sidebarMax,
-                  lastValidWidth: sidebarWidth(),
-                  side: "left",
-                });
-                if (outcome.collapsed) {
-                  sidebarDragSize.set(e.size);
-                  sidebarDragVisual.set({ shift: 0, opacity: 1 });
-                  sidebarWidth.set(outcome.restoreWidth);
-                  if (sidebarOpen()) sidebarOpen.set(false);
-                  queueMicrotask(() => sidebarDragSize.set(null));
-                  return;
-                }
-                if (e.size < bounds.sidebarMin) {
-                  sidebarDragSize.set(outcome.panelSize);
-                  sidebarDragVisual.set({ shift: outcome.dampedShift, opacity: outcome.opacity });
-                  return;
-                }
-                if (sidebarDragSize() !== null) sidebarDragSize.set(null);
-                if (sidebarDragVisual().shift !== 0 || sidebarDragVisual().opacity !== 1) sidebarDragVisual.set({ shift: 0, opacity: 1 });
-                sidebarWidth.set(outcome.restoreWidth);
+                sidebarWidth.set(Math.max(bounds.sidebarMin, Math.min(bounds.sidebarMax, e.size)));
               }}
               style={{ zIndex: sidebarSlide.moving() ? 1 : 0, overflow: "visible" }}
             >
               <View
                 class="flex-1"
-                style={
-                  sidebarDragVisual().shift !== 0 || sidebarDragVisual().opacity !== 1
-                    ? { opacity: sidebarDragVisual().opacity, transform: [{ translateX: sidebarDragVisual().shift }] }
-                    : undefined
-                }
                 onLayout={(e) => {
                   const next = e.bounds.size.width;
-                  if (next > 0 && sidebarDragSize() === null && Math.abs(next - sidebarLaidWidth()) >= 1) {
+                  if (next > 0 && Math.abs(next - sidebarLaidWidth()) >= 1) {
                     sidebarLaidWidth.set(next);
                   }
                 }}
@@ -410,7 +391,7 @@ function Workspace() {
                 class="flex-1"
                 style={{
                   marginLeft: sidebarSlide.leaving() ? -(sidebarLaidWidth() + DIVIDER_PX) : 0,
-                  marginRight: rightSlide.leaving() ? -(rightGeometry().panelWidth + DIVIDER_PX) : 0,
+                  marginRight: rightSlide.leaving() ? -(railWidth() + DIVIDER_PX) : 0,
                 }}
               >
                 <ConversationPane />
@@ -419,64 +400,40 @@ function Workspace() {
 
             <ResizablePanel
               visible={rightSlide.mounted()}
-              size={rightSlide.leaving() ? rightGeometry().panelWidth : rightExpanded() ? undefined : (rightDragSize() ?? rightWidth())}
-              minSize={dragCollapseFloor(panelBounds().rightMin)}
+              size={rightSlide.leaving() ? railWidth() : rightExpanded() ? undefined : rightWidth()}
+              minSize={panelBounds().rightMin}
               maxSize={rightExpanded() ? undefined : panelBounds().rightMax}
               onResize={(e) => {
                 if (rightExpanded()) return;
                 const bounds = panelBounds();
-                const outcome = evaluatePanelDragCollapse({
-                  size: e.size,
-                  minSize: bounds.rightMin,
-                  maxSize: bounds.rightMax,
-                  lastValidWidth: rightWidth(),
-                  side: "right",
-                });
-                if (outcome.collapsed) {
-                  rightDragSize.set(e.size);
-                  rightDragVisual.set({ shift: 0, opacity: 1 });
-                  rightWidth.set(outcome.restoreWidth);
-                  if (rightOpen()) rightOpen.set(false);
-                  queueMicrotask(() => rightDragSize.set(null));
-                  return;
-                }
-                if (e.size < bounds.rightMin) {
-                  rightDragSize.set(outcome.panelSize);
-                  rightDragVisual.set({ shift: outcome.dampedShift, opacity: outcome.opacity });
-                  return;
-                }
-                if (rightDragSize() !== null) rightDragSize.set(null);
-                if (rightDragVisual().shift !== 0 || rightDragVisual().opacity !== 1) rightDragVisual.set({ shift: 0, opacity: 1 });
-                rightWidth.set(outcome.restoreWidth);
+                rightWidth.set(Math.max(bounds.rightMin, Math.min(bounds.rightMax, e.size)));
               }}
               style={{ zIndex: rightSlide.moving() ? 1 : 0, overflow: "visible" }}
             >
               <View
                 class="flex-1"
-                style={
-                  rightDragVisual().shift !== 0 || rightDragVisual().opacity !== 1
-                    ? { opacity: rightDragVisual().opacity, transform: [{ translateX: rightDragVisual().shift }] }
-                    : undefined
-                }
                 onLayout={(e) => {
                   const next = e.bounds.size.width;
-                  if (next > 0 && rightDragSize() === null && Math.abs(next - railWidth()) >= 1) {
+                  if (next > 0 && Math.abs(next - railWidth()) >= 1) {
                     railWidth.set(next);
                   }
                 }}
               >
-                <SlidingPanel slide={rightSlide} side="right" width={rightGeometry().panelWidth}>
-                  <RightPanel />
+                <SlidingPanel slide={rightSlide} side="right" width={railWidth()}>
+                  <RightPanel collapsedLeftReserve={COLLAPSED_ACTIONS_RIGHT + 10} />
                 </SlidingPanel>
               </View>
             </ResizablePanel>
           </ResizablePanelGroup>
         </View>
         <TopActionsCapsule />
-        <RightToolbar width={rightGeometry().toolbarWidth} slideWidth={rightGeometry().panelWidth} />
+        <RightToolbar />
       </If>
 
       <MediaViewer width={rootSize().width} height={rootSize().height} />
+      <If when={!isPhone && inWorkspace()}>
+        <StageCoordinatorPortal />
+      </If>
 
       <SearchPalette onNewConversation={startNewConversation} />
 

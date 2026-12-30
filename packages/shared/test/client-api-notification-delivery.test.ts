@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { CAIRN_API_OP_BY_ID, createCairnApiClient } from '../src/client-api/index.js';
+import { CAIRN_API_OP_BY_ID, createCairnApiClient } from '../src/protocol/client-api/index.js';
 
 describe('chief.notification-delivery-failed client API op', () => {
   test('registers uiOnly POST op and sends deliveryId to the team notification endpoint', async () => {

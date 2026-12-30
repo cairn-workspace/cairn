@@ -4,7 +4,7 @@ import {
   INVALID_ARGUMENT_STREAK_CAP,
   repairScatteredToolArguments,
   repairToolCallArguments,
-} from '../src/tool-args-repair.js';
+} from '../src/tools/tool-args-repair.js';
 
 describe('tool-args-repair', () => {
   it('extracts received arguments from validation errors', () => {

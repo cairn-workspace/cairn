@@ -206,15 +206,3 @@ export async function githubUserIdentity(
   }
   return { login: data.login, id: data.id, name: typeof data.name === 'string' ? data.name : null };
 }
-
-export async function githubUserHasInstallation(
-  fetchImpl: FetchLike,
-  token: string,
-): Promise<boolean> {
-  const octokit = createOctokit(fetchImpl, token);
-  const data = await requestOctokit<{ total_count?: unknown }>(
-    `${githubApiBaseUrl()}/user/installations?per_page=1`,
-    () => octokit.rest.apps.listInstallationsForAuthenticatedUser({ per_page: 1 }),
-  );
-  return typeof data.total_count === 'number' && data.total_count > 0;
-}

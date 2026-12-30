@@ -12,8 +12,6 @@ import {
 } from '@cairn/shared';
 import { buildRelayPairingLink } from '@cairn/shared/e2ee-relay';
 import { Hono } from 'hono';
-import { resolveRelayUrl } from '../config.js';
-import type { AppContext } from '../context.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError, parseWith } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
@@ -37,6 +35,8 @@ import {
   revokePairedDevice,
 } from '../services/machines/paired-devices.js';
 import { createPasswordAttempts } from '../services/system/owner-password.js';
+import { resolveRelayUrl } from '../system/config.js';
+import type { AppContext } from '../system/context.js';
 import { jsonBody, zodJson } from './helpers.js';
 
 export function createRemoteRoutes(ctx: AppContext) {

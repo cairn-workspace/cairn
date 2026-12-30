@@ -1,9 +1,9 @@
-import { modelsSplitLayout } from "../lib/window-layout";
+import { estimateModelsSplitWidth, modelsSplitLayout, seedSettingsWidth } from "../lib/window-layout";
 import { fieldWidth, isPhone } from "../lib/phone";
-import { cleanup, computed, effect, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, signal, Text, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
-import { isFreeModel, stripFreeModelLabel } from "../../../../packages/shared/src/records/model-display";
-import { ACCOUNT_VENDORS, PROVIDER_SOLD_BY } from "../../../../packages/shared/src/records/runner-accounts";
+import { isFreeModel, stripFreeModelLabel } from "../../../../packages/shared/src/models/model-display";
+import { ACCOUNT_VENDORS, PROVIDER_SOLD_BY } from "../../../../packages/shared/src/models/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, ModelCatalogItem } from "../api/types";
 import { t } from "../i18n";
 import { modelsCollectionState, ModelsLoadingRows } from "./AsyncCollection";
@@ -20,6 +20,7 @@ import {
   accountQuotaBodyHeightPx,
   accountQuotaSlotCount,
   QUOTA_STACK_GAP_PX,
+  doubaoEmptyModelsReason,
   sourceOfVendor,
 } from "../lib/accounts";
 import { defaultEffortFor, providerName } from "../lib/format";
@@ -39,6 +40,7 @@ import {
   pendingAddProvider,
   pickableModelGroups,
   providerOrderOverride,
+  refreshAllAccountLogins,
   refreshBootstrapQuiet,
   renameMachineAccount,
   reorderMachineAccounts,
@@ -50,11 +52,12 @@ import {
   showToast,
   switchMachineAccount,
   testModelConnection,
+  appZoom,
 } from "../store/app-store";
 import { MultiAccountPolicyRow } from "./MultiAccountPolicyRow";
 import { ReorderableRow, reorderIds } from "../ui/drag-reorder";
 import { ClippedText } from "../ui/clipped-text";
-import { EmptyLine } from "../ui/feedback";
+import { EmptyLine, InlineError } from "../ui/feedback";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
 import { ConnectionTest } from "../ui/connection-test";
 import { LoadingLine } from "../ui/loading";
@@ -66,6 +69,7 @@ import {
   AccountQuotaBodyContent,
   AccountStatusTag,
   accountDisplayHosts,
+  beginDoubaoWebQuotaSync,
   DetectedAccountImportRow,
   hostTitle,
   removeAccount,
@@ -103,9 +107,16 @@ const sources = computed<Source[]>(() => {
   };
   for (const group of modelCatalog()) {
     if (group.key === "favorites" || group.key === "auto") continue;
-    if (group.runnable !== true || group.models.length === 0) continue;
+    if (group.models.length === 0) continue;
     const key = PROVIDER_SOLD_BY[group.key] ?? group.key;
     if (isUnconnectedVendorSource(group.key, configuredProviderKeys, hosts)) continue;
+    // Vendor sources with connected accounts still show their catalog models when the
+    // source is temporarily non-runnable: ModelLine already renders the unavailable badge
+    // instead of hiding every model behind a misleading empty-offers placeholder line.
+    if (group.runnable !== true) {
+      const v = accountVendorOf(key);
+      if (!v || connectedAccountsOnHosts(hosts, v).length === 0) continue;
+    }
     const label = providerName(group.key, group.label);
     const source = sourceOf(key, key === group.key ? label : providerName(key));
     source.offers.push({ key: group.key, label, models: group.models });
@@ -369,6 +380,22 @@ function AccountRow(props: {
                   initial: info().primary,
                 }),
             },
+            ...(props.vendor === "doubao"
+              ? [
+                  {
+                    label: t("models.actionWebQuotaSync"),
+                    disabled: !props.host.online,
+                    onSelect: () =>
+                      beginDoubaoWebQuotaSync({
+                        hostId: props.host.id,
+                        hostName: hostTitle(props.host),
+                        accountId: props.account.id,
+                        label: info().primary,
+                        window: "settings",
+                      }),
+                  },
+                ]
+              : []),
             {
               label: t("models.actionRelogin"),
               disabled: !props.host.online,
@@ -642,6 +669,17 @@ export function ModelsSection() {
   });
   const picked = signal("");
   const adding = signal(false);
+  const retryingProbe = signal(false);
+  const doubaoEmptyReason = computed(() => doubaoEmptyModelsReason(accountDisplayHosts()));
+  const retryDoubaoProbe = async () => {
+    if (retryingProbe()) return;
+    retryingProbe.set(true);
+    try {
+      await refreshAllAccountLogins();
+    } finally {
+      retryingProbe.set(false);
+    }
+  };
   let mounted = true;
   cleanup(() => {
     mounted = false;
@@ -671,19 +709,23 @@ export function ModelsSection() {
   );
   const current = () => shown().find((s) => s.key === picked() || s.offers.some((offer) => offer.key === picked())) ?? shown()[0] ?? null;
   const canReorderProviders = () => !filter() && sources().length > 1;
-  const splitWidth = signal(0);
+  const measuredSplitWidth = signal(0);
+  const splitWidth = () =>
+    measuredSplitWidth() > 0
+      ? measuredSplitWidth()
+      : estimateModelsSplitWidth(seedSettingsWidth(windowSize().width, appZoom()));
   const splitLayout = () => modelsSplitLayout(splitWidth(), isPhone);
 
   return (
     <View class="gap-5">
       <DefaultModel onAddProvider={() => adding.set(true)} />
-      <FavoriteModelsGroup />
+      <FavoriteModelsGroup onInspectProvider={(provider) => picked.set(PROVIDER_SOLD_BY[provider] ?? provider)} />
       <ProjectModelOverrides />
       <View class="gap-1.5">
         <Text class="px-3.5 text-[13px] font-medium text-foreground">{t("models.title")}</Text>
         <View
           testID="models-split-card"
-          onLayout={(e) => splitWidth.set(e.bounds.size.width)}
+          onLayout={(e) => measuredSplitWidth.set(e.bounds.size.width)}
           class={`${splitLayout().stacked ? "" : "flex-row"} overflow-hidden rounded-[16px] bg-card`}
           style={{ ...(splitLayout().stacked ? {} : { height: 460 }), borderCurve: "continuous" }}
         >
@@ -782,8 +824,41 @@ export function ModelsSection() {
               <If when={current()}>
                 {(source) => (
                   <>
-                    <If when={source().offers.length === 0}>
+                    <If when={source().offers.length === 0 && (source().vendor !== "doubao" || doubaoEmptyReason().kind === "empty")}>
                       <EmptyLine testID="models-empty-offers" text={t("models.emptyOffers")} />
+                    </If>
+                    <If when={source().offers.length === 0 && source().vendor === "doubao" && doubaoEmptyReason().kind === "probe-error"}>
+                      <InlineError
+                        testID="models-doubao-probe-error"
+                        message={t("models.doubaoProbeFailed")}
+                        detail={(() => {
+                          const reason = doubaoEmptyReason();
+                          return reason.kind === "probe-error" ? (reason.detail ?? undefined) : undefined;
+                        })()}
+                        onRetry={() => void retryDoubaoProbe()}
+                        retryLabel={retryingProbe() ? t("models.retryingProbe") : t("models.retryProbe")}
+                        retryTestID="models-doubao-retry-probe"
+                      />
+                    </If>
+                    <If when={source().offers.length === 0 && source().vendor === "doubao" && doubaoEmptyReason().kind === "needs-web-quota"}>
+                      <View class="flex-col items-center gap-2.5 py-4">
+                        <Text class="text-center text-[12px] text-muted-foreground">
+                          {t("models.doubaoModelsNeedQuota")}
+                        </Text>
+                        <MacButton
+                          testID="models-doubao-empty-scan"
+                          label={t("accountParts.quotaWebAction")}
+                          onPress={() => {
+                            const h = connectedAccountsOnHosts(accountDisplayHosts(), "doubao")[0]?.host;
+                            if (!h) return;
+                            beginDoubaoWebQuotaSync({
+                              hostId: h.id,
+                              hostName: hostTitle(h),
+                              window: "settings",
+                            });
+                          }}
+                        />
+                      </View>
                     </If>
                     <Each of={source().offers} key={(o) => o.key}>
                       {(o) => <OfferModels offer={o()} titled={source().offers.length > 1} />}

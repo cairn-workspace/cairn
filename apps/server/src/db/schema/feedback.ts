@@ -16,6 +16,7 @@ export interface StoredFeedbackPayload {
     platform: string;
     arch: string;
     node: string;
+    appVersion?: string;
   };
   logs?: string;
 }

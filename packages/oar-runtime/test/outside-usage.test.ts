@@ -14,6 +14,7 @@ import { zstdCompressSync } from 'node:zlib';
 import type { OutsideUsageRow } from '@cairn/shared';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { scanOutsideUsage, usageProjectName } from '../src/usage/outside-usage.js';
+import { OutsideUsageCache } from '../src/usage/parse-cache.js';
 
 const AT = new Date(2026, 11, 19, 12).getTime();
 
@@ -673,4 +674,555 @@ test('PR5 outside rows carry per-session originKey and exact hour buckets', asyn
   const rowA = rows.find((r) => r.hours?.[h1]?.output === 150);
   expect(rowA?.hours?.[h2]?.output).toBe(70);
   expect(rowA?.hours?.[h1]?.input).toBe(20);
+});
+
+test('Pi sessions ingest assistant, cache_warm, and compaction usage with session-scoped dedupe, disjoint counts, thinking and exact cost', async () => {
+  const cachePath = join(home, 'outside-usage-cache.db');
+  const piMsg = (
+    id: string,
+    ts: number,
+    input: number,
+    output: number,
+    cr: number,
+    cw: number,
+    thinking: number,
+    cost?: number,
+  ) => ({
+    type: 'message',
+    id,
+    timestamp: new Date(ts).toISOString(),
+    message: {
+      role: 'assistant',
+      provider: 'anthropic',
+      model: 'claude-sonnet-5-5',
+      timestamp: ts,
+      usage: {
+        input,
+        output,
+        cacheRead: cr,
+        cacheWrite: cw,
+        totalTokens: input + output + cr + cw,
+        reasoning: thinking,
+        ...(cost !== undefined
+          ? { cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: cost } }
+          : {}),
+      },
+    },
+  });
+  put('.pi/agent/sessions/--work-pi-alpha--/s1.jsonl', [
+    { type: 'session', version: 3, id: 'pi-sess-1', timestamp: ISO, cwd: '/work/pi-alpha' },
+    piMsg('short1', AT + 1000, 100, 30, 200, 10, 8, 0.0123),
+    {
+      type: 'usage',
+      id: 'warm1',
+      kind: 'cache_warm',
+      timestamp: new Date(AT + 2000).toISOString(),
+      provider: 'anthropic',
+      model: 'claude-sonnet-5-5',
+      usage: {
+        input: 2,
+        output: 1,
+        cacheRead: 50,
+        cacheWrite: 0,
+        totalTokens: 53,
+        cost: { total: 0.0001 },
+      },
+    },
+    {
+      type: 'compaction',
+      id: 'comp1',
+      timestamp: new Date(AT + 3000).toISOString(),
+      provider: 'anthropic',
+      model: 'claude-sonnet-5-5',
+      usage: { input: 40, output: 20, cacheRead: 0, cacheWrite: 0, totalTokens: 60 },
+      summary: 'compacted',
+    },
+  ]);
+  // Same short entry id in another session/file must not dedupe away its tokens.
+  put('.pi/agent/sessions/--work-pi-beta--/s2.jsonl', [
+    { type: 'session', version: 3, id: 'pi-sess-2', timestamp: ISO, cwd: '/work/pi-beta' },
+    piMsg('short1', AT + 4000, 50, 10, 0, 0, 0),
+  ]);
+  const first = await scanCached(cachePath, AT - 1000);
+  expect(first.failed).toEqual([]);
+  const piRows = first.rows.filter((r) => r.tool === 'pi');
+  expect(summed(piRows)).toEqual({ input: 192, output: 61, cacheRead: 250, cacheWrite: 10 });
+  expect(piRows.reduce((a, r) => a + (r.thinking ?? 0), 0)).toBe(8);
+  expect(piRows.reduce((a, r) => a + (r.costUsd ?? 0), 0)).toBeCloseTo(0.0124, 6);
+  expect(new Set(piRows.map((r) => r.project)).size).toBe(2);
+
+  appendFileSync(
+    join(home, '.pi/agent/sessions/--work-pi-alpha--/s1.jsonl'),
+    `\n${JSON.stringify(piMsg('appended1', AT + 5000, 7, 3, 11, 0, 1))}\n`,
+  );
+  age('.pi/agent/sessions/--work-pi-alpha--/s1.jsonl');
+  const second = await scanCached(cachePath, AT - 1000);
+  expect(summed(second.rows.filter((r) => r.tool === 'pi'))).toEqual({
+    input: 199,
+    output: 64,
+    cacheRead: 261,
+    cacheWrite: 10,
+  });
+  // Unchanged steady pass must not change totals.
+  const third = await scanCached(cachePath, AT - 1000);
+  expect(summed(third.rows.filter((r) => r.tool === 'pi'))).toEqual(
+    summed(second.rows.filter((r) => r.tool === 'pi')),
+  );
+});
+
+test('Antigravity IDE conversations in .gemini/antigravity/conversations are counted under Antigravity', async () => {
+  const dir = join(home, '.gemini/antigravity/conversations');
+  mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(join(dir, 'ide-conv-1.db'));
+  db.exec(`CREATE TABLE gen_metadata (idx integer, data blob);
+    CREATE TABLE steps (idx integer, metadata blob);
+    CREATE TABLE trajectory_metadata_blob (id text, data blob)`);
+  const usage = [...num(2, 1200), ...num(3, 80), ...num(5, 500)];
+  const reply = [
+    ...bytes(1, [...bytes(4, usage), ...bytes(19, 'gemini-ide-pro')]),
+    ...bytes(2, [3]),
+  ];
+  db.prepare('INSERT INTO gen_metadata VALUES (0, ?)').run(Uint8Array.from(reply));
+  db.prepare('INSERT INTO steps VALUES (3, ?)').run(
+    Uint8Array.from(bytes(1, num(1, Math.floor(AT / 1000)))),
+  );
+  db.prepare("INSERT INTO trajectory_metadata_blob VALUES ('main', ?)").run(
+    Uint8Array.from(bytes(1, bytes(1, `file://${join(home, 'code/ide-project')}`))),
+  );
+  db.close();
+  const { rows, failed } = await scan();
+  expect(failed).toEqual([]);
+  const agy = rows.filter((r) => r.tool === 'antigravity');
+  expect(agy).toHaveLength(1);
+  expect(agy[0]?.model).toBe('gemini-ide-pro');
+  expect(agy[0]?.input).toBe(1200);
+  expect(agy[0]?.output).toBe(80);
+  expect(agy[0]?.cacheRead).toBe(500);
+});
+
+test('OpenCode WAL-only commits are seen even when main DB size and mtime do not change', async () => {
+  const dir = join(home, '.local/share/opencode');
+  mkdirSync(dir, { recursive: true });
+  const dbPath = join(dir, 'opencode.db');
+  const cachePath = join(home, 'outside-usage-cache.db');
+  const writer = new DatabaseSync(dbPath);
+  try {
+    writer.exec('PRAGMA journal_mode = WAL;');
+    writer.exec(
+      'CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT); CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);',
+    );
+    writer.prepare('INSERT INTO session_v2 VALUES (?, ?)').run('ocw1', join(home, 'code/oc-proj'));
+    const row = (id: string, ts: number, input: number) => ({
+      id,
+      ts,
+      input,
+    });
+    const ins = writer.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?)');
+    const putMsg = (m: { id: string; ts: number; input: number }) =>
+      ins.run(
+        m.id,
+        'ocw1',
+        m.ts,
+        JSON.stringify({
+          model: { providerID: 'opencode', id: 'deepseek-v4' },
+          tokens: { input: m.input, output: 10, reasoning: 0, cache: { read: 0, write: 0 } },
+        }),
+      );
+    putMsg(row('m1', AT + 1000, 100));
+    // Age main DB mtime past the 2 s volatility window so scan 1 persists its fingerprint.
+    const aged = new Date(Date.now() - 60_000);
+    utimesSync(dbPath, aged, aged);
+    // Keep writer open so checkpoint does not run on close.
+    const before = statSync(dbPath);
+    const s1 = await scanCached(cachePath, AT - 1000);
+    expect(summed(s1.rows.filter((r) => r.tool === 'opencode')).input).toBe(100);
+
+    putMsg(row('m2', AT + 2000, 777));
+    const after = statSync(dbPath);
+    expect(after.size).toBe(before.size);
+    expect(after.mtimeMs).toBe(before.mtimeMs);
+
+    const s2 = await scanCached(cachePath, AT - 1000);
+    expect(summed(s2.rows.filter((r) => r.tool === 'opencode')).input).toBe(877);
+  } finally {
+    writer.close();
+  }
+});
+
+test('outside usage cache adds usage_records(tool, file) index to an existing cache without wiping records', () => {
+  const cachePath = join(home, 'index-upgrade-cache.db');
+  const first = new OutsideUsageCache(cachePath);
+  first.putRecord({
+    tool: 'pi',
+    dedupeKey: 's1:a',
+    file: '/tmp/a.jsonl',
+    at: AT,
+    model: 'm',
+    folder: '/w',
+    provider: 'p',
+    input: 5,
+    output: 3,
+    cacheRead: 0,
+    cacheWrite: 0,
+  });
+  first.close();
+  // Simulate a pre-index cache file: drop the new index directly, then reopen via cache class.
+  const setup = new DatabaseSync(cachePath);
+  setup.exec('DROP INDEX IF EXISTS usage_records_tool_file');
+  setup.close();
+  const reopened = new OutsideUsageCache(cachePath);
+  expect(reopened.rowsSince(0).length).toBe(1);
+  reopened.close();
+  const verify = new DatabaseSync(cachePath, { readOnly: true });
+  const names = verify
+    .prepare("PRAGMA index_list('usage_records')")
+    .all()
+    .map((r) => String((r as { name?: unknown }).name));
+  verify.close();
+  expect(names).toContain('usage_records_tool_file');
+});
+
+test('outside usage also scans secondary opencode-* data directories under ~/.local/share', async () => {
+  const dir = join(home, '.local', 'share', 'opencode-extra', 'opencode');
+  mkdirSync(dir, { recursive: true });
+  const dbPath = join(dir, 'opencode.db');
+  const db = new DatabaseSync(dbPath);
+  db.exec(`
+    CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT);
+    CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);
+  `);
+  db.prepare('INSERT INTO session_v2 (id, directory) VALUES (?, ?)').run('sx1', '/Users/dev/proj');
+  db.prepare(
+    'INSERT INTO session_message (id, session_id, time_created, data) VALUES (?, ?, ?, ?)',
+  ).run(
+    'm-extra-1',
+    'sx1',
+    AT,
+    JSON.stringify({
+      model: { providerID: 'opencode', id: 'mimo-v2.5-free' },
+      tokens: { input: 100, output: 20, reasoning: 5, cache: { read: 300, write: 10 } },
+    }),
+  );
+  db.close();
+
+  const { rows } = await scanCached(':memory:', AT - 1000);
+  const oc = rows.filter((r) => r.tool === 'opencode');
+  expect(summed(oc).input).toBe(100);
+  expect(summed(oc).output).toBe(25);
+  expect(summed(oc).cacheWrite).toBe(10);
+  expect(summed(oc).cacheRead).toBe(300);
+});
+
+test('outside usage reads WorkBuddy project transcripts once per entry id without double counting rawUsage', async () => {
+  const dir = join(home, '.workbuddy', 'projects', '-Users-dev');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, 'wb1.jsonl'),
+    `${JSON.stringify({
+      id: 'wb-entry-1',
+      timestamp: AT,
+      cwd: '/Users/dev',
+      sessionId: 'wbs1',
+      type: 'assistant',
+      providerData: {
+        model: 'hy4',
+        usage: {
+          inputTokens: 32105,
+          outputTokens: 886,
+          inputTokensDetails: [{ cached_tokens: 22016 }],
+          outputTokensDetails: [{ reasoning_tokens: 843 }],
+        },
+        rawUsage: { prompt_tokens: 32105, completion_tokens: 886 },
+      },
+      message: { usage: { input_tokens: 32105, output_tokens: 886 } },
+    })}\n`,
+  );
+  const { rows } = await scanCached(':memory:', AT - 1000);
+  const cb = rows.filter((r) => r.tool === 'codebuddy');
+  expect(summed(cb).input).toBe(32105 - 22016);
+  expect(summed(cb).cacheRead).toBe(22016);
+  expect(summed(cb).output).toBe(886);
+});
+
+test('outside usage skips zero-byte and tableless Antigravity DB shells without erroring every pass', async () => {
+  const dir = join(home, '.gemini', 'antigravity-cli', 'conversations');
+  mkdirSync(dir, { recursive: true });
+  const emptyPath = join(dir, 'empty-shell.db');
+  writeFileSync(emptyPath, '');
+  const tablelessPath = join(dir, 'tableless-shell.db');
+  const tdb = new DatabaseSync(tablelessPath);
+  tdb.exec('CREATE TABLE placeholder (id INTEGER)');
+  tdb.close();
+  // Age both files past VOLATILE_MTIME_MS so fingerprints persist for pass 2.
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(emptyPath, old, old);
+  utimesSync(tablelessPath, old, old);
+
+  const errs: string[] = [];
+  const cachePath = join(home, 'agy-empty-shell-cache.db');
+  const opts = {
+    userHome: home,
+    since: AT - 1000,
+    cairnDirs: [],
+    cachePath,
+  };
+  await scanOutsideUsage(opts, (tool) => errs.push(tool));
+  await scanOutsideUsage(opts, (tool) => errs.push(tool));
+  expect(errs).toEqual([]);
+});
+
+test('outside usage also scans env-overridden roots (XDG, CODEX_HOME, CLAUDE_CONFIG_DIR, PI_CODING_AGENT_DIR) without double counting', async () => {
+  const envKeys = [
+    'XDG_DATA_HOME',
+    'CODEX_HOME',
+    'CLAUDE_CONFIG_DIR',
+    'PI_CODING_AGENT_DIR',
+  ] as const;
+  const saved = new Map<string, string | undefined>(envKeys.map((k) => [k, process.env[k]]));
+  try {
+    const xdg = join(home, 'env-stores', 'xdg');
+    const codexHome = join(home, 'env-stores', 'codex');
+    const claudeDir = join(home, 'env-stores', 'claude');
+    const piAgentDir = join(home, 'env-stores', 'pi-agent');
+    process.env.XDG_DATA_HOME = xdg;
+    process.env.CODEX_HOME = codexHome;
+    process.env.CLAUDE_CONFIG_DIR = claudeDir;
+    process.env.PI_CODING_AGENT_DIR = piAgentDir;
+
+    // Default Claude dir still read; shared message id across roots counted once.
+    put('.claude/projects/p/default.jsonl', [
+      {
+        cwd: join(home, 'proj'),
+        sessionId: 'cs-def',
+        type: 'assistant',
+        timestamp: ISO,
+        message: {
+          model: 'claude-opus-5-5',
+          id: 'msg-shared',
+          usage: { input_tokens: 10, output_tokens: 5 },
+        },
+      },
+      {
+        cwd: join(home, 'proj'),
+        sessionId: 'cs-def',
+        type: 'assistant',
+        timestamp: ISO,
+        message: {
+          model: 'claude-opus-5-5',
+          id: 'msg-default-only',
+          usage: { input_tokens: 3, output_tokens: 2 },
+        },
+      },
+    ]);
+    const envClaudeFile = join(claudeDir, 'projects', 'p', 'env.jsonl');
+    mkdirSync(dirname(envClaudeFile), { recursive: true });
+    writeFileSync(
+      envClaudeFile,
+      JSON.stringify({
+        cwd: join(home, 'proj'),
+        sessionId: 'cs-env',
+        type: 'assistant',
+        timestamp: ISO,
+        message: {
+          model: 'claude-opus-5-5',
+          id: 'msg-shared',
+          usage: { input_tokens: 10, output_tokens: 5 },
+        },
+      }) + '\n',
+    );
+
+    // Codex rollout in CODEX_HOME.
+    const codexFile = join(codexHome, 'sessions', '2026', '12', 'rollout-env.jsonl');
+    mkdirSync(dirname(codexFile), { recursive: true });
+    writeFileSync(
+      codexFile,
+      [
+        JSON.stringify({
+          type: 'session_meta',
+          timestamp: ISO,
+          payload: { id: 'csess-env', cwd: join(home, 'proj') },
+        }),
+        JSON.stringify({
+          timestamp: ISO,
+          type: 'token_usage_record',
+          payload: {
+            response_id: 'resp-env-1',
+            model: 'gpt-6',
+            usage: { input_tokens: 40, cached_input_tokens: 0, output_tokens: 7 },
+          },
+        }),
+      ].join('\n'),
+    );
+
+    // Pi sessions under PI_CODING_AGENT_DIR/sessions.
+    const piFile = join(piAgentDir, 'sessions', 'p', 's1.jsonl');
+    mkdirSync(dirname(piFile), { recursive: true });
+    writeFileSync(
+      piFile,
+      [
+        JSON.stringify({
+          type: 'session',
+          version: 3,
+          id: 'pi-env-sess',
+          timestamp: ISO,
+          cwd: join(home, 'proj'),
+        }),
+        JSON.stringify({
+          type: 'message',
+          id: 'pe1',
+          timestamp: ISO,
+          message: {
+            role: 'assistant',
+            provider: 'anthropic',
+            model: 'claude-sonnet-5-5',
+            timestamp: AT,
+            usage: { input: 20, output: 5, cacheRead: 3, cacheWrite: 1, totalTokens: 29 },
+          },
+        }),
+      ].join('\n'),
+    );
+
+    // OpenCode DB in both default share dir and XDG_DATA_HOME; one shared message id.
+    for (const [dir, id, input] of [
+      [join(home, '.local', 'share', 'opencode'), 'om-dup', 5],
+      [join(xdg, 'opencode'), 'om-dup', 5],
+    ] as const) {
+      mkdirSync(dir, { recursive: true });
+      const db = new DatabaseSync(join(dir, 'opencode.db'));
+      db.exec(
+        'CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT); CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);',
+      );
+      db.prepare('INSERT INTO session_v2 (id, directory) VALUES (?, ?)').run(
+        'os1',
+        join(home, 'proj'),
+      );
+      db.prepare(
+        'INSERT INTO session_message (id, session_id, time_created, data) VALUES (?, ?, ?, ?)',
+      ).run(
+        id,
+        'os1',
+        AT,
+        JSON.stringify({
+          model: { providerID: 'opencode', id: 'm1' },
+          tokens: { input, output: 1, cache: {} },
+        }),
+      );
+      db.close();
+    }
+    const xdgOcDb = new DatabaseSync(join(xdg, 'opencode', 'opencode.db'));
+    xdgOcDb
+      .prepare(
+        'INSERT INTO session_message (id, session_id, time_created, data) VALUES (?, ?, ?, ?)',
+      )
+      .run(
+        'om-xdg-only',
+        'os1',
+        AT,
+        JSON.stringify({
+          model: { providerID: 'opencode', id: 'm1' },
+          tokens: { input: 70, output: 9, cache: {} },
+        }),
+      );
+    xdgOcDb.close();
+
+    const cachePath = join(home, 'env-roots-cache.db');
+    const run = async () => {
+      const errs: string[] = [];
+      const rows = await scanOutsideUsage(
+        { userHome: home, since: AT - 1000, cairnDirs: [], cachePath },
+        (tool) => errs.push(tool),
+      );
+      expect(errs).toEqual([]);
+      return rows;
+    };
+    for (let pass = 0; pass < 2; pass++) {
+      const rows = await run();
+      const sum = (tool: string) => {
+        const r = rows.filter((x) => x.tool === tool);
+        return summed(r);
+      };
+      expect(sum('claude')).toEqual({ input: 13, output: 7, cacheRead: 0, cacheWrite: 0 });
+      expect(sum('pi')).toEqual({ input: 20, output: 5, cacheRead: 3, cacheWrite: 1 });
+      const oc = sum('opencode');
+      expect(oc.input).toBe(75); // 5 shared (once) + 70 XDG-only
+      const cx = sum('codex');
+      expect(cx.input + cx.output).toBe(47);
+    }
+  } finally {
+    for (const [k, v] of saved) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
+test('outside usage isolates partial-schema and corrupt Antigravity DBs without interrupting sibling DB scans', async () => {
+  const dir = join(home, '.gemini/antigravity-cli/conversations');
+  mkdirSync(dir, { recursive: true });
+
+  // 1. Partial DB with trajectory_metadata_blob only (missing steps & gen_metadata).
+  const partialOnlyMeta = new DatabaseSync(join(dir, 'a-partial-meta.db'));
+  partialOnlyMeta.exec('CREATE TABLE trajectory_metadata_blob (id text, data blob)');
+  partialOnlyMeta.close();
+
+  // 2. Partial DB with gen_metadata + steps but missing trajectory_metadata_blob -> replies still read with empty folder.
+  const noMetaTable = new DatabaseSync(join(dir, 'b-no-meta.db'));
+  noMetaTable.exec(`CREATE TABLE gen_metadata (idx integer, data blob);
+    CREATE TABLE steps (idx integer, metadata blob)`);
+  const usageNoMeta = [...num(2, 120), ...num(3, 30), ...num(5, 0)];
+  const replyNoMeta = [
+    ...bytes(1, [...bytes(4, usageNoMeta), ...bytes(19, 'gemini-4-helium')]),
+    ...bytes(2, [1]),
+  ];
+  noMetaTable.prepare('INSERT INTO gen_metadata VALUES (0, ?)').run(Uint8Array.from(replyNoMeta));
+  noMetaTable
+    .prepare('INSERT INTO steps VALUES (1, ?)')
+    .run(Uint8Array.from(bytes(1, num(1, Math.floor(AT / 1000)))));
+  noMetaTable.close();
+
+  // 3. Corrupt DB file -> isolated error, must not abort sibling valid DB.
+  writeFileSync(join(dir, 'c-corrupt.db'), 'definitely-not-a-sqlite-header');
+
+  // 4. Healthy DB after the broken ones -> must still be scanned cleanly.
+  const goodDb = new DatabaseSync(join(dir, 'd-healthy.db'));
+  goodDb.exec(`CREATE TABLE gen_metadata (idx integer, data blob);
+    CREATE TABLE steps (idx integer, metadata blob);
+    CREATE TABLE trajectory_metadata_blob (id text, data blob)`);
+  const usageGood = [...num(2, 200), ...num(3, 50), ...num(5, 400)];
+  const replyGood = [
+    ...bytes(1, [...bytes(4, usageGood), ...bytes(19, 'gemini-4-neon')]),
+    ...bytes(2, [2]),
+  ];
+  goodDb.prepare('INSERT INTO gen_metadata VALUES (0, ?)').run(Uint8Array.from(replyGood));
+  goodDb
+    .prepare('INSERT INTO steps VALUES (2, ?)')
+    .run(Uint8Array.from(bytes(1, num(1, Math.floor(AT / 1000)))));
+  goodDb
+    .prepare("INSERT INTO trajectory_metadata_blob VALUES ('main', ?)")
+    .run(Uint8Array.from(bytes(1, bytes(1, `file://${join(home, 'code/app')}`))));
+  goodDb.close();
+
+  // 5. Empty/tableless OpenCode and Devin DB shells -> skip cleanly with zero errors.
+  const ocDir = join(home, '.local/share/opencode');
+  mkdirSync(ocDir, { recursive: true });
+  const ocShell = new DatabaseSync(join(ocDir, 'opencode.db'));
+  ocShell.exec('CREATE TABLE placeholder (id INTEGER)');
+  ocShell.close();
+
+  const devinDir = join(home, '.local/share/devin/cli');
+  mkdirSync(devinDir, { recursive: true });
+  const devinShell = new DatabaseSync(join(devinDir, 'sessions.db'));
+  devinShell.exec('CREATE TABLE placeholder (id INTEGER)');
+  devinShell.close();
+
+  const { rows, failed } = await scan();
+  // Only the corrupt DB should report an error — partial-schema shells must skip cleanly.
+  expect(failed).toEqual(['antigravity']);
+  const agyRows = stripSessionMeta(rows.filter((r) => r.tool === 'antigravity'));
+  expect(agyRows).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ model: 'gemini-4-helium', input: 120, output: 30 }),
+      expect.objectContaining({ model: 'gemini-4-neon', project: 'app', input: 200, output: 50 }),
+    ]),
+  );
 });

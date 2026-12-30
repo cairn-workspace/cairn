@@ -81,10 +81,10 @@ describe('phase funnel same-phase idempotency (the XMON-59 main break)', () => {
     }
   });
 
-  test('idempotency does not relax illegal edges: confirm -> done still throws (a phase pair outside the transition table)', async () => {
+  test('idempotency does not relax illegal edges: confirm -> todo still throws (a phase pair outside the transition table)', async () => {
     const s = await withConfirmTodo();
     try {
-      expect(() => setTodoPhase(s.svc, s.todoId, 'done')).toThrow();
+      expect(() => setTodoPhase(s.svc, s.todoId, 'todo')).toThrow();
     } finally {
       s.dispose();
     }

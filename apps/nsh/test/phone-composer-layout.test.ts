@@ -3,7 +3,7 @@ import {
   availableCollapsedInputWidth,
   estimatedPhoneTextWidth,
   phoneComposerExpanded,
-} from "../src/mobile/phone-composer-layout";
+} from "../src/lib/phone-composer-layout";
 
 test("stays collapsed in single-row pill when draft is empty", () => {
   expect(

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { probeSafeEnv } from '../src/probe-env.js';
+import { probeSafeEnv } from '../src/harnesses/probe-env.js';
 
 describe('probeSafeEnv', () => {
   test('adds MCP-suppression and auto-update-suppression vars for antigravity without clobbering credential paths', () => {

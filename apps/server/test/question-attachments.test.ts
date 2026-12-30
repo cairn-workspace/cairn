@@ -19,7 +19,6 @@ import {
   sweepAttachmentBatches,
 } from '../src/services/conversations/attachment-gc.js';
 import {
-  bindWorkerQuestionAttachments,
   mergeQuestionAttachments,
   resolveQuestionAttachments,
 } from '../src/services/conversations/question-attachments.js';
@@ -360,24 +359,16 @@ describe('question attachments resolver and wiring (#7807)', () => {
     expect(retry.created).toBe(false);
     expect(retry.content.attachments?.map((a) => a.attachmentId)).toEqual([a1.id]);
 
-    const merged = bindWorkerQuestionAttachments(chiefDeps, {
-      threadId,
-      requestId: 'req-idempotent',
-      createdAt: nowMs(),
-      resolved: {
-        questions: [makeQuestion(`Updated [chart.png](attachment:${a2.id})`)],
-        attachments: [
-          {
-            attachmentId: a2.id,
-            key: a2.storageKey,
-            label: 'chart.png',
-            ext: 'png',
-            mimeType: 'image/png',
-          },
-        ],
+    const merged = mergeQuestionAttachments(first.content.attachments, [
+      {
+        attachmentId: a2.id,
+        key: a2.storageKey,
+        label: 'chart.png',
+        ext: 'png',
+        mimeType: 'image/png',
       },
-    });
-    expect(merged?.attachments?.map((a) => a.attachmentId)).toEqual([a2.id, a1.id]);
+    ]);
+    expect(merged.map((a) => a.attachmentId)).toEqual([a2.id, a1.id]);
     expect(
       mergeQuestionAttachments(
         [{ attachmentId: a1.id, key: a1.storageKey, label: 'spec.html', ext: 'html' }],

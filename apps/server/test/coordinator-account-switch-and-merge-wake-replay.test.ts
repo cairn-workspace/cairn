@@ -614,7 +614,7 @@ describe('coordinator cross-account resume & wake replay fixes', () => {
     );
     expect(sameCommit).not.toContain('Then call ask_user');
     expect(sameCommit).toContain('ask-open-merge');
-    expect(sameCommit).toContain('<noop/>');
+    expect(sameCommit).toContain('no_action_needed');
 
     const block = compactionStateBlock(t.srv.db, { teamId: t.srv.team.id, threadId });
     expect(block).toContain('sess_box');

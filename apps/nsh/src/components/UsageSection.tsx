@@ -5,6 +5,8 @@ import { Button } from "nsh/base";
 import { pickSavePath } from "nsh/desktop";
 import { t } from "../i18n";
 import { formatCompactTokens, providerName } from "../lib/format";
+import { useFallibleAction } from "../ui/fallible-action";
+import { InlineError } from "../ui/feedback";
 import { TABULAR_STYLE, TYPE } from "../ui/typography-tokens";
 import {
   outsideToolLabel,
@@ -218,7 +220,8 @@ export function UsageSection() {
   const hideProjects = signal(true);
   const initialShareHtml = signal("");
   const pngDataUrl = signal<string | null>(null);
-  const savingPng = signal(false);
+  const shareAction = useFallibleAction<"copy" | "save">({ resetOn: () => shareOpen() });
+  const lastShareOp = signal<"copy" | "save" | null>(null);
   let shareWebView: WebViewRef | undefined;
 
   const today = () => localDay();
@@ -338,41 +341,35 @@ export function UsageSection() {
 
   const copySharePng = async () => {
     const url = pngDataUrl();
-    if (!url) {
-      showToast(t("usage.shareRendering"));
-      return;
-    }
-    try {
-      await Clipboard.writeImage(url);
-      showToast(t("usage.shareCopied"));
-    } catch (err) {
-      showToast(t("usage.shareCopyFailed", { message: err instanceof Error ? err.message : String(err) }));
-    }
+    if (!url) { showToast(t("usage.shareRendering")); return; }
+    lastShareOp.set("copy");
+    await shareAction.run(
+      async () => {
+        await Clipboard.writeImage(url);
+        showToast(t("usage.shareCopied"));
+      },
+      { key: "copy", formatError: (err) => t("usage.shareCopyFailed", { message: err instanceof Error ? err.message : String(err) }) },
+    );
   };
 
   const saveSharePng = async () => {
     const url = pngDataUrl();
-    if (!url) {
-      showToast(t("usage.shareRendering"));
-      return;
-    }
-    savingPng.set(true);
-    try {
-      const target = await pickSavePath({
-        fileName: `cairn-usage-${today()}.png`,
-        title: t("usage.shareExportTitle"),
-        buttonLabel: t("usage.shareSaveBtn"),
-        filters: [{ name: t("usage.shareFilterName"), extensions: ["png"] }],
-      });
-      if (!target) return;
-      const bytes = dataUrlToPngBytes(url);
-      await writeFile(target, bytes);
-      showToast(t("usage.shareSaved", { name: target.split("/").pop() ?? target }));
-    } catch (err) {
-      showToast(t("usage.shareSaveFailed", { message: err instanceof Error ? err.message : String(err) }));
-    } finally {
-      savingPng.set(false);
-    }
+    if (!url) { showToast(t("usage.shareRendering")); return; }
+    lastShareOp.set("save");
+    await shareAction.run(
+      async () => {
+        const target = await pickSavePath({
+          fileName: `cairn-usage-${today()}.png`,
+          title: t("usage.shareExportTitle"),
+          buttonLabel: t("usage.shareSaveBtn"),
+          filters: [{ name: t("usage.shareFilterName"), extensions: ["png"] }],
+        });
+        if (!target) return;
+        await writeFile(target, dataUrlToPngBytes(url));
+        showToast(t("usage.shareSaved", { name: target.split("/").pop() ?? target }));
+      },
+      { key: "save", formatError: (err) => t("usage.shareSaveFailed", { message: err instanceof Error ? err.message : String(err) }) },
+    );
   };
 
   return (
@@ -401,7 +398,7 @@ export function UsageSection() {
             shareOpen.set(next);
             if (!next) shareWebView = undefined;
           }}
-          holdOpen={savingPng()}
+          holdOpen={shareAction.pending()}
           zoom={1}
           width={540}
           estimatedHeight={468}
@@ -470,22 +467,15 @@ export function UsageSection() {
               />
             </View>
 
+            <If when={shareAction.error()}>
+              {(err) => (
+                <InlineError testID="usage-share-error" message={err()} onRetry={() => void (lastShareOp() === "copy" ? copySharePng() : saveSharePng())} onDismiss={shareAction.clearError} compact />
+              )}
+            </If>
             <View class="flex-row items-center gap-2">
               <View class="flex-1" />
-              <MacButton
-                testID="usage-export-copy-png"
-                label={t("usage.copyImage")}
-                disabled={!pngDataUrl()}
-                onPress={() => void copySharePng()}
-              />
-              <MacButton
-                testID="usage-export-save-png"
-                label={t("usage.savePng")}
-                variant="primary"
-                busy={savingPng()}
-                disabled={!pngDataUrl()}
-                onPress={() => void saveSharePng()}
-              />
+              <MacButton testID="usage-export-copy-png" label={t("usage.copyImage")} busy={shareAction.pendingKey() === "copy"} disabled={!pngDataUrl() || shareAction.pending()} onPress={() => void copySharePng()} />
+              <MacButton testID="usage-export-save-png" label={t("usage.savePng")} variant="primary" busy={shareAction.pendingKey() === "save"} disabled={!pngDataUrl() || shareAction.pending()} onPress={() => void saveSharePng()} />
             </View>
           </View>
         </NativePopover>

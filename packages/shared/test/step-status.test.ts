@@ -4,7 +4,7 @@ import {
   isActiveStepStatus,
   stepStatusSchema,
   UNSTARTED_STEP_STATUSES,
-} from '../src/records/step.js';
+} from '../src/protocol/step.js';
 
 describe('step status sets', () => {
   test('a step is active until it reaches done, failed or stopped', () => {

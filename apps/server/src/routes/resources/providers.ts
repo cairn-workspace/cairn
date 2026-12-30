@@ -6,7 +6,6 @@ import {
   patchProviderBodySchema,
   probeProviderModelsRequestSchema,
   providerOrderBodySchema,
-  putSubscriptionModelsBodySchema,
   SSE_EVENT_TYPES,
   testProviderBodySchema,
   testSubscriptionModelBodySchema,
@@ -14,7 +13,6 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../../context.js';
 import { machine } from '../../db/schema.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
@@ -27,7 +25,6 @@ import { batchImportApiKeys } from '../../services/providers/batch-import.js';
 import { refreshAllRelayCatalogs } from '../../services/providers/model-liveness.js';
 import { probeProviderModels } from '../../services/providers/provider-probe-models.js';
 import {
-  listUpstreamModels,
   ProviderTestLimiter,
   testProviderConnection,
 } from '../../services/providers/provider-test.js';
@@ -38,14 +35,10 @@ import {
   getProvidersEnvelope,
   updateProvider,
   writeProviderOrder,
-  writeSubscriptionModels,
 } from '../../services/providers/providers.js';
-import {
-  subscriptionModelsRecord,
-  subscriptionUpstreamModels,
-  testSubscriptionModel,
-} from '../../services/providers/subscription-models.js';
+import { testSubscriptionModel } from '../../services/providers/subscription-models.js';
 import type { MachinePresenceFacet } from '../../services/system/events.js';
+import type { AppContext } from '../../system/context.js';
 import { jsonBody, optionalJsonBody, requireTeam, zodJson } from '../helpers.js';
 
 export function createProviderResourceRoutes(ctx: AppContext) {
@@ -71,30 +64,6 @@ export function createProviderResourceRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       return c.json({ order: writeProviderOrder(ctx.db, teamId, body.order) });
-    })
-
-    .get('/api/teams/:id/subscription-models/:vendor', (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const vendor = parseAccountVendor(c.req.param('vendor'));
-      return c.json(subscriptionModelsRecord(ctx.db, teamId, vendor));
-    })
-
-    .put(
-      '/api/teams/:id/subscription-models/:vendor',
-      zodJson(putSubscriptionModelsBodySchema),
-      (c) => {
-        const teamId = requireTeam(ctx, c.req.param('id'));
-        const vendor = parseAccountVendor(c.req.param('vendor'));
-        writeSubscriptionModels(ctx.db, teamId, vendor, c.req.valid('json').models);
-        return c.json(subscriptionModelsRecord(ctx.db, teamId, vendor));
-      },
-    )
-
-    .get('/api/teams/:id/subscription-models/:vendor/upstream', (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const vendor = parseAccountVendor(c.req.param('vendor'));
-      c.header('Cache-Control', 'no-store');
-      return c.json(subscriptionUpstreamModels(ctx.db, teamId, vendor));
     })
 
     .post(
@@ -256,27 +225,6 @@ export function createProviderResourceRoutes(ctx: AppContext) {
       return c.json({ desiredHarnessVersions, pushedMachines });
     })
 
-    .post('/api/teams/:id/machines/:machineId/align', (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const machineId = c.req.param('machineId');
-      const target = ctx.db
-        .select({ id: machine.id, online: machine.online })
-        .from(machine)
-        .where(
-          and(eq(machine.id, machineId), eq(machine.teamId, teamId), isNull(machine.retiredAt)),
-        )
-        .get();
-      if (!target) throw notFound(`machine ${machineId}`);
-      const desiredHarnessVersions = getTeamDesiredHarnessVersions(ctx.db, teamId);
-      if (
-        !target.online ||
-        !ctx.machineHub.pushRuntimeReconcile(target.id, desiredHarnessVersions)
-      ) {
-        throw new HttpError(409, 'machine is offline');
-      }
-      return c.json({ ok: true as const, machineId: target.id, desiredHarnessVersions });
-    })
-
     .post('/api/teams/:id/providers', zodJson(createProviderBodySchema), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
@@ -330,13 +278,6 @@ export function createProviderResourceRoutes(ctx: AppContext) {
           { ...providerTestDeps(), limiter: providerTestLimiter },
           { teamId, id, ...body },
         ),
-      );
-    })
-
-    .get('/api/teams/:id/providers/:pid/upstream-models', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json(
-        await listUpstreamModels(providerTestDeps(), { teamId, id: c.req.param('pid') }),
       );
     })
 

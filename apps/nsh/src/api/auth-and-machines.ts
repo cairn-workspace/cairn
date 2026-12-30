@@ -1,9 +1,9 @@
 import { appInfo, openUrl } from "nsh";
-import { isMacDesktop } from "../lib/platform-guards";
+import { currentPlatformOs, isPlatformCapabilityNative } from "../lib/platform/index";
 import { run } from "process";
 import { connect as wsConnect } from "websocket";
 import { CAIRN_HEADERS } from "../../../../packages/shared/src/protocol/headers";
-import { machineDesktopInstallPath } from "../../../../packages/shared/src/client-api/index";
+import { machineBrowserEnsurePath, machineDesktopInstallPath } from "../../../../packages/shared/src/protocol/client-api/index";
 import type {
   PendingMachineEnrollment,
   CairnMachine,
@@ -279,6 +279,18 @@ export async function fetchComputers(host: HostConfig): Promise<ComputerRecord[]
   return Array.isArray(data?.computers) ? data.computers : [];
 }
 
+export function ensureMachineBrowser(
+  host: HostConfig,
+  teamId: string,
+  machineId: string,
+): Promise<{ computer: ComputerRecord; created: boolean }> {
+  return cairnFetch<{ computer: ComputerRecord; created: boolean }>(
+    host,
+    machineBrowserEnsurePath(teamId, machineId),
+    { method: "POST", body: {} },
+  );
+}
+
 export function openComputerScreen(
   host: HostConfig,
   teamId: string,
@@ -400,7 +412,7 @@ const DRIVER_STATUS =
   'PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" exec cua-driver permissions status --json';
 
 export async function checkMacPermissions(): Promise<MacPermissionStatus> {
-  if (!isMacDesktop()) return { checked: true, accessibility: false, screenRecording: false, cuaInstalled: false };
+  if (!isPlatformCapabilityNative("macos_cua_permissions", currentPlatformOs())) return { checked: true, accessibility: false, screenRecording: false, cuaInstalled: false };
   const out = await run("/bin/zsh", ["-c", DRIVER_STATUS], { timeoutMs: 6000 }).catch(() => null);
   try {
     const status = JSON.parse(out?.stdout ?? "") as { accessibility?: boolean; screen_recording?: boolean };
@@ -424,7 +436,7 @@ export async function installMachineDesktop(host: HostConfig, machineId: string)
 export async function openMacPermissionPane(
   pane: "accessibility" | "screen" | "notifications" | "privacy",
 ): Promise<boolean> {
-  if (!isMacDesktop()) return false;
+  if (!isPlatformCapabilityNative("macos_cua_permissions", currentPlatformOs())) return false;
   const urls: Record<typeof pane, string> = {
     accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
     screen: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",

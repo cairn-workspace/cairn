@@ -7,8 +7,6 @@ import { newRecordId, nowMs } from '../src/lib/ids.js';
 import {
   buildAgentSettingsControlPlaneTools,
   dispatchAgentToolOp,
-  formatRuntimeIdentityLine,
-  resolveCoordinatorRuntimeIdentity,
   SETTINGS_SNAPSHOT_TOOL_NAME,
   updateAgentToolGroups,
 } from '../src/services/coordinator/agent-settings-control-plane.js';
@@ -230,22 +228,6 @@ describe('agent settings control plane', () => {
       })
       .run();
 
-    const formatted = formatRuntimeIdentityLine({
-      harness: 'claude',
-      machine: 'studio-mini',
-      activeAccount: 'studio@example.com',
-    });
-    expect(formatted).toBe(
-      'Current runtime: harness=claude machine=studio-mini activeAccount=studio@example.com',
-    );
-    expect(formatted).not.toContain('\n');
-
-    const resolved = resolveCoordinatorRuntimeIdentity(s.db, s.team.id, { runtime: 'claude' });
-    expect(resolved).toBe(
-      'Current runtime: harness=claude machine=studio-mini activeAccount=studio@example.com',
-    );
-    expect(resolved).not.toContain('47');
-
     const loader = defaultAppendSystemPromptLoader(s.db);
     const first = await loader({
       teamId: s.team.id,
@@ -259,7 +241,9 @@ describe('agent settings control plane', () => {
       projectId: null,
       runtime: 'claude',
     });
-    expect(first).not.toContain(resolved);
+    expect(first).not.toContain(
+      'Current runtime: harness=claude machine=studio-mini activeAccount=studio@example.com',
+    );
     expect(second).toBe(first);
   });
 

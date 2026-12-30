@@ -6,10 +6,10 @@ import {
   parseGithubRepoInput,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
-import type { AppContext } from '../../context.js';
 import type { Db } from '../../db/client.js';
 import { project, todo } from '../../db/schema.js';
 import { githubAppTokenExpiry, isAppToken, tokenValue } from '../../lib/github-token.js';
+import type { AppContext } from '../../system/context.js';
 import { autonomousToken } from '../integrations/github-autonomous-token.js';
 import {
   githubCloneUrl,

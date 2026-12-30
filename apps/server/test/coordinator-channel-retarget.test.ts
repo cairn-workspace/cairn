@@ -231,8 +231,8 @@ describe('project archive changes reach the open page', () => {
       unsubscribe();
     }
     expect(events).toEqual([
-      { type: 'project.updated', projectId: H.projectId },
-      { type: 'project.updated', projectId: H.projectId },
+      { type: 'project.updated', projectId: H.projectId, teamSeq: expect.any(Number) },
+      { type: 'project.updated', projectId: H.projectId, teamSeq: expect.any(Number) },
     ]);
   });
 
@@ -259,7 +259,9 @@ describe('project archive changes reach the open page', () => {
     } finally {
       unsubscribe();
     }
-    expect(events).toEqual([{ type: 'project.updated', projectId: H.projectId }]);
+    expect(events).toEqual([
+      { type: 'project.updated', projectId: H.projectId, teamSeq: expect.any(Number) },
+    ]);
   });
 
   test('deleting a project publishes the same event', async () => {
@@ -277,6 +279,8 @@ describe('project archive changes reach the open page', () => {
     } finally {
       unsubscribe();
     }
-    expect(events).toEqual([{ type: 'project.updated', projectId: H.projectId }]);
+    expect(events).toEqual([
+      { type: 'project.updated', projectId: H.projectId, teamSeq: expect.any(Number) },
+    ]);
   });
 });

@@ -95,6 +95,41 @@ function hasQuotaToSpare(
   return hasHeadroomForRole(entry, now, scope, role);
 }
 
+function limitedByAnotherQuotaGroup(
+  entry: MachineAccountEntry,
+  scope: AccountQuotaScope | undefined,
+  group: ReturnType<typeof quotaGroupOfModel>,
+  now: number,
+): boolean {
+  if (entry.state !== 'limited' || scope === undefined || group === null) return false;
+  if (hasExhaustedQuotaWindowFor(entry, scope, now)) return false;
+  if (activeQuotaHoldUntil(entry, 'cooldownUntil', group, now) !== undefined) return false;
+  if (activeQuotaHoldUntil(entry, 'limitedUntil', group, now) !== undefined) return false;
+  const windows = entry.usage?.windows ?? [];
+  const otherWindowExhausted = windows.some((w) => {
+    if (w.usedPercent < 100) return false;
+    if (quotaWindowMetersModel(scope.vendor, w, scope.model)) return false;
+    if (w.resetsAt === undefined) return true;
+    const resetMs = Date.parse(w.resetsAt);
+    return !Number.isFinite(resetMs) || resetMs > now;
+  });
+  if (otherWindowExhausted) return true;
+  const otherGroupHeld = Object.entries(entry.groupHolds ?? {}).some(([otherGroup, hold]) => {
+    if (otherGroup === group || hold === undefined) return false;
+    return (
+      (typeof hold.limitedUntil === 'number' && hold.limitedUntil > now) ||
+      (typeof hold.cooldownUntil === 'number' && hold.cooldownUntil > now)
+    );
+  });
+  if (otherGroupHeld) return true;
+  return windows.some((w) => {
+    if (!quotaWindowMetersModel(scope.vendor, w, scope.model)) return false;
+    if (w.resetsAt === undefined) return true;
+    const resetMs = Date.parse(w.resetsAt);
+    return !Number.isFinite(resetMs) || resetMs > now;
+  });
+}
+
 export function isRunnerVendorAccountQuotaBlocked(
   entry: MachineAccountEntry,
   now: number,
@@ -111,11 +146,12 @@ export function isRunnerVendorAccountQuotaBlocked(
           return !Number.isFinite(resetMs) || resetMs > now;
         });
   const elapsed = scope !== undefined && limitedStateElapsed(entry, scope, now);
+  const isolatedFromOtherGroup = limitedByAnotherQuotaGroup(entry, scope, group, now);
   return (
     activeQuotaHoldUntil(entry, 'cooldownUntil', group, now) !== undefined ||
     activeQuotaHoldUntil(entry, 'limitedUntil', group, now) !== undefined ||
     hasExhausted ||
-    (entry.state === 'limited' && !elapsed)
+    (entry.state === 'limited' && !elapsed && !isolatedFromOtherGroup)
   );
 }
 
@@ -125,8 +161,12 @@ export function isRunnerVendorAccountUsable(
   scope?: AccountQuotaScope,
 ): boolean {
   if (isRunnerVendorAccountQuotaBlocked(entry, now, scope)) return false;
+  const group = scope !== undefined ? quotaGroupOfModel(scope.vendor, scope.model) : null;
   return (
-    entry.state === 'signed-in' || (scope !== undefined && limitedStateElapsed(entry, scope, now))
+    entry.state === 'signed-in' ||
+    (scope !== undefined &&
+      (limitedStateElapsed(entry, scope, now) ||
+        limitedByAnotherQuotaGroup(entry, scope, group, now)))
   );
 }
 
@@ -260,6 +300,7 @@ export function chooseRunnerVendorAccount(
     const bound = list.find((entry) => entry.id === options.boundAccountId);
     if (
       bound !== undefined &&
+      (!bound.paused || unpausedUsable.length === 0) &&
       !isModelBlocked(bound) &&
       usable(bound, options.now, options.scope)
     ) {

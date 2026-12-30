@@ -8,7 +8,7 @@ import {
   coordinatorInput,
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
-import { answerProposal, dispatchActionWakes } from '../src/services/actions/action-proposals.js';
+import { answerProposal, dispatchActionWakes } from '../src/runtime/actions/action-proposals.js';
 import * as broker from '../src/services/integrations/connector-broker.js';
 import {
   type ConnectorBrokerDeps,
@@ -116,6 +116,7 @@ describe('connectorToolDefsForTeam', () => {
     ]);
     expect(defs[1]?.parameters).toEqual({
       type: 'object',
+      additionalProperties: false,
       required: ['to'],
       properties: { to: { type: 'string' }, body: { type: 'string' } },
     });
@@ -160,10 +161,11 @@ describe('connectorToolDefsForTeam', () => {
     const defs = connectorToolDefsForTeam(s.db, s.team.id);
     expect(defs[0]?.parameters).toEqual({
       type: 'object',
+      additionalProperties: false,
       required: ['label'],
       properties: {
-        label: { type: 'string' },
-        max: { type: 'integer' },
+        label: { type: 'string', enum: ['INBOX', 'SENT'] },
+        max: { type: 'integer', minimum: 1 },
         filter: { type: 'string' },
         cursor: { type: 'string' },
       },

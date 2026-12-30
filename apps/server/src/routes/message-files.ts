@@ -1,9 +1,7 @@
-import { extname } from 'node:path';
-import { contentTypeByExtension, workspaceFilePathSchema } from '@cairn/shared';
+import { workspaceFilePathSchema } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
 import { chiefMessage, machine, message } from '../db/schema.js';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
 import { messageFileReferences } from '../services/conversations/message-file-references.js';
@@ -11,41 +9,11 @@ import { isChiefConversation } from '../services/machines/machine-deps.js';
 import { pairedDeviceExists } from '../services/machines/paired-devices.js';
 import { eligibleFileSource, sameFileSource } from '../services/projects/file-source.js';
 import { requireTeamConversation } from '../services/tasks/tool-guards.js';
-import {
-  type RawFileRangeSpec,
-  requestWorkspaceFile,
-  requestWorkspaceFileRaw,
-} from '../services/tasks/workspace-file-read.js';
+import { requestWorkspaceFile } from '../services/tasks/workspace-file-read.js';
+import type { AppContext } from '../system/context.js';
 import { zodJson } from './helpers.js';
 
 const requestSchema = z.strictObject({ path: workspaceFilePathSchema });
-
-const SANDBOXED_EXTS = new Set(['.svg', '.html', '.htm']);
-
-function contentTypeForPath(filePath: string): string {
-  return contentTypeByExtension(extname(filePath)) ?? 'application/octet-stream';
-}
-
-function parseSingleByteRange(
-  header: string | undefined,
-): { ok: true; range: RawFileRangeSpec } | { ok: false } {
-  if (header === undefined || header.trim() === '') return { ok: true, range: {} };
-  const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
-  if (!match) return { ok: false };
-  const [, startStr, endStr] = match;
-  if (startStr === '' && endStr === '') return { ok: false };
-  if (startStr === '') {
-    const suffix = Number(endStr);
-    if (!Number.isSafeInteger(suffix) || suffix <= 0) return { ok: false };
-    return { ok: true, range: { rangeSuffix: suffix } };
-  }
-  const start = Number(startStr);
-  if (!Number.isSafeInteger(start) || start < 0) return { ok: false };
-  if (endStr === '') return { ok: true, range: { rangeStart: start } };
-  const end = Number(endStr);
-  if (!Number.isSafeInteger(end) || end < start) return { ok: false };
-  return { ok: true, range: { rangeStart: start, rangeEnd: end } };
-}
 
 function makeSourceFinder(
   ctx: AppContext,
@@ -84,8 +52,10 @@ function isStillAuthorized(
 }
 
 export function createMessageFileRoutes(ctx: AppContext) {
-  return new Hono()
-    .post('/api/conversations/:id/messages/:messageId/file', zodJson(requestSchema), async (c) => {
+  return new Hono().post(
+    '/api/conversations/:id/messages/:messageId/file',
+    zodJson(requestSchema),
+    async (c) => {
       c.header('Cache-Control', 'no-store');
       const conversationId = c.req.param('id');
       const messageId = c.req.param('messageId');
@@ -127,97 +97,6 @@ export function createMessageFileRoutes(ctx: AppContext) {
         c.req.raw.signal,
       );
       return finishRead(result);
-    })
-    .get('/api/conversations/:id/messages/:messageId/file/raw', async (c) => {
-      c.header('Cache-Control', 'no-store');
-      const conversationId = c.req.param('id');
-      const messageId = c.req.param('messageId');
-      const parsedPath = workspaceFilePathSchema.safeParse(c.req.query('path') ?? '');
-      if (!parsedPath.success) {
-        return c.json({ status: 'unavailable' }, 400);
-      }
-      const path = parsedPath.data;
-      const teamId = ctx.team.id;
-      const findSource = makeSourceFinder(ctx, conversationId, messageId, teamId, path);
-      const source = findSource();
-      if (!source) return c.json({ status: 'unavailable' }, 404);
-      const runner = ctx.db
-        .select({ capabilities: machine.capabilities })
-        .from(machine)
-        .where(
-          and(
-            eq(machine.id, source.machineId),
-            eq(machine.teamId, teamId),
-            isNull(machine.retiredAt),
-          ),
-        )
-        .get();
-      if (!runner || !ctx.machineHub.isConnected(source.machineId)) {
-        return c.json({ status: 'offline' }, 503);
-      }
-
-      const parsedRange = parseSingleByteRange(c.req.header('range'));
-      if (!parsedRange.ok) {
-        return new Response(null, {
-          status: 416,
-          headers: {
-            'Cache-Control': 'no-store',
-            'Accept-Ranges': 'bytes',
-          },
-        });
-      }
-
-      const outcome = await requestWorkspaceFileRaw(
-        ctx.machineHub,
-        { teamId, machineId: source.machineId, workspace: source.workspace },
-        path,
-        parsedRange.range,
-        c.req.raw.signal,
-      );
-
-      if (outcome.status === 'ok') {
-        if (!isStillAuthorized(ctx, c, findSource, source)) {
-          outcome.cancel();
-          return c.json({ status: 'unavailable' }, 404);
-        }
-        const byteLength =
-          outcome.totalSize === 0 && !outcome.partial ? 0 : outcome.end - outcome.start + 1;
-        const headers = new Headers({
-          'Cache-Control': 'no-store',
-          'Content-Type': contentTypeForPath(path),
-          'Content-Length': String(byteLength),
-          'Accept-Ranges': 'bytes',
-          'X-Content-Type-Options': 'nosniff',
-        });
-        if (SANDBOXED_EXTS.has(extname(path).toLowerCase())) {
-          headers.set('Content-Security-Policy', 'sandbox');
-        }
-        if (outcome.partial) {
-          headers.set(
-            'Content-Range',
-            `bytes ${outcome.start}-${outcome.end}/${outcome.totalSize}`,
-          );
-        }
-        return new Response(outcome.body, {
-          status: outcome.partial ? 206 : 200,
-          headers,
-        });
-      }
-
-      if (outcome.status === 'range-not-satisfiable') {
-        return new Response(null, {
-          status: 416,
-          headers: {
-            'Cache-Control': 'no-store',
-            'Accept-Ranges': 'bytes',
-            'Content-Range': `bytes */${outcome.totalSize}`,
-          },
-        });
-      }
-
-      return c.json(
-        outcome,
-        outcome.status === 'gone' ? 404 : outcome.status === 'unsupported' ? 415 : 503,
-      );
-    });
+    },
+  );
 }

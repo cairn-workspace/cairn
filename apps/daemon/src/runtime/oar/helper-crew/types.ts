@@ -1,11 +1,11 @@
-import type { SpawnOptions, SubagentsOptions } from '@botiverse/oar/agents';
-import type { HostToolDefinition } from '@cairn/oar-runtime';
+import type { HostToolDefinition, SpawnOptions, SubagentsOptions } from '@cairn/oar-runtime';
 import { SHARED_HELPER_CONSTRAINT_OPEN } from '@cairn/shared';
 import type {
   HelperRegistrationResult,
   HelperUpload,
   UploadableSession,
 } from '../helper-upload.js';
+import type { HelperAccountManagerLike } from './account-inheritance.js';
 
 export const MAX_HELPER_DEPTH = 1;
 
@@ -259,6 +259,9 @@ export interface HelperMcpMountConfig {
 export interface HelperCrewManagerOptions {
   readonly parentSessionId: string;
   readonly parentCwd: string;
+  readonly parentRuntime?: string;
+  readonly parentAccountId?: string;
+  readonly accounts?: HelperAccountManagerLike;
   readonly machineId?: string;
   readonly depth?: number;
   readonly maxDepth?: number;

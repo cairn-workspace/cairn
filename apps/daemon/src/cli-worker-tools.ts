@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { createRequire as createTsxRequire } from 'node:module';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
+import { createSharedNoActionNeededTool } from '@cairn/oar-runtime';
 import { createAcpOarClient, createHomeAcpRuntime } from '@cairn/oar-runtime/acp';
 import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
 import {
@@ -23,7 +24,6 @@ import { prepareFileAttachment } from './attach-file.js';
 import type { DaemonConfig } from './config.js';
 import { RunnerAccess } from './machine-credential.js';
 import type { MachineToolService } from './machine-tools/service.js';
-import { withRunnerProgram } from './mcp-programs.js';
 import { createRuntimeEnvResolver, type FetchOarWorkerCredential } from './oar-runtime-env.js';
 import { buildHelperHostTools, type HelperCrewManager } from './runtime/oar/helper-crew.js';
 import { productionOarLifecycleOptions } from './runtime/oar/lifecycle-store.js';
@@ -36,6 +36,7 @@ import {
   runOarWorkerSession,
 } from './runtime/oar/worker-adapter.js';
 import { loadMachineJson, type StatePaths } from './state.js';
+import { withRunnerProgram } from './sync/mcp-programs.js';
 
 export interface OarWorkerRuntimeOptions {
   readonly home: string;
@@ -117,8 +118,27 @@ export function nodeCliArgv(cliPath: string, rest: readonly string[]): string[] 
     : [resolvedCli, ...rest];
 }
 
+export function resolveDaemonMcpBridgeScript(cliPath = process.argv[1]): string | undefined {
+  if (cliPath === undefined || cliPath === '') return undefined;
+  const resolvedCli = resolve(cliPath);
+  const sibling = join(dirname(resolvedCli), 'cairn-oar-mcp-bridge.mjs');
+  if (existsSync(sibling)) return sibling;
+  if (resolvedCli.endsWith('.ts')) {
+    const workspaceBin = resolve(
+      dirname(resolvedCli),
+      '../../../packages/oar-runtime/bin/cairn-oar-mcp-bridge.mjs',
+    );
+    if (existsSync(workspaceBin)) return workspaceBin;
+  }
+  return undefined;
+}
+
 export function hostToolsRunnerCommand(): { command: string; args: readonly string[] } {
   const cliPath = process.argv[1];
+  const bridgeScript = resolveDaemonMcpBridgeScript(cliPath);
+  if (bridgeScript !== undefined) {
+    return { command: nodeExecPath(), args: [bridgeScript, 'mcp-bridge'] };
+  }
   if (cliPath !== undefined && cliPath !== '') {
     return { command: nodeExecPath(), args: nodeCliArgv(cliPath, ['mcp-bridge']) };
   }
@@ -304,6 +324,21 @@ export function createOarHostTools(
         return JSON.stringify({ approved: result.approved === true });
       },
     },
+    createSharedNoActionNeededTool(
+      {
+        record: ({ reason, evidence }) => {
+          const cleaned = (evidence ?? []).map((item) => item.trim()).filter((item) => item !== '');
+          return {
+            recorded: true,
+            duplicate: false,
+            kind: 'no_action',
+            reason,
+            verificationState: cleaned.length > 0 ? 'evidence_attached' : 'reported',
+          };
+        },
+      },
+      { audience: 'the owner' },
+    ),
     {
       name: 'web_search',
       alwaysLoad: true,

@@ -36,7 +36,6 @@ import {
 } from '../../harness/trace-invariants.js';
 import { bareToolName, startShimBridge } from '../coordinator/runner.js';
 import { expandCaseEntriesWithDistractors } from './haystack.js';
-import { resolveEvalHttpTargets } from './http-model.js';
 import type { MemoryEntrySeed, MemoryEvalCase } from './schema.js';
 
 const SILENT_LOGGER: CoordinatorLogger = { info: () => {}, warn: () => {}, error: () => {} };
@@ -121,16 +120,10 @@ export function resolveBridgeCandidateModels(
   const ordered: string[] = [];
   let fellBackForMissingCli = false;
   const hasOpencode = opencodeAvailable();
-  const hasHttpTargets = resolveEvalHttpTargets().length > 0;
   const pushUnique = (model: string | null | undefined) => {
     const trimmed = model?.trim();
     if (!trimmed || ordered.includes(trimmed)) return;
-    if (
-      !isDoubaoModelSpec(trimmed) &&
-      !isClaudeModelSpec(trimmed) &&
-      !hasOpencode &&
-      !hasHttpTargets
-    ) {
+    if (!isDoubaoModelSpec(trimmed) && !isClaudeModelSpec(trimmed) && !hasOpencode) {
       fellBackForMissingCli = true;
       return;
     }
@@ -437,7 +430,10 @@ export async function runReadCaseViaRealCoordinator(options: {
     const relPathToEntryId = seedTeamMemoryHaystack(s, options.testCase);
 
     const acpRoute = useDirectAcp
-      ? seedDoubaoAcpCoordinatorRoute(s, primaryModel, { dataDir: driver.homeDir })
+      ? seedDoubaoAcpCoordinatorRoute(s, primaryModel, {
+          acpHomeDir: driver.homeDir,
+          serverDataDir: s.dataDir,
+        })
       : null;
     if (!useDirectAcp && lane !== null) {
       seedBrokeredRoute(s, s.team.id, {

@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import type { AppContext } from '../context.js';
+import type { AppContext } from '../system/context.js';
 import { createMachineRouteHelpers, registerMachineAuth } from './machine-auth.js';
 import { createMachineCallbackRoutes } from './machine-callbacks.js';
 import { createMachinePresenceRoutes } from './machine-presence.js';

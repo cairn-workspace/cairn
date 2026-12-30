@@ -463,4 +463,527 @@ describe('LocalSessionIndex', () => {
       index.close();
     }
   });
+  it('drains dirty files beyond maxFilesPerScan when prioritizeDirtyCandidates is enabled', async () => {
+    const home = makeTempHome();
+    const claudeDir = join(home, '.claude', 'projects', 'proj');
+    mkdirSync(claudeDir, { recursive: true });
+    const baseTime = Date.parse('2026-12-20T00:00:00Z');
+    for (let i = 0; i < 8; i += 1) {
+      const file = join(claudeDir, `s-${i}.jsonl`);
+      writeFileSync(
+        file,
+        JSON.stringify({
+          type: 'user',
+          sessionId: `sess-${i}`,
+          cwd: '/work/dirty-priority',
+          timestamp: new Date(baseTime + i * 1000).toISOString(),
+          message: { content: `dirtydraintoken${i}` },
+        }),
+      );
+      const t = new Date(baseTime + i * 1000);
+      utimesSync(file, t, t);
+    }
+    const index = new LocalSessionIndex({
+      dbPath: join(home, 'index', 'dirty.sqlite'),
+      userHome: home,
+      enabled: true,
+      maxFilesPerScan: 3,
+      maxFileUpdatesPerScan: 2,
+      prioritizeDirtyCandidates: true,
+    });
+    try {
+      let totalIndexed = 0;
+      let rounds = 0;
+      while (index.pendingBacklog() || rounds === 0) {
+        const s = await index.scan();
+        expect(s.indexed).toBeLessThanOrEqual(2);
+        expect(s.removed).toBe(0);
+        totalIndexed += s.indexed;
+        rounds += 1;
+        expect(rounds).toBeLessThan(20);
+        if (s.indexed === 0 && !index.pendingBacklog()) break;
+      }
+      expect(totalIndexed).toBe(8);
+      for (let i = 0; i < 8; i += 1) {
+        expect(index.search(`dirtydraintoken${i}`)).toHaveLength(1);
+      }
+      const steady = await index.scan();
+      expect(steady.indexed).toBe(0);
+      expect(index.pendingBacklog()).toBe(false);
+    } finally {
+      index.close();
+    }
+  });
+
+  function seedOpenCodeSessions(home: string, count: number) {
+    const opencodeDir = join(home, '.local', 'share', 'opencode');
+    mkdirSync(opencodeDir, { recursive: true });
+    const dbPath = join(opencodeDir, 'opencode.db');
+    const db = new DatabaseSync(dbPath);
+    db.exec(
+      'CREATE TABLE IF NOT EXISTS session_v2 (id TEXT PRIMARY KEY, directory TEXT, title TEXT, time_updated INTEGER); CREATE TABLE IF NOT EXISTS session_message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT); CREATE TABLE IF NOT EXISTS part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, data TEXT);',
+    );
+    for (let i = 0; i < count; i += 1) {
+      const ts = 1766916000000 + i * 1000;
+      db.prepare('INSERT INTO session_v2 VALUES (?, ?, ?, ?)').run(
+        `ocsess-${i}`,
+        '/work/oc-budget',
+        `OC init-${i}`,
+        ts,
+      );
+      db.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?)').run(
+        `m-init-${i}`,
+        `ocsess-${i}`,
+        ts + 1,
+        JSON.stringify({ role: 'user' }),
+      );
+      db.prepare('INSERT INTO part VALUES (?, ?, ?, ?)').run(
+        `p-init-${i}`,
+        `m-init-${i}`,
+        `ocsess-${i}`,
+        JSON.stringify({ type: 'text', text: `ocbudgettoken${i} body text` }),
+      );
+    }
+    db.close();
+    return dbPath;
+  }
+
+  it('shares one write budget across OpenCode sessions without deleting deferred rows', async () => {
+    const home = makeTempHome();
+    seedOpenCodeSessions(home, 10);
+    const claudeDir = join(home, '.claude', 'projects', 'proj');
+    mkdirSync(claudeDir, { recursive: true });
+    for (let i = 0; i < 6; i += 1) {
+      writeFileSync(
+        join(claudeDir, `f-${i}.jsonl`),
+        JSON.stringify({
+          type: 'user',
+          sessionId: `f-${i}`,
+          cwd: '/work/oc-budget',
+          timestamp: '2026-12-20T00:00:00Z',
+          message: { content: `ocfiletoken${i}` },
+        }),
+      );
+    }
+    const index = new LocalSessionIndex({
+      dbPath: join(home, 'index', 'budget.sqlite'),
+      userHome: home,
+      enabled: true,
+      maxFileUpdatesPerScan: 4,
+      maxAntigravityDbsPerScan: 40,
+      prioritizeDirtyCandidates: true,
+    });
+    try {
+      let rounds = 0;
+      let totalIndexed = 0;
+      while (index.pendingBacklog() || rounds === 0) {
+        const s = await index.scan();
+        expect(s.indexed).toBeLessThanOrEqual(4);
+        expect(s.removed).toBe(0);
+        expect(s.errors).toBe(0);
+        totalIndexed += s.indexed;
+        rounds += 1;
+        expect(rounds).toBeLessThan(20);
+      }
+      expect(totalIndexed).toBe(16);
+      for (let i = 0; i < 10; i += 1) expect(index.search(`ocbudgettoken${i}`)).toHaveLength(1);
+      for (let i = 0; i < 6; i += 1) expect(index.search(`ocfiletoken${i}`)).toHaveLength(1);
+      expect((await index.scan()).indexed).toBe(0);
+    } finally {
+      index.close();
+    }
+  });
+
+  it('skips unchanged OpenCode sessions via session metadata signature when the DB changes', async () => {
+    const home = makeTempHome();
+    const dbPath = seedOpenCodeSessions(home, 6);
+    const cold = new LocalSessionIndex({
+      dbPath: join(home, 'index', 'hash.sqlite'),
+      userHome: home,
+      enabled: true,
+      maxFileUpdatesPerScan: 2,
+    });
+    try {
+      let guard = 0;
+      while (cold.pendingBacklog() || guard === 0) {
+        const s = await cold.scan();
+        expect(s.indexed).toBeLessThanOrEqual(2);
+        guard += 1;
+        expect(guard).toBeLessThan(20);
+        if (s.indexed === 0 && !cold.pendingBacklog()) break;
+      }
+      for (let i = 0; i < 6; i += 1) expect(cold.search(`ocbudgettoken${i}`)).toHaveLength(1);
+    } finally {
+      cold.close();
+    }
+
+    const db = new DatabaseSync(dbPath);
+    // OpenCode advances session_v2.time_updated when session content changes.
+    db.prepare('UPDATE session_v2 SET time_updated = ? WHERE id = ?').run(
+      1766917500000,
+      'ocsess-2',
+    );
+    db.prepare('INSERT INTO part VALUES (?, ?, ?, ?)').run(
+      'p-extra-2',
+      'm-init-2',
+      'ocsess-2',
+      JSON.stringify({ type: 'text', text: ' changedpartmarker999' }),
+    );
+    db.prepare('INSERT INTO session_v2 VALUES (?, ?, ?, ?)').run(
+      'ocsess-new',
+      '/work/oc-budget',
+      'OC new',
+      1766917000000,
+    );
+    db.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?)').run(
+      'm-new',
+      'ocsess-new',
+      1766917001000,
+      JSON.stringify({ role: 'user' }),
+    );
+    db.prepare('INSERT INTO part VALUES (?, ?, ?, ?)').run(
+      'p-new',
+      'm-new',
+      'ocsess-new',
+      JSON.stringify({ type: 'text', text: 'ocnewmarker777' }),
+    );
+    db.close();
+    const future = new Date(Date.now() + 5000);
+    utimesSync(dbPath, future, future);
+
+    const warm = new LocalSessionIndex({
+      dbPath: join(home, 'index', 'hash.sqlite'),
+      userHome: home,
+      enabled: true,
+      maxFileUpdatesPerScan: 60,
+    });
+    try {
+      const s = await warm.scan();
+      expect(s.indexed).toBe(2);
+      expect(warm.search('changedpartmarker999')).toHaveLength(1);
+      expect(warm.search('ocnewmarker777')).toHaveLength(1);
+      for (let i = 0; i < 6; i += 1) {
+        if (i !== 2) expect(warm.search(`ocbudgettoken${i}`)).toHaveLength(1);
+      }
+      expect((await warm.scan()).indexed).toBe(0);
+    } finally {
+      warm.close();
+    }
+  });
+
+  it('negative-caches non-indexable files until their signature changes', async () => {
+    const home = makeTempHome();
+    const claudeDir = join(home, '.claude', 'projects', 'proj');
+    mkdirSync(claudeDir, { recursive: true });
+    const shell = join(claudeDir, 'shell.jsonl');
+    writeFileSync(shell, '{"type":"summary","summary":"only meta no user turns"}\n');
+    const index = new LocalSessionIndex({
+      dbPath: join(home, 'index', 'neg.sqlite'),
+      userHome: home,
+      enabled: true,
+      maxFileUpdatesPerScan: 60,
+      prioritizeDirtyCandidates: true,
+    });
+    try {
+      const first = await index.scan();
+      expect(first.indexed).toBe(0);
+      expect(index.pendingBacklog()).toBe(false);
+      expect((await index.scan()).indexed).toBe(0);
+      // Append a real user turn: mtime/size change invalidates the negative cache entry.
+      writeFileSync(
+        shell,
+        '{"type":"summary","summary":"only meta"}\n' +
+          JSON.stringify({
+            type: 'user',
+            sessionId: 'shell-later',
+            cwd: '/work/neg',
+            timestamp: '2026-12-20T00:00:00Z',
+            message: { content: 'laterbecomestext42' },
+          }) +
+          '\n',
+      );
+      const future = new Date(Date.now() + 2000);
+      utimesSync(shell, future, future);
+      const after = await index.scan();
+      expect(after.indexed).toBe(1);
+      expect(index.search('laterbecomestext42')).toHaveLength(1);
+    } finally {
+      index.close();
+    }
+  });
+  function seedOpenCodeV2Db(home: string): string {
+    const opencodeDir = join(home, '.local', 'share', 'opencode');
+    mkdirSync(opencodeDir, { recursive: true });
+    const dbPath = join(opencodeDir, 'opencode.db');
+    const db = new DatabaseSync(dbPath);
+    db.exec(
+      'CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT, title TEXT, time_updated INTEGER); ' +
+        'CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT); ' +
+        'CREATE TABLE session_part (message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT, time_created INTEGER, time_updated INTEGER, data TEXT, PRIMARY KEY(message_id, ordinal)); ' +
+        'CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, data TEXT);',
+    );
+    db.close();
+    return dbPath;
+  }
+
+  it('indexes OpenCode v2 session_part text, skips tool parts, and takes user role from type', async () => {
+    const home = makeTempHome();
+    const dbPath = seedOpenCodeV2Db(home);
+    const t0 = 1766916000000;
+    const db = new DatabaseSync(dbPath);
+    db.prepare('INSERT INTO session_v2 VALUES (?, ?, ?, ?)').run('ocv2-a', '/work/ocv2', '', t0);
+    db.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+      'm-user-1',
+      'ocv2-a',
+      'user',
+      1,
+      t0 + 1,
+      t0 + 1,
+      JSON.stringify({ text: 'v2userquestionalpha', time: { created: t0 + 1 } }),
+    );
+    db.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+      'm-asst-1',
+      'ocv2-a',
+      'assistant',
+      2,
+      t0 + 2,
+      t0 + 5,
+      JSON.stringify({ content: [], finish: 'stop' }),
+    );
+    const insPart = db.prepare('INSERT INTO session_part VALUES (?, ?, ?, ?, ?, ?, ?)');
+    insPart.run(
+      'm-asst-1',
+      'ocv2-a',
+      0,
+      'text',
+      t0 + 3,
+      t0 + 4,
+      JSON.stringify({ type: 'text', text: 'v2assistantreplybeta omega' }),
+    );
+    insPart.run(
+      'm-asst-1',
+      'ocv2-a',
+      1,
+      'tool',
+      t0 + 4,
+      t0 + 4,
+      JSON.stringify({ type: 'tool', text: 'toolnoisephrasegamma' }),
+    );
+    db.prepare('INSERT INTO part VALUES (?, ?, ?, ?)').run(
+      'legacy-p1',
+      'm-user-1',
+      'ocv2-a',
+      JSON.stringify({ type: 'text', text: 'wrongv1partdelta' }),
+    );
+    db.close();
+
+    const index = new LocalSessionIndex({
+      dbPath: join(home, 'index', 'v2.sqlite'),
+      userHome: home,
+      enabled: true,
+    });
+    try {
+      await index.scan();
+      const replies = index.search('v2assistantreplybeta');
+      expect(replies).toHaveLength(1);
+      expect(replies[0]?.title).toContain('v2userquestionalpha');
+      expect(index.search('toolnoisephrasegamma')).toHaveLength(0);
+      expect(index.search('wrongv1partdelta')).toHaveLength(0);
+    } finally {
+      index.close();
+    }
+  });
+
+  it('re-indexes OpenCode v2 appended turns when session_v2.time_updated does not advance', async () => {
+    const home = makeTempHome();
+    const dbPath = seedOpenCodeV2Db(home);
+    const t0 = 1766916000000;
+    const db = new DatabaseSync(dbPath);
+    db.prepare('INSERT INTO session_v2 VALUES (?, ?, ?, ?)').run(
+      'ocv2-b',
+      '/work/ocv2',
+      'B title',
+      t0,
+    );
+    db.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+      'm-b1',
+      'ocv2-b',
+      'user',
+      1,
+      t0 + 1,
+      t0 + 1,
+      JSON.stringify({ text: 'firstturnprompt', time: { created: t0 + 1 } }),
+    );
+    db.close();
+
+    const index = new LocalSessionIndex({
+      dbPath: join(home, 'index', 'v2-append.sqlite'),
+      userHome: home,
+      enabled: true,
+      maxFileUpdatesPerScan: 60,
+    });
+    try {
+      await index.scan();
+      expect(index.search('lateassistantphrasezeta')).toHaveLength(0);
+
+      const writeDb = new DatabaseSync(dbPath);
+      writeDb
+        .prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(
+          'm-b2',
+          'ocv2-b',
+          'assistant',
+          2,
+          t0 + 50000,
+          t0 + 60000,
+          JSON.stringify({ content: [] }),
+        );
+      writeDb
+        .prepare('INSERT INTO session_part VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(
+          'm-b2',
+          'ocv2-b',
+          0,
+          'text',
+          t0 + 50010,
+          t0 + 60010,
+          JSON.stringify({ type: 'text', text: 'lateassistantphrasezeta answer' }),
+        );
+      writeDb.close();
+      const future = new Date(Date.now() + 5000);
+      utimesSync(dbPath, future, future);
+
+      const s = await index.scan();
+      expect(s.indexed).toBe(1);
+      expect(index.search('lateassistantphrasezeta')).toHaveLength(1);
+      const steady = await index.scan();
+      expect(steady.indexed).toBe(0);
+    } finally {
+      index.close();
+    }
+  });
+
+  it('re-indexes OpenCode v2 in-place session_part text updates without count changes', async () => {
+    const home = makeTempHome();
+    const dbPath = seedOpenCodeV2Db(home);
+    const t0 = 1766916000000;
+    const db = new DatabaseSync(dbPath);
+    db.prepare('INSERT INTO session_v2 VALUES (?, ?, ?, ?)').run(
+      'ocv2-c',
+      '/work/ocv2',
+      'C title',
+      t0,
+    );
+    db.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+      'm-c1',
+      'ocv2-c',
+      'assistant',
+      1,
+      t0 + 1,
+      t0 + 1,
+      JSON.stringify({ content: [] }),
+    );
+    db.prepare('INSERT INTO session_part VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+      'm-c1',
+      'ocv2-c',
+      0,
+      'text',
+      t0 + 2,
+      t0 + 2,
+      JSON.stringify({ type: 'text', text: 'streamstartkappa' }),
+    );
+    db.close();
+
+    const index = new LocalSessionIndex({
+      dbPath: join(home, 'index', 'v2-inplace.sqlite'),
+      userHome: home,
+      enabled: true,
+      maxFileUpdatesPerScan: 60,
+    });
+    try {
+      await index.scan();
+      expect(index.search('streamstartkappa')).toHaveLength(1);
+
+      const writeDb = new DatabaseSync(dbPath);
+      writeDb
+        .prepare(
+          'UPDATE session_part SET data = ?, time_updated = ? WHERE message_id = ? AND ordinal = ?',
+        )
+        .run(
+          JSON.stringify({ type: 'text', text: 'streamfinishlambda revised' }),
+          t0 + 22222,
+          'm-c1',
+          0,
+        );
+      writeDb.close();
+      const future = new Date(Date.now() + 5000);
+      utimesSync(dbPath, future, future);
+
+      await index.scan();
+      expect(index.search('streamfinishlambda')).toHaveLength(1);
+      expect(index.search('streamstartkappa')).toHaveLength(0);
+    } finally {
+      index.close();
+    }
+  });
+
+  it('drains OpenCode v2 session_part sessions within the shared write budget', async () => {
+    const home = makeTempHome();
+    const dbPath = seedOpenCodeV2Db(home);
+    const t0 = 1766916000000;
+    const db = new DatabaseSync(dbPath);
+    for (let i = 0; i < 7; i += 1) {
+      const sid = `ocv2-budget-${i}`;
+      const mid = `m-budget-${i}`;
+      db.prepare('INSERT INTO session_v2 VALUES (?, ?, ?, ?)').run(
+        sid,
+        '/work/ocv2',
+        `Budget ${i}`,
+        t0 + i,
+      );
+      db.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+        mid,
+        sid,
+        'assistant',
+        1,
+        t0 + i,
+        t0 + i,
+        JSON.stringify({ content: [] }),
+      );
+      db.prepare('INSERT INTO session_part VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+        mid,
+        sid,
+        0,
+        'text',
+        t0 + i,
+        t0 + i,
+        JSON.stringify({ type: 'text', text: `v2budgetparttoken${i}` }),
+      );
+    }
+    db.close();
+
+    const index = new LocalSessionIndex({
+      dbPath: join(home, 'index', 'v2-budget.sqlite'),
+      userHome: home,
+      enabled: true,
+      maxFileUpdatesPerScan: 2,
+      prioritizeDirtyCandidates: true,
+    });
+    try {
+      let rounds = 0;
+      let totalIndexed = 0;
+      while (index.pendingBacklog() || rounds === 0) {
+        const s = await index.scan();
+        expect(s.indexed).toBeLessThanOrEqual(2);
+        expect(s.removed).toBe(0);
+        totalIndexed += s.indexed;
+        rounds += 1;
+        expect(rounds).toBeLessThan(10);
+      }
+      expect(totalIndexed).toBe(7);
+      for (let i = 0; i < 7; i += 1) expect(index.search(`v2budgetparttoken${i}`)).toHaveLength(1);
+    } finally {
+      index.close();
+    }
+  });
 });

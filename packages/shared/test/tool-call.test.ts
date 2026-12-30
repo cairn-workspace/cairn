@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { normalizeCairnToolName, unwrapCairnToolCall } from '../src/tool-call.js';
-import { toolResultValue } from '../src/tool-result.js';
+import { normalizeCairnToolName, unwrapCairnToolCall } from '../src/tools/tool-call.js';
+import { toolResultValue } from '../src/tools/tool-result.js';
 
 describe('normalizeCairnToolName & unwrapCairnToolCall', () => {
   test.each([

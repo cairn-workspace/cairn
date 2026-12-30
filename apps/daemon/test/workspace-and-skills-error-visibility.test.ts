@@ -25,8 +25,8 @@ vi.mock('node:fs', async (importOriginal) => {
   };
 });
 
-vi.mock('../src/workspace-hooks.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/workspace-hooks.js')>();
+vi.mock('../src/workspace/hooks.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/workspace/hooks.js')>();
   return {
     ...actual,
     runWorkspaceHook: mocks.runWorkspaceHook,
@@ -41,13 +41,13 @@ vi.mock('../src/workspace/reclaim.js', async (importOriginal) => {
   };
 });
 
-import { materializeSkillDirectory } from '../src/skills-mcp-sync/skills-directory.js';
+import { materializeSkillDirectory } from '../src/sync/skills-directory.js';
 import { runDiskCleanup } from '../src/workspace/disk-cleanup.js';
+import { WorkspaceHookError } from '../src/workspace/hooks.js';
 import {
   runWorkspaceHookStage,
   type WorkspaceEnvHooksContext,
 } from '../src/workspace/setup-env.js';
-import { WorkspaceHookError } from '../src/workspace-hooks.js';
 
 describe('workspace & skills error visibility (#6365)', () => {
   const dirs: string[] = [];

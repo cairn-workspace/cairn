@@ -1,8 +1,8 @@
 import {
   type MultiAccountPolicyState,
   resolveMultiAccountPolicyState,
-} from "../../../../packages/shared/src/records/account-policy";
-import type { AccountRoutingMode } from "../../../../packages/shared/src/records/account-weight";
+} from "../../../../packages/shared/src/models/account-policy";
+import type { AccountRoutingMode } from "../../../../packages/shared/src/models/account-weight";
 import { patchTeam, setHostAccountRoutingMode } from "../api/cairn-client";
 import type { CairnMachine } from "../api/types";
 import { t } from "../i18n";

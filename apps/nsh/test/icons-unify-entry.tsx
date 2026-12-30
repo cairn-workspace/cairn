@@ -1,5 +1,5 @@
 import { mount, signal, Text, View } from "nsh";
-import type { ProjectIcon } from "../../../packages/shared/src/records/project-icons";
+import type { ProjectIcon } from "../../../packages/shared/src/protocol/project-icons";
 import { ProjectIconPicker } from "../src/components/ProjectIconPicker";
 import type { ProjectColorName } from "../src/lib/project-colors";
 import { loadSystemIcons } from "../src/lib/system-icons";

@@ -3,7 +3,7 @@ import { readFileSync, statfsSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import process from 'node:process';
 import { BRAND } from '@cairn/shared';
-import { baseGuardGitProblem } from './base-branch-guard.js';
+import { baseGuardGitProblem } from './workspace/base-branch-guard.js';
 
 export type CheckStatus = 'pass' | 'fail' | 'warn' | 'info';
 

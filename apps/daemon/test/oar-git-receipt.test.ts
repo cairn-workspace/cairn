@@ -1,15 +1,15 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { commitEnv, runGit, runGitOk } from '../src/git.js';
 import { createDaemonLogger } from '../src/log.js';
 import { MachineApiError } from '../src/machine-client.js';
+import { commitEnv, runGit, runGitOk } from '../src/workspace/git/index.js';
 import {
   appendAtNextOarSeq,
   listRemoteHeadRefs,
   workspaceGitReceipt,
-} from '../src/oar-git-receipt.js';
-import { WorkspaceManager } from '../src/workspace.js';
+} from '../src/workspace/git-receipt/index.js';
+import { WorkspaceManager } from '../src/workspace/index.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
 
@@ -395,6 +395,59 @@ describe('remote ship receipts via workspaceGitReceipt', () => {
       ...receiptInput(cwd, manager),
       ship: {
         spec: { shipId: 's-unrel', targetBranch: 'main', customInstruction: false },
+        beforeRefs,
+        startedAt: Date.now(),
+      },
+    });
+
+    expect(receipt.ship?.state).toBe('failed');
+  });
+
+  test('reports shipped when targetBranch absorbs the task via squash merge', async () => {
+    const { remoteBare, cwd, beforeRefs } = await prepareRemoteShipFixture();
+    await commitFile(cwd, 'squash-work.txt', 'squash change\n');
+
+    const merger = join(root, 'squash-merger');
+    await runGitOk(['clone', remoteBare, merger], { cwd: root });
+    await runGitOk(['checkout', 'main'], { cwd: merger });
+    await runGitOk(['fetch', cwd, 'HEAD'], { cwd: merger });
+    await runGitOk(['merge', '--squash', 'FETCH_HEAD'], { cwd: merger });
+    await runGitOk(['commit', '-m', 'squash: squash-work'], {
+      cwd: merger,
+      env: commitEnv(IDENTITY),
+    });
+    const squashSha = (await runGitOk(['rev-parse', 'HEAD'], { cwd: merger })).trim();
+    await runGitOk(['push', 'origin', 'HEAD:refs/heads/main'], { cwd: merger });
+
+    const receipt = await workspaceGitReceipt({
+      ...receiptInput(cwd, manager),
+      ship: {
+        spec: { shipId: 's-squash', targetBranch: 'main', customInstruction: false },
+        beforeRefs,
+        startedAt: Date.now(),
+      },
+    });
+
+    expect(receipt).toMatchObject({
+      branch: 'main',
+      pushed: true,
+      ship: { state: 'shipped', target: 'main', headSha: squashSha },
+    });
+  });
+
+  test('reports failed when only an empty commit exists on task branch and main moves with unrelated commit', async () => {
+    const { seedDir, cwd, beforeRefs } = await prepareRemoteShipFixture();
+    await runGitOk(['commit', '--allow-empty', '-m', 'empty noop'], {
+      cwd,
+      env: commitEnv(IDENTITY),
+    });
+    await commitFile(seedDir, 'other.txt', 'other\n');
+    await runGitOk(['push', 'origin', 'HEAD:refs/heads/main'], { cwd: seedDir });
+
+    const receipt = await workspaceGitReceipt({
+      ...receiptInput(cwd, manager),
+      ship: {
+        spec: { shipId: 's-empty-move', targetBranch: 'main', customInstruction: false },
         beforeRefs,
         startedAt: Date.now(),
       },

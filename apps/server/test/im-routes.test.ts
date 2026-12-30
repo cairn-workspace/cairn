@@ -3,17 +3,17 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openMemoryDb } from '../src/db/client.js';
 import { seed } from '../src/db/seed.js';
-import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import { createImService, type ImService } from '../src/services/im/core.js';
-import { setImRuntime } from '../src/services/im/runtime.js';
-import { createSlackAdapter } from '../src/services/im/slack.js';
+import { createImService, type ImService } from '../src/integrations/im/core.js';
+import { setImRuntime } from '../src/integrations/im/runtime.js';
+import { createSlackAdapter } from '../src/integrations/im/slack.js';
 import type {
   ImAdapter,
   ImConnectionHandlers,
   ImEnv,
   ImInboundMessage,
   ImOutboundMessage,
-} from '../src/services/im/types.js';
+} from '../src/integrations/im/types.js';
+import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
 import { ConversationStreamHub, TeamStreamHub } from '../src/services/system/events.js';
 import { bootServer, req, type TestServer } from './helpers.js';

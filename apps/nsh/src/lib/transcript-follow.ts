@@ -10,15 +10,37 @@ export function endInView(scroll: { offset: number; viewport: number; content: n
 
 export const keepsHold = (held: boolean, scroll: { atEnd: boolean; moved: number }): boolean => held && !(scroll.atEnd && scroll.moved > 1);
 
-interface Place {
+export interface ScrollPlace {
   y: number;
   height: number;
+  viewport?: number;
 }
 
-export function staysPinned(pinned: boolean, atEnd: boolean, before: Place, now: Place): boolean {
-  if (atEnd) return true;
-  const readerMovedUp = now.y < before.y - 1 && now.height === before.height;
-  return pinned && !readerMovedUp;
+function maxScrollOf(place: ScrollPlace): number {
+  if (place.viewport === undefined || place.viewport <= 0) return Number.POSITIVE_INFINITY;
+  return Math.max(0, place.height - place.viewport);
+}
+
+function clampScrollY(place: ScrollPlace): number {
+  return Math.max(0, Math.min(place.y, maxScrollOf(place)));
+}
+
+export function readerScrolledUp(before: ScrollPlace, now: ScrollPlace): boolean {
+  const beforeMax = maxScrollOf(before);
+  const nowMax = maxScrollOf(now);
+  const maxScrollShrink =
+    Number.isFinite(beforeMax) && Number.isFinite(nowMax)
+      ? Math.max(0, beforeMax - nowMax)
+      : Math.max(0, before.height - now.height);
+  const upwardDelta = clampScrollY(before) - clampScrollY(now);
+  return upwardDelta > maxScrollShrink + 1;
+}
+
+export function staysPinned(pinned: boolean, atEnd: boolean, before: ScrollPlace, now: ScrollPlace): boolean {
+  if (readerScrolledUp(before, now)) return false;
+  const clampedMoved = clampScrollY(now) - clampScrollY(before);
+  if (atEnd && clampedMoved > 1) return true;
+  return pinned;
 }
 
 const PAGE_FOOT = 20;
@@ -29,6 +51,7 @@ export const endOffset = (page: { top: number; dock: number; viewport: number })
 export function shouldFollowLayout(state: {
   pinned: boolean;
   held: boolean;
+  userDragging?: boolean;
   settling: boolean;
   running: boolean;
   composerResized: boolean;
@@ -36,7 +59,7 @@ export function shouldFollowLayout(state: {
   mediaResized?: boolean;
   moved: number;
 }): boolean {
-  if (!state.pinned || state.held) return false;
+  if (!state.pinned || state.held || state.userDragging) return false;
   return state.settling || state.running || state.composerResized || state.widthResized || Boolean(state.mediaResized);
 }
 
@@ -97,6 +120,7 @@ export interface TranscriptScrollSnapshot {
   readonly mode: TranscriptScrollMode;
   readonly pinned: boolean;
   readonly held: boolean;
+  readonly userDragging: boolean;
   readonly settling: boolean;
   readonly anchoredReplyKey: string | null;
   readonly farFromLatest: boolean;
@@ -115,7 +139,14 @@ export interface TranscriptScrollController {
   onTraceHold(): void;
   onSend(): void;
   onJumpToLatest(): void;
+  noteViewportHeight(height: number): void;
   noteContentHeight(height: number): { pendingReplyKey: string | null };
+  noteProgrammaticScrollToEnd(): void;
+  noteProgrammaticScrollTo(targetY: number): void;
+  onUserScrollUp(): boolean;
+  onUserScrollDown(): void;
+  onUserDragStart(): void;
+  onUserDragEnd(): void;
   onScroll(event: {
     offsetY: number;
     viewportHeight: number;
@@ -151,6 +182,7 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
   let mode: TranscriptScrollMode = initialMode;
   let pinned = true;
   let held = false;
+  let userDragging = false;
   let settling = false;
   let anchoredReplyKey: string | null = null;
   let farFromLatest = false;
@@ -161,6 +193,9 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
   let pendingReplyAnchor = false;
   let replyAnchorSettled = false;
   let prependAnchor: EarlierPrependAnchor | null = null;
+  let programmaticFollowPending = false;
+  let suppressRePinEcho = false;
+  let pendingProgrammaticTargetY: number | null = null;
 
   return {
     mode: () => mode,
@@ -169,11 +204,13 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
       mode = next;
       anchoredReplyKey = null;
       replyAnchorSettled = false;
+      pendingProgrammaticTargetY = null;
     },
     snapshot: () => ({
       mode,
       pinned,
       held,
+      userDragging,
       settling,
       anchoredReplyKey,
       farFromLatest,
@@ -186,6 +223,7 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
     reset(opts) {
       pinned = opts?.pinned ?? true;
       held = opts?.held ?? false;
+      userDragging = false;
       settling = false;
       anchoredReplyKey = null;
       pendingReplyAnchor = false;
@@ -195,6 +233,9 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
       lastContentHeight = 0;
       measuredContentHeight = 0;
       prependAnchor = null;
+      programmaticFollowPending = false;
+      suppressRePinEcho = false;
+      pendingProgrammaticTargetY = null;
     },
     onTraceHold() {
       held = true;
@@ -203,6 +244,9 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
       anchoredReplyKey = null;
       pendingReplyAnchor = false;
       replyAnchorSettled = false;
+      if (programmaticFollowPending) suppressRePinEcho = true;
+      programmaticFollowPending = false;
+      pendingProgrammaticTargetY = null;
     },
     onSend() {
       pinned = true;
@@ -210,6 +254,9 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
       anchoredReplyKey = null;
       pendingReplyAnchor = false;
       replyAnchorSettled = false;
+      programmaticFollowPending = false;
+      suppressRePinEcho = false;
+      pendingProgrammaticTargetY = null;
     },
     onJumpToLatest() {
       pinned = true;
@@ -218,6 +265,46 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
       pendingReplyAnchor = false;
       replyAnchorSettled = false;
       farFromLatest = false;
+      programmaticFollowPending = false;
+      suppressRePinEcho = false;
+      pendingProgrammaticTargetY = null;
+    },
+    noteViewportHeight(height) {
+      if (height > 0) viewportHeight = height;
+    },
+    noteProgrammaticScrollToEnd() {
+      const expectedMax = Math.max(0, Math.max(lastContentHeight, measuredContentHeight) - viewportHeight);
+      if (expectedMax > lastOffsetY + 0.5 || lastContentHeight === 0) {
+        programmaticFollowPending = true;
+      }
+    },
+    noteProgrammaticScrollTo(targetY) {
+      pendingProgrammaticTargetY = targetY;
+    },
+    onUserScrollUp() {
+      const knownContent = Math.max(lastContentHeight, measuredContentHeight);
+      if (viewportHeight > 0 && knownContent <= viewportHeight + 1) return false;
+      pinned = false;
+      held = true;
+      settling = false;
+      anchoredReplyKey = null;
+      pendingReplyAnchor = false;
+      replyAnchorSettled = false;
+      if (programmaticFollowPending) suppressRePinEcho = true;
+      programmaticFollowPending = false;
+      pendingProgrammaticTargetY = null;
+      return true;
+    },
+    onUserScrollDown() {
+      suppressRePinEcho = false;
+    },
+    onUserDragStart() {
+      userDragging = true;
+      settling = false;
+      pendingProgrammaticTargetY = null;
+    },
+    onUserDragEnd() {
+      userDragging = false;
     },
     noteContentHeight(height) {
       const prevMeasured = measuredContentHeight;
@@ -238,6 +325,7 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
     },
     onScroll(event) {
       const moved = event.offsetY - lastOffsetY;
+      const prevViewport = viewportHeight;
       farFromLatest = event.farFromLatest;
       viewportHeight = event.viewportHeight;
       const atEnd = endInView({
@@ -245,13 +333,19 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
         viewport: event.viewportHeight,
         content: event.contentHeight,
       });
+      const suppressBottomPinnedAutoLoad =
+        mode === "bottom" &&
+        pinned &&
+        !held &&
+        moved >= 0 &&
+        event.contentHeight > event.viewportHeight;
       const triggerAutoLoad = shouldAutoLoadEarlier({
         hasEarlier: event.hasEarlier,
         loading: event.earlierLoading,
         hasError: event.earlierError,
         offsetY: event.offsetY,
         moved,
-        settling,
+        settling: settling || suppressBottomPinnedAutoLoad,
         contentHeight: event.contentHeight,
         viewportHeight: event.viewportHeight,
       });
@@ -265,14 +359,39 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
           cancelEndFollow: false,
         };
       }
-      held = keepsHold(held, { atEnd, moved });
+      const matchedProgrammaticTarget =
+        pendingProgrammaticTargetY !== null && Math.abs(event.offsetY - pendingProgrammaticTargetY) <= 2;
+      if (pendingProgrammaticTargetY !== null) pendingProgrammaticTargetY = null;
+      const wasProgrammaticEchoSuppressed = suppressRePinEcho;
+      programmaticFollowPending = false;
+      suppressRePinEcho = false;
+      if (matchedProgrammaticTarget && pinned && !held) {
+        lastOffsetY = event.offsetY;
+        lastContentHeight = event.contentHeight;
+        settling = false;
+        return {
+          grewWhilePinnedBottom: false,
+          triggerAutoLoad,
+          clearSettling: true,
+          cancelEndFollow: false,
+        };
+      }
       const grew = event.contentHeight > lastContentHeight;
-      const before = { y: lastOffsetY, height: lastContentHeight };
-      const now = { y: event.offsetY, height: event.contentHeight };
-      pinned = !held && staysPinned(pinned, atEnd, before, now);
-      if (mode === "top-of-reply" && !held && moved < -1 && event.contentHeight === lastContentHeight) {
-        anchoredReplyKey = null;
-        replyAnchorSettled = false;
+      const before: ScrollPlace = { y: lastOffsetY, height: lastContentHeight, viewport: prevViewport };
+      const now: ScrollPlace = { y: event.offsetY, height: event.contentHeight, viewport: event.viewportHeight };
+      const clampedMoved = clampScrollY(now) - clampScrollY(before);
+      const scrolledUp = readerScrolledUp(before, now);
+      if (scrolledUp) {
+        held = true;
+        pinned = false;
+        if (mode === "top-of-reply") {
+          anchoredReplyKey = null;
+          pendingReplyAnchor = false;
+          replyAnchorSettled = false;
+        }
+      } else if (!wasProgrammaticEchoSuppressed) {
+        held = keepsHold(held, { atEnd, moved: clampedMoved });
+        pinned = !held && staysPinned(pinned, atEnd, before, now);
       }
       lastOffsetY = event.offsetY;
       lastContentHeight = event.contentHeight;
@@ -286,7 +405,7 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
         };
       }
       const grewWhilePinnedBottom =
-        mode === "bottom" && grew && !settling && event.running && !held;
+        mode === "bottom" && grew && !settling && event.running && !held && !userDragging;
       return {
         grewWhilePinnedBottom,
         triggerAutoLoad,
@@ -350,6 +469,7 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
       return shouldFollowLayout({
         pinned,
         held,
+        userDragging,
         settling,
         running: opts.running,
         composerResized: opts.composerResized,

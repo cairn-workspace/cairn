@@ -1,9 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { imConnection } from '../src/db/schema.js';
+import { createImInboundHandler } from '../src/integrations/im/inbound.js';
+import type { ImInboundMessage, ImLiveSession } from '../src/integrations/im/types.js';
 import { nowMs } from '../src/lib/ids.js';
-import { createImInboundHandler } from '../src/services/im/inbound.js';
-import type { ImInboundMessage, ImLiveSession } from '../src/services/im/types.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 let s: TestServer;

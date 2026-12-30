@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { PROJECT_ICONS } from "../../../packages/shared/src/records/project-icons";
+import { PROJECT_ICONS } from "../../../packages/shared/src/protocol/project-icons";
 import { CONVERSATION_ACTIONS, SEARCH_ACTIONS } from "../src/lib/search-items";
 import { BADGE_NAMES, badgeSvg } from "../src/ui/badge-glyphs";
 import { GLYPHS } from "../src/ui/glyph-registry";

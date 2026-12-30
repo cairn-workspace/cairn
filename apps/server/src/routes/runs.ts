@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { runListQuerySchema } from '@cairn/shared';
 import { Hono } from 'hono';
-import type { AppContext } from '../context.js';
 import { attachmentDownloadDisposition } from '../lib/attachment-disposition.js';
 import { listRuns, readRunTrace } from '../services/oar/run-trace.js';
+import type { AppContext } from '../system/context.js';
 import { requireTeam, zodQuery } from './helpers.js';
 
 const NO_STORE = { 'cache-control': 'no-store' };

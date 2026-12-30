@@ -9,7 +9,9 @@ import type {
 import { and, eq } from 'drizzle-orm';
 import { session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import type { ShadowCompactionInspection } from '../conversations/shadow-compaction.js';
 import { createSubdirAgentsSessionTracker } from '../memory/subdir-agents-lazyload.js';
+import type { OarOneShotOutput, OarOneShotRequest } from './coordinator-oneshot.js';
 import {
   type CoordinatorHarnessRuntime,
   createCoordinatorLifecycleStore,
@@ -29,6 +31,7 @@ import {
 } from './oar-coordinator-supervisor/idle-eviction.js';
 import { noteModelPicked } from './oar-coordinator-supervisor/model-change-summary.js';
 import { defaultAppendSystemPromptLoader } from './oar-coordinator-supervisor/prompts.js';
+import { runStandaloneOarOneShot } from './oar-coordinator-supervisor/scratch-session.js';
 import {
   checkReadiness,
   clearBackgroundCompactionTimer,
@@ -59,7 +62,6 @@ import type {
   SupervisorState,
 } from './oar-coordinator-supervisor/types.js';
 import { PromptReanchorTracker } from './prompt-split.js';
-import type { ShadowCompactionInspection } from './shadow-compaction.js';
 import {
   createTtftMetricsTracker,
   summarizeChiefTurnUsageTtft,
@@ -349,6 +351,9 @@ export class OarCoordinatorSupervisor {
     model?: string,
   ): Promise<SideQuestionResult> {
     return askSideQuestion(this.state, threadId, question, model);
+  }
+  async runOneShot(req: OarOneShotRequest): Promise<OarOneShotOutput | null> {
+    return runStandaloneOarOneShot(this.state, req);
   }
   harnessReport(threadId: string): CoordinatorHarnessReport | null {
     return harnessReport(this.state, threadId);

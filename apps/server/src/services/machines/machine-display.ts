@@ -4,7 +4,7 @@ import {
   isInternalRunner,
   machineDisplayName,
 } from '@cairn/shared/machine-display-name';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine } from '../../db/schema.js';
 
@@ -56,4 +56,12 @@ export function coordinatorMachineNames(db: Db, teamId: string): Map<string, str
     names.set(row.id, machineRowCleanDisplayName(row));
   }
   return names;
+}
+
+export function selectActiveTeamMachines(db: Db, teamId: string) {
+  return db
+    .select()
+    .from(machine)
+    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+    .all();
 }

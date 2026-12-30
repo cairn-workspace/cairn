@@ -129,25 +129,35 @@ export function buildWindowsCapturePowerShellScript(outputPath: string): string 
   ].join('\n');
 }
 
-async function execWindowsPowerShell(script: string): Promise<{ stdout: string; stderr: string }> {
+export const WINDOWS_POWERSHELL_CAPTURE_TIMEOUT_MS = 45_000;
+
+async function execWindowsPowerShell(
+  script: string,
+  timeoutMs = WINDOWS_POWERSHELL_CAPTURE_TIMEOUT_MS,
+): Promise<{ stdout: string; stderr: string }> {
   const res = await execFileAsync(
     'powershell.exe',
     ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
-    { timeout: 15_000, maxBuffer: 4 * 1024 * 1024 },
+    { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 },
   );
   return { stdout: String(res.stdout), stderr: String(res.stderr) };
 }
 
 export async function captureWindowsDesktopFrame(
   options: {
-    readonly execPowerShell?: (script: string) => Promise<{ stdout: string; stderr: string }>;
+    readonly execPowerShell?: (
+      script: string,
+      timeoutMs: number,
+    ) => Promise<{ stdout: string; stderr: string }>;
+    readonly timeoutMs?: number;
   } = {},
 ): Promise<WindowsCapturedFrame> {
   const dir = mkdtempSync(join(tmpdir(), 'cairn-win-cap-'));
   const outputPath = join(dir, 'frame.png');
+  const timeoutMs = options.timeoutMs ?? WINDOWS_POWERSHELL_CAPTURE_TIMEOUT_MS;
   try {
     const run = options.execPowerShell ?? execWindowsPowerShell;
-    const { stdout } = await run(buildWindowsCapturePowerShellScript(outputPath));
+    const { stdout } = await run(buildWindowsCapturePowerShellScript(outputPath), timeoutMs);
     const pngBytes = new Uint8Array(readFileSync(outputPath));
     if (
       pngBytes.byteLength < 24 ||

@@ -2,14 +2,14 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import type { Phase, TodoOwner } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { afterAll, describe, expect, test, vi } from 'vitest';
+import { afterAll, describe, expect, test } from 'vitest';
 import {
   build as buildTable,
   project as projectTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import { askWorkerQuestion } from '../src/services/oar/worker-questions.js';
+import { forwardOarQuestion } from '../src/services/oar/oar-control-plane-hooks.js';
 import type { BuildDeps } from '../src/services/tasks/builds.js';
 import { listNeedsYou } from '../src/services/tasks/needs-you.js';
 import { getTodo, setTodoArchived } from '../src/services/tasks/todos.js';
@@ -117,10 +117,11 @@ function openWorld(
 }
 
 async function ask(w: World, requestId: string): Promise<void> {
-  await askWorkerQuestion(
-    w.deps,
-    w.stepRow,
-    {
+  forwardOarQuestion(w.deps, {
+    teamId: w.s.team.id,
+    sessionId: w.buildId,
+    record: {
+      kind: 'question',
       requestId,
       questions: [
         {
@@ -130,8 +131,7 @@ async function ask(w: World, requestId: string): Promise<void> {
         },
       ],
     },
-    { holdMs: 0 },
-  );
+  });
 }
 
 function ownerNow(w: World): TodoOwner | undefined {
@@ -194,18 +194,9 @@ describe('ownerOf (#3512)', () => {
 describe('pending questions and the inbox read ownerOf (#3512)', () => {
   test('a question the worker is still long-polling is owner-owned before the phase flips', async () => {
     const w = openWorld({ phase: 'building' });
-    const polling = askWorkerQuestion(
-      w.deps,
-      w.stepRow,
-      {
-        requestId: 'ask-0000000e',
-        questions: [{ header: 'Scope', question: 'Which scope?', options: [{ label: 'Small' }] }],
-      },
-      { holdMs: 1_500 },
-    );
-    await vi.waitFor(() => expect(ownerNow(w)).toBe('owner'));
+    await ask(w, 'ask-0000000e');
+    expect(ownerNow(w)).toBe('owner');
     expect(getTodo(w.deps, w.todoId)?.phase).toBe('building');
-    await polling;
   });
 
   test('/api/needs-you takes each reason from ownerOf, not from the phase', async () => {

@@ -15,8 +15,13 @@ import { t } from "../i18n";
 import { openMacPermissionPane } from "../api/auth-and-machines";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import { ComposerDraftManager, draftScopeForView } from "../lib/composer-drafts";
+import { composerNeedsTwoRows } from "../lib/composer-layout";
+import { composerBottomControlsWidth } from "../lib/composer-shared-behavior";
 import { defaultEffortFor } from "../lib/format";
+import { mentionsAsText } from "../lib/mentions";
+import { answerFor } from "../lib/pending-question";
 import { createVoiceInput } from "../lib/voice-input";
+import type { WindowQuestionControls } from "../lib/window-shortcuts";
 import {
   activeView,
   appZoom,
@@ -27,12 +32,14 @@ import {
   chooseTaskServiceTier,
   chooseTaskThinkingLevel,
   chooseThinkingLevel,
+  conversationContext,
   coordinatorDraft,
   coordinatorModelChoice,
   currentModelMeta,
   hostConfig,
   modelMetaOf,
   openSettings,
+  pendingAttachments,
   quotedSnippet,
   selectedModelChoice,
   selectedModelLabel,
@@ -45,6 +52,7 @@ import {
   submitMessage,
   taskModelChoiceOf,
 } from "../store/app-store";
+import type { QuestionSession } from "./QuestionPanel";
 import { type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
 import { Icon } from "../ui/icons";
 import { FILL } from "../ui/surface-tokens";
@@ -53,29 +61,143 @@ import { ModelPickerControl, type PickerNotice } from "./ModelPickerControl";
 
 export const modelPickerOpen = signal(false);
 
+export interface StageComposerControl {
+  focus: () => void;
+  isFocused: () => boolean;
+  appendText: (text: string) => void;
+  setText: (text: string) => void;
+  toggleModelPicker: () => void;
+}
+
 let composerSession: ComposerEditorSession | undefined;
+let stageComposerControl: StageComposerControl | null = null;
+
+type DraftSyncListener = {
+  id: symbol;
+  onSync: (scope: string, content: string) => void;
+};
+
+const draftSyncListeners = new Set<DraftSyncListener>();
+
+function broadcastDraftSync(senderId: symbol, scope: string, content: string): void {
+  for (const listener of draftSyncListeners) {
+    if (listener.id !== senderId) listener.onSync(scope, content);
+  }
+}
+
+export function toWindowQuestionControls(
+  session: QuestionSession | null,
+  typed: string,
+  blur: () => void,
+  onAnswer: (session: QuestionSession) => void,
+): WindowQuestionControls | null {
+  if (!session) return null;
+  const prompt = session.card.questions[session.step()]!;
+  const canSubmit = Boolean(
+    session.reviseLabel() !== null ||
+      answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted() }),
+  );
+  return {
+    busy: session.busy(),
+    typing: typed.trim().length > 0,
+    canDismiss: session.canDismiss() || session.reviseLabel() !== null,
+    canSubmit,
+    optionCount: prompt.options.length,
+    answer: () => onAnswer(session),
+    dismiss: () => session.dismiss(),
+    move: (by) => {
+      blur();
+      session.move(by);
+    },
+    pick: (idx) => {
+      blur();
+      session.pick(idx);
+    },
+  };
+}
+
+export function isMainComposerSingleRow(input: {
+  draft: string;
+  placeholder: string;
+  composerWidth: number;
+  voiceAvailable: boolean;
+  voiceActive: boolean;
+  question: QuestionSession | null;
+}): boolean {
+  return !composerNeedsTwoRows({
+    draft: mentionsAsText(input.draft),
+    placeholder: input.placeholder,
+    composerWidth: input.composerWidth,
+    controlsWidth: composerBottomControlsWidth({
+      hasContextRing: Boolean(conversationContext()),
+      hasVoiceButton: input.voiceAvailable,
+      question: input.question,
+      modelLabel: selectedModelLabel() || t("modelPicker.emptyDefault"),
+      hasModelChoice: Boolean(selectedModelChoice()),
+      thinkingLevel: selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null,
+    }),
+    attachments: pendingAttachments().length + (quotedSnippet() ? 1 : 0),
+    voiceActive: input.voiceActive,
+  });
+}
+
+export function registerStageComposer(control: StageComposerControl): () => void {
+  stageComposerControl = control;
+  return () => {
+    if (stageComposerControl === control) stageComposerControl = null;
+  };
+}
+
+export function toggleActiveModelPicker(): void {
+  if (stageComposerControl) {
+    stageComposerControl.toggleModelPicker();
+    return;
+  }
+  modelPickerOpen.update((v) => !v);
+}
 
 export function focusComposer() {
+  if (stageComposerControl) {
+    stageComposerControl.focus();
+    return;
+  }
   composerSession?.editor.focus();
 }
 
 export function isComposerFocused(): boolean {
+  if (stageComposerControl) return stageComposerControl.isFocused();
   return Boolean(composerSession?.editor.isFocused);
 }
 
 export function appendToComposer(text: string) {
-  if (!composerSession || !text) return;
+  if (!text) return;
+  if (stageComposerControl) {
+    stageComposerControl.appendText(text);
+    return;
+  }
+  if (!composerSession) return;
   composerSession.setText(`${composerSession.text()}${text}`);
   composerSession.editor.focus();
 }
 
 export function draftInComposer(text: string) {
+  if (stageComposerControl) {
+    stageComposerControl.setText(text);
+    return;
+  }
   composerSession?.setText(text);
   composerSession?.editor.focus();
 }
 
-export function createManagedComposer(onSubmit: () => void, onQueue?: () => void, lastSentMessage?: () => string | null) {
-  const currentDraftScope = () => draftScopeForView(activeView());
+export function createManagedComposer(
+  onSubmit: () => void,
+  onQueue?: () => void,
+  lastSentMessage?: () => string | null,
+  opts?: { scope?: () => string; registerMain?: boolean },
+) {
+  const currentDraftScope = () => (opts?.scope ? opts.scope() : draftScopeForView(activeView()));
+  const registerMain = opts?.registerMain !== false;
+  const listenerId = Symbol("managed-composer");
   let sending: { scope: string; words: string } | null = null;
   const isSending = (scope: string) => sending?.scope === scope;
   const draftManager = new ComposerDraftManager({
@@ -103,16 +225,33 @@ export function createManagedComposer(onSubmit: () => void, onQueue?: () => void
       const scope = untracked(currentDraftScope);
       if (next === "" && isSending(scope)) return;
       draftManager.edit(scope, next);
+      broadcastDraftSync(listenerId, scope, next);
     },
     onQueue,
     () => {
       const last = lastSentMessage ? untracked(lastSentMessage) : null;
       if (!last) return;
+      const scope = untracked(currentDraftScope);
       composer.setText(last);
-      draftManager.edit(untracked(currentDraftScope), last);
+      draftManager.edit(scope, last);
+      broadcastDraftSync(listenerId, scope, last);
     },
   );
-  composerSession = composer;
+  const syncListener: DraftSyncListener = {
+    id: listenerId,
+    onSync: (scope, content) => {
+      if (untracked(currentDraftScope) !== scope) return;
+      if (isSending(scope)) return;
+      if (untracked(composer.text) === content) return;
+      composer.setText(content);
+      draftManager.edit(scope, content);
+    },
+  };
+  draftSyncListeners.add(syncListener);
+  cleanup(() => {
+    draftSyncListeners.delete(syncListener);
+  });
+  if (registerMain) composerSession = composer;
   effect(() => {
     const scope = currentDraftScope();
     const host = hostConfig();
@@ -122,6 +261,7 @@ export function createManagedComposer(onSubmit: () => void, onQueue?: () => void
     void draftManager.activate(scope);
   });
   effect(() => {
+    if (!registerMain) return;
     const seed = coordinatorDraft();
     if (seed === null || currentDraftScope() !== "chief") return;
     void draftManager.activate("chief").then(() => {
@@ -130,6 +270,7 @@ export function createManagedComposer(onSubmit: () => void, onQueue?: () => void
       const text = [untracked(composer.text).trim(), seed].filter(Boolean).join("\n\n");
       composer.setText(text);
       draftManager.edit("chief", text);
+      broadcastDraftSync(listenerId, "chief", text);
       focusComposer();
     });
   });
@@ -139,16 +280,24 @@ export function createManagedComposer(onSubmit: () => void, onQueue?: () => void
     const nothingNewTyped = () => untracked(currentDraftScope) === scope && !untracked(composer.text);
     sending = { scope, words };
     composer.setText("");
+    broadcastDraftSync(listenerId, scope, "");
     const sent = await submit();
     sending = null;
     if (sent && (nothingNewTyped() || untracked(currentDraftScope) !== scope)) void draftManager.clear(scope);
     if (!sent && nothingNewTyped()) {
       composer.setText(words);
       draftManager.edit(scope, words);
+      broadcastDraftSync(listenerId, scope, words);
     }
     return sent;
   };
-  return { composer, draftManager, currentDraftScope, sendAndEmpty };
+  const clearCurrentDraft = () => {
+    const scope = untracked(currentDraftScope);
+    composer.setText("");
+    void draftManager.clear(scope);
+    broadcastDraftSync(listenerId, scope, "");
+  };
+  return { composer, draftManager, currentDraftScope, sendAndEmpty, clearCurrentDraft };
 }
 
 export function ModelPickerPopover(props: {
@@ -158,6 +307,7 @@ export function ModelPickerPopover(props: {
   onOpenChange?: (open: boolean) => void;
   popoverTestID?: string;
   triggerTestID?: string;
+  showQuota?: boolean;
   placement?: "top" | "bottom";
   offset?: number;
   renderTrigger?: Parameters<typeof ModelPickerControl>[0]["renderTrigger"];
@@ -180,6 +330,7 @@ export function ModelPickerPopover(props: {
       zoom={appZoom()}
       offset={props.offset ?? 14}
       popoverTestID={props.popoverTestID ?? "model-picker-browser"}
+      showQuota={props.showQuota}
       triggerTestID={props.triggerTestID ?? "model-picker-trigger"}
       renderTrigger={props.renderTrigger}
       onSetupModel={() => openSettings("models", { addProvider: true })}
@@ -357,7 +508,7 @@ export function SelectionCommentOverlay(props: {
     if (selectionQuote()?.source === target.source) selectionQuote.set(null);
     const ok = props.onSend
       ? await props.onSend(target.text, note)
-      : await submitMessage(`> ${target.text.replace(/\n/g, "\n> ")}\n\n${note}`);
+      : await submitMessage(`> ${target.text.replace(/\n/g, "\n> ")}\n\n${note}`, undefined, undefined, { includeComposerAttachments: false });
     if (!ok && !untracked(commentTarget)) {
       commentTarget.set(target);
       commentEditor.setText(note);

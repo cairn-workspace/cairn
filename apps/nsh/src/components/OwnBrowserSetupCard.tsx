@@ -10,6 +10,8 @@ import {
   ownBrowserStepCheckMessage,
 } from "../lib/own-browser-setup";
 import { bootstrapData, computers, refreshBootstrapQuiet } from "../store/app-store";
+import { useFallibleAction } from "../ui/fallible-action";
+import { InlineError } from "../ui/feedback";
 import { NoticeCard } from "../ui/notice-card";
 import { MacButton } from "../ui/primitives";
 
@@ -23,8 +25,7 @@ export function OwnBrowserSetupCard(props: {
   onContinue: () => void;
   onSkip: () => void;
 }) {
-  const checking = signal(false);
-  const stuckReason = signal<string | null>(null);
+  const action = useFallibleAction({ resetOn: () => props.card.id });
   const collapsed = signal(false);
   let lastCardId = props.card.id;
   let wasReady = untracked(() => props.ownChromeReady?.() === true);
@@ -39,45 +40,42 @@ export function OwnBrowserSetupCard(props: {
     if (id !== lastCardId) {
       lastCardId = id;
       collapsed.set(false);
-      stuckReason.set(null);
+      action.clearError();
       wasReady = ready;
       return;
     }
     if (ready && !wasReady && autoContinuedId !== id) {
       autoContinuedId = id;
       collapsed.set(true);
-      stuckReason.set(null);
+      action.clearError();
       untracked(() => props.onContinue());
     }
     wasReady = ready;
   });
 
-  const retryStep = async () => {
-    if (checking()) return;
-    checking.set(true);
-    try {
-      const ready = props.onCheckConnection ? await props.onCheckConnection() : props.ownChromeReady?.() === true;
-      if (ready) {
-        autoContinuedId = props.card.id;
-        collapsed.set(true);
-        stuckReason.set(null);
-        props.onContinue();
-        return;
-      }
-      stuckReason.set(ownBrowserStepCheckMessage(props.card.setup));
-    } finally {
-      checking.set(false);
-    }
-  };
+  const retryStep = () =>
+    action.run(
+      async () => {
+        const ready = props.onCheckConnection ? await props.onCheckConnection() : props.ownChromeReady?.() === true;
+        if (ready) {
+          autoContinuedId = props.card.id;
+          collapsed.set(true);
+          props.onContinue();
+          return { ok: true };
+        }
+        return { ok: false, error: ownBrowserStepCheckMessage(props.card.setup) };
+      },
+      { fallbackError: ownBrowserStepCheckMessage(props.card.setup) },
+    );
 
   if (props.onCheckConnection) {
     const timer = setInterval(() => {
-      if (collapsed() || checking()) return;
+      if (collapsed() || action.pending()) return;
       void props.onCheckConnection?.().then((ready) => {
         if (!ready || autoContinuedId === props.card.id) return;
         autoContinuedId = props.card.id;
         collapsed.set(true);
-        stuckReason.set(null);
+        action.clearError();
         props.onContinue();
       });
     }, POLL_MS);
@@ -91,14 +89,14 @@ export function OwnBrowserSetupCard(props: {
       <NoticeCard
         testID={`${prefix()}-card`}
         titleTestID={`${prefix()}-title`}
-        tone={stuckReason() ? "error" : "waiting"}
+        tone={action.error() ? "error" : "waiting"}
         title={copy().title}
         detail={detailText()}
       >
-        <If when={stuckReason() !== null}>
-          <Text testID={`${prefix()}-stuck`} class="w-full text-[12px] text-destructive">
-            {stuckReason()}
-          </Text>
+        <If when={action.error()}>
+          {(message) => (
+            <InlineError testID={`${prefix()}-stuck`} message={message()} onRetry={() => void retryStep()} onDismiss={action.clearError} />
+          )}
         </If>
         <If when={copy().code !== null}>
           <View
@@ -130,7 +128,7 @@ export function OwnBrowserSetupCard(props: {
         <MacButton
           testID={`${prefix()}-retry`}
           label={t("ownBrowser.retry")}
-          busy={checking()}
+          busy={action.pending()}
           onPress={() => void retryStep()}
         />
         <MacButton

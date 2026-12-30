@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   ACTION_PROPOSAL_TTL_MS,
+  ACTION_SURFACES,
   actionByToolName,
   CHIEF_REMOTE_TOOLS,
   connectorActionEntry,
@@ -30,9 +31,9 @@ describe('slice 1 action registry', () => {
 
   test('slice 1 entries are not offered on mcp or cli, and delete has no standing grant', () => {
     expect(SLICE1_ACTIONS.map((entry) => entry.surfaces)).toEqual([
-      ['web', 'coordinator'],
-      ['web', 'coordinator'],
-      ['web', 'coordinator'],
+      ['app', 'coordinator'],
+      ['app', 'coordinator'],
+      ['app', 'coordinator'],
       ['coordinator'],
     ]);
     expect(SLICE1_ACTIONS.map((entry) => entry.id)).not.toContain('settings.favorite-model.add');
@@ -40,6 +41,8 @@ describe('slice 1 action registry', () => {
     expect(projectDeleteAction.class).toBe('confirm-once');
     expect(projectDeleteAction.inverse).toBeNull();
     expect(ACTION_PROPOSAL_TTL_MS).toBe(7 * 24 * 60 * 60 * 1000);
+    expect(ACTION_SURFACES as readonly string[]).not.toContain('web');
+    expect(ACTION_SURFACES).toEqual(['app', 'coordinator', 'mcp', 'cli']);
   });
 
   test('delete_project is absent from MCP_TOOL_REGISTRY and CHIEF_REMOTE_TOOLS', () => {

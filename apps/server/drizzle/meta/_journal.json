@@ -2612,6 +2612,41 @@
       "when": 1798471584583,
       "tag": "0380_outside_usage_origin_hours",
       "breakpoints": true
+    },
+    {
+      "idx": 381,
+      "version": "6",
+      "when": 1798519781378,
+      "tag": "0381_coordinator_turn_outcome",
+      "breakpoints": true
+    },
+    {
+      "idx": 382,
+      "version": "6",
+      "when": 1798571109359,
+      "tag": "0382_schedule_model_and_report",
+      "breakpoints": true
+    },
+    {
+      "idx": 383,
+      "version": "6",
+      "when": 1798573223957,
+      "tag": "0383_todo_mode",
+      "breakpoints": true
+    },
+    {
+      "idx": 384,
+      "version": "6",
+      "when": 1798579588950,
+      "tag": "0384_schedule_max_run_ms",
+      "breakpoints": true
+    },
+    {
+      "idx": 385,
+      "version": "6",
+      "when": 1798582789580,
+      "tag": "0385_project_preferred_machine_id",
+      "breakpoints": true
     }
   ]
 }

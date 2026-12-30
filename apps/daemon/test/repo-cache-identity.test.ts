@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repositoryCacheRefPrefix } from '@cairn/shared/repo-cache';
 import { afterEach, expect, test, vi } from 'vitest';
-import { commitEnv, gitPrim, runGitOk } from '../src/git.js';
+import { commitEnv, gitPrim, runGitOk } from '../src/workspace/git/index.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const identity = { name: 'Fixture', email: 'fixture@example.test' };

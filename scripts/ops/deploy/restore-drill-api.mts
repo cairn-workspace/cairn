@@ -1,6 +1,5 @@
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { createApp } from '../../../apps/server/src/app.js';
 import { openDbWithHandle } from '../../../apps/server/src/db/client.js';
 import { chiefMessage, chiefThread, team, todo } from '../../../apps/server/src/db/schema.js';
 import { seed } from '../../../apps/server/src/db/seed.js';
@@ -12,6 +11,7 @@ import {
   ConversationStreamHub,
   TeamStreamHub,
 } from '../../../apps/server/src/services/system/events.js';
+import { createApp } from '../../../apps/server/src/system/app.js';
 
 console.error('api helper started');
 

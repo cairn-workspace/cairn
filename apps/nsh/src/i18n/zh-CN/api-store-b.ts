@@ -50,6 +50,7 @@ export const zhCNApiStoreB = {
   "storeProjects.sec.needsInput": "等你处理",
   "storeProjects.sec.working": "进行中",
   "storeProjects.sec.upNext": "待开始",
+  "storeProjects.sec.resolved": "已完成",
   "storeProjects.sec.archived": "已归档",
   "storeProjects.moveFailed": "无法移动项目，请重试",
   "storeProjects.renameFailed": "重命名项目失败，请重试",
@@ -134,6 +135,6 @@ export const zhCNApiStoreB = {
   "storeUi.restarting": "正在重启并更新…",
   "storeUi.checkUpdateFailed": "检查更新失败：{error}",
   "storeUi.upToDate": "已是最新版本",
-  "storeUi.downloadedReady": "{version} 已经下载好，退出再打开就是新版本",
+  "storeUi.downloadedReady": "{version} 已下载好，点击立即重启即可更新",
   "storeUi.relaunchUpdateFailed": "重启更新失败：{error}",
 } as const;

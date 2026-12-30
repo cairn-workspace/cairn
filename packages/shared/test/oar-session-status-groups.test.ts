@@ -13,7 +13,7 @@ import {
   TURN_RUNNING_OAR_SESSION_STATUSES,
   WAITING_FOR_RUNNER_OAR_STATUSES,
   WAITING_HOLD_OAR_STATUSES,
-} from '../src/records/stream.js';
+} from '../src/protocol/stream.js';
 
 describe('OarSessionStatus semantic groups', () => {
   test('OAR_SESSION_STATUS_VALUES matches oarSessionStatusSchema.options', () => {

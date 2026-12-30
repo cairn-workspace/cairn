@@ -14,7 +14,12 @@ import {
   StarterKit,
   suggestion,
 } from "nsh/base";
-import { composerDocText, composerTextDoc, composerTextEnd } from "../lib/composer-doc";
+import {
+  composerDocText,
+  composerTextDoc,
+  composerTextEnd,
+  transformPastedComposerSlice,
+} from "../lib/composer-doc";
 import type { Mention } from "../lib/mentions";
 import { MentionChip } from "./mention-chip";
 
@@ -82,6 +87,7 @@ export function createComposerEditor(
   submit.capturing = true;
   const recall = new RichEditorPlugin("composer-recall").captureKeys(["ArrowUp"], () => onRecallLast?.());
   recall.capturing = Boolean(onRecallLast);
+  const pasteMarkdown = new RichEditorPlugin("composer-markdown-paste").transformPasted(transformPastedComposerSlice);
   const keys = defineExtension({
     name: "composerKeys",
     priority: 10_000,
@@ -91,6 +97,7 @@ export function createComposerEditor(
     addProseMirrorPlugins: () => [
       suggestion({ key: "mention", char: "@", anyPrefix: true, captureKeys: LIST_KEYS }),
       suggestion({ key: "command", char: "/", startOfLine: true, captureKeys: LIST_KEYS }),
+      pasteMarkdown,
       submit,
       recall,
     ],

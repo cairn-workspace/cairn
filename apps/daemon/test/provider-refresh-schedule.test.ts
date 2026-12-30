@@ -169,4 +169,78 @@ describe('provider refresh schedule', () => {
       'claude-fresh',
     );
   });
+
+  it('preserves cached runtime models in memory and catalog cache when listModels times out on refresh, and clears on logout or empty list', async () => {
+    vi.useFakeTimers();
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-provider-refresh-timeout-'));
+    tempDirs.push(dir);
+    const claudeBin = join(dir, 'claude');
+    writeFileSync(claudeBin, '#!/bin/sh\n');
+    const cachePath = join(dir, 'catalog.json');
+
+    const seed = createProviderCatalogCache({ filePath: cachePath });
+    seed.set(
+      'claude',
+      claudeBin,
+      inv('claude', 100, {
+        accountLabel: 'alice@example.com',
+        models: [{ id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6' }],
+      }),
+    );
+
+    let nextSingle: OarRuntimeInventoryEntry = inv('claude', 500, {
+      accountLabel: 'alice@example.com',
+    });
+    const probeRuntimes = vi.fn(async () => [
+      inv('claude', 600, { accountLabel: 'alice@example.com' }),
+    ]);
+    const probeOneRuntime = vi.fn(async () => nextSingle);
+
+    const catalogCache = createProviderCatalogCache({ filePath: cachePath });
+    const collector = createOarPresenceCapabilitiesCollector({
+      antigravity: absent,
+      codex: absent,
+      devin: absent,
+      catalogCache,
+      resolveRuntimeBinary: () => claudeBin,
+      refreshIntervalMs: 20_000,
+      probeRuntimes,
+      probeOneRuntime,
+    });
+
+    await collector();
+    await vi.advanceTimersByTimeAsync(20_000);
+    const afterStaggeredTimeout = await collector();
+    expect(
+      afterStaggeredTimeout.runtimes?.find((r) => r.runtime === 'claude')?.models?.map((m) => m.id),
+    ).toEqual(['claude-sonnet-4-6']);
+    expect(catalogCache.getEntry('claude')?.entry.models?.map((m) => m.id)).toEqual([
+      'claude-sonnet-4-6',
+    ]);
+
+    await collector.refresh();
+    await vi.advanceTimersByTimeAsync(100);
+    const afterFullTimeout = await collector();
+    expect(
+      afterFullTimeout.runtimes?.find((r) => r.runtime === 'claude')?.models?.map((m) => m.id),
+    ).toEqual(['claude-sonnet-4-6']);
+
+    nextSingle = inv('claude', 700, { authState: 'logged_out' });
+    await vi.advanceTimersByTimeAsync(20_000);
+    const afterLogout = await collector();
+    expect(afterLogout.runtimes?.find((r) => r.runtime === 'claude')?.models).toBeUndefined();
+
+    nextSingle = inv('claude', 800, {
+      accountLabel: 'bob@example.com',
+      models: [{ id: 'claude-opus-4-6', name: 'Claude Opus 4.6' }],
+    });
+    await vi.advanceTimersByTimeAsync(20_000);
+    nextSingle = inv('claude', 900, {
+      accountLabel: 'bob@example.com',
+      models: [],
+    });
+    await vi.advanceTimersByTimeAsync(20_000);
+    const afterExplicitEmpty = await collector();
+    expect(afterExplicitEmpty.runtimes?.find((r) => r.runtime === 'claude')?.models).toEqual([]);
+  });
 });

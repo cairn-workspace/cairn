@@ -1,11 +1,11 @@
-import { Image, signal, Text, View } from "nsh";
+import { computed, Image, signal, Text, View } from "nsh";
 import type { ContextMenuEvent } from "nsh";
 import { Button } from "nsh/base";
 import {
   planSidebarTaskTree,
   resolveUpNextExpanded,
   type UpNextToggleManualState,
-} from "../../../../packages/shared/src/sidebar-task-tree";
+} from "../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import type { CairnTodo } from "../api/types";
 import { t } from "../i18n";
 import { withLatinSpaces } from "../lib/task-standing";
@@ -26,17 +26,18 @@ export type SidebarTaskTreeProps = {
 
 export function SidebarTaskTree(props: SidebarTaskTreeProps) {
   const manual = signal<UpNextToggleManualState | null>(null);
-  const plan = () => planSidebarTaskTree(props.todos);
+  const plan = computed(() => planSidebarTaskTree(props.todos));
   const primary = () => plan().primary;
   const upNext = () => plan().upNext;
   const shouldFoldUpNext = () => plan().foldUpNextByDefault;
   const currentActiveId = () => activeTaskTodo()?.id ?? null;
-  const upNextExpanded = () =>
+  const upNextExpanded = computed(() =>
     resolveUpNextExpanded({
       upNextIds: upNext().map((item) => item.id),
       activeTodoId: currentActiveId(),
       manual: manual(),
-    });
+    }),
+  );
   const toggleUpNext = () => {
     manual.set({ activeId: currentActiveId(), expanded: !upNextExpanded() });
   };

@@ -76,6 +76,7 @@ CREATE TABLE usage_records (
   PRIMARY KEY (tool, dedupe_key)
 );
 CREATE INDEX usage_records_tool_at ON usage_records (tool, at);
+CREATE INDEX usage_records_tool_file ON usage_records (tool, file);
 `;
 
 const recordTotal = (row: UsageCounts): number =>
@@ -111,6 +112,9 @@ export class OutsideUsageCache {
         `DROP TABLE IF EXISTS file_state; DROP TABLE IF EXISTS usage_records; ${SCHEMA} PRAGMA user_version = ${OUTSIDE_USAGE_CACHE_VERSION};`,
       );
     }
+    this.db.exec(
+      'CREATE INDEX IF NOT EXISTS usage_records_tool_file ON usage_records (tool, file)',
+    );
     this.stateStmt = this.db.prepare(
       'SELECT tool, path, ino, size, mtime, offset, guard_hash AS guardHash, mode, last_total AS lastTotal FROM file_state WHERE tool = ? AND path = ?',
     );
@@ -238,28 +242,34 @@ export class OutsideUsageCache {
     );
   }
 
+  *iterateRowsSince(since: number): Generator<OutsideUsageRecord> {
+    for (const raw of this.rowsStmt.iterate(since)) {
+      const row = raw as Record<string, unknown>;
+      yield {
+        tool: String(row.tool ?? ''),
+        dedupeKey: String(row.dedupeKey ?? ''),
+        file: String(row.file ?? ''),
+        at: Number(row.at ?? 0),
+        model: String(row.model ?? ''),
+        folder: String(row.folder ?? ''),
+        provider: String(row.provider ?? ''),
+        sessionId: String(row.sessionId ?? ''),
+        input: Number(row.input ?? 0),
+        output: Number(row.output ?? 0),
+        cacheRead: Number(row.cacheRead ?? 0),
+        cacheWrite: Number(row.cacheWrite ?? 0),
+        costUsd: Number(row.costUsd ?? 0),
+        thinking: Number(row.thinking ?? 0),
+        cacheWrite5m: Number(row.cacheWrite5m ?? 0),
+        cacheWrite1h: Number(row.cacheWrite1h ?? 0),
+        speed: String(row.speed ?? ''),
+        serviceTier: String(row.serviceTier ?? ''),
+      };
+    }
+  }
+
   rowsSince(since: number): OutsideUsageRecord[] {
-    const rows: Record<string, unknown>[] = this.rowsStmt.all(since);
-    return rows.map((row) => ({
-      tool: String(row.tool ?? ''),
-      dedupeKey: String(row.dedupeKey ?? ''),
-      file: String(row.file ?? ''),
-      at: Number(row.at ?? 0),
-      model: String(row.model ?? ''),
-      folder: String(row.folder ?? ''),
-      provider: String(row.provider ?? ''),
-      sessionId: String(row.sessionId ?? ''),
-      input: Number(row.input ?? 0),
-      output: Number(row.output ?? 0),
-      cacheRead: Number(row.cacheRead ?? 0),
-      cacheWrite: Number(row.cacheWrite ?? 0),
-      costUsd: Number(row.costUsd ?? 0),
-      thinking: Number(row.thinking ?? 0),
-      cacheWrite5m: Number(row.cacheWrite5m ?? 0),
-      cacheWrite1h: Number(row.cacheWrite1h ?? 0),
-      speed: String(row.speed ?? ''),
-      serviceTier: String(row.serviceTier ?? ''),
-    }));
+    return Array.from(this.iterateRowsSince(since));
   }
 }
 

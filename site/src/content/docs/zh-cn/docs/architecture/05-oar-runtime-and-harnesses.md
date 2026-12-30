@@ -39,7 +39,7 @@ CI 静态护栏：
 | `repo-instructions.ts`、`tui-handoff.ts` | 加载仓库指令文件并支持向交互式 TUI 交接 |
 
 
-**原生直续与换号 Brief 的分流（`resume-handoff-prompt.ts`、`adapter-lifecycle-open.ts`、`adapter.ts`）**：`openAndBindAdapterLifecycle` 返回 `resumeDisposition`（`direct-resumed`、`cold-fallback` 或 `fresh`）。按 `WorkerResumeAndEmptyCommit.tla` 契约，原生直续仅在 `(runtime, accountId)` 不变时发生，原生会话本身已携带完整历史；因此当 `direct-resumed` 且收到纯系统换号 Brief（`promptOrigin` 为 `SYSTEM_INPUT.quotaSwitched`，即 `kind: 'automation'`、`source: 'quota-switched'`）时，adapter 只发送极短英文续跑指令 `RESUMED_HANDOFF_CONTINUE_PROMPT`，不再重发整份 Brief 重新预热 prompt cache。一旦走 `cold-fallback`/`fresh` 冷开，或 prompt 里附带用户排队 follow-up（不标 `quota-switched` 或使用其他 source），一律原样发送完整 `input.prompt`。
+**原生直续与配额续跑轻提示契约（`packages/shared/src/prompts/quota-continue.ts`、`input-record.ts`、`adapter-lifecycle-open.ts`、`adapter.ts`）**：`openAndBindAdapterLifecycle` 返回 `resumeDisposition`（`direct-resumed`、`cold-fallback` 或 `fresh`）。按 `WorkerResumeAndEmptyCommit.tla` 契约，原生直续仅在 `(runtime, accountId)` 不变时发生，原生会话本身已携带完整历史；因此当 `direct-resumed` 且命中 `isQuotaContinueOrigin`（`kind: 'automation'`，且 `source` 为 `SYSTEM_INPUT.quotaSwitched.source`（`quota-switched`）或 `SYSTEM_INPUT.quotaResumed.source`（`quota-resumed`））时，adapter 统一只发送同一条英文短续跑指令 `SYSTEM_QUOTA_CONTINUE_PROMPT`，不再为换号与同号恢复维护两条不同提示，也不重发整份 Brief 重新预热 prompt cache。一旦走 `cold-fallback`/`fresh` 冷开，或 prompt 带非配额来源（如用户输入或用户排队 follow-up），一律通过 `ownedFirstTurnPromptGuidanceForRuntime` 原样发送完整 `input.prompt`。
 
 
 ## 8 KB MCP 输出门禁

@@ -78,8 +78,8 @@ jobs:
           fi
           nsh --version
           nsh package apps/nsh --target ios-simulator --out dist/ios-sim
-          test -f apps/nsh/Phone.test.tsx
-          (cd apps/nsh && nsh test Phone.test.tsx < /dev/null)
+          test -f apps/nsh/test/mobile/Phone.test.tsx
+          (cd apps/nsh && nsh test test/mobile/Phone.test.tsx < /dev/null)
 
   package-unsigned-ipa:
     needs: [ios-simulator-test]

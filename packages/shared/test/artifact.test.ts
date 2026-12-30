@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { artifactScopeOf } from '../src/records/artifact.js';
+import { artifactScopeOf } from '../src/protocol/artifact.js';
 
 describe('artifactScopeOf', () => {
   it('prefers non-empty scopeKey over todoId', () => {

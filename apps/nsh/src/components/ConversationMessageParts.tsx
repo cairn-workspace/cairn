@@ -1,10 +1,10 @@
 import type { OarEntryGroupState } from "../lib/message-grouping";
 import { computed, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
+import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/protocol/attachment-token";
 import { RUNNER_OFFLINE_NOTICE_PREFIX } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import type { CairnMessage, CairnTodo } from "../api/types";
-import type { TurnErrorSource } from "../../../../packages/shared/src/turn-error-copy";
+import type { TurnErrorSource } from "../../../../packages/shared/src/protocol/turn-error-copy";
 import {
   extractRunnerOfflineNotice,
   formatMessageTime,
@@ -27,6 +27,7 @@ import { activeView } from "../store/app-store";
 import { type TaskOrigin } from "../lib/task-origin";
 import { readableReply } from "../lib/reply-ui/readable";
 import { type PlacedWork, type StepTokenUsage, type TraceItem, usageText } from "../lib/work-trace";
+import { projectWorkTrace } from "../lib/work-trace";
 import { approvalCard } from "../lib/approval";
 import { settledCard } from "../lib/pending-question";
 import {
@@ -43,7 +44,8 @@ import { Icon, ModelMark } from "../ui/icons";
 import { DividerAction, EventDivider } from "../ui/event-divider";
 import { NoticeCard } from "../ui/notice-card";
 import type { FindBlock } from "../lib/conversation-find";
-import { withoutMarks } from "../../../../packages/shared/src/records/reply-mark";
+import { streamingWithMarks, withoutMarks } from "../../../../packages/shared/src/protocol/reply-mark";
+import { hasInlineUiTag } from "../lib/reply-ui/inline";
 import { MarkerText } from "../ui/marker-text";
 import { FindableText, foundIn, markdownText, markerRuns, plainFindText, REPLY_MARKDOWN } from "./ConversationFind";
 import { DiagramBlock, drawingOf, WidgetBlock } from "./LiveBlocks";
@@ -84,6 +86,8 @@ function ReplyText(props: {
   findKey: string;
   streaming?: boolean;
   awaited?: boolean;
+  scope?: Scope | null;
+  onReach?: () => void;
   reports?: ReadonlyMap<string, ThreadReportItem>;
   todos?: readonly CairnTodo[];
 }) {
@@ -91,9 +95,12 @@ function ReplyText(props: {
   return (
     <FindableText
       findKey={props.findKey}
-      markdown={props.awaited ? props.text : withoutMarks(props.text)}
+      markdown={props.streaming ? streamingWithMarks(props.text) : props.awaited ? props.text : withoutMarks(props.text)}
       reports={props.reports}
       todos={props.todos}
+      scope={props.scope}
+      streaming={props.streaming}
+      onReachUi={props.onReach}
       options={{ ...REPLY_MARKDOWN, streaming: props.streaming ?? false }}
       links="open"
       selectable
@@ -137,10 +144,10 @@ function ReplyPartView(props: {
   const drawing = computed(() => (source() === null ? null : drawingOf(source()!)));
   return (
     <View>
-      <If when={marked() ? null : text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} streaming={props.streaming} awaited={props.awaited} reports={props.reports} todos={props.todos} />}</If>
+      <If when={marked() ? null : text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} streaming={props.streaming} awaited={props.awaited} scope={props.scope} onReach={props.onReach} reports={props.reports} todos={props.todos} />}</If>
       <If when={marked() ? text() : null}>
         {(value) => (
-          <If when={foundIn(findKeyOf(props.msgId, props.part.key)) ? null : markerRuns(value())} else={<ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} awaited={props.awaited} reports={props.reports} todos={props.todos} />}>
+          <If when={foundIn(findKeyOf(props.msgId, props.part.key)) ? null : markerRuns(value())} else={<ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} awaited={props.awaited} scope={props.scope} onReach={props.onReach} reports={props.reports} todos={props.todos} />}>
             {(runs) => <MarkerText runs={runs()} on={props.awaited ?? false} class={REPLY_TEXT} />}
           </If>
         )}
@@ -159,12 +166,13 @@ function ReplyPartView(props: {
 }
 
 export function CoordinatorWork(props: { work: PlacedWork }) {
+  const trace = () => projectWorkTrace({ kind: "placed", work: props.work });
   return (
     <WorkTraceDisclosure
       testID="coordinator-work"
-      steps={props.work.steps}
-      state={props.work.state}
-      durationMs={props.work.durationMs}
+      steps={trace().steps}
+      state={trace().state}
+      durationMs={trace().durationMs}
     />
   );
 }
@@ -179,7 +187,7 @@ function ReplyBody(props: {
   reports?: readonly ThreadReportItem[];
   todos?: readonly CairnTodo[];
 }) {
-  const reply = computed(() => readReply(props.text));
+  const reply = computed(() => readReply(props.text, { streaming: props.streaming }));
   const reportMap = computed(() => {
     if (!props.reports?.length) return undefined;
     const map = new Map<string, ThreadReportItem>();
@@ -194,7 +202,7 @@ function ReplyBody(props: {
   );
   const scope = computed(() => {
     const { parts, scripts } = reply();
-    if (scripts.length === 0 && !parts.some((part) => part.kind === "ui")) return null;
+    if (scripts.length === 0 && !parts.some((part) => part.kind === "ui") && !hasInlineUiTag(props.text)) return null;
     running = true;
     try {
       return runScripts(scripts, host);
@@ -202,6 +210,10 @@ function ReplyBody(props: {
       running = false;
     }
   });
+  const inlineWidgetStreaming = () => {
+    const last = reply().parts.at(-1);
+    return last?.kind === "widget" && !last.closed;
+  };
   return (
     <>
       <Each of={reply().parts} key={(part) => part.key}>
@@ -220,7 +232,7 @@ function ReplyBody(props: {
           />
         )}
       </Each>
-      <If when={props.streaming && reply().waiting}><ReplyWaiting /></If>
+      <If when={props.streaming && reply().waiting && !inlineWidgetStreaming()}><ReplyWaiting /></If>
     </>
   );
 }
@@ -242,15 +254,20 @@ export function AssistantReply(props: {
   at?: string | number | null;
   leadsOn?: boolean;
   awaited?: boolean;
+  streaming?: boolean;
+  interrupted?: boolean;
   tokenUsage?: StepTokenUsage;
   drawnPages?: ReadonlySet<string>;
   reports?: readonly ThreadReportItem[];
   todos?: readonly CairnTodo[];
 }) {
   return (
-    <View testID="assistant-bubble" class="group w-full pr-6 gap-3">
-      <ReplyBody text={props.text} msgId={props.msgId} awaited={props.awaited} drawnPages={props.drawnPages} reports={props.reports} todos={props.todos} />
-      <If when={!props.leadsOn}>
+    <View
+      testID="assistant-bubble"
+      class={`group w-full pr-6 gap-3 ${props.interrupted ? "border-l-2 border-foreground/[0.1] pl-3" : ""}`}
+    >
+      <ReplyBody text={props.text} msgId={props.msgId} streaming={props.streaming} awaited={props.awaited} drawnPages={props.drawnPages} reports={props.reports} todos={props.todos} />
+      <If when={!props.leadsOn && !props.streaming && !props.interrupted}>
         <MessageActions
           testID="copy-reply"
           text={() => renderAttachmentTokensToLabels(readableReply(props.text))}
@@ -289,6 +306,7 @@ export function OarRecordRow(props: {
       <If when={it().kind === "user"}>
         <UserBubble
           text={it().text}
+          briefing={it().briefing}
           at={it().at}
           findKey={it().key}
           origin={coordOrigin()}
@@ -299,17 +317,22 @@ export function OarRecordRow(props: {
       </If>
 
       <If when={it().kind === "work"}>
-        <WorkTraceDisclosure
-          testID="oar-work-group"
-          steps={it().steps ?? []}
-          durationMs={it().durationMs}
-          dedupImageNames={props.dedupImageNames}
-          state={it().state}
-        />
+        {() => {
+          const trace = () => projectWorkTrace({ kind: "oar", item: it() });
+          return (
+            <WorkTraceDisclosure
+              testID="oar-work-group"
+              steps={trace().steps}
+              durationMs={trace().durationMs}
+              dedupImageNames={props.dedupImageNames}
+              state={trace().state}
+            />
+          );
+        }}
       </If>
 
       <If when={it().kind === "assistant"}>
-        <AssistantReply text={it().text} msgId={it().key} at={it().at} tokenUsage={props.tokenUsage} drawnPages={props.drawnPages} />
+        <AssistantReply text={it().text} msgId={it().key} at={it().at} streaming={it().streaming} interrupted={it().state === "stopped"} tokenUsage={props.tokenUsage} drawnPages={props.drawnPages} />
       </If>
 
       <If when={it().kind === "error"}>

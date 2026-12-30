@@ -1,4 +1,4 @@
-import { type ScrollEvent, type ScrollRef, signal, untracked, type ViewRef } from "nsh";
+import { type ScrollEvent, type ScrollRef, signal, untracked, type ViewRef, type WheelEvent } from "nsh";
 import { t } from "../i18n";
 import { screensFromEnd } from "./conversation-find";
 import { computeReplyTopScrollTarget, type TranscriptScrollController } from "./transcript-follow";
@@ -73,6 +73,7 @@ export async function scrollReplyTopIntoView(opts: {
   lastContentHeight: number;
   viewportHeight: number;
   stillActive: () => boolean;
+  onBeforeScroll?: (targetY: number) => void;
   topInset?: number;
 }): Promise<boolean> {
   if (opts.lastContentHeight <= 0) return false;
@@ -89,23 +90,77 @@ export async function scrollReplyTopIntoView(opts: {
     contentHeight: opts.lastContentHeight,
     viewportHeight: viewport,
   });
+  opts.onBeforeScroll?.(targetY);
   opts.scrollRef.scrollTo({ y: targetY, animated: false });
   return maxScrollY >= replyTopY - 1;
 }
 
-export function createSubTranscriptScroller(opts: {
+export function createTranscriptUserScrollHandlers(opts: {
+  ctrl: TranscriptScrollController;
+  onCancelFollow?: () => void;
+}) {
+  return {
+    onWheel: (e: WheelEvent) => {
+      if (e.delta.y < -0.5) {
+        if (opts.ctrl.onUserScrollUp()) opts.onCancelFollow?.();
+      } else if (e.delta.y > 0.5) {
+        opts.ctrl.onUserScrollDown();
+      }
+    },
+    onScrollBarDrag: (e: { offset: number; prevOffset: number }) => {
+      if (e.offset < e.prevOffset - 1) {
+        if (opts.ctrl.onUserScrollUp()) opts.onCancelFollow?.();
+      } else if (e.offset > e.prevOffset + 1) {
+        opts.ctrl.onUserScrollDown();
+      }
+    },
+    onScrollDragStart: () => {
+      opts.ctrl.onUserDragStart();
+      opts.onCancelFollow?.();
+    },
+    onScrollDragEnd: () => {
+      opts.ctrl.onUserDragEnd();
+    },
+  };
+}
+
+export function createTranscriptScroller(opts: {
   ctrl: TranscriptScrollController;
   farFromLatest: { set: (v: boolean) => void };
   getScrollRef: () => ScrollRef | undefined;
   getReplyView: (key: string) => ViewRef | undefined;
+  getViewportHeight?: () => number;
   scrollMeta: () => {
     hasEarlier: boolean;
     earlierLoading: boolean;
     earlierError: boolean;
     running: boolean;
   };
+  onBeforeScrollEvent?: (e: ScrollEvent) => void;
   onAutoLoad?: () => void;
+  onCancelFollow?: () => void;
 }) {
+  let replyAnchorTimer: ReturnType<typeof setTimeout> | undefined;
+  let followTimer: ReturnType<typeof setTimeout> | undefined;
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const cancelFollow = () => {
+    clearTimeout(replyAnchorTimer);
+    clearTimeout(followTimer);
+    clearTimeout(settleTimer);
+    opts.onCancelFollow?.();
+  };
+
+  const followBottom = (animated = false) => {
+    opts.ctrl.noteProgrammaticScrollToEnd();
+    opts.getScrollRef()?.scrollToEnd({ animated });
+  };
+
+  const userScrollHandlers = createTranscriptUserScrollHandlers({
+    ctrl: opts.ctrl,
+    onCancelFollow: cancelFollow,
+  });
+
   const anchorReplyTop = async (replyKey: string) => {
     const snap = opts.ctrl.snapshot();
     const contentHeight = Math.max(snap.lastContentHeight, snap.measuredContentHeight);
@@ -114,17 +169,70 @@ export function createSubTranscriptScroller(opts: {
       scrollRef: opts.getScrollRef(),
       lastOffsetY: snap.lastOffsetY,
       lastContentHeight: contentHeight,
-      viewportHeight: snap.viewportHeight,
+      viewportHeight: snap.viewportHeight || opts.getViewportHeight?.() || 0,
       stillActive: () => {
         const cur = opts.ctrl.snapshot();
         return cur.pinned && !cur.held && cur.anchoredReplyKey === replyKey;
       },
+      onBeforeScroll: (targetY) => opts.ctrl.noteProgrammaticScrollTo(targetY),
     });
     if (reachedTop && opts.ctrl.snapshot().anchoredReplyKey === replyKey) {
       opts.ctrl.markReplyAnchorSettled(true);
     }
   };
+
+  const scheduleReplyAnchor = (replyKey: string, delayMs = 60) => {
+    clearTimeout(replyAnchorTimer);
+    replyAnchorTimer = setTimeout(() => void anchorReplyTop(replyKey), delayMs);
+  };
+
+  const scheduleBottomFollow = (followOpts?: {
+    animated?: boolean;
+    settleMs?: number;
+    delayMs?: number;
+    onlyMode?: "bottom" | "top-of-reply";
+  }) => {
+    const snap = opts.ctrl.snapshot();
+    if (!snap.pinned || snap.held || snap.userDragging) return;
+    if (followOpts?.settleMs && followOpts.settleMs > 0) {
+      opts.ctrl.beginSettling();
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => opts.ctrl.clearSettling(), followOpts.settleMs);
+    }
+    clearTimeout(followTimer);
+    followTimer = setTimeout(() => {
+      const cur = opts.ctrl.snapshot();
+      if (!cur.pinned || cur.held || cur.userDragging) return;
+      if (followOpts?.onlyMode && cur.mode !== followOpts.onlyMode) return;
+      followBottom(followOpts?.animated ?? false);
+    }, followOpts?.delayMs ?? 60);
+  };
+
+  const syncReplyFollow = (syncOpts: {
+    latestReplyKey: string | null;
+    hasItems: boolean;
+    animated?: boolean;
+    settleMs?: number;
+    delayMs?: number;
+    onlyMode?: "bottom" | "top-of-reply";
+  }) => {
+    const { shouldAnchorReplyTop } = opts.ctrl.onReplyKey(syncOpts.latestReplyKey);
+    if (shouldAnchorReplyTop && syncOpts.latestReplyKey) {
+      scheduleReplyAnchor(syncOpts.latestReplyKey, syncOpts.delayMs ?? 60);
+      return;
+    }
+    if ((opts.ctrl.mode() === "bottom" || !syncOpts.latestReplyKey) && syncOpts.hasItems) {
+      scheduleBottomFollow({
+        animated: syncOpts.animated,
+        settleMs: syncOpts.settleMs,
+        delayMs: syncOpts.delayMs,
+        onlyMode: syncOpts.onlyMode,
+      });
+    }
+  };
+
   const onScroll = (e: ScrollEvent) => {
+    opts.onBeforeScrollEvent?.(e);
     const far = screensFromEnd({ offset: e.offset.y, viewport: e.size.height, content: e.contentSize.height }) > 1;
     opts.farFromLatest.set(far);
     const meta = opts.scrollMeta();
@@ -138,21 +246,54 @@ export function createSubTranscriptScroller(opts: {
       earlierError: meta.earlierError,
       running: meta.running,
     });
+    if (res.cancelEndFollow) cancelFollow();
+    if (res.grewWhilePinnedBottom) followBottom(false);
     if (res.triggerAutoLoad) opts.onAutoLoad?.();
   };
+
   const onSpacerLayout = (approxContentHeight: number) => {
     const compensated = opts.ctrl.consumeEarlierPrepend(approxContentHeight);
     if (compensated !== null) {
       opts.getScrollRef()?.scrollTo({ y: compensated, animated: false });
       return;
     }
+    const prevMeasured = opts.ctrl.snapshot().measuredContentHeight;
     const { pendingReplyKey } = opts.ctrl.noteContentHeight(approxContentHeight);
-    if (pendingReplyKey) void anchorReplyTop(pendingReplyKey);
+    if (pendingReplyKey) {
+      void anchorReplyTop(pendingReplyKey);
+      return;
+    }
+    const snap = opts.ctrl.snapshot();
+    if (
+      snap.mode === "bottom" &&
+      snap.pinned &&
+      !snap.held &&
+      !snap.userDragging &&
+      approxContentHeight > prevMeasured
+    ) {
+      followBottom(false);
+    }
   };
+
   const jumpToLatest = () => {
     opts.ctrl.onJumpToLatest();
     opts.farFromLatest.set(false);
-    opts.getScrollRef()?.scrollToEnd({ animated: true });
+    followBottom(true);
   };
-  return { anchorReplyTop, onScroll, onSpacerLayout, jumpToLatest };
+
+  return {
+    anchorReplyTop,
+    followBottom,
+    scheduleReplyAnchor,
+    scheduleBottomFollow,
+    syncReplyFollow,
+    cancelFollow,
+    dispose: cancelFollow,
+    onScroll,
+    onSpacerLayout,
+    jumpToLatest,
+    ...userScrollHandlers,
+  };
 }
+
+export type TranscriptScroller = ReturnType<typeof createTranscriptScroller>;

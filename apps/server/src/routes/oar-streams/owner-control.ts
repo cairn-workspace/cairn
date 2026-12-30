@@ -15,10 +15,8 @@ import {
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import type { AppContext } from '../../context.js';
-import { session, todo } from '../../db/schema.js';
+import { todo } from '../../db/schema.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
-import { markArtifactNotesSent } from '../../services/artifacts/artifact-notes.js';
 import {
   setWorkerSessionModel,
   workerSessionModel,
@@ -53,14 +51,18 @@ import {
   reconcileOpeningWorkerSessions,
   settleOarWorkerTodoStopped,
 } from '../../services/oar/oar-worker-todo-sync.js';
+import { writeSessionStatus } from '../../services/oar/session-writers.js';
 import { assertProjectWritable } from '../../services/projects/project-writable.js';
 import { withOarSessionAccount } from '../../services/providers/automatic-account-switch.js';
 import { sendOarWorkerControl } from '../../services/tasks/queued-send.js';
 import { endMergeOfStoppedSession, startOarSessionShip } from '../../services/tasks/task-ship.js';
+import { markArtifactNotesSent } from '../../state/artifacts/artifact-notes.js';
+import type { AppContext } from '../../system/context.js';
 import { jsonBody, svcOf } from '../helpers.js';
 import { answerOarSessionApproval } from './approval-bridge.js';
 import {
   oarSessionModelBodySchema,
+  oarSessionShipBodySchema,
   oarSideQuestionBodySchema,
   oarWorkerDispatchBodySchema,
 } from './schemas.js';
@@ -70,8 +72,8 @@ function withOarSessionMetadata<T extends { id: string; runtime: HarnessRuntime 
   store: ReturnType<typeof oarStreamStoreOf>,
   row: T,
 ) {
-  const withAccount = withOarSessionAccount(store, row);
   const meta = store.readSessionMetadata(row.id);
+  const withAccount = withOarSessionAccount(store, row, meta);
   if (meta?.serviceTier === undefined) return withAccount;
   return {
     ...withAccount,
@@ -83,14 +85,22 @@ function withOarSessionMetadata<T extends { id: string; runtime: HarnessRuntime 
 export function createOwnerOarControlRoutes(ctx: AppContext) {
   return new Hono()
     .get('/api/oar/sessions', async (c) => {
-      reconcileOpeningWorkerSessions(oarWorkerDispatchOf(ctx), { teamId: ctx.team.id });
       const query = parseWith(oarSessionListQuerySchema, c.req.query(), 'query');
+      if (query.kind !== 'coordinator') {
+        reconcileOpeningWorkerSessions(oarWorkerDispatchOf(ctx), { teamId: ctx.team.id });
+      }
       const store = oarStreamStoreOf(ctx);
       const sessions = (
         await store.listSessions({
           teamId: ctx.team.id,
           ...(query.kind !== undefined ? { kind: query.kind } : {}),
           ...(query.status !== undefined ? { status: query.status } : {}),
+          ...(query.parentSessionId !== undefined
+            ? { parentSessionId: query.parentSessionId }
+            : {}),
+          ...(query.parentChiefThreadId !== undefined
+            ? { parentChiefThreadId: query.parentChiefThreadId }
+            : {}),
           limit: query.limit,
         })
       ).map((s) => withOarSessionMetadata(store, s));
@@ -125,7 +135,13 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
 
     .post('/api/oar/sessions/:id/ship', async (c) => {
       const sessionId = c.req.param('id');
-      const result = startOarSessionShip(oarWorkerDispatchOf(ctx), sessionId);
+      const raw = await jsonBody(c);
+      const body = raw === null ? null : parseWith(oarSessionShipBodySchema, raw, 'body');
+      const result = startOarSessionShip(
+        oarWorkerDispatchOf(ctx),
+        sessionId,
+        body?.headSha !== undefined ? { headSha: body.headSha } : undefined,
+      );
       return c.json(result, 202);
     })
 
@@ -156,14 +172,6 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
     .get('/api/oar/sessions/:id/handoff-targets', async (c) => {
       const targets = await oarHandoffTargets(oarHandoffDepsOf(ctx), c.req.param('id'));
       return c.json(oarHandoffTargetsResponseSchema.parse({ targets }));
-    })
-
-    .get('/api/oar/sessions/:id/context-breakdown', async (c) => {
-      const sessionId = c.req.param('id');
-      const res = await dispatchOarWorkerControlWithResult(ctx, sessionId, {
-        action: 'contextBreakdown',
-      });
-      return c.json({ breakdown: res.ok ? (res.result ?? null) : null, error: res.error });
     })
 
     .get('/api/oar/sessions/:id/model', (c) => {
@@ -273,7 +281,7 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
     });
 }
 
-export async function stopOarSessionByOwner(
+async function stopOarSessionByOwner(
   ctx: AppContext,
   sessionId: string,
   options: { allowHelper?: boolean } = {},
@@ -342,16 +350,14 @@ export async function stopOarSessionByOwner(
     row.kind === 'worker'
       ? cascadeStopHelpersForParent(ctx.db, sessionId, now).stoppedHelperIds.length
       : 0;
-  ctx.db
-    .update(session)
-    .set({
-      status: row.kind === 'helper' ? 'interrupted' : 'failed',
-      queuedAt: null,
-      closedAt: now,
-      updatedAt: now,
-    })
-    .where(and(eq(session.id, sessionId), eq(session.teamId, ctx.team.id)))
-    .run();
+  writeSessionStatus(ctx.db, {
+    sessionId,
+    teamId: ctx.team.id,
+    status: row.kind === 'helper' ? 'interrupted' : 'failed',
+    closedAt: now,
+    updatedAt: now,
+    extra: { queuedAt: null },
+  });
   if (row.kind === 'helper' && row.parentSessionId !== null) {
     recordHelperReport(ctx.db, {
       teamId: ctx.team.id,

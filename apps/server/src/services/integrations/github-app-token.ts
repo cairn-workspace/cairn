@@ -7,7 +7,6 @@ import {
   permissionKey,
 } from '../../../../../infra/app-token-mint/scope-key.mjs';
 import { createScopedTokenCache } from '../../../../../infra/app-token-mint/scoped-cache.mjs';
-import type { ServerConfig } from '../../config.js';
 import type { FetchLike } from '../../lib/github.js';
 import { isGithubApiUrl } from '../../lib/github-api-base.js';
 import {
@@ -16,6 +15,7 @@ import {
   registerAppToken,
   tokenValue,
 } from '../../lib/github-token.js';
+import type { ServerConfig } from '../../system/config.js';
 
 export type { AppTokenReason } from '../../lib/github-token.js';
 

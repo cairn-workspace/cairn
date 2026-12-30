@@ -1,17 +1,47 @@
-export * from './account-env.js';
-export * from './acp/index.js';
-export * from './adapter.js';
-export * from './codebuddy-usage.js';
-export * from './credentials.js';
-export * from './cut-in.js';
-export * from './doubao-binary.js';
-export * from './doubao-runtime.js';
-export * from './doubao-usage.js';
-export * from './fake-login-matrix.js';
+export * from './engine/adapter.js';
+export {
+  formatSystemPromptPreamble,
+  resetSystemPromptPreambleStateForTests,
+} from './engine/adapter-helpers.js';
+export {
+  ensureHostToolsReadyAfterOpen,
+  type HostToolsReadinessProbe,
+  HostToolsUnavailableError,
+} from './engine/adapter-host-tools-readiness.js';
+export * from './engine/cut-in.js';
+export * from './engine/harness-runtime-env.js';
+export * from './engine/lifecycle.js';
+export * from './engine/owned-capabilities.js';
+export type {
+  OarAppendRecords,
+  OarPumpSleep,
+  OarStreamRecordPumpOptions,
+} from './engine/record-pump.js';
+export * from './engine/record-pump.js';
+export { httpStatusOf, isTerminalOarAppendError } from './engine/record-pump.js';
+export * from './engine/role-profile.js';
+export * from './engine/session-lifecycle-spool.js';
+export * from './engine/session-options.js';
+export * from './engine/sessionless.js';
+export {
+  classifyOarFailureClass,
+  type FailureClassInput,
+  type OarStreamRecordPart,
+} from './engine/stream-mapper.js';
+export * from './engine/tui-handoff.js';
+export * from './engine/worker-safety.js';
+export * from './harnesses/account-env.js';
+export * from './harnesses/acp/index.js';
+export * from './harnesses/credentials.js';
+export * from './harnesses/doubao-binary.js';
+export * from './harnesses/doubao-runtime.js';
+export * from './harnesses/dune-harness-slot.js';
+export * from './harnesses/fake-login-matrix.js';
 export {
   CANONICAL_GLOBAL_INSTRUCTIONS_PATH,
   CANONICAL_GLOBAL_SKILL_DIR,
   HOME_GLOBAL_INSTRUCTIONS_PATH,
+  harnessLoadsNativeGlobalInstructions,
   type LocalSessionSourceRoot,
   type LocalSessionSqliteLocations,
   localSessionSourceRoots,
@@ -20,11 +50,15 @@ export {
   type OarHarnessConfigLocations,
   type OarHarnessMcpConfigFormat,
   type OarHarnessMcpConfigLocation,
-} from './harness-config-locations.js';
-export * from './harness-fallback.js';
-export * from './harness-registry.js';
-export * from './lifecycle.js';
-export * from './managed-install.js';
+} from './harnesses/harness-config-locations.js';
+export * from './harnesses/harness-fallback.js';
+export * from './harnesses/harness-registry.js';
+export * from './harnesses/managed-install.js';
+export { probeSafeEnv } from './harnesses/probe-env.js';
+export * from './harnesses/provider-auth.js';
+export * from './harnesses/runtime-probe-singleflight.js';
+export * from './harnesses/runtimes.js';
+export * from './mcp/host-tools-kernel.js';
 export type {
   CodeModeOptions,
   CredentialFreeMcpServerSpec,
@@ -35,16 +69,16 @@ export type {
   HttpHostToolsBridge,
   StartHostToolsBridgeOptions,
   StartHttpHostToolsBridgeOptions,
-} from './mcp.js';
+} from './mcp/mcp.js';
 export {
   buildHostToolsBridgeMcpServer,
   hostToolsFallbackSocketPath,
   startHostToolsBridge,
   startHttpHostToolsBridge,
   supportsHttpMcpHostTools,
-} from './mcp.js';
-export * from './mcp-bridge.js';
-export type { CodeModeExecutionResult, ExecuteCodeModeInput } from './mcp-codemode.js';
+} from './mcp/mcp.js';
+export * from './mcp/mcp-bridge.js';
+export type { CodeModeExecutionResult, ExecuteCodeModeInput } from './mcp/mcp-codemode.js';
 export {
   DEFAULT_CODE_MODE_MAX_CALLS,
   DEFAULT_CODE_MODE_MAX_TIMEOUT_MS,
@@ -53,14 +87,14 @@ export {
   executeCodeModeScript,
   MCP_EXECUTE_JS_DESCRIPTOR,
   MCP_EXECUTE_JS_NAME,
-} from './mcp-codemode.js';
+} from './mcp/mcp-codemode.js';
 export type {
   GatedResultOutput,
   McpResultGateOptions,
   QueryResultArgs,
   QueryResultToolDescriptor,
   StoredMcpResult,
-} from './mcp-result-gate.js';
+} from './mcp/mcp-result-gate.js';
 export {
   DEFAULT_MAX_CACHE_BYTES,
   DEFAULT_MAX_RESULT_BYTES,
@@ -71,7 +105,7 @@ export {
   QUERY_RESULT_TOOL_NAME,
   summarizeResultShape,
   utf8SliceByBytes,
-} from './mcp-result-gate.js';
+} from './mcp/mcp-result-gate.js';
 export type {
   BuildToolsListInput,
   McpToolAnnotations,
@@ -79,7 +113,7 @@ export type {
   ToolEconomyCandidate,
   ToolEconomyOptions,
   ToolSearchMatch,
-} from './mcp-tool-economy.js';
+} from './mcp/mcp-tool-economy.js';
 export {
   buildEconomyToolsList,
   DEFAULT_MAX_DIRECT_SCHEMA_BYTES,
@@ -90,24 +124,21 @@ export {
   MCP_SEARCH_TOOLS_DESCRIPTOR,
   MCP_SEARCH_TOOLS_NAME,
   searchToolsBm25f,
-} from './mcp-tool-economy.js';
-export * from './observed-quota.js';
-export * from './output-limit.js';
-export * from './owned-capabilities.js';
-export { probeSafeEnv } from './probe-env.js';
-export * from './provider-auth.js';
-export type { OarAppendRecords, OarPumpSleep, OarStreamRecordPumpOptions } from './record-pump.js';
-export * from './record-pump.js';
-export { httpStatusOf, isTerminalOarAppendError } from './record-pump.js';
-export * from './repo-instructions.js';
-export * from './runtime-probe-singleflight.js';
-export * from './runtimes.js';
-export * from './session-options.js';
+} from './mcp/mcp-tool-economy.js';
+export type { NoActionReason, SharedNoActionToolDeps } from './mcp/no-action-tool.js';
+export {
+  createSharedNoActionNeededTool,
+  NO_ACTION_REASONS,
+  parseTurnEvidence,
+  TURN_EVIDENCE_SCHEMA,
+} from './mcp/no-action-tool.js';
+export * from './mcp/stdio-mcp-proxy.js';
+export * from './prompt/repo-instructions.js';
 export type {
   BuiltinSkillDefinition,
   BuiltinSkillResource,
   BuiltinSkillSummary,
-} from './skills/index.js';
+} from './prompt/skills/index.js';
 export {
   BUILTIN_MCP_SKILLS,
   CAIRN_BUILTIN_SKILL_INSTRUCTIONS,
@@ -115,12 +146,9 @@ export {
   CAIRN_MCP_SERVER_NAME,
   listBuiltinSkills,
   readBuiltinSkillResource,
-} from './skills/index.js';
-export * from './stdio-mcp-proxy.js';
-export {
-  classifyOarFailureClass,
-  type FailureClassInput,
-  type OarStreamRecordPart,
-} from './stream-mapper.js';
-export * from './tui-handoff.js';
-export * from './worker-safety.js';
+} from './prompt/skills/index.js';
+export * from './quota/observed-quota.js';
+export * from './quota/output-limit.js';
+export * from './quota/quota-signal-normalizer.js';
+export * from './usage/codebuddy-usage.js';
+export * from './usage/doubao-usage.js';

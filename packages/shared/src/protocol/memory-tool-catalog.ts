@@ -1,5 +1,5 @@
-import type { RemoteToolDef } from '../agent-backend.js';
-import { MEMORY_WRITE_CRITERION, TEAM_MEMORY_MAX_CHARS } from '../records/memory.js';
+import type { RemoteToolDef } from '../models/agent-backend.js';
+import { MEMORY_WRITE_CRITERION, TEAM_MEMORY_MAX_CHARS } from './memory.js';
 import { TOOL_NAMES } from './tool-names.js';
 
 export interface MemoryToolCatalogEntry {

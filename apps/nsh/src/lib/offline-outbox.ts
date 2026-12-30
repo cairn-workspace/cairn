@@ -17,6 +17,7 @@ export interface OfflineOutboxItem {
   content: string;
   arrival?: MessageArrival;
   replyUiContext?: string;
+  deferQuestions?: boolean;
   createdAt: number;
   status: OutboxItemStatus;
   error?: string | null;

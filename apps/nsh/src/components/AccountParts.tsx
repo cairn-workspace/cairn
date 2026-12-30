@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { AlertDialog, Button } from "nsh/base";
-import { accountVendorSignsInOncePerRunner } from "../../../../packages/shared/src/records/runner-accounts";
+import { accountVendorSignsInOncePerRunner } from "../../../../packages/shared/src/models/runner-accounts";
 import type { CairnMachine, MachineAccountEntry } from "../api/types";
 import { t } from "../i18n";
 import {
@@ -11,6 +11,9 @@ import {
   type AccountQuotaSlot,
   type QuotaLine,
   removeAccountDescriptionKey,
+  selectAccountDisplayHosts,
+  selectOnlineAccountHosts,
+  selectRunnerAccountHosts,
 } from "../lib/accounts";
 import { deviceName, providerName } from "../lib/format";
 import { formatAccountIdentity } from "../lib/format-account-identity";
@@ -34,11 +37,11 @@ export const hostTitle = (host: CairnMachine) =>
   host.id === SERVER_HOST_ID ? t("addProvider.webLogin") : deviceName(host);
 
 export function accountHosts(): CairnMachine[] {
-  return (bootstrapData()?.machines ?? []).filter((host) => host.id !== SERVER_HOST_ID);
+  return selectRunnerAccountHosts(bootstrapData()?.machines, SERVER_HOST_ID);
 }
 
 export function onlineAccountHosts(): CairnMachine[] {
-  return accountHosts().filter((host) => Boolean(host.online));
+  return selectOnlineAccountHosts(bootstrapData()?.machines, SERVER_HOST_ID);
 }
 
 export function webOAuthHost(vendor: string): CairnMachine | null {
@@ -48,11 +51,7 @@ export function webOAuthHost(vendor: string): CairnMachine | null {
 }
 
 export function accountDisplayHosts(): CairnMachine[] {
-  const server = serverAccountHost();
-  const hasServerAccounts =
-    server !== null &&
-    Object.values(server.capabilities?.accounts ?? {}).some((slot) => Boolean(slot && slot.accounts.length > 0));
-  return [...accountHosts(), ...(hasServerAccounts && server ? [server] : [])];
+  return selectAccountDisplayHosts(bootstrapData()?.machines, serverAccountHost(), SERVER_HOST_ID);
 }
 
 export function signInItems(vendor: string, window: LoginSheetWindow, onStart?: () => void) {
@@ -304,6 +303,36 @@ function AccountQuotaRowSlot(props: {
 }
 
 
+export function beginDoubaoWebQuotaSync(opts: {
+  hostId: string;
+  hostName: string;
+  accountId?: string;
+  label?: string;
+  window?: LoginSheetWindow;
+}) {
+  const window = opts.window ?? "settings";
+  const current = accountLogin();
+  if (
+    current &&
+    current.window === window &&
+    current.hostId === opts.hostId &&
+    current.vendor === "doubao" &&
+    current.mode === "web_quota" &&
+    (current.status.state === "starting" || current.status.state === "scan")
+  ) {
+    return;
+  }
+  void beginAccountLogin({
+    hostId: opts.hostId,
+    hostName: opts.hostName,
+    vendor: "doubao",
+    window,
+    mode: "web_quota",
+    ...(opts.accountId !== undefined ? { accountId: opts.accountId } : {}),
+    ...(opts.label !== undefined ? { label: opts.label } : {}),
+  });
+}
+
 function extraRowIndices(count: number): number[] {
   return Array.from({ length: Math.max(0, count) }, (_, i) => i);
 }
@@ -331,6 +360,16 @@ export function AccountQuotaBodyContent(props: {
   const slotCount = () => {
     const m = model();
     return m.kind === "rows" ? m.slots.length : m.slotCount;
+  };
+  const noticeText = () => {
+    const m = model();
+    if (m.kind !== "notice") return "";
+    if (m.noticeKind === "cooldown") {
+      return t("accountParts.quotaCooldown", { seconds: m.retryAfterSec ?? 0 });
+    }
+    if (m.noticeKind === "failed") return t("accountParts.quotaSyncFailed");
+    if (m.noticeKind === "webAuth") return t("accountParts.quotaWebAuth");
+    return t("accountParts.quotaIdle");
   };
   const tooltipText = () => {
     const m = model();
@@ -376,6 +415,44 @@ export function AccountQuotaBodyContent(props: {
             gapClass={props.gapClass}
             rows={slotCount()}
           />
+        </If>
+        <If when={kind() === "notice"}>
+          <View class={`flex-col ${props.gapClass ?? ""}`}>
+            <View
+              class="flex-row shrink-0 items-center justify-between gap-1.5"
+              style={{ height: QUOTA_ROW_HEIGHT_PX }}
+            >
+              <Text
+                testID={`account-quota-notice-${props.accountId}`}
+                class="min-w-0 flex-1 text-[11px] text-muted-foreground"
+                style={{ numberOfLines: 1 }}
+              >
+                {noticeText()}
+              </Text>
+              <If when={props.vendor === "doubao"}>
+                <Button
+                  testID={`account-quota-web-login-${props.accountId}`}
+                  onPress={() =>
+                    beginDoubaoWebQuotaSync({
+                      hostId: props.hostId,
+                      hostName: props.hostName,
+                      accountId: props.accountId,
+                      window: props.window ?? "settings",
+                    })
+                  }
+                  class="shrink-0 flex-row items-center rounded-[4px] px-1 hover:bg-foreground/[0.055]"
+                  style={{ height: QUOTA_ROW_HEIGHT_PX }}
+                >
+                  <Text class="text-[11px] text-primary" style={{ numberOfLines: 1 }}>
+                    {t("accountParts.quotaWebAction")}
+                  </Text>
+                </Button>
+              </If>
+            </View>
+            <Each of={extraRowIndices(Math.max(0, slotCount() - 1))} key={(i) => i}>
+              {() => <View class="shrink-0" style={{ height: QUOTA_ROW_HEIGHT_PX }} />}
+            </Each>
+          </View>
         </If>
         <If when={kind() === "auth"}>
           <View class={`flex-col ${props.gapClass ?? ""}`}>

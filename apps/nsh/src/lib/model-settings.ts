@@ -1,8 +1,7 @@
-import type { CairnModelChoice, CairnProject, ModelCatalogItem, ProviderModelGroup } from "../api/types";
+import type { CairnModelChoice, CairnProject, ModelCatalogItem, OptionDetail, ProviderModelGroup } from "../api/types";
+import { reorderIds, type DropEdge } from "../ui/drag-reorder";
 
 export const ROLE_NOTE_MAX_LEN = 280;
-export const ROLE_TAG_MAX_LEN = 32;
-export const ROLE_TAGS_MAX = 16;
 
 export interface TopModelEntry {
   provider: string;
@@ -10,7 +9,33 @@ export interface TopModelEntry {
   thinkingLevel: string | null;
   serviceTier?: string | null;
   roleNote?: string | null;
-  tags?: string[];
+}
+
+export interface ResolvedFavoriteModel {
+  id: string;
+  key: string;
+  provider: string;
+  modelId: string;
+  label: string;
+  providerLabel: string;
+  thinkingLevel: string | null;
+  serviceTier?: string | null;
+  roleNote: string | null;
+  available: boolean;
+  free?: boolean;
+  thinkingLevels?: readonly string[];
+  thinkingDefault?: string;
+  thinkingDetails?: readonly OptionDetail[];
+  supportsFastMode?: boolean;
+  serviceTierDetails?: readonly OptionDetail[];
+}
+
+export interface DisplayedFavoriteRow extends ResolvedFavoriteModel {
+  starred: boolean;
+}
+
+export function favoriteModelKey(entry: { provider: string; modelId: string }): string {
+  return `${entry.provider}:${entry.modelId}`;
 }
 
 export function normalizeRoleNote(value: string | null | undefined): string | null {
@@ -18,30 +43,6 @@ export function normalizeRoleNote(value: string | null | undefined): string | nu
   const trimmed = value.trim();
   if (!trimmed) return null;
   return trimmed.slice(0, ROLE_NOTE_MAX_LEN);
-}
-
-export function normalizeRoleTags(tags: readonly string[] | null | undefined): string[] {
-  if (!tags || tags.length === 0) return [];
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of tags) {
-    const cleaned = raw.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, ROLE_TAG_MAX_LEN);
-    if (!cleaned) continue;
-    const key = cleaned.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(cleaned);
-    if (out.length >= ROLE_TAGS_MAX) break;
-  }
-  return out;
-}
-
-export function parseRoleTagsInput(raw: string): string[] {
-  return normalizeRoleTags(raw.split(/[,，;；]+/));
-}
-
-export function formatRoleTagsInput(tags: readonly string[] | null | undefined): string {
-  return normalizeRoleTags(tags).join(", ");
 }
 
 export interface ProjectModelOverrideRow {
@@ -83,7 +84,7 @@ export function normalizeTopModels(topModels: readonly CairnModelChoice[] | null
   for (const item of topModels ?? []) {
     const id = modelIdentityOf(item);
     if (!id) continue;
-    const key = `${id.provider}:${id.modelId}`;
+    const key = favoriteModelKey(id);
     if (seen.has(key)) continue;
     seen.add(key);
     const entry: TopModelEntry = {
@@ -94,8 +95,6 @@ export function normalizeTopModels(topModels: readonly CairnModelChoice[] | null
     if (item.serviceTier != null) entry.serviceTier = item.serviceTier;
     const note = normalizeRoleNote(item.roleNote);
     if (note !== null) entry.roleNote = note;
-    const tags = normalizeRoleTags(item.tags);
-    if (tags.length > 0) entry.tags = tags;
     out.push(entry);
   }
   return out;
@@ -109,7 +108,6 @@ export function toggleFavoriteModelList(
     thinkingLevel?: string | null;
     serviceTier?: string | null;
     roleNote?: string | null;
-    tags?: readonly string[];
   },
 ): TopModelEntry[] {
   const current = normalizeTopModels(topModels);
@@ -125,15 +123,13 @@ export function toggleFavoriteModelList(
   if (target.serviceTier != null) added.serviceTier = target.serviceTier;
   const note = normalizeRoleNote(target.roleNote);
   if (note !== null) added.roleNote = note;
-  const tags = normalizeRoleTags(target.tags);
-  if (tags.length > 0) added.tags = tags;
   return [...current, added];
 }
 
 export function updateFavoriteModelMeta(
   topModels: readonly CairnModelChoice[] | null | undefined,
   target: { provider: string; modelId: string },
-  patch: { roleNote?: string | null; tags?: readonly string[] },
+  patch: { roleNote?: string | null },
 ): TopModelEntry[] {
   const current = normalizeTopModels(topModels);
   return current.map((item) => {
@@ -146,10 +142,91 @@ export function updateFavoriteModelMeta(
     if (item.serviceTier != null) next.serviceTier = item.serviceTier;
     const note = patch.roleNote !== undefined ? normalizeRoleNote(patch.roleNote) : normalizeRoleNote(item.roleNote);
     if (note !== null) next.roleNote = note;
-    const tags = patch.tags !== undefined ? normalizeRoleTags(patch.tags) : normalizeRoleTags(item.tags);
-    if (tags.length > 0) next.tags = tags;
     return next;
   });
+}
+
+export function reorderFavoriteModelList(
+  topModels: readonly CairnModelChoice[] | null | undefined,
+  draggedKey: string,
+  targetKey: string,
+  edge: DropEdge,
+): TopModelEntry[] {
+  const current = normalizeTopModels(topModels);
+  const keys = current.map(favoriteModelKey);
+  const nextKeys = reorderIds(keys, draggedKey, targetKey, edge);
+  const byKey = new Map(current.map((entry) => [favoriteModelKey(entry), entry]));
+  return nextKeys.flatMap((key) => {
+    const item = byKey.get(key);
+    return item ? [item] : [];
+  });
+}
+
+export function resolveFavoriteModels(
+  topModels: readonly CairnModelChoice[] | null | undefined,
+  catalog: readonly ProviderModelGroup[],
+  pickableGroups: readonly ProviderModelGroup[],
+  fallbackLabel: (provider: string, modelId: string) => string,
+): ResolvedFavoriteModel[] {
+  const pickableByKey = new Map<string, { model: ModelCatalogItem; groupLabel: string }>();
+  for (const group of pickableGroups) {
+    for (const model of group.models) {
+      pickableByKey.set(favoriteModelKey(model), { model, groupLabel: group.label });
+    }
+  }
+  const catalogByKey = new Map<string, { model: ModelCatalogItem; groupLabel: string }>();
+  for (const group of catalog) {
+    if (group.key === "favorites" || group.key === "auto") continue;
+    for (const model of group.models) {
+      const key = favoriteModelKey(model);
+      if (!catalogByKey.has(key)) catalogByKey.set(key, { model, groupLabel: group.label });
+    }
+  }
+  return normalizeTopModels(topModels).map((entry) => {
+    const key = favoriteModelKey(entry);
+    const live = pickableByKey.get(key);
+    const meta = live ?? catalogByKey.get(key);
+    const label = meta?.model.label || fallbackLabel(entry.provider, entry.modelId);
+    return {
+      id: `fav:${key}`,
+      key,
+      provider: entry.provider,
+      modelId: entry.modelId,
+      label,
+      providerLabel: meta?.groupLabel ?? entry.provider,
+      thinkingLevel: entry.thinkingLevel,
+      ...(entry.serviceTier != null ? { serviceTier: entry.serviceTier } : {}),
+      roleNote: entry.roleNote ?? null,
+      available: live !== undefined,
+      ...(meta?.model.free ? { free: true } : {}),
+      ...(meta?.model.thinkingLevels ? { thinkingLevels: meta.model.thinkingLevels } : {}),
+      ...(meta?.model.thinkingDefault ? { thinkingDefault: meta.model.thinkingDefault } : {}),
+      ...(meta?.model.thinkingDetails ? { thinkingDetails: meta.model.thinkingDetails } : {}),
+      ...(meta?.model.supportsFastMode ? { supportsFastMode: meta.model.supportsFastMode } : {}),
+      ...(meta?.model.serviceTierDetails ? { serviceTierDetails: meta.model.serviceTierDetails } : {}),
+    };
+  });
+}
+
+export function mergeKeptFavoriteRows(
+  kept: readonly ResolvedFavoriteModel[] | null,
+  live: readonly ResolvedFavoriteModel[],
+): DisplayedFavoriteRow[] {
+  if (!kept) return live.map((entry) => ({ ...entry, starred: true }));
+  const liveByKey = new Map(live.map((entry) => [entry.key, entry]));
+  const seen = new Set<string>();
+  const rows: DisplayedFavoriteRow[] = [];
+  for (const entry of kept) {
+    seen.add(entry.key);
+    const current = liveByKey.get(entry.key);
+    rows.push(current ? { ...current, starred: true } : { ...entry, starred: false });
+  }
+  for (const entry of live) {
+    if (!seen.has(entry.key)) {
+      rows.push({ ...entry, starred: true });
+    }
+  }
+  return rows;
 }
 
 export function projectsWithModelOverride(projects: readonly CairnProject[]): ProjectModelOverrideRow[] {
@@ -227,16 +304,4 @@ export function pickFallbackAvailableModel(
   }
 
   return runnable.find((m) => !isSame(m)) ?? runnable[0] ?? null;
-}
-
-export function splitVisibleFavoriteTags(
-  tags: readonly string[] | undefined,
-  maxVisible = 2,
-): { visible: string[]; overflowCount: number } {
-  const list = tags ?? [];
-  const cap = Math.max(0, maxVisible);
-  return {
-    visible: list.slice(0, cap),
-    overflowCount: Math.max(0, list.length - cap),
-  };
 }

@@ -32,7 +32,7 @@ flowchart LR
 | Git 推送被拒或越权推送 workflow | `apps/daemon` 凭证 | 单次仓库推送 | `push_refused` 或 `WORKFLOW_PUSH_REFUSAL` | 显式失败并给出可操作提示，绝不回退到主人全局密钥（`apps/daemon/src/oar-git-credential.ts`） | 授予对应权限或单独推送 `.github/workflows` | `docs/tla/runtime/StepGitKeyScope.tla` |
 | SQLite WAL 膨胀或主机迁移中断 | `apps/server` | 全局控制面 | 磁盘占用飙升或迁移状态未收口 | 一致性备份脚本（`scripts/ops/deploy/backup-server-db.sh`）与原子切换（`apps/server/src/services/system/host-migration.ts`） | 按 `docs/ops/database-backup.md` 恢复验证过的备份 | `apps/server/src/db/client.ts` |
 | 浏览器 / CUA / PTY 资源泄漏 | `apps/daemon` 设备 | 本机设备槽位 | 停止或崩溃后状态残留 | 会话结束即触发有界回收流程 | 若 OS 句柄仍占用，重启 Runner Daemon | `docs/tla/runtime/BrowserActivityLifecycle.tla`, `DesktopCuaLifecycle.tla`, `ManualShellPtyLifecycle.tla` |
-| Coordinator 等待登录或 IM 通道异常 | `apps/server` IM/Auth | 远程通知 / 登录流程 | 登录中继过期或发送失败 | 任务保持等待态并在 Web / 桌面端展示可重试状态（`apps/server/src/services/im/`） | 重新授权通道或在界面完成登录 | `docs/tla/runtime/CoordinatorSignInWait.tla` |
+| Coordinator 等待登录或 IM 通道异常 | `apps/server` IM/Auth | 远程通知 / 登录流程 | 登录中继过期或发送失败 | 任务保持等待态并在 Web / 桌面端展示可重试状态（`apps/server/src/integrations/im/`） | 重新授权通道或在界面完成登录 | `docs/tla/runtime/CoordinatorSignInWait.tla` |
 | ACP 公共注册表 CDN 故障 | `apps/server` ACP | 注册表目录浏览 | HTTP 超时（`8_000 ms`）或非 2xx | 回退到磁盘缓存（`15 min` TTL、`60 s` 退避）或内置 `ACP_PUBLIC_REGISTRY_PRESETS`（`apps/server/src/services/oar/acp-registry.ts`） | 无需人工干预，已安装 Harness 不受影响 | `apps/server/src/services/oar/acp-registry.ts` |
 
 ## 故障排查标准动作

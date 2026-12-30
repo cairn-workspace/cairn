@@ -12,7 +12,7 @@ import {
   inspectRepoInstructionFiles,
   loadRepoInstructionBackfillPrompt,
   selectBackfillRepoInstructionFiles,
-} from '../src/repo-instructions.js';
+} from '../src/prompt/repo-instructions.js';
 
 const tempDirs: string[] = [];
 

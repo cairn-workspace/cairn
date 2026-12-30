@@ -4,7 +4,6 @@ import {
   effect,
   type ScrollRef,
   signal,
-  Text,
   untracked,
   View,
   type ViewRef,
@@ -13,7 +12,14 @@ import { openMacPermissionPane } from "../api/auth-and-machines";
 import { t } from "../i18n";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { draftScopeForView } from "../lib/composer-drafts";
-import { composerNeedsTwoRows, mainComposerControlsWidth } from "../lib/composer-layout";
+import { composerNeedsTwoRows } from "../lib/composer-layout";
+import {
+  composerBottomControlsWidth,
+  quotedComposerBody,
+  shouldRestoreClearedQuote,
+  shouldRestoreDraftText,
+  withOptionalQuote,
+} from "../lib/composer-shared-behavior";
 import { defaultEffortFor } from "../lib/format";
 import { mentionsAsText } from "../lib/mentions";
 import { drawnPagesOf } from "../lib/message-attachments";
@@ -22,7 +28,7 @@ import {
 } from "../lib/transcript-follow";
 import {
   createSelectionHandlers,
-  createSubTranscriptScroller,
+  createTranscriptScroller,
   usePaneArea,
 } from "../lib/transcript-pane";
 import { TranscriptQuoteContext } from "../lib/transcript-quote";
@@ -41,18 +47,13 @@ import {
   taskModelChoiceOf,
 } from "../store/app-store";
 import { createComposerEditor } from "../ui/composer-editor";
-import { LoadingLine } from "../ui/loading";
-import { EmptyState } from "../ui/search-field";
 import { TEXT_SELECTION_CLASS } from "../ui/surface-tokens";
-import { TopBarScroll } from "../ui/top-bar";
 import {
   ComposerQuoteChip,
   SelectionCommentOverlay,
   SideChatModelPicker,
 } from "./ConversationComposer";
-import { AssistantReply } from "./ConversationMessageParts";
-import { UserBubble } from "./MessageAttachments";
-import { effortDisplayLabel } from "./ModelPickerControl";
+import { SideChatTranscriptBody, TranscriptList } from "./TranscriptList";
 import { SharedComposerShell } from "./SharedComposerShell";
 import { SubDialogComposerDock } from "./TranscriptOverlays";
 
@@ -68,7 +69,6 @@ export function SideChatTab(props: { scope?: string }) {
   const quoted = signal<{ msgId: string; text: string } | null>(null);
   const farFromLatest = signal(false);
   let scrollRef: ScrollRef | undefined;
-  let replyAnchorTimer: ReturnType<typeof setTimeout> | undefined;
   const replyViews = new Map<string, ViewRef>();
   const scrollCtrl = createTranscriptScrollState("top-of-reply");
 
@@ -89,20 +89,23 @@ export function SideChatTab(props: { scope?: string }) {
     const parsed = parseSideChatCommand(raw);
     const questionText = parsed.isSideChat ? parsed.question : raw;
     if (!questionText) return;
-    const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${questionText}` : questionText;
+    const body = withOptionalQuote(quote?.text, questionText);
     scrollCtrl.onSend();
     if (quote) quoted.set(null);
     composer.setText("");
     const modelOverride = untracked(() => sideChatModelOverrideOf(scope())?.modelId);
     const ok = await askBtwForScope(untracked(scope), body, modelOverride);
-    if (!ok && !untracked(composer.text)) {
+    const afterSend = { ok, currentText: untracked(composer.text) };
+    if (shouldRestoreDraftText(afterSend)) {
       composer.setText(raw);
-      if (quote && !untracked(quoted)) quoted.set(quote);
+      if (quote && shouldRestoreClearedQuote({ ok, currentQuotePresent: Boolean(untracked(quoted)) })) {
+        quoted.set(quote);
+      }
     }
   };
 
   const sendQuotedBtw = async (quotedText: string, note: string): Promise<boolean> => {
-    const body = `> ${quotedText.replace(/\n/g, "\n> ")}\n\n${note}`;
+    const body = quotedComposerBody(quotedText, note);
     scrollCtrl.onSend();
     const modelOverride = untracked(() => sideChatModelOverrideOf(scope())?.modelId);
     return askBtwForScope(untracked(scope), body, modelOverride);
@@ -140,7 +143,7 @@ export function SideChatTab(props: { scope?: string }) {
   });
   cleanup(voice.leave);
 
-  const scroller = createSubTranscriptScroller({
+  const scroller = createTranscriptScroller({
     ctrl: scrollCtrl,
     farFromLatest,
     getScrollRef: () => scrollRef,
@@ -157,19 +160,9 @@ export function SideChatTab(props: { scope?: string }) {
     const list = turns();
     const lastTurn = list.at(-1);
     const key = lastTurn?.answer ? `side-chat-${lastTurn.id}` : null;
-    const { shouldAnchorReplyTop } = scrollCtrl.onReplyKey(key);
-    if (shouldAnchorReplyTop && key) {
-      clearTimeout(replyAnchorTimer);
-      replyAnchorTimer = setTimeout(() => void scroller.anchorReplyTop(key), 60);
-    } else if (!key && list.length > 0 && scrollCtrl.snapshot().pinned && !scrollCtrl.snapshot().held) {
-      clearTimeout(replyAnchorTimer);
-      replyAnchorTimer = setTimeout(() => {
-        const snap = scrollCtrl.snapshot();
-        if (snap.pinned && !snap.held) scrollRef?.scrollToEnd({ animated: false });
-      }, 60);
-    }
+    scroller.syncReplyFollow({ latestReplyKey: key, hasItems: list.length > 0 });
   });
-  cleanup(() => clearTimeout(replyAnchorTimer));
+  cleanup(scroller.dispose);
 
   const turnPages = computed(() =>
     drawnPagesOf(turns().flatMap((turn) => (turn.answer ? [turn.answer] : []))),
@@ -183,17 +176,15 @@ export function SideChatTab(props: { scope?: string }) {
       draft: mentionsAsText(composer.text()),
       placeholder: placeholder(),
       composerWidth: composerWidth(),
-      controlsWidth: mainComposerControlsWidth({
+      controlsWidth: composerBottomControlsWidth({
         hasContextRing: false,
         hasVoiceButton: voice.available(),
         question: null,
         modelLabel: activeModelChoice()?.label || t("composer.selectModel"),
-        effortLabel: activeModelChoice()
-          ? effortDisplayLabel(
-              activeModelChoice()?.thinkingLevel ??
-                defaultEffortFor(modelMeta()?.thinkingLevels, modelMeta()?.thinkingDefault),
-            )
-          : "",
+        hasModelChoice: Boolean(activeModelChoice()),
+        thinkingLevel:
+          activeModelChoice()?.thinkingLevel ??
+          defaultEffortFor(modelMeta()?.thinkingLevels, modelMeta()?.thinkingDefault),
       }),
       attachments: quoted() ? 1 : 0,
       voiceActive: voice.active(),
@@ -219,83 +210,32 @@ export function SideChatTab(props: { scope?: string }) {
         }}
         onLayout={(e) => {
           pane.onLayout(e.bounds.size.width);
+          scrollCtrl.noteViewportHeight(e.bounds.size.height);
         }}
         class="flex-1"
       >
-        <TopBarScroll
+        <TranscriptList
           testID="side-chat-scroll"
           surface="panel"
           foot={composerHeight()}
-          ref={(ref) => {
+          scrollRef={(ref) => {
             scrollRef = ref;
           }}
-          onScroll={scroller.onScroll}
+          scroller={scroller}
           contentClass={`grow px-4 pb-4 gap-4 ${TEXT_SELECTION_CLASS}`}
           contentStyle={{ paddingTop: 8 }}
+          spacerHeight={Math.max(0, composerHeight() - 8)}
         >
-          <If when={turns().length === 0}>
-            <View testID="side-chat-empty" class="flex-1 justify-center">
-              <EmptyState title={t("btw.title")} detail={t("btw.emptyState")} />
-            </View>
-          </If>
-
-          <View
-            selectable
-            onSelectionChange={selectionHandlers.onSelectionChange}
-            selectionMenu={selectionHandlers.selectionMenu}
-            class="gap-4"
-          >
-            <Each of={turns()} key={(turn) => String(turn.id)}>
-              {(turn) => (
-                <View testID={`side-chat-turn-${turn().id}`} class="w-full gap-3">
-                  <View class="items-end">
-                    <UserBubble text={turn().question} at={turn().createdAt} />
-                  </View>
-                  <If when={turn().loading && !turn().answer}>
-                    <LoadingLine testID="side-chat-loading" label={t("btw.thinking")} />
-                  </If>
-                  <If when={turn().answer}>
-                    {(answer) => (
-                      <View
-                        ref={(el) => {
-                          const key = `side-chat-${turn().id}`;
-                          if (el) replyViews.set(key, el);
-                          else replyViews.delete(key);
-                        }}
-                      >
-                        <AssistantReply
-                          text={answer()}
-                          msgId={`side-chat-${turn().id}`}
-                          at={turn().createdAt}
-                          drawnPages={turnPages()}
-                        />
-                      </View>
-                    )}
-                  </If>
-                  <If when={!turn().loading && Boolean(turn().contextTruncated) && Boolean(turn().answer)}>
-                    <Text testID="side-chat-truncated-note" class="text-[11px] leading-[15px] text-muted-foreground">
-                      {t("btw.truncatedFallback")}
-                    </Text>
-                  </If>
-                  <If when={turn().error}>
-                    {(err) => (
-                      <Text testID="side-chat-error" class="text-[13px] leading-[19px] text-status-error">
-                        {err()}
-                      </Text>
-                    )}
-                  </If>
-                </View>
-              )}
-            </Each>
-          </View>
-
-          <View
-            onLayout={(e) => {
-              scroller.onSpacerLayout(e.bounds.origin.y + e.bounds.size.height);
+          <SideChatTranscriptBody
+            turns={turns}
+            drawnPages={turnPages}
+            selectionHandlers={selectionHandlers}
+            onReplyView={(key, el) => {
+              if (el) replyViews.set(key, el);
+              else replyViews.delete(key);
             }}
-            style={{ height: Math.max(0, composerHeight() - 8) }}
           />
-        </TopBarScroll>
+        </TranscriptList>
 
         <SelectionCommentOverlay
           testID="side-chat-selection-comment"

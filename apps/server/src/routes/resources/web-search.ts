@@ -1,11 +1,11 @@
 import { webSearchTestBodySchema, webSearchUpdateBodySchema } from '@cairn/shared';
 import { Hono } from 'hono';
-import type { AppContext } from '../../context.js';
 import {
   readWebSearchConfig,
   saveWebSearchConfig,
   testWebSearchConnection,
 } from '../../services/integrations/web-search.js';
+import type { AppContext } from '../../system/context.js';
 import { requireTeam, zodJson } from '../helpers.js';
 
 export function createWebSearchResourceRoutes(ctx: AppContext) {

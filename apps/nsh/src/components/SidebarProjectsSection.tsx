@@ -1,10 +1,13 @@
-import { cleanup, Clipboard, colorScheme, keymap, signal, Text, untracked, View } from "nsh";
+import { cleanup, Clipboard, colorScheme, computed, keymap, signal, Text, untracked, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import {
   isDoubleClickPress,
   listMoveTargetGroups,
-} from "../../../../packages/shared/src/sidebar-groups";
+} from "../../../../packages/shared/src/ui-tokens/sidebar-groups";
+import { isCompletedSidebarTodo } from "../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
+import type { CairnTodo } from "../api/types";
+import { sortTodosByRecencyDesc } from "../lib/recency-order";
 import {
   activeTodos,
   activeView,
@@ -30,8 +33,6 @@ import {
   startEditingGroup,
   startEditingProject,
   tasksBySection,
-  todoSection,
-  sidebarTodosForProject,
   toggleGroupFold,
   toggleProjectFold,
 } from "../store/app-store";
@@ -50,6 +51,7 @@ import { projectColorValue } from "../lib/project-colors";
 
 const SIDEBAR_PROJECT_DRAG_GROUP = "sidebar-project";
 const MAX_INLINE_NAME_CHARS = 120;
+const EMPTY_PROJECT_TODOS: CairnTodo[] = [];
 
 function InlineRenameInput(props: {
   testID: string;
@@ -105,6 +107,7 @@ function ProjectRow(props: {
   group: string;
   nextId: string | null;
   hasWaiting?: boolean;
+  todos: CairnTodo[];
 }) {
   const hovered = signal(false);
   let lastPressAt = 0;
@@ -114,7 +117,7 @@ function ProjectRow(props: {
     return v.kind === "project" && v.projectId === props.projectId;
   };
   const isEditing = () => editingProjectId() === props.projectId;
-  const workers = () => sidebarTodosForProject(props.projectId);
+  const workers = () => props.todos;
 
   const openProjectContextMenu = (at: { x: number; y: number }) => {
     const targetGroups = listMoveTargetGroups(
@@ -296,13 +299,31 @@ function ProjectRow(props: {
 }
 
 export function SidebarProjectsSection() {
-  const waitingTodos = () => tasksBySection().find((s) => s.id === "needs_input")?.items ?? [];
-  const waitingProjectIds = () =>
-    new Set(
-      waitingTodos()
-        .map((t) => t.projectId)
-        .filter((id): id is string => Boolean(id)),
-    );
+  const groups = computed(() => groupedProjects());
+  const waitingProjectIds = computed(
+    () => {
+      const waitingTodos = tasksBySection().find((s) => s.id === "needs_input")?.items ?? [];
+      return new Set(
+        waitingTodos
+          .map((item) => item.projectId)
+          .filter((id): id is string => Boolean(id)),
+      );
+    },
+    { equals: (a, b) => a.size === b.size && [...a].every((id) => b.has(id)) },
+  );
+  const todosByProject = computed(() => {
+    const map = new Map<string, CairnTodo[]>();
+    for (const item of activeTodos()) {
+      if (!item.projectId || isCompletedSidebarTodo(item)) continue;
+      const list = map.get(item.projectId);
+      if (list) list.push(item);
+      else map.set(item.projectId, [item]);
+    }
+    for (const [projectId, list] of map) {
+      map.set(projectId, sortTodosByRecencyDesc(list));
+    }
+    return map;
+  });
 
   const openGroupContextMenu = (groupName: string, at: { x: number; y: number }) => {
     if (groupName === DEFAULT_PROJECT_GROUP) return;
@@ -325,7 +346,7 @@ export function SidebarProjectsSection() {
 
   return (
     <View class="gap-1">
-      <Each of={groupedProjects()} key={(g) => g.name}>
+      <Each of={groups()} key={(g) => g.name}>
       {(group) => {
         const gFolded = () => Boolean(foldedGroups()[group().name]);
         const isEditing = () => editingGroupName() === group().name;
@@ -386,6 +407,7 @@ export function SidebarProjectsSection() {
                       group={group().name}
                       nextId={group().projects[idx() + 1]?.id ?? null}
                       hasWaiting={waitingProjectIds().has(p().id)}
+                      todos={todosByProject().get(p().id) ?? EMPTY_PROJECT_TODOS}
                     />
                   )}
                 </Each>

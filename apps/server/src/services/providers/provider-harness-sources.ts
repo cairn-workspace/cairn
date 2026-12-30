@@ -7,6 +7,7 @@ import {
   claudeCodeUpdateRequired,
   DEFAULT_ANTIGRAVITY_MODELS,
   DEFAULT_DEVIN_MODELS,
+  DOUBAO_ACP_AGENT_ID,
   devinCatalogFamilies,
   devinInferredThinking,
   isFreeModel,
@@ -243,8 +244,20 @@ export function listAcpSources(
 ): ModelSourcesEnvelope['sources'] {
   const sources: ModelSourcesEnvelope['sources'] = [];
   for (const row of machines ?? listActiveTeamMachines(db, teamId)) {
+    const doubaoRuntimeEntry = row.capabilities?.runtimes?.find(
+      (entry) => entry.runtime === DOUBAO_ACP_AGENT_ID,
+    );
     for (const agent of row.capabilities?.acp?.agents ?? []) {
-      if (agent.status !== 'available') continue;
+      const fallbackModels =
+        agent.status !== 'available' &&
+        agent.id === DOUBAO_ACP_AGENT_ID &&
+        agent.authState !== 'not_logged_in' &&
+        agent.authState !== 'keychain_locked' &&
+        (doubaoRuntimeEntry?.models?.length ?? 0) > 0
+          ? doubaoRuntimeEntry?.models
+          : undefined;
+      if (agent.status !== 'available' && fallbackModels === undefined) continue;
+      const reportedModels = agent.status === 'available' ? agent.models : fallbackModels;
       sources.push({
         runtime: 'acp',
         installed: true,
@@ -252,8 +265,8 @@ export function listAcpSources(
         providerLabel: agent.name,
         hostname: row.name,
         machineId: row.id,
-        models: agent.models?.length
-          ? uniqueModels(agent.models).map((m) => ({
+        models: reportedModels?.length
+          ? uniqueModels(reportedModels).map((m) => ({
               ...m,
               name: normalizeModelDisplayName(m.id, m.name, m),
               ...(isFreeModel(m.id, m.name, m) ? { free: true as const } : {}),

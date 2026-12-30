@@ -34,6 +34,7 @@ export const SHORTCUTS = {
   toggleSidebar: { id: "toggleSidebar", binding: "mod+\\", keys: ["⌘", "\\"], labelKey: "shortcuts.panels.sidebar", group: "panels" },
   toggleRightPanel: { id: "toggleRightPanel", binding: "mod+.", keys: ["⌘", "."], labelKey: "shortcuts.panels.right", group: "panels" },
   toggleRightExpand: { id: "toggleRightExpand", binding: "mod+shift+.", keys: ["⇧", "⌘", "."], labelKey: "shortcuts.panels.expandRight", group: "panels" },
+  toggleStageTail: { id: "toggleStageTail", binding: "mod+shift+l", keys: ["⇧", "⌘", "L"], labelKey: "shortcuts.panels.stageTail", group: "panels" },
   openRunners: { id: "openRunners", binding: "mod+shift+e", keys: ["⇧", "⌘", "E"], labelKey: "shortcuts.panels.runners", group: "panels" },
   openWorktrees: { id: "openWorktrees", binding: "alt+shift+mod+w", keys: ["⌥", "⇧", "⌘", "W"], labelKey: "shortcuts.panels.worktrees", group: "panels" },
   newRightTab: { id: "newRightTab", binding: "mod+t", keys: ["⌘", "T"], labelKey: "shortcuts.panels.newTab", group: "panels" },
@@ -48,6 +49,7 @@ export const SHORTCUTS = {
   zoomIn: { id: "zoomIn", binding: "mod+plus", keys: ["⌘", "+"], labelKey: "shortcuts.window.zoomIn", group: "window" },
   zoomOut: { id: "zoomOut", binding: "mod+minus", keys: ["⌘", "−"], labelKey: "shortcuts.window.zoomOut", group: "window" },
   zoomReset: { id: "zoomReset", binding: "mod+0", keys: ["⌘", "0"], labelKey: "shortcuts.window.zoomReset", group: "window" },
+  restartUpdate: { id: "restartUpdate", binding: "mod+r", keys: ["⌘", "R"], labelKey: "shortcuts.window.restartUpdate", group: "window" },
 } as const satisfies Record<string, { id: string; binding?: string; keys: readonly string[]; labelKey: I18nKey; group: ShortcutGroupId }>;
 
 export type ShortcutId = keyof typeof SHORTCUTS;

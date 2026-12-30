@@ -1,0 +1,162 @@
+import { computed, signal } from "nsh";
+import { expect, test } from "nsh/test";
+import { createQuestionSession } from "../src/components/QuestionPanel";
+import { mentionPieces, mentionsAsText } from "../src/lib/mentions";
+import {
+  type QuestionAttachment,
+  type QuestionCard,
+  questionAttachmentsUncitedAcrossCard,
+  questionTextWithInlineAttachments,
+  sameQuestionCard,
+} from "../src/lib/pending-question";
+
+const PROTO: QuestionAttachment = {
+  attachmentId: "att-proto",
+  key: "team/att-proto.html",
+  label: "favorite-models-ui-prototype.html",
+  ext: "html",
+  mimeType: "text/html",
+  seq: 1,
+};
+
+const NOTES: QuestionAttachment = {
+  attachmentId: "att-notes",
+  key: "team/att-notes.md",
+  label: "notes.md",
+  ext: "md",
+  mimeType: "text/markdown",
+};
+
+function makeCard(overrides: Partial<QuestionCard> = {}): QuestionCard {
+  return {
+    requestId: "ask-1",
+    status: "pending",
+    replaced: false,
+    questions: [
+      { header: "UI", question: "看过上方设计稿了吗？", options: [{ label: "通过" }, { label: "微调" }], multiSelect: false },
+      { header: "拆分", question: "按什么粒度拆分 [notes.md](attachment:att-notes)？", options: [{ label: "整包" }, { label: "拆分" }], multiSelect: false },
+      { header: "补全", question: "是否一并对齐？", options: [{ label: "是" }, { label: "否" }], multiSelect: false },
+    ],
+    answers: [],
+    attachments: [],
+    ...overrides,
+  };
+}
+
+function nextSeed(seed: number): number {
+  return (seed * 1664525 + 1013904223) >>> 0;
+}
+
+test("sameQuestionCard detects attachment and metadata updates while matching identical cards", () => {
+  const base = makeCard();
+  expect(sameQuestionCard(base, makeCard())).toBe(true);
+  expect(sameQuestionCard(base, makeCard({ attachments: [PROTO] }))).toBe(false);
+  expect(sameQuestionCard(makeCard({ attachments: [PROTO] }), makeCard({ attachments: [{ ...PROTO, seq: 2 }] }))).toBe(false);
+  expect(sameQuestionCard(base, makeCard({ status: "answered" }))).toBe(false);
+  expect(sameQuestionCard(base, null)).toBe(false);
+  expect(sameQuestionCard(null, null)).toBe(true);
+});
+
+test("questionAttachmentsUncitedAcrossCard omits inline-cited attachments across all questions", () => {
+  const card = makeCard({ attachments: [PROTO, NOTES] });
+  expect(questionAttachmentsUncitedAcrossCard(card).map((a) => a.attachmentId)).toEqual(["att-proto"]);
+});
+
+test("questionTextWithInlineAttachments appends uncited chips inline and round-trips safely", () => {
+  expect(questionTextWithInlineAttachments("Approve?", [])).toBe("Approve?");
+  expect(questionTextWithInlineAttachments("Approve this UI design?", [PROTO])).toBe(
+    "Approve this UI design? [favorite-models-ui-prototype.html](attachment:att-proto)",
+  );
+  expect(questionTextWithInlineAttachments("看过上方设计稿了吗？", [PROTO])).toBe(
+    "看过上方设计稿了吗？ [favorite-models-ui-prototype.html](attachment:att-proto)",
+  );
+  expect(questionTextWithInlineAttachments("Line 1\nLine 2\n  ", [PROTO, NOTES])).toBe(
+    "Line 1\nLine 2 [favorite-models-ui-prototype.html](attachment:att-proto) [notes.md](attachment:att-notes)",
+  );
+  expect(questionTextWithInlineAttachments("   ", [PROTO])).toBe(
+    "[favorite-models-ui-prototype.html](attachment:att-proto)",
+  );
+
+  const tricky: QuestionAttachment = {
+    attachmentId: "att (1) %x",
+    key: "team/tricky.html",
+    label: "a]b\\c\nd.html",
+    ext: "html",
+  };
+  const merged = questionTextWithInlineAttachments("Check?", [tricky]);
+  const pieces = mentionPieces(merged);
+  expect(pieces).toEqual([
+    { text: "Check? " },
+    { mention: { kind: "attachment", id: "att (1) %x", label: "a]b\\c d.html" } },
+  ]);
+  expect(mentionsAsText(merged)).toBe("Check? a]b\\c d.html");
+
+  const card = makeCard({ attachments: [PROTO, NOTES] });
+  const uncited = questionAttachmentsUncitedAcrossCard(card);
+  const firstLine = questionTextWithInlineAttachments(card.questions[0]!.question, uncited);
+  expect(firstLine).toBe(
+    "看过上方设计稿了吗？ [favorite-models-ui-prototype.html](attachment:att-proto)",
+  );
+  expect(firstLine).not.toContain("att-notes");
+});
+
+test("seeded interleaving preserves collapsed state, step, and late attachments on same requestId and resets on new requestId", () => {
+  let seed = 0x20261229;
+  const delivered: string[] = [];
+  let currentCard = makeCard({ requestId: "req-1", attachments: [] });
+  const cardSig = signal(currentCard);
+
+  const cardId = computed(() => cardSig().requestId);
+  const sessionComp = computed(() => {
+    const id = cardId();
+    return createQuestionSession(() => cardSig(), async () => {
+      delivered.push(id);
+    });
+  });
+
+  const sync = (next: QuestionCard) => {
+    currentCard = next;
+    cardSig.set(next);
+    return sessionComp();
+  };
+
+  let session = sync(currentCard);
+  let expectedCollapsed = false;
+  let expectedStep = 0;
+
+  for (let i = 0; i < 60; i += 1) {
+    seed = nextSeed(seed);
+    const op = seed % 5;
+    if (op === 0) {
+      expectedCollapsed = !expectedCollapsed;
+      session.setCollapsed(expectedCollapsed);
+    } else if (op === 1) {
+      expectedStep = (expectedStep + 1) % currentCard.questions.length;
+      session.goTo(expectedStep);
+    } else if (op === 2) {
+      const nextAtts = currentCard.attachments.length === 0 ? [PROTO] : [PROTO, { ...NOTES, label: `notes-${i}.md` }];
+      const nextSession = sync(makeCard({ requestId: currentCard.requestId, attachments: nextAtts }));
+      expect(nextSession).toBe(session);
+      expect(nextSession.collapsed()).toBe(expectedCollapsed);
+      expect(nextSession.step()).toBe(expectedStep);
+      expect(nextSession.card.attachments.map((a) => a.attachmentId)).toEqual(nextAtts.map((a) => a.attachmentId));
+      session = nextSession;
+    } else if (op === 3) {
+      // Simulate server stamping metadata update on the same requestId without altering attachments.
+      const nextSession = sync(makeCard({ requestId: currentCard.requestId, attachments: currentCard.attachments, replaced: i % 2 === 0 }));
+      expect(nextSession).toBe(session);
+      expect(nextSession.collapsed()).toBe(expectedCollapsed);
+      expect(nextSession.step()).toBe(expectedStep);
+    } else if (op === 4) {
+      const newId = `req-${i + 2}`;
+      const nextSession = sync(makeCard({ requestId: newId, attachments: [] }));
+      expect(nextSession).not.toBe(session);
+      expect(nextSession.collapsed()).toBe(false);
+      expect(nextSession.step()).toBe(0);
+      session = nextSession;
+      expectedCollapsed = false;
+      expectedStep = 0;
+    }
+  }
+  expect(delivered).toEqual([]);
+});

@@ -30,7 +30,6 @@ function sketch(svg) {
 }
 
 export function scrollArt() {
-  const title = document.querySelector('.word-art');
   const product = document.querySelector('.product-window');
   const catalog = document.querySelector('#catalog');
   const drawings = [...document.querySelectorAll('.drawing')];
@@ -39,12 +38,6 @@ export function scrollArt() {
   function track(read, paint) {
     parts.push({ read, paint, value: null });
   }
-  track(
-    () => 1 - clamp(scrollY / (innerHeight * 0.65)),
-    (p) => {
-      title.style.transform = `scale(${0.945 + p * 0.055})`;
-    },
-  );
   track(
     () => progress(product.parentElement.getBoundingClientRect().top, innerHeight),
     (p) => {

@@ -1,9 +1,9 @@
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { AvailableInstallation } from '@botiverse/oar';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { doubaoRuntime } from '../src/doubao-runtime.js';
+import { doubaoRuntime } from '../src/harnesses/doubao-runtime.js';
 import {
   DOUBAO_OVERVIEW_URL,
   DOUBAO_QR_CHECK_URL,
@@ -15,7 +15,7 @@ import {
   resolveDoubaoWebSessionPath,
   startDoubaoWebQrLogin,
   writeDoubaoWebSession,
-} from '../src/doubao-usage.js';
+} from '../src/usage/doubao-usage.js';
 
 const FAKE_INST: AvailableInstallation = {
   kind: 'available',
@@ -178,8 +178,8 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
       sessionPath,
     );
 
-    const fetchMock = vi.fn(async (input: string | URL) => {
-      const url = String(input);
+    const fetchMock = vi.fn(async (input: Parameters<typeof fetch>[0]) => {
+      const url = input instanceof Request ? input.url : String(input);
       if (url === DOUBAO_SUMMARY_URL) {
         return new Response(
           JSON.stringify({
@@ -219,7 +219,7 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
     const ok = await readDoubaoAccountUsage(
       FAKE_INST,
       { env: { CAIRN_HOME: dir } },
-      { fetchImpl: fetchMock as unknown as typeof fetch },
+      { fetchImpl: fetchMock },
     );
     expect(ok.kind).toBe('available');
     if (ok.kind === 'available') {
@@ -234,7 +234,7 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
     const expired = await readDoubaoAccountUsage(
       FAKE_INST,
       { env: { CAIRN_HOME: dir } },
-      { fetchImpl: expiredFetch as unknown as typeof fetch },
+      { fetchImpl: expiredFetch },
     );
     expect(expired).toEqual({ kind: 'reauth_required', reason: 'credentials_rejected' });
   });
@@ -244,8 +244,8 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
     const scanned: string[] = [];
     let pollCount = 0;
 
-    const fetchMock = vi.fn(async (input: string | URL) => {
-      const url = String(input);
+    const fetchMock = vi.fn(async (input: Parameters<typeof fetch>[0]) => {
+      const url = input instanceof Request ? input.url : String(input);
       if (url.startsWith(DOUBAO_QR_GET_URL)) {
         return new Response(
           JSON.stringify({
@@ -283,7 +283,7 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
         pollIntervalMs: 1,
         timeoutMs: 5_000,
       },
-      { fetchImpl: fetchMock as unknown as typeof fetch },
+      { fetchImpl: fetchMock },
     );
 
     expect(result.kind).toBe('logged_in');
@@ -296,5 +296,270 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
     if (process.platform !== 'win32') {
       expect(statSync(expectedPath).mode & 0o777).toBe(0o600);
     }
+  });
+
+  it('sends official aid/next params and browser headers so Doubao returns QR token', async () => {
+    const dir = makeTempDir();
+    let sawGetUrl = '';
+    let sawGetHeaders: Headers | undefined;
+    let sawCheckHeaders: Headers | undefined;
+    const fetchMock = vi.fn(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const headers = new Headers(
+        input instanceof Request
+          ? input.headers
+          : new Headers(init?.headers as ConstructorParameters<typeof Headers>[0]),
+      );
+      if (url.startsWith(DOUBAO_QR_GET_URL)) {
+        sawGetUrl = url;
+        sawGetHeaders = headers;
+        return new Response(
+          JSON.stringify({
+            data: {
+              error_code: 0,
+              token: 'tok-real-1',
+              qrcode: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==',
+              expire_time: Math.floor(Date.now() / 1000) + 120,
+            },
+          }),
+          {
+            status: 200,
+            headers: { 'set-cookie': 'passport_csrf_token=csrf-abc; Domain=.doubao.com; Path=/' },
+          },
+        );
+      }
+      if (url.startsWith(DOUBAO_QR_CHECK_URL)) {
+        sawCheckHeaders = headers;
+        const h = new Headers({ 'content-type': 'application/json' });
+        h.append('set-cookie', 'sessionid=real-session-id; Domain=.doubao.com; Path=/; HttpOnly');
+        return new Response(JSON.stringify({ data: { error_code: 0, status: 'confirmed' } }), {
+          status: 200,
+          headers: h,
+        });
+      }
+      throw new Error(`unexpected url: ${url}`);
+    });
+
+    const res = await startDoubaoWebQrLogin(
+      { env: { CAIRN_HOME: dir }, pollIntervalMs: 1, timeoutMs: 5_000 },
+      { fetchImpl: fetchMock },
+    );
+
+    expect(res.kind).toBe('logged_in');
+    const parsedUrl = new URL(sawGetUrl);
+    expect(parsedUrl.searchParams.get('aid')).toBe('497858');
+    expect(parsedUrl.searchParams.get('next')).toBe('https://www.doubao.com');
+    expect(sawGetHeaders?.get('user-agent')).toContain('Mozilla/5.0');
+    expect(sawGetHeaders?.get('referer')).toContain('doubao.com');
+    expect(sawCheckHeaders?.get('cookie')).toContain('passport_csrf_token=csrf-abc');
+    expect(sawCheckHeaders?.get('user-agent')).toContain('Mozilla/5.0');
+    expect(
+      readDoubaoWebSession(resolveDoubaoWebSessionPath({ CAIRN_HOME: dir }))?.cookie,
+    ).toContain('sessionid=real-session-id');
+  });
+
+  it('refuses to persist csrf-only cookies as a confirmed session', async () => {
+    const dir = makeTempDir();
+    const fetchMock = vi.fn(async (input: Parameters<typeof fetch>[0]) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.startsWith(DOUBAO_QR_GET_URL)) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              error_code: 0,
+              token: 'tok-csrf',
+              qrcode: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==',
+            },
+          }),
+          { status: 200, headers: { 'set-cookie': 'passport_csrf_token=only-csrf; Path=/' } },
+        );
+      }
+      if (url.startsWith(DOUBAO_QR_CHECK_URL)) {
+        return new Response(JSON.stringify({ data: { status: 'confirmed' } }), { status: 200 });
+      }
+      return new Response('unexpected', { status: 404 });
+    });
+    const res = await startDoubaoWebQrLogin(
+      { env: { CAIRN_HOME: dir }, pollIntervalMs: 1, timeoutMs: 5_000 },
+      { fetchImpl: fetchMock },
+    );
+    expect(res.kind).toBe('failed');
+    if (res.kind === 'failed') {
+      expect(res.reason).toBe('request_failed');
+      expect(res.detail).toContain('session cookies');
+    }
+    expect(readDoubaoWebSession(resolveDoubaoWebSessionPath({ CAIRN_HOME: dir }))).toBeNull();
+  });
+
+  it('follows doubao redirect_url to collect session cookie without leaking cookies off-domain', async () => {
+    const dir = makeTempDir();
+    const seenUrls: string[] = [];
+    let sawRedirectCookie = '';
+    const fetchMock = vi.fn(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      seenUrls.push(url);
+      if (url.startsWith(DOUBAO_QR_GET_URL)) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              error_code: 0,
+              token: 'tok-redir',
+              qrcode: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==',
+            },
+          }),
+          { status: 200, headers: { 'set-cookie': 'passport_csrf_token=csrf-redir; Path=/' } },
+        );
+      }
+      if (url.startsWith(DOUBAO_QR_CHECK_URL)) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              status: 'confirmed',
+              redirect_url: 'https://www.doubao.com/passport/sso/cb?ticket=t1',
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.startsWith('https://www.doubao.com/passport/sso/cb')) {
+        sawRedirectCookie =
+          new Headers(init?.headers as ConstructorParameters<typeof Headers>[0]).get('cookie') ??
+          '';
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location: 'https://evil.example.com/steal',
+            'set-cookie': 'sessionid=redirect-sid; Domain=.doubao.com; Path=/; HttpOnly',
+          },
+        });
+      }
+      return new Response('leaked', { status: 200 });
+    });
+    const res = await startDoubaoWebQrLogin(
+      { env: { CAIRN_HOME: dir }, pollIntervalMs: 1, timeoutMs: 5_000 },
+      { fetchImpl: fetchMock },
+    );
+    expect(res.kind).toBe('logged_in');
+    expect(sawRedirectCookie).toContain('passport_csrf_token=csrf-redir');
+    expect(seenUrls.map((u) => new URL(u).hostname)).not.toContain('evil.example.com');
+    expect(
+      readDoubaoWebSession(resolveDoubaoWebSessionPath({ CAIRN_HOME: dir }))?.cookie,
+    ).toContain('sessionid=redirect-sid');
+  });
+
+  it('surfaces upstream error_code description such as 非法应用 in failure detail', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            data: { error_code: 22, description: '非法应用', captcha: '' },
+            message: 'error',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    );
+    const res = await startDoubaoWebQrLogin(
+      { pollIntervalMs: 1, timeoutMs: 5_000 },
+      { fetchImpl: fetchMock },
+    );
+    expect(res.kind).toBe('failed');
+    if (res.kind === 'failed') {
+      expect(res.reason).toBe('request_failed');
+      expect(res.detail).toContain('非法应用');
+      expect(res.detail).toContain('22');
+    }
+  });
+
+  it('writes sessions atomically via rename leaving no temp files and 0600 mode', () => {
+    const dir = makeTempDir();
+    const target = join(dir, 'nested', 'web-session.json');
+    writeDoubaoWebSession(
+      { cookie: 'cookie=first', updatedAt: '2026-01-01T00:00:00.000Z' },
+      target,
+    );
+    writeDoubaoWebSession(
+      { cookie: 'cookie=second', updatedAt: '2026-01-02T00:00:00.000Z' },
+      target,
+    );
+    expect(readDoubaoWebSession(target)?.cookie).toBe('cookie=second');
+    expect(readdirSync(dirname(target))).toEqual(['web-session.json']);
+    if (process.platform !== 'win32') {
+      expect(statSync(target).mode & 0o777).toBe(0o600);
+    }
+  });
+
+  it('emits human window name and inferred durationMs without losing group id', () => {
+    const snap = parseDoubaoQuotaResponse(
+      {
+        window_limit_section: {
+          window_limit_groups: [
+            { group_key: 'k1', title: '5小时额度', used_percent: 20 },
+            { group_key: 'k2', title: '每周额度', used_percent: 40 },
+            { group_key: 'k3', title: '月度额度包', used_percent: 10 },
+            { group_key: 'k4', title: '赠礼额度', used_percent: 5 },
+          ],
+        },
+      },
+      null,
+    );
+    expect(snap.kind).toBe('available');
+    if (snap.kind !== 'available') return;
+    expect(
+      snap.windows.map((w) => ({ id: w.id, label: w.label, durationMs: w.durationMs })),
+    ).toEqual([
+      { id: 'k1', label: '5小时额度', durationMs: 18_000_000 },
+      { id: 'k2', label: '每周额度', durationMs: 604_800_000 },
+      { id: 'k3', label: '月度额度包', durationMs: 2_592_000_000 },
+      { id: 'k4', label: '赠礼额度', durationMs: undefined },
+    ]);
+  });
+
+  it('throws HTTP 429 error with Retry-After headers without calling overview when summary is rate-limited', async () => {
+    const dir = makeTempDir();
+    const sessionPath = resolveDoubaoWebSessionPath({ CAIRN_HOME: dir });
+    writeDoubaoWebSession(
+      { cookie: 'sessionid=rl-sess', updatedAt: '2026-12-25T00:00:00.000Z' },
+      sessionPath,
+    );
+    const urls: string[] = [];
+    const fetchMock = vi.fn(async (input: Parameters<typeof fetch>[0]) => {
+      urls.push(input instanceof Request ? input.url : String(input));
+      return new Response(JSON.stringify({ code: 429, msg: 'too many requests' }), {
+        status: 429,
+        headers: { 'retry-after': '480' },
+      });
+    });
+
+    let caught: unknown;
+    try {
+      await readDoubaoAccountUsage(
+        FAKE_INST,
+        { env: { CAIRN_HOME: dir } },
+        { fetchImpl: fetchMock },
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(urls).toEqual([DOUBAO_SUMMARY_URL]);
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as { status?: number }).status).toBe(429);
+    expect((caught as { headers?: Headers }).headers?.get('retry-after')).toBe('480');
+  });
+
+  it('rethrows transient network errors instead of returning unsupported', async () => {
+    const dir = makeTempDir();
+    const sessionPath = resolveDoubaoWebSessionPath({ CAIRN_HOME: dir });
+    writeDoubaoWebSession(
+      { cookie: 'sessionid=net-sess', updatedAt: '2026-12-25T00:00:00.000Z' },
+      sessionPath,
+    );
+    const fetchMock = vi.fn(async () => {
+      throw new Error('fetch failed: ECONNRESET');
+    });
+
+    await expect(
+      readDoubaoAccountUsage(FAKE_INST, { env: { CAIRN_HOME: dir } }, { fetchImpl: fetchMock }),
+    ).rejects.toThrow('ECONNRESET');
   });
 });

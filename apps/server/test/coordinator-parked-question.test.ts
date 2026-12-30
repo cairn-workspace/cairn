@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, coordinatorInput } from '../src/db/schema.js';
-import { proposeAction } from '../src/services/actions/proposal-store.js';
+import { proposeAction } from '../src/runtime/actions/proposal-store.js';
 import { coordinatorTurnRow } from '../src/services/coordinator/coordinator-inputs.js';
 import {
   ASK_CLOSED_BY_MESSAGE_REASON,
@@ -15,7 +15,6 @@ import {
   holdForQuestion,
 } from '../src/services/coordinator/coordinator-questions.js';
 import { finishCoordinatorTurn } from '../src/services/coordinator/coordinator-steps.js';
-import { hasEarlierLiveChiefStep } from '../src/services/coordinator/coordinator-turns.js';
 import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 import { postProject, req } from './helpers.js';
 
@@ -175,9 +174,6 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
       .where(eq(coordinatorInput.id, next))
       .get();
     if (!nextInput) throw new Error('turn missing');
-    const thread = H.s.db.select().from(chiefThread).where(eq(chiefThread.id, H.threadId)).get()!;
-    const row = coordinatorTurnRow(nextInput, thread, { status: 'pending' });
-    expect(hasEarlierLiveChiefStep(H.s.db, row)).toBe(false);
     finishTurn(next);
     expect(
       H.s.db.select().from(coordinatorInput).where(eq(coordinatorInput.id, next)).get()?.state,
@@ -561,5 +557,106 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
     expect(answered.status).toBe('answered');
     expect(answered.cancelKind).toBeUndefined();
     expect(answered.answers).toHaveLength(2);
+  });
+
+  test('sending a message with deferQuestions: true parks pending Coordinator cards without answering or closing them and survives restart sweep', async () => {
+    const freeTextCard: AskedQuestion[] = [
+      { header: '说明', question: '请补充目标域名？', options: [] },
+    ];
+    const multiChoiceCard: AskedQuestion[] = [
+      {
+        header: '环境',
+        question: '先在哪套环境验证？',
+        options: [{ label: '本地' }, { label: '预发布' }],
+      },
+      {
+        header: '范围',
+        question: '是否包含端到端测试？',
+        options: [{ label: '包含' }, { label: '仅单测' }],
+      },
+    ];
+    const askerA = await askFromProjectTurn(H.projectId, 0, freeTextCard);
+    createOrGetQuestion(
+      { db: H.s.db },
+      {
+        threadId: H.threadId,
+        requestId: 'ask-defer-text',
+        questions: freeTextCard,
+        askedFor: [askerA],
+      },
+    );
+    const askerB = await askFromProjectTurn(H.projectId, 0, multiChoiceCard);
+    createOrGetQuestion(
+      { db: H.s.db },
+      {
+        threadId: H.threadId,
+        requestId: 'ask-defer-multi',
+        questions: multiChoiceCard,
+        askedFor: [askerB],
+      },
+    );
+
+    const sent = await req(H.s.app, 'POST', `/api/conversations/${H.threadId}/messages`, {
+      content: '顺便派发一个新任务',
+      deferQuestions: true,
+    });
+    expect(sent.status).toBeLessThan(300);
+
+    const textRow = JSON.parse(
+      H.s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'ask-defer-text')).get()!
+        .content as string,
+    ) as { status: string; answers: unknown; parkedAt?: number; deferredAt?: number };
+    const multiRow = JSON.parse(
+      H.s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'ask-defer-multi')).get()!
+        .content as string,
+    ) as { status: string; answers: unknown; parkedAt?: number; deferredAt?: number };
+    expect(textRow.status).toBe('pending');
+    expect(textRow.answers).toBeNull();
+    expect(typeof textRow.parkedAt).toBe('number');
+    expect(typeof textRow.deferredAt).toBe('number');
+    expect(multiRow.status).toBe('pending');
+    expect(multiRow.answers).toBeNull();
+    expect(typeof multiRow.parkedAt).toBe('number');
+    expect(typeof multiRow.deferredAt).toBe('number');
+
+    expect(closeQuestionsOwnerWrotePast(H.s.db)).toBe(0);
+
+    const answerLater = await req(
+      H.s.app,
+      'POST',
+      `/api/teams/${H.teamId}/chief/threads/${H.threadId}/questions/ask-defer-text/answer`,
+      { answers: [{ header: '说明', text: 'example.com' }] },
+    );
+    expect(answerLater.status).toBe(200);
+    const textAfter = JSON.parse(
+      H.s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'ask-defer-text')).get()!
+        .content as string,
+    ) as { status: string; answers: Array<{ header: string; text?: string }> };
+    expect(textAfter.status).toBe('answered');
+    expect(textAfter.answers).toEqual([{ header: '说明', text: 'example.com' }]);
+  });
+
+  test('sending a message without deferQuestions keeps legacy superseded_by_message behavior', async () => {
+    const multi: AskedQuestion[] = [
+      { header: '确认', question: '还要继续吗？', options: [{ label: '继续' }, { label: '暂停' }] },
+    ];
+    const asker = await askFromProjectTurn(H.projectId, 0, multi);
+    createOrGetQuestion(
+      { db: H.s.db },
+      { threadId: H.threadId, requestId: 'ask-legacy-msg', questions: multi, askedFor: [asker] },
+    );
+
+    const sent = await req(H.s.app, 'POST', `/api/conversations/${H.threadId}/messages`, {
+      content: '先看别的问题',
+      deferQuestions: false,
+    });
+    expect(sent.status).toBeLessThan(300);
+
+    const closed = JSON.parse(
+      H.s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'ask-legacy-msg')).get()!
+        .content as string,
+    ) as { status: string; cancelKind?: string };
+    expect(closed.status).toBe('cancelled');
+    expect(closed.cancelKind).toBe('superseded_by_message');
   });
 });

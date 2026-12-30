@@ -20,7 +20,7 @@
     "apps/server/src/services/local-merge.ts",
     "apps/server/src/routes-machine.ts",
     "apps/server/src/lib/github.ts",
-    "packages/shared/src/records/project.ts",
+    "packages/shared/src/protocol/project.ts",
     "packages/shared/src/protocol/machine-wire.ts",
     "apps/daemon/src/merge-decision.ts",
     "apps/daemon/src/local-merge.ts",

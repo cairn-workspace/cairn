@@ -14,7 +14,7 @@
     },
     "apps/server": {
       "entry": [
-        "src/rehearse-migrations.ts!",
+        "src/system/rehearse-migrations.ts!",
         "scripts/*.{mjs,ts}!"
       ],
       "project": [
@@ -61,10 +61,10 @@
     "apps/daemon/src/backend/memory-hold.ts": [
       "files"
     ],
-    "apps/daemon/src/github-probe.ts": [
+    "apps/daemon/src/workspace/github-probe.ts": [
       "files"
     ],
-    "apps/daemon/src/github-push-probe.ts": [
+    "apps/daemon/src/workspace/github-push-probe.ts": [
       "files"
     ],
     "apps/daemon/src/process-tree.ts": [

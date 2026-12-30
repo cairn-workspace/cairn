@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import {
+  buildIsolationPaths,
+  buildRemoteRecordScript,
+  buildRemoteScreenshotScript,
+  DEFAULT_LOCK_DIR,
+  DEFAULT_RECORD_DURATION_SEC,
+  DISCONNECTED_SHELL_MARKER,
+  inspectCapturedLog,
+  isLocalMacMiniHost,
+  parseArgs,
+  parsePngDimensions,
+  validateDuration,
+  validateGitRef,
+  validateHost,
+  validatePngFile,
+  validateTestRelpath,
+} from './macmini-nsh-verify.mjs';
+
+function makePngBuffer(width, height, totalBytes = 6144) {
+  const buf = Buffer.alloc(Math.max(24, totalBytes), 0);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(buf, 0);
+  buf.writeUInt32BE(13, 8);
+  buf.write('IHDR', 12, 'ascii');
+  buf.writeUInt32BE(width, 16);
+  buf.writeUInt32BE(height, 20);
+  return buf;
+}
+
+test('parseArgs handles screenshot, record, help, and defaults', () => {
+  assert.deepEqual(parseArgs([]), { help: true });
+  assert.deepEqual(parseArgs(['--help']), { help: true });
+
+  const shot = parseArgs(
+    ['screenshot', 'ShortcutsAndTooltips.test.tsx', '--ref', 'origin/main', '--json'],
+    {},
+    '/tmp/ws',
+  );
+  assert.equal(shot.help, false);
+  assert.equal(shot.mode, 'screenshot');
+  assert.equal(shot.testRelpath, 'ShortcutsAndTooltips.test.tsx');
+  assert.equal(shot.ref, 'origin/main');
+  assert.equal(shot.host, 'macmini');
+  assert.equal(shot.json, true);
+  assert.equal(
+    shot.outDir,
+    '/tmp/ws/.claude/verify-evidence/macmini-screenshot-ShortcutsAndTooltips',
+  );
+
+  const rec = parseArgs(
+    ['record', 'feature-map/TaskPages.test.tsx', '--duration', '15', '--out', 'custom-out'],
+    { CAIRN_MACMINI_HOST: 'qa-mini' },
+    '/tmp/ws',
+  );
+  assert.equal(rec.mode, 'record');
+  assert.equal(rec.durationSec, 15);
+  assert.equal(rec.host, 'qa-mini');
+  assert.equal(rec.outDir, '/tmp/ws/custom-out');
+
+  assert.equal(
+    parseArgs(['record', 'App.test.tsx'], {}, '/tmp/ws').durationSec,
+    DEFAULT_RECORD_DURATION_SEC,
+  );
+  assert.throws(() => parseArgs(['screenshot', 'App.test.tsx', '--duration', '5']), /only valid/);
+  assert.throws(() => parseArgs(['badmode', 'App.test.tsx']), /Unknown subcommand/);
+  assert.throws(() => parseArgs(['screenshot']), /Missing <nsh-test-relpath>/);
+});
+
+test('validators reject traversal, shell metacharacters, unsafe refs, hosts, and bad durations', () => {
+  assert.equal(
+    validateTestRelpath('feature-map/TaskPages.test.tsx'),
+    'feature-map/TaskPages.test.tsx',
+  );
+  assert.throws(() => validateTestRelpath('/abs/App.test.tsx'));
+  assert.throws(() => validateTestRelpath('apps/nsh/App.test.tsx'));
+  assert.throws(() => validateTestRelpath('../App.test.tsx'));
+  assert.throws(() => validateTestRelpath('a/../App.test.tsx'));
+  assert.throws(() => validateTestRelpath('App.test.tsx;rm -rf /'));
+  assert.throws(() => validateTestRelpath('App.test.js'));
+
+  assert.equal(validateGitRef('origin/main'), 'origin/main');
+  assert.equal(validateGitRef('HEAD~1'), 'HEAD~1');
+  assert.throws(() => validateGitRef('--upload-pack=evil'));
+  assert.throws(() => validateGitRef('a..b'));
+  assert.throws(() => validateGitRef('main;id'));
+
+  assert.equal(validateHost('macmini'), 'macmini');
+  assert.throws(() => validateHost('-oProxyCommand=id'));
+  assert.throws(() => validateHost('host;whoami'));
+
+  assert.equal(validateDuration('2'), 2);
+  assert.equal(validateDuration('120'), 120);
+  assert.throws(() => validateDuration('1'));
+  assert.throws(() => validateDuration('121'));
+  assert.throws(() => validateDuration('12.5'));
+});
+
+test('parsePngDimensions and validatePngFile enforce size, header, and non-legacy dimensions', () => {
+  const validBuf = makePngBuffer(1280, 800, 6144);
+  assert.deepEqual(parsePngDimensions(validBuf), { width: 1280, height: 800 });
+  assert.throws(() => parsePngDimensions(Buffer.from('not a png file at all!!!!!!!')), /signature/);
+
+  const dir = mkdtempSync(join(tmpdir(), 'cairn-verify-png-test-'));
+  try {
+    const goodPath = join(dir, 'good.png');
+    writeFileSync(goodPath, validBuf);
+    const ok = validatePngFile(goodPath);
+    assert.equal(ok.width, 1280);
+    assert.equal(ok.height, 800);
+
+    const tinyPath = join(dir, 'tiny.png');
+    writeFileSync(tinyPath, makePngBuffer(800, 600, 1024));
+    assert.throws(() => validatePngFile(tinyPath), /Corrupt or blank PNG/);
+
+    const legacyPath = join(dir, 'legacy.png');
+    writeFileSync(legacyPath, makePngBuffer(1440, 900, 6144));
+    assert.throws(() => validatePngFile(legacyPath), /legacy 1440x900/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('inspectCapturedLog blocks disconnected cairn.test shells', () => {
+  assert.deepEqual(inspectCapturedLog('All tests passed'), { ok: true });
+  assert.throws(
+    () => inspectCapturedLog(`ERROR: ${DISCONNECTED_SHELL_MARKER} timeout`),
+    /Disconnected shell guard/,
+  );
+});
+
+test('isolation paths and generated scripts enforce mutex lock, detached /tmp worktree, and clean exit trap', () => {
+  const paths = buildIsolationPaths('shot-1');
+  assert.equal(paths.lockDir, DEFAULT_LOCK_DIR);
+  assert.match(paths.worktreeDir, /^\/tmp\/cairn-qa-nsh-verify-/);
+  assert.match(paths.shotDir, /^\/tmp\/cairn-qa-nsh-verify-shots-/);
+
+  const shotScript = buildRemoteScreenshotScript({
+    tag: 'unit-1',
+    testRelpath: 'ShortcutsAndTooltips.test.tsx',
+  });
+  assert.match(shotScript, /LOCK_DIR='\/tmp\/cairn-qa-macmini-nsh\.lock'/);
+  assert.match(shotScript, /git -C "\$REPO_DIR" worktree add --detach "\$WORKTREE" HEAD --quiet/);
+  assert.match(shotScript, /trap cleanup EXIT INT TERM/);
+  assert.match(shotScript, /CAIRN_NSH_NATIVE=1/);
+  assert.match(shotScript, /ensure_disk_headroom/);
+  assert.match(shotScript, /MIN_AUTO_GC_FREE_KB=10485760/);
+  assert.match(shotScript, /MIN_HARD_FREE_KB=4194304/);
+  assert.match(shotScript, /nsh test --target macos "\$TEST_REL"/);
+  assert.doesNotMatch(shotScript, /--foreground/);
+  assert.match(
+    shotScript,
+    /pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --silent/,
+  );
+
+  const recScript = buildRemoteRecordScript({
+    tag: 'unit-2',
+    testRelpath: 'DialogUnifyAndScroll.test.tsx',
+    durationSec: 10,
+  });
+  assert.match(recScript, /CAIRN_NSH_NATIVE=1/);
+  assert.match(recScript, /ensure_disk_headroom/);
+  assert.match(recScript, /insufficient disk space on host/);
+  assert.match(recScript, /nsh test --target macos --display 1 --foreground "\$TEST_REL"/);
+  assert.match(
+    recScript,
+    /\/usr\/sbin\/screencapture -v -x -k -R "\$WIN_RECT" -V "\$DURATION_SEC"/,
+  );
+  assert.match(recScript, /\/usr\/bin\/avconvert/);
+  assert.match(recScript, /UNIQUE_HASHES=/);
+
+  assert.equal(isLocalMacMiniHost({ CAIRN_MACMINI_LOCAL: '1' }, 'devbox'), true);
+  assert.equal(isLocalMacMiniHost({ CAIRN_MACMINI_LOCAL: '0' }, 'qa-mac-mini.local'), false);
+  assert.equal(isLocalMacMiniHost({}, 'qa-mac-mini-01.local'), true);
+  assert.equal(isLocalMacMiniHost({}, 'dev-laptop.local'), false);
+});

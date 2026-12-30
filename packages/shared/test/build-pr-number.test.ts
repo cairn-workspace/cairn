@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { prNumberFromUrl, resolvedBuildPrNumber } from '../src/records/build.js';
+import { prNumberFromUrl, resolvedBuildPrNumber } from '../src/protocol/build.js';
 
 describe('prNumberFromUrl', () => {
   test('reads the pull number from a github PR url', () => {

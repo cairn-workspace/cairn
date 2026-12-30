@@ -5,21 +5,9 @@ import { runGit } from '@cairn/shared/git';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { openMemoryDb } from '../src/db/client.js';
-import {
-  chief,
-  chiefThread,
-  machine as machineTable,
-  project as projectTable,
-  session as sessionTable,
-} from '../src/db/schema.js';
-import { seed } from '../src/db/seed.js';
+import { project as projectTable, session as sessionTable } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import {
-  COORDINATOR_WORKSPACE_FOLDER_OFFLINE,
-  coordinatorWorkspaceTarget,
-} from '../src/services/coordinator/coordinator-workspace.js';
 import {
   resumeParkedOarWorkersForMachine,
   sessionWorkspaceOnRunner,
@@ -190,131 +178,5 @@ describe('local project ownership guard across cross-runner move, parked resume,
     expect(resumeParkedOarWorkersForMachine(dispatchDeps, localRunnerId)).toBe(1);
     expect(localEvents).toHaveLength(1);
     expect(localEvents[0]?.workspace).toMatchObject({ repoKind: 'local', localPath: repo });
-  });
-
-  test('coordinatorWorkspaceTarget routes bound local projects only to localMachineId and refuses remote runners for unbound local projects', () => {
-    const db = openMemoryDb();
-    const { user, team } = seed(db);
-    const now = Date.now();
-    db.insert(chief)
-      .values({ id: 'chief-5702', userId: user.id, teamId: team.id, createdAt: now })
-      .run();
-    db.insert(chiefThread)
-      .values({
-        id: 'thread-5702',
-        chiefId: 'chief-5702',
-        userId: user.id,
-        teamId: team.id,
-        projectId: null,
-        title: 'Coordinator',
-        sessionId: 'sess-5702',
-        sessionOpenedAt: now,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .run();
-
-    db.insert(machineTable)
-      .values([
-        {
-          id: 'm-owner-local',
-          teamId: team.id,
-          name: 'tw-dev',
-          kind: 'local',
-          tokenHash: 'h-owner',
-          lastSeenAt: now,
-          retiredAt: null,
-          capabilities: { mcpServers: [], skills: [], coordinatorWorkspace: true },
-        },
-        {
-          id: 'm-other-remote',
-          teamId: team.id,
-          name: 'mac-mini',
-          kind: 'remote',
-          tokenHash: 'h-remote',
-          lastSeenAt: now,
-          retiredAt: null,
-          capabilities: { mcpServers: [], skills: [], coordinatorWorkspace: true },
-        },
-      ])
-      .run();
-
-    db.insert(projectTable)
-      .values([
-        {
-          id: 'proj-bound-local',
-          teamId: team.id,
-          name: 'Bound Local',
-          repoKind: 'local',
-          localPath: '/home/alice/cairn-project-main',
-          localMachineId: 'm-owner-local',
-        },
-        {
-          id: 'proj-unbound-local',
-          teamId: team.id,
-          name: 'Unbound Local',
-          repoKind: 'local',
-          localPath: '/home/alice/cairn-project-main',
-          localMachineId: null,
-        },
-      ])
-      .run();
-
-    const connected = new Set<string>(['m-owner-local', 'm-other-remote']);
-    const deps = {
-      db,
-      machineHub: {
-        isConnected: (id: string) => connected.has(id),
-      } as never,
-    };
-
-    const boundTarget = coordinatorWorkspaceTarget(
-      deps,
-      {
-        id: 'step-bound',
-        buildId: 'conv-bound',
-        prompt: 'check files',
-        scopeProjectId: 'proj-bound-local',
-        targetMachineId: 'm-other-remote',
-      },
-      team.id,
-    );
-    expect(boundTarget).toMatchObject({
-      kind: 'ready',
-      machineId: 'm-owner-local',
-    });
-
-    connected.delete('m-owner-local');
-    const boundOffline = coordinatorWorkspaceTarget(
-      deps,
-      {
-        id: 'step-bound-offline',
-        buildId: 'conv-bound',
-        prompt: 'check files',
-        scopeProjectId: 'proj-bound-local',
-        targetMachineId: 'm-other-remote',
-      },
-      team.id,
-    );
-    expect(boundOffline).toEqual({
-      kind: 'refused',
-      text: COORDINATOR_WORKSPACE_FOLDER_OFFLINE,
-    });
-
-    const unboundRemote = coordinatorWorkspaceTarget(
-      deps,
-      {
-        id: 'step-unbound-remote',
-        buildId: 'conv-unbound',
-        prompt: 'check files',
-        scopeProjectId: 'proj-unbound-local',
-        targetMachineId: 'm-other-remote',
-      },
-      team.id,
-    );
-    expect(unboundRemote).toEqual({
-      kind: 'refused',
-      text: COORDINATOR_WORKSPACE_FOLDER_OFFLINE,
-    });
   });
 });

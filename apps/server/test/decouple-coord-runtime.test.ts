@@ -3,14 +3,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import {
+  compactionSummaryText,
+  runDirectOneShot,
+} from '../src/services/coordinator/coordinator-oneshot.js';
+import {
   fairSectionBudgets,
   HANDOFF_SECTION_BUDGETS,
   historyExcerpt,
 } from '../src/services/coordinator/handoff-text.js';
-import {
-  compactionSummaryText,
-  summarizerFor,
-} from '../src/services/providers/lightweight-model.js';
 import {
   builtinModelIds,
   catalogContextWindow,
@@ -35,7 +35,7 @@ const decoupledFiles = [
   'src/services/providers/provider-test.ts',
   'src/services/providers/provider-catalog.ts',
   'src/services/coordinator/handoff-text.ts',
-  'src/services/providers/lightweight-model.ts',
+  'src/services/coordinator/coordinator-oneshot.ts',
   'src/services/providers/provider-probe.ts',
   'build.mjs',
 ];
@@ -89,22 +89,39 @@ describe('neutral lightweight summarizer', () => {
   test('uses low reasoning by default, honors an explicit level and omits off', async () => {
     const { models, seen } = fakeModels();
     const ref = { provider: 'p', modelId: 'm' };
-    expect(await summarizerFor(models as never, ref)('x')).toBe('brief');
-    await summarizerFor(models as never, { ...ref, thinkingLevel: 'high' })('y');
-    await summarizerFor(models as never, { ...ref, thinkingLevel: 'off' })('z');
+    expect(
+      (
+        await runDirectOneShot(models as never, ref, {
+          prompt: 'x',
+          stage: 'oar-handoff',
+          validateCompactionSummary: true,
+        })
+      ).text,
+    ).toBe('brief');
+    await runDirectOneShot(
+      models as never,
+      { ...ref, thinkingLevel: 'high' },
+      { prompt: 'y', stage: 'oar-handoff', validateCompactionSummary: true },
+    );
+    await runDirectOneShot(
+      models as never,
+      { ...ref, thinkingLevel: 'off' },
+      { prompt: 'z', stage: 'oar-handoff', validateCompactionSummary: true },
+    );
     expect(seen[0]).toMatchObject({ reasoning: 'low' });
     expect(seen[1]).toMatchObject({ reasoning: 'high' });
     expect(seen[2]?.reasoning).toBeUndefined();
   });
 
-  test('fails fast when the configured model is unavailable', () => {
+  test('fails fast when the configured model is unavailable', async () => {
     const { models } = fakeModels();
-    expect(() =>
-      summarizerFor({ ...models, getModel: () => undefined } as never, {
-        provider: 'p',
-        modelId: 'missing',
-      }),
-    ).toThrow(/not available/);
+    await expect(
+      runDirectOneShot(
+        { ...models, getModel: () => undefined } as never,
+        { provider: 'p', modelId: 'missing' },
+        { prompt: 'x', stage: 'oar-handoff' },
+      ),
+    ).rejects.toThrow(/not available/);
   });
 
   test('rejects a memory-pass answer instead of returning it as a brief', () => {

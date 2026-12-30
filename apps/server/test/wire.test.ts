@@ -36,7 +36,6 @@ const INFERRED_ROUTES = [
   'POST /api/teams/{id}/tracing/test',
   'GET /api/teams/{id}/global-instructions',
   'PUT /api/teams/{id}/global-instructions',
-  'GET /api/oar/sessions/{id}/context-breakdown',
   'GET /api/oar/sessions/{id}/model',
   'PUT /api/oar/sessions/{id}/model',
   'POST /api/oar/sessions/{id}/model',
@@ -46,7 +45,6 @@ const INFERRED_ROUTES = [
   'POST /api/teams/{id}/chief/threads/{tid}/btw',
   'POST /api/todos/{id}/btw',
   'GET /api/todos/{id}/recap',
-  'GET /api/oar/runtimes/antigravity',
   'GET /api/oar/sessions',
   'GET /api/oar/sessions/{id}',
   'GET /api/oar/sessions/{id}/events',
@@ -64,7 +62,6 @@ const INFERRED_ROUTES = [
   'GET /api/server/deploy/lease',
   'PUT /api/server/deploy/lease',
   'DELETE /api/server/deploy/lease',
-  'GET /api/teams/{id}/subscription-quota/{kind}/{accountId}',
   'GET /api/teams/{id}/machines/{mid}/accounts',
   'POST /api/teams/{team}/machines/{machine}/cleanup',
   'DELETE /api/teams/{id}/machines/{mid}/accounts/{vendor}/{accountId}',
@@ -73,7 +70,6 @@ const INFERRED_ROUTES = [
   'PUT /api/teams/{id}/machines/{mid}/accounts/{vendor}/active',
   'PUT /api/teams/{id}/machines/{mid}/accounts/{vendor}/order',
   'PUT /api/teams/{id}/machines/{mid}/accounts/{vendor}/routing-mode',
-  'GET /api/conversations/{id}/messages/{messageId}/file/raw',
   'GET /api/teams/{id}/projects',
   'POST /api/teams/{id}/projects',
   'POST /api/teams/{id}/presence',
@@ -99,7 +95,6 @@ const INFERRED_ROUTES = [
   'DELETE /api/teams/{id}/providers/{pid}',
   'POST /api/teams/{id}/providers/batch-import',
   'POST /api/teams/{id}/providers/{pid}/test',
-  'GET /api/teams/{id}/providers/{pid}/upstream-models',
   'POST /api/teams/{id}/providers/runtimes/check-updates',
   'POST /api/teams/{id}/providers/runtimes/{runtime}/update',
   'GET /api/teams/{id}/im/connections',
@@ -123,23 +118,16 @@ const INFERRED_ROUTES = [
   'PUT /api/teams/{id}/mcp-connectors/composio/key',
   'DELETE /api/teams/{id}/mcp-connectors/composio/key',
   'POST /api/teams/{id}/mcp-connectors/composio/connect',
-  'POST /api/teams/{id}/mcp-connectors/composio/{cid}/complete',
   'GET /api/teams/{id}/mcp-connectors',
   'POST /api/teams/{id}/mcp-connectors',
   'PATCH /api/teams/{id}/mcp-connectors/{cid}',
   'DELETE /api/teams/{id}/mcp-connectors/{cid}',
-  'POST /api/teams/{id}/mcp-connectors/{cid}/check',
   'POST /api/teams/{id}/mcp-connectors/oauth/start',
-  'POST /api/teams/{id}/mcp-connectors/oauth/relay/start',
-  'GET /api/teams/{id}/mcp-connectors/oauth/relay/{flowId}',
-  'POST /api/teams/{id}/mcp-connectors/oauth/relay/complete',
-  'POST /api/teams/{id}/mcp-connectors/oauth/relay/cancel',
   'GET /api/teams/{id}/mcp-connectors/github',
   'POST /api/teams/{id}/mcp-connectors/github/bind',
   'POST /api/teams/{id}/mcp-connectors/github/device',
   'POST /api/teams/{id}/mcp-connectors/github/device/{attempt}',
   'DELETE /api/teams/{id}/mcp-connectors/github/device/{attempt}',
-  'POST /api/teams/{id}/mcp-connectors/{cid}/github/installations',
   'GET /api/teams/{id}/secrets',
   'POST /api/teams/{id}/secrets',
   'PATCH /api/teams/{id}/secrets/{sid}',
@@ -200,13 +188,11 @@ const INFERRED_ROUTES = [
   'POST /api/todos/{id}/resume',
   'GET /api/needs-you',
   'DELETE /api/machines/{id}',
-  'POST /api/machines/{id}/revoke',
   'POST /api/machines/{id}/desktop/install',
   'GET /api/machines/{id}/own-computer/activity',
   'GET /api/teams/{id}/machine-enrollments',
   'POST /api/teams/{id}/machine-enrollments/{enrollId}/reject',
   'GET /api/teams/{id}/secrets/audit',
-  'POST /api/conversations/{id}/stop',
   'POST /api/oar/sessions/{id}/stop',
   'GET /api/teams/{id}/memories',
   'GET /api/teams/{id}/memories/autodream/snapshots',
@@ -241,9 +227,6 @@ const INFERRED_ROUTES = [
   'PUT /api/todos/{id}/model',
   'GET /api/teams/{id}/usage/conversations',
   'POST /api/builds/{id}/tasks/{taskId}/stop',
-  'GET /api/teams/{id}/subscription-models/{vendor}',
-  'PUT /api/teams/{id}/subscription-models/{vendor}',
-  'GET /api/teams/{id}/subscription-models/{vendor}/upstream',
   'POST /api/teams/{id}/subscription-models/{vendor}/test',
   'GET /api/teams/{id}/model-sources',
   'PUT /api/teams/{id}/provider-order',
@@ -296,13 +279,12 @@ const INFERRED_ROUTES = [
   'POST /api/projects/{id}/triggers/sync',
   'POST /api/webhook/events/{source}',
   'POST /api/oar/sessions/{id}/handoff',
-  'POST /api/teams/{id}/mcp-servers/parse-paste',
   'POST /api/teams/{teamId}/computers/{computerId}/browser-action',
+  'POST /api/teams/{teamId}/machines/{machineId}/browser/ensure',
   'POST /api/teams/{teamId}/computers/{computerId}/clipboard',
   'POST /api/teams/{teamId}/computers/{computerId}/filechooser',
   'GET /api/teams/{id}/harness-versions',
   'PUT /api/teams/{id}/harness-versions',
-  'POST /api/teams/{id}/machines/{machineId}/align',
   'POST /api/oar/sessions/{id}/approvals/{requestId}',
   'GET /api/diagnostics/errors',
   'GET /api/teams/{id}/settings/agent-snapshot',
@@ -411,7 +393,7 @@ describe('the route surface = the 02 §6.1 vocabulary', () => {
   });
 
   test('every registry action has a generated face on its declared surfaces and none on mcp/cli', () => {
-    const WEB_ACTION_ROUTES: Record<string, string> = {
+    const APP_ACTION_ROUTES: Record<string, string> = {
       'project.archive': 'POST /api/projects/{id}/archive',
       'project.unarchive': 'POST /api/projects/{id}/unarchive',
       'project.delete': 'DELETE /api/projects/{id}',
@@ -428,9 +410,9 @@ describe('the route surface = the 02 §6.1 vocabulary', () => {
           `coordinator parameters for ${entry.toolName}`,
         ).toBe('object');
       }
-      if (entry.surfaces.includes('web')) {
-        const route = WEB_ACTION_ROUTES[entry.id];
-        expect(route, `web face for ${entry.id}`).toBeDefined();
+      if (entry.surfaces.includes('app')) {
+        const route = APP_ACTION_ROUTES[entry.id];
+        expect(route, `app face for ${entry.id}`).toBeDefined();
         expect(have.has(route ?? ''), `live route for ${entry.id}`).toBe(true);
       }
     }

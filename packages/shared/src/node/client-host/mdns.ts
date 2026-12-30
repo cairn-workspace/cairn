@@ -4,7 +4,7 @@ import {
   deduplicateLanHosts,
   isMdnsGhostAddress,
   parseDiscoveredLanHost,
-} from '../../mdns.js';
+} from '../../tools/mdns.js';
 import { isMdnsEnabled } from '../mdns-enabled.js';
 
 export const CAIRN_MDNS_SERVICE_TYPE = '_cairn._tcp';

@@ -1,23 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { remoteHostSchema } from '../src/client-host/host-switch-schema.js';
-import {
-  buildHostPairingLink,
-  buildRelayPairingLink,
-  parseHostPairingLink,
-  parseRelayPairingLink,
-  relayWireMessageSchema,
-} from '../src/e2ee-relay/relay-protocol.js';
-import {
-  buildSshTunnelArgs,
-  formatSshTunnelUri,
-  parseSshTunnelUri,
-} from '../src/e2ee-relay/ssh-tunnel.js';
-import {
-  compareEndpointPriority,
-  type HostTransportEndpoint,
-  raceTransports,
-  TransportFailoverController,
-} from '../src/e2ee-relay/transport-race.js';
 import {
   generateStaticKeypair,
   MAX_FRAME_CHUNK_BYTES,
@@ -26,6 +7,25 @@ import {
   NoiseNKResponder,
   NoiseReplayError,
 } from '../src/node/e2ee-relay/noise-nk.js';
+import {
+  buildHostPairingLink,
+  buildRelayPairingLink,
+  parseHostPairingLink,
+  parseRelayPairingLink,
+  relayWireMessageSchema,
+} from '../src/protocol/e2ee-relay/relay-protocol.js';
+import {
+  buildSshTunnelArgs,
+  formatSshTunnelUri,
+  parseSshTunnelUri,
+} from '../src/protocol/e2ee-relay/ssh-tunnel.js';
+import {
+  compareEndpointPriority,
+  type HostTransportEndpoint,
+  raceTransports,
+  TransportFailoverController,
+} from '../src/protocol/e2ee-relay/transport-race.js';
+import { remoteHostSchema } from '../src/protocol/host-switch-schema.js';
 
 function mustFrame(frames: Uint8Array[], idx = 0): Uint8Array {
   const f = frames[idx];

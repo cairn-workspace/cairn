@@ -1,8 +1,9 @@
 import { AccountMenu } from "./AccountMenu";
+import { usesMacWindowChrome } from "../lib/platform/index";
 import { SHORTCUTS } from "../lib/shortcuts";
 import { DiskCard } from "./DiskCard";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
-import { cleanup, createMotion, Easing, effect, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
+import { cleanup, createMotion, Easing, effect, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { SidebarTaskTree } from "./SidebarTaskTree";
 import { Button } from "nsh/base";
 import type {
@@ -35,6 +36,8 @@ import {
   checkAppUpdate,
   relaunchIntoUpdate,
   selectedMachineId,
+  setDefaultMachine,
+  settingDefaultMachineId,
   selectView,
   refreshBootstrapQuiet,
   switchMachineAccount,
@@ -130,7 +133,7 @@ function machineQuietSummary(m: CairnMachine): { text: string; attention: boolea
 }
 
 const BESIDE_WINDOW_BUTTONS = 90;
-const SIDEBAR_TOGGLE_LEFT = platform.os === "macos" ? BESIDE_WINDOW_BUTTONS : 10;
+const SIDEBAR_TOGGLE_LEFT = usesMacWindowChrome() ? BESIDE_WINDOW_BUTTONS : 10;
 const SIDEBAR_ACTIONS_INSET = 10;
 export const COLLAPSED_ACTIONS_RIGHT = SIDEBAR_TOGGLE_LEFT + 36 + 6 + 36;
 
@@ -352,11 +355,12 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                     </If>
                     <If when={!isDefault()}>
                       <MacButton
-                       
                         testID={`place-set-default-${m().id}`}
                         label={t("sidebar.setDefault")}
+                        busy={settingDefaultMachineId() === m().id}
+                        disabled={Boolean(settingDefaultMachineId())}
                         onPress={() => {
-                          selectedMachineId.set(m().id);
+                          void setDefaultMachine(m().id);
                         }}
                       />
                     </If>
@@ -609,7 +613,7 @@ function UpdateButton() {
   return (
     <If when={visible()}>
       <View style={motion.style}>
-        <NativeTooltip text={tooltipText()} placement="top" testID="tooltip-update">
+        <NativeTooltip text={tooltipText()} keys={phase() === "ready" ? SHORTCUTS.restartUpdate.keys : undefined} placement="top" testID="tooltip-update">
           <If when={phase() === "downloading"}>
             <NativePressButton
               testID="sidebar-update-downloading"

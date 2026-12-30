@@ -18,6 +18,7 @@ import {
   DEFAULT_STALE_PROCESS_MAX_AGE_MS,
   pruneCargoBuildDir,
   prunePreviewDir,
+  pruneStaleTempDirs,
   reclaimMergedWorktrees,
   selectReclaimableWorktrees,
   selectStaleDevProcesses,
@@ -354,4 +355,56 @@ test('reclaimMergedWorktrees honors skipPaths and never deletes caller cwd', () 
     res.kept.some((w) => w.name === 'self-wt' && w.reason === 'skipped-caller'),
     true,
   );
+});
+
+test('pruneStaleTempDirs removes only aged idle directories, skips symlinks and openPaths, and rejects relative roots', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cairn-tmp-gc-'));
+  const outside = mkdtempSync(join(tmpdir(), 'cairn-tmp-ext-'));
+  try {
+    const nowMs = Date.UTC(2026, 11, 29, 12, 0, 0);
+    const maxAgeMs = 24 * 60 * 60 * 1000;
+    const extFile = join(outside, 'keep.txt');
+    writeFileSync(extFile, 'keep');
+
+    makeDirWithFile(join(root, 'cairn-qa-nsh-verify-old'), 1500, nowMs - maxAgeMs - 5_000);
+    makeDirWithFile(join(root, 'cairn-qa-nsh-verify-open'), 1200, nowMs - maxAgeMs - 5_000);
+    makeDirWithFile(join(root, 'cairn-qa-nsh-verify-fresh'), 900, nowMs - 10_000);
+    symlinkSync(outside, join(root, 'cairn-qa-nsh-verify-link'));
+    makeDirWithFile(join(root, 'unrelated-dir'), 800, nowMs - maxAgeMs - 5_000);
+
+    const openPaths = new Set([join(root, 'cairn-qa-nsh-verify-open')]);
+    const matcher = (name) => name.startsWith('cairn-qa-nsh-verify-');
+
+    const dry = pruneStaleTempDirs([{ path: root, match: matcher }], {
+      maxAgeMs,
+      dryRun: true,
+      nowMs,
+      openPaths,
+    });
+    assert.equal(dry.removedCount, 1);
+    assert.equal(dry.freedBytes, 1500);
+    assert.equal(existsSync(join(root, 'cairn-qa-nsh-verify-old')), true);
+
+    const live = pruneStaleTempDirs([{ path: root, match: matcher }], {
+      maxAgeMs,
+      dryRun: false,
+      nowMs,
+      openPaths,
+    });
+    assert.equal(live.removedCount, 1);
+    assert.equal(live.freedBytes, 1500);
+    assert.equal(existsSync(join(root, 'cairn-qa-nsh-verify-old')), false);
+    assert.equal(existsSync(join(root, 'cairn-qa-nsh-verify-open')), true);
+    assert.equal(existsSync(join(root, 'cairn-qa-nsh-verify-fresh')), true);
+    assert.equal(existsSync(join(root, 'unrelated-dir')), true);
+    assert.equal(existsSync(extFile), true);
+
+    assert.throws(
+      () => pruneStaleTempDirs([{ path: 'relative/tmp' }], { dryRun: true }),
+      /absolute/i,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
 });

@@ -1,9 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { imConnection, imPairingRequest } from '../src/db/schema.js';
+import { createImPairingStore } from '../src/integrations/im/pairing-store.js';
 import { HttpError } from '../src/lib/errors.js';
 import { nowMs } from '../src/lib/ids.js';
-import { createImPairingStore } from '../src/services/im/pairing-store.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 let s: TestServer;

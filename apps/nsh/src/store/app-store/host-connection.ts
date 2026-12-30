@@ -3,19 +3,21 @@ import { t } from "../../i18n";
 import { isLoginExpired, RequestError } from "../../lib/request-error";
 import type { SignInWay } from "../../lib/sign-in";
 import { showToast } from "../../lib/toast";
-import { clearHostCache, hostCacheKey, readCachedBootstrap, readCachedMessages, readSavedActiveView, reconcileActiveView, writeCachedBootstrap } from "../../lib/offline-cache";
+import { clearHostCache, hostCacheKey, readCachedBootstrap, readCachedMessages, readSavedActiveView, reconcileActiveView } from "../../lib/offline-cache";
+import { persistBootstrapCache, resetBootstrapCachePersistence } from "./offline-cache";
 import { clearHostOutbox, flushOfflineOutboxForHost, hydrateOfflineOutbox, setOutboxFlushedCallback } from "./outbox";
+import { flushPendingArtifactNotes, reloadArtifactNotes } from "./artifact-notes";
 import { flushMutationOutboxForHost, hydrateMutationOutbox, setMutationOutboxCallbacks } from "./mutation-outbox";
 import { batch, Storage } from "nsh";
 import { fetchBootstrapIfChanged, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice } from "../../api/cairn-client";
 import { setLocalHostReattachHandler } from "../../api/http";
 import type { HostConfig } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
-import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, oarRecords, foldedProjects, pendingAttachments, computerScreenSessions, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, currentConversationId, serverAccounts, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, errorText, occupiedServer, providerOrderOverride, settledQuestions, sessionBridge, type SignIn } from "./state";
+import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, oarRecords, foldedProjects, clearAllPendingAttachments, computerScreenSessions, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, currentConversationId, serverAccounts, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, errorText, occupiedServer, providerOrderOverride, settledQuestions, sessionBridge, type SignIn } from "./state";
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeWorkerStream, closeHelper, refreshCurrentOarSession, closeCoordinatorStream } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
-import { refreshPendingMachineEnrollments } from "./machines";
+import { refreshPendingMachineEnrollments, resolveDefaultMachineId } from "./machines";
 import { disposeAllTaskThreads } from "./task-threads";
 import { openOnboarding, readOnboardingDue } from "./ui-state";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
@@ -280,7 +282,12 @@ export async function signOutHost() {
       await signOutDevice(activeHost).catch(() => {});
     }
   await Storage.removeItem(STORAGE_KEYS.HOST).catch(() => {});
-  if (activeHost) { void clearHostCache(hostCacheKey(activeHost)); void clearHostOutbox(hostCacheKey(activeHost)); }
+  if (activeHost) {
+    const key = hostCacheKey(activeHost);
+    resetBootstrapCachePersistence(key);
+    void clearHostCache(key);
+    void clearHostOutbox(key);
+  }
   if (activeHost && activeHost.source !== "this-computer") await persistSavedHosts(savedHosts().filter((item) => !sameHostEntry(item, activeHost)));
   closeWorkerStream();
   closeCoordinatorStream();
@@ -298,7 +305,7 @@ export async function signOutHost() {
     sessionSyncState.loadingToken = null;
     messages.set([]);
     oarRecords.set([]);
-    pendingAttachments.set([]);
+    clearAllPendingAttachments();
     pendingMachineEnrollments.set([]);
     dismissedEnrollmentIds.set({});
     enrollmentError.set(null);
@@ -373,8 +380,8 @@ async function hydrateCachedWorkspace(found: SavedHostEntry) {
   const { cached, nextView } = snap;
   batch(() => {
     applyCachedSnapshot(cached, nextView);
-    const firstMachine = !selectedMachineId() ? (cached.machines.find((m) => m.online) ?? cached.machines[0]) : null;
-    if (firstMachine) selectedMachineId.set(firstMachine.id);
+    const resolvedMachine = resolveDefaultMachineId(cached, selectedMachineId());
+    if (resolvedMachine !== selectedMachineId()) selectedMachineId.set(resolvedMachine);
     if (Object.keys(foldedProjects()).length === 0) {
       foldedProjects.set(Object.fromEntries(cached.projects.slice(1).map((p) => [p.id, true])));
     }
@@ -439,7 +446,7 @@ export async function connect(chosen?: SavedHostEntry) {
     if (loaded.etag !== null) bootstrapEtagByHost.set(cacheKey, loaded.etag);
     stopRetrying();
     if (host.runsTasksHere) void runTasksHereFor(host).catch((err: unknown) => showToast(errorText(err), { tone: "error" }));
-    writeCachedBootstrap(cacheKey, data);
+    void persistBootstrapCache(cacheKey, data, { immediate: true });
     batch(() => {
       const nextView = reconcileActiveView(activeView(), data);
       if (!sameView(activeView(), nextView)) activeView.set(nextView);
@@ -448,10 +455,8 @@ export async function connect(chosen?: SavedHostEntry) {
       needsPairing.set(false);
       connectionState.set("connected");
       connectionError.set(null);
-      if (!selectedMachineId()) {
-        const firstOnline = data.machines.find((m) => m.online) ?? data.machines[0];
-        if (firstOnline) selectedMachineId.set(firstOnline.id);
-      }
+      const resolvedMachine = resolveDefaultMachineId(data, selectedMachineId());
+      if (resolvedMachine !== selectedMachineId()) selectedMachineId.set(resolvedMachine);
       if (Object.keys(foldedProjects()).length === 0) {
         const initial: Record<string, boolean> = {};
         data.projects.forEach((p, idx) => {
@@ -475,7 +480,7 @@ export async function connect(chosen?: SavedHostEntry) {
     void flushOfflineOutboxForHost(cfg);
     setMutationOutboxCallbacks({
       onFlushed: (item) => {
-        if (item.op.kind !== "rename-project" && item.op.kind !== "move-project-group") {
+        if (item.op.kind !== "rename-project" && item.op.kind !== "move-project-group" && item.op.kind !== "update-artifact-note" && item.op.kind !== "delete-artifact-note") {
           scheduleBootstrapRefresh();
         }
       },
@@ -493,6 +498,11 @@ export async function connect(chosen?: SavedHostEntry) {
           void refreshBootstrapQuiet();
           return;
         }
+        if (item.op.kind === "update-artifact-note" || item.op.kind === "delete-artifact-note") {
+          showToast(item.op.kind === "update-artifact-note" ? t("annotate.saveFailed") : t("annotate.removeFailed"), { tone: "error" });
+          void reloadArtifactNotes(cfg, item.op.teamId);
+          return;
+        }
         showToast(
           item.op.kind === "rename-todo"
             ? t("ui.taskMenu.renameFailed")
@@ -507,6 +517,7 @@ export async function connect(chosen?: SavedHostEntry) {
       },
     });
     void flushMutationOutboxForHost(cfg);
+    void flushPendingArtifactNotes(cfg);
     void refreshPendingMachineEnrollments(cfg, data.teamId);
     void loadSavedHosts();
     if (host.source === "this-computer" || host.runsTasksHere) {

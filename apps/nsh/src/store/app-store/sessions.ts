@@ -1,12 +1,14 @@
 import { t } from "../../i18n";
 import { SSE_EVENT_TYPES } from "../../../../../packages/shared/src/protocol/sse";
 import { createLiveLink } from "../../lib/live-link";
+import { applyTeamEventPatch, createTeamSeqTracker } from "../../lib/bootstrap-patch";
 import { activityLabel } from "../../lib/trace-text";
 import { showToast } from "../../lib/toast";
 import { type DeepLinkAuthKind, type DeepLinkRoute, formatAuthDoneMessage, parseDeepLink, parseOAuthCallbackEvent } from "../../lib/deep-link";
 import { deliverNativeNotification, extractNotificationDelivery, type NotificationDeliveryLike, type NotificationRecordLike, notificationTarget } from "../../lib/notification-banner";
-import { hostCacheKey, preserveBootstrapHydratedDetails, writeCachedBootstrap, writeSavedActiveView } from "../../lib/offline-cache";
+import { hostCacheKey, preserveBootstrapHydratedDetails, writeSavedActiveView } from "../../lib/offline-cache";
 import { flushOfflineOutboxForHost } from "./outbox";
+import { flushPendingArtifactNotes } from "./artifact-notes";
 import { flushMutationOutboxForHost } from "./mutation-outbox";
 import { batch, Notifications, signal } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
@@ -14,7 +16,8 @@ import { connectTeamStream, fetchBootstrapIfChanged, followStreamConversations, 
 import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { extractMessageText } from "../../lib/format";
 import { applyIncomingStreamMessage, shouldClearActiveRunOnSettledMessage } from "../../lib/thread-ledger";
-import { hostConfig, bootstrapData, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, activeTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
+import { resolveDefaultMachineId } from "./machines";
+import { hostConfig, bootstrapData, selectedMachineId, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, activeTodos, allTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
 import { currentPresenceClientId } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
@@ -23,7 +26,8 @@ import { activeTaskTodo, openTaskTab, openTaskTabIds, outputs, pruneVisitedRight
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
-import { showWorkspace } from "./workspace-moves";
+import { persistBootstrapCache } from "./offline-cache";
+import { runQuietWorkspaceUpdate, showWorkspace } from "./workspace-moves";
 import { draftScopeForView } from "../../lib/composer-drafts";
 import { advanceLatestAssistantMessage, onSessionSwitch } from "../../lib/reply-ui/memory";
 import { createOarWsMultiplexer, type OarWsMultiplexer, registerHostOarMultiplexer, unregisterHostOarMultiplexer } from "../../lib/oar-ws-multiplexer";
@@ -66,6 +70,10 @@ export function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: 
   }
   const nextData = data && prior && prior.teamId === data.teamId && prior.user?.id === data.user?.id ? preserveBootstrapHydratedDetails(prior, data) : data;
   showWorkspace(nextData);
+  if (nextData) {
+    const resolvedMachine = resolveDefaultMachineId(nextData, selectedMachineId());
+    if (resolvedMachine !== selectedMachineId()) selectedMachineId.set(resolvedMachine);
+  }
   if (!data || activeView().kind === "coordinator" || !selectedModelChoice()) syncModelChoiceFromBootstrap(data, activeView());
   if (data) syncOpenTaskThreads(openTaskTabIds());
   const v = activeView();
@@ -105,8 +113,8 @@ function startBootstrapFlight(host: HostConfig) {
       const snapshot = await fetchBootstrapIfChanged(host, bootstrapEtagByHost.get(cacheKey) ?? null);
       if (snapshot.status === "unchanged") continue;
       if (snapshot.etag !== null) bootstrapEtagByHost.set(cacheKey, snapshot.etag);
-      setWorkspaceData(snapshot.data);
-      writeCachedBootstrap(cacheKey, snapshot.data);
+      runQuietWorkspaceUpdate(() => setWorkspaceData(snapshot.data));
+      void persistBootstrapCache(cacheKey, snapshot.data);
     } while (bootstrapAgain);
   })();
   bootstrapFlight = flight.finally(() => {
@@ -199,10 +207,10 @@ async function refreshAuthTarget(authKind: DeepLinkAuthKind) {
 async function applyDeepLinkRoute(route: DeepLinkRoute, onFocus?: () => void): Promise<void> {
   focusForDeepLink(onFocus);
   if (route.kind === "todo") {
-    let todo = activeTodos().find((t) => t.id === route.todoId);
+    let todo = allTodos().find((t) => t.id === route.todoId);
     if (!todo) {
       await refreshBootstrapQuiet();
-      todo = activeTodos().find((t) => t.id === route.todoId);
+      todo = allTodos().find((t) => t.id === route.todoId);
     }
     if (todo) {
       openTaskTab(todo);
@@ -305,6 +313,7 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
   }
   stopLiveStream();
   const link = createLiveLink(() => void sessionBridge.connect(hostConfig() ?? undefined));
+  const seqTracker = createTeamSeqTracker();
   let wsOpen = false;
   let handle: ReturnType<typeof connectTeamStream> | null = null;
   const mux = createOarWsMultiplexer({
@@ -330,11 +339,14 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
       if (activeStream?.link !== link) return;
       mux.handleOarExpired(sessionId);
     },
-    onHello: (connId) => {
+    onHello: (connId, teamSeq) => {
       streamConnectionId = connId;
+      const { shouldResync } = seqTracker.onHello(teamSeq);
+      if (shouldResync) scheduleBootstrapRefresh();
       void syncFollowedConversation(undefined, { catchUp: true });
       void flushOfflineOutboxForHost(host);
       void flushMutationOutboxForHost(host);
+      void flushPendingArtifactNotes(host);
       if (activeView().kind === "worker" && oarError()) void sessionBridge.loadCurrentMessages();
       reloadErroredTaskThreads(openTaskTabIds());
     },
@@ -390,9 +402,18 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
     },
     onNotification: (ev) => {
       showNotification(ev.notification as NotificationRecordLike | undefined, extractNotificationDelivery(ev));
+      const patched = applyTeamEventPatch(bootstrapData(), ev);
+      if (patched.handled) {
+        if (patched.changed && patched.next) {
+          runQuietWorkspaceUpdate(() => setWorkspaceData(patched.next, { syncConversation: false }));
+        }
+        return;
+      }
       scheduleBootstrapRefresh();
     },
     onTeamEvent: (event) => {
+      const seqStatus = seqTracker.observe(event.teamSeq);
+      if (seqStatus === "stale") return;
       if (event.type === SSE_EVENT_TYPES.sessionUpdated) {
         scheduleChildrenRefresh(host);
         refreshCurrentOarSession(host);
@@ -402,6 +423,20 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
       const oauthOutcome = parseOAuthCallbackEvent(event);
       if (oauthOutcome) {
         void applyAuthOutcomeRoute(oauthOutcome);
+        return;
+      }
+      if (seqStatus === "gap") {
+        scheduleBootstrapRefresh();
+        return;
+      }
+      const patched = applyTeamEventPatch(bootstrapData(), event);
+      if (patched.handled) {
+        if (patched.changed && patched.next) {
+          runQuietWorkspaceUpdate(() => setWorkspaceData(patched.next, { syncConversation: false }));
+        }
+        if (patched.refreshBootstrap) {
+          scheduleBootstrapRefresh();
+        }
         return;
       }
       scheduleBootstrapRefresh();

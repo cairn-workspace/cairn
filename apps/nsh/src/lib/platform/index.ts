@@ -1,0 +1,115 @@
+import { platform } from "nsh";
+import {
+  type DesktopPlatformOs,
+  getPlatformCapabilityState,
+  isPlatformCapabilityNative,
+  normalizeDesktopOs,
+  PLATFORM_CAPABILITIES,
+  type PlatformCapabilityEntry,
+  type PlatformCapabilityId,
+  type PlatformCapabilityState,
+} from "./capabilities";
+
+export {
+  type DesktopPlatformOs,
+  getPlatformCapabilityState,
+  isPlatformCapabilityNative,
+  normalizeDesktopOs,
+  PLATFORM_CAPABILITIES,
+  type PlatformCapabilityEntry,
+  type PlatformCapabilityId,
+  type PlatformCapabilityState,
+};
+
+export function currentPlatformOs(): string {
+  return platform.os;
+}
+
+export function isMacDesktop(os: string = platform.os): boolean {
+  return os === "macos";
+}
+
+export function isWindowsDesktop(os: string = platform.os): boolean {
+  return os === "windows";
+}
+
+export function isPhonePlatform(os: string = platform.os): boolean {
+  return os === "ios" || os === "android";
+}
+
+export function localHostConfigPath(
+  home: string,
+  os: string = platform.os,
+  env?: Record<string, string | undefined>,
+): string {
+  if (os === "macos") {
+    return `${home}/Library/Application Support/com.xiechimon.cairn/cairn-host.json`;
+  }
+  if (os === "windows") {
+    const base = env?.APPDATA || `${home}/AppData/Roaming`;
+    return `${base}/com.xiechimon.cairn/cairn-host.json`;
+  }
+  const base = env?.XDG_CONFIG_HOME || `${home}/.config`;
+  return `${base}/com.xiechimon.cairn/cairn-host.json`;
+}
+
+export function defaultAppOpenCommand(
+  path: string,
+  os: string = platform.os,
+): { command: string; args: string[] } | null {
+  if (os === "macos") {
+    return { command: "/bin/zsh", args: ["-c", 'exec /usr/bin/open -- "$1"', "open", path] };
+  }
+  if (os === "linux") {
+    return { command: "xdg-open", args: [path] };
+  }
+  if (os === "windows") {
+    return { command: "cmd.exe", args: ["/c", "start", "", path] };
+  }
+  return null;
+}
+
+export function quickLookCommand(
+  path: string,
+  os: string = platform.os,
+): { command: string; args: string[] } | null {
+  if (os === "macos") {
+    return { command: "/usr/bin/qlmanage", args: ["-p", path] };
+  }
+  return defaultAppOpenCommand(path, os);
+}
+
+export function isWebPlatform(os: string = platform.os): boolean {
+  return os === "web";
+}
+
+export function isApplePlatform(os: string = platform.os): boolean {
+  return os === "macos" || os === "ios";
+}
+
+export function hasDesktopWindowMaterial(os: string = platform.os): boolean {
+  return os === "macos" || os === "windows";
+}
+
+export function usesMacWindowChrome(os: string = platform.os): boolean {
+  return os === "macos";
+}
+
+export function hasNativeMacControls(os: string = platform.os): boolean {
+  return os === "macos";
+}
+
+export function usesAppleKeyboardSymbols(os: string = platform.os): boolean {
+  return os === "macos";
+}
+
+export function supportsLocalHostUnlock(os: string = platform.os): boolean {
+  return os === "macos";
+}
+
+export function defaultDeviceName(os: string = platform.os): string {
+  if (os === "macos") return "Cairn macOS";
+  if (os === "windows") return "Cairn Windows";
+  if (os === "ios") return "Cairn iOS";
+  return "Cairn";
+}

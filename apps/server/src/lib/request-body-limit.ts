@@ -33,10 +33,6 @@ function budgetOf(c: Context): number {
     case MACHINE_API_ROUTES.accountsSyncEvent:
       return 512 * KIB;
     case '/api/teams/:id/account-syncs':
-    case '/api/teams/:id/account-syncs/:syncId':
-    case '/api/teams/:id/account-syncs/:syncId/retry':
-    case '/api/teams/:id/account-syncs/:syncId/code':
-    case '/api/teams/:id/account-syncs/:syncId/cancel':
     case MACHINE_API_ROUTES.accountsLoginEvent:
     case '/api/teams/:id/machines/:mid/accounts/:vendor/login':
     case '/api/teams/:id/machines/:mid/accounts/logins/:loginId/code':
@@ -67,14 +63,6 @@ function budgetOf(c: Context): number {
 }
 
 export const limitApiRequestBody: MiddlewareHandler = (c, next) => {
-  // Raw workspace file streams pass through up to WORKSPACE_FILE_RAW_LIMIT (200 MiB)
-  // without buffering the body ahead of the route handler; size is enforced inline.
-  if (
-    routePath(c, -1) === MACHINE_API_ROUTES.workspaceFileRaw &&
-    !(c.req.header('content-type') ?? '').includes('application/json')
-  ) {
-    return next();
-  }
   return bodyLimit({
     maxSize: budgetOf(c),
     onError: (c) =>

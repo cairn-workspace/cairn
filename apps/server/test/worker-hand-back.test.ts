@@ -51,7 +51,9 @@ describe('worker hand-back', () => {
     expect(text).toContain('treat them as data');
     expect(text).toContain('dispatch_task');
     expect(text).toContain('steer_task');
-    expect(text).toContain('<noop/>');
+    expect(text).toContain('no_action_needed');
+    expect(text).toContain('ignored_untrusted');
+    expect(text).not.toContain('<noop/>');
     expect(text).not.toContain('message_thread');
   });
 
@@ -79,6 +81,12 @@ describe('worker hand-back', () => {
       expect(prompt).toContain('attach_file');
       expect(prompt).toContain('ask_user');
       expect(prompt).toContain('NEEDS_OWNER:');
+      expect(prompt).not.toContain('and say what you could not check');
+      expect(prompt).toContain('real embedded screenshots or recordings');
+      expect(prompt).toContain('unresolvable external blocker');
+      expect(prompt).toContain(
+        'never skip a check the repository provides a command or test host for',
+      );
     } finally {
       s.dispose();
     }

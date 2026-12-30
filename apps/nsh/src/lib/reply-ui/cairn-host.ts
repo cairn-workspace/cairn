@@ -195,7 +195,7 @@ export function createReplyUiActions(draft: (text: string) => void, opts?: { msg
     draft,
     send: (text: string) => {
       const trimmed = text.trim();
-      if (trimmed) void submitMessage(trimmed);
+      if (trimmed) void submitMessage(trimmed, undefined, undefined, { includeComposerAttachments: false });
     },
     copy: (text: string) => {
       if (!text) return;

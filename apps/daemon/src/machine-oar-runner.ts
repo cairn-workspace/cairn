@@ -1,11 +1,13 @@
 import { spawn as spawnChild } from 'node:child_process';
 import { join } from 'node:path';
-import type { FailureClass } from '@botiverse/oar';
+import type { FailureClass } from '@cairn/oar-runtime';
 import {
   extractObservedAccountQuota,
+  loadGlobalInstructionBackfillPrompt,
   loadRepoInstructionBackfillPrompt,
   type OarStreamRecordPart,
 } from '@cairn/oar-runtime';
+import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
 import {
   type BoundGitCredentials,
   gitReceiptStreamPayload,
@@ -15,16 +17,7 @@ import {
   workspaceCheckoutStreamPayload,
 } from '@cairn/shared';
 import { MemoryHold } from './backend/memory-hold.js';
-import {
-  baseBranchGuardEnv,
-  baseGuardGitProblem,
-  grantShipTurn,
-  installBaseBranchGuardHooks,
-  protectBaseBranch,
-  revokeShipTurn,
-} from './base-branch-guard.js';
 import { loadOptionalRunnerCapabilities } from './capabilities/runner-loader.js';
-import { commitEnv, runGit } from './git.js';
 import { createAccountProber } from './machine-oar-runner/capabilities.js';
 import { createRunnerDrainReporter } from './machine-oar-runner/drain-reporter.js';
 import { authenticatedMachineClient } from './machine-oar-runner/enrollment.js';
@@ -48,21 +41,9 @@ import {
   SCRATCH_NO_REPO_WORKER_NOTE,
 } from './machine-oar-runner/types.js';
 import { createWorkspaceReclaimer } from './machine-oar-runner/workspace-reclaim.js';
+import { probeDarwinMemoryPressureLevel } from './memory-probe.js';
 import { createMobileBridge } from './mobile/mobile-bridge.js';
 import { mobileRuntime } from './mobile/mobile-runtime-adapters.js';
-import {
-  formatOarGithubPrepareError,
-  type OarSessionGitCredential,
-  openOarSessionGitCredential,
-} from './oar-git-credential.js';
-import {
-  type ActiveWorkspaceShipContext,
-  appendAtNextOarSeq,
-  isWorktreeClean,
-  LOCAL_OWNER_DIRTY_SHIP_REFUSAL,
-  listRemoteHeadRefs,
-  repoMissingGitReceipt,
-} from './oar-git-receipt.js';
 import type { FetchOarWorkerCredential } from './oar-runtime-env.js';
 import { isRunnerAccountVendor, RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
 import {
@@ -78,8 +59,30 @@ import { startLocalSessionAutoIndex } from './sessions/local-session-auto-index.
 import { TaskApps } from './task-apps.js';
 import { type CaffeinateSpawn, createTaskSleepPrevention } from './task-sleep-prevention.js';
 import { startOutsideUsageReports } from './usage/outside-usage-reports.js';
+import {
+  baseBranchGuardEnv,
+  baseGuardGitProblem,
+  grantShipTurn,
+  installBaseBranchGuardHooks,
+  protectBaseBranch,
+  revokeShipTurn,
+} from './workspace/base-branch-guard.js';
+import { commitEnv, runGit } from './workspace/git/index.js';
+import {
+  formatOarGithubPrepareError,
+  type OarSessionGitCredential,
+  openOarSessionGitCredential,
+} from './workspace/git-credential.js';
+import {
+  type ActiveWorkspaceShipContext,
+  appendAtNextOarSeq,
+  isWorktreeClean,
+  LOCAL_OWNER_DIRTY_SHIP_REFUSAL,
+  listRemoteHeadRefs,
+  repoMissingGitReceipt,
+} from './workspace/git-receipt/index.js';
+import { WorkspaceManager } from './workspace/index.js';
 import { isScratchDir } from './workspace/paths.js';
-import { WorkspaceManager } from './workspace.js';
 import { WorkspacePortAllocator, worktreePortEnv } from './workspace-port-allocator.js';
 
 export type {
@@ -114,6 +117,7 @@ export async function connectOarMachineRunner(
     ports: portAllocator,
     report: (body) => authenticated.client.reportTaskApps(body, options.signal),
     log: (line) => options.logger.machine(line),
+    signal: options.signal,
   });
   let isServerShutdown = () => false;
   const { reclaimFinishedWorkspaces, diskGuard } = createWorkspaceReclaimer({
@@ -202,7 +206,21 @@ export async function connectOarMachineRunner(
     workspaces,
     ...(options.worker?.adapter !== undefined ? { workerAdapter: options.worker.adapter } : {}),
   });
-  const unwatchAccounts = accounts.watch(handlers.presentFreshAccounts);
+  const unwatchAccounts = accounts.watch((change) => {
+    if (change?.kind === 'progressive') {
+      handlers.presentObservedAccounts();
+      return;
+    }
+    if (change?.vendor !== undefined) {
+      accountProber.markDirty({
+        vendors: [change.vendor],
+        force: change.kind !== 'retry',
+      });
+      presence.triggerPresenceIfConnected();
+      return;
+    }
+    handlers.presentFreshAccounts();
+  });
   const unwatchObservedAccounts = accounts.watchObserved(handlers.presentObservedAccounts);
 
   let runnerDisposeStarted = false;
@@ -342,6 +360,21 @@ export async function connectOarMachineRunner(
       hasFirstRecord: () => sawFirstRecord,
       log: (line) => options.logger.machine(line),
     });
+    const controlAbortController = new AbortController();
+    if (ctx.control?.closed === true || ctx.control?.terminalState !== undefined) {
+      controlAbortController.abort(new Error('OAR worker session closed before prepare'));
+    } else {
+      void ctx.control?.terminal.then((state) => {
+        controlAbortController.abort(
+          new Error(state.error ?? `OAR worker session ${state.status}`),
+        );
+      });
+    }
+    const prepareSignal = AbortSignal.any([
+      options.signal,
+      preparing.signal,
+      controlAbortController.signal,
+    ]);
     const disk = await diskGuard.check();
     if (runnerDisposeStarted) {
       return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
@@ -363,12 +396,13 @@ export async function connectOarMachineRunner(
       let resolvedEvent: OarWorkerRunInput;
       if (workspace !== undefined) {
         const taskBranch = workspace.branch ?? taskBranchForSession(event.sessionId);
+        let primaryFreshCwd: string | undefined;
         try {
           preparing.report('fetching');
           const isLocal = workspace.repoKind === 'local';
           const fetchSessionCredential: FetchOarWorkerCredential =
             options.fetchCredential ??
-            ((req) => authenticated.client.fetchOarWorkerCredential(req, options.signal));
+            ((req) => authenticated.client.fetchOarWorkerCredential(req, prepareSignal));
           const openedGitCred = await openOarSessionGitCredential({
             home: options.paths.home,
             sessionId: event.sessionId,
@@ -393,7 +427,14 @@ export async function connectOarMachineRunner(
             baseBranch: workspace.baseBranch ?? null,
             branch: taskBranch,
             onPreparingStep: preparing.report,
+            signal: prepareSignal,
           });
+          if (!prepared.reused) primaryFreshCwd = prepared.cwd;
+          if (prepareSignal.aborted) {
+            throw prepareSignal.reason instanceof Error
+              ? prepareSignal.reason
+              : Object.assign(new Error('workspace preparation aborted'), { name: 'AbortError' });
+          }
           if (runnerDisposeStarted) {
             await preparing.flush();
             return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
@@ -425,6 +466,7 @@ export async function connectOarMachineRunner(
             primaryGitCred: openedGitCred,
             additionalGitCreds,
             onPreparingStep: preparing.report,
+            signal: prepareSignal,
           });
           extraLandings = extra.landings;
           const extraRepoNotes = extra.notes;
@@ -494,12 +536,18 @@ export async function connectOarMachineRunner(
             'Before finishing or committing, silently delete any untracked temporary test artifacts you generated (such as summary.json, .pytest_cache, or temp reports) so the worktree stays clean.',
             ...(event.ship === undefined ? [MERGE_STEP_NOTE] : []),
           ].join(' ');
+          const runtimeForBackfill = event.runtime ?? 'acp';
           const repoInstructionBackfill = loadRepoInstructionBackfillPrompt(
-            event.runtime ?? 'acp',
+            runtimeForBackfill,
             prepared.cwd,
+          );
+          const globalInstructionBackfill = loadGlobalInstructionBackfillPrompt(
+            runtimeForBackfill,
+            { homeDir: options.paths.home, repoRoot: prepared.cwd },
           );
           const appendSections = [
             eventWithoutWorkspace.appendSystemPrompt?.trim() || null,
+            globalInstructionBackfill.prompt,
             repoInstructionBackfill.prompt,
             workspaceNote,
           ].filter((section): section is string => section !== null && section !== '');
@@ -533,6 +581,33 @@ export async function connectOarMachineRunner(
           };
         } catch (error) {
           await preparing.flush();
+          const closeRejection = preparing.closeRejection();
+          const sessionClosed =
+            closeRejection !== undefined ||
+            isOarSessionCloseRejection(error) ||
+            ctx.control?.closed === true ||
+            controlAbortController.signal.aborted;
+          if (sessionClosed) {
+            if (primaryFreshCwd !== undefined) {
+              await workspaces.removeStale(primaryFreshCwd).catch(() => {});
+            }
+            const reason = messageOf(closeRejection ?? error);
+            options.logger.machine(
+              `OAR worker ${event.sessionId} workspace preparation aborted (session closed): ${reason}`,
+            );
+            return {
+              status: 'failed' as const,
+              runtimeSessionId: null,
+              unackedRecords: [],
+              error: reason,
+            };
+          }
+          if (runnerDisposeStarted || options.signal.aborted) {
+            if (primaryFreshCwd !== undefined) {
+              await workspaces.removeStale(primaryFreshCwd).catch(() => {});
+            }
+            return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
+          }
           const detail = formatOarGithubPrepareError(
             workspace.repoKind,
             workspace.repoKind === 'local' ? workspace.localPath : workspace.cloneUrl,
@@ -584,8 +659,17 @@ export async function connectOarMachineRunner(
         const note = ownFolder ? PROJECT_FOLDER_WORKER_NOTE : SCRATCH_NO_REPO_WORKER_NOTE;
         boundWorkspace = handlers.workspaceFiles.bind(sessionDir) ?? undefined;
         preparing.report('starting-agent');
-        const written = eventWithoutWorkspace.appendSystemPrompt;
-        const appendSystemPrompt = written === undefined ? note : `${written}\n\n${note}`;
+        const globalInstructionBackfill = loadGlobalInstructionBackfillPrompt(
+          event.runtime ?? 'acp',
+          { homeDir: options.paths.home, repoRoot: ownFolder ? sessionDir : null },
+        );
+        const appendSystemPrompt = [
+          eventWithoutWorkspace.appendSystemPrompt?.trim() || null,
+          globalInstructionBackfill.prompt,
+          note,
+        ]
+          .filter((section): section is string => section !== null && section !== '')
+          .join('\n\n');
         resolvedEvent = {
           ...eventWithoutWorkspace,
           cwd: sessionDir,
@@ -663,6 +747,8 @@ export async function connectOarMachineRunner(
   presence.setDispatcher(stream.dispatcher as unknown as DispatcherRef);
   const memoryHold = new MemoryHold({
     releaseIdleSessions: () => stream.dispatcher.reclaimIdleSessions(),
+    releaseExpiredIdleSessions: (maxIdleMs) => stream.dispatcher.reclaimIdleSessions({ maxIdleMs }),
+    darwinPressureLevel: () => probeDarwinMemoryPressureLevel(),
   });
   memoryHold.start();
 
