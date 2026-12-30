@@ -7,11 +7,13 @@ import {
   effectiveRemainingCapacity,
   type MachineAccountEntry,
   type MachineAccountUsageWindow,
+  normalizeAccountWeight,
   quotaGroupOfModel,
   quotaWindowMetersModel,
   type SeparatedQuotaWindowInput,
   separatedEffectiveCapacity,
 } from '@cairn/shared';
+import { accountWeightCalibration } from './account-weight-calibration.js';
 
 export const WORKER_RESERVE_THRESHOLD_PERCENT = 85;
 export const COORDINATOR_SOFT_THRESHOLD_PERCENT = 90;
@@ -46,12 +48,33 @@ function isWeeklyQuotaWindow(window: MachineAccountUsageWindow, remainingMs: num
   );
 }
 
+function resolveRoutingPlanWeight(
+  entry: MachineAccountEntry,
+  scope: AccountRoutingScope | undefined,
+): number {
+  if (typeof entry.weight === 'number' && Number.isFinite(entry.weight)) {
+    return normalizeAccountWeight(entry.weight);
+  }
+  if (scope !== undefined) {
+    const quotaGroup = resolveRoutingQuotaGroup(scope.vendor, scope.model);
+    const calibrated = accountWeightCalibration.getCalibratedAccountWeight(
+      entry.id,
+      scope.vendor,
+      quotaGroup,
+    );
+    if (calibrated !== undefined) {
+      return calibrated;
+    }
+  }
+  return effectiveAccountPlanWeight(entry);
+}
+
 export function pacedRemainingEffectiveCapacity(
   entry: MachineAccountEntry,
   now: number,
   scope?: AccountRoutingScope,
 ): number {
-  const planWeight = effectiveAccountPlanWeight(entry);
+  const planWeight = resolveRoutingPlanWeight(entry, scope);
   const windows = entry.usage?.windows;
   if (windows === undefined || windows.length === 0) {
     return effectiveRemainingCapacity(planWeight, null);
@@ -159,7 +182,7 @@ export function remainingEffectiveCapacity(
   now: number,
   scope?: AccountRoutingScope,
 ): number {
-  const planWeight = effectiveAccountPlanWeight(entry);
+  const planWeight = resolveRoutingPlanWeight(entry, scope);
   const usedPercent = activeQuotaUsedPercentOrNull(entry, now, scope);
   return effectiveRemainingCapacity(planWeight, usedPercent);
 }
@@ -218,6 +241,7 @@ export function pruneAccountRoutingCursors(
   vendor: AccountVendor,
   accountId: string,
 ): void {
+  accountWeightCalibration.pruneCalibratedAccountWeights(accountId);
   const prefix = `${machineId}:${vendor}:`;
   for (const [key, cursor] of swrrCursors.entries()) {
     if (!key.startsWith(prefix)) continue;
