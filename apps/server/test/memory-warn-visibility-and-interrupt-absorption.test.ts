@@ -8,7 +8,7 @@ import type {
   Session,
   SessionOptions,
 } from '@cairn/oar-runtime';
-import { workStateOfPhase } from '@cairn/shared';
+import { businessStateFromPhase } from '@cairn/shared';
 import { asc, eq, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -396,9 +396,9 @@ describe('#8335 non-blocking WARN(2) dispatch, zero Coordinator WARN disclosure,
   });
 
   test('semantic workState maps todo to unstarted and is emitted on listTasks entries', () => {
-    expect(workStateOfPhase('todo')).toBe('unstarted');
-    expect(workStateOfPhase('building')).toBe('building');
-    expect(workStateOfPhase('done')).toBe('done');
+    expect(businessStateFromPhase('todo').lifecycle).toBe('pending');
+    expect(businessStateFromPhase('building').lifecycle).toBe('running');
+    expect(businessStateFromPhase('done').lifecycle).toBe('done');
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const now = nowMs();
@@ -418,6 +418,6 @@ describe('#8335 non-blocking WARN(2) dispatch, zero Coordinator WARN disclosure,
       .run();
     const tasks = listTasks({ db: s.db }, s.team.id);
     const entry = tasks.entries.find((e) => e.kind === 'todo' && e.id === 'todo_unstarted_8335');
-    expect(entry?.kind === 'todo' ? entry.workState : undefined).toBe('unstarted');
+    expect(entry?.kind === 'todo' ? entry.lifecycle : undefined).toBe('pending');
   });
 });

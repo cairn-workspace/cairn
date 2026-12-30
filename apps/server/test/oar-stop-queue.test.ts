@@ -49,8 +49,8 @@ function insertOarTask(
     phase:
       | 'todo'
       | 'queued'
-      | 'planning'
-      | 'confirm'
+      | 'building'
+      | 'needs_input'
       | 'building'
       | 'needs_input'
       | 'done'
@@ -864,7 +864,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
     }
   });
 
-  test.each(['confirm', 'stopped'] as const)(
+  test.each(['needs_input', 'stopped'] as const)(
     'a follow-up to a %s task with a warm-idle OAR worker opens a new epoch',
     async (phase) => {
       const s = bootServer();
@@ -926,7 +926,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
   test('a retired revision action is rejected instead of falling through to confirm', async () => {
     const s = bootServer();
     const buildId = 'build-retired-revision-guard';
-    const task = insertOarTask(s, { buildId, phase: 'confirm', sessionStatus: 'completed' });
+    const task = insertOarTask(s, { buildId, phase: 'needs_input', sessionStatus: 'completed' });
     s.db
       .insert(todoTable)
       .values({
@@ -955,7 +955,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
           'person',
         ),
       ).rejects.toThrow('Unsupported build action');
-      expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'confirm' });
+      expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'needs_input' });
     } finally {
       task.release();
       s.dispose();
@@ -965,7 +965,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
   test('a follow-up to a task waiting at confirm resumes its OAR worker session', async () => {
     const s = bootServer();
     const buildId = 'build-confirm-followup';
-    const task = insertOarTask(s, { buildId, phase: 'confirm', sessionStatus: 'completed' });
+    const task = insertOarTask(s, { buildId, phase: 'needs_input', sessionStatus: 'completed' });
     try {
       const res = await req(s.app, 'POST', `/api/todos/${task.todoId}/messages`, {
         content: 'Split the migration into its own commit',

@@ -98,14 +98,7 @@ test('apps/nsh/src/lib/window-shortcuts.ts reads ClipboardImage.url for unfocuse
   assert.match(src, /img\.url\s*\?\?\s*img\.uri/);
 });
 
-const LEGACY_ASYNC_COMPONENTS_WITHOUT_3STATE = new Set([
-  'AnnotatedPage.tsx',
-  'ConversationComposer.tsx',
-  'ConversationPane.tsx',
-  'MessageAttachments.tsx',
-  'RightPanel.tsx',
-  'WorkTrace.tsx',
-]);
+const LEGACY_ASYNC_COMPONENTS_WITHOUT_3STATE = new Set([]);
 
 test('new fallible async components in apps/nsh/src/features enforce the 3-state UI contract', () => {
   const dir = join(ROOT, 'apps/nsh/src/features');

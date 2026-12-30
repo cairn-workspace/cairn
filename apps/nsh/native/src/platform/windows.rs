@@ -56,4 +56,8 @@ impl PlatformBridge for WindowsBridge {
     fn sets_local_host_current_dir(&self) -> bool {
         true
     }
+
+    fn uses_macos_app_bundle_relaunch(&self) -> bool {
+        false
+    }
 }

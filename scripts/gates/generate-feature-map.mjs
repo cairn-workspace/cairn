@@ -477,7 +477,7 @@ export function scanCoordinatorTools(cwd) {
 }
 
 export function scanHostTools(cwd) {
-  const candidates = ['apps/daemon/src/cli.ts', 'apps/daemon/src/runtime/oar/helper-crew.ts'];
+  const candidates = ['apps/daemon/src/cli.ts', 'apps/daemon/src/engine/oar/helper-crew.ts'];
   const found = new Map();
   for (const rel of candidates) {
     const raw = readTextIfExists(path.join(cwd, rel));

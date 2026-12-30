@@ -1,6 +1,25 @@
 name: nsh-canary
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/nsh/**'
+      - 'apps/server/**'
+      - 'apps/daemon/**'
+      - 'packages/shared/**'
+      - 'packages/oar-runtime/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/nsh-canary.yml'
+      - 'scripts/release/nsh-stamp-release.mjs'
+      - 'scripts/release/stage-local-host.mjs'
+      - 'scripts/release/nsh-bundle-local-host.mjs'
+      - 'scripts/release/cairn-windows.iss'
+      - 'scripts/ops/release/nsh-preview-decide.mjs'
+      - 'scripts/ops/release/prune-rolling-release-assets.mjs'
+      - 'scripts/testing/install-nsh.mjs'
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
@@ -55,6 +74,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GATE_REPO: ${{ github.repository }}
           NSH_CHANNEL: canary
+          EVENT_NAME: ${{ github.event_name }}
+          MIN_RELEASE_INTERVAL_MINUTES: ${{ github.event_name == 'push' && '30' || '0' }}
           FORCE_RELEASE: ${{ github.event_name == 'workflow_dispatch' && (inputs.force != false && 'true' || 'false') || 'false' }}
         run: node scripts/ops/release/nsh-preview-decide.mjs "${{ steps.tip.outputs.sha }}" >> "$GITHUB_OUTPUT"
 

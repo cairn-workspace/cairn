@@ -8,8 +8,8 @@ import { describe, expect, test } from 'vitest';
 import {
   buildHelperSpawnOptions,
   wrapRuntimesForReadOnlyHelpers,
-} from '../src/runtime/oar/helper-crew/readonly-runtime.js';
-import { SHARED_READONLY_ENV_KEY } from '../src/runtime/oar/helper-crew/types.js';
+} from '../src/engine/oar/helper-crew/readonly-runtime.js';
+import { SHARED_READONLY_ENV_KEY } from '../src/engine/oar/helper-crew/types.js';
 
 describe('issue #8184: helper runtime tool policy parity via resolveRuntimeToolPolicy', () => {
   test('buildHelperSpawnOptions enforces Cairn-owned disallowedTools for both shared and worktree Claude helpers', () => {

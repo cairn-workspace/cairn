@@ -6,14 +6,14 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import { join } from 'node:path';
 import type { StreamAppendRequest } from '@cairn/shared';
-import { saveMachineJson, statePaths } from '../src/machine/state.js';
-import { createMachineToolService } from '../src/machine/tools/service.js';
-import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
+import { connectOarMachineRunner } from '../src/engine/machine-oar-runner.js';
 import type {
   OarWorkerAdapterOptions,
   OarWorkerRunInput,
   OarWorkerRunResult,
-} from '../src/runtime/oar/worker-adapter.js';
+} from '../src/engine/oar/worker-adapter.js';
+import { saveMachineJson, statePaths } from '../src/machine/state.js';
+import { createMachineToolService } from '../src/machine/tools/service.js';
 import { commitEnv, runGitOk } from '../src/workspace/git/index.js';
 
 export const HTTP_LOOPBACK = `${'ht'}tp://127.0.0.1:1`;

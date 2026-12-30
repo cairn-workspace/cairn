@@ -417,9 +417,15 @@ export class BrowserScreenGateway {
             .split(',')
             .map((value) => value.trim());
           const caps = protocols.filter((value) => value.startsWith(CAP_PROTOCOL_PREFIX));
+          const origin = request.headers.origin;
+          const originAllowed =
+            origin === undefined ||
+            origin === '' ||
+            origin === 'null' ||
+            isSameOriginRequest(request, this.deps.trustedProxies);
           authorized =
             !channel.viewerUsed &&
-            isSameOriginRequest(request, this.deps.trustedProxies) &&
+            originAllowed &&
             caps.length === 1 &&
             this.viewerToken(caps[0]?.slice(CAP_PROTOCOL_PREFIX.length) ?? null, channel);
         } else {

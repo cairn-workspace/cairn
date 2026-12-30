@@ -16,7 +16,7 @@ test('model-facing text names nothing that only exists in our own setup', () => 
       'apps/server/src/services/oar/**/*.ts',
       'apps/server/src/services/schedules/**/*.ts',
       'apps/daemon/src/engine/cli-worker-tools.ts',
-      'apps/daemon/src/machine-oar-runner/**/*.ts',
+      'apps/daemon/src/engine/machine-oar-runner/**/*.ts',
       'packages/oar-runtime/src/**/*.ts',
       'packages/shared/src/protocol/**/*.ts',
       'packages/shared/src/records/**/*.ts',

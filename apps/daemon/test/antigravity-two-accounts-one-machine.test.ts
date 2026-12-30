@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
+import { RunnerAccountsManager } from '../src/engine/oar/runner-accounts.js';
 
 const dirs: string[] = [];
 const savedPath = process.env.PATH;

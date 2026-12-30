@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MachineAccountLoginEventBody } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
+import { RunnerAccountsManager } from '../src/engine/oar/runner-accounts.js';
 
 const dirs: string[] = [];
 afterEach(() => {

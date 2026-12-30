@@ -80,7 +80,7 @@ describe('deriveOrthogonalTaskState (#8327)', () => {
   });
 
   it('preserves phase-level paused blockers even if sessionStatus reports another pause or run', () => {
-    for (const phase of ['confirm', 'needs_input', 'waiting_merge'] as const) {
+    for (const phase of ['needs_input', 'waiting_merge'] as const) {
       const base = orthogonalStateFromPhase(phase);
       expect(base.execution).toBe('paused');
       for (const sessionStatus of OAR_SESSION_STATUS_VALUES) {
@@ -90,7 +90,7 @@ describe('deriveOrthogonalTaskState (#8327)', () => {
   });
 
   it('lets paused sessionStatus override active/queued/idle phases, leaving non-paused unchanged', () => {
-    for (const phase of ['todo', 'queued', 'planning', 'building'] as const) {
+    for (const phase of ['todo', 'queued', 'building'] as const) {
       const base = orthogonalStateFromPhase(phase);
       expect(deriveOrthogonalTaskState({ phase, sessionStatus: null })).toEqual(base);
       expect(deriveOrthogonalTaskState({ phase, sessionStatus: undefined })).toEqual(base);

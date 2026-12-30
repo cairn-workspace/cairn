@@ -46,11 +46,36 @@ function activeQuotaCooldownUntil(
 
 describe('routes-oar-streams worker status sync and quota exit', () => {
   test.each([
-    { reported: 'rate_limited', expectedPhase: 'failed', expectsCooldown: true, closesCard: true },
-    { reported: 'interrupted', expectedPhase: 'failed', expectsCooldown: false, closesCard: true },
-    { reported: 'disposed', expectedPhase: 'stopped', expectsCooldown: false, closesCard: true },
-    { reported: 'failed', expectedPhase: 'failed', expectsCooldown: false, closesCard: true },
-    { reported: 'completed', expectedPhase: 'confirm', expectsCooldown: false, closesCard: true },
+    {
+      reported: 'rate_limited',
+      expectedPhase: 'needs_input',
+      expectsCooldown: true,
+      closesCard: false,
+    },
+    {
+      reported: 'interrupted',
+      expectedPhase: 'needs_input',
+      expectsCooldown: false,
+      closesCard: false,
+    },
+    {
+      reported: 'disposed',
+      expectedPhase: 'needs_input',
+      expectsCooldown: false,
+      closesCard: false,
+    },
+    {
+      reported: 'failed',
+      expectedPhase: 'needs_input',
+      expectsCooldown: false,
+      closesCard: false,
+    },
+    {
+      reported: 'completed',
+      expectedPhase: 'needs_input',
+      expectsCooldown: false,
+      closesCard: false,
+    },
     {
       reported: 'waiting_question',
       expectedPhase: 'needs_input',

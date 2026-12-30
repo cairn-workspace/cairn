@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRunnerStreamHandlers } from '../src/machine-oar-runner/stream-handlers.js';
+import { createRunnerStreamHandlers } from '../src/engine/machine-oar-runner/stream-handlers.js';
 
 describe('stream-handlers transcribe error logging (#6365)', () => {
   const dirs: string[] = [];

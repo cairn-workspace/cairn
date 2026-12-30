@@ -3,8 +3,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { OarRuntimeInventoryEntry } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
-import { createOarPresenceCapabilitiesCollector } from '../src/runtime/oar/presence-capabilities.js';
-import type { SessionlessRuntime } from '../src/runtime/oar/sessionless.js';
+import { createOarPresenceCapabilitiesCollector } from '../src/engine/oar/presence-capabilities.js';
+import type { SessionlessRuntime } from '../src/engine/oar/sessionless.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 

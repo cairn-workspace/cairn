@@ -44,7 +44,7 @@ describe('manual drop matrix (#753): done source', () => {
 
 describe('manual drop matrix (#753): awaiting source', () => {
   test('confirm->done / review->done = 200 (manual acceptance shortcut; merge step not this surface semantics)', async () => {
-    for (const phase of ['confirm'] as const) {
+    for (const phase of ['needs_input'] as const) {
       const { s, id } = await setup(phase);
       const res = await patchPhase(s, id, 'done');
       expect(res.status, phase).toBe(200);
@@ -53,7 +53,7 @@ describe('manual drop matrix (#753): awaiting source', () => {
   });
 
   test('confirm/review/failed->closed = 200 (#1247 canceled ending)', async () => {
-    for (const phase of ['confirm', 'failed'] as const) {
+    for (const phase of ['needs_input', 'failed'] as const) {
       const { s, id } = await setup(phase);
       const res = await patchPhase(s, id, 'closed');
       expect(res.status, phase).toBe(200);
@@ -62,7 +62,7 @@ describe('manual drop matrix (#753): awaiting source', () => {
   });
 
   test('confirm/review->todo = 200 (reference site: unstarted cards can return to to-do)', async () => {
-    for (const phase of ['confirm'] as const) {
+    for (const phase of ['needs_input'] as const) {
       const { s, id } = await setup(phase);
       const res = await patchPhase(s, id, 'todo');
       expect(res.status, phase).toBe(200);
@@ -71,7 +71,7 @@ describe('manual drop matrix (#753): awaiting source', () => {
   });
 
   test('confirm->building goes through the legal funnel edge and is still allowed', async () => {
-    const confirm = await setup('confirm');
+    const confirm = await setup('needs_input');
     expect((await patchPhase(confirm.s, confirm.id, 'building')).status).toBe(200);
   });
 
@@ -100,7 +100,7 @@ describe('manual drop matrix (#753): to-do/in-progress sources and non-landing p
 
   test('confirm as target = 409 {error} (funnel fallback); done->failed and done->closed = 200', async () => {
     const { s, id } = await setup('done', true);
-    const res = await patchPhase(s, id, 'confirm');
+    const res = await patchPhase(s, id, 'needs_input');
     expect(res.status).toBe(409);
     expect(await res.json()).toHaveProperty('error');
     const retried = await setup('done', true);

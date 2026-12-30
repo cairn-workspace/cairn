@@ -35,6 +35,7 @@ pub trait PlatformBridge: Sync {
     fn prefers_macos_helper_executable(&self) -> bool;
     fn windows_branded_host_exe(&self) -> Option<&'static str>;
     fn sets_local_host_current_dir(&self) -> bool;
+    fn uses_macos_app_bundle_relaunch(&self) -> bool;
 }
 
 #[cfg(target_os = "macos")]
@@ -140,6 +141,10 @@ mod tests {
         assert!(!mac.sets_local_host_current_dir());
         assert!(win.sets_local_host_current_dir());
         assert!(!other.sets_local_host_current_dir());
+
+        assert!(mac.uses_macos_app_bundle_relaunch());
+        assert!(!win.uses_macos_app_bundle_relaunch());
+        assert!(!other.uses_macos_app_bundle_relaunch());
 
         assert!(!current_bridge().os_name().is_empty());
     }

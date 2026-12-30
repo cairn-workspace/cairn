@@ -5,8 +5,8 @@ import type {
   WorkerLifecycleTimer,
   WorkerPersistedState,
   WorkerResumeResult,
-} from '../src/runtime/oar/worker-lifecycle.js';
-import { OarWorkerLifecycle } from '../src/runtime/oar/worker-lifecycle.js';
+} from '../src/engine/oar/worker-lifecycle.js';
+import { OarWorkerLifecycle } from '../src/engine/oar/worker-lifecycle.js';
 
 function createFakeClock() {
   let now = 0;

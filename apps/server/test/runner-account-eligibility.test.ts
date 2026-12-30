@@ -1,6 +1,9 @@
 import type { MachineAccountEntry } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { isRunnerVendorAccountUsable } from '../src/machines/runner-account-eligibility.js';
+import {
+  isRunnerVendorAccountQuotaBlocked,
+  isRunnerVendorAccountUsable,
+} from '../src/machines/runner-account-eligibility.js';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -61,5 +64,26 @@ describe('an account whose quota window already reset is usable again', () => {
     const scope = { vendor: 'antigravity', model: 'gemini-4-hydrogen' } as const;
     const bare: MachineAccountEntry = { id: 'a', label: 'a', state: 'limited', paused: false };
     expect(isRunnerVendorAccountUsable(bare, now, scope)).toBe(false);
+  });
+
+  test('unscoped eligibility releases a limited account once all exhausted windows have elapsed resetsAt', () => {
+    const now = Date.now();
+    const elapsedOnly: MachineAccountEntry = {
+      id: 'acct-b',
+      label: 'Codex',
+      state: 'limited',
+      paused: false,
+      usage: {
+        updatedAt: now - 45 * MIN,
+        windows: [
+          window('session-5h', 100, now - 5 * MIN),
+          window('weekly', 40, now + 3 * 24 * HOUR),
+        ],
+      },
+    };
+    expect(isRunnerVendorAccountQuotaBlocked(elapsedOnly, now)).toBe(false);
+    expect(isRunnerVendorAccountUsable(elapsedOnly, now)).toBe(true);
+    expect(isRunnerVendorAccountQuotaBlocked(stuckLimitedAccount(now), now)).toBe(true);
+    expect(isRunnerVendorAccountUsable(stuckLimitedAccount(now), now)).toBe(false);
   });
 });
