@@ -472,14 +472,9 @@ export class OarWorkerLifecycle {
   }
 
   private async finishDescendantCleanup(): Promise<void> {
-    try {
-      await this.cleanupDescendants?.(this.nativeId);
-    } finally {
-      this.cleanupPending = false;
-      // Persist the settled disposed state only after teardown; the pending snapshot above
-      // covers a crash before this point.
-      this.persist?.(this.snapshot());
-    }
+    await this.cleanupDescendants?.(this.nativeId);
+    this.cleanupPending = false;
+    this.persist?.(this.snapshot());
   }
 
   private async openForResume(handle?: WorkerSessionHandle): Promise<WorkerSessionHandle> {
