@@ -1,4 +1,4 @@
-import { mkdirSync, renameSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   GITHUB_HTTP_TIMEOUT_MS,
@@ -41,6 +41,7 @@ import {
   readHealthyRecord,
   readSelfUpdateState,
   recordVersionFailure,
+  renameSyncWithRetry,
   SELF_UPDATE_EXIT_CODE,
   selfUpdatePaths,
   updateSelfUpdateState,
@@ -216,7 +217,7 @@ export function createRunnerSelfUpdater(opts: CreateRunnerSelfUpdaterOptions): R
         verifiedAt: now(),
       });
       rmSync(destDir, { recursive: true, force: true });
-      renameSync(extractDir, destDir);
+      renameSyncWithRetry(extractDir, destDir);
       rmSync(stagingDir, { recursive: true, force: true });
       stagedVersion = resolvedVersion;
       enterDrain();
