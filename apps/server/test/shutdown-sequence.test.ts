@@ -1,5 +1,4 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { openMemoryDb } from '../src/db/client.js';
 import {
   isStepHeldBySmartBatch,
   registerHeldWorkerWake,
@@ -9,6 +8,7 @@ import {
   runShutdownSteps,
   SHUTDOWN_TURN_DRAIN_MS,
 } from '../src/system/shutdown-sequence.js';
+import { openMemoryDb } from './test-db.js';
 
 function deferred() {
   let resolve!: () => void;

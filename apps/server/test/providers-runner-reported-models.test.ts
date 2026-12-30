@@ -1,9 +1,9 @@
 import type { MachineCapabilities } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
 import { getModelSources } from '../src/accounts/providers/providers.js';
-import { openMemoryDb } from '../src/db/client.js';
 import { machine, team } from '../src/db/schema.js';
 import { bootServer, insertMachine } from './helpers.js';
+import { openMemoryDb } from './test-db.js';
 
 function seed(capabilities: MachineCapabilities) {
   const db = openMemoryDb();

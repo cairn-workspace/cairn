@@ -2,7 +2,6 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { openMemoryDb } from '../src/db/client.js';
 import { agentMemory } from '../src/db/schema.js';
 import {
   deleteMemoryDocument,
@@ -13,6 +12,7 @@ import {
   migratedMemoryRowIds,
   migrateRowMemoryToFiles,
 } from '../src/memory/memory-migrate-files.js';
+import { openMemoryDb } from './test-db.js';
 
 function readTeamMigrationReport(dataDir: string, teamId: string) {
   return JSON.parse(

@@ -1,6 +1,5 @@
 import { compactionThresholdsForRole } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { openMemoryDb } from '../src/db/client.js';
 import { chiefMessage, chiefThread, project, session, team, todo, user } from '../src/db/schema.js';
 import {
   armRoleIdlePreTtlCompaction,
@@ -22,6 +21,7 @@ import {
   WorkerCompactionEngine,
 } from '../src/services/oar/worker-compaction.js';
 import { enqueueOarWorkerFollowup } from '../src/services/oar/worker-dispatch-followup-store.js';
+import { openMemoryDb } from './test-db.js';
 
 const cleanups: Array<() => void> = [];
 async function waitFor(cond: () => boolean, timeoutMs = 2_000): Promise<void> {

@@ -132,7 +132,7 @@ export function registerStepWriterGeneration(sqlite: Database.Database): void {
   sqlite.function('cairn_step_write_generation', { deterministic: true }, () => 1);
 }
 
-function openConnection(source: string | Buffer): Database.Database {
+function openConnection(source: string): Database.Database {
   const sqlite = new Database(source);
   registerStepWriterGeneration(sqlite);
   sqlite.pragma('busy_timeout = 10000');
@@ -142,23 +142,4 @@ function openConnection(source: string | Buffer): Database.Database {
   sqlite.pragma('cache_size = -131072');
   sqlite.pragma('foreign_keys = ON');
   return sqlite;
-}
-
-let migratedMemoryImage: Buffer | null = null;
-
-function migratedImage(): Buffer {
-  if (migratedMemoryImage === null) {
-    const sqlite = openConnection(':memory:');
-    migrateDatabase(drizzle(sqlite, { schema }), sqlite);
-    migratedMemoryImage = sqlite.serialize();
-    sqlite.close();
-  }
-  return migratedMemoryImage;
-}
-
-export function openMemoryDb(): Db {
-  const sqlite = openConnection(migratedImage());
-  const db = drizzle(sqlite, { schema });
-  sqliteClients.set(db, sqlite);
-  return db;
 }

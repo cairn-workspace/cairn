@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type BetterSqlite3 from 'better-sqlite3';
 import { afterEach, describe, expect, test } from 'vitest';
-import { openMemoryDb } from '../src/db/client.js';
 import {
   buildBigramMatchQuery,
   buildTrigramMatchQuery,
@@ -21,6 +20,7 @@ import {
   removeMemoryFileFromFts,
   searchMemoryFts,
 } from '../src/memory/memory-index.js';
+import { openMemoryDb } from './test-db.js';
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {

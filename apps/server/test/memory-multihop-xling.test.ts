@@ -2,10 +2,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { openMemoryDb } from '../src/db/client.js';
 import { writeMemoryDocumentAtomic } from '../src/memory/memory-files.js';
 import { reconcileMemoryFts, searchMemoryFts } from '../src/memory/memory-index.js';
 import { isNonAuthoritativeMemoryDoc } from '../src/memory/memory-stale-rules.js';
+import { openMemoryDb } from './test-db.js';
 
 const tempDirs: string[] = [];
 

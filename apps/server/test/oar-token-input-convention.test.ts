@@ -2,7 +2,6 @@ import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { dailyUsage } from '../src/accounts/providers/usage-daily.js';
-import { openMemoryDb } from '../src/db/client.js';
 import {
   chiefThread,
   chiefTurnUsage,
@@ -16,6 +15,7 @@ import {
 } from '../src/services/oar/oar-input-rebase.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
+import { openMemoryDb } from './test-db.js';
 
 const dirs: string[] = [];
 afterEach(() => {

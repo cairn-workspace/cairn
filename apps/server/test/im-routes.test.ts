@@ -1,7 +1,6 @@
 import type { ImPlatform } from '@cairn/shared';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { openMemoryDb } from '../src/db/client.js';
 import { seed } from '../src/db/seed.js';
 import { createImService, type ImService } from '../src/integrations/im/core.js';
 import { setImRuntime } from '../src/integrations/im/runtime.js';
@@ -16,6 +15,7 @@ import type {
 import { MachineWakeHub } from '../src/machines/machine-wake-hub.js';
 import { ConversationStreamHub, TeamStreamHub } from '../src/system/events.js';
 import { bootServer, req, type TestServer } from './helpers.js';
+import { openMemoryDb } from './test-db.js';
 import { createEphemeralSecretBox } from './test-secret-box.js';
 
 const sessions: { handlers: ImConnectionHandlers; sent: ImOutboundMessage[] }[] = [];

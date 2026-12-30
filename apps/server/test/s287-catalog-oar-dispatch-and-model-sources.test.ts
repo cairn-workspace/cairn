@@ -10,12 +10,12 @@ import {
 } from '../src/accounts/providers/model-catalog.js';
 import { getModelSources } from '../src/accounts/providers/providers.js';
 import { listLiveModelCatalog } from '../src/accounts/providers/top-models.js';
-import { openMemoryDb } from '../src/db/client.js';
 import { machine, team } from '../src/db/schema.js';
 import { machineRuntimeAvailable } from '../src/machines/runtime-availability.js';
 import { workerToolsRefusal } from '../src/runtime/tasks/dispatch-eligibility.js';
 import { openCoordinatorOarSession } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { resolveOarWorkerRunner } from '../src/services/oar/oar-worker-dispatch.js';
+import { openMemoryDb } from './test-db.js';
 
 function seedTeamAndMachine(
   runtimes: OarRuntimeInventoryEntry[],

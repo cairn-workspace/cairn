@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'vitest';
-import { openMemoryDb } from '../src/db/client.js';
 import { clientMessage } from '../src/db/schema.js';
 import {
   ClientMessageConflict,
@@ -9,6 +8,7 @@ import {
   findClientMessage,
   replayAfterConflict,
 } from '../src/runtime/conversations/client-message.js';
+import { openMemoryDb } from './test-db.js';
 
 describe('client message ledger', () => {
   test('a claimed key without a completed response is not replayable', () => {

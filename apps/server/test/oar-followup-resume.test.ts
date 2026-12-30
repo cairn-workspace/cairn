@@ -2,7 +2,6 @@ import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { openMemoryDb } from '../src/db/client.js';
 import {
   coordinatorInput as coordinatorInputTable,
   machine as machineTable,
@@ -18,6 +17,7 @@ import { buildWorkerHandoffContinuationBrief } from '../src/services/oar/oar-ses
 import { relayOarWorkerInput } from '../src/services/oar/oar-worker-dispatch.js';
 import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
 import { bootServer, machineHeaders, type TestServer } from './helpers.js';
+import { openMemoryDb } from './test-db.js';
 
 const OWNER_TOKEN = 'owner-token-oar-followup-resume';
 const unsubscribers: Array<() => void> = [];

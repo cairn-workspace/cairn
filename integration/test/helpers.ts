@@ -12,7 +12,7 @@ import { afterAll, onTestFinished } from 'vitest';
 import { z } from 'zod';
 import { ProviderCredentialStateMachine } from '../../apps/server/src/accounts/providers/provider-state-machine.js';
 import { writeTopModels } from '../../apps/server/src/accounts/providers/top-models.js';
-import { openDbWithHandle, openMemoryDb } from '../../apps/server/src/db/client.js';
+import { openDbWithHandle } from '../../apps/server/src/db/client.js';
 import {
   provider as providerTable,
   routingRule as routingRuleTable,
@@ -31,6 +31,7 @@ import { createApp } from '../../apps/server/src/system/app.js';
 import type { AppContext } from '../../apps/server/src/system/context.js';
 import { ConversationStreamHub, TeamStreamHub } from '../../apps/server/src/system/events.js';
 import { createTestApiKey, stampPersonSendBody } from '../../apps/server/test/helpers.js';
+import { openMemoryDb } from '../../apps/server/test/test-db.js';
 import { createEphemeralSecretBox } from '../../apps/server/test/test-secret-box.js';
 import { makeTestTempDir, releaseTestTempDirs } from '../../scripts/testing/test-tmpdir.mjs';
 

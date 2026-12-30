@@ -1,13 +1,14 @@
 import { chiefBackgroundThreadId } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { type Db, openMemoryDb } from '../src/db/client.js';
+import type { Db } from '../src/db/client.js';
 import { automationRun, chiefThread, project, schedule, team, todo } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { createScheduleWebhookRoutes } from '../src/routes/schedule-webhook.js';
 import { fireScheduleWebhook } from '../src/state/schedules/schedule-webhook.js';
 import { setScheduleClockListener } from '../src/state/schedules/schedules.js';
 import { TeamStreamHub } from '../src/system/events.js';
+import { openMemoryDb } from './test-db.js';
 
 function setupFixture() {
   const db = openMemoryDb();

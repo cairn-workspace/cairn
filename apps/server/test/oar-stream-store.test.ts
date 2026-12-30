@@ -15,7 +15,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { openDbWithHandle, openMemoryDb } from '../src/db/client.js';
+import { openDbWithHandle } from '../src/db/client.js';
 import {
   machine as machineTable,
   session as sessionTable,
@@ -24,6 +24,7 @@ import {
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { openMemoryDb } from './test-db.js';
 
 const fsProbe = vi.hoisted(() => ({
   sessionFds: new Set<number>(),

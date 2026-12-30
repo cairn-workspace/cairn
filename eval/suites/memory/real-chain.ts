@@ -1,6 +1,5 @@
 import { COMPACTION_ROW_KIND, type CompactionSummary, redactSecrets } from '@cairn/shared';
 import type BetterSqlite3 from 'better-sqlite3';
-import { openMemoryDb } from '../../../apps/server/src/db/client.js';
 import {
   chief,
   chiefMessage,
@@ -21,6 +20,7 @@ import {
   type CompactionSummarize,
   readCompactionSummary,
 } from '../../../apps/server/src/runtime/conversations/compaction-summary.js';
+import { openMemoryDb } from '../../../apps/server/test/test-db.js';
 import { parsePersistedItems, scoreWriteCuration, type WriteCurationScore } from './grader.js';
 import type { CompactionSpec, MemoryEvalCase, WriteCurationSpec } from './schema.js';
 

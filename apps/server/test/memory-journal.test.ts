@@ -3,13 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { StreamRecord } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { type Db, openMemoryDb } from '../src/db/client.js';
+import type { Db } from '../src/db/client.js';
 import { project, session, team, todo } from '../src/db/schema.js';
 import { readMemoryDocument } from '../src/memory/memory-files.js';
 import {
   appendWorkerCloseJournal,
   type WorkerCloseJournalDeps,
 } from '../src/memory/memory-journal.js';
+import { openMemoryDb } from './test-db.js';
 
 const tempDirs: string[] = [];
 

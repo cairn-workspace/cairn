@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { HOST_UPDATE_STATUS_FILE, type HostUpdateStatus } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { openMemoryDb } from '../src/db/client.js';
 import { createReleaseWatcher } from '../src/system/release-watcher.js';
+import { openMemoryDb } from './test-db.js';
 
 const cleanupDirs: string[] = [];
 

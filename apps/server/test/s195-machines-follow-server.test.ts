@@ -1,6 +1,5 @@
 import { computeMachineHarnessDrift, type MachineCapabilities } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { openMemoryDb } from '../src/db/client.js';
 import { machine, team } from '../src/db/schema.js';
 import {
   getTeamDesiredHarnessVersions,
@@ -8,6 +7,7 @@ import {
 } from '../src/machines/desired-harness-versions.js';
 import { toMachineRecord } from '../src/machines/machines.js';
 import { bootServer } from './helpers.js';
+import { openMemoryDb } from './test-db.js';
 
 const PAGE = { 'sec-fetch-site': 'same-origin' } as const;
 const GOOD_SHA = 'a'.repeat(64);

@@ -2,10 +2,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { openMemoryDb } from '../src/db/client.js';
 import { team } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 import { OarStreamStore, oarStreamPath } from '../src/services/oar/oar-stream-store.js';
+import { openMemoryDb } from './test-db.js';
 
 const dirs: string[] = [];
 afterEach(() => {

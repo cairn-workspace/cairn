@@ -1,6 +1,5 @@
 import { userRecordSchema } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { openMemoryDb } from '../src/db/client.js';
 import { project, team, todo, user } from '../src/db/schema.js';
 import { executeAction } from '../src/runtime/actions/action-registry.js';
 import {
@@ -9,6 +8,7 @@ import {
   registerHeldWorkerWake,
 } from '../src/services/coordinator/holding-updates.js';
 import { resolveCoordinatorUser } from '../src/services/coordinator/oar-coordinator-mcp-validation.js';
+import { openMemoryDb } from './test-db.js';
 
 describe('server type-escape regressions', () => {
   test('resolveCoordinatorUser fallback returns a schema-valid UserRecord', () => {

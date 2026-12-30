@@ -1,11 +1,11 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { openMemoryDb } from '../src/db/client.js';
 import { automationRun, chiefThread, project, schedule, team } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { fireScheduleWebhook } from '../src/state/schedules/schedule-webhook.js';
 import { createScheduler } from '../src/state/schedules/scheduler.js';
 import { TeamStreamHub } from '../src/system/events.js';
+import { openMemoryDb } from './test-db.js';
 
 function setupBase() {
   const db = openMemoryDb();
