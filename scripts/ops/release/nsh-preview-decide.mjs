@@ -79,17 +79,77 @@ export function extractReleasePublishedSha(release) {
   return null;
 }
 
-export function fetchNshPublishedSha({ repo, channel = DEFAULT_NSH_CHANNEL, gh }) {
+export function extractReleasePublishedAtMs(release) {
+  if (release === null || release === undefined || typeof release !== 'object') return null;
+  const timestamps = [];
+  if (Array.isArray(release.assets)) {
+    for (const asset of release.assets) {
+      if (!asset || typeof asset !== 'object') continue;
+      for (const field of [asset.updated_at, asset.created_at]) {
+        const parsed = typeof field === 'string' ? Date.parse(field) : Number.NaN;
+        if (Number.isFinite(parsed)) timestamps.push(parsed);
+      }
+    }
+  }
+  for (const field of [release.published_at, release.created_at]) {
+    const parsed = typeof field === 'string' ? Date.parse(field) : Number.NaN;
+    if (Number.isFinite(parsed)) timestamps.push(parsed);
+  }
+  if (timestamps.length === 0) return null;
+  return Math.max(...timestamps);
+}
+
+export function checkReleaseCooldown({
+  publishedAtMs,
+  cooldownMinutes = 0,
+  nowMs = Date.now(),
+  force = false,
+}) {
+  if (force) {
+    return { skip: false, elapsedMinutes: null, remainingMinutes: 0, reason: '' };
+  }
+  const minutes = Number(cooldownMinutes);
+  if (!Number.isFinite(minutes) || minutes <= 0 || !Number.isFinite(publishedAtMs)) {
+    return { skip: false, elapsedMinutes: null, remainingMinutes: 0, reason: '' };
+  }
+  const elapsedMs = Math.max(0, nowMs - publishedAtMs);
+  const cooldownMs = minutes * 60_000;
+  if (elapsedMs < cooldownMs) {
+    const elapsedMinutes = Math.floor(elapsedMs / 60_000);
+    const remainingMinutes = Math.ceil((cooldownMs - elapsedMs) / 60_000);
+    return {
+      skip: true,
+      elapsedMinutes,
+      remainingMinutes,
+      reason: `cooldown active: last release published ${elapsedMinutes}m ago (< ${minutes}m cooldown, ${remainingMinutes}m remaining)`,
+    };
+  }
+  return {
+    skip: false,
+    elapsedMinutes: Math.floor(elapsedMs / 60_000),
+    remainingMinutes: 0,
+    reason: '',
+  };
+}
+
+export function fetchNshPublishedRelease({ repo, channel = DEFAULT_NSH_CHANNEL, gh }) {
   const tag = nshChannelReleaseTag(channel);
   let release;
   try {
     release = JSON.parse(gh(['api', `repos/${repo}/releases/tags/${tag}`]));
   } catch (error) {
     const msg = String(error?.stderr ?? error?.message ?? error);
-    if (/404|not found/i.test(msg)) return null;
+    if (/404|not found/i.test(msg)) return { sha: null, publishedAtMs: null };
     throw error;
   }
-  return extractReleasePublishedSha(release);
+  return {
+    sha: extractReleasePublishedSha(release),
+    publishedAtMs: extractReleasePublishedAtMs(release),
+  };
+}
+
+export function fetchNshPublishedSha({ repo, channel = DEFAULT_NSH_CHANNEL, gh }) {
+  return fetchNshPublishedRelease({ repo, channel, gh }).sha;
 }
 
 export function nshBundleChanged({ baseSha, sha, git }) {
@@ -136,12 +196,27 @@ function main() {
   const channel = (process.env.NSH_CHANNEL || DEFAULT_NSH_CHANNEL).trim() || DEFAULT_NSH_CHANNEL;
   const force = process.env.FORCE_RELEASE === 'true';
   const minAgeHours = Number(process.env.MIN_AGE_HOURS || '0');
+  const cooldownMinutes = Number(process.env.COOLDOWN_MINUTES || '0');
   const tipSha = (process.argv[2] || process.env.RELEASE_SHA || '').trim();
   if (!/^[0-9a-f]{40}$/i.test(tipSha)) {
     throw new Error(`invalid tip SHA: ${tipSha}`);
   }
 
-  const currentPublishedSha = fetchNshPublishedSha({ repo, channel, gh: defaultGh });
+  const { sha: currentPublishedSha, publishedAtMs: currentPublishedAtMs } =
+    fetchNshPublishedRelease({ repo, channel, gh: defaultGh });
+
+  const cooldown = checkReleaseCooldown({
+    publishedAtMs: currentPublishedAtMs,
+    cooldownMinutes,
+    force,
+  });
+  if (cooldown.skip) {
+    console.log('release=false');
+    console.log(`sha=${tipSha}`);
+    console.log(`tag=${nshChannelReleaseTag(channel)}`);
+    console.log(`reason=${cooldown.reason}`);
+    return;
+  }
 
   const limit =
     Number.isFinite(minAgeHours) && minAgeHours > 0

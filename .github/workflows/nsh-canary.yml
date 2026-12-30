@@ -1,6 +1,10 @@
 name: nsh-canary
 
 on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
@@ -26,6 +30,11 @@ concurrency:
 
 jobs:
   decide:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.event != 'pull_request')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -55,6 +64,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GATE_REPO: ${{ github.repository }}
           NSH_CHANNEL: canary
+          COOLDOWN_MINUTES: '45'
           FORCE_RELEASE: ${{ github.event_name == 'workflow_dispatch' && (inputs.force != false && 'true' || 'false') || 'false' }}
         run: node scripts/ops/release/nsh-preview-decide.mjs "${{ steps.tip.outputs.sha }}" >> "$GITHUB_OUTPUT"
 

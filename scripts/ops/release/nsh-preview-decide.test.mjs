@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import {
+  checkReleaseCooldown,
   DEFAULT_NSH_CHANNEL,
+  extractReleasePublishedAtMs,
+  fetchNshPublishedRelease,
   fetchNshPublishedSha,
   filterCandidatesByAge,
   isCandidateBehindPublished,
@@ -207,4 +210,106 @@ test('nsh bundle excludes nested feature test files and models-accounts tests li
     assert.equal(existsSync(resolve('apps/nsh/test/models-accounts', name)), true, name);
     assert.equal(existsSync(resolve('apps/nsh', name)), false, name);
   }
+});
+
+test('extractReleasePublishedAtMs prefers latest rolling asset timestamp over stale published_at', () => {
+  assert.equal(extractReleasePublishedAtMs(null), null);
+  assert.equal(extractReleasePublishedAtMs({}), null);
+  assert.equal(
+    extractReleasePublishedAtMs({ published_at: '2026-12-30T03:00:00Z' }),
+    Date.parse('2026-12-30T03:00:00Z'),
+  );
+  assert.equal(
+    extractReleasePublishedAtMs({
+      created_at: '2026-12-23T12:09:52Z',
+      published_at: '2026-12-23T12:46:41Z',
+      assets: [
+        { name: 'old.dmg', updated_at: '2026-12-29T10:00:00Z' },
+        { name: 'latest.json', updated_at: '2026-12-30T03:17:43Z' },
+      ],
+    }),
+    Date.parse('2026-12-30T03:17:43Z'),
+  );
+});
+
+test('fetchNshPublishedRelease returns both sha and publishedAtMs and handles 404', () => {
+  const sha = 'f'.repeat(40);
+  const info = fetchNshPublishedRelease({
+    repo: 'cairn-workspace/cairn',
+    channel: 'canary',
+    gh: () =>
+      JSON.stringify({
+        tag_name: 'nsh-canary',
+        published_at: '2026-12-23T12:46:41Z',
+        body: `Cairn Canary commit ${sha}`,
+        assets: [{ name: 'latest.json', updated_at: '2026-12-30T03:17:43Z' }],
+      }),
+  });
+  assert.equal(info.sha, sha);
+  assert.equal(info.publishedAtMs, Date.parse('2026-12-30T03:17:43Z'));
+
+  const missing = fetchNshPublishedRelease({
+    repo: 'cairn-workspace/cairn',
+    channel: 'canary',
+    gh: () => {
+      throw new Error('HTTP 404 Not Found');
+    },
+  });
+  assert.deepEqual(missing, { sha: null, publishedAtMs: null });
+});
+
+test('checkReleaseCooldown skips within window, allows after window, and respects force bypass', () => {
+  const nowMs = Date.parse('2026-12-30T04:00:00Z');
+  const recentMs = nowMs - 20 * 60_000;
+  const expiredMs = nowMs - 45 * 60_000;
+
+  const blocked = checkReleaseCooldown({
+    publishedAtMs: recentMs,
+    cooldownMinutes: 45,
+    nowMs,
+    force: false,
+  });
+  assert.equal(blocked.skip, true);
+  assert.equal(blocked.elapsedMinutes, 20);
+  assert.equal(blocked.remainingMinutes, 25);
+  assert.match(blocked.reason, /cooldown active/i);
+
+  const allowed = checkReleaseCooldown({
+    publishedAtMs: expiredMs,
+    cooldownMinutes: 45,
+    nowMs,
+    force: false,
+  });
+  assert.equal(allowed.skip, false);
+
+  const forced = checkReleaseCooldown({
+    publishedAtMs: recentMs,
+    cooldownMinutes: 45,
+    nowMs,
+    force: true,
+  });
+  assert.equal(forced.skip, false);
+
+  assert.equal(
+    checkReleaseCooldown({ publishedAtMs: recentMs, cooldownMinutes: 0, nowMs, force: false }).skip,
+    false,
+  );
+  assert.equal(
+    checkReleaseCooldown({ publishedAtMs: null, cooldownMinutes: 45, nowMs, force: false }).skip,
+    false,
+  );
+});
+
+test('nsh-canary workflow triggers on successful main ci workflow_run with cooldown and fallback triggers', () => {
+  const workflow = readFileSync(resolve('.github/workflows/nsh-canary.yml'), 'utf8');
+  assert.match(workflow, /workflow_run:/);
+  assert.match(workflow, /workflows:\s*\[ci\]/);
+  assert.match(workflow, /types:\s*\[completed\]/);
+  assert.match(workflow, /branches:\s*\[main\]/);
+  assert.match(workflow, /cron:\s*'17 \* \* \* \*'/);
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /github\.event\.workflow_run\.conclusion\s*==\s*'success'/);
+  assert.match(workflow, /github\.event\.workflow_run\.head_branch\s*==\s*'main'/);
+  assert.match(workflow, /github\.event\.workflow_run\.event\s*!=\s*'pull_request'/);
+  assert.match(workflow, /COOLDOWN_MINUTES:\s*'45'/);
 });
