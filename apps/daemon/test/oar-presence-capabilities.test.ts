@@ -807,6 +807,90 @@ describe('OAR presence capabilities collector', () => {
     }
   });
 
+  test('retains disk catalogCache antigravity models when cold-start forceRefresh listModels times out', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-agy-timeout-cache-'));
+    try {
+      const binPath = join(dir, 'agy');
+      writeFileSync(binPath, '#!/bin/sh\necho 1.5.25\n');
+      const cachePath = join(dir, 'provider-catalog-cache.json');
+      const catalogCache = createProviderCatalogCache({ filePath: cachePath });
+      catalogCache.set('antigravity', binPath, {
+        runtime: 'antigravity',
+        installState: 'available',
+        version: '1.5.25',
+        installable: true,
+        authState: 'logged_in',
+        models: [
+          {
+            id: 'gemini-helium',
+            name: 'Gemini Helium',
+            thinkingLevels: ['low', 'high'],
+            thinkingDefault: 'high',
+          },
+        ],
+        probedAt: Date.now(),
+      });
+
+      const slowListModels = vi.fn(() => new Promise<never>(() => {}));
+
+      const collector = createOarPresenceCapabilitiesCollector({
+        catalogCache,
+        probeTimeoutMs: 30,
+        antigravity: makeRuntime({
+          installation: async () => ({
+            kind: 'available',
+            via: 'executable',
+            command: binPath,
+            version: '1.5.25',
+          }),
+          authStatus: async () => ({
+            kind: 'logged_in',
+            source: 'agy auth status',
+          }),
+          listModels: slowListModels,
+        }),
+        codex: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+        devin: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+      });
+
+      const forced = await collector.refresh();
+      expect(slowListModels).toHaveBeenCalledTimes(1);
+      expect(forced.antigravity?.models).toEqual([
+        {
+          id: 'gemini-helium',
+          name: 'Gemini Helium',
+          thinkingLevels: ['low', 'high'],
+          thinkingDefault: 'high',
+        },
+      ]);
+
+      const loggedOutCollector = createOarPresenceCapabilitiesCollector({
+        catalogCache,
+        probeTimeoutMs: 30,
+        antigravity: makeRuntime({
+          installation: async () => ({
+            kind: 'available',
+            via: 'executable',
+            command: binPath,
+            version: '1.5.25',
+          }),
+          authStatus: async () => ({
+            kind: 'logged_out',
+            source: 'agy auth status',
+          }),
+          listModels: slowListModels,
+        }),
+        codex: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+        devin: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+      });
+
+      const loggedOut = await loggedOutCollector.refresh();
+      expect(loggedOut.antigravity?.models).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('preserves previous antigravity and devin models on listModels refresh timeout and clears on logout or empty list', async () => {
     let agyMode: 'ok' | 'hang' | 'logged_out' = 'ok';
     let devinMode: 'ok' | 'hang' | 'empty' = 'ok';
