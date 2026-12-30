@@ -1,28 +1,33 @@
 ---
-import { deskObjects } from '../lib/workbench.mjs';
-import { CAIRN_SCREEN, renderAgents, renderCommunity } from '../lib/agents.mjs';
-import { renderPartials, renderProduct } from '../lib/product.mjs';
 import { inkCss } from '../lib/ink.mjs';
-import { manual } from '../lib/manual.mjs';
 import { SHARE_CARD_HEIGHT, SHARE_CARD_WIDTH, shareCardImageUrl } from '../lib/share-card.mjs';
 import homeCss from '../styles/home.css?raw';
-import SiteHeader from './SiteHeader.astro';
+import Mark from './Mark.astro';
+import Product from './Product.astro';
+import Search from 'virtual:starlight/components/Search';
+import { controlSymbols } from '../lib/site-icons.mjs';
+import productCss from '../styles/product.css?raw';
+import { legacySections } from '../home/routes.js';
 import CloudflareBeacon from './CloudflareBeacon.astro';
 import tokens from '../../../packages/shared/src/ui-tokens/tokens.css?raw';
-import homeTemplate from './home-template.html?raw';
-import { fallbackPackagesForChannel, fetchChannelRelease, renderPackagesHtml } from '../lib/desktop-releases.mjs';
 import siteConfig from '../../../packages/shared/src/ui-tokens/site-config.json' with { type: 'json' };
 import type { Lang } from './copy';
 
 interface Props {
   lang: Lang;
+  product?: boolean;
 }
 
-const { lang } = Astro.props;
+const { lang, product = false } = Astro.props;
 const zh = lang === 'zh';
 const site = siteConfig.siteUrl;
 const home = zh ? '/zh-cn/' : '/';
-const canonical = `${site}${home}`;
+const route = product ? 'product/' : '';
+const productHref = home + 'product/';
+const canonical = site + home + route;
+const repo = siteConfig.githubRepoUrl;
+const alt = (zh ? '/' : '/zh-cn/') + route;
+const t = (en: string, cn: string) => zh ? cn : en;
 const shareImage = shareCardImageUrl(site, lang);
 const meta = zh
   ? {
@@ -37,42 +42,10 @@ const meta = zh
       description:
         'Talk to one assistant that runs your coding agents on the subscriptions and computers you already have. Review every change before it ships. Open source and self-hosted.',
     };
-const channelReleases = { stable: await fetchChannelRelease('stable') };
-const desktopPackages = channelReleases.stable.available
-  ? channelReleases.stable.packages
-  : fallbackPackagesForChannel('stable');
-const releaseDataJson = JSON.stringify(channelReleases).replace(/</g, '\\u003c');
-const packagesPattern = /<div id="packages">[\s\S]*?<\/div>/;
-if (!packagesPattern.test(homeTemplate)) {
-  throw new Error('home-template.html is missing the #packages container');
+if (!product) {
+  meta.title = 'Cairn';
+  meta.description = t('We make Cairn, a home for the coding agents you already use. It runs on your machines, and the code is open.', '我们做了 Cairn，让你常用的编程助手一起工作。它的代码是公开的，运行在你自己的电脑上。');
 }
-const partials = renderPartials();
-const slots = {
-  '<g id="desk-objects"></g>': deskObjects,
-  '<div class="product-window"></div>': renderProduct(zh),
-  ...Object.fromEntries(
-    Object.entries(partials).map(([name, html]) => [
-      `<div class="scene-slot" data-scene="${name}"></div>`,
-      html,
-    ]),
-  ),
-  '<div class="agent-directory"></div>': renderAgents(),
-  '<span class="agent-monitor"></span>': CAIRN_SCREEN,
-  '<span class="agent-community"></span>': renderCommunity(zh),
-};
-const filledTemplate = Object.entries(slots).reduce((page, [slot, html]) => {
-  if (!page.includes(slot)) throw new Error(`home-template.html is missing ${slot}`);
-  return page.replace(slot, () => html);
-}, homeTemplate);
-const renderedHome = filledTemplate
-  .replace(packagesPattern, renderPackagesHtml(desktopPackages))
-  .replace(
-    /href="([^"]+)" data-cn="([^"]+)"/g,
-    (_, english, chinese) => `href="${zh ? chinese : english}"`,
-  );
-const [beforeDirectory, afterDirectory] = renderedHome.split('<div class="manual-directory"></div>');
-if (!afterDirectory) throw new Error('Missing the homepage documentation directory');
-const { homeGroups, index: guideIndex } = manual(lang);
 const jsonLd = JSON.stringify({
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
@@ -88,18 +61,19 @@ const jsonLd = JSON.stringify({
 ---
 
 <!doctype html>
-<html lang={meta.htmlLang} class="light" data-scroll="local">
+<html lang={meta.htmlLang} data-theme="dark">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <link rel="preload" href="/fonts/crimson.woff2" as="font" type="font/woff2" crossorigin />
     <title>{meta.title}</title>
     <meta name="description" content={meta.description} />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
     <link rel="canonical" href={canonical} />
-    <link rel="alternate" hreflang="en" href={`${site}/`} />
-    <link rel="alternate" hreflang="zh-CN" href={`${site}/zh-cn/`} />
-    <link rel="alternate" hreflang="x-default" href={`${site}/`} />
+    <link rel="alternate" hreflang="en" href={site + "/" + route} />
+    <link rel="alternate" hreflang="zh-CN" href={site + "/zh-cn/" + route} />
+    <link rel="alternate" hreflang="x-default" href={site + "/" + route} />
     <meta property="og:type" content="website" />
     <meta property="og:url" content={canonical} />
     <meta property="og:title" content={meta.title} />
@@ -115,59 +89,77 @@ const jsonLd = JSON.stringify({
     <style is:inline set:html={tokens}></style>
     <style is:inline set:html={inkCss}></style>
     <style is:inline set:html={homeCss}></style>
-    <script type="application/ld+json" set:html={jsonLd}></script>
-    <script is:inline define:vars={{ lang }}>
+    {product && <style is:inline set:html={productCss}></style>}
+    {product && <script type="application/ld+json" set:html={jsonLd}></script>}
+    <script is:inline define:vars={{ lang, route, legacySections }}>
       (() => {
-        const requested = new URLSearchParams(location.search);
-        const queryTheme = requested.get('theme');
-        let storedTheme = null;
+        const query = new URLSearchParams(location.search);
+        const explicit = query.get('lang');
+        let theme = query.get('theme');
+        let preferred = explicit;
         try {
-          storedTheme = localStorage.getItem('starlight-theme');
+          if (theme === 'light' || theme === 'dark') localStorage.setItem('starlight-theme', theme);
+          else theme = localStorage.getItem('starlight-theme');
+          if (explicit === 'en' || explicit === 'zh') localStorage.setItem('cairn-lang', explicit);
+          else preferred = localStorage.getItem('cairn-lang');
         } catch {}
-        const validStored = storedTheme === 'light' || storedTheme === 'dark' ? storedTheme : null;
-        const theme =
-          queryTheme === 'light' || queryTheme === 'dark'
-            ? queryTheme
-            : (validStored ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
-        if (queryTheme === 'light' || queryTheme === 'dark') {
-          try {
-            localStorage.setItem('starlight-theme', queryTheme);
-          } catch {}
+        const root = document.documentElement;
+        root.dataset.theme = theme === 'light' ? 'light' : 'dark';
+        root.classList.toggle('day', theme === 'light');
+        const zh = explicit === 'en' ? false : lang === 'zh' || preferred === 'zh' ||
+          (preferred !== 'en' && navigator.language.toLowerCase().startsWith('zh'));
+        function followSection() {
+          const section = legacySections[location.hash];
+          const target = (zh ? '/zh-cn/' : '/') + (section ? 'product/' : route);
+          if (target !== location.pathname.replace(/\/?$/, '/') || (section && section !== location.hash)) {
+            location.replace(target + location.search + (section || location.hash));
+          }
         }
-        document.documentElement.classList.toggle('light', theme === 'light');
-        document.documentElement.dataset.theme = theme;
-        let langPref = null;
-        try {
-          langPref = localStorage.getItem('cairn-lang');
-        } catch {}
-        const explicit = requested.get('lang');
-        if (explicit === 'zh' || explicit === 'en') langPref = explicit;
-        if (lang === 'zh' && explicit === 'en') location.replace('/' + location.search + location.hash);
-        const browserZh = (navigator.language || '').toLowerCase().startsWith('zh');
-        if (lang === 'en' && langPref !== 'en' && (langPref === 'zh' || browserZh)) {
-          location.replace(`/zh-cn/${location.search}${location.hash}`);
-        }
+        followSection();
+        addEventListener('hashchange', followSection);
       })();
     </script>
   </head>
   <body id="top">
-    <button type="button" class="skip-motion"></button>
-    <header><SiteHeader zh={zh} home /></header>
-    <Fragment set:html={beforeDirectory} />
-    <div class="guideTop">
-      <h2>{zh ? '使用文档' : 'Documentation'}</h2>
-      <a href={guideIndex.href}>{guideIndex.label} <span aria-hidden="true">→</span></a>
-    </div>
-    <div class="guides">
-      {homeGroups.map(({ label, entries }) => (
-        <section>
-          <h3>{label}</h3>
-          {entries.map((entry) => <a href={entry.href}>{entry.label}</a>)}
-        </section>
-      ))}
-    </div>
-    <Fragment set:html={afterDirectory} />
-    <script id="release-data" type="application/json" set:html={releaseDataJson}></script>
+    <div id="scene" aria-hidden="true"><canvas id="ocean"></canvas></div>
+    <header>
+      <a class="emblem" href={product ? home : productHref} aria-label="Cairn" data-local><Mark size={34} /></a>
+      <div class="controls">
+        <button id="theme" aria-label={t('Switch theme', '切换明暗主题')}><svg width="13" height="13" viewBox="0 0 13 13" fill="currentColor" aria-hidden="true"><path d="M4 1H9V2H11V4H12V9H11V11H9V12H4V11H2V9H1V4H2V2H4ZM4 2V3H3V4H2V9H3V10L10 3H9V2Z" fill-rule="evenodd"/></svg></button>
+        <button id="trigger" aria-expanded="false" aria-controls="links">{t('Menu','菜单')}</button>
+        <nav id="links" hidden aria-label={t('Site navigation','网站导航')}>
+          <a href={product ? home : productHref} data-local>{product ? t('Home','首页') : t('Product','产品')}</a>
+          <a href={(product ? '' : productHref) + '#download'} data-local>{t('Download','下载')}</a>
+          <a href={(product ? '' : productHref) + '#demo'} data-local>{t('Demo','演示')}</a>
+          <a href={home + 'docs/intro/'}>{t('Docs','文档')}</a>
+          <a href={home + 'changelog/'}>{t('Changelog','更新日志')}</a>
+          <a href={home + 'eval/'}>{t('Evals','评测集')}</a>
+          <a href={repo}>GitHub</a>
+          <button id="search">{t('Search','搜索')}</button>
+          <button id="motion">{t('Pause motion','暂停动效')}</button>
+          <a id="language" href={alt} hreflang={zh ? 'en' : 'zh-CN'}>{zh ? 'EN' : '中文'}</a>
+        </nav>
+      </div>
+    </header>
+    <div class="lookup"><Search /></div>
+
+    {product ? <>
+      <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs set:html={controlSymbols(true)} /></svg>
+      <Product lang={lang} />
+    </> : <>
+      <main>{!zh ? <h1 id="en"><span>We make <a href={productHref} data-local>Cairn</a>, a home for the <a href={productHref + '#demo'} data-local>coding agents</a> you already use.</span>
+<span>It runs on your <a href={productHref + '#machines'} data-local>machines</a>, and the <a href={repo}>code</a> is open.</span></h1> : <h1 id="zh"><span>我们做了 <a href={productHref} data-local>Cairn</a>，<br/>让你常用的<a href={productHref + '#demo'} data-local>编程助手</a>一起工作。</span>
+<span>它的<a href={repo}>代码</a>是公开的，<br/>运行在你自己的<a href={productHref + '#machines'} data-local>电脑</a>上。</span></h1>}</main>
+      <footer>
+        <a href={productHref} data-local>Cairn</a>
+        <div class="marks">
+<a href={productHref + '#download'} data-local aria-label={t('Download','下载')}><svg viewBox="0 0 16 16"><path d="M7 1H9V8H11V6H13V9H11V11H9V13H7V11H5V9H3V6H5V8H7ZM1 11H3V13H13V11H15V15H1Z"/></svg></a>
+<a href={home + 'docs/intro/'} aria-label={t('Docs','文档')}><svg viewBox="0 0 16 16"><path fill-rule="evenodd" d="M0 2H6V3H10V2H16V14H10V15H6V14H0ZM2 4V12H5V13H7V5H5V4ZM14 4H11V5H9V13H11V12H14Z"/></svg></a>
+<a href={repo} aria-label="GitHub"><svg viewBox="0 0 16 16"><path d="M2 1H4V2H6V3H10V2H12V1H14V6H15V10H14V11H12V12H10V15H6V14H3V13H2V11H4V12H6V11H3V10H1V6H2ZM4 6V9H6V6ZM10 6V9H12V6Z" fill-rule="evenodd"/></svg></a>
+</div>
+
+      </footer>
+    </>}
     <script src="../home/home.js"></script>
   </body>
 </html>
