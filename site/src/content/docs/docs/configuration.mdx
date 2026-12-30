@@ -58,6 +58,11 @@ Do not listen on a public address. Use [Tailscale](/docs/remote-access/), or a p
 | `CAIRN_VAPID_SUBJECT` | `https://cairne.org` | Contact address given to push services. |
 | `CAIRN_ALERT_EMAIL_TO` | none | Address that gets email alerts. Set it with the next one. |
 | `CAIRN_ALERT_SMTP_URL` | none | Mail server as an `smtp://` or `smtps://` address. The user name must be the sender's email. |
+| `CAIRN_APNS_KEY_ID` | none | Apple Push Notification service (APNs) key ID for iOS notifications. Set with team ID, bundle ID and a private key. |
+| `CAIRN_APNS_TEAM_ID` | none | Apple Developer Team ID for iOS push notifications. |
+| `CAIRN_APNS_BUNDLE_ID` | none | iOS app bundle identifier for APNs notifications. |
+| `CAIRN_APNS_PRIVATE_KEY` | none | APNs `.p8` private key in PEM format. Use this or `CAIRN_APNS_KEY_PATH`. |
+| `CAIRN_APNS_KEY_PATH` | none | Path to the APNs `.p8` private key file, used when `CAIRN_APNS_PRIVATE_KEY` is not set. |
 
 ## Server: connections
 
@@ -71,6 +76,7 @@ Do not listen on a public address. Use [Tailscale](/docs/remote-access/), or a p
 | `CAIRN_ALLOW_PRIVATE_MCP_HOSTS` | none | Private host names that MCP servers may use, separated by commas. |
 | `CAIRN_IM_OWNER_ALLOWLIST` | none | Chat accounts accepted as you without approval. |
 | `CAIRN_SIGNAL_URL` | Cairn's service | Service that helps a phone connect directly to a Runner's screen. `off` disables it. |
+| `CAIRN_RELAY_URL` | Cairn's service | Relay address (`wss://` or `ws://`) for remote access when a direct connection is not available. `off` disables it. |
 | `CAIRN_WEBRTC_ICE_SERVERS` | public servers | Your own STUN or TURN servers for that connection. `off` uses none. |
 | `CAIRN_FEEDBACK_ENDPOINT` | Cairn's service | Where feedback you submit is sent. |
 
@@ -81,6 +87,7 @@ Do not listen on a public address. Use [Tailscale](/docs/remote-access/), or a p
 | `CAIRN_LOCAL_API` | on | `0` turns off the local interface used by `cairn local-api`. |
 | `CAIRN_LOCAL_API_PORT` | any free port | Fixed port for that interface. |
 | `CAIRN_LOCAL_API_DIR` | `$CAIRN_HOME/local-api` | Folder where its address and token are written. |
+| `CAIRN_HOST` | none | Remote Cairn server address for CLI commands, like `--host`. Cannot be combined with `CAIRN_HOME`. |
 | `CAIRN_MAX_RUNNING_HELPERS` | `4` | How many helpers may run at once on one Runner. |
 | `CAIRN_PI_CACHE_RETENTION` | long | `short` keeps the provider's prompt cache for a shorter time. |
 | `CAIRN_DISABLE_EXTERNAL_CONNECTORS` | off | `1` pauses chat apps and schedules. Use it on a copy while you move servers, then remove it. |
@@ -118,6 +125,9 @@ In the app, **Settings → Tracing** connects Langfuse or any other OTLP service
 | `CAIRN_GIT_PARTIAL_CLONE` | on | `0` downloads a repository's whole history at once instead of fetching old files when needed. |
 | `CAIRN_DISABLE_DEPS_TEMPLATE` | off | `1` stops reusing a project's installed packages for its next tasks. |
 | `CAIRN_MEMORY_HOLD_MIN_FREE_MB` | about 12% of memory | New tasks wait while less memory than this is free. |
+| `CAIRN_WORKER_IDLE_TTL_MS` | 10 minutes | How long an idle agent session may stay open before memory cleanup closes it, in milliseconds. `0` disables time-based cleanup. |
+| `CAIRN_IDLE_SESSION_TIMEOUT_MS` | 5 minutes | How long an idle agent session stays warm before being disposed, in milliseconds. `0` disposes it immediately. |
+| `CAIRN_LOCAL_SESSION_INDEX` | on | `0` or `off` stops the Runner from indexing local sessions automatically for `cairn session-search`. |
 | `CAIRN_AGENT_BROWSER_AUTO_INSTALL` | on | `0` stops the Runner from installing the agents' browser. |
 | `CAIRN_CUA_DRIVER_AUTO_INSTALL` | on | `0` stops it from installing the tool that operates apps on Linux. |
 | `CAIRN_PROVIDER_UPDATE_CHECKS` | on | `0` stops checking for updates of installed agents. |
