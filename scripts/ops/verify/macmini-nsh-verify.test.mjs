@@ -137,7 +137,7 @@ test('inspectCapturedLog blocks disconnected cairn.test shells', () => {
 test('isolation paths and generated scripts enforce mutex lock, detached /tmp worktree, and clean exit trap', () => {
   const paths = buildIsolationPaths('shot-1');
   assert.equal(paths.lockDir, DEFAULT_LOCK_DIR);
-  assert.match(paths.worktreeDir, /^\/tmp\/cairn-qa-nsh-verify-/);
+  assert.match(paths.worktreeDir, /^\/tmp\/cairn-nsh-slot-\d+$/);
   assert.match(paths.shotDir, /^\/tmp\/cairn-qa-nsh-verify-shots-/);
 
   const shotScript = buildRemoteScreenshotScript({
@@ -247,4 +247,35 @@ test('remote scripts refresh origin/main, run fresh dev-disk-gc from archive, an
   assert.match(recScript, /HOST_BUILT_AT > 0 && NOW_TS - HOST_BUILT_AT >= 45/);
   assert.match(recScript, /HOST_BUILT_AT == 0 && NOW_TS - POLL_START >= 900/);
   assert.doesNotMatch(recScript, /NOW_TS - POLL_START >= 300/);
+});
+
+test('fixed verify slot paths are reused across runs with sccache size and cargo target cap (#8624)', () => {
+  const pathsA = buildIsolationPaths('pr-100-shot');
+  const pathsB = buildIsolationPaths('pr-200-shot');
+  assert.equal(pathsA.worktreeDir, '/tmp/cairn-nsh-slot-1');
+  assert.equal(pathsB.worktreeDir, '/tmp/cairn-nsh-slot-1');
+  assert.equal(pathsA.slotLockDir, '/tmp/cairn-nsh-slot-1.lock');
+
+  const slot2 = buildIsolationPaths('pr-200-shot', { slotIndex: 2 });
+  assert.equal(slot2.worktreeDir, '/tmp/cairn-nsh-slot-2');
+  assert.equal(slot2.slotLockDir, '/tmp/cairn-nsh-slot-2.lock');
+
+  const shotScript = buildRemoteScreenshotScript({
+    tag: 'slot-shot',
+    testRelpath: 'ShortcutsAndTooltips.test.tsx',
+  });
+  const recScript = buildRemoteRecordScript({
+    tag: 'slot-rec',
+    testRelpath: 'DialogUnifyAndScroll.test.tsx',
+    durationSec: 10,
+  });
+
+  for (const script of [shotScript, recScript]) {
+    assert.match(script, /SLOT_PREFIX='\/tmp\/cairn-nsh-slot-'/);
+    assert.match(script, /acquire_slot/);
+    assert.match(script, /SLOT_LOCK_DIR/);
+    assert.match(script, /SCCACHE_CACHE_SIZE="\$\{SCCACHE_CACHE_SIZE:-10G\}"/);
+    assert.match(script, /RUSTC_WRAPPER="\$\{RUSTC_WRAPPER:-\$\(command -v sccache\)\}"/);
+    assert.match(script, /--max-cargo-bytes/);
+  }
 });
