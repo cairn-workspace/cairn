@@ -1,9 +1,9 @@
 import type { HoldingUpdatesReason, HoldingUpdatesState } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { databaseIdentity } from '../../db/identity.js';
 import { chiefThread, coordinatorInput } from '../../db/schema.js';
-import { nowMs } from '../../lib/ids.js';
+import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import { wakeCoordinator } from './coordinator-context.js';
 import {
@@ -89,7 +89,10 @@ interface HoldingDbState {
   readonly lastUserMessageByThread: Map<string, number>;
   readonly heldByThread: Map<string, ThreadHoldingRecord>;
   readonly flushedMetaByStep: Map<string, FlushedBatchMeta>;
+  readonly voluntaryRewakeByThread: Map<string, ReturnType<typeof setTimeout>>;
 }
+
+const VOLUNTARY_HOLDING_REWAKE_MS = 90_000;
 
 const stateByDb = new WeakMap<Db, HoldingDbState>();
 
@@ -102,6 +105,7 @@ function dbState(db: Db): HoldingDbState {
       lastUserMessageByThread: new Map(),
       heldByThread: new Map(),
       flushedMetaByStep: new Map(),
+      voluntaryRewakeByThread: new Map(),
     };
     stateByDb.set(root, state);
   }
@@ -110,11 +114,101 @@ function dbState(db: Db): HoldingDbState {
 
 const userTeamKey = (userId: string, teamId: string): string => `${userId}\0${teamId}`;
 
+export function cancelVoluntaryHoldingRewake(db: Db, threadId: string): boolean {
+  const state = dbState(db);
+  const timer = state.voluntaryRewakeByThread.get(threadId);
+  if (timer === undefined) return false;
+  clearTimeout(timer);
+  state.voluntaryRewakeByThread.delete(threadId);
+  return true;
+}
+
+export function scheduleVoluntaryHoldingRewake(
+  db: Db,
+  input: {
+    readonly threadId: string;
+    readonly turnId: string;
+    readonly delayMs?: number;
+    readonly evidence?: readonly string[];
+    readonly now?: number;
+  },
+): {
+  readonly scheduled: boolean;
+  readonly rewakeAt: number | null;
+  readonly stepId: string | null;
+} {
+  const state = dbState(db);
+  const existingHeld = state.heldByThread.get(input.threadId);
+  if (existingHeld !== undefined && existingHeld.timer !== null) {
+    return { scheduled: false, rewakeAt: existingHeld.flushAt, stepId: existingHeld.stepId };
+  }
+  cancelVoluntaryHoldingRewake(db, input.threadId);
+  const now = input.now ?? nowMs();
+  const delayMs = Math.max(10, input.delayMs ?? VOLUNTARY_HOLDING_REWAKE_MS);
+  const rewakeAt = now + delayMs;
+  const stepId = `hold-rewake-${newRecordId()}`;
+  const evidenceLines = (input.evidence ?? [])
+    .map((line) => line.replace(/[\r\n]+/g, ' ').trim())
+    .filter((line) => line.length > 0)
+    .slice(0, 5);
+  const content = [
+    '[wake:wake] provenance=holding_updates:rewake',
+    '[holding_updates:rewake]',
+    'Earlier you deferred reporting with no_action_needed("holding_updates"). Check live task state now via tools and either deliver a concise consolidated summary via reply_to_owner, or call no_action_needed("holding_updates") only if sibling work is still genuinely in flight.',
+    ...(evidenceLines.length > 0 ? [`Deferred note: ${evidenceLines.join('; ')}`] : []),
+  ].join('\n');
+
+  const timer = setTimeout(() => {
+    state.voluntaryRewakeByThread.delete(input.threadId);
+    try {
+      const root = databaseIdentity(db);
+      const threadRow = root
+        .select({ id: chiefThread.id })
+        .from(chiefThread)
+        .where(and(eq(chiefThread.id, input.threadId), isNull(chiefThread.archivedAt)))
+        .get();
+      if (threadRow === undefined) return;
+      const pending = root
+        .select({ id: coordinatorInput.id })
+        .from(coordinatorInput)
+        .where(
+          and(eq(coordinatorInput.threadId, input.threadId), eq(coordinatorInput.state, 'pending')),
+        )
+        .limit(1)
+        .get();
+      if (pending !== undefined) return;
+      root
+        .insert(coordinatorInput)
+        .values({
+          id: newRecordId(),
+          threadId: input.threadId,
+          stepId,
+          kind: 'initial',
+          ownerMessageIds: [],
+          content,
+          state: 'pending',
+          createdAt: nowMs(),
+        })
+        .run();
+      wakeCoordinator(input.threadId);
+    } catch {
+      // Safe no-op if database was already closed during shutdown/test teardown.
+    }
+  }, delayMs);
+  timer.unref?.();
+  state.voluntaryRewakeByThread.set(input.threadId, timer);
+  return { scheduled: true, rewakeAt, stepId };
+}
+
 export function clearSmartPresenceAndHolding(db: Db): void {
   const state = dbState(db);
   for (const record of state.heldByThread.values()) {
     if (record.timer !== null) clearTimeout(record.timer);
   }
+  for (const timer of state.voluntaryRewakeByThread.values()) {
+    clearTimeout(timer);
+  }
+  state.voluntaryRewakeByThread.clear();
   state.heldByThread.clear();
   state.presenceByUserTeam.clear();
   state.lastUserMessageByThread.clear();
@@ -177,6 +271,7 @@ function flushHeldRecord(
 ): boolean {
   const state = dbState(db);
   if (state.heldByThread.get(record.threadId) !== record) return false;
+  cancelVoluntaryHoldingRewake(db, record.threadId);
   if (record.timer !== null) {
     clearTimeout(record.timer);
     record.timer = null;
@@ -374,6 +469,7 @@ export function recordUserMessagePresence(
 ): { readonly wasAway: boolean; readonly releasedAwayHold: boolean } {
   const now = input.now ?? nowMs();
   const state = dbState(db);
+  cancelVoluntaryHoldingRewake(db, input.threadId);
   state.lastUserMessageByThread.set(input.threadId, now);
 
   const key = userTeamKey(input.userId, input.teamId);

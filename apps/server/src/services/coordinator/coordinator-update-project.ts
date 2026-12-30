@@ -17,6 +17,7 @@ export const COORDINATOR_REGULAR_PROJECT_FIELDS = [
   'instructions',
   'shipInstruction',
   'baseBranch',
+  'proactivity',
   'maxConcurrent',
   'group',
   'icon',

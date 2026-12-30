@@ -601,48 +601,10 @@ async function openWithAppendFallback(
 /**
  * Open (or resume across `dispose -> resume` epochs) a local OAR Coordinator session,
  * wiring `@cairn/oar-runtime` lifecycle + `OarStreamRecordPump` directly to `OarStreamStore`.
+ *
+ * Isolation is single-path across every harness: an empty dedicated workspace `cwd`
+ * (no repo mounted) plus role-scoped MCP tools (no per-runtime `disallowedTools` list).
  */
-export const COORDINATOR_DISALLOWED_HOST_TOOLS = [
-  'Bash',
-  'Write',
-  'Edit',
-  'NotebookEdit',
-  'MultiEdit',
-  'Read',
-  'Glob',
-  'Grep',
-  'LS',
-  'Find',
-  'WebFetch',
-  'WebSearch',
-  'bash',
-  'write',
-  'edit',
-  'notebook_edit',
-  'multi_edit',
-  'read',
-  'read_file',
-  'view_file',
-  'glob',
-  'grep',
-  'grep_search',
-  'ls',
-  'list_dir',
-  'find',
-  'find_by_name',
-  'shell',
-  'exec',
-  'run_command',
-  'web_fetch',
-  'web_search',
-] as const;
-
-export function coordinatorDisallowedToolsForRuntime(
-  runtime: { readonly refusedSessionOptions?: { readonly disallowedTools?: unknown } } | undefined,
-): readonly string[] | undefined {
-  if (runtime?.refusedSessionOptions?.disallowedTools !== undefined) return undefined;
-  return COORDINATOR_DISALLOWED_HOST_TOOLS;
-}
 
 type CoordinatorNativeOpenOptions = Pick<
   CoordinatorSessionOpenOptions,
@@ -698,14 +660,10 @@ async function prepareCoordinatorNativeOpen(opts: CoordinatorNativeOpenOptions):
   const role: AgentRole = opts.role ?? 'coordinator';
   const roleProfile = getRoleProfile(role);
   const effectiveMcpServers = roleProfile.supportsHostTools ? opts.mcpServers : [];
-  const disallowedTools = roleProfile.permissions.canWriteWorkspace
-    ? undefined
-    : coordinatorDisallowedToolsForRuntime(runtimeImpl);
   const sanitized = oarSessionOptions(
     {
       cwd: opts.cwd,
       runtime: opts.runtime,
-      ...(disallowedTools !== undefined ? { disallowedTools } : {}),
       ...(opts.appendSystemPrompt !== undefined
         ? { appendSystemPrompt: opts.appendSystemPrompt }
         : {}),

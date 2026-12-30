@@ -1,5 +1,6 @@
 import {
   formatProjectInstructionsSection,
+  projectMergeConfigSchema,
   projectRepositoryLabel,
   WORKSPACE_MARKERS,
 } from '@cairn/shared';
@@ -53,6 +54,7 @@ export function projectTurnContextTraced(
         localMachineId: project.localMachineId,
         baseBranch: project.baseBranch,
         repositories: project.repositories,
+        autonomy: project.autonomy,
       })
       .from(project)
       .where(and(eq(project.id, scope.projectId), listedProjects(scope.teamId)))
@@ -78,6 +80,10 @@ export function projectTurnContextTraced(
           : '';
       if (row.instructions != null) {
         sections.push(formatProjectInstructionsSection(name, row.instructions));
+      }
+      const proactivity = projectMergeConfigSchema.parse(row.autonomy ?? {}).proactivity;
+      if (proactivity !== 'balanced') {
+        sections.push(`## Project Proactivity\nLevel: ${proactivity}`);
       }
       if (repositoriesSection !== '') {
         sections.push(repositoriesSection);

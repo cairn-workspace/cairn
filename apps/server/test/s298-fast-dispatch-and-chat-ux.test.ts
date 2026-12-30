@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { CAIRN_WORKER_DELIVERY_INSTRUCTIONS, oarSessionOptions } from '@cairn/oar-runtime';
+import { CAIRN_WORKER_DELIVERY_INSTRUCTIONS } from '@cairn/oar-runtime';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -22,10 +22,6 @@ import {
   sanitizeDisplayMachineName,
 } from '../src/services/coordinator/coordinator-tool-summary.js';
 import { COORDINATOR_CORE_TOOL_NAMES } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import {
-  COORDINATOR_DISALLOWED_HOST_TOOLS,
-  coordinatorDisallowedToolsForRuntime,
-} from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { bootServer, insertMachine } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
@@ -117,49 +113,11 @@ describe('s298 DuskBot fast dispatch & s181 chat UX fixes', () => {
     expect(rowsAfter[0]?.id).toBe(`greeting-${opened.thread.id}`);
   });
 
-  it('2a. Coordinator strips host bash/write/edit and all read/search/web tools via disallowedTools dynamically by runtime capability', () => {
-    expect(COORDINATOR_DISALLOWED_HOST_TOOLS).toEqual(
-      expect.arrayContaining([
-        'Bash',
-        'Write',
-        'Edit',
-        'bash',
-        'write',
-        'edit',
-        'Read',
-        'Glob',
-        'Grep',
-        'LS',
-        'Find',
-        'WebFetch',
-        'WebSearch',
-        'read',
-        'read_file',
-        'view_file',
-        'glob',
-        'grep',
-        'grep_search',
-        'ls',
-        'list_dir',
-        'find',
-        'find_by_name',
-        'web_fetch',
-        'web_search',
-      ]),
-    );
-    expect(coordinatorDisallowedToolsForRuntime({ refusedSessionOptions: {} })).toEqual(
-      COORDINATOR_DISALLOWED_HOST_TOOLS,
-    );
-    expect(
-      coordinatorDisallowedToolsForRuntime({
-        refusedSessionOptions: { disallowedTools: 'not supported' },
-      }),
-    ).toBeUndefined();
-    const opts = oarSessionOptions(
-      { cwd: '/tmp/repo', disallowedTools: COORDINATOR_DISALLOWED_HOST_TOOLS },
-      undefined,
-    );
-    expect(opts.disallowedTools).toEqual(COORDINATOR_DISALLOWED_HOST_TOOLS);
+  it('2a. Coordinator uses single-path empty-cwd + role-scoped MCP isolation with shared web_search/web_fetch', () => {
+    expect(COORDINATOR_CORE_TOOL_NAMES).toContain('web_search');
+    expect(COORDINATOR_CORE_TOOL_NAMES).toContain('web_fetch');
+    expect(COORDINATOR_CORE_TOOL_NAMES).not.toContain('attach_file');
+    expect(COORDINATOR_CORE_TOOL_NAMES).not.toContain('get_secret');
   });
 
   it('2b. Coordinator MCP removes read_repo_file/list_repo_tree and skips AGENTS.md backfill so Coordinator stays a pure router', async () => {

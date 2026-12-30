@@ -100,6 +100,7 @@ export interface DesensitizedProjectSummary {
   readonly baseBranch: string | null;
   readonly shipInstruction: string | null;
   readonly landingMode: string;
+  readonly proactivity: string;
   readonly archived: boolean;
 }
 
@@ -340,17 +341,21 @@ export function buildDesensitizedAgentSnapshot(
     .orderBy(asc(project.name))
     .all();
 
-  const projects: DesensitizedProjectSummary[] = projectRows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    description: row.description ?? null,
-    repoKind: row.repoKind ?? null,
-    githubRepo: row.githubRepo ?? null,
-    baseBranch: row.baseBranch ?? null,
-    shipInstruction: row.shipInstruction ?? null,
-    landingMode: projectMergeConfigSchema.parse(row.autonomy ?? {}).landingMode,
-    archived: row.archivedAt !== null,
-  }));
+  const projects: DesensitizedProjectSummary[] = projectRows.map((row) => {
+    const mergeCfg = projectMergeConfigSchema.parse(row.autonomy ?? {});
+    return {
+      id: row.id,
+      name: row.name,
+      description: row.description ?? null,
+      repoKind: row.repoKind ?? null,
+      githubRepo: row.githubRepo ?? null,
+      baseBranch: row.baseBranch ?? null,
+      shipInstruction: row.shipInstruction ?? null,
+      landingMode: mergeCfg.landingMode,
+      proactivity: mergeCfg.proactivity,
+      archived: row.archivedAt !== null,
+    };
+  });
 
   return {
     agentTools,
@@ -689,7 +694,7 @@ export function buildAgentSettingsControlPlaneTools(
     {
       name: SETTINGS_SNAPSHOT_TOOL_NAME,
       description:
-        'Read-only desensitized snapshot of team agent tool permissions, active runtime/account, backup pool metadata, project configs (shipInstruction, landingMode, baseBranch), and quota summary. Never returns API keys, tokens, cookies, localPath, or secrets.',
+        'Read-only desensitized snapshot of team agent tool permissions, active runtime/account, backup pool metadata, project configs (shipInstruction, landingMode, proactivity, baseBranch), and quota summary. Never returns API keys, tokens, cookies, localPath, or secrets.',
       inputSchema: {
         type: 'object',
         properties: {},

@@ -63,6 +63,7 @@ export async function updateProject(
     body.repositories !== undefined ||
     body.baseBranch !== undefined ||
     body.landingMode !== undefined ||
+    body.proactivity !== undefined ||
     body.shipInstruction !== undefined ||
     body.icon !== undefined ||
     body.color !== undefined ||
@@ -70,7 +71,7 @@ export async function updateProject(
   if (!carriesKey) {
     throw new HttpError(
       400,
-      'invalid body: nothing to update (at least one of group/name/evidenceStore/description/instructions/shipInstruction/maxConcurrent/repoKind/githubRepo/localPath/localMachineId/preferredMachineId/repositories/baseBranch/landingMode/icon/color/modelOverrides)',
+      'invalid body: nothing to update (at least one of group/name/evidenceStore/description/instructions/shipInstruction/maxConcurrent/repoKind/githubRepo/localPath/localMachineId/preferredMachineId/repositories/baseBranch/landingMode/proactivity/icon/color/modelOverrides)',
     );
   }
 
@@ -219,8 +220,12 @@ export async function updateProject(
             : body.shipInstruction,
       maxConcurrent: body.maxConcurrent !== undefined ? body.maxConcurrent : row.maxConcurrent,
       autonomy:
-        body.landingMode !== undefined
-          ? { ...(row.autonomy ?? {}), landingMode: body.landingMode }
+        body.landingMode !== undefined || body.proactivity !== undefined
+          ? {
+              ...(row.autonomy ?? {}),
+              ...(body.landingMode !== undefined ? { landingMode: body.landingMode } : {}),
+              ...(body.proactivity !== undefined ? { proactivity: body.proactivity } : {}),
+            }
           : row.autonomy,
       icon: body.icon !== undefined ? body.icon : row.icon,
       color: body.color !== undefined ? body.color : row.color,
@@ -448,8 +453,12 @@ export async function updateProject(
     maxConcurrent: body.maxConcurrent !== undefined ? body.maxConcurrent : row.maxConcurrent,
     baseBranch: nextBaseBranch,
     autonomy:
-      body.landingMode !== undefined
-        ? { ...(row.autonomy ?? {}), landingMode: body.landingMode }
+      body.landingMode !== undefined || body.proactivity !== undefined
+        ? {
+            ...(row.autonomy ?? {}),
+            ...(body.landingMode !== undefined ? { landingMode: body.landingMode } : {}),
+            ...(body.proactivity !== undefined ? { proactivity: body.proactivity } : {}),
+          }
         : row.autonomy,
     icon: body.icon !== undefined ? body.icon : row.icon,
     color: body.color !== undefined ? body.color : row.color,

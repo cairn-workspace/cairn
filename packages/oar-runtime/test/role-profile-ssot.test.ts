@@ -127,7 +127,7 @@ describe('RoleProfile single source of truth (#8542)', () => {
     );
     expect(coordRuntime).toContain('getRoleProfile(role)');
     expect(coordRuntime).toContain('roleProfile.supportsHostTools');
-    expect(coordRuntime).toContain('roleProfile.permissions.canWriteWorkspace');
+    expect(coordRuntime).not.toContain('COORDINATOR_DISALLOWED_HOST_TOOLS');
 
     const coordLifecycle = readFileSync(
       resolve(
