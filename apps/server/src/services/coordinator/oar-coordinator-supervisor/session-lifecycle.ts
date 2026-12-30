@@ -178,7 +178,7 @@ export async function checkReadiness(
     await checkCoordinatorNativeOpen({
       runtime: input.runtime,
       registry: state.registry,
-      cwd: state.deps.defaultCwd ?? ensureCoordinatorWorkspace(state.deps.streamsDir, 'readiness'),
+      cwd: ensureCoordinatorWorkspace(state.deps.streamsDir, 'readiness'),
       model,
       ...(account.kind === 'selected'
         ? { accountEnv: assertCoordinatorAccountLaunchEnv(account) }
@@ -503,10 +503,7 @@ export async function openManagedSession(
       .run();
   }
   const socketDirectory = resolveSocketDirectory(state);
-  const cwd =
-    input.cwd ??
-    state.deps.defaultCwd ??
-    ensureCoordinatorWorkspace(state.deps.streamsDir, input.threadId);
+  const cwd = ensureCoordinatorWorkspace(state.deps.streamsDir, input.threadId);
 
   const turnPromptRef: { current: string | null } = { current: null };
   const turnOwnerMessageIdsRef: { current: readonly string[] } = { current: [] };

@@ -94,10 +94,10 @@
       "name": "State Machines, Concurrency & Landing/Merge",
       "requiresCoreEval3x3": false,
       "paths": [
-        "apps/server/src/services/tasks/phase.ts",
-        "apps/server/src/services/tasks/worker-todo-sync-lifecycle.ts",
-        "apps/server/src/services/tasks/merge-confirm.ts",
-        "apps/server/src/services/tasks/worker-question-forward.ts",
+        "apps/server/src/runtime/tasks/phase.ts",
+        "apps/server/src/runtime/tasks/worker-todo-sync-lifecycle.ts",
+        "apps/server/src/runtime/tasks/merge-confirm.ts",
+        "apps/server/src/runtime/tasks/worker-question-forward.ts",
         "docs/tla/**"
       ],
       "gates": [

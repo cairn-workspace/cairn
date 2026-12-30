@@ -5,7 +5,7 @@ import { applyOarQuotaWait, quotaWaitForSession } from '../src/accounts/provider
 import { chiefMessage, machine as machineTable, todo as todoTable } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { setTodoArchived, setTodoPhase } from '../src/services/tasks/todos.js';
+import { setTodoArchived, setTodoPhase } from '../src/runtime/tasks/todos.js';
 import type { AppContext } from '../src/system/context.js';
 import { bootServer, insertMachine, postProject, req } from './helpers.js';
 

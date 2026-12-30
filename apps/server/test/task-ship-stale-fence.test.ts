@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { endMergeOfStoppedSession } from '../src/services/tasks/task-ship.js';
+import { endMergeOfStoppedSession } from '../src/runtime/tasks/task-ship.js';
 import { board, CLEAN_A, CONFLICT_A } from './task-merge-harness.js';
 
 describe('task-ship stale shipId fence', () => {

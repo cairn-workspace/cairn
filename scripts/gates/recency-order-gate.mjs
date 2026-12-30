@@ -9,14 +9,14 @@ export const DEFAULT_REPO_ROOT = resolve(HERE, '..', '..');
 
 const SCAN_ROOTS = [
   'apps/nsh/src',
-  'apps/server/src/services/tasks',
+  'apps/server/src/runtime/tasks',
   'apps/server/src/system',
   'apps/server/src/state/schedules',
 ];
 
 const CANONICAL_WIRING = [
   {
-    file: 'apps/server/src/services/tasks/todos.ts',
+    file: 'apps/server/src/runtime/tasks/todos.ts',
     helpers: ['sortArchivedTodosDesc', 'sortTodosByRecencyDesc', 'sortTodosForQueue'],
     importRe: /from\s+['"]@cairn\/shared\/recency-order['"]/,
   },
@@ -26,7 +26,7 @@ const CANONICAL_WIRING = [
     importRe: /from\s+['"]@cairn\/shared\/recency-order['"]/,
   },
   {
-    file: 'apps/server/src/services/tasks/tasks.ts',
+    file: 'apps/server/src/runtime/tasks/tasks.ts',
     helpers: ['sortTodosByRecencyDesc', 'sortTodosForQueue'],
     importRe: /from\s+['"]@cairn\/shared\/recency-order['"]/,
   },

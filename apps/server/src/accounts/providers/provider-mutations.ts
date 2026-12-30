@@ -306,7 +306,7 @@ export function updateProvider(
       invalidateRelayCatalogCache(teamId, renameTo);
     }
   }
-  return toProviderRecord(updated);
+  return toProviderRecord(updated, deps.box);
 }
 
 function cleanupProviderReferences(

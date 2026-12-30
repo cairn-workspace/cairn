@@ -751,67 +751,34 @@ test('homepage script goes through the bundler without pulling in the retired se
   );
 });
 
-const readHome = () =>
-  readFileSync(new URL('../../site/src/components/home-template.html', import.meta.url), 'utf8');
+const component = (name) =>
+  readFileSync(new URL('../../site/src/components/' + name + '.astro', import.meta.url), 'utf8');
 
-test('both locales share one handwritten agents mark and keep the license in the footer', () => {
-  const template = readHome();
-  const intro = template.slice(template.indexOf('<main>'), template.indexOf('</h1>'));
-  assert.equal((intro.match(/class="letters word-art"/g) ?? []).length, 1);
-  assert.doesNotMatch(intro, /ai-art|Apache 2.0|class="license"/);
-  assert.match(
-    template.slice(template.indexOf('<footer')),
-    /href="[^"]+\/LICENSE">Apache 2.0<\/a>/,
-  );
-});
-
-test('each feature is one card with one hand-drawn picture and no nested panels, and none is about the phone', async () => {
-  const { renderPartials } = await import('../../site/src/lib/product.mjs');
-  const scenes = renderPartials();
-  const template = readHome();
-  const stories = template.slice(
-    template.indexOf('class="stories wrap"'),
-    template.indexOf('<div class="band">'),
-  );
-  assert.doesNotMatch(stories, /手机|phone|<img |class="kicker"/i);
-  assert.equal(stories.match(/<section /g).length, 3);
-  for (const id of ['parallel', 'routine', 'machines']) {
-    const story = stories.split(`id="${id}"`)[1]?.split('</section>')[0];
-    assert.ok(story, id);
-    for (const lang of ['zh-CN', 'en']) {
-      assert.match(story, new RegExp(`<h2>.*lang="${lang}"`));
-      assert.match(story, new RegExp(`<p>.*lang="${lang}"`));
-    }
-    assert.ok(story.includes(`data-scene="${id}"`), id);
-    assert.equal(scenes[id].match(/<div/g).length, 1, id);
-    assert.equal(scenes[id].match(/<svg class="drawing"/g).length, 1, id);
-    assert.doesNotMatch(scenes[id], /<img /, id);
+test('both locales use the shared mark and keep product details off the brand page', () => {
+  const home = component('Home');
+  assert.match(home, /<Mark size=\{34\}/);
+  assert.match(home, /<Product lang=\{lang\}/);
+  for (const id of ['en', 'zh']) {
+    const intro = home.split('<h1 id="' + id + '">')[1].split('</h1>')[0];
+    assert.match(intro, /href=\{productHref\}/);
+    assert.match(intro, /#machines/);
+    assert.match(intro, /#demo/);
+    assert.match(intro, /href=\{repo\}/);
   }
-  assert.doesNotMatch(template, /#setup|id="setup"|<iframe|data-config/);
+  assert.doesNotMatch(home, /class="letters|class="stories|<iframe/);
 });
 
-test('the download finale is a signed invitation with its actions', () => {
-  const html = readHome();
-  const at = html.indexOf('wrap start"');
-  const finale = html.slice(at, html.indexOf('</section>', at));
-  assert.match(finale, /class="letters signature"/);
-  assert.doesNotMatch(finale, /<canvas/);
-  assert.match(finale, /class="downloadPair"/);
-  assert.match(finale, /data-install="source"/);
-  assert.doesNotMatch(finale, /从自己的电脑开始|Start on your own machine/);
-});
-
-test('the document directory appears once, in the footer after all the content', () => {
-  const html = readHome();
-  const directory = html.indexOf('class="manual-directory"');
-  for (const block of ['id="machines"', 'class="faqs"', 'wrap start"', 'id="guides"']) {
-    assert.ok(html.includes(block) && html.indexOf(block) < directory, block);
+test('the bilingual product story leads to one download selector and one document directory', () => {
+  const product = component('Product');
+  const sections = [...product.matchAll(/<section [^>]*id="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(sections, ['intro', 'demo', 'machines', 'download']);
+  for (const path of ['docs/first-task/', 'docs/runner/', 'docs/tasks/', 'docs/install/']) {
+    assert.ok(product.includes("home + '" + path + "'"));
   }
-  assert.equal(html.split('class="manual-directory"').length, 2);
-  const footer = html.split('<footer')[1].split('</footer>')[0];
-  assert.ok(footer.includes('class="manual-directory"'));
-  assert.doesNotMatch(footer, /\/(?:docs|guides)\//);
-  assert.match(footer, /\/issues"/);
+  assert.equal(product.split('id="guides"').length, 2);
+  assert.ok(product.indexOf('id="download"') < product.indexOf('id="guides"'));
+  assert.match(product, /homeGroups\.map/);
+  assert.match(product, /renderPackagesHtml\(desktopPackages\)/);
 });
 
 test('both chat guides list every current IM platform and no retired adapter', async () => {
@@ -866,21 +833,14 @@ test('both document directories lead to published local pages with no dead or du
   }
 });
 
-test('homepage shows one simulated desktop window below the existing introduction', () => {
-  const template = readFileSync(
-    new URL('../../site/src/components/home-template.html', import.meta.url),
-    'utf8',
+test('the product introduction leads to one live desktop preview before the walkthrough', () => {
+  const product = component('Product');
+  assert.equal((product.match(/<figure\b/g) ?? []).length, 1);
+  assert.match(
+    product,
+    /<h1>Cairn<\/h1>[\s\S]*href="#download"[\s\S]*href="#demo"[\s\S]*<figure class="desktop-preview" set:html=\{renderProduct\(zh\)\}/,
   );
-  const preview = template.slice(
-    template.indexOf('<section id="demo"'),
-    template.indexOf('<div class="stories wrap">'),
-  );
-  assert.equal((preview.match(/<figure\b/g) ?? []).length, 1);
-  assert.match(preview, /<figure class="desktop-preview"><div class="product-window">/);
-  assert.doesNotMatch(preview, /<iframe|<button|<img|class="folio"|id="beat"/);
-  const intro = template.match(/<section class="intro">([\s\S]*?)<\/section>/);
-  assert.ok(intro && intro.index < template.indexOf('<section id="demo"'));
-  assert.match(intro[1], /<h1>[\s\S]*?<\/h1>[\s\S]*?class="downloadPair"/);
+  assert.ok(product.indexOf('<figure') < product.indexOf('id="demo"'));
 });
 
 test('public assets exclude mobile screenshots and phone composites', () => {
@@ -913,13 +873,11 @@ test('site build script, prepush plan, single analytics beacon, robots, and EN/Z
   const homeAstro = readFileSync(join(repoRoot, 'site/src/components/Home.astro'), 'utf8');
   const template = readFileSync(join(repoRoot, 'site/src/components/home-template.html'), 'utf8');
   assert.match(homeAstro, /<style[^>]*set:html=\{homeCss\}/);
-  assert.match(homeAstro, /packages\/shared\/src\/styles\/tokens\.css/);
-  const macDownloadMatch = template.match(/data-system="mac-arm64"[^>]*href="([^"]+)"/);
-  assert.ok(macDownloadMatch);
-  assert.ok(macDownloadMatch[1].startsWith(`${siteConfig.githubRepoUrl}/releases/download/`));
-  assert.ok(macDownloadMatch[1].endsWith('.dmg'));
+  assert.match(homeAstro, /packages\/shared\/src\/ui-tokens\/tokens\.css/);
+  assert.ok(template.includes('<div id="packages"></div>'));
+  assert.ok(component('Product').includes("fetchChannelRelease('stable')"));
   assert.match(template, /href="\/docs\/install\/" data-cn="\/zh-cn\/docs\/install\/"/);
-  assert.ok(homeAstro.includes('manual(lang)'));
+  assert.ok(component('Product').includes('manual(lang)'));
   assert.equal((homeAstro.match(/<CloudflareBeacon \/>/g) ?? []).length, 1);
   const beacon = readFileSync(join(repoRoot, 'site/src/components/CloudflareBeacon.astro'), 'utf8');
   assert.equal((beacon.match(/cloudflareinsights\.com/g) ?? []).length, 1);
@@ -1024,9 +982,10 @@ test('the chat app pages name every IM platform', async () => {
 });
 
 const INTERNAL_ENV = new Set([
-  'CAIRN_ACP_REGISTRY_URL',
   'CAIRN_AGENT_IMPORT_HOME',
   'CAIRN_API_KEY',
+  'CAIRN_APP_OWNER',
+  'CAIRN_APP_TREE',
   'CAIRN_BOOTSTRAP',
   'CAIRN_BOOTSTRAP_ATTEMPT',
   'CAIRN_BOOTSTRAP_BASE_ENTRY',
@@ -1038,11 +997,10 @@ const INTERNAL_ENV = new Set([
   'CAIRN_DAEMON_LOG_REDIRECTED',
   'CAIRN_DESKTOP_BUNDLED',
   'CAIRN_DESKTOP_DATA_DIR',
-  'CAIRN_DESKTOP_RELEASE_API_BASE',
-  'CAIRN_DESKTOP_RELEASE_REPO',
   'CAIRN_DESKTOP_WARM_TTL_MS',
   'CAIRN_DOCKER',
   'CAIRN_ERROR_EVENT_LOG',
+  'CAIRN_EVAL_CLI',
   'CAIRN_GITHUB_API_BASE_URL',
   'CAIRN_GITHUB_CREATE_HOURLY_CAP',
   'CAIRN_GITHUB_CREATE_MIN_INTERVAL_MS',
@@ -1066,6 +1024,8 @@ const INTERNAL_ENV = new Set([
   'CAIRN_PARENT_SESSION_ID',
   'CAIRN_PREVIEW_ORIGIN',
   'CAIRN_PTY_TREE',
+  'CAIRN_RUNNER_DRAIN_FILE',
+  'CAIRN_RUNNER_PID',
   'CAIRN_RUNNER_READ_ONLY',
   'CAIRN_RUNNER_RELEASE_VERSION',
   'CAIRN_RUNTIME_TEMP_ROOT',

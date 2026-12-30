@@ -13,7 +13,7 @@ import {
 } from '../db/schema.js';
 import { stdioConnectorStatus } from '../integrations/mcp-servers.js';
 import { nowMs } from '../lib/ids.js';
-import { includingArchived } from '../services/tasks/active-records.js';
+import { includingArchived } from '../runtime/tasks/active-records.js';
 import type { MachineDeps } from './machine-deps.js';
 
 export function deleteMachineRecord(

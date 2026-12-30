@@ -6,9 +6,8 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
-import { chiefMessage, chiefThread } from '../src/db/schema.js';
-import { newUuidv7, nowMs } from '../src/lib/ids.js';
-import { channelMessages, MAIN_CHANNEL } from '../src/services/coordinator/coordinator-history.js';
+import { chiefThread } from '../src/db/schema.js';
+import { nowMs } from '../src/lib/ids.js';
 import {
   chiefRowOf,
   existingCoordinatorThread,
@@ -92,48 +91,4 @@ test('existingCoordinatorThread ignores background side threads even with earlie
 
   H.s.db.delete(chiefThread).where(eq(chiefThread.id, H.threadId)).run();
   expect(existingCoordinatorThread({ db: H.s.db }, chiefRow!, null)).toBeUndefined();
-});
-
-test('channelMessages for main channel never resolves to a background side thread', async () => {
-  const now = nowMs();
-  const projThreadId = `chief-${newUuidv7()}`;
-  const bgId = chiefBackgroundThreadId(H.chiefId, 'scope-bg');
-  insertThread({ id: projThreadId, title: 'demo', projectId: H.projectId, createdAt: now });
-  insertThread({
-    id: bgId,
-    title: 'Background summaries',
-    projectId: null,
-    createdAt: now - 60_000,
-  });
-  H.s.db
-    .insert(chiefMessage)
-    .values({
-      id: 'bg-msg-1',
-      threadId: bgId,
-      role: 'assistant',
-      content: '{"edits":[]}',
-      createdAt: now - 59_000,
-    })
-    .run();
-  H.s.db
-    .insert(chiefMessage)
-    .values({
-      id: 'main-msg-1',
-      threadId: H.threadId,
-      role: 'user',
-      content: '主对话真实消息',
-      createdAt: now,
-    })
-    .run();
-
-  const scope = { userId: H.userId, teamId: H.teamId, threadId: projThreadId };
-  const fromProject = await channelMessages(H.s.db, scope, { channel: MAIN_CHANNEL });
-  expect(fromProject.opened).toBe(true);
-  expect(JSON.stringify(fromProject.messages)).toContain('主对话真实消息');
-  expect(JSON.stringify(fromProject.messages)).not.toContain('{"edits":[]}');
-
-  H.s.db.delete(chiefThread).where(eq(chiefThread.id, H.threadId)).run();
-  const withoutMain = await channelMessages(H.s.db, scope, { channel: MAIN_CHANNEL });
-  expect(withoutMain.opened).toBe(false);
-  expect(withoutMain.messages).toEqual([]);
 });

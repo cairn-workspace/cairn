@@ -16,6 +16,7 @@ import {
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { compactionStateBlock } from '../src/runtime/conversations/compaction-state.js';
+import { setTodoPhase } from '../src/runtime/tasks/todos.js';
 import {
   askQuestionContentOf,
   CHIEF_TURN_END_REASON,
@@ -38,7 +39,6 @@ import {
 import { threadAccountId } from '../src/services/coordinator/thread-account.js';
 import { renderWakeState, wakeStateToken } from '../src/services/coordinator/wake-state.js';
 import { oarStreamStoreOf } from '../src/services/oar/oar-worker-dispatch-context.js';
-import { setTodoPhase } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine, runnerConfirmingAccountChanges, seedRoute } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 import { board, HEAD } from './task-merge-harness.js';

@@ -454,7 +454,14 @@ export function scanCoordinatorTools(cwd) {
   const source = stripComments(raw);
   const registry = loadToolNameRegistry(cwd);
   const names = new Set();
-  for (const block of extractConstBlock(source, 'COORDINATOR_CORE_TOOL_NAMES')) {
+  const ssotRaw = readTextIfExists(path.join(cwd, 'packages/shared/src/tools/tool-surface.ts'));
+  const blocks = [
+    ...extractConstBlock(source, 'COORDINATOR_CORE_TOOL_NAMES'),
+    ...(ssotRaw
+      ? extractConstBlock(stripComments(ssotRaw), 'COORDINATOR_CORE_TOOL_NAMES_SSOT')
+      : []),
+  ];
+  for (const block of blocks) {
     for (const lit of extractStringLiterals(block)) {
       if (/^[a-z][a-z0-9_.-]{1,80}$/i.test(lit)) names.add(lit);
     }
@@ -601,8 +608,8 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
   ],
   'design-surface': [
     'apps/server/src/routes/artifacts.ts',
-    'apps/server/src/services/tasks/artifact-list.ts',
-    'apps/server/src/services/tasks/artifact-versions.ts',
+    'apps/server/src/runtime/tasks/artifact-list.ts',
+    'apps/server/src/runtime/tasks/artifact-versions.ts',
     'apps/server/src/services/coordinator/prompts.ts',
   ],
   'git-hosting': ['apps/server/src/state/projects/git.ts'],
@@ -610,13 +617,13 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
   'machine-enrollment': ['apps/server/src/machines/machine-enrollment.ts'],
   'mail-connector': ['apps/server/src/integrations/connector-broker.ts'],
   'merge-gate': [
-    'apps/server/src/services/tasks/task-ship.ts',
+    'apps/server/src/runtime/tasks/task-ship.ts',
     'scripts/ops/landing/ship-cairn-task.mjs',
     'scripts/ops/landing/integrate-slice.mjs',
   ],
   'needs-you': [
     'apps/server/src/system/owner-state.ts',
-    'apps/server/src/services/tasks/todo-read.ts',
+    'apps/server/src/runtime/tasks/todo-read.ts',
   ],
   'push-notifications': [
     'apps/server/src/integrations/notifications/push.ts',
@@ -642,7 +649,7 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
   ],
   'step-claim': [
     'apps/server/src/services/oar/oar-worker-dispatch.ts',
-    'apps/server/src/services/tasks/task-ship.ts',
+    'apps/server/src/runtime/tasks/task-ship.ts',
   ],
   'tailnet-login': [
     'apps/server/src/lib/cloudflare-access.ts',

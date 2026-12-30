@@ -121,6 +121,21 @@ test('workflow files under .github/workflows/ require the approved label', () =>
   );
 });
 
+test('evaluation suite files under eval/ require the approved label (#8639)', () => {
+  for (const path of ['eval/suites/coordinator/cases.json', 'eval/baselines/coordinator.json']) {
+    assert.equal(isPromptApprovalPath(path), true, path);
+    assert.equal(evaluatePromptApproval({ changedFiles: [path], labels: [] }).ok, false, path);
+    assert.equal(
+      evaluatePromptApproval({ changedFiles: [path], labels: [APPROVAL_LABEL] }).ok,
+      true,
+      path,
+    );
+  }
+  for (const path of ['eval-notes.md', 'apps/server/src/eval/helper.ts']) {
+    assert.equal(isPromptApprovalPath(path), false, path);
+  }
+});
+
 test('only the registry directories and the gate script are protected, matched by exact prefix', () => {
   for (const path of [
     'packages/shared/src/prompts/index.ts',

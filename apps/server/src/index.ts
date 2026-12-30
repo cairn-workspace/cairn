@@ -86,6 +86,7 @@ import {
 } from './runtime/actions/external-effects.js';
 import { attachTeamStreamSockets } from './runtime/conversations/team-stream-socket.js';
 import { backfillTranscriptOrigins } from './runtime/conversations/transcript-origin-backfill.js';
+import { backfillReplyDiagrams } from './runtime/tasks/reply-diagrams.js';
 import { createCoordinatorAutoDreamResolver } from './services/coordinator/autodream-model-runner.js';
 import { warnTeamsWithoutCoordinatorRule } from './services/coordinator/boot-guard.js';
 import {
@@ -103,7 +104,6 @@ import { backfillInfoReportVersions } from './services/coordinator/info-handoff.
 import { rebaseOarInputToUncached } from './services/oar/oar-input-rebase.js';
 import { reconcileLandedWaitingMergeTodos } from './services/oar/oar-worker-todo-sync.js';
 import { drainThenReleaseStreams } from './services/oar/stream-drain.js';
-import { backfillReplyDiagrams } from './services/tasks/reply-diagrams.js';
 import { killInFlightPick } from './state/projects/fs-pick.js';
 import { createScheduler } from './state/schedules/scheduler.js';
 import { createApp } from './system/app.js';

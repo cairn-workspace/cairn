@@ -7,7 +7,7 @@ import {
   getTodo,
   isCorrectionTask,
   updateAutonomousTodo,
-} from '../src/services/tasks/todos.js';
+} from '../src/runtime/tasks/todos.js';
 import { deleteProject } from '../src/state/projects/projects.js';
 import { bootServer, postProject, req } from './helpers.js';
 

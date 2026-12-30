@@ -27,6 +27,10 @@ import {
 export const DEFAULT_SSH_HOST = 'macmini';
 export const DEFAULT_REMOTE_REPO_DIR = '$HOME/Code/cairn';
 export const DEFAULT_LOCK_DIR = '/tmp/cairn-qa-macmini-nsh.lock';
+export const DEFAULT_SLOT_PREFIX = '/tmp/cairn-nsh-slot-';
+export const DEFAULT_SLOT_COUNT = 2;
+export const DEFAULT_SCCACHE_CACHE_SIZE = '10G';
+export const DEFAULT_CARGO_TARGET_MAX_BYTES = 16 * 1024 * 1024 * 1024;
 export const LOCK_STALE_SECONDS = 900;
 export const MIN_AUTO_GC_FREE_KB = 10 * 1024 * 1024;
 export const MIN_HARD_FREE_KB = 4 * 1024 * 1024;
@@ -296,11 +300,15 @@ export function inspectCapturedLog(logText) {
   return { ok: true };
 }
 
-export function buildIsolationPaths(tag) {
+export function buildIsolationPaths(tag, options = {}) {
   const safeTag = slugify(tag);
+  const slotIndex =
+    Number.isInteger(options.slotIndex) && options.slotIndex >= 1 ? options.slotIndex : 1;
+  const worktreeDir = `${DEFAULT_SLOT_PREFIX}${slotIndex}`;
   return {
     lockDir: DEFAULT_LOCK_DIR,
-    worktreeDir: `/tmp/cairn-qa-nsh-verify-${safeTag}`,
+    slotLockDir: `${worktreeDir}.lock`,
+    worktreeDir,
     tarPath: `/tmp/cairn-qa-nsh-verify-src-${safeTag}.tar`,
     shotDir: `/tmp/cairn-qa-nsh-verify-shots-${safeTag}`,
     logPath: `/tmp/cairn-qa-nsh-verify-log-${safeTag}.txt`,
@@ -322,7 +330,11 @@ function buildLockAndWorktreePrelude({ paths, repoDirExpr }) {
   return `
 REPO_DIR=${repoDirExpr}
 LOCK_DIR=${shQuote(paths.lockDir)}
+SLOT_PREFIX=${shQuote(DEFAULT_SLOT_PREFIX)}
+SLOT_COUNT=${DEFAULT_SLOT_COUNT}
+SLOT_LOCK_DIR=${shQuote(paths.slotLockDir)}
 WORKTREE=${shQuote(paths.worktreeDir)}
+CARGO_TARGET_MAX_BYTES=${DEFAULT_CARGO_TARGET_MAX_BYTES}
 SRC_TAR=${shQuote(paths.tarPath)}
 GC_SCRIPT=${shQuote(paths.gcScriptPath)}
 STALE_SECS=${LOCK_STALE_SECONDS}
@@ -370,11 +382,11 @@ ensure_disk_headroom() {
       rm -f "$GC_SCRIPT"
     fi
     if [[ -n "$gc_bin" ]]; then
-      node "$gc_bin" --apply --cargo-only --repo-root "$REPO_DIR" >&2 || true
+      node "$gc_bin" --apply --cargo-only --repo-root "$REPO_DIR" --max-cargo-bytes "$CARGO_TARGET_MAX_BYTES" >&2 || true
       avail_kb=$(free_kb_for_tmp || echo 0)
       [[ -z "$avail_kb" ]] && avail_kb=0
       if (( avail_kb < MIN_AUTO_GC_FREE_KB )); then
-        node "$gc_bin" --apply --repo-root "$REPO_DIR" >&2 || true
+        node "$gc_bin" --apply --repo-root "$REPO_DIR" --max-cargo-bytes "$CARGO_TARGET_MAX_BYTES" >&2 || true
       fi
     fi
     rm -f "$GC_SCRIPT"
@@ -385,6 +397,45 @@ ensure_disk_headroom() {
     echo "[macmini-nsh-verify] ERROR: insufficient disk space on host (\${avail_kb} KB available, require >= \${MIN_HARD_FREE_KB} KB)" >&2
     exit 28
   fi
+}
+
+configure_cargo_cache() {
+  if command -v sccache >/dev/null 2>&1; then
+    export SCCACHE_CACHE_SIZE="\${SCCACHE_CACHE_SIZE:-${DEFAULT_SCCACHE_CACHE_SIZE}}"
+    export RUSTC_WRAPPER="\${RUSTC_WRAPPER:-$(command -v sccache)}"
+  fi
+}
+
+acquire_slot() {
+  local idx candidate lock_dir now mtime age
+  local waited=0
+  while true; do
+    for (( idx=1; idx<=SLOT_COUNT; idx++ )); do
+      candidate="\${SLOT_PREFIX}\${idx}"
+      lock_dir="\${candidate}.lock"
+      if mkdir "$lock_dir" 2>/dev/null; then
+        WORKTREE="$candidate"
+        SLOT_LOCK_DIR="$lock_dir"
+        echo "$$" > "$SLOT_LOCK_DIR/pid"
+        date -u +%Y-%m-%dT%H:%M:%SZ > "$SLOT_LOCK_DIR/created"
+        return 0
+      fi
+      if [[ -d "$lock_dir" ]]; then
+        now=$(date +%s)
+        mtime=$(stat -f %m "$lock_dir" 2>/dev/null || echo "$now")
+        age=$((now - mtime))
+        if (( age >= STALE_SECS )); then
+          rm -rf "$lock_dir"
+        fi
+      fi
+    done
+    if (( waited >= 300 )); then
+      echo "[macmini-nsh-verify] Timed out waiting for verify slot" >&2
+      exit 75
+    fi
+    sleep 5
+    waited=$((waited + 5))
+  done
 }
 
 acquire_lock() {
@@ -421,7 +472,9 @@ prepare_worktree_from_tar() {
     echo "[macmini-nsh-verify] Missing source archive at $SRC_TAR" >&2
     exit 1
   fi
+  git -C "$REPO_DIR" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || true
   rm -rf "$WORKTREE"
+  git -C "$REPO_DIR" worktree prune >/dev/null 2>&1 || true
   git -C "$REPO_DIR" worktree add --detach "$WORKTREE" HEAD --quiet
   find "$WORKTREE" -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
   tar -xf "$SRC_TAR" -C "$WORKTREE"
@@ -452,12 +505,14 @@ cleanup() {
   if [[ -d "$WORKTREE" ]]; then
     git -C "$REPO_DIR" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || rm -rf "$WORKTREE"
   fi
-  rm -rf "$LOCK_DIR"
+  rm -rf "$SLOT_LOCK_DIR" "$LOCK_DIR"
   exit $ec
 }
 
 acquire_lock
+acquire_slot
 trap cleanup EXIT INT TERM
+configure_cargo_cache
 ensure_disk_headroom
 rm -rf "$SHOT_DIR"
 mkdir -p "$SHOT_DIR"
@@ -563,12 +618,14 @@ cleanup() {
   if [[ -d "$WORKTREE" ]]; then
     git -C "$REPO_DIR" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || rm -rf "$WORKTREE"
   fi
-  rm -rf "$LOCK_DIR"
+  rm -rf "$SLOT_LOCK_DIR" "$LOCK_DIR"
   exit $ec
 }
 
 acquire_lock
+acquire_slot
 trap cleanup EXIT INT TERM
+configure_cargo_cache
 ensure_disk_headroom
 rm -rf "$REMOTE_MP4" "$REMOTE_FRAMES" "$SHOT_DIR" "$NSH_LOG"
 mkdir -p "$REMOTE_FRAMES" "$SHOT_DIR"

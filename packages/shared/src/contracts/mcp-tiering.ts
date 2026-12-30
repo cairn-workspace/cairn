@@ -222,14 +222,7 @@ export function classifyMcpToolCategory(name: string): McpServerCategory | null 
   if (COORDINATOR_ONLY_TOOL_SET.has(bare)) return 'orchestration';
   if (bare.endsWith('_helper') || bare === 'list_helpers') return 'helper_crew';
   if (WORKER_ONLY_CORE_TOOL_SET.has(bare)) return 'worker_core';
-  if (
-    bare === 'send_later' ||
-    bare === 'subscribe_pr' ||
-    bare === 'watch_url' ||
-    bare === 'unwatch_url' ||
-    bare === 'cancel_wake' ||
-    bare === 'list_wakes'
-  ) {
+  if (bare === 'watch' || bare === 'cancel_wake' || bare === 'list_wakes') {
     return 'watch';
   }
   if (bare === 'ask_user' || bare === 'no_action_needed') {

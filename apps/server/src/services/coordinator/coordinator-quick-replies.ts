@@ -7,8 +7,8 @@ import {
 } from '@cairn/shared';
 import type { Db } from '../../db/client.js';
 import { nowMs } from '../../lib/ids.js';
+import { markEscapedOutputsInReply } from '../../runtime/tasks/reply-external-outputs.js';
 import type { ConversationStreamHub } from '../../system/events.js';
-import { markEscapedOutputsInReply } from '../tasks/reply-external-outputs.js';
 import { repliesInOwnerLanguage } from './coordinator-steps.js';
 import { upsertChiefMessage } from './coordinator-store.js';
 import { normalizeTeamCoordinatorTaskLinks } from './coordinator-task-links.js';

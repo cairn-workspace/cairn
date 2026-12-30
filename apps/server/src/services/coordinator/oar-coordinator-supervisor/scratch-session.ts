@@ -10,6 +10,7 @@ import {
   type OarOneShotRequest,
   recordChiefTurnUsageDelta,
 } from '../coordinator-oneshot.js';
+import { ensureCoordinatorWorkspace } from '../coordinator-workspace.js';
 import {
   type CoordinatorHarnessRuntime,
   openCoordinatorOarSession,
@@ -260,7 +261,7 @@ export async function runStandaloneOarOneShot(
     registry: state.registry,
     store: state.deps.store,
     lifecycleStore: state.lifecycleStore,
-    cwd: process.cwd(),
+    cwd: ensureCoordinatorWorkspace(state.deps.streamsDir, 'oneshot'),
     model: req.modelId,
     mcpServers: [],
     forceFreshNativeSession: true,

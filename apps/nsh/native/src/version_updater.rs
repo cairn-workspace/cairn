@@ -13,7 +13,6 @@ use std::{
 };
 
 use nsh_core::prelude::*;
-use nsh_updater::install::Installation;
 
 use crate::version_migration::{activate_generation, stage_generation};
 use crate::version_store::{
@@ -1017,11 +1016,11 @@ impl VersionUpdater {
                 spawn_macos_bundle_relaunch(std::process::id(), &dir_root)
                     .map_err(|e| format!("relaunch failed: {e}"))?;
             } else {
-                let inst = Installation::directory(&dir_root, &exe_for_inst)
-                    .ok_or_else(|| "executable is not inside app root".to_string())?;
-                let new_exe = inst
-                    .install(&archive)
-                    .map_err(|e| format!("install failed: {e}"))?;
+                let new_exe = crate::platform::install_updater_directory_archive(
+                    &dir_root,
+                    &exe_for_inst,
+                    &archive,
+                )?;
                 let _ = cleanup_unreferenced_updater_backups(&dir_root, &[]);
                 Command::new(&new_exe)
                     .spawn()

@@ -64,6 +64,35 @@ pub(crate) fn register_macos_components(components: &nsh_platform_macos::Compone
     macos_components::register(components);
 }
 
+#[cfg(any(
+    all(target_os = "linux", not(target_env = "ohos")),
+    target_os = "macos",
+    windows
+))]
+pub(crate) fn install_updater_directory_archive(
+    dir_root: &Path,
+    exe_for_inst: &Path,
+    archive: &Path,
+) -> Result<PathBuf, String> {
+    let inst = nsh_updater::install::Installation::directory(dir_root, exe_for_inst)
+        .ok_or_else(|| "executable is not inside app root".to_string())?;
+    inst.install(archive)
+        .map_err(|e| format!("install failed: {e}"))
+}
+
+#[cfg(not(any(
+    all(target_os = "linux", not(target_env = "ohos")),
+    target_os = "macos",
+    windows
+)))]
+pub(crate) fn install_updater_directory_archive(
+    _dir_root: &Path,
+    _exe_for_inst: &Path,
+    _archive: &Path,
+) -> Result<PathBuf, String> {
+    Err("self-update directory install is not supported on this platform".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

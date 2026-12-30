@@ -44,6 +44,7 @@ interface ApiPresetOption {
   label: string;
   group: PresetGroup | "custom";
   api: ProviderApi;
+  authHeader: boolean;
   baseUrl: string;
   picks: readonly string[];
   oauthOnly?: boolean;
@@ -83,6 +84,7 @@ const API_PRESETS: readonly ApiPresetOption[] = [
           label: PROVIDER_PRESET_LABELS[id],
           group: PROVIDER_PRESET_GROUP[id],
           api: meta.api,
+          authHeader: meta.authHeader,
           baseUrl: meta.baseUrl,
           picks: meta.picks,
         },
@@ -95,6 +97,7 @@ const API_PRESETS: readonly ApiPresetOption[] = [
           label: PROVIDER_PRESET_LABELS[id],
           group: PROVIDER_PRESET_GROUP[id],
           api: "openai-responses",
+          authHeader: true,
           baseUrl: "",
           picks: [],
           oauthOnly: true,
@@ -108,6 +111,7 @@ const API_PRESETS: readonly ApiPresetOption[] = [
     get label() { return t("providerChoices.customCompat"); },
     group: "custom",
     api: "openai-completions",
+    authHeader: true,
     baseUrl: "https://api.example.com/v1",
     picks: [],
   },
@@ -329,11 +333,13 @@ function ApiKeyTab(props: {
       chosen.id === "custom"
         ? label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "custom"
         : chosen.id;
+    const resolvedApi = chosen.id === "custom" ? customApi() : chosen.api;
     const saved = await saveProviderFromOnboarding({
       providerId,
       label,
       baseUrl: baseUrl().trim() || chosen.baseUrl,
-      api: chosen.id === "custom" ? customApi() : chosen.api,
+      api: resolvedApi,
+      authHeader: chosen.id === "custom" ? resolvedApi !== "anthropic-messages" : chosen.authHeader,
       apiKey: key().trim(),
       ...(chosen.picks.length > 0 ? { models: chosen.picks.map((id) => ({ id, name: id })) } : {}),
     });
@@ -462,6 +468,13 @@ function ApiKeyTab(props: {
               />
             </View>
           )}
+        </If>
+        <If when={preset().id === "minimax-cn" || preset().id === "minimax"}>
+          <Text testID="provider-preset-hint" class="text-[12px] text-muted-foreground">
+            {preset().id === "minimax-cn"
+              ? t("providerChoices.minimaxCnHint")
+              : t("providerChoices.minimaxIntlHint")}
+          </Text>
         </If>
         <If when={!preset().oauthOnly}>
           <Input

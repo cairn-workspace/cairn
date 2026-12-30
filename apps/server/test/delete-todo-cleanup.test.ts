@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { build, chief, message, todo } from '../src/db/schema.js';
-import { createAutonomousTodo, deleteTodo } from '../src/services/tasks/todos.js';
+import { createAutonomousTodo, deleteTodo } from '../src/runtime/tasks/todos.js';
 import { bootServer, postProject } from './helpers.js';
 
 const disposables: Array<() => void> = [];

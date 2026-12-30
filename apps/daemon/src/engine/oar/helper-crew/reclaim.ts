@@ -130,12 +130,24 @@ export async function stopHelperImpl(
         `[cairn-daemon] helper-reclaim: interrupt failed for helper ${helperId}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
-    await agent.close();
+    try {
+      await agent.close();
+    } catch (error) {
+      console.warn(
+        `[cairn-daemon] helper-reclaim: close failed for helper ${helperId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
   let cleanedUp = false;
   if (record) {
     if (record.upload) {
-      record.upload.end();
+      try {
+        record.upload.end();
+      } catch (error) {
+        console.warn(
+          `[cairn-daemon] helper-reclaim: upload.end failed for helper ${helperId}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     } else {
       reportPreUploadTermination(ctx, record.serverSessionId, 'interrupted', record);
     }
@@ -144,8 +156,14 @@ export async function stopHelperImpl(
     delete record.pendingQuestion;
     if (record.workspaceMode === 'shared' && record.hasSharedBaselineRef) {
       record.hasSharedBaselineRef = false;
-      const wrote = await ctx.releaseSharedBaseline(true);
-      if (wrote) record.sharedWrite = true;
+      try {
+        const wrote = await ctx.releaseSharedBaseline(true);
+        if (wrote) record.sharedWrite = true;
+      } catch (error) {
+        console.warn(
+          `[cairn-daemon] helper-reclaim: releaseSharedBaseline failed for helper ${helperId}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
     if (
       cleanupWorktree &&
@@ -154,15 +172,21 @@ export async function stopHelperImpl(
       record.branch &&
       !record.worktreeCleaned
     ) {
-      await cleanupHelperWorktree(
-        ctx.gitExec,
-        ctx.parentCwd,
-        record.worktreePath,
-        record.branch,
-        true,
-      );
-      record.worktreeCleaned = true;
-      cleanedUp = true;
+      try {
+        await cleanupHelperWorktree(
+          ctx.gitExec,
+          ctx.parentCwd,
+          record.worktreePath,
+          record.branch,
+          true,
+        );
+        record.worktreeCleaned = true;
+        cleanedUp = true;
+      } catch (error) {
+        console.warn(
+          `[cairn-daemon] helper-reclaim: cleanupHelperWorktree failed for helper ${helperId}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
   }
   ctx.notifyReportWaiters();
@@ -178,13 +202,25 @@ export async function closeAllImpl(ctx: HelperCrewContext): Promise<void> {
     record.queuedAbort?.abort();
     delete record.queuedAbort;
   }
-  await ctx.subagents.close();
+  try {
+    await ctx.subagents.close();
+  } catch (error) {
+    console.warn(
+      `[cairn-daemon] helper-reclaim: subagents.close failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
   await Promise.allSettled(
     ctx.helperMcpCleanups.splice(0).map((cleanup) => Promise.resolve(cleanup())),
   );
   for (const record of ctx.helpers.values()) {
     if (record.upload) {
-      record.upload.end();
+      try {
+        record.upload.end();
+      } catch (error) {
+        console.warn(
+          `[cairn-daemon] helper-reclaim: upload.end failed for helper ${record.id}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     } else {
       reportPreUploadTermination(ctx, record.serverSessionId, 'interrupted', record);
     }
@@ -192,7 +228,13 @@ export async function closeAllImpl(ctx: HelperCrewContext): Promise<void> {
     record.activeTurn = false;
     if (record.workspaceMode === 'shared' && record.hasSharedBaselineRef) {
       record.hasSharedBaselineRef = false;
-      await ctx.releaseSharedBaseline(true);
+      try {
+        await ctx.releaseSharedBaseline(true);
+      } catch (error) {
+        console.warn(
+          `[cairn-daemon] helper-reclaim: releaseSharedBaseline failed for helper ${record.id}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
     if (
       record.workspaceMode === 'worktree' &&
@@ -200,14 +242,20 @@ export async function closeAllImpl(ctx: HelperCrewContext): Promise<void> {
       record.branch &&
       !record.worktreeCleaned
     ) {
-      await cleanupHelperWorktree(
-        ctx.gitExec,
-        ctx.parentCwd,
-        record.worktreePath,
-        record.branch,
-        true,
-      );
-      record.worktreeCleaned = true;
+      try {
+        await cleanupHelperWorktree(
+          ctx.gitExec,
+          ctx.parentCwd,
+          record.worktreePath,
+          record.branch,
+          true,
+        );
+        record.worktreeCleaned = true;
+      } catch (error) {
+        console.warn(
+          `[cairn-daemon] helper-reclaim: cleanupHelperWorktree failed for helper ${record.id}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
   }
   ctx.earlyReports.clear();

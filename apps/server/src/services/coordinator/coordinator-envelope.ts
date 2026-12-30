@@ -6,7 +6,7 @@ import {
 } from '../../accounts/providers/routing-rules.js';
 import { chiefThread } from '../../db/schema.js';
 import { threadModel } from '../../runtime/conversations/conversation-model.js';
-import { includingArchived } from '../tasks/active-records.js';
+import { includingArchived } from '../../runtime/tasks/active-records.js';
 import { channelUsageSummary, lastTurnContext } from './coordinator-context.js';
 import { coordinatorRecordOf, toChiefRecord } from './helpers.js';
 import { type ChiefDeps, ensureChief, getChiefEnvelope, getChiefThread } from './service.js';

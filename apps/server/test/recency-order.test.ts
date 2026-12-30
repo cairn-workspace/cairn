@@ -1,8 +1,8 @@
 import { todoSectionSchema } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefThread, project, schedule, todo } from '../src/db/schema.js';
-import { listTasks } from '../src/services/tasks/tasks.js';
-import { listTodos } from '../src/services/tasks/todos.js';
+import { listTasks } from '../src/runtime/tasks/tasks.js';
+import { listTodos } from '../src/runtime/tasks/todos.js';
 import { listSchedules } from '../src/state/schedules/schedules.js';
 import { listTeamProjects } from '../src/system/bootstrap.js';
 import { bootServer, type TestServer } from './helpers.js';

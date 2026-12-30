@@ -449,7 +449,7 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
     replaySafe: true,
   },
   {
-    name: TOOL_NAMES.attachment,
+    name: TOOL_NAMES.readAttachment,
     description:
       'Fetch an attachment referenced by a todo or message. To show it inline in chat or notify_user, put the returned attachmentToken as ![name](attachment:...) on its own separate line; when the user asks for an image from a repository or task, export or read the deliverable instead of saying chat cannot show images.',
     parameters: obj({ attachmentId: str('Attachment id.') }, ['attachmentId']),
@@ -860,7 +860,7 @@ export const CHIEF_ROUTER_TOOLS: readonly RemoteToolDef[] = [
 ];
 
 export const WORKER_ATTACHMENT_TOOL: RemoteToolDef = {
-  name: TOOL_NAMES.attachment,
+  name: TOOL_NAMES.readAttachment,
   description:
     'Fetch an attachment this task references in human-authored text: the todo spec ' +
     'saved by a person, or a message a person sent. ' +

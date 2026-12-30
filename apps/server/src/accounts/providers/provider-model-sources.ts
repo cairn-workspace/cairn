@@ -25,7 +25,7 @@ import { provider, team } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { runnerHasUsableVendorAccount } from '../../machines/runner-account-eligibility.js';
 import { activeServerPiProviders } from '../../machines/server-host-accounts.js';
-import { acpAgentAccountReady, stepRuntimeFor } from '../../services/tasks/dispatch-eligibility.js';
+import { acpAgentAccountReady, stepRuntimeFor } from '../../runtime/tasks/dispatch-eligibility.js';
 import { isKeylessEndpoint } from '../../state/projects/source-tiers.js';
 import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
 import { getModelLiveness } from './model-liveness.js';
@@ -78,7 +78,7 @@ function listVendorModelSources(
       .where(eq(provider.teamId, teamId))
       .orderBy(asc(provider.createdAt), sql`rowid`)
       .all();
-  const allProviders = providerRows.map(toProviderRecord);
+  const allProviders = providerRows.map((row) => toProviderRecord(row));
   const piProviders = allProviders.filter((p) => stepRuntimeFor(p.providerId) === 'pi');
   const configuredPiProviderIds = new Set(piProviders.map((p) => p.providerId));
   const piSources = [

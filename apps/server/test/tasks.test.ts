@@ -19,13 +19,13 @@ import {
   team,
   todo,
 } from '../src/db/schema.js';
+import { listTasks } from '../src/runtime/tasks/tasks.js';
+import { createTodo, getTodo } from '../src/runtime/tasks/todos.js';
 import { cancelQuestion } from '../src/services/coordinator/coordinator-question-store.js';
 import {
   answerQuestion,
   createOrGetQuestion,
 } from '../src/services/coordinator/coordinator-questions.js';
-import { listTasks } from '../src/services/tasks/tasks.js';
-import { createTodo, getTodo } from '../src/services/tasks/todos.js';
 import * as ownership from '../src/system/owner.js';
 import { bootServer, postProject, req, seedRoute } from './helpers.js';
 

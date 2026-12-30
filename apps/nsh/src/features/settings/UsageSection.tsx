@@ -2,7 +2,7 @@ import { isPhone } from "../../lib/phone";
 import { writeFile } from "fs/promises";
 import { cleanup, Clipboard, effect, type JSX, linkedSignal, Scroll, signal, Text, View, WebView, type WebViewRef } from "nsh";
 import { Button } from "nsh/base";
-import { pickSavePath } from "nsh/desktop";
+import { FileDialog } from "nsh/desktop";
 import { t } from "../../i18n";
 import { formatCompactTokens, providerName } from "../../lib/format";
 import { useFallibleAction } from "../../ui/fallible-action";
@@ -367,7 +367,7 @@ export function UsageSection() {
     lastShareOp.set("save");
     await shareAction.run(
       async () => {
-        const target = await pickSavePath({
+        const target = await FileDialog.saveFile({
           fileName: `cairn-usage-${today()}.png`,
           title: t("usage.shareExportTitle"),
           buttonLabel: t("usage.shareSaveBtn"),

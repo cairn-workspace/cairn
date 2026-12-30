@@ -380,33 +380,39 @@ export function createWatchUrl(deps: ScheduleDeps, input: WatchUrlInput): WatchU
   };
 }
 
-export interface CancelWatchUrlInput {
+export interface CancelWatchInput {
   readonly teamId: string;
   readonly watchId: string;
   readonly todoId?: string | undefined;
   readonly chiefThreadId?: string | undefined;
 }
 
-export function cancelWatchUrl(
+const WATCH_SCHEDULE_KINDS: readonly string[] = ['once', 'event', 'webhook'];
+
+export function cancelWatch(
   deps: ScheduleDeps & { user: UserRecord },
-  input: CancelWatchUrlInput,
+  input: CancelWatchInput,
 ): { id: string; cancelled: true } {
   const watchId = input.watchId.trim();
   if (watchId === '') {
     throw new HttpError(400, 'watchId must be a non-empty string');
   }
   const row = deps.db.select().from(schedule).where(eq(schedule.id, watchId)).get();
-  if (!row || row.teamId !== input.teamId || row.kind !== 'webhook') {
-    throw new HttpError(404, `watch URL ${watchId} not found`);
+  if (!row || row.teamId !== input.teamId || !WATCH_SCHEDULE_KINDS.includes(row.kind)) {
+    throw new HttpError(404, `watch ${watchId} not found`);
   }
   if (input.todoId !== undefined && row.todoId !== input.todoId) {
-    throw new HttpError(403, 'cannot cancel a watch URL owned by another task');
+    throw new HttpError(403, 'cannot cancel a watch owned by another task');
   }
-  if (input.chiefThreadId !== undefined && row.chiefThreadId !== input.chiefThreadId) {
-    throw new HttpError(403, 'cannot cancel a watch URL owned by another thread');
+  if (
+    input.chiefThreadId !== undefined &&
+    row.chiefThreadId !== null &&
+    row.chiefThreadId !== input.chiefThreadId
+  ) {
+    throw new HttpError(403, 'cannot cancel a watch owned by another thread');
   }
   if (!deleteSchedule(deps, watchId, input.teamId)) {
-    throw new HttpError(404, `watch URL ${watchId} not found`);
+    throw new HttpError(404, `watch ${watchId} not found`);
   }
   return { id: watchId, cancelled: true };
 }

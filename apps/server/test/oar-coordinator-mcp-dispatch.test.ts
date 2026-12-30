@@ -2,12 +2,12 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { todo } from '../src/db/schema.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { createTodo } from '../src/runtime/tasks/todos.js';
 import {
   createCoordinatorDispatchRuntime,
   handleDispatchTask,
 } from '../src/services/coordinator/oar-coordinator-mcp-dispatch.js';
 import { supersedePriorFailedTodos } from '../src/services/coordinator/oar-coordinator-mcp-todo-link.js';
-import { createTodo } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine, postProject } from './helpers.js';
 
 describe('oar-coordinator-mcp-dispatch', () => {

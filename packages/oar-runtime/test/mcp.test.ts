@@ -400,13 +400,13 @@ describe('stdio MCP bridge toolSummary sanitization', () => {
         method: 'tools/call',
         params: { name: 'probe_image', arguments: {} },
       });
-      const response = (await peer.response(9)) as unknown as {
-        result?: { content?: Array<Record<string, unknown>> };
-      };
-      expect(response.result?.content).toEqual([
-        { type: 'text', text: '{"filename":"pixel.png"}' },
-        { type: 'image', data: 'iVBORw0=', mimeType: 'image/png' },
-      ]);
+      const response = await peer.response(9);
+      expect(response.result).toMatchObject({
+        content: [
+          { type: 'text', text: '{"filename":"pixel.png"}' },
+          { type: 'image', data: 'iVBORw0=', mimeType: 'image/png' },
+        ],
+      });
     } finally {
       peer.end();
       await running;

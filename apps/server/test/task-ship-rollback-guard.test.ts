@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { session } from '../src/db/schema.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
-import { rollbackMergeIfStillPending } from '../src/services/tasks/task-ship.js';
+import { rollbackMergeIfStillPending } from '../src/runtime/tasks/task-ship.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

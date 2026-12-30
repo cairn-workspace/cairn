@@ -7,21 +7,21 @@ import { describe, expect, test } from 'vitest';
 import { chiefMessage, session, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import {
-  coordinatorThreadRow,
-  ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
-import { startConfirmedMerge } from '../src/services/tasks/merge-confirm.js';
+import { startConfirmedMerge } from '../src/runtime/tasks/merge-confirm.js';
 import {
   advanceMergeQueues,
   buildDefaultShipPrompt,
   startOarSessionShip,
-} from '../src/services/tasks/task-ship.js';
+} from '../src/runtime/tasks/task-ship.js';
+import {
+  coordinatorThreadRow,
+  ensureChief,
+} from '../src/services/coordinator/coordinator-store.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 import { board, CLEAN_A, HEAD } from './task-merge-harness.js';
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
-const MERGE_QUEUE_FILE = resolve(TEST_DIR, '../src/services/tasks/merge-queue.ts');
+const MERGE_QUEUE_FILE = resolve(TEST_DIR, '../src/runtime/tasks/merge-queue.ts');
 
 describe('decoupled landing authorization and retired Cairn merge-queue (#8100)', () => {
   test('retires Cairn competing merge-queue.ts module', () => {

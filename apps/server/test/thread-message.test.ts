@@ -2,7 +2,7 @@ import { threadMessageContentSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { build, chiefMessage, machine, message, session, todo } from '../src/db/schema.js';
-import { messageThreadAsUser } from '../src/services/tasks/thread-message.js';
+import { messageThreadAsUser } from '../src/runtime/tasks/thread-message.js';
 import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 import { req } from './helpers.js';
 

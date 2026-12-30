@@ -16,7 +16,7 @@ import {
 } from '../../services/coordinator/coordinator-oneshot.js';
 import type { OarCoordinatorSupervisor } from '../../services/coordinator/oar-coordinator-supervisor.js';
 import type { OarStreamStore } from '../../services/oar/oar-stream-store.js';
-import { requireTeamTodo } from '../../services/tasks/tool-guards.js';
+import { requireTeamTodo } from '../tasks/tool-guards.js';
 import {
   type BtwContextWindow,
   type BtwDeltaCallback,

@@ -27,7 +27,7 @@ import {
 import {
   harnessRuntimeForTeamProvider,
   providerHasServerApiKey,
-} from '../tasks/dispatch-eligibility.js';
+} from '../../runtime/tasks/dispatch-eligibility.js';
 import { coordinatorRoute } from './coordinator-route.js';
 
 export const SERVER_HOST_NAME = 'Coordinator';

@@ -7,7 +7,7 @@ import {
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { chiefMessage, todo } from '../../db/schema.js';
-import { getTodo } from '../tasks/todo-read.js';
+import { getTodo } from '../../runtime/tasks/todo-read.js';
 import { upsertChiefMessage } from './coordinator-store.js';
 import {
   type CoordinatorMcpDeps,

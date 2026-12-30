@@ -24,7 +24,7 @@ import { provider, routingRule } from '../../db/schema.js';
 import { grantedSecretNames, openEnvSecretValues } from '../../integrations/secrets.js';
 import { HttpError } from '../../lib/errors.js';
 import { activeServerPiProviders } from '../../machines/server-host-accounts.js';
-import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
+import { harnessRuntimeForTeamProvider } from '../../runtime/tasks/dispatch-eligibility.js';
 import type { OarSessionStreamMetadata } from './oar-stream-store.js';
 
 export interface ResolvedWorkerRoute {
