@@ -13,8 +13,16 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir, hostname, tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import {
+  buildCompareStitchShellScript,
+  buildSwiftFlickerProbeScript,
+  buildSwiftSckRecorderSource,
+  buildSwiftUnionWindowDetectorSource,
+  evaluateCompareResult,
+  runFlickerProbeAnalysis,
+} from './macmini-compare.mjs';
 
 export const DEFAULT_SSH_HOST = 'macmini';
 export const DEFAULT_REMOTE_REPO_DIR = '$HOME/Code/cairn';
@@ -23,6 +31,8 @@ export const LOCK_STALE_SECONDS = 900;
 export const MIN_AUTO_GC_FREE_KB = 10 * 1024 * 1024;
 export const MIN_HARD_FREE_KB = 4 * 1024 * 1024;
 export const DEFAULT_RECORD_DURATION_SEC = 12;
+export const DEFAULT_COMPARE_BASE_REF = 'origin/main';
+export const DEFAULT_STEP_HOLD_MS = 900;
 export const MIN_RECORD_DURATION_SEC = 2;
 export const MAX_RECORD_DURATION_SEC = 120;
 export const MIN_PNG_BYTES = 5120;
@@ -39,7 +49,8 @@ export function usage() {
   return [
     'Usage:',
     '  node scripts/ops/verify/macmini-nsh-verify.mjs screenshot <nsh-test-relpath> [--ref <git-ref>] [--out <dir>] [--host <ssh-host>] [--json]',
-    '  node scripts/ops/verify/macmini-nsh-verify.mjs record <nsh-test-relpath> [--duration <sec>] [--ref <git-ref>] [--out <dir>] [--host <ssh-host>] [--json]',
+    '  node scripts/ops/verify/macmini-nsh-verify.mjs record <nsh-test-relpath> [--duration <sec>] [--step-hold-ms <ms>] [--ref <git-ref>] [--out <dir>] [--host <ssh-host>] [--json]',
+    '  node scripts/ops/verify/macmini-nsh-verify.mjs compare <nsh-test-relpath> [--base <git-ref>] [--ref <git-ref>] [--duration <sec>] [--step-hold-ms <ms>] [--allow-zero-diff] [--new-surface] [--allow-flicker] [--out <dir>] [--host <ssh-host>] [--json]',
     '',
     'Runs native apps/nsh verification on the dedicated Mac mini test host inside an isolated',
     'detached worktree under /tmp guarded by /tmp/cairn-qa-macmini-nsh.lock. Never touches',
@@ -136,23 +147,35 @@ export function parseArgs(argv, env = process.env, cwd = process.cwd()) {
     return { help: true };
   }
   const mode = argv[0];
-  if (mode !== 'screenshot' && mode !== 'record') {
-    throw new Error(`Unknown subcommand "${mode}". Expected "screenshot" or "record".`);
+  if (mode !== 'screenshot' && mode !== 'record' && mode !== 'compare') {
+    throw new Error(`Unknown subcommand "${mode}". Expected "screenshot", "record", or "compare".`);
   }
   let testRelpath = '';
   let ref = null;
+  let baseRef = DEFAULT_COMPARE_BASE_REF;
   let outDir = null;
   let host = env.CAIRN_MACMINI_HOST?.trim() || DEFAULT_SSH_HOST;
   let durationSec = DEFAULT_RECORD_DURATION_SEC;
+  let stepHoldMs = DEFAULT_STEP_HOLD_MS;
   let json = false;
   let allowStaticVideo = env.ALLOW_STATIC_VIDEO === '1';
   let allowShortVideo = env.ALLOW_SHORT_VIDEO === '1';
+  let allowZeroDiff = false;
+  let newSurface = false;
+  let allowFlicker = false;
 
   for (let i = 1; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--ref') {
       if (i + 1 >= argv.length) throw new Error('--ref requires a git ref value');
       ref = validateGitRef(argv[i + 1]);
+      i += 1;
+    } else if (arg === '--base') {
+      if (mode !== 'compare') {
+        throw new Error('--base is only valid for the "compare" subcommand');
+      }
+      if (i + 1 >= argv.length) throw new Error('--base requires a git ref value');
+      baseRef = validateGitRef(argv[i + 1]);
       i += 1;
     } else if (arg === '--out') {
       if (i + 1 >= argv.length) throw new Error('--out requires a directory path');
@@ -163,11 +186,24 @@ export function parseArgs(argv, env = process.env, cwd = process.cwd()) {
       host = validateHost(argv[i + 1]);
       i += 1;
     } else if (arg === '--duration') {
-      if (mode !== 'record') {
-        throw new Error('--duration is only valid for the "record" subcommand');
+      if (mode !== 'record' && mode !== 'compare') {
+        throw new Error('--duration is only valid for "record" or "compare" subcommands');
       }
       if (i + 1 >= argv.length) throw new Error('--duration requires an integer value in seconds');
       durationSec = validateDuration(argv[i + 1]);
+      i += 1;
+    } else if (arg === '--step-hold-ms') {
+      if (mode !== 'record' && mode !== 'compare') {
+        throw new Error('--step-hold-ms is only valid for "record" or "compare" subcommands');
+      }
+      if (i + 1 >= argv.length) throw new Error('--step-hold-ms requires an integer value');
+      const parsedHold = Number(argv[i + 1]);
+      if (!Number.isInteger(parsedHold) || parsedHold < 0 || parsedHold > 10_000) {
+        throw new Error(
+          `--step-hold-ms must be an integer between 0 and 10000, got: ${argv[i + 1]}`,
+        );
+      }
+      stepHoldMs = parsedHold;
       i += 1;
     } else if (arg === '--json') {
       json = true;
@@ -175,6 +211,12 @@ export function parseArgs(argv, env = process.env, cwd = process.cwd()) {
       allowStaticVideo = true;
     } else if (arg === '--allow-short-video') {
       allowShortVideo = true;
+    } else if (arg === '--allow-zero-diff') {
+      allowZeroDiff = true;
+    } else if (arg === '--new-surface') {
+      newSurface = true;
+    } else if (arg === '--allow-flicker') {
+      allowFlicker = true;
     } else if (arg.startsWith('-')) {
       throw new Error(`Unknown option: ${arg}`);
     } else if (testRelpath === '') {
@@ -194,12 +236,17 @@ export function parseArgs(argv, env = process.env, cwd = process.cwd()) {
     mode,
     testRelpath,
     ref,
+    baseRef,
     outDir: outDir ?? defaultOutDir(cwd, mode, testRelpath),
     host,
     durationSec,
+    stepHoldMs,
     json,
     allowStaticVideo,
     allowShortVideo,
+    allowZeroDiff,
+    newSurface,
+    allowFlicker,
   };
 }
 
@@ -259,6 +306,7 @@ export function buildIsolationPaths(tag) {
     mp4Path: `/tmp/cairn-qa-nsh-verify-rec-${safeTag}.mp4`,
     trimMp4Path: `/tmp/cairn-qa-nsh-verify-rec-${safeTag}-trim.mp4`,
     framesDir: `/tmp/cairn-qa-nsh-verify-frames-${safeTag}`,
+    handshakeDir: `/tmp/cairn-qa-nsh-verify-hs-${safeTag}`,
     probePngPath: `/tmp/cairn-qa-nsh-verify-probe-${safeTag}.png`,
   };
 }
@@ -426,25 +474,37 @@ export function buildRemoteRecordScript({
   tag,
   testRelpath,
   durationSec = DEFAULT_RECORD_DURATION_SEC,
+  stepHoldMs = DEFAULT_STEP_HOLD_MS,
+  phase = 'single',
   allowStaticVideo = false,
   allowShortVideo = false,
+  allowTestFailure = false,
   repoDirExpr = DEFAULT_REMOTE_REPO_DIR,
 }) {
   const safeRel = validateTestRelpath(testRelpath);
   const validDuration = validateDuration(durationSec);
+  const safePhase = phase === 'before' || phase === 'after' ? phase : 'single';
+  const safeHold =
+    Number.isInteger(stepHoldMs) && stepHoldMs >= 0 ? stepHoldMs : DEFAULT_STEP_HOLD_MS;
   const paths = buildIsolationPaths(tag);
   return `#!/usr/bin/env bash
 set -euo pipefail
 TEST_REL=${shQuote(safeRel)}
 DURATION_SEC=${validDuration}
+CAPTURE_PHASE=${shQuote(safePhase)}
+STEP_HOLD_MS=${safeHold}
 ALLOW_STATIC_VIDEO=${allowStaticVideo ? '1' : '0'}
 ALLOW_SHORT_VIDEO=${allowShortVideo ? '1' : '0'}
+ALLOW_TEST_FAILURE=${allowTestFailure ? '1' : '0'}
+SHOT_DIR="$HOME/.cache/cairn-qa-handshake/${slugify(tag)}/shots"
+HANDSHAKE_DIR="$HOME/.cache/cairn-qa-handshake/${slugify(tag)}"
 NSH_LOG=${shQuote(paths.logPath)}
-REMOTE_MOV=${shQuote(paths.movPath)}
 REMOTE_MP4=${shQuote(paths.mp4Path)}
-REMOTE_TRIM_MP4=${shQuote(paths.trimMp4Path)}
 REMOTE_FRAMES=${shQuote(paths.framesDir)}
-PROBE_PNG=${shQuote(paths.probePngPath)}
+SCK_BIN="/tmp/cairn-qa-sck-record-v1"
+SCK_HASH_FILE="/tmp/cairn-qa-sck-record-v1.sha256"
+WIN_BIN="/tmp/cairn-qa-win-detect-v1"
+WIN_HASH_FILE="/tmp/cairn-qa-win-detect-v1.sha256"
 OCR_BIN="/tmp/cairn-qa-ocr-check"
 SC_PID=""
 TEST_PID=""
@@ -472,38 +532,7 @@ collect_subtree_pids() {
 
 detect_nsh_window() {
   local pid_csv="$1"
-  swift - "$pid_csv" <<'SWIFT'
-import CoreGraphics
-import Foundation
-
-let pidSet = Set(
-  CommandLine.arguments[1]
-    .split(separator: ",")
-    .compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-)
-let excluded = ["Raycast", "Finder", "Dock", "Window Server", "Control Center", "Notification Center", "Safari"]
-let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
-
-for w in list {
-  let layer = w[kCGWindowLayer as String] as? Int ?? -1
-  if layer != 0 { continue }
-  let owner = (w[kCGWindowOwnerName as String] as? String) ?? ""
-  if excluded.contains(where: { owner.localizedCaseInsensitiveContains($0) }) { continue }
-  let ownerPid = (w[kCGWindowOwnerPID as String] as? Int) ?? -1
-  if !pidSet.contains(ownerPid) { continue }
-  guard let bounds = w[kCGWindowBounds as String] as? [String: Any] else { continue }
-  let x = Int((bounds["X"] as? NSNumber)?.doubleValue.rounded() ?? 0)
-  let y = Int((bounds["Y"] as? NSNumber)?.doubleValue.rounded() ?? 0)
-  let width = Int((bounds["Width"] as? NSNumber)?.doubleValue.rounded() ?? 0)
-  let height = Int((bounds["Height"] as? NSNumber)?.doubleValue.rounded() ?? 0)
-  if width >= 200 && height >= 200 {
-    let wid = (w[kCGWindowNumber as String] as? Int) ?? 0
-    print("\\(x),\\(y),\\(width),\\(height)|wid=\\(wid)|owner=\\(owner)|pid=\\(ownerPid)")
-    exit(0)
-  }
-}
-exit(1)
-SWIFT
+  "$WIN_BIN" "$pid_csv"
 }
 
 cleanup() {
@@ -516,7 +545,7 @@ cleanup() {
     kill "$TEST_PID" 2>/dev/null || true
     wait "$TEST_PID" 2>/dev/null || true
   fi
-  rm -f "$REMOTE_MOV" "$REMOTE_TRIM_MP4" "$PROBE_PNG" "$SRC_TAR" "$NSH_LOG"
+  rm -rf "$SRC_TAR" "$NSH_LOG" "$HANDSHAKE_DIR"
   if [[ -d "$WORKTREE" ]]; then
     git -C "$REPO_DIR" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || rm -rf "$WORKTREE"
   fi
@@ -527,29 +556,97 @@ cleanup() {
 acquire_lock
 trap cleanup EXIT INT TERM
 ensure_disk_headroom
-rm -rf "$REMOTE_MOV" "$REMOTE_MP4" "$REMOTE_TRIM_MP4" "$REMOTE_FRAMES" "$PROBE_PNG" "$NSH_LOG"
-mkdir -p "$REMOTE_FRAMES"
+rm -rf "$REMOTE_MP4" "$REMOTE_FRAMES" "$SHOT_DIR" "$NSH_LOG"
+mkdir -p "$REMOTE_FRAMES" "$SHOT_DIR"
 prepare_worktree_from_tar
+rm -rf "$HANDSHAKE_DIR"
+mkdir -p "$HANDSHAKE_DIR" "$SHOT_DIR"
+cat > "$WORKTREE/apps/nsh/test/capture-handshake-config.ts" <<HS_CFG
+export interface BundledCaptureHandshakeConfig {
+  handshakeDir: string;
+  phase: "before" | "after" | "single";
+  shotDir: string;
+  stepHoldMs: number;
+  nativeRequired: boolean;
+}
+
+export const CAPTURE_HANDSHAKE_CONFIG: BundledCaptureHandshakeConfig | null = {
+  handshakeDir: "$HANDSHAKE_DIR",
+  phase: "$CAPTURE_PHASE",
+  shotDir: "$SHOT_DIR",
+  stepHoldMs: $STEP_HOLD_MS,
+  nativeRequired: true,
+};
+HS_CFG
+
+ensure_sck_recorder() {
+  local src="/tmp/cairn-qa-sck-record-v1.swift"
+  cat > "$src" <<'SCK_SWIFT'
+${buildSwiftSckRecorderSource()}
+SCK_SWIFT
+  local want_hash
+  want_hash=$(shasum -a 256 "$src" | awk '{print $1}')
+  local have_hash=""
+  [[ -f "$SCK_HASH_FILE" ]] && have_hash=$(cat "$SCK_HASH_FILE" 2>/dev/null || true)
+  if [[ ! -x "$SCK_BIN" || "$want_hash" != "$have_hash" ]]; then
+    swiftc -O "$src" -o "$SCK_BIN"
+    printf '%s' "$want_hash" > "$SCK_HASH_FILE"
+  fi
+  rm -f "$src"
+}
+ensure_sck_recorder
+
+ensure_win_detector() {
+  local src="/tmp/cairn-qa-win-detect-v1.swift"
+  cat > "$src" <<'WIN_SWIFT'
+${buildSwiftUnionWindowDetectorSource()}
+WIN_SWIFT
+  local want_hash
+  want_hash=$(shasum -a 256 "$src" | awk '{print $1}')
+  local have_hash=""
+  [[ -f "$WIN_HASH_FILE" ]] && have_hash=$(cat "$WIN_HASH_FILE" 2>/dev/null || true)
+  if [[ ! -x "$WIN_BIN" || "$want_hash" != "$have_hash" ]]; then
+    swiftc -O "$src" -o "$WIN_BIN"
+    printf '%s' "$want_hash" > "$WIN_HASH_FILE"
+  fi
+  rm -f "$src"
+}
+ensure_win_detector
 
 cd "$WORKTREE/apps/nsh"
+mkdir -p dist/nsh-screenshots
 IS_RUN_ENTRY=0
 if [[ "$TEST_REL" == *-entry.tsx || "$TEST_REL" == *entry.tsx ]]; then
   IS_RUN_ENTRY=1
-  CAIRN_NSH_NATIVE=1 nsh run --target macos --display 1 --foreground "$TEST_REL" </dev/null >"$NSH_LOG" 2>&1 &
+  CAIRN_NSH_NATIVE=1 CAIRN_SHOT_DIR="$SHOT_DIR" NSH_SHOT_DIR="$SHOT_DIR" CAIRN_CAPTURE_PHASE="$CAPTURE_PHASE" CAIRN_RECORD_STEP_HOLD_MS="$STEP_HOLD_MS" CAIRN_CAPTURE_HANDSHAKE_DIR="$HANDSHAKE_DIR" nsh run --target macos --display 1 --foreground "$TEST_REL" </dev/null >"$NSH_LOG" 2>&1 &
   TEST_PID=$!
 else
-  CAIRN_NSH_NATIVE=1 nsh test --target macos --display 1 --foreground "$TEST_REL" </dev/null >"$NSH_LOG" 2>&1 &
+  CAIRN_NSH_NATIVE=1 CAIRN_SHOT_DIR="$SHOT_DIR" NSH_SHOT_DIR="$SHOT_DIR" CAIRN_CAPTURE_PHASE="$CAPTURE_PHASE" CAIRN_RECORD_STEP_HOLD_MS="$STEP_HOLD_MS" CAIRN_CAPTURE_HANDSHAKE_DIR="$HANDSHAKE_DIR" nsh test --target macos --display 1 --foreground "$TEST_REL" </dev/null >"$NSH_LOG" 2>&1 &
   TEST_PID=$!
 fi
 
 WIN_LINE=""
 POLL_START=$(date +%s)
+HOST_BUILT_AT=0
 while kill -0 "$TEST_PID" 2>/dev/null; do
   PID_CSV=$(collect_subtree_pids "$TEST_PID")
+  if [[ -f "$HANDSHAKE_DIR/window-ready.json" ]]; then
+    HS_PID=$(sed -n 's/.*"pid":[[:space:]]*\\([0-9]*\\).*/\\1/p' "$HANDSHAKE_DIR/window-ready.json" | head -n 1 || true)
+    if [[ -n "$HS_PID" && ",\${PID_CSV}," != *",\${HS_PID},"* ]]; then
+      PID_CSV="\${PID_CSV},\${HS_PID}"
+    fi
+  fi
   if WIN_LINE=$(detect_nsh_window "$PID_CSV" 2>/dev/null); then
     break
   fi
-  if (( $(date +%s) - POLL_START >= 60 )); then
+  NOW_TS=$(date +%s)
+  if (( HOST_BUILT_AT == 0 )) && [[ -f "$NSH_LOG" ]] && grep -q "Built the development host" "$NSH_LOG" 2>/dev/null; then
+    HOST_BUILT_AT=$NOW_TS
+  fi
+  if (( HOST_BUILT_AT > 0 && NOW_TS - HOST_BUILT_AT >= 45 )); then
+    break
+  fi
+  if (( NOW_TS - POLL_START >= 300 )); then
     break
   fi
   sleep 0.1
@@ -562,18 +659,9 @@ if [[ -z "$WIN_LINE" ]]; then
 fi
 
 WIN_RECT="\${WIN_LINE%%|*}"
+WIN_WID=$(printf '%s' "$WIN_LINE" | sed -n 's/.*|wid=\\([0-9]*\\).*/\\1/p')
 WIN_PID=$(printf '%s' "$WIN_LINE" | sed -n 's/.*|pid=\\([0-9]*\\).*/\\1/p')
-if [[ -n "$WIN_PID" ]]; then
-  swift - "$WIN_PID" <<'ACTIVATE' || true
-import AppKit
-import Foundation
-if let pid = Int32(CommandLine.arguments[1]),
-   let app = NSRunningApplication(processIdentifier: pid) {
-  app.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
-  usleep(200_000)
-}
-ACTIVATE
-fi
+echo "[macmini-nsh-verify] locked window: $WIN_LINE" >&2
 
 if [[ ! -x "$OCR_BIN" ]]; then
   cat > /tmp/cairn-qa-ocr-check.swift <<'OCRSWIFT'
@@ -597,32 +685,47 @@ OCRSWIFT
   rm -f /tmp/cairn-qa-ocr-check.swift
 fi
 
+HANDSHAKE_READY=0
 READY_START=$(date +%s)
-READY_OK=0
 while kill -0 "$TEST_PID" 2>/dev/null; do
-  rm -f "$PROBE_PNG"
-  /usr/sbin/screencapture -x -R "$WIN_RECT" "$PROBE_PNG" 2>/dev/null || true
-  if [[ -s "$PROBE_PNG" ]]; then
-    OCR_TEXT=$("$OCR_BIN" "$PROBE_PNG" 2>/dev/null || true)
-    COMPACT=$(printf '%s' "$OCR_TEXT" | tr -d '[:space:]')
-    if [[ -n "$COMPACT" ]] && ! printf '%s' "$OCR_TEXT" | grep -Eqi 'DevServer|disconnected|reconnecting|连不上'; then
-      READY_OK=1
-      break
-    fi
+  if [[ -f "$HANDSHAKE_DIR/window-ready.json" ]]; then
+    HANDSHAKE_READY=1
+    break
   fi
-  if (( $(date +%s) - READY_START >= 30 )); then
-    echo "[macmini-nsh-verify] ERROR: window still shows DevServer disconnected/reconnecting or empty after 30s" >&2
+  if (( IS_RUN_ENTRY == 1 )); then
+    sleep 1.0
+    break
+  fi
+  if (( $(date +%s) - READY_START >= 40 )); then
+    echo "[macmini-nsh-verify] ERROR: timed out waiting for window-ready.json" >&2
     exit 1
   fi
-  sleep 0.25
+  sleep 0.1
 done
-rm -f "$PROBE_PNG"
-if (( READY_OK == 0 )) && ! kill -0 "$TEST_PID" 2>/dev/null; then
-  echo "[macmini-nsh-verify] ERROR: nsh process exited before window became ready" >&2
+
+PID_CSV=$(collect_subtree_pids "$TEST_PID")
+if [[ -f "$HANDSHAKE_DIR/window-ready.json" ]]; then
+  HS_PID=$(sed -n 's/.*"pid":[[:space:]]*\\([0-9]*\\).*/\\1/p' "$HANDSHAKE_DIR/window-ready.json" | head -n 1 || true)
+  if [[ -n "$HS_PID" && ",\${PID_CSV}," != *",\${HS_PID},"* ]]; then
+    PID_CSV="\${PID_CSV},\${HS_PID}"
+  fi
+fi
+if [[ -n "$WIN_PID" && ",\${PID_CSV}," != *",\${WIN_PID},"* ]]; then
+  PID_CSV="\${PID_CSV},\${WIN_PID}"
+fi
+if REFRESHED_WIN=$(detect_nsh_window "$PID_CSV" 2>/dev/null); then
+  WIN_RECT="\${REFRESHED_WIN%%|*}"
+  NEW_WID=$(printf '%s' "$REFRESHED_WIN" | sed -n 's/.*|wid=\\([0-9]*\\).*/\\1/p')
+  [[ -n "$NEW_WID" ]] && WIN_WID="$NEW_WID"
+fi
+
+if ! kill -0 "$TEST_PID" 2>/dev/null; then
+  echo "[macmini-nsh-verify] ERROR: nsh process exited before ScreenCaptureKit started (HANDSHAKE_READY=$HANDSHAKE_READY)" >&2
+  [[ -f "$NSH_LOG" ]] && tail -n 80 "$NSH_LOG" >&2 || true
   exit 1
 fi
 
-/usr/sbin/screencapture -v -x -k -R "$WIN_RECT" -V "$DURATION_SEC" "$REMOTE_MOV" &
+"$SCK_BIN" "$PID_CSV" "$WIN_RECT" "$DURATION_SEC" "$REMOTE_MP4" "$HANDSHAKE_DIR" "$TEST_PID" "\${WIN_WID:-0}" &
 SC_PID=$!
 
 TEST_EXIT=0
@@ -635,39 +738,30 @@ if (( IS_RUN_ENTRY == 1 )); then
   fi
   TEST_PID=""
 else
-  elapsed_ticks=0
-  max_ticks=$(( (DURATION_SEC + 30) * 5 ))
-  while kill -0 "$TEST_PID" 2>/dev/null && kill -0 "$SC_PID" 2>/dev/null; do
-    sleep 0.2
-    elapsed_ticks=$((elapsed_ticks + 1))
-    if (( elapsed_ticks >= max_ticks )); then
-      break
-    fi
-  done
-  if kill -0 "$SC_PID" 2>/dev/null; then
-    sleep 0.8
-    kill -INT "$SC_PID" 2>/dev/null || true
-    wait "$SC_PID" 2>/dev/null || true
-  else
-    wait "$SC_PID" 2>/dev/null || true
-  fi
+  wait "$SC_PID" || true
   SC_PID=""
   wait "$TEST_PID" || TEST_EXIT=$?
   TEST_PID=""
+fi
+
+if [[ -d "$WORKTREE/apps/nsh/dist/nsh-screenshots" ]]; then
+  find "$WORKTREE/apps/nsh/dist/nsh-screenshots" -maxdepth 2 -type f \\( -name '*.png' -o -name '*.json' \\) -exec cp -f {} "$SHOT_DIR/" \\; 2>/dev/null || true
+fi
+mkdir -p ${shQuote(paths.shotDir)}
+if [[ -d "$SHOT_DIR" ]]; then
+  find "$SHOT_DIR" -maxdepth 2 -type f \\( -name '*.png' -o -name '*.json' \\) -exec cp -f {} ${shQuote(paths.shotDir)}/ \\; 2>/dev/null || true
 fi
 
 if grep -q ${shQuote(DISCONNECTED_SHELL_MARKER)} "$NSH_LOG" 2>/dev/null; then
   echo "[macmini-nsh-verify] ERROR: disconnected cairn.test shell detected" >&2
   exit 1
 fi
-if [[ ! -s "$REMOTE_MOV" ]]; then
-  echo "[macmini-nsh-verify] ERROR: screencapture produced no video" >&2
+if [[ ! -s "$REMOTE_MP4" ]]; then
+  echo "[macmini-nsh-verify] ERROR: ScreenCaptureKit produced no MP4" >&2
+  [[ -f "$NSH_LOG" ]] && tail -n 80 "$NSH_LOG" >&2 || true
   exit 1
 fi
-
-/usr/bin/avconvert --source "$REMOTE_MOV" --output "$REMOTE_MP4" --preset Preset1280x720 --replace >/dev/null
 chmod 644 "$REMOTE_MP4"
-rm -f "$REMOTE_MOV"
 
 ALLOW_SHORT_VIDEO="$ALLOW_SHORT_VIDEO" swift - "$REMOTE_MP4" "$REMOTE_FRAMES" <<'SWIFT'
 import AVFoundation
@@ -714,6 +808,8 @@ for (rawT, fname) in probes {
 }
 SWIFT
 
+${buildSwiftFlickerProbeScript()}
+
 for f in "$REMOTE_FRAMES"/frame-1.png "$REMOTE_FRAMES"/frame-2.png "$REMOTE_FRAMES"/frame-3.png "$REMOTE_FRAMES"/frame-4.png; do
   if [[ -f "$f" ]]; then
     FTEXT=$("$OCR_BIN" "$f" 2>/dev/null || true)
@@ -729,17 +825,48 @@ if [[ "$ALLOW_STATIC_VIDEO" != "1" && "$UNIQUE_HASHES" -le 1 ]]; then
   echo "[macmini-nsh-verify] ERROR: all 4 keyframes are identical (static or frozen recording)" >&2
   exit 1
 fi
+if [[ "$ALLOW_TEST_FAILURE" == "1" ]]; then
+  exit 0
+fi
 exit "$TEST_EXIT"
 `;
 }
 
-function createSourceArchive(repoRoot, ref, archivePath) {
+function createSourceArchive(repoRoot, ref, archivePath, overlayPaths = []) {
   if (ref !== null) {
-    execFileSync('git', ['archive', '--format=tar', '-o', archivePath, ref], {
-      cwd: repoRoot,
-      stdio: ['ignore', 'pipe', 'inherit'],
-    });
-    return;
+    if (!overlayPaths || overlayPaths.length === 0) {
+      execFileSync('git', ['archive', '--format=tar', '-o', archivePath, ref], {
+        cwd: repoRoot,
+        stdio: ['ignore', 'pipe', 'inherit'],
+      });
+      return;
+    }
+    const stageDir = mkdtempSync(join(tmpdir(), 'cairn-archive-overlay-'));
+    try {
+      const baseTar = join(stageDir, 'base.tar');
+      execFileSync('git', ['archive', '--format=tar', '-o', baseTar, ref], {
+        cwd: repoRoot,
+        stdio: ['ignore', 'pipe', 'inherit'],
+      });
+      const extractDir = join(stageDir, 'tree');
+      mkdirSync(extractDir, { recursive: true });
+      execFileSync('tar', ['-xf', baseTar, '-C', extractDir], {
+        stdio: ['ignore', 'pipe', 'inherit'],
+      });
+      for (const rel of overlayPaths) {
+        const src = join(repoRoot, rel);
+        if (!existsSync(src)) continue;
+        const dst = join(extractDir, rel);
+        mkdirSync(dirname(dst), { recursive: true });
+        copyFileSync(src, dst);
+      }
+      execFileSync('tar', ['-cf', archivePath, '-C', extractDir, '.'], {
+        stdio: ['ignore', 'pipe', 'inherit'],
+      });
+      return;
+    } finally {
+      rmSync(stageDir, { recursive: true, force: true });
+    }
   }
   const listed = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], {
     cwd: repoRoot,
@@ -775,6 +902,248 @@ function runCommandOrThrow(cmd, args, opts = {}) {
   return res;
 }
 
+function transferAndRunRemoteScript({ localMode, host, sshOpts, localArchive, paths, script }) {
+  if (localMode) {
+    copyFileSync(localArchive, paths.tarPath);
+    const res = runCommandOrThrow('bash', ['-s'], { input: script });
+    return `${res.stdout ?? ''}\n${res.stderr ?? ''}`;
+  }
+  runCommandOrThrow('scp', [...sshOpts, localArchive, `${host}:${paths.tarPath}`]);
+  const res = runCommandOrThrow('ssh', [...sshOpts, host, 'bash -s'], { input: script });
+  return `${res.stdout ?? ''}\n${res.stderr ?? ''}`;
+}
+
+function pullRecordArtifacts({ localMode, host, sshOpts, paths, destDir }) {
+  mkdirSync(destDir, { recursive: true });
+  const outMp4 = join(destDir, 'recording.mp4');
+  const outFramesDir = join(destDir, 'frames');
+  mkdirSync(outFramesDir, { recursive: true });
+  if (localMode) {
+    if (existsSync(paths.shotDir)) {
+      cpSync(paths.shotDir, destDir, { recursive: true, force: true });
+      rmSync(paths.shotDir, { recursive: true, force: true });
+    }
+    copyFileSync(paths.mp4Path, outMp4);
+    cpSync(paths.framesDir, outFramesDir, { recursive: true, force: true });
+    rmSync(paths.mp4Path, { force: true });
+    rmSync(paths.framesDir, { recursive: true, force: true });
+  } else {
+    spawnSync('scp', [...sshOpts, '-r', `${host}:${paths.shotDir}/.`, `${destDir}/`], {
+      stdio: 'ignore',
+    });
+    runCommandOrThrow('scp', [...sshOpts, `${host}:${paths.mp4Path}`, outMp4]);
+    runCommandOrThrow('scp', [
+      ...sshOpts,
+      '-r',
+      `${host}:${paths.framesDir}/.`,
+      `${outFramesDir}/`,
+    ]);
+    spawnSync(
+      'ssh',
+      [
+        ...sshOpts,
+        host,
+        `rm -rf ${shQuote(paths.mp4Path)} ${shQuote(paths.framesDir)} ${shQuote(paths.shotDir)}`,
+      ],
+      { stdio: 'ignore' },
+    );
+  }
+  let flicker = null;
+  const rawPath = join(outFramesDir, 'flicker-probe.raw');
+  const metaPath = join(outFramesDir, 'flicker-probe.json');
+  if (existsSync(rawPath) && existsSync(metaPath)) {
+    flicker = runFlickerProbeAnalysis(rawPath, metaPath);
+  }
+  return { outMp4, outFramesDir, flicker };
+}
+
+function runCompare(options, { repoRoot, localMode, repoDirExpr, sshOpts }) {
+  const baseTag = `compare-before-${slugify(basename(options.testRelpath))}-${process.pid}-${Date.now().toString(36)}`;
+  const afterTag = `compare-after-${slugify(basename(options.testRelpath))}-${process.pid}-${Date.now().toString(36)}`;
+  const beforeOutDir = join(options.outDir, 'before');
+  const afterOutDir = join(options.outDir, 'after');
+  const localTmp = mkdtempSync(join(tmpdir(), 'cairn-macmini-compare-'));
+  const overlayPaths = [
+    `apps/nsh/${options.testRelpath}`,
+    'apps/nsh/test/capture-handshake-config.ts',
+    'apps/nsh/test/capture-steps.ts',
+    'apps/nsh/test/open-app.ts',
+  ];
+  mkdirSync(options.outDir, { recursive: true });
+  mkdirSync(beforeOutDir, { recursive: true });
+  mkdirSync(afterOutDir, { recursive: true });
+
+  let beforeFlicker = null;
+  try {
+    if (!options.newSurface) {
+      const beforeArchive = join(localTmp, 'before.tar');
+      const beforePaths = buildIsolationPaths(baseTag);
+      const beforeScript = buildRemoteRecordScript({
+        tag: baseTag,
+        testRelpath: options.testRelpath,
+        durationSec: options.durationSec,
+        stepHoldMs: options.stepHoldMs,
+        phase: 'before',
+        allowStaticVideo: true,
+        allowShortVideo: options.allowShortVideo,
+        allowTestFailure: true,
+        repoDirExpr,
+      });
+      createSourceArchive(repoRoot, options.baseRef, beforeArchive, overlayPaths);
+      const beforeOut = transferAndRunRemoteScript({
+        localMode,
+        host: options.host,
+        sshOpts,
+        localArchive: beforeArchive,
+        paths: beforePaths,
+        script: beforeScript,
+      });
+      inspectCapturedLog(beforeOut);
+      beforeFlicker = pullRecordArtifacts({
+        localMode,
+        host: options.host,
+        sshOpts,
+        paths: beforePaths,
+        destDir: beforeOutDir,
+      }).flicker;
+      if (localMode) rmSync(beforePaths.tarPath, { force: true });
+    }
+
+    const afterArchive = join(localTmp, 'after.tar');
+    const afterPaths = buildIsolationPaths(afterTag);
+    const afterScript = buildRemoteRecordScript({
+      tag: afterTag,
+      testRelpath: options.testRelpath,
+      durationSec: options.durationSec,
+      stepHoldMs: options.stepHoldMs,
+      phase: 'after',
+      allowStaticVideo: options.allowStaticVideo,
+      allowShortVideo: options.allowShortVideo,
+      allowTestFailure: false,
+      repoDirExpr,
+    });
+    createSourceArchive(repoRoot, options.ref, afterArchive);
+    const afterOut = transferAndRunRemoteScript({
+      localMode,
+      host: options.host,
+      sshOpts,
+      localArchive: afterArchive,
+      paths: afterPaths,
+      script: afterScript,
+    });
+    inspectCapturedLog(afterOut);
+    const afterArtifacts = pullRecordArtifacts({
+      localMode,
+      host: options.host,
+      sshOpts,
+      paths: afterPaths,
+      destDir: afterOutDir,
+    });
+    if (localMode) rmSync(afterPaths.tarPath, { force: true });
+
+    const stitchTag = `${process.pid}-${Date.now().toString(36)}`;
+    const remoteBefore = `/tmp/cairn-qa-nsh-stitch-before-${stitchTag}`;
+    const remoteAfter = `/tmp/cairn-qa-nsh-stitch-after-${stitchTag}`;
+    const remoteOut = `/tmp/cairn-qa-nsh-stitch-out-${stitchTag}`;
+    const localStitchOut = join(localTmp, 'stitch-out');
+    mkdirSync(localStitchOut, { recursive: true });
+    const stitchInput = buildCompareStitchShellScript({
+      remoteBefore,
+      remoteAfter,
+      remoteOut,
+      withTrap: localMode,
+    });
+    if (localMode) {
+      cpSync(beforeOutDir, remoteBefore, { recursive: true, force: true });
+      cpSync(afterOutDir, remoteAfter, { recursive: true, force: true });
+      try {
+        runCommandOrThrow('bash', ['-s'], { input: stitchInput });
+        cpSync(remoteOut, localStitchOut, { recursive: true, force: true });
+      } finally {
+        rmSync(remoteBefore, { recursive: true, force: true });
+        rmSync(remoteAfter, { recursive: true, force: true });
+        rmSync(remoteOut, { recursive: true, force: true });
+      }
+    } else {
+      runCommandOrThrow('ssh', [
+        ...sshOpts,
+        options.host,
+        `rm -rf ${shQuote(remoteBefore)} ${shQuote(remoteAfter)} ${shQuote(remoteOut)} && mkdir -p ${shQuote(remoteBefore)} ${shQuote(remoteAfter)} ${shQuote(remoteOut)}`,
+      ]);
+      runCommandOrThrow('scp', [
+        ...sshOpts,
+        '-r',
+        `${beforeOutDir}/.`,
+        `${options.host}:${remoteBefore}/`,
+      ]);
+      runCommandOrThrow('scp', [
+        ...sshOpts,
+        '-r',
+        `${afterOutDir}/.`,
+        `${options.host}:${remoteAfter}/`,
+      ]);
+      try {
+        runCommandOrThrow('ssh', [...sshOpts, options.host, 'bash -s'], { input: stitchInput });
+        runCommandOrThrow('scp', [
+          ...sshOpts,
+          '-r',
+          `${options.host}:${remoteOut}/.`,
+          `${localStitchOut}/`,
+        ]);
+      } finally {
+        spawnSync(
+          'ssh',
+          [
+            ...sshOpts,
+            options.host,
+            `rm -rf ${shQuote(remoteBefore)} ${shQuote(remoteAfter)} ${shQuote(remoteOut)}`,
+          ],
+          { stdio: 'ignore' },
+        );
+      }
+    }
+    cpSync(localStitchOut, options.outDir, { recursive: true, force: true });
+    const summaryPath = join(options.outDir, 'compare-summary.json');
+    const summary = JSON.parse(readFileSync(summaryPath, 'utf8'));
+    evaluateCompareResult({
+      summary,
+      afterFlicker: afterArtifacts.flicker,
+      allowZeroDiff: options.allowZeroDiff,
+      newSurface: options.newSurface,
+      allowFlicker: options.allowFlicker,
+    });
+    const manifest = {
+      ok: true,
+      mode: 'compare',
+      host: localMode ? 'local-macmini' : options.host,
+      baseRef: options.baseRef,
+      ref: options.ref ?? 'working-tree',
+      testRelpath: options.testRelpath,
+      outDir: options.outDir,
+      newSurface: options.newSurface,
+      summary,
+      beforeFlicker,
+      afterFlicker: afterArtifacts.flicker,
+    };
+    writeFileSync(join(options.outDir, 'compare-manifest.json'), JSON.stringify(manifest, null, 2));
+    const files = readdirSync(options.outDir)
+      .filter(
+        (name) =>
+          name.startsWith('compare-') &&
+          (name.endsWith('.png') || name.endsWith('.mp4') || name.endsWith('.json')),
+      )
+      .sort()
+      .map((name) => ({
+        name,
+        path: join(options.outDir, name),
+        sizeBytes: statSync(join(options.outDir, name)).size,
+      }));
+    return { ...manifest, files };
+  } finally {
+    rmSync(localTmp, { recursive: true, force: true });
+  }
+}
+
 export function runVerify(options, env = process.env) {
   const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
     encoding: 'utf8',
@@ -785,6 +1154,10 @@ export function runVerify(options, env = process.env) {
     : localMode
       ? shQuote(join(homedir(), 'Code', 'cairn'))
       : DEFAULT_REMOTE_REPO_DIR;
+  const sshOpts = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10'];
+  if (options.mode === 'compare') {
+    return runCompare(options, { repoRoot, localMode, repoDirExpr, sshOpts });
+  }
   const tag = `${options.mode}-${slugify(basename(options.testRelpath))}-${process.pid}-${Date.now().toString(36)}`;
   const paths = buildIsolationPaths(tag);
   const localTmp = mkdtempSync(join(tmpdir(), 'cairn-macmini-verify-'));
@@ -796,12 +1169,12 @@ export function runVerify(options, env = process.env) {
           tag,
           testRelpath: options.testRelpath,
           durationSec: options.durationSec,
+          stepHoldMs: options.stepHoldMs,
           allowStaticVideo: options.allowStaticVideo,
           allowShortVideo: options.allowShortVideo,
           repoDirExpr,
         });
 
-  const sshOpts = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10'];
   let capturedOutput = '';
   try {
     createSourceArchive(repoRoot, options.ref, localArchive);
@@ -859,34 +1232,22 @@ export function runVerify(options, env = process.env) {
       };
     }
 
-    const outMp4 = join(options.outDir, 'recording.mp4');
-    const outFramesDir = join(options.outDir, 'frames');
-    mkdirSync(outFramesDir, { recursive: true });
-    if (localMode) {
-      copyFileSync(paths.mp4Path, outMp4);
-      cpSync(paths.framesDir, outFramesDir, { recursive: true, force: true });
-      rmSync(paths.mp4Path, { force: true });
-      rmSync(paths.framesDir, { recursive: true, force: true });
-    } else {
-      runCommandOrThrow('scp', [...sshOpts, `${options.host}:${paths.mp4Path}`, outMp4]);
-      runCommandOrThrow('scp', [
-        ...sshOpts,
-        '-r',
-        `${options.host}:${paths.framesDir}/.`,
-        `${outFramesDir}/`,
-      ]);
-      spawnSync(
-        'ssh',
-        [...sshOpts, options.host, `rm -rf ${shQuote(paths.mp4Path)} ${shQuote(paths.framesDir)}`],
-        { stdio: 'ignore' },
-      );
-    }
+    const { outMp4, outFramesDir, flicker } = pullRecordArtifacts({
+      localMode,
+      host: options.host,
+      sshOpts,
+      paths,
+      destDir: options.outDir,
+    });
     const frames = readdirSync(outFramesDir)
       .filter((name) => name.toLowerCase().endsWith('.png'))
       .sort()
       .map((name) => validatePngFile(join(outFramesDir, name)));
     if (frames.length === 0) {
       throw new Error(`No keyframe PNGs found in ${outFramesDir}`);
+    }
+    if (flicker && flicker.ok === false && !options.allowFlicker) {
+      throw new Error(`Recording rejected by flicker/flash gate: ${flicker.reasons.join(', ')}`);
     }
     const videoSizeBytes = statSync(outMp4).size;
     return {
@@ -898,6 +1259,7 @@ export function runVerify(options, env = process.env) {
       outDir: options.outDir,
       videoPath: outMp4,
       videoSizeBytes,
+      flicker,
       pngCount: frames.length,
       files: [
         { name: 'recording.mp4', path: outMp4, sizeBytes: videoSizeBytes },
