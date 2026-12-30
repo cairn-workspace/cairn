@@ -5,6 +5,7 @@ import { traceLocale, errorText } from "./state";
 import { showToast } from "../../lib/toast";
 import { childrenOf, type ChildSession } from "../../lib/work-trace";
 import { formatHandoffError, normalizeHandoffTargets } from "../../lib/machine-handoff";
+import { oarSessionsPath } from "../../../../../packages/shared/src/protocol/client-api/index";
 import { cairnFetch, fetchOarHandoffTargets, fetchOarRecords, fetchOarSession, handoffOarSession, sendOarInput, withdrawOarInput } from "../../api/cairn-client";
 import { batch, computed, signal } from "nsh";
 import type { CairnTodo, HostConfig, OarHandoffTarget, OarQueuedInput, OarStreamRecord } from "../../api/types";
@@ -269,7 +270,7 @@ export async function loadCoordinatorRecords(host: HostConfig, threadId: string)
   try {
     const { sessions } = await cairnFetch<{ sessions?: ChildSession[] }>(
       host,
-      `/api/oar/sessions?kind=coordinator&parentChiefThreadId=${encodeURIComponent(threadId)}&limit=100`,
+      oarSessionsPath({ kind: "coordinator", parentChiefThreadId: threadId, limit: 100 }),
     );
     if (stale() || !Array.isArray(sessions)) return;
     const own = sessions.filter((s) => s.parentChiefThreadId === threadId);
@@ -306,7 +307,7 @@ async function loadChildren(host: HostConfig, parent: string, request: number, q
   try {
     const { sessions } = await cairnFetch<{ sessions: ChildSession[] }>(
       host,
-      `/api/oar/sessions?kind=helper&parentSessionId=${encodeURIComponent(parent)}&limit=200`,
+      oarSessionsPath({ kind: "helper", parentSessionId: parent, limit: 200 }),
     );
     if (recordRequest !== request || currentTodo()?.oarSessionId !== parent || !Array.isArray(sessions))
       return;

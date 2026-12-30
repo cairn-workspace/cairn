@@ -1,4 +1,5 @@
 export { type CairnApiClient, createCairnApiClient } from './client.js';
+export * from './paths.js';
 export {
   type AgentOpAccessResult,
   CAIRN_API_CLI_DOMAINS,
