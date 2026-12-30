@@ -73,6 +73,19 @@ fn install_root_from_exe_path(exe: &Path) -> Option<PathBuf> {
     Some(dir.to_path_buf())
 }
 
+fn running_generation_from_exe_path(exe: &Path) -> Option<String> {
+    let dir = exe.parent()?;
+    if dir
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+        == Some("versions")
+    {
+        return dir.file_name().and_then(|n| n.to_str()).map(str::to_string);
+    }
+    None
+}
+
 fn resolve_root_or_current(install_root_arg: &str) -> io::Result<PathBuf> {
     if !install_root_arg.trim().is_empty() {
         return Ok(PathBuf::from(install_root_arg));
@@ -115,6 +128,16 @@ fn write_update_result(install_root: &Path, record: &UpdateResultRecord) -> io::
         &install_root.join("state").join("update-result.json"),
         &record.to_json_string(),
     )
+}
+
+fn read_update_result_json_with<F>(mut read_fn: F) -> String
+where
+    F: FnMut() -> io::Result<String>,
+{
+    read_fn()
+        .ok()
+        .filter(|text| UpdateResultRecord::from_json_str(text).is_ok())
+        .unwrap_or_default()
 }
 
 fn read_update_result(install_root: &Path) -> io::Result<Option<UpdateResultRecord>> {
@@ -201,15 +224,25 @@ where
 
 fn mark_boot_healthy_with_remover<F>(
     install_root: &Path,
+    running_generation: Option<&str>,
     now_ms: u64,
     mut remove_pending: F,
 ) -> io::Result<bool>
 where
     F: FnMut(&Path) -> io::Result<()>,
 {
+    let _stage_guard = STAGE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let Some((pending, archive_path, timeout_ms)) = read_pending_boot_entry(install_root)? else {
         return Ok(false);
     };
+    let Some(running) = running_generation else {
+        return Ok(false);
+    };
+    if running != pending.candidate {
+        return Ok(false);
+    }
     let current_pointer = match read_pointer(install_root)? {
         Some(p) => p,
         None => return Ok(false),
@@ -234,10 +267,19 @@ where
     Ok(false)
 }
 
-fn mark_boot_healthy_core(install_root: &Path, now_ms: u64) -> io::Result<bool> {
-    mark_boot_healthy_with_remover(install_root, now_ms, |pending_path| {
+fn mark_boot_healthy_core(
+    install_root: &Path,
+    running_generation: Option<&str>,
+    now_ms: u64,
+) -> io::Result<bool> {
+    mark_boot_healthy_with_remover(install_root, running_generation, now_ms, |pending_path| {
         retry_on_windows_lock(|| remove_file_idempotent_with(|| fs::remove_file(pending_path)))
     })
+}
+
+fn mark_boot_healthy_for_exe(install_root: &Path, exe: &Path, now_ms: u64) -> io::Result<bool> {
+    let running = running_generation_from_exe_path(exe);
+    mark_boot_healthy_core(install_root, running.as_deref(), now_ms)
 }
 
 fn is_complete_downloaded_archive_name(name: &str) -> bool {
@@ -889,11 +931,11 @@ impl VersionUpdater {
 
     /// Returns raw `state/update-result.json` content, or `""` when none exists.
     pub fn last_update_result_json(install_root: String) -> String {
-        resolve_root_or_current(&install_root)
-            .ok()
-            .and_then(|root| fs::read_to_string(root.join("state/update-result.json")).ok())
-            .filter(|text| UpdateResultRecord::from_json_str(text).is_ok())
-            .unwrap_or_default()
+        let Ok(root) = resolve_root_or_current(&install_root) else {
+            return String::new();
+        };
+        let path = root.join("state").join("update-result.json");
+        read_update_result_json_with(|| retry_on_windows_lock(|| fs::read_to_string(&path)))
     }
 
     /// Whether automatic retry of this generation should back off after a failure/rollback.
@@ -1084,7 +1126,8 @@ impl VersionUpdater {
     pub async fn mark_boot_healthy(install_root: String) -> Result<bool, JsError> {
         let res: io::Result<bool> = blocking(move || {
             let root = resolve_root_or_current(&install_root)?;
-            mark_boot_healthy_core(&root, now_unix_ms())
+            let exe = std::env::current_exe()?;
+            mark_boot_healthy_for_exe(&root, &exe, now_unix_ms())
         })
         .await
         .map_err(|e| JsError::Error(e.to_string()))?;
@@ -1182,13 +1225,13 @@ mod tests {
                 .0;
         assert_eq!(again.generation, ptr.generation);
 
-        assert!(mark_boot_healthy_core(&root, now_unix_ms()).unwrap());
+        assert!(mark_boot_healthy_core(&root, Some(&ptr.generation), now_unix_ms()).unwrap());
         assert!(!root.join("state/pending-boot.json").exists());
         let committed = read_update_result(&root).unwrap().unwrap();
         assert_eq!(committed.outcome, UpdateOutcome::Ok);
         assert_eq!(committed.archive_path, archive);
         assert!(archive.exists(), "archive is retained for diagnosis");
-        assert!(!mark_boot_healthy_core(&root, now_unix_ms()).unwrap());
+        assert!(!mark_boot_healthy_core(&root, Some(&ptr.generation), now_unix_ms()).unwrap());
 
         fs::remove_dir_all(&root).unwrap();
     }
@@ -1202,7 +1245,7 @@ mod tests {
         let p1 = stage_and_activate_core(&root, "0.1.2", a1.to_str().unwrap(), None, 20_000)
             .unwrap()
             .0;
-        mark_boot_healthy_core(&root, now_unix_ms()).unwrap();
+        mark_boot_healthy_core(&root, Some(&p1.generation), now_unix_ms()).unwrap();
         let a2 = root.join("archive2.zip");
         make_zip_archive(&a2, "V3");
         let p2 = stage_and_activate_core(&root, "0.1.3", a2.to_str().unwrap(), None, 20_000)
@@ -1427,7 +1470,7 @@ mod tests {
         let p_good = stage_and_activate_core(&root, "0.1.2", a1.to_str().unwrap(), None, 20_000)
             .unwrap()
             .0;
-        mark_boot_healthy_core(&root, now_unix_ms()).unwrap();
+        mark_boot_healthy_core(&root, Some(&p_good.generation), now_unix_ms()).unwrap();
 
         let a2 = root.join("bad-candidate.zip");
         make_zip_archive(&a2, "BAD_CANDIDATE");
@@ -1785,7 +1828,7 @@ mod tests {
         make_zip_archive(&a1, "GEN_1");
         let (p1, _) =
             stage_and_activate_core(&root, "0.1.2", a1.to_str().unwrap(), None, 20_000).unwrap();
-        assert!(mark_boot_healthy_core(&root, now_unix_ms()).unwrap());
+        assert!(mark_boot_healthy_core(&root, Some(&p1.generation), now_unix_ms()).unwrap());
         let old_exe = root.join("versions").join(&p1.generation).join("Cairn.exe");
         let _held_handle = fs::File::open(&old_exe).unwrap();
 
@@ -1913,14 +1956,14 @@ mod tests {
         let pending_path = root.join("state").join("pending-boot.json");
         assert!(pending_path.is_file());
 
-        let err = mark_boot_healthy_with_remover(&root, pointer.switched_at_unix_ms + 50, |_| {
+        let err = mark_boot_healthy_with_remover(&root, Some(&pointer.generation), pointer.switched_at_unix_ms + 50, |_| {
             Err(io::Error::from_raw_os_error(32))
         });
         assert!(err.is_err());
         assert!(pending_path.is_file());
 
         let mut attempts = 0usize;
-        let committed = mark_boot_healthy_with_remover(&root, pointer.switched_at_unix_ms + 100, |p| {
+        let committed = mark_boot_healthy_with_remover(&root, Some(&pointer.generation), pointer.switched_at_unix_ms + 100, |p| {
             crate::version_store::retry_on_transient_lock_with(
                 true,
                 4,
@@ -1939,6 +1982,108 @@ mod tests {
         assert!(committed);
         assert_eq!(attempts, 3);
         assert!(!pending_path.exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn flat_or_old_generation_cannot_commit_unbooted_candidate_healthy() {
+        let root = temp_dir("boot-identity");
+        make_flat_install(&root);
+        let a1 = root.join("v1.zip");
+        make_zip_archive(&a1, "v1");
+        let (p1, _) =
+            stage_and_activate_core(&root, "0.1.0", &a1.to_string_lossy(), None, 20_000).unwrap();
+
+        let flat_exe = root.join("Cairn.exe");
+        assert!(!mark_boot_healthy_for_exe(&root, &flat_exe, p1.switched_at_unix_ms + 50).unwrap());
+        assert!(root.join("state/pending-boot.json").is_file());
+
+        let v1_exe = root.join("versions").join(&p1.generation).join("Cairn.exe");
+        assert!(mark_boot_healthy_for_exe(&root, &v1_exe, p1.switched_at_unix_ms + 60).unwrap());
+        assert!(!root.join("state/pending-boot.json").exists());
+
+        let a2 = root.join("v2.zip");
+        make_zip_archive(&a2, "v2");
+        let (p2, _) =
+            stage_and_activate_core(&root, "0.2.0", &a2.to_string_lossy(), None, 20_000).unwrap();
+        assert!(!mark_boot_healthy_for_exe(&root, &v1_exe, p2.switched_at_unix_ms + 50).unwrap());
+        assert!(root.join("state/pending-boot.json").is_file());
+        assert_eq!(read_pointer(&root).unwrap().unwrap().generation, p2.generation);
+
+        let v2_exe = root.join("versions").join(&p2.generation).join("Cairn.exe");
+        assert!(mark_boot_healthy_for_exe(&root, &v2_exe, p2.switched_at_unix_ms + 100).unwrap());
+        assert!(!root.join("state/pending-boot.json").exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn concurrent_stage_and_mark_boot_healthy_never_clobbers_new_candidate() {
+        let root = temp_dir("conc-stage-health");
+        make_flat_install(&root);
+        let a1 = root.join("v1.zip");
+        make_zip_archive(&a1, "v1");
+        let (p1, _) =
+            stage_and_activate_core(&root, "0.1.0", &a1.to_string_lossy(), None, 20_000).unwrap();
+        let a2 = root.join("v2.zip");
+        make_zip_archive(&a2, "v2");
+
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let b1 = std::sync::Arc::clone(&barrier);
+        let r1 = root.clone();
+        let g1 = p1.generation.clone();
+        let h_health = std::thread::spawn(move || {
+            b1.wait();
+            mark_boot_healthy_core(&r1, Some(&g1), now_unix_ms())
+        });
+
+        let b2 = std::sync::Arc::clone(&barrier);
+        let r2 = root.clone();
+        let a2_str = a2.to_string_lossy().into_owned();
+        let h_stage = std::thread::spawn(move || {
+            b2.wait();
+            stage_and_activate_core(&r2, "0.2.0", &a2_str, None, 20_000)
+        });
+
+        let _ = h_health.join().unwrap().unwrap();
+        let (p2, _) = h_stage.join().unwrap().unwrap();
+        assert_eq!(read_pointer(&root).unwrap().unwrap().generation, p2.generation);
+        let (pending, _, _) = read_pending_boot_entry(&root).unwrap().expect("v2 pending boot must survive");
+        assert_eq!(pending.candidate, p2.generation);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn read_update_result_json_retries_transient_lock_before_succeeding() {
+        let root = temp_dir("result-json-retry");
+        let rec = UpdateResultRecord {
+            outcome: UpdateOutcome::Ok,
+            generation: "0.2.0-deadbeef1234".to_string(),
+            phase: "boot-health".to_string(),
+            reason: None,
+            os_error_code: None,
+            archive_path: root.join("v2.zip"),
+            recorded_at_unix_ms: 12345,
+        };
+        write_update_result(&root, &rec).unwrap();
+        let path = root.join("state").join("update-result.json");
+        let mut attempts = 0usize;
+        let json = read_update_result_json_with(|| {
+            crate::version_store::retry_on_transient_lock_with(
+                true,
+                4,
+                Duration::ZERO,
+                Duration::ZERO,
+                || {
+                    attempts += 1;
+                    if attempts < 3 {
+                        return Err(io::Error::from_raw_os_error(32));
+                    }
+                    fs::read_to_string(&path)
+                },
+            )
+        });
+        assert_eq!(attempts, 3);
+        assert_eq!(UpdateResultRecord::from_json_str(&json).unwrap().generation, rec.generation);
         fs::remove_dir_all(&root).unwrap();
     }
 }
