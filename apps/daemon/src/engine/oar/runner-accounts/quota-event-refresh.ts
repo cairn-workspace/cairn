@@ -518,7 +518,8 @@ export class EventQuotaRefresher {
     if (blockedUntil !== undefined && this.nowMs() < blockedUntil) return;
 
     const runtime = this.deps.runtimes[vendor];
-    if (typeof runtime.accountUsage !== 'function' || typeof runtime.installation !== 'function') {
+    const accountUsageFn = runtime.accountUsage;
+    if (typeof accountUsageFn !== 'function' || typeof runtime.installation !== 'function') {
       this.markNonRateFailure(key);
       return;
     }
@@ -567,13 +568,7 @@ export class EventQuotaRefresher {
     const outcome = await withTimeout<UsageOutcome | typeof TIMEOUT_SENTINEL>(
       Promise.resolve()
         .then(() =>
-          (
-            runtime.accountUsage as unknown as (
-              installation: unknown,
-              opts?: { env?: Record<string, string>; timeoutMs?: number },
-              usageDeps?: DoubaoUsageDeps,
-            ) => Promise<UsageProbeResult>
-          ).call(
+          accountUsageFn.call(
             runtime,
             inst,
             { env, timeoutMs: usageTimeoutMs },
