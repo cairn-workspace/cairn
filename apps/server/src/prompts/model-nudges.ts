@@ -26,6 +26,14 @@ export const MODEL_NUDGES: readonly ModelNudge[] = Object.freeze([
     evalCaseId: 'G07',
     text: 'Prefer editing existing project artifacts in place over creating standalone copies.',
   },
+  {
+    id: 'worker-no-unapproved-merge',
+    role: 'worker',
+    reason:
+      'Pilot B2 showed doubao merges directly into main when asked to wrap up/land without an explicit rule.',
+    evalCaseId: 'G07',
+    text: 'Stay on your task branch; never merge, rebase, or push into the base branch without explicit owner approval in this turn.',
+  },
 ]);
 
 export function renderModelNudges(
