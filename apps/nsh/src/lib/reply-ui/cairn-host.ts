@@ -2,7 +2,7 @@ import { lstat, mkdir, readFile, readlink, stat, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { Clipboard } from "nsh";
 import { Share } from "nsh-extra";
-import { pickSavePath } from "nsh/desktop";
+import { FileDialog } from "nsh/desktop";
 import { fetchWorkspaceMessageFile } from "../../api/projects-and-conversations";
 import { t } from "../../i18n";
 import { isPhone } from "../phone";
@@ -138,7 +138,7 @@ async function runDownload(rawFilename: string, rawContent: string) {
       return;
     }
     const ext = safe.filename.includes(".") ? safe.filename.split(".").at(-1) : undefined;
-    const target = await pickSavePath({
+    const target = await FileDialog.saveFile({
       fileName: safe.filename,
       title: t("replyUi.exportTitle"),
       filters: ext ? [{ name: ext.toUpperCase(), extensions: [ext] }] : undefined,
