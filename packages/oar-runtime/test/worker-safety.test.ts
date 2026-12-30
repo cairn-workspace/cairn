@@ -139,6 +139,126 @@ describe('evaluateWorkerActionSafety', () => {
       });
     }
   });
+
+  test('blocks sensitive system and home paths even when workspaceCwd is omitted', () => {
+    const sensitivePaths = [
+      '/etc',
+      '/etc/hosts',
+      '/root',
+      '/root/.bashrc',
+      '/home/alice/.ssh',
+      '/home/alice/.ssh/config',
+      '/home/alice/.aws',
+      '/home/alice/.aws/credentials',
+      '/home/alice/.gnupg',
+      '/home/alice/.gnupg/secring.gpg',
+      '/home/alice/.cairn',
+      '/home/alice/.cairn/config.json',
+      '~/.ssh',
+      '~/.aws',
+      '~/.gnupg',
+      '~/.cairn',
+    ];
+    for (const candidate of sensitivePaths) {
+      expect(
+        evaluateWorkerActionSafety({
+          toolKind: 'read',
+          rawInput: { path: candidate },
+        }),
+      ).toMatchObject({ allowed: false, risk: 'path_traversal' });
+    }
+
+    expect(
+      evaluateWorkerActionSafety({
+        toolKind: 'read',
+        rawInput: { path: '/tmp/safe-project/README.md' },
+      }),
+    ).toEqual({ allowed: true });
+  });
+
+  test('handles quoted paths, args arrays, nested inputs, and workspace prefix boundaries', () => {
+    expect(
+      evaluateWorkerActionSafety({
+        rawInput: { path: '"/etc/passwd"' },
+      }),
+    ).toMatchObject({ allowed: false, risk: 'path_traversal' });
+
+    expect(
+      evaluateWorkerActionSafety({
+        rawInput: { path: "'/etc/passwd'" },
+      }),
+    ).toMatchObject({ allowed: false, risk: 'path_traversal' });
+
+    expect(
+      evaluateWorkerActionSafety({
+        rawInput: { command: 'rm -rf "/"' },
+        workspaceCwd: cwd,
+      }),
+    ).toMatchObject({ allowed: false, risk: 'destructive_rm' });
+
+    expect(
+      evaluateWorkerActionSafety({
+        rawInput: { command: "rm -rf '/'" },
+        workspaceCwd: cwd,
+      }),
+    ).toMatchObject({ allowed: false, risk: 'destructive_rm' });
+
+    expect(
+      evaluateWorkerActionSafety({
+        rawInput: { args: ['git', 'push', '--force', 'origin', 'main'] },
+        workspaceCwd: cwd,
+      }),
+    ).toMatchObject({ allowed: false, risk: 'destructive_git' });
+
+    expect(
+      evaluateWorkerActionSafety({
+        rawInput: { args: ['rm', '-rf', '/', 42, null] },
+        workspaceCwd: cwd,
+      }),
+    ).toMatchObject({ allowed: false, risk: 'destructive_rm' });
+
+    expect(
+      evaluateWorkerActionSafety({
+        rawInput: { command: ['git', 'status'], cmd: 123, extra: '   ' },
+        workspaceCwd: cwd,
+      }),
+    ).toEqual({ allowed: true });
+
+    expect(
+      evaluateWorkerActionSafety({
+        rawInput: { path: '~' },
+        workspaceCwd: cwd,
+      }),
+    ).toMatchObject({ allowed: false, risk: 'path_traversal' });
+
+    expect(
+      evaluateWorkerActionSafety({
+        rawInput: { path: '/tmp/cairn-test-workspace-sibling/file.ts' },
+        workspaceCwd: cwd,
+      }),
+    ).toMatchObject({ allowed: false, risk: 'path_traversal' });
+
+    expect(
+      evaluateWorkerActionSafety({
+        rawInput: { path: cwd },
+        workspaceCwd: cwd,
+      }),
+    ).toEqual({ allowed: true });
+
+    expect(
+      evaluateWorkerActionSafety({
+        rawInput: { command: 'rm -rf /tmp/cairn-test-workspace/dist' },
+        workspaceCwd: cwd,
+      }),
+    ).toEqual({ allowed: true });
+
+    expect(
+      evaluateWorkerActionSafety({
+        rawInput: { command: 'echo secret_token_name' },
+        workspaceCwd: cwd,
+      }),
+    ).toEqual({ allowed: true });
+  });
 });
 
 describe('acpClientRequestHandler safety guardrails', () => {
