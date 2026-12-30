@@ -79,7 +79,7 @@ export const FEATURES: readonly Feature[] = [
     id: "coordinator", title: "Coordinator 对话", enter: [{ press: "nav-coordinator" }], shows: "assistant-bubble",
     also: ["conversation-pane", "user-bubble", "task-group", "sidebar"],
     use: "Type in `composer-input`, ↩ sends, ⇧↩ starts a line. Tasks it starts appear as `started-task-<id>` rows; pressing one opens the task. ⌘N starts a new conversation.",
-    code: ["src/features/conversation/ConversationPane.tsx", "src/features/conversation/ConversationSurface.tsx", "src/features/conversation/ConversationChiefTranscript.tsx", "src/features/conversation/conversation-timeline.ts", "src/features/conversation/ConversationMessageParts.tsx", "src/features/conversation/HoldingUpdatesIndicator.tsx", "src/features/conversation/SharedComposerShell.tsx", "src/features/tasks/TaskGroup.tsx", "src/features/tasks/ReportedTaskGroup.tsx", "src/features/tasks/TaskOriginLink.tsx", "src/features/conversation/WorkTrace.tsx", "src/lib/reported-tasks.ts", "src/lib/task-origin.ts", "src/features/conversation/MessageAttachments.tsx", "src/features/conversation/ConversationComposer.tsx", "src/features/shell/Sidebar.tsx", "src/features/shell/SidebarProjectsSection.tsx", "src/lib/manual-unread.ts"],
+    code: ["src/features/conversation/ConversationPane.tsx", "src/features/conversation/ConversationSurface.tsx", "src/features/conversation/conversation-timeline.ts", "src/features/conversation/ConversationMessageParts.tsx", "src/features/conversation/HoldingUpdatesIndicator.tsx", "src/features/conversation/SharedComposerShell.tsx", "src/features/tasks/TaskGroup.tsx", "src/features/tasks/ReportedTaskGroup.tsx", "src/features/tasks/TaskOriginLink.tsx", "src/features/conversation/WorkTrace.tsx", "src/lib/reported-tasks.ts", "src/lib/task-origin.ts", "src/features/conversation/MessageAttachments.tsx", "src/features/conversation/ConversationComposer.tsx", "src/features/shell/Sidebar.tsx", "src/features/shell/SidebarProjectsSection.tsx", "src/lib/manual-unread.ts"],
   },
   {
     id: "composer-add", title: "输入框的 + 菜单", after: "coordinator", enter: [{ press: "composer-plus-btn" }], shows: "composer-plus-popover-body",
@@ -161,7 +161,7 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "task", title: "右侧面板 → 任务标签页", enter: [{ press: "worker-row-t-merge" }], shows: "oar-work-group", optional: ["helper-inspector"],
     use: "A tab in the right panel, one per task, beside the conversation. A message sent here goes to that agent; `task-thread-menu-btn` renames, copies the link, archives.",
-    code: ["src/features/tasks/TaskThreadTab.tsx", "src/features/conversation/ConversationSurface.tsx", "src/features/conversation/ConversationOarTranscript.tsx", "src/features/conversation/conversation-timeline.ts", "src/lib/task-artifact-anchors.ts", "src/features/tasks/TaskThreadBanners.tsx", "src/features/conversation/SharedComposerShell.tsx", "src/ui/task-menu.ts"],
+    code: ["src/features/tasks/TaskThreadTab.tsx", "src/features/conversation/ConversationSurface.tsx", "src/features/conversation/conversation-timeline.ts", "src/lib/task-artifact-anchors.ts", "src/features/tasks/TaskThreadBanners.tsx", "src/features/conversation/SharedComposerShell.tsx", "src/ui/task-menu.ts"],
   },
   {
     id: "task-steps", title: "任务的每一步", after: "task", enter: [{ press: "trace-turn" }, { press: "work-tool-row >> nth=0" }], shows: "work-tool-card",
