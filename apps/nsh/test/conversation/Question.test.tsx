@@ -80,13 +80,13 @@ test("arrow keys and Return answer without the mouse", async () => {
 test("the composer takes an answer of one's own, and a number picks that option", async () => {
   const app = await start([CHANNEL]);
   await app.waitFor("question-panel");
-  await app.type("composer-input", "先只发给我");
+  await app.type("question-input", "先只发给我");
   await app.press("question-answer");
   await app.waitUntil(() => answers(app).length === 1);
   expect(answers(app)[0].answers[0].choices).toEqual(["先只发给我"]);
   const other = await start([CHANNEL]);
   await other.waitFor("question-panel");
-  await other.type("composer-input", "1");
+  await other.type("question-input", "1");
   await other.press("question-answer");
   await other.waitUntil(() => answers(other).length === 1);
   expect(answers(other)[0].answers[0].choices).toEqual(["稳定版"]);
@@ -128,10 +128,10 @@ test("an approval only accepts one of its own choices", async () => {
   await app.keyboard.press("escape");
   expect(app.requests().some((r) => r.url.endsWith("/questions/ask-1/cancel"))).toBe(false);
   expect(app.shows("question-panel")).toBe(true);
-  await app.type("composer-input", "随便");
+  await app.type("question-input", "随便");
   await app.press("question-answer");
   expect(answers(app).length).toBe(0);
-  await app.clear("composer-input");
+  await app.clear("question-input");
   await app.press("question-option-1");
   await app.waitUntil(() => answers(app).length === 1);
   expect(answers(app)[0].answers[0].choices).toEqual(["允许"]);

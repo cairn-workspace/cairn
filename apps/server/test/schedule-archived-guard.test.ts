@@ -8,8 +8,8 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
-import { executeAutomationsTool } from '../src/services/schedules/automations-tool.js';
-import { deleteSchedule, pauseSchedule } from '../src/services/schedules/schedules.js';
+import { executeAutomationsTool } from '../src/state/schedules/automations-tool.js';
+import { deleteSchedule, pauseSchedule } from '../src/state/schedules/schedules.js';
 import { bootServer, postProject, req, type TestServer } from './helpers.js';
 
 const TZ = 'Asia/Shanghai';

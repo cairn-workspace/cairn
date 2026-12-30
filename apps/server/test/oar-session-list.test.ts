@@ -2,8 +2,8 @@ import { oarSessionListQuerySchema, oarSessionListResponseSchema } from '@cairn/
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { session as sessionTable, team as teamTable } from '../src/db/schema.js';
+import { createPairedDevice } from '../src/machines/paired-devices.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
-import { createPairedDevice } from '../src/services/machines/paired-devices.js';
 import {
   bootServer,
   insertMachine,

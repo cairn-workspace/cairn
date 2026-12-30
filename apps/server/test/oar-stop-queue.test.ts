@@ -6,6 +6,13 @@ import {
 import { eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
 import {
+  applyOarQuotaWait,
+  quotaWaitForSession,
+  releaseParkedSteps,
+  setQuotaResume,
+  sweepQuotaWaitSteps,
+} from '../src/accounts/providers/quota-wait.js';
+import {
   build as buildTable,
   chiefMessage,
   chiefThread,
@@ -19,19 +26,11 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { sweepOfflineRunners } from '../src/machines/runner-offline.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
 import { expireStalledStops } from '../src/services/oar/oar-stop-timeout.js';
-import {
-  applyOarQuotaWait,
-  quotaWaitForSession,
-  releaseParkedSteps,
-  setQuotaResume,
-  sweepQuotaWaitSteps,
-} from '../src/services/providers/quota-wait.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { restartFailedBuild } from '../src/services/tasks/build-restart.js';
 import { sendBuildSteer } from '../src/services/tasks/build-steer.js';
 import { applyBuildStepAction } from '../src/services/tasks/build-step-action.js';
@@ -40,6 +39,7 @@ import { sendOarWorkerControl } from '../src/services/tasks/queued-send.js';
 import { automaticRetryOwed } from '../src/services/tasks/retry-policy.js';
 import { queueTaskMessage } from '../src/services/tasks/task-message-queue.js';
 import { getTodo } from '../src/services/tasks/todos.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
 import { bootServer, insertMachine, machineToken, req, type TestServer } from './helpers.js';
 
 function insertOarTask(

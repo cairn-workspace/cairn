@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isRelativeImportRelocationOnlyDiff } from '../lib/import-relocation-diff.mjs';
 
 const DEFAULT_ROOT = resolve(import.meta.dirname, '../..');
 const ZERO_SHA_RE = /^0+$/;
@@ -67,6 +68,7 @@ export function evaluateEvalOverfit({
   labels = [],
   eventName = 'pull_request',
   readText = () => null,
+  diffForFile = () => null,
 } = {}) {
   const normalized = changedFiles.map(normalizePath);
   const keyProdFiles = normalized.filter(isKeyProdLeakPath);
@@ -100,9 +102,22 @@ export function evaluateEvalOverfit({
     };
   }
 
-  const evalCodeFiles = normalized.filter(isEvalCodePath);
+  const exemptedEvalImports = [];
+  const evalCodeFiles = [];
+  for (const file of normalized.filter(isEvalCodePath)) {
+    let diff = null;
+    try {
+      diff = diffForFile(file);
+    } catch {}
+    if (typeof diff === 'string' && isRelativeImportRelocationOnlyDiff(diff)) {
+      exemptedEvalImports.push(file);
+      continue;
+    }
+    evalCodeFiles.push(file);
+  }
+  const exemptSet = new Set(exemptedEvalImports);
   const prodCodeFiles = normalized.filter(isProdCodePath);
-  const examFiles = normalized.filter(isProtectedExamPath);
+  const examFiles = normalized.filter((f) => isProtectedExamPath(f) && !exemptSet.has(f));
   const mixedProdAndEval = prodCodeFiles.length > 0 && evalCodeFiles.length > 0;
   const touchesExam = examFiles.length > 0;
 
@@ -122,6 +137,7 @@ export function evaluateEvalOverfit({
       needsApproval: true,
       mixedProdAndEval,
       examFiles,
+      exemptedEvalImports,
       reason: `PR ${parts.join(' and ')}; the owner must add the "${APPROVAL_LABEL}" label or separate production fixes from eval/ edits`,
     };
   }
@@ -132,10 +148,13 @@ export function evaluateEvalOverfit({
     needsApproval: false,
     mixedProdAndEval,
     examFiles,
+    exemptedEvalImports,
     reason:
       mixedProdAndEval || touchesExam
         ? `label "${APPROVAL_LABEL}" present`
-        : 'no overfitting or mixed prod/eval changes detected',
+        : exemptedEvalImports.length > 0
+          ? `relative-import-relocation exempt: ${exemptedEvalImports.join(', ')}`
+          : 'no overfitting or mixed prod/eval changes detected',
   };
 }
 
@@ -193,12 +212,21 @@ export function runEvalOverfitGate({
     if (!existsSync(abs)) return null;
     return readFileSync(abs, 'utf8');
   };
+  const range = baseRef ? `${baseRef}...HEAD` : 'origin/main...HEAD';
+  const diffForFile = (relPath) =>
+    execFileSync('git', ['diff', '-U0', range, '--', relPath], {
+      cwd: rootDir,
+      encoding: 'utf8',
+      maxBuffer: 16 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
 
   const precheck = evaluateEvalOverfit({
     changedFiles: normalized,
     labels: [],
     eventName,
     readText,
+    diffForFile,
   });
   if (precheck.leaks.length > 0) {
     error(`[eval-overfit-gate] FAIL: ${precheck.reason}`);
@@ -228,6 +256,7 @@ export function runEvalOverfitGate({
     labels,
     eventName,
     readText,
+    diffForFile,
   });
   if (result.ok) {
     log(`[eval-overfit-gate] PASS (${result.reason}; files=${changedFiles.length})`);

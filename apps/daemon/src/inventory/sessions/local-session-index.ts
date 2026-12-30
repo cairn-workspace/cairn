@@ -64,6 +64,47 @@ interface SearchRow {
   score: number;
 }
 
+function isLocalSessionSource(v: unknown): v is LocalSessionSource {
+  return (
+    v === 'claude' || v === 'codex' || v === 'gemini' || v === 'opencode' || v === 'antigravity'
+  );
+}
+export function parseStoredSessionMeta(row: unknown): StoredSessionMeta | null {
+  if (typeof row !== 'object' || row === null) return null;
+  const r = row as Record<string, unknown>;
+  if (
+    typeof r.file_path !== 'string' ||
+    typeof r.mtime_ms !== 'number' ||
+    typeof r.size !== 'number'
+  )
+    return null;
+  return { file_path: r.file_path, mtime_ms: r.mtime_ms, size: r.size };
+}
+export function parseSearchRow(row: unknown): SearchRow | null {
+  if (typeof row !== 'object' || row === null) return null;
+  const r = row as Record<string, unknown>;
+  if (
+    !isLocalSessionSource(r.source) ||
+    typeof r.session_id !== 'string' ||
+    typeof r.title !== 'string' ||
+    typeof r.project_cwd !== 'string' ||
+    typeof r.updated_at !== 'number' ||
+    typeof r.summary_excerpt !== 'string' ||
+    typeof r.file_path !== 'string' ||
+    typeof r.score !== 'number'
+  )
+    return null;
+  return {
+    source: r.source,
+    session_id: r.session_id,
+    title: r.title,
+    project_cwd: r.project_cwd,
+    updated_at: r.updated_at,
+    summary_excerpt: r.summary_excerpt,
+    file_path: r.file_path,
+    score: r.score,
+  };
+}
 const DEFAULT_MAX_FILES_PER_SCAN = 2000;
 const DEFAULT_MAX_BYTES_PER_FILE = 4 * 1024 * 1024;
 const DEFAULT_LIMIT = 10;
@@ -311,11 +352,15 @@ export class LocalSessionIndex {
     const db = this.openDb();
     const existingRows = db
       .prepare('SELECT file_path, mtime_ms, size FROM local_session_files')
-      .all() as unknown as StoredSessionMeta[];
+      .all()
+      .map(parseStoredSessionMeta)
+      .filter((row): row is StoredSessionMeta => row !== null);
     const existingByPath = new Map(existingRows.map((row) => [row.file_path, row]));
     const ignoredRows = db
       .prepare('SELECT file_path, mtime_ms, size FROM local_session_ignored')
-      .all() as unknown as StoredSessionMeta[];
+      .all()
+      .map(parseStoredSessionMeta)
+      .filter((row): row is StoredSessionMeta => row !== null);
     const ignoredByPath = new Map(ignoredRows.map((row) => [row.file_path, row]));
     const isDirtyFile = (filePath: string, mtimeMs: number, size: number): boolean => {
       const prev = existingByPath.get(filePath);
@@ -556,7 +601,9 @@ export class LocalSessionIndex {
          ORDER BY score ASC, m.updated_at DESC
          LIMIT ?`,
       )
-      .all(...params) as unknown as SearchRow[];
+      .all(...params)
+      .map(parseSearchRow)
+      .filter((row): row is SearchRow => row !== null);
 
     return rows.map((row) => ({
       source: row.source,

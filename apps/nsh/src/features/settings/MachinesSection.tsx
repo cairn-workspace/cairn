@@ -46,7 +46,6 @@ import {
   hostConfig,
   loadSettingsSection,
   openSettings,
-  removeApp,
   removeMachine,
   selfMachineId,
   settingsCache,
@@ -62,9 +61,11 @@ import {
   updateAllMachineRuntimes,
   updateMachineRuntime,
 } from "../../store/app-store";
+import { removeAppResult } from "../../store/app-store/settings";
 import { ClippedText } from "../../ui/clipped-text";
 import { CopyButton } from "../../ui/copy-button";
 import { CuaDriverPermissionsCard } from "../../ui/cua-permissions-card";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon, MachineMark, Mark, SourceMark } from "../../ui/icons";
 import { SegmentedControl } from "../../ui/option-row";
 import { GlassIconButton, GlassPillGroup, MacButton, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, SettingsRow, StatusBadge, StatusDot } from "../../ui/primitives";
@@ -134,7 +135,7 @@ function LocalMcpIcon(props: { id: LocalMcpPreset["id"]; size?: number }) {
   const inner = () => Math.round(box() * 0.64);
   return (
     <View
-      class="shrink-0 items-center justify-center rounded-[9px] border-[0.5px] border-hairline bg-white"
+      class="shrink-0 items-center justify-center rounded-[9px] border-[0.5px] border-hairline bg-card"
       style={{ width: box(), height: box(), borderCurve: "continuous" }}
     >
       <Mark src={mobileMcpIcon} style={{ width: inner(), height: inner() }} />
@@ -197,6 +198,8 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   const approvingCode = signal(false);
   const renameAcc = signal<{ hostId: string; vendor: string; accountId: string; initial: string } | null>(null);
   const renameValue = signal("");
+  const renameAccAction = useFallibleAction({ resetOn: () => [renameAcc()?.accountId, renameValue()] });
+  const localMcpRemoveAction = useFallibleAction<string>();
   const mcpPreset = signal<LocalMcpPreset | null>(null);
   const mcpLabel = signal("");
   const mcpCommand = signal("");
@@ -263,7 +266,12 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         { id: "delete", label: t("machinesSec.remove"), role: "destructive" },
       ],
     });
-    if (answer.action === "delete") await removeApp(id);
+    if (answer.action === "delete") {
+      await localMcpRemoveAction.run(() => removeAppResult(id), {
+        key: id,
+        fallbackError: t("storeSettings.removeFailed"),
+      });
+    }
   };
 
   const loadTailnet = (showSpinner = true) => {
@@ -397,7 +405,13 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
     if (!target) return;
     const next = (renameValue().trim() || target.initial).trim();
     if (!next) return;
-    const ok = await renameMachineAccount(target.hostId, target.vendor, target.accountId, next);
+    const ok = await renameAccAction.run(
+      async () => {
+        const saved = await renameMachineAccount(target.hostId, target.vendor, target.accountId, next);
+        return saved ? { ok: true } : { ok: false, error: t("models.renameFailed") };
+      },
+      { fallbackError: t("models.renameFailed") },
+    );
     if (ok) {
       renameValue.set("");
       renameAcc.set(null);
@@ -471,7 +485,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
           <SettingsGroup title={t("machinesSec.browserGroup")}>
             <View class="min-h-[52px] flex-row items-center gap-3 py-2.5">
               <View
-                class="h-8 w-8 shrink-0 items-center justify-center rounded-[9px] border-[0.5px] border-hairline bg-white"
+                class="h-8 w-8 shrink-0 items-center justify-center rounded-[9px] border-[0.5px] border-hairline bg-card"
                 style={{ borderCurve: "continuous" }}
               >
                 <Mark src={browserMcpIcon} style={{ width: 22, height: 22 }} />
@@ -545,6 +559,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                               {
                                 label: t("machinesSec.removeEllipsis"),
                                 destructive: true,
+                                disabled: localMcpRemoveAction.pending(),
                                 onSelect: () => void confirmRemoveLocalMcp(conn().id, conn().label),
                               },
                             ]}
@@ -557,6 +572,14 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
               }}
             </Each>
           </SettingsGroup>
+          <InlineErrorSlot
+            compact
+            slotHeight={36}
+            slotTestID="local-mcp-error-slot"
+            testID="local-mcp-error"
+            message={localMcpRemoveAction.error()}
+            onDismiss={localMcpRemoveAction.clearError}
+          />
         </View>
       </If>
 
@@ -1165,10 +1188,14 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         icon={<Icon name="user" size={18} tone="fg" />}
         title={t("machinesSec.renameAccountTitle")}
         confirm={t("machinesSec.save")}
+        busy={renameAccAction.pending()}
         disabled={!(renameValue().trim() || renameAcc()?.initial?.trim())}
+        error={renameAccAction.error()}
+        onDismissError={renameAccAction.clearError}
         onConfirm={() => void submitRename()}
         onClose={() => {
           renameValue.set("");
+          renameAccAction.clearError();
           renameAcc.set(null);
         }}
       >

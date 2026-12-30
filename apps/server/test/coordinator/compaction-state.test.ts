@@ -6,7 +6,7 @@ import {
   compactionMarkerOf,
   compactionStateBlock,
   saveCompactionSummary,
-} from '../../src/services/conversations/compaction-state.js';
+} from '../../src/runtime/conversations/compaction-state.js';
 import { H, registerChiefHarness } from '../chief-harness.js';
 
 registerChiefHarness();

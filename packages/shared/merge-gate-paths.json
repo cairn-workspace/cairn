@@ -39,22 +39,22 @@
     "apps/server/src/lib/owner-channel.ts",
     "apps/server/src/lib/attachments-token.ts",
     "apps/server/src/integrations/secrets.ts",
-    "apps/server/src/services/providers/credentials.ts",
-    "apps/server/src/services/providers/oauth.ts",
+    "apps/server/src/accounts/providers/credentials.ts",
+    "apps/server/src/accounts/providers/oauth.ts",
     "apps/server/src/integrations/github-connection.ts",
     "apps/server/src/integrations/github-connection-device.ts",
     "apps/server/src/integrations/github-device-core.ts",
     "apps/server/src/services/coordinator/credentials.ts",
     "apps/server/src/services/coordinator/codex-login.ts",
     "apps/server/src/routes/machine.ts",
-    "apps/server/src/services/machines/machine*.ts",
+    "apps/server/src/machines/machine*.ts",
     "apps/daemon/src/machine/client.ts",
     "apps/server/src/integrations/mcp-servers.ts",
     "apps/server/src/integrations/composio.ts",
     "apps/server/src/integrations/composio-connectors.ts",
     "apps/server/src/integrations/connector-broker.ts",
     "apps/server/src/lib/webhook-token.ts",
-    "apps/server/src/services/schedules/schedule-webhook.ts",
+    "apps/server/src/state/schedules/schedule-webhook.ts",
     "apps/server/src/routes/schedule-webhook.ts",
     "apps/server/src/db/client.ts",
     "eval/**"
@@ -68,8 +68,8 @@
       "apps/server/src/lib/owner-channel.ts",
       "apps/server/src/lib/attachments-token.ts",
       "apps/server/src/integrations/secrets.ts",
-      "apps/server/src/services/providers/credentials.ts",
-      "apps/server/src/services/providers/oauth.ts",
+      "apps/server/src/accounts/providers/credentials.ts",
+      "apps/server/src/accounts/providers/oauth.ts",
       "apps/server/src/integrations/github-connection.ts",
       "apps/server/src/integrations/github-connection-device.ts",
       "apps/server/src/integrations/github-device-core.ts",
@@ -79,7 +79,7 @@
     ],
     "machineAndCommandBoundary": [
       "apps/server/src/routes/machine.ts",
-      "apps/server/src/services/machines/machine*.ts"
+      "apps/server/src/machines/machine*.ts"
     ],
     "externalEntryAuth": [
       "apps/server/src/integrations/mcp-servers.ts",
@@ -87,7 +87,7 @@
       "apps/server/src/integrations/composio-connectors.ts",
       "apps/server/src/integrations/connector-broker.ts",
       "apps/server/src/lib/webhook-token.ts",
-      "apps/server/src/services/schedules/schedule-webhook.ts",
+      "apps/server/src/state/schedules/schedule-webhook.ts",
       "apps/server/src/routes/schedule-webhook.ts"
     ],
     "dataDestruction": [

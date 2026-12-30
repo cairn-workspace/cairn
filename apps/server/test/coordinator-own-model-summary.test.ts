@@ -3,8 +3,8 @@ import type { Runtime } from '@cairn/oar-runtime';
 import { eq } from 'drizzle-orm';
 import { afterEach, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread } from '../src/db/schema.js';
-import { compactionMarkerOf } from '../src/services/conversations/compaction-state.js';
-import { readCompactionSummary } from '../src/services/conversations/compaction-summary.js';
+import { compactionMarkerOf } from '../src/runtime/conversations/compaction-state.js';
+import { readCompactionSummary } from '../src/runtime/conversations/compaction-summary.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
@@ -157,12 +157,13 @@ test('an idle compaction is summarized by the conversation model as well', async
 test('stopping the server ends a summary that is still being written', async () => {
   const { supervisor, say, log } = boot(null);
   await say('talk about the button');
-  await supervisor.compactThread(THREAD, 'idle_pre_ttl');
+  const pendingCompact = supervisor.compactThread(THREAD, 'idle_pre_ttl').catch(() => null);
   await expect
     .poll(() => log.some((entry) => isSummary(entry.text)), { timeout: 5_000 })
     .toBe(true);
   const native = log.find((entry) => isSummary(entry.text))?.native;
   await supervisor.disposeAll();
+  await pendingCompact;
   expect(log.some((entry) => entry.native === native && entry.what === 'closed')).toBe(true);
 });
 

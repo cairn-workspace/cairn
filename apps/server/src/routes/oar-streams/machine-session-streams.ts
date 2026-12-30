@@ -11,9 +11,25 @@ import {
   streamCreateSessionResponseSchema,
 } from '@cairn/shared';
 import type { Hono } from 'hono';
+import { isTeamAutomaticAccountSwitchingEnabled } from '../../accounts/providers/account-switch-effects.js';
+import {
+  holdAccountUntilQuotaReset,
+  noteConfirmedQuotaLimitOnAppend,
+  noteModelMismatchOnAppend,
+  suspendAccountOnProviderVerdict,
+} from '../../accounts/providers/automatic-account-switch.js';
+import {
+  confirmPendingAccountSwitchNotice,
+  isSwitchConfirmationProgressRecordKind,
+} from '../../accounts/providers/automatic-account-switch-notice.js';
+import {
+  applyOarQuotaWait,
+  isQuotaOrRateLimitError,
+  quotaResetsAtOf,
+} from '../../accounts/providers/quota-wait.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
-import { isModelConfirmationMismatchError } from '../../services/machines/account-model-ineligibility.js';
-import { publishLinkedTodo } from '../../services/machines/runner-offline.js';
+import { isModelConfirmationMismatchError } from '../../machines/account-model-ineligibility.js';
+import { publishLinkedTodo } from '../../machines/runner-offline.js';
 import {
   notifyHelperSlotChange,
   promoteNextQueuedHelper,
@@ -37,22 +53,6 @@ import {
   formatTouchedFileOverlapAlert,
   processWorkerStreamTouchedFiles,
 } from '../../services/oar/worker-scope-stream.js';
-import { isTeamAutomaticAccountSwitchingEnabled } from '../../services/providers/account-switch-effects.js';
-import {
-  holdAccountUntilQuotaReset,
-  noteConfirmedQuotaLimitOnAppend,
-  noteModelMismatchOnAppend,
-  suspendAccountOnProviderVerdict,
-} from '../../services/providers/automatic-account-switch.js';
-import {
-  confirmPendingAccountSwitchNotice,
-  isSwitchConfirmationProgressRecordKind,
-} from '../../services/providers/automatic-account-switch-notice.js';
-import {
-  applyOarQuotaWait,
-  isQuotaOrRateLimitError,
-  quotaResetsAtOf,
-} from '../../services/providers/quota-wait.js';
 import { isEndedOarSessionStatus } from '../../services/tasks/queued-send.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody } from '../helpers.js';

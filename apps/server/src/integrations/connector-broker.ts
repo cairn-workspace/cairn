@@ -8,7 +8,6 @@ import {
   connectorToolName,
   type McpConnectorTool,
   parseConnectorToolName,
-  type RemoteToolDef,
   redactSecrets,
   registerSecretValues,
   sanitizeToolParameters,
@@ -180,23 +179,6 @@ export function connectorToolDescriptorsForTeam(db: Db, teamId: string): Connect
   }
   teamCache.set(teamId, { fingerprint, descriptors: defs });
   return defs.map((def) => ({ ...def }));
-}
-
-export function connectorToolDefsForTeam(
-  db: Db,
-  teamId: string,
-  options?: { readonly readOnlyOnly?: boolean },
-): RemoteToolDef[] {
-  const descriptors = connectorToolDescriptorsForTeam(db, teamId);
-  const filtered =
-    options?.readOnlyOnly === true
-      ? descriptors.filter((def) => def.annotations?.readOnlyHint === true)
-      : descriptors;
-  return filtered.map((def) => ({
-    name: def.name,
-    description: def.description,
-    ...(def.inputSchema === undefined ? {} : { parameters: def.inputSchema }),
-  }));
 }
 
 function journalRow(

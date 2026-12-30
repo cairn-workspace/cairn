@@ -7,6 +7,7 @@ import {
   TURN_RUNNING_OAR_SESSION_STATUSES,
 } from '@cairn/shared';
 import { and, eq, inArray, notInArray, or } from 'drizzle-orm';
+import { cancelQuotaWaitControl } from '../../accounts/providers/quota-classifier.js';
 import type { Db } from '../../db/client.js';
 import { session, todo, todoRun } from '../../db/schema.js';
 import { NotFoundError } from '../../lib/errors.js';
@@ -18,7 +19,6 @@ import { cancelPendingOarSessionFollowups } from '../oar/oar-worker-dispatch.js'
 import { notifyCoordinatorOfStoppedWorker } from '../oar/oar-worker-todo-sync.js';
 import { writeSessionStatus } from '../oar/session-writers.js';
 import { supersededSessionCondition } from '../oar/superseded-session.js';
-import { cancelQuotaWaitControl } from '../providers/quota-classifier.js';
 import type { BuildDeps } from './build-core.js';
 import { settleAfterStopPhase } from './build-stop-phase.js';
 import {
@@ -26,7 +26,7 @@ import {
   sendOarWorkerControl,
   workerSessionForTodo,
 } from './queued-send.js';
-import { stopTaskAppIfLive } from './task-apps.js';
+import { stopProjectTaskAppsIfLive, stopTaskAppIfLive } from './task-apps.js';
 import { endMergeOfStoppedSession } from './task-ship.js';
 import { writeTodoPhase } from './todo-writers.js';
 import { setTodoPhase } from './todos.js';
@@ -244,6 +244,33 @@ export function stopProjectWorkerSessions(
       });
     }
     deps.hub?.publish(teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
+  }
+
+  stopProjectTaskAppsIfLive(
+    {
+      db: deps.db,
+      ...(machineChannel !== undefined ? { machineHub: machineChannel } : {}),
+    },
+    teamId,
+    projectId,
+  );
+  const projectSessionIds = new Set<string>(stoppedIds);
+  for (const row of deps.db
+    .select({ id: session.id })
+    .from(session)
+    .where(and(eq(session.teamId, teamId), eq(session.projectId, projectId)))
+    .all()) {
+    projectSessionIds.add(row.id);
+  }
+  for (const row of deps.db
+    .select({ latestBuildId: todo.latestBuildId })
+    .from(todo)
+    .where(and(eq(todo.teamId, teamId), eq(todo.projectId, projectId)))
+    .all()) {
+    if (row.latestBuildId !== null) projectSessionIds.add(row.latestBuildId);
+  }
+  if (projectSessionIds.size > 0) {
+    cancelPendingOarSessionFollowups(deps.db, [...projectSessionIds]);
   }
 
   return stoppedIds;

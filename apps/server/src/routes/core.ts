@@ -31,6 +31,15 @@ import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
+import { noteAutomaticAccountSwitchingChanged } from '../accounts/providers/automatic-account-switch.js';
+import { getModelRouting } from '../accounts/providers/model-routing.js';
+import { upsertRoutingRule } from '../accounts/providers/routing-rules.js';
+import {
+  readTopModels,
+  updateTopModelRoleNote,
+  writeTopModels,
+} from '../accounts/providers/top-models.js';
+import { dailyUsage } from '../accounts/providers/usage-daily.js';
 import { team, user } from '../db/schema.js';
 import { toTeamRecord } from '../db/seed.js';
 import {
@@ -54,13 +63,6 @@ import {
   sameOriginPageWrite,
 } from '../lib/token-auth.js';
 import { t } from '../lib/ui.js';
-import { conversationUsage } from '../services/conversations/conversation-usage.js';
-import {
-  startTeamStreamSession,
-  streamSessionsOf,
-} from '../services/conversations/team-stream-session.js';
-import { runCoordinatorOneShot } from '../services/coordinator/coordinator-oneshot.js';
-import { installMissingCoordinatorRuntime } from '../services/coordinator/host-runtime-block.js';
 import {
   AUTH_COOKIE,
   clearAuthCookie,
@@ -70,12 +72,12 @@ import {
   revokeAllExternalBrowserSessions,
   revokeBrowserSession,
   setAuthCookie,
-} from '../services/machines/browser-session.js';
+} from '../machines/browser-session.js';
 import {
   listTeamWorktrees,
   requestRemoveMachineWorktree,
   updateTeamGitSettings,
-} from '../services/machines/machine-worktrees.js';
+} from '../machines/machine-worktrees.js';
 import {
   createPairedDevice,
   deviceStreamsOf,
@@ -83,16 +85,14 @@ import {
   pairedDeviceExists,
   pairedDeviceIdOfToken,
   revokePairedDevice,
-} from '../services/machines/paired-devices.js';
-import { noteAutomaticAccountSwitchingChanged } from '../services/providers/automatic-account-switch.js';
-import { getModelRouting } from '../services/providers/model-routing.js';
-import { upsertRoutingRule } from '../services/providers/routing-rules.js';
+} from '../machines/paired-devices.js';
+import { conversationUsage } from '../runtime/conversations/conversation-usage.js';
 import {
-  readTopModels,
-  updateTopModelRoleNote,
-  writeTopModels,
-} from '../services/providers/top-models.js';
-import { dailyUsage } from '../services/providers/usage-daily.js';
+  startTeamStreamSession,
+  streamSessionsOf,
+} from '../runtime/conversations/team-stream-session.js';
+import { runCoordinatorOneShot } from '../services/coordinator/coordinator-oneshot.js';
+import { installMissingCoordinatorRuntime } from '../services/coordinator/host-runtime-block.js';
 import { conversationTeamId } from '../services/tasks/tool-guards.js';
 import { readTeamRoutingSettings } from '../system/bootstrap.js';
 import type { AppContext } from '../system/context.js';

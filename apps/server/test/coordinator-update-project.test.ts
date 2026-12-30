@@ -1,24 +1,24 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
+  formatTopModelsPromptSection,
+  listLiveModelCatalog,
+  readTopModels,
+  writeTopModels,
+} from '../src/accounts/providers/top-models.js';
+import {
   machine as machineTable,
   project as projectTable,
   session as sessionTable,
   team as teamTable,
 } from '../src/db/schema.js';
+import { formatMachinesRoutingPromptSection } from '../src/machines/machine-health.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
 } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { formatMachinesRoutingPromptSection } from '../src/services/machines/machine-health.js';
 import { buildOarAppendSystemPrompt } from '../src/services/oar/oar-control-plane-hooks.js';
-import {
-  formatTopModelsPromptSection,
-  listLiveModelCatalog,
-  readTopModels,
-  writeTopModels,
-} from '../src/services/providers/top-models.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 describe('Coordinator list_machines, update_project, and structured role metadata (#6142)', () => {

@@ -16,23 +16,23 @@ import { type Model, normalizeContext } from '@earendil-works/pi-ai';
 import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import {
+  catalogContextWindow,
+  MAX_OUTPUT_TOKENS_PER_REQUEST,
+} from '../src/accounts/providers/provider-catalog.js';
 import { chiefTurnUsage, provider, tokenUsage } from '../src/db/schema.js';
 import { createKeyfileSecretBox } from '../src/lib/secret-box.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import {
   registerServerAccountsForDb,
   ServerAccountsManager,
-} from '../src/services/machines/server-host-accounts.js';
+} from '../src/machines/server-host-accounts.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import {
   buildPiAgentCredential,
   syncCoordinatorPiAgentDir,
 } from '../src/services/oar/oar-pi-agent-dir.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import {
-  catalogContextWindow,
-  MAX_OUTPUT_TOKENS_PER_REQUEST,
-} from '../src/services/providers/provider-catalog.js';
 import { bootServer } from './helpers.js';
 
 const tempDirs: string[] = [];

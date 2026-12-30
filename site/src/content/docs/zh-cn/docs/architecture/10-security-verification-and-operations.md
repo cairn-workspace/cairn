@@ -18,7 +18,7 @@ flowchart TD
   Agent -->|"Git 回执 + 绑定提交确认卡"| Owner
 ```
 
-- **鉴权与 CSRF（`SECURITY.md`、`apps/server/src/services/system/owner.ts`、`owner-password.ts`、`apps/server/src/services/machines/paired-devices.ts`）**：严格区分主人完整权限与受限配对设备令牌，对环境会话强制 `Sec-Fetch-Site` / `Origin` 检查。
+- **鉴权与 CSRF（`SECURITY.md`、`apps/server/src/services/system/owner.ts`、`owner-password.ts`、`apps/server/src/machines/paired-devices.ts`）**：严格区分主人完整权限与受限配对设备令牌，对环境会话强制 `Sec-Fetch-Site` / `Origin` 检查。
 - **密钥隔离与防泄漏（`packages/shared/src/secret-redaction.ts`、`scripts/ops/security/secret-scan.mjs`、`scripts/gates/public-content-gate.mjs`）**：`secretbox.key` 永不进入备份；CI 运行 gitleaks 并拦截私有标识与额度敏感文本。
 - **防命令/参数注入**：进入 Git 子进程的引用名在 `apps/daemon/src/oar-git-receipt/remote-landing.ts` 与 `git.ts` 中做严格白名单校验。
 - **提示注入威胁模型**：详见 `docs/security/agent-isolation.md` 与红队自检 `scripts/security/redteam-verify.mjs`。

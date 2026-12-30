@@ -1,10 +1,10 @@
 import { machineCapabilitiesSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { writeTopModels } from '../src/accounts/providers/top-models.js';
 import { machine as machineTable } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => void> = [];

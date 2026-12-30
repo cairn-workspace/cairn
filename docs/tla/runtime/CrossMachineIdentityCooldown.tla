@@ -2,8 +2,8 @@
 \* Formal state machine for cross-machine shared external identity cooldown
 \* keyed by (vendor, normalizedIdentity, quotaGroup) with global clear on renewal:
 \*   docs/ops/account-routing-playbook.md
-\*   apps/server/src/services/machines/runner-account-eligibility.ts
-\*   apps/server/src/services/providers/quota-wait.ts
+\*   apps/server/src/machines/runner-account-eligibility.ts
+\*   apps/server/src/accounts/providers/quota-wait.ts
 \*
 \* Mut selects the implementation ("none") or a negative control:
 \*   "machineLocalCooldownOnly" cooldown stays local to the reporting machine

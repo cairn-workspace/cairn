@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { ATTACHMENT_MAX_BYTES } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
-import { attachOarWorkerFile } from '../src/services/conversations/agent-attachments.js';
+import { attachOarWorkerFile } from '../src/runtime/conversations/agent-attachments.js';
 import {
   coordinatorThreadRow,
   ensureChief,

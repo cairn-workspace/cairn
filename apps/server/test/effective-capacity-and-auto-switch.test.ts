@@ -8,19 +8,19 @@ import {
   parseStoredCapabilities,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { openDbWithHandle } from '../src/db/client.js';
-import { chiefMessage, machine, team, user } from '../src/db/schema.js';
-import { shouldForceCoordinatorCompactionHandoff } from '../src/services/coordinator/coordinator-compaction-routing.js';
-import {
-  hasHeadroomForRole,
-  remainingEffectiveCapacity,
-} from '../src/services/machines/account-pool-routing.js';
-import { chooseRunnerVendorAccount } from '../src/services/machines/runner-account-eligibility.js';
-import { oarHandoffSummaryKindSchema } from '../src/services/oar/oar-session-handoff.js';
 import {
   retireRunnerAccountOnQuota,
   writeCoordinatorAccountSwitchedNotice,
-} from '../src/services/providers/account-switch-effects.js';
+} from '../src/accounts/providers/account-switch-effects.js';
+import { openDbWithHandle } from '../src/db/client.js';
+import { chiefMessage, machine, team, user } from '../src/db/schema.js';
+import {
+  hasHeadroomForRole,
+  remainingEffectiveCapacity,
+} from '../src/machines/account-pool-routing.js';
+import { chooseRunnerVendorAccount } from '../src/machines/runner-account-eligibility.js';
+import { shouldForceCoordinatorCompactionHandoff } from '../src/services/coordinator/coordinator-compaction-routing.js';
+import { oarHandoffSummaryKindSchema } from '../src/services/oar/oar-session-handoff.js';
 
 const NOW = 1_750_000_000_000;
 const makeAccount = (id: string, o: Partial<MachineAccountEntry> = {}): MachineAccountEntry => ({

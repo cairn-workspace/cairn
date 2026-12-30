@@ -13,17 +13,17 @@ import {
 } from '@cairn/shared';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Db } from '../../db/client.js';
-import { provider, routingRule } from '../../db/schema.js';
-import { grantedSecretNames, openEnvSecretValues } from '../../integrations/secrets.js';
-import { HttpError } from '../../lib/errors.js';
-import { activeServerPiProviders } from '../machines/server-host-accounts.js';
-import { coordinatorRuleRow, workPolicyFor } from '../providers/routing-rules.js';
+import { coordinatorRuleRow, workPolicyFor } from '../../accounts/providers/routing-rules.js';
 import {
   listAvailableTopModels,
   listLiveModelCatalog,
   resolveLiveDevinWireModel,
-} from '../providers/top-models.js';
+} from '../../accounts/providers/top-models.js';
+import type { Db } from '../../db/client.js';
+import { provider, routingRule } from '../../db/schema.js';
+import { grantedSecretNames, openEnvSecretValues } from '../../integrations/secrets.js';
+import { HttpError } from '../../lib/errors.js';
+import { activeServerPiProviders } from '../../machines/server-host-accounts.js';
 import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
 import type { OarSessionStreamMetadata } from './oar-stream-store.js';
 

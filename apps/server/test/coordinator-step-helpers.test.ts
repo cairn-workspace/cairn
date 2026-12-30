@@ -2,9 +2,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
+import type { MachineDeps } from '../src/machines/machine-deps.js';
 import { createCoordinatorStepHelpers } from '../src/services/coordinator/coordinator-step-helpers.js';
 import type { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import type { MachineDeps } from '../src/services/machines/machine-deps.js';
 import { bootServer } from './helpers.js';
 
 describe('coordinator-step-helpers', () => {

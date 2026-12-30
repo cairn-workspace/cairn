@@ -120,7 +120,7 @@ fn write_update_result(install_root: &Path, record: &UpdateResultRecord) -> io::
 
 fn read_update_result(install_root: &Path) -> io::Result<Option<UpdateResultRecord>> {
     let path = install_root.join("state").join("update-result.json");
-    match fs::read_to_string(&path) {
+    match retry_on_windows_lock(|| fs::read_to_string(&path)) {
         Ok(text) => UpdateResultRecord::from_json_str(&text).map(Some),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(err) => Err(err),
@@ -148,7 +148,7 @@ fn write_pending_boot_file(
 
 fn read_pending_boot_entry(install_root: &Path) -> io::Result<Option<(PendingBoot, PathBuf, u64)>> {
     let path = install_root.join("state").join("pending-boot.json");
-    let text = match fs::read_to_string(&path) {
+    let text = match retry_on_windows_lock(|| fs::read_to_string(&path)) {
         Ok(t) => t,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(err),
@@ -189,7 +189,25 @@ fn read_pending_boot_entry(install_root: &Path) -> io::Result<Option<(PendingBoo
     )))
 }
 
-fn mark_boot_healthy_core(install_root: &Path, now_ms: u64) -> io::Result<bool> {
+fn remove_file_idempotent_with<F>(mut remove_fn: F) -> io::Result<()>
+where
+    F: FnMut() -> io::Result<()>,
+{
+    match remove_fn() {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err),
+    }
+}
+
+fn mark_boot_healthy_with_remover<F>(
+    install_root: &Path,
+    now_ms: u64,
+    mut remove_pending: F,
+) -> io::Result<bool>
+where
+    F: FnMut(&Path) -> io::Result<()>,
+{
     let Some((pending, archive_path, timeout_ms)) = read_pending_boot_entry(install_root)? else {
         return Ok(false);
     };
@@ -210,10 +228,17 @@ fn mark_boot_healthy_core(install_root: &Path, now_ms: u64) -> io::Result<bool> 
     if let BootDecision::Commit { pointer, result } = decision {
         write_pointer_atomic(install_root, &pointer)?;
         write_update_result(install_root, &result)?;
-        let _ = fs::remove_file(install_root.join("state").join("pending-boot.json"));
+        let pending_path = install_root.join("state").join("pending-boot.json");
+        remove_file_idempotent_with(|| remove_pending(&pending_path))?;
         return Ok(true);
     }
     Ok(false)
+}
+
+fn mark_boot_healthy_core(install_root: &Path, now_ms: u64) -> io::Result<bool> {
+    mark_boot_healthy_with_remover(install_root, now_ms, |pending_path| {
+        retry_on_windows_lock(|| remove_file_idempotent_with(|| fs::remove_file(pending_path)))
+    })
 }
 
 fn is_complete_downloaded_archive_name(name: &str) -> bool {
@@ -322,7 +347,7 @@ fn shell_single_quote(value: &str) -> String {
 pub(crate) fn build_macos_relaunch_script(old_pid: u32, bundle_path: &Path) -> String {
     let quoted = shell_single_quote(&bundle_path.to_string_lossy());
     format!(
-        "i=0; while [ $i -lt 150 ] && kill -0 {old_pid} 2>/dev/null; do sleep 0.1; i=$((i + 1)); done; /usr/bin/open {quoted}"
+        "trap '' HUP TERM; i=0; while [ $i -lt 300 ] && kill -0 {old_pid} 2>/dev/null; do sleep 0.1; i=$((i + 1)); done; sleep 0.4; j=0; while [ $j -lt 3 ]; do /usr/bin/open {quoted} && exit 0; j=$((j + 1)); sleep 0.5; done; exit 1"
     )
 }
 
@@ -402,15 +427,68 @@ pub(crate) fn install_macos_app_bundle_preserving_inode(
     Ok(())
 }
 
+pub(crate) fn cleanup_unreferenced_updater_backups(root: &Path, active_exe_paths: &[String]) -> usize {
+    let bridge = crate::platform::current_bridge();
+    let prefixes = bridge.stale_updater_backup_prefixes();
+    let normalized_active: Vec<String> = active_exe_paths
+        .iter()
+        .map(|p| bridge.normalize_process_path(p))
+        .collect();
+    let Ok(entries) = fs::read_dir(root) else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        let norm_name = bridge.normalize_process_path(name_str);
+        let is_backup = prefixes.iter().any(|prefix| {
+            let norm_prefix = bridge.normalize_process_path(prefix);
+            norm_name.starts_with(&norm_prefix)
+        });
+        if !is_backup {
+            continue;
+        }
+        let path = entry.path();
+        let norm_path = bridge.normalize_process_path(&path.to_string_lossy());
+        let referenced = normalized_active.iter().any(|exe| {
+            exe == &norm_path
+                || exe.starts_with(&format!("{norm_path}/"))
+                || exe.starts_with(&format!("{norm_path}\\"))
+                || exe.contains(&norm_name)
+        });
+        if referenced {
+            continue;
+        }
+        let ok = if path.is_dir() {
+            fs::remove_dir_all(&path).is_ok()
+        } else {
+            fs::remove_file(&path).is_ok()
+        };
+        if ok {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 fn spawn_macos_bundle_relaunch(old_pid: u32, bundle_path: &Path) -> io::Result<()> {
     let script = build_macos_relaunch_script(old_pid, bundle_path);
-    Command::new("/bin/sh")
+    let mut cmd = Command::new("/usr/bin/nohup");
+    cmd.arg("/bin/sh")
         .arg("-c")
         .arg(script)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    cmd.spawn()?;
     Ok(())
 }
 
@@ -651,8 +729,31 @@ fn stage_and_activate_core(
 
         failed_phase = "switch";
         let archive_keep = archive_path.clone();
-        let pointer = activate_generation(install_root, &staged.generation, now_unix_ms())?;
-        let pending = begin_pending_boot(&pointer, &base_pointer.generation, now_unix_ms())?;
+        let prior_pending_rollback = read_pending_boot_entry(install_root)
+            .ok()
+            .flatten()
+            .filter(|(p, _, _)| {
+                p.candidate == base_pointer.generation
+                    && p.rollback_to != staged.generation
+                    && super::version_store::generation_dir(install_root, &p.rollback_to).is_ok_and(|d| d.is_dir())
+            })
+            .map(|(p, _, _)| p.rollback_to);
+        let switch_now = now_unix_ms();
+        let pointer = if let Some(ref last_good) = prior_pending_rollback {
+            let next = CurrentPointer {
+                generation: staged.generation.clone(),
+                previous: Some(last_good.clone()),
+                switched_at_unix_ms: switch_now,
+            };
+            write_pointer_atomic(install_root, &next)?;
+            next
+        } else {
+            activate_generation(install_root, &staged.generation, switch_now)?
+        };
+        let fallback_good = prior_pending_rollback
+            .as_deref()
+            .unwrap_or(&base_pointer.generation);
+        let pending = begin_pending_boot(&pointer, fallback_good, switch_now)?;
         write_pending_boot_file(install_root, &pending, &archive_keep, timeout_ms)?;
         write_update_result(
             install_root,
@@ -755,12 +856,20 @@ fn next_handoff_intent(existing: Option<&str>, requested_launch: bool) -> &'stat
     }
 }
 
+fn read_handoff_launch_intent(path: &Path) -> io::Result<Option<String>> {
+    match retry_on_windows_lock(|| fs::read_to_string(path)) {
+        Ok(text) => Ok(Some(text)),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
 fn write_handoff_launch_intent(install_root: &Path, requested_launch: bool) -> io::Result<()> {
     let _guard = HANDOFF_INTENT_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let path = install_root.join("state").join("handoff-launch");
-    let existing = fs::read_to_string(&path).ok();
+    let existing = read_handoff_launch_intent(&path)?;
     let next = next_handoff_intent(existing.as_deref(), requested_launch);
     write_atomic_text(&path, next)
 }
@@ -861,6 +970,7 @@ impl VersionUpdater {
             let root = resolve_root_or_current(&install_root).map_err(|e| e.to_string())?;
             let bridge = crate::platform::current_bridge();
             if bridge.uses_windows_update_handoff() {
+                crate::local_host::stop_for_update();
                 let spawn_result = if is_versioned_outer_installed(&root) {
                     let outer_exe = root.join("Cairn.exe");
                     retry_on_windows_lock(|| Command::new(&outer_exe).current_dir(&root).spawn())
@@ -898,9 +1008,11 @@ impl VersionUpdater {
             let dir_root = bridge.update_install_root(&exe, &root);
             let exe_for_inst = bridge.update_install_exe(&exe, &dir_root);
             let _ = generation;
+            crate::local_host::stop_for_update();
             if bridge.uses_macos_app_bundle_relaunch() && is_macos_app_bundle(&dir_root) {
                 install_macos_app_bundle_preserving_inode(&dir_root, &archive)
                     .map_err(|e| format!("install failed: {e}"))?;
+                let _ = cleanup_unreferenced_updater_backups(&dir_root, &[]);
                 refresh_macos_launch_services(&dir_root);
                 spawn_macos_bundle_relaunch(std::process::id(), &dir_root)
                     .map_err(|e| format!("relaunch failed: {e}"))?;
@@ -910,6 +1022,7 @@ impl VersionUpdater {
                 let new_exe = inst
                     .install(&archive)
                     .map_err(|e| format!("install failed: {e}"))?;
+                let _ = cleanup_unreferenced_updater_backups(&dir_root, &[]);
                 Command::new(&new_exe)
                     .spawn()
                     .map_err(|e| format!("relaunch failed: {e}"))?;
@@ -1605,10 +1718,33 @@ mod tests {
         assert!(is_macos_app_bundle(Path::new("/Applications/Cairn.app")));
         assert!(!is_macos_app_bundle(Path::new("/opt/cairn")));
         let script = build_macos_relaunch_script(4242, Path::new("/Applications/Cairn App.app"));
+        assert!(script.contains("trap '' HUP TERM"));
         assert!(script.contains("kill -0 4242"));
+        assert!(script.contains("i -lt 300"));
+        assert!(script.contains("sleep 0.4"));
+        assert!(script.contains("j -lt 3"));
         assert!(script.contains("/usr/bin/open '/Applications/Cairn App.app'"));
+        assert!(script.contains("sleep 0.5"));
         assert!(!script.contains(" -n "));
         assert!(!script.contains("Contents/MacOS"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn macos_relaunch_helper_detaches_into_own_process_group() {
+        use std::os::unix::process::CommandExt;
+        let mut cmd = Command::new("/bin/sh");
+        cmd.arg("-c")
+            .arg("trap '' HUP TERM; ps -o pgid= -p $$")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .process_group(0);
+        let out = cmd.output().unwrap();
+        assert!(out.status.success());
+        let child_pgid = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        assert!(!child_pgid.is_empty());
+        assert_ne!(child_pgid, std::process::id().to_string());
     }
 
     #[cfg(unix)]
@@ -1650,6 +1786,7 @@ mod tests {
         make_zip_archive(&a1, "GEN_1");
         let (p1, _) =
             stage_and_activate_core(&root, "0.1.2", a1.to_str().unwrap(), None, 20_000).unwrap();
+        assert!(mark_boot_healthy_core(&root, now_unix_ms()).unwrap());
         let old_exe = root.join("versions").join(&p1.generation).join("Cairn.exe");
         let _held_handle = fs::File::open(&old_exe).unwrap();
 
@@ -1664,6 +1801,145 @@ mod tests {
             b"GEN_2"
         );
         drop(_held_handle);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn cleanup_unreferenced_updater_backups_removes_stale_dirs_and_preserves_referenced_ones() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-updater-cleanup-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let live_contents = root.join("Contents");
+        let stale_nsh = root.join(".nsh-updater-old-34341-Contents");
+        let stale_contents = root.join(".Contents-old-34341-1");
+        let busy_nsh = root.join(".nsh-updater-old-99999-Contents");
+        fs::create_dir_all(live_contents.join("MacOS")).unwrap();
+        fs::create_dir_all(stale_nsh.join("Resources/local-host")).unwrap();
+        fs::create_dir_all(stale_contents.join("Resources/local-host")).unwrap();
+        fs::create_dir_all(busy_nsh.join("Resources/local-host")).unwrap();
+
+        let active_exe = busy_nsh
+            .join("Resources/local-host/server")
+            .to_string_lossy()
+            .into_owned();
+        let removed = cleanup_unreferenced_updater_backups(&root, &[active_exe]);
+        assert_eq!(removed, 2);
+        assert!(live_contents.is_dir());
+        assert!(!stale_nsh.exists());
+        assert!(!stale_contents.exists());
+        assert!(busy_nsh.is_dir());
+
+        let removed_after = cleanup_unreferenced_updater_backups(&root, &[]);
+        assert_eq!(removed_after, 1);
+        assert!(!busy_nsh.exists());
+        assert!(live_contents.is_dir());
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn restaging_newer_candidate_while_pending_boot_preserves_last_good_rollback_target() {
+        let root = temp_dir("pending-restage");
+        make_flat_install(&root);
+        let a1 = root.join("archive-v2.zip");
+        make_zip_archive(&a1, "V2_UNBOOTED");
+        let p1 = stage_and_activate_core(&root, "0.1.2", a1.to_str().unwrap(), None, 20_000)
+            .unwrap()
+            .0;
+        let last_good = p1
+            .previous
+            .clone()
+            .expect("flat snapshot must be last known good");
+
+        let a2 = root.join("archive-v3.zip");
+        make_zip_archive(&a2, "V3_HOTFIX");
+        let p2 = stage_and_activate_core(&root, "0.1.3", a2.to_str().unwrap(), None, 20_000)
+            .unwrap()
+            .0;
+
+        assert_ne!(p2.generation, p1.generation);
+        assert_eq!(p2.previous.as_deref(), Some(last_good.as_str()));
+        let (pending, archive_out, _) = read_pending_boot_entry(&root).unwrap().unwrap();
+        assert_eq!(pending.candidate, p2.generation);
+        assert_eq!(pending.rollback_to, last_good);
+        assert_eq!(archive_out, a2);
+
+        let decision = plan_boot_decision(
+            &pending,
+            BootSignal::ProcessExited,
+            pending.started_at_unix_ms + 500,
+            20_000,
+            &archive_out,
+        )
+        .unwrap();
+        match decision {
+            BootDecision::Rollback { pointer, .. } => {
+                assert_eq!(pointer.generation, last_good);
+            }
+            other => panic!("expected rollback to last good, got {other:?}"),
+        }
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn handoff_intent_never_downgrades_when_existing_file_is_unreadable() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = temp_dir("handoff-unreadable");
+        write_handoff_launch_intent(&root, true).unwrap();
+        let intent_path = root.join("state").join("handoff-launch");
+        assert_eq!(fs::read_to_string(&intent_path).unwrap().trim(), "1");
+
+        fs::set_permissions(&intent_path, fs::Permissions::from_mode(0o000)).unwrap();
+        let err = write_handoff_launch_intent(&root, false);
+        fs::set_permissions(&intent_path, fs::Permissions::from_mode(0o644)).unwrap();
+
+        assert!(err.is_err());
+        assert_eq!(fs::read_to_string(&intent_path).unwrap().trim(), "1");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn mark_boot_healthy_retries_transient_pending_boot_removal_and_fails_closed() {
+        let root = temp_dir("healthy-remove-retry");
+        make_flat_install(&root);
+        let archive = root.join("v2.zip");
+        make_zip_archive(&archive, "v2");
+        let (pointer, _) =
+            stage_and_activate_core(&root, "0.2.0", &archive.to_string_lossy(), None, 20_000)
+                .unwrap();
+        let pending_path = root.join("state").join("pending-boot.json");
+        assert!(pending_path.is_file());
+
+        let err = mark_boot_healthy_with_remover(&root, pointer.switched_at_unix_ms + 50, |_| {
+            Err(io::Error::from_raw_os_error(32))
+        });
+        assert!(err.is_err());
+        assert!(pending_path.is_file());
+
+        let mut attempts = 0usize;
+        let committed = mark_boot_healthy_with_remover(&root, pointer.switched_at_unix_ms + 100, |p| {
+            crate::version_store::retry_on_transient_lock_with(
+                true,
+                4,
+                std::time::Duration::ZERO,
+                std::time::Duration::ZERO,
+                || {
+                    attempts += 1;
+                    if attempts < 3 {
+                        return Err(io::Error::from_raw_os_error(32));
+                    }
+                    remove_file_idempotent_with(|| fs::remove_file(p))
+                },
+            )
+        })
+        .unwrap();
+        assert!(committed);
+        assert_eq!(attempts, 3);
+        assert!(!pending_path.exists());
         fs::remove_dir_all(&root).unwrap();
     }
 }

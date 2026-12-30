@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { RawEvent } from '@cairn/oar-runtime';
+import { getRoleProfile } from '@cairn/oar-runtime';
 import {
   type AccountVendor,
   canonicalHarnessWireModel,
@@ -8,12 +9,12 @@ import {
   type MachineAccountEntry,
 } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
+import { upsertTokenUsageWithCost } from '../../../accounts/providers/token-usage-cost.js';
 import { chiefTurnUsage, session } from '../../../db/schema.js';
-import { connectorToolDefsForTeam } from '../../../integrations/connector-broker.js';
 import { nowMs } from '../../../lib/ids.js';
+import { activeServerPiProviders } from '../../../machines/server-host-accounts.js';
 import { clearSessionMemoryPrefix } from '../../../memory/memory-prefix-cache.js';
-import { abortShadowCompactionSlot } from '../../conversations/shadow-compaction.js';
-import { activeServerPiProviders } from '../../machines/server-host-accounts.js';
+import { abortShadowCompactionSlot } from '../../../runtime/conversations/shadow-compaction.js';
 import {
   cleanupCoordinatorSessionArtifacts,
   syncCoordinatorPiAgentDir,
@@ -21,7 +22,6 @@ import {
 import { CAIRN_TURN_LOCK_ENV, turnLockFilePath } from '../../oar/oar-pi-turn-lock-extension.js';
 import { uncachedTokenTotals } from '../../oar/oar-token-totals.js';
 import { coordinatorPiProviderIds, providerIdOfModel } from '../../oar/oar-worker-dispatch.js';
-import { upsertTokenUsageWithCost } from '../../providers/token-usage-cost.js';
 import { readAgentToolGroups } from '../agent-settings-control-plane.js';
 import {
   assertCoordinatorAccountLaunchEnv,
@@ -107,6 +107,9 @@ export function mountMcpServers(
     | 'runtimeBinding'
   > & { readonly projectId: string | null; readonly socketDirectory: string },
 ): Promise<CoordinatorMcpMount> {
+  if (!getRoleProfile('coordinator').supportsHostTools) {
+    throw new Error('Role "coordinator" does not permit host MCP tools');
+  }
   const threadIdForTitle =
     typeof input.threadId === 'string' && input.threadId !== '' ? input.threadId : null;
   return mountCoordinatorMcpServers({
@@ -128,9 +131,6 @@ export function mountMcpServers(
     ...(state.deps.askUserParkMs !== undefined ? { askUserParkMs: state.deps.askUserParkMs } : {}),
     ...(state.deps.logger !== undefined ? { logger: state.deps.logger } : {}),
     ...(state.deps.mcpPorts ?? {}),
-    ...(state.deps.connectorBroker !== undefined
-      ? { connectorBroker: state.deps.connectorBroker }
-      : {}),
     ...(state.deps.onMcpToolCall !== undefined ? { onMcpToolCall: state.deps.onMcpToolCall } : {}),
     ...(threadIdForTitle !== null
       ? {
@@ -268,12 +268,6 @@ export function sessionFingerprints(
       ? `${baseCredentialFingerprint}##account:${account.vendor}:${account.account.id}`
       : baseCredentialFingerprint;
   const toolsFingerprint = [
-    state.deps.connectorBroker !== undefined
-      ? connectorToolDefsForTeam(state.deps.db, teamId, { readOnlyOnly: true })
-          .map((d) => d.name)
-          .sort()
-          .join(',')
-      : '',
     coordinatorToolNames(state.deps.db, teamId)
       .filter((n) => !(COORDINATOR_CORE_TOOL_NAMES as readonly string[]).includes(n))
       .sort()

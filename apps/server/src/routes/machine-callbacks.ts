@@ -22,12 +22,13 @@ import {
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { receiveMachineAccountSyncEvent } from '../accounts/providers/account-sync.js';
 import { machine } from '../db/schema.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { openSseStream } from '../lib/sse-headers.js';
 import { isAuthenticatedCaller } from '../lib/token-auth.js';
-import { redeemBrowserSecretGrant } from '../services/machines/browser-vault.js';
-import { receiveMachineAccountLoginEvent } from '../services/machines/machine-account-login.js';
+import { redeemBrowserSecretGrant } from '../machines/browser-vault.js';
+import { receiveMachineAccountLoginEvent } from '../machines/machine-account-login.js';
 import {
   findMachineByBearer,
   isDevicePublicKey,
@@ -35,20 +36,19 @@ import {
   mintMachineAccessToken,
   newMachineChallenge,
   redeemMachineChallenge,
-} from '../services/machines/machine-credential.js';
-import { acceptMachineToolResult } from '../services/machines/machine-tool-calls.js';
+} from '../machines/machine-credential.js';
+import { acceptMachineToolResult } from '../machines/machine-tool-calls.js';
 import {
   listReclaimableArchivedProjects,
   listReclaimableMachineWorkspaces,
-} from '../services/machines/machine-workspaces.js';
-import { markConnected, markOffline } from '../services/machines/machines.js';
-import { acceptRunnerAccountChange } from '../services/machines/runner-account-changes.js';
-import { acceptRunnerReply } from '../services/machines/runner-replies.js';
+} from '../machines/machine-workspaces.js';
+import { markConnected, markOffline } from '../machines/machines.js';
+import { acceptRunnerAccountChange } from '../machines/runner-account-changes.js';
+import { acceptRunnerReply } from '../machines/runner-replies.js';
 import {
   drainQueuedOarFollowupsForMachine,
   resendUnconfirmedOarWorkerInputsForMachine,
 } from '../services/oar/oar-worker-dispatch.js';
-import { receiveMachineAccountSyncEvent } from '../services/providers/account-sync.js';
 import { applyTaskAppReports } from '../services/tasks/task-apps.js';
 import { acceptWorkspaceFile } from '../services/tasks/workspace-file-read.js';
 import { acceptWorkspaceTestMerge } from '../services/tasks/workspace-test-merge.js';

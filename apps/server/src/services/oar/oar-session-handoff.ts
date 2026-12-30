@@ -18,21 +18,21 @@ import {
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { z } from 'zod';
+import { releaseOarQuotaWaitForHandoff } from '../../accounts/providers/quota-wait.js';
 import type { Db } from '../../db/client.js';
 import { machine, session, team, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
+import { machineRowDisplayName } from '../../machines/machine-display.js';
+import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
+import { requireOfferedModel } from '../../runtime/conversations/conversation-model.js';
+import { saveTaskModel } from '../../runtime/conversations/conversation-model-store.js';
+import { composeRoleHandoffBrief } from '../../runtime/conversations/role-compaction.js';
 import type { TeamStreamHub } from '../../system/events.js';
-import { requireOfferedModel } from '../conversations/conversation-model.js';
-import { saveTaskModel } from '../conversations/conversation-model-store.js';
-import { composeRoleHandoffBrief } from '../conversations/role-compaction.js';
 import {
   type OarOneShotExecutor,
   runCoordinatorOneShot,
 } from '../coordinator/coordinator-oneshot.js';
-import { machineRowDisplayName } from '../machines/machine-display.js';
-import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
-import { releaseOarQuotaWaitForHandoff } from '../providers/quota-wait.js';
 import { getTodo } from '../tasks/todo-read.js';
 import { writeTodoPhase } from '../tasks/todo-writers.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
@@ -91,6 +91,26 @@ export interface OarHandoffSummarizerInput {
  */
 export type OarHandoffSummarize = (input: OarHandoffSummarizerInput) => Promise<string | null>;
 
+export type WorkerForkSummarizeResult =
+  | { readonly ok: true; readonly summary: string | null }
+  | {
+      readonly ok: false;
+      readonly code: 'fork_unsupported' | 'account_unavailable';
+      readonly reason?: string;
+    };
+
+export interface WorkerForkSummarizeInput {
+  readonly sessionId: string;
+  readonly goal: string;
+  readonly tail: string;
+  readonly diffStat: string;
+  readonly rateLimitLine: string;
+}
+
+export type WorkerForkSummarize = (
+  input: WorkerForkSummarizeInput,
+) => Promise<WorkerForkSummarizeResult>;
+
 export interface OarSessionHandoffDeps {
   db: Db;
   store: OarStreamStore;
@@ -101,6 +121,7 @@ export interface OarSessionHandoffDeps {
   hub: TeamStreamHub;
   user: UserRecord;
   summarize?: OarHandoffSummarize | undefined;
+  forkSummarize?: WorkerForkSummarize | undefined;
   logger?: Pick<Logger, 'warn'> | undefined;
 }
 

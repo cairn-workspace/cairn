@@ -23,8 +23,8 @@ import {
   retryFailedChiefTurns,
   sendChiefMessage,
 } from '../src/services/coordinator/service.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { createTodo } from '../src/services/tasks/todos.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { bootServer, req } from './helpers.js';
 import { migrateAll, migrateUpTo } from './migrate-helpers.js';

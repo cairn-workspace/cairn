@@ -14,16 +14,16 @@ import {
   type RuntimeBlock,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
+import { keylessEndpoint } from '../../accounts/providers/routing-rules.js';
 import type { Db } from '../../db/client.js';
 import { machine } from '../../db/schema.js';
-import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
+import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 import {
   activeServerPiProviderFor,
   expiredServerAccountFor,
   SERVER_HOST_MACHINE_ID,
   serverVendorForPiProvider,
-} from '../machines/server-host-accounts.js';
-import { keylessEndpoint } from '../providers/routing-rules.js';
+} from '../../machines/server-host-accounts.js';
 import {
   harnessRuntimeForTeamProvider,
   providerHasServerApiKey,

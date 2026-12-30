@@ -41,6 +41,7 @@ export function AppScroll(props: AppScrollProps) {
     return (
       <Scroll
         {...scrollProps}
+        bounces={props.horizontal ? props.bounces : (props.bounces ?? false)}
         contentClass={resolvedContentClass()}
         style={[props.style, maskStyle()]}
         onLayout={(e) => {
@@ -65,6 +66,7 @@ export function AppScroll(props: AppScrollProps) {
         class="min-h-0 w-full shrink grow"
         style={maskStyle()}
         contentClass={resolvedContentClass()}
+        bounces={props.bounces ?? false}
         fadingEdgeLength={props.fadingEdgeLength}
         scrollbar={false}
         keyboardShouldPersistTaps={props.keyboardShouldPersistTaps}

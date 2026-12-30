@@ -1,11 +1,8 @@
 import type { MachineSpeechModel, MachineStreamEvent } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
-import { markPresence } from '../src/services/machines/machines.js';
-import {
-  collectVocabularyHints,
-  selectCapableRunner,
-} from '../src/services/machines/transcribe-gateway.js';
+import { MachineWakeHub } from '../src/machines/machine-wake-hub.js';
+import { markPresence } from '../src/machines/machines.js';
+import { collectVocabularyHints, selectCapableRunner } from '../src/machines/transcribe-gateway.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

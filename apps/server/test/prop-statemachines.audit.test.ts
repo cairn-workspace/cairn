@@ -11,25 +11,25 @@ import { eq } from 'drizzle-orm';
 import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  type ProviderCredentialStateMachine as CredentialSM,
+  ProviderCredentialStateMachine,
+} from '../src/accounts/providers/provider-state-machine.js';
+import {
   chiefMessage,
   chiefThread,
   coordinatorInput,
   machine,
   providerCredentialState,
 } from '../src/db/schema.js';
-import { claimPendingChiefStep } from '../src/services/coordinator/coordinator-steps.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import type { StepRow } from '../src/services/machines/machine-deps.js';
+import type { StepRow } from '../src/machines/machine-deps.js';
 import {
   MACHINE_STALE_OFFLINE_MS,
   markConnected,
   markOffline,
   sweepStaleMachines,
-} from '../src/services/machines/machines.js';
-import {
-  type ProviderCredentialStateMachine as CredentialSM,
-  ProviderCredentialStateMachine,
-} from '../src/services/providers/provider-state-machine.js';
+} from '../src/machines/machines.js';
+import { claimPendingChiefStep } from '../src/services/coordinator/coordinator-steps.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const FAST_CHECK_SEED = 20261212;

@@ -7,14 +7,14 @@ import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
 import { computer, machine, pairedDevice, provider } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
-import { BrowserScreenGateway } from '../src/services/machines/browser-screen.js';
-import { markPresence } from '../src/services/machines/machines.js';
+import { BrowserScreenGateway } from '../src/machines/browser-screen.js';
+import { markPresence } from '../src/machines/machines.js';
 import {
   createPairedDevice,
   pairedDeviceIdOfToken,
   revokePairedDevice,
   touchPairedDevice,
-} from '../src/services/machines/paired-devices.js';
+} from '../src/machines/paired-devices.js';
 import { bootServer } from './helpers.js';
 
 const cleanups: Array<() => void> = [];

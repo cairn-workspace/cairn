@@ -251,19 +251,22 @@ export async function probeRunnerAccount(
 
   const probeFailures: unknown[] = [];
   let usageRateLimited = false;
-  const noteFailure = (error: unknown): never => {
+  const recordUsageRateLimit = (source: unknown): void => {
+    usageRateLimited = true;
+    const retryAfterMs = extractRetryAfterMs(source, ctx.now());
+    const backoff = ctx.rateLimitTracker?.recordRateLimit(accountKey, ctx.now(), retryAfterMs);
+    if (backoff !== undefined) {
+      ctx.log?.(
+        `[accounts] ${vendor} ${meta.id} usage probe rate-limited (strike ${backoff.strikes}); backing off ${Math.round(backoff.delayMs / 1000)}s`,
+      );
+    }
+  };
+  const noteFailure = (error: unknown): null => {
     probeFailures.push(error);
     if (isUsageRateLimitError(error)) {
-      usageRateLimited = true;
-      const retryAfterMs = extractRetryAfterMs(error, ctx.now());
-      const backoff = ctx.rateLimitTracker?.recordRateLimit(accountKey, ctx.now(), retryAfterMs);
-      if (backoff !== undefined) {
-        ctx.log?.(
-          `[accounts] ${vendor} ${meta.id} usage probe rate-limited (strike ${backoff.strikes}); backing off ${Math.round(backoff.delayMs / 1000)}s`,
-        );
-      }
+      recordUsageRateLimit(error);
     }
-    throw error;
+    return null;
   };
   const previousUsageRecord = ctx.lastProbedUsage.get(accountKey);
   const shouldProbeUsage =
@@ -372,6 +375,11 @@ export async function probeRunnerAccount(
   let probedWindows: MachineAccountUsageWindow[] | undefined;
   let probedLimitResets: MachineAccountEntry['limitResets'];
   if (usageRaw && typeof usageRaw === 'object') {
+    const rawKind = (usageRaw as { kind?: unknown }).kind;
+    if (rawKind !== 'available' && isUsageRateLimitError(usageRaw)) {
+      probeFailures.push(usageRaw);
+      recordUsageRateLimit(usageRaw);
+    }
     const u = usageRaw as {
       kind?: string;
       plan?: string;
@@ -711,8 +719,12 @@ export async function probeRunnerAccount(
     const previous = ctx.lastProbedUsage.get(accountKey);
     if (previous !== undefined) {
       usage = cloneUsage(previous.usage);
+      const freshUsageConfirmedAvailable =
+        usageRaw !== null &&
+        typeof usageRaw === 'object' &&
+        (usageRaw as { kind?: unknown }).kind === 'available';
       if (
-        !shouldProbeUsage &&
+        (!shouldProbeUsage || !freshUsageConfirmedAvailable) &&
         state === 'signed-in' &&
         previous.usage.windows.some((w) => {
           if (w.scope?.kind !== 'account' || w.usedPercent < 100) return false;
@@ -733,6 +745,25 @@ export async function probeRunnerAccount(
     ctx.rateLimitTracker?.clear(accountKey);
   }
 
+  const usageSnapshotDetail = (raw: unknown): string | undefined => {
+    if (!raw || typeof raw !== 'object') return undefined;
+    const rec = raw as { kind?: unknown; reason?: unknown; message?: unknown; detail?: unknown };
+    const reason =
+      typeof rec.reason === 'string' && rec.reason.trim() !== '' ? rec.reason.trim() : undefined;
+    if (rec.kind === 'reauth_required') {
+      return reason !== undefined
+        ? `Usage probe requires sign-in (${reason}).`
+        : 'Usage probe requires sign-in.';
+    }
+    if (rec.kind === 'unsupported') {
+      return reason !== undefined
+        ? `Usage probe unsupported (${reason}).`
+        : 'Usage probe unsupported.';
+    }
+    if (typeof rec.message === 'string' && rec.message.trim() !== '') return rec.message.trim();
+    if (typeof rec.detail === 'string' && rec.detail.trim() !== '') return rec.detail.trim();
+    return reason;
+  };
   if (shouldProbeUsage && options?.onUsageOutcome !== undefined) {
     if (probedWindows !== undefined && probedWindows.length > 0) {
       options.onUsageOutcome({ ok: true });
@@ -741,7 +772,10 @@ export async function probeRunnerAccount(
       options.onUsageOutcome({
         ok: false,
         errorCode: 'rate_limited',
-        detail: lastFailure instanceof Error ? lastFailure.message : 'Usage probe rate-limited.',
+        detail:
+          lastFailure instanceof Error
+            ? lastFailure.message
+            : (usageSnapshotDetail(lastFailure) ?? 'Usage probe rate-limited.'),
       });
     } else if (usageTimedOut || probeFailures.some((e) => failureReason(e) === 'timeout')) {
       options.onUsageOutcome({
@@ -754,7 +788,10 @@ export async function probeRunnerAccount(
       options.onUsageOutcome({
         ok: false,
         errorCode: 'probe_failed',
-        detail: lastFailure instanceof Error ? lastFailure.message : 'Usage probe failed.',
+        detail:
+          lastFailure instanceof Error
+            ? lastFailure.message
+            : (usageSnapshotDetail(usageRaw) ?? 'Usage probe failed.'),
       });
     }
   }

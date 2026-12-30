@@ -1,18 +1,18 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { chiefMessage, machine as machineTable, todo as todoTable } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
-import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
 import {
   cancelQuotaWaitControlsForTodo,
   OAR_QUOTA_CONTROL_PREFIX,
-} from '../src/services/providers/quota-classifier.js';
+} from '../src/accounts/providers/quota-classifier.js';
 import {
   applyOarQuotaWait,
   quotaWaitForSession,
   releaseParkedSteps,
   sweepQuotaWaitSteps,
-} from '../src/services/providers/quota-wait.js';
+} from '../src/accounts/providers/quota-wait.js';
+import { chiefMessage, machine as machineTable, todo as todoTable } from '../src/db/schema.js';
+import { sha256Hex } from '../src/lib/crypto.js';
+import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
 import type { AppContext } from '../src/system/context.js';
 import { bootServer, insertMachine, postProject, req } from './helpers.js';
 

@@ -31,6 +31,8 @@ export const LOCK_STALE_SECONDS = 900;
 export const MIN_AUTO_GC_FREE_KB = 10 * 1024 * 1024;
 export const MIN_HARD_FREE_KB = 4 * 1024 * 1024;
 export const DEFAULT_RECORD_DURATION_SEC = 12;
+export const RECORD_COMPILE_TIMEOUT_SECONDS = 900;
+export const RECORD_WINDOW_DETECT_TIMEOUT_SECONDS = 45;
 export const DEFAULT_COMPARE_BASE_REF = 'origin/main';
 export const DEFAULT_STEP_HOLD_MS = 900;
 export const MIN_RECORD_DURATION_SEC = 2;
@@ -302,6 +304,7 @@ export function buildIsolationPaths(tag) {
     tarPath: `/tmp/cairn-qa-nsh-verify-src-${safeTag}.tar`,
     shotDir: `/tmp/cairn-qa-nsh-verify-shots-${safeTag}`,
     logPath: `/tmp/cairn-qa-nsh-verify-log-${safeTag}.txt`,
+    gcScriptPath: `/tmp/cairn-qa-nsh-verify-gc-${safeTag}.mjs`,
     movPath: `/tmp/cairn-qa-nsh-verify-rec-${safeTag}.mov`,
     mp4Path: `/tmp/cairn-qa-nsh-verify-rec-${safeTag}.mp4`,
     trimMp4Path: `/tmp/cairn-qa-nsh-verify-rec-${safeTag}-trim.mp4`,
@@ -321,6 +324,7 @@ REPO_DIR=${repoDirExpr}
 LOCK_DIR=${shQuote(paths.lockDir)}
 WORKTREE=${shQuote(paths.worktreeDir)}
 SRC_TAR=${shQuote(paths.tarPath)}
+GC_SCRIPT=${shQuote(paths.gcScriptPath)}
 STALE_SECS=${LOCK_STALE_SECONDS}
 MIN_AUTO_GC_FREE_KB=${MIN_AUTO_GC_FREE_KB}
 MIN_HARD_FREE_KB=${MIN_HARD_FREE_KB}
@@ -340,7 +344,7 @@ ensure_disk_headroom() {
     echo "[macmini-nsh-verify] Low disk space (\${avail_kb} KB free < \${MIN_AUTO_GC_FREE_KB} KB); running auto GC" >&2
     for p in /tmp/cairn-qa-nsh-verify-*; do
       [[ -e "$p" ]] || continue
-      if [[ "$p" == "$LOCK_DIR" || "$p" == "$WORKTREE" || "$p" == "$SRC_TAR" || "$p" == "$NSH_LOG" ]]; then
+      if [[ "$p" == "$LOCK_DIR" || "$p" == "$WORKTREE" || "$p" == "$SRC_TAR" || "$p" == "$NSH_LOG" || "$p" == "\${GC_SCRIPT:-}" ]]; then
         continue
       fi
       if [[ -n "\${SHOT_DIR:-}" && "$p" == "$SHOT_DIR" ]]; then continue; fi
@@ -356,14 +360,24 @@ ensure_disk_headroom() {
       fi
     done
     git -C "$REPO_DIR" worktree prune >/dev/null 2>&1 || true
-    if [[ -f "$REPO_DIR/scripts/ops/landing/dev-disk-gc.mjs" ]]; then
-      node "$REPO_DIR/scripts/ops/landing/dev-disk-gc.mjs" --apply --cargo-only --repo-root "$REPO_DIR" >&2 || true
+    git -C "$REPO_DIR" fetch origin main --quiet >/dev/null 2>&1 || true
+    local gc_bin=""
+    if [[ -s "$SRC_TAR" ]] && (tar -xOf "$SRC_TAR" scripts/ops/landing/dev-disk-gc.mjs > "$GC_SCRIPT" 2>/dev/null || tar -xOf "$SRC_TAR" ./scripts/ops/landing/dev-disk-gc.mjs > "$GC_SCRIPT" 2>/dev/null) && [[ -s "$GC_SCRIPT" ]]; then
+      gc_bin="$GC_SCRIPT"
+    elif [[ -f "$REPO_DIR/scripts/ops/landing/dev-disk-gc.mjs" ]]; then
+      gc_bin="$REPO_DIR/scripts/ops/landing/dev-disk-gc.mjs"
+    else
+      rm -f "$GC_SCRIPT"
+    fi
+    if [[ -n "$gc_bin" ]]; then
+      node "$gc_bin" --apply --cargo-only --repo-root "$REPO_DIR" >&2 || true
       avail_kb=$(free_kb_for_tmp || echo 0)
       [[ -z "$avail_kb" ]] && avail_kb=0
       if (( avail_kb < MIN_AUTO_GC_FREE_KB )); then
-        node "$REPO_DIR/scripts/ops/landing/dev-disk-gc.mjs" --apply --repo-root "$REPO_DIR" >&2 || true
+        node "$gc_bin" --apply --repo-root "$REPO_DIR" >&2 || true
       fi
     fi
+    rm -f "$GC_SCRIPT"
     avail_kb=$(free_kb_for_tmp || echo 0)
     [[ -z "$avail_kb" ]] && avail_kb=0
   fi
@@ -434,7 +448,7 @@ ${buildLockAndWorktreePrelude({ paths, repoDirExpr })}
 
 cleanup() {
   local ec=$?
-  rm -f "$SRC_TAR" "$NSH_LOG"
+  rm -f "$SRC_TAR" "$NSH_LOG" "\${GC_SCRIPT:-}"
   if [[ -d "$WORKTREE" ]]; then
     git -C "$REPO_DIR" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || rm -rf "$WORKTREE"
   fi
@@ -545,7 +559,7 @@ cleanup() {
     kill "$TEST_PID" 2>/dev/null || true
     wait "$TEST_PID" 2>/dev/null || true
   fi
-  rm -rf "$SRC_TAR" "$NSH_LOG" "$HANDSHAKE_DIR"
+  rm -rf "$SRC_TAR" "$NSH_LOG" "$HANDSHAKE_DIR" "\${GC_SCRIPT:-}"
   if [[ -d "$WORKTREE" ]]; then
     git -C "$REPO_DIR" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || rm -rf "$WORKTREE"
   fi
@@ -643,17 +657,21 @@ while kill -0 "$TEST_PID" 2>/dev/null; do
   if (( HOST_BUILT_AT == 0 )) && [[ -f "$NSH_LOG" ]] && grep -q "Built the development host" "$NSH_LOG" 2>/dev/null; then
     HOST_BUILT_AT=$NOW_TS
   fi
-  if (( HOST_BUILT_AT > 0 && NOW_TS - HOST_BUILT_AT >= 45 )); then
+  if (( HOST_BUILT_AT > 0 && NOW_TS - HOST_BUILT_AT >= ${RECORD_WINDOW_DETECT_TIMEOUT_SECONDS} )); then
     break
   fi
-  if (( NOW_TS - POLL_START >= 300 )); then
+  if (( HOST_BUILT_AT == 0 && NOW_TS - POLL_START >= ${RECORD_COMPILE_TIMEOUT_SECONDS} )); then
     break
   fi
   sleep 0.1
 done
 
 if [[ -z "$WIN_LINE" ]]; then
-  echo "[macmini-nsh-verify] ERROR: no nsh test window detected; refusing to record empty desktop" >&2
+  if (( HOST_BUILT_AT == 0 )); then
+    echo "[macmini-nsh-verify] ERROR: no nsh test window detected; refusing to record empty desktop (host build did not finish within ${RECORD_COMPILE_TIMEOUT_SECONDS}s or exited early)" >&2
+  else
+    echo "[macmini-nsh-verify] ERROR: no nsh test window detected; refusing to record empty desktop (no window within ${RECORD_WINDOW_DETECT_TIMEOUT_SECONDS}s after host build)" >&2
+  fi
   [[ -f "$NSH_LOG" ]] && cat "$NSH_LOG" >&2 || true
   exit 1
 fi

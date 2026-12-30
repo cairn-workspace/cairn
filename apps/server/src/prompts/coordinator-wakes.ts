@@ -6,9 +6,11 @@ export type WakeFactKind = ChiefWakeKind | 'blocked' | 'hand_back';
 export function formatSettleDeliveryLine(input: {
   readonly projectName: string | null;
   readonly deliveryState: string;
+  readonly weightLine?: string | null;
 }): string {
   const projectLabel = input.projectName === null ? '' : `project "${input.projectName}", `;
-  return `Merge result: ${projectLabel}${input.deliveryState}.`;
+  const base = `Merge result: ${projectLabel}${input.deliveryState}.`;
+  return input.weightLine ? `${base}\n${input.weightLine}` : base;
 }
 
 export function formatThirdPartyDeliveryBlock(input: {

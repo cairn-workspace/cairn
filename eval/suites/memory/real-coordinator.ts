@@ -25,7 +25,11 @@ import {
 import { insertMachine, type TestServer } from '../../../apps/server/test/helpers.js';
 import { seedDoubaoAcpCoordinatorRoute } from '../../harness/acp-coordinator.js';
 import { startCairnCliDriver } from '../../harness/cairn-cli-driver.js';
-import { isClaudeModelSpec, isDoubaoModelSpec } from '../../harness/cli-model.js';
+import {
+  isClaudeModelSpec,
+  isCodebuddyModelSpec,
+  isDoubaoModelSpec,
+} from '../../harness/cli-model.js';
 import { acquireEvalSlot } from '../../harness/eval-slot.js';
 import { seedBrokeredRoute } from '../../harness/script.js';
 import {
@@ -121,7 +125,12 @@ export function resolveBridgeCandidateModels(
   const pushUnique = (model: string | null | undefined) => {
     const trimmed = model?.trim();
     if (!trimmed || ordered.includes(trimmed)) return;
-    if (!isDoubaoModelSpec(trimmed) && !isClaudeModelSpec(trimmed) && !hasOpencode) {
+    if (
+      !isDoubaoModelSpec(trimmed) &&
+      !isCodebuddyModelSpec(trimmed) &&
+      !isClaudeModelSpec(trimmed) &&
+      !hasOpencode
+    ) {
       fellBackForMissingCli = true;
       return;
     }

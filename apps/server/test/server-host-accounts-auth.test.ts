@@ -8,8 +8,8 @@ import {
   isTerminal,
   loopbackTestRelayBaseUrl,
   toPayload,
-} from '../src/services/machines/server-host-accounts-auth.js';
-import { readJsonRecord } from '../src/services/machines/server-host-accounts-store.js';
+} from '../src/machines/server-host-accounts-auth.js';
+import { readJsonRecord } from '../src/machines/server-host-accounts-store.js';
 
 const origRelayEnv = process.env.CAIRN_TEST_PI_OAUTH_BASE_URL;
 const tempDirs: string[] = [];

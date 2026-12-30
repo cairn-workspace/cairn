@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cutIn } from '@cairn/oar-runtime';
+import { buildInterruptDeliverOptions } from '@cairn/oar-runtime';
 import {
   type AcpRuntimeSession,
   createAcpOarClient,
@@ -149,7 +149,10 @@ test('cutIn succeeds without busy rejection when acp.prompt settles asynchronous
   expect((await session.prompt('first task')).kind).toBe('accepted');
   expect(harness.turns).toHaveLength(1);
 
-  const steered = await cutIn(session, 'steer now', { maxWaitMs: 200 });
+  const steered = await session.deliver(
+    'steer now',
+    buildInterruptDeliverOptions({ maxWaitMs: 200 }),
+  );
   expect(steered.landed).toBe('prompted');
   expect(harness.abortCalls).toBe(1);
   expect(harness.turns.map((turn) => turn.input)).toEqual(['first task', 'steer now']);
@@ -256,7 +259,10 @@ test('aborting and steering session A leaves sibling session B untouched', async
   expect((await sessionA.prompt('a-1')).kind).toBe('accepted');
   expect((await sessionB.prompt('b-1')).kind).toBe('accepted');
 
-  const steeredA = await cutIn(sessionA, 'a-steer', { maxWaitMs: 200 });
+  const steeredA = await sessionA.deliver(
+    'a-steer',
+    buildInterruptDeliverOptions({ maxWaitMs: 200 }),
+  );
   expect(steeredA.landed).toBe('prompted');
   expect(harnessA.turns.map((turn) => turn.input)).toEqual(['a-1', 'a-steer']);
 
@@ -365,7 +371,10 @@ test.skipIf(process.platform === 'win32')(
     expect((await session.prompt('slow first turn')).kind).toBe('accepted');
     await new Promise((resolve) => setTimeout(resolve, 40));
 
-    const steered = await cutIn(session, 'urgent redirect', { maxWaitMs: 500 });
+    const steered = await session.deliver(
+      'urgent redirect',
+      buildInterruptDeliverOptions({ maxWaitMs: 500 }),
+    );
     expect(steered.landed).toBe('prompted');
 
     await secondEnded;
@@ -375,3 +384,96 @@ test.skipIf(process.platform === 'win32')(
     await session.dispose();
   },
 );
+
+test('queue arriving during in-flight abort does not preempt post-abort prompt with busy and drains afterward', async () => {
+  const harness = createFakeAcpHarness({
+    sessionId: 'acp-abort-concurrent-queue',
+    onAbort: (active) => {
+      if (active === null) return;
+      setTimeout(() => active.resolve('aborted'), 25);
+    },
+  });
+  const session = await harness.openSession();
+
+  expect((await session.prompt('turn one')).kind).toBe('accepted');
+  const abortPromise = session.abort();
+  const queued = await session.deliver('queued during abort', { when: 'after_turn' });
+  expect(queued.landed).toBe('queued');
+
+  expect((await abortPromise).kind).toBe('accepted');
+  expect((await session.prompt('urgent steer')).kind).toBe('accepted');
+  expect(harness.turns.map((turn) => turn.input)).toEqual(['turn one', 'urgent steer']);
+
+  harness.turns[1]?.resolve('completed');
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(harness.turns.map((turn) => turn.input)).toEqual([
+    'turn one',
+    'urgent steer',
+    'queued during abort',
+  ]);
+
+  harness.turns[2]?.resolve('completed');
+  await session.dispose();
+});
+
+test('direct abort with a held queued input leaves session idle and preserves withdrawability', async () => {
+  const harness = createFakeAcpHarness({
+    sessionId: 'acp-abort-held-withdraw',
+    onAbort: (active) => {
+      if (active === null) return;
+      setTimeout(() => active.resolve('aborted'), 15);
+    },
+  });
+  const session = await harness.openSession();
+
+  expect((await session.prompt('turn one')).kind).toBe('accepted');
+  const queued = await session.deliver('queued later', { when: 'after_turn' });
+  expect(queued.landed).toBe('queued');
+
+  expect((await session.abort()).kind).toBe('accepted');
+  expect(harness.turns.map((turn) => turn.input)).toEqual(['turn one']);
+  expect((await session.withdraw?.(queued.inputId))?.kind).toBe('accepted');
+  expect((await session.prompt('fresh prompt')).kind).toBe('accepted');
+  expect(harness.turns.map((turn) => turn.input)).toEqual(['turn one', 'fresh prompt']);
+
+  harness.turns[1]?.resolve('completed');
+  await session.dispose();
+});
+
+test('synchronous turn_ended prompt waiter is not preempted with busy by a held queued input', async () => {
+  const harness = createFakeAcpHarness({ sessionId: 'acp-turn-end-held-race' });
+  const session = await harness.openSession();
+
+  expect((await session.prompt('turn one')).kind).toBe('accepted');
+  const queued = await session.deliver('queued later', { when: 'after_turn' });
+  expect(queued.landed).toBe('queued');
+
+  let followUpPromise: ReturnType<typeof session.prompt> | undefined;
+  const stop = session.rawEvents((rec) => {
+    if (
+      rec.kind === 'frame' &&
+      rec.body.events.some((evt) => evt.kind === 'turn_ended') &&
+      followUpPromise === undefined
+    ) {
+      followUpPromise = session.prompt('observer prompt');
+    }
+  });
+
+  harness.turns[0]?.resolve('completed');
+  expect(followUpPromise).toBeDefined();
+  const followUp = await followUpPromise;
+  expect(followUp?.kind).toBe('accepted');
+  expect(harness.turns.map((turn) => turn.input)).toEqual(['turn one', 'observer prompt']);
+
+  stop();
+  harness.turns[1]?.resolve('completed');
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(harness.turns.map((turn) => turn.input)).toEqual([
+    'turn one',
+    'observer prompt',
+    'queued later',
+  ]);
+
+  harness.turns[2]?.resolve('completed');
+  await session.dispose();
+});

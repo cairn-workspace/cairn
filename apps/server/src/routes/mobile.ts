@@ -9,7 +9,7 @@ import { notFound } from '../lib/errors.js';
 import {
   createMobileBridgeService,
   type MobileBridgeService,
-} from '../services/machines/mobile-bridge-service.js';
+} from '../machines/mobile-bridge-service.js';
 import type { AppContext } from '../system/context.js';
 import { zodJson } from './helpers.js';
 

@@ -27,6 +27,11 @@ import {
   sortTodosForQueue,
 } from '@cairn/shared/recency-order';
 import { and, asc, eq, inArray, isNotNull, isNull, max, min } from 'drizzle-orm';
+import {
+  cancelQuotaWaitControl,
+  cancelQuotaWaitControlsForTodo,
+  TERMINAL_QUOTA_PHASES,
+} from '../../accounts/providers/quota-classifier.js';
 import type { Db } from '../../db/client.js';
 import { withCommitEffects } from '../../db/commit-effects.js';
 import {
@@ -53,12 +58,17 @@ import { retireTodoPushState } from '../../integrations/notifications/push.js';
 import { conflict, HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { t } from '../../lib/ui.js';
+import { retireTodoDeliverables } from '../../machines/machine-deliverables.js';
+import { insertGateAnnouncement } from '../../runtime/conversations/transcript.js';
 import { projectOfTodo } from '../../state/projects/git.js';
 import { isPersonalSpace } from '../../state/projects/project-scope.js';
 import { assertProjectWritable } from '../../state/projects/project-writable.js';
+import {
+  ARCHIVED_SCHEDULE_PAUSE_REASON,
+  pauseTodoSchedule,
+} from '../../state/schedules/schedules.js';
 import { TeamStreamHub } from '../../system/events.js';
 import { reconcileOwners } from '../../system/owner.js';
-import { insertGateAnnouncement } from '../conversations/transcript.js';
 import {
   closeMergeCardsForSession,
   closeTaskCardsForSession,
@@ -68,13 +78,6 @@ import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
 import { triggerChiefWakes } from '../coordinator/service.js';
 import { wakeTodoIdsFromPrompt } from '../coordinator/wake-state.js';
 import { removeChiefWatchesForTodos } from '../coordinator/watch-store.js';
-import { retireTodoDeliverables } from '../machines/machine-deliverables.js';
-import {
-  cancelQuotaWaitControl,
-  cancelQuotaWaitControlsForTodo,
-  TERMINAL_QUOTA_PHASES,
-} from '../providers/quota-classifier.js';
-import { ARCHIVED_SCHEDULE_PAUSE_REASON, pauseTodoSchedule } from '../schedules/schedules.js';
 import { includingArchived } from './active-records.js';
 import { assertPhaseTransition, canManualMovePhase, canTransitionPhase } from './phase.js';
 import { applyTodoArchiveCleanupInTx } from './todo-archive-cleanup.js';

@@ -14,7 +14,7 @@ import {
   taskModel,
   threadModel,
   workerSessionModel,
-} from '../src/services/conversations/conversation-model.js';
+} from '../src/runtime/conversations/conversation-model.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { bootServer, seedRoute, seedTaskModel, type TestServer } from './helpers.js';
 

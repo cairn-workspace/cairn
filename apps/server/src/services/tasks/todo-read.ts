@@ -33,6 +33,10 @@ import {
   WORKSPACE_HOOK_ROW_KIND,
 } from '@cairn/shared';
 import { and, asc, desc, eq, inArray, isNull, like, sql } from 'drizzle-orm';
+import {
+  readWaitingQuotaWaits,
+  TERMINAL_QUOTA_PHASES,
+} from '../../accounts/providers/quota-classifier.js';
 import type { Db } from '../../db/client.js';
 import type { CommitEffects } from '../../db/commit-effects.js';
 import {
@@ -50,6 +54,8 @@ import type { FetchLike } from '../../lib/github.js';
 import type { GithubWriteToken } from '../../lib/github-token.js';
 import { nowMs } from '../../lib/ids.js';
 import type { OAuthClientConfig } from '../../lib/oauth-client.js';
+import { machineRowDisplayName } from '../../machines/machine-display.js';
+import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import {
   activeOrchestrationTodoIds,
@@ -57,8 +63,6 @@ import {
   ownershipsOf,
   sectionOf,
 } from '../../system/owner-state.js';
-import { machineRowDisplayName } from '../machines/machine-display.js';
-import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import { readCachedOarSessionMetaExecution } from '../oar/oar-session-meta-cache.js';
 import {
   type OarStreamTailSummary,
@@ -66,7 +70,6 @@ import {
   oarFailureReasonOf,
   readCachedOarStreamTailSummary,
 } from '../oar/oar-stream-tail-cache.js';
-import { readWaitingQuotaWaits, TERMINAL_QUOTA_PHASES } from '../providers/quota-classifier.js';
 import {
   failureCodeOfBuild,
   failureCodeOfOarError,

@@ -4,9 +4,9 @@ import type {
   OarRuntimeInventoryEntry,
 } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
+import { getModelSources } from '../src/accounts/providers/providers.js';
 import { openMemoryDb } from '../src/db/client.js';
 import { machine, team } from '../src/db/schema.js';
-import { getModelSources } from '../src/services/providers/providers.js';
 
 const staleReport: ClaudeCodeReport = {
   installed: true,

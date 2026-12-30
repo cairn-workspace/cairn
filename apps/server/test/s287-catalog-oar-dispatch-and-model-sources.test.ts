@@ -4,17 +4,17 @@ import {
   type OarRuntimeInventoryEntry,
 } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
-import { openMemoryDb } from '../src/db/client.js';
-import { machine, team } from '../src/db/schema.js';
-import { openCoordinatorOarSession } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { machineRuntimeAvailable } from '../src/services/machines/runtime-availability.js';
-import { resolveOarWorkerRunner } from '../src/services/oar/oar-worker-dispatch.js';
 import {
   loadTeamModelCatalog,
   resolveTeamModelEntry,
-} from '../src/services/providers/model-catalog.js';
-import { getModelSources } from '../src/services/providers/providers.js';
-import { listLiveModelCatalog } from '../src/services/providers/top-models.js';
+} from '../src/accounts/providers/model-catalog.js';
+import { getModelSources } from '../src/accounts/providers/providers.js';
+import { listLiveModelCatalog } from '../src/accounts/providers/top-models.js';
+import { openMemoryDb } from '../src/db/client.js';
+import { machine, team } from '../src/db/schema.js';
+import { machineRuntimeAvailable } from '../src/machines/runtime-availability.js';
+import { openCoordinatorOarSession } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { resolveOarWorkerRunner } from '../src/services/oar/oar-worker-dispatch.js';
 import { workerToolsRefusal } from '../src/services/tasks/dispatch-eligibility.js';
 
 function seedTeamAndMachine(

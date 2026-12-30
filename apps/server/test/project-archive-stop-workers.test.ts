@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { project, session, todo } from '../src/db/schema.js';
+import { oarSessionFollowup, project, session, todo } from '../src/db/schema.js';
 import { bootServer, insertMachine, req } from './helpers.js';
 
 const disposables: Array<() => void> = [];
@@ -160,44 +160,116 @@ describe('archiving a project stops its live worker sessions', () => {
     expect(doneTodo?.phase).toBe('done');
   });
 
-  test('undoing an unarchive re-archives the project and stops live worker sessions', async () => {
+  test('POST /api/projects/:id/archive stops live task apps and cancels pending followups even for completed sessions', async () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
-    const machineId = insertMachine(s, { name: 'undo-runner' });
-    s.db
-      .insert(project)
-      .values({ id: 'proj-undo-worker', teamId: s.team.id, name: 'Undo Worker Project' })
-      .run();
-
-    expect((await req(s.app, 'POST', '/api/projects/proj-undo-worker/archive')).status).toBe(200);
-    expect((await req(s.app, 'POST', '/api/projects/proj-undo-worker/unarchive')).status).toBe(200);
-
-    const journalRows = (await (await req(s.app, 'GET', '/api/actions/journal')).json()) as Array<{
-      id: string;
-      actionId: string;
-    }>;
-    const unarchiveJournal = journalRows.find((r) => r.actionId === 'project.unarchive');
-    expect(unarchiveJournal).toBeDefined();
+    const machineId = insertMachine(s, { name: 'app-runner' });
+    const events: Array<{ type?: unknown; todoId?: unknown }> = [];
+    const unsubscribe = s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
+      events.push(event as { type?: unknown; todoId?: unknown });
+    });
+    disposables.push(unsubscribe);
 
     seedWorker(s, {
-      projectId: 'proj-undo-worker',
-      todoId: 'todo-undo-worker',
-      sessionId: 'ses-undo-active',
+      projectId: 'proj-app-arch',
+      todoId: 'todo-app-arch',
+      sessionId: 'ses-app-completed',
       machineId,
-      status: 'active',
-      phase: 'building',
+      status: 'completed',
+      phase: 'done',
       seqNum: 1,
     });
+    const now = Date.now();
+    s.db
+      .update(todo)
+      .set({
+        app: {
+          name: 'Preview',
+          command: 'pnpm dev',
+          cwd: '/tmp/app',
+          status: 'running',
+          machineId,
+          sessionId: 'ses-app-completed',
+          offeredAt: now,
+          startedAt: now,
+          port: 41_100,
+        },
+      })
+      .where(eq(todo.id, 'todo-app-arch'))
+      .run();
+    s.db
+      .insert(oarSessionFollowup)
+      .values({
+        id: 'fu-proj-arch-1',
+        sessionId: 'ses-app-completed',
+        teamId: s.team.id,
+        machineId,
+        clientMessageId: 'cm-proj-arch-1',
+        text: 'follow up after archive',
+        state: 'queued_offline',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
 
-    const undoRes = await req(s.app, 'POST', `/api/actions/journal/${unarchiveJournal!.id}/undo`);
-    expect(undoRes.status).toBe(200);
+    const archRes = await req(s.app, 'POST', '/api/projects/proj-app-arch/archive');
+    expect(archRes.status).toBe(200);
 
-    const sesRow = s.db.select().from(session).where(eq(session.id, 'ses-undo-active')).get();
-    expect(sesRow?.status).toBe('interrupted');
-    const todoRow = s.db.select().from(todo).where(eq(todo.id, 'todo-undo-worker')).get();
-    expect(todoRow?.phase).toBe('stopped');
+    expect(events.some((e) => e.type === 'machine.app.stop' && e.todoId === 'todo-app-arch')).toBe(
+      true,
+    );
+    const updatedTodo = s.db.select().from(todo).where(eq(todo.id, 'todo-app-arch')).get();
+    expect(updatedTodo?.app?.status).toBe('stopped');
+    const followup = s.db
+      .select()
+      .from(oarSessionFollowup)
+      .where(eq(oarSessionFollowup.id, 'fu-proj-arch-1'))
+      .get();
+    expect(followup).toBeUndefined();
+  });
 
-    const delRes = await req(s.app, 'DELETE', '/api/projects/proj-undo-worker');
+  test('DELETE /api/projects/:id stops live task apps on deleted project todos', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'delete-app-runner' });
+    const events: Array<{ type?: unknown; todoId?: unknown }> = [];
+    const unsubscribe = s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
+      events.push(event as { type?: unknown; todoId?: unknown });
+    });
+    disposables.push(unsubscribe);
+
+    seedWorker(s, {
+      projectId: 'proj-app-del',
+      todoId: 'todo-app-del',
+      sessionId: 'ses-app-del',
+      machineId,
+      status: 'completed',
+      phase: 'done',
+      seqNum: 1,
+    });
+    const now = Date.now();
+    s.db
+      .update(todo)
+      .set({
+        app: {
+          name: 'Preview',
+          command: 'pnpm dev',
+          cwd: '/tmp/app',
+          status: 'running',
+          machineId,
+          sessionId: 'ses-app-del',
+          offeredAt: now,
+          startedAt: now,
+          port: 41_200,
+        },
+      })
+      .where(eq(todo.id, 'todo-app-del'))
+      .run();
+
+    const delRes = await req(s.app, 'DELETE', '/api/projects/proj-app-del');
     expect(delRes.status).toBe(204);
+    expect(events.some((e) => e.type === 'machine.app.stop' && e.todoId === 'todo-app-del')).toBe(
+      true,
+    );
   });
 });

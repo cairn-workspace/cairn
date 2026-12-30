@@ -33,9 +33,9 @@ const ALLOWED: Record<string, string> = {
     'whether a volume folds case is a filesystem fact shared by every instance',
   'apps/server/src/lib/remote-routes.ts:WILDCARD_HOSTS': 'constant lookup table',
   'apps/server/src/lib/token-auth.ts:READ_METHODS': 'constant lookup table',
-  'apps/server/src/services/machines/browser-vault.ts:dispatchSecretGrants':
+  'apps/server/src/machines/browser-vault.ts:dispatchSecretGrants':
     'in-flight single-use secret dispatch grants keyed on unique callIds; cleared via dropBrowserSecretGrants() in dropComputerWaiters',
-  'apps/server/src/services/machines/browser-vault.ts:callRedactionValues':
+  'apps/server/src/machines/browser-vault.ts:callRedactionValues':
     'in-flight call-scoped secret redaction buffers keyed on unique callIds; cleared via dropBrowserSecretGrants() in dropComputerWaiters',
   'apps/server/src/services/coordinator/cairn-docs-search.ts:indexCache':
     'read-only filesystem docs index cache keyed on resolved rootDir; shared across instances',
@@ -44,9 +44,9 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/integrations/im/slack.ts:AUTH_ERRORS': 'constant lookup table',
   'apps/server/src/integrations/im/slack.ts:LINK_NODE_TYPES': 'constant lookup table',
   'apps/server/src/integrations/im/slack.ts:PERMANENT_ERRORS': 'constant lookup table',
-  'apps/server/src/services/machines/account-model-ineligibility.ts:ineligibleUntilByKey':
+  'apps/server/src/machines/account-model-ineligibility.ts:ineligibleUntilByKey':
     'TTL-bounded model ineligibility cache keyed on unique machineId+vendor+accountId+model; cleared via clearAccountModelIneligibility()',
-  'apps/server/src/services/machines/machine-deps.ts:DEFERRED_SIGNALS': 'constant lookup table',
+  'apps/server/src/machines/machine-deps.ts:DEFERRED_SIGNALS': 'constant lookup table',
   'apps/server/src/integrations/mcp-icons.ts:ICON_TYPES': 'constant lookup table',
   'apps/server/src/integrations/mcp-package.ts:SCRIPT_RUNNERS': 'constant lookup table',
   'apps/server/src/integrations/mcp-package.ts:NOT_A_PACKAGE': 'constant lookup table',
@@ -60,17 +60,17 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/memory/memory-edit.ts:CONTINUABLE_STATUSES': 'constant lookup table',
   'apps/server/src/memory/memory-index.ts:GENERIC_QUERY_WORDS': 'constant lookup table',
   'apps/server/src/memory/memory-multihop.ts:GENERIC_BRIDGE_WORDS': 'constant lookup table',
-  'apps/server/src/services/providers/model-liveness.ts:catalogCache':
+  'apps/server/src/accounts/providers/model-liveness.ts:catalogCache':
     'probe cache keyed on teamId+provider; teamIds are unique per database',
-  'apps/server/src/services/providers/model-liveness.ts:minProbeCache':
+  'apps/server/src/accounts/providers/model-liveness.ts:minProbeCache':
     'same teamId-keyed probe cache',
-  'apps/server/src/services/providers/model-liveness.ts:catalogAttemptAt':
+  'apps/server/src/accounts/providers/model-liveness.ts:catalogAttemptAt':
     'same teamId+provider-keyed catalog refresh attempt timestamps',
-  'apps/server/src/services/providers/model-liveness.ts:inFlightCatalogRefreshes':
+  'apps/server/src/accounts/providers/model-liveness.ts:inFlightCatalogRefreshes':
     'same teamId+provider-keyed single-flight catalog refresh deduplication',
-  'apps/server/src/services/providers/model-liveness.ts:cacheKeyGenerations':
+  'apps/server/src/accounts/providers/model-liveness.ts:cacheKeyGenerations':
     'same teamId+provider-keyed cache invalidation generation counters',
-  'apps/server/src/services/providers/model-liveness.ts:teamGenerations':
+  'apps/server/src/accounts/providers/model-liveness.ts:teamGenerations':
     'same teamId-keyed cache invalidation generation counters',
   'apps/server/src/services/oar/oar-stream-tail-cache.ts:tailCache':
     'bounded LRU stat-validated cache of OAR .jsonl stream tails keyed on resolved filesystem path',
@@ -106,17 +106,17 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/integrations/mcp-paste-shell.ts:FORBIDDEN_SHELL_EXECUTABLES':
     'constant lookup table',
   'apps/server/src/integrations/mcp-paste-shell.ts:FORBIDDEN_SHELL_FLAGS': 'constant lookup table',
-  'apps/server/src/services/providers/automatic-account-switch.ts:pendingAutomaticSwitches':
+  'apps/server/src/accounts/providers/automatic-account-switch.ts:pendingAutomaticSwitches':
     'in-flight automatic account switch states keyed on unique sessionId:runEpoch; cleared on settle',
-  'apps/server/src/services/providers/account-circuit-breaker.ts:manualSelectionSeqByScope':
+  'apps/server/src/accounts/providers/account-circuit-breaker.ts:manualSelectionSeqByScope':
     'monotonic manual account selection counters keyed on unique teamId:machineId:vendor',
-  'apps/server/src/services/providers/account-circuit-breaker.ts:settingDisableSeqByTeam':
+  'apps/server/src/accounts/providers/account-circuit-breaker.ts:settingDisableSeqByTeam':
     'monotonic automatic-switch disable counters keyed on unique teamId',
-  'apps/server/src/services/providers/account-circuit-breaker.ts:turnAttempts':
+  'apps/server/src/accounts/providers/account-circuit-breaker.ts:turnAttempts':
     'per-turn account switch attempt counters keyed on unique turnKey; pruned on reset',
-  'apps/server/src/services/providers/account-circuit-breaker.ts:vendorBreakers':
+  'apps/server/src/accounts/providers/account-circuit-breaker.ts:vendorBreakers':
     'per-vendor anti-ping-pong circuit breaker timestamps keyed on unique teamId:vendor:quotaGroup',
-  'apps/server/src/services/machines/account-pool-routing.ts:swrrCursors':
+  'apps/server/src/machines/account-pool-routing.ts:swrrCursors':
     'in-memory SWRR routing cursors keyed on unique machineId:vendor:quotaGroup; pruned on account deletion',
   'apps/server/src/services/oar/worker-artifact-check.ts:DIAGRAM_EXTS': 'constant lookup table',
   'apps/server/src/services/oar/worker-artifact-check.ts:RASTER_IMAGE_EXTS':
@@ -128,7 +128,7 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/oar/worker-artifact-check.ts:DATA_EXTS': 'constant lookup table',
   'apps/server/src/integrations/mcp-http-transport.ts:detectedProtocolByUrl':
     'Bounded (max 256) process-wide cache of detected Streamable HTTP vs legacy SSE protocol per normalized external MCP URL',
-  'apps/server/src/services/machines/machine-account-quota-ensure-fresh.ts:preParkProbeLastAtByKey':
+  'apps/server/src/machines/machine-account-quota-ensure-fresh.ts:preParkProbeLastAtByKey':
     'coalesces concurrent pre-park Antigravity quota probes per (teamId, model) for 60s across the server process; prunes entries older than 10 min once over 512 keys',
 };
 

@@ -17,6 +17,9 @@ import { onTestFinished } from 'vitest';
 import * as webpush from 'web-push';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/testing/test-tmpdir.mjs';
+import { ProviderCredentialStateMachine } from '../src/accounts/providers/provider-state-machine.js';
+import { createProvider } from '../src/accounts/providers/providers.js';
+import { writeTopModels } from '../src/accounts/providers/top-models.js';
 import { type Db, MIGRATIONS_FOLDER, openMemoryDb, warmMemoryDbImage } from '../src/db/client.js';
 import {
   apiKey,
@@ -33,19 +36,16 @@ import type { VapidKeys } from '../src/integrations/notifications/push.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { createStreamTicketBook } from '../src/services/machines/browser-session.js';
-import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
-import { manualShellsOf } from '../src/services/machines/manual-shell-gateway.js';
-import { acceptRunnerAccountChange } from '../src/services/machines/runner-account-changes.js';
+import { createStreamTicketBook } from '../src/machines/browser-session.js';
+import { MachineWakeHub } from '../src/machines/machine-wake-hub.js';
+import { manualShellsOf } from '../src/machines/manual-shell-gateway.js';
+import { acceptRunnerAccountChange } from '../src/machines/runner-account-changes.js';
 import {
   type PiProviderAuthFactory,
   registerServerAccountsForDb,
   ServerAccountsManager,
-} from '../src/services/machines/server-host-accounts.js';
-import { ProviderCredentialStateMachine } from '../src/services/providers/provider-state-machine.js';
-import { createProvider } from '../src/services/providers/providers.js';
-import { writeTopModels } from '../src/services/providers/top-models.js';
+} from '../src/machines/server-host-accounts.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { createApp } from '../src/system/app.js';
 import type { AppContext } from '../src/system/context.js';
 import { ConversationStreamHub, TeamStreamHub } from '../src/system/events.js';

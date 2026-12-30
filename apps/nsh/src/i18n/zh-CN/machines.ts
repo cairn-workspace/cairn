@@ -61,4 +61,8 @@ export const zhCNMachines = {
   "asyncCollection.noComputers": "还没有连接电脑",
   "asyncCollection.noComputersHint": "在设置的「设备」里添加一台。",
   "asyncCollection.loadingModels": "正在加载模型与账号…",
+
+  "taskMenu.startUpNext": "开始运行",
+  "taskMenu.startUpNextFailed": "启动任务失败：{message}",
+  "taskMenu.deferredRunnerMemoryLow": "已延后：执行机内存偏低",
 } as const;
