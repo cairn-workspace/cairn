@@ -136,11 +136,64 @@ export function readSelfUpdateState(cairnHome: string): SelfUpdateDiskState {
   }
 }
 
-export function writeJson0600(filePath: string, data: unknown): void {
+const DEFAULT_RENAME_MAX_ATTEMPTS = 8;
+const DEFAULT_RENAME_DELAY_MS = 25;
+let writeJsonSeq = 0;
+
+export interface RenameRetryOptions {
+  maxAttempts?: number;
+  delayMs?: number;
+  renameImpl?: (fromPath: string, toPath: string) => void;
+  sleepImpl?: (ms: number) => void;
+}
+
+function defaultSyncSleep(ms: number): void {
+  if (ms <= 0) return;
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+export function isTransientFsLockError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return code === 'EPERM' || code === 'EACCES' || code === 'EBUSY';
+}
+
+export function renameSyncWithRetry(
+  fromPath: string,
+  toPath: string,
+  opts: RenameRetryOptions = {},
+): void {
+  const maxAttempts = Math.max(1, opts.maxAttempts ?? DEFAULT_RENAME_MAX_ATTEMPTS);
+  const delayMs = Math.max(0, opts.delayMs ?? DEFAULT_RENAME_DELAY_MS);
+  const renameFn = opts.renameImpl ?? renameSync;
+  const sleepFn = opts.sleepImpl ?? defaultSyncSleep;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      renameFn(fromPath, toPath);
+      return;
+    } catch (error) {
+      if (attempt >= maxAttempts || !isTransientFsLockError(error)) throw error;
+      sleepFn(delayMs);
+    }
+  }
+}
+
+export function writeJson0600(
+  filePath: string,
+  data: unknown,
+  opts: RenameRetryOptions = {},
+): void {
   mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
-  const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  writeJsonSeq += 1;
+  const tempPath = `${filePath}.${process.pid}.${Date.now()}.${writeJsonSeq}.tmp`;
   writeFileSync(tempPath, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
-  renameSync(tempPath, filePath);
+  try {
+    renameSyncWithRetry(tempPath, filePath, opts);
+  } catch (error) {
+    try {
+      rmSync(tempPath, { force: true });
+    } catch {}
+    throw error;
+  }
 }
 
 export function writeSelfUpdateState(cairnHome: string, state: SelfUpdateDiskState): void {
@@ -168,7 +221,15 @@ function withStateLock<T>(cairnHome: string, run: () => T): T {
         continue;
       }
       if (heldMs > STATE_LOCK_STALE_MS || Date.now() > giveUpAt) {
-        rmSync(lockDir, { recursive: true, force: true });
+        try {
+          try {
+            rmSync(lockDir, { recursive: true, force: true });
+          } catch (rmError) {
+            if (!isTransientFsLockError(rmError)) throw rmError;
+          }
+        } catch (rmError) {
+          if (!isTransientFsLockError(rmError)) throw rmError;
+        }
         continue;
       }
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);

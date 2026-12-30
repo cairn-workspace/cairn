@@ -18,15 +18,8 @@ function withFetch(answer: (url: string, ifNoneMatch: string | null) => Answer) 
     const ifNoneMatch = headers["If-None-Match"] ?? null;
     asked.push({ url, ifNoneMatch, auth: headers["Authorization"] ?? null, mode: headers["X-Cairn-Bootstrap-Mode"] ?? null });
     const got = answer(url, ifNoneMatch);
-    return {
-      status: got.status,
-      ok: got.status >= 200 && got.status < 300,
-      headers: {
-        get: (name: string) => (name.toLowerCase() === "etag" ? (got.etag ?? null) : null),
-      },
-      text: async () => (typeof got.body === "string" ? got.body : JSON.stringify(got.body ?? "")),
-      json: async () => got.body,
-    } as unknown as Response;
+    const body = got.status === 204 || got.status === 304 ? null : typeof got.body === "string" ? got.body : JSON.stringify(got.body ?? "");
+    return new Response(body, { status: got.status, headers: got.etag ? { etag: got.etag } : undefined });
   }) as typeof fetch;
   return {
     asked,
@@ -88,7 +81,7 @@ function setSnapshot(v: number) {
     chiefThreads: [],
     machines: [],
     todos: [{ id: "todo-1", title: "t", spec: "", v }],
-  } as unknown as CairnBootstrap);
+  });
 }
 
 function seedSnapshot(v: number) {

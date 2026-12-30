@@ -12,7 +12,7 @@ import {
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Logger } from 'pino';
-import { chiefMessage, session } from '../../db/schema.js';
+import { chiefMessage, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { t } from '../../lib/ui.js';
 import {
@@ -328,7 +328,21 @@ async function settleQuestionCard(
     return result;
   }
 
-  const questionRef = card === null ? null : oarQuestionRefOf(card);
+  const explicitQuestionRef = card === null ? null : oarQuestionRefOf(card);
+  const workerTodoId =
+    card !== null && explicitQuestionRef === null && card.merge === undefined && proposalId === null
+      ? (card.todoId ?? (card.origin?.kind === 'worker' ? card.origin.todoId : undefined))
+      : undefined;
+  const fallbackSessionId =
+    workerTodoId === undefined
+      ? null
+      : (deps.db
+          .select({ latestBuildId: todo.latestBuildId })
+          .from(todo)
+          .where(and(eq(todo.id, workerTodoId), eq(todo.teamId, input.teamId)))
+          .get()?.latestBuildId ?? null);
+  const questionRef =
+    explicitQuestionRef ?? (fallbackSessionId !== null ? { sessionId: fallbackSessionId } : null);
   if (card !== null && questionRef !== null) {
     const workerRow = deps.db
       .select()
@@ -393,7 +407,11 @@ async function settleQuestionCard(
     if (workerRow.projectId !== null) {
       requireUnarchivedProject(deps.db, workerRow.projectId);
     }
-    if (workerRow.status !== 'waiting_question' || card.parkedAt !== undefined) {
+    if (
+      workerRow.status !== 'waiting_question' ||
+      card.parkedAt !== undefined ||
+      explicitQuestionRef === null
+    ) {
       const current = readQuestion(deps.db, input.threadId, input.requestId);
       if (current === null) throw notFound(`question ${input.requestId}`);
       if (current.status !== 'pending') {

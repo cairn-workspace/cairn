@@ -1,8 +1,9 @@
 import { accessSync, constants, existsSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, win32 } from 'node:path';
 import { isServerVersionNewer, isValidSemverVersion } from '@cairn/shared';
 import { DAEMON_BUILD_RELEASE_VERSION } from '../machine/build-info.js';
 import {
+  isTransientFsLockError,
   type RunnerInstallClassification,
   readSelfUpdateState,
   type SelfUpdateDiskState,
@@ -20,6 +21,28 @@ export function readRunnerReleaseVersion(
     return fallbackVersion;
   }
   return null;
+}
+
+function isWindowsStylePath(candidate: string): boolean {
+  return /^[A-Za-z]:[\\/]/.test(candidate) || candidate.includes('\\');
+}
+
+function isPathInsideDir(targetPath: string, parentDir: string): boolean {
+  if (isWindowsStylePath(targetPath) || isWindowsStylePath(parentDir)) {
+    const normalizedParent = win32
+      .resolve(parentDir.replaceAll('/', '\\'))
+      .replaceAll('\\', '/')
+      .replace(/\/+$/, '')
+      .toLowerCase();
+    const normalizedTarget = win32
+      .resolve(targetPath.replaceAll('/', '\\'))
+      .replaceAll('\\', '/')
+      .toLowerCase();
+    return normalizedTarget.startsWith(`${normalizedParent}/`);
+  }
+  const normalizedParent = resolve(parentDir).replace(/\/+$/, '');
+  const normalizedTarget = resolve(targetPath);
+  return normalizedTarget.startsWith(`${normalizedParent}/`);
 }
 
 function defaultWritableCheck(dirPath: string): boolean {
@@ -77,7 +100,7 @@ export function classifyRunnerInstall(opts: {
   if (env.CAIRN_RUNNER_READ_ONLY === '1') {
     return { supported: false, reason: 'read-only' };
   }
-  const insideSlot = resolve(opts.scriptPath).startsWith(`${resolve(versionsDir)}/`);
+  const insideSlot = isPathInsideDir(opts.scriptPath, versionsDir);
   const scriptParent = dirname(opts.scriptPath);
   const canWrite =
     checkWritable(versionsDir) &&
@@ -124,6 +147,19 @@ export function resolveSlotEntryPath(slotDir: string): string | null {
 
 const STALE_STAGING_DIR_MS = 60 * 60_000;
 
+function removeSlotBestEffort(
+  slotPath: string,
+  rmImpl: (path: string, options: { recursive: boolean; force: boolean }) => void,
+): void {
+  try {
+    rmImpl(slotPath, { recursive: true, force: true });
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    if (code === 'ENOENT' || code === 'ENOTEMPTY' || isTransientFsLockError(error)) return;
+    throw error;
+  }
+}
+
 export function pruneOldVersionSlots(
   cairnHome: string,
   opts: {
@@ -131,16 +167,28 @@ export function pruneOldVersionSlots(
     stagedAfterVersion: string;
     blocked: Readonly<Record<string, unknown>>;
     now?: number;
+    statImpl?: (path: string) => { mtimeMs: number };
+    rmImpl?: (path: string, options: { recursive: boolean; force: boolean }) => void;
   },
 ): void {
   const { versionsDir } = selfUpdatePaths(cairnHome);
   if (!existsSync(versionsDir)) return;
   const now = opts.now ?? Date.now();
+  const statImpl = opts.statImpl ?? statSync;
+  const rmImpl = opts.rmImpl ?? rmSync;
   for (const name of readdirSync(versionsDir)) {
     const slotPath = join(versionsDir, name);
     if (name.startsWith('.staging-')) {
-      if (now - statSync(slotPath).mtimeMs >= STALE_STAGING_DIR_MS) {
-        rmSync(slotPath, { recursive: true, force: true });
+      let mtimeMs: number;
+      try {
+        mtimeMs = statImpl(slotPath).mtimeMs;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException | null)?.code;
+        if (code === 'ENOENT' || isTransientFsLockError(error)) continue;
+        throw error;
+      }
+      if (now - mtimeMs >= STALE_STAGING_DIR_MS) {
+        removeSlotBestEffort(slotPath, rmImpl);
       }
       continue;
     }
@@ -149,6 +197,6 @@ export function pruneOldVersionSlots(
       isValidSemverVersion(name) &&
       isServerVersionNewer(name, opts.stagedAfterVersion) &&
       opts.blocked[name] === undefined;
-    if (!stagedForNextSwap) rmSync(slotPath, { recursive: true, force: true });
+    if (!stagedForNextSwap) removeSlotBestEffort(slotPath, rmImpl);
   }
 }
