@@ -477,12 +477,12 @@ export function UsageSection() {
               />
             </View>
 
-            <InlineErrorSlot slotTestID="usage-share-error-slot" testID="usage-share-error" message={shareAction.error()} onRetry={() => void (lastShareOp() === "copy" ? copySharePng() : saveSharePng())} onDismiss={shareAction.clearError} compact />
             <View class="flex-row items-center gap-2">
               <View class="flex-1" />
               <MacButton testID="usage-export-copy-png" label={t("usage.copyImage")} busy={shareAction.pendingKey() === "copy"} disabled={!pngDataUrl() || shareAction.pending()} onPress={() => void copySharePng()} />
               <MacButton testID="usage-export-save-png" label={t("usage.savePng")} variant="primary" busy={shareAction.pendingKey() === "save"} disabled={!pngDataUrl() || shareAction.pending()} onPress={() => void saveSharePng()} />
             </View>
+            <InlineErrorSlot slotTestID="usage-share-error-slot" testID="usage-share-error" message={shareAction.error()} onRetry={() => void (lastShareOp() === "copy" ? copySharePng() : saveSharePng())} onDismiss={shareAction.clearError} compact class="pt-1.5" />
           </View>
         </NativePopover>
       </View>

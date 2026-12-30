@@ -29,8 +29,8 @@ import {
   removeAppResult,
   submitComposioKeyResult,
 } from "../../store/app-store/settings";
-import { useFallibleAction, type FallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { type FallibleAction, useFallibleAction } from "../../ui/fallible-action";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { AppBrandTile, Icon } from "../../ui/icons";
 import { SkeletonRows, Spinner } from "../../ui/loading";
 import { GlassIconButton, GlassPillGroup, MacButton, SettingsGroup, SettingsRow } from "../../ui/primitives";
@@ -427,25 +427,24 @@ export function AppsSection() {
   const results = computed(() => catalog().slice(0, visibleCount()));
 
   return (
-    <View testID="settings-apps-section" class="gap-5">
-      <If when={Boolean(entry()?.error)}>
-        <InlineError
-          testID="apps-load-error"
-          message={t("apps.loadError")}
-          detail={entry()?.error ?? ""}
-          onRetry={() => void loadSettingsSection("apps")}
-        />
-      </If>
+    <View testID="settings-apps-section">
+      <InlineErrorSlot
+        testID="apps-load-error"
+        message={entry()?.error ? t("apps.loadError") : null}
+        detail={entry()?.error || undefined}
+        onRetry={() => void loadSettingsSection("apps")}
+        class="pb-5"
+      />
+      <View class="gap-5">
       <If when={entry()?.loading && connectedApps().length === 0}>
         <SkeletonRows label={t("apps.loading")} />
       </If>
-      <If when={Boolean(appsAction.error())}>
-        <InlineError
-          testID="apps-action-error"
-          message={appsAction.error()!}
-          onDismiss={appsAction.clearError}
-        />
-      </If>
+      <InlineErrorSlot
+        testID="apps-action-error"
+        compact
+        message={appsAction.error()}
+        onDismiss={appsAction.clearError}
+      />
       <If when={connected().length > 0 && appsCategory() === "all"}>
         <View>
           <SectionHeader title={t("apps.connectedHeading")} />
@@ -506,6 +505,7 @@ export function AppsSection() {
       <ComposioKeySheet />
       <CustomAppSheet />
       <ConnectorDetailSheet app={selectedConnector()} onClose={() => selectedConnectorId.set(null)} />
+      </View>
     </View>
   );
 }

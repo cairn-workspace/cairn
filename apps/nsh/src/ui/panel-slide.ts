@@ -1,4 +1,4 @@
-import { createAnimatedValue, Easing, effect, reduceMotion, signal, untracked, type ViewStyle } from "nsh";
+import { createAnimatedValue, createMotion, Easing, effect, reduceMotion, signal, untracked, type ViewStyle } from "nsh";
 import { PANEL_SLIDE_MS } from "../lib/animate-layout";
 import { rightExpanded, rightOpen, sidebarOpen } from "../store/app-store";
 
@@ -57,6 +57,10 @@ function createPanelSlide(open: () => boolean, onSettledClosed?: () => void) {
     rider: (closedToOpenX: number) => (open() ? slide(-closedToOpenX, 0) : slide(0, closedToOpenX)),
     fade: () => (open() ? 1 : elapsed.interpolate({ inputRange: [0, FADE_FROM, FADE_TO, 1], outputRange: [1, 1, 0, 0] })),
   };
+}
+
+export function createSlideFadeMotion() {
+  return createMotion({ initial: { opacity: 1, translateX: 0 } });
 }
 
 export const sidebarSlide = createPanelSlide(sidebarOpen);

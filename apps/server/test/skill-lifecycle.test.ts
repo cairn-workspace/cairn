@@ -2,13 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { skillState } from '../src/db/schema.js';
-import { HttpError } from '../src/lib/errors.js';
-import {
-  distillReflexionCandidate,
-  evaluateReflexionReplay,
-  gateAndPromoteReflexion,
-} from '../src/memory/reflexion.js';
-import * as skillLifecycle from '../src/services/integrations/skill-lifecycle.js';
+import * as skillLifecycle from '../src/integrations/skill-lifecycle.js';
 import {
   archiveSkill,
   listArchivedSkills,
@@ -18,13 +12,19 @@ import {
   runReflexionCycle,
   setSkillLocked,
   skillLifecycles,
-} from '../src/services/integrations/skill-lifecycle.js';
+} from '../src/integrations/skill-lifecycle.js';
 import {
   createLocalSkill,
   deleteLocalSkill,
   scanLocalSkills,
   updateLocalSkill,
-} from '../src/services/integrations/skills.js';
+} from '../src/integrations/skills.js';
+import { HttpError } from '../src/lib/errors.js';
+import {
+  distillReflexionCandidate,
+  evaluateReflexionReplay,
+  gateAndPromoteReflexion,
+} from '../src/memory/reflexion.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

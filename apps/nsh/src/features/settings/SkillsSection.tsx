@@ -22,7 +22,7 @@ import { openGlobalInstructionsResult, removeSkillResult, toggleSkillResult } fr
 import { SkeletonRows } from "../../ui/loading";
 import { MacButton, SettingsGroup, SettingsIconBadge, SettingsRow } from "../../ui/primitives";
 import { type FallibleAction, useFallibleAction } from "../../ui/fallible-action";
-import { InlineError, InlineErrorSlot } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { SHEET_INPUT } from "../../ui/fields";
 import { FormSheet, RowMenuButton, SectionHeader, SheetCard, SheetRow } from "../../ui/settings-parts";
 import { AppScroll } from "../../ui/app-scroll";
@@ -283,18 +283,13 @@ export function SkillsSection() {
               )}
             </Each>
           </SettingsGroup>
-          <View class="h-[40px] justify-center">
-            <If when={restoreAction.error()}>
-              {(message) => (
-                <InlineError
-                  compact
-                  testID="skills-restore-error"
-                  message={message()}
-                  onDismiss={restoreAction.clearError}
-                />
-              )}
-            </If>
-          </View>
+          <InlineErrorSlot
+            compact
+            testID="skills-restore-error"
+            message={restoreAction.error()}
+            onDismiss={restoreAction.clearError}
+            class="pt-1.5"
+          />
         </View>
       </If>
       <ImportSkillSheet />

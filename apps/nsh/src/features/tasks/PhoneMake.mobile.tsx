@@ -18,7 +18,7 @@ import {
   selectView,
   tasksBySection,
 } from "../../store/app-store";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { LITERAL_TEXT } from "../../ui/literal-text";
 import { SkeletonRows } from "../../ui/loading";
@@ -190,16 +190,12 @@ export function PhoneMake(props: { bottomInset?: number } = {}) {
           </View>
         </If>
 
-        <If when={shareError()}>
-          {(message) => (
-            <InlineError
-              testID="phone-make-error"
-              message={message()}
-              onDismiss={() => shareError.set(null)}
-              class="rounded-[14px] px-3.5 py-2.5"
-            />
-          )}
-        </If>
+        <InlineErrorSlot
+          testID="phone-make-error"
+          message={shareError()}
+          onDismiss={() => shareError.set(null)}
+          errorClass="rounded-[14px] px-3.5 py-2.5"
+        />
         <View testID="phone-make-list" class="gap-3">
           <If when={featured()}>
             {(first) => (

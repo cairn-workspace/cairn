@@ -18,16 +18,16 @@ import {
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { chiefMessage, project, secret } from '../../db/schema.js';
-import { HttpError, notFound } from '../../lib/errors.js';
-import { newRecordId, nowMs } from '../../lib/ids.js';
-import { createSecret, type SecretDeps, updateSecret } from '../integrations/secrets.js';
+import { createSecret, type SecretDeps, updateSecret } from '../../integrations/secrets.js';
 import {
   saveWebSearchConfig,
   testWebSearchConnection,
   type WebSearchDeps,
-} from '../integrations/web-search.js';
-import { refusesKey } from '../integrations/web-search-providers.js';
-import { listedProjects, projectNotFound } from '../projects/project-scope.js';
+} from '../../integrations/web-search.js';
+import { refusesKey } from '../../integrations/web-search-providers.js';
+import { HttpError, notFound } from '../../lib/errors.js';
+import { newRecordId, nowMs } from '../../lib/ids.js';
+import { listedProjects, projectNotFound } from '../../state/projects/project-scope.js';
 import { publishQuestion } from './coordinator-question-store.js';
 import { type ChiefQuestionDeps, persistWaitingCoordinatorCard } from './coordinator-questions.js';
 import type { ChiefDeps } from './coordinator-store.js';

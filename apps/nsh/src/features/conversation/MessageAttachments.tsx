@@ -18,6 +18,7 @@ import { CopyButton, MessageActions } from "../../ui/copy-button";
 import { DocumentShape, Icon } from "../../ui/icons";
 import { Skeleton, Spinner } from "../../ui/loading";
 import { NativeTooltip } from "../../ui/native-tooltip";
+import { createSlideFadeMotion } from "../../ui/panel-slide";
 import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW, INTERACTION_CURSOR, READING, REMOVE_SHADOW, TEXT_SELECTION_CLASS, VIEWER_CONTROL } from "../../ui/surface-tokens";
 import { FindableText } from "./ConversationFind";
 import { LoadedImage, NoteTile, openPendingNote, SentNotes, splitNotes, ViewerAnnotate, ViewerPicture } from "../preview/NoteParts";
@@ -878,7 +879,7 @@ export function MediaViewer(props: { width: number; height: number }) {
   };
   const room = () => ({ width: props.width - 168, height: props.height - 136 });
   const motion = createMotion({ initial: { opacity: 1 } });
-  const slideMotion = createMotion({ initial: { opacity: 1, translateX: 0 } });
+  const slideMotion = createSlideFadeMotion();
   effect(() => {
     if (!isOpen()) return;
     if (reduceMotion()) {

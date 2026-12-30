@@ -71,7 +71,7 @@ import {
 import { Icon, UpdateProgressRing } from "../../ui/icons";
 import { AccountFace } from "../../ui/account-face";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError, InlineErrorSlot } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { Spinner } from "../../ui/loading";
 import { NativePressButton } from "../../ui/floating-primitives";
 import {
@@ -351,11 +351,7 @@ export function GeneralSection() {
                 }}
               />
             </SettingsRow>
-            <If when={Boolean(keepAwakeError())}>
-              <View class="py-2">
-                <InlineError testID="awake-error" message={keepAwakeError()!} />
-              </View>
-            </If>
+            <InlineErrorSlot testID="awake-error" message={keepAwakeError()} class="py-2" />
             <If when={canUseThisComputer() && supportsLocalHostUnlock()}>
               <SettingsRow label={t("settings.local.unlockLabel")} description={unlockSummary()}>
                 <View class="flex-row items-center gap-2 shrink-0">
@@ -375,11 +371,7 @@ export function GeneralSection() {
                   </If>
                 </View>
               </SettingsRow>
-              <If when={Boolean(unlockError())}>
-                <View class="py-2">
-                  <InlineError testID="macos-unlock-error" message={unlockError()!} />
-                </View>
-              </If>
+              <InlineErrorSlot testID="macos-unlock-error" message={unlockError()} class="py-2" />
             </If>
             <If when={localRunnerManaged()}>
               <SettingsRow
@@ -394,11 +386,7 @@ export function GeneralSection() {
                   onChange={(on) => void toggleLocalRunner(on)}
                 />
               </SettingsRow>
-              <If when={Boolean(localRunnerError())}>
-                <View class="py-2">
-                  <InlineError testID="local-runner-error" message={localRunnerError()!} />
-                </View>
-              </If>
+              <InlineErrorSlot testID="local-runner-error" message={localRunnerError()} class="py-2" />
             </If>
           </View>
         </SettingsGroup>

@@ -1,14 +1,14 @@
 import type { SecretBox } from '@cairn/shared';
 import { afterEach, expect, test, vi } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
-import type { AppToken, UserToken } from '../src/lib/github-token.js';
-import * as app from '../src/services/integrations/github-app-token.js';
+import * as app from '../src/integrations/github-app-token.js';
 import {
   autonomousToken,
   githubReadToken,
   githubReadTokenAccess,
-} from '../src/services/integrations/github-autonomous-token.js';
-import * as connection from '../src/services/integrations/github-connection.js';
+} from '../src/integrations/github-autonomous-token.js';
+import * as connection from '../src/integrations/github-connection.js';
+import type { AppToken, UserToken } from '../src/lib/github-token.js';
 import { loadConfig } from '../src/system/config.js';
 
 const repo = { owner: 'octo', repo: 'alpha' };

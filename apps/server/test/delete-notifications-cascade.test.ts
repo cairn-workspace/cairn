@@ -13,7 +13,7 @@ import {
   notifyChiefMessage,
 } from '../src/integrations/notifications/notifications.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { canDeliverNotification } from '../src/services/projects/project-visibility.js';
+import { canDeliverNotification } from '../src/state/projects/project-visibility.js';
 import { bootServer, postProject, req } from './helpers.js';
 
 const disposables: (() => void)[] = [];

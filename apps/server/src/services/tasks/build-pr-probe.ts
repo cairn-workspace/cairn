@@ -1,10 +1,10 @@
 import { and, desc, eq, isNotNull, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { build } from '../../db/schema.js';
+import { githubReadToken } from '../../integrations/github-autonomous-token.js';
 import { HttpError } from '../../lib/errors.js';
 import { githubPullState } from '../../lib/github.js';
-import { githubReadToken } from '../integrations/github-autonomous-token.js';
-import { githubRepoOfProject, projectOfTodo } from '../projects/git.js';
+import { githubRepoOfProject, projectOfTodo } from '../../state/projects/git.js';
 import type { BuildDeps } from './build-core.js';
 
 type BuildRow = typeof build.$inferSelect;

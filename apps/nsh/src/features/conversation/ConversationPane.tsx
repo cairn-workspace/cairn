@@ -20,16 +20,10 @@ import {
 import { t } from "../../i18n";
 import { type FindBlock } from "../../lib/conversation-find";
 import {
-  accountSwitchedHeadline,
-  compactionHeadline,
-  extractAccountSwitchedNotice,
-  extractCompactionNotice,
   extractMessageText,
-  extractQuotaExhaustedNotice,
   isPureSystemNoise,
   isSubstantiveAssistantReply,
   phaseTone,
-  quotaExhaustedHeadline,
 } from "../../lib/format";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../../lib/window-shortcuts";
 import { panelResizing } from "../../lib/panel-resize";
@@ -47,13 +41,10 @@ import { drawnPagesOf } from "../../lib/message-attachments";
 import { consumeDirtyReplyContext } from "../../lib/reply-ui/memory";
 import { readableReply } from "../../lib/reply-ui/readable";
 import { isCardMessage } from "../../lib/code-card";
-import { questionCardOf } from "../../lib/pending-question";
 import { keyIn, waitingSecret, secretTitle} from "../../lib/secret-card";
 import {
   pendingQuestions,
   pendingQuestionsForTask,
-  questionAttachmentsUncitedAcrossCard,
-  questionTextWithInlineAttachments,
   quickAnswersOf,
   sameQuestionCard,
 } from "../../lib/pending-question";
@@ -80,9 +71,8 @@ import { createTranscriptScroller } from "../../lib/transcript-pane";
 import { TranscriptQuoteContext } from "../../lib/transcript-quote";
 import { registerTraceScrollHold } from "../../lib/trace-scroll-hold";
 import {
-  groupOarRecords,
   isStoredCall,
-  placeCoordinatorWork,
+  projectConversationTimeline,
   taskCheckoutBranch,
   type TraceItem,
   visibleReply,
@@ -161,9 +151,9 @@ import {
 } from "./ConversationComposer";
 import { ConversationTopBar, ComposerPlusMenu} from "./ConversationMenus";
 import { createComposerSuggestions, ComposerSuggestionPanel} from "./ComposerSuggestions";
-import { withLatinSpaces } from "../../lib/task-standing";
-import { ConversationFind, findBarRoom, isFindOpen, LatestButton, plainFindText } from "./ConversationFind";
-import { drawnPages, replyFindBlocks, userFindBlock } from "./ConversationMessageParts";
+import { ConversationFind, findBarRoom, isFindOpen, LatestButton } from "./ConversationFind";
+import { drawnPages } from "./ConversationMessageParts";
+import { buildAppsAfterByMessage, buildConversationFindBlocks, buildConversationReadLines, placedWorkEqual, placedWorkMapEqual } from "./conversation-timeline";
 import { createQuestionSession, QuestionPanel, type QuestionSession, QuestionActions} from "./QuestionPanel";
 import { handKeyToCard } from "../settings/SecretCard";
 import { StartPage, startLift } from "../shell/StartPage";
@@ -463,7 +453,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   );
   const groupedHelperOar = computed(() => {
     const view = helperView();
-    return view ? groupOarRecords(view.records, view.session.status === "active") : [];
+    return view ? projectConversationTimeline({ mode: "worker", records: view.records, active: view.session.status === "active" }).items : [];
   });
   const isRunningNow = () =>
     workerRunning() || Boolean(activeRun() && (activeRun() as { phase?: string }).phase !== "holding_updates") || liveStreamText().length > 0 || liveStreamThinking();
@@ -599,43 +589,15 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     return currentTodo()?.title ?? "Worker";
   };
 
-  const placedWorkEqual = (
-    a: ReturnType<typeof placeCoordinatorWork>["before"] extends Map<string, infer V> ? V : never,
-    b: ReturnType<typeof placeCoordinatorWork>["before"] extends Map<string, infer V> ? V : never,
-  ) =>
-    a.key === b.key &&
-    a.state === b.state &&
-    a.durationMs === b.durationMs &&
-    a.steps.length === b.steps.length &&
-    a.steps.every((step, i) => {
-      const other = b.steps[i];
-      return (
-        step.key === other.key &&
-        step.status === other.status &&
-        step.underway === other.underway &&
-        step.durationMs === other.durationMs &&
-        step.detail.length === other.detail.length
-      );
-    });
-  const placedWorkMapEqual = (
-    a: ReturnType<typeof placeCoordinatorWork>["before"],
-    b: ReturnType<typeof placeCoordinatorWork>["before"],
-  ) => {
-    if (a.size !== b.size) return false;
-    for (const [id, workA] of a) {
-      const workB = b.get(id);
-      if (!workB || !placedWorkEqual(workA, workB)) return false;
-    }
-    return true;
-  };
   const nonNoiseMessages = computed(() => messages().filter((m) => !isPureSystemNoise(m)));
   const coordinatorRunning = () => isRunningNow() || liveActivity().length > 0;
   const coordinatorWork = computed(() =>
-    placeCoordinatorWork(
-      nonNoiseMessages(),
-      coordinatorRecords(),
-      coordinatorRunning(),
-    ),
+    projectConversationTimeline({
+      mode: "coordinator",
+      messages: nonNoiseMessages(),
+      records: coordinatorRecords(),
+      running: coordinatorRunning(),
+    }),
   );
   const coordinatorFolded = computed(() => coordinatorWork().folded, { equals: setsEqual });
   const coordinatorWorkBefore = computed(() => coordinatorWork().before, { equals: placedWorkMapEqual });
@@ -652,18 +614,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       (m) => isSubstantiveAssistantReply(m, extractMessageText(visibleReply(m.content))),
     ),
   );
-  const appsAfterByMessage = computed(() => {
-    const { forReply, standaloneBefore } = reportedTasks();
-    const last = new Map<string, string>();
-    for (const m of messages()) for (const report of [...(forReply.get(m.id) ?? []), ...(standaloneBefore.get(m.id) ?? [])]) last.set(report.todoId, m.id);
-    const byMessage = new Map<string, string[]>();
-    for (const [todoId, messageId] of last) {
-      const list = byMessage.get(messageId);
-      if (list) list.push(todoId);
-      else byMessage.set(messageId, [todoId]);
-    }
-    return byMessage;
-  });
+  const appsAfterByMessage = computed(() => buildAppsAfterByMessage(messages(), reportedTasks()));
   const emptyTodoIds: string[] = [];
   const appsAfter = () => (id: string) => appsAfterByMessage().get(id) ?? emptyTodoIds;
   const coveredSince = computed(() => coordinatorRecords()[0]?.at ?? Number.POSITIVE_INFINITY);
@@ -704,65 +655,25 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     if (visibleMessages().at(-1)?.id === id && isRunningNow()) return "active";
     return undefined;
   };
-  const groupedOar = computed(() => groupOarRecords(oarRecords(), workerRunning()));
+  const groupedOar = computed(() => projectConversationTimeline({ mode: "worker", records: oarRecords(), active: workerRunning() }).items);
   const checkoutBranch = computed(() => taskCheckoutBranch(oarRecords()));
   const taskOrigin = computed(() =>
     activeView().kind === "worker" ? taskOriginConversation(currentTodo(), bootstrapData(), traceLocale()) : null,
   );
 
-  const findBlocks = (): FindBlock[] => {
-    if (isOarView()) {
-      return groupedOar().flatMap((item) => {
-        if (item.kind === "user") {
-          return [
-            userFindBlock(item.key, item.text),
-            ...(item.briefing ? [userFindBlock(`${item.key}:briefing`, item.briefing)] : []),
-          ];
-        }
-        return item.kind === "assistant" ? replyFindBlocks(item.key, item.text) : [];
-      });
-    }
-    return visibleMessages().flatMap((m) => {
-      if (m.role === "user") return [userFindBlock(m.id, extractMessageText(m.content))];
-      const switched = extractAccountSwitchedNotice(m.content);
-      if (switched) return replyFindBlocks(m.id, accountSwitchedHeadline(switched));
-      const exhausted = extractQuotaExhaustedNotice(m.content);
-      if (exhausted) return replyFindBlocks(m.id, quotaExhaustedHeadline(exhausted));
-      const compaction = extractCompactionNotice(m.content);
-      if (compaction) return replyFindBlocks(m.id, compactionHeadline());
-      const asked = questionCardOf(m.content);
-      if (asked) {
-        const uncited = questionAttachmentsUncitedAcrossCard(asked);
-        return asked.questions.map((q, idx) => ({
-          key: `question-${asked.requestId}-${idx}`,
-          text: plainFindText(
-            withLatinSpaces(questionTextWithInlineAttachments(q.question, idx === 0 ? uncited : [])),
-          ),
-        }));
-      }
-      return isCardMessage(m.content) ? [] : replyFindBlocks(m.id, extractMessageText(visibleReply(m.content)));
+  const findBlocks = (): FindBlock[] =>
+    buildConversationFindBlocks({
+      isOarView: isOarView(),
+      groupedOar: groupedOar(),
+      visibleMessages: visibleMessages(),
     });
-  };
 
   readLines = () =>
-    isOarView()
-      ? groupedOar().flatMap((item): ThreadLine[] => {
-          if (item.kind === "user") {
-            const body = mentionsAsText(item.text);
-            return [{ from: "owner", text: item.briefing ? `${body}\n\n${item.briefing}`.trim() : body }];
-          }
-          return item.kind === "assistant" ? [{ from: "agent", text: readableReply(item.text) }] : [];
-        })
-      : visibleMessages().flatMap((m): ThreadLine[] => {
-          if (m.role === "user") return [{ from: "owner", text: mentionsAsText(extractMessageText(m.content)) }];
-          const switched = extractAccountSwitchedNotice(m.content);
-          if (switched) return [{ from: "agent", text: accountSwitchedHeadline(switched) }];
-          const exhausted = extractQuotaExhaustedNotice(m.content);
-          if (exhausted) return [{ from: "agent", text: quotaExhaustedHeadline(exhausted) }];
-          const compaction = extractCompactionNotice(m.content);
-          if (compaction) return [{ from: "agent", text: compactionHeadline() }];
-          return isCardMessage(m.content) ? [] : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
-        });
+    buildConversationReadLines({
+      isOarView: isOarView(),
+      groupedOar: groupedOar(),
+      visibleMessages: visibleMessages(),
+    });
 
   const taskRequest = () => (currentTodo()?.spec ?? "").trim();
   effect(() => {

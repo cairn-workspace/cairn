@@ -14,21 +14,18 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { machine, mcpConnector } from '../db/schema.js';
-import { HttpError, notFound, parseWith } from '../lib/errors.js';
-import { isDirectLoopbackPeer, requestPeerOf } from '../lib/request-origin.js';
-import { isAuthenticatedCaller } from '../lib/token-auth.js';
-import { sweepCoordinatorQuotaRetries } from '../services/coordinator/coordinator-quota-resume.js';
 import {
   brokerConnectorFetch,
   connectorEndpointBySlug,
   mcpConnectorDepsOf,
   openConnectorHeaders,
   refreshMcpConnectorToken,
-} from '../services/integrations/mcp-servers.js';
-import {
-  computeSyncRevision,
-  ingestMachineSyncReport,
-} from '../services/integrations/skills-sync.js';
+} from '../integrations/mcp-servers.js';
+import { computeSyncRevision, ingestMachineSyncReport } from '../integrations/skills-sync.js';
+import { HttpError, notFound, parseWith } from '../lib/errors.js';
+import { isDirectLoopbackPeer, requestPeerOf } from '../lib/request-origin.js';
+import { isAuthenticatedCaller } from '../lib/token-auth.js';
+import { sweepCoordinatorQuotaRetries } from '../services/coordinator/coordinator-quota-resume.js';
 import { getTeamDesiredHarnessVersions } from '../services/machines/desired-harness-versions.js';
 import { provenDeviceKey } from '../services/machines/machine-credential.js';
 import {
@@ -54,13 +51,13 @@ import {
   resendUnconfirmedOarWorkerInputsForMachine,
 } from '../services/oar/oar-worker-dispatch.js';
 import { syncOarWorkerTodoStatus } from '../services/oar/oar-worker-todo-sync.js';
-import { activeTeamGithubRepos } from '../services/projects/git.js';
 import { reconcileAccountSyncsForRunner } from '../services/providers/account-sync.js';
 import { storeOutsideUsage } from '../services/providers/outside-usage.js';
 import {
   reconcileTeamLiveRunnerQuotaStates,
   sweepQuotaWaitSteps,
 } from '../services/providers/quota-wait.js';
+import { activeTeamGithubRepos } from '../state/projects/git.js';
 import type { AppContext } from '../system/context.js';
 import { localeOfTeam } from '../system/user-locale.js';
 import { jsonBody, zodJson } from './helpers.js';

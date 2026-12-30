@@ -9,7 +9,7 @@ import { showToast } from "../../lib/toast";
 import { chosenRoute, routeChoices, routeLine, searchOrder } from "../../lib/web-search";
 import { checkSearchEngine, loadWebSearch, saveWebSearch, webSearch, webSearchError } from "../../store/web-search";
 import { ConnectionTest } from "../../ui/connection-test";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { SHEET_INPUT } from "../../ui/fields";
 import { Icon, Mark } from "../../ui/icons";
 import { SkeletonRows } from "../../ui/loading";
@@ -174,9 +174,7 @@ function EngineSheet(props: { engine: WebSearchProviderStatus }) {
             <ConnectionTest testID="web-search-test" subject={`${typedKey()} ${typedAddress()}`} disabled={!complete()} run={() => checkSearchEngine(engine, typed())} />
           </SheetRow>
         </SheetCard>
-        <If when={failure().length > 0}>
-          <InlineError testID="web-search-save-error" message={t("webSearch.saveError")} detail={failure()} />
-        </If>
+        <InlineErrorSlot testID="web-search-save-error" message={failure().length > 0 ? t("webSearch.saveError") : null} detail={failure() || undefined} />
       </View>
     </FormSheet>
   );
@@ -189,10 +187,15 @@ export function WebSearchSection() {
     if (problem) showToast(t("webSearch.orderError", { error: problem }), { tone: "error" });
   };
   return (
-    <View testID="web-search-section" class="gap-4">
-      <If when={!webSearch() && webSearchError().length > 0}>
-        <InlineError testID="web-search-load-error" message={t("webSearch.loadError")} detail={webSearchError()} onRetry={() => void loadWebSearch()} />
-      </If>
+    <View testID="web-search-section">
+      <InlineErrorSlot
+        testID="web-search-load-error"
+        message={!webSearch() && webSearchError().length > 0 ? t("webSearch.loadError") : null}
+        detail={webSearchError() || undefined}
+        onRetry={() => void loadWebSearch()}
+        class="pb-4"
+      />
+      <View class="gap-4">
       <If when={!webSearch() && webSearchError().length === 0}>
         <SettingsGroup title={t("webSearch.enginesGroup")}>
           <SkeletonRows inGroup count={6} label={t("webSearch.loading")} />
@@ -244,6 +247,7 @@ export function WebSearchSection() {
       <Each of={editing() ? [editing()!] : []} key={(engine) => engine.provider}>
         {(engine) => <EngineSheet engine={engine()} />}
       </Each>
+      </View>
     </View>
   );
 }

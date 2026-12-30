@@ -39,6 +39,16 @@ const startScenario = (opts: {
         messages: [
           { id: opts.requestId, role: "assistant", content: JSON.stringify(currentCard()), createdAt: 1 },
           ...trailing,
+          {
+            id: "quick-replies-step-1",
+            role: "system",
+            content: JSON.stringify({
+              kind: "quick_replies",
+              stepId: "step-1",
+              replies: ["Continue", "Inspect logs"],
+            }),
+            createdAt: 100,
+          },
         ],
       },
     }),
@@ -46,9 +56,9 @@ const startScenario = (opts: {
       settled = { status: "answered", answers: JSON.parse(String(request.body)).answers };
       return { status: 200, body: currentCard() };
     },
-    "GET *oar/sessions/*": () => ({
+    "GET *oar/sessions*": () => ({
       status: 200,
-      body: { records: [], hasMore: false },
+      body: { sessions: [], records: [], hasMore: false },
     }),
   };
   return {
@@ -64,7 +74,7 @@ const startScenario = (opts: {
   };
 };
 
-test("answering a parked merge confirmation card appends a bottom receipt with task link and refreshes bootstrap", async () => {
+test("answering a parked merge confirmation card refreshes bootstrap, shows toast, and keeps quick replies unobstructed", async () => {
   const scenario = startScenario({
     requestId: "ask-merge-1",
     trailingMessages: 6,
@@ -97,16 +107,17 @@ test("answering a parked merge confirmation card appends a bottom receipt with t
   const hitsBefore = scenario.bootstrapHits();
   await app.press("question-option-1");
   await app.waitUntil(() => !app.shows("question-panel"));
-  await app.waitFor("settled-receipt-ask-merge-1");
   await app.waitUntil(() => scenario.bootstrapHits() > hitsBefore);
-  expect(app.shows("settled-receipt-task-ask-merge-1")).toBe(true);
-  const text = app.texts().join(" ");
-  expect(text).toContain("Ship merge receipt");
-  expect(text).toContain("Merge to main");
+  expect(app.shows("settled-receipt-ask-merge-1")).toBe(false);
+  expect(app.shows("quick-replies")).toBe(true);
+  await app.waitUntil(() => {
+    const text = app.texts().join(" ");
+    return text.includes("正在合并") || text.includes("Merging");
+  });
   if (await app.screenshot("dist/nsh-screenshots/merge-card-after.png").then(() => true, () => false)) await new Promise((r) => setTimeout(r, 1200));
 });
 
-test("answering a worker ask_user card appends a bottom receipt with task link and refreshes bootstrap", async () => {
+test("answering a worker ask_user card refreshes bootstrap, shows toast, and renders no bottom receipt banner", async () => {
   const scenario = startScenario({
     requestId: "ask-worker-1",
     trailingMessages: 4,
@@ -137,15 +148,17 @@ test("answering a worker ask_user card appends a bottom receipt with task link a
   const hitsBefore = scenario.bootstrapHits();
   await app.press("question-option-1");
   await app.waitUntil(() => !app.shows("question-panel"));
-  await app.waitFor("settled-receipt-ask-worker-1");
   await app.waitUntil(() => scenario.bootstrapHits() > hitsBefore);
-  expect(app.shows("settled-receipt-task-ask-worker-1")).toBe(true);
-  expect(app.texts().join(" ")).toContain("Deploy staging worker");
-  expect(app.texts().join(" ")).toContain("Continue");
+  expect(app.shows("settled-receipt-ask-worker-1")).toBe(false);
+  expect(app.shows("quick-replies")).toBe(true);
+  await app.waitUntil(() => {
+    const text = app.texts().join(" ");
+    return text.includes("已继续") || text.includes("Resumed");
+  });
   if (await app.screenshot("dist/nsh-screenshots/worker-card-after.png").then(() => true, () => false)) await new Promise((r) => setTimeout(r, 1200));
 });
 
-test("answering a coordinator ask_user card leaves a visible bottom receipt and refreshes bootstrap", async () => {
+test("answering a coordinator ask_user card closes cleanly, refreshes bootstrap, and renders no bottom receipt banner", async () => {
   const scenario = startScenario({
     requestId: "ask-coord-1",
     trailingMessages: 4,
@@ -164,7 +177,8 @@ test("answering a coordinator ask_user card leaves a visible bottom receipt and 
   const hitsBefore = scenario.bootstrapHits();
   await app.press("question-option-2");
   await app.waitUntil(() => !app.shows("question-panel"));
-  await app.waitFor("settled-receipt-ask-coord-1");
   await app.waitUntil(() => scenario.bootstrapHits() > hitsBefore);
+  expect(app.shows("settled-receipt-ask-coord-1")).toBe(false);
+  expect(app.shows("quick-replies")).toBe(true);
   expect(app.texts().join(" ")).toContain("Beta");
 });

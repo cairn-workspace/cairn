@@ -7,7 +7,7 @@ import { showToast } from "../../lib/toast";
 import { connectionOf, isChanged, isComplete, isLoopback, isWebAddress, keepsSavedKey, serviceLabel, serviceMark, TRACING_SERVICES, type TracingDraft } from "../../lib/tracing";
 import { checkTracing, loadTracing, saveTracing, tracing, tracingError } from "../../store/tracing";
 import { ConnectionTest } from "../../ui/connection-test";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { SHEET_INPUT } from "../../ui/fields";
 import { AppBrandTile, BrandMark } from "../../ui/icons";
 import { SkeletonRows } from "../../ui/loading";
@@ -137,9 +137,7 @@ function ConnectSheet(props: { saved: TracingSettings }) {
             <ConnectionTest testID="tracing-test" subject={JSON.stringify(draft())} disabled={!isComplete(draft(), saved)} run={() => checkTracing(connectionOf(draft()))} />
           </SheetRow>
         </SheetCard>
-        <If when={failure().length > 0}>
-          <InlineError testID="tracing-save-error" message={t("webSearch.saveError")} detail={failure()} />
-        </If>
+        <InlineErrorSlot testID="tracing-save-error" message={failure().length > 0 ? t("webSearch.saveError") : null} detail={failure() || undefined} />
       </View>
     </FormSheet>
   );
@@ -210,10 +208,15 @@ export function TracingSection() {
     connecting.set(false);
   });
   return (
-    <View testID="tracing-section" class="gap-4">
-      <If when={!tracing() && tracingError().length > 0}>
-        <InlineError testID="tracing-load-error" message={t("tracing.loadError")} detail={tracingError()} onRetry={() => void loadTracing()} />
-      </If>
+    <View testID="tracing-section">
+      <InlineErrorSlot
+        testID="tracing-load-error"
+        message={!tracing() && tracingError().length > 0 ? t("tracing.loadError") : null}
+        detail={tracingError() || undefined}
+        onRetry={() => void loadTracing()}
+        class="pb-4"
+      />
+      <View class="gap-4">
       <If when={!tracing() && tracingError().length === 0}>
         <SettingsGroup>
           <SkeletonRows inGroup count={2} label={t("tracing.loading")} />
@@ -240,6 +243,7 @@ export function TracingSection() {
       <Each of={connecting() && tracing() ? [tracing()!] : []} key={() => "sheet"}>
         {(settings) => <ConnectSheet saved={settings()} />}
       </Each>
+      </View>
     </View>
   );
 }

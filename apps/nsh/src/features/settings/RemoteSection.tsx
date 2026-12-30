@@ -3,6 +3,7 @@ import { Button } from "nsh/base";
 import { t } from "../../i18n";
 import { formatRelativeAge } from "../../lib/format";
 import { presentDesktopDevices } from "../../lib/paired-devices";
+import { isLoopbackOrigin } from "../../lib/remote-url";
 import {
   hostConfig,
   loadSettingsSection,
@@ -15,7 +16,7 @@ import {
 import { createPairingCodeResult, removeDeviceResult } from "../../store/app-store/settings";
 import { CopyButton } from "../../ui/copy-button";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError, InlineErrorSlot } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { FoldChevron } from "../../ui/fold-chevron";
 import { DeviceMark } from "../../ui/icons";
 import { SkeletonRows } from "../../ui/loading";
@@ -58,7 +59,9 @@ export function RemoteSection() {
         }
       }
     }
-    if (list.length === 0 && hostConfig()?.url) list.push({ label: t("settings.remote.currentServer"), url: hostConfig()!.url });
+    if (list.length === 0 && hostConfig()?.url && !isLoopbackOrigin(hostConfig()!.url)) {
+      list.push({ label: t("settings.remote.currentServer"), url: hostConfig()!.url });
+    }
     return list;
   };
 
@@ -78,18 +81,18 @@ export function RemoteSection() {
   };
 
   return (
-    <View class="gap-4">
-      <Text testID="remote-access-subtitle" class="px-3.5 text-[12px] text-muted-foreground">
+    <View>
+      <Text testID="remote-access-subtitle" class="px-3.5 pb-4 text-[12px] text-muted-foreground">
         {t("settings.remote.subtitle")}
       </Text>
-      <If when={Boolean(entry()?.error)}>
-        <InlineError
-          testID="remote-load-error"
-          message={t("settings.im.loadError")}
-          detail={entry()?.error ?? ""}
-          onRetry={() => void loadSettingsSection("remote", { force: true })}
-        />
-      </If>
+      <InlineErrorSlot
+        testID="remote-load-error"
+        message={entry()?.error ? t("settings.im.loadError") : null}
+        detail={entry()?.error || undefined}
+        onRetry={() => void loadSettingsSection("remote", { force: true })}
+        class="pb-4"
+      />
+      <View class="gap-4">
 
       <SettingsGroup title={t("settings.remote.serverGroup")}>
         <View testID="connection-current-server" class="min-h-[52px] flex-row items-center gap-3 py-2.5 border-b-[0.5px] border-hairline last:border-b-0">
@@ -302,12 +305,12 @@ export function RemoteSection() {
       </If>
       <InlineErrorSlot
         compact
-        slotHeight={40}
         slotTestID="remote-action-error-slot"
         testID="remote-action-error"
         message={remoteAction.error()}
         onDismiss={remoteAction.clearError}
       />
+      </View>
     </View>
   );
 }

@@ -4,6 +4,14 @@ import {
   type StartMcpConnectorOAuthBody,
 } from '@cairn/shared';
 import type { Db } from '../../db/client.js';
+import { upsertGithubConnection } from '../../integrations/github-connection.js';
+import {
+  completeMcpConnectorOAuth,
+  type McpConnectorDeps,
+  McpOAuthError,
+  type McpOAuthPending,
+  prepareMcpConnectorOAuth,
+} from '../../integrations/mcp-servers.js';
 import {
   exchangeOAuthCode,
   type FetchLike,
@@ -13,14 +21,6 @@ import {
 import { onGithubOauthBase } from '../../lib/github-oauth-base.js';
 import { newRecordId } from '../../lib/ids.js';
 import type { OAuthClientConfig } from '../../lib/oauth-client.js';
-import { upsertGithubConnection } from '../integrations/github-connection.js';
-import {
-  completeMcpConnectorOAuth,
-  type McpConnectorDeps,
-  McpOAuthError,
-  type McpOAuthPending,
-  prepareMcpConnectorOAuth,
-} from '../integrations/mcp-servers.js';
 
 export const OAUTH_STATE_TTL_MS = 30 * 60 * 1000;
 

@@ -1,5 +1,5 @@
 import type { GithubRepoRef } from '@cairn/shared';
-import { githubRepoOfProject, projectOfTodo } from '../projects/git.js';
+import { githubRepoOfProject, projectOfTodo } from '../../state/projects/git.js';
 import type { BuildDeps } from './build-core.js';
 
 export function githubPrOf(

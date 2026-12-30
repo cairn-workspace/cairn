@@ -15,7 +15,6 @@ import {
   type QuestionAttachment,
   type QuestionCard,
   questionAttachmentsUncitedAcrossCard,
-  type SettledQuestionReceipt,
   quickAnswersOf,
   reviseOptionOf,
   splitTaskHeading,
@@ -42,7 +41,6 @@ import { SheetButton } from "../../ui/settings-parts";
 import { ReplyChips } from "../../ui/reply-chips";
 import { Reveal } from "../../ui/reveal";
 import { FILL, HOVER_FADE, OPTION_ROW } from "../../ui/surface-tokens";
-import { openTask } from "../../ui/task-menu";
 import { withLatinSpaces } from "../../lib/task-standing";
 import {
   isOptionVisuallyHighlighted,
@@ -711,65 +709,6 @@ function Outcome(props: { text: string; answered: boolean }) {
   return (
     <View class="max-w-[50%] shrink-0" style={{ opacity: arrive.opacity }}>
       <Text class={`text-[14px] leading-[23px] ${props.answered ? "text-muted-foreground" : "text-muted-foreground/70"}`}>{props.text}</Text>
-    </View>
-  );
-}
-
-export function SettledQuestionReceiptRow(props: { receipt: SettledQuestionReceipt }) {
-  const linkedTodo = () =>
-    props.receipt.todoId ? activeTodos().find((todo) => todo.id === props.receipt.todoId) ?? null : null;
-  const title = () => linkedTodo()?.title ?? props.receipt.taskTitle ?? props.receipt.question;
-  return (
-    <View
-      testID={`settled-receipt-${props.receipt.requestId}`}
-      style={{ borderCurve: "continuous" }}
-      class="w-full flex-row items-center gap-2 rounded-[10px] border border-foreground/[0.08] bg-foreground/[0.03] px-3 py-2"
-    >
-      <Icon name={props.receipt.dismissed ? "help" : "check"} size={16} tone={props.receipt.dismissed ? "muted" : "fg"} />
-      <Text
-        testID={`settled-receipt-title-${props.receipt.requestId}`}
-        class="min-w-0 flex-1 text-[13px] leading-[19px] text-foreground"
-        style={{ numberOfLines: 1 }}
-      >
-        {withLatinSpaces(title())}
-      </Text>
-      <Text
-        testID={`settled-receipt-answer-${props.receipt.requestId}`}
-        class="shrink-0 text-[13px] leading-[19px] text-muted-foreground"
-        style={{ numberOfLines: 1 }}
-      >
-        {withLatinSpaces(props.receipt.answer)}
-      </Text>
-      <If when={Boolean(props.receipt.statusLabel)}>
-        <View class="shrink-0 rounded-full bg-foreground/[0.07] px-2 py-0.5">
-          <Text
-            testID={`settled-receipt-status-${props.receipt.requestId}`}
-            class="text-[11px] font-medium text-muted-foreground"
-          >
-            {props.receipt.statusLabel}
-          </Text>
-        </View>
-      </If>
-      <If when={Boolean(props.receipt.todoId)}>
-        <Button
-          testID={`settled-receipt-task-${props.receipt.requestId}`}
-          onPress={() => {
-            const todo = linkedTodo();
-            if (todo) return openTask(todo);
-            if (props.receipt.todoId) {
-              openTask({
-                id: props.receipt.todoId,
-                title: props.receipt.taskTitle ?? title(),
-                projectId: null,
-              });
-            }
-          }}
-          class={`shrink-0 flex-row items-center gap-0.5 rounded-[7px] px-1.5 py-0.5 ${FILL.idle} active:bg-foreground/[0.12]`}
-        >
-          <Text class="text-[12px] font-medium text-foreground">{t("question.receiptOpenTask")}</Text>
-          <Icon name="chevron-right" size={12} tone="muted" />
-        </Button>
-      </If>
     </View>
   );
 }

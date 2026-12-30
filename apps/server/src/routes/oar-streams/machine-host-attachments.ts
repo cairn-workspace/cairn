@@ -4,16 +4,12 @@ import { MACHINE_API_ROUTES, parseConnectorToolName } from '@cairn/shared';
 import { and, eq, isNull, or } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { attachment, chiefThread, machine, mcpConnector, project, todo } from '../../db/schema.js';
+import { connectorToolDescriptorsForTeam } from '../../integrations/connector-broker.js';
+import { recordSkillUses } from '../../integrations/skill-lifecycle.js';
+import { listSkillFiles, readSkillFile, resolveLocalSkill } from '../../integrations/skills.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { attachOarWorkerFile } from '../../services/conversations/agent-attachments.js';
 import { normalizeAttachmentIdRef } from '../../services/conversations/attachment-authorization.js';
-import { connectorToolDescriptorsForTeam } from '../../services/integrations/connector-broker.js';
-import { recordSkillUses } from '../../services/integrations/skill-lifecycle.js';
-import {
-  listSkillFiles,
-  readSkillFile,
-  resolveLocalSkill,
-} from '../../services/integrations/skills.js';
 import { resolveOarTargetThread } from '../../services/oar/oar-control-plane-hooks.js';
 import { grantWorkerAttachments } from '../../services/oar/oar-worker-dispatch.js';
 import { oarStreamStoreOf } from '../../services/oar/oar-worker-dispatch-context.js';

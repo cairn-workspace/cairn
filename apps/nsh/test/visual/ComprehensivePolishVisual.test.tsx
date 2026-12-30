@@ -4,10 +4,24 @@ import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { captureStep } from "../capture-steps";
 import { open } from "../open-app";
 
-const PNG_BLUE =
-  "iVBORw0KGgoAAAANSUhEUgAAAKAAAABkCAIAAACO1KzYAAAA90lEQVR42u3ZQQ3AIBBFQXzhDgtowlJvBEwQwm7n5wlomeOWZalXPAFgA2whgGv7lCDAgAVYgAVYgAVYgAEDBizAAizAAizAgAEDFmABVnzgPuaRTv1k9O8BDBgwYMCAAQMGDBgwYMBvA4O58z2AAQMGDBgwYMCAAQMGDBgwYMCAAQMGDBgwYMCAAQMG7ODv4A8YMGDAgAEDBgwYMGDAgAEDBgwYMGDAgAEDBgwYMGDADv4O/oABAwYMGDBgwIABAwYMGDBgwIABAwb8J2ABFmDAgAELsAALsAALsAAD9jqABViABViABRgwYMDKAmz5BhiwAbZntwGqHn/2bEyxvwAAAABJRU5ErkJggg==";
-const PNG_GREEN =
-  "iVBORw0KGgoAAAANSUhEUgAAAKAAAABkCAIAAACO1KzYAAAA90lEQVR42u3ZQQ3AIBBFQSSgFA+oIlWEDDBBCLudnyegZY5blqVe8QSADbCFAK5fV4IAAxZgARZgARZgAQYMGLAAC7AAC7AAAwYMWIAFWPGB2xxHOvWT0b8HMGDAgAEDBgwYMGDAgAG/DQzmzvcABgwYMGDAgAEDBgwYMGDAgAEDBgwYMGDAgAEDBgwYsIO/gz9gwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABO/g7+AMGDBgwYMCAAQMGDBgwYMCAAQMGDBjwn4AFWIABAwYswAIswAIswAIM2OsAFmABFmABFmDAgAErC7DlG2DABtie3QbWv38bjTOgoQAAAABJRU5ErkJggg==";
+const SVG_BLUE = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400">
+  <rect width="640" height="400" rx="20" fill="#1D4ED8"/>
+  <rect x="32" y="32" width="576" height="64" rx="12" fill="#2563EB"/>
+  <rect x="52" y="52" width="180" height="24" rx="6" fill="#DBEAFE"/>
+  <rect x="32" y="120" width="276" height="248" rx="16" fill="#3B82F6"/>
+  <rect x="332" y="120" width="276" height="116" rx="16" fill="#60A5FA"/>
+  <rect x="332" y="252" width="276" height="116" rx="16" fill="#93C5FD"/>
+  <circle cx="170" cy="244" r="56" fill="#EFF6FF" opacity="0.9"/>
+</svg>`;
+const SVG_GREEN = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400">
+  <rect width="640" height="400" rx="20" fill="#047857"/>
+  <rect x="32" y="32" width="576" height="64" rx="12" fill="#059669"/>
+  <rect x="52" y="52" width="200" height="24" rx="6" fill="#D1FAE5"/>
+  <rect x="32" y="120" width="576" height="116" rx="16" fill="#10B981"/>
+  <rect x="32" y="252" width="180" height="116" rx="16" fill="#34D399"/>
+  <rect x="230" y="252" width="180" height="116" rx="16" fill="#6EE7B7"/>
+  <rect x="428" y="252" width="180" height="116" rx="16" fill="#A7F3D0"/>
+</svg>`;
 
 const T_BASE = Date.parse("2026-12-30T02:00:00.000Z");
 
@@ -184,13 +198,13 @@ test("visual acceptance: MediaViewer overlap & switch, Worker trace & briefing, 
       },
       "GET *api/attachments/att-img-1*": {
         status: 200,
-        headers: { "content-type": "image/png" },
-        body: PNG_BLUE,
+        headers: { "content-type": "image/svg+xml" },
+        body: SVG_BLUE,
       },
       "GET *api/attachments/att-img-2*": {
         status: 200,
-        headers: { "content-type": "image/png" },
-        body: PNG_GREEN,
+        headers: { "content-type": "image/svg+xml" },
+        body: SVG_GREEN,
       },
       "GET *api/teams/team-demo/mcp-connectors": {
         status: 200,
@@ -246,7 +260,10 @@ test("visual acceptance: MediaViewer overlap & switch, Worker trace & briefing, 
 
   // Step 4: Settings window zoomed out (0.8x -> logical 1200px > 820px) to prove centered sheet & aligned TopBar
   await app.keyboard.press("mod+,");
-  await app.wait(600);
+  await app.waitFor("settings-window");
+  await app.waitFor("settings-nav-general");
+  await app.press("settings-nav-general");
+  await app.wait(300);
   await app.keyboard.press("mod+-");
   await app.keyboard.press("mod+-");
   await app.wait(500);

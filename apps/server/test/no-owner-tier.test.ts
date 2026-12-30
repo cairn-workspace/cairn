@@ -14,10 +14,10 @@ import {
   team as teamTable,
   user as userTable,
 } from '../src/db/schema.js';
+import { createSecret } from '../src/integrations/secrets.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { answerProposal, proposalById } from '../src/runtime/actions/action-proposals.js';
 import { proposeAction } from '../src/runtime/actions/proposal-store.js';
-import { createSecret } from '../src/services/integrations/secrets.js';
 import { BrowserScreenGateway } from '../src/services/machines/browser-screen.js';
 import { BROWSER_SECRET_AUTHORIZE_ACTION } from '../src/services/machines/browser-vault.js';
 import { createPairedDevice } from '../src/services/machines/paired-devices.js';

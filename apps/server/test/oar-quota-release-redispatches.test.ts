@@ -6,8 +6,8 @@ import {
   todo as todoTable,
   workPolicy,
 } from '../src/db/schema.js';
+import { createSecret } from '../src/integrations/secrets.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { createSecret } from '../src/services/integrations/secrets.js';
 import { quotaWaitForSession, sweepQuotaWaitSteps } from '../src/services/providers/quota-wait.js';
 import type { AppContext } from '../src/system/context.js';
 import {

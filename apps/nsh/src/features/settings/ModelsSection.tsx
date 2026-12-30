@@ -58,7 +58,7 @@ import { MultiAccountPolicyRow } from "./MultiAccountPolicyRow";
 import { ReorderableRow, reorderIds } from "../../ui/drag-reorder";
 import { ClippedText } from "../../ui/clipped-text";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { EmptyLine, InlineError, InlineErrorSlot } from "../../ui/feedback";
+import { EmptyLine, InlineErrorSlot } from "../../ui/feedback";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../../ui/icons";
 import { ConnectionTest } from "../../ui/connection-test";
 import { LoadingLine } from "../../ui/loading";
@@ -911,19 +911,23 @@ export function ModelsSection() {
                     <If when={source().offers.length === 0 && (source().vendor !== "doubao" || doubaoEmptyReason().kind === "empty")}>
                       <EmptyLine testID="models-empty-offers" text={t("models.emptyOffers")} />
                     </If>
-                    <If when={source().offers.length === 0 && source().vendor === "doubao" && doubaoEmptyReason().kind === "probe-error"}>
-                      <InlineError
-                        testID="models-doubao-probe-error"
-                        message={t("models.doubaoProbeFailed")}
-                        detail={(() => {
-                          const reason = doubaoEmptyReason();
-                          return reason.kind === "probe-error" ? (reason.detail ?? undefined) : undefined;
-                        })()}
-                        onRetry={() => void retryDoubaoProbe()}
-                        retryLabel={retryingProbe() ? t("models.retryingProbe") : t("models.retryProbe")}
-                        retryTestID="models-doubao-retry-probe"
-                      />
-                    </If>
+                    <InlineErrorSlot
+                      testID="models-doubao-probe-error"
+                      message={
+                        source().offers.length === 0 &&
+                        source().vendor === "doubao" &&
+                        doubaoEmptyReason().kind === "probe-error"
+                          ? t("models.doubaoProbeFailed")
+                          : null
+                      }
+                      detail={(() => {
+                        const reason = doubaoEmptyReason();
+                        return reason.kind === "probe-error" ? (reason.detail ?? undefined) : undefined;
+                      })()}
+                      onRetry={() => void retryDoubaoProbe()}
+                      retryLabel={retryingProbe() ? t("models.retryingProbe") : t("models.retryProbe")}
+                      retryTestID="models-doubao-retry-probe"
+                    />
                     <If when={source().offers.length === 0 && source().vendor === "doubao" && doubaoEmptyReason().kind === "needs-web-quota"}>
                       <View class="flex-col items-center gap-2.5 py-4">
                         <Text class="text-center text-[12px] text-muted-foreground">

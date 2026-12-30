@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { HttpError } from '../src/lib/errors.js';
 import {
   assertBrokerUrlSafe,
   isBlockedHostname,
   isPrivateOrTailnetHost,
-} from '../src/services/integrations/connector-url-safety.js';
-import { assertAllowedMcpConnectorUrl } from '../src/services/integrations/mcp-servers-store.js';
+} from '../src/integrations/connector-url-safety.js';
+import { assertAllowedMcpConnectorUrl } from '../src/integrations/mcp-servers-store.js';
+import { HttpError } from '../src/lib/errors.js';
 
 function catchHttpError(fn: () => void): HttpError {
   try {

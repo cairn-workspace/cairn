@@ -10,9 +10,9 @@ import type { placeReportedTasks } from "../../lib/reported-tasks";
 import { secretCardOf } from "../../lib/secret-card";
 import type { placeStartedTasks } from "../../lib/started-tasks";
 import { takeoverCardOf } from "../../lib/takeover-card";
-import { projectWorkTrace, type placeCoordinatorWork, type TraceItem, visibleReply, type WorkStep } from "../../lib/work-trace";
+import { type PlacedWork, projectWorkTrace, type TraceItem, visibleReply, type WorkStep } from "../../lib/work-trace";
 import { createSelectionHandlers } from "../../lib/transcript-pane";
-import { connectionState, currentConversationId, liveActivity, liveStreamText, loadCurrentMessages, messages, messagesError, messagesLoading, type modelSwitchMarks, openNativeMenu, type outboxForConversation, quotedSnippet, recentSettledReceipts, retryOfflineMessage, sendingMessage, sendQueuedChiefMessage, settledQuestions, submitMessage, withdrawOfflineMessage, withdrawQueuedChiefMessage } from "../../store/app-store";
+import { connectionState, currentConversationId, liveActivity, liveStreamText, loadCurrentMessages, messages, messagesError, messagesLoading, type modelSwitchMarks, openNativeMenu, type outboxForConversation, quotedSnippet, retryOfflineMessage, sendingMessage, sendQueuedChiefMessage, settledQuestions, submitMessage, withdrawOfflineMessage, withdrawQueuedChiefMessage } from "../../store/app-store";
 import { ShimmerText, SkeletonMessages } from "../../ui/loading";
 import { NoticeCard } from "../../ui/notice-card";
 import { ReplyChips } from "../../ui/reply-chips";
@@ -29,7 +29,7 @@ import { AutomationTriggerDivider } from "./AutomationTriggerDivider";
 import { UserBubble } from "./MessageAttachments";
 import { OfflineOutboxList } from "../shell/OfflineOutboxList";
 import { OwnBrowserSetupPanel } from "../preview/OwnBrowserSetupCard";
-import { QuestionInConversation, SettledQuestionReceiptRow, type QuestionSession } from "./QuestionPanel";
+import { QuestionInConversation, type QuestionSession } from "./QuestionPanel";
 import { AccountSwitchedDivider, CompactionSummaryDivider, QuotaExhaustedDivider } from "./QuotaRecapDivider";
 import { ReportedTaskGroup } from "../tasks/ReportedTaskGroup";
 import { SecretCard } from "../settings/SecretCard";
@@ -42,8 +42,8 @@ export interface ConversationChiefTranscriptProps {
   switchMarksAfter: (visibleId: string | null) => ReturnType<typeof modelSwitchMarks>;
   visibleMessages: () => ReturnType<typeof messages>;
   queuedChiefIds: () => Set<string>;
-  coordinatorWorkBefore: () => ReturnType<typeof placeCoordinatorWork>["before"];
-  coordinatorWorkTrailing: () => ReturnType<typeof placeCoordinatorWork>["trailing"];
+  coordinatorWorkBefore: () => Map<string, PlacedWork>;
+  coordinatorWorkTrailing: () => PlacedWork | undefined;
   startedTasks: () => ReturnType<typeof placeStartedTasks>;
   reportedTasks: () => ReturnType<typeof placeReportedTasks>;
   appsAfter: () => (id: string) => string[];
@@ -332,9 +332,6 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
             onPick={props.onPickSuggested}
           />
         </If>
-        <Each of={recentSettledReceipts().filter((r) => r.threadId === currentConversationId())} key={(r) => r.requestId}>
-          {(receipt) => <SettledQuestionReceiptRow receipt={receipt()} />}
-        </Each>
         <OfflineOutboxList items={props.offlineConversationMessages} onRetry={(id) => void retryOfflineMessage(id)} onWithdraw={withdrawOfflineMessage} />
         <If when={props.coordinatorWorkTrailing()}>{(work) => <CoordinatorWork work={work()} />}</If>
         <If when={props.startedTasks().trailing.length > 0}>

@@ -2,10 +2,10 @@ import { type CodeCardContent, codeCardOf, REQUEST_CODE_TOOL } from '@cairn/shar
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, coordinatorInput, project } from '../src/db/schema.js';
+import { upsertGithubConnection } from '../src/integrations/github-connection.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { compactionStateBlock } from '../src/services/conversations/compaction-state.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { postProject } from './helpers.js';
 

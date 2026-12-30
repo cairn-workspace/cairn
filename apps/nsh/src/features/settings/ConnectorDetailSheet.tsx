@@ -174,7 +174,13 @@ export function ConnectorDetailSheet(props: {
                   <SheetRow label={t("apps.detailReason")}>
                     <Text
                       testID="connector-detail-status-reason"
-                      class="max-w-[280px] text-right text-[12px] text-status-waiting"
+                      class={`max-w-[280px] text-right text-[12px] ${
+                        st().tone === "waiting"
+                          ? "text-status-waiting"
+                          : st().tone === "error"
+                            ? "text-status-error"
+                            : "text-muted-foreground"
+                      }`}
                     >
                       {app().statusReason ?? ""}
                     </Text>
