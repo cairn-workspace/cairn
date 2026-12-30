@@ -9,26 +9,26 @@ import {
   promoteSessionMemoryPrefix,
 } from '../../../memory/memory-prefix-cache.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../../../prompts/coordinator.js';
-import { recordCompactionMarker } from '../../conversations/compaction-state.js';
+import { recordCompactionMarker } from '../../../runtime/conversations/compaction-state.js';
 import {
   scheduleCompactionSummary,
   summarizeUpToNow,
-} from '../../conversations/compaction-summary.js';
+} from '../../../runtime/conversations/compaction-summary.js';
 import {
   armRoleIdlePreTtlCompaction,
   modelCacheTtlMs,
-} from '../../conversations/compaction-window.js';
-import { decideRoleCompactionRoute } from '../../conversations/role-compaction.js';
+} from '../../../runtime/conversations/compaction-window.js';
+import { decideRoleCompactionRoute } from '../../../runtime/conversations/role-compaction.js';
 import type {
   ShadowCompactionSlot,
   WrittenSummary,
-} from '../../conversations/shadow-compaction.js';
+} from '../../../runtime/conversations/shadow-compaction.js';
 import {
   abortShadowCompactionSlot,
   DEFAULT_SHADOW_COMPACTION_TIMEOUT_MS,
   runWithShadowTimeout,
   type ShadowCompactionInspection,
-} from '../../conversations/shadow-compaction.js';
+} from '../../../runtime/conversations/shadow-compaction.js';
 import { localMachineRow } from '../coordinator-account.js';
 import { shouldForceCoordinatorCompactionHandoff } from '../coordinator-compaction-routing.js';
 import { carryHarnessSessions } from '../left-harness-sessions.js';

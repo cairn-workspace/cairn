@@ -13,8 +13,8 @@ import { openSseStream } from '../lib/sse-headers.js';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
 import { isChiefConversation } from '../machines/machines.js';
 import { deviceStreamsOf, pairedDeviceExists } from '../machines/paired-devices.js';
-import { compactionMarkerOf } from '../services/conversations/compaction-state.js';
-import { newestMessagePage } from '../services/conversations/message-page.js';
+import { compactionMarkerOf } from '../runtime/conversations/compaction-state.js';
+import { newestMessagePage } from '../runtime/conversations/message-page.js';
 import {
   chiefTurnStepIdOfMessage,
   chiefTurnTokenUsageByStep,

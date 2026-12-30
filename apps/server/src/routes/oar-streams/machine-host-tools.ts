@@ -30,7 +30,7 @@ import { executeWebSearch } from '../../integrations/web-search.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { proposalCardId } from '../../runtime/actions/action-proposals.js';
-import { resolveQuestionAttachments } from '../../services/conversations/question-attachments.js';
+import { resolveQuestionAttachments } from '../../runtime/conversations/question-attachments.js';
 import {
   chiefQuestionWakeups,
   publishQuestion,

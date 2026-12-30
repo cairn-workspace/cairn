@@ -1,7 +1,7 @@
 import type { ChiefGetResponse } from '@cairn/shared';
 import { and, eq, ne } from 'drizzle-orm';
 import { chiefThread } from '../../db/schema.js';
-import { threadModel } from '../conversations/conversation-model.js';
+import { threadModel } from '../../runtime/conversations/conversation-model.js';
 import { coordinatorProfile, type TeamRoutingSnapshot } from '../providers/routing-rules.js';
 import { includingArchived } from '../tasks/active-records.js';
 import { channelUsageSummary, lastTurnContext } from './coordinator-context.js';

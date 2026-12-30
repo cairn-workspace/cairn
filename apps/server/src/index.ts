@@ -81,8 +81,8 @@ import {
   effectRegistry,
   reconcileEffects,
 } from './runtime/actions/external-effects.js';
-import { attachTeamStreamSockets } from './services/conversations/team-stream-socket.js';
-import { backfillTranscriptOrigins } from './services/conversations/transcript-origin-backfill.js';
+import { attachTeamStreamSockets } from './runtime/conversations/team-stream-socket.js';
+import { backfillTranscriptOrigins } from './runtime/conversations/transcript-origin-backfill.js';
 import { createCoordinatorAutoDreamResolver } from './services/coordinator/autodream-model-runner.js';
 import { warnTeamsWithoutCoordinatorRule } from './services/coordinator/boot-guard.js';
 import {

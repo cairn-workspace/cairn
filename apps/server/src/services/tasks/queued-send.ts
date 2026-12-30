@@ -16,7 +16,7 @@ import {
   completeClientMessage,
   findClientMessage,
   removedFromQueue,
-} from '../conversations/client-message.js';
+} from '../../runtime/conversations/client-message.js';
 import {
   buildOarWorkerEvent,
   grantWorkerAttachments,

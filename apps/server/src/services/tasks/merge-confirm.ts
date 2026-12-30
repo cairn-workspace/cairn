@@ -10,7 +10,7 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { resolveQuestionAttachments } from '../conversations/question-attachments.js';
+import { resolveQuestionAttachments } from '../../runtime/conversations/question-attachments.js';
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
 import { shipPlanOf, startOarSessionShip } from './task-ship.js';

@@ -21,7 +21,7 @@ import { switchOarSessionAccount } from '../../machines/machine-accounts.js';
 import {
   setWorkerSessionModel,
   workerSessionModel,
-} from '../../services/conversations/conversation-model.js';
+} from '../../runtime/conversations/conversation-model.js';
 import {
   cascadeStopHelpersForParent,
   notifyHelperSlotChange,

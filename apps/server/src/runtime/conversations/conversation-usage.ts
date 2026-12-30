@@ -13,10 +13,10 @@ import {
   loadTeamModelCatalog,
   resolveTeamModelEntry,
   type TeamModelCatalog,
-} from '../providers/model-catalog.js';
-import { costFromRates, ratesForModel } from '../providers/token-usage-cost.js';
-import { activeThreadScope, activeTodoScope } from '../tasks/active-records.js';
-import { TASK_USAGE_OWNERS } from '../tasks/task-usage-owners.js';
+} from '../../services/providers/model-catalog.js';
+import { costFromRates, ratesForModel } from '../../services/providers/token-usage-cost.js';
+import { activeThreadScope, activeTodoScope } from '../../services/tasks/active-records.js';
+import { TASK_USAGE_OWNERS } from '../../services/tasks/task-usage-owners.js';
 
 interface UsageSum {
   buildId: string;

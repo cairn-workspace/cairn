@@ -8,7 +8,10 @@ import type { Db } from '../../db/client.js';
 import { attachment, chiefMessage, chiefThread } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { validateAttachmentUpload, writeAttachmentFile } from '../conversations/attachments.js';
+import {
+  validateAttachmentUpload,
+  writeAttachmentFile,
+} from '../../runtime/conversations/attachments.js';
 import { artifactScopeKey, currentVersion, recordDesignVersion } from './artifact-versions.js';
 
 export interface ReplyExternalOutputDeps {

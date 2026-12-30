@@ -590,7 +590,7 @@ export function extractInventory(cwd) {
 
 const VERIFIED_FEATURE_CODE_ANCHORS = {
   'agent-computer': ['apps/server/src/services/coordinator/oar-coordinator-mcp.ts'],
-  composer: ['apps/server/src/services/conversations/composer-drafts.ts'],
+  composer: ['apps/server/src/runtime/conversations/composer-drafts.ts'],
   'coordinator-context': [
     'apps/server/src/services/coordinator/oar-coordinator-supervisor.ts',
     'apps/server/src/services/coordinator/prompts.ts',

@@ -77,11 +77,11 @@ import {
   pairedDeviceIdOfToken,
   revokePairedDevice,
 } from '../machines/paired-devices.js';
-import { conversationUsage } from '../services/conversations/conversation-usage.js';
+import { conversationUsage } from '../runtime/conversations/conversation-usage.js';
 import {
   startTeamStreamSession,
   streamSessionsOf,
-} from '../services/conversations/team-stream-session.js';
+} from '../runtime/conversations/team-stream-session.js';
 import { runCoordinatorOneShot } from '../services/coordinator/coordinator-oneshot.js';
 import { installMissingCoordinatorRuntime } from '../services/coordinator/host-runtime-block.js';
 import { noteAutomaticAccountSwitchingChanged } from '../services/providers/automatic-account-switch.js';

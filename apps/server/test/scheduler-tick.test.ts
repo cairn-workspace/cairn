@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { schedule } from '../src/db/schema.js';
-import { ATTACHMENT_GC_INTERVAL_MS } from '../src/services/conversations/attachment-gc.js';
+import { ATTACHMENT_GC_INTERVAL_MS } from '../src/runtime/conversations/attachment-gc.js';
 import { createScheduler } from '../src/state/schedules/scheduler.js';
 import {
   applyMisfireCoalescing,

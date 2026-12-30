@@ -11,7 +11,7 @@ const ASCII_TEXT_REGEX_RE = /\/(?:\[\^?(?:a-zA-Z0-9|A-Za-z0-9|a-z0-9|A-Z0-9)\]\+
 
 export const ALLOWLISTED_IDENTIFIER_FILES = new Map([
   ['apps/server/src/system/config.ts', 'env and config identifiers'],
-  ['apps/server/src/services/conversations/visual-page-text.ts', 'HTML entity and markup tokens'],
+  ['apps/server/src/runtime/conversations/visual-page-text.ts', 'HTML entity and markup tokens'],
   ['apps/server/src/services/providers/oauth.ts', 'OAuth tokens and schemes'],
   ['apps/server/src/machines/manual-shell-gateway.ts', 'shell gateway identifiers'],
   ['apps/server/src/lib/local-source.ts', 'local source path slugs'],
