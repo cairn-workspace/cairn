@@ -17,6 +17,10 @@ async function take(app: App, step: Step): Promise<void> {
   if ("key" in step) return app.keyboard.press(step.key);
   if ("choose" in step) return app.chooseMenuItem(step.choose);
   if ("link" in step) return app.openWithUrl(step.link);
+  if ("scroll" in step) {
+    await app.waitFor(step.scroll);
+    return app.scroll(step.scroll, step.by);
+  }
   const target = "press" in step ? step.press : "rightClick" in step ? step.rightClick : "hover" in step ? step.hover : "switchOn" in step ? step.switchOn : step.into;
   await app.waitFor(target);
   if ("switchOn" in step) return app.nativeEvent(step.switchOn, "change", { checked: true });

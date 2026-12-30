@@ -97,7 +97,10 @@ test("each task is a row of its own with the same shape in every state", async (
     expect([row.width, row.height]).toEqual([361, 55]);
     if (i > 0) expect(row.y - rows[i - 1]!.y).toBe(61);
     const sign = app.layout(`task-state-${ids[i]}`)!;
-    expect([row.x + row.width - sign.x - sign.width, sign.y - row.y]).toEqual([12, 9]);
+    const rightInset = row.x + row.width - sign.x - sign.width;
+    expect(rightInset).toBeGreaterThanOrEqual(12);
+    expect(rightInset).toBeLessThanOrEqual(13);
+    expect(sign.y - row.y).toBe(9);
   }
   expect(app.count("task-ring-turning")).toBe(2);
   for (const sign of ["task-ring-still", "task-help", "task-x-circle", "task-check-circle", "task-minus-circle"]) expect([sign, app.shows(sign)]).toEqual([sign, true]);

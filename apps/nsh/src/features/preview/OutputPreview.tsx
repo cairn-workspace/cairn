@@ -3,7 +3,7 @@ import { homedir } from "os";
 import { spawn } from "process";
 import { batch, cleanup, computed, effect, signal, Text, untracked, View, type WebViewRef } from "nsh";
 import { Button } from "nsh/base";
-import { type MenuItem, pickSavePath } from "nsh/desktop";
+import { FileDialog, type MenuItem } from "nsh/desktop";
 import { Share } from "nsh-extra";
 import type { DesignVersionRecord } from "../../../../../packages/shared/src/protocol/design";
 import { fetchDesignVersions, restoreDesignVersion } from "../../api/cairn-client";
@@ -171,7 +171,7 @@ export async function exportPreviewHtml(item: OutputPreviewItem) {
       await Share.show({ files: [path] });
       return;
     }
-    const target = await pickSavePath({
+    const target = await FileDialog.saveFile({
       fileName,
       title: t("outputPreview.exportTitle"),
       filters: [{ name: "HTML", extensions: ["html", "htm"] }],

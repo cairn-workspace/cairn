@@ -68,7 +68,7 @@ test("ReplyUi executes all 8 cairn.* host actions end-to-end inside App", async 
       },
       modules: {
         "nsh/desktop": {
-          pickSavePath: async (opts: { fileName?: string; title?: string }) => {
+          "FileDialog.saveFile": async (opts: { fileName?: string; title?: string }) => {
             pickedSaveOpts.push(opts);
             return exportPath;
           },

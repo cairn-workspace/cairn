@@ -231,7 +231,7 @@ export function getAppVersionInfo() {
   try {
     return shellInfo();
   } catch {
-    return { version: "0.1.0", build: 1, nshVersion: "0.10.0", packages: false };
+    return { version: "0.1.0", build: 1, nshVersion: "0.11.1", packages: false };
   }
 }
 
