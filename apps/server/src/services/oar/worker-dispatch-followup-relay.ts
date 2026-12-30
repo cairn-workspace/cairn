@@ -67,6 +67,7 @@ import {
   queueFollowupOffline,
   recordOwnerInput,
   releaseQueuedFollowup,
+  resolveFollowupInputOrigin,
   shipFollowupOwningEpoch,
   shipSpecForClientMessage,
   trackPendingOarWorkerInput,
@@ -540,6 +541,7 @@ async function relayFollowupToLiveSession(
     runEpoch: row.runEpoch,
     text: followup.text,
     clientMessageId: followup.clientMessageId,
+    origin: resolveFollowupInputOrigin(deps.db, row.id, followup),
     ...(options.interruptWith === followup.clientMessageId ? { interrupt: true } : {}),
   });
   if (!deps.machineHub.sendToMachine(machineId, event)) {
@@ -986,7 +988,7 @@ export async function appendFollowupToParkedOfflineSession(
           payload: {
             text: body.text,
             clientMessageId,
-            ...(origin === 'coordinator' ? { origin: 'coordinator' } : {}),
+            origin,
           },
         },
       ],
@@ -1024,6 +1026,7 @@ export async function relayOarWorkerInput(
       machineId,
       clientMessageId,
       text: body.text,
+      origin,
       state,
       targetEpoch,
       userRecordEmitted: false,

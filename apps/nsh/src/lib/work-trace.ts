@@ -104,7 +104,7 @@ export interface TraceItem {
   steps?: WorkStep[];
   at?: number;
   state?: "active" | "stopped" | "failed";
-  sender?: "coordinator" | "owner";
+  sender?: "coordinator" | "owner" | "system";
   approval?: ApprovalAsk;
   streaming?: boolean;
 }
@@ -623,6 +623,43 @@ export function hasCheckoutWorkStep(items: readonly TraceItem[]): boolean {
   );
 }
 
+function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" | undefined {
+  if (typeof p.origin === "string") {
+    const raw = p.origin.trim();
+    if (raw === "user" || raw === "owner") return "owner";
+    if (raw === "coordinator" || raw === "synthetic") return "coordinator";
+    if (raw === "automation" || raw === "notification" || raw === "system") return "system";
+  } else if (p.origin && typeof p.origin === "object" && !Array.isArray(p.origin)) {
+    const o = obj(p.origin);
+    const kind = str(o.kind);
+    if (kind === "automation" || kind === "notification") return "system";
+    if (kind === "user") {
+      const source = str(o.source);
+      if (
+        source === "coordinator" ||
+        source === "synthetic" ||
+        source === "steer_task" ||
+        source === "ship" ||
+        source === "main-catch-up"
+      ) {
+        return "coordinator";
+      }
+      return "owner";
+    }
+  }
+  const clientId = str(p.clientMessageId);
+  if (
+    clientId.startsWith("steer-followup-") ||
+    clientId.startsWith("steer_task-") ||
+    clientId.startsWith("ship-") ||
+    clientId.startsWith("main-catch-up-")
+  ) {
+    return "coordinator";
+  }
+  if (clientId.startsWith("schedule-")) return "system";
+  return undefined;
+}
+
 export function groupOarRecords(records: OarStreamRecord[], active = false): TraceItem[] {
   const out: TraceItem[] = [];
   const calls = new Map<string, WorkStep>();
@@ -772,13 +809,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       rec.kind === "approval"
     ) {
       const text = str(p.text, p.message, p.question, p.input, p.reason, displayRaw(p));
-      const sender =
-        rec.kind === "user" &&
-        (str(p.origin) === "coordinator" ||
-          str(p.origin) === "synthetic" ||
-          str(p.clientMessageId).startsWith("steer-followup-"))
-          ? ("coordinator" as const)
-          : undefined;
+      const sender = rec.kind === "user" ? classifyUserRecordSender(p) : undefined;
       const briefing = rec.kind === "user" ? extractCoordinatorBriefing(text) : undefined;
       out.push({
         key,

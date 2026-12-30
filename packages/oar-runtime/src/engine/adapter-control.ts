@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { AnswerApprovalOutcome, ApprovalDecision, Cursor } from '@botiverse/oar';
-import { type HarnessRuntime, NEEDS_OWNER_LABEL, UUID_RE } from '@cairn/shared';
+import { type HarnessRuntime, type InputOrigin, NEEDS_OWNER_LABEL, UUID_RE } from '@cairn/shared';
 import { resolveOarHarnessRuntime } from '../harnesses/harness-registry.js';
 import {
   type AnswerQuestionOutcome,
@@ -61,6 +61,7 @@ export interface OarWorkerInput {
   readonly images?: readonly InputImage[];
   readonly interrupt?: boolean;
   readonly maxWaitMs?: number;
+  readonly origin?: InputOrigin;
 }
 
 export interface OarWorkerInputQueue {

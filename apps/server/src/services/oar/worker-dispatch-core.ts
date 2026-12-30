@@ -464,6 +464,11 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         runEpoch: row.runEpoch,
         clientMessageId: requestId,
         prompt: body.prompt,
+        promptOrigin:
+          body.promptOrigin ??
+          (body.parentChiefThreadId
+            ? { kind: 'user', source: 'coordinator' }
+            : { kind: 'user', source: 'owner' }),
         projectId,
         runner,
         model: route.model,

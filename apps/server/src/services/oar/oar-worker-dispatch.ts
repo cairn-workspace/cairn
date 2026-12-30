@@ -36,6 +36,7 @@ export {
   confirmPendingOarWorkerInput,
   emitFollowupEpochRestartUserEcho,
   enqueueOarWorkerFollowup,
+  enrichLegacyUserRecordOrigin,
   hasPendingQuestionFollowup,
   isLiveOarInputStatus,
   LIVE_OAR_INPUT_STATUSES,

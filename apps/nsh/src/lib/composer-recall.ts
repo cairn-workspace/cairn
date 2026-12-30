@@ -26,7 +26,7 @@ export function lastSentOarText(
   const fromOffline = offline.findLast((item) => item.content.trim().length > 0);
   if (fromOffline) return fromOffline.content;
   const fromTrace = items.findLast(
-    (item) => item.kind === "user" && item.sender !== "coordinator" && item.text.trim().length > 0,
+    (item) => item.kind === "user" && item.sender !== "coordinator" && item.sender !== "system" && item.text.trim().length > 0,
   );
   return fromTrace ? fromTrace.text : null;
 }

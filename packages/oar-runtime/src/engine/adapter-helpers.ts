@@ -654,6 +654,7 @@ export async function forwardOarWorkerInputs(args: {
           ...(input.clientMessageId !== undefined
             ? { clientMessageId: input.clientMessageId }
             : {}),
+          ...(input.origin !== undefined ? { origin: input.origin } : {}),
         },
       },
     ]);
