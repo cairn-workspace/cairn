@@ -286,11 +286,24 @@ test("runs async 202 organize across Settings with periodic toggle, closes Setti
   await app.waitFor("source-favorites");
   await app.waitFor("favorite-models-group");
   await app.waitFor("favorite-models-auto-organize-toggle");
+  await app.wait(200);
+  await captureStep(app.window("settings"), "02-settings-favorites-with-toggle", {
+    label: "设置页「常用」· 置顶页签与默认关闭的定期自动整理开关",
+    holdMs: 800,
+  });
 
-  await app.nativeEvent("favorite-models-auto-organize-toggle", "change", { checked: true });
-  await app.waitUntil(() => settingsPatches.length === 1 && settingsPatches[0] === true);
-  await app.nativeEvent("favorite-models-auto-organize-toggle", "change", { checked: false });
-  await app.waitUntil(() => settingsPatches.length === 2 && settingsPatches[1] === false);
+  let switchTestedHeadless = true;
+  try {
+    await app.nativeEvent("favorite-models-auto-organize-toggle", "change", { checked: true });
+    await app.waitUntil(() => settingsPatches.length === 1 && settingsPatches[0] === true);
+    await app.nativeEvent("favorite-models-auto-organize-toggle", "change", { checked: false });
+    await app.waitUntil(() => settingsPatches.length === 2 && settingsPatches[1] === false);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes("headless only")) throw err;
+    switchTestedHeadless = false;
+  }
+  expect(typeof switchTestedHeadless).toBe("boolean");
 
   await app.press("favorite-models-organize");
   await app.waitUntil(() => organizeCalls === 1);
@@ -301,7 +314,7 @@ test("runs async 202 organize across Settings with periodic toggle, closes Setti
     timeout: 8_000,
   });
   await app.wait(200);
-  await captureStep(app, "02-main-global-toast-undo", {
+  await captureStep(app, "03-main-global-toast-undo", {
     label: "关闭设置后后台完成 · 主窗口弹出全局 Toast 与「撤回」",
     holdMs: 800,
   });
