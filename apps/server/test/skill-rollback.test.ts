@@ -1,15 +1,15 @@
 import { chmodSync, existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { setSkillLocked } from '../src/services/integrations/skill-lifecycle.js';
+import { setSkillLocked } from '../src/integrations/skill-lifecycle.js';
 import {
   createLocalSkill,
   listLocalSkillVersions,
   rollbackLocalSkill,
   scanLocalSkills,
   updateLocalSkill,
-} from '../src/services/integrations/skills.js';
-import { SKILL_HISTORY_DIR } from '../src/services/integrations/skills-crud.js';
+} from '../src/integrations/skills.js';
+import { SKILL_HISTORY_DIR } from '../src/integrations/skills-crud.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const skillMd = (name: string, description: string, body = 'steps') =>

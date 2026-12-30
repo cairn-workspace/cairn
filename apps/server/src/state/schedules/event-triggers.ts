@@ -17,9 +17,9 @@ import {
   team,
   todo,
 } from '../../db/schema.js';
+import { githubLoginOf } from '../../integrations/github-connection.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { githubLoginOf } from '../../services/integrations/github-connection.js';
-import { projectOfTodo } from '../../services/projects/git.js';
+import { projectOfTodo } from '../../state/projects/git.js';
 import type { TeamStreamHub } from '../../system/events.js';
 import {
   automationTriggerKey,

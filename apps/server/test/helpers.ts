@@ -28,12 +28,12 @@ import {
   workPolicy,
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
+import { newMcpOAuthState } from '../src/integrations/mcp-servers.js';
 import type { VapidKeys } from '../src/integrations/notifications/push.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
 import { createStreamTicketBook } from '../src/services/machines/browser-session.js';
 import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
 import { manualShellsOf } from '../src/services/machines/manual-shell-gateway.js';

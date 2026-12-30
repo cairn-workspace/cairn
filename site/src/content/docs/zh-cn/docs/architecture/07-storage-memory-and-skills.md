@@ -58,7 +58,7 @@ flowchart LR
 
 ## Skills 与 MCP 全局同步
 
-- **Skills（`apps/server/src/services/integrations/skills.ts`、`skills-sync.ts`、`skills-discovery.ts`、`skills-home.ts`、`skills-integrity.ts`）**：托管于 `$CAIRN_HOME/skills`，绝不覆盖用户共享的 `~/.agents/skills` 或 `~/.claude/skills`；各执行机以只读方式汇总本地技能视图。
+- **Skills（`apps/server/src/integrations/skills.ts`、`skills-sync.ts`、`skills-discovery.ts`、`skills-home.ts`、`skills-integrity.ts`）**：托管于 `$CAIRN_HOME/skills`，绝不覆盖用户共享的 `~/.agents/skills` 或 `~/.claude/skills`；各执行机以只读方式汇总本地技能视图。
 - **执行机收敛（`apps/daemon/src/skills-mcp-sync.ts` 与 `apps/daemon/src/skills-mcp-sync/`）**：将技能、MCP 配置与指令同步到所有受支持 Harness（`fs-and-hash.ts`、`skills-directory.ts`、`mcp-and-converge.ts`、`instructions-and-cleanup.ts`）。
 - **全局 MCP 连接器**：`mcp_connector` 行仅由主人管理（`mcp-servers.ts`、`mcp-servers-crud.ts`、`mcp-servers-oauth.ts`、`mcp-local.ts`），同步过程绝不自动插行；stdio 健康状态严格来自执行机 `machineAvailability` 上报。
 

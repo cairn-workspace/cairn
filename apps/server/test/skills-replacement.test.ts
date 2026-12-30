@@ -1,13 +1,13 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { writeSkillSource } from '../src/services/integrations/skill-source-store.js';
+import { writeSkillSource } from '../src/integrations/skill-source-store.js';
 import {
   createLocalSkill,
   hashSkillDir,
   updateLocalSkill,
   verifySkillIntegrity,
-} from '../src/services/integrations/skills.js';
+} from '../src/integrations/skills.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 let s: TestServer;

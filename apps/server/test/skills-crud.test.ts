@@ -3,16 +3,16 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { skillState } from '../src/db/schema.js';
-import * as skills from '../src/services/integrations/skills.js';
+import * as skills from '../src/integrations/skills.js';
 import {
   createLocalSkill,
   deleteLocalSkill,
   rollbackLocalSkillCreate,
   updateLocalSkill,
-} from '../src/services/integrations/skills-crud.js';
+} from '../src/integrations/skills-crud.js';
 import { bootServer } from './helpers.js';
 
-const integrationsDir = resolve(import.meta.dirname, '../src/services/integrations');
+const integrationsDir = resolve(import.meta.dirname, '../src/integrations');
 const disposables: Array<() => void> = [];
 
 afterEach(() => {
@@ -67,7 +67,6 @@ describe('skills split contract & skills-crud (#6219)', () => {
       'scanTeamSkills',
       'scanTeamSkillsWithMeta',
       'resolveTeamSkill',
-      'filterKnownSkillIds',
     ] as const;
     for (const key of expectedExports) {
       expect(key in skills, `missing export: ${key}`).toBe(true);

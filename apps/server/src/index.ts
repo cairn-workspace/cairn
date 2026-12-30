@@ -11,13 +11,30 @@ import { and, eq } from 'drizzle-orm';
 import { openDbWithHandle } from './db/client.js';
 import { todo } from './db/schema.js';
 import { seed } from './db/seed.js';
+import { refreshingGithubFetch } from './integrations/github-connection.js';
 import { createImService } from './integrations/im/core.js';
 import { liveImEnv } from './integrations/im/env.js';
 import { setImRuntime } from './integrations/im/runtime.js';
 import { createSlackAdapter } from './integrations/im/slack.js';
 import { createWechatAdapter } from './integrations/im/wechat.js';
+import { adoptGithubConnectorGrants } from './integrations/mcp-github-connector.js';
+import {
+  hydrateMissingConnectorTools,
+  newMcpOAuthState,
+  publicOAuthFetch,
+} from './integrations/mcp-servers.js';
 import { registerNotificationDelivery } from './integrations/notifications/notification-router.js';
 import { loadOrCreateVapidKeys } from './integrations/notifications/push.js';
+import { syncRegisteredTeamSecrets } from './integrations/secrets.js';
+import {
+  checkSkillUpdates,
+  SKILL_UPDATE_BACKGROUND_CHECK_MS,
+  SKILL_UPDATE_BACKGROUND_TICK_MS,
+  skillImportOptsOf,
+} from './integrations/skill-import.js';
+import { pruneReflexionSkills } from './integrations/skill-lifecycle.js';
+import { sharedAgentSkillRoots } from './integrations/skills.js';
+import { prepareSkillsHome } from './integrations/skills-home.js';
 import { createClerkVerifier } from './lib/clerk-auth.js';
 import { createAccessVerifier } from './lib/cloudflare-access.js';
 import { installEnvProxy } from './lib/env-proxy.js';
@@ -58,23 +75,6 @@ import { sweepCoordinatorQuotaRetries } from './services/coordinator/coordinator
 import { setCoordinatorSignal } from './services/coordinator/coordinator-signal.js';
 import { coordinatorStoreDir, startCoordinator } from './services/coordinator/index.js';
 import { backfillInfoReportVersions } from './services/coordinator/info-handoff.js';
-import { refreshingGithubFetch } from './services/integrations/github-connection.js';
-import { adoptGithubConnectorGrants } from './services/integrations/mcp-github-connector.js';
-import {
-  hydrateMissingConnectorTools,
-  newMcpOAuthState,
-  publicOAuthFetch,
-} from './services/integrations/mcp-servers.js';
-import { syncRegisteredTeamSecrets } from './services/integrations/secrets.js';
-import {
-  checkSkillUpdates,
-  SKILL_UPDATE_BACKGROUND_CHECK_MS,
-  SKILL_UPDATE_BACKGROUND_TICK_MS,
-  skillImportOptsOf,
-} from './services/integrations/skill-import.js';
-import { pruneReflexionSkills } from './services/integrations/skill-lifecycle.js';
-import { sharedAgentSkillRoots } from './services/integrations/skills.js';
-import { prepareSkillsHome } from './services/integrations/skills-home.js';
 import { browserScreensOf } from './services/machines/browser-screen.js';
 import {
   createStreamTicketBook,
@@ -100,11 +100,11 @@ import { transcribeGatewayOf } from './services/machines/transcribe-gateway.js';
 import { rebaseOarInputToUncached } from './services/oar/oar-input-rebase.js';
 import { reconcileLandedWaitingMergeTodos } from './services/oar/oar-worker-todo-sync.js';
 import { drainThenReleaseStreams } from './services/oar/stream-drain.js';
-import { killInFlightPick } from './services/projects/fs-pick.js';
 import { ProviderCredentialStateMachine } from './services/providers/provider-state-machine.js';
 import { seedDefaultRouting } from './services/providers/routing-migration.js';
 import { backfillTokenUsageCost } from './services/providers/token-usage-cost.js';
 import { backfillReplyDiagrams } from './services/tasks/reply-diagrams.js';
+import { killInFlightPick } from './state/projects/fs-pick.js';
 import { createScheduler } from './state/schedules/scheduler.js';
 import { createApp } from './system/app.js';
 import { BUNDLED_FORM } from './system/bundle-form.js';

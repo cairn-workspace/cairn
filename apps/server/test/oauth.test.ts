@@ -1,14 +1,14 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { githubConnection } from '../src/db/schema.js';
-import type { FetchLike } from '../src/lib/github.js';
 import {
   completeMcpConnectorOAuth,
   McpOAuthError,
   type McpOAuthPending,
   newMcpOAuthState,
   prepareMcpConnectorOAuth,
-} from '../src/services/integrations/mcp-servers.js';
+} from '../src/integrations/mcp-servers.js';
+import type { FetchLike } from '../src/lib/github.js';
 import {
   abortOAuthCallback,
   completeOAuthCallback,
@@ -21,9 +21,8 @@ import {
 } from '../src/services/providers/oauth.js';
 import { bootServer, req } from './helpers.js';
 
-vi.mock('../src/services/integrations/mcp-servers.js', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('../src/services/integrations/mcp-servers.js')>();
+vi.mock('../src/integrations/mcp-servers.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/integrations/mcp-servers.js')>();
   return {
     ...actual,
     prepareMcpConnectorOAuth: vi.fn(),

@@ -218,14 +218,6 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
               <Icon name={shown() ? "eye-off" : "eye"} size={16} tone="muted" />
             </Button>
           </FieldFrame>
-          <InlineErrorSlot
-            slotTestID="secret-error-slot"
-            testID="secret-error"
-            compact
-            message={action.error()}
-            onRetry={() => void (lastAction() === "save" ? save() : leave())}
-            onDismiss={action.clearError}
-          />
           <View class="flex-row items-center gap-1.5">
             <Icon name="lock" size={12} tone="muted" />
             <Text testID="secret-note" class="min-w-0 flex-1 text-[12px] leading-[17px] text-muted-foreground">
@@ -247,6 +239,15 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
               onPress={() => void save()}
             />
           </View>
+          <InlineErrorSlot
+            slotTestID="secret-error-slot"
+            testID="secret-error"
+            compact
+            class="pt-1.5"
+            message={action.error()}
+            onRetry={() => void (lastAction() === "save" ? save() : leave())}
+            onDismiss={action.clearError}
+          />
         </View>
       </If>
     </InlineActionCard>

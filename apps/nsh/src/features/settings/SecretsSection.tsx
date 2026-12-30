@@ -10,7 +10,7 @@ import {
   secretBeingChanged,
 } from "../../store/app-store";
 import { Icon } from "../../ui/icons";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { SkeletonRows } from "../../ui/loading";
 import {
   MacButton,
@@ -52,13 +52,11 @@ export function SecretsSection() {
         <If when={!entry()?.data && !entry()?.error}>
           <SkeletonRows inGroup label={t("settings.secrets.loading")} icon={false} />
         </If>
-        <If when={Boolean(entry()?.error)}>
-          <InlineError
-            testID="secrets-load-error"
-            message={t("settings.secrets.loadError", { error: entry()?.error ?? "" })}
-            onRetry={() => void loadSettingsSection("secrets", { force: true })}
-          />
-        </If>
+        <InlineErrorSlot
+          testID="secrets-load-error"
+          message={entry()?.error ? t("settings.secrets.loadError", { error: entry()?.error ?? "" }) : null}
+          onRetry={() => void loadSettingsSection("secrets", { force: true })}
+        />
         <If when={Boolean(entry()?.data) && rows().length === 0}>
           <View class="py-10 items-center gap-1.5">
             <Icon name="key" size={18} tone="muted" />

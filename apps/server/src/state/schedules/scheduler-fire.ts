@@ -15,7 +15,6 @@ import { HttpError } from '../../lib/errors.js';
 import { liveCoordinatorInputs } from '../../services/coordinator/coordinator-inputs.js';
 import { scheduleChiefThreadTurn } from '../../services/coordinator/service.js';
 import { dispatchOarWorker } from '../../services/oar/oar-worker-dispatch.js';
-import { projectOfTodo } from '../../services/projects/git.js';
 import {
   BuildContinuationPhaseError,
   type BuildDeps,
@@ -23,6 +22,7 @@ import {
 } from '../../services/tasks/builds.js';
 import { PhaseTransitionError } from '../../services/tasks/phase.js';
 import { writeTodoPhase } from '../../services/tasks/todo-writers.js';
+import { projectOfTodo } from '../../state/projects/git.js';
 import { resolveAutomationModelChoice } from './automation-conversation.js';
 import {
   admitAutomationTrigger,

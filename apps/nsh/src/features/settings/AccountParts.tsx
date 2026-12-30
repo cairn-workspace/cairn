@@ -19,7 +19,7 @@ import { deviceName, providerName } from "../../lib/format";
 import { formatAccountIdentity } from "../../lib/format-account-identity";
 import { ClippedText } from "../../ui/clipped-text";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { MacButton } from "../../ui/primitives";
 import { ShimmerText, Skeleton, Spinner } from "../../ui/loading";
 import { NativeTooltip } from "../../ui/native-tooltip";
@@ -549,18 +549,13 @@ export function DetectedAccountImportRow(props: {
           onPress={runImport}
         />
       </View>
-      <View class="h-[36px] justify-center">
-        <If when={importAction.error()}>
-          {(message) => (
-            <InlineError
-              compact
-              testID={`account-import-error-${props.host.id}-${props.vendor}`}
-              message={message()}
-              onDismiss={importAction.clearError}
-            />
-          )}
-        </If>
-      </View>
+      <InlineErrorSlot
+        compact
+        slotHeight={36}
+        testID={`account-import-error-${props.host.id}-${props.vendor}`}
+        message={importAction.error()}
+        onDismiss={importAction.clearError}
+      />
     </View>
   );
 }

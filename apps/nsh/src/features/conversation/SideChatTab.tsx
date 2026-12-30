@@ -47,6 +47,8 @@ import {
   taskModelChoiceOf,
 } from "../../store/app-store";
 import { createComposerEditor } from "../../ui/composer-editor";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { TEXT_SELECTION_CLASS } from "../../ui/surface-tokens";
 import {
   ComposerQuoteChip,
@@ -82,10 +84,39 @@ export function SideChatTab(props: { scope?: string }) {
     return coordinatorModelChoice() ?? selectedModelChoice();
   };
 
+  const sendAction = useFallibleAction<"send" | "quote">({ resetOn: () => scope() });
+  let lastFailedBody: string | null = null;
+  let lastFailedKey: "send" | "quote" = "send";
+
+  const dispatchBtw = async (body: string, key: "send" | "quote") => {
+    const activeScope = untracked(scope);
+    const modelOverride = untracked(() => sideChatModelOverrideOf(activeScope)?.modelId);
+    const prevCount = untracked(turns).length;
+    let sent = false;
+    const ok = await sendAction.run(
+      async () => {
+        sent = await askBtwForScope(activeScope, body, modelOverride);
+        if (!sent) return { ok: false, error: t("btw.failedFallback") };
+        const nextTurns = untracked(turns);
+        const latest = nextTurns.length > prevCount ? nextTurns.at(-1) : undefined;
+        if (latest?.error) return { ok: false, error: latest.error };
+        return { ok: true };
+      },
+      { key, fallbackError: t("btw.failedFallback") },
+    );
+    if (ok) {
+      lastFailedBody = null;
+    } else {
+      lastFailedBody = body;
+      lastFailedKey = key;
+    }
+    return { ok, sent };
+  };
+
   const sendDraft = async () => {
     const raw = untracked(composer.text).trim();
     const quote = untracked(quoted);
-    if (!raw || untracked(loading)) return;
+    if (!raw || untracked(loading) || sendAction.pending()) return;
     const parsed = parseSideChatCommand(raw);
     const questionText = parsed.isSideChat ? parsed.question : raw;
     if (!questionText) return;
@@ -93,22 +124,33 @@ export function SideChatTab(props: { scope?: string }) {
     scrollCtrl.onSend();
     if (quote) quoted.set(null);
     composer.setText("");
-    const modelOverride = untracked(() => sideChatModelOverrideOf(scope())?.modelId);
-    const ok = await askBtwForScope(untracked(scope), body, modelOverride);
-    const afterSend = { ok, currentText: untracked(composer.text) };
+    const { ok, sent } = await dispatchBtw(body, "send");
+    const afterSend = { ok: sent, currentText: untracked(composer.text) };
     if (shouldRestoreDraftText(afterSend)) {
       composer.setText(raw);
-      if (quote && shouldRestoreClearedQuote({ ok, currentQuotePresent: Boolean(untracked(quoted)) })) {
+      if (quote && shouldRestoreClearedQuote({ ok: sent, currentQuotePresent: Boolean(untracked(quoted)) })) {
         quoted.set(quote);
       }
     }
+    return ok;
+  };
+
+  const retryFailedSend = async () => {
+    if (untracked(loading) || sendAction.pending()) return;
+    if (untracked(composer.text).trim().length > 0) {
+      await sendDraft();
+      return;
+    }
+    if (!lastFailedBody) return;
+    scrollCtrl.onSend();
+    await dispatchBtw(lastFailedBody, lastFailedKey);
   };
 
   const sendQuotedBtw = async (quotedText: string, note: string): Promise<boolean> => {
     const body = quotedComposerBody(quotedText, note);
     scrollCtrl.onSend();
-    const modelOverride = untracked(() => sideChatModelOverrideOf(scope())?.modelId);
-    return askBtwForScope(untracked(scope), body, modelOverride);
+    const { ok } = await dispatchBtw(body, "quote");
+    return ok;
   };
 
   const composer = createComposerEditor(
@@ -252,21 +294,34 @@ export function SideChatTab(props: { scope?: string }) {
           onJumpToLatest={scroller.jumpToLatest}
           voice={voice}
         >
-          <SharedComposerShell
-            testID="side-chat-composer-bar"
-            inputTestID="side-chat-composer-input"
-            sendTestID="side-chat-send-btn"
-            micTestID="side-chat-mic-btn"
-            session={composer}
-            placeholder={placeholder()}
-            voice={voice}
-            canSend={canSend()}
-            busy={loading()}
-            singleRow={composerSingleRow()}
-            header={<ComposerQuoteChip quote={quoted} onClear={() => quoted.set(null)} />}
-            controls={<SideChatModelPicker scope={scope} />}
-            onSend={() => void sendDraft()}
-          />
+          <>
+            <InlineErrorSlot
+              testID="side-chat-send-error"
+              compact
+              class="pb-1.5"
+              message={sendAction.error()}
+              onRetry={() => void retryFailedSend()}
+              onDismiss={() => {
+                lastFailedBody = null;
+                sendAction.clearError();
+              }}
+            />
+            <SharedComposerShell
+              testID="side-chat-composer-bar"
+              inputTestID="side-chat-composer-input"
+              sendTestID="side-chat-send-btn"
+              micTestID="side-chat-mic-btn"
+              session={composer}
+              placeholder={placeholder()}
+              voice={voice}
+              canSend={canSend()}
+              busy={loading()}
+              singleRow={composerSingleRow()}
+              header={<ComposerQuoteChip quote={quoted} onClear={() => quoted.set(null)} />}
+              controls={<SideChatModelPicker scope={scope} />}
+              onSend={() => void sendDraft()}
+            />
+          </>
         </SubDialogComposerDock>
       </View>
     </TranscriptQuoteContext.Provider>

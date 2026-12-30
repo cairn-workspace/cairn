@@ -29,8 +29,8 @@ import {
 import type { MachineWakeHub } from '../services/machines/machine-wake-hub.js';
 import type { OarApprovalSettlement } from '../services/oar/oar-control-plane-hooks.js';
 import type { OarWorkerDispatchDeps } from '../services/oar/oar-worker-dispatch.js';
-import { toProjectRecord } from '../services/projects/git.js';
-import { listedProjects } from '../services/projects/project-scope.js';
+import { toProjectRecord } from '../state/projects/git.js';
+import { listedProjects } from '../state/projects/project-scope.js';
 import { runScheduleNow } from '../state/schedules/schedule-run.js';
 import { listSchedules } from '../state/schedules/schedules.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';

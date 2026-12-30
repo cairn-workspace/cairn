@@ -17,7 +17,7 @@ export const ALLOWLISTED_IDENTIFIER_FILES = new Map([
   ['apps/server/src/lib/local-source.ts', 'local source path slugs'],
   ['apps/server/src/memory/memory-file-layout.ts', 'memory filename slugs'],
   ['apps/server/src/services/machines/browser-screen.ts', 'browser screen identifiers'],
-  ['apps/server/src/services/integrations/composio.ts', 'Composio slug identifiers'],
+  ['apps/server/src/integrations/composio.ts', 'Composio slug identifiers'],
   ['apps/server/src/services/providers/upstream-models.ts', 'upstream model IDs'],
   ['apps/server/src/services/tasks/retry-parking.ts', 'retry parking keys'],
   ['apps/server/src/services/oar/oar-control-plane-hooks.ts', 'hook identifiers'],

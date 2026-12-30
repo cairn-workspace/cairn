@@ -5,7 +5,7 @@ import { chiefThread, project, schedule, todo } from '../../db/schema.js';
 import { sha256Hex } from '../../lib/crypto.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { webhookTokenMatches } from '../../lib/webhook-token.js';
-import { projectOfTodo } from '../../services/projects/git.js';
+import { projectOfTodo } from '../../state/projects/git.js';
 import type { TeamStreamHub } from '../../system/events.js';
 import {
   automationTriggerKey,

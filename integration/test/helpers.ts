@@ -19,9 +19,9 @@ import {
   workPolicy as workPolicyTable,
 } from '../../apps/server/src/db/schema.js';
 import { seed } from '../../apps/server/src/db/seed.js';
+import { newMcpOAuthState } from '../../apps/server/src/integrations/mcp-servers.js';
 import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
 import { attachTeamStreamSockets } from '../../apps/server/src/services/conversations/team-stream-socket.js';
-import { newMcpOAuthState } from '../../apps/server/src/services/integrations/mcp-servers.js';
 import { createStreamTicketBook } from '../../apps/server/src/services/machines/browser-session.js';
 import { MachineWakeHub } from '../../apps/server/src/services/machines/machine-wake-hub.js';
 import { ProviderCredentialStateMachine } from '../../apps/server/src/services/providers/provider-state-machine.js';

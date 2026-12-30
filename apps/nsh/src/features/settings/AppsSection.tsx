@@ -25,7 +25,7 @@ import {
   settingsQuery,
   submitComposioKey,
 } from "../../store/app-store";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { AppBrandTile, Icon } from "../../ui/icons";
 import { SkeletonRows } from "../../ui/loading";
 import { GlassIconButton, GlassPillGroup, MacButton, SettingsGroup, SettingsRow } from "../../ui/primitives";
@@ -319,15 +319,15 @@ export function AppsSection() {
   const results = computed(() => catalog().slice(0, visibleCount()));
 
   return (
-    <View testID="settings-apps-section" class="gap-5">
-      <If when={Boolean(entry()?.error)}>
-        <InlineError
-          testID="apps-load-error"
-          message={t("apps.loadError")}
-          detail={entry()?.error ?? ""}
-          onRetry={() => void loadSettingsSection("apps")}
-        />
-      </If>
+    <View testID="settings-apps-section">
+      <InlineErrorSlot
+        testID="apps-load-error"
+        message={entry()?.error ? t("apps.loadError") : null}
+        detail={entry()?.error || undefined}
+        onRetry={() => void loadSettingsSection("apps")}
+        class="pb-5"
+      />
+      <View class="gap-5">
       <If when={entry()?.loading && connectedApps().length === 0}>
         <SkeletonRows label={t("apps.loading")} />
       </If>
@@ -384,6 +384,7 @@ export function AppsSection() {
       </If>
       <ComposioKeySheet />
       <CustomAppSheet />
+      </View>
     </View>
   );
 }

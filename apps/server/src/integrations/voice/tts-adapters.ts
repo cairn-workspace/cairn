@@ -8,9 +8,9 @@ import {
 } from '@cairn/shared';
 import type { Db } from '../../db/client.js';
 import type { KeySecretBox } from '../../lib/secret-box.js';
-import { openTeamSecret } from '../../services/integrations/secrets.js';
 import type { MachineWakeHub } from '../../services/machines/machine-wake-hub.js';
 import { selectCapableRunner } from '../../services/machines/transcribe-gateway.js';
+import { openTeamSecret } from '../secrets.js';
 import {
   CLOUD_TTS_PROVIDER_SPECS,
   type SynthesizedAudioChunk,

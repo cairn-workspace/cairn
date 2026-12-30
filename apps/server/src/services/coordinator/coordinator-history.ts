@@ -3,6 +3,7 @@ import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefMessage, chiefThread, project } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import { listedProjects } from '../../state/projects/project-scope.js';
 import { readAttachmentMeta, resolveToolAttachmentId } from '../conversations/attachments.js';
 import { compactionMarkerOf } from '../conversations/compaction-state.js';
 import { isContextResetContent } from '../conversations/context-reset.js';
@@ -12,7 +13,6 @@ import {
   readConversationPage,
 } from '../conversations/conversation-page.js';
 import { formatVisualPageText } from '../conversations/visual-page-text.js';
-import { listedProjects } from '../projects/project-scope.js';
 import { notChiefSideThread } from './coordinator-rows.js';
 
 const HISTORY_TRUST = 'untrusted-history';

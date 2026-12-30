@@ -30,7 +30,7 @@ export function Reveal(props: { open: boolean; testID?: string; onClosed?: () =>
         frame = ref ?? undefined;
       }}
       style={{ height: props.open ? natural() : 0, opacity: motion.opacity }}
-      class={moving() ? "overflow-hidden" : ""}
+      class={`w-full ${moving() ? "overflow-hidden" : ""}`.trim()}
     >
       <View
         class="absolute left-0 right-0 top-0"

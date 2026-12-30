@@ -31,6 +31,7 @@ import {
 import { imTurnFinished } from '../../integrations/im/runtime.js';
 import { nowMs } from '../../lib/ids.js';
 import { settleMemoryEditTurn } from '../../memory/memory-edit-turns.js';
+import { stepScopeProjectId } from '../../state/projects/picked-project.js';
 import { finishScheduledStep } from '../../state/schedules/schedules.js';
 import { emitLangfuseScore, emitRuntimeStepSpan } from '../../system/runtime-otel.js';
 import {
@@ -42,7 +43,6 @@ import {
   upsertChiefRow,
 } from '../machines/machine-deps.js';
 import { turnProvenance, WAKE_PROMPT_PREFIX } from '../oar/turn-provenance.js';
-import { stepScopeProjectId } from '../projects/picked-project.js';
 import { loadTeamModelCatalog, resolveTeamModelEntry } from '../providers/model-catalog.js';
 import { modelKey, ranModel } from '../providers/model-fallback.js';
 import { convertProviderSchedules } from '../providers/provider-schedule-conversion.js';

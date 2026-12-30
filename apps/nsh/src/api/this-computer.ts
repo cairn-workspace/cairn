@@ -19,6 +19,7 @@ export interface BootState {
   runnerStarting?: boolean;
   runnerDisabledByUser?: boolean;
   lastBootError: { message: string } | null;
+  authToken?: string | null;
 }
 
 export interface HostAwakeStatus {
@@ -109,8 +110,13 @@ export function setBootStateListener(listener: ((boot: BootState) => void) | nul
   bootStateListener = listener;
 }
 
+function stripBootAuthToken(boot: BootState): BootState {
+  const { authToken: _ignored, ...rest } = boot;
+  return rest;
+}
+
 export async function fetchHostBootState(): Promise<BootState> {
-  const boot = await requestBridge<BootState>("GET", "/host/boot");
+  const boot = stripBootAuthToken(await requestBridge<BootState>("GET", "/host/boot"));
   bootStateListener?.(boot);
   return boot;
 }
@@ -119,10 +125,16 @@ export async function startThisComputer(): Promise<HostConfig> {
   const address = await launch();
   const found = await askLocalHost<BootState>(address, "GET", "/host/boot");
   const boot = found.serverRunning ? found : await askLocalHost<BootState>(address, "POST", "/host/boot/retry");
-  bootStateListener?.(boot);
-  if (!boot.serverRunning || !boot.origin) throw startError(boot.lastBootError?.message);
-  const resolved: HostConfig = { ...savedThisComputer, url: boot.origin.trim() };
-  if (!isReadyHostConfig(resolved)) throw startError(boot.lastBootError?.message);
+  const authToken = typeof boot.authToken === "string" && boot.authToken.trim().length > 0 ? boot.authToken.trim() : null;
+  const sanitized = stripBootAuthToken(boot);
+  bootStateListener?.(sanitized);
+  if (!sanitized.serverRunning || !sanitized.origin) throw startError(sanitized.lastBootError?.message);
+  const resolved: HostConfig = {
+    ...savedThisComputer,
+    url: sanitized.origin.trim(),
+    ...(authToken !== null ? { token: authToken } : {}),
+  };
+  if (!isReadyHostConfig(resolved)) throw startError(sanitized.lastBootError?.message);
   return resolved;
 }
 

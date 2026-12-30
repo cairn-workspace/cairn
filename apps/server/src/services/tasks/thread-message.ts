@@ -12,6 +12,7 @@ import { build, chiefMessage, todo } from '../../db/schema.js';
 import { HttpError, taskArchived } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { tidyText } from '../../lib/tidy-text.js';
+import { assertProjectWritable } from '../../state/projects/project-writable.js';
 import { pauseAutomationsOnHumanTakeover } from '../../state/schedules/automation-pipeline.js';
 import {
   claimClientMessage,
@@ -22,7 +23,6 @@ import {
 } from '../conversations/client-message.js';
 import { hasPendingTaskCard } from '../coordinator/coordinator-question-store.js';
 import { coordinatorThreadRow, ensureChief } from '../coordinator/service.js';
-import { assertProjectWritable } from '../projects/project-writable.js';
 import { type BuildDeps, endDeadBuildTurn, sendBuildSteer } from './builds.js';
 import {
   nestedLedgerId,

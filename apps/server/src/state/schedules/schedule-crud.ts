@@ -12,9 +12,9 @@ import { chiefThread, machine, project, schedule, todo } from '../../db/schema.j
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { newWebhookToken, webhookSecretOf } from '../../lib/webhook-token.js';
-import { projectOfTodo } from '../../services/projects/git.js';
-import { outsideArchivedProject } from '../../services/projects/project-visibility.js';
-import { assertProjectWritable } from '../../services/projects/project-writable.js';
+import { projectOfTodo } from '../../state/projects/git.js';
+import { outsideArchivedProject } from '../../state/projects/project-visibility.js';
+import { assertProjectWritable } from '../../state/projects/project-writable.js';
 import { clearManualTriggerKeySql } from './automation-pipeline.js';
 
 import {

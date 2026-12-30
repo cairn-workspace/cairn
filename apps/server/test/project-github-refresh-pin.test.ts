@@ -2,14 +2,11 @@ import { setImmediate } from 'node:timers/promises';
 import { expect, test } from 'vitest';
 import { openDbWithHandle } from '../src/db/client.js';
 import { team } from '../src/db/schema.js';
+import { connectionToken, upsertGithubConnection } from '../src/integrations/github-connection.js';
 import { HttpError } from '../src/lib/errors.js';
 import type { FetchLike } from '../src/lib/github.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import {
-  connectionToken,
-  upsertGithubConnection,
-} from '../src/services/integrations/github-connection.js';
-import { assertGithubRepoReachable } from '../src/services/projects/project-validation.js';
+import { assertGithubRepoReachable } from '../src/state/projects/project-validation.js';
 
 test('a binding probe refreshes only its pinned GitHub connection', async () => {
   const { db, close } = openDbWithHandle(':memory:');

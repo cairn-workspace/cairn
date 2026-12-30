@@ -297,6 +297,9 @@ export const pairingCodeResponseSchema = z.object({
   code: z.string().min(1),
   expiresAt: epochMs,
   environmentId: z.string().min(1),
+  serverUrl: z.string().url().nullable().optional(),
+  routes: z.array(remoteRouteSchema).optional(),
+  hostPairingLink: z.string().min(1).nullable().optional(),
 });
 export type PairingCodeResponse = z.infer<typeof pairingCodeResponseSchema>;
 

@@ -6,7 +6,7 @@ import {
   resolveFileSource,
   sameFileSource,
   workspaceFileLinksOf,
-} from '../src/services/projects/file-source.js';
+} from '../src/state/projects/file-source.js';
 
 const VALID_WS_A = 'ws_token_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const VALID_WS_B = 'ws_token_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';

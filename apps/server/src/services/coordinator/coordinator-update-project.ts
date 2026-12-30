@@ -7,9 +7,9 @@ import {
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { project } from '../../db/schema.js';
+import { toProjectRecord } from '../../state/projects/git.js';
+import { updateProject } from '../../state/projects/projects.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
-import { toProjectRecord } from '../projects/git.js';
-import { updateProject } from '../projects/projects.js';
 
 export const COORDINATOR_REGULAR_PROJECT_FIELDS = [
   'name',

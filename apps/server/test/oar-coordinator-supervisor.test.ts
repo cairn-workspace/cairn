@@ -29,6 +29,7 @@ import {
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
+import { newMcpOAuthState } from '../src/integrations/mcp-servers.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createOarStreamRoutes, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
@@ -58,7 +59,6 @@ import {
   FAILURE_WAKE_FALLBACK_NOTICE,
   readTurnOutcomeKind,
 } from '../src/services/coordinator/turn-outcome.js';
-import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
 import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { disposeWarmWorkersWithoutRunner } from '../src/services/oar/oar-worker-dispatch.js';

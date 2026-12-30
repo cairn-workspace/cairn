@@ -13,8 +13,8 @@ import {
   sweepExpiredActionProposals,
 } from '../../runtime/actions/action-proposals.js';
 import { fireDueChiefWakes } from '../../services/coordinator/service.js';
-import { dispatchHostedCleanup } from '../../services/projects/hosted-cleanup.js';
 import { createPrAutoFixWatcher, PR_WATCH_INTERVAL_MS } from '../../services/tasks/pr-autofix.js';
+import { dispatchHostedCleanup } from '../../state/projects/hosted-cleanup.js';
 import { handoffUnclaimedOwnershipWake, ownershipHandoffEventId } from '../../system/owner.js';
 import { createDueRunner, type DueClock } from './due-events.js';
 import { createScheduleRunner, type SchedulerDeps } from './scheduler-fire.js';
