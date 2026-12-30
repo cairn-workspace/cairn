@@ -30,7 +30,10 @@ export async function runPushTest(
   };
   const { id } = await request(url, { method: 'POST', body: JSON.stringify({ userId }) });
   if (typeof id !== 'string' || !id) throw new Error('Push test missing delivery id');
-  const statusUrl = new URL(`${url.pathname}/${encodeURIComponent(id)}`, origin);
+  const statusUrl = new URL(
+    `/api/teams/${encodeURIComponent(teamId)}/push/test/${encodeURIComponent(id)}`,
+    origin,
+  );
   for (;;) {
     const outcome = await request(statusUrl, { method: 'GET' });
     if (['received', 'fallback-accepted', 'undelivered'].includes(outcome.alertStatus)) {

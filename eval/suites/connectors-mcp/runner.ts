@@ -196,7 +196,10 @@ export async function runConnectorsMcpCase(
     const useDirectAcp =
       bridgeUrl === null && modelSpec !== undefined && isDoubaoModelSpec(modelSpec);
     const acpRoute = useDirectAcp
-      ? seedDoubaoAcpCoordinatorRoute(s, modelSpec, { dataDir: driver.homeDir })
+      ? seedDoubaoAcpCoordinatorRoute(s, modelSpec, {
+          acpHomeDir: driver.homeDir,
+          serverDataDir: s.dataDir,
+        })
       : null;
     if (!useDirectAcp) {
       seedBrokeredRoute(s, s.team.id, {

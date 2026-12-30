@@ -2,9 +2,9 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { brokenSymlinkEntries } from '../src/skills-mcp-sync/instructions-and-cleanup.js';
-import { collectSkillFiles } from '../src/skills-mcp-sync/skills-directory.js';
 import { statePaths } from '../src/state.js';
+import { brokenSymlinkEntries } from '../src/sync/instructions-and-cleanup.js';
+import { collectSkillFiles } from '../src/sync/skills-directory.js';
 import { measureDiskCleanupGroups } from '../src/workspace/disk-cleanup.js';
 
 const tempDirs: string[] = [];

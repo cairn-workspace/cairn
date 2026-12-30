@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { ENV_VARS } from '../brand.js';
+import { ENV_VARS } from '../ui-tokens/brand.js';
 
 const DEFAULT_INTERVAL_MS = 2_000;
 
@@ -59,11 +59,16 @@ export function watchParentProcess(opts: {
   onDead: () => void;
   intervalMs?: number;
   isAlive?: (pid: number) => boolean;
+  getPpid?: () => number;
 }): () => void {
   const alive = opts.isAlive ?? pidAlive;
+  const readPpid = opts.getPpid ?? (() => process.ppid);
+  const initialPpid = readPpid();
+  const watchPpidReparent = initialPpid > 1 && initialPpid === opts.pid;
   let fired = false;
   const check = (): void => {
-    if (fired || alive(opts.pid)) return;
+    const reparented = watchPpidReparent && readPpid() !== initialPpid;
+    if (fired || (!reparented && alive(opts.pid))) return;
     fired = true;
     clearInterval(timer);
     opts.onDead();

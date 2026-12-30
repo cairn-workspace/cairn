@@ -4,17 +4,17 @@ import { ACCESS_TOKEN_FILE_NAME, ENV_VARS, formatAccessTokenFile } from '@cairn/
 import { Hono } from 'hono';
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
+import { HttpError } from '../src/lib/errors.js';
+import { registerTokenAuth } from '../src/lib/token-auth.js';
+import { AUTH_COOKIE } from '../src/services/machines/browser-session.js';
+import { assertDeviceActive } from '../src/services/machines/paired-devices.js';
 import {
   insecureBindWarning,
   loadConfig,
   logTokenAuthStartup,
   tokenAuthStartupLines,
   warnInsecureBind,
-} from '../src/config.js';
-import { HttpError } from '../src/lib/errors.js';
-import { registerTokenAuth } from '../src/lib/token-auth.js';
-import { AUTH_COOKIE } from '../src/services/machines/browser-session.js';
-import { assertDeviceActive } from '../src/services/machines/paired-devices.js';
+} from '../src/system/config.js';
 import {
   bootServer,
   issueApiKey,

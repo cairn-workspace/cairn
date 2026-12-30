@@ -198,8 +198,7 @@ describe('host migration', () => {
         phaseAt: Date.now(),
         seqNum: 1,
         orderIndex: 0,
-        // biome-ignore lint/suspicious/noExplicitAny: test fixture
-      } as any)
+      })
       .run();
     const sessionId = `ses-${newRecordId()}`;
     source.db
@@ -217,8 +216,7 @@ describe('host migration', () => {
         dispatchLossCount: 0,
         createdAt: Date.now(),
         updatedAt: Date.now(),
-        // biome-ignore lint/suspicious/noExplicitAny: test fixture
-      } as any)
+      })
       .run();
     const streamsDir = join(source.homeDir, 'streams');
     mkdirSync(streamsDir, { recursive: true });
@@ -237,13 +235,12 @@ describe('host migration', () => {
       .values({
         id: newRecordId(),
         teamId: source.team.id,
-        use: 'primary',
+        use: 'coordinator',
         provider: 'openai-compatible',
         modelId: 'gpt-test',
         createdAt: Date.now(),
         updatedAt: Date.now(),
-        // biome-ignore lint/suspicious/noExplicitAny: test fixture
-      } as any)
+      })
       .run();
 
     const providerId = newRecordId();
@@ -265,8 +262,7 @@ describe('host migration', () => {
         createdBy: source.user.id,
         createdAt: Date.now(),
         updatedAt: Date.now(),
-        // biome-ignore lint/suspicious/noExplicitAny: test fixture
-      } as any)
+      })
       .run();
 
     const secretId = newRecordId();
@@ -282,8 +278,7 @@ describe('host migration', () => {
         envSeal: source.secretBox.seal(JSON.stringify({ kind: 'env', env: { K: 'V' } })),
         policyRevision: 1,
         updatedAt: Date.now(),
-        // biome-ignore lint/suspicious/noExplicitAny: test fixture
-      } as any)
+      })
       .run();
 
     source.db
@@ -303,8 +298,7 @@ describe('host migration', () => {
         status: 'connected',
         createdAt: Date.now(),
         updatedAt: Date.now(),
-        // biome-ignore lint/suspicious/noExplicitAny: test fixture
-      } as any)
+      })
       .run();
 
     const sqlite = sqliteOf(source);

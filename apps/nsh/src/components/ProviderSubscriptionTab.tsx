@@ -1,6 +1,6 @@
 import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { ACCOUNT_VENDORS, type AccountVendor } from "../../../../packages/shared/src/records/runner-accounts";
+import { ACCOUNT_VENDORS, type AccountVendor } from "../../../../packages/shared/src/models/runner-accounts";
 import type { CairnMachine } from "../api/types";
 import { canUseThisComputer } from "../api/this-computer";
 import { t } from "../i18n";
@@ -26,6 +26,8 @@ import {
   useThisComputer,
 } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
+import { useFallibleAction } from "../ui/fallible-action";
+import { InlineActionFeedback } from "../ui/feedback";
 import { FoldChevron } from "../ui/fold-chevron";
 import { Icon, MachineMark, SourceMark } from "../ui/icons";
 import { LoadingLine } from "../ui/loading";
@@ -143,6 +145,7 @@ function DetectedAccountsSection(props: {
   multiMachine: boolean;
   items: readonly DetectedVendorItem[];
   unchecked: Record<string, true>;
+  disabled?: boolean;
   onToggle: (key: string) => void;
   onToggleAll: () => void;
 }) {
@@ -160,9 +163,10 @@ function DetectedAccountsSection(props: {
         <Text class="text-[12px] font-medium text-muted-foreground">{heading()}</Text>
         <Button
           testID="provider-detected-toggle-all"
+          disabled={props.disabled}
           onPress={props.onToggleAll}
           style={{ borderCurve: "continuous" }}
-          class={`rounded-[6px] px-1.5 py-0.5 ${FILL.idle} active:bg-foreground/[0.14]`}
+          class={`rounded-[6px] px-1.5 py-0.5 ${FILL.idle} active:bg-foreground/[0.14] ${props.disabled ? "opacity-60" : ""}`}
         >
           <Text class="text-[12px] font-medium text-muted-foreground">
             {allChecked() ? t("addProvider.deselectAll") : t("addProvider.selectAll")}
@@ -182,8 +186,9 @@ function DetectedAccountsSection(props: {
               <Button
                 testID={`provider-detected-${item().vendor}`}
                 selected={checked()}
+                disabled={props.disabled}
                 onPress={() => props.onToggle(keyOf(item().vendor))}
-                class={`flex-row items-center gap-2.5 px-3 py-2.5 ${last() ? "" : "border-b-[0.5px] border-hairline"} ${FILL.idle} active:bg-foreground/[0.14]`}
+                class={`flex-row items-center gap-2.5 px-3 py-2.5 ${last() ? "" : "border-b-[0.5px] border-hairline"} ${FILL.idle} active:bg-foreground/[0.14] ${props.disabled ? "opacity-60" : ""}`}
               >
                 <View
                   style={{ width: 17, height: 17, borderRadius: 5, borderCurve: "continuous" }}
@@ -322,7 +327,12 @@ export function createSubscriptionState(props: {
     return partitioned().detected.filter((item) => !map[`${host.id}:${item.vendor}`]);
   };
 
+  const importAction = useFallibleAction({ resetOn: () => activeMachine()?.id ?? null });
+  const importing = () => importAction.pending() || importingAccounts();
+
   const toggleDetected = (key: string) => {
+    if (importing()) return;
+    importAction.clearError();
     unchecked.update((prev) => {
       const next = { ...prev };
       if (next[key]) delete next[key];
@@ -332,8 +342,10 @@ export function createSubscriptionState(props: {
   };
 
   const toggleAllDetected = () => {
+    if (importing()) return;
     const host = activeMachine();
     if (!host) return;
+    importAction.clearError();
     const list = partitioned().detected;
     const allChecked = list.every((item) => !unchecked()[`${host.id}:${item.vendor}`]);
     unchecked.update((prev) => {
@@ -347,23 +359,38 @@ export function createSubscriptionState(props: {
     });
   };
 
-  const importSelected = async () => {
-    const host = activeMachine();
-    const chosen = selectedDetected();
-    if (!host || chosen.length === 0) return;
-    const hostName = deviceName(host);
-    const { imported, interactive } = await importDetectedAccounts(
-      chosen.map((item) => ({ hostId: host.id, hostName, vendor: item.vendor })),
-      props.window,
-    );
-    if (interactive) {
-      props.onDone();
-      return;
-    }
-    if (imported.length > 0) {
-      props.onDone(sourceOfVendor(imported[0]!));
-    }
-  };
+  const importSelected = () =>
+    importAction.run(async () => {
+      const host = activeMachine();
+      const chosen = selectedDetected();
+      if (!host || chosen.length === 0) return { ok: true };
+      const hostName = deviceName(host);
+      const { imported, interactive, failed, lastError } = await importDetectedAccounts(
+        chosen.map((item) => ({ hostId: host.id, hostName, vendor: item.vendor })),
+        props.window,
+      );
+      if (interactive) {
+        props.onDone();
+        return { ok: true };
+      }
+      if (imported.length > 0 && failed === 0) {
+        props.onDone(sourceOfVendor(imported[0]!));
+        return { ok: true };
+      }
+      if (imported.length > 0 && failed > 0) {
+        return {
+          ok: false,
+          error: lastError || t("addProvider.toastImportedPartial", { ok: imported.length, failed }),
+        };
+      }
+      if (failed > 0) {
+        return {
+          ok: false,
+          error: lastError || t("addProvider.toastImportFailed", { message: "unknown" }),
+        };
+      }
+      return { ok: true };
+    });
 
   const startVendorLogin = (item: ReadyVendorItem) => {
     if (item.webOnly) {
@@ -403,8 +430,8 @@ export function createSubscriptionState(props: {
             selected.length > 0
               ? t("addProvider.importSelected", { count: selected.length })
               : t("addProvider.importEmpty"),
-          busy: importingAccounts(),
-          disabled: selected.length === 0,
+          busy: importing(),
+          disabled: selected.length === 0 || importing(),
           onPress: () => void importSelected(),
         },
       };
@@ -439,6 +466,10 @@ export function createSubscriptionState(props: {
     toggleDetected,
     toggleAllDetected,
     startVendorLogin,
+    importing,
+    importError: importAction.error,
+    clearImportError: importAction.clearError,
+    retryImport: () => void importSelected(),
     footer,
   };
 }
@@ -489,7 +520,7 @@ export function SubscriptionTabBody(props: {
           <MachineSelectorBar
             machines={machines()}
             active={host()}
-            onSelect={(id) => props.state.pickedMachineId.set(id)}
+            onSelect={(id) => { if (!props.state.importing()) props.state.pickedMachineId.set(id); }}
           />
         )}
       </If>
@@ -521,6 +552,7 @@ export function SubscriptionTabBody(props: {
                   multiMachine={multiMachine()}
                   items={part().detected}
                   unchecked={props.state.unchecked()}
+                  disabled={props.state.importing()}
                   onToggle={props.state.toggleDetected}
                   onToggleAll={props.state.toggleAllDetected}
                 />
@@ -563,6 +595,18 @@ export function SubscriptionTabBody(props: {
           <Text testID="provider-machines-loading-hint" class="text-[12px] text-muted-foreground">
             {t("addProvider.loadingMachinesHint")}
           </Text>
+        </View>
+      </If>
+      <If when={Boolean(props.state.importError())}>
+        <View class="pt-2">
+          <InlineActionFeedback
+            compact
+            testID="provider-import"
+            pending={false}
+            error={props.state.importError()}
+            onRetry={props.state.retryImport}
+            onDismiss={props.state.clearImportError}
+          />
         </View>
       </If>
     </View>

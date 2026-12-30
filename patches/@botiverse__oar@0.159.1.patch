@@ -191,3 +191,26 @@ diff --git a/dist/runtimes/antigravity/quota.js b/dist/runtimes/antigravity/quot
  const METADATA_FRAMES = new Set([
      "session_info_update",
      "config_option_update",
+diff --git a/dist/mcp/serve-tools.d.ts b/dist/mcp/serve-tools.d.ts
+--- a/dist/mcp/serve-tools.d.ts
++++ b/dist/mcp/serve-tools.d.ts
+@@ -30,6 +30,7 @@ export interface HostTool {
+         readonly idempotentHint?: boolean;
+         readonly openWorldHint?: boolean;
+     };
++    readonly _meta?: Readonly<Record<string, unknown>>;
+     /**
+      * Runs one call. `signal` aborts when the runtime cancels the call, drops
+      * the request, or the server closes. A thrown error becomes an `isError`
+diff --git a/dist/mcp/serve-tools.js b/dist/mcp/serve-tools.js
+--- a/dist/mcp/serve-tools.js
++++ b/dist/mcp/serve-tools.js
+@@ -21,7 +21,7 @@ function checkTools(given) {
+     return tools;
+ }
+ function listed(tool) {
+-    const entry = { name: tool.name, inputSchema: tool.inputSchema, ...(tool.annotations === undefined ? {} : { annotations: tool.annotations }) };
++    const entry = { name: tool.name, inputSchema: tool.inputSchema, ...(tool.annotations === undefined ? {} : { annotations: tool.annotations }), ...(tool._meta === undefined ? {} : { _meta: tool._meta }) };
+     if (tool.description !== undefined) {
+         entry.description = tool.description;
+     }

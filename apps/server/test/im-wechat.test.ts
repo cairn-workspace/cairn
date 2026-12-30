@@ -1,13 +1,13 @@
 import { createCipheriv } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
-import { ImSendError } from '../src/services/im/errors.js';
+import { ImSendError } from '../src/integrations/im/errors.js';
 import type {
   ImConnectionHandlers,
   ImEnv,
   ImInboundMessage,
   ImOutboundMessage,
-} from '../src/services/im/wechat.js';
-import { createWechatAdapter } from '../src/services/im/wechat.js';
+} from '../src/integrations/im/wechat.js';
+import { createWechatAdapter } from '../src/integrations/im/wechat.js';
 
 const wechatAdapter = createWechatAdapter();
 

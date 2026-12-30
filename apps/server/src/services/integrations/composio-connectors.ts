@@ -1,9 +1,4 @@
-import type {
-  ComposioApps,
-  ComposioAuthorizeResponse,
-  ComposioConnectBody,
-  McpConnectorRecord,
-} from '@cairn/shared';
+import type { ComposioApps, ComposioAuthorizeResponse, ComposioConnectBody } from '@cairn/shared';
 import { COMPOSIO_CATALOG_ID, composioToolkitSlugSchema } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { mcpConnector } from '../../db/schema.js';
@@ -218,84 +213,6 @@ export async function connectComposioApp(
     authorizationUrl: link.redirectUrl,
     connector: toConnectorRecord(deps.mcp, connectorRow(deps.mcp, teamId, row.id)),
   };
-}
-
-export async function completeComposioApp(
-  deps: ComposioConnectorDeps,
-  teamId: string,
-  id: string,
-): Promise<McpConnectorRecord> {
-  requireKey(deps, teamId);
-  let row = composioRow(deps, teamId, id);
-  if (row.status === 'revoked') return toConnectorRecord(deps.mcp, row);
-  const accountId =
-    row.composioAccount ?? (await findActiveComposioAccount(deps.composio, teamId, row.slug));
-  if (accountId === null) {
-    if (row.status !== 'needs_auth') {
-      setStatus(deps, row, {
-        status: 'needs_auth',
-        statusReason: 'no connected account',
-        ...CLEAR_CACHED_TOOLS,
-      });
-    }
-    return toConnectorRecord(deps.mcp, connectorRow(deps.mcp, teamId, id));
-  }
-  const account = await getComposioAccount(deps.composio, teamId, accountId);
-  row = connectorRow(deps.mcp, teamId, id);
-  if (account === null) {
-    setStatus(deps, row, {
-      status: 'revoked',
-      statusReason: 'account removed',
-      ...CLEAR_CACHED_TOOLS,
-    });
-    return toConnectorRecord(deps.mcp, connectorRow(deps.mcp, teamId, id));
-  }
-  if (account.isDisabled || account.status === 'INACTIVE') {
-    setStatus(deps, row, {
-      status: 'revoked',
-      statusReason: 'account disabled',
-      ...CLEAR_CACHED_TOOLS,
-    });
-  } else if (account.status === 'ACTIVE') {
-    if (row.composioAccount !== accountId) setStatus(deps, row, { composioAccount: accountId });
-    const record = await checkMcpConnector(deps.mcp, teamId, id);
-    if (record.status === 'error') {
-      const session = await createComposioSession(deps.composio, teamId, row.slug);
-      setStatus(deps, connectorRow(deps.mcp, teamId, id), {
-        composioSession: session.sessionId,
-        url: session.mcpUrl,
-        status: 'unchecked',
-        ...CLEAR_CACHED_TOOLS,
-      });
-      return checkMcpConnector(deps.mcp, teamId, id);
-    }
-    return record;
-  } else if (account.status === 'INITIALIZING' || account.status === 'INITIATED') {
-    setStatus(deps, row, {
-      status: 'needs_auth',
-      statusReason: 'authorizing',
-      ...CLEAR_CACHED_TOOLS,
-    });
-  } else if (account.status === 'FAILED') {
-    setStatus(deps, row, {
-      status: 'needs_auth',
-      statusReason: account.statusReason ?? 'authorization failed',
-      ...CLEAR_CACHED_TOOLS,
-    });
-  } else if (account.status === 'EXPIRED') {
-    setStatus(deps, row, {
-      status: 'needs_auth',
-      statusReason: 'expired',
-      ...CLEAR_CACHED_TOOLS,
-    });
-  } else {
-    setStatus(deps, row, {
-      status: 'needs_auth',
-      statusReason: account.statusReason ?? 'waiting',
-      ...CLEAR_CACHED_TOOLS,
-    });
-  }
-  return toConnectorRecord(deps.mcp, connectorRow(deps.mcp, teamId, id));
 }
 
 export async function removeComposioApp(

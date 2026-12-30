@@ -4,7 +4,6 @@ import { describe, expect, test } from 'vitest';
 import { build as buildTable, chiefThread, todo as todoTable } from '../src/db/schema.js';
 import { svcOf } from '../src/routes/helpers.js';
 import { setTaskModel } from '../src/services/conversations/conversation-model.js';
-import { stoppedBuildModel } from '../src/services/providers/model-pick.js';
 import { queueTaskMessage } from '../src/services/tasks/task-message-queue.js';
 import { bootServer, postProject, req } from './helpers.js';
 
@@ -82,7 +81,7 @@ describe('archived project & thread write guards (#5663)', () => {
     expect(body.error).toMatch(/archived/i);
   });
 
-  test('setTaskModel, queueTaskMessage, and stoppedBuildModel reject todo in archived project with 409', async () => {
+  test('setTaskModel and queueTaskMessage reject todo in archived project with 409', async () => {
     const s = bootServer();
     const projectId = await postProject(s.app);
     const created = todoRecordSchema.parse(
@@ -118,6 +117,5 @@ describe('archived project & thread write guards (#5663)', () => {
     await expect(
       queueTaskMessage(svc, buildId, 'follow up', false, 'cm_archived_5663'),
     ).rejects.toThrow(/archived/i);
-    expect(() => stoppedBuildModel(s.db, buildId)).toThrow(/archived/i);
   });
 });

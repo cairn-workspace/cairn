@@ -8,8 +8,8 @@ import {
   OAR_HARNESS_RUNTIME_IDS,
   resolveDefaultPiRuntime,
   resolveOarHarnessRuntime,
-} from '../src/harness-registry.js';
-import { claudeRuntime, codexRuntime, cursorRuntime } from '../src/runtimes.js';
+} from '../src/harnesses/harness-registry.js';
+import { claudeRuntime, codexRuntime, cursorRuntime } from '../src/harnesses/runtimes.js';
 
 describe('harness-registry', () => {
   it('validates known and unknown runtime ids', () => {

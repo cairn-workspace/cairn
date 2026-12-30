@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs';
-import type { AvailableInstallation } from '@botiverse/oar';
+import type { AvailableInstallation } from '@cairn/oar-runtime';
 import {
   type OpencodeAuthProbeResult,
   probeAntigravityLocalEmail,
-  probeAntigravityLocalPlan,
+  probeAntigravityLocalPlanStatus,
+  probeSafeEnv,
   resolveOarHarnessRuntime,
   runtimePrimaryStoreFile,
   singleFlightRuntimeProbe,
@@ -18,6 +19,7 @@ import {
   type MachineAccountEntry,
   type MachineAccountUsage,
   type MachineAccountUsageWindow,
+  type OarRuntimeModel,
 } from '@cairn/shared';
 import type { ProviderCatalogCache } from '../provider-catalog-cache.js';
 import { heldAccountState } from './held-state.js';
@@ -44,6 +46,7 @@ import {
   canonicalUsageFingerprint,
   cloneUsage,
   mergeObservedUsageWindows,
+  normalizeUsageWindows,
 } from './usage-record.js';
 
 export function isAvailableInstallationSnapshot(inst: unknown): inst is AvailableInstallation {
@@ -142,6 +145,17 @@ export function probeDevinLocalAuth(probeEnv: Readonly<Record<string, string>>):
   }
 }
 
+export interface AntigravityPlanCacheEntry {
+  readonly plan?: string;
+  readonly expiresAt: number;
+  readonly negativeKind?: 'auth-rejected' | 'signed-out' | 'timeout' | 'error';
+  readonly failures?: number;
+}
+
+const ANTIGRAVITY_PLAN_CACHE_TTL_MS = 5 * 60_000;
+const ANTIGRAVITY_PLAN_NEGATIVE_BASE_MS = 30_000;
+const ANTIGRAVITY_PLAN_NEGATIVE_MAX_MS = 10 * 60_000;
+
 export interface ProbeAccountContext {
   readonly runtimes: Record<RunnerAccountVendor, RunnerAccountRuntime>;
   readonly disableHostProbes: boolean;
@@ -158,8 +172,9 @@ export interface ProbeAccountContext {
   readonly lastProbedStates: Map<string, AccountState>;
   readonly lastLoggedStates: Map<string, string>;
   readonly lastProbedUsage: Map<string, ProbedUsageRecord>;
+  readonly lastProbedModels?: Map<string, OarRuntimeModel[]>;
   readonly rateLimitTracker?: QuotaRateLimitTracker;
-  readonly antigravityPlanCache: Map<string, { plan: string; expiresAt: number }>;
+  readonly antigravityPlanCache: Map<string, AntigravityPlanCacheEntry>;
   readonly antigravityModelProbeCache?: AntigravityModelProbeCache;
   readonly catalogCache?: ProviderCatalogCache;
   accountCliEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string>;
@@ -181,7 +196,7 @@ export async function probeRunnerAccount(
   ctx.accountGenerations.set(accountKey, startGen);
   const isCurrentProbe = (): boolean => (ctx.accountGenerations.get(accountKey) ?? 0) === startGen;
   const runtime = ctx.runtimes[vendor];
-  const probeEnv = ctx.accountCliEnv(vendor, meta.id);
+  const probeEnv = probeSafeEnv(vendor, ctx.accountCliEnv(vendor, meta.id));
 
   const installFn = runtime.installation;
   let inst = ctx.disableHostProbes ? null : installation;
@@ -386,47 +401,7 @@ export async function probeRunnerAccount(
       reason = 'limited';
     }
     if (Array.isArray(u.windows) && u.windows.length > 0) {
-      const windows = u.windows
-        .map((w) => {
-          const pct =
-            typeof w.usedPercent === 'number' && Number.isFinite(w.usedPercent)
-              ? w.usedPercent
-              : typeof w.usedRatio === 'number' && Number.isFinite(w.usedRatio)
-                ? Math.round(w.usedRatio * 1000) / 10
-                : null;
-          if (pct === null) return null;
-          const id =
-            typeof w.id === 'string' && w.id.trim() !== '' ? w.id.trim().slice(0, 64) : undefined;
-          const roundedDuration =
-            typeof w.durationMs === 'number' && Number.isFinite(w.durationMs)
-              ? Math.round(w.durationMs)
-              : 0;
-          const durationMs = roundedDuration > 0 ? roundedDuration : undefined;
-          const rawScope = w.scope;
-          const scope =
-            rawScope?.kind === 'account'
-              ? ({ kind: 'account' } as const)
-              : (rawScope?.kind === 'model' || rawScope?.kind === 'models') &&
-                  typeof rawScope.name === 'string' &&
-                  rawScope.name.trim() !== ''
-                ? ({ kind: rawScope.kind, name: rawScope.name.trim().slice(0, 64) } as const)
-                : undefined;
-          const trimmedName = typeof w.name === 'string' ? w.name.trim() : '';
-          const trimmedLabel = typeof w.label === 'string' ? w.label.trim() : '';
-          const name = (id ?? (trimmedName || trimmedLabel || 'window')).slice(0, 64);
-          return {
-            name,
-            ...(id !== undefined ? { id } : {}),
-            ...(durationMs !== undefined ? { durationMs } : {}),
-            ...(scope !== undefined ? { scope } : {}),
-            usedPercent: Math.max(0, Math.min(100, pct)),
-            ...(typeof w.resetsAt === 'string' && w.resetsAt.trim() !== ''
-              ? { resetsAt: w.resetsAt.trim().slice(0, 64) }
-              : {}),
-          };
-        })
-        .filter((w): w is NonNullable<typeof w> => w !== null)
-        .slice(0, 16);
+      const windows = normalizeUsageWindows(u.windows);
       if (windows.length > 0) {
         probedWindows = windows;
       }
@@ -446,27 +421,51 @@ export async function probeRunnerAccount(
     vendor === 'antigravity' &&
     !ctx.disableHostProbes &&
     state === 'signed-in' &&
-    plan === undefined &&
     instAvailable
   ) {
     const command = (inst as { command?: unknown }).command;
     if (typeof command === 'string' && command.trim() !== '') {
       const cacheKey = `${meta.id}:${identity ?? ''}`;
       const cached = ctx.antigravityPlanCache.get(cacheKey);
-      if (cached !== undefined && cached.expiresAt > nowMs) {
-        plan = cached.plan;
+      if (
+        cached !== undefined &&
+        (cached.negativeKind === 'auth-rejected' || cached.negativeKind === 'signed-out')
+      ) {
+        void 0;
+      } else if (cached !== undefined && cached.expiresAt > nowMs) {
+        if (cached.plan !== undefined) {
+          plan = cached.plan;
+        }
       } else {
-        const probedPlan = await probeAntigravityLocalPlan(command, probeEnv, {
+        const probed = await probeAntigravityLocalPlanStatus(command, probeEnv, {
           timeoutMs: Math.min(ctx.probeTimeoutMs, 4_000),
         });
-        if (probedPlan !== undefined) {
-          plan = probedPlan;
+        if (probed.kind === 'ok') {
+          plan = probed.plan;
           if (isCurrentProbe()) {
             ctx.antigravityPlanCache.set(cacheKey, {
-              plan: probedPlan,
-              expiresAt: nowMs + 5 * 60_000,
+              plan: probed.plan,
+              expiresAt: nowMs + ANTIGRAVITY_PLAN_CACHE_TTL_MS,
             });
           }
+        } else if (probed.kind === 'auth-rejected' || probed.kind === 'signed-out') {
+          if (isCurrentProbe()) {
+            ctx.antigravityPlanCache.set(cacheKey, {
+              negativeKind: probed.kind,
+              expiresAt: Number.POSITIVE_INFINITY,
+            });
+          }
+        } else if (isCurrentProbe()) {
+          const failures = (cached?.failures ?? 0) + 1;
+          const backoffMs = Math.min(
+            ANTIGRAVITY_PLAN_NEGATIVE_BASE_MS * 2 ** (failures - 1),
+            ANTIGRAVITY_PLAN_NEGATIVE_MAX_MS,
+          );
+          ctx.antigravityPlanCache.set(cacheKey, {
+            negativeKind: probed.kind,
+            failures,
+            expiresAt: nowMs + backoffMs,
+          });
         }
       }
     }
@@ -577,6 +576,7 @@ export async function probeRunnerAccount(
           previousIdentity.toLowerCase() !== nextIdentity.toLowerCase();
         if (identityChanged) {
           ctx.lastProbedUsage.delete(accountKey);
+          ctx.lastProbedModels?.delete(accountKey);
           ctx.antigravityPlanCache.delete(`${meta.id}:${previousIdentity ?? ''}`);
         }
         if (plan === undefined && !identityChanged) plan = latestMeta.lastPlan;
@@ -775,6 +775,21 @@ export async function probeRunnerAccount(
     );
   }
 
+  if (ctx.lastProbedModels !== undefined && currentProbe) {
+    if (state === 'signed-out' || state === 'expired' || state === 'suspended') {
+      ctx.lastProbedModels.delete(accountKey);
+    } else if (modelProbe.models !== undefined && modelProbe.models.length > 0) {
+      ctx.lastProbedModels.set(accountKey, modelProbe.models);
+    }
+  }
+  const resolvedModels =
+    state !== 'signed-in' && state !== 'limited'
+      ? undefined
+      : modelProbe.models !== undefined && modelProbe.models.length > 0
+        ? modelProbe.models
+        : !identityChanged
+          ? ctx.lastProbedModels?.get(accountKey)
+          : undefined;
   const resolvedMeta = currentProbe ? (ctx.vendors[vendor].accounts[meta.id] ?? meta) : meta;
   return {
     id: resolvedMeta.id,
@@ -787,6 +802,9 @@ export async function probeRunnerAccount(
       : {}),
     ...(plan !== undefined ? { plan } : {}),
     ...(usage !== undefined ? { usage } : {}),
+    ...(resolvedModels !== undefined && resolvedModels.length > 0
+      ? { models: resolvedModels }
+      : {}),
     ...(probedLimitResets !== undefined ? { limitResets: probedLimitResets } : {}),
     paused: resolvedMeta.paused,
     ...(resolvedMeta.limitedUntil !== undefined ? { limitedUntil: resolvedMeta.limitedUntil } : {}),

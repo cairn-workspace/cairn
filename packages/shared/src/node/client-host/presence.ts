@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { stripTrailingSlashes } from '../../text.js';
+import { stripTrailingSlashes } from '../../tools/text.js';
 
 export const MAX_SYSTEM_IDLE_SEC = 10_000_000;
 export const CLIENT_ID_FILENAME = 'desktop-client-id';

@@ -1,10 +1,11 @@
-import type { SpawnOptions, SubagentsOptions } from '@botiverse/oar/agents';
+import type { HostToolDefinition, SpawnOptions, SubagentsOptions } from '@cairn/oar-runtime';
 import { SHARED_HELPER_CONSTRAINT_OPEN } from '@cairn/shared';
 import type {
   HelperRegistrationResult,
   HelperUpload,
   UploadableSession,
 } from '../helper-upload.js';
+import type { HelperAccountManagerLike } from './account-inheritance.js';
 
 export const MAX_HELPER_DEPTH = 1;
 
@@ -246,9 +247,21 @@ export interface StartedHelper {
   readonly stop: () => void;
 }
 
+export interface HelperMcpMountConfig {
+  readonly directory: string;
+  readonly runnerCommand: string;
+  readonly runnerArgs?: readonly string[];
+  readonly getTools: () => readonly HostToolDefinition[];
+  readonly secretNames?: readonly string[];
+  readonly forceStdioBridge?: boolean;
+}
+
 export interface HelperCrewManagerOptions {
   readonly parentSessionId: string;
   readonly parentCwd: string;
+  readonly parentRuntime?: string;
+  readonly parentAccountId?: string;
+  readonly accounts?: HelperAccountManagerLike;
   readonly machineId?: string;
   readonly depth?: number;
   readonly maxDepth?: number;
@@ -276,6 +289,7 @@ export interface HelperCrewManagerOptions {
   readonly subagentsOptions?: SubagentsOptions;
   readonly createSubagents?: () => HelperSubagents;
   readonly gitExec?: GitExec;
+  readonly helperMcp?: HelperMcpMountConfig;
 }
 
 export interface TrackedHelper {
@@ -336,6 +350,7 @@ export interface HelperCrewContext {
   readonly onReportCallback?: (report: HelperReportPayload) => Promise<void> | void;
   readonly onErrorCallback?: (error: unknown) => void;
   readonly helpers: Map<string, TrackedHelper>;
+  readonly helperMcpCleanups: Array<() => Promise<void> | void>;
   readonly agentIdToHelperId: Map<string, string>;
   readonly earlyReports: Map<string, HelperSubagentReport[]>;
   readonly reportWaiters: Set<() => void>;

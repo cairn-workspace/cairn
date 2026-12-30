@@ -7,9 +7,9 @@ import {
   notification,
   todo as todoTable,
 } from '../src/db/schema.js';
+import { notificationDisplayText } from '../src/integrations/notifications/notification-router.js';
+import { notifyChiefMessage } from '../src/integrations/notifications/notifications.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
-import { notificationDisplayText } from '../src/services/notifications/notification-router.js';
-import { notifyChiefMessage } from '../src/services/notifications/notifications.js';
 import {
   oarLifecycleTargetOf,
   routeOarLifecycleOutcome,

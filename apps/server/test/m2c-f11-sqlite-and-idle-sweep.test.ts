@@ -5,14 +5,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
-import {
-  chiefThread,
-  chiefTurnUsage,
-  computer,
-  machine,
-  pairedDevice,
-  provider,
-} from '../src/db/schema.js';
+import { computer, machine, pairedDevice, provider } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { BrowserScreenGateway } from '../src/services/machines/browser-screen.js';
 import { markPresence } from '../src/services/machines/machines.js';
@@ -22,7 +15,6 @@ import {
   revokePairedDevice,
   touchPairedDevice,
 } from '../src/services/machines/paired-devices.js';
-import { buildQuotaActivityQuery } from '../src/services/providers/subscription-quota.js';
 import { bootServer } from './helpers.js';
 
 const cleanups: Array<() => void> = [];
@@ -191,82 +183,6 @@ describe('F11 15 secondary indexes and EXPLAIN QUERY PLAN verification', () => {
       .run();
     const rows = s.db.select().from(provider).where(eq(provider.providerId, 'openai')).all();
     expect(rows).toHaveLength(2);
-  });
-
-  test('quotaActivity join query drives from chief_turn_usage_firstReportAt_idx both before and after ANALYZE', () => {
-    const opened = openDbWithHandle(':memory:');
-    cleanups.push(() => opened.close());
-
-    const explainQuotaPlan = (teamId: string, cutoff: number): string => {
-      const { sql, params } = buildQuotaActivityQuery(opened.db, teamId, cutoff).toSQL();
-      const rows = opened.sqlite.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params);
-      const details: string[] = [];
-      for (const row of rows) {
-        if (typeof row === 'object' && row !== null && 'detail' in row) {
-          details.push(String(row.detail));
-        }
-      }
-      return details.join(' | ');
-    };
-
-    const assertOptimalPlan = (phase: string) => {
-      const plan = explainQuotaPlan('team-1', 1_000);
-      expect(plan, phase).toContain(
-        'SEARCH chief_turn_usage USING INDEX chief_turn_usage_firstReportAt_idx',
-      );
-      expect(plan, phase).toContain(
-        'SEARCH chief_thread USING INDEX sqlite_autoindex_chief_thread_1',
-      );
-      expect(plan, phase).not.toContain('chief_thread_teamId_idx');
-      expect(plan, phase).not.toContain('chief_turn_usage_thread_idx');
-      expect(plan, phase).not.toMatch(/\bSCAN\b/);
-    };
-
-    assertOptimalPlan('empty pre-ANALYZE');
-
-    for (let i = 0; i < 30; i += 1) {
-      const id = `thread-${i}`;
-      const teamId = i < 25 ? 'team-1' : 'team-2';
-      opened.db
-        .insert(chiefThread)
-        .values({
-          id,
-          teamId,
-          chiefId: id,
-          userId: 'user-1',
-          title: id,
-          createdAt: 1,
-          updatedAt: 1,
-          sessionId: id,
-          sessionOpenedAt: 1,
-        })
-        .run();
-    }
-    for (let i = 0; i < 600; i += 1) {
-      const recent = i < 10;
-      const ts = recent ? 1_000 + i : 1 + (i % 50);
-      const threadIndex = recent ? (i < 8 ? i % 25 : 25 + (i % 5)) : i % 30;
-      opened.db
-        .insert(chiefTurnUsage)
-        .values({
-          stepId: `step-${i}`,
-          threadId: `thread-${threadIndex}`,
-          model: 'anthropic/claude-sonnet-4-6',
-          createdAt: ts,
-          firstReportAt: ts,
-        })
-        .run();
-    }
-
-    assertOptimalPlan('seeded pre-ANALYZE');
-    const preRows = buildQuotaActivityQuery(opened.db, 'team-1', 1_000).all();
-    expect(preRows).toHaveLength(8);
-
-    opened.sqlite.exec('ANALYZE');
-
-    assertOptimalPlan('seeded post-ANALYZE');
-    const postRows = buildQuotaActivityQuery(opened.db, 'team-1', 1_000).all();
-    expect(postRows).toEqual(preRows);
   });
 });
 

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { completedWakePrompt } from '../src/services/oar/worker-todo-sync-prompts.js';
 import {
   currentVersion,
   listDesignPages,
@@ -176,5 +177,48 @@ describe('Step 4 escaped output detection, reply marking, and Cairn Output captu
     expect(captured).toBe(1);
     const pages = listDesignPages(s.db, s.team.id, `thread:${threadId}`);
     expect(pages).toHaveLength(1);
+  });
+
+  test('strips trailing CJK punctuation and markdown emphasis from Doubao vendor links and /tmp paths', () => {
+    const text = [
+      '页面已发布：https://www.doubao.com/page/zh-demo-1。',
+      '也可以看（https://www.doubao.com/share/zh-demo-2）和 **https://demo.claude.site/artifacts/md-3**',
+      '文件保存在 /tmp/cairn-zh/diagram.html，请查收。',
+    ].join('\n');
+
+    const detected = detectEscapedOutputs(text);
+    expect(detected.vendorLinks).toEqual([
+      'https://www.doubao.com/page/zh-demo-1',
+      'https://www.doubao.com/share/zh-demo-2',
+      'https://demo.claude.site/artifacts/md-3',
+    ]);
+    expect(detected.externalFiles).toEqual(['/tmp/cairn-zh/diagram.html']);
+  });
+
+  test('completedWakePrompt appends public-link and /tmp capture notices for worker replies', () => {
+    const todo = {
+      id: 'todo-ext-1',
+      teamId: 'team-1',
+      title: 'Draw diagram',
+      phase: 'done',
+      hasChanges: false,
+      projectId: null,
+      spec: null,
+      createdAt: 1,
+      updatedAt: 1,
+    } as never;
+
+    const wakeWithVendor = completedWakePrompt(
+      todo,
+      '已生成页面：https://www.doubao.com/page/worker-pub-1。',
+      [],
+      [],
+      'sess-w1',
+    );
+    expect(wakeWithVendor).toContain('Note (Cairn Outputs):');
+    expect(wakeWithVendor).toContain('public');
+
+    const wakePlain = completedWakePrompt(todo, 'All tests pass.', [], [], 'sess-w2');
+    expect(wakePlain).not.toContain('Note (Cairn Outputs):');
   });
 });

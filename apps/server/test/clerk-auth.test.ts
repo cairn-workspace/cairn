@@ -10,9 +10,9 @@ import {
 } from 'jose';
 import pino from 'pino';
 import { afterEach, beforeAll, describe, expect, test } from 'vitest';
-import { loadConfig } from '../src/config.js';
 import { createClerkVerifier } from '../src/lib/clerk-auth.js';
 import { issueBrowserSession } from '../src/services/machines/browser-session.js';
+import { loadConfig } from '../src/system/config.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const ISSUER = 'https://example.clerk.accounts.dev';

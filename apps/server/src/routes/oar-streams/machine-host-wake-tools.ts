@@ -9,7 +9,6 @@ import {
 import { and, eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../../context.js';
 import { todo } from '../../db/schema.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { oarStreamStoreOf } from '../../services/oar/oar-worker-dispatch-context.js';
@@ -23,6 +22,7 @@ import {
   WORKER_SEND_LATER_PREFIX,
 } from '../../services/schedules/wake-tools.js';
 import { offerTaskApp } from '../../services/tasks/task-apps.js';
+import type { AppContext } from '../../system/context.js';
 import { jsonBody, requestOrigin } from '../helpers.js';
 import { oarHostToolSessionBindingShape } from './schemas.js';
 import { hostToolWorkerSession, machineRow } from './shared.js';

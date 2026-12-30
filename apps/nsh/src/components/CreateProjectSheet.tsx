@@ -1,6 +1,6 @@
 import { signal, View } from "nsh";
 import { Input } from "nsh/base";
-import type { ProjectIcon } from "../../../../packages/shared/src/records/project-icons";
+import type { ProjectIcon } from "../../../../packages/shared/src/protocol/project-icons";
 import { t } from "../i18n";
 import type { ProjectColorName } from "../lib/project-colors";
 import { createNewProjectResult, createProjectOpen, selectView } from "../store/app-store";

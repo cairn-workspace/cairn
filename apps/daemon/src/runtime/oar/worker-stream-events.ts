@@ -35,15 +35,15 @@ export interface OarWorkerStreamCallbackOptions {
   readonly onBrowserAction?: (
     event: Extract<MachineStreamEvent, { type: 'browser.action' }>,
   ) => void | Promise<void>;
+  readonly onBrowserEnsure?: (
+    event: Extract<MachineStreamEvent, { type: 'browser.ensure' }>,
+  ) => void | Promise<void>;
   readonly onBrowserFileChooserRespond?: (
     event: Extract<MachineStreamEvent, { type: 'browser.filechooser.respond' }>,
   ) => void | Promise<void>;
   readonly onMachineTool?: (event: MachineToolCallEvent) => void | Promise<void>;
   readonly onWorkspaceFileRead?: (
     event: Extract<MachineStreamEvent, { type: 'workspace.file.read' }>,
-  ) => void | Promise<void>;
-  readonly onWorkspaceFileRaw?: (
-    event: Extract<MachineStreamEvent, { type: 'workspace.file.raw' }>,
   ) => void | Promise<void>;
   readonly onWorkspaceTestMerge?: (
     event: Extract<MachineStreamEvent, { type: 'workspace.test_merge' }>,
@@ -139,6 +139,9 @@ export interface OarWorkerStreamCallbackOptions {
     event: Extract<MachineStreamEvent, { type: 'machine.account.refresh_quota' }>,
   ) => void | Promise<void>;
   readonly onAccountsRefresh?: () => void;
+  readonly onAccountEnsureQuotaFresh?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.ensure_quota_fresh' }>,
+  ) => void | Promise<void>;
   readonly onAccountSync?: (event: MachineAccountSyncStreamEvent) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
@@ -195,6 +198,9 @@ export function createOarWorkerStreamEventHandler(
       case 'browser.action':
         runAsync(() => options.onBrowserAction?.(event));
         return;
+      case 'browser.ensure':
+        runAsync(() => options.onBrowserEnsure?.(event));
+        return;
       case 'browser.filechooser.respond':
         runAsync(() => options.onBrowserFileChooserRespond?.(event));
         return;
@@ -203,9 +209,6 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'workspace.file.read':
         runAsync(() => options.onWorkspaceFileRead?.(event));
-        return;
-      case 'workspace.file.raw':
-        runAsync(() => options.onWorkspaceFileRaw?.(event));
         return;
       case 'workspace.test_merge':
         runAsync(() => options.onWorkspaceTestMerge?.(event));
@@ -299,6 +302,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.accounts.refresh':
         runAsync(() => options.onAccountsRefresh?.());
+        return;
+      case 'machine.account.ensure_quota_fresh':
+        runAsync(() => options.onAccountEnsureQuotaFresh?.(event));
         return;
       case 'machine.account.sync.prepare':
       case 'machine.account.sync.export':

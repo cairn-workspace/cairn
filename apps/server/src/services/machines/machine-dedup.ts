@@ -70,6 +70,10 @@ function reassignMachineReferencesInTx(
     .set({ localMachineId: target.id })
     .where(and(eq(project.teamId, dup.teamId), eq(project.localMachineId, dup.id)))
     .run();
+  db.update(project)
+    .set({ preferredMachineId: target.id })
+    .where(and(eq(project.teamId, dup.teamId), eq(project.preferredMachineId, dup.id)))
+    .run();
   db.update(team)
     .set({ defaultMachineId: target.id })
     .where(eq(team.defaultMachineId, dup.id))

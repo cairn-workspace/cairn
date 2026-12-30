@@ -11,7 +11,7 @@ afterEach(() => {
 
 describe('self-update archive download stream cleanup', () => {
   test('closes and listens to WriteStream before removing stagingDir when download stream aborts', async () => {
-    const mod = await import('../src/self-update.js');
+    const mod = await import('../src/updater/index.js');
     const home = makeTestTempDir('cairn-su-stream-');
     tempDirs.push(home);
     const key = runnerPlatformKey(process.platform, process.arch);

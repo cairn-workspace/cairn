@@ -1,11 +1,16 @@
-import type { ScheduleKind, StepKind } from '@cairn/shared';
+import {
+  SCHEDULE_MIN_INTERVAL_MINUTES,
+  SCHEDULE_MIN_INTERVAL_MS,
+  type ScheduleKind,
+  type StepKind,
+} from '@cairn/shared';
 import { Cron } from 'croner';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import type { CommitEffects } from '../../db/commit-effects.js';
 import { chief, type schedule } from '../../db/schema.js';
+import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { HttpError } from '../../lib/errors.js';
-import type { VapidKeys } from '../notifications/push.js';
 import type { TeamStreamHub } from '../system/events.js';
 
 export interface ScheduleDeps extends CommitEffects {
@@ -156,6 +161,36 @@ export function assertWorkerScheduleInterval(
     const next = nextFire.getTime();
     if (next - previous < WORKER_SCHEDULE_MIN_INTERVAL_MS) {
       throw new HttpError(400, 'worker schedules require an interval of at least 1 minute');
+    }
+    previous = next;
+  }
+}
+
+export function assertMinimumScheduleInterval(
+  cadence: Pick<ScheduleRow, 'kind' | 'at' | 'tz' | 'cron'>,
+  fromMs: number,
+  minIntervalMs = SCHEDULE_MIN_INTERVAL_MS,
+): void {
+  if (!isRecurring(cadence.kind)) return;
+  const first = computeNextRunAt(cadence.kind, cadence.at, cadence.tz, fromMs, cadence.cron);
+  const expression = cronExpressionFor(cadence.kind, cadence.at, cadence.tz, cadence.cron);
+  if (expression === null) throw new HttpError(400, 'missing schedule cron expression');
+  const dayMs = 24 * 60 * 60_000;
+  const job = parseCronJob(expression, cadence.tz);
+  const firstFire = job.nextRun(new Date(first - dayMs));
+  if (firstFire === null) {
+    throw new HttpError(400, 'invalid schedule cron expression or timezone');
+  }
+  let previous = firstFire.getTime();
+  while (previous <= first + dayMs) {
+    const nextFire = job.nextRun(new Date(previous));
+    if (nextFire === null) break;
+    const next = nextFire.getTime();
+    if (next - previous < minIntervalMs) {
+      throw new HttpError(
+        400,
+        `schedules require an interval of at least ${SCHEDULE_MIN_INTERVAL_MINUTES} minutes`,
+      );
     }
     previous = next;
   }

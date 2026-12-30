@@ -5,17 +5,16 @@ import {
   type AvailableInstallation,
   antigravityRuntime,
   codexRuntime,
-  devinRuntime,
-  type InstallationSnapshot,
-  type Runtime,
-} from '@botiverse/oar';
-import {
   defaultRuntimeProbeTimeoutMs,
+  devinRuntime,
   discoverRuntimeSkills,
   ensureStandardCliPathsInEnv,
+  type InstallationSnapshot,
   isCoreStartupCatalogRuntime,
   OAR_HARNESS_RUNTIME_IDS,
   probeEnvScopeKeyFromEnv,
+  probeSafeEnv,
+  type Runtime,
   resolveOarHarnessRuntime,
   singleFlightRuntimeProbe,
 } from '@cairn/oar-runtime';
@@ -432,7 +431,7 @@ async function probeAuthWithInstallation(
               installation: AvailableInstallation,
               options?: { signal?: AbortSignal; env?: Record<string, string>; timeoutMs?: number },
             ) => Promise<unknown>
-          )(inst, { signal, timeoutMs: ctx.timeoutMs, ...(env !== undefined ? { env } : {}) }),
+          )(inst, { signal, timeoutMs: ctx.timeoutMs, env: probeSafeEnv(runtime.id ?? '', env) }),
         {
           forceRefresh: ctx.forceRefresh,
           maxInFlightMs: ctx.timeoutMs,
@@ -495,7 +494,7 @@ async function probeModelsWithInstallation(
               installation: AvailableInstallation,
               options?: { signal?: AbortSignal; env?: Record<string, string>; timeoutMs?: number },
             ) => Promise<unknown>
-          )(inst, { signal, timeoutMs: ctx.timeoutMs, ...(env !== undefined ? { env } : {}) }),
+          )(inst, { signal, timeoutMs: ctx.timeoutMs, env: probeSafeEnv(runtime.id ?? '', env) }),
         {
           forceRefresh: ctx.forceRefresh,
           maxInFlightMs: ctx.timeoutMs,
@@ -519,6 +518,7 @@ async function probeModelsWithInstallation(
 async function probeAntigravity(
   runtime: SessionlessRuntime,
   ctx: ProbeCtx,
+  prev?: AntigravityReport,
 ): Promise<AntigravityReport> {
   const { raw, summary: installation } = await resolveOnceInstallation(runtime, 'antigravity', ctx);
   if (raw === undefined || raw.kind !== 'available') {
@@ -554,7 +554,21 @@ async function probeAntigravity(
         })
       : probeModelsWithInstallation(runtime, raw, ctx, env),
   ]);
-  return mapAntigravityInventory({ installation, auth, models });
+  const report = mapAntigravityInventory({ installation, auth, models });
+  if (
+    models.kind === 'unavailable' &&
+    report.installed &&
+    report.authenticated !== false &&
+    report.models === undefined &&
+    prev?.models !== undefined &&
+    prev.models.length > 0 &&
+    (prev.accountName == null ||
+      report.accountName == null ||
+      prev.accountName === report.accountName)
+  ) {
+    return { ...report, models: prev.models };
+  }
+  return report;
 }
 
 async function probeCodex(
@@ -575,14 +589,49 @@ async function probeCodex(
   return mapCodexLogin(installation, auth, now());
 }
 
-async function probeDevin(runtime: SessionlessRuntime, ctx: ProbeCtx): Promise<DevinReport> {
+async function probeDevin(
+  runtime: SessionlessRuntime,
+  ctx: ProbeCtx,
+  prev?: DevinReport,
+): Promise<DevinReport> {
   const { raw, summary: installation } = await resolveOnceInstallation(runtime, 'devin', ctx);
   if (raw === undefined || raw.kind !== 'available') {
     return mapDevinReport(installation, unsupportedResult('listModels', 'not_found'));
   }
   const env = ctx.envForRuntime?.('devin');
   const models = await probeModelsWithInstallation(runtime, raw, ctx, env);
-  return mapDevinReport(installation, models);
+  const report = mapDevinReport(installation, models);
+  if (
+    models.kind === 'unavailable' &&
+    report.installed &&
+    report.models === undefined &&
+    prev?.models !== undefined &&
+    prev.models.length > 0
+  ) {
+    return { ...report, models: prev.models };
+  }
+  return report;
+}
+
+export function mergeAcpReportPreservingLastGood(
+  prev: AcpReport | undefined,
+  next: AcpReport,
+): AcpReport {
+  if (!prev || prev.agents.length === 0) return next;
+  const prevById = new Map(prev.agents.map((a) => [a.id, a]));
+  return {
+    agents: next.agents.map((agent) => {
+      if (agent.status !== 'unavailable') return agent;
+      if (agent.authState === 'not_logged_in' || agent.authState === 'keychain_locked') {
+        return agent;
+      }
+      const prior = prevById.get(agent.id);
+      if (prior && prior.status === 'available' && (prior.models?.length ?? 0) > 0) {
+        return prior;
+      }
+      return agent;
+    }),
+  };
 }
 
 async function probeAcp(
@@ -598,7 +647,9 @@ async function probeAcp(
     ctx.signal,
     (error) => ctx.log(`presence acp catalog probe failed: ${formatError(error)}`),
   );
-  return !snapshot ? prev : snapshot.agents.length ? acpPresenceReport(snapshot.agents) : undefined;
+  if (!snapshot) return prev;
+  if (snapshot.agents.length === 0) return undefined;
+  return mergeAcpReportPreservingLastGood(prev, acpPresenceReport(snapshot.agents));
 }
 
 async function probeInstalledSkills(
@@ -799,9 +850,9 @@ export function createOarPresenceCapabilitiesCollector(
       };
     }
     const [antigravity, codexLogin, devin, acp, skills] = await Promise.all([
-      probeAntigravity(antigravityRt, ctx),
+      probeAntigravity(antigravityRt, ctx, cached?.value.antigravity),
       probeCodex(codexRt, now, ctx),
-      probeDevin(devinRt, ctx),
+      probeDevin(devinRt, ctx, cached?.value.devin),
       options.acp === undefined ? undefined : probeAcp(options.acp, ctx, cached?.value.acp),
       hydratedColdSkip ? cached?.value.skills : probeInstalledSkills(skillRuntimes, ctx),
     ]);

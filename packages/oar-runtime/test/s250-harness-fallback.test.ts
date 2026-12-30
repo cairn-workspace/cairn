@@ -1,6 +1,7 @@
 import type { AvailableInstallation, SessionOptions } from '@botiverse/oar';
 import { harnessRuntimeSchema, OAR_MANAGED_HARNESSES } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
+import type { OarStreamRecordPart } from '../src/engine/stream-mapper.js';
 import {
   createOarHarnessRegistry,
   isContextOverflowError,
@@ -14,7 +15,6 @@ import {
   UnsupportedOptionError,
   verifierDisallowedToolsForRuntime,
 } from '../src/index.js';
-import type { OarStreamRecordPart } from '../src/stream-mapper.js';
 
 const INSTALLATION = {
   kind: 'available',
@@ -36,7 +36,7 @@ describe('s250 unified OAR harness registry', () => {
   test('one registry serves every managed harness the schema and catalog name', () => {
     const managed = OAR_MANAGED_HARNESSES.map((h) => h.id);
     const schema = harnessRuntimeSchema.options.filter((id) => id !== 'acp');
-    expect(OAR_HARNESS_RUNTIME_IDS).toHaveLength(24);
+    expect(OAR_HARNESS_RUNTIME_IDS).toHaveLength(21);
     expect([...OAR_HARNESS_RUNTIME_IDS].sort()).toEqual([...managed].sort());
     expect([...OAR_HARNESS_RUNTIME_IDS].sort()).toEqual([...schema].sort());
     const piRuntime = { id: 'pi' } as never;
@@ -181,20 +181,20 @@ describe('s250 ① refusable optional session options degrade instead of failing
   });
 });
 
-describe('s250 ② context compaction routes by manualCompaction.kind', () => {
-  test('native only when declared supported and the live session can compact', () => {
+describe('s250 ② context compaction routes through single-source shadow handoff', () => {
+  test('always routes via shadow_compaction handoff regardless of manualCompaction declaration', () => {
     expect(
       planContextCompaction({ kind: 'supported', activeTurn: 'reject' }, { canCompact: true }),
-    ).toEqual({ route: 'native' });
+    ).toEqual({ route: 'handoff', reason: 'shadow_compaction' });
     expect(
       planContextCompaction({ kind: 'supported', activeTurn: 'queue' }, { canCompact: false }),
-    ).toMatchObject({ route: 'handoff', reason: 'session_has_no_compact' });
+    ).toEqual({ route: 'handoff', reason: 'shadow_compaction' });
     expect(
       planContextCompaction({ kind: 'unsupported', reason: 'no /compact' }, { canCompact: true }),
-    ).toMatchObject({ route: 'handoff', reason: 'unsupported: no /compact' });
-    expect(planContextCompaction(undefined, { canCompact: true })).toMatchObject({
+    ).toEqual({ route: 'handoff', reason: 'shadow_compaction' });
+    expect(planContextCompaction(undefined, { canCompact: true })).toEqual({
       route: 'handoff',
-      reason: 'unmeasured',
+      reason: 'shadow_compaction',
     });
   });
 });
@@ -226,7 +226,7 @@ describe('s250 ③ hot-switch controls degrade by session capabilities', () => {
 
   test('a runtime that cannot pick models and refuses MCP is marked unavailable', () => {
     const plan = planHarnessDegradations({
-      runtime: 'morph',
+      runtime: 'dim',
       supportsModelSelection: false,
       declaration: {
         sideQuestion: true,
@@ -243,7 +243,7 @@ describe('s250 ③ hot-switch controls degrade by session capabilities', () => {
       side_question: 'native',
       mcp: 'unavailable',
       steer: 'native',
-      compaction: 'native',
+      compaction: 'handoff',
       system_prompt: 'native',
     });
   });

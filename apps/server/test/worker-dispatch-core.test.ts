@@ -324,4 +324,54 @@ describe('worker-dispatch-core (#6116)', () => {
     expect(event?.helperPolicy).toBe('none');
     expect(event?.appendSystemPrompt).toContain('Helpers are disabled for this task');
   });
+
+  test('active 2-minute dedup respects distinct titles and reports deduplicated flag', async () => {
+    const { s, machineId } = createConnectedServer();
+    const deps = oarWorkerDispatchOf(s.ctx);
+    const threadId = 'chief-active-dedup-core';
+
+    const first = await dispatchOarWorker(deps, {
+      machineId,
+      parentChiefThreadId: threadId,
+      prompt: 'Owner asks to fix two separate problems',
+      title: 'Fix login 500',
+      cwd: '/tmp/project',
+    });
+    expect(first.deduplicated).toBe(false);
+
+    const second = await dispatchOarWorker(deps, {
+      machineId,
+      parentChiefThreadId: threadId,
+      prompt: 'Owner asks to fix two separate problems',
+      title: 'Add refund idempotency key',
+      cwd: '/tmp/project',
+    });
+    expect(second.workerSessionId).not.toBe(first.workerSessionId);
+    expect(second.deduplicated).toBe(false);
+
+    const duplicate = await dispatchOarWorker(deps, {
+      machineId,
+      parentChiefThreadId: threadId,
+      prompt: 'Owner asks to fix two separate problems',
+      title: '  Fix   login 500  ',
+      cwd: '/tmp/project',
+    });
+    expect(duplicate.workerSessionId).toBe(first.workerSessionId);
+    expect(duplicate.deduplicated).toBe(true);
+
+    const replay = await dispatchOarWorker(deps, {
+      machineId,
+      prompt: 'Replayed message',
+      cwd: '/tmp/project',
+      clientMessageId: 'dedup-replay-flag-1',
+    });
+    const replayAgain = await dispatchOarWorker(deps, {
+      machineId,
+      prompt: 'Replayed message',
+      cwd: '/tmp/project',
+      clientMessageId: 'dedup-replay-flag-1',
+    });
+    expect(replay.deduplicated).toBe(false);
+    expect(replayAgain.deduplicated).toBe(true);
+  });
 });

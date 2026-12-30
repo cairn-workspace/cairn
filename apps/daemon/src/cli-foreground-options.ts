@@ -9,6 +9,7 @@ import {
 } from '@cairn/oar-runtime';
 import { createHomeAcpRuntime } from '@cairn/oar-runtime/acp';
 import {
+  accountVendorOfHarnessRuntime,
   CLIENT_ERROR_CODES,
   MACHINE_API_ROUTES,
   MANAGED_INSTALL_RUNTIME_IDS,
@@ -49,12 +50,12 @@ import {
 import { createOarPresenceCapabilitiesCollector } from './runtime/oar/presence-capabilities.js';
 import { createProviderCatalogCache } from './runtime/oar/provider-catalog-cache.js';
 import { isRunnerAccountVendor, RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
+import type { StatePaths } from './state.js';
 import {
   createRunnerSelfUpdater,
   type RunnerSelfUpdater,
   readRunnerReleaseVersion,
-} from './self-update.js';
-import type { StatePaths } from './state.js';
+} from './updater/index.js';
 import { OUTSIDE_USAGE_COMMAND, scanOutsideUsageInProcess } from './usage/outside-usage-process.js';
 
 export interface ForegroundRunnerOptionsInput {
@@ -202,6 +203,7 @@ export function foregroundRunnerOptions(
           args: nodeCliArgv(process.argv[1] ?? '', [OUTSIDE_USAGE_COMMAND]),
         },
         cairnDirs: [input.paths.home, input.paths.workspacesDir],
+        cachePath: join(input.paths.home, 'outside-usage-cache.db'),
         since,
         signal,
         log: (line) => input.logger.machine(line),
@@ -276,6 +278,7 @@ export function foregroundRunnerOptions(
         }
         const helpersEnabled = worker.helperPolicy !== 'none';
         let helperCrew: HelperCrewManager | undefined;
+        let workerTools: readonly import('./runtime/oar/mcp.js').HostToolDefinition[] = [];
         if (helpersEnabled) {
           const runtimesRegistry = createOarHarnessRegistry();
           const reportHelperError = (error: unknown) =>
@@ -285,6 +288,16 @@ export function foregroundRunnerOptions(
           helperCrew = new HelperCrewManager({
             parentSessionId: worker.sessionId,
             parentCwd: worker.cwd,
+            ...(worker.runtime !== undefined ? { parentRuntime: worker.runtime } : {}),
+            ...(worker.accountId !== undefined ? { parentAccountId: worker.accountId } : {}),
+            accounts,
+            helperMcp: {
+              directory: join(input.paths.home, 'oar', 'host-tools'),
+              runnerCommand: runner.command,
+              runnerArgs: runner.args,
+              ...(worker.secretNames !== undefined ? { secretNames: worker.secretNames } : {}),
+              getTools: () => [...workerTools, ...(live.getStdioMcpTools?.() ?? [])],
+            },
             subagentsOptions: {
               cwd: worker.cwd,
               runtimes: runtimesRegistry,
@@ -324,18 +337,18 @@ export function foregroundRunnerOptions(
                 onError: reportHelperError,
               }),
             onError: reportHelperError,
-            envForRuntime: (runtimeId) =>
-              isRunnerAccountVendor(runtimeId) ? accounts.resolveProbeEnv(runtimeId) : undefined,
             listOptions: async (): Promise<readonly HelperOptionItem[]> => {
               try {
                 const probed = await probeAllManagedRuntimes({
                   timeoutMs: process.platform === 'win32' ? 15_000 : 5_000,
                   includeModels: true,
                   catalogPolicy: 'core_when_logged_in',
-                  envForRuntime: (runtimeId) =>
-                    isRunnerAccountVendor(runtimeId)
-                      ? accounts.resolveProbeEnv(runtimeId)
-                      : undefined,
+                  envForRuntime: (runtimeId) => {
+                    const vendor = accountVendorOfHarnessRuntime(runtimeId);
+                    return vendor !== null && isRunnerAccountVendor(vendor)
+                      ? accounts.resolveProbeEnv(vendor)
+                      : undefined;
+                  },
                 });
                 return probed
                   .filter((entry) => entry.installState === 'available')
@@ -367,7 +380,7 @@ export function foregroundRunnerOptions(
           void helperCrew?.closeAll();
           live.onSessionClosed();
         };
-        return createOarHostTools(
+        workerTools = createOarHostTools(
           input.config,
           input.paths,
           {
@@ -383,6 +396,7 @@ export function foregroundRunnerOptions(
             ...(helperCrew !== undefined ? { helperCrew } : {}),
           },
         );
+        return workerTools;
       },
     }),
   };

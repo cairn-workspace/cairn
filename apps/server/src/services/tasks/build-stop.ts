@@ -1,54 +1,39 @@
-import type { OarSessionStatus, StepKind } from '@cairn/shared';
+import type { OarSessionStatus } from '@cairn/shared';
 import {
   ENDED_OAR_SESSION_STATUSES,
   isEndedOarSessionStatus,
-  NOTHING_TO_STOP,
   SSE_EVENT_TYPES,
-  STOP_MESSAGE,
   type StopAttribution,
   TURN_RUNNING_OAR_SESSION_STATUSES,
 } from '@cairn/shared';
 import { and, eq, inArray, notInArray, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { build, session, todo, todoRun } from '../../db/schema.js';
-import { HttpError, NotFoundError } from '../../lib/errors.js';
+import { session, todo, todoRun } from '../../db/schema.js';
+import { NotFoundError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
+import { firstActiveWatchThreadIdForTodo } from '../coordinator/watch-store.js';
 import { closeOarWorkerCardsForSession } from '../oar/oar-control-plane-hooks.js';
 import { expireStoppingSession, STOP_ACK_TIMEOUT_MS } from '../oar/oar-stop-timeout.js';
 import { cancelPendingOarSessionFollowups } from '../oar/oar-worker-dispatch.js';
 import { notifyCoordinatorOfStoppedWorker } from '../oar/oar-worker-todo-sync.js';
+import { writeSessionStatus } from '../oar/session-writers.js';
 import { supersededSessionCondition } from '../oar/superseded-session.js';
 import { cancelQuotaWaitControl } from '../providers/quota-classifier.js';
-import { type BuildDeps, publishBuild } from './build-core.js';
+import type { BuildDeps } from './build-core.js';
+import { settleAfterStopPhase } from './build-stop-phase.js';
 import {
-  hasLeftExecution,
-  landReservedPhase,
-  releaseUnissuedMergeAdmission,
-  settleAfterStopPhase,
-} from './build-stop-phase.js';
-import {
-  liveWorkerSessionForBuild,
   type OarSessionControlDeps,
   sendOarWorkerControl,
-  workerSessionForBuild,
   workerSessionForTodo,
 } from './queued-send.js';
-import { automaticRetryOwed } from './retry-policy.js';
 import { stopTaskAppIfLive } from './task-apps.js';
 import { endMergeOfStoppedSession } from './task-ship.js';
+import { writeTodoPhase } from './todo-writers.js';
 import { setTodoPhase } from './todos.js';
 
-export { hasLeftExecution, landReservedPhase, releaseUnissuedMergeAdmission, settleAfterStopPhase };
+export { settleAfterStopPhase };
 
-type BuildRow = typeof build.$inferSelect;
 type TodoRow = typeof todo.$inferSelect;
-
-function recordStop(db: Db, buildId: string, by: StopAttribution): void {
-  db.update(build)
-    .set({ stop: { ...by, at: nowMs() } })
-    .where(eq(build.id, buildId))
-    .run();
-}
 
 type WorkerSessionStopRow = Pick<
   typeof session.$inferSelect,
@@ -79,11 +64,12 @@ export function stopOarWorker(
     offlineTolerant: true,
   });
   const status: OarSessionStatus = delivered ? 'stopping' : 'needs_attention';
-  deps.db
-    .update(session)
-    .set({ status, closedAt: null, updatedAt: now })
-    .where(eq(session.id, sessionRow.id))
-    .run();
+  writeSessionStatus(deps.db, {
+    sessionId: sessionRow.id,
+    status,
+    closedAt: null,
+    updatedAt: now,
+  });
   cancelQuotaWaitControl(deps.db, sessionRow.id, now);
   cancelPendingOarSessionFollowups(deps.db, sessionRow.id);
   endMergeOfStopped(deps, sessionRow.id);
@@ -112,11 +98,12 @@ function disposeOarWorker(
     reason,
     offlineTolerant: true,
   });
-  deps.db
-    .update(session)
-    .set({ status: 'disposed', closedAt: now, updatedAt: now })
-    .where(eq(session.id, sessionRow.id))
-    .run();
+  writeSessionStatus(deps.db, {
+    sessionId: sessionRow.id,
+    status: 'disposed',
+    closedAt: now,
+    updatedAt: now,
+  });
   cancelQuotaWaitControl(deps.db, sessionRow.id, now);
   cancelPendingOarSessionFollowups(deps.db, sessionRow.id);
   endMergeOfStopped(deps, sessionRow.id);
@@ -190,11 +177,12 @@ export function stopProjectWorkerSessions(
     if ((TURN_RUNNING_OAR_SESSION_STATUSES as readonly string[]).includes(row.status)) {
       const result = stopOarWorker(controlDeps, row, PROJECT_ARCHIVE_STOP_REASON);
       if (!result.delivered) {
-        deps.db
-          .update(session)
-          .set({ status: 'interrupted', closedAt: now, updatedAt: now })
-          .where(eq(session.id, row.id))
-          .run();
+        writeSessionStatus(deps.db, {
+          sessionId: row.id,
+          status: 'interrupted',
+          closedAt: now,
+          updatedAt: now,
+        });
       }
     } else if (row.status === 'stopping') {
       const delivered = sendOarWorkerControl(controlDeps, row, 'abort', {
@@ -202,11 +190,12 @@ export function stopProjectWorkerSessions(
         offlineTolerant: true,
       });
       if (!delivered) {
-        deps.db
-          .update(session)
-          .set({ status: 'interrupted', closedAt: now, updatedAt: now })
-          .where(eq(session.id, row.id))
-          .run();
+        writeSessionStatus(deps.db, {
+          sessionId: row.id,
+          status: 'interrupted',
+          closedAt: now,
+          updatedAt: now,
+        });
         cancelQuotaWaitControl(deps.db, row.id, now);
         cancelPendingOarSessionFollowups(deps.db, row.id);
         closeOarWorkerCardsForSession(controlDeps, row.id);
@@ -214,11 +203,12 @@ export function stopProjectWorkerSessions(
     } else {
       const result = disposeOarWorker(controlDeps, row, PROJECT_ARCHIVE_STOP_REASON);
       if (!result.delivered) {
-        deps.db
-          .update(session)
-          .set({ status: 'interrupted', closedAt: now, updatedAt: now })
-          .where(eq(session.id, row.id))
-          .run();
+        writeSessionStatus(deps.db, {
+          sessionId: row.id,
+          status: 'interrupted',
+          closedAt: now,
+          updatedAt: now,
+        });
       }
     }
   }
@@ -246,11 +236,12 @@ export function stopProjectWorkerSessions(
       ) {
         continue;
       }
-      deps.db
-        .update(todo)
-        .set({ phase: 'stopped', phaseAt: settledAt, v: row.v + 1 })
-        .where(eq(todo.id, row.id))
-        .run();
+      writeTodoPhase(deps.db, {
+        target: { todoId: row.id },
+        phase: 'stopped',
+        phaseAt: settledAt,
+        nextVersion: row.v + 1,
+      });
     }
     deps.hub?.publish(teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   }
@@ -287,14 +278,6 @@ export function retireSupersededWorkerSessions(
   return superseded.map((row) => row.id);
 }
 
-function stoppableWorkerSessionForBuild(
-  db: Db,
-  buildRow: { id: string; todoId?: string },
-): ReturnType<typeof workerSessionForBuild> {
-  const row = workerSessionForBuild(db, buildRow);
-  return row !== undefined && !isEndedOarSessionStatus(row.status) ? row : undefined;
-}
-
 function stoppableWorkerSessionForTodo(
   db: Db,
   row: { latestBuildId: string | null },
@@ -313,27 +296,16 @@ function stopLiveOarSession(
   deps: StopArchiveDeps,
   todoRow: TodoRow,
   by: StopAttribution,
-  options: { buildRow?: BuildRow; settleTaskPhase: boolean },
+  options: { settleTaskPhase: boolean },
 ): boolean {
-  const sessionRow =
-    options.buildRow !== undefined
-      ? stoppableWorkerSessionForBuild(deps.db, options.buildRow)
-      : stoppableWorkerSessionForTodo(deps.db, todoRow);
+  const sessionRow = stoppableWorkerSessionForTodo(deps.db, todoRow);
   if (sessionRow === undefined) return false;
   stopOarWorker(deps, sessionRow, by.reason);
   const { machineHub: _machineHub, ...todoDeps } = deps;
-  if (options.buildRow !== undefined) {
-    recordStop(deps.db, options.buildRow.id, by);
-    if (options.buildRow.errorMessage === null) {
-      deps.db
-        .update(build)
-        .set({ errorMessage: STOP_MESSAGE })
-        .where(eq(build.id, options.buildRow.id))
-        .run();
-    }
-    const fresh = deps.db.select().from(build).where(eq(build.id, options.buildRow.id)).get();
-    if (fresh) publishBuild(todoDeps, fresh);
-  }
+  const fallbackWatchThreadId =
+    by.actor === 'person' && sessionRow.parentChiefThreadId === null
+      ? firstActiveWatchThreadIdForTodo(deps.db, todoRow.teamId, todoRow.id)
+      : null;
   if (
     options.settleTaskPhase &&
     todoRow.phase !== 'done' &&
@@ -347,99 +319,11 @@ function stopLiveOarSession(
     notifyCoordinatorOfStoppedWorker(todoDeps, {
       todoId: todoRow.id,
       sessionId: sessionRow.id,
-      parentChiefThreadId: sessionRow.parentChiefThreadId,
+      parentChiefThreadId: sessionRow.parentChiefThreadId ?? fallbackWatchThreadId,
       reason: by.reason,
     });
   }
   return true;
-}
-
-export function requestStop(
-  deps: BuildDeps,
-  buildId: string,
-  _body: { discard: boolean },
-  by: StopAttribution,
-): { delegated: boolean } {
-  const { db } = deps;
-  const buildRow = db.select().from(build).where(eq(build.id, buildId)).get();
-  if (!buildRow) throw new NotFoundError(`build ${buildId}`);
-  const todoRow = db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
-  if (
-    todoRow !== undefined &&
-    stopLiveOarSession(deps, todoRow, by, { buildRow, settleTaskPhase: true })
-  ) {
-    return { delegated: false };
-  }
-  if (cancelScheduledRetry(deps, buildRow, by)) return { delegated: false };
-  throw new HttpError(409, 'no live OAR execution on this build', NOTHING_TO_STOP);
-}
-
-function cancelScheduledRetry(deps: BuildDeps, buildRow: BuildRow, by: StopAttribution): boolean {
-  const todoRow = deps.db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
-  if (todoRow?.latestBuildId !== buildRow.id || todoRow.phase !== 'failed') return false;
-  if (!automaticRetryOwed(deps.db, buildRow)) return false;
-  recordStop(deps.db, buildRow.id, by);
-  deps.db.update(build).set({ retryNextAt: null }).where(eq(build.id, buildRow.id)).run();
-  setTodoPhase(deps, todoRow.id, 'stopped', {}, { cause: 'stop' });
-  const stoppedBuild = deps.db.select().from(build).where(eq(build.id, buildRow.id)).get();
-  if (stoppedBuild) publishBuild(deps, stoppedBuild);
-  return true;
-}
-
-export function requestBackgroundTaskStop(deps: BuildDeps, buildId: string, taskId: string): void {
-  const sessionRow = liveWorkerSessionForBuild(deps.db, { id: buildId });
-  if (sessionRow === undefined) {
-    throw new HttpError(409, 'no live OAR execution on this build', NOTHING_TO_STOP);
-  }
-  sendOarWorkerControl(deps, sessionRow, 'stopTask', { taskId });
-}
-
-export function applyStoppedStep(_deps: BuildDeps, stepId: string): void {
-  void stepId;
-}
-
-export function releaseZombieQueued(
-  deps: BuildDeps,
-  buildRow: BuildRow,
-  todoRow: TodoRow,
-  by: StopAttribution,
-): void {
-  const { db } = deps;
-  if (todoRow.archivedAt !== null || todoRow.phase !== 'queued') return;
-  recordStop(db, buildRow.id, by);
-  if (buildRow.errorMessage === null) {
-    db.update(build).set({ errorMessage: STOP_MESSAGE }).where(eq(build.id, buildRow.id)).run();
-  }
-  const fresh = db.select().from(build).where(eq(build.id, buildRow.id)).get();
-  if (fresh) publishBuild(deps, fresh);
-  setTodoPhase(deps, todoRow.id, 'stopped', {}, { cause: 'stop' });
-}
-
-export function cancelBuild(
-  deps: BuildDeps,
-  buildId: string,
-  by: StopAttribution,
-): 'stopped' | 'delegated' | 'released' | 'not-found' {
-  const { db } = deps;
-  const buildRow = db.select().from(build).where(eq(build.id, buildId)).get();
-  if (buildRow) {
-    const todoRow = db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
-    if (!todoRow) return 'released';
-    if (stopLiveOarSession(deps, todoRow, by, { buildRow, settleTaskPhase: true })) {
-      return 'stopped';
-    }
-    releaseZombieQueued(deps, buildRow, todoRow, by);
-    return 'released';
-  }
-  const todoRow = db.select().from(todo).where(eq(todo.latestBuildId, buildId)).get();
-  if (todoRow && stopLiveOarSession(deps, todoRow, by, { settleTaskPhase: true })) {
-    return 'stopped';
-  }
-  return 'not-found';
-}
-
-export function stopStepKeepPhase(_deps: BuildDeps, stepId: string): void {
-  void stepId;
 }
 
 export function endDeadBuildTurn(
@@ -448,10 +332,6 @@ export function endDeadBuildTurn(
   _now: number = nowMs(),
 ): boolean {
   return false;
-}
-
-export function stopUnclaimedGateSteps(_deps: BuildDeps, _buildId: string): StepKind[] {
-  return [];
 }
 
 export type StopAndMarkDoneResult = { state: 'ready' } | { state: 'stopping' };

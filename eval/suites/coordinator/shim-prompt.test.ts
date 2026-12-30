@@ -1,5 +1,12 @@
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { chiefMessage, machine as machineTable } from '../../../apps/server/src/db/schema.js';
+import {
+  chiefMessage,
+  machine as machineTable,
+  project,
+  session,
+  todo,
+} from '../../../apps/server/src/db/schema.js';
 import {
   coordinatorThreadRow,
   ensureChief,
@@ -7,6 +14,7 @@ import {
 import { bootServer, insertMachine } from '../../../apps/server/test/helpers.js';
 import {
   normalizeDoubaoAcpModelId,
+  runEvalAcpScratchPrompt,
   seedDoubaoAcpCoordinatorRoute,
   seedPriorMessagesForColdStart,
 } from '../../harness/acp-coordinator.js';
@@ -45,10 +53,19 @@ describe('OAR ACP coordinator eval routing (#7207)', () => {
   test('seedDoubaoAcpCoordinatorRoute does not add phantom local machines when none exist', () => {
     const s = bootServer();
     try {
+      const acpHomeDir = join(s.dataDir, '..', 'acp-home');
       const route = seedDoubaoAcpCoordinatorRoute(s, 'doubao/person-deepseek-v4-1-flash-261017', {
-        dataDir: s.dataDir,
+        acpHomeDir,
+        serverDataDir: s.dataDir,
         effort: 'medium',
       });
+      expect(route.acpHomeDir).toBe(acpHomeDir);
+      expect(() =>
+        seedDoubaoAcpCoordinatorRoute(s, 'doubao/person-deepseek-v4-1-flash-261017', {
+          acpHomeDir: s.dataDir,
+          serverDataDir: s.dataDir,
+        }),
+      ).toThrow(/separate from serverDataDir/);
       expect(route.modelId).toBe('person-deepseek-v4-1-flash-261017');
       expect(route.effort).toBe('medium');
       expect(s.db.select().from(machineTable).all()).toHaveLength(0);
@@ -75,7 +92,8 @@ describe('OAR ACP coordinator eval routing (#7207)', () => {
       expect(beforeCaps.runnerProtocolVersion).toBeTypeOf('number');
 
       seedDoubaoAcpCoordinatorRoute(s, 'doubao/person-deepseek-v4-1-flash-261017', {
-        dataDir: s.dataDir,
+        acpHomeDir: join(s.dataDir, '..', 'acp-home'),
+        serverDataDir: s.dataDir,
       });
       for (const machineId of [localId, remoteId]) {
         const row = s.db
@@ -117,6 +135,78 @@ describe('OAR ACP coordinator eval routing (#7207)', () => {
     } finally {
       s.dispose();
     }
+  });
+
+  test('seedPriorMessagesForColdStart materializes active todo and session for dispatch_task', () => {
+    const s = bootServer();
+    try {
+      const threadId = coordinatorThreadRow(s.svc, ensureChief(s.svc, s.team.id)).id;
+      s.db.insert(project).values({ id: 'proj-web', teamId: s.team.id, name: 'web-app' }).run();
+      const ids = seedPriorMessagesForColdStart(s, threadId, [
+        { role: 'user', text: '给注册页加短信验证码登录' },
+        {
+          role: 'assistant',
+          toolCall: {
+            name: 'dispatch_task',
+            arguments: {
+              projectId: 'web-app',
+              title: '注册页加短信验证码登录',
+              prompt: '在注册页实现短信验证码登录',
+            },
+          },
+        },
+      ]);
+      expect(ids).toHaveLength(2);
+      const todos = s.db.select().from(todo).all();
+      const seededTodo = todos.find((row) => row.title === '注册页加短信验证码登录');
+      expect(seededTodo).toBeDefined();
+      expect(seededTodo?.projectId).toBe('proj-web');
+      expect(seededTodo?.phase).toBe('building');
+      expect(seededTodo?.latestBuildId).toBeTruthy();
+      const sessions = s.db.select().from(session).all();
+      const seededSession = sessions.find((row) => row.id === seededTodo?.latestBuildId);
+      expect(seededSession?.status).toBe('active');
+      expect(seededSession?.projectId).toBe('proj-web');
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('runEvalAcpScratchPrompt executes a prompt through injected ACP runtime and disposes session', async () => {
+    let disposed = false;
+    let capturedModel = '';
+    const res = await runEvalAcpScratchPrompt({
+      modelSpec: 'doubao/person-deepseek-v4-1-flash-261017',
+      prompt: 'return ok',
+      acpRuntime: {
+        openSession: async (openOpts) => {
+          capturedModel = openOpts.model ?? '';
+          return {
+            agentId: openOpts.agentId,
+            sessionId: 'scratch-1',
+            agentPid: undefined,
+            capabilities: { images: false },
+            prompt: async () => {
+              openOpts.events.onRecord({
+                at: Date.now(),
+                kind: 'assistant',
+                payload: { source: 'acp', event: 'text_delta', text: 'ok-from-acp' },
+              });
+              return { status: 'completed', stopReason: 'end_turn' };
+            },
+            setModel: async () => ({ ok: true as const }),
+            setEffort: async () => ({ ok: true as const }),
+            abort: async () => {},
+            dispose: async () => {
+              disposed = true;
+            },
+          };
+        },
+      },
+    });
+    expect(capturedModel).toBe('person-deepseek-v4-1-flash-261017');
+    expect(res.text).toBe('ok-from-acp');
+    expect(disposed).toBe(true);
   });
 });
 

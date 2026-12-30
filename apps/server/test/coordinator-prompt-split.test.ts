@@ -70,7 +70,8 @@ describe('coordinator prompt-split & 8-turn re-anchor', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('(todo:');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('file paths');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('in-flight edits');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('new goals -> `dispatch_task`');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('unarchived');
+    expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('new goals -> `dispatch_task`');
   });
 
   test('DEFAULT_COORDINATOR_REANCHOR_NOTE keeps universal verification rule without hardcoded tool names', () => {
@@ -86,7 +87,11 @@ describe('coordinator prompt-split & 8-turn re-anchor', () => {
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).not.toContain('search_history');
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('plain declarative sentences');
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('steer_task');
-    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('dispatch_task` normally');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).not.toContain(
+      'for all new work, call `dispatch_task` normally',
+    );
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('`dispatch_task` with `todoId`');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('`dispatch_task` with `sourceTodoId`');
   });
   test('DEFAULT_COORDINATOR_REANCHOR_NOTE and AGENT_ASK_PARKED_REASON forbid trailing offer questions and duplicate parked ask loops', () => {
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('error explanations');

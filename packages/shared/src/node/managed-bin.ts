@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { compareVersions } from '../antigravity-local.js';
-import { compareManagedVersions } from '../records/model-source.js';
+import { compareVersions } from '../models/antigravity-local.js';
+import { compareManagedVersions } from '../models/model-source.js';
 
 export const FIRST_RUN_VERSION_PROBE_TIMEOUT_MS = 60_000;
 export const ANTIGRAVITY_CLI_MIN_VERSION = '1.5.0';

@@ -1,6 +1,7 @@
 import {
   ACCOUNT_CHANGE_ERRORS,
   ACCOUNT_CHANGE_REPLY_MIN_RUNNER_PROTOCOL,
+  type AccountRoutingMode,
   type AccountSwitchRunningSessionsMode,
   type AccountVendor,
   accountIdentityKey,
@@ -11,11 +12,11 @@ import {
   runnerProtocolOf,
   SSE_EVENT_TYPES,
 } from '@cairn/shared';
-import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
-import type { AppContext } from '../../context.js';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { machine, session, team, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
-import { newRecordId, nowMs } from '../../lib/ids.js';
+import { newRecordId } from '../../lib/ids.js';
+import type { AppContext } from '../../system/context.js';
 import { bindTeamThreadsToAccount } from '../coordinator/thread-account.js';
 import { handoffOarSession } from '../oar/oar-session-handoff.js';
 import {
@@ -29,6 +30,7 @@ import {
   oarStreamStoreOf,
   oarWorkerDispatchOf,
 } from '../oar/oar-worker-dispatch-context.js';
+import { writeSessionStatus } from '../oar/session-writers.js';
 import { cleanupRemovedAccountRoutingState } from '../providers/account-circuit-breaker.js';
 import { noteAccountRemovedFromRunner } from '../providers/account-sync.js';
 import {
@@ -37,6 +39,11 @@ import {
   withOarSessionAccount,
 } from '../providers/automatic-account-switch.js';
 import type { MachinePresenceFacet } from '../system/events.js';
+import {
+  clearQuotaWaitOnManualAccountSwitch,
+  resumeQuotaWaitSessionsOnAccountSwitch,
+  sessionHasActiveQuotaWait,
+} from './account-switch-quota-resume.js';
 import {
   type RunnerAccountChangeEvent,
   requestRunnerAccountChange,
@@ -281,6 +288,18 @@ export async function setMachineVendorActiveAccount(
     { teamId: input.teamId, vendor: input.vendor, accountId: input.accountId },
   );
 
+  await resumeQuotaWaitSessionsOnAccountSwitch(ctx, {
+    teamId: input.teamId,
+    machineId: row.id,
+    vendor: input.vendor,
+    accountId: input.accountId,
+    switchSession: (sessionId) =>
+      switchOarSessionAccount(ctx, {
+        teamId: input.teamId,
+        sessionId,
+        accountId: input.accountId,
+      }),
+  });
   const runningSessions = listRunningVendorSessions(ctx, input.teamId, row.id, input.vendor);
 
   const policy =
@@ -394,18 +413,15 @@ export async function moveMachineVendorSessions(
     const projectId = priorMeta?.projectId ?? linkedTodo?.projectId ?? null;
     const committed = ctx.db.transaction(
       () => {
-        const claimed = ctx.db
-          .update(session)
-          .set({ status: 'opening', runEpoch: nextEpoch, closedAt: null, updatedAt: nowMs() })
-          .where(
-            and(
-              eq(session.id, s.id),
-              eq(session.runEpoch, s.runEpoch),
-              notInArray(session.status, ['disposed', 'stopping']),
-            ),
-          )
-          .run();
-        if (claimed.changes !== 1) return null;
+        const claimed = writeSessionStatus(ctx.db, {
+          sessionId: s.id,
+          status: 'opening',
+          expectedRunEpoch: s.runEpoch,
+          excludedFromStatuses: ['disposed', 'stopping'],
+          closedAt: null,
+          extra: { runEpoch: nextEpoch },
+        });
+        if (claimed !== 1) return null;
         const epochRestart = resolveFollowupEpochRestartInTransaction(dispatchDeps, {
           sessionId: s.id,
           fromEpoch: s.runEpoch,
@@ -502,7 +518,8 @@ export async function switchOarSessionAccount(
   }
 
   if (!(ACTIVE_WORKER_STATUSES as readonly string[]).includes(row.status)) {
-    if (row.status === 'rate_limited') {
+    if (row.status === 'rate_limited' || sessionHasActiveQuotaWait(ctx, row.id)) {
+      clearQuotaWaitOnManualAccountSwitch(ctx, row.id);
       await handoffOarSession(oarHandoffDepsOf(ctx), {
         sessionId: row.id,
         accountId: targetAccountId,
@@ -553,18 +570,15 @@ export async function switchOarSessionAccount(
   const runner = runnerRef(ctx.db, row.machineId);
   const committed = ctx.db.transaction(
     () => {
-      const claimed = ctx.db
-        .update(session)
-        .set({ status: 'opening', runEpoch: nextEpoch, closedAt: null, updatedAt: nowMs() })
-        .where(
-          and(
-            eq(session.id, row.id),
-            eq(session.runEpoch, row.runEpoch),
-            notInArray(session.status, ['disposed', 'stopping']),
-          ),
-        )
-        .run();
-      if (claimed.changes !== 1) return null;
+      const claimed = writeSessionStatus(ctx.db, {
+        sessionId: row.id,
+        status: 'opening',
+        expectedRunEpoch: row.runEpoch,
+        excludedFromStatuses: ['disposed', 'stopping'],
+        closedAt: null,
+        extra: { runEpoch: nextEpoch },
+      });
+      if (claimed !== 1) return null;
       const epochRestart = resolveFollowupEpochRestartInTransaction(dispatchDeps, {
         sessionId: row.id,
         fromEpoch: row.runEpoch,
@@ -602,6 +616,7 @@ export async function switchOarSessionAccount(
       accountId: targetAccountId,
     });
   }
+  clearQuotaWaitOnManualAccountSwitch(ctx, row.id);
   ctx.machineHub.sendToMachine(row.machineId, committed.eventPlan.event);
 
   const fresh = ctx.db.select().from(session).where(eq(session.id, row.id)).get() ?? row;
@@ -665,6 +680,37 @@ export async function patchMachineVendorAccount(
     };
   });
   return { ok: true };
+}
+
+export async function setMachineVendorRoutingMode(
+  ctx: AppContext,
+  input: {
+    teamId: string;
+    machineId: string;
+    vendor: AccountVendor;
+    routingMode: AccountRoutingMode;
+  },
+): Promise<{ ok: true; routingMode: AccountRoutingMode }> {
+  if (isServerHostMachineId(input.machineId)) {
+    if (ctx.serverAccounts === undefined) throw notFound('server accounts');
+    return ctx.serverAccounts.setRoutingMode(input.teamId, input.vendor, input.routingMode);
+  }
+  const row = requireActiveMachine(ctx, input.teamId, input.machineId);
+  updateStoredAccounts(ctx, row, (caps) => {
+    const existingVendor = caps.accounts?.[input.vendor];
+    if (!existingVendor) return null;
+    return {
+      ...caps,
+      accounts: {
+        ...caps.accounts,
+        [input.vendor]: {
+          ...existingVendor,
+          routingMode: input.routingMode,
+        },
+      },
+    };
+  });
+  return { ok: true, routingMode: input.routingMode };
 }
 
 export async function reorderMachineVendorAccounts(

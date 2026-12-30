@@ -1,8 +1,13 @@
 import { createHash } from 'node:crypto';
-import { neutralizeIssueAttachmentTokens, type PrPanelState } from '@cairn/shared';
-import { and, eq, isNotNull, isNull, ne, or } from 'drizzle-orm';
+import {
+  gitReceiptOfStreamPayload,
+  neutralizeIssueAttachmentTokens,
+  type PrPanelState,
+  resolveDefaultBranch,
+} from '@cairn/shared';
+import { and, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
-import { build, message, project, team, threadPr, todo } from '../../db/schema.js';
+import { build, message, project, session, team, threadPr, todo } from '../../db/schema.js';
 import {
   type FetchLike,
   type GithubCheckRun,
@@ -10,18 +15,25 @@ import {
   githubCommitCheckRuns,
   githubPullPanel,
 } from '../../lib/github.js';
+import { parseGithubPrUrl } from '../../lib/github-pr-url.js';
 import type { AppToken, UserToken } from '../../lib/github-token.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { safeParseJson } from '../../lib/safe-json.js';
+import { hasPendingTaskCard } from '../coordinator/coordinator-question-store.js';
+import { shipLandedOnBase } from '../coordinator/delivery-fact.js';
 import { githubReadToken } from '../integrations/github-autonomous-token.js';
 import {
   archiveCleanWorktreesForBuild,
   readTeamGitSettings,
 } from '../machines/machine-worktrees.js';
-import { pendingWorkerQuestions } from '../oar/worker-question-store.js';
 import { githubRepoOfProject } from '../projects/git.js';
+import { settleLandedWaitingMergeTodo } from '../projects/main-catch-up.js';
 import type { BuildDeps } from './build-core.js';
 import { sendBuildSteer } from './build-steer.js';
+import {
+  detectOarPrLandingBlocker,
+  returnWaitingMergeTodoToNeedsInput,
+} from './oar-pr-landing-blocker.js';
 import { canTransitionPhase } from './phase.js';
 import { workerSessionById } from './queued-send.js';
 import {
@@ -82,6 +94,20 @@ interface WatchTarget {
   owner: string;
   repo: string;
   fullName: string;
+}
+
+interface OarPrWatchTarget {
+  teamId: string;
+  todoId: string;
+  sessionId: string;
+  prNumber: number;
+  owner: string;
+  repo: string;
+  fullName: string;
+  baseBranch: string;
+  prUrl: string;
+  shipAt: number;
+  shipHeadSha?: string | undefined;
 }
 
 const autoFixLedgerSchema = z.object({
@@ -216,6 +242,7 @@ export function createPrAutoFixWatcher(
   const rates = new Map<string, RateWindow>();
   const teamReadAt = new Map<string, number>();
   const closedSeenAt = new Map<string, number>();
+  const closedOarPrKeys = new Set<string>();
   let sweeping = false;
 
   function observing(teamId: string, now: number): FetchLike {
@@ -298,6 +325,209 @@ export function createPrAutoFixWatcher(
     return [...byBuildId.values()];
   }
 
+  function oarPrTargetsOf(teamId: string, legacyBuildIds: ReadonlySet<string>): OarPrWatchTarget[] {
+    const rows = deps.db
+      .select({
+        todoId: todo.id,
+        sessionId: session.id,
+        ship: session.ship,
+        project,
+      })
+      .from(todo)
+      .innerJoin(session, eq(session.id, todo.latestBuildId))
+      .innerJoin(project, eq(project.id, todo.projectId))
+      .where(
+        and(
+          eq(todo.teamId, teamId),
+          isNull(todo.archivedAt),
+          inArray(todo.phase, ['waiting_merge', 'needs_input']),
+          eq(session.kind, 'worker'),
+          isNotNull(session.ship),
+        ),
+      )
+      .all();
+    const out: OarPrWatchTarget[] = [];
+    for (const row of rows) {
+      if (legacyBuildIds.has(row.sessionId)) continue;
+      const ship = row.ship;
+      if (ship === null || ship.state === 'shipping') continue;
+      const baseBranch = resolveDefaultBranch(row.project.baseBranch);
+      if (shipLandedOnBase(ship, baseBranch)) continue;
+      const ref = githubRepoOfProject(row.project);
+      if (ref === null) continue;
+      const parsed = parseGithubPrUrl(ship.prUrl);
+      if (parsed === null || parsed.fullName !== `${ref.owner}/${ref.repo}`.toLowerCase()) continue;
+      const closedKey = `${teamId}:oar:${row.sessionId}:${parsed.fullName}#${parsed.prNumber}`;
+      if (closedOarPrKeys.has(closedKey)) continue;
+      out.push({
+        teamId,
+        todoId: row.todoId,
+        sessionId: row.sessionId,
+        prNumber: parsed.prNumber,
+        owner: parsed.owner,
+        repo: parsed.repo,
+        fullName: parsed.fullName,
+        baseBranch,
+        prUrl: parsed.url,
+        shipAt: ship.at,
+        ...(ship.headSha !== undefined ? { shipHeadSha: ship.headSha } : {}),
+      });
+    }
+    return out;
+  }
+
+  function hasNewerUnshippedCommit(target: OarPrWatchTarget): boolean {
+    const workers = deps.oarWorkers?.();
+    if (workers === undefined || target.shipHeadSha === undefined) return false;
+    const records = workers.store.readAll(target.sessionId);
+    for (let i = records.length - 1; i >= 0; i -= 1) {
+      const rec = records[i];
+      if (rec?.kind !== 'tool') continue;
+      const receipt = gitReceiptOfStreamPayload(rec.payload);
+      if (receipt === null) continue;
+      if (
+        receipt.ship === undefined &&
+        receipt.reason !== 'no_changes' &&
+        receipt.reason !== 'repo_missing' &&
+        receipt.headSha !== null &&
+        receipt.files.length > 0 &&
+        receipt.headSha !== target.shipHeadSha &&
+        rec.at > target.shipAt
+      ) {
+        return true;
+      }
+      return false;
+    }
+    return false;
+  }
+
+  async function watchOneOarSessionPr(
+    fetchImpl: FetchLike,
+    token: AppToken | UserToken | null,
+    target: OarPrWatchTarget,
+    now: number,
+    tally: PrAutoFixSweepTally,
+  ): Promise<void> {
+    const key = `${target.teamId}:${target.fullName}#${target.prNumber}`;
+    tally.watched += 1;
+    const cachedPull = pulls.get(key);
+    const page = await githubPullPanel(
+      fetchImpl,
+      token,
+      target.owner,
+      target.repo,
+      target.prNumber,
+      { etag: cachedPull?.etag ?? null },
+    );
+    if (page === null) {
+      tally.unreadable += 1;
+      return;
+    }
+    let pull = page.pull;
+    if (page.notModified) {
+      tally.notModified += 1;
+      pull = cachedPull?.pull ?? null;
+    } else if (pull !== null) {
+      pulls.set(key, { etag: page.etag, pull });
+    }
+    if (pull === null) {
+      tally.unreadable += 1;
+      return;
+    }
+    tally.read += 1;
+    if (!pull.merged) {
+      if (pull.state === 'closed') {
+        const closedKey = `${target.teamId}:oar:${target.sessionId}:${target.fullName}#${target.prNumber}`;
+        closedOarPrKeys.add(closedKey);
+        return;
+      }
+      const openTodo = deps.db.select().from(todo).where(eq(todo.id, target.todoId)).get();
+      if (
+        openTodo === undefined ||
+        openTodo.archivedAt !== null ||
+        openTodo.latestBuildId !== target.sessionId ||
+        openTodo.phase !== 'waiting_merge' ||
+        hasNewerUnshippedCommit(target)
+      ) {
+        return;
+      }
+      let blocker = detectOarPrLandingBlocker({
+        prNumber: target.prNumber,
+        baseBranch: target.baseBranch,
+        pull,
+      });
+      if (blocker === null && pull.headSha !== null && pull.headSha !== '') {
+        const checkResult = await readChecks(fetchImpl, token, target, key, pull.headSha, tally);
+        if (checkResult !== null) {
+          blocker = detectOarPrLandingBlocker({
+            prNumber: target.prNumber,
+            baseBranch: target.baseBranch,
+            pull,
+            runs: checkResult.runs,
+            checkTally: checkResult.checkTally,
+          });
+        }
+      }
+      if (
+        blocker !== null &&
+        returnWaitingMergeTodoToNeedsInput(
+          {
+            db: deps.db,
+            hub: deps.hub,
+            ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+          },
+          {
+            todoId: target.todoId,
+            sessionId: target.sessionId,
+            prUrl: target.prUrl,
+            headSha: pull.headSha,
+            reason: blocker.reason,
+            at: now,
+          },
+        )
+      ) {
+        tally.updated += 1;
+      }
+      return;
+    }
+    const freshTodo = deps.db.select().from(todo).where(eq(todo.id, target.todoId)).get();
+    const freshSession = deps.db
+      .select({ ship: session.ship })
+      .from(session)
+      .where(eq(session.id, target.sessionId))
+      .get();
+    if (
+      freshTodo === undefined ||
+      freshTodo.archivedAt !== null ||
+      freshTodo.latestBuildId !== target.sessionId ||
+      (freshTodo.phase !== 'waiting_merge' && freshTodo.phase !== 'needs_input') ||
+      freshSession?.ship == null ||
+      freshSession.ship.state === 'shipping' ||
+      parseGithubPrUrl(freshSession.ship.prUrl)?.url !== target.prUrl
+    ) {
+      return;
+    }
+    if (hasNewerUnshippedCommit(target)) return;
+    const settled = settleLandedWaitingMergeTodo(
+      {
+        db: deps.db,
+        hub: deps.hub,
+        ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+      },
+      target.sessionId,
+      {
+        allowNeedsInput: true,
+        closeTaskCards: true,
+        baseBranch: target.baseBranch,
+        ...(pull.headSha ? { landedHeadSha: pull.headSha } : {}),
+      },
+    );
+    if (settled) {
+      tally.updated += 1;
+      void archiveCleanWorktreesForBuild(deps, target.teamId, target.sessionId).catch(() => {});
+    }
+  }
+
   function pruneSuperseded(teamId: string): number {
     const stale = deps.db
       .select({ id: threadPr.id })
@@ -342,7 +572,7 @@ export function createPrAutoFixWatcher(
   async function readChecks(
     fetchImpl: FetchLike,
     token: AppToken | UserToken | null,
-    target: WatchTarget,
+    target: Pick<WatchTarget, 'owner' | 'repo'>,
     key: string,
     head: string,
     tally: PrAutoFixSweepTally,
@@ -386,7 +616,7 @@ export function createPrAutoFixWatcher(
       tally.wakesSkipped += 1;
       return;
     }
-    if (pendingWorkerQuestions(deps.db, prRow.buildId).length > 0) {
+    if (hasPendingTaskCard(deps.db, prRow.buildId)) {
       tally.wakesSkipped += 1;
       return;
     }
@@ -723,7 +953,11 @@ export function createPrAutoFixWatcher(
           try {
             tally.pruned += pruneSuperseded(teamId);
             const targets = targetsOf(teamId);
-            if (targets.length === 0) continue;
+            const oarTargets = oarPrTargetsOf(
+              teamId,
+              new Set(targets.map((target) => target.buildId)),
+            );
+            if (targets.length === 0 && oarTargets.length === 0) continue;
 
             const pacing = pacingOf(rates.get(teamId), now);
             tally.pacing = pacing;
@@ -747,6 +981,13 @@ export function createPrAutoFixWatcher(
                 repo: target.repo,
               });
               await watchOne(fetchImpl, token, target, now, tally);
+            }
+            for (const target of oarTargets) {
+              const token = await githubReadToken(deps, teamId, {
+                owner: target.owner,
+                repo: target.repo,
+              });
+              await watchOneOarSessionPr(fetchImpl, token, target, now, tally);
             }
           } catch (error) {
             run.logger?.info?.(

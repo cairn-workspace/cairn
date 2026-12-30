@@ -1,4 +1,4 @@
-import { createCairnApiClient } from '../../client-api/index.js';
+import { createCairnApiClient } from '../../protocol/client-api/index.js';
 import { type TaskCliClientOptions, taskApiTransport } from './client.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
 import {

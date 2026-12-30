@@ -490,16 +490,44 @@ export class OarWorkerSessionDispatcher {
     }
   }
 
+  async reclaimIdleSessions(options?: {
+    readonly maxIdleMs?: number;
+    readonly now?: number;
+  }): Promise<number> {
+    const now = options?.now ?? Date.now();
+    const maxIdleMs = options?.maxIdleMs;
+    const pending: Promise<void>[] = [];
+    let reclaimed = 0;
+    for (const [sessionId, epochControls] of this.controls) {
+      for (const control of epochControls.values()) {
+        if (!control.warmIdle) continue;
+        if (maxIdleMs !== undefined) {
+          const idleSince = control.warmIdleSince ?? now;
+          if (now - idleSince < maxIdleMs) continue;
+        }
+        reclaimed += 1;
+        pending.push(control.dispose().catch((error: unknown) => this.emitError(error, sessionId)));
+      }
+    }
+    if (pending.length > 0) await Promise.allSettled(pending);
+    return reclaimed;
+  }
+
   dispose(event: MachineOarWorkerDisposeEvent): void;
-  dispose(): Promise<void>;
-  dispose(event?: MachineOarWorkerDisposeEvent): void | Promise<void> {
-    if (event !== undefined) {
-      this.heldStarts.delete(this.epochKey(event.sessionId, event.runEpoch));
-      const control = this.controls.get(event.sessionId)?.get(event.runEpoch);
+  dispose(options?: { readonly force?: boolean }): Promise<void>;
+  dispose(
+    eventOrOptions?: MachineOarWorkerDisposeEvent | { readonly force?: boolean },
+  ): void | Promise<void> {
+    if (eventOrOptions !== undefined && 'sessionId' in eventOrOptions) {
+      this.heldStarts.delete(this.epochKey(eventOrOptions.sessionId, eventOrOptions.runEpoch));
+      const control = this.controls.get(eventOrOptions.sessionId)?.get(eventOrOptions.runEpoch);
       if (!control) return;
-      void control.dispose().catch((error: unknown) => this.emitError(error, event.sessionId));
+      void control
+        .dispose()
+        .catch((error: unknown) => this.emitError(error, eventOrOptions.sessionId));
       return;
     }
+    const force = eventOrOptions?.force === true;
     this.accepting = false;
     this.heldStarts.clear();
     // Shutdown and self-update drain running turns but never wait out a warm keepalive: a finished
@@ -507,7 +535,7 @@ export class OarWorkerSessionDispatcher {
     for (const [sessionId, epochControls] of this.controls) {
       for (const control of epochControls.values()) {
         control.forbidWarm();
-        if (control.warmIdle) {
+        if (force || control.warmIdle) {
           void control.dispose().catch((error: unknown) => this.emitError(error, sessionId));
         }
       }

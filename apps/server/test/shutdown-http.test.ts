@@ -1,7 +1,7 @@
 import { createServer, get, type ServerResponse } from 'node:http';
 import { type AddressInfo, createConnection } from 'node:net';
 import { expect, test } from 'vitest';
-import { createHttpDrain } from '../src/shutdown-http.js';
+import { createHttpDrain } from '../src/system/shutdown-http.js';
 
 test('drains an active request before the drain resolves', async () => {
   let terminalSpan = false;

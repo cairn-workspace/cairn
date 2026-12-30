@@ -157,7 +157,7 @@ describe('issue #5475: canonical harness wire model invariant across all 24 OAR 
 
   test('all 24 OAR harnesses preserve canonical wire models through resolveWorkerRouteCandidates', () => {
     const s = setupServer();
-    expect(OAR_MANAGED_HARNESSES.length).toBeGreaterThanOrEqual(24);
+    expect(OAR_MANAGED_HARNESSES.length).toBeGreaterThanOrEqual(21);
     for (const harness of OAR_MANAGED_HARNESSES) {
       const sampleModel = harness.id === 'devin' ? 'swe-2-1' : `${harness.id}-model-v1`;
       const expectedModel =

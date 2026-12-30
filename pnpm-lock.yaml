@@ -206,7 +206,7 @@ overrides:
   css-what@<8.1.0: 8.1.0
 
 patchedDependencies:
-  '@botiverse/oar@0.159.1': da993e6890dfd66978609ce1983b7000cf0cecc73cb11c2c8efb1d7393967397
+  '@botiverse/oar@0.159.1': dce91137386dd3f6217cd0736ccd999458697a5fa52d4eaf3ca42664e8de6e15
 
 importers:
 
@@ -218,6 +218,9 @@ importers:
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.66.1
+      '@raycast/icons':
+        specifier: 0.4.7
+        version: 0.4.7
       '@swc/core':
         specifier: ^1.16.32
         version: 1.16.32
@@ -271,7 +274,7 @@ importers:
         version: 2.15.0(@modelcontextprotocol/server@2.6.0)(zod@4.6.7)
       '@botiverse/oar':
         specifier: 0.159.1
-        version: 0.159.1(patch_hash=da993e6890dfd66978609ce1983b7000cf0cecc73cb11c2c8efb1d7393967397)(@cfworker/json-schema@4.1.9)(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.4)(zod@4.6.7)
+        version: 0.159.1(patch_hash=dce91137386dd3f6217cd0736ccd999458697a5fa52d4eaf3ca42664e8de6e15)(@cfworker/json-schema@4.1.9)(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.4)(zod@4.6.7)
       '@modelcontextprotocol/server':
         specifier: 2.6.0
         version: 2.6.0
@@ -329,7 +332,7 @@ importers:
     dependencies:
       '@botiverse/oar':
         specifier: 0.159.1
-        version: 0.159.1(patch_hash=da993e6890dfd66978609ce1983b7000cf0cecc73cb11c2c8efb1d7393967397)(@cfworker/json-schema@4.1.9)(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.4)(zod@4.6.7)
+        version: 0.159.1(patch_hash=dce91137386dd3f6217cd0736ccd999458697a5fa52d4eaf3ca42664e8de6e15)(@cfworker/json-schema@4.1.9)(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.4)(zod@4.6.7)
       '@cfworker/json-schema':
         specifier: 4.1.9
         version: 4.1.9
@@ -538,7 +541,7 @@ importers:
         version: 2.37.0
       '@botiverse/oar':
         specifier: 0.159.1
-        version: 0.159.1(patch_hash=da993e6890dfd66978609ce1983b7000cf0cecc73cb11c2c8efb1d7393967397)(@cfworker/json-schema@4.1.9)(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.4)(zod@4.6.7)
+        version: 0.159.1(patch_hash=dce91137386dd3f6217cd0736ccd999458697a5fa52d4eaf3ca42664e8de6e15)(@cfworker/json-schema@4.1.9)(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.4)(zod@4.6.7)
       '@cairn/shared':
         specifier: workspace:*
         version: link:../shared
@@ -569,7 +572,7 @@ importers:
     dependencies:
       '@botiverse/oar':
         specifier: 0.159.1
-        version: 0.159.1(patch_hash=da993e6890dfd66978609ce1983b7000cf0cecc73cb11c2c8efb1d7393967397)(@cfworker/json-schema@4.1.9)(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.4)(zod@4.6.7)
+        version: 0.159.1(patch_hash=dce91137386dd3f6217cd0736ccd999458697a5fa52d4eaf3ca42664e8de6e15)(@cfworker/json-schema@4.1.9)(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.4)(zod@4.6.7)
       '@earendil-works/pi-ai':
         specifier: ^1.11.0
         version: 1.11.0(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(undici@7.30.5)(ws@8.23.4)(zod@4.6.7)
@@ -2539,6 +2542,9 @@ packages:
   '@protobufjs/utf8@1.1.2':
     resolution: {integrity: sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==}
 
+  '@raycast/icons@0.4.7':
+    resolution: {integrity: sha512-b7Qsj6m7PaNtn59c/Y42r/qoHh7eIk3d89WP13U11ASPt46rGwHzbUKS0tdf+dK+AkNl0LICke+Ui5ME4OZ2Lg==}
+
   '@rolldown/binding-android-arm-eabi@1.5.1':
     resolution: {integrity: sha512-ZGJ1GJMeVhFHiNbnHbct7YzanG2lBXfP1hiKVck278QOe2jQhPttXQ+euA1UbwrR9QgL057bMzJZVICpFnbXAQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -4104,6 +4110,9 @@ packages:
     resolution: {integrity: sha512-34wB/Y7MW7bzjKRjUKTa46I2Z7eV62Rkhva+KkopW7Qvv/OSWBqvkSY7vusOPrNuZcUG3tApvdVgNB8POj3SPw==}
     engines: {node: '>=10'}
 
+  js-tokens@4.0.0:
+    resolution: {integrity: sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==}
+
   js-yaml@3.15.2:
     resolution: {integrity: sha512-6EuL879VkRA+1Cz578mKMiKvjPNEuk6+r1JaFzoSWejZmtf7xWbIyw1e3KkxlkzTIt9Taw6JBhEppG7utc1P+w==}
     hasBin: true
@@ -4263,6 +4272,10 @@ packages:
 
   longest-streak@3.1.0:
     resolution: {integrity: sha512-9Ri+o0JYgehTaVBBDoMqIl8GXtbWg711O3srftcHhZ0dqnETqLaoIK0x17fUw9rFSlK/0NlsKe0Ahhyl5pXE2g==}
+
+  loose-envify@1.4.0:
+    resolution: {integrity: sha512-lyuxPGr/Wfhrlem2CL/UcnUc1zcqKAImBDzukY7Y5F/yQiNdko6+fRLevlw1HgMySw7f611UIY408EtxRSoK3Q==}
+    hasBin: true
 
   lovely-mermaid@0.3.3:
     resolution: {integrity: sha512-EMLJS934qwt2MLO/a5o+T/89HGbuXZPwmCpHIhHO+DVrm+y5tHlEHgpZzlC2o4yW/rFPHRFO9xSMafzqH4wH5A==}
@@ -4813,6 +4826,10 @@ packages:
   raw-body@3.0.2:
     resolution: {integrity: sha512-K5zQjDllxWkf7Z5xJdV0/B0WTNqx6vxG70zJE4N0kBs4LovmEYWJzQGxC9bS9RAKu3bgM40lrd5zoLJ12MQ5BA==}
     engines: {node: '>= 0.10'}
+
+  react@18.3.1:
+    resolution: {integrity: sha512-wS+hAgJShR0KhEvPJArfuPVN1+Hz1t0Y6n5jLrGQbkb4urgPE/0Rve+1kMB1v/oWgHgm4WIcV+i7F2pTVj+2iQ==}
+    engines: {node: '>=0.10.0'}
 
   react@19.3.0:
     resolution: {integrity: sha512-E8LUcbtBWt20bbl2YoHfx4ZDBdxVTfOKtCZn9cDSJ4l6/nuoApcpIBcj47t2wZoVX8g2ZHuMHbiShgCR1T5Sog==}
@@ -5965,7 +5982,7 @@ snapshots:
       - zod
     optional: true
 
-  '@botiverse/oar@0.159.1(patch_hash=da993e6890dfd66978609ce1983b7000cf0cecc73cb11c2c8efb1d7393967397)(@cfworker/json-schema@4.1.9)(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.4)(zod@4.6.7)':
+  '@botiverse/oar@0.159.1(patch_hash=dce91137386dd3f6217cd0736ccd999458697a5fa52d4eaf3ca42664e8de6e15)(@cfworker/json-schema@4.1.9)(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.4)(zod@4.6.7)':
     dependencies:
       '@agentclientprotocol/sdk': 1.9.0(zod@4.6.7)
       cross-spawn: 7.1.2
@@ -7236,6 +7253,10 @@ snapshots:
   '@protobufjs/pool@1.1.0': {}
 
   '@protobufjs/utf8@1.1.2': {}
+
+  '@raycast/icons@0.4.7':
+    dependencies:
+      react: 18.3.1
 
   '@rolldown/binding-android-arm-eabi@1.5.1':
     optional: true
@@ -8786,6 +8807,8 @@ snapshots:
 
   joycon@3.1.1: {}
 
+  js-tokens@4.0.0: {}
+
   js-yaml@3.15.2:
     dependencies:
       argparse: 1.0.10
@@ -8924,6 +8947,10 @@ snapshots:
   long@5.3.2: {}
 
   longest-streak@3.1.0: {}
+
+  loose-envify@1.4.0:
+    dependencies:
+      js-tokens: 4.0.0
 
   lovely-mermaid@0.3.3:
     optional: true
@@ -9729,6 +9756,10 @@ snapshots:
       http-errors: 2.0.1
       iconv-lite: 0.7.3
       unpipe: 1.0.0
+
+  react@18.3.1:
+    dependencies:
+      loose-envify: 1.4.0
 
   react@19.3.0:
     optional: true

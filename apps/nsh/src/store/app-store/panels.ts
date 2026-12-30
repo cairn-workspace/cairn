@@ -1,6 +1,6 @@
 import { Share } from "nsh-extra";
 import { isPhone } from "../../lib/phone";
-import { animateLayout } from "../../lib/animate-layout";
+import { animateLayout, PANEL_SLIDE_MS } from "../../lib/animate-layout";
 import { t } from "../../i18n";
 import { markTodoRead } from "./manual-unread";
 import { showToast } from "../../lib/toast";
@@ -10,10 +10,10 @@ import { homedir } from "os";
 import { spawn } from "process";
 import { defaultAppOpenCommand, quickLookCommand } from "../../lib/platform-guards";
 import { collectOutputs, replyTexts } from "../../lib/outputs";
-import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
+import { type Attachment, isMarkdownFile, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
 import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelMobileDevice, RightPanelTab, RightTabId } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, activeTodos, messages, oarRecords, rightOpen, rightExpanded, rightTabs, activeRightTabId, computerScreenSessions, artifacts, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
+import { hostConfig, bootstrapData, activeView, activeTodos, messages, oarRecords, rightOpen, rightExpanded, rightWidth, rightTabs, activeRightTabId, visitedRightTabIds, computerScreenSessions, artifacts, artifactStatus, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
 import { reportedTaskOf } from "../../lib/reported-tasks";
 import { startedIn } from "../../lib/started-tasks";
 import { draftScopeForView } from "../../lib/composer-drafts";
@@ -67,32 +67,79 @@ function nextRightTabId(prefix: string): string {
   return `tab-${prefix}-${rightTabSeq}`;
 }
 
-function hydrateRightTabData(tab: RightTabId) {
+function hydrateRightTabData(tab: RightTabId, opts?: { revisit?: boolean }) {
   if (tab === "memory" && memories().length === 0) {
     void loadMemories();
   }
-  if (tab === "outputs") {
+  if (tab === "outputs" && (!opts?.revisit || artifactStatus() === "failed")) {
     void loadArtifactsForActiveView();
   }
-  if (tab === "computers" || tab === "browser") {
+  if ((tab === "computers" || tab === "browser") && (!opts?.revisit || computersFailed() || computers().length === 0)) {
     void loadComputers();
   }
+}
+
+export function markRightTabVisited(tabId: string) {
+  if (!tabId || visitedRightTabIds().has(tabId)) return;
+  visitedRightTabIds.update((prev) => {
+    const next = new Set(prev);
+    next.add(tabId);
+    return next;
+  });
+}
+
+function forgetRightTabVisited(tabId: string) {
+  if (!visitedRightTabIds().has(tabId)) return;
+  visitedRightTabIds.update((prev) => {
+    const next = new Set(prev);
+    next.delete(tabId);
+    return next;
+  });
+}
+
+export function pruneVisitedRightTabs() {
+  const tabs = rightTabs();
+  const ids = new Set(tabs.map((t) => t.id));
+  const current = visitedRightTabIds();
+  let changed = false;
+  const next = new Set<string>();
+  for (const id of current) {
+    if (ids.has(id)) next.add(id);
+    else changed = true;
+  }
+  const active = activeRightTabId();
+  const activeMissing = active.length > 0 && !ids.has(active);
+  const fallbackId = tabs.length === 0 ? "" : activeMissing ? (tabs[0]?.id ?? "") : active;
+  batch(() => {
+    if (tabs.length === 0) {
+      if (current.size > 0) visitedRightTabIds.set(new Set());
+      if (active !== "") activeRightTabId.set("");
+      if (rightOpen()) rightOpen.set(false);
+      if (rightExpanded()) rightExpanded.set(false);
+      return;
+    }
+    if (activeMissing) activeRightTabId.set(fallbackId);
+    if (changed) visitedRightTabIds.set(next);
+    if (rightOpen() && fallbackId) markRightTabVisited(fallbackId);
+  });
 }
 
 export function activateRightTab(tabId: string) {
   const hit = rightTabs().find((t) => t.id === tabId);
   if (!hit) return;
-  if (rightOpen()) animateLayout();
+  if (rightOpen() && activeRightTabId() === tabId) return;
+  const alreadyVisited = visitedRightTabIds().has(tabId);
   batch(() => {
     rightOpen.set(true);
     activeRightTabId.set(tabId);
+    markRightTabVisited(tabId);
   });
   if (hit.kind === "task-thread") {
     if (hit.todoId) void ensureTaskThreadLoaded(hit.todoId);
     return;
   }
   if (hit.kind !== "output-preview" && hit.kind !== "app" && hit.kind !== "computer-live" && hit.kind !== "mobile-live" && hit.kind !== "new-tab") {
-    hydrateRightTabData(hit.kind);
+    hydrateRightTabData(hit.kind, { revisit: alreadyVisited });
   }
 }
 
@@ -104,7 +151,7 @@ export function openTaskTab(todo: Pick<CairnTodo, "id" | "title" | "projectId">,
   if (existing) {
     const needsSwitch = !rightOpen() || activeRightTabId() !== existing.id || Boolean(chooser) || existing.title !== todo.title;
     if (needsSwitch) {
-      if (rightOpen()) animateLayout();
+      if (rightOpen() && chooser) animateLayout("fold");
       batch(() => {
         if (chooser || existing.title !== todo.title) {
           rightTabs.set(
@@ -112,8 +159,10 @@ export function openTaskTab(todo: Pick<CairnTodo, "id" | "title" | "projectId">,
               .filter((t) => !chooser || t.id !== chooser.id)
               .map((t) => (t.id === existing.id ? { ...t, title: todo.title, projectId: todo.projectId ?? t.projectId ?? null } : t)),
           );
+          if (chooser) forgetRightTabVisited(chooser.id);
         }
         activeRightTabId.set(existing.id);
+        markRightTabVisited(existing.id);
         rightOpen.set(true);
       });
     }
@@ -127,15 +176,17 @@ export function openTaskTab(todo: Pick<CairnTodo, "id" | "title" | "projectId">,
     todoId: todo.id,
     projectId: todo.projectId ?? null,
   };
-  if (rightOpen()) animateLayout();
+  if (rightOpen()) animateLayout("fold");
   batch(() => {
     if (chooser && index === undefined) {
       rightTabs.set(tabs.map((t) => (t.id === chooser.id ? next : t)));
+      forgetRightTabVisited(chooser.id);
     } else {
       const at = index === undefined ? tabs.length : Math.max(0, Math.min(index, tabs.length));
       rightTabs.set([...tabs.slice(0, at), next, ...tabs.slice(at)]);
     }
     activeRightTabId.set(next.id);
+    markRightTabVisited(next.id);
     rightOpen.set(true);
   });
   void ensureTaskThreadLoaded(todo.id);
@@ -151,18 +202,23 @@ export async function openSideChatTab(opts?: { initialPrompt?: string; scope?: s
   const tabs = rightTabs();
   const chooser = tabs.find((t) => t.id === activeRightTabId() && t.kind === "new-tab");
   const existing = tabs.find((t) => t.kind === "side-chat");
-  if (rightOpen()) animateLayout();
   if (existing) {
+    if (rightOpen() && chooser) animateLayout("fold");
     batch(() => {
-      rightTabs.set(
-        tabs
-          .filter((t) => !chooser || t.id !== chooser.id)
-          .map((t) => (t.id === existing.id ? { ...t, sideChatScope: scope } : t)),
-      );
+      if (chooser || existing.sideChatScope !== scope) {
+        rightTabs.set(
+          tabs
+            .filter((t) => !chooser || t.id !== chooser.id)
+            .map((t) => (t.id === existing.id ? { ...t, sideChatScope: scope } : t)),
+        );
+        if (chooser) forgetRightTabVisited(chooser.id);
+      }
       activeRightTabId.set(existing.id);
+      markRightTabVisited(existing.id);
       rightOpen.set(true);
     });
   } else {
+    if (rightOpen()) animateLayout("fold");
     const next: RightPanelTab = {
       id: nextRightTabId("side-chat"),
       kind: "side-chat",
@@ -171,7 +227,9 @@ export async function openSideChatTab(opts?: { initialPrompt?: string; scope?: s
     };
     batch(() => {
       rightTabs.set(chooser ? tabs.map((t) => (t.id === chooser.id ? next : t)) : [...tabs, next]);
+      if (chooser) forgetRightTabVisited(chooser.id);
       activeRightTabId.set(next.id);
+      markRightTabVisited(next.id);
       rightOpen.set(true);
     });
   }
@@ -184,21 +242,29 @@ export async function openSideChatTab(opts?: { initialPrompt?: string; scope?: s
 }
 
 export function addRightTab(tab: RightTabId, machine?: { id: string; name: string }) {
-  if (rightOpen()) animateLayout();
   const tabs = rightTabs();
   const chooser = tabs.find((t) => t.id === activeRightTabId() && t.kind === "new-tab");
   const existing = tabs.find((t) => t.kind === tab && t.machineId === machine?.id);
   if (existing && (tab !== "terminal" || machine)) {
-    if (chooser) rightTabs.set(tabs.filter((t) => t.id !== chooser.id));
+    if (chooser) {
+      if (rightOpen()) animateLayout("fold");
+      batch(() => {
+        rightTabs.set(tabs.filter((t) => t.id !== chooser.id));
+        forgetRightTabVisited(chooser.id);
+      });
+    }
     activateRightTab(existing.id);
     return;
   }
+  if (rightOpen()) animateLayout("fold");
   const locals = tabs.filter((t) => t.kind === "terminal" && !t.machineId).length;
   const title = machine ? machine.name : tab === "terminal" && locals > 0 ? t("storePanels.terminalN", { n: locals + 1 }) : RIGHT_TAB_LABELS[tab];
   const next: RightPanelTab = { id: nextRightTabId(tab), kind: tab, title, machineId: machine?.id, number: tab === "terminal" && !machine && locals > 0 ? locals + 1 : undefined };
   batch(() => {
     rightTabs.set(chooser ? tabs.map((t) => (t.id === chooser.id ? next : t)) : [...tabs, next]);
+    if (chooser) forgetRightTabVisited(chooser.id);
     activeRightTabId.set(next.id);
+    markRightTabVisited(next.id);
     rightOpen.set(true);
   });
   hydrateRightTabData(tab);
@@ -217,7 +283,7 @@ export function moveRightTab(id: string, beforeId: string | null) {
   const rest = tabs.filter((t) => t.id !== id);
   const at = beforeId ? rest.findIndex((t) => t.id === beforeId) : rest.length;
   if (at < 0) return;
-  animateLayout();
+  animateLayout("fold");
   rightTabs.set([...rest.slice(0, at), moving, ...rest.slice(at)]);
 }
 
@@ -226,10 +292,11 @@ export function setRightTab(tab: RightTabId) {
 }
 
 function insertRightTab(tab: RightPanelTab, index = rightTabs().length) {
-  if (rightOpen()) animateLayout();
+  if (rightOpen()) animateLayout("fold");
   batch(() => {
     rightTabs.update((tabs) => [...tabs.slice(0, index), tab, ...tabs.slice(index)]);
     activeRightTabId.set(tab.id);
+    markRightTabVisited(tab.id);
     rightOpen.set(true);
   });
 }
@@ -302,18 +369,20 @@ export function closeRightTab(tabId: string, opts?: { recordClosed?: boolean }) 
   if (closing.kind === "task-thread" && closing.todoId) {
     disposeTaskThread(closing.todoId);
   }
-  if (nextList.length > 0) animateLayout();
+  if (nextList.length > 0) animateLayout("fold");
   batch(() => {
     if (nextList.length === 0) {
+      visitedRightTabIds.set(new Set());
       rightTabs.set([]);
       activeRightTabId.set("");
       rightOpen.set(false);
-      rightExpanded.set(false);
     } else {
+      forgetRightTabVisited(tabId);
       rightTabs.set(nextList);
       if (activeRightTabId() === tabId) {
         const neighbor = nextList[Math.min(idx, nextList.length - 1)];
         activeRightTabId.set(neighbor.id);
+        markRightTabVisited(neighbor.id);
       }
     }
   });
@@ -324,13 +393,14 @@ export function toggleRightPanel() {
   batch(() => {
     const next = !rightOpen();
     rightOpen.set(next);
-    if (!next) {
-      rightExpanded.set(false);
+    if (next) {
+      markRightTabVisited(activeRightTabObj()?.id ?? "");
     }
   });
 }
 
 export function toggleRightExpanded() {
+  animateLayout("fold", PANEL_SLIDE_MS);
   rightExpanded.update((x) => !x);
 }
 
@@ -427,8 +497,15 @@ export async function openReplyFile(file: { attachmentId: string; label: string;
   const host = hostConfig();
   if (!host) return;
   try {
+    if (isMarkdownFile(file.ext)) {
+      const markdown = await fetchAttachmentText(host, file.attachmentId);
+      if (hostConfig() !== host) return;
+      openOutputPreview({ artifact, id: artifact.id, title: file.label, subtitle: file.label, html: "", markdown });
+      return;
+    }
     if (isTextFile(file.ext)) {
       const html = textPreviewHtml(await fetchAttachmentText(host, file.attachmentId));
+      if (hostConfig() !== host) return;
       openOutputPreview({ artifact, id: artifact.id, title: file.label, subtitle: file.label, html });
       return;
     }
@@ -459,16 +536,33 @@ export async function openAttachment(item: Attachment, among: readonly Attachmen
   mediaViewer.set({ items, index: Math.max(0, items.findIndex((i) => i.attachmentId === item.attachmentId)) });
 }
 
+const OUTPUT_PREVIEW_PANEL_MIN_WIDTH = 480;
+
 function openOutputPreview(item: OutputPreviewItem, index?: number) {
+  const needsWidePreview = !isPhone && rightWidth() < OUTPUT_PREVIEW_PANEL_MIN_WIDTH;
   const existing = rightTabs().find((t) => t.kind === "output-preview" && t.outputItem?.id === item.id);
   if (existing) {
+    if (rightOpen() && needsWidePreview) animateLayout("fold", PANEL_SLIDE_MS);
     batch(() => {
+      if (
+        existing.outputItem?.html !== item.html ||
+        existing.outputItem?.markdown !== item.markdown ||
+        existing.title !== item.title
+      ) {
+        replaceOutputPreview(existing.id, item);
+      }
+      if (needsWidePreview) rightWidth.set(OUTPUT_PREVIEW_PANEL_MIN_WIDTH);
       activeRightTabId.set(existing.id);
+      markRightTabVisited(existing.id);
       rightOpen.set(true);
     });
     return;
   }
-  insertRightTab({ id: nextRightTabId("out"), kind: "output-preview", title: item.title, outputItem: item }, index);
+  if (rightOpen() && needsWidePreview) animateLayout("fold", PANEL_SLIDE_MS);
+  batch(() => {
+    if (needsWidePreview) rightWidth.set(OUTPUT_PREVIEW_PANEL_MIN_WIDTH);
+    insertRightTab({ id: nextRightTabId("out"), kind: "output-preview", title: item.title, outputItem: item }, index);
+  });
 }
 
 export function openTaskApp(todoId: string, index?: number) {
@@ -574,10 +668,12 @@ export function launchComputerScreen(computerId: string, title: string, control 
     if (control) void connectComputer(computerId, true).catch((err) => showToast(t("storePanels.controlSwitchFailed", { message: errorText(err) })));
     return;
   }
+  if (rightOpen()) animateLayout("fold");
   const id = nextRightTabId("comp");
   batch(() => {
     rightTabs.update((prev) => [...prev, { id, kind: "computer-live", title, computerId, initialControl: control }]);
     activeRightTabId.set(id);
+    markRightTabVisited(id);
     rightOpen.set(true);
   });
 }
@@ -590,14 +686,16 @@ export function openMobileLiveTab(
   const chooser = tabs.find((t) => t.id === activeRightTabId() && t.kind === "new-tab");
   const existing = tabs.find((t) => t.kind === "mobile-live" && t.mobileDevice?.id === device.id);
   if (existing) {
-    if (rightOpen()) animateLayout();
+    if (rightOpen() && chooser) animateLayout("fold");
     batch(() => {
       rightTabs.set(
         tabs
           .filter((t) => !chooser || t.id !== chooser.id)
           .map((t) => (t.id === existing.id ? { ...t, title: device.name, mobileDevice: device } : t)),
       );
+      if (chooser) forgetRightTabVisited(chooser.id);
       activeRightTabId.set(existing.id);
+      markRightTabVisited(existing.id);
       rightOpen.set(true);
     });
     return;
@@ -609,15 +707,17 @@ export function openMobileLiveTab(
     mobileDevice: device,
     mobileInitialControl: opts?.initialControl,
   };
-  if (rightOpen()) animateLayout();
+  if (rightOpen()) animateLayout("fold");
   batch(() => {
     if (chooser && opts?.index === undefined) {
       rightTabs.set(tabs.map((t) => (t.id === chooser.id ? next : t)));
+      forgetRightTabVisited(chooser.id);
     } else {
       const at = opts?.index === undefined ? tabs.length : Math.max(0, Math.min(opts.index, tabs.length));
       rightTabs.set([...tabs.slice(0, at), next, ...tabs.slice(at)]);
     }
     activeRightTabId.set(next.id);
+    markRightTabVisited(next.id);
     rightOpen.set(true);
   });
 }

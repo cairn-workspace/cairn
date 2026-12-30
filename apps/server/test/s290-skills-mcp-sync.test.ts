@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { openMemoryDb } from '../src/db/client.js';
 import { machine, mcpConnector, skillState, team } from '../src/db/schema.js';
-import { importLocalMcp, localMcpEntries } from '../src/services/integrations/mcp-local.js';
+import { localMcpEntries } from '../src/services/integrations/mcp-local.js';
 import {
   buildMachineSyncBundle,
   computeSyncRevision,
@@ -16,6 +16,7 @@ import {
 } from '../src/services/integrations/skills-sync.js';
 import { buildLazySkillsIndexBlock } from '../src/services/oar/lazy-skills-index.js';
 import { bootServer, issueApiKey } from './helpers.js';
+import { importLocalMcp } from './mcp-local-test-helper.js';
 
 const testBox: SecretBox = {
   seal: (plaintext) => `sealed:${Buffer.from(plaintext, 'utf8').toString('base64')}`,
@@ -747,38 +748,6 @@ describe('s290 server bidirectional skills/mcp sync, secrets, and lazy skill:// 
     expect(record1.content).toBe('# MacBook Canonical Rules');
     expect(record1.conflicts).toHaveLength(1);
     expect(record1.conflicts[0]?.machineId).toBe(enrollB.machineId);
-
-    const conflictId = record1.conflicts[0]!.id;
-    const resolveRes = await s.app.request(`/api/teams/${s.team.id}/global-instructions/resolve`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ resolution: 'keep_canonical', conflictId }),
-    });
-    expect(resolveRes.status).toBe(200);
-    const resolvedRecord = (await resolveRes.json()) as { conflicts: unknown[] };
-    expect(resolvedRecord.conflicts).toHaveLength(0);
-
-    const syncB2 = machineSyncResponseSchema.parse(
-      await (
-        await s.app.request('/api/machine/sync', {
-          method: 'POST',
-          headers: {
-            authorization: `Bearer ${enrollB.token}`,
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify({
-            globalInstructions: {
-              content: '# Tw-Dev Shorter Rules',
-              contentHash: 'hash-b1',
-              baseHash: null,
-              updatedAt: now + 1000,
-            },
-          }),
-        })
-      ).json(),
-    );
-    expect(syncB2.globalInstructions?.forceApply).toBe(true);
-    expect(syncB2.globalInstructions?.content).toBe('# MacBook Canonical Rules');
 
     const syncB3 = machineSyncResponseSchema.parse(
       await (

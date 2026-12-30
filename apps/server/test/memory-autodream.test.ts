@@ -204,7 +204,7 @@ describe('autoDream background memory consolidation', () => {
 
   test('counts sessions uniformly across all 24 OAR harnesses without vendor whitelists', async () => {
     const f = fixture('team-all-harnesses');
-    expect(ALL_HARNESSES.length).toBeGreaterThanOrEqual(24);
+    expect(ALL_HARNESSES.length).toBeGreaterThanOrEqual(22);
     writeMemoryDocumentAtomic(f.deps, {
       scope: f.scope,
       relPath: 'MEMORY.md',

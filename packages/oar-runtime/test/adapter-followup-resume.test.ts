@@ -7,13 +7,19 @@ import type {
   RequestRecord,
   ResponseRecord,
 } from '@botiverse/oar';
+import { type SessionOptions, UnsupportedOptionError } from '@botiverse/oar';
 import type {
   MachineOarSessionStatusBody,
   StreamAppendRequest,
   StreamAppendResponse,
 } from '@cairn/shared';
+import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
-import { type OarRuntimeClient, type OarRuntimeSession, runOarSession } from '../src/adapter.js';
+import {
+  type OarRuntimeClient,
+  type OarRuntimeSession,
+  runOarSession,
+} from '../src/engine/adapter.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',
@@ -148,5 +154,184 @@ describe('runOarWorkerSession follow-up resume', () => {
     expect(openCalls).toBe(0);
     expect(reopenCalls).toBe(1);
     expect(statuses.some((s) => s.status === 'completed' && s.runEpoch === 2)).toBe(true);
+  });
+
+  test('strips refusable endTurnProcessesOnAbort on disposed reopen instead of cold fallback', async () => {
+    let openCalls = 0;
+    let reopenAttempts = 0;
+    const droppedEvents: Array<Record<string, unknown>> = [];
+    const resumed = new FakeSession('native-resumed-strip');
+    const client: OarRuntimeClient = {
+      probeInstallation: async () => INSTALLATION,
+      openSession: async (_inst, opts) => {
+        if (opts.resume !== undefined) {
+          reopenAttempts += 1;
+          if ('endTurnProcessesOnAbort' in opts) {
+            throw new UnsupportedOptionError('endTurnProcessesOnAbort', 'unsupported');
+          }
+          return resumed;
+        }
+        openCalls += 1;
+        return new FakeSession('native-cold-wrong');
+      },
+    };
+    const statuses: MachineOarSessionStatusBody[] = [];
+    await runOarSession(
+      {
+        sessionId: 'sess-strip',
+        runtime: 'claude',
+        accountId: 'acct-a',
+        runEpoch: 2,
+        clientMessageId: 'cm-strip',
+        prompt: 'follow up after idle',
+        cwd: '/tmp',
+      },
+      {
+        createClient: () => client,
+        append: async (req: StreamAppendRequest): Promise<StreamAppendResponse> => {
+          for (const r of req.records) {
+            if (r.kind === 'lifecycle' && typeof r.payload === 'object' && r.payload !== null) {
+              droppedEvents.push(r.payload as Record<string, unknown>);
+            }
+          }
+          return {
+            sessionId: req.sessionId,
+            runEpoch: req.runEpoch,
+            accepted: req.records.length,
+            duplicates: 0,
+            lastGlobalSeq: req.records.length,
+          };
+        },
+        reportStatus: async (body: MachineOarSessionStatusBody) => {
+          statuses.push(body);
+        },
+        retryBaseMs: 0,
+        retryMaxMs: 0,
+        sleep: async () => {},
+        lifecycle: {
+          stateForSession: () => ({
+            sessionId: 'sess-strip',
+            nativeSessionId: 'native-resumed-strip',
+            runEpoch: 1,
+            lastAckedGlobalSeq: 0,
+            nextOarSeq: 3,
+            phase: 'disposed' as const,
+            cleanupPending: false,
+            runtime: 'claude',
+            accountId: 'acct-a',
+          }),
+          reopenSession: async (
+            id: string,
+            ctx: {
+              client: OarRuntimeClient;
+              installation: AvailableInstallation;
+              sessionOptions: SessionOptions;
+            },
+          ) => ctx.client.openSession(ctx.installation, { ...ctx.sessionOptions, resume: id }),
+        },
+      } as never,
+    );
+    expect(openCalls).toBe(0);
+    expect(reopenAttempts).toBe(2);
+    expect(droppedEvents.some((e) => e.event === 'resume_fallback')).toBe(false);
+    expect(
+      droppedEvents.some(
+        (e) => e.event === 'session_option_unsupported' && e.option === 'endTurnProcessesOnAbort',
+      ),
+    ).toBe(true);
+    expect(statuses.some((st) => st.status === 'completed' && st.runEpoch === 2)).toBe(true);
+  });
+
+  test('property: native reopen occurs iff (runtime, accountId) matches persisted snapshot', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom<'claude' | 'codex'>('claude', 'codex'),
+        fc.constantFrom<string | null>('acct-a', 'acct-b', null),
+        fc.constantFrom<'claude' | 'codex'>('claude', 'codex'),
+        fc.constantFrom<string | null>('acct-a', 'acct-b', null),
+        fc.boolean(),
+        async (pRuntime, pAcct, tRuntime, tAcct, refuseEndTurn) => {
+          let openCalls = 0;
+          let reopenCalls = 0;
+          const persisted: Array<Record<string, unknown>> = [];
+          const client: OarRuntimeClient = {
+            probeInstallation: async () => INSTALLATION,
+            openSession: async (_inst, opts) => {
+              if (opts.resume !== undefined) {
+                reopenCalls += 1;
+                if (refuseEndTurn && 'endTurnProcessesOnAbort' in opts) {
+                  throw new UnsupportedOptionError('endTurnProcessesOnAbort', 'refused');
+                }
+                return new FakeSession('native-prop-1');
+              }
+              openCalls += 1;
+              return new FakeSession('native-prop-cold');
+            },
+          };
+          await runOarSession(
+            {
+              sessionId: 'sess-prop',
+              runtime: tRuntime,
+              ...(tAcct !== null ? { accountId: tAcct } : {}),
+              runEpoch: 2,
+              clientMessageId: 'cm-prop',
+              prompt: 'prop followup',
+              cwd: '/tmp',
+            },
+            {
+              createClient: () => client,
+              append: async (req: StreamAppendRequest): Promise<StreamAppendResponse> => ({
+                sessionId: req.sessionId,
+                runEpoch: req.runEpoch,
+                accepted: req.records.length,
+                duplicates: 0,
+                lastGlobalSeq: req.records.length,
+              }),
+              reportStatus: async () => {},
+              retryBaseMs: 0,
+              retryMaxMs: 0,
+              sleep: async () => {},
+              lifecycle: {
+                persist: (st: Record<string, unknown>) => {
+                  persisted.push(st);
+                },
+                stateForSession: () => ({
+                  sessionId: 'sess-prop',
+                  nativeSessionId: 'native-prop-1',
+                  runEpoch: 1,
+                  lastAckedGlobalSeq: 0,
+                  nextOarSeq: 1,
+                  phase: 'disposed' as const,
+                  cleanupPending: false,
+                  runtime: pRuntime,
+                  accountId: pAcct,
+                }),
+                reopenSession: async (
+                  id: string,
+                  ctx: {
+                    client: OarRuntimeClient;
+                    installation: AvailableInstallation;
+                    sessionOptions: SessionOptions;
+                  },
+                ) =>
+                  ctx.client.openSession(ctx.installation, { ...ctx.sessionOptions, resume: id }),
+              },
+            } as never,
+          );
+          const sameContext = pRuntime === tRuntime && pAcct === tAcct;
+          expect(persisted.some((st) => st.runtime === tRuntime && st.accountId === tAcct)).toBe(
+            true,
+          );
+          if (sameContext) {
+            expect(openCalls).toBe(0);
+            expect(reopenCalls).toBe(refuseEndTurn ? 2 : 1);
+          } else {
+            expect(reopenCalls).toBe(0);
+            expect(openCalls).toBe(1);
+          }
+        },
+      ),
+      { numRuns: 16 },
+    );
   });
 });

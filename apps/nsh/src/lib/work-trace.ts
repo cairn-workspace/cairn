@@ -1,17 +1,21 @@
-import { inputRepeatFilter } from "../../../../packages/shared/src/records/input-record";
+import { inputRepeatFilter } from "../../../../packages/shared/src/protocol/input-record";
 import {
   GIT_RECEIPT_STREAM_TYPE,
   OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
-} from "../../../../packages/shared/src/records/stream";
-import { ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
+} from "../../../../packages/shared/src/protocol/stream";
+import {
+  WORKSPACE_CHECKOUT_STREAM_TYPE,
+  workspaceCheckoutOfStreamPayload,
+} from "../../../../packages/shared/src/protocol/stream-workspace-checkout";
+import { extractCoordinatorBriefing, ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/protocol/task-request";
 import { NEEDS_OWNER_LABEL } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import { withoutRepliesTail } from "../../../../packages/shared/src/protocol/replies-tail";
 import {
   stripWorkerHandBackLines,
   withoutPartialHandBackLine,
 } from "../../../../packages/shared/src/protocol/worker-hand-back";
-import { unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
+import { isCairnMcpServerName, unwrapCairnToolCall } from "../../../../packages/shared/src/tools/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 import { t } from "../i18n";
 import { type ToolIcon, type ToolId, undoes } from "../i18n/tools";
@@ -93,6 +97,7 @@ export interface TraceItem {
   key: string;
   kind: "assistant" | "user" | "work" | "question" | "approval" | "error";
   text: string;
+  briefing?: string;
   title?: string;
   durationMs?: number;
   tokenUsage?: StepTokenUsage;
@@ -101,6 +106,7 @@ export interface TraceItem {
   state?: "active" | "stopped" | "failed";
   sender?: "coordinator" | "owner";
   approval?: ApprovalAsk;
+  streaming?: boolean;
 }
 export function obj(x: unknown): Data {
   return x && typeof x === "object" && !Array.isArray(x) ? (x as Data) : {};
@@ -395,7 +401,7 @@ export function calledTool(
       const innerName = str(wrapped.ToolName, wrapped.toolName, wrapped.tool_name);
       const server = str(wrapped.ServerName, wrapped.serverName, wrapped.server_name) || undefined;
       if (!innerName) return { name: currentName, arguments: currentArgs };
-      if (server?.toLowerCase() === "cairn") {
+      if (isCairnMcpServerName(server)) {
         currentName = innerName;
         currentArgs = decode(wrapped.Arguments ?? wrapped.arguments);
         continue;
@@ -575,6 +581,18 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
   for (const rec of records) {
     if (rec.kind === "user" && repeatsShownInput(rec.payload)) continue;
     if (rec.kind === "tool" && rec.payload?.type === GIT_RECEIPT_STREAM_TYPE) continue;
+    if (rec.kind === "tool" && rec.payload?.type === WORKSPACE_CHECKOUT_STREAM_TYPE) {
+      const checkout = workspaceCheckoutOfStreamPayload(rec.payload);
+      if (checkout?.status === "failed") {
+        out.push({
+          key: `${rec.sessionId}-${rec.runEpoch}-${rec.globalSeq}`,
+          at: rec.at,
+          kind: "error",
+          text: checkout.reason || str(rec.payload.text) || "Workspace checkout failed",
+        });
+      }
+      continue;
+    }
     const p = obj(rec.payload),
       at = rec.at,
       key = rec.sessionId + "-" + rec.runEpoch + "-" + rec.globalSeq;
@@ -603,10 +621,11 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     }
     if (
       rec.kind === "lifecycle" &&
-      underway &&
       ["abort_requested", "turn_aborted", "cancelled", "stopped"].includes(str(p.event))
-    )
-      underway.state = "stopped";
+    ) {
+      if (underway) underway.state = "stopped";
+      if (prev?.kind === "assistant") prev.state = "stopped";
+    }
     if (rec.kind === "usage") {
       const u = obj(p.usage ?? p.tokenUsage ?? p);
       const input = Number(u.input ?? u.inputTokens ?? 0) || 0;
@@ -675,12 +694,14 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
           str(p.clientMessageId).startsWith("steer-followup-"))
           ? ("coordinator" as const)
           : undefined;
+      const briefing = rec.kind === "user" ? extractCoordinatorBriefing(text) : undefined;
       out.push({
         key,
         at,
         kind: rec.kind,
         title: str(p.title),
         ...(sender ? { sender } : {}),
+        ...(briefing ? { briefing } : {}),
         ...(rec.kind === "approval" ? { approval: approvalOf(rec.sessionId, p) } : {}),
         text: rec.kind === "user" ? ownerWordsOfWorkerPrompt(text) : text,
       });
@@ -690,7 +711,9 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
   const rows: TraceItem[] = [];
   for (const item of out) {
     if (item.kind === "assistant") {
-      item.text = ownerWordsOfReply(item.text, active && item === out.at(-1));
+      const liveAssistant = active && !settled && item === out.at(-1);
+      item.text = ownerWordsOfReply(item.text, liveAssistant);
+      if (liveAssistant) item.streaming = true;
       if (!item.text.trim()) continue;
     }
     if (item.kind !== "work") {
@@ -804,7 +827,13 @@ export function placeCoordinatorWork(
       if (step) spans.set(step, { turn, startedAt: spans.get(step)?.startedAt ?? rec.at, endedAt: rec.at });
       continue;
     }
-    if (rec.kind !== "tool" || housekeeping || p.type === GIT_RECEIPT_STREAM_TYPE) continue;
+    if (
+      rec.kind !== "tool" ||
+      housekeeping ||
+      p.type === GIT_RECEIPT_STREAM_TYPE ||
+      p.type === WORKSPACE_CHECKOUT_STREAM_TYPE
+    )
+      continue;
     const added: WorkStep[] = [];
     const step = tool(added, calls, p, JSON.stringify([session, p.agentPath ?? []]), `${session}-${rec.globalSeq}`, rec.at);
     if (added.length > 0) open.push(step);
@@ -965,4 +994,37 @@ export type ChildSession = {
 };
 export function childrenOf(parent: string, sessions: ChildSession[]) {
   return sessions.filter((s) => s.kind === "helper" && s.parentSessionId === parent);
+}
+
+export type WorkTraceSource =
+  | { kind: "placed"; work: PlacedWork }
+  | { kind: "oar"; item: TraceItem }
+  | { kind: "message"; msg: CairnMessage; state?: TraceItem["state"] };
+
+export interface WorkTraceProjection {
+  steps: WorkStep[];
+  durationMs?: number;
+  state?: TraceItem["state"];
+}
+
+export function projectWorkTrace(source: WorkTraceSource): WorkTraceProjection {
+  if (source.kind === "placed") {
+    return {
+      steps: source.work.steps,
+      durationMs: source.work.durationMs,
+      state: source.work.state,
+    };
+  }
+  if (source.kind === "oar") {
+    return {
+      steps: source.item.steps ?? [],
+      durationMs: source.item.durationMs,
+      state: source.item.state,
+    };
+  }
+  return {
+    steps: extractMessageWorkSteps(source.msg),
+    durationMs: messageDuration(source.msg.content),
+    state: source.state,
+  };
 }

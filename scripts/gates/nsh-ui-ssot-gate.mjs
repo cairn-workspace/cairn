@@ -6,7 +6,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_REPO_ROOT = resolve(HERE, '..', '..');
 export const DEFAULT_BASELINE_PATH = join(HERE, 'nsh-ui-ssot-baseline.json');
 
-const SCAN_DIRS = ['apps/nsh/src/components', 'apps/nsh/src/mobile'];
+const SCAN_DIRS = ['apps/nsh/src/components', 'apps/nsh/src/features', 'apps/nsh/src/mobile'];
 const SSOT_EXEMPT_PREFIX = 'apps/nsh/src/ui/';
 const PATTERNS = [
   { name: 'role-alert', regex: /\brole\s*=\s*["']alert["']/g },
@@ -108,6 +108,9 @@ function main() {
         `  - ${v.file}: found ${v.count}, baseline allows ${v.allowed} (matches: ${v.lines.join(', ')})`,
       );
     }
+    console.error(
+      `[nsh-ui-ssot-gate] See apps/nsh/AGENTS.md; re-run \`node scripts/gates/nsh-ui-ssot-gate.mjs\``,
+    );
     process.exit(1);
   }
   const totalTracked = Object.values(result.counts).reduce((a, b) => a + b, 0);

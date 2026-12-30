@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { LocalRepoUnreachableError, READONLY_EXPORT_MARKER } from '@cairn/shared';
 import { protectedFolderReason } from '@cairn/shared/plain-folder-path';
-import { gitPrim } from '../git.js';
+import { gitPrim } from './git/index.js';
 
 export const CONV_DIR_PATTERN =
   /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[A-Za-z0-9][A-Za-z0-9_-]{20})$/i;

@@ -7,13 +7,8 @@ import {
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { githubConnection, mcpConnector } from '../../db/schema.js';
 import { conflict, HttpError, notFound } from '../../lib/errors.js';
-import { githubUserHasInstallation } from '../../lib/github.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import {
-  connectionToken,
-  readGithubConnectionStatus,
-  upsertGithubConnection,
-} from './github-connection.js';
+import { readGithubConnectionStatus, upsertGithubConnection } from './github-connection.js';
 import {
   cancelGithubConnectionDevice,
   type GithubConnectionDeviceDeps,
@@ -26,7 +21,6 @@ import {
   connectorRow,
   type GithubConnectorTarget,
   githubAppOfDeps,
-  guardedOAuthFetch,
   type McpConnectorDeps,
   toConnectorRecord,
   UNCHECKED,
@@ -207,27 +201,6 @@ export async function pollGithubConnectorDevice(
     status: 'complete',
     connector: toConnectorRecord(deps, connectorRow(deps, input.teamId, id)),
   };
-}
-
-export async function githubConnectorInstalled(
-  deps: McpConnectorDeps,
-  teamId: string,
-  connectorId: string,
-): Promise<boolean> {
-  const row = connectorRow(deps, teamId, connectorId);
-  if (row.authKind !== 'github-app')
-    throw new HttpError(400, 'only a GitHub sign-in connector has installations');
-  const access = await connectionToken(
-    {
-      db: deps.db,
-      box: deps.box,
-      githubFetch: deps.githubFetch ?? deps.oauthFetch,
-      oauthClient: deps.oauthClient,
-    },
-    teamId,
-  );
-  if (!('token' in access)) throw new HttpError(409, 'reconnect GitHub first');
-  return githubUserHasInstallation(deps.githubFetch ?? guardedOAuthFetch(deps), access.token);
 }
 
 interface LegacyGithubAppSecrets {

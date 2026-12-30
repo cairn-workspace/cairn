@@ -6,7 +6,7 @@ import {
   chiefThread,
   notification as notificationTable,
 } from '../src/db/schema.js';
-import { notifyChiefMessage } from '../src/services/notifications/notifications.js';
+import { notifyChiefMessage } from '../src/integrations/notifications/notifications.js';
 import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { bootServer, type TestServer } from './helpers.js';
 

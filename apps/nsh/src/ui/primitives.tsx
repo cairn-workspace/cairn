@@ -1,5 +1,6 @@
-import type { AnimatedValue, ContextMenuEvent, JSX, ViewStyle } from "nsh";
-import { Canvas, type CanvasRenderingContext2D, Image, platform, signal, Text, token, View } from "nsh";
+import type { AnimatedValue, ContextMenuEvent, JSX, ViewRef, ViewStyle } from "nsh";
+import { usesMacWindowChrome } from "../lib/platform/index";
+import { Canvas, type CanvasRenderingContext2D, Image, signal, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
 import type { CairnContextUsage, CairnTodo } from "../api/types";
 import { t } from "../i18n";
@@ -11,6 +12,7 @@ import {
   type PopoverTrigger,
 } from "./floating-primitives";
 import { NativePopover } from "./anchored-popover";
+import { NativeTooltip, type TooltipPlacement } from "./native-tooltip";
 import { FIELD_SHELL } from "./fields";
 import { dimmedBehind } from "./app-focus";
 import { EngineMark, hasEngineMark, Icon, Mark, SourceMark } from "./icons";
@@ -26,7 +28,7 @@ export { NativePopover, NativePressButton, type PopoverTrigger, SegmentedControl
 
 export type Tone = "neutral" | "accent" | "running" | "waiting" | "done" | "error";
 
-const isMac = platform.os === "macos";
+const isMac = usesMacWindowChrome();
 
 export const glassCapsuleStyle: ViewStyle = SURFACE_PRESETS.capsule;
 
@@ -235,6 +237,10 @@ export function GlassCircleButton(props: {
 export function GlassIconButton(props: {
   icon: string;
   accessibilityLabel: string;
+  tooltip?: string;
+  tooltipKeys?: readonly string[];
+  tooltipPlacement?: TooltipPlacement;
+  tooltipTestID?: string;
   active?: boolean;
   loading?: boolean;
   disabled?: boolean;
@@ -243,7 +249,7 @@ export function GlassIconButton(props: {
   menu?: () => PopupItems;
 }) {
   const menu = menuOpener();
-  return (
+  const btn = (
     <Button
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
@@ -252,16 +258,11 @@ export function GlassIconButton(props: {
       onPress={() => pressOrMenu(props, menu)}
       class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center active:bg-foreground/[0.14] shrink-0 disabled:opacity-40 ${props.active ? FILL.selected : FILL.idle}`}
     >
-      <If when={props.loading}>
-        <Spinner size={14} />
-      </If>
-      <If when={!props.loading}>
-        <View class={dimmedBehind()}>
-          <Icon name={props.icon} {...toolbarGlyph(props.icon)} tone="fg" />
-        </View>
-      </If>
+      <If when={props.loading}><Spinner size={14} /></If>
+      <If when={!props.loading}><View class={dimmedBehind()}><Icon name={props.icon} {...toolbarGlyph(props.icon)} tone="fg" /></View></If>
     </Button>
   );
+  return props.tooltip ? <NativeTooltip text={props.tooltip} keys={props.tooltipKeys} placement={props.tooltipPlacement} testID={props.tooltipTestID}>{btn}</NativeTooltip> : btn;
 }
 
 export function PanelToggleGlyph(props: { side: "left" | "right"; shown: AnimatedValue }) {
@@ -292,10 +293,14 @@ export function PanelToggleButton(props: {
   side: "left" | "right";
   shown: AnimatedValue;
   accessibilityLabel: string;
+  tooltip?: string;
+  tooltipKeys?: readonly string[];
+  tooltipPlacement?: TooltipPlacement;
+  tooltipTestID?: string;
   testID: string;
   onPress: () => void;
 }) {
-  return (
+  const btn = (
     <Button
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
@@ -305,11 +310,13 @@ export function PanelToggleButton(props: {
       <PanelToggleGlyph side={props.side} shown={props.shown} />
     </Button>
   );
+  return props.tooltip ? <NativeTooltip text={props.tooltip} keys={props.tooltipKeys} placement={props.tooltipPlacement} testID={props.tooltipTestID}>{btn}</NativeTooltip> : btn;
 }
 
-export function GlassPillGroup(props: { children?: JSX.Element; class?: string }) {
+export function GlassPillGroup(props: { children?: JSX.Element; class?: string; surfaceRef?: (ref: ViewRef) => void }) {
   return (
     <View
+      ref={props.surfaceRef}
       style={glassCapsuleStyle}
       class={`h-9 flex-row items-center px-1 ${surfaceShellClass("capsule")} ${props.class ?? ""}`}
     >
@@ -465,7 +472,7 @@ export function SectionCard(props: { title?: string; children?: JSX.Element; cla
   );
 }
 
-function treeConnectorUri(isLast: boolean, height: number): string {
+export function treeConnectorUri(isLast: boolean, height: number): string {
   const stroke = token("tree-line");
   const mid = height / 2;
   const d = isLast ? `M 8 0 V ${mid - 6} Q 8 ${mid} 14 ${mid} H 16` : `M 8 0 V ${height} M 8 ${mid} H 16`;
@@ -492,8 +499,10 @@ export function BranchLineRow(props: {
         onPress={props.onPress}
         onLongPress={props.onLongPress}
         onContextMenu={props.onContextMenu}
-        style={{ height: height() - 2, borderCurve: "continuous" }}
-        class={`flex-1 min-w-0 flex-row items-center gap-2 rounded-[10px] pl-1.5 pr-2 ${props.active ? FILL.selected : FILL.idle}`}
+        style={{ height: height() - 2, borderCurve: "continuous", cursor: "default" }}
+        class={`flex-1 min-w-0 flex-row items-center gap-2 rounded-[10px] pl-1.5 pr-2 ${
+          props.active ? FILL.selected : `${HOVER_FADE} hover:bg-foreground/[0.085] active:bg-foreground/[0.14]`
+        }`}
       >
         <View class="h-4 w-4 shrink-0 items-center justify-center">
           <If when={hasEngineMark(runtime())}>
@@ -507,8 +516,8 @@ export function BranchLineRow(props: {
           </If>
         </View>
         <View class="flex-1 min-w-0 gap-0.5">
-          <Text class={`${props.subtitle || props.unread ? "text-[13px] font-medium" : "text-[13px]"} ${props.active ? "text-sidebar-accent-foreground" : "text-foreground/85"}`} style={{ numberOfLines: 1 }}>{props.title}</Text>
-          <If when={props.subtitle}><Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>{props.subtitle}</Text></If>
+          <Text class={`${props.subtitle || props.unread ? "text-[13px] font-medium" : "text-[13px]"} ${props.active ? "text-sidebar-accent-foreground" : "text-foreground/85"}`} style={{ numberOfLines: 1, cursor: "default" }}>{props.title}</Text>
+          <If when={props.subtitle}><Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1, cursor: "default" }}>{props.subtitle}</Text></If>
         </View>
         <If when={props.unread}><View testID={props.unreadTestID} style={{ width: 6, height: 6 }} class="shrink-0 rounded-full bg-accent" /></If>
         <TaskSign todo={props.todo} />

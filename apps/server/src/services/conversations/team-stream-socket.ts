@@ -3,12 +3,13 @@ import type { Duplex } from 'node:stream';
 import { TLSSocket } from 'node:tls';
 import { STREAM_RESTART_CLOSE_CODE } from '@cairn/shared';
 import { WebSocket, WebSocketServer } from 'ws';
-import type { AppContext } from '../../context.js';
 import { forwardedOrigin } from '../../lib/forwarded-origin.js';
 import { forwardedHostFor, isTrustedProxyAddress } from '../../lib/request-origin.js';
 import { claimUpgrade } from '../../lib/upgrade-claims.js';
+import type { AppContext } from '../../system/context.js';
 import { deviceStreamsOf, pairedDeviceExists } from '../machines/paired-devices.js';
 import { createSerialConnection } from '../system/events.js';
+import { createTeamOarMultiplexer } from './team-stream-oar.js';
 import { startTeamStreamSession } from './team-stream-session.js';
 
 interface UpgradeServer {
@@ -23,6 +24,7 @@ interface UpgradeServer {
 }
 
 const TEAM_STREAM_PATH = /^\/api\/teams\/([^/]+)\/stream$/;
+const WS_MAX_BUFFERED_BYTES = 1024 * 1024;
 
 export function sameOrigin(request: IncomingMessage, ctx: AppContext): boolean {
   const origin = request.headers.origin;
@@ -164,20 +166,35 @@ export function attachTeamStreamSockets(server: UpgradeServer, ctx: AppContext):
     const conn = createSerialConnection<string>(
       (data, seq) => {
         if (ws.readyState !== WebSocket.OPEN) return Promise.resolve();
+        if (ws.bufferedAmount > WS_MAX_BUFFERED_BYTES) {
+          stop();
+          return Promise.resolve();
+        }
         return new Promise<void>((resolve) => {
           ws.send(JSON.stringify({ id: seq, data }), () => resolve());
         });
       },
       { onOverflow: stop },
     );
+    const oar = createTeamOarMultiplexer(ctx, {
+      teamId,
+      deviceId,
+      conn,
+      abort: stop,
+    });
     const started = startTeamStreamSession(ctx, {
       teamId,
       deviceId,
       conn,
       abort: stop,
     });
-    if (stopped) started();
-    else cleanup = started;
+    const releaseAll = () => {
+      oar.closeAll();
+      started();
+    };
+    if (stopped) releaseAll();
+    else cleanup = releaseAll;
+    ws.on('message', (raw) => oar.handleMessage(String(raw)));
     ws.on('close', stop);
     ws.on('error', stop);
   }

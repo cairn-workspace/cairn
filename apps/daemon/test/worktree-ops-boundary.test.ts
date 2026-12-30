@@ -14,12 +14,16 @@ const BOUNDARY_RULES: readonly BoundaryRule[] = [
   {
     id: 'raw-git-worktree-command',
     pattern: /['"]worktree['"]\s*,/,
-    allowlist: new Set(['git/inspect.ts', 'git/worktree.ts']),
+    allowlist: new Set(['workspace/git/inspect.ts', 'workspace/git/worktree.ts']),
   },
   {
     id: 'raw-git-dir-plumbing',
     pattern: /--(?:git-common-dir|absolute-git-dir|git-dir|git-path)\b/,
-    allowlist: new Set(['git/inspect.ts', 'base-branch-guard.ts', 'machine-oar-runner.ts']),
+    allowlist: new Set([
+      'workspace/git/inspect.ts',
+      'workspace/base-branch-guard.ts',
+      'machine-oar-runner.ts',
+    ]),
   },
   {
     id: 'raw-dot-git-path-probe',
@@ -31,9 +35,9 @@ const BOUNDARY_RULES: readonly BoundaryRule[] = [
     pattern: /['"]\.git['"]/,
     allowlist: new Set([
       'workspace/paths.ts',
-      'workspace-include.ts',
-      'skills-mcp-sync/skills-directory.ts',
-      'skills-mcp-sync/fs-and-hash.ts',
+      'workspace/include.ts',
+      'sync/skills-directory.ts',
+      'sync/fs-and-hash.ts',
     ]),
   },
   {
@@ -44,7 +48,7 @@ const BOUNDARY_RULES: readonly BoundaryRule[] = [
       'workspace/prepare.ts',
       'workspace/reclaim.ts',
       'workspace/worktree-catalog.ts',
-      'workspace-include.ts',
+      'workspace/include.ts',
     ]),
   },
   {
@@ -55,17 +59,17 @@ const BOUNDARY_RULES: readonly BoundaryRule[] = [
   {
     id: 'raw-git-diff-head',
     pattern: /\[\s*['"]diff['"]\s*,\s*['"]HEAD['"]\s*\]/,
-    allowlist: new Set(['git/inspect.ts']),
+    allowlist: new Set(['workspace/git/inspect.ts']),
   },
   {
     id: 'raw-git-checkout-reset-branch',
     pattern: /\[\s*['"]checkout['"]\s*,\s*['"]-B['"]/,
-    allowlist: new Set(['git/worktree.ts']),
+    allowlist: new Set(['workspace/git/worktree.ts']),
   },
   {
     id: 'raw-git-for-each-ref',
     pattern: /\[\s*['"]for-each-ref['"]/,
-    allowlist: new Set(['git/inspect.ts', 'git/worktree.ts']),
+    allowlist: new Set(['workspace/git/inspect.ts', 'workspace/git/worktree.ts']),
   },
 ];
 
@@ -105,7 +109,7 @@ describe('WorktreeOps / workspace / git boundary (#6203)', () => {
   });
 
   test('keeps base-branch-guard TypeScript code off raw rev-parse --git-common-dir', () => {
-    const source = readFileSync(join(DAEMON_SRC_ROOT, 'base-branch-guard.ts'), 'utf8');
+    const source = readFileSync(join(DAEMON_SRC_ROOT, 'workspace/base-branch-guard.ts'), 'utf8');
     const hookEnd = source.indexOf('function shellQuote');
     const tsBody = hookEnd === -1 ? source : source.slice(hookEnd);
     expect(tsBody).not.toMatch(/--git-common-dir/);

@@ -16,6 +16,6 @@ test('App.tsx and SettingsWindow.tsx use desktopWindowTitleBar instead of uncond
   assert.match(appSource, /titleBar=\{desktopWindowTitleBar\(platform\.os\)\}/);
   assert.doesNotMatch(appSource, /controlsOffset:\s*\{/);
 
-  assert.match(settingsSource, /titleBar=\{desktopWindowTitleBar\(platform\.os\)\}/);
+  assert.match(settingsSource, /titleBar=\{desktopWindowTitleBar\(currentPlatformOs\(\)\)\}/);
   assert.doesNotMatch(settingsSource, /controlsOffset:\s*\{/);
 });

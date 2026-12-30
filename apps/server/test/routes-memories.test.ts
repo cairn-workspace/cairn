@@ -1,10 +1,7 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
-import { ensureMemoryIndex } from '../src/services/memory/memory.js';
-import {
-  readMemoryDocument,
-  writeMemoryDocumentAtomic,
-} from '../src/services/memory/memory-files.js';
+import { readMemoryDocument, replaceMemoryDocument } from '../src/services/memory/memory-files.js';
+import { memoryDocumentStableId } from '../src/services/memory/memory-tools-vnext.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];
@@ -149,11 +146,11 @@ describe('routes-memories PATCH rename normalization', () => {
   test('rejects renaming the root MEMORY.md index with or without .md suffix', async () => {
     const s = boot();
     const scope = { teamId: s.team.id, projectId: null };
-    const index = ensureMemoryIndex(s.db, {
-      agentId: s.team.id,
-      teamId: s.team.id,
-      projectId: null,
-    });
+    replaceMemoryDocument(
+      { db: s.db, dataDir: s.ctx.dataDir },
+      { scope, relPath: 'MEMORY.md', content: '' },
+    );
+    const index = { id: memoryDocumentStableId(scope, 'MEMORY.md') };
     const init = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/memories/${index.id}`, {
       content: 'index body',
     });
@@ -178,7 +175,7 @@ describe('routes-memories PATCH rename normalization', () => {
     expect(createProj.status).toBe(201);
     const proj = (await createProj.json()) as { id: string };
     const scope = { teamId: s.team.id, projectId: proj.id };
-    writeMemoryDocumentAtomic(
+    replaceMemoryDocument(
       { db: s.db, dataDir: s.ctx.dataDir },
       { scope, relPath: 'memory/deploy.md', content: 'keep me' },
     );

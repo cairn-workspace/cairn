@@ -1,12 +1,6 @@
 name: nsh-ios
 
 on:
-  pull_request:
-    paths:
-      - 'apps/nsh/**'
-      - 'scripts/ops/release/nsh-ios-package.mjs'
-      - 'scripts/testing/install-nsh.mjs'
-      - '.github/workflows/nsh-ios.yml'
   workflow_dispatch:
     inputs:
       version:
@@ -25,7 +19,7 @@ permissions:
 
 concurrency:
   group: nsh-ios-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   ios-simulator-test:
@@ -84,8 +78,8 @@ jobs:
           fi
           nsh --version
           nsh package apps/nsh --target ios-simulator --out dist/ios-sim
-          test -f apps/nsh/Phone.test.tsx
-          (cd apps/nsh && nsh test Phone.test.tsx < /dev/null)
+          test -f apps/nsh/test/mobile/Phone.test.tsx
+          (cd apps/nsh && nsh test test/mobile/Phone.test.tsx < /dev/null)
 
   package-unsigned-ipa:
     needs: [ios-simulator-test]

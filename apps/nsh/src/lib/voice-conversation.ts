@@ -1,6 +1,6 @@
 import { cleanup, effect, signal, untracked } from "nsh";
 import { VOICE_DEFAULT_MAX_SENTENCES } from "../../../../packages/shared/src/protocol/voice-wire";
-import { extractSpokenSummary } from "../../../../packages/shared/src/voice-summary";
+import { extractSpokenSummary } from "../../../../packages/shared/src/protocol/voice-summary";
 import type { HostConfig } from "../api/types";
 import { createReplySpeaker } from "./reply-speaker";
 import { createCutInWatch, createVoiceWatch, endOfTurn, isLoud, turnWaitMs, UNFINISHED_MS } from "./turn-end";

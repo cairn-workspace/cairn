@@ -80,9 +80,3 @@ export function trackRelayResponsivenessClaim(
 export function clearRelayResponsiveness(db: Db, stepId: string): void {
   relayStateByDb.get(databaseIdentity(db))?.delete(stepId);
 }
-
-export function clearRelayResponsivenessMany(db: Db, stepIds: readonly string[]): void {
-  const store = relayStateByDb.get(databaseIdentity(db));
-  if (store === undefined) return;
-  for (const stepId of stepIds) store.delete(stepId);
-}

@@ -1,0 +1,136 @@
+{
+  "schemaVersion": "1.0.0",
+  "status": "FROZEN",
+  "epic": 8198,
+  "issue": 8181,
+  "duneSlots": {
+    "toolSlot": {
+      "directory": "packages/shared/src/tools",
+      "entry": "defineTool",
+      "requiredFields": ["name", "roles", "trustTier", "inputSchema", "handler", "evalCaseIds"]
+    },
+    "roleSlot": {
+      "directory": "packages/shared/src/roles",
+      "entry": "RoleProfile",
+      "exactFiles": ["coordinator.ts", "worker.ts", "helper.ts", "side-chat.ts", "oneshot.ts"]
+    },
+    "harnessSlot": {
+      "directory": "packages/oar-runtime/src/harnesses",
+      "entry": "defineHarness",
+      "requiredFields": [
+        "id",
+        "capabilities",
+        "quotaNormalizer",
+        "preambleFallback",
+        "translator",
+        "listModels"
+      ]
+    },
+    "stateSingleWriterSlot": {
+      "directory": "apps/server/src/state",
+      "pattern": "<entity>/index.ts + <entity>/internal/",
+      "entities": [
+        "accounts",
+        "cards",
+        "chief-threads",
+        "machines",
+        "projects",
+        "schedules",
+        "sessions",
+        "system",
+        "todos"
+      ]
+    }
+  },
+  "outerTopLevelDirs": [
+    ".dependency-cruiser.cjs",
+    "apps",
+    "docs",
+    "eval",
+    "infra",
+    "integration",
+    "packages",
+    "scripts",
+    "site"
+  ],
+  "slices": {
+    "shared": {
+      "issue": 8199,
+      "root": "packages/shared/src",
+      "ratchetFile": "scripts/gates/architecture/ratchets/shared.json",
+      "maxRootFiles": 2,
+      "allowedRootFiles": ["index.ts"],
+      "targetDirs": [
+        "contracts",
+        "tools",
+        "roles",
+        "models",
+        "protocol",
+        "prompts",
+        "i18n",
+        "ui-tokens",
+        "node"
+      ],
+      "responsibility": "Shared contracts, Dune tool/role slots, model catalogs, wire protocol, prompts, i18n, UI tokens, and Node-only helpers."
+    },
+    "oar-runtime": {
+      "issue": 8184,
+      "root": "packages/oar-runtime/src",
+      "ratchetFile": "scripts/gates/architecture/ratchets/oar-runtime.json",
+      "maxRootFiles": 2,
+      "allowedRootFiles": ["index.ts"],
+      "targetDirs": ["engine", "harnesses", "mcp", "prompt", "quota", "compaction", "usage", "bin"],
+      "responsibility": "Exclusive @botiverse/oar and @earendil-works/pi-ai adapter seam: unified AgentEngine, defineHarness (with listModels), HostToolsKernel MCP, prompt/quota/compaction/usage."
+    },
+    "server": {
+      "issue": 8182,
+      "root": "apps/server/src",
+      "ratchetFile": "scripts/gates/architecture/ratchets/server.json",
+      "maxRootFiles": 2,
+      "allowedRootFiles": ["index.ts"],
+      "targetDirs": [
+        "db",
+        "state",
+        "accounts",
+        "runtime",
+        "memory",
+        "search",
+        "integrations",
+        "machines",
+        "system",
+        "routes",
+        "lib",
+        "prompts"
+      ],
+      "responsibility": "Control-plane API, Drizzle DB, Paseo-style single-writer state/ modules, accounts & system services, AgentEngine runtime, memory/search, integrations, machines, routes, and prompts."
+    },
+    "daemon": {
+      "issue": 8186,
+      "root": "apps/daemon/src",
+      "ratchetFile": "scripts/gates/architecture/ratchets/daemon.json",
+      "maxRootFiles": 3,
+      "allowedRootFiles": ["cli.ts", "index.ts"],
+      "targetDirs": ["engine", "inventory", "workspace", "machine", "sync", "updater", "backend"],
+      "responsibility": "Outbound-only runner daemon: execution engine, host/account inventory, workspace management, machine capabilities, skills/MCP sync, self-updater, and backend link."
+    },
+    "nsh-src": {
+      "issue": 8183,
+      "root": "apps/nsh/src",
+      "ratchetFile": "scripts/gates/architecture/ratchets/nsh-src.json",
+      "maxRootFiles": 0,
+      "allowedRootFiles": [],
+      "targetDirs": ["ui", "features", "store", "api", "i18n", "lib"],
+      "responsibility": "Native client TSX layers with .desktop.* / .mobile.* suffixes (zero mobile/ silo): UI primitives, feature slices, reactive store, server API client, i18n, and stateless lib."
+    },
+    "nsh-root-tests": {
+      "issue": 8200,
+      "root": "apps/nsh",
+      "ratchetFile": "scripts/gates/architecture/ratchets/nsh-root-tests.json",
+      "mode": "root-tests",
+      "maxRootFiles": 0,
+      "allowedRootFiles": [],
+      "targetDirs": ["test"],
+      "responsibility": "Eliminates flat root apps/nsh/*.test.ts(x) files by relocating all tests into apps/nsh/test/<feature>/."
+    }
+  }
+}

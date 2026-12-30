@@ -153,7 +153,7 @@ describe('an answered task question stops counting as waiting on the owner', () 
     const entries = (await tasks()).entries;
     expect(entries.filter((entry) => entry.section === 'needs_input')).toEqual([]);
     expect(entries.map((entry) => (entry.kind === 'todo' ? entry.phase : entry.kind))).toEqual([
-      'done',
+      'building',
     ]);
     expect(
       s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get()?.status,

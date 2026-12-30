@@ -36,7 +36,7 @@ describe('machine account weight schema and one-time plan seeding', () => {
       accounts: {
         claude: {
           activeAccountId: 'a1',
-          routingMode: 'weight',
+          routingMode: 'balanced',
           accounts: [
             {
               id: 'a1',
@@ -116,7 +116,7 @@ describe('machine account weight schema and one-time plan seeding', () => {
         },
       },
     });
-    expect(nextReport.accounts?.claude?.routingMode).toBe('weight');
+    expect(nextReport.accounts?.claude?.routingMode).toBe('balanced');
     expect(nextReport.accounts?.claude?.accounts.map((a) => a.weight)).toEqual([5, 3, 8]);
     expect(
       machineAccountEntrySchema.safeParse(nextReport.accounts?.claude?.accounts[0]).success,

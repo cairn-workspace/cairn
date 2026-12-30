@@ -57,7 +57,6 @@ describe('owner-entered text and ids: blank is a 400', () => {
           files: [{ path: 'SKILL.md', content: 'x' }],
         }),
       ],
-      ['POST', `/api/todos/${s.todo.id}/runner`, (b) => ({ machineId: b })],
     ];
     const failures: string[] = [];
     for (const [method, path, body] of blankCases) {
@@ -145,10 +144,9 @@ describe('numeric inputs are validated', () => {
     expect(created.status).toBe(201);
     const { id } = (await created.json()) as { id: string };
     const statuses = [
-      (await req(s.app, 'GET', `/api/schedules/${id}/runs?limit=1.5`)).status,
-      (await req(s.app, 'GET', `/api/schedules/${id}/runs?limit=abc`)).status,
-      (await req(s.app, 'GET', `/api/schedules/${id}/runs?limit=0`)).status,
-      (await req(s.app, 'GET', `/api/documents/x/diff?againstVersion=1.5`)).status,
+      (await req(s.app, 'GET', '/api/schedules/deliveries?limit=1.5')).status,
+      (await req(s.app, 'GET', '/api/schedules/deliveries?limit=abc')).status,
+      (await req(s.app, 'GET', '/api/schedules/deliveries?limit=0')).status,
       (
         await req(s.app, 'POST', '/api/schedules', {
           todoId: s.todo.id,
@@ -165,19 +163,18 @@ describe('numeric inputs are validated', () => {
         })
       ).status,
     ];
-    expect(statuses).toEqual([400, 400, 400, 400, 400, 400]);
-    expect((await req(s.app, 'GET', `/api/schedules/${id}/runs?limit=5`)).status).toBe(200);
+    expect(statuses).toEqual([400, 400, 400, 400, 400]);
+    expect((await req(s.app, 'GET', '/api/schedules/deliveries?limit=5')).status).toBe(200);
   });
 });
 
 describe('archived tasks refuse every write', () => {
-  test('PATCH, stop-and-done, runner move and model all answer 409 task-archived', async () => {
+  test('PATCH and stop-and-done answer 409 task-archived', async () => {
     const s = await world();
     expect((await req(s.app, 'POST', `/api/todos/${s.todo.id}/archive`)).status).toBe(200);
     const results = [
       await req(s.app, 'PATCH', `/api/todos/${s.todo.id}`, { title: 'mutated' }),
       await req(s.app, 'POST', `/api/todos/${s.todo.id}/stop-and-done`),
-      await req(s.app, 'POST', `/api/todos/${s.todo.id}/runner`, { machineId: 'm1' }),
     ];
     for (const res of results) {
       expect(res.status).toBe(409);

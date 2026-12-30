@@ -18,10 +18,10 @@ describe('shared body and query helpers', () => {
     const s = world();
     expect(optionalNumber(undefined)).toBeUndefined();
     expect(optionalNumber('7')).toBe(7);
-    const diff = (query: string) => req(s.app, 'GET', `/api/documents/nope/diff${query}`);
-    expect((await diff('?againstVersion=1.5')).status).toBe(400);
-    expect((await diff('?againstVersion=0')).status).toBe(400);
-    expect((await diff('?againstVersion=2')).status).toBe(404);
+    const deliveries = (query: string) => req(s.app, 'GET', `/api/schedules/deliveries${query}`);
+    expect((await deliveries('?limit=1.5')).status).toBe(400);
+    expect((await deliveries('?limit=0')).status).toBe(400);
+    expect((await deliveries('?limit=2')).status).toBe(200);
   });
 
   test('optionalJsonBody: blank is accepted, malformed is 400, a real body is parsed', async () => {

@@ -2,8 +2,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { commitEnv, runGitOk } from '../src/git.js';
-import { testMergeWorkspace } from '../src/workspace-test-merge.js';
+import { commitEnv, runGitOk } from '../src/workspace/git/index.js';
+import { testMergeWorkspace } from '../src/workspace/test-merge.js';
 
 const identity = { name: 'test-merge', email: 'test-merge@cairn.local' };
 const roots: string[] = [];
@@ -84,6 +84,31 @@ describe('testing a task branch against the latest main', () => {
     const baseSha = await git(main, ['rev-parse', 'HEAD']);
     expect(await testMergeWorkspace(task, 'main', { kind: 'origin' })).toEqual({
       status: 'contained',
+      baseSha,
+    });
+  });
+
+  test('a branch squash-merged onto main (even after unrelated main commits) is reported as contained', async () => {
+    const { main, task, git } = await fixture();
+    await git(main, ['fetch', task, 'cairn/task-1']);
+    await git(main, ['merge', '--squash', 'FETCH_HEAD']);
+    await git(main, ['commit', '-m', 'squash: add the count box']);
+    writeFileSync(join(main, 'notes.md'), 'later unrelated change\n');
+    await git(main, ['commit', '-am', 'later unrelated change']);
+    const baseSha = await git(main, ['rev-parse', 'HEAD']);
+    expect(await testMergeWorkspace(task, 'main', { kind: 'origin' })).toEqual({
+      status: 'contained',
+      baseSha,
+    });
+  });
+
+  test('an empty commit ahead of main stays clean instead of contained', async () => {
+    const { main, task, git } = await fixture();
+    await git(task, ['checkout', '-B', 'cairn/empty', 'origin/main']);
+    await git(task, ['commit', '--allow-empty', '-m', 'empty marker']);
+    const baseSha = await git(main, ['rev-parse', 'HEAD']);
+    expect(await testMergeWorkspace(task, 'main', { kind: 'origin' })).toEqual({
+      status: 'clean',
       baseSha,
     });
   });

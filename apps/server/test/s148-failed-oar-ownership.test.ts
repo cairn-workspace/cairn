@@ -8,10 +8,9 @@ import { reconcileOpeningWorkerSessions } from '../src/services/oar/oar-worker-t
 import {
   handoffUnclaimedOwnershipWake,
   ownershipHandoffEventId,
-  ownershipOf,
   reconcileOwners,
 } from '../src/services/system/owner.js';
-import { COORDINATOR_TURN_DEADLINE_MS } from '../src/services/system/owner-state.js';
+import { COORDINATOR_TURN_DEADLINE_MS, ownershipOf } from '../src/services/system/owner-state.js';
 import { listNeedsYou } from '../src/services/tasks/needs-you.js';
 import { getTodo } from '../src/services/tasks/todos.js';
 import { H, registerChiefHarness } from './chief-harness.js';

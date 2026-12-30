@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { ProtocolErrorCode, ReadBuffer, serializeMessage } from '@modelcontextprotocol/server';
 import { afterEach, describe, expect, it } from 'vitest';
-import { runStdioMcpBridge, stripUndeclaredToolSummary } from '../src/mcp-bridge.js';
+import { runStdioMcpBridge, stripUndeclaredToolSummary } from '../src/mcp/mcp-bridge.js';
 
 interface TestServer {
   readonly socketPath: string;

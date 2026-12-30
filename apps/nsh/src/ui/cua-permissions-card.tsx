@@ -1,4 +1,5 @@
-import { effect, Image, type JSX, lifecycle, platform, signal, Text, untracked, View } from "nsh";
+import { effect, Image, type JSX, lifecycle, signal, Text, untracked, View } from "nsh";
+import { currentPlatformOs } from "../lib/platform/index";
 import cuaDriverIcon from "../../assets/cua-driver.png";
 import { installMachineDesktop, openMacPermissionPane } from "../api/cairn-client";
 import { t } from "../i18n";
@@ -68,7 +69,7 @@ export function CuaDriverPermissionsCard(props: {
   };
   const driverState = () =>
     resolveCuaDriverState({
-      os: platform.os,
+      os: currentPlatformOs(),
       machinePlatform: selfMachine()?.capabilities?.osPlatform ?? null,
       macPerms: perms(),
       desktop: selfMachine()?.capabilities?.desktop ?? null,

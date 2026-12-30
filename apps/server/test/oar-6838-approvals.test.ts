@@ -19,9 +19,12 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { settleOarApprovalAndResume } from '../src/routes/coordinator-approval.js';
+import { svcOf } from '../src/routes/helpers.js';
+import { syncApprovalSettlementToSession } from '../src/routes/oar-streams/approval-bridge.js';
 import { resolvePendingWorkerControl } from '../src/routes/oar-streams/shared.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { settleOarApprovalCard } from '../src/services/coordinator/interaction-card-settlement.js';
 import { oarApprovalCardId } from '../src/services/oar/oar-control-plane-hooks.js';
 import { oarStreamStoreOf } from '../src/services/oar/oar-worker-dispatch-context.js';
 import { bootServer, insertMachine } from './helpers.js';
@@ -429,12 +432,22 @@ describe('Issue #6838: Runtime approval choices and answering', () => {
     };
     const refuseLabel = cardContent.questions[0]?.options[1]?.label ?? 'Decline';
 
-    settleOarApprovalAndResume(s.ctx, {
-      threadId: cardRow!.threadId,
-      requestId: cardId,
-      sessionId,
-      answers: [{ header: cardContent.questions[0]!.header, choices: [refuseLabel] }],
-    });
+    settleOarApprovalCard(
+      {
+        ...svcOf(s.ctx),
+        reposDir: s.ctx.reposDir,
+        ...(s.ctx.dataDir !== undefined ? { dataDir: s.ctx.dataDir } : {}),
+        ...(s.ctx.logger !== undefined ? { logger: s.ctx.logger } : {}),
+        oarWorkers: () => oarWorkerDispatchOf(s.ctx),
+        syncOarApproval: (settled) => syncApprovalSettlementToSession(s.ctx, settled),
+      },
+      {
+        threadId: cardRow!.threadId,
+        requestId: cardId,
+        sessionId,
+        answers: [{ header: cardContent.questions[0]!.header, choices: [refuseLabel] }],
+      },
+    );
 
     await new Promise((r) => setTimeout(r, 20));
     expect(received.at(-1)?.payload).toEqual({

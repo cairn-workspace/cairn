@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join, posix } from 'node:path';
+import { supportsSubagentsForRole } from '@cairn/oar-runtime';
 import {
   type AccountVendor,
   canonicalHarnessWireModel,
@@ -26,7 +27,9 @@ import {
   resolveDefaultBranch,
   type ServiceTier,
   selectTaskRepositories,
+  type TopModel,
   taskBranchForSession,
+  thinkingLevelSchema,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -132,6 +135,10 @@ function recordDispatchMetadata(
     additionalWorkspaces?: readonly OarWorkerAdditionalWorkspace[] | undefined;
     projectId: string | null;
     model?: string | undefined;
+    modelChoice?:
+      | { provider: string; modelId: string; thinkingLevel: string | null }
+      | null
+      | undefined;
     serviceTier?: ServiceTier | undefined;
     accountId?: string | undefined;
     helperPolicy: HelperPolicy;
@@ -160,7 +167,22 @@ function recordDispatchMetadata(
         : {}),
       ...(existing?.ownerInputs !== undefined ? { ownerInputs: existing.ownerInputs } : {}),
       ...(existing?.pendingShip !== undefined ? { pendingShip: existing.pendingShip } : {}),
-      ...(existing?.modelChoice !== undefined ? { modelChoice: existing.modelChoice } : {}),
+      ...(() => {
+        if (input.modelChoice !== undefined) {
+          if (input.modelChoice === null) return { modelChoice: null };
+          const tl =
+            input.modelChoice.thinkingLevel === null
+              ? null
+              : (thinkingLevelSchema.safeParse(input.modelChoice.thinkingLevel).data ?? null);
+          const choice: TopModel = {
+            provider: input.modelChoice.provider,
+            modelId: input.modelChoice.modelId,
+            thinkingLevel: tl,
+          };
+          return { modelChoice: choice };
+        }
+        return existing?.modelChoice !== undefined ? { modelChoice: existing.modelChoice } : {};
+      })(),
       prompt: input.prompt,
       ...(input.workspace !== undefined ? { workspace: input.workspace } : {}),
       ...(input.projectFolder !== undefined ? { projectFolder: input.projectFolder } : {}),
@@ -324,6 +346,10 @@ export function buildOarWorkerEventPlan(
     projectId: string | null;
     runner: { id: string; name: string } | null;
     model?: string | undefined;
+    modelChoice?:
+      | { provider: string; modelId: string; thinkingLevel: string | null }
+      | null
+      | undefined;
     effort?: string | undefined;
     serviceTier?: ServiceTier | undefined;
     accountId?: string | undefined;
@@ -367,14 +393,14 @@ export function buildOarWorkerEventPlan(
   });
   if (placement === 'unreachable') throw workspaceUnreachableError(input.runner);
   const projectId = input.projectId;
-  const effectiveHelperPolicy: HelperPolicy =
-    row.kind === 'worker'
-      ? (input.helperPolicy ?? existingMeta?.helperPolicy ?? DEFAULT_HELPER_POLICY)
-      : 'none';
+  const effectiveHelperPolicy: HelperPolicy = supportsSubagentsForRole(row.kind)
+    ? (input.helperPolicy ?? existingMeta?.helperPolicy ?? DEFAULT_HELPER_POLICY)
+    : 'none';
   const promptContext = buildOarAppendSystemPrompt(deps.db, {
     teamId: row.teamId,
     agentId: null,
     projectId,
+    ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
     helperPolicy: effectiveHelperPolicy,
   });
   const skillsDir = deps.dataDir ? join(deps.dataDir, 'skills') : null;
@@ -450,6 +476,7 @@ export function buildOarWorkerEventPlan(
         ...(additionalWorkspaces.length > 0 ? { additionalWorkspaces } : {}),
         projectId,
         model: resolved.model,
+        ...(input.modelChoice !== undefined ? { modelChoice: input.modelChoice } : {}),
         ...(effectiveServiceTier !== undefined ? { serviceTier: effectiveServiceTier } : {}),
         accountId: resolved.accountId,
         helperPolicy: effectiveHelperPolicy,
@@ -565,6 +592,10 @@ export function buildOarWorkerEvent(
     projectId: string | null;
     runner: { id: string; name: string } | null;
     model?: string | undefined;
+    modelChoice?:
+      | { provider: string; modelId: string; thinkingLevel: string | null }
+      | null
+      | undefined;
     effort?: string | undefined;
     serviceTier?: ServiceTier | undefined;
     accountId?: string | undefined;

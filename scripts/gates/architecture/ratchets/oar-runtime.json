@@ -1,0 +1,8 @@
+{
+  "slice": "oar-runtime",
+  "issue": 8184,
+  "root": "packages/oar-runtime/src",
+  "locked": true,
+  "unplacedRootFiles": [],
+  "legacyDirs": []
+}

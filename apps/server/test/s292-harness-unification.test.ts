@@ -16,7 +16,7 @@ import {
 describe('s292: server harness unification across all 24 OAR_MANAGED_HARNESSES', () => {
   test('machineRuntimeAvailable recognizes all 24 harnesses uniformly via capabilities.runtimes[]', () => {
     const allHarnesses = OAR_MANAGED_HARNESSES.map((h) => h.id as OarManagedHarnessRuntime);
-    expect(allHarnesses).toHaveLength(24);
+    expect(allHarnesses).toHaveLength(21);
 
     for (const runtime of allHarnesses) {
       const availableRow = {

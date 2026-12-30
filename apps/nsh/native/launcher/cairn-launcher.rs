@@ -1,0 +1,906 @@
+//! Tiny stable outer launcher and A/B boot supervisor for versioned Windows installs (#7934 C2/C3).
+//!
+//! Built directly with `rustc` (no Cargo crate dependencies) and embedded into `cairn-native`
+//! for flat-to-versioned handoff. Never modified in place once installed at `<install>/Cairn.exe`.
+//! - Normal mode: reads `<install>/state/current.json`, spawns `versions/<generation>/Cairn.exe` and
+//!   supervises it until exit. Owns an off-screen top-level window so `CloseMainWindow` and
+//!   `taskkill` (without `/F`) deliver `WM_CLOSE`, which is forwarded to inner windows.
+//! - Boot health (`state/pending-boot.json` present): if candidate exits before the bridge
+//!   clears `pending-boot.json` (commit) or exceeds `timeoutMs`, outer atomically restores
+//!   `current.json` to `rollbackTo`, records `update-result.json` (`rolled-back`) and launches
+//!   the rollback generation immediately.
+//! - Handoff mode (`--handoff ...`): spawned from `<install>/state/` after flat staging; waits
+//!   for old flat process exit, promotes outer `<install>/Cairn.exe`, retires old flat payload
+//!   best-effort (keeping Inno `unins*` at root) and optionally starts the outer launcher.
+
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+#[cfg(windows)]
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::{io, path::Path};
+
+use std::fs;
+use std::path::PathBuf;
+
+#[cfg_attr(not(windows), allow(dead_code))]
+const LAYOUT_DIRS: [&str; 4] = ["versions", "state", "retired", "launcher"];
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn handoff_mutex_name(install_root: &Path) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in install_root.to_string_lossy().as_bytes() {
+        hash ^= u64::from(*b);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("Local\\CairnHandoff-{hash:016x}")
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn resolve_launch_intent(file_text: Option<&str>, fallback: bool) -> bool {
+    match file_text {
+        Some(t) => t.trim() == "1",
+        None => fallback,
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn consume_handoff_launch_intent(install_root: &Path, fallback: bool) -> bool {
+    let intent_path = install_root.join("state").join("handoff-launch");
+    let text = fs::read_to_string(&intent_path).ok();
+    let _ = fs::remove_file(&intent_path);
+    resolve_launch_intent(text.as_deref(), fallback)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn boot_watch_timed_out(launched_at_unix_ms: u64, now_ms: u64, timeout_ms: u64) -> bool {
+    now_ms.saturating_sub(launched_at_unix_ms) > timeout_ms
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn invalid_data(msg: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, msg)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_valid_generation_id(id: &str) -> bool {
+    if id.is_empty()
+        || id.len() > 120
+        || id.starts_with('.')
+        || id.starts_with('-')
+        || id.contains("..")
+    {
+        return false;
+    }
+    if !id
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    {
+        return false;
+    }
+    let stem = id.split('.').next().unwrap_or(id).to_ascii_uppercase();
+    !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        && !(stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && (b'1'..=b'9').contains(&stem.as_bytes()[3]))
+}
+
+/// Extract a top-level JSON string field, unescaping standard JSON escapes (`\\`, `\"`,
+/// `\/`, `\n`, `\r`, `\t`). Rejects malformed JSON string values.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn extract_json_string(text: &str, field: &str) -> Option<String> {
+    let needle = format!("\"{field}\"");
+    let pos = text.find(&needle)?;
+    let after_key = text[pos + needle.len()..].trim_start();
+    let after_colon = after_key.strip_prefix(':')?.trim_start();
+    let mut chars = after_colon.chars();
+    if chars.next()? != '"' {
+        return None;
+    }
+    let mut out = String::new();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '"' => return Some(out),
+            '\\' => match chars.next()? {
+                '"' => out.push('"'),
+                '\\' => out.push('\\'),
+                '/' => out.push('/'),
+                'n' => out.push('\n'),
+                'r' => out.push('\r'),
+                't' => out.push('\t'),
+                _ => return None,
+            },
+            c if (c as u32) < 0x20 => return None,
+            c => out.push(c),
+        }
+    }
+    None
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn extract_json_u64(text: &str, field: &str) -> Option<u64> {
+    let needle = format!("\"{field}\"");
+    let pos = text.find(&needle)?;
+    let after_key = text[pos + needle.len()..].trim_start();
+    let after_colon = after_key.strip_prefix(':')?.trim_start();
+    let digits: String = after_colon
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    if digits.is_empty() {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn escape_json_str(raw: &str) -> String {
+    let mut out = String::new();
+    for ch in raw.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn read_generation_from_pointer_json(text: &str) -> io::Result<String> {
+    let generation = extract_json_string(text, "generation")
+        .ok_or_else(|| invalid_data("missing generation"))?;
+    if !is_valid_generation_id(&generation) {
+        return Err(invalid_data("unsafe generation id"));
+    }
+    Ok(generation)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn format_pointer_json(generation: &str, previous: Option<&str>, switched_ms: u64) -> String {
+    let prev = match previous {
+        Some(p) => format!("\"{p}\""),
+        None => "null".to_string(),
+    };
+    format!(
+        "{{\"generation\":\"{generation}\",\"previous\":{prev},\"switchedAtUnixMs\":{switched_ms}}}"
+    )
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn format_rollback_result_json(
+    generation: &str,
+    reason: &str,
+    archive_path: &str,
+    recorded_ms: u64,
+) -> String {
+    format!(
+        "{{\"outcome\":\"rolled-back\",\"generation\":\"{generation}\",\"phase\":\"boot-health\",\"reason\":\"{}\",\"osErrorCode\":null,\"archivePath\":\"{}\",\"recordedAtUnixMs\":{recorded_ms}}}",
+        escape_json_str(reason),
+        escape_json_str(archive_path),
+    )
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn now_unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn install_root_from_exe(exe: &Path) -> Option<PathBuf> {
+    let dir = exe.parent()?;
+    if dir
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+        == Some("versions")
+    {
+        return dir.parent().and_then(Path::parent).map(Path::to_path_buf);
+    }
+    Some(dir.to_path_buf())
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_inno_uninstaller_file(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let Some(rest) = lower.strip_prefix("unins") else {
+        return false;
+    };
+    let digits = rest.chars().take_while(|c| c.is_ascii_digit()).count();
+    digits >= 1 && matches!(&rest[digits..], ".exe" | ".dat" | ".msg")
+}
+
+/// Best-effort move of old flat payload directories/files into `retired/` (never fails on locks).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn retire_old_flat_local(install_root: &Path) -> usize {
+    let mut moved = 0;
+    if let Ok(entries) = fs::read_dir(install_root) {
+        let retired_parent = install_root.join("retired");
+        let batch = retired_parent.join(format!("flat-{}", now_unix_ms()));
+        for entry in entries.flatten() {
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if name == "Cairn.exe"
+                || LAYOUT_DIRS.contains(&name.as_str())
+                || is_inno_uninstaller_file(&name)
+            {
+                continue;
+            }
+            let _ = fs::create_dir_all(&batch);
+            if std::fs::rename(entry.path(), batch.join(&name)).is_ok() {
+                moved += 1;
+            }
+        }
+    }
+    moved
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct HandoffArgs {
+    install_root: PathBuf,
+    parent_pid: u32,
+    launch: bool,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn parse_handoff_args(args: &[String]) -> Option<HandoffArgs> {
+    if args.first().map(String::as_str) != Some("--handoff") {
+        return None;
+    }
+    let mut root = None;
+    let mut pid = None;
+    let mut launch = false;
+    let mut i = 1;
+    while i + 1 < args.len() {
+        let flag = args[i].as_str();
+        let val = args[i + 1].as_str();
+        match flag {
+            "--install-root" => root = Some(PathBuf::from(val)),
+            "--parent-pid" => pid = val.parse::<u32>().ok(),
+            "--launch" => launch = val == "1",
+            _ => return None,
+        }
+        i += 2;
+    }
+    Some(HandoffArgs {
+        install_root: root?,
+        parent_pid: pid?,
+        launch,
+    })
+}
+
+#[cfg(windows)]
+mod win {
+    use super::*;
+    use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+    use std::process::{Child, Command};
+    use std::ptr::{null, null_mut};
+    use std::thread;
+    use std::time::Duration;
+
+    const WM_CLOSE: u32 = 0x0010;
+    const WM_DESTROY: u32 = 0x0002;
+    const WM_QUIT: u32 = 0x0012;
+    const PM_REMOVE: u32 = 0x0001;
+    const SW_SHOWNA: i32 = 8;
+    const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
+    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
+    const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: i32 = 9;
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+
+    static CHILD_PID: AtomicU32 = AtomicU32::new(0);
+
+    #[repr(C)]
+    struct Point {
+        x: i32,
+        y: i32,
+    }
+
+    #[repr(C)]
+    struct Msg {
+        hwnd: *mut c_void,
+        message: u32,
+        w_param: usize,
+        l_param: isize,
+        time: u32,
+        pt: Point,
+    }
+
+    #[repr(C)]
+    struct WndClassW {
+        style: u32,
+        lpfn_wnd_proc: usize,
+        cb_cls_extra: i32,
+        cb_wnd_extra: i32,
+        h_instance: *mut c_void,
+        h_icon: *mut c_void,
+        h_cursor: *mut c_void,
+        hbr_background: *mut c_void,
+        lpsz_menu_name: *const u16,
+        lpsz_class_name: *const u16,
+    }
+
+    #[repr(C)]
+    struct JobBasicLimitInfo {
+        per_process_user_time_limit: i64,
+        per_job_user_time_limit: i64,
+        limit_flags: u32,
+        minimum_working_set_size: usize,
+        maximum_working_set_size: usize,
+        active_process_limit: u32,
+        affinity: usize,
+        priority_class: u32,
+        scheduling_class: u32,
+    }
+
+    #[repr(C)]
+    struct IoCounters {
+        read_operation_count: u64,
+        write_operation_count: u64,
+        other_operation_count: u64,
+        read_transfer_count: u64,
+        write_transfer_count: u64,
+        other_transfer_count: u64,
+    }
+
+    #[repr(C)]
+    struct JobExtLimitInfo {
+        basic: JobBasicLimitInfo,
+        io: IoCounters,
+        process_memory_limit: usize,
+        job_memory_limit: usize,
+        peak_process_memory_used: usize,
+        peak_job_memory_used: usize,
+    }
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn RegisterClassW(wc: *const WndClassW) -> u16;
+        fn CreateWindowExW(
+            ex_style: u32,
+            class_name: *const u16,
+            window_name: *const u16,
+            style: u32,
+            x: i32,
+            y: i32,
+            w: i32,
+            h: i32,
+            parent: *mut c_void,
+            menu: *mut c_void,
+            instance: *mut c_void,
+            param: *mut c_void,
+        ) -> *mut c_void;
+        fn ShowWindow(hwnd: *mut c_void, cmd_show: i32) -> i32;
+        fn DefWindowProcW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> isize;
+        fn PeekMessageW(msg: *mut Msg, hwnd: *mut c_void, min: u32, max: u32, remove: u32) -> i32;
+        fn TranslateMessage(msg: *const Msg) -> i32;
+        fn DispatchMessageW(msg: *const Msg) -> isize;
+        fn PostMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> i32;
+        fn EnumWindows(cb: extern "system" fn(*mut c_void, isize) -> i32, lparam: isize) -> i32;
+        fn GetWindowThreadProcessId(hwnd: *mut c_void, pid: *mut u32) -> u32;
+        fn IsWindowVisible(hwnd: *mut c_void) -> i32;
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+        fn CreateJobObjectW(attrs: *mut c_void, name: *const u16) -> *mut c_void;
+        fn SetInformationJobObject(
+            job: *mut c_void,
+            class: i32,
+            info: *mut c_void,
+            len: u32,
+        ) -> i32;
+        fn AssignProcessToJobObject(job: *mut c_void, process: *mut c_void) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+        fn WaitForSingleObject(handle: *mut c_void, millis: u32) -> u32;
+        fn CreateMutexW(attrs: *mut c_void, initial_owner: i32, name: *const u16) -> *mut c_void;
+        fn GetLastError() -> u32;
+    }
+
+    extern "system" fn enum_child_windows(hwnd: *mut c_void, target_pid: isize) -> i32 {
+        unsafe {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            if pid == target_pid as u32 && IsWindowVisible(hwnd) != 0 {
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            }
+        }
+        1
+    }
+
+    fn forward_close_to_child() {
+        let pid = CHILD_PID.load(Ordering::Relaxed);
+        if pid != 0 {
+            unsafe {
+                EnumWindows(enum_child_windows, pid as isize);
+            }
+        }
+    }
+
+    extern "system" fn outer_wnd_proc(
+        hwnd: *mut c_void,
+        msg: u32,
+        wparam: usize,
+        lparam: isize,
+    ) -> isize {
+        match msg {
+            WM_CLOSE => {
+                forward_close_to_child();
+                0
+            }
+            WM_DESTROY => 0,
+            _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        }
+    }
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    unsafe fn create_offscreen_message_window() -> *mut c_void {
+        unsafe {
+            let hinst = GetModuleHandleW(null());
+            let class_name = wide("CairnVersionedOuterLauncherWindow");
+            let mut wc: WndClassW = std::mem::zeroed();
+            wc.lpfn_wnd_proc = outer_wnd_proc as usize;
+            wc.h_instance = hinst;
+            wc.lpsz_class_name = class_name.as_ptr();
+            RegisterClassW(&wc);
+            let hwnd = CreateWindowExW(
+                0,
+                class_name.as_ptr(),
+                wide("Cairn").as_ptr(),
+                WS_OVERLAPPEDWINDOW,
+                -32000,
+                -32000,
+                160,
+                40,
+                null_mut(),
+                null_mut(),
+                hinst,
+                null_mut(),
+            );
+            if !hwnd.is_null() {
+                ShowWindow(hwnd, SW_SHOWNA);
+            }
+            hwnd
+        }
+    }
+
+    unsafe fn create_job_for_child(child_handle: *mut c_void) -> *mut c_void {
+        unsafe {
+            let job = CreateJobObjectW(null_mut(), null());
+            if job.is_null() {
+                return null_mut();
+            }
+            let mut info: JobExtLimitInfo = std::mem::zeroed();
+            info.basic.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let ok = SetInformationJobObject(
+                job,
+                JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+                &mut info as *mut _ as *mut c_void,
+                std::mem::size_of::<JobExtLimitInfo>() as u32,
+            ) != 0
+                && AssignProcessToJobObject(job, child_handle) != 0;
+            if !ok {
+                CloseHandle(job);
+                return null_mut();
+            }
+            job
+        }
+    }
+
+    unsafe fn pump_messages() {
+        unsafe {
+            let mut msg: Msg = std::mem::zeroed();
+            while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                if msg.message != WM_QUIT {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+        }
+    }
+
+    fn atomic_write_text(path: &Path, content: &str) -> io::Result<()> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+        fs::write(&tmp, content)?;
+        for attempt in 0..12 {
+            match fs::rename(&tmp, path) {
+                Ok(()) => return Ok(()),
+                Err(err)
+                    if cfg!(windows)
+                        && (err.kind() == io::ErrorKind::PermissionDenied
+                            || matches!(err.raw_os_error(), Some(5 | 32 | 33)))
+                        && attempt < 11 =>
+                {
+                    let delay_ms = (((attempt as u64) + 1) * 50).min(250);
+                    thread::sleep(Duration::from_millis(delay_ms));
+                }
+                Err(err) => {
+                    let _ = fs::remove_file(&tmp);
+                    return Err(err);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    struct BootWatch {
+        candidate: String,
+        rollback_to: String,
+        timeout_ms: u64,
+        archive_path: String,
+        started_at_unix_ms: u64,
+    }
+
+    fn load_boot_watch(root: &Path, current_gen: &str, launched_at_unix_ms: u64) -> Option<BootWatch> {
+        let text = fs::read_to_string(root.join("state/pending-boot.json")).ok()?;
+        let candidate = extract_json_string(&text, "candidate")?;
+        let rollback_to = extract_json_string(&text, "rollbackTo")?;
+        let timeout_ms = extract_json_u64(&text, "timeoutMs").unwrap_or(20_000);
+        if candidate != current_gen
+            || !is_valid_generation_id(&candidate)
+            || !is_valid_generation_id(&rollback_to)
+        {
+            return None;
+        }
+        let archive_path = extract_json_string(&text, "archivePath")
+            .unwrap_or_else(|| root.join("state").to_string_lossy().into_owned());
+        Some(BootWatch {
+            candidate,
+            rollback_to,
+            timeout_ms,
+            archive_path,
+            started_at_unix_ms: launched_at_unix_ms,
+        })
+    }
+
+    fn rollback_pointer(root: &Path, watch: &BootWatch, reason: &str) -> io::Result<()> {
+        let now = now_unix_ms();
+        let ptr_json = format_pointer_json(&watch.rollback_to, None, now);
+        atomic_write_text(&root.join("state/current.json"), &ptr_json)?;
+        let result_json =
+            format_rollback_result_json(&watch.candidate, reason, &watch.archive_path, now);
+        atomic_write_text(&root.join("state/update-result.json"), &result_json)?;
+        let _ = fs::remove_file(root.join("state/pending-boot.json"));
+        Ok(())
+    }
+
+    fn spawn_inner(root: &Path, generation: &str) -> io::Result<Child> {
+        Command::new(root.join("versions").join(generation).join("Cairn.exe"))
+            .args(std::env::args_os().skip(1))
+            .current_dir(root)
+            .spawn()
+    }
+
+    pub fn run_supervised(root: PathBuf, initial_gen: String) -> io::Result<i32> {
+        unsafe {
+            let _hwnd = create_offscreen_message_window();
+        }
+        let mut current_gen = initial_gen;
+        'supervise: loop {
+            let mut child = match spawn_inner(&root, &current_gen) {
+                Ok(c) => c,
+                Err(err) => {
+                    eprintln!("cairn-launcher: cannot spawn generation {current_gen}: {err}");
+                    return Err(err);
+                }
+            };
+            CHILD_PID.store(child.id(), Ordering::Relaxed);
+            let job = unsafe { create_job_for_child(child.as_raw_handle() as *mut c_void) };
+            let mut watch = load_boot_watch(&root, &current_gen, now_unix_ms());
+            let pending_path = root.join("state/pending-boot.json");
+
+            loop {
+                unsafe { pump_messages() };
+                if watch.is_some() && !pending_path.exists() {
+                    watch = None;
+                }
+                match child.try_wait()? {
+                    Some(status) => {
+                        if let Some(w) = &watch {
+                            rollback_pointer(&root, w, "candidate-exited-before-healthy")?;
+                            if !job.is_null() {
+                                unsafe { CloseHandle(job) };
+                            }
+                            current_gen = w.rollback_to.clone();
+                            continue 'supervise;
+                        }
+                        if !job.is_null() {
+                            unsafe { CloseHandle(job) };
+                        }
+                        return Ok(status.code().unwrap_or(1));
+                    }
+                    None => {
+                        if let Some(w) = &watch {
+                            if boot_watch_timed_out(w.started_at_unix_ms, now_unix_ms(), w.timeout_ms) {
+                                let _ = child.kill();
+                                let _ = child.wait();
+                                rollback_pointer(&root, w, "boot-health-timeout")?;
+                                if !job.is_null() {
+                                    unsafe { CloseHandle(job) };
+                                }
+                                current_gen = w.rollback_to.clone();
+                                continue 'supervise;
+                            }
+                        }
+                        thread::sleep(Duration::from_millis(50));
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn run_handoff(root: PathBuf, parent_pid: u32, launch_after: bool) -> i32 {
+        // Single promoter per install root: concurrent promoters exit immediately so two
+        // processes never write <install>/Cairn.exe at the same time.
+        let mutex_handle = unsafe {
+            let name = wide(&handoff_mutex_name(&root));
+            CreateMutexW(null_mut(), 1, name.as_ptr())
+        };
+        if mutex_handle.is_null() {
+            return 5;
+        }
+        if unsafe { GetLastError() } == 183 {
+            // ERROR_ALREADY_EXISTS: another handoff promoter owns this install root.
+            unsafe { CloseHandle(mutex_handle) };
+            return 0;
+        }
+
+        if parent_pid != 0 {
+            unsafe {
+                let h = OpenProcess(SYNCHRONIZE, 0, parent_pid);
+                if !h.is_null() {
+                    let _ = WaitForSingleObject(h, 60_000);
+                    CloseHandle(h);
+                }
+            }
+        }
+        let cur = match std::env::current_exe() {
+            Ok(p) => p,
+            Err(_) => return 6,
+        };
+        let target_outer = root.join("Cairn.exe");
+        let mut copied = false;
+        for _ in 0..24 {
+            if fs::copy(&cur, &target_outer).is_ok() {
+                copied = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+        if !copied {
+            return 7;
+        }
+        retire_old_flat_local(&root);
+        let should_launch = consume_handoff_launch_intent(&root, launch_after);
+        if should_launch
+            && Command::new(&target_outer)
+                .current_dir(&root)
+                .spawn()
+                .is_err()
+        {
+            return 8;
+        }
+        0
+    }
+}
+
+#[cfg(windows)]
+fn resolve_inner_exe(install_root: &Path) -> io::Result<(String, PathBuf)> {
+    let text = fs::read_to_string(install_root.join("state").join("current.json"))?;
+    let generation = read_generation_from_pointer_json(&text)?;
+    let inner = install_root
+        .join("versions")
+        .join(&generation)
+        .join("Cairn.exe");
+    if !inner.is_file() {
+        return Err(invalid_data("active generation Cairn.exe is missing"));
+    }
+    Ok((generation, inner))
+}
+
+fn main() {
+    #[cfg(windows)]
+    {
+        let argv: Vec<String> = std::env::args().collect();
+        if let Some(handoff) = parse_handoff_args(&argv[1..]) {
+            std::process::exit(win::run_handoff(
+                handoff.install_root,
+                handoff.parent_pid,
+                handoff.launch,
+            ));
+        }
+        let root = match install_root_from_exe(&std::env::current_exe().unwrap_or_default()) {
+            Some(r) => r,
+            None => std::process::exit(2),
+        };
+        let (generation, _inner) = match resolve_inner_exe(&root) {
+            Ok(v) => v,
+            Err(err) => {
+                eprintln!("cairn-launcher: cannot resolve current generation: {err}");
+                std::process::exit(3);
+            }
+        };
+        match win::run_supervised(root, generation) {
+            Ok(code) => std::process::exit(code),
+            Err(err) => {
+                eprintln!("cairn-launcher: supervisor failed: {err}");
+                std::process::exit(4);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        eprintln!("cairn-launcher is a Windows-only outer launcher");
+        std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn pointer_json_reader_accepts_c1_format_and_rejects_unsafe_ids() {
+        assert_eq!(
+            read_generation_from_pointer_json(
+                r#"{"generation":"0.1.9999-9f86d081884c","previous":null,"switchedAtUnixMs":123}"#
+            )
+            .unwrap(),
+            "0.1.9999-9f86d081884c"
+        );
+        assert_eq!(
+            read_generation_from_pointer_json(
+                "  {\n \"previous\": \"0.1.9998-aaaaaaaaaaaa\", \"generation\" : \"0.1.9999-bbbbbbbbbbbb\" }\n"
+            )
+            .unwrap(),
+            "0.1.9999-bbbbbbbbbbbb"
+        );
+        for bad in [
+            r#"{"generation":"../escape","switchedAtUnixMs":1}"#,
+            r#"{"generation":"a/b"}"#,
+            r#"{"generation":"CON"}"#,
+            r#"{"generation":"a..b"}"#,
+            r#"{"previous":"x"}"#,
+            r#"{"generation":"0.1.1-aaaaaaaa"#,
+        ] {
+            assert!(
+                read_generation_from_pointer_json(bad).is_err(),
+                "must reject: {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn generation_id_rules_and_install_root_paths() {
+        assert!(is_valid_generation_id("0.1.10023-9f86d081884c"));
+        assert!(is_valid_generation_id("LPT9-v2"));
+        assert!(!is_valid_generation_id(".staging-x"));
+        assert!(!is_valid_generation_id("LPT9.txt"));
+        assert_eq!(
+            install_root_from_exe(Path::new("/c/Apps/Cairn/versions/0.1.2-abcd1234/Cairn.exe")),
+            Some(PathBuf::from("/c/Apps/Cairn"))
+        );
+        assert_eq!(
+            install_root_from_exe(Path::new("/c/Apps/Cairn/Cairn.exe")),
+            Some(PathBuf::from("/c/Apps/Cairn"))
+        );
+    }
+
+    #[test]
+    fn formatted_rollback_json_and_pointer_roundtrip_fields() {
+        let archive = r"C:\Users\Alice\AppData\Local\Temp\download-abc.zip";
+        let json =
+            format_rollback_result_json("0.1.2-aaaaaaaaaaaa", "boot-health-timeout", archive, 42);
+        assert!(json.contains(r#""outcome":"rolled-back""#));
+        assert_eq!(
+            extract_json_string(&json, "archivePath").as_deref(),
+            Some(archive)
+        );
+        assert_eq!(
+            extract_json_string(&json, "reason").as_deref(),
+            Some("boot-health-timeout")
+        );
+        assert_eq!(extract_json_u64(&json, "recordedAtUnixMs"), Some(42));
+
+        let ptr = format_pointer_json("0.1.3-bbbbbbbbbbbb", Some("0.1.2-aaaaaaaaaaaa"), 99);
+        assert_eq!(
+            read_generation_from_pointer_json(&ptr).unwrap(),
+            "0.1.3-bbbbbbbbbbbb"
+        );
+        assert_eq!(
+            extract_json_string(&ptr, "previous").as_deref(),
+            Some("0.1.2-aaaaaaaaaaaa")
+        );
+    }
+
+    #[test]
+    fn handoff_args_parse_and_retire_preserves_inno_files() {
+        let args = vec![
+            "--handoff".to_string(),
+            "--install-root".to_string(),
+            r"C:\Apps\Cairn".to_string(),
+            "--parent-pid".to_string(),
+            "4321".to_string(),
+            "--launch".to_string(),
+            "1".to_string(),
+        ];
+        let h = parse_handoff_args(&args).unwrap();
+        assert_eq!(h.parent_pid, 4321);
+        assert!(h.launch);
+        assert!(parse_handoff_args(&["--bad".into(), "x".into()]).is_none());
+
+        let dir = std::env::temp_dir().join(format!(
+            "cairn-handoff-test-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(dir.join("nsh")).unwrap();
+        fs::write(dir.join("Cairn.exe"), b"exe").unwrap();
+        fs::write(dir.join("nsh/lib.dll"), b"dll").unwrap();
+        fs::write(dir.join("unins000.exe"), b"u").unwrap();
+        fs::write(dir.join("unins000.dat"), b"u").unwrap();
+        fs::write(dir.join("unins000.msg"), b"u").unwrap();
+        let moved = retire_old_flat_local(&dir);
+        assert_eq!(moved, 1);
+        assert!(!dir.join("nsh").exists());
+        assert!(dir.join("Cairn.exe").exists());
+        assert!(dir.join("unins000.exe").exists());
+        assert!(dir.join("unins000.dat").exists());
+        assert!(dir.join("unins000.msg").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn handoff_mutex_name_is_per_root_and_launch_intent_reads_latest_file() {
+        let a = handoff_mutex_name(Path::new("/install-a"));
+        let b = handoff_mutex_name(Path::new("/install-b"));
+        assert!(a.starts_with("Local\\CairnHandoff-"));
+        assert_ne!(a, b);
+        assert_eq!(a, handoff_mutex_name(Path::new("/install-a")));
+        assert!(resolve_launch_intent(Some("1\n"), false));
+        assert!(!resolve_launch_intent(Some("0"), true));
+        assert!(resolve_launch_intent(None, true));
+        assert!(!resolve_launch_intent(None, false));
+
+        let dir = std::env::temp_dir().join(format!(
+            "cairn-handoff-intent-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        fs::create_dir_all(dir.join("state")).unwrap();
+        fs::write(dir.join("state/handoff-launch"), "1\n").unwrap();
+        assert!(consume_handoff_launch_intent(&dir, false));
+        assert!(!dir.join("state/handoff-launch").exists());
+        assert!(!consume_handoff_launch_intent(&dir, false));
+        assert!(consume_handoff_launch_intent(&dir, true));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn boot_watch_timeout_measures_from_candidate_launch_time() {
+        assert!(!boot_watch_timed_out(100_000, 105_000, 20_000));
+        assert!(!boot_watch_timed_out(100_000, 120_000, 20_000));
+        assert!(boot_watch_timed_out(100_000, 120_001, 20_000));
+    }
+}

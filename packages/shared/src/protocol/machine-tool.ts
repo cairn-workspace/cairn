@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { machineToolNameSchema } from '../records/machine-capabilities.js';
+import { machineToolNameSchema } from './machine-capabilities.js';
 
 export const machineToolCallEventSchema = z.strictObject({
   type: z.literal('machine.tool'),

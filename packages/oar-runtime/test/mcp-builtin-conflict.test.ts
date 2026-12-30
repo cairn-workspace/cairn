@@ -18,10 +18,10 @@ import {
   type OarRuntimeClient,
   type OarRuntimeSession,
   runOarWorkerSession,
-} from '../src/adapter.js';
-import type { HostToolDefinition } from '../src/mcp.js';
-import { searchToolsBm25f } from '../src/mcp-tool-economy.js';
-import type { StdioMcpServerSpec } from '../src/stdio-mcp-proxy.js';
+} from '../src/engine/adapter.js';
+import type { HostToolDefinition } from '../src/mcp/mcp.js';
+import { searchToolsBm25f } from '../src/mcp/mcp-tool-economy.js';
+import type { StdioMcpServerSpec } from '../src/mcp/stdio-mcp-proxy.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',

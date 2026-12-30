@@ -11,7 +11,6 @@ import {
   type RemoteToolDef,
   redactSecrets,
   registerSecretValues,
-  type SecretBox,
   sanitizeToolParameters,
   type UserRecord,
 } from '@cairn/shared';
@@ -24,20 +23,15 @@ import {
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { actionJournal, mcpConnector } from '../../db/schema.js';
+import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { proposalCardId } from '../actions/action-proposals.js';
-import { executeAction } from '../actions/action-registry.js';
+import { proposalCardId } from '../../runtime/actions/action-proposals.js';
+import { executeAction } from '../../runtime/actions/action-registry.js';
 import { announceQuestion } from '../coordinator/coordinator-questions.js';
-import type { VapidKeys } from '../notifications/push.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { localeOfTeam } from '../system/user-locale.js';
-import {
-  type BrokerUrlSafetyOptions,
-  createBrokerFetch,
-  type DnsLookupFn,
-  OFFICIAL_SAAS_MCP_HOSTS,
-} from './connector-url-safety.js';
+import type { BrokerUrlSafetyOptions, DnsLookupFn } from './connector-url-safety.js';
 import {
   CONNECTOR_TOOL_HYDRATE_BOUND_MS,
   callConnectorTool,
@@ -45,9 +39,8 @@ import {
   hydrateMissingConnectorTools,
   type McpConnectorDeps,
 } from './mcp-servers.js';
-import { openGrantedSecretValue } from './secrets.js';
 
-export { type BrokerUrlSafetyOptions, type DnsLookupFn, OFFICIAL_SAAS_MCP_HOSTS };
+export type { BrokerUrlSafetyOptions, DnsLookupFn };
 
 export interface ConnectorBrokerDeps {
   db: Db;
@@ -65,6 +58,7 @@ export interface ConnectorCallContext {
   threadId: string;
   scopeProjectId: string | null;
   untrustedTurn?: boolean;
+  subscribe?: boolean;
   mcpGrant: readonly string[] | null;
   assertTurnClaim?: () => void;
 }
@@ -104,6 +98,43 @@ function connectorRowsFingerprint(rows: readonly ConnectorRow[]): string {
   return hash.digest('hex');
 }
 
+function hasUnresolvableLocalRef(node: unknown, root: Record<string, unknown>, depth = 0): boolean {
+  if (depth > 32 || node === null || typeof node !== 'object') return false;
+  if (Array.isArray(node)) {
+    return node.some((item) => hasUnresolvableLocalRef(item, root, depth + 1));
+  }
+  const rec = node as Record<string, unknown>;
+  if (typeof rec.$ref === 'string') {
+    const ref = rec.$ref;
+    if (ref.startsWith('#/')) {
+      const parts = ref
+        .slice(2)
+        .split('/')
+        .map((seg) => seg.replace(/~1/g, '/').replace(/~0/g, '~'));
+      let cur: unknown = root;
+      for (const part of parts) {
+        if (cur === null || typeof cur !== 'object' || !Object.hasOwn(cur, part)) {
+          return true;
+        }
+        cur = (cur as Record<string, unknown>)[part];
+      }
+    }
+  }
+  for (const val of Object.values(rec)) {
+    if (hasUnresolvableLocalRef(val, root, depth + 1)) return true;
+  }
+  return false;
+}
+
+function canonicalConnectorInputSchema(rawSchema: unknown): Readonly<Record<string, unknown>> {
+  const parameters = sanitizeToolParameters(rawSchema);
+  return (
+    parameters !== undefined && typeof parameters === 'object' && !Array.isArray(parameters)
+      ? parameters
+      : { type: 'object', properties: {} }
+  ) as Readonly<Record<string, unknown>>;
+}
+
 export function connectorToolDescriptorsForTeam(db: Db, teamId: string): ConnectorToolDescriptor[] {
   const rows = db
     .select()
@@ -132,12 +163,7 @@ export function connectorToolDescriptorsForTeam(db: Db, teamId: string): Connect
       const name = connectorToolName(row.slug, tool.name);
       if (name.length > CONNECTOR_TOOL_NAME_MAX || seen.has(name)) continue;
       seen.add(name);
-      const parameters = sanitizeToolParameters(tool.inputSchema);
-      const inputSchema = (
-        parameters !== undefined && typeof parameters === 'object' && !Array.isArray(parameters)
-          ? (parameters as Record<string, unknown>)
-          : { type: 'object', properties: {} }
-      ) as Readonly<Record<string, unknown>>;
+      const inputSchema = canonicalConnectorInputSchema(tool.inputSchema);
       defs.push({
         name,
         description: tool.description ?? `${row.label} tool ${tool.name}`,
@@ -197,39 +223,113 @@ function journalRow(
     .run();
 }
 
-function mappedValidationError(unit: OutputUnit): string | null {
+const CONTAINER_SCHEMA_KEYWORDS: readonly string[] = [
+  'properties',
+  'items',
+  'additionalItems',
+  'patternProperties',
+  'dependentSchemas',
+  'prefixItems',
+];
+
+function formatInstanceLocation(location: string): string {
+  if (!location || location === '#') return '';
+  const segments = location
+    .replace(/^#\/?/, '')
+    .split('/')
+    .filter((seg) => seg.length > 0)
+    .map((seg) => seg.replace(/~1/g, '/').replace(/~0/g, '~'));
+  let out = '';
+  for (const seg of segments) {
+    if (/^\d+$/.test(seg)) {
+      out += `[${seg}]`;
+    } else {
+      out = out === '' ? seg : `${out}.${seg}`;
+    }
+  }
+  return out;
+}
+
+function resolveSchemaAtPointer(schema: unknown, pointer: string): unknown {
+  if (!pointer.startsWith('#/')) return undefined;
+  const parts = pointer
+    .slice(2)
+    .split('/')
+    .map((seg) => seg.replace(/~1/g, '/').replace(/~0/g, '~'));
+  let cur: unknown = schema;
+  for (const part of parts) {
+    if (cur === null || typeof cur !== 'object' || !Object.hasOwn(cur, part)) return undefined;
+    cur = (cur as Record<string, unknown>)[part];
+  }
+  return cur;
+}
+
+function formatValidationUnit(unit: OutputUnit, schema: unknown): string {
+  const path = formatInstanceLocation(unit.instanceLocation);
+  const prefix = path === '' ? '' : `${path}: `;
   if (unit.keyword === 'required') {
     const property = /"([^"]+)"/.exec(unit.error)?.[1];
-    return property === undefined ? null : `missing ${property}`;
+    if (property !== undefined) return `${prefix}missing ${property}`;
   }
   if (unit.keyword === 'type') {
     const expected = /Expected "([^"]+)"/.exec(unit.error)?.[1];
-    return expected === undefined ? null : `expected ${expected}`;
+    if (expected !== undefined) return `${prefix}expected ${expected}`;
   }
   if (unit.keyword === 'additionalProperties') {
     const property = /Property "([^"]+)"/.exec(unit.error)?.[1];
-    return property === undefined ? null : `unexpected ${property}`;
+    if (property !== undefined) return `${prefix}unexpected ${property}`;
   }
-  return null;
+  if (unit.keyword === 'enum') {
+    const allowed = resolveSchemaAtPointer(schema, unit.keywordLocation);
+    if (Array.isArray(allowed) && allowed.length > 0) {
+      return `${prefix}must be one of ${allowed.map((v) => JSON.stringify(v)).join(', ')}`;
+    }
+  }
+  if (unit.keyword === 'const') {
+    const expected = resolveSchemaAtPointer(schema, unit.keywordLocation);
+    if (expected !== undefined) {
+      return `${prefix}must equal ${JSON.stringify(expected)}`;
+    }
+  }
+  return `${prefix}${unit.error}`;
 }
 
-function validateConnectorArgs(schema: unknown, params: unknown): string | null {
-  if (schema === undefined || schema === null) schema = { type: 'object' };
-  if (typeof schema !== 'boolean' && (typeof schema !== 'object' || Array.isArray(schema))) {
-    return 'tool schema must be a JSON Schema object or boolean';
+function validateConnectorArgs(rawSchema: unknown, params: unknown): string | null {
+  if (rawSchema !== undefined && rawSchema !== null) {
+    if (
+      typeof rawSchema !== 'boolean' &&
+      (typeof rawSchema !== 'object' || Array.isArray(rawSchema))
+    ) {
+      return 'tool schema must be a JSON Schema object or boolean';
+    }
+    if (
+      typeof rawSchema === 'object' &&
+      hasUnresolvableLocalRef(rawSchema, rawSchema as Record<string, unknown>)
+    ) {
+      return 'tool schema is not a valid JSON Schema';
+    }
   }
+  const effectiveSchema = (
+    typeof rawSchema === 'boolean' ? rawSchema : canonicalConnectorInputSchema(rawSchema)
+  ) as Schema;
   let result: ValidationResult;
   try {
-    result = new Validator(schema as Schema, '2020-12', true).validate(params);
+    result = new Validator(effectiveSchema, '2020-12', true).validate(params);
   } catch {
     return 'tool schema is not a valid JSON Schema';
   }
   if (result.valid) return null;
-  for (const unit of result.errors) {
-    const message = mappedValidationError(unit);
-    if (message !== null) return message;
+  const leafUnits = result.errors.filter(
+    (unit) => !CONTAINER_SCHEMA_KEYWORDS.includes(unit.keyword),
+  );
+  const units = leafUnits.length > 0 ? leafUnits : result.errors;
+  const messages: string[] = [];
+  for (const unit of units) {
+    const msg = formatValidationUnit(unit, effectiveSchema);
+    if (!messages.includes(msg)) messages.push(msg);
+    if (messages.length >= 5) break;
   }
-  return result.errors[0]?.error ?? 'invalid arguments';
+  return messages.length > 0 ? messages.join('; ') : 'invalid arguments';
 }
 
 function gateOutboundAction(
@@ -253,6 +353,7 @@ function gateOutboundAction(
       teamId: ctx.teamId,
       threadId: ctx.threadId,
       scopeProjectId: ctx.scopeProjectId,
+      ...(ctx.subscribe !== undefined ? { subscribe: ctx.subscribe } : {}),
       ...(ctx.untrustedTurn === true ? { untrustedTurn: true } : {}),
       registry: [entry],
     },
@@ -408,55 +509,7 @@ export async function executeConnectorToolCall(
 // P1-3: Dual-Mode Zero-Credential SaaS Token Broker
 // ---------------------------------------------------------------------------
 
-export const OFFICIAL_SAAS_MCP_ENDPOINTS = {
-  linear: 'https://mcp.linear.app/mcp',
-  stripe: 'https://mcp.stripe.com',
-  github: 'https://api.githubcopilot.com/mcp/',
-} as const;
-
-export type BrokerSecretSource =
-  | { kind: 'sealed'; box: SecretBox; cipher: string }
-  | {
-      kind: 'db-secret';
-      box: SecretBox;
-      db: Db;
-      teamId: string;
-      secretIds: readonly string[];
-      secretName: string;
-      projectId?: string | null;
-    }
-  | {
-      kind: 'resolver';
-      ref: string;
-      resolve: (ref: string) => Promise<string | null> | string | null;
-    };
-
-/**
- * Resolves the raw credential strictly at the last outbound hop and registers it
- * with Cairn's secret redactor.
- */
-export async function resolveBrokerSecret(source: BrokerSecretSource): Promise<string> {
-  let token: string | null = null;
-  if (source.kind === 'sealed') {
-    token = source.box.open(source.cipher);
-  } else if (source.kind === 'db-secret') {
-    token = openGrantedSecretValue(
-      { db: source.db, box: source.box },
-      source.teamId,
-      source.secretIds,
-      source.projectId ?? null,
-      source.secretName,
-    );
-  } else {
-    token = await source.resolve(source.ref);
-  }
-  if (token === null || token.trim() === '') {
-    throw new HttpError(401, 'connector secret missing or unreadable');
-  }
-  registerSecretValues([token]);
-  return token;
-}
-
+/** Strips auth headers and literal secret values from logs or error messages. */
 const SENSITIVE_HEADER_NAMES = new Set([
   'authorization',
   'proxy-authorization',
@@ -465,7 +518,6 @@ const SENSITIVE_HEADER_NAMES = new Set([
   'set-cookie',
 ]);
 
-/** Strips auth headers and literal secret values from logs or error messages. */
 export function sanitizeBrokerText(text: string, extraSecrets: readonly string[] = []): string {
   let cleaned = text
     .replace(
@@ -479,64 +531,4 @@ export function sanitizeBrokerText(text: string, extraSecrets: readonly string[]
     }
   }
   return String(redactSecrets(cleaned).value);
-}
-
-export function stripSensitiveHeaders(headers?: RequestInit['headers']): Headers {
-  const out = new Headers(headers);
-  for (const key of [...out.keys()]) {
-    if (SENSITIVE_HEADER_NAMES.has(key.toLowerCase())) {
-      out.delete(key);
-    }
-  }
-  return out;
-}
-
-export interface TokenBrokerFetchOptions {
-  secretSource: BrokerSecretSource;
-  allowedHosts?: readonly string[];
-  fetchImpl?: typeof fetch;
-  allowPrivateForTest?: boolean;
-  dnsLookupFn?: DnsLookupFn;
-  headerName?: string;
-  headerPrefix?: string;
-}
-
-/**
- * Builds a last-hop `fetch` wrapper that validates SSRF + HTTPS allowlist,
- * strips caller auth headers, resolves the vault token at the outbound hop,
- * injects `Authorization: Bearer <vault_token>`, and redacts any leaked token
- * from thrown errors.
- */
-export function createTokenBrokerFetch(opts: TokenBrokerFetchOptions): typeof fetch {
-  const headerName = opts.headerName ?? 'Authorization';
-  const headerPrefix = opts.headerPrefix ?? 'Bearer ';
-  const brokerFetch = createBrokerFetch({
-    allowedHosts: opts.allowedHosts ?? OFFICIAL_SAAS_MCP_HOSTS,
-    ...(opts.fetchImpl !== undefined ? { fetchImpl: opts.fetchImpl } : {}),
-    ...(opts.allowPrivateForTest !== undefined
-      ? { allowPrivateForTest: opts.allowPrivateForTest }
-      : {}),
-    ...(opts.dnsLookupFn !== undefined ? { dnsLookupFn: opts.dnsLookupFn } : {}),
-  });
-
-  return (async (input: string | URL | Request, init?: RequestInit) => {
-    const headers = stripSensitiveHeaders(
-      init?.headers ?? (input instanceof Request ? input.headers : undefined),
-    );
-    const token = await resolveBrokerSecret(opts.secretSource);
-    headers.set(headerName, `${headerPrefix}${token}`);
-
-    try {
-      // The shared broker rejects unsafe targets and keeps redirects manual
-      // for both string targets and Request objects.
-      return await brokerFetch(input, { ...init, headers });
-    } catch (err) {
-      if (err instanceof HttpError) throw err;
-      const rawMsg = err instanceof Error ? err.message : String(err);
-      throw new HttpError(
-        502,
-        `upstream connector request failed: ${sanitizeBrokerText(rawMsg, [token])}`,
-      );
-    }
-  }) as typeof fetch;
 }

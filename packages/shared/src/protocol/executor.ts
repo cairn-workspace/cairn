@@ -4,9 +4,9 @@ import {
   DEVICE_ID_PATTERN,
   MACHINE_DEVICE_KEY_PATTERN,
   MACHINE_TOKEN_PATTERN,
-} from '../brand.js';
-import { recordId } from '../records/common.js';
-import { hostKeySchema } from '../records/machine.js';
+} from '../ui-tokens/brand.js';
+import { recordId } from './common.js';
+import { hostKeySchema } from './machine.js';
 
 export const CLI_COMMANDS = [
   'start',

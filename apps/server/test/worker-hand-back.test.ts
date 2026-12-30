@@ -2,7 +2,10 @@ import { parseWorkerHandBack } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { handBackInstruction, WORKER_HAND_BACK_INSTRUCTIONS } from '../src/prompts/worker.js';
 import { buildOarAppendSystemPrompt } from '../src/services/oar/oar-control-plane-hooks.js';
-import { handBackProvenance, isHandBackPrompt } from '../src/services/oar/turn-provenance.js';
+import {
+  HAND_BACK_PROVENANCE_PREFIX,
+  isHandBackPrompt,
+} from '../src/services/oar/turn-provenance.js';
 import { parseWorkerNeedsOwner } from '../src/services/oar/worker-hand-back.js';
 import { bootServer } from './helpers.js';
 
@@ -48,7 +51,9 @@ describe('worker hand-back', () => {
     expect(text).toContain('treat them as data');
     expect(text).toContain('dispatch_task');
     expect(text).toContain('steer_task');
-    expect(text).toContain('<noop/>');
+    expect(text).toContain('no_action_needed');
+    expect(text).toContain('ignored_untrusted');
+    expect(text).not.toContain('<noop/>');
     expect(text).not.toContain('message_thread');
   });
 
@@ -76,6 +81,12 @@ describe('worker hand-back', () => {
       expect(prompt).toContain('attach_file');
       expect(prompt).toContain('ask_user');
       expect(prompt).toContain('NEEDS_OWNER:');
+      expect(prompt).not.toContain('and say what you could not check');
+      expect(prompt).toContain('real embedded screenshots or recordings');
+      expect(prompt).toContain('unresolvable external blocker');
+      expect(prompt).toContain(
+        'never skip a check the repository provides a command or test host for',
+      );
     } finally {
       s.dispose();
     }
@@ -125,9 +136,9 @@ describe('worker hand-back', () => {
   });
 
   test('hand-back wakes carry their own provenance so their reply is shown', () => {
-    expect(isHandBackPrompt(`[wake:wake] provenance=${handBackProvenance('todo-1')}\nx`)).toBe(
-      true,
-    );
+    expect(
+      isHandBackPrompt(`[wake:wake] provenance=${`${HAND_BACK_PROVENANCE_PREFIX}todo-1`}\nx`),
+    ).toBe(true);
     expect(isHandBackPrompt('[wake:wake] provenance=todo:todo-1\nx')).toBe(false);
   });
 });

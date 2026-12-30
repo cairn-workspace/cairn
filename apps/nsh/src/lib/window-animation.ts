@@ -1,4 +1,4 @@
-import { platform } from "nsh";
+import { currentPlatformOs, isPlatformCapabilityNative } from "./platform/index";
 import { run } from "process";
 
 const WINDOW_ANIMATION_SCRIPT = [
@@ -9,6 +9,6 @@ const WINDOW_ANIMATION_SCRIPT = [
 ].join("\n");
 
 export async function turnOffAutomaticWindowAnimation(): Promise<void> {
-  if (platform.os !== "macos") return;
+  if (!isPlatformCapabilityNative("window_zoom_suppression", currentPlatformOs())) return;
   await run("/bin/zsh", ["-c", WINDOW_ANIMATION_SCRIPT], { timeoutMs: 4000 }).catch(() => {});
 }

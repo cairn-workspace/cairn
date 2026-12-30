@@ -1,7 +1,8 @@
-import { and, eq, inArray, lte } from 'drizzle-orm';
+import { and, eq, lte } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import { writeSessionStatus } from './session-writers.js';
 
 export const STOP_ACK_TIMEOUT_MS = 30_000;
 
@@ -11,20 +12,16 @@ export function expireStoppingSession(
   options: { now?: number; runEpoch?: number } = {},
 ): boolean {
   const now = options.now ?? nowMs();
-  const conditions = [
-    eq(session.id, sessionId),
-    eq(session.kind, 'worker'),
-    eq(session.status, 'stopping'),
-  ];
-  if (options.runEpoch !== undefined) {
-    conditions.push(eq(session.runEpoch, options.runEpoch));
-  }
-  const result = db
-    .update(session)
-    .set({ status: 'needs_attention', updatedAt: now })
-    .where(and(...conditions))
-    .run();
-  return result.changes > 0;
+  return (
+    writeSessionStatus(db, {
+      sessionId,
+      kind: 'worker',
+      status: 'needs_attention',
+      allowedFromStatuses: ['stopping'],
+      ...(options.runEpoch !== undefined ? { expectedRunEpoch: options.runEpoch } : {}),
+      updatedAt: now,
+    }) > 0
+  );
 }
 
 export function expireStalledStops(
@@ -46,11 +43,12 @@ export function expireStalledStops(
     .all()
     .map((row) => row.id);
   if (expired.length === 0) return [];
-  db.update(session)
-    .set({ status: 'needs_attention', updatedAt: now })
-    .where(
-      and(inArray(session.id, expired), eq(session.kind, 'worker'), eq(session.status, 'stopping')),
-    )
-    .run();
+  writeSessionStatus(db, {
+    sessionIds: expired,
+    kind: 'worker',
+    status: 'needs_attention',
+    allowedFromStatuses: ['stopping'],
+    updatedAt: now,
+  });
   return expired;
 }

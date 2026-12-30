@@ -1,10 +1,15 @@
-import { type Phase, type QuotaWait, TERMINAL_TODO_PHASES } from '@cairn/shared';
+import {
+  OAR_QUOTA_WAIT_KIND,
+  type Phase,
+  type QuotaWait,
+  TERMINAL_TODO_PHASES,
+} from '@cairn/shared';
 import { eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefMessage, type QuotaWaitRow, todoRun } from '../../db/schema.js';
 
 export const OAR_QUOTA_CONTROL_PREFIX = 'oar-quota-wait-';
-export const OAR_QUOTA_CONTROL_KIND = 'oar_quota_wait';
+export const OAR_QUOTA_CONTROL_KIND = OAR_QUOTA_WAIT_KIND;
 
 export { isQuotaOrRateLimitError, quotaResetsAtOf } from '@cairn/shared';
 

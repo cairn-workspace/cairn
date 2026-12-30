@@ -1,101 +1,23 @@
-export interface Env {
-  GITHUB_TOKEN: string;
-  GITHUB_REPO: string;
-  FEEDBACK_LABEL?: string;
-}
+import {
+  computeFeedbackFingerprint,
+  FEEDBACK_RELAY_CAPABILITIES,
+  FEEDBACK_RELAY_VERSION,
+  sha256HexText,
+} from '../../../../packages/shared/src/protocol/feedback.ts';
+import type { DoNamespaceLike, FeedbackEnvLike } from './state.ts';
+import { FeedbackState } from './state.ts';
 
-interface FeedbackPayload {
-  id?: unknown;
-  createdAt?: unknown;
-  message?: unknown;
-  route?: unknown;
-  errorSummary?: unknown;
-  context?: {
-    platform?: unknown;
-    arch?: unknown;
-    node?: unknown;
-  };
-  logs?: unknown;
+export { FeedbackState };
+
+export interface Env extends FeedbackEnvLike {
+  GITHUB_TOKEN?: string | undefined;
+  GITHUB_APP_ID?: string | undefined;
+  GITHUB_APP_PRIVATE_KEY?: string | undefined;
+  GITHUB_APP_INSTALLATION_ID?: string | undefined;
+  FEEDBACK_STATE: DoNamespaceLike;
 }
 
 const MAX_BODY_BYTES = 48_000;
-const RATE_WINDOW_MS = 60_000;
-const RATE_LIMIT_PER_IP = 5;
-const GLOBAL_RATE_LIMIT = 30;
-const rateBuckets = new Map<string, { count: number; resetAt: number }>();
-let globalBucket = { count: 0, resetAt: 0 };
-
-function rateLimited(ip: string, now: number): boolean {
-  if (globalBucket.resetAt <= now) {
-    globalBucket = { count: 1, resetAt: now + RATE_WINDOW_MS };
-  } else {
-    globalBucket.count += 1;
-    if (globalBucket.count > GLOBAL_RATE_LIMIT) return true;
-  }
-  if (rateBuckets.size > 500) {
-    for (const [key, bucket] of rateBuckets) {
-      if (bucket.resetAt <= now) rateBuckets.delete(key);
-    }
-  }
-  const existing = rateBuckets.get(ip);
-  if (existing === undefined || existing.resetAt <= now) {
-    rateBuckets.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
-    return false;
-  }
-  existing.count += 1;
-  return existing.count > RATE_LIMIT_PER_IP;
-}
-
-function cleanInline(value: unknown, fallback: string, maxLen: number): string {
-  if (typeof value !== 'string') return fallback;
-  const cleaned = value.replace(/[\r\n`]+/g, ' ').trim();
-  return cleaned === '' ? fallback : cleaned.slice(0, maxLen);
-}
-
-function fenceFor(content: string): string {
-  let longest = 2;
-  for (const match of content.matchAll(/`+/g)) {
-    if (match[0].length > longest) longest = match[0].length;
-  }
-  return '`'.repeat(longest + 1);
-}
-
-function buildIssueTitle(message: string): string {
-  const firstLine = message.split(/\r?\n/, 1)[0]?.trim() ?? '';
-  const summary = firstLine.length > 72 ? `${firstLine.slice(0, 72)}…` : firstLine;
-  return `[Feedback] ${summary || 'User bug report'}`;
-}
-
-function buildIssueBody(payload: FeedbackPayload, message: string): string {
-  const ctx = typeof payload.context === 'object' && payload.context !== null ? payload.context : {};
-  const lines = [
-    message.slice(0, 4_000),
-    '',
-    '### Context',
-    `- Feedback ID: \`${cleanInline(payload.id, 'unknown', 64)}\``,
-    `- Platform: \`${cleanInline(ctx.platform, 'unknown', 32)} / ${cleanInline(ctx.arch, 'unknown', 32)}\``,
-    `- Node: \`${cleanInline(ctx.node, 'unknown', 32)}\``,
-  ];
-  const route = cleanInline(payload.route, '', 256);
-  if (route !== '') lines.push(`- Route: \`${route}\``);
-  const errorSummary = cleanInline(payload.errorSummary, '', 512);
-  if (errorSummary !== '') lines.push(`- Error summary: \`${errorSummary}\``);
-  if (typeof payload.logs === 'string' && payload.logs.trim() !== '') {
-    const trimmedLogs = payload.logs.slice(0, 16_000);
-    const fence = fenceFor(trimmedLogs);
-    lines.push(
-      '',
-      '<details>',
-      '<summary>Sanitized diagnostics logs</summary>',
-      '',
-      `${fence}text`,
-      trimmedLogs,
-      fence,
-      '</details>',
-    );
-  }
-  return lines.join('\n');
-}
 
 async function readBoundedUtf8(request: Request, maxBytes: number): Promise<string | null> {
   const declared = Number(request.headers.get('content-length'));
@@ -123,11 +45,36 @@ async function readBoundedUtf8(request: Request, maxBytes: number): Promise<stri
   return new TextDecoder().decode(merged);
 }
 
+function str(value: unknown, max: number): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed.slice(0, max);
+}
+
+async function resolveReportId(
+  raw: Record<string, unknown>,
+  fingerprint: string,
+  message: string,
+): Promise<string> {
+  const explicit = str(raw.reportId, 80);
+  if (explicit && /^[A-Za-z0-9_.:-]{6,80}$/.test(explicit)) return explicit;
+  const legacyId = str(raw.id, 80);
+  if (legacyId && /^[A-Za-z0-9_.:-]{1,80}$/.test(legacyId)) return `legacy-${legacyId}`;
+  const digest = await sha256HexText(`${fingerprint}|${message.slice(0, 500)}`);
+  return `auto-${digest.slice(0, 24)}`;
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === 'GET' && (url.pathname === '/' || url.pathname === '/health')) {
-      return Response.json({ ok: true, service: 'cairn-feedback-relay' });
+      return Response.json({
+        ok: true,
+        service: 'cairn-feedback-relay',
+        version: FEEDBACK_RELAY_VERSION,
+        issueAuthor: env.GITHUB_APP_ID?.trim() && env.GITHUB_APP_PRIVATE_KEY?.trim() ? 'github-app' : 'token',
+        capabilities: [...FEEDBACK_RELAY_CAPABILITIES],
+      });
     }
     if (request.method !== 'POST' || url.pathname !== '/submit') {
       return Response.json({ error: 'Not found' }, { status: 404 });
@@ -136,50 +83,93 @@ export default {
     if (!contentType.toLowerCase().startsWith('application/json')) {
       return Response.json({ error: 'Unsupported media type' }, { status: 415 });
     }
-    const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
-    if (rateLimited(ip, Date.now())) {
-      return Response.json({ error: 'Too many requests' }, { status: 429 });
+    if (!env.FEEDBACK_STATE) {
+      return Response.json({ error: 'Feedback state binding unavailable' }, { status: 503 });
     }
-    const raw = await readBoundedUtf8(request, MAX_BODY_BYTES);
-    if (raw === null) {
+
+    const rawIp = request.headers.get('cf-connecting-ip') ?? 'unknown';
+    const keyHash = (await sha256HexText(rawIp)).slice(0, 16);
+    const rateStub = env.FEEDBACK_STATE.get(env.FEEDBACK_STATE.idFromName('rate:global'));
+    const rateRes = await rateStub.fetch('https://feedback.internal/rate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ keyHash }),
+    });
+    const rate = (await rateRes.json().catch(() => ({ ok: false, retryAfterSec: 60 }))) as {
+      ok?: boolean;
+      retryAfterSec?: number;
+    };
+    if (!rate.ok) {
+      return Response.json(
+        { error: 'Too many requests', code: 'rate_limited' },
+        {
+          status: 429,
+          headers: { 'retry-after': String(rate.retryAfterSec ?? 60) },
+        },
+      );
+    }
+
+    const rawText = await readBoundedUtf8(request, MAX_BODY_BYTES);
+    if (rawText === null) {
       return Response.json({ error: 'Payload too large' }, { status: 413 });
     }
-    let payload: FeedbackPayload;
+    let parsed: unknown;
     try {
-      const parsed: unknown = JSON.parse(raw);
-      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-        return Response.json({ error: 'Invalid JSON' }, { status: 400 });
-      }
-      payload = parsed as FeedbackPayload;
+      parsed = JSON.parse(rawText);
     } catch {
       return Response.json({ error: 'Invalid JSON' }, { status: 400 });
     }
-    const message = typeof payload.message === 'string' ? payload.message.trim() : '';
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return Response.json({ error: 'Invalid JSON' }, { status: 400 });
+    }
+    const body = parsed as Record<string, unknown>;
+    const message = typeof body.message === 'string' ? body.message.trim() : '';
     if (message === '') {
       return Response.json({ error: 'message is required' }, { status: 400 });
     }
-    const repo = env.GITHUB_REPO || 'xiechimon/cairn';
-    const res = await fetch(`https://api.github.com/repos/${repo}/issues`, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${env.GITHUB_TOKEN}`,
-        accept: 'application/vnd.github+json',
-        'content-type': 'application/json',
-        'user-agent': 'cairn-feedback-relay',
+
+    const errorSummary = str(body.errorSummary, 400);
+    const rawContext =
+      body.context && typeof body.context === 'object' && !Array.isArray(body.context)
+        ? (body.context as Record<string, unknown>)
+        : {};
+    const suppliedFp = str(body.fingerprint, 40);
+    const fingerprint =
+      suppliedFp && /^fp_[0-9a-f]{16}$/.test(suppliedFp)
+        ? suppliedFp
+        : await computeFeedbackFingerprint({ message, errorSummary });
+    const appVersion = str(rawContext.appVersion, 40);
+
+    const report = {
+      reportId: await resolveReportId(body, fingerprint, message),
+      fingerprint,
+      createdAt: new Date().toISOString(),
+      message: message.slice(0, 4_000),
+      route: str(body.route, 200),
+      errorSummary,
+      context: {
+        platform: str(rawContext.platform, 32) ?? 'unknown',
+        arch: str(rawContext.arch, 32) ?? 'unknown',
+        node: str(rawContext.node, 40) ?? 'unknown',
+        ...(appVersion ? { appVersion } : {}),
       },
-      body: JSON.stringify({
-        title: buildIssueTitle(message),
-        body: buildIssueBody(payload, message),
-        labels: [env.FEEDBACK_LABEL || 'user-feedback'],
-      }),
-    });
-    if (!res.ok) {
-      return Response.json({ error: 'Upstream issue creation failed' }, { status: 502 });
-    }
-    const issue = (await res.json()) as { number: number; html_url: string };
-    return Response.json(
-      { ok: true, id: `#${issue.number}`, issueUrl: issue.html_url },
-      { status: 201 },
+      logs: str(body.logs, 16_000),
+    };
+
+    const reportStub = env.FEEDBACK_STATE.get(
+      env.FEEDBACK_STATE.idFromName(`report:${report.reportId}`),
     );
+    const res = await reportStub.fetch('https://feedback.internal/report', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(report),
+    });
+    const text = await res.text();
+    return new Response(text, {
+      status: res.status,
+      headers: {
+        'content-type': res.headers.get('content-type') ?? 'application/json',
+      },
+    });
   },
 };

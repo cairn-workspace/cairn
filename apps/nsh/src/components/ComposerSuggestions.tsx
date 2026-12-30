@@ -5,6 +5,7 @@ import { t } from "../i18n";
 import { deviceName } from "../lib/format";
 import { matchSuggestions, type Mention, startsMention, stepSuggestion, type Suggestion } from "../lib/mentions";
 import { type ListMetrics, rowTop, wholeRowsHeight } from "../lib/option-list";
+import { sortTodosByRecencyDesc } from "../lib/recency-order";
 import {
   activeProjects,
   activeTodos,
@@ -13,9 +14,9 @@ import {
   appTrouble,
   bootstrapData,
   connectedApps,
+  favoriteModelRows,
   loadSettingsSection,
   loginApp,
-  modelCatalog,
   openSettings,
   pickableModelGroups,
   pickAndUploadFiles,
@@ -73,8 +74,12 @@ const skillRows = (): Row[] =>
 const modelRows = (searching: boolean): Row[] => {
   const pickable = pickableModelGroups().flatMap((group) => group.models.map((model) => ({ ...model, from: group.label })));
   const same = (a: { provider: string; modelId: string }, b: { provider: string; modelId: string }) => modelMentionId(a) === modelMentionId(b);
-  const favorites = modelCatalog().find((group) => group.key === "favorites")?.models ?? [];
-  const usual = favorites.map((kept) => pickable.find((model) => same(model, kept)) ?? { ...kept, from: "" });
+  const usual = favoriteModelRows().map((fav) => ({
+    provider: fav.provider,
+    modelId: fav.modelId,
+    label: fav.label,
+    from: fav.available ? fav.providerLabel : "",
+  }));
   const rest = pickable.filter((model) => !usual.some((kept) => same(model, kept)));
   const listed = searching ? [...usual, ...rest] : usual.length > 0 ? usual : pickable.slice(0, STARTING_MODELS);
   return listed.map((model) => ({
@@ -119,7 +124,7 @@ const mentionRows = (searching: boolean): Row[] => [
       ...mentions({ kind: "machine", id: machine.id, label: deviceName(machine) }),
     }),
   ),
-  ...activeTodos().flatMap((todo): Row[] =>
+  ...sortTodosByRecencyDesc(activeTodos()).flatMap((todo): Row[] =>
     todo.seqNum
       ? [
           {
@@ -135,11 +140,11 @@ const mentionRows = (searching: boolean): Row[] => [
   ),
 ];
 
-const commandRows = (state: { running: boolean; inTask: boolean }, pickModel: () => void): Row[] => [
+const commandRows = (state: { running: boolean; inTask: boolean; scope?: string; onStop?: () => void }, pickModel: () => void): Row[] => [
   ...[
     { name: "side-chat", detail: t("composerSuggest.cmd.btw.detail"), icon: "message", words: [t("composerSuggest.cmd.btw.word"), "btw", "side", "chat", "question"], insert: "/side-chat " },
-    { name: "files", detail: t("composerSuggest.cmd.files.detail"), icon: "file", words: [t("composerSuggest.cmd.files.word")], run: () => void pickAndUploadFiles() },
-    { name: "images", detail: t("composerSuggest.cmd.images.detail"), icon: "image", words: [t("composerSuggest.cmd.images.word"), "photo"], run: () => void pickAndUploadImages() },
+    { name: "files", detail: t("composerSuggest.cmd.files.detail"), icon: "file", words: [t("composerSuggest.cmd.files.word")], run: () => void pickAndUploadFiles(state.scope) },
+    { name: "images", detail: t("composerSuggest.cmd.images.detail"), icon: "image", words: [t("composerSuggest.cmd.images.word"), "photo"], run: () => void pickAndUploadImages(state.scope) },
     { name: "model", detail: t("composerSuggest.cmd.model.detail"), icon: "box", words: [t("composerSuggest.cmd.model.word"), "effort"], run: () => pickModel() },
     { name: "find", detail: t("composerSuggest.cmd.find.detail"), icon: "search", words: [t("composerSuggest.cmd.find.word"), "search"], run: openFind },
     { name: "open", detail: t("composerSuggest.cmd.open.detail"), icon: "folder", words: [t("composerSuggest.cmd.open.word"), "go"], run: () => searchOpen.set("all") },
@@ -148,7 +153,7 @@ const commandRows = (state: { running: boolean; inTask: boolean }, pickModel: ()
     { name: "memory", detail: t("composerSuggest.cmd.memory.detail"), icon: "layers", words: [t("composerSuggest.cmd.memory.word")], run: () => setRightTab("memory") },
     { name: "usage", detail: t("composerSuggest.cmd.usage.detail"), icon: "bar-chart", words: [t("composerSuggest.cmd.usage.word"), "quota"], run: () => openSettings("usage") },
     { name: "rename", detail: t("composerSuggest.cmd.rename.detail"), icon: "compose", words: [t("composerSuggest.cmd.rename.word"), "title"], blocked: state.inTask ? undefined : t("composerSuggest.cmd.rename.blocked"), run: renameCurrentTask },
-    { name: "stop", detail: t("composerSuggest.cmd.stop.detail"), icon: "close", words: [t("composerSuggest.cmd.stop.word")], blocked: state.running ? undefined : t("composerSuggest.cmd.stop.blocked"), run: () => void stopActiveRun() },
+    { name: "stop", detail: t("composerSuggest.cmd.stop.detail"), icon: "close", words: [t("composerSuggest.cmd.stop.word")], blocked: state.running ? undefined : t("composerSuggest.cmd.stop.blocked"), run: () => { if (state.onStop) state.onStop(); else void stopActiveRun(); } },
   ].map(
     ({ name, words, icon, ...command }): Row => ({
       ...command,
@@ -177,7 +182,7 @@ export interface ComposerSuggestions {
 
 export function createComposerSuggestions(
   editor: RichEditorSession,
-  state: { running: () => boolean; quiet: () => boolean; pickModel: () => void },
+  state: { running: () => boolean; quiet: () => boolean; pickModel: () => void; attachmentScope?: () => string; inTask?: () => boolean; onStop?: () => void },
 ): ComposerSuggestions {
   const active = signal<{ key: SuggestionKey; query: string } | null>(null);
   const highlighted = signal(0);
@@ -188,7 +193,7 @@ export function createComposerSuggestions(
     const list =
       now.key === "mention"
         ? mentionRows(now.query.trim().length > 0)
-        : commandRows({ running: state.running(), inTask: activeView().kind === "worker" }, state.pickModel);
+        : commandRows({ running: state.running(), inTask: state.inTask ? state.inTask() : activeView().kind === "worker", scope: state.attachmentScope?.(), onStop: state.onStop }, state.pickModel);
     return matchSuggestions(list, now.query);
   });
   const choose = (row: Row) => {

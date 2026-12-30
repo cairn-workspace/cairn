@@ -11,7 +11,7 @@ import {
 } from '@cairn/shared';
 import { and, desc, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { chiefThread, memoryEdit, memoryEditReceipt } from '../../db/schema.js';
+import { chiefThread, memoryEdit, type memoryEditReceipt } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { wakeCoordinator } from '../coordinator/coordinator-context.js';
@@ -19,14 +19,14 @@ import type { ChiefDeps } from '../coordinator/service.js';
 import { enqueueChiefStep, ensureChief } from '../coordinator/service.js';
 import { assertProjectWritable } from '../projects/project-writable.js';
 import { coordinatorMemoryOwner } from '../providers/routing-rules.js';
-import { executeMemoryDocumentTool, type MemoryDocumentOwner } from './memory-documents.js';
 import {
   MEMORY_EDIT_CLARIFY_PREFIX,
   memoryEditProvenance,
   memoryEditReceipts,
 } from './memory-edit-turns.js';
+import { readMemoryDocument } from './memory-files.js';
 
-type Deps = ChiefDeps;
+type Deps = ChiefDeps & { dataDir?: string };
 type EditRow = typeof memoryEdit.$inferSelect;
 type ReceiptRow = typeof memoryEditReceipt.$inferSelect;
 
@@ -122,26 +122,6 @@ function ensureChiefMemoryThread(deps: Deps, chiefRow: ReturnType<typeof ensureC
   return row;
 }
 
-type MemoryOwner = Pick<MemoryDocumentOwner, 'agentId' | 'teamId' | 'projectId'>;
-
-function readDocument(
-  db: Db,
-  owner: MemoryOwner,
-  scope: string,
-  file: string,
-): { content: string; baseVersion: string } | null {
-  try {
-    const page = executeMemoryDocumentTool(db, owner, 'memories', { scope, file }) as {
-      content?: string;
-      baseVersion?: string;
-    };
-    return { content: page.content ?? '', baseVersion: page.baseVersion ?? '' };
-  } catch (error) {
-    if (error instanceof HttpError && error.status === 404) return null;
-    throw error;
-  }
-}
-
 function receiptsForPrompt(rows: ReceiptRow[]): string {
   return rows
     .map((row) => {
@@ -151,7 +131,28 @@ function receiptsForPrompt(rows: ReceiptRow[]): string {
     .join('\n');
 }
 
-function memoryEditTurnPrompt(db: Db, owner: MemoryOwner, row: EditRow): string {
+function readDiskDocument(
+  dataDir: string | undefined,
+  teamId: string,
+  projectId: string | null,
+  file: string,
+): { content: string } | null {
+  if (!dataDir) return null;
+  const relPath =
+    file === WORKSPACE_MARKERS.memoryIndex
+      ? WORKSPACE_MARKERS.memoryIndex
+      : file.startsWith('memory/')
+        ? file
+        : `memory/${file.endsWith('.md') ? file : `${file}.md`}`;
+  return readMemoryDocument(dataDir, { teamId, projectId }, relPath);
+}
+
+function memoryEditTurnPrompt(
+  db: Db,
+  dataDir: string | undefined,
+  teamId: string,
+  row: EditRow,
+): string {
   const sections: string[] = [
     "You are editing the owner's memory documents on a dedicated memory-edit turn.",
     'The write criterion in the tool descriptions limits only what you save on your own: when the owner asks on this turn to save or change something, do it.',
@@ -160,18 +161,21 @@ function memoryEditTurnPrompt(db: Db, owner: MemoryOwner, row: EditRow): string 
     'Otherwise reply with one short line naming each document you changed, or explain in one line why nothing needed changing.',
     '',
     '== Team MEMORY.md ==',
-    readDocument(db, owner, 'team', WORKSPACE_MARKERS.memoryIndex)?.content || '(empty)',
+    readDiskDocument(dataDir, teamId, null, WORKSPACE_MARKERS.memoryIndex)?.content || '(empty)',
   ];
   if (row.projectId !== null) {
     sections.push('', `== Project ${row.projectId} MEMORY.md ==`);
     sections.push(
-      readDocument(db, owner, row.projectId, WORKSPACE_MARKERS.memoryIndex)?.content || '(empty)',
+      readDiskDocument(dataDir, teamId, row.projectId, WORKSPACE_MARKERS.memoryIndex)?.content ||
+        '(empty)',
     );
   }
   if (row.file !== null) {
     const scope = row.projectId ?? 'team';
     sections.push('', `== Focused file ${row.file} (scope ${scope}) ==`);
-    sections.push(readDocument(db, owner, scope, row.file)?.content ?? '(not found)');
+    sections.push(
+      readDiskDocument(dataDir, teamId, row.projectId, row.file)?.content ?? '(not found)',
+    );
   }
   const receipts = memoryEditReceipts(db, row.id);
   if (receipts.length > 0) {
@@ -194,15 +198,13 @@ export function submitMemoryEdit(
   teamId: string,
   body: MemoryEditBody,
 ): MemoryEditRecord {
-  const agentId = requireMemoryOwner(deps, teamId);
+  requireMemoryOwner(deps, teamId);
   const { record, threadId } = deps.db.transaction((tx) => {
     const chiefRow = ensureChief({ ...deps, db: tx }, teamId);
     const thread = ensureChiefMemoryThread({ ...deps, db: tx }, chiefRow);
-    const owner: MemoryOwner = { agentId, teamId, projectId: null };
     const projectId = body.projectId ?? null;
     if (projectId !== null) {
       assertProjectWritable(tx, teamId, projectId);
-      executeMemoryDocumentTool(tx, owner, 'memories', { scope: projectId });
     }
     const now = nowMs();
     let row: EditRow;
@@ -282,7 +284,7 @@ export function submitMemoryEdit(
         row = inserted;
       }
     }
-    const prompt = memoryEditTurnPrompt(tx, owner, row);
+    const prompt = memoryEditTurnPrompt(tx, deps.dataDir, teamId, row);
     const stepId = enqueueChiefStep({ ...deps, db: tx, machineHub: undefined }, thread.id, {
       prompt,
       trigger: 'wake',
@@ -321,75 +323,4 @@ export function stopMemoryEdit(
     return toMemoryEditRecord(tx, { ...row, status });
   });
   return record;
-}
-
-interface MemoryReceiptResult {
-  replayed: boolean;
-  output: unknown;
-}
-
-export function executeMemoryEditTool(
-  db: Db,
-  owner: MemoryDocumentOwner,
-  editId: string,
-  callId: string,
-  name: string,
-  params: Record<string, unknown>,
-): MemoryReceiptResult {
-  return db.transaction((tx) => {
-    const edit = tx.select().from(memoryEdit).where(eq(memoryEdit.id, editId)).get();
-    if (edit === undefined) throw new HttpError(409, `memory edit ${editId} is gone`);
-    const prior = tx
-      .select()
-      .from(memoryEditReceipt)
-      .where(and(eq(memoryEditReceipt.editId, editId), eq(memoryEditReceipt.callId, callId)))
-      .get();
-    if (prior !== undefined) {
-      const stored = JSON.parse(prior.result) as { toolResult: unknown };
-      return { replayed: true, output: stored.toolResult };
-    }
-    if (edit.status !== 'working') {
-      throw new HttpError(409, `memory edit ${editId} is ${edit.status}`);
-    }
-    const mutating = name !== 'memories';
-    const scopedOwner = edit.projectId === null ? owner : { ...owner, projectId: edit.projectId };
-    const scope =
-      typeof params.scope === 'string' ? params.scope : (scopedOwner.projectId ?? 'team');
-    const file = typeof params.file === 'string' ? params.file : null;
-    const before = mutating && file !== null ? readDocument(tx, scopedOwner, scope, file) : null;
-    const output = executeMemoryDocumentTool(tx, scopedOwner, name, params);
-    if (!mutating) return { replayed: false, output };
-    const page = output as { content?: string; baseVersion?: string; file?: string };
-    const summary =
-      name === 'save_memory'
-        ? `created ${params.file}`
-        : name === 'delete_memory'
-          ? `deleted ${params.file}`
-          : `updated ${page.file ?? params.file ?? 'document'}`;
-    tx.insert(memoryEditReceipt)
-      .values({
-        id: newRecordId(),
-        editId,
-        callId,
-        tool: name,
-        scope,
-        file,
-        beforeVersion: before?.baseVersion ?? null,
-        afterVersion:
-          name === 'delete_memory'
-            ? null
-            : typeof page.baseVersion === 'string'
-              ? page.baseVersion
-              : null,
-        summary,
-        result: JSON.stringify({
-          toolResult: output,
-          before: before?.content ?? null,
-          after: name === 'delete_memory' ? null : (page.content ?? null),
-        }),
-        createdAt: nowMs(),
-      })
-      .run();
-    return { replayed: false, output };
-  });
 }

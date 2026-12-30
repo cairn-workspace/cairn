@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 import process from 'node:process';
-import { runStdioMcpBridge } from '../mcp-bridge.ts';
+import { runStdioMcpBridge } from '../mcp/mcp-bridge.ts';
 
 function usage(): string {
   return 'usage: cairn-oar-mcp-bridge [mcp-bridge] --socket <path>';
 }
 
-function socketPathFromArgv(argv: readonly string[]): string {
+function socketPathFromArgv(argv: readonly string[]): string | null {
   const args = [...argv];
   if (args[0] === 'mcp-bridge') args.shift();
+  if (args.includes('--help') || args.includes('-h')) {
+    return null;
+  }
   let socketPath: string | undefined;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
@@ -29,7 +32,11 @@ function socketPathFromArgv(argv: readonly string[]): string {
 
 try {
   const socketPath = socketPathFromArgv(process.argv.slice(2));
-  await runStdioMcpBridge({ socketPath });
+  if (socketPath === null) {
+    process.stdout.write(`${usage()}\n`);
+  } else {
+    await runStdioMcpBridge({ socketPath });
+  }
 } catch (error) {
   const message = error instanceof Error && error.message !== '' ? error.message : String(error);
   process.stderr.write(`cairn-oar-mcp-bridge: ${message}\n`);

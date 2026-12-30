@@ -3,8 +3,8 @@ import {
   createSlackAdapter,
   type SlackBoltDeps,
   type SlackMessageEvent,
-} from '../src/services/im/slack.js';
-import type { ImEnv } from '../src/services/im/types.js';
+} from '../src/integrations/im/slack.js';
+import type { ImEnv } from '../src/integrations/im/types.js';
 
 interface FakePost {
   text?: string;

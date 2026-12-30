@@ -1,5 +1,6 @@
 export const MAIN_WINDOW_MIN_SIZE = { width: 640, height: 480 } as const;
 export const SETTINGS_WINDOW_MIN_SIZE = { width: 520, height: 400 } as const;
+export const SETTINGS_WINDOW_DEFAULT_SIZE = { width: 960, height: 720 } as const;
 
 export interface ZoomSurfaceStyle {
   readonly position: "absolute";
@@ -31,12 +32,14 @@ export interface ModelsSplitLayout {
   readonly providerListWidth: number;
 }
 
-const BASE_SIDEBAR_MIN = 232;
-const BASE_SIDEBAR_MAX = 380;
-const BASE_CENTER_MIN = 360;
+const BASE_SIDEBAR_MIN = 220;
+const BASE_SIDEBAR_MAX = 420;
+const BASE_CENTER_MIN = 320;
 const BASE_RIGHT_MIN = 280;
-const BASE_RIGHT_MAX = 680;
+const BASE_RIGHT_MAX = 760;
 const PANEL_DIVIDER_TOTAL = 4;
+
+export const OUTPUTS_SINGLE_COL_BELOW_PX = 280;
 
 export function zoomSurfaceStyle(zoom: number): ZoomSurfaceStyle | undefined {
   if (!Number.isFinite(zoom) || zoom <= 0 || zoom === 1) return undefined;
@@ -90,9 +93,21 @@ export function mainWindowPanelBounds(
   );
   const rightMax = Math.max(
     rightMin,
-    Math.min(BASE_RIGHT_MAX, Math.floor(containerWidth * 0.55)),
+    Math.min(BASE_RIGHT_MAX, Math.floor(containerWidth * 0.62)),
   );
   return { sidebarMin, sidebarMax, centerMin, rightMin, rightMax };
+}
+
+export function outputsGridColumns(
+  containerWidth: number,
+  opts?: { readonly gap?: number; readonly tile?: number; readonly max?: number },
+): number {
+  const gap = opts?.gap ?? 10;
+  const tile = opts?.tile ?? 190;
+  const max = opts?.max ?? 4;
+  if (!Number.isFinite(containerWidth) || containerWidth <= 0) return 1;
+  if (containerWidth < OUTPUTS_SINGLE_COL_BELOW_PX) return 1;
+  return Math.min(max, Math.max(2, Math.floor((containerWidth + gap) / (tile + gap))));
 }
 
 export function settingsLayoutMetrics(containerWidth: number): SettingsLayoutMetrics {
@@ -122,4 +137,40 @@ export function modelsSplitLayout(containerWidth: number, isPhone: boolean): Mod
   const providerListWidth =
     containerWidth >= 560 ? 188 : Math.max(148, Math.min(188, Math.round(containerWidth * 0.33)));
   return { stacked: false, providerListWidth };
+}
+
+export function effectiveZoomedSize(
+  viewport: { readonly width: number; readonly height: number },
+  zoom: number,
+): { readonly width: number; readonly height: number } {
+  const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  const width =
+    Number.isFinite(viewport.width) && viewport.width > 0
+      ? Math.round(viewport.width / safeZoom)
+      : 0;
+  const height =
+    Number.isFinite(viewport.height) && viewport.height > 0
+      ? Math.round(viewport.height / safeZoom)
+      : 0;
+  return { width, height };
+}
+
+export function seedSettingsWidth(
+  viewportWidth: number,
+  zoom: number,
+  defaultWidth: number = SETTINGS_WINDOW_DEFAULT_SIZE.width,
+): number {
+  const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  const base =
+    Number.isFinite(viewportWidth) && viewportWidth > 0
+      ? Math.min(viewportWidth, defaultWidth)
+      : defaultWidth;
+  return Math.round(base / safeZoom);
+}
+
+export function estimateModelsSplitWidth(settingsContainerWidth: number): number {
+  if (!Number.isFinite(settingsContainerWidth) || settingsContainerWidth <= 0) return 0;
+  const metrics = settingsLayoutMetrics(settingsContainerWidth);
+  const horizontalPadding = metrics.compact ? 28 : settingsContainerWidth < 760 ? 40 : 48;
+  return Math.max(0, Math.round(settingsContainerWidth - metrics.sidebarWidth - horizontalPadding));
 }

@@ -1,34 +1,39 @@
 import { t } from "../../i18n";
 import { SSE_EVENT_TYPES } from "../../../../../packages/shared/src/protocol/sse";
 import { createLiveLink } from "../../lib/live-link";
+import { applyTeamEventPatch, createTeamSeqTracker } from "../../lib/bootstrap-patch";
 import { activityLabel } from "../../lib/trace-text";
 import { showToast } from "../../lib/toast";
 import { type DeepLinkAuthKind, type DeepLinkRoute, formatAuthDoneMessage, parseDeepLink, parseOAuthCallbackEvent } from "../../lib/deep-link";
 import { deliverNativeNotification, extractNotificationDelivery, type NotificationDeliveryLike, type NotificationRecordLike, notificationTarget } from "../../lib/notification-banner";
-import { hostCacheKey, preserveBootstrapHydratedDetails, writeCachedBootstrap, writeSavedActiveView } from "../../lib/offline-cache";
+import { hostCacheKey, preserveBootstrapHydratedDetails, writeSavedActiveView } from "../../lib/offline-cache";
 import { flushOfflineOutboxForHost } from "./outbox";
+import { flushPendingArtifactNotes } from "./artifact-notes";
 import { flushMutationOutboxForHost } from "./mutation-outbox";
 import { batch, Notifications, signal } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
 import { connectTeamStream, fetchBootstrapIfChanged, followStreamConversations, reportNotificationDeliveryFailed } from "../../api/cairn-client";
 import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { extractMessageText } from "../../lib/format";
-import { applyIncomingStreamMessage } from "../../lib/thread-ledger";
-import { hostConfig, bootstrapData, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, artifacts, artifactStatus, onboardingOpen, activeTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
+import { applyIncomingStreamMessage, shouldClearActiveRunOnSettledMessage } from "../../lib/thread-ledger";
+import { resolveDefaultMachineId } from "./machines";
+import { hostConfig, bootstrapData, selectedMachineId, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, activeTodos, allTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
 import { currentPresenceClientId } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshPendingMachineEnrollments } from "./machines";
-import { activeTaskTodo, openTaskTab, openTaskTabIds, outputs } from "./panels";
+import { activeTaskTodo, openTaskTab, openTaskTabIds, outputs, pruneVisitedRightTabs } from "./panels";
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
-import { showWorkspace } from "./workspace-moves";
+import { persistBootstrapCache } from "./offline-cache";
+import { runQuietWorkspaceUpdate, showWorkspace } from "./workspace-moves";
 import { draftScopeForView } from "../../lib/composer-drafts";
 import { advanceLatestAssistantMessage, onSessionSwitch } from "../../lib/reply-ui/memory";
+import { createOarWsMultiplexer, type OarWsMultiplexer, registerHostOarMultiplexer, unregisterHostOarMultiplexer } from "../../lib/oar-ws-multiplexer";
 import { FOLLOW_RETRY_MS, activeFetchBuffers, lastLiveWriteByConv, bootstrapEtagByHost, tombstonesByConv, sessionSyncState, noteLiveWrite, tombstonesFor } from "./session-sync-state";
 
-let activeStream: { close: () => void; link: ReturnType<typeof createLiveLink>; teamId: string; url: string } | null = null;
+let activeStream: { close: () => void; link: ReturnType<typeof createLiveLink>; mux: OarWsMultiplexer; teamId: string; url: string } | null = null;
 
 let streamConnectionId: string | null = null;
 
@@ -61,10 +66,15 @@ export function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: 
     disposeAllTaskThreads();
     todoDetails.set({});
     rightTabs.update((tabs) => tabs.filter((t) => t.kind !== "task-thread"));
+    pruneVisitedRightTabs();
   }
   const nextData = data && prior && prior.teamId === data.teamId && prior.user?.id === data.user?.id ? preserveBootstrapHydratedDetails(prior, data) : data;
   showWorkspace(nextData);
-  if (!data || activeView().kind === "coordinator") syncModelChoiceFromBootstrap(data, activeView());
+  if (nextData) {
+    const resolvedMachine = resolveDefaultMachineId(nextData, selectedMachineId());
+    if (resolvedMachine !== selectedMachineId()) selectedMachineId.set(resolvedMachine);
+  }
+  if (!data || activeView().kind === "coordinator" || !selectedModelChoice()) syncModelChoiceFromBootstrap(data, activeView());
   if (data) syncOpenTaskThreads(openTaskTabIds());
   const v = activeView();
   if (v.kind === "worker") {
@@ -103,8 +113,8 @@ function startBootstrapFlight(host: HostConfig) {
       const snapshot = await fetchBootstrapIfChanged(host, bootstrapEtagByHost.get(cacheKey) ?? null);
       if (snapshot.status === "unchanged") continue;
       if (snapshot.etag !== null) bootstrapEtagByHost.set(cacheKey, snapshot.etag);
-      setWorkspaceData(snapshot.data);
-      writeCachedBootstrap(cacheKey, snapshot.data);
+      runQuietWorkspaceUpdate(() => setWorkspaceData(snapshot.data));
+      void persistBootstrapCache(cacheKey, snapshot.data);
     } while (bootstrapAgain);
   })();
   bootstrapFlight = flight.finally(() => {
@@ -197,10 +207,10 @@ async function refreshAuthTarget(authKind: DeepLinkAuthKind) {
 async function applyDeepLinkRoute(route: DeepLinkRoute, onFocus?: () => void): Promise<void> {
   focusForDeepLink(onFocus);
   if (route.kind === "todo") {
-    let todo = activeTodos().find((t) => t.id === route.todoId);
+    let todo = allTodos().find((t) => t.id === route.todoId);
     if (!todo) {
       await refreshBootstrapQuiet();
-      todo = activeTodos().find((t) => t.id === route.todoId);
+      todo = allTodos().find((t) => t.id === route.todoId);
     }
     if (todo) {
       openTaskTab(todo);
@@ -286,6 +296,7 @@ export function stopLiveStream() {
     teamRefreshTimer = null;
   }
   if (activeStream) {
+    unregisterHostOarMultiplexer(activeStream.url, activeStream.mux);
     activeStream.link.close();
     activeStream.close();
     activeStream = null;
@@ -295,7 +306,6 @@ export function stopLiveStream() {
 }
 
 export function ensureLiveStream(host: HostConfig, teamId: string) {
-  if (!isAvailable) return;
   bindNativeNotifications();
   if (activeStream && activeStream.teamId === teamId && activeStream.url === host.url) {
     void syncFollowedConversation();
@@ -303,17 +313,40 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
   }
   stopLiveStream();
   const link = createLiveLink(() => void sessionBridge.connect(hostConfig() ?? undefined));
-  const handle = connectTeamStream(host, teamId, {
+  const seqTracker = createTeamSeqTracker();
+  let wsOpen = false;
+  let handle: ReturnType<typeof connectTeamStream> | null = null;
+  const mux = createOarWsMultiplexer({
+    isConnected: () => wsOpen,
+    send: (frame) => handle?.send(frame) ?? false,
+    reconnectNow: () => handle?.reconnectNow(),
+  });
+  registerHostOarMultiplexer(host.url, mux);
+  handle = connectTeamStream(host, teamId, {
     onStatus: (connected) => {
+      wsOpen = connected;
       if (activeStream?.link !== link) return;
       streamConnected.set(connected);
       link.status(connected);
+      if (connected) mux.handleConnected();
+      else mux.handleDisconnected();
     },
-    onHello: (connId) => {
+    onOarRecords: (sessionId, records) => {
+      if (activeStream?.link !== link) return;
+      mux.handleOarRecords(sessionId, records);
+    },
+    onOarExpired: (sessionId) => {
+      if (activeStream?.link !== link) return;
+      mux.handleOarExpired(sessionId);
+    },
+    onHello: (connId, teamSeq) => {
       streamConnectionId = connId;
+      const { shouldResync } = seqTracker.onHello(teamSeq);
+      if (shouldResync) scheduleBootstrapRefresh();
       void syncFollowedConversation(undefined, { catchUp: true });
       void flushOfflineOutboxForHost(host);
       void flushMutationOutboxForHost(host);
+      void flushPendingArtifactNotes(host);
       if (activeView().kind === "worker" && oarError()) void sessionBridge.loadCurrentMessages();
       reloadErroredTaskThreads(openTaskTabIds());
     },
@@ -341,12 +374,19 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
           if (buf.convId === conversationId) buf.items.push(incoming);
         }
         const incomingText = extractMessageText(incoming.content);
-        messages.update((prev) => applyIncomingStreamMessage(prev, incoming, tombstonesFor(conversationId)));
+        let nextMessages: CairnMessage[] = [];
+        messages.update((prev) => {
+          nextMessages = applyIncomingStreamMessage(prev, incoming, tombstonesFor(conversationId));
+          return nextMessages;
+        });
         if (incoming.role === "assistant" && incomingText.trim().length > 0) {
           advanceLatestAssistantMessage(draftScopeForView(activeView()), incoming.id);
           liveActivity.set("");
           liveStreamThinking.set(false);
           liveStreamText.set("");
+        }
+        if (ev.runSettled === true && shouldClearActiveRunOnSettledMessage(activeRun(), nextMessages, incoming)) {
+          activeRun.set(null);
         }
       } else if (type === "step") {
         const step = ev.step as { status?: string } | undefined;
@@ -362,9 +402,18 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
     },
     onNotification: (ev) => {
       showNotification(ev.notification as NotificationRecordLike | undefined, extractNotificationDelivery(ev));
+      const patched = applyTeamEventPatch(bootstrapData(), ev);
+      if (patched.handled) {
+        if (patched.changed && patched.next) {
+          runQuietWorkspaceUpdate(() => setWorkspaceData(patched.next, { syncConversation: false }));
+        }
+        return;
+      }
       scheduleBootstrapRefresh();
     },
     onTeamEvent: (event) => {
+      const seqStatus = seqTracker.observe(event.teamSeq);
+      if (seqStatus === "stale") return;
       if (event.type === SSE_EVENT_TYPES.sessionUpdated) {
         scheduleChildrenRefresh(host);
         refreshCurrentOarSession(host);
@@ -376,10 +425,24 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
         void applyAuthOutcomeRoute(oauthOutcome);
         return;
       }
+      if (seqStatus === "gap") {
+        scheduleBootstrapRefresh();
+        return;
+      }
+      const patched = applyTeamEventPatch(bootstrapData(), event);
+      if (patched.handled) {
+        if (patched.changed && patched.next) {
+          runQuietWorkspaceUpdate(() => setWorkspaceData(patched.next, { syncConversation: false }));
+        }
+        if (patched.refreshBootstrap) {
+          scheduleBootstrapRefresh();
+        }
+        return;
+      }
       scheduleBootstrapRefresh();
     },
   });
-  activeStream = { ...handle, link, teamId, url: host.url };
+  activeStream = { ...handle, link, mux, teamId, url: host.url };
 }
 
 const viewBackStack = signal<ActiveView[]>([]);

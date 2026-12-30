@@ -96,7 +96,7 @@ describe('s289: macOS CLI quarantine prevention and cleanup across all 24 harnes
   });
 
   it('installManagedRuntime sets HOMEBREW_CASK_OPTS=--no-quarantine and strips quarantine BEFORE re-probing for all 24 harnesses on darwin', async () => {
-    expect(OAR_MANAGED_HARNESSES).toHaveLength(24);
+    expect(OAR_MANAGED_HARNESSES).toHaveLength(21);
     const root = mkdtempSync(join(tmpdir(), 's289-all24-'));
     tempDirs.push(root);
     const binDir = join(root, 'bin');

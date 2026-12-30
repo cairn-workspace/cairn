@@ -688,8 +688,11 @@ describe('rules store provider ids', () => {
     const s = bare();
     const machineId = piOnlyRunner(s);
     addProvider(s, 'vani', { models: ['m1'] });
-    const revokeRes = await req(s.app, 'POST', `/api/machines/${machineId}/revoke`);
-    expect(revokeRes.status).toBe(204);
+    s.db
+      .update(machineTable)
+      .set({ retiredAt: Date.now(), tokenHash: null })
+      .where(eq(machineTable.id, machineId))
+      .run();
     const patchRes = await req(
       s.app,
       'PATCH',

@@ -9,12 +9,12 @@ vi.mock('web-push', { spy: true });
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
 import { externalEffect, pushDelivery, pushSubscription } from '../src/db/schema.js';
-import { drainEffects, effectRegistry } from '../src/services/actions/external-effects.js';
-import { pushToUserSafely, sendPushToUser } from '../src/services/notifications/push.js';
+import { pushToUserSafely, sendPushToUser } from '../src/integrations/notifications/push.js';
 import {
   sendMustReachAlert,
   sweepPendingPushAlerts,
-} from '../src/services/notifications/push-alerts.js';
+} from '../src/integrations/notifications/push-alerts.js';
+import { drainEffects, effectRegistry } from '../src/runtime/actions/external-effects.js';
 import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { bootServer, req } from './helpers.js';
 

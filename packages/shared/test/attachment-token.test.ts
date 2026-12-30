@@ -1,16 +1,18 @@
 import { describe, expect, test } from 'vitest';
 import {
   ATTACHMENT_TOKEN_LINE,
+  extractInlineAttachmentRefs,
   formatAttachmentToken,
   IMAGE_ATTACHMENT_EXTS,
   INLINE_IMAGE_EXTS,
   INLINE_IMAGE_MIME_BY_EXT,
   isImageAttachmentExt,
+  normalizeQuestionAttachmentText,
   parseAttachmentTokenLines,
   renderAttachmentTokensToLabels,
   stripAttachmentTokensForQuestion,
-} from '../src/attachment-token.js';
-import { sanitizeAskUserQuestions } from '../src/records/message.js';
+} from '../src/protocol/attachment-token.js';
+import { sanitizeAskUserQuestions } from '../src/protocol/message.js';
 
 const KEY = 'team_abc/att_xyz123.png';
 
@@ -164,5 +166,19 @@ describe('stripAttachmentTokensForQuestion & sanitizeAskUserQuestions', () => {
     expect(cleaned[0]?.options[1]?.description).toBe('保持简洁');
     expect(cleaned[0]?.options[2]?.label).toBe('展示方案 #3');
     expect(cleaned[0]?.options[2]?.label).not.toContain('](attachment:');
+  });
+
+  test('extractInlineAttachmentRefs and normalizeQuestionAttachmentText handle empty targets, empty labels, and deduplication', () => {
+    expect(
+      extractInlineAttachmentRefs(
+        '![img](attachment:t1/a.png) See [empty](attachment:) and [A](attachment:att-1) and [A2](attachment:att-1)',
+      ),
+    ).toEqual(['att-1']);
+    expect(
+      normalizeQuestionAttachmentText(
+        'Keep [ok](attachment:att-1), drop [](attachment:att-1), ignore [blank](attachment:)',
+        (ref) => (ref === 'att-1' ? 'att-1' : null),
+      ),
+    ).toBe('Keep [ok](attachment:att-1), drop , ignore [blank](attachment:)');
   });
 });

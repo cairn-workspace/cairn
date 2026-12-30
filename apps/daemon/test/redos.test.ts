@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { githubRepoRefOf } from '../src/github-probe.js';
-import { repoLabel } from '../src/workspace.js';
+import { githubRepoRefOf } from '../src/workspace/github-probe.js';
+import { repoLabel } from '../src/workspace/index.js';
 
 const BOUND_MS = 1_500;
 const N = 160_000;

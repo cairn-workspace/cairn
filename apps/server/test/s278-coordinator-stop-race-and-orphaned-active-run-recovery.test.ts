@@ -383,7 +383,7 @@ describe('s278: coordinator stopTurn race & orphaned activeRun recovery', () => 
   });
 
   test('parametric invariant holds across all 24 OAR harnesses on stopTurn with orphaned pending steer', async () => {
-    expect(OAR_HARNESS_RUNTIME_IDS).toHaveLength(24);
+    expect(OAR_HARNESS_RUNTIME_IDS).toHaveLength(21);
 
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());

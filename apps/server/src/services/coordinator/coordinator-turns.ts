@@ -13,9 +13,9 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, max, sql } from 'drizzle-or
 import type { Db } from '../../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../../db/commit-effects.js';
 import { chiefMessage, chiefThread, coordinatorInput, todo } from '../../db/schema.js';
+import { imTurnFinished } from '../../integrations/im/runtime.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
-import { imTurnFinished } from '../im/runtime.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import { wakeDeferredChiefSchedules } from '../schedules/schedule-dispatch.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
@@ -33,6 +33,7 @@ import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './coordinator-que
 import { signalCoordinator } from './coordinator-signal.js';
 import { requireWritableThread } from './helpers.js';
 import { getThreadHoldingUpdates } from './holding-updates.js';
+import { restrictedTurnKind } from './report-turn.js';
 
 /**
  * The legacy chief `step` table is retired. Coordinator turns now live as `coordinator_input`
@@ -56,8 +57,6 @@ export type StepRow = {
 const STEERED_HOLD = 'steer';
 const STEER_SENT_HOLD = 'steer_sent';
 export const STEER_HOLDS = [STEERED_HOLD, STEER_SENT_HOLD, STEER_WITHDRAW_HOLD];
-
-export { CHIEF_ABANDONED_STEP_MS } from '../oar/turn-provenance.js';
 
 export const CHIEF_TURN_MAX_MS = 30 * 60_000;
 export const CHIEF_TURN_STOP_GRACE_MS = 120_000;
@@ -150,25 +149,6 @@ function hasStarted(row: StepRow): boolean {
 
 const READ_ALREADY = 'message already read by the running turn (Coordinator 已经读到这条了)';
 
-export function hasEarlierLiveChiefStep(db: Db, candidate: StepRow): boolean {
-  // Queued turns are `coordinator_input` rows; consumed rows are finished turns,
-  // not live claims, so only an earlier *pending* initial turn can block a claim.
-  const pending = db
-    .select({ stepId: coordinatorInput.stepId })
-    .from(coordinatorInput)
-    .where(
-      and(
-        eq(coordinatorInput.threadId, candidate.buildId),
-        eq(coordinatorInput.kind, 'initial'),
-        eq(coordinatorInput.state, 'pending'),
-      ),
-    )
-    .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
-    .all();
-  const at = pending.findIndex((row) => row.stepId === candidate.id);
-  return at > 0;
-}
-
 export function chiefPendingMessages(db: Db, threadId: string): ChiefPendingMessage[] {
   const live = liveChiefSteps(db, threadId);
   const running = live.some((row) => row.status === 'claimed');
@@ -260,20 +240,6 @@ export function stepOwners(row: StepRow): string[] {
     : [row.id];
 }
 
-export function waitingStepOf(db: Db, threadId: string, messageId: string): StepRow {
-  const row = liveChiefSteps(db, threadId).find(
-    (candidate) => !hasStarted(candidate) && stepOwners(candidate).includes(messageId),
-  );
-  if (row === undefined) {
-    throw new HttpError(
-      409,
-      'chief turn already started (Coordinator 已经开始处理这条了)',
-      CHIEF_MESSAGE_READ,
-    );
-  }
-  return row;
-}
-
 function releaseInput(db: Db, inputId: string): void {
   // A consumed input already has its mirror receipt; stopping a turn does not
   // unplace it, and the receipt check forbids a released row from keeping an
@@ -332,6 +298,7 @@ export function steerChiefMessage(
   const live = liveChiefSteps(deps.db, threadId);
   const running = live.find((row) => row.status === 'claimed');
   if (running === undefined) return { steered: false };
+  if (restrictedTurnKind(deps.db, running.prompt) !== null) return { steered: false };
   const waiting = live.find((row) => row.id !== running.id && stepOwners(row).includes(messageId));
   if (waiting === undefined) return { steered: false };
   // A newly queued owner turn has to become a steer of the running turn before the
@@ -514,15 +481,6 @@ export function sweepOverlongChiefTurns(
       }
     }
   }
-}
-
-export function stopAbandonedChiefTurn(
-  deps: ChiefTurnDeps,
-  thread: typeof chiefThread.$inferSelect,
-  head: StepRow,
-  now: number,
-): void {
-  endChiefStepAsStopped(deps, thread, head, now);
 }
 
 export function stopProjectChiefTurns(

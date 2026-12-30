@@ -23,7 +23,7 @@ import {
 import { normalizeOarComputerCall } from '../src/runtime/oar/worker-stream-events.js';
 import { statePaths } from '../src/state.js';
 import { DAEMON_VERSION } from '../src/version.js';
-import { createWorkspaceFileService } from '../src/workspace-file-read.js';
+import { createWorkspaceFileService } from '../src/workspace/file-read.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const DISPATCH: MachineOarWorkerEvent = {
@@ -1126,6 +1126,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onBrowserAction: () => {
         handled.push('browser.action');
       },
+      onBrowserEnsure: () => {
+        handled.push('browser.ensure');
+      },
       onBrowserFileChooserRespond: () => {
         handled.push('browser.filechooser.respond');
       },
@@ -1137,9 +1140,6 @@ describe('foreground OAR machine presence heartbeat', () => {
       },
       onAccountLoginStart: () => {
         handled.push('machine.account.login.start');
-      },
-      onWorkspaceFileRaw: () => {
-        handled.push('workspace.file.raw');
       },
       onWorkspaceTestMerge: () => {
         handled.push('workspace.test_merge');
@@ -1219,6 +1219,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onAccountsRefresh: () => {
         handled.push('machine.accounts.refresh');
       },
+      onAccountEnsureQuotaFresh: () => {
+        handled.push('machine.account.ensure_quota_fresh');
+      },
       onAccountSync: (event) => {
         handled.push(event.type);
       },
@@ -1265,12 +1268,6 @@ describe('foreground OAR machine presence heartbeat', () => {
         requestId: '00000000-0000-4000-8000-000000000003',
         workspace: 'w'.repeat(40),
         path: 'a.txt',
-      },
-      'workspace.file.raw': {
-        type: 'workspace.file.raw',
-        requestId: '00000000-0000-4000-8000-000000000006',
-        workspace: 'w'.repeat(40),
-        path: 'a.png',
       },
       'workspace.test_merge': {
         type: 'workspace.test_merge',
@@ -1326,6 +1323,11 @@ describe('foreground OAR machine presence heartbeat', () => {
           MachineStreamEvent,
           { type: 'browser.action' }
         >['action'],
+      },
+      'browser.ensure': {
+        type: 'browser.ensure',
+        requestId: 'ensure-sample-1',
+        scopeKey: 'browser:machine-m1',
       },
       'browser.filechooser.respond': {
         type: 'browser.filechooser.respond',
@@ -1460,6 +1462,12 @@ describe('foreground OAR machine presence heartbeat', () => {
         text: 'hello',
       },
       'machine.accounts.refresh': { type: 'machine.accounts.refresh' },
+      'machine.account.ensure_quota_fresh': {
+        type: 'machine.account.ensure_quota_fresh',
+        vendor: 'antigravity',
+        trigger: 'panel_open',
+        accountIds: ['acc-1'],
+      },
       'machine.worktrees.remove': {
         type: 'machine.worktrees.remove',
         requestId: 'req_wt_remove_012345',

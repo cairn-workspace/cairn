@@ -108,7 +108,7 @@ describe('the merge confirmation card', () => {
         recommended: true,
       },
       { label: '仅提 PR 暂不合并' },
-      { label: '暂不合并，继续修改' },
+      { label: '暂不合并，继续修改', action: 'revise' },
     ]);
   });
 

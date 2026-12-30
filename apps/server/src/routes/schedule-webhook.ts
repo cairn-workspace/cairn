@@ -1,8 +1,8 @@
 import { CAIRN_HEADERS, eventTriggerSourceSchema } from '@cairn/shared';
 import { Hono } from 'hono';
-import type { AppContext } from '../context.js';
 import { ingestExternalEventTrigger } from '../services/schedules/event-triggers.js';
 import { fireScheduleWebhook } from '../services/schedules/schedule-webhook.js';
+import type { AppContext } from '../system/context.js';
 
 function headerMap(request: Request): Record<string, string> {
   const headers: Record<string, string> = {};

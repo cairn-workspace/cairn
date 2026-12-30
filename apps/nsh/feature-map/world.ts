@@ -125,7 +125,7 @@ const TODOS = [
   task("t-done", "写 1.8 版更新日志", "p1", "resolved", "done", 130, { execution: { runtime: "codex", modelId: "gpt-5.4", machineId: "m1" } }),
 ];
 
-const BOOTSTRAP = {
+export const BOOTSTRAP = {
   teamId: "team-demo",
   teams: [{ id: "team-demo", name: "Alex Chen", automaticAccountSwitching: true }],
   user: { id: "u1", name: "Alex Chen", email: "alex@example.com", locale: "zh" },

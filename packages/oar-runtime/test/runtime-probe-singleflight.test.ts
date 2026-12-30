@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { singleFlightRuntimeProbe } from '../src/runtime-probe-singleflight.js';
+import { singleFlightRuntimeProbe } from '../src/harnesses/runtime-probe-singleflight.js';
 
 describe('singleFlightRuntimeProbe', () => {
   afterEach(() => {

@@ -1,4 +1,4 @@
-import { phoneNav } from "../mobile/phone-nav";
+import { phoneNav } from "../lib/phone-nav";
 import { barTop, isPhone } from "../lib/phone";
 import { cleanup, effect, keymap, Overlay, signal, Text, View, windowSize } from "nsh";
 import { t } from "../i18n";

@@ -6,12 +6,18 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { oarWorkerSessionOptions } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
-import { baseBranchGuardEnv, installBaseBranchGuardHooks } from '../src/base-branch-guard.js';
-import { commitEnv, runGitOk } from '../src/git.js';
 import { createDaemonLogger } from '../src/log.js';
-import { OarSessionGitCredential, openOarSessionGitCredential } from '../src/oar-git-credential.js';
-import { workspaceGitReceipt } from '../src/oar-git-receipt.js';
-import { WorkspaceManager } from '../src/workspace.js';
+import {
+  baseBranchGuardEnv,
+  installBaseBranchGuardHooks,
+} from '../src/workspace/base-branch-guard.js';
+import { commitEnv, runGitOk } from '../src/workspace/git/index.js';
+import {
+  OarSessionGitCredential,
+  openOarSessionGitCredential,
+} from '../src/workspace/git-credential.js';
+import { workspaceGitReceipt } from '../src/workspace/git-receipt/index.js';
+import { WorkspaceManager } from '../src/workspace/index.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
 
@@ -146,7 +152,7 @@ describe('execution-plane OAR session git credential invariants and transport', 
       'utf8',
     );
     const receiptSrc = readFileSync(
-      new URL('../src/oar-git-receipt/remote-git.ts', import.meta.url),
+      new URL('../src/workspace/git-receipt/remote-git.ts', import.meta.url),
       'utf8',
     );
     expect(runnerSrc).toContain('openOarSessionGitCredential');

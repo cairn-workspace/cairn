@@ -95,3 +95,82 @@ export function resolveLocalShellLaunch(opts: {
     args: ["-q", "/dev/null", "/bin/zsh", "-c", shellCmd],
   };
 }
+
+const ESC = String.fromCharCode(27);
+const DA1_QUERY_RE = new RegExp(`${ESC}\\[0?c`, "g");
+const DA1_CARRY_RE = new RegExp(`${ESC}(?:\\[0?)?$`);
+const DA1_REPLY_RE = new RegExp(`${ESC}\\[\\?[0-9;]*c`, "g");
+
+export const DEFAULT_DA1_REPLY = `${ESC}[?62;22c`;
+
+export interface TerminalDa1Fallback {
+  onOutput: (chunk: string) => void;
+  onInput: (data: string) => void;
+  dispose: () => void;
+}
+
+export function createTerminalDa1Fallback(
+  onReply: (reply: string) => void,
+  delayMs = 50,
+): TerminalDa1Fallback {
+  let pending = 0;
+  let carry = "";
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearTimer = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  const schedule = () => {
+    if (timer !== null || pending <= 0) return;
+    timer = setTimeout(() => {
+      timer = null;
+      const count = pending;
+      pending = 0;
+      for (let i = 0; i < count; i += 1) {
+        onReply(DEFAULT_DA1_REPLY);
+      }
+    }, delayMs);
+  };
+
+  return {
+    onOutput(chunk: string) {
+      if (!chunk) return;
+      const combined = carry + chunk;
+      if (!combined.includes(ESC)) {
+        carry = "";
+        return;
+      }
+      DA1_QUERY_RE.lastIndex = 0;
+      let found = 0;
+      while (DA1_QUERY_RE.exec(combined) !== null) {
+        found += 1;
+      }
+      const carryMatch = DA1_CARRY_RE.exec(combined);
+      carry = carryMatch ? carryMatch[0] : "";
+      if (found > 0) {
+        pending = Math.min(4, pending + found);
+        schedule();
+      }
+    },
+    onInput(data: string) {
+      if (pending <= 0 || !data.includes(ESC)) return;
+      DA1_REPLY_RE.lastIndex = 0;
+      while (DA1_REPLY_RE.exec(data) !== null && pending > 0) {
+        pending -= 1;
+      }
+      if (pending <= 0) {
+        pending = 0;
+        clearTimer();
+      }
+    },
+    dispose() {
+      pending = 0;
+      carry = "";
+      clearTimer();
+    },
+  };
+}

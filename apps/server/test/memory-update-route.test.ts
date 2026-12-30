@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
 import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
-import { ensureMemoryIndex } from '../src/services/memory/memory.js';
 import { readMemoryDocument } from '../src/services/memory/memory-files.js';
 import { migrateRowMemoryToFiles } from '../src/services/memory/memory-migrate-files.js';
 import { bootServer, req, type TestServer } from './helpers.js';
@@ -15,6 +14,24 @@ function boot() {
   const s = bootServer();
   servers.push(s);
   return s;
+}
+
+function seedLegacyIndex(s: TestServer): { id: string } {
+  const id = 'legacy-memory-index';
+  s.db
+    .insert(agentMemory)
+    .values({
+      id,
+      agentId: s.team.id,
+      teamId: s.team.id,
+      title: 'MEMORY.md',
+      content: '',
+      layer: 'core',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    .run();
+  return { id };
 }
 
 function seedDocument(s: TestServer, title: string, content: string) {
@@ -71,11 +88,7 @@ describe('PATCH /api/teams/{id}/memories/{mid}', () => {
 
   test('the Coordinator prompt carries an owner edit of the MEMORY.md row', async () => {
     const s = boot();
-    const index = ensureMemoryIndex(s.db, {
-      agentId: s.team.id,
-      teamId: s.team.id,
-      projectId: null,
-    });
+    const index = seedLegacyIndex(s);
     await req(s.app, 'PATCH', `/api/teams/${s.team.id}/memories/${index.id}`, {
       content: 'always run pnpm test',
     });
@@ -139,11 +152,7 @@ describe('PATCH /api/teams/{id}/memories/{mid}', () => {
 
   test("an agent's own MEMORY.md row id never edits or deletes the team MEMORY.md", async () => {
     const s = boot();
-    const index = ensureMemoryIndex(s.db, {
-      agentId: s.team.id,
-      teamId: s.team.id,
-      projectId: null,
-    });
+    const index = seedLegacyIndex(s);
     await req(s.app, 'PATCH', `/api/teams/${s.team.id}/memories/${index.id}`, {
       content: 'team rule',
     });
@@ -179,11 +188,7 @@ describe('PATCH /api/teams/{id}/memories/{mid}', () => {
 
   test('editing the MEMORY.md index row lands in MEMORY.md', async () => {
     const s = boot();
-    const index = ensureMemoryIndex(s.db, {
-      agentId: s.team.id,
-      teamId: s.team.id,
-      projectId: null,
-    });
+    const index = seedLegacyIndex(s);
     const res = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/memories/${index.id}`, {
       content: 'always run pnpm test',
     });

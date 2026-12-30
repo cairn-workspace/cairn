@@ -1,14 +1,12 @@
 import {
+  accountRoutingModeSchema,
   machineAccountLimitResetRequestSchema,
-  patchAccountSyncBodySchema,
-  retryAccountSyncBodySchema,
   startAccountLoginBodySchema,
   startAccountSyncBodySchema,
   submitAccountLoginCodeBodySchema,
-  submitAccountSyncCodeBodySchema,
 } from '@cairn/shared';
 import { Hono } from 'hono';
-import type { AppContext } from '../../context.js';
+import { z } from 'zod';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { redeemMachineVendorAccountLimitReset } from '../../services/machines/machine-account-limit-reset.js';
@@ -18,7 +16,7 @@ import {
   startMachineAccountLogin,
   submitMachineAccountLoginCode,
 } from '../../services/machines/machine-account-login.js';
-import { refreshMachineVendorAccountQuota } from '../../services/machines/machine-account-quota-refresh.js';
+import { ensureFreshAntigravityQuota } from '../../services/machines/machine-account-quota-ensure-fresh.js';
 import {
   deleteMachineVendorAccount,
   getMachineAccountsSnapshot,
@@ -27,21 +25,20 @@ import {
   refreshRunnerLogins,
   reorderMachineVendorAccounts,
   setMachineVendorActiveAccount,
+  setMachineVendorRoutingMode,
 } from '../../services/machines/machine-accounts.js';
-import {
-  cancelAccountSyncAuthorization,
-  listAccountSyncs,
-  patchAccountSync,
-  retryAccountSync,
-  startAccountSync,
-  submitAccountSyncCode,
-} from '../../services/providers/account-sync.js';
-import { getSubscriptionQuota } from '../../services/providers/subscription-quota.js';
+import { listAccountSyncs, startAccountSync } from '../../services/providers/account-sync.js';
+import type { AppContext } from '../../system/context.js';
 import { jsonBody, requireTeam } from '../helpers.js';
 
-export function createAccountResourceRoutes(ctx: AppContext) {
-  const keysvc = { db: ctx.db, box: ctx.secretBox };
+const ensureFreshQuotaBodySchema = z.object({
+  machineIds: z.array(z.string().trim().min(1)).max(32).optional(),
+  accountIds: z.array(z.string().trim().min(1)).max(64).optional(),
+  vendor: z.enum(['antigravity', 'doubao']).optional(),
+  trigger: z.enum(['panel_open', 'workbench_visible', 'tray_open', 'manual_refresh']).optional(),
+});
 
+export function createAccountResourceRoutes(ctx: AppContext) {
   return new Hono()
     .get('/api/teams/:id/machines/:mid/accounts', conditionalGet(), async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
@@ -55,6 +52,21 @@ export function createAccountResourceRoutes(ctx: AppContext) {
       return c.json(refreshRunnerLogins(ctx, teamId), 202);
     })
 
+    .post('/api/teams/:id/accounts/quota/ensure-fresh', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const body = parseWith(ensureFreshQuotaBodySchema, (await jsonBody(c)) ?? {}, 'body');
+      return c.json(
+        ensureFreshAntigravityQuota(ctx, {
+          teamId,
+          ...(body.machineIds !== undefined ? { machineIds: body.machineIds } : {}),
+          ...(body.accountIds !== undefined ? { accountIds: body.accountIds } : {}),
+          ...(body.vendor !== undefined ? { vendor: body.vendor } : {}),
+          ...(body.trigger !== undefined ? { trigger: body.trigger } : {}),
+        }),
+        202,
+      );
+    })
+
     .get('/api/teams/:id/account-syncs', (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json({ syncs: listAccountSyncs(ctx, teamId) });
@@ -64,29 +76,6 @@ export function createAccountResourceRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = parseWith(startAccountSyncBodySchema, await jsonBody(c), 'body');
       return c.json(startAccountSync(ctx, teamId, body), 202);
-    })
-
-    .patch('/api/teams/:id/account-syncs/:syncId', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const body = parseWith(patchAccountSyncBodySchema, await jsonBody(c), 'body');
-      return c.json(patchAccountSync(ctx, teamId, c.req.param('syncId'), body));
-    })
-
-    .post('/api/teams/:id/account-syncs/:syncId/retry', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const body = parseWith(retryAccountSyncBodySchema, await jsonBody(c), 'body');
-      return c.json(retryAccountSync(ctx, teamId, c.req.param('syncId'), body.machineIds), 202);
-    })
-
-    .post('/api/teams/:id/account-syncs/:syncId/code', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const body = parseWith(submitAccountSyncCodeBodySchema, await jsonBody(c), 'body');
-      return c.json(submitAccountSyncCode(ctx, teamId, c.req.param('syncId'), body.code));
-    })
-
-    .post('/api/teams/:id/account-syncs/:syncId/cancel', (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json(cancelAccountSyncAuthorization(ctx, teamId, c.req.param('syncId')));
     })
 
     .post('/api/teams/:id/machines/:mid/accounts/:vendor/login', async (c) => {
@@ -187,6 +176,24 @@ export function createAccountResourceRoutes(ctx: AppContext) {
       );
     })
 
+    .put('/api/teams/:id/machines/:mid/accounts/:vendor/routing-mode', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      const body = (await jsonBody(c)) as { routingMode?: unknown } | undefined;
+      const parsed = accountRoutingModeSchema.safeParse(body?.routingMode);
+      if (!parsed.success) {
+        throw new HttpError(400, 'routingMode must be balanced, order, or manual');
+      }
+      return c.json(
+        await setMachineVendorRoutingMode(ctx, {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          routingMode: parsed.data,
+        }),
+      );
+    })
+
     .put('/api/teams/:id/machines/:mid/accounts/:vendor/order', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const vendor = parseAccountVendor(c.req.param('vendor'));
@@ -248,19 +255,6 @@ export function createAccountResourceRoutes(ctx: AppContext) {
       );
     })
 
-    .post('/api/teams/:id/machines/:mid/accounts/:vendor/:accountId/quota/refresh', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const vendor = parseAccountVendor(c.req.param('vendor'));
-      return c.json(
-        await refreshMachineVendorAccountQuota(ctx, {
-          teamId,
-          machineId: c.req.param('mid'),
-          vendor,
-          accountId: c.req.param('accountId'),
-        }),
-      );
-    })
-
     .delete('/api/teams/:id/machines/:mid/accounts/:vendor/:accountId', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const vendor = parseAccountVendor(c.req.param('vendor'));
@@ -272,20 +266,6 @@ export function createAccountResourceRoutes(ctx: AppContext) {
           accountId: c.req.param('accountId'),
           everywhere: c.req.query('everywhere') === '1',
         }),
-      );
-    })
-
-    .get('/api/teams/:id/subscription-quota/:kind/:accountId', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      c.header('Cache-Control', 'no-store');
-      return c.json(
-        await getSubscriptionQuota(
-          { ...keysvc, fetch: ctx.oauthFetch ?? globalThis.fetch },
-          teamId,
-          c.req.param('kind'),
-          c.req.param('accountId'),
-          c.req.raw.signal,
-        ),
       );
     });
 }

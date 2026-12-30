@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
-import { engineBrand, modelBrand, sourceBrand } from "../src/lib/brand-identity";
+import { engineBrand, executionEngineKey, modelBrand, sourceBrand } from "../src/lib/brand-identity";
 import { providerName } from "../src/lib/format";
+import { outsideToolLabel } from "../src/lib/usage-model";
 import { hasEngineMark } from "../src/ui/icons";
 
 test("a model shows its own family's mark, whichever provider serves it, as the web app does", () => {
@@ -32,4 +33,37 @@ test("Kiro CLI resolves to its official mark and display name for ACP and bare k
   expect(hasEngineMark("kiro")).toBe(true);
   expect(providerName("acp:kiro")).toBe("Kiro CLI");
   expect(providerName("kiro")).toBe("Kiro CLI");
+});
+
+test("vendor display names format Google, DeepSeek, Moonshot, and Qwen instead of raw keys", () => {
+  expect(providerName("google")).toBe("Google");
+  expect(providerName("gemini")).toBe("Google");
+  expect(providerName("deepseek")).toBe("DeepSeek");
+  expect(providerName("moonshot")).toBe("Moonshot");
+  expect(providerName("qwen")).toBe("Qwen");
+  expect(providerName("opencode-go")).toBe("OpenCode Go");
+  expect(providerName("opencode")).toBe("OpenCode");
+});
+
+test("every outside usage tool in the Tools tab resolves to a real brand mark", () => {
+  expect(engineBrand("antigravity-acp")).toEqual({ kind: "mark", key: "antigravity" });
+  for (const tool of ["claude", "codex", "opencode", "antigravity", "antigravity-acp", "devin", "codebuddy", "grok"]) {
+    expect(hasEngineMark(tool)).toBe(true);
+  }
+});
+
+test("executionEngineKey resolves ACP providers like Doubao while preserving non-ACP runtimes", () => {
+  expect(executionEngineKey({ runtime: "acp", provider: "acp:doubao" })).toBe("acp:doubao");
+  expect(hasEngineMark(executionEngineKey({ runtime: "acp", provider: "acp:doubao" }))).toBe(true);
+  expect(engineBrand(executionEngineKey({ runtime: "acp", provider: "acp:doubao" }))).toEqual({ kind: "harness", key: "doubao" });
+  expect(executionEngineKey({ runtime: "acp", provider: "acp:kiro" })).toBe("acp:kiro");
+  expect(executionEngineKey({ runtime: "claude", provider: "anthropic" })).toBe("claude");
+  expect(executionEngineKey({ runtime: "codex", provider: "openai-codex" })).toBe("codex");
+  expect(executionEngineKey({ runtime: "acp" })).toBe("acp");
+  expect(hasEngineMark(executionEngineKey({ runtime: "acp" }))).toBe(false);
+});
+
+test("Pi outside tool label and brand mark reuse the Pi brand identity", () => {
+  expect(outsideToolLabel("pi")).toBe("Pi");
+  expect(engineBrand("pi")).toEqual({ kind: "mark", key: "pi" });
 });

@@ -7,6 +7,7 @@ import type {
   ScheduleKind,
   ScheduleTriggerSpec,
   ServerNotice,
+  TopModel,
   UnroutedDeliveryReason,
 } from '@cairn/shared';
 import { sql } from 'drizzle-orm';
@@ -24,6 +25,10 @@ export const schedule = sqliteTable(
     projectId: text('projectId'),
     todoId: text('todoId'),
     chiefThreadId: text('chiefThreadId'),
+    machineId: text('machineId'),
+    modelChoice: json<TopModel>('modelChoice'),
+    reportThreadId: text('reportThreadId'),
+    maxRunMs: integer('maxRunMs'),
     kind: text('kind').$type<ScheduleKind>().notNull(),
     cron: text('cron'),
     prompt: text('prompt').notNull().default(''),

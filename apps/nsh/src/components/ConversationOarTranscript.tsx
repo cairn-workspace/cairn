@@ -1,175 +1,226 @@
-import { computed, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { computed, type JSX, View, type ViewRef } from "nsh";
+import type { CairnArtifact, CairnTodo } from "../api/types";
 import { t } from "../i18n";
 import { imageFileNameOf, LOCAL_IMAGE, readReply } from "../lib/message-attachments";
 import { oarEntryGroupState } from "../lib/message-grouping";
 import type { resolveTaskAccountState } from "../lib/task-account";
 import type { taskOriginConversation } from "../lib/task-origin";
-import { preparingLabel } from "../lib/task-standing";
 import type { groupOarRecords } from "../lib/work-trace";
 import {
-  activeView,
-  artifacts,
-  currentConversationId,
   type currentOarSession,
-  currentTodo,
-  earlierLoading,
-  hasEarlierRecords,
-  helperView,
-  oarError,
-  oarLoading,
-  oarReconnecting,
   type outboxForWorker,
   type pendingInputs,
   retryOfflineMessage,
-  selectionQuote,
-  sendQueuedOarInput,
   withdrawOfflineMessage,
-  withdrawQueuedOarInput,
 } from "../store/app-store";
-import { SkeletonMessages } from "../ui/loading";
+import { createSelectionHandlers } from "../lib/transcript-pane";
+import { InlineError } from "../ui/feedback";
+import { LoadingLine, SkeletonMessages } from "../ui/loading";
 import { NoticeCard } from "../ui/notice-card";
 import { TEXT_SELECTION_CLASS } from "../ui/surface-tokens";
 import { TimeDivider } from "../ui/time-divider";
-import { HelperTrace } from "./ConversationMenus";
 import { OarRecordRow } from "./ConversationMessageParts";
-import { MachineHandoffBanner } from "./MachineHandoffBanner";
 import { OfflineOutboxList } from "./OfflineOutboxList";
 import { TaskAppCards } from "./TaskApp";
 import { TaskLimitNotice } from "./TaskLimitNotice";
-import { QueuedOarInputsList, TaskBeforeLogSection, TaskBranchAndPending, TaskFirstRequestMeta } from "./TaskOriginLink";
-import { TaskPages } from "./TaskPages";
-import { TraceReconnecting, traceText } from "./WorkTrace";
+import { QueuedOarInputsList, TaskBranchAndPending, TaskFirstRequestMeta } from "./TaskOriginLink";
+import { extractChangedFiles, extractTurnOutputs } from "../lib/turn-summary";
+import { FilesChangedCard, TurnOutputsCard } from "../features/conversation/TurnSummaryCards";
+import { anchorTaskArtifacts } from "../lib/task-artifact-anchors";
+import { PageCard } from "./MessageAttachments";
+import { traceText } from "./WorkTrace";
 
-interface ConversationOarTranscriptProps {
-  isOarView: () => boolean;
+type QueuedInputItem = NonNullable<NonNullable<ReturnType<typeof currentOarSession>>["queuedInputs"]>[number];
+
+export interface OarTranscriptProps {
+  todo: () => CairnTodo | null | undefined;
   groupedOar: () => ReturnType<typeof groupOarRecords>;
   taskOrigin: () => ReturnType<typeof taskOriginConversation>;
   checkoutBranch: () => string | null;
   unechoedInputs: () => ReturnType<typeof pendingInputs>;
-  queuedOarInputs: () => NonNullable<NonNullable<ReturnType<typeof currentOarSession>>["queuedInputs"]>;
+  queuedOarInputs: () => QueuedInputItem[];
   offlineWorkerMessages: () => ReturnType<typeof outboxForWorker>;
+  artifacts: () => CairnArtifact[];
   taskReplies: () => string[];
+  drawnPages?: () => ReadonlySet<string>;
   taskAccount: () => ReturnType<typeof resolveTaskAccountState>;
   taskRequest: () => string;
-  onLoadEarlier: () => void;
+  recordsLoading: () => boolean;
+  recordsError: () => string | null;
+  onReload?: () => void;
+  earlierLoading: () => boolean;
+  earlierError: () => string | null;
+  onRetryEarlier: () => void;
+  selectionSource: string;
+  onQuoteSelection: (text: string) => void;
+  onSelectionRefresh?: () => void;
+  onAssistantView?: (key: string, view: ViewRef | null) => void;
+  helperShown: () => boolean;
+  helperNode?: () => JSX.Element;
+  handoffNode?: () => JSX.Element;
+  onSendQueued: (item: QueuedInputItem) => void;
+  onWithdrawQueued: (clientMessageId: string) => void;
 }
 
-export function ConversationOarTranscript(props: ConversationOarTranscriptProps) {
+export function OarTranscript(props: OarTranscriptProps) {
+  const anchoredArtifacts = computed(() =>
+    anchorTaskArtifacts(props.groupedOar(), props.artifacts(), props.taskReplies()),
+  );
+  const firstUserIdx = computed(() => props.groupedOar().findIndex((entry) => entry.kind === "user"));
+  const hasUser = computed(() => firstUserIdx() !== -1);
+  const selectionHandlers = createSelectionHandlers(
+    () => props.selectionSource,
+    props.onQuoteSelection,
+    props.onSelectionRefresh,
+  );
   return (
     <>
-    <If when={props.isOarView()}>
-      <If when={oarLoading()}>
+      <If when={props.recordsLoading()}>
         <SkeletonMessages label={t("convPane.loadingOar")} />
       </If>
-      <If when={oarError()}>
-        <NoticeCard tone="error" title={t("convPane.oarLoadFailed")} detail={oarError() ?? undefined} />
+      <If when={props.recordsError()}>
+        <NoticeCard
+          tone="error"
+          title={t("convPane.oarLoadFailed")}
+          detail={props.recordsError() ?? undefined}
+          action={
+            props.onReload
+              ? { testID: "task-thread-retry", label: t("taskThread.retry"), onPress: props.onReload }
+              : undefined
+          }
+        />
       </If>
       <View
         selectable
-        onSelectionChange={(e) => {
-          if (e.dragging) return;
-          const t = e.text.trim();
-          selectionQuote.set(t.length > 0 ? { text: t, pageBounds: e.pageBounds } : null);
-        }}
+        onSelectionChange={selectionHandlers.onSelectionChange}
+        selectionMenu={selectionHandlers.selectionMenu}
         class={`gap-4 ${TEXT_SELECTION_CLASS}`}
       >
-        <If when={!helperView()}>
-          <If when={hasEarlierRecords()}>
-            <Button
-              testID="load-earlier-records"
-              disabled={earlierLoading()}
-              onPress={props.onLoadEarlier}
-              class="self-center rounded-full px-3 py-1 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-            >
-              <Text class="text-[13px] text-muted-foreground">
-                {earlierLoading() ? traceText().loadingEarlier : traceText().loadEarlier}
-              </Text>
-            </Button>
+        <If when={!props.helperShown()}>
+          <If when={props.earlierLoading()}>
+            <View testID="earlier-records-loading" class="items-center py-1">
+              <LoadingLine label={traceText().loadingEarlier} />
+            </View>
+          </If>
+          <If when={!props.earlierLoading() && Boolean(props.earlierError())}>
+            <InlineError
+              testID="earlier-records-error"
+              message={props.earlierError() ?? ""}
+              onRetry={props.onRetryEarlier}
+              compact
+            />
           </If>
           <View class="gap-0">
-          <Each of={props.groupedOar()} key={(item) => item.key}>
-            {(item, idx) => {
-              const nextInlineImgs = () => {
-                if (item().kind !== "work") return undefined;
-                const list = props.groupedOar();
-                const next = list[idx() + 1];
-                if (!next || next.kind !== "assistant") return undefined;
-                const names = new Set<string>();
-                for (const part of readReply(next.text).parts) {
-                  if (part.kind === "image") {
-                    names.add(imageFileNameOf(part.attachmentId.startsWith(LOCAL_IMAGE) ? part.attachmentId : part.label).toLowerCase());
+            <Each of={props.groupedOar()} key={(item) => item.key}>
+              {(item, idx) => {
+                const nextAssistantText = computed(() => {
+                  if (item().kind !== "work") return null;
+                  const next = props.groupedOar()[idx() + 1];
+                  return next?.kind === "assistant" ? next.text : null;
+                });
+                const nextInlineImgs = computed(() => {
+                  const text = nextAssistantText();
+                  if (!text) return undefined;
+                  const names = new Set<string>();
+                  for (const part of readReply(text).parts) {
+                    if (part.kind === "image") {
+                      names.add(
+                        imageFileNameOf(
+                          part.attachmentId.startsWith(LOCAL_IMAGE) ? part.attachmentId : part.label,
+                        ).toLowerCase(),
+                      );
+                    }
                   }
-                }
-                return names.size > 0 ? names : undefined;
-              };
-              const prevTokenUsage = () => {
-                if (item().kind !== "assistant") return undefined;
-                const list = props.groupedOar();
-                const prev = list[idx() - 1];
-                return prev?.kind === "work" ? prev.tokenUsage : undefined;
-              };
-              const group = computed(() => oarEntryGroupState(props.groupedOar(), idx(), props.taskOrigin() !== null));
-              return (
-                <View class={`w-full gap-2 ${idx() === 0 ? "" : group().groupedPrev ? "mt-1" : "mt-4"}`}>
-                  <If when={group().showDivider}>
-                    <TimeDivider at={item().at} />
-                  </If>
-                  <OarRecordRow
-                    item={item()}
-                    dedupImageNames={nextInlineImgs()}
-                    tokenUsage={prevTokenUsage()}
-                    groupState={group()}
-                    coordinatorOrigin={props.taskOrigin()}
-                  />
-                  <TaskFirstRequestMeta show={() => group().isFirstUser} branch={props.checkoutBranch} />
-                </View>
-              );
-            }}
-          </Each>
+                  return names.size > 0 ? names : undefined;
+                });
+                const prevTokenUsage = computed(() => {
+                  if (item().kind !== "assistant") return undefined;
+                  const prev = props.groupedOar()[idx() - 1];
+                  return prev?.kind === "work" ? prev.tokenUsage : undefined;
+                });
+                const prevChangedFiles = computed(() => {
+                  if (item().kind !== "assistant" || item().streaming || item().state === "stopped") return [];
+                  const prev = props.groupedOar()[idx() - 1];
+                  return prev?.kind === "work" ? extractChangedFiles(prev.steps ?? []) : [];
+                });
+                const prevTurnOutputs = computed(() => {
+                  if (item().kind !== "assistant" || item().streaming || item().state === "stopped") return [];
+                  const prev = props.groupedOar()[idx() - 1];
+                  return prev?.kind === "work" ? extractTurnOutputs(prev.steps ?? []) : [];
+                });
+                const group = computed(() =>
+                  oarEntryGroupState(props.groupedOar(), idx(), props.taskOrigin() !== null, firstUserIdx()),
+                );
+                return (
+                  <View
+                    ref={(el) => {
+                      if (item().kind === "assistant") props.onAssistantView?.(item().key, el ?? null);
+                    }}
+                    class={`w-full gap-2 ${idx() === 0 ? "" : group().groupedPrev ? "mt-1" : "mt-4"}`}
+                  >
+                    <If when={group().showDivider}>
+                      <TimeDivider at={item().at} />
+                    </If>
+                    <OarRecordRow
+                      item={item()}
+                      dedupImageNames={nextInlineImgs()}
+                      tokenUsage={prevTokenUsage()}
+                      drawnPages={props.drawnPages?.()}
+                      groupState={group()}
+                      coordinatorOrigin={props.taskOrigin()}
+                    />
+                    <If when={prevChangedFiles().length > 0}>
+                      <FilesChangedCard files={prevChangedFiles()} />
+                    </If>
+                    <If when={prevTurnOutputs().length > 0}>
+                      <TurnOutputsCard outputs={prevTurnOutputs()} />
+                    </If>
+                    <TaskFirstRequestMeta show={() => group().isFirstUser} branch={props.checkoutBranch} />
+                    <If when={(anchoredArtifacts().byItemKey.get(item().key)?.length ?? 0) > 0}>
+                      <View class="w-full gap-2 pr-6">
+                        <Each of={anchoredArtifacts().byItemKey.get(item().key) ?? []} key={(page) => page.key}>
+                          {(page) => <PageCard part={page()} drawn />}
+                        </Each>
+                      </View>
+                    </If>
+                  </View>
+                );
+              }}
+            </Each>
           </View>
-          <TaskBranchAndPending branch={props.checkoutBranch} hasUser={() => props.groupedOar().some((entry) => entry.kind === "user")} pending={props.unechoedInputs} />
+          <TaskBranchAndPending
+            branch={props.checkoutBranch}
+            hasUser={hasUser}
+            pending={props.unechoedInputs}
+          />
           <QueuedOarInputsList
             items={props.queuedOarInputs}
-            onSendNow={(q) => { const sid = currentTodo()?.oarSessionId; if (sid) void sendQueuedOarInput(sid, q); }}
-            onWithdraw={(id) => { const sid = currentTodo()?.oarSessionId; if (sid) void withdrawQueuedOarInput(sid, id); }}
+            onSendNow={props.onSendQueued}
+            onWithdraw={props.onWithdrawQueued}
           />
-          <OfflineOutboxList items={props.offlineWorkerMessages} onRetry={(id) => void retryOfflineMessage(id)} onWithdraw={withdrawOfflineMessage} />
-          <If when={oarReconnecting()}>
-            <TraceReconnecting />
+          <OfflineOutboxList
+            items={props.offlineWorkerMessages}
+            onRetry={(id) => void retryOfflineMessage(id)}
+            onWithdraw={withdrawOfflineMessage}
+          />
+          <If when={anchoredArtifacts().unanchored.length > 0}>
+            <View class="w-full gap-2 pr-6">
+              <Each of={anchoredArtifacts().unanchored} key={(page) => page.key}>
+                {(page) => <PageCard part={page()} drawn />}
+              </Each>
+            </View>
           </If>
-          <TaskPages items={artifacts()} replies={props.taskReplies} />
-          <If when={currentTodo()?.app && !helperView()}>
-            <TaskAppCards todoIds={[currentTodo()!.id]} />
+          <If when={props.todo()?.app && !props.helperShown()}>
+            <TaskAppCards todoIds={[props.todo()!.id]} />
           </If>
           <View class="w-full gap-1.5">
-            <MachineHandoffBanner />
-            <TaskLimitNotice todo={currentTodo} state={props.taskAccount} />
+            {props.handoffNode?.()}
+            <TaskLimitNotice todo={props.todo} state={props.taskAccount} />
           </View>
         </If>
-        <HelperTrace />
+        {props.helperNode?.()}
       </View>
-    </If>
-  
-    <TaskBeforeLogSection
-      show={() =>
-        Boolean(
-          activeView().kind === "worker" &&
-            currentTodo() &&
-            ((!currentTodo()?.oarSessionId && !currentConversationId()) ||
-              (props.isOarView() &&
-                !helperView() &&
-                !oarLoading() &&
-                !oarError() &&
-                props.groupedOar().length === 0 &&
-                props.unechoedInputs().length === 0 &&
-                Boolean(preparingLabel(currentTodo()?.execution?.preparing)))),
-        )
-      }
-      request={props.taskRequest}
-      origin={props.taskOrigin}
-      todo={currentTodo}
-    />
     </>
   );
 }
+

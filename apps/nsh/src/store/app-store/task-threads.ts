@@ -30,7 +30,7 @@ import { phrase } from "../../lib/phrase";
 import { changesSessionStatus, joinNewestPage, mergeRecords, openRecordStream } from "../../lib/record-stream";
 import { showToast } from "../../lib/toast";
 import { childrenOf, type ChildSession } from "../../lib/work-trace";
-import { activeTodos, errorText, hostConfig, sessionBridge } from "./state";
+import { activeTodos, errorText, hostConfig, prepareScopedAttachmentsForSend, taskAttachmentScope, sessionBridge } from "./state";
 
 export interface TaskThreadHelperView {
   session: ChildSession;
@@ -49,6 +49,7 @@ export interface TaskThreadState {
   recordsError: string | null;
   reconnecting: boolean;
   earlierLoading: boolean;
+  earlierError: string | null;
   session: CairnOarSession | null;
   messages: CairnMessage[];
   messagesLoading: boolean;
@@ -95,6 +96,7 @@ export function emptyTaskThread(todoId: string): TaskThreadState {
     recordsError: null,
     reconnecting: false,
     earlierLoading: false,
+    earlierError: null,
     session: null,
     messages: [],
     messagesLoading: false,
@@ -170,7 +172,7 @@ async function loadThreadChildren(host: HostConfig, todoId: string, parent: stri
   try {
     const { sessions } = await cairnFetch<{ sessions: ChildSession[] }>(
       host,
-      "/api/oar/sessions?kind=helper&limit=1000",
+      `/api/oar/sessions?kind=helper&parentSessionId=${encodeURIComponent(parent)}&limit=200`,
     );
     if (threadRequests.get(todoId) !== request || !Array.isArray(sessions)) return;
     if (activeTodos().find((t) => t.id === todoId)?.oarSessionId !== parent) return;
@@ -258,6 +260,7 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
       nativeAgents: switchedSession ? [] : prev.nativeAgents,
       recordsLoading: switchedSession ? true : prev.records.length === 0,
       recordsError: null,
+      earlierError: switchedSession ? null : prev.earlierError,
       reconnecting: switchedSession ? false : prev.reconnecting,
       messagesLoading: false,
     }));
@@ -360,21 +363,30 @@ export function reloadTaskThread(todoId: string): Promise<void> {
   return ensureTaskThreadLoaded(todoId, { force: true });
 }
 
-export async function loadEarlierTaskThreadRecords(todoId: string): Promise<void> {
+export async function loadEarlierTaskThreadRecords(todoId: string): Promise<boolean> {
   const host = hostConfig();
   const cur = taskThreads()[todoId];
   const sid = cur?.sessionId;
   const first = cur?.records[0]?.globalSeq ?? 1;
-  if (!host || !sid || first <= 1 || cur?.earlierLoading) return;
-  patchThread(todoId, (prev) => ({ ...prev, earlierLoading: true }));
+  if (!host || !sid || first <= 1 || cur?.earlierLoading) return false;
+  patchThread(todoId, (prev) => ({ ...prev, earlierLoading: true, earlierError: null }));
   try {
     const page = await fetchOarRecords(host, sid, 200, first);
     const latest = taskThreads()[todoId];
     if (latest?.sessionId === sid && latest.records[0]?.globalSeq === first) {
-      patchThread(todoId, (prev) => ({ ...prev, records: mergeRecords(page.records, prev.records) }));
+      patchThread(todoId, (prev) => ({
+        ...prev,
+        records: mergeRecords(page.records, prev.records),
+        earlierError: null,
+      }));
+      return true;
     }
-  } catch {
-    showToast(t("storeOar.earlierLoadFailed"));
+    return false;
+  } catch (err) {
+    if (taskThreads()[todoId]?.sessionId === sid) {
+      patchThread(todoId, (prev) => ({ ...prev, earlierError: errorText(err) || t("storeOar.earlierLoadFailed") }));
+    }
+    return false;
   } finally {
     if (taskThreads()[todoId]) {
       patchThread(todoId, (prev) => ({ ...prev, earlierLoading: false }));
@@ -528,10 +540,12 @@ function refreshTaskThreadSession(host: HostConfig, todoId: string, sessionId: s
 }
 
 export async function sendTaskThreadMessage(todoId: string, raw: string, arrival?: MessageArrival): Promise<boolean> {
-  const content = raw.trim();
   const host = hostConfig();
-  if (!content || !host) return false;
+  if (!host) return false;
   if (taskThreads()[todoId]?.sending) return false;
+  const prepared = prepareScopedAttachmentsForSend(taskAttachmentScope(todoId), raw);
+  if (!prepared.ok) return false;
+  const { content, restore: restoreAttachments } = prepared;
   patchThread(todoId, (prev) => ({ ...prev, sending: true }));
   try {
     const todo = activeTodos().find((t) => t.id === todoId);
@@ -593,6 +607,7 @@ export async function sendTaskThreadMessage(todoId: string, raw: string, arrival
     setTimeout(() => void ensureTaskThreadLoaded(todoId, { force: true }), LEGACY_REFRESH_DELAY_MS);
     return true;
   } catch (err) {
+    restoreAttachments();
     showToast(t("storeOar.sendFailed", { message: errorText(err) }));
     return false;
   } finally {

@@ -23,10 +23,10 @@ import {
 } from '@cairn/shared';
 import { pidAlive } from '@cairn/shared/parent-watch';
 import { and, eq, exists, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
-import { SERVER_BUILD_COMMIT, SERVER_BUILD_VERSION } from '../../build-info.js';
 import type { Db } from '../../db/client.js';
 import { chiefMessage, chiefThread, computerCall, coordinatorInput } from '../../db/schema.js';
-import { isLaunchdManaged } from '../../server-owner.js';
+import { SERVER_BUILD_COMMIT, SERVER_BUILD_VERSION } from '../../system/build-info.js';
+import { isLaunchdManaged } from '../../system/server-owner.js';
 import { outsideArchivedProject } from '../projects/project-visibility.js';
 import { readDeployStatus } from './deploy-status.js';
 

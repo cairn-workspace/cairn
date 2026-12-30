@@ -13,6 +13,7 @@ import {
   captureWindowsDesktopFrame,
   frameWindowsH264AccessUnit,
   negotiateWindowsScreenCapture,
+  WINDOWS_POWERSHELL_CAPTURE_TIMEOUT_MS,
 } from '../src/desktop/windows-screen-capture.js';
 
 const tempDirs: string[] = [];
@@ -202,6 +203,30 @@ describe('Windows desktop live capture and input control (#6716)', () => {
     conn.close();
   });
 
+  it('uses >= 30s default PowerShell capture timeout and forwards custom timeoutMs (#8193)', async () => {
+    expect(WINDOWS_POWERSHELL_CAPTURE_TIMEOUT_MS).toBeGreaterThanOrEqual(30_000);
+    const seenTimeouts: number[] = [];
+    const fakePng = Buffer.alloc(24);
+    fakePng.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+    fakePng.writeUInt32BE(1280, 16);
+    fakePng.writeUInt32BE(720, 20);
+    const writeFakePng = async (script: string, timeoutMs: number) => {
+      seenTimeouts.push(timeoutMs);
+      const match = /\$bmp\.Save\('([^']+)'/.exec(script);
+      expect(match?.[1]).toBeTruthy();
+      writeFileSync(match![1]!, fakePng);
+      return { stdout: '1280x720:True\n', stderr: '' };
+    };
+
+    const defaultFrame = await captureWindowsDesktopFrame({ execPowerShell: writeFakePng });
+    expect(defaultFrame.width).toBe(1280);
+    expect(defaultFrame.height).toBe(720);
+    expect(defaultFrame.nonBlank).toBe(true);
+
+    await captureWindowsDesktopFrame({ execPowerShell: writeFakePng, timeoutMs: 60_000 });
+    expect(seenTimeouts).toEqual([WINDOWS_POWERSHELL_CAPTURE_TIMEOUT_MS, 60_000]);
+  });
+
   describe.runIf(process.platform === 'win32')('real Windows host CI smoke (#6716)', () => {
     it('captures a real non-blank desktop frame and executes a safe SendInput smoke action', async () => {
       const frame = await captureWindowsDesktopFrame();
@@ -209,6 +234,6 @@ describe('Windows desktop live capture and input control (#6716)', () => {
       expect(frame.height).toBeGreaterThan(0);
       expect(frame.pngBytes.byteLength).toBeGreaterThan(100);
       expect(frame.nonBlank).toBe(true);
-    });
+    }, 60_000);
   });
 });

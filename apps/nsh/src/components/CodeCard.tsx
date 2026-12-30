@@ -4,6 +4,8 @@ import { t } from "../i18n";
 import type { CodeCardContent } from "../lib/code-card";
 import { projectColorValue } from "../lib/project-colors";
 import { bootstrapData, declineCode, linkCode } from "../store/app-store";
+import { useFallibleAction } from "../ui/fallible-action";
+import { InlineError } from "../ui/feedback";
 import { BrandMark, Icon, projectIconName } from "../ui/icons";
 import { CARD_ROW } from "../ui/notice-card";
 import { MacButton } from "../ui/primitives";
@@ -33,31 +35,38 @@ function Receipt(props: { card: CodeCardContent; onReopen: () => void }) {
 }
 
 export function CodeCard(props: { card: CodeCardContent }) {
-  const source = new CodeSource(() => problem.set(""));
-  const problem = signal("");
-  const busy = signal<"link" | "decline" | null>(null);
+  const action = useFallibleAction<"link" | "decline">({ resetOn: () => props.card.requestId });
+  const lastAction = signal<"link" | "decline">("link");
+  const source = new CodeSource(() => action.clearError());
   const reopened = signal(false);
   const asking = () => props.card.status === "waiting" || (reopened() && props.card.status === "declined");
   const project = () => bootstrapData()?.projects.find((p) => p.id === props.card.projectId);
-  const link = async () => {
+  const link = () => {
     const choice = source.choice();
-    if (!choice || busy()) return;
-    problem.set("");
-    busy.set("link");
-    problem.set((await linkCode(props.card.requestId, choice)) ?? "");
-    busy.set(null);
+    if (!choice) return;
+    lastAction.set("link");
+    return action.run(
+      async () => {
+        const err = await linkCode(props.card.requestId, choice);
+        return err ? { ok: false, error: err } : { ok: true };
+      },
+      { key: "link" },
+    );
   };
-  const leave = async () => {
-    if (busy()) return;
+  const leave = () => {
+    if (action.pending()) return;
     source.clear();
-    problem.set("");
+    action.clearError();
     if (reopened()) {
       reopened.set(false);
       return;
     }
-    busy.set("decline");
-    await declineCode(props.card.requestId);
-    busy.set(null);
+    lastAction.set("decline");
+    return action.run(() => declineCode(props.card.requestId), { key: "decline" });
+  };
+  const retry = () => {
+    if (lastAction() === "decline") void leave();
+    else void link();
   };
   return (
     <View
@@ -83,15 +92,15 @@ export function CodeCard(props: { card: CodeCardContent }) {
           </View>
           <View class="h-[34px] flex-row items-center gap-2">
             <View class="min-w-0 flex-1">
-              <CodeSourceField source={source} wrong={problem().length > 0} onSubmit={() => void link()} />
+              <CodeSourceField source={source} wrong={Boolean(action.error())} onSubmit={() => void link()} />
             </View>
             <If
               when={source.kind() === null}
-              else={<SheetButton testID="code-link" label={t("codeCard.link")} primary keys={["↵"]} busy={busy() === "link"} disabled={!source.choice()} onPress={() => void link()} />}
+              else={<SheetButton testID="code-link" label={t("codeCard.link")} primary keys={["↵"]} busy={action.pendingKey() === "link"} disabled={!source.choice()} onPress={() => void link()} />}
             >
               <Button
                 testID="code-decline"
-                disabled={busy() !== null}
+                disabled={action.pending()}
                 onPress={() => void leave()}
                 class={`h-[30px] items-center justify-center rounded-full px-3 ${FILL.idle} active:bg-foreground/[0.14]`}
               >
@@ -99,8 +108,10 @@ export function CodeCard(props: { card: CodeCardContent }) {
               </Button>
             </If>
           </View>
-          <If when={problem()}>
-            <Text testID="code-problem" role="alert" class="text-[12px] leading-[17px] text-status-error">{problem()}</Text>
+          <If when={action.error()}>
+            {(message) => (
+              <InlineError testID="code-problem" message={message()} onRetry={retry} onDismiss={action.clearError} />
+            )}
           </If>
         </View>
       </If>

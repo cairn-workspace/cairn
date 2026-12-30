@@ -27,7 +27,7 @@ import {
   type StreamAppendResponse,
 } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
-import { resolveOarHarnessRuntime } from '../src/harness-registry.js';
+import { resolveOarHarnessRuntime } from '../src/harnesses/harness-registry.js';
 import {
   createOarRuntimeClientFor,
   type OarRuntimeClient,
@@ -261,11 +261,8 @@ describe('multi-harness OAR adapter', () => {
       'qoder',
       'codebuddy',
       'factory',
-      'bottega',
       'dsh',
       'muse',
-      'morph',
-      'cybion',
       'dim',
       'bub',
       'minimax-code',

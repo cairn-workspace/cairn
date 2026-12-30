@@ -1,6 +1,6 @@
 import { type Bounds, cleanup, computed, effect, keymap, signal, Text, untracked, View, type ViewRef, type WebViewRef } from "nsh";
 import { Button } from "nsh/base";
-import type { ArtifactNoteAnchor } from "../../../../packages/shared/src/records/artifact-note";
+import type { ArtifactNoteAnchor } from "../../../../packages/shared/src/protocol/artifact-note";
 import { t } from "../i18n";
 import {
   ANNOTATION_HANDSHAKE_TIMEOUT_MS,
@@ -16,6 +16,7 @@ import {
   reduceAnnotationSurface,
 } from "../lib/annotate-surface";
 import { roleWords } from "../lib/note-phrase";
+import { stagePortalActive } from "../lib/stage-portal";
 import { addNote, annotating, changeNote, findNoteTarget, markSurface, nextNoteNumber, notesOn, noteTargetOf, noteToOpen, removeNote } from "../store/app-store";
 import { createComposerEditor } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
@@ -30,18 +31,26 @@ type Editing = { rect: PageRect } & ({ pick: string; anchor: ArtifactNoteAnchor;
 
 type Shown = { html: string; url?: undefined } | { url: string; html?: undefined };
 
-export function AnnotatedPage(props: { testID: string; attachmentId: string; picture?: boolean; onPage?: (page: WebViewRef) => void; onLoad?: () => void } & Shown) {
+export function AnnotatedPage(props: { testID: string; attachmentId: string; active?: boolean; picture?: boolean; onPage?: (page: WebViewRef) => void; onLoad?: () => void } & Shown) {
   let page: WebViewRef | undefined;
   let frame: ViewRef | undefined;
   const surface = signal<AnnotationSurfaceState>(INITIAL_ANNOTATION_SURFACE);
   const editing = signal<Editing | null>(null);
   const origin = signal<{ x: number; y: number; width: number; height: number } | null>(null);
   const crops = new Map<string, { resolve: (dataUrl: string) => void; ready: Promise<string> }>();
-  const on = () => annotating() === props.attachmentId;
+  const on = () => props.active !== false && annotating() === props.attachmentId;
   const target = () => noteTargetOf(props.attachmentId);
   const notes = () => {
     const found = target();
     return found ? notesOn(found) : [];
+  };
+  const draftCount = () => notes().filter((note) => note.status === "draft").length;
+  const activePinNumber = () => {
+    const now = editing();
+    if (!now) return null;
+    if (now.note !== undefined) return notes().find((candidate) => candidate.id === now.note)?.n ?? null;
+    const file = target();
+    return file ? nextNoteNumber(file) : 1;
   };
 
   const cropOf = (id: string) => {
@@ -119,7 +128,14 @@ export function AnnotatedPage(props: { testID: string; attachmentId: string; pic
       editing: now?.note ?? null,
       reveal: on() ? noteToOpen() : null,
       pins: notes().map(({ id, n, status, body, anchor }) => ({ id, n, status, body, anchor })),
-      words: { roles: roleWords(), block: t("annotate.role.block"), sent: t("annotate.sent"), handled: t("annotate.handled") },
+      words: {
+        roles: roleWords(),
+        block: t("annotate.role.block"),
+        sent: t("annotate.sent"),
+        handled: t("annotate.handled"),
+        draft: t("annotate.draft"),
+        editHint: t("annotate.clickToEdit"),
+      },
     });
   });
   const tell = () => page?.postMessage(untracked(state));
@@ -131,14 +147,15 @@ export function AnnotatedPage(props: { testID: string; attachmentId: string; pic
     const message = state();
     if (isAnnotationSurfaceReady(surface())) page?.postMessage(message);
   });
-  let firstSource = true;
+  let lastSource: string | null = null;
   effect(() => {
-    void props.html;
-    void props.url;
-    if (firstSource) {
-      firstSource = false;
+    const source = `${props.url ?? ""}\0${props.html ?? ""}`;
+    if (lastSource === null) {
+      lastSource = source;
       return;
     }
+    if (source === lastSource) return;
+    lastSource = source;
     surface.update((now) => reduceAnnotationSurface(now, { type: "reset" }));
     untracked(close);
     if (untracked(annotating) === props.attachmentId) annotating.set(null);
@@ -196,6 +213,7 @@ export function AnnotatedPage(props: { testID: string; attachmentId: string; pic
         url={props.url}
         bare={props.picture}
         scrollable={props.picture ? false : undefined}
+        zoomable={!props.picture}
         annotatable
         pageRef={(r) => {
           page = r;
@@ -208,14 +226,28 @@ export function AnnotatedPage(props: { testID: string; attachmentId: string; pic
           props.onLoad?.();
         }}
       />
-      <If when={on() && !editing()}>
-        <View style={{ position: "absolute", left: 0, right: 0, bottom: 14, pointerEvents: "box-none" }} class="items-center">
-          <FloatingSurface preset="pill" testID="annotate-hint" style={glassOverPage()} class="h-9 flex-row items-center gap-2.5 pl-3.5 pr-1">
-            <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+      <If when={on() && !editing() && !stagePortalActive()}>
+        <View style={{ position: "absolute", left: 0, right: 0, bottom: 16, pointerEvents: "box-none" }} class="items-center">
+          <FloatingSurface preset="pill" testID="annotate-hint" style={glassOverPage()} class="h-10 flex-row items-center gap-2.5 pl-2 pr-1.5">
+            <View class="h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15">
+              <Icon name="pen-tool" size={12} tone="fg" />
+            </View>
+            <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
               {props.picture ? t("annotate.hintPicture") : t("annotate.hintPage")}
             </Text>
-            <Button testID="annotate-done" onPress={() => annotating.set(null)} class={`h-7 items-center justify-center rounded-full px-3 ${FILL.selected}`}>
-              <Text class="text-[13px] font-medium text-foreground">{t("annotate.done")}</Text>
+            <If when={draftCount() > 0}>
+              <View testID="annotate-draft-count" class="h-5 items-center justify-center rounded-full bg-primary/15 px-2">
+                <Text class="text-[11px] font-semibold text-primary" style={{ fontVariant: ["tabular-nums"] }}>
+                  {t("annotate.draftCount", { count: draftCount() })}
+                </Text>
+              </View>
+            </If>
+            <Button
+              testID="annotate-done"
+              onPress={() => annotating.set(null)}
+              class="h-7 items-center justify-center rounded-full bg-primary px-3.5 hover:bg-primary/90 active:bg-primary/75"
+            >
+              <Text class="text-[13px] font-medium text-primary-foreground">{t("annotate.done")}</Text>
             </Button>
           </FloatingSurface>
         </View>
@@ -231,6 +263,15 @@ export function AnnotatedPage(props: { testID: string; attachmentId: string; pic
             overPage
             placeholder={t("annotate.placeholder")}
             busy={false}
+            leading={
+              activePinNumber() !== null ? (
+                <View testID="annotate-note-pin" class="h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-primary px-1.5">
+                  <Text class="text-[11px] font-semibold text-primary-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                    {String(activePinNumber())}
+                  </Text>
+                </View>
+              ) : undefined
+            }
             action={
               now().note !== undefined ? (
                 <Button

@@ -20,11 +20,11 @@ describe('host-login discovery probe timeout budget', () => {
     tempDirs.push(home);
     const unavailable: RunnerAccountRuntime = { installation: async () => ({ kind: 'not_found' }) };
     const receivedAuthTimeouts: Array<number | undefined> = [];
-    const slowClaude: RunnerAccountRuntime = {
+    const slowCursor: RunnerAccountRuntime = {
       installation: async () => ({
         kind: 'available',
         via: 'executable',
-        command: '/usr/local/bin/claude',
+        command: '/usr/local/bin/cursor',
         version: '2.0.0',
       }),
       authStatus: async (_inst, options) => {
@@ -44,7 +44,8 @@ describe('host-login discovery probe timeout budget', () => {
       probeTimeoutMs: 60,
       usageProbeTimeoutMs: 5_000,
       runtimes: {
-        claude: slowClaude,
+        claude: unavailable,
+        cursor: slowCursor,
         codex: unavailable,
         devin: unavailable,
         opencode: unavailable,

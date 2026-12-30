@@ -1,4 +1,5 @@
 import { computed, signal } from "nsh";
+import { requestQuotaEnsureFresh } from "./quota-ensure";
 import {
   type BootState,
   canUseThisComputer,
@@ -26,6 +27,7 @@ import {
 import { flushHoldingUpdates, postClientPresence } from "../../api/projects-and-conversations";
 import { t } from "../../i18n";
 import { applyKeepAwakeSnapshot, configureKeepAwakeBridge } from "../../lib/keep-awake";
+import { notifyClientTechnicalFailure } from "../../lib/client-error-report";
 import { showToast } from "../../lib/toast";
 import {
   activeView,
@@ -38,11 +40,26 @@ import {
   holdingUpdates,
   hostConfig,
   notificationPermission,
+  sessionBridge,
 } from "./state";
 
 export const hostBootState = signal<BootState | null>(null);
 export const hostTrayState = signal<HostTrayState | null>(null);
-setBootStateListener((boot) => hostBootState.set(boot));
+function handleBootStateUpdate(boot: BootState): void {
+  hostBootState.set(boot);
+  const current = hostConfig();
+  const nextOrigin = boot.origin?.trim().replace(/\/+$/, "");
+  if (
+    boot.serverRunning &&
+    nextOrigin &&
+    current?.source === "this-computer" &&
+    current.url.trim().replace(/\/+$/, "") !== nextOrigin
+  ) {
+    void sessionBridge.reattachLocalHost?.(current);
+  }
+}
+
+setBootStateListener(handleBootStateUpdate);
 export const togglingLocalRunner = signal(false);
 export const localRunnerError = signal<string | null>(null);
 
@@ -196,6 +213,13 @@ export async function toggleLocalRunner(enabled?: boolean): Promise<boolean> {
     hostTrayState.set(prev);
     const msg = errorText(err);
     localRunnerError.set(msg);
+    if (target) {
+      void notifyClientTechnicalFailure({
+        source: "local-host",
+        errorSummary: `Local host runner failed to start: ${msg}`,
+        technicalDetail: msg,
+      });
+    }
     showToast(t("localHost.toast.toggleRunnerFailed", { message: msg }), { tone: "error" });
     return false;
   } finally {
@@ -269,6 +293,9 @@ export async function syncDesktopPresence(
   };
   if (userActivity || (!prev.windowFocused && next.windowFocused)) {
     lastPresenceActivityAt = Date.now();
+  }
+  if (!prev.windowFocused && next.windowFocused && next.mainWindowOpen) {
+    requestQuotaEnsureFresh("foreground", "workbench_visible");
   }
   desktopPresence.set(next);
   const host = hostConfig();
@@ -396,7 +423,7 @@ export function startHostEventStream() {
   void syncKeepAwakeStatus();
   void subscribeHostEvents((event, data) => {
     if (event === "boot" && data && typeof data === "object") {
-      hostBootState.set(data as BootState);
+      handleBootStateUpdate(data as BootState);
     } else if (event === "tray" && data && typeof data === "object") {
       hostTrayState.set(data as HostTrayState);
     } else if (event === "awake" && data && typeof data === "object") {

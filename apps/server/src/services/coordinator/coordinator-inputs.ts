@@ -4,9 +4,8 @@ import type { Db } from '../../db/client.js';
 import { chiefMessage, chiefThread, coordinatorInput } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import type { StepSkillInjection } from '../../runtime/step-groups/skill-injection.js';
 import type { StepRow } from '../machines/step-row.js';
-import type { StepQuota } from '../step-groups/quota.js';
-import type { StepSkillInjection } from '../step-groups/skill-injection.js';
 
 export const STEER_WITHDRAW_HOLD = 'steer_withdraw';
 
@@ -218,11 +217,6 @@ export function inputForRequestId(
   return { batch, stale: batch !== undefined && batch.attempt !== ref.attempt };
 }
 
-export function traceDeliveredSteer(_db: Db, _runningId: string, _waiting: unknown): void {
-  // Memory-trace side tables were dropped with the step queue; there is no
-  // durable trace to merge.
-}
-
 export function queueCoordinatorInput(
   db: Db,
   target: { id: string; buildId: string; ownerMessageIds?: string[] | null },
@@ -326,116 +320,6 @@ export function requireCoordinatorConversation(
   _conversationId: string,
 ): void {}
 
-function frozenInitialOwners(
-  _db: Db,
-  turn: CoordinatorInput,
-  _conversationId: string,
-  _existingEntryId?: string,
-): string[] {
-  const owners = turn.ownerMessageIds ?? [];
-  return owners.includes(turn.stepId) ? [turn.stepId] : owners;
-}
-
-export function prepareCoordinatorInput(
-  db: Db,
-  stepId: string,
-  conversationId: string,
-  content: string,
-  existingEntryId?: string,
-  renew = false,
-): CoordinatorInput {
-  const queued = db
-    .select()
-    .from(coordinatorInput)
-    .where(and(eq(coordinatorInput.stepId, stepId), eq(coordinatorInput.kind, 'initial')))
-    .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
-    .all();
-  const prior = queued.find((row) => row.conversationId === conversationId);
-  const turn = turnInputOf(db, stepId);
-  if (turn === undefined) throw new HttpError(409, 'Coordinator input has no native claimed step');
-  requireCoordinatorConversation(db, turn.threadId, conversationId);
-  const frozen = frozenInitialOwners(db, turn, conversationId, existingEntryId);
-  if (prior !== undefined && prior.state === 'consumed' && !renew)
-    return { ...prior, id: inputRequestId(prior) };
-  if (prior !== undefined && prior.state === 'pending') {
-    db.update(coordinatorInput)
-      .set({ content, ownerMessageIds: frozen })
-      .where(eq(coordinatorInput.id, prior.id))
-      .run();
-    return { ...prior, content, ownerMessageIds: frozen, id: inputRequestId(prior) };
-  }
-  if (prior === undefined) {
-    const unbound = queued.find((row) => row.state === 'pending' && row.conversationId === null);
-    if (unbound !== undefined) {
-      // The queued turn row is the turn itself; bind it to the conversation and
-      // carry the prepared instruction (history marker, turn sections) instead of
-      // inserting a second `initial` row for the same step.
-      const canonicalId =
-        unbound.id === stepId ||
-        db.select().from(coordinatorInput).where(eq(coordinatorInput.id, stepId)).get() !==
-          undefined
-          ? unbound.id
-          : stepId;
-      db.update(coordinatorInput)
-        .set({ id: canonicalId, conversationId, content, ownerMessageIds: frozen })
-        .where(eq(coordinatorInput.id, unbound.id))
-        .run();
-      const bound = {
-        ...unbound,
-        id: canonicalId,
-        conversationId,
-        content,
-        ownerMessageIds: frozen,
-      };
-      return { ...bound, id: inputRequestId(bound) };
-    }
-  }
-  if (prior !== undefined) {
-    const renewed: CoordinatorInput = {
-      ...prior,
-      attempt: prior.attempt + 1,
-      ownerMessageIds: frozen,
-      content,
-      state: 'pending',
-      entryId: null,
-      successorStepId: null,
-      createdAt: nowMs(),
-    };
-    db.update(coordinatorInput)
-      .set({
-        attempt: renewed.attempt,
-        ownerMessageIds: renewed.ownerMessageIds,
-        content: renewed.content,
-        state: renewed.state,
-        entryId: renewed.entryId,
-        successorStepId: renewed.successorStepId,
-        createdAt: renewed.createdAt,
-      })
-      .where(eq(coordinatorInput.id, prior.id))
-      .run();
-    return { ...renewed, id: inputRequestId(renewed) };
-  }
-  const input: CoordinatorInput = {
-    id:
-      db.select().from(coordinatorInput).where(eq(coordinatorInput.id, stepId)).get() === undefined
-        ? stepId
-        : newRecordId(),
-    threadId: turn.threadId,
-    stepId,
-    kind: 'initial',
-    ownerMessageIds: frozen,
-    content,
-    conversationId,
-    state: 'pending',
-    attempt: 1,
-    entryId: null,
-    successorStepId: null,
-    createdAt: nowMs(),
-  };
-  db.insert(coordinatorInput).values(input).run();
-  return { ...input, id: inputRequestId(input) };
-}
-
 export function pullCoordinatorInput(
   db: Db,
   stepId: string,
@@ -492,9 +376,10 @@ export function consumeCoordinatorInput(
   requestId: string,
   conversationId?: string,
   entryId?: string,
-): { retired: (CoordinatorTurnRow & StepQuota & StepSkillInjection) | undefined } {
-  const unchanged: { retired: (CoordinatorTurnRow & StepQuota & StepSkillInjection) | undefined } =
-    { retired: undefined };
+): { retired: (CoordinatorTurnRow & StepSkillInjection) | undefined } {
+  const unchanged: { retired: (CoordinatorTurnRow & StepSkillInjection) | undefined } = {
+    retired: undefined,
+  };
   const { batch, stale } = inputForRequestId(db, requestId);
   if (batch === undefined || stale) return unchanged;
   if (
@@ -678,11 +563,4 @@ export function releaseAllPendingInputs(db: Db, threadId: string): number {
     .set({ state: 'released' })
     .where(and(eq(coordinatorInput.threadId, threadId), eq(coordinatorInput.state, 'pending')))
     .run().changes;
-}
-
-export function coordinatorInputIsLive(db: Db, requestId: string): boolean | undefined {
-  const { batch, stale } = inputForRequestId(db, requestId);
-  if (batch === undefined) return undefined;
-  if (stale) return false;
-  return batch.state !== 'released';
 }

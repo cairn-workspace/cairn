@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AssistantErrorMessage } from '../src/pi-runtime.js';
+import type { AssistantErrorMessage } from '../src/models/pi-runtime.js';
 import {
   pipeStreamRetriedBeforeContent,
   retriedAssistantStream,
   streamEventCarriesContent,
-} from '../src/stream-retry.js';
+} from '../src/protocol/stream-retry.js';
 
 type TestEvent =
   | { type: 'start' }

@@ -1,6 +1,7 @@
-import { attachmentPath } from "../../../../packages/shared/src/client-api/index";
-import type { ArtifactOfAttachment } from "../../../../packages/shared/src/records/artifact";
-import type { ArtifactNoteCreate, ArtifactNoteRecord } from "../../../../packages/shared/src/records/artifact-note";
+import { attachmentPath } from "../../../../packages/shared/src/protocol/client-api/index";
+import type { ArtifactOfAttachment } from "../../../../packages/shared/src/protocol/artifact";
+import type { DesignVersionRecord } from "../../../../packages/shared/src/protocol/design";
+import type { ArtifactNoteCreate, ArtifactNoteRecord } from "../../../../packages/shared/src/protocol/artifact-note";
 import type { CodeRequestAnswer } from "../../../../packages/shared/src/protocol/code-request";
 import type { ProjectCreateAnswer } from "../../../../packages/shared/src/protocol/project-create-request";
 import type { SecretRequestAnswer, SecretRequestAnswered } from "../../../../packages/shared/src/protocol/secret-request";
@@ -21,7 +22,7 @@ import type {
   MessageArrival,
   ProjectBranchesResponse,
 } from "./types";
-import type { TaskApp, TaskAppAction, TaskAppOutput } from "../../../../packages/shared/src/records/task-app";
+import type { TaskApp, TaskAppAction, TaskAppOutput } from "../../../../packages/shared/src/protocol/task-app";
 import { requestError } from "../lib/request-error";
 import type { SearchResponse } from "../../../../packages/shared/src/protocol/search";
 import { CONVERSATION_SEND_TIMEOUT_MS, nshApiClient } from "./http";
@@ -98,6 +99,7 @@ interface OutgoingMessage {
   projectId?: string | null;
   arrival?: MessageArrival;
   replyUiContext?: string;
+  deferQuestions?: boolean;
 }
 
 export function steerChiefMessage(
@@ -424,7 +426,7 @@ export async function fetchDesignPages(
     pages: {
       fileName: string;
       kind: string;
-      current: { id: string; seq: number; attachmentId: string };
+      current: { id: string; seq: number; attachmentId: string; createdAt?: number };
     }[];
   }>(id);
   return data.pages
@@ -434,6 +436,7 @@ export async function fetchDesignPages(
       fileName: page.fileName,
       attachmentId: page.current.attachmentId,
       seq: page.current.seq,
+      ...(typeof page.current.createdAt === "number" ? { createdAt: page.current.createdAt } : {}),
     }));
 }
 
@@ -455,6 +458,31 @@ export function deleteArtifactNote(host: HostConfig, teamId: string, noteId: str
 
 export function fetchArtifactOf(host: HostConfig, attachmentId: string): Promise<ArtifactOfAttachment> {
   return nshApiClient(host).artifacts.of(attachmentId);
+}
+
+const THREAD_SCOPE_PREFIX = "thread:";
+
+export function fetchDesignVersions(
+  host: HostConfig,
+  scopeKey: string,
+  fileName: string,
+): Promise<DesignVersionRecord[]> {
+  const api = nshApiClient(host);
+  return scopeKey.startsWith(THREAD_SCOPE_PREFIX)
+    ? api.artifacts.threadVersions<DesignVersionRecord[]>(scopeKey.slice(THREAD_SCOPE_PREFIX.length), fileName)
+    : api.artifacts.todoVersions<DesignVersionRecord[]>(scopeKey, fileName);
+}
+
+export function restoreDesignVersion(
+  host: HostConfig,
+  scopeKey: string,
+  fileName: string,
+  restoredFromVersionId: string,
+): Promise<DesignVersionRecord> {
+  const api = nshApiClient(host);
+  return scopeKey.startsWith(THREAD_SCOPE_PREFIX)
+    ? api.artifacts.restoreThreadVersion<DesignVersionRecord>(scopeKey.slice(THREAD_SCOPE_PREFIX.length), fileName, restoredFromVersionId)
+    : api.artifacts.restoreTodoVersion<DesignVersionRecord>(scopeKey, fileName, restoredFromVersionId);
 }
 
 export function fetchDailyUsage(

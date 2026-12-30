@@ -1,7 +1,7 @@
 import type { RawEvent } from '@botiverse/oar';
 import { describe, expect, test } from 'vitest';
-import { type OarRuntimeClient, runOarWorkerSession } from '../src/adapter.js';
-import { OarStreamRecordPump } from '../src/record-pump.js';
+import { type OarRuntimeClient, runOarWorkerSession } from '../src/engine/adapter.js';
+import { OarStreamRecordPump } from '../src/engine/record-pump.js';
 
 describe('OarStreamRecordPump & adapter terminal append invariant (s82 root cause)', () => {
   test('ignores subsequent enqueue calls once the pump enters a terminal error state', async () => {

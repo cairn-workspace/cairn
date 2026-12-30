@@ -1,6 +1,6 @@
 import { colorScheme, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { PROJECT_ICONS, type ProjectIcon } from "../../../../packages/shared/src/records/project-icons";
+import { PROJECT_ICONS, type ProjectIcon } from "../../../../packages/shared/src/protocol/project-icons";
 import { t } from "../i18n";
 import { PROJECT_COLOR_LABELS, PROJECT_COLOR_NAMES, type ProjectColorName, projectColorValue } from "../lib/project-colors";
 import { appZoom } from "../store/app-store";

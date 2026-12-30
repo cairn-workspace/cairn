@@ -16,7 +16,7 @@ import {
   runGitOk,
   withGitCredentialFallback,
   withGitNetRetries,
-} from '../src/git.js';
+} from '../src/workspace/git/index.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
 

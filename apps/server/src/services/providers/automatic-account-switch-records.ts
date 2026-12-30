@@ -1,3 +1,4 @@
+import { foldsStreamTokenUsageForRole } from '@cairn/oar-runtime';
 import {
   type AccountSwitchReason,
   type AccountSwitchRecord,
@@ -10,10 +11,11 @@ import {
   parseStoredCapabilities,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
-import type { AppContext } from '../../context.js';
 import { machine, session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import type { AppContext } from '../../system/context.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
+import { writeSessionStatus } from '../oar/session-writers.js';
 import { retireRunnerAccountOnQuota, suspendRunnerAccount } from './account-switch-effects.js';
 import { quotaResetsAtOf } from './quota-classifier.js';
 import { applyOarQuotaWait, type QuotaWaitDeps } from './quota-wait.js';
@@ -101,7 +103,7 @@ export function holdAccountUntilQuotaReset(
   input: { row: SessionRow; store: OarStreamStore; payload: Record<string, unknown> },
 ): void {
   const { row, store, payload } = input;
-  if (row.kind !== 'worker' || row.machineId === null) return;
+  if (!foldsStreamTokenUsageForRole(row.kind) || row.machineId === null) return;
   const vendor = accountVendorOfHarnessRuntime(row.runtime);
   if (vendor === null) return;
   const now = nowMs();
@@ -132,7 +134,7 @@ export function suspendAccountOnProviderVerdict(
   input: { row: SessionRow; store: OarStreamStore; payload: Record<string, unknown> },
 ): boolean {
   const { row, store, payload } = input;
-  if (row.kind !== 'worker' || row.machineId === null) return false;
+  if (!foldsStreamTokenUsageForRole(row.kind) || row.machineId === null) return false;
   const vendor = accountVendorOfHarnessRuntime(row.runtime);
   if (vendor === null) return false;
   const suspension = accountSuspensionOf(vendor, JSON.stringify(payload));
@@ -182,11 +184,12 @@ export function parkSessionAsQuotaRateLimited(input: {
     return refreshed;
   }
   const now = nowMs();
-  ctx.db
-    .update(session)
-    .set({ status: 'rate_limited', closedAt: null, updatedAt: now })
-    .where(eq(session.id, row.id))
-    .run();
+  writeSessionStatus(ctx.db, {
+    sessionId: row.id,
+    status: 'rate_limited',
+    closedAt: null,
+    updatedAt: now,
+  });
   return (
     ctx.db.select().from(session).where(eq(session.id, row.id)).get() ?? {
       ...row,

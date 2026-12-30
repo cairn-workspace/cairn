@@ -10,3 +10,12 @@ routes = [
 [vars]
 GITHUB_REPO = "cairn-workspace/cairn"
 FEEDBACK_LABEL = "user-feedback"
+
+[durable_objects]
+bindings = [
+  { name = "FEEDBACK_STATE", class_name = "FeedbackState" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["FeedbackState"]

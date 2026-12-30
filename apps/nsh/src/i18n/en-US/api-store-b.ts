@@ -52,7 +52,8 @@ export const enUSApiStoreB: Record<keyof typeof zhCNApiStoreB, string> = {
   "storeProjects.sec.needsInput": "Needs you",
   "storeProjects.sec.working": "In progress",
   "storeProjects.sec.upNext": "Up next",
-  "storeProjects.sec.resolved": "Resolved",
+  "storeProjects.sec.resolved": "Completed",
+  "storeProjects.sec.archived": "Archived",
   "storeProjects.moveFailed": "Could not move project; please retry",
   "storeProjects.renameFailed": "Failed to rename project; please retry",
   "storeProjects.renameGroupFailed": "Failed to rename group; please retry",
@@ -136,6 +137,6 @@ export const enUSApiStoreB: Record<keyof typeof zhCNApiStoreB, string> = {
   "storeUi.restarting": "Restarting to update…",
   "storeUi.checkUpdateFailed": "Update check failed: {error}",
   "storeUi.upToDate": "Already up to date",
-  "storeUi.downloadedReady": "{version} is downloaded; reopen the app to update",
+  "storeUi.downloadedReady": "{version} is downloaded; click Restart now to update",
   "storeUi.relaunchUpdateFailed": "Restart to update failed: {error}",
 };

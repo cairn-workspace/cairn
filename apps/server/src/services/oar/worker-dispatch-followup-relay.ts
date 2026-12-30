@@ -23,13 +23,19 @@ import {
 } from '../coordinator/coordinator-question-store.js';
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
 import { assertProjectWritable } from '../projects/project-writable.js';
-import { leaveMergeQueue } from '../tasks/merge-queue.js';
+import { writeTodoPhase } from '../tasks/todo-writers.js';
+import { collectHandoffFacts, deterministicHandoffBrief } from './oar-handoff-facts.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import type {
   OarWorkerDispatchDeps,
   OarWorkerSessionHub as SessionHub,
 } from './oar-worker-dispatch-deps.js';
+import { writeSessionStatus } from './session-writers.js';
 import { isSupersededWorkerSession } from './superseded-session.js';
+import {
+  isBoundAccountReusableOnRunner,
+  shouldResetWarmIdleForBoundAccount,
+} from './worker-account-recheck.js';
 
 import {
   buildOarWorkerEventPlan,
@@ -187,11 +193,13 @@ export function reopenTodoForFollowup(
     if (currentSession?.status === 'opening') return null;
   }
   const ts = nowMs();
-  deps.db
-    .update(todo)
-    .set({ phase: 'building', phaseAt: ts, lastRunAt: ts, v: linked.v + 1 })
-    .where(eq(todo.id, linked.id))
-    .run();
+  writeTodoPhase(deps.db, {
+    target: { todoId: linked.id },
+    phase: 'building',
+    phaseAt: ts,
+    lastRunAt: ts,
+    nextVersion: linked.v + 1,
+  });
   const updated = deps.readTodo?.(linked.id) ?? null;
   if (updated !== null && deps.hub) {
     try {
@@ -239,11 +247,14 @@ function followupStartEventPlan(
   const priorAccountEligible =
     priorAccountId !== undefined &&
     input.targetRunner.capabilities !== undefined &&
-    runnerDispatchAccountEligibility(deps, input.targetRunner as FullMachineRow, {
-      runtime: effectiveRuntime,
-      model: effectiveModel,
-      explicitAccountId: priorAccountId,
-    }).kind === 'eligible';
+    isBoundAccountReusableOnRunner(
+      deps,
+      input.targetRunner as FullMachineRow,
+      effectiveRuntime,
+      effectiveModel,
+      priorAccountId,
+      nowMs(),
+    ).reusable;
   const effectiveAccountId =
     runnerChanged || runtimeChanged || priorAccountId === undefined || !priorAccountEligible
       ? input.targetRunner.capabilities !== undefined
@@ -380,8 +391,50 @@ async function resumeSettledSessionWithFollowup(
   );
   const runtimeChanged = plan.event.runtime !== fresh.runtime;
   const runnerChanged = runner !== fresh.machineId;
+  const priorAccountId = priorMetaForShip?.accountId;
+  const nextAccountId = plan.event.accountId;
+  const accountChanged =
+    priorAccountId !== nextAccountId &&
+    (priorAccountId !== undefined || nextAccountId !== undefined);
   const priorHistoryOnly =
     fresh.status === 'failed' && epochFailure(deps.store, fresh.id, fresh.runEpoch).historyOnly;
+  const hasPriorConversationHistory = deps.store.readAll(fresh.id).some((record) => {
+    if (record.kind === 'assistant' || record.kind === 'question' || record.kind === 'approval') {
+      return true;
+    }
+    if (record.kind === 'tool') {
+      const payload = record.payload;
+      return !(
+        typeof payload === 'object' &&
+        payload !== null &&
+        (payload as Record<string, unknown>).type === 'git_receipt'
+      );
+    }
+    if (record.kind !== 'user') return false;
+    const payload = record.payload;
+    if (typeof payload === 'object' && payload !== null) {
+      const msgId = (payload as Record<string, unknown>).clientMessageId;
+      if (msgId === followup.clientMessageId) return false;
+    }
+    return true;
+  });
+  const needsContinuationHandoff =
+    !isShipFollowup &&
+    hasPriorConversationHistory &&
+    (runtimeChanged ||
+      runnerChanged ||
+      accountChanged ||
+      priorHistoryOnly ||
+      fresh.runtimeSessionId === null);
+  let dispatchEvent = plan.event;
+  if (needsContinuationHandoff) {
+    const facts = await collectHandoffFacts({ store: deps.store }, { sessionId: fresh.id });
+    const brief = deterministicHandoffBrief(facts);
+    dispatchEvent = {
+      ...plan.event,
+      prompt: `${brief}\n\nNew follow-up instruction from owner:\n${followup.text}`,
+    };
+  }
   let claimLost = false;
   deps.db.transaction(
     () => {
@@ -389,28 +442,22 @@ async function resumeSettledSessionWithFollowup(
         claimLost = true;
         return;
       }
-      const claimed = deps.db
-        .update(session)
-        .set({
-          status: 'opening',
+      const claimed = writeSessionStatus(deps.db, {
+        sessionId: fresh.id,
+        status: 'opening',
+        expectedRunEpoch: fresh.runEpoch,
+        allowedFromStatuses: [fresh.status],
+        closedAt: null,
+        extra: {
           runtime: plan.event.runtime,
-          ...(runtimeChanged || runnerChanged || priorHistoryOnly
+          ...(runtimeChanged || runnerChanged || accountChanged || priorHistoryOnly
             ? { runtimeSessionId: null }
             : {}),
           runEpoch: nextEpoch,
-          closedAt: null,
-          updatedAt: nowMs(),
           machineId: runner,
-        })
-        .where(
-          and(
-            eq(session.id, fresh.id),
-            eq(session.runEpoch, fresh.runEpoch),
-            eq(session.status, fresh.status),
-          ),
-        )
-        .run();
-      if (claimed.changes !== 1) {
+        },
+      });
+      if (claimed !== 1) {
         claimLost = true;
         return;
       }
@@ -432,7 +479,7 @@ async function resumeSettledSessionWithFollowup(
   }
   plan.recordMetadata();
   preserveContinuationPrompt(deps, fresh.id, priorMetaForShip?.prompt);
-  deps.machineHub.sendToMachine(runner, plan.event);
+  deps.machineHub.sendToMachine(runner, dispatchEvent);
   return { ok: true };
 }
 
@@ -452,9 +499,22 @@ async function relayFollowupToLiveSession(
     followup.clientMessageId === shipClientMessageId(meta.pendingShip.shipId);
   const needsWarmIdleAccountSwitch =
     row.status === 'warm_idle' && meta?.pendingAccountSwitchEpoch === row.runEpoch;
+  const needsWarmIdleLiveAccountRecheck =
+    row.status === 'warm_idle' &&
+    !isShipFollowup &&
+    !needsWarmIdleAccountSwitch &&
+    meta?.pendingModelSwitchEpoch !== row.runEpoch &&
+    shouldResetWarmIdleForBoundAccount(deps, {
+      machineId,
+      runtime: row.runtime,
+      model: meta?.model,
+      boundAccountId: meta?.accountId,
+    });
   const needsWarmIdleReset =
     row.status === 'warm_idle' &&
-    (meta?.pendingModelSwitchEpoch === row.runEpoch || needsWarmIdleAccountSwitch);
+    (meta?.pendingModelSwitchEpoch === row.runEpoch ||
+      needsWarmIdleAccountSwitch ||
+      needsWarmIdleLiveAccountRecheck);
   if (isShipFollowup || needsWarmIdleReset) {
     if (needsWarmIdleAccountSwitch && meta !== null) {
       deps.store.writeSessionMetadata(row.id, {
@@ -496,18 +556,14 @@ async function relayFollowupToLiveSession(
     text: followup.text,
   });
   if (row.status !== 'active' && row.status !== 'opening') {
-    const promoted = deps.db
-      .update(session)
-      .set({ status: 'active', closedAt: null, updatedAt: nowMs() })
-      .where(
-        and(
-          eq(session.id, row.id),
-          eq(session.runEpoch, row.runEpoch),
-          eq(session.status, row.status),
-        ),
-      )
-      .run();
-    if (promoted.changes !== 1) return { ok: true };
+    const promoted = writeSessionStatus(deps.db, {
+      sessionId: row.id,
+      status: 'active',
+      expectedRunEpoch: row.runEpoch,
+      allowedFromStatuses: [row.status],
+      closedAt: null,
+    });
+    if (promoted !== 1) return { ok: true };
   }
   if (options.reopenTodo !== false) {
     reopenTodoForFollowup(deps, row.id);
@@ -1020,7 +1076,6 @@ export async function relayOarWorkerInput(
   if (origin === 'user' && row.mergeConflict?.state === 'stuck') {
     deps.db.update(session).set({ mergeConflict: null }).where(eq(session.id, sessionId)).run();
   }
-  if (row.ship?.state === 'queued') leaveMergeQueue(deps, sessionId);
   if (row.status === 'failed' && origin === 'user') {
     for (const stopped of listPendingFollowupsForSession(deps.db, sessionId)) {
       updateFollowup(deps.db, stopped.id, { failureStreak: 0, failureCause: null });
@@ -1035,8 +1090,10 @@ export async function relayOarWorkerInput(
       humanOrigin ? ASK_CLOSED_BY_MESSAGE_REASON : AGENT_TURN_END_REASON,
       {
         includeParked: true,
-        parkedOnly: true,
+        parkedOnly: !humanOrigin,
+        questionOnly: humanOrigin,
         cancelKind: humanOrigin ? 'superseded_by_message' : 'turn_ended',
+        ...(humanOrigin ? { supersededByMessage: body.text } : {}),
       },
     );
   }

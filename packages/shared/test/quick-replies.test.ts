@@ -3,7 +3,9 @@ import {
   ASK_USER_QUESTION_KIND,
   CHIEF_DIGEST_KIND,
   CHIEF_MODEL_FALLBACK_KIND,
+  CHIEF_MODEL_RESTORED_KIND,
   CHIEF_NOTICE_KIND,
+  CHIEF_TURN_MACHINE_KIND,
   liveQuickReplies,
   QUICK_REPLIES_KIND,
   type QuickRepliesRow,
@@ -75,6 +77,19 @@ describe('sanitizeQuickReplies', () => {
         '解释 C# 里 a > b 和 </div>',
         '只看 重点 和 src/**/*.ts',
       ],
+    });
+  });
+
+  it('preserves reversible archive suggestions while still dropping destructive actions', () => {
+    expect(
+      sanitizeQuickReplies(['把已完成的任务归档', 'Archive completed tasks', '删除这个项目']),
+    ).toEqual({
+      ok: true,
+      replies: ['把已完成的任务归档', 'Archive completed tasks'],
+    });
+    expect(sanitizeQuickReplies(['归档这条任务'])).toEqual({
+      ok: true,
+      replies: ['归档这条任务'],
     });
   });
 
@@ -233,12 +248,15 @@ describe('liveQuickReplies lifecycle', () => {
     ).toEqual([]);
   });
 
-  it('row 4: hidden while a question is pending, shown again once it is answered', () => {
+  it('row 4: hidden while a current-turn question is pending, not suppressed by an older unrelated pending question', () => {
     expect(liveQuickReplies([...TURN, question('pending')], idle)).toEqual([]);
     expect(
       liveQuickReplies([...TURN, question('pending')], { running: true, runningStepId: 's1' }),
     ).toEqual([]);
-    expect(liveQuickReplies([question('pending'), ...TURN], idle)).toEqual([]);
+    expect(liveQuickReplies([question('pending'), ...TURN], idle)).toEqual([
+      '好，等你汇报',
+      '先只看 README',
+    ]);
     expect(liveQuickReplies([question('answered'), ...TURN], idle)).toEqual([
       '好，等你汇报',
       '先只看 README',
@@ -315,10 +333,43 @@ describe('liveQuickReplies lifecycle', () => {
       '好，等你汇报',
       '先只看 README',
     ]);
-    expect(liveQuickReplies([...TURN, digest, ack, unannouncedFallback], idle)).toEqual([
-      '好，等你汇报',
-      '先只看 README',
-    ]);
+    const threadReport: QuickRepliesRow = {
+      id: 'thread-report-1',
+      role: 'system',
+      content: JSON.stringify({
+        kind: 'thread-report',
+        stepId: 's1',
+        todoId: 't1',
+        title: 'Task 1',
+        phase: 'done',
+      }),
+    };
+    const turnMachine: QuickRepliesRow = {
+      id: 'chief-turn-machine-1',
+      role: 'system',
+      content: JSON.stringify({
+        kind: CHIEF_TURN_MACHINE_KIND,
+        stepId: 's1',
+        machineId: 'm1',
+        machineName: 'dev',
+      }),
+    };
+    const modelRestored: QuickRepliesRow = {
+      id: 'chief-model-restored-1',
+      role: 'system',
+      content: JSON.stringify({
+        kind: CHIEF_MODEL_RESTORED_KIND,
+        from: 'a/b',
+        to: 'c/d',
+        stepId: 's1',
+      }),
+    };
+    expect(
+      liveQuickReplies(
+        [...TURN, digest, ack, unannouncedFallback, threadReport, turnMachine, modelRestored],
+        idle,
+      ),
+    ).toEqual(['好，等你汇报', '先只看 README']);
   });
 
   it('row 6: hidden when the turn wrote no reply text', () => {
@@ -328,6 +379,121 @@ describe('liveQuickReplies lifecycle', () => {
     expect(
       liveQuickReplies([reply('a0', '上一轮'), owner('u1', '在吗'), quick('s1', ['在'])], idle),
     ).toEqual([]);
+  });
+
+  it('preserves live replies after compaction, thread-message, and oar_quota_wait system rows', () => {
+    const extraSilent: QuickRepliesRow[] = [
+      {
+        id: 'compact-1',
+        role: 'system',
+        content: JSON.stringify({ kind: 'compaction', summary: 'ok' }),
+      },
+      {
+        id: 'tmsg-1',
+        role: 'system',
+        content: JSON.stringify({ kind: 'thread-message', text: 'note' }),
+      },
+      {
+        id: 'qwait-1',
+        role: 'system',
+        content: JSON.stringify({ kind: 'oar_quota_wait', status: 'waiting' }),
+      },
+    ];
+    expect(liveQuickReplies([...TURN, ...extraSilent], idle)).toEqual([
+      '好，等你汇报',
+      '先只看 README',
+    ]);
+  });
+
+  it('preserves backtick-quoted tags, coverage terms, and negated or investigative clauses while blocking destructive actions', () => {
+    expect(
+      sanitizeQuickReplies([
+        'Fix `<mark>` and `<replies>` parsing',
+        '补全测试覆盖并提高覆盖率',
+        '先别关闭 PR，看看为什么关闭了',
+      ]),
+    ).toEqual({
+      ok: true,
+      replies: [
+        'Fix <mark> and <replies> parsing',
+        '补全测试覆盖并提高覆盖率',
+        '先别关闭 PR，看看为什么关闭了',
+      ],
+    });
+    expect(
+      sanitizeQuickReplies([
+        'Explain the merge conflict',
+        'Check why the PR was closed',
+        "Don't delete old files yet",
+      ]),
+    ).toEqual({
+      ok: true,
+      replies: [
+        'Explain the merge conflict',
+        'Check why the PR was closed',
+        "Don't delete old files yet",
+      ],
+    });
+    expect(sanitizeQuickReplies(['取消订阅', '覆盖原文件', 'Deploy <branch>'])).toEqual({
+      ok: false,
+      problem: 'no reply text left after cleaning',
+    });
+  });
+
+  it('400-step two-sibling-thread seeded interleaving preserves isolation and silent-row invariants', () => {
+    let seed = 0x51a77848;
+    const nextInt = (max: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed % max;
+    };
+    const silentKinds = ['thread-report', 'compaction', 'thread-message', 'oar_quota_wait'];
+    type ThreadState = {
+      rows: QuickRepliesRow[];
+      step: number;
+      runningStepId: string | null;
+      expected: string[];
+    };
+    const threads: [ThreadState, ThreadState] = [
+      { rows: [], step: 0, runningStepId: null, expected: [] },
+      { rows: [], step: 0, runningStepId: null, expected: [] },
+    ];
+    for (let i = 0; i < 400; i += 1) {
+      const idx = nextInt(2);
+      const t = idx === 0 ? threads[0] : threads[1];
+      const op = nextInt(5);
+      if (op === 0) {
+        t.step += 1;
+        const stepId = `t${idx}-s${t.step}`;
+        t.rows.push(owner(`u-${stepId}`, `msg ${i}`));
+        t.runningStepId = stepId;
+        t.expected = [];
+      } else if (op === 1 && t.runningStepId !== null) {
+        const stepId = t.runningStepId;
+        const replies = [`next-${idx}-${t.step}`];
+        t.rows.push(reply(`chief-reply-${stepId}`, `done ${stepId}`), quick(stepId, replies));
+        t.expected = replies;
+      } else if (op === 2 && t.expected.length > 0) {
+        const kind = silentKinds[nextInt(silentKinds.length)] ?? 'thread-report';
+        t.rows.push({
+          id: `sys-${idx}-${i}`,
+          role: 'system',
+          content: JSON.stringify({ kind, stepId: `bg-${i}` }),
+        });
+      } else if (op === 3) {
+        t.runningStepId = null;
+      } else if (op === 4 && t.expected.length > 0) {
+        t.rows.push(owner(`u-clear-${idx}-${i}`, 'followup'));
+        t.expected = [];
+      }
+      for (const sibling of threads) {
+        expect(
+          liveQuickReplies(sibling.rows, {
+            running: sibling.runningStepId !== null,
+            runningStepId: sibling.runningStepId,
+          }),
+        ).toEqual(sibling.expected);
+      }
+    }
   });
 
   it('row 7: absent or malformed rows give no chips', () => {

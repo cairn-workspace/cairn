@@ -190,28 +190,6 @@ describe('schedule archived target guards and runs 404', () => {
     expect(resumeRes.status).toBe(409);
   });
 
-  test('GET /api/schedules/:id/runs returns 404 for unknown schedule and 200 [] for existing', async () => {
-    const s = boot();
-    const missingRes = await req(s.app, 'GET', '/api/schedules/nonexistent-schedule-id/runs');
-    expect(missingRes.status).toBe(404);
-
-    const projectId = await postProject(s.app, 'active-proj');
-    const todoDoc = await createTodo(s, projectId);
-    const created = scheduleRecordSchema.parse(
-      await (
-        await req(s.app, 'POST', '/api/schedules', {
-          todoId: todoDoc.id,
-          kind: 'daily',
-          at: Date.now() + 3_600_000,
-          tz: TZ,
-        })
-      ).json(),
-    );
-    const existingRes = await req(s.app, 'GET', `/api/schedules/${created.id}/runs`);
-    expect(existingRes.status).toBe(200);
-    expect(await existingRes.json()).toEqual([]);
-  });
-
   test('DELETE /api/schedules/:id and automations delete/pause reject archived projects with 409 and succeed after unarchive', async () => {
     const s = boot();
     const projectId = await postProject(s.app, 'archived-proj');

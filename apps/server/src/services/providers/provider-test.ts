@@ -4,8 +4,6 @@ import {
   redactSecrets,
   type TeamProviderTestResult,
   teamProviderTestResultSchema,
-  type UpstreamModelsResult,
-  upstreamModelsResultSchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { provider } from '../../db/schema.js';
@@ -18,11 +16,7 @@ import {
 } from './provider-configuration.js';
 import { probeProvider } from './provider-probe.js';
 import { openProviderKey, type ProviderDeps } from './providers.js';
-import {
-  failureForStatus,
-  fetchUpstreamModels,
-  redactedUpstreamDetail,
-} from './upstream-models.js';
+import { failureForStatus, redactedUpstreamDetail } from './upstream-models.js';
 
 const MODEL_TEST_WINDOW_MS = 10_000;
 
@@ -165,30 +159,4 @@ export async function testProviderConnection(
       failure === null || errorBody === null ? null : redactedUpstreamDetail(errorBody, secrets),
     latencyMs: failure === null ? latencyMs : null,
   });
-}
-
-export async function listUpstreamModels(
-  deps: TestDeps,
-  input: { teamId: string; id: string },
-): Promise<UpstreamModelsResult> {
-  const row = providerRow(deps, input.teamId, input.id);
-  let apiKey: string | null;
-  try {
-    apiKey = await accessKey(deps, input.teamId, row.providerId);
-  } catch {
-    return { status: 'failed', failure: 'auth', httpStatus: null };
-  }
-  const options = { fetch: deps.fetch, timeoutMs: deps.timeoutMs ?? 10_000 };
-  const listed = await fetchUpstreamModels({
-    ...options,
-    baseUrl: row.baseUrl,
-    api: row.api,
-    authHeader: row.authHeader,
-    apiKey,
-  });
-  return upstreamModelsResultSchema.parse(
-    listed.ok
-      ? { status: 'ok', models: listed.models }
-      : { status: 'failed', failure: listed.failure, httpStatus: listed.httpStatus },
-  );
 }

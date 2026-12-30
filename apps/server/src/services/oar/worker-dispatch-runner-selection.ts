@@ -19,7 +19,7 @@ import {
 } from '@cairn/shared';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { machine, providerCredentialState, session, team } from '../../db/schema.js';
+import { machine, project, providerCredentialState, session, team } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { earliestResumeAt } from '../coordinator/coordinator-account.js';
@@ -32,6 +32,7 @@ import {
 import { isTeamAutomaticAccountSwitchingEnabled } from '../providers/account-switch-effects.js';
 import { missingCapabilityItems, workerToolsRefusal } from '../tasks/dispatch-eligibility.js';
 import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';
+import { writeSessionStatus } from './session-writers.js';
 
 export type SessionRow = typeof session.$inferSelect;
 type RunnerRow = Pick<typeof machine.$inferSelect, 'name' | 'capabilities'>;
@@ -61,6 +62,8 @@ export function runnersInProtocolWindow<T extends RunnerRow>(connected: readonly
 export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
   projectId?: string;
   parentChiefThreadId?: string | null;
+  /** Task title used to disambiguate active-window dedup when several tasks share the same forwarded owner prompt. */
+  title?: string;
   runtime?: HarnessRuntime;
   requiredCapabilities?: RequiredCapabilities | null;
 
@@ -68,6 +71,7 @@ export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
   grantAttachmentIds?: readonly string[];
 
   routeOverrideModel?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
+  overrideEffort?: string | null;
 
   grantPromptAttachments?: boolean;
 };
@@ -145,6 +149,7 @@ function runnerAccountEligibility(
   explicitAccountId?: string,
   model?: string,
   now: number = nowMs(),
+  inFlightByAccountId?: ReadonlyMap<string, number> | undefined,
 ): RunnerAccountEligibility {
   if (runtime === undefined) return { kind: 'eligible' };
   const vendor = accountVendorOfHarnessRuntime(runtime);
@@ -154,6 +159,9 @@ function runnerAccountEligibility(
   if (accountsMap === undefined) return { kind: 'eligible' };
   const vendorState = accountsMap[vendor];
   if (vendorState === undefined) {
+    if (vendor === 'antigravity') {
+      return { kind: 'not_signed_in', vendor };
+    }
     const reported = runner.capabilities?.runtimes?.find((entry) => entry.runtime === runtime);
     if (reported?.installState === 'available' && reported.authState === 'logged_in') {
       return { kind: 'eligible' };
@@ -168,6 +176,7 @@ function runnerAccountEligibility(
           scope: { vendor, model },
           role: 'worker',
           machineId: runner.id,
+          inFlightByAccountId,
         })?.id
       : undefined) ??
     vendorState.activeAccountId;
@@ -279,17 +288,40 @@ export function runnerDispatchAccountEligibility(
 }
 
 export function workerAccountOnRunner(
-  deps: Pick<OarWorkerDispatchDeps, 'db' | 'teamId'>,
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'teamId'> &
+    Partial<Pick<OarWorkerDispatchDeps, 'store'>>,
   runner: FullMachineRow,
   runtime: HarnessRuntime,
   model: string | undefined,
 ): string | undefined {
+  const inFlightByAccountId = new Map<string, number>();
+  if (deps.store !== undefined) {
+    const activeRows = deps.db
+      .select({ id: session.id })
+      .from(session)
+      .where(
+        and(
+          eq(session.teamId, deps.teamId),
+          eq(session.machineId, runner.id),
+          eq(session.kind, 'worker'),
+          eq(session.runtime, runtime),
+          inArray(session.status, ['opening', 'active']),
+        ),
+      )
+      .all();
+    for (const activeRow of activeRows) {
+      const acctId = deps.store.readSessionMetadata(activeRow.id)?.accountId?.trim();
+      if (acctId) inFlightByAccountId.set(acctId, (inFlightByAccountId.get(acctId) ?? 0) + 1);
+    }
+  }
   const account = runnerAccountEligibility(
     runner,
     runtime,
     isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId),
     undefined,
     model,
+    nowMs(),
+    inFlightByAccountId,
   );
   if (account.kind === 'eligible' && account.accountId !== undefined) return account.accountId;
   const vendor = accountVendorOfHarnessRuntime(runtime);
@@ -323,6 +355,27 @@ function runnerLowDiskMessage(
   return disk.location === undefined
     ? `${name} 磁盘只剩 ${freeGb} GB`
     : `${name} 的 ${disk.location.volume} 只剩 ${freeGb} GB`;
+}
+
+const RUNNER_CRITICAL_MEMORY_FLOOR_MB = 640;
+const RUNNER_CRITICAL_MEMORY_RATIO = 0.04;
+const RUNNER_CRITICAL_MEMORY_PRESSURE = 0.96;
+
+function runnerCriticalMemoryMessage(
+  runner: Pick<FullMachineRow, 'name' | 'capabilities'>,
+): string | null {
+  const hw = runner.capabilities?.hardware;
+  if (hw === undefined) return null;
+  const pressureCritical =
+    typeof hw.memoryPressure === 'number' && hw.memoryPressure >= RUNNER_CRITICAL_MEMORY_PRESSURE;
+  const belowCriticalFloor =
+    hw.memoryTotalMb !== undefined &&
+    hw.memoryTotalMb > 2048 &&
+    (hw.memoryAvailableMb < RUNNER_CRITICAL_MEMORY_FLOOR_MB ||
+      hw.memoryAvailableMb / hw.memoryTotalMb < RUNNER_CRITICAL_MEMORY_RATIO);
+  if (!pressureCritical && !belowCriticalFloor) return null;
+  const freeGb = (Math.max(0, hw.memoryAvailableMb) / 1024).toFixed(1);
+  return `${machineRowDisplayName(runner)} 可用内存仅剩 ${freeGb} GB`;
 }
 
 function runnerLowMemoryMessage(
@@ -495,9 +548,9 @@ export function tryWorkerDispatchRunner(
     if (lowDisk !== null) {
       throw new HttpError(409, lowDisk, DISPATCH_REJECT_CODES.runnerDiskLow);
     }
-    const lowMemory = runnerLowMemoryMessage(runner);
-    if (lowMemory !== null) {
-      throw new HttpError(409, lowMemory, DISPATCH_REJECT_CODES.runnerMemoryLow);
+    const criticalMemory = runnerCriticalMemoryMessage(runner);
+    if (criticalMemory !== null) {
+      throw new HttpError(409, criticalMemory, DISPATCH_REJECT_CODES.runnerMemoryLow);
     }
     if (runtime !== undefined) {
       const unsupported = runtimeUnsupportedReason(runner, runtime, options?.model);
@@ -548,15 +601,16 @@ export function tryWorkerDispatchRunner(
   const capabilityReasons: string[] = [];
   const diskReasons: string[] = [];
   const memoryReasons: string[] = [];
-  const capable = connected.filter((row) => {
+  const softMemoryCapable: FullMachineRow[] = [];
+  const strictlyCapable = connected.filter((row) => {
     const lowDisk = runnerLowDiskMessage(row);
     if (lowDisk !== null) {
       diskReasons.push(lowDisk);
       return false;
     }
-    const lowMemory = runnerLowMemoryMessage(row);
-    if (lowMemory !== null) {
-      memoryReasons.push(lowMemory);
+    const criticalMemory = runnerCriticalMemoryMessage(row);
+    if (criticalMemory !== null) {
+      memoryReasons.push(criticalMemory);
       return false;
     }
     if (runtime !== undefined) {
@@ -571,8 +625,13 @@ export function tryWorkerDispatchRunner(
       capabilityReasons.push(`"${row.name}" missing ${missing.join(', ')}`);
       return false;
     }
+    if (runnerLowMemoryMessage(row) !== null) {
+      softMemoryCapable.push(row);
+      return false;
+    }
     return true;
   });
+  const capable = strictlyCapable.length > 0 ? strictlyCapable : softMemoryCapable;
 
   if (capable.length === 0) {
     if (
@@ -669,6 +728,16 @@ export function tryWorkerDispatchRunner(
         })()
       : eligible;
 
+  const projectPreferredMachineId =
+    options?.tieBreakMachineId === undefined &&
+    options?.projectId != null &&
+    options.projectId !== ''
+      ? (deps.db
+          .select({ preferredMachineId: project.preferredMachineId })
+          .from(project)
+          .where(and(eq(project.id, options.projectId), eq(project.teamId, deps.teamId)))
+          .get()?.preferredMachineId ?? null)
+      : null;
   const defaultMachineId =
     options?.tieBreakMachineId ??
     deps.db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, deps.teamId)).get()
@@ -685,6 +754,7 @@ export function tryWorkerDispatchRunner(
     defaultMachineId,
     options?.projectId,
     healthBucket,
+    projectPreferredMachineId,
   );
   if (runner === undefined) return { kind: 'offline' };
   return { kind: 'selected', runner };
@@ -812,13 +882,33 @@ function pickLeastBusyRunner(
   defaultMachineId: string | null,
   projectId: string | null | undefined,
   healthBucket: (row: FullMachineRow) => number,
+  projectPreferredMachineId: string | null = null,
 ): FullMachineRow | undefined {
   const counts = runningWorkerCountsByMachine(db, teamId);
   const load = (row: FullMachineRow) => counts.get(row.id) ?? 0;
+  if (projectPreferredMachineId !== null) {
+    const preferredRunner = eligible.find((row) => row.id === projectPreferredMachineId);
+    if (
+      preferredRunner !== undefined &&
+      healthBucket(preferredRunner) < RESERVE_ZONE_HEALTH_BUCKET &&
+      load(preferredRunner) < WARM_RUNNER_SPILL_LOAD
+    ) {
+      return preferredRunner;
+    }
+  }
   const bestOverall = pickLeastBusyInPool(eligible, load, healthBucket, defaultMachineId);
   if (bestOverall === undefined || projectId == null || projectId === '') return bestOverall;
   const warmPool = eligible.filter((row) => runnerCachesProject(row, projectId));
   if (warmPool.length === 0) return bestOverall;
+  const defaultRunner =
+    defaultMachineId !== null ? eligible.find((row) => row.id === defaultMachineId) : undefined;
+  if (
+    defaultRunner !== undefined &&
+    healthBucket(defaultRunner) < RESERVE_ZONE_HEALTH_BUCKET &&
+    load(defaultRunner) < WARM_RUNNER_SPILL_LOAD
+  ) {
+    return defaultRunner;
+  }
   const bestWarm = pickLeastBusyInPool(warmPool, load, healthBucket, defaultMachineId);
   if (bestWarm === undefined) return bestOverall;
   const warmBucket = healthBucket(bestWarm);
@@ -842,7 +932,7 @@ export function isRunnerEligibleForDispatch(
   if (!runner.online || !deps.machineHub.isConnected(runner.id)) return false;
   if (runnerOutOfWindow(runner.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL)) return false;
   if (runnerLowDiskMessage(runner) !== null) return false;
-  if (runnerLowMemoryMessage(runner) !== null) return false;
+  if (runnerCriticalMemoryMessage(runner) !== null) return false;
   const runtime = options?.runtime;
   if (runtime !== undefined && runtimeUnsupportedReason(runner, runtime, options?.model) !== null) {
     return false;
@@ -890,11 +980,13 @@ export function disposeWarmWorkersWithoutRunner(
     .where(and(...filters))
     .all()) {
     if (row.machineId !== null && deps.machineHub.isConnected(row.machineId)) continue;
-    deps.db
-      .update(session)
-      .set({ status: 'disposed', closedAt: row.closedAt ?? now, updatedAt: now })
-      .where(and(eq(session.id, row.id), eq(session.status, 'warm_idle')))
-      .run();
+    writeSessionStatus(deps.db, {
+      sessionId: row.id,
+      status: 'disposed',
+      allowedFromStatuses: ['warm_idle'],
+      closedAt: row.closedAt ?? now,
+      updatedAt: now,
+    });
   }
 }
 

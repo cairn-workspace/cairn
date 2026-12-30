@@ -1,24 +1,5 @@
-import { GIT_SHA40_RE } from '@cairn/shared';
-import { RequestError } from 'octokit';
 import type { FetchLike } from '../fetch-type.js';
-import { githubApiBaseUrl } from '../github-api-base.js';
-import type { UserToken } from '../github-token.js';
-import {
-  conditionalGet,
-  createOctokit,
-  FETCH_TIMEOUT_MS,
-  type GithubRateLimitedError,
-  type HeaderBag,
-  isAbort,
-  isRateLimitedStatus,
-  isTransportError,
-  optString,
-  parseMaybeJson,
-  rateLimitOf,
-  repoPath,
-  transportCause,
-} from './client.js';
-import { projectArray } from './repos-and-lists.js';
+import { conditionalGet, FETCH_TIMEOUT_MS, optString } from './client.js';
 
 export interface GithubPullState {
   state: 'open' | 'closed';
@@ -35,10 +16,6 @@ export async function githubPullState(
 ): Promise<GithubPullState | null> {
   const page = await githubPull(fetchImpl, token, owner, repo, prNumber, { timeoutMs });
   return page?.pull ? { state: page.pull.state, merged: page.pull.merged } : null;
-}
-
-export function isFullSha(value: string): boolean {
-  return GIT_SHA40_RE.test(value);
 }
 
 export interface GithubPull extends GithubPullState {
@@ -61,28 +38,13 @@ export interface GithubPull extends GithubPullState {
   openerType?: string | null;
 }
 
-export function hasPullFields(p: GithubPull): p is GithubPull & {
-  headRef: string;
-  baseRef: string;
-  defaultBranch: string;
-  baseRepoId: number;
-} {
-  return (
-    p.headRef !== null && p.baseRepoId !== null && p.baseRef !== null && p.defaultBranch !== null
-  );
-}
-
-export function isOwnPull(pull: GithubPull, branch: string): boolean {
-  return pull.headRepoId !== null && pull.headRepoId === pull.baseRepoId && pull.headRef === branch;
-}
-
 export interface GithubPullPage {
   notModified: boolean;
   etag: string | null;
   pull: GithubPull | null;
 }
 
-export async function githubPull(
+async function githubPull(
   fetchImpl: FetchLike,
   token: string | null,
   owner: string,
@@ -148,136 +110,6 @@ export async function githubPull(
       openerType: optString(raw.user?.type),
     },
   };
-}
-
-export interface GithubBranchPull {
-  number: number;
-  state: 'open' | 'closed';
-  merged: boolean;
-  headRef: string | null;
-  headRepoId: number | null;
-  baseRef: string | null;
-  baseRepoId: number | null;
-  authorAssociation: string | null;
-}
-
-export const WRITE_AUTHOR_ASSOCIATIONS: ReadonlySet<string> = new Set([
-  'OWNER',
-  'MEMBER',
-  'COLLABORATOR',
-]);
-
-export async function githubBranchPulls(
-  fetchImpl: FetchLike,
-  token: string | null,
-  owner: string,
-  repo: string,
-  opts: { head: string; base?: string; state?: 'open' | 'all' },
-): Promise<GithubBranchPull[] | null> {
-  const got = await conditionalGet(fetchImpl, token, null, FETCH_TIMEOUT_MS, (octokit, headers) =>
-    octokit.rest.pulls.list({
-      owner,
-      repo,
-      state: opts.state ?? 'all',
-      head: opts.head,
-      ...(opts.base !== undefined ? { base: opts.base } : {}),
-      per_page: 10,
-      headers,
-    }),
-  );
-  if (got === null || got.notModified) return null;
-  const page = projectArray<GithubBranchPull>(
-    { ok: true, data: got.data, hasMore: false },
-    (raw) => {
-      const p = raw as {
-        number?: unknown;
-        state?: unknown;
-        merged_at?: unknown;
-        author_association?: unknown;
-        head?: { ref?: unknown; repo?: { id?: unknown } | null } | null;
-        base?: { ref?: unknown; repo?: { id?: unknown } | null } | null;
-      };
-      if (typeof p.number !== 'number' || (p.state !== 'open' && p.state !== 'closed')) return null;
-      return {
-        number: p.number,
-        state: p.state,
-        merged: typeof p.merged_at === 'string',
-        headRef: optString(p.head?.ref),
-        headRepoId: typeof p.head?.repo?.id === 'number' ? p.head.repo.id : null,
-        baseRef: optString(p.base?.ref),
-        baseRepoId: typeof p.base?.repo?.id === 'number' ? p.base.repo.id : null,
-        authorAssociation: optString(p.author_association),
-      };
-    },
-  );
-  return page.ok ? page.items : null;
-}
-
-export type GithubMergeResult =
-  | { kind: 'merged'; sha: string }
-  | { kind: 'refused'; status: number; message: string }
-  | { kind: 'rate-limited'; message: string; limit: GithubRateLimitedError }
-  | {
-      kind: 'unknown';
-      reason: 'timeout' | 'network' | 'status' | 'malformed';
-      status: number | null;
-    };
-
-export async function githubMergePull(
-  fetchImpl: FetchLike,
-  token: UserToken,
-  owner: string,
-  repo: string,
-  prNumber: number,
-  input: { sha: string; commitTitle: string; commitMessage: string },
-): Promise<GithubMergeResult> {
-  const octokit = createOctokit(fetchImpl, token);
-  const url = `${githubApiBaseUrl()}/${repoPath(owner, repo)}/pulls/${prNumber}/merge`;
-  try {
-    const res = await octokit.rest.pulls.merge({
-      owner,
-      repo,
-      pull_number: prNumber,
-      sha: input.sha,
-      merge_method: 'squash',
-      commit_title: input.commitTitle,
-      commit_message: input.commitMessage,
-    });
-    const parsed = parseMaybeJson(res.data);
-    if (!parsed.ok) return { kind: 'unknown', reason: 'malformed', status: res.status };
-    const data = parsed.data as { merged?: unknown; sha?: unknown; message?: unknown } | null;
-    const message = optString(data?.message) ?? '';
-    if (data?.merged === true && typeof data.sha === 'string') {
-      return { kind: 'merged', sha: data.sha };
-    }
-    if (data?.merged === false) return { kind: 'refused', status: res.status, message };
-    return { kind: 'unknown', reason: 'malformed', status: res.status };
-  } catch (err) {
-    if (!(err instanceof RequestError) || isTransportError(err)) {
-      return {
-        kind: 'unknown',
-        reason: isAbort(transportCause(err)) ? 'timeout' : 'network',
-        status: null,
-      };
-    }
-    const headers = err.response?.headers as HeaderBag | undefined;
-    const data =
-      typeof err.response?.data === 'object' && err.response.data !== null
-        ? (err.response.data as { message?: unknown })
-        : null;
-    const rawText = typeof err.response?.data === 'string' ? err.response.data : '';
-    const message = optString(data?.message) ?? '';
-    if (isRateLimitedStatus(err.status, headers, rawText || message)) {
-      return {
-        kind: 'rate-limited',
-        message,
-        limit: rateLimitOf(url, err.status, headers),
-      };
-    }
-    if (err.status >= 500) return { kind: 'unknown', reason: 'status', status: err.status };
-    if (err.status >= 400) return { kind: 'refused', status: err.status, message };
-    return { kind: 'unknown', reason: 'status', status: err.status };
-  }
 }
 
 export interface GithubPullPanel {

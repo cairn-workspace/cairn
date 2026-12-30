@@ -3,9 +3,9 @@ import { lstat, readdir } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { MachineWorktreeItem, MachineWorktreesRemoveResult } from '@cairn/shared';
 import { isWithinRoot } from '@cairn/shared/path-boundary';
-import { gitPrim } from '../git.js';
 import type { DaemonLogger } from '../log.js';
-import { archiveWorktreeMetadata, saveDirtyWorktreePatch } from '../workspace-include.js';
+import { gitPrim } from './git/index.js';
+import { archiveWorktreeMetadata, saveDirtyWorktreePatch } from './include.js';
 import {
   baseRepoDirFromCommonGitDir,
   CONV_DIR_PATTERN,

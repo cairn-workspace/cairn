@@ -1,5 +1,6 @@
 import { isPhone } from "../lib/phone";
-import { computed, effect, signal, Text, untracked, View } from "nsh";
+import { computed, effect, type JSX, signal, Text, untracked, View } from "nsh";
+import { modelQuotaBadgeText } from "../lib/model-quota";
 import type { OptionDetail as Described } from "../api/types";
 import { t } from "../i18n";
 import { defaultEffortFor, effortDisplayLabel } from "../lib/format";
@@ -8,6 +9,7 @@ import {
   bootstrapData,
   connectionState,
   fastTierOf,
+  favoriteModelRows,
   localRunnerState,
   modelCatalog,
   modelMetaOf,
@@ -19,9 +21,10 @@ import { EntityHover } from "../ui/entity-hover";
 import { Icon, ModelMark, SourceMark } from "../ui/icons";
 import { LoadingLine, Skeleton, SkeletonRows } from "../ui/loading";
 import { modelMentionId } from "../ui/mention-icon";
+import { SHORTCUTS } from "../lib/shortcuts";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { OptionDetail, OptionHeading, OptionRow, SegmentButton, SegmentedControl } from "../ui/option-row";
-import { isFreeModel, stripFreeModelLabel } from "../../../../packages/shared/src/records/model-display";
+import { isFreeModel, stripFreeModelLabel } from "../../../../packages/shared/src/models/model-display";
 import { MacButton, NativePopover, NativePressButton, Tag } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
 import { OPTION_ROW } from "../ui/surface-tokens";
@@ -37,33 +40,52 @@ function ModelRow(props: {
   modelId: string;
   label: string;
   free?: boolean;
+  available?: boolean;
+  roleNote?: string | null;
+  quotaText?: string | null;
   checked: boolean;
   onPress: () => void;
   onStar: () => void;
 }) {
   const isFree = () => props.free === true || isFreeModel(props.modelId, props.label);
   const displayLabel = () => (isFree() ? stripFreeModelLabel(props.label) : props.label);
+  const unavailable = () => props.available === false;
   return (
     <View class="group relative">
-      <EntityHover entity={{ kind: "model", id: modelMentionId(props), label: props.label }} placement="right">
-        <OptionRow
-          testID={props.testID}
-          icon={<ModelMark provider={props.provider} modelId={props.modelId} size={OPTION_ROW.iconPx} />}
-          label={displayLabel()}
-          selected={props.checked}
-          onPress={props.onPress}
-          trailing={
-            <View class="shrink-0 flex-row items-center gap-1.5 pr-7">
-              <If when={isFree()}>
-                <Tag testID={`model-free-badge-${props.modelId}`} label="Free" />
-              </If>
-              <If when={props.checked}>
-                <Icon name="check" size={16} tone="fg" />
-              </If>
-            </View>
-          }
-        />
-      </EntityHover>
+      <View class={unavailable() ? "opacity-55" : ""}>
+        <EntityHover entity={{ kind: "model", id: modelMentionId(props), label: props.label }} placement="right">
+          <OptionRow
+            testID={props.testID}
+            icon={<ModelMark provider={props.provider} modelId={props.modelId} size={OPTION_ROW.iconPx} />}
+            label={displayLabel()}
+            detail={!unavailable() ? (props.roleNote ?? undefined) : undefined}
+            selected={props.checked}
+            onPress={unavailable() ? undefined : props.onPress}
+            trailing={
+              <View class="shrink-0 flex-row items-center gap-1.5 pr-7">
+                <If when={unavailable()}>
+                  <Tag testID={`model-unavailable-badge-${props.modelId}`} label={t("models.unavailable")} />
+                </If>
+                <If when={!unavailable() && Boolean(props.quotaText)}>
+                  <Text
+                    testID={`model-quota-badge-${props.modelId}`}
+                    class="shrink-0 font-mono text-[11px] text-muted-foreground"
+                    style={{ fontVariant: ["tabular-nums"] }}
+                  >
+                    {props.quotaText}
+                  </Text>
+                </If>
+                <If when={!unavailable() && isFree()}>
+                  <Tag testID={`model-free-badge-${props.modelId}`} label="Free" />
+                </If>
+                <If when={!unavailable() && props.checked}>
+                  <Icon name="check" size={16} tone="fg" />
+                </If>
+              </View>
+            }
+          />
+        </EntityHover>
+      </View>
       <View class="absolute right-1.5 top-1.5">
         <FavoriteStar testID={`model-star-${props.modelId}`} model={props} onToggle={props.onStar} />
       </View>
@@ -172,6 +194,8 @@ export interface PickedModelOption {
   modelId: string;
   label: string;
   free?: boolean;
+  available?: boolean;
+  roleNote?: string | null;
   thinkingLevels?: readonly string[];
   thinkingDefault?: string;
 }
@@ -199,6 +223,7 @@ export function ModelPickerControl(props: {
   offset?: number;
   popoverTestID?: string;
   triggerTestID?: string;
+  showQuota?: boolean;
   tooltipDisabled?: boolean;
   emptyLabel?: string;
   onSetupModel?: () => void;
@@ -207,6 +232,12 @@ export function ModelPickerControl(props: {
   selectedTier?: string | null;
   onChooseTier?: (tier: string | null) => void;
   iconOnly?: boolean;
+  renderTrigger?: (args: {
+    measure: JSX.Element;
+    toggle: () => void;
+    warmAnchor: () => void;
+    open: boolean;
+  }) => JSX.Element;
 }) {
   const query = signal("");
   const activeKey = signal<string>("__favorites__");
@@ -248,13 +279,11 @@ export function ModelPickerControl(props: {
   };
 
   const choose = (m: PickedModelOption) => {
+    if (m.available === false) return;
     props.onOpenChange(false);
     query.set("");
     props.onChooseModel(m);
   };
-
-  const pickableSet = () =>
-    new Set(groups().flatMap((g) => g.models.map((m) => `${m.provider}:${m.modelId}`)));
 
   const kept = signal<PickedModelOption[] | null>(null);
   const showTab = (key: string) => {
@@ -266,11 +295,17 @@ export function ModelPickerControl(props: {
     if (untracked(kept) === null && untracked(resolvedKey) === "__favorites__") kept.set(untracked(favorites));
   };
 
-  const favorites = (): PickedModelOption[] => {
-    const pickable = pickableSet();
-    const favGroup = modelCatalog().find((g) => g.key === "favorites");
-    return (favGroup?.models ?? []).filter((m) => pickable.has(`${m.provider}:${m.modelId}`));
-  };
+  const favorites = (): PickedModelOption[] =>
+    favoriteModelRows().map((m) => ({
+      provider: m.provider,
+      modelId: m.modelId,
+      label: m.label,
+      free: m.free,
+      available: m.available,
+      roleNote: m.roleNote,
+      thinkingLevels: m.thinkingLevels,
+      thinkingDefault: m.thinkingDefault,
+    }));
 
   const offersFavorites = () => favorites().length > 0 || kept() !== null;
 
@@ -330,7 +365,12 @@ export function ModelPickerControl(props: {
   return (
     <>
       <If when={needsModelSetup()}>
-        <NativeTooltip text={t("modelPicker.connectTooltip")} disabled={props.tooltipDisabled} testID="tooltip-model-picker">
+        <NativeTooltip
+          text={t("modelPicker.connectTooltip")}
+          disabled={props.tooltipDisabled}
+          testID="tooltip-model-picker"
+          class={props.iconOnly ? "shrink-0" : "min-w-0 shrink flex-row"}
+        >
           <NativePressButton
             testID={props.triggerTestID ?? "model-picker-trigger"}
             accessibilityLabel={emptyText()}
@@ -338,12 +378,12 @@ export function ModelPickerControl(props: {
             class={
               props.iconOnly
                 ? "h-8 w-8 shrink-0 rounded-full items-center justify-center"
-                : "h-[30px] shrink-0 rounded-full px-2.5 flex-row items-center gap-1.5"
+                : "h-[30px] min-w-0 shrink rounded-full px-2.5 flex-row items-center gap-1.5"
             }
           >
             <Icon name="plus" size={props.iconOnly ? 16 : 12} tone="muted" />
             <If when={!props.iconOnly}>
-              <Text class="shrink-0 text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+              <Text class="min-w-0 shrink text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
                 {emptyText()}
               </Text>
             </If>
@@ -369,12 +409,16 @@ export function ModelPickerControl(props: {
           placement={props.placement ?? "top"}
           align={props.align ?? "end"}
           offset={props.offset ?? 14}
-          trigger={({ measure, toggle, warmAnchor }) => (
+          trigger={({ measure, toggle, warmAnchor }) =>
+            props.renderTrigger ? (
+              props.renderTrigger({ measure, toggle, warmAnchor, open: props.open })
+            ) : (
             <NativeTooltip
               text={t("modelPicker.triggerTooltip")}
-              keys={["⇧", "⌘", "M"]}
+              keys={SHORTCUTS.switchModel.keys}
               disabled={props.tooltipDisabled ?? props.open}
               testID="tooltip-model-picker"
+              class={props.iconOnly ? "shrink-0" : "min-w-0 shrink flex-row"}
             >
               <NativePressButton
                 testID={props.triggerTestID ?? "model-picker-trigger"}
@@ -419,7 +463,8 @@ export function ModelPickerControl(props: {
                 </If>
               </NativePressButton>
             </NativeTooltip>
-          )}
+            )
+          }
         >
           <View class="w-full">
             <If when={props.notice}>
@@ -499,6 +544,18 @@ export function ModelPickerControl(props: {
                       modelId={m().modelId}
                       label={m().label}
                       free={m().free}
+                      available={m().available}
+                      roleNote={resolvedKey() === "__favorites__" ? m().roleNote : null}
+                      quotaText={
+                        props.showQuota
+                          ? modelQuotaBadgeText(
+                              m().provider,
+                              m().modelId,
+                              bootstrapData()?.machines ?? [],
+                              null,
+                            )
+                          : null
+                      }
                       checked={isCurrent(m().provider, m().modelId, m().label)}
                       onPress={() => choose(m())}
                       onStar={keepRows}

@@ -22,6 +22,7 @@ import {
   assertLocalMachineExists,
   assertNoRunningWork,
   assertProjectGithubBindingCurrent,
+  normalizeLocalMachineId,
   type ProjectPatchDeps,
   type ProjectRow,
   validateLocalProjectTarget,
@@ -58,6 +59,7 @@ export async function updateProject(
     body.githubRepo !== undefined ||
     body.localPath !== undefined ||
     body.localMachineId !== undefined ||
+    body.preferredMachineId !== undefined ||
     body.repositories !== undefined ||
     body.baseBranch !== undefined ||
     body.landingMode !== undefined ||
@@ -68,13 +70,24 @@ export async function updateProject(
   if (!carriesKey) {
     throw new HttpError(
       400,
-      'invalid body: nothing to update (at least one of group/name/evidenceStore/description/instructions/shipInstruction/maxConcurrent/repoKind/githubRepo/localPath/localMachineId/repositories/baseBranch/landingMode/icon/color/modelOverrides)',
+      'invalid body: nothing to update (at least one of group/name/evidenceStore/description/instructions/shipInstruction/maxConcurrent/repoKind/githubRepo/localPath/localMachineId/preferredMachineId/repositories/baseBranch/landingMode/icon/color/modelOverrides)',
     );
   }
 
   const name = body.name !== undefined ? body.name.trim() : undefined;
   if (name !== undefined && name === '') {
     throw new HttpError(400, 'invalid body at name: required non-empty');
+  }
+
+  let nextPreferredMachineId = row.preferredMachineId;
+  if (body.preferredMachineId !== undefined) {
+    const normalizedPreferred = normalizeLocalMachineId(body.preferredMachineId);
+    if (normalizedPreferred !== null) {
+      assertLocalMachineExists(db, row.teamId, normalizedPreferred, 'preferredMachineId');
+      nextPreferredMachineId = normalizedPreferred;
+    } else {
+      nextPreferredMachineId = null;
+    }
   }
 
   if (body.repositories !== undefined) {
@@ -189,6 +202,7 @@ export async function updateProject(
       githubRepo: primary?.repoKind === 'github' ? (primary.githubRepo ?? null) : null,
       localPath: primary?.repoKind === 'local' ? (primary.localPath ?? null) : null,
       localMachineId: primary?.repoKind === 'local' ? (primary.localMachineId ?? null) : null,
+      preferredMachineId: nextPreferredMachineId,
       baseBranch: primary ? (primary.baseBranch ?? null) : null,
       description: description !== undefined ? description : row.description,
       instructions:
@@ -416,6 +430,7 @@ export async function updateProject(
     githubRepo: nextGithubRepo,
     localPath: nextLocalPath,
     localMachineId: nextLocalMachineId,
+    preferredMachineId: nextPreferredMachineId,
     repositories: nextRepositories,
     description: nextDescription,
     instructions:

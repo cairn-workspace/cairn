@@ -7,12 +7,12 @@ import {
   P2pRelaySessionController,
   p2pEndpointConfigSchema,
   RECOMMENDED_P2P_BACKEND,
-} from '../src/e2ee-relay/p2p-fallback.js';
+} from '../src/protocol/e2ee-relay/p2p-fallback.js';
 import {
   compareEndpointPriority,
   hostTransportKindSchema,
   TRANSPORT_PRIORITY_ORDER,
-} from '../src/e2ee-relay/transport-race.js';
+} from '../src/protocol/e2ee-relay/transport-race.js';
 
 const BASE_CONFIG = {
   backend: 'iroh' as const,

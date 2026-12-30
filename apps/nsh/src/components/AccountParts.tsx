@@ -1,17 +1,27 @@
 import { Text, View } from "nsh";
-import { AlertDialog } from "nsh/base";
-import { accountVendorSignsInOncePerRunner } from "../../../../packages/shared/src/records/runner-accounts";
+import { AlertDialog, Button } from "nsh/base";
+import { accountVendorSignsInOncePerRunner } from "../../../../packages/shared/src/models/runner-accounts";
 import type { CairnMachine, MachineAccountEntry } from "../api/types";
 import { t } from "../i18n";
-import { accountTitle, canSignIn, type QuotaLine } from "../lib/accounts";
+import {
+  accountQuotaBodyModel,
+  accountTitle,
+  canSignIn,
+  QUOTA_ROW_HEIGHT_PX,
+  type AccountQuotaSlot,
+  type QuotaLine,
+  removeAccountDescriptionKey,
+  selectAccountDisplayHosts,
+  selectOnlineAccountHosts,
+  selectRunnerAccountHosts,
+} from "../lib/accounts";
 import { deviceName, providerName } from "../lib/format";
 import { formatAccountIdentity } from "../lib/format-account-identity";
 import { ClippedText } from "../ui/clipped-text";
 import { useFallibleAction } from "../ui/fallible-action";
-import { InlineActionFeedback, InlineError } from "../ui/feedback";
-import { Icon } from "../ui/icons";
+import { InlineError } from "../ui/feedback";
 import { MacButton } from "../ui/primitives";
-import { Spinner } from "../ui/loading";
+import { ShimmerText, Skeleton, Spinner } from "../ui/loading";
 import { NativeTooltip } from "../ui/native-tooltip";
 import {
   accountLogin,
@@ -19,8 +29,6 @@ import {
   bootstrapData,
   dropMachineAccount,
   type LoginSheetWindow,
-  quotaPending,
-  refreshAccountQuota,
   SERVER_HOST_ID,
   serverAccountHost,
 } from "../store/app-store";
@@ -29,11 +37,11 @@ export const hostTitle = (host: CairnMachine) =>
   host.id === SERVER_HOST_ID ? t("addProvider.webLogin") : deviceName(host);
 
 export function accountHosts(): CairnMachine[] {
-  return (bootstrapData()?.machines ?? []).filter((host) => host.id !== SERVER_HOST_ID);
+  return selectRunnerAccountHosts(bootstrapData()?.machines, SERVER_HOST_ID);
 }
 
 export function onlineAccountHosts(): CairnMachine[] {
-  return accountHosts().filter((host) => Boolean(host.online));
+  return selectOnlineAccountHosts(bootstrapData()?.machines, SERVER_HOST_ID);
 }
 
 export function webOAuthHost(vendor: string): CairnMachine | null {
@@ -43,11 +51,7 @@ export function webOAuthHost(vendor: string): CairnMachine | null {
 }
 
 export function accountDisplayHosts(): CairnMachine[] {
-  const server = serverAccountHost();
-  const hasServerAccounts =
-    server !== null &&
-    Object.values(server.capabilities?.accounts ?? {}).some((slot) => Boolean(slot && slot.accounts.length > 0));
-  return [...accountHosts(), ...(hasServerAccounts && server ? [server] : [])];
+  return selectAccountDisplayHosts(bootstrapData()?.machines, serverAccountHost(), SERVER_HOST_ID);
 }
 
 export function signInItems(vendor: string, window: LoginSheetWindow, onStart?: () => void) {
@@ -101,9 +105,10 @@ export async function removeAccount(host: CairnMachine, vendor: string, account:
   const name = accountTitle(account);
   const answer = await AlertDialog.show({
     title: t("accountParts.removeTitle", { host: hostTitle(host), name }),
-    description: account.hostLogin
-      ? t("accountParts.removeDescriptionHostLogin", { host: hostTitle(host), provider: providerName(vendor) })
-      : t("accountParts.removeDescriptionLocal", { host: hostTitle(host) }),
+    description:
+      removeAccountDescriptionKey(vendor, account) === "accountParts.removeDescriptionHostLogin"
+        ? t("accountParts.removeDescriptionHostLogin", { host: hostTitle(host), provider: providerName(vendor) })
+        : t("accountParts.removeDescriptionLocal", { host: hostTitle(host) }),
     actions: [
       { id: "cancel", label: t("accountParts.cancel"), role: "cancel" },
       { id: "remove", label: t("accountParts.remove"), role: "destructive" },
@@ -112,135 +117,381 @@ export async function removeAccount(host: CairnMachine, vendor: string, account:
   if (answer.action === "remove") await dropMachineAccount(host.id, vendor, account.id, name);
 }
 
-export function QuotaPending(props: { accountId: string }) {
+export function AccountStatusTag(props: { label: string; testID?: string }) {
   return (
-    <If when={quotaPending().has(props.accountId)}>
-      <View testID={`account-quota-pending-${props.accountId}`} role="status" class="h-[18px] flex-row items-center gap-1.5">
-        <Spinner size={11} />
-        <Text class="text-[11px] text-muted-foreground">{t("accountParts.quotaPending")}</Text>
-      </View>
-    </If>
+    <Text
+      testID={props.testID}
+      class="h-4 shrink-0 rounded-[5px] bg-status-waiting-soft px-1.5 text-[11px] leading-[16px] text-status-waiting"
+      style={{ borderCurve: "continuous", numberOfLines: 1 }}
+    >
+      {props.label}
+    </Text>
   );
 }
 
-export function QuotaRow(props: { line: QuotaLine; barWidth?: number }) {
+function QuotaSkeletonColumns(props: { barWidth: number }) {
+  return (
+    <>
+      <Skeleton width={props.barWidth} height={6} radius={3} />
+      <View class="w-[46px] shrink-0 items-end justify-center">
+        <Skeleton width={24} height={7} radius={3.5} />
+      </View>
+      <View class="w-[58px] shrink-0 items-end justify-center">
+        <Skeleton width={42} height={7} radius={3.5} />
+      </View>
+    </>
+  );
+}
+
+export function QuotaSyncingBlock(props: {
+  accountId: string;
+  barWidth?: number;
+  gapClass?: string;
+  rows?: number;
+  testID?: string;
+}) {
+  const width = () => props.barWidth ?? 64;
+  const rowIndices = () => Array.from({ length: props.rows ?? 2 }, (_, i) => i);
+  return (
+    <View
+      testID={props.testID ?? `account-quota-syncing-${props.accountId}`}
+      role="status"
+      accessibilityLabel={t("accountParts.quotaSyncing")}
+      class={`flex-col ${props.gapClass ?? ""}`}
+    >
+      <Each of={rowIndices()} key={(r) => r}>
+        {(idx) => (
+          <View class="flex-row shrink-0 items-center gap-2" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
+            <If when={idx() === 0}>
+              <View
+                testID={`account-quota-pending-${props.accountId}`}
+                class="min-w-0 flex-1 flex-row items-center gap-1.5"
+              >
+                <Spinner size={11} />
+                <ShimmerText class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                  {t("accountParts.quotaSyncing")}
+                </ShimmerText>
+              </View>
+            </If>
+            <If when={idx() !== 0}>
+              <View class="min-w-0 flex-1 flex-row items-center">
+                <Skeleton width={34} height={7} radius={3.5} />
+              </View>
+            </If>
+            <QuotaSkeletonColumns barWidth={width()} />
+          </View>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+export function QuotaRow(props: {
+  line: QuotaLine;
+  barWidth?: number;
+  labelTestID?: string;
+  valueTestID?: string;
+}) {
   const width = () => props.barWidth ?? 64;
   return (
-    <View class="h-[18px] flex-row items-center gap-2">
-      <Text class="min-w-0 flex-1 text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+    <View class="flex-row shrink-0 items-center gap-2" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
+      <Text testID={props.labelTestID} class="shrink-0 text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
         {props.line.label}
       </Text>
-      <View class="h-1.5 overflow-hidden rounded-full bg-foreground/[0.09]" style={{ width: width() }}>
-        <View
-          style={{ width: (width() * props.line.left) / 100 }}
-          class={`h-1.5 rounded-full ${props.line.left < 15 ? "bg-status-waiting" : "bg-primary"}`}
-        />
-      </View>
-      <Text class="w-[46px] shrink-0 text-right font-mono text-[11px] text-foreground" style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}>
-        {t("accountParts.quotaLeft", { left: props.line.leftText })}
-      </Text>
-      <View class="w-[58px] shrink-0 items-end justify-center">
-        <If when={props.line.reset}>
-          {(resetText) => (
-            <NativeTooltip text={props.line.resetTitle} disabled={!props.line.resetTitle}>
-              <Text
-                class="text-right font-mono text-[11px] text-muted-foreground"
-                style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}
-              >
-                {resetText()}
-              </Text>
-            </NativeTooltip>
-          )}
-        </If>
+      <View class="ml-auto flex-row shrink-0 items-center gap-2">
+        <View class="h-1.5 shrink-0 overflow-hidden rounded-full bg-foreground/[0.09]" style={{ width: width() }}>
+          <View
+            style={{ width: (width() * props.line.left) / 100 }}
+            class={`h-1.5 rounded-full ${props.line.left < 15 ? "bg-status-waiting" : "bg-primary"}`}
+          />
+        </View>
+        <Text
+          testID={props.valueTestID}
+          class="w-[46px] shrink-0 text-right font-mono text-[11px] text-foreground"
+          style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}
+        >
+          {t("accountParts.quotaLeft", { left: props.line.leftText })}
+        </Text>
+        <View class="w-[58px] shrink-0 items-end justify-center">
+          <If when={props.line.reset}>
+            {(resetText) => (
+              <NativeTooltip text={props.line.resetTitle} disabled={!props.line.resetTitle}>
+                <Text
+                  class="text-right font-mono text-[11px] text-muted-foreground"
+                  style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}
+                >
+                  {resetText()}
+                </Text>
+              </NativeTooltip>
+            )}
+          </If>
+        </View>
       </View>
     </View>
   );
 }
 
-export function hasRemainingCachedQuota(quotas: readonly QuotaLine[]): boolean {
-  return quotas.some((line) => line.left > 0);
+function QuotaPlaceholderRow(props: {
+  label: string;
+  barWidth?: number;
+  labelTestID?: string;
+  valueTestID?: string;
+}) {
+  const width = () => props.barWidth ?? 64;
+  return (
+    <View class="flex-row shrink-0 items-center gap-2" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
+      <Text testID={props.labelTestID} class="shrink-0 text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+        {props.label}
+      </Text>
+      <View class="ml-auto flex-row shrink-0 items-center gap-2">
+        <View class="h-1.5 shrink-0 rounded-full bg-foreground/[0.09]" style={{ width: width() }} />
+        <Text
+          testID={props.valueTestID}
+          class="w-[46px] shrink-0 text-right font-mono text-[11px] text-muted-foreground"
+          style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}
+        >
+          {"—"}
+        </Text>
+        <View class="w-[58px] shrink-0" style={{ height: QUOTA_ROW_HEIGHT_PX }} />
+      </View>
+    </View>
+  );
 }
 
-export function AccountQuotaMetaRow(props: {
-  host: CairnMachine;
-  vendor: string;
-  account: MachineAccountEntry;
-  quotas: QuotaLine[];
-  supportsQuota: boolean;
-  compact?: boolean;
+function AccountQuotaRowSlot(props: {
+  slot: AccountQuotaSlot;
+  index: number;
+  accountId: string;
+  barWidth?: number;
 }) {
-  const refreshAction = useFallibleAction({
-    resetOn: () => `${props.host.id}:${props.vendor}:${props.account.id}`,
-  });
+  const line = () => {
+    const s = props.slot;
+    return s.kind === "line" ? s.line : null;
+  };
+  const placeholderLabel = () => {
+    const s = props.slot;
+    return s.kind === "placeholder" ? s.label : null;
+  };
+  return (
+    <View
+      testID={`account-quota-slot-${props.index}-${props.accountId}`}
+      class="shrink-0"
+      style={{ height: QUOTA_ROW_HEIGHT_PX }}
+    >
+      <If when={line()}>
+        {(l) => (
+          <QuotaRow
+            line={l()}
+            barWidth={props.barWidth}
+            labelTestID={`account-quota-label-${props.index}-${props.accountId}`}
+            valueTestID={`account-quota-value-${props.index}-${props.accountId}`}
+          />
+        )}
+      </If>
+      <If when={placeholderLabel()}>
+        {(label) => (
+          <QuotaPlaceholderRow
+            label={label()}
+            barWidth={props.barWidth}
+            labelTestID={`account-quota-label-${props.index}-${props.accountId}`}
+            valueTestID={`account-quota-value-${props.index}-${props.accountId}`}
+          />
+        )}
+      </If>
+    </View>
+  );
+}
 
-  const runRefresh = () => {
-    if (!props.host.online) return;
-    void refreshAction.run(
-      () => refreshAccountQuota(props.host.id, props.vendor, props.account.id),
-      { fallbackError: t("accountParts.quotaRefreshFailed") },
-    );
+
+export function beginDoubaoWebQuotaSync(opts: {
+  hostId: string;
+  hostName: string;
+  accountId?: string;
+  label?: string;
+  window?: LoginSheetWindow;
+}) {
+  const window = opts.window ?? "settings";
+  const current = accountLogin();
+  if (
+    current &&
+    current.window === window &&
+    current.hostId === opts.hostId &&
+    current.vendor === "doubao" &&
+    current.mode === "web_quota" &&
+    (current.status.state === "starting" || current.status.state === "scan")
+  ) {
+    return;
+  }
+  void beginAccountLogin({
+    hostId: opts.hostId,
+    hostName: opts.hostName,
+    vendor: "doubao",
+    window,
+    mode: "web_quota",
+    ...(opts.accountId !== undefined ? { accountId: opts.accountId } : {}),
+    ...(opts.label !== undefined ? { label: opts.label } : {}),
+  });
+}
+
+function extraRowIndices(count: number): number[] {
+  return Array.from({ length: Math.max(0, count) }, (_, i) => i);
+}
+
+export function AccountQuotaBodyContent(props: {
+  account: MachineAccountEntry;
+  accountId: string;
+  vendor: string;
+  hostId: string;
+  hostName: string;
+  supportsQuota?: boolean;
+  barWidth?: number;
+  gapClass?: string;
+  window?: LoginSheetWindow;
+}) {
+  const model = () =>
+    accountQuotaBodyModel(props.account, props.supportsQuota ?? true, Date.now(), props.vendor);
+  const kind = () => model().kind;
+  const slotItems = () => {
+    const m = model();
+    if (m.kind !== "rows") return [];
+    // Key by fixed semantic slot index, never by line id: rows update in place.
+    return m.slots.map((slot, index) => ({ index, slot }));
+  };
+  const slotCount = () => {
+    const m = model();
+    return m.kind === "rows" ? m.slots.length : m.slotCount;
+  };
+  const noticeText = () => {
+    const m = model();
+    if (m.kind !== "notice") return "";
+    if (m.noticeKind === "cooldown") {
+      return t("accountParts.quotaCooldown", { seconds: m.retryAfterSec ?? 0 });
+    }
+    if (m.noticeKind === "failed") return t("accountParts.quotaSyncFailed");
+    if (m.noticeKind === "webAuth") return t("accountParts.quotaWebAuth");
+    return t("accountParts.quotaIdle");
+  };
+  const tooltipText = () => {
+    const m = model();
+    if (m.kind !== "rows") return "";
+    return m.allLines
+      .map(
+        (l) =>
+          `${l.label}: ${t("accountParts.quotaLeft", { left: l.leftText })}${l.reset ? ` · ${l.reset}` : ""}`,
+      )
+      .join("\n");
+  };
+  const relogin = () => {
+    void beginAccountLogin({
+      hostId: props.hostId,
+      hostName: props.hostName,
+      vendor: props.vendor,
+      window: props.window ?? "settings",
+      accountId: props.accountId,
+    });
   };
 
-  const isLoading = () => refreshAction.pending() || quotaPending().has(props.account.id);
-
   return (
-    <If when={props.supportsQuota || props.quotas.length > 0}>
-      <View testID={`account-quota-meta-${props.account.id}`} class="gap-1 pt-0.5">
-        <View class="min-h-[24px] flex-row items-center justify-between gap-2">
-          <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-            <If when={isLoading()}>
-              <View
-                testID={`account-quota-pending-${props.account.id}`}
-                role="status"
-                class="h-[18px] flex-row items-center gap-1.5"
-              >
-                <Spinner size={11} />
-                <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  {t("accountParts.quotaRefreshing")}
-                </Text>
-              </View>
-            </If>
-            <If when={!isLoading() && props.quotas.length === 0}>
+    <NativeTooltip text={tooltipText()} disabled={tooltipText() === ""}>
+      <View class="flex-col" style={{ height: "100%" }}>
+        <If when={kind() === "rows"}>
+          <View class={`flex-col ${props.gapClass ?? ""}`}>
+            <Each of={slotItems()} key={(item) => item.index}>
+              {(item) => (
+                <AccountQuotaRowSlot
+                  slot={item().slot}
+                  index={item().index}
+                  accountId={props.accountId}
+                  barWidth={props.barWidth}
+                />
+              )}
+            </Each>
+          </View>
+        </If>
+        <If when={kind() === "syncing"}>
+          <QuotaSyncingBlock
+            accountId={props.accountId}
+            barWidth={props.barWidth}
+            gapClass={props.gapClass}
+            rows={slotCount()}
+          />
+        </If>
+        <If when={kind() === "notice"}>
+          <View class={`flex-col ${props.gapClass ?? ""}`}>
+            <View
+              class="flex-row shrink-0 items-center justify-between gap-1.5"
+              style={{ height: QUOTA_ROW_HEIGHT_PX }}
+            >
               <Text
-                testID={`account-quota-unchecked-${props.account.id}`}
-                class="text-[11px] text-muted-foreground"
+                testID={`account-quota-notice-${props.accountId}`}
+                class="min-w-0 flex-1 text-[11px] text-muted-foreground"
                 style={{ numberOfLines: 1 }}
               >
-                {t("accountParts.quotaUnchecked")}
+                {noticeText()}
               </Text>
-            </If>
-            <If when={!isLoading() && props.quotas.length > 0 && refreshAction.succeeded() && Boolean(refreshAction.successMessage())}>
-              <View
-                testID={`account-quota-success-${props.account.id}`}
-                role="status"
-                class="h-[18px] flex-row items-center gap-1"
-              >
-                <Icon name="check" size={12} tone="accent" />
-                <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  {refreshAction.successMessage()}
-                </Text>
-              </View>
-            </If>
+              <If when={props.vendor === "doubao"}>
+                <Button
+                  testID={`account-quota-web-login-${props.accountId}`}
+                  onPress={() =>
+                    beginDoubaoWebQuotaSync({
+                      hostId: props.hostId,
+                      hostName: props.hostName,
+                      accountId: props.accountId,
+                      window: props.window ?? "settings",
+                    })
+                  }
+                  class="shrink-0 flex-row items-center rounded-[4px] px-1 hover:bg-foreground/[0.055]"
+                  style={{ height: QUOTA_ROW_HEIGHT_PX }}
+                >
+                  <Text class="text-[11px] text-primary" style={{ numberOfLines: 1 }}>
+                    {t("accountParts.quotaWebAction")}
+                  </Text>
+                </Button>
+              </If>
+            </View>
+            <Each of={extraRowIndices(Math.max(0, slotCount() - 1))} key={(i) => i}>
+              {() => <View class="shrink-0" style={{ height: QUOTA_ROW_HEIGHT_PX }} />}
+            </Each>
           </View>
-          <MacButton
-            testID={`account-quota-refresh-${props.account.id}`}
-            label={t("accountParts.quotaRefresh")}
-            busy={refreshAction.pending()}
-            disabled={!props.host.online || refreshAction.pending()}
-            class="w-[68px] shrink-0 justify-center"
-            onPress={runRefresh}
-          />
-        </View>
-        <InlineActionFeedback
-          testID={`account-quota-feedback-${props.account.id}`}
-          pending={false}
-          error={refreshAction.error()}
-          onRetry={runRefresh}
-          onDismiss={refreshAction.clearError}
-          compact={props.compact}
-        />
+        </If>
+        <If when={kind() === "auth"}>
+          <View class={`flex-col ${props.gapClass ?? ""}`}>
+            <View class="flex-row shrink-0 items-center" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
+              <Button
+                testID={`account-quota-relogin-${props.accountId}`}
+                onPress={relogin}
+                class="shrink-0 flex-row items-center rounded-[4px] px-1.5 -ml-1.5 hover:bg-foreground/[0.055]"
+                style={{ height: QUOTA_ROW_HEIGHT_PX }}
+              >
+                <Text class="text-[11px] text-primary" style={{ numberOfLines: 1 }}>
+                  {t("models.actionRelogin")}
+                </Text>
+              </Button>
+            </View>
+            <View class="flex-row shrink-0 items-center" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
+              <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                {t("accountParts.quotaReauthHint")}
+              </Text>
+            </View>
+            <Each of={extraRowIndices(slotCount() - 2)} key={(i) => i}>
+              {() => <View class="shrink-0" style={{ height: QUOTA_ROW_HEIGHT_PX }} />}
+            </Each>
+          </View>
+        </If>
+        <If when={kind() === "unsupported"}>
+          <View class={`flex-col ${props.gapClass ?? ""}`}>
+            <View class="flex-row shrink-0 items-center" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
+              <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                {t("models.quotaUnsupported")}
+              </Text>
+            </View>
+            <Each of={extraRowIndices(slotCount() - 1)} key={(i) => i}>
+              {() => <View class="shrink-0" style={{ height: QUOTA_ROW_HEIGHT_PX }} />}
+            </Each>
+          </View>
+        </If>
       </View>
-    </If>
+    </NativeTooltip>
   );
 }
 

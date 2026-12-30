@@ -1,6 +1,7 @@
 import type { OarStreamRecord } from "../api/types";
 import { type ReportPhase, TRACE_TEXT, type TraceLocale } from "../i18n/trace";
 import { toolEntry } from "../i18n/tools";
+import { formatTurnTitle } from "./work-trace-disclosure";
 import { describeTool, groupOarRecords, obj, stepMark, str, type WorkStep } from "./work-trace";
 
 export { TRACE_TEXT, type TraceLocale };
@@ -13,12 +14,13 @@ export function toolTitle(step: Pick<WorkStep, "tool" | "title">, locale: TraceL
   return step.tool ? toolEntry(step.tool)[locale] : step.title;
 }
 
-export function turnTitle(failed: boolean, durationMs: number | undefined, locale: TraceLocale): string {
-  const text = TRACE_TEXT[locale];
-  if (failed) return text.workFailed;
-  if (durationMs === undefined || !Number.isFinite(durationMs) || durationMs <= 0) return text.worked;
-  const sec = Math.max(1, Math.round(durationMs / 1000));
-  return text.workedFor(text.minutes(Math.floor(sec / 60), sec % 60));
+export function turnTitle(
+  failed: boolean,
+  durationMs: number | undefined,
+  locale: TraceLocale,
+  stopped = false,
+): string {
+  return formatTurnTitle(failed, durationMs, TRACE_TEXT[locale], stopped);
 }
 
 const headlineOf = (thought: string): string =>

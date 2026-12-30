@@ -5,7 +5,7 @@ import { gradeSelfEvolutionCase, summarizeSelfEvolutionSuite } from './grader.js
 import {
   createSelfEvolutionRealCliSession,
   DEFAULT_SELF_EVOLUTION_MODEL,
-} from './real-cli-driver.js';
+} from './sandbox-session.js';
 import {
   SELF_EVOLUTION_MODES,
   type SelfEvolutionCase,

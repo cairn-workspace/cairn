@@ -3,7 +3,7 @@ import {
   buildBigramMatchQuery,
   extractSearchQueryTokens,
   tokenizeCjkBigrams,
-} from '../src/search/cjk-fts5.js';
+} from '../src/tools/cjk-fts5.js';
 
 describe('extractSearchQueryTokens and buildBigramMatchQuery', () => {
   test('strips English and CJK stopwords while keeping high-signal tokens', () => {

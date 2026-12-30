@@ -6,64 +6,17 @@ import {
   streamReadQuerySchema,
   streamServerEventSchema,
 } from '@cairn/shared';
-import { and, desc, eq, or } from 'drizzle-orm';
 import { Hono } from 'hono';
-import type { AppContext } from '../../context.js';
-import { chiefThread, session } from '../../db/schema.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import { openSseStream } from '../../lib/sse-headers.js';
 import { compactWorkerStreamRecords } from '../../services/oar/oar-stream-compact.js';
 import { oarStreamStoreOf } from '../../services/oar/oar-worker-dispatch-context.js';
 import { createSerialConnection, SSE_MAX_PENDING_WRITES } from '../../services/system/events.js';
-import { coordinatorRecordsQuerySchema } from './schemas.js';
+import type { AppContext } from '../../system/context.js';
 import { sessionRow } from './shared.js';
 
 export function createOwnerOarSseReplayRoutes(ctx: AppContext) {
   return new Hono()
-    .get('/api/oar/coordinator/threads/:threadId/records', async (c) => {
-      const threadId = c.req.param('threadId');
-      const thread = ctx.db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
-      if (thread === undefined || thread.teamId !== ctx.team.id) {
-        throw notFound(`Coordinator thread ${threadId}`);
-      }
-      const query = parseWith(coordinatorRecordsQuerySchema, c.req.query(), 'query');
-      const hasExplicitLimit = c.req.query('limit') !== undefined;
-      const coordSession = ctx.db
-        .select()
-        .from(session)
-        .where(
-          and(
-            or(
-              eq(session.parentChiefThreadId, threadId),
-              eq(session.dispatchClientMessageId, threadId),
-            ),
-            eq(session.kind, 'coordinator'),
-            eq(session.teamId, ctx.team.id),
-          ),
-        )
-        .orderBy(desc(session.updatedAt))
-        .get();
-      if (coordSession === undefined) {
-        return c.json({ threadId, records: [], hasMore: false, latestGlobalSeq: 0 });
-      }
-      const stream = await oarStreamStoreOf(ctx).read({
-        sessionId: coordSession.id,
-        viewKind: 'coordinator',
-        ...(hasExplicitLimit || query.afterSeq !== undefined ? { limit: query.limit } : {}),
-        ...(query.afterSeq !== undefined ? { afterSeq: query.afterSeq } : {}),
-        ...(query.beforeSeq !== undefined ? { beforeSeq: query.beforeSeq } : {}),
-      });
-      return c.json({
-        threadId,
-        records: stream.records,
-        hasMore:
-          query.afterSeq !== undefined
-            ? stream.records.length >= query.limit
-            : stream.nextBeforeSeq !== null,
-        latestGlobalSeq: stream.latestGlobalSeq,
-      });
-    })
-
     .get('/api/oar/sessions/:id/records', async (c) => {
       const sessionId = c.req.param('id');
       const row = sessionRow(ctx, sessionId);

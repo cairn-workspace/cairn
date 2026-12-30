@@ -13,6 +13,7 @@ import { and, asc, desc, eq, gt, isNotNull, isNull, like, notInArray, sql } from
 import type { Db } from '../../db/client.js';
 import { chief, chiefMessage, chiefThread, todo } from '../../db/schema.js';
 import { taskLink } from '../coordinator/helpers.js';
+import { filterActiveWatches } from '../coordinator/watch-store.js';
 
 const STATE_MAX_CHARS = 1_500;
 const RUNNING_TASKS_MAX = 8;
@@ -89,13 +90,15 @@ export function compactionStateBlock(
   const watches =
     thread === undefined
       ? []
-      : (db
-          .select({ watches: chief.watches })
-          .from(chief)
-          .where(eq(chief.id, thread.chiefId))
-          .get()
-          ?.watches.filter((watch) => watch.threadId === input.threadId)
-          .slice(0, WATCHES_MAX) ?? []);
+      : filterActiveWatches(
+          db,
+          db
+            .select({ watches: chief.watches })
+            .from(chief)
+            .where(eq(chief.id, thread.chiefId))
+            .get()
+            ?.watches.filter((watch) => watch.threadId === input.threadId) ?? [],
+        ).slice(0, WATCHES_MAX);
   const questions = db
     .select({ content: chiefMessage.content })
     .from(chiefMessage)
@@ -107,7 +110,16 @@ export function compactionStateBlock(
       const ask = cardAskOf(row.content);
       if (ask !== null) return ask.waiting ? [ask] : [];
       const question = pendingQuestionOf(row.content);
-      return question?.status === 'pending' ? question.questions : [];
+      if (question?.status !== 'pending') return [];
+      const merge = question.merge;
+      if (merge !== undefined) {
+        const suffix = ` (merge confirmation open, sessionId=${merge.sessionId}, commit ${merge.headSha.slice(0, 7)})`;
+        return question.questions.map((item) => ({
+          header: item.header,
+          question: `${item.question}${suffix}`,
+        }));
+      }
+      return question.questions;
     })
     .slice(0, QUESTIONS_MAX);
   const lines: string[] = [];

@@ -3,7 +3,7 @@ import {
   mcpConnectorSecretValues,
   mcpConnectorUrlSchema,
   validateMcpConnectorUrl,
-} from '../src/records/mcp-connector.js';
+} from '../src/tools/mcp-connector.js';
 
 function redact(text: string, values: string[]): string {
   return values.reduce((out, value) => out.split(value).join('[REDACTED]'), text);
