@@ -691,4 +691,65 @@ describe('cairn api universal escape hatch', () => {
     );
     expect(badJson.code).toBe(TASK_CLI_EXIT.usage);
   });
+
+  test('validates answer/approve/decline args and api GET --data or protocol-relative paths before network I/O', async () => {
+    let fetchCalls = 0;
+    const fetchImpl: typeof fetch = async () => {
+      fetchCalls += 1;
+      throw new Error('network unreachable');
+    };
+
+    const missingAnswerId = await runCli(['--host', '127.0.0.1:8787', 'answer', '--json'], {
+      fetchImpl,
+    });
+    expect(missingAnswerId.code).toBe(TASK_CLI_EXIT.usage);
+    expect(JSON.parse(missingAnswerId.stdout)).toMatchObject({ code: 'MISSING_REQUEST_ID' });
+
+    const blankAnswerId = await runCli(
+      ['--host', '127.0.0.1:8787', 'answer', '   ', 'yes', '--json'],
+      {
+        fetchImpl,
+      },
+    );
+    expect(blankAnswerId.code).toBe(TASK_CLI_EXIT.usage);
+    expect(JSON.parse(blankAnswerId.stdout)).toMatchObject({ code: 'MISSING_REQUEST_ID' });
+
+    const blankAnswerText = await runCli(
+      ['--host', '127.0.0.1:8787', 'answer', 'req-1', '   ', '--json'],
+      { fetchImpl },
+    );
+    expect(blankAnswerText.code).toBe(TASK_CLI_EXIT.usage);
+    expect(JSON.parse(blankAnswerText.stdout)).toMatchObject({ code: 'MISSING_ANSWER' });
+
+    const missingApproveId = await runCli(['--host', '127.0.0.1:8787', 'approve', '--json'], {
+      fetchImpl,
+    });
+    expect(missingApproveId.code).toBe(TASK_CLI_EXIT.usage);
+    expect(JSON.parse(missingApproveId.stdout)).toMatchObject({ code: 'MISSING_REQUEST_ID' });
+
+    const missingDeclineId = await runCli(
+      ['--host', '127.0.0.1:8787', 'decline', '   ', '--json'],
+      {
+        fetchImpl,
+      },
+    );
+    expect(missingDeclineId.code).toBe(TASK_CLI_EXIT.usage);
+    expect(JSON.parse(missingDeclineId.stdout)).toMatchObject({ code: 'MISSING_REQUEST_ID' });
+
+    const getWithData = await runCli(
+      ['--host', '127.0.0.1:8787', 'api', 'GET', '/api/todos', '--data', '{"a":1}', '--json'],
+      { fetchImpl },
+    );
+    expect(getWithData.code).toBe(TASK_CLI_EXIT.usage);
+    expect(JSON.parse(getWithData.stdout)).toMatchObject({ code: 'INVALID_OPTION' });
+
+    const protocolRelativePath = await runCli(
+      ['--host', '127.0.0.1:8787', 'api', 'GET', '//evil.example/steal', '--json'],
+      { fetchImpl },
+    );
+    expect(protocolRelativePath.code).toBe(TASK_CLI_EXIT.usage);
+    expect(JSON.parse(protocolRelativePath.stdout)).toMatchObject({ code: 'INVALID_PATH' });
+
+    expect(fetchCalls).toBe(0);
+  });
 });

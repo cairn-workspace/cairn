@@ -181,11 +181,10 @@ export async function executeQuestionsSubcommand(
   client: TaskCliClientOptions,
   io: TaskCliIo,
 ): Promise<number> {
-  const teamId = await resolveDefaultTeamId(client);
-
   switch (subcommand) {
     case 'questions': {
       const taskFilter = flagStr(flags, '--task');
+      const teamId = await resolveDefaultTeamId(client);
       const questions = await listPendingCards(client, teamId, taskFilter);
       if (json) {
         io.writeOut(`${JSON.stringify({ ok: true, questions })}\n`);
@@ -202,7 +201,8 @@ export async function executeQuestionsSubcommand(
       return TASK_CLI_EXIT.done;
     }
     case 'answer': {
-      const [requestId, ...rest] = positional;
+      const [rawRequestId, ...rest] = positional;
+      const requestId = rawRequestId?.trim();
       if (!requestId) {
         throw new TaskCliError(
           'Request ID is required.',
@@ -223,6 +223,7 @@ export async function executeQuestionsSubcommand(
       if (!answerText) {
         throw new TaskCliError('Answer text is required.', TASK_CLI_EXIT.usage, 'MISSING_ANSWER');
       }
+      const teamId = await resolveDefaultTeamId(client);
       const card = await findPendingCard(client, teamId, requestId);
       const firstQuestion = card.questions[0];
       if (firstQuestion === undefined) {
@@ -251,7 +252,7 @@ export async function executeQuestionsSubcommand(
     }
     case 'approve':
     case 'decline': {
-      const requestId = positional[0];
+      const requestId = positional[0]?.trim();
       if (!requestId) {
         throw new TaskCliError(
           'Request ID is required.',
@@ -259,6 +260,7 @@ export async function executeQuestionsSubcommand(
           'MISSING_REQUEST_ID',
         );
       }
+      const teamId = await resolveDefaultTeamId(client);
       const card = await findPendingCard(client, teamId, requestId);
       const api = createCairnApiClient(taskApiTransport(client));
       if (subcommand === 'decline' && card.kind !== 'approval') {
