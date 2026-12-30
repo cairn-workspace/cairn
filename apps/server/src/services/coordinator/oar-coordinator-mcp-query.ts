@@ -1,4 +1,7 @@
 import {
+  type AgentRole,
+  assertRoleCapability,
+  assertRoleTrustTier,
   CAIRN_BUILTIN_SKILL_RESOURCES,
   type HostResourceDefinition,
   type HostToolDefinition,
@@ -807,7 +810,10 @@ export async function handleAskUser(
   deps: CoordinatorMcpDeps,
   runtime: Pick<CoordinatorQueryRuntime, 'dispatchDeps'>,
   args: Record<string, unknown>,
+  role: AgentRole = 'coordinator',
 ) {
+  assertRoleCapability(role, 'ask_owner');
+  assertRoleTrustTier(role, 'owner_interaction');
   const questions = parseWith(
     askUserQuestionSchema.array().min(1).max(4),
     args.questions,
