@@ -13,6 +13,11 @@ import { session, todo, todoRun } from '../../db/schema.js';
 import { NotFoundError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { firstActiveWatchThreadIdForTodo } from '../../services/coordinator/watch-store.js';
+import {
+  cascadeStopHelpersForParent,
+  notifyHelperSlotChange,
+  promoteNextQueuedHelper,
+} from '../../services/oar/hierarchical-workers.js';
 import { closeOarWorkerCardsForSession } from '../../services/oar/oar-control-plane-hooks.js';
 import { expireStoppingSession, STOP_ACK_TIMEOUT_MS } from '../../services/oar/oar-stop-timeout.js';
 import { cancelPendingOarSessionFollowups } from '../../services/oar/oar-worker-dispatch.js';
@@ -41,6 +46,25 @@ type WorkerSessionStopRow = Pick<
 >;
 
 type StopWorkerDeps = Pick<BuildDeps, 'db' | 'convHub' | 'oarWorkers'> & OarSessionControlDeps;
+
+function cascadeStopParentHelpers(
+  db: Db,
+  sessionRow: Pick<WorkerSessionStopRow, 'id' | 'machineId'> & { teamId?: string },
+  now: number,
+): number {
+  const stopped = cascadeStopHelpersForParent(db, sessionRow.id, now).stoppedHelperIds.length;
+  if (stopped > 0 && sessionRow.machineId !== null) {
+    const teamId =
+      sessionRow.teamId ??
+      db.select({ teamId: session.teamId }).from(session).where(eq(session.id, sessionRow.id)).get()
+        ?.teamId;
+    if (teamId !== undefined) {
+      promoteNextQueuedHelper(db, { teamId, machineId: sessionRow.machineId, now });
+      notifyHelperSlotChange(db, sessionRow.machineId);
+    }
+  }
+  return stopped;
+}
 
 function endMergeOfStopped(deps: StopWorkerDeps, sessionId: string): void {
   const dispatch = deps.oarWorkers?.();
@@ -74,6 +98,7 @@ export function stopOarWorker(
   cancelPendingOarSessionFollowups(deps.db, sessionRow.id);
   endMergeOfStopped(deps, sessionRow.id);
   closeOarWorkerCardsForSession(deps, sessionRow.id);
+  cascadeStopParentHelpers(deps.db, sessionRow, now);
   if (delivered) {
     const timeoutMs = options.timeoutMs ?? STOP_ACK_TIMEOUT_MS;
     const timer = setTimeout(() => {
@@ -108,6 +133,7 @@ function disposeOarWorker(
   cancelPendingOarSessionFollowups(deps.db, sessionRow.id);
   endMergeOfStopped(deps, sessionRow.id);
   closeOarWorkerCardsForSession(deps, sessionRow.id);
+  cascadeStopParentHelpers(deps.db, sessionRow, now);
   return { delivered, status: 'disposed' };
 }
 
@@ -199,6 +225,7 @@ export function stopProjectWorkerSessions(
         cancelQuotaWaitControl(deps.db, row.id, now);
         cancelPendingOarSessionFollowups(deps.db, row.id);
         closeOarWorkerCardsForSession(controlDeps, row.id);
+        cascadeStopParentHelpers(deps.db, row, now);
       }
     } else {
       const result = disposeOarWorker(controlDeps, row, PROJECT_ARCHIVE_STOP_REASON);
@@ -268,6 +295,54 @@ export function stopProjectWorkerSessions(
     .where(and(eq(todo.teamId, teamId), eq(todo.projectId, projectId)))
     .all()) {
     if (row.latestBuildId !== null) projectSessionIds.add(row.latestBuildId);
+  }
+  const remainingHelpers = deps.db
+    .select({
+      id: session.id,
+      machineId: session.machineId,
+      parentSessionId: session.parentSessionId,
+      status: session.status,
+    })
+    .from(session)
+    .where(
+      and(
+        eq(session.teamId, teamId),
+        eq(session.kind, 'helper'),
+        projectSessionIds.size > 0
+          ? or(
+              eq(session.projectId, projectId),
+              inArray(session.parentSessionId, [...projectSessionIds]),
+            )
+          : eq(session.projectId, projectId),
+        notInArray(session.status, [...ENDED_OAR_SESSION_STATUSES]),
+      ),
+    )
+    .all();
+  if (remainingHelpers.length > 0) {
+    const helperNow = nowMs();
+    const helperMachineIds = new Set<string>();
+    const handledParents = new Set<string>();
+    for (const helper of remainingHelpers) {
+      projectSessionIds.add(helper.id);
+      if (helper.machineId !== null) helperMachineIds.add(helper.machineId);
+      if (helper.parentSessionId !== null && !handledParents.has(helper.parentSessionId)) {
+        handledParents.add(helper.parentSessionId);
+        cascadeStopHelpersForParent(deps.db, helper.parentSessionId, helperNow);
+      } else if (helper.parentSessionId === null) {
+        writeSessionStatus(deps.db, {
+          sessionId: helper.id,
+          status: helper.status === 'warm_idle' ? 'completed' : 'interrupted',
+          closedAt: helperNow,
+          updatedAt: helperNow,
+          extra: { queuedAt: null },
+        });
+      }
+    }
+    for (const machineId of helperMachineIds) {
+      promoteNextQueuedHelper(deps.db, { teamId, machineId, now: helperNow });
+      notifyHelperSlotChange(deps.db, machineId);
+    }
+    deps.hub?.publish(teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   }
   if (projectSessionIds.size > 0) {
     cancelPendingOarSessionFollowups(deps.db, [...projectSessionIds]);
