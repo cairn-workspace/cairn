@@ -86,5 +86,65 @@ describe('RoleProfile single source of truth (#8542)', () => {
     expect(serverHostTools).toContain("assertRoleTrustTier('worker', 'workspace_exec')");
     expect(serverHostTools).toContain("assertRoleTrustTier('worker', 'read_only')");
     expect(serverHostTools).toContain("roleAllowsTrustTier('worker', 'workspace_exec')");
+
+    const coordDispatch = readFileSync(
+      resolve(REPO_ROOT, 'apps/server/src/services/coordinator/oar-coordinator-mcp-dispatch.ts'),
+      'utf8',
+    );
+    expect(coordDispatch).toContain("assertRoleCapability(role, 'dispatch_tasks')");
+    expect(coordDispatch).toContain("assertRoleCapability(role, 'mutate_durable_state')");
+    expect(coordDispatch).toContain("assertRoleTrustTier(role, 'state_mutation')");
+
+    const coordTaskControl = readFileSync(
+      resolve(
+        REPO_ROOT,
+        'apps/server/src/services/coordinator/oar-coordinator-mcp-task-control.ts',
+      ),
+      'utf8',
+    );
+    expect(coordTaskControl).toContain("assertRoleCapability(role, 'mutate_durable_state')");
+    expect(coordTaskControl).toContain("assertRoleTrustTier(role, 'state_mutation')");
+
+    const coordQuery = readFileSync(
+      resolve(REPO_ROOT, 'apps/server/src/services/coordinator/oar-coordinator-mcp-query.ts'),
+      'utf8',
+    );
+    expect(coordQuery).toContain("assertRoleCapability(role, 'ask_owner')");
+    expect(coordQuery).toContain("assertRoleTrustTier(role, 'owner_interaction')");
+
+    const coordComm = readFileSync(
+      resolve(REPO_ROOT, 'apps/server/src/services/coordinator/communication-tools.ts'),
+      'utf8',
+    );
+    expect(coordComm).toContain('getRoleProfile(role)');
+    expect(coordComm).toContain("roleHasCapability(role, 'ask_owner')");
+    expect(coordComm).toContain("assertRoleCapability(role, 'ask_owner')");
+    expect(coordComm).toContain("assertRoleTrustTier(role, 'owner_interaction')");
+
+    const coordRuntime = readFileSync(
+      resolve(REPO_ROOT, 'apps/server/src/services/coordinator/oar-coordinator-runtime.ts'),
+      'utf8',
+    );
+    expect(coordRuntime).toContain('getRoleProfile(role)');
+    expect(coordRuntime).toContain('roleProfile.supportsHostTools');
+    expect(coordRuntime).toContain('roleProfile.permissions.canWriteWorkspace');
+
+    const coordLifecycle = readFileSync(
+      resolve(
+        REPO_ROOT,
+        'apps/server/src/services/coordinator/oar-coordinator-supervisor/session-lifecycle.ts',
+      ),
+      'utf8',
+    );
+    expect(coordLifecycle).toContain("getRoleProfile('coordinator').supportsHostTools");
+
+    const coordScratch = readFileSync(
+      resolve(
+        REPO_ROOT,
+        'apps/server/src/services/coordinator/oar-coordinator-supervisor/scratch-session.ts',
+      ),
+      'utf8',
+    );
+    expect(coordScratch).toContain("role: 'oneshot'");
   });
 });

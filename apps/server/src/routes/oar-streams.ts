@@ -7,6 +7,7 @@ import {
 import { reconcileOpeningWorkerSessions } from '../services/oar/oar-worker-todo-sync.js';
 import type { AppContext } from '../system/context.js';
 import { registerMachineOarHostAttachmentRoutes } from './oar-streams/machine-host-attachments.js';
+import { registerMachineOarHostHistoryRoutes } from './oar-streams/machine-host-history.js';
 import { registerMachineOarHostToolRoutes } from './oar-streams/machine-host-tools.js';
 import { registerMachineOarHostWakeToolRoutes } from './oar-streams/machine-host-wake-tools.js';
 import { registerMachineOarSessionStatusRoutes } from './oar-streams/machine-session-status.js';
@@ -22,6 +23,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
   registerMachineOarHostToolRoutes(app, ctx);
   registerMachineOarHostWakeToolRoutes(app, ctx);
   registerMachineOarHostAttachmentRoutes(app, ctx);
+  registerMachineOarHostHistoryRoutes(app, ctx);
   registerMachineOarSessionStatusRoutes(app, ctx);
 }
 

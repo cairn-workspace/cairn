@@ -270,6 +270,7 @@ function createKernelAcpSession(
   let inFlightPrompt: Promise<void> | null = null;
   let inFlightAbortRequested = false;
   let inFlightTurnEnded = false;
+  let waitingPrompts = 0;
   let disposed = false;
   const settleCancelWaiters = new Set<() => void>();
 
@@ -350,12 +351,13 @@ function createKernelAcpSession(
     void promptPromise
       .catch(() => undefined)
       .finally(() => {
+        const wasAborted = inFlightPrompt === settlement && inFlightAbortRequested;
         finishTurn();
         if (disposed || kernel.unreachable() !== null) {
           held.length = 0;
           return;
         }
-        if (!turnInFlight) {
+        if (!wasAborted && waitingPrompts === 0 && !turnInFlight) {
           const next = held.shift();
           if (next !== undefined) startTurn(next.input, next.images);
         }
@@ -370,7 +372,12 @@ function createKernelAcpSession(
         { kind: 'prompt', input, ...(options?.inputId ? { inputId: options.inputId } : {}) },
         async () => {
           if (turnInFlight && (inFlightAbortRequested || inFlightTurnEnded)) {
-            await waitForInFlightSettlement(inFlightPrompt);
+            waitingPrompts += 1;
+            try {
+              await waitForInFlightSettlement(inFlightPrompt);
+            } finally {
+              waitingPrompts -= 1;
+            }
           }
           if (disposed) return { kind: 'rejected', code: 'disposed', reason: 'session disposed' };
           const unreachable = kernel.unreachable();

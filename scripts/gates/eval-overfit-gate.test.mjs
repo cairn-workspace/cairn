@@ -133,3 +133,64 @@ test('negative controls catch benchmark decoy strings and regex literals in key 
   );
   assert.equal(isKeyProdLeakPath('apps/server/src/services/memory/foo.test.ts'), false);
 });
+
+test('exempts pure relative import-path relocations inside eval/ (#8520)', () => {
+  const diffs = {
+    'eval/harness/journey.ts': [
+      "-import { insertMessageRow } from '../../apps/server/src/services/conversations/transcript.js';",
+      "+import { insertMessageRow } from '../../apps/server/src/runtime/conversations/transcript.js';",
+    ].join('\n'),
+    'eval/suites/memory/real-chain.ts': [
+      "-} from '../../../apps/server/src/services/conversations/compaction-summary.js';",
+      "+} from '../../../apps/server/src/runtime/conversations/compaction-summary.js';",
+    ].join('\n'),
+  };
+
+  const pass = evaluateEvalOverfit({
+    changedFiles: [
+      'apps/server/src/runtime/conversations/transcript.ts',
+      'eval/harness/journey.ts',
+      'eval/suites/memory/real-chain.ts',
+    ],
+    labels: [],
+    diffForFile: (file) => diffs[file] ?? '',
+  });
+  assert.equal(pass.ok, true, pass.reason);
+  assert.equal(pass.needsApproval, false);
+  assert.deepEqual(pass.exemptedEvalImports, [
+    'eval/harness/journey.ts',
+    'eval/suites/memory/real-chain.ts',
+  ]);
+
+  // Negative control 1: changing an imported symbol name or external package MUST fail
+  const blockedSymbol = evaluateEvalOverfit({
+    changedFiles: ['apps/server/src/x.ts', 'eval/harness/journey.ts'],
+    labels: [],
+    diffForFile: (file) =>
+      file === 'eval/harness/journey.ts'
+        ? [
+            "-import { insertMessageRow } from '../../apps/server/src/services/conversations/transcript.js';",
+            "+import { otherRow } from '../../apps/server/src/runtime/conversations/transcript.js';",
+          ].join('\n')
+        : '',
+  });
+  assert.equal(blockedSymbol.ok, false);
+  assert.equal(blockedSymbol.needsApproval, true);
+
+  // Negative control 2: editing a real exam assertion alongside an import move MUST fail
+  const blockedAssertion = evaluateEvalOverfit({
+    changedFiles: ['apps/server/src/x.ts', 'eval/suites/memory/real-chain.ts'],
+    labels: [],
+    diffForFile: (file) =>
+      file === 'eval/suites/memory/real-chain.ts'
+        ? [
+            "-} from '../../../apps/server/src/services/conversations/compaction-summary.js';",
+            "+} from '../../../apps/server/src/runtime/conversations/compaction-summary.js';",
+            '-expect(score).toBeGreaterThan(0.9);',
+            '+expect(score).toBeGreaterThan(0.1);',
+          ].join('\n')
+        : '',
+  });
+  assert.equal(blockedAssertion.ok, false);
+  assert.equal(blockedAssertion.needsApproval, true);
+});
