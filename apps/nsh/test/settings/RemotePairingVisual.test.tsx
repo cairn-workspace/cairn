@@ -20,7 +20,7 @@ async function openRemoteSettings(options: {
   serverUrl: string | null;
   hostPairingLink?: string;
 }) {
-  const app = await open("./App.tsx", {
+  const app = await open("../../App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,

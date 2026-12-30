@@ -22,7 +22,7 @@ async function openLocalDesktopApp(options: {
   hostPairingLink?: string;
 }) {
   const seenAuth: Array<{ url: string; auth?: string }> = [];
-  const app = await open("./App.tsx", {
+  const app = await open("../../App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,
