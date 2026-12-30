@@ -86,4 +86,23 @@ describe('an account whose quota window already reset is usable again', () => {
     expect(isRunnerVendorAccountQuotaBlocked(stuckLimitedAccount(now), now)).toBe(true);
     expect(isRunnerVendorAccountUsable(stuckLimitedAccount(now), now)).toBe(false);
   });
+
+  test('a limited account exhausted only on another quota group remains usable for an unaffected model group', () => {
+    const now = Date.now();
+    const otherGroupLimited: MachineAccountEntry = {
+      id: 'acct-cross-group',
+      label: 'Antigravity',
+      state: 'limited',
+      paused: false,
+      usage: {
+        updatedAt: now - 5 * MIN,
+        windows: [window('gemini-pro', 20, now + 2 * HOUR), window('3p-5h', 100, now + HOUR)],
+      },
+    };
+    const geminiScope = { vendor: 'antigravity', model: 'gemini-4-hydrogen' } as const;
+    const claudeScope = { vendor: 'antigravity', model: 'claude-sonnet-4-6' } as const;
+    expect(isRunnerVendorAccountUsable(otherGroupLimited, now, geminiScope)).toBe(true);
+    expect(isRunnerVendorAccountUsable(otherGroupLimited, now, claudeScope)).toBe(false);
+    expect(isRunnerVendorAccountUsable(otherGroupLimited, now)).toBe(false);
+  });
 });
