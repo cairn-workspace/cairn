@@ -68,7 +68,8 @@ export async function executeMemorySubcommand(
   }
 
   if (action === 'compaction') {
-    if (!arg) {
+    const compactionId = arg?.trim();
+    if (!compactionId) {
       throw new TaskCliError(
         `Compaction ID is required.\n${taskCliUsage(io.command)}`,
         TASK_CLI_EXIT.usage,
@@ -79,16 +80,18 @@ export async function executeMemorySubcommand(
     const teamId = await resolveDefaultTeamId(client);
     const threadId = await requireCoordinatorThreadId(client, teamId, target);
     const api = createCairnApiClient(taskApiTransport(client));
-    const res = await api.chief.compaction<CompactionResponse>(teamId, threadId, arg);
+    const res = await api.chief.compaction<CompactionResponse>(teamId, threadId, compactionId);
     if (json) {
       io.writeOut(`${JSON.stringify({ ok: true, threadId, ...res })}\n`);
     } else if (res.empty || !res.summary) {
-      io.writeOut(`Compaction ${arg} is empty.\n`);
+      io.writeOut(`Compaction ${compactionId} is empty.\n`);
     } else {
       const lead = res.summary.lead?.trim() ?? '';
       const decisions = res.summary.decisions?.length ?? 0;
       const pending = res.summary.pending?.length ?? 0;
-      io.writeOut(`${lead || `Compaction ${arg}`} (decisions=${decisions}, pending=${pending})\n`);
+      io.writeOut(
+        `${lead || `Compaction ${compactionId}`} (decisions=${decisions}, pending=${pending})\n`,
+      );
     }
     return TASK_CLI_EXIT.done;
   }

@@ -283,8 +283,12 @@ export async function runOarWorkerSession(
     liveSession: OarRuntimeSession,
   ): Promise<OarWorkerInput | null> {
     if (inputSource === undefined) return null;
+    let warmSessionEnded = false;
     const expired = new Promise<null>((resolve) => {
-      resolveWarmExpired = () => resolve(null);
+      resolveWarmExpired = () => {
+        warmSessionEnded = true;
+        resolve(null);
+      };
     });
     warming.enterWarmIdle();
     // `completed` fires the turn's completion effects (notification, todo, automation); the
@@ -328,6 +332,7 @@ export async function runOarWorkerSession(
       // The keepalive may have expired, or the host stopped the worker, while the status reports
       // were in flight: a queued input must not reopen a lifecycle that is already disposed.
       const settled = () =>
+        warmSessionEnded ||
         warming.phase !== 'warm_idle' ||
         options.control?.terminalState !== undefined ||
         options.control?.warmForbidden === true;
@@ -468,6 +473,8 @@ export async function runOarWorkerSession(
       enqueueParts,
       observeTerminal,
       signalRuntimeTerminal,
+      isWarmHolding: () => warmHolding || lifecycle?.phase === 'warm_idle',
+      onWarmSessionEnded: () => resolveWarmExpired(),
       onError: (error) => pump?.fail(error),
     });
     unsubscribe = observer.unsubscribe;

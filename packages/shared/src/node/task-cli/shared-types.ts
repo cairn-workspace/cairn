@@ -67,7 +67,7 @@ export function conversationIdOf(item: TodoSummary): string | null {
 }
 
 export function requireTaskId(positional: readonly string[], command: string): string {
-  const taskId = positional[0];
+  const taskId = positional[0]?.trim();
   if (!taskId) {
     throw new TaskCliError(
       `Task ID is required.\n${taskCliUsage(command)}`,

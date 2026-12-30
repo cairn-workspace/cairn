@@ -33,9 +33,29 @@ vi.mock('../src/integrations/mcp-servers.js', async (importOriginal) => {
 const mockedPrepareMcp = vi.mocked(prepareMcpConnectorOAuth);
 const mockedCompleteMcp = vi.mocked(completeMcpConnectorOAuth);
 
-const fakePending = {
-  target: { kind: 'preset', presetId: 'linear' },
-} as unknown as McpOAuthPending;
+const fakePending: McpOAuthPending = {
+  target: { kind: 'reconnect', connectorId: 'conn-linear', authRevision: 1 },
+  meta: {
+    issuer: 'https://linear.example',
+    authorizationEndpoint: 'https://linear.example/auth',
+    tokenEndpoint: 'https://linear.example/token',
+    authorizationServerUrl: 'https://linear.example',
+    tokenAuthMethods: ['none'],
+    resource: 'https://linear.example/mcp',
+    redirectUri: 'http://localhost/callback',
+    scope: 'read',
+  },
+  expectedIssuer: 'https://linear.example',
+  metadata: {
+    issuer: 'https://linear.example',
+    authorization_endpoint: 'https://linear.example/auth',
+    token_endpoint: 'https://linear.example/token',
+    response_types_supported: ['code'],
+  },
+  client: { client_id: 'test-client', redirect_uris: ['http://localhost/callback'] },
+  codeVerifier: 'test-verifier',
+  issRequired: false,
+};
 
 const mcpBody = {
   kind: 'custom',
