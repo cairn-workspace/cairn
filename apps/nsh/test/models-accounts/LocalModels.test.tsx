@@ -75,7 +75,7 @@ test("says when nothing answers, and when the server is there but has no model",
   await says(app, "连不上");
   up = true;
   await app.press("provider-local-find");
-  await says(app, "还没有下载模型");
+  await says(app, "暂无模型");
   expect(app.shows("local-model-list")).toBe(false);
 });
 
