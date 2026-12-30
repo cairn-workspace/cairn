@@ -138,6 +138,53 @@ function disposeOarWorker(
   return { delivered, status: 'disposed' };
 }
 
+function stopOrSettleOfflineWorkerSession(
+  deps: StopWorkerDeps,
+  row: WorkerSessionStopRow & { teamId?: string },
+  reason: string,
+): void {
+  const now = nowMs();
+  if ((TURN_RUNNING_OAR_SESSION_STATUSES as readonly string[]).includes(row.status)) {
+    const result = stopOarWorker(deps, row, reason);
+    if (!result.delivered) {
+      writeSessionStatus(deps.db, {
+        sessionId: row.id,
+        status: 'interrupted',
+        closedAt: now,
+        updatedAt: now,
+      });
+    }
+  } else if (row.status === 'stopping') {
+    const delivered = sendOarWorkerControl(deps, row, 'abort', {
+      reason,
+      offlineTolerant: true,
+    });
+    if (!delivered) {
+      writeSessionStatus(deps.db, {
+        sessionId: row.id,
+        status: 'interrupted',
+        closedAt: now,
+        updatedAt: now,
+      });
+      cancelQuotaWaitControl(deps.db, row.id, now);
+      cancelPendingOarSessionFollowups(deps.db, row.id);
+      endMergeOfStopped(deps, row.id);
+      closeOarWorkerCardsForSession(deps, row.id);
+      cascadeStopParentHelpers(deps.db, row, now);
+    }
+  } else {
+    const result = disposeOarWorker(deps, row, reason);
+    if (!result.delivered && row.status !== 'warm_idle') {
+      writeSessionStatus(deps.db, {
+        sessionId: row.id,
+        status: 'interrupted',
+        closedAt: now,
+        updatedAt: now,
+      });
+    }
+  }
+}
+
 export const SUPERSEDED_SESSION_REASON = 'A newer run of this task replaced this session';
 
 export const PROJECT_ARCHIVE_STOP_REASON = 'Project was archived';
@@ -200,45 +247,7 @@ export function stopProjectWorkerSessions(
   };
 
   for (const row of liveSessions) {
-    const now = nowMs();
-    if ((TURN_RUNNING_OAR_SESSION_STATUSES as readonly string[]).includes(row.status)) {
-      const result = stopOarWorker(controlDeps, row, PROJECT_ARCHIVE_STOP_REASON);
-      if (!result.delivered) {
-        writeSessionStatus(deps.db, {
-          sessionId: row.id,
-          status: 'interrupted',
-          closedAt: now,
-          updatedAt: now,
-        });
-      }
-    } else if (row.status === 'stopping') {
-      const delivered = sendOarWorkerControl(controlDeps, row, 'abort', {
-        reason: PROJECT_ARCHIVE_STOP_REASON,
-        offlineTolerant: true,
-      });
-      if (!delivered) {
-        writeSessionStatus(deps.db, {
-          sessionId: row.id,
-          status: 'interrupted',
-          closedAt: now,
-          updatedAt: now,
-        });
-        cancelQuotaWaitControl(deps.db, row.id, now);
-        cancelPendingOarSessionFollowups(deps.db, row.id);
-        closeOarWorkerCardsForSession(controlDeps, row.id);
-        cascadeStopParentHelpers(deps.db, row, now);
-      }
-    } else {
-      const result = disposeOarWorker(controlDeps, row, PROJECT_ARCHIVE_STOP_REASON);
-      if (!result.delivered) {
-        writeSessionStatus(deps.db, {
-          sessionId: row.id,
-          status: 'interrupted',
-          closedAt: now,
-          updatedAt: now,
-        });
-      }
-    }
+    stopOrSettleOfflineWorkerSession(controlDeps, row, PROJECT_ARCHIVE_STOP_REASON);
   }
 
   const stoppedIds = liveSessions.map((row) => row.id);
@@ -399,11 +408,15 @@ function stopLiveOarSession(
   deps: StopArchiveDeps,
   todoRow: TodoRow,
   by: StopAttribution,
-  options: { settleTaskPhase: boolean },
+  options: { settleTaskPhase: boolean; settleOffline?: boolean },
 ): boolean {
   const sessionRow = stoppableWorkerSessionForTodo(deps.db, todoRow);
   if (sessionRow === undefined) return false;
-  stopOarWorker(deps, sessionRow, by.reason);
+  if (options.settleOffline === true) {
+    stopOrSettleOfflineWorkerSession(deps, sessionRow, by.reason);
+  } else {
+    stopOarWorker(deps, sessionRow, by.reason);
+  }
   const { machineHub: _machineHub, ...todoDeps } = deps;
   const fallbackWatchThreadId =
     by.actor === 'person' && sessionRow.parentChiefThreadId === null
@@ -471,7 +484,7 @@ export function stopActiveStepsForArchive(
 ): void {
   const todoRow = deps.db.select().from(todo).where(eq(todo.id, todoId)).get();
   if (!todoRow) return;
-  stopLiveOarSession(deps, todoRow, by, { settleTaskPhase: true });
+  stopLiveOarSession(deps, todoRow, by, { settleTaskPhase: true, settleOffline: true });
   teardownTodoFollowupsAndMerge(deps, todoRow);
 }
 

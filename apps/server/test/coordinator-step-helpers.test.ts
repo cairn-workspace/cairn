@@ -2,9 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import type { MachineDeps } from '../src/machines/machine-deps.js';
 import { createCoordinatorStepHelpers } from '../src/services/coordinator/coordinator-step-helpers.js';
-import type { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { bootServer } from './helpers.js';
 
 describe('coordinator-step-helpers', () => {
@@ -14,11 +12,11 @@ describe('coordinator-step-helpers', () => {
     try {
       const helpers = createCoordinatorStepHelpers({
         db: srv.db,
-        machine: { db: srv.db, dataDir: dir } as unknown as MachineDeps,
+        machine: { ...srv.svc, attachmentsDir: srv.attachmentsDir, dataDir: dir },
         storageDir: dir,
         logger: { info: () => {}, warn: () => {}, error: () => {} },
         runningSteps: new Map(),
-        supervisor: { hasActiveTurn: () => false } as unknown as OarCoordinatorSupervisor,
+        supervisor: { hasActiveTurn: () => false },
         now: () => 1_000,
         hasActiveDrain: () => false,
         wake: () => {},
@@ -29,6 +27,7 @@ describe('coordinator-step-helpers', () => {
       expect(helpers.liveThreads()).toEqual([]);
       expect(() => helpers.sweepWorkspaces()).not.toThrow();
     } finally {
+      srv.dispose();
       rmSync(dir, { recursive: true, force: true });
     }
   });
