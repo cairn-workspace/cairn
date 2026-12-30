@@ -51,7 +51,7 @@ export interface CoordinatorStepHelpersDeps {
   storageDir: string;
   logger: CoordinatorLoggerLike;
   runningSteps: Map<string, string>;
-  supervisor: OarCoordinatorSupervisor;
+  supervisor: Pick<OarCoordinatorSupervisor, 'hasActiveTurn'>;
   now: () => number;
   hasActiveDrain: (threadId: string) => boolean;
   wake: (threadId: string) => void;
