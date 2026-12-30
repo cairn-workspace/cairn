@@ -145,7 +145,7 @@ const SUBCOMMAND_FLAGS: Record<TaskCliSubcommand, ReadonlySet<string>> = {
 
 export function validateTaskCliSubcommandFlags(
   subcommand: TaskCliSubcommand,
-  flags: ReadonlyMap<string, string | true>,
+  flags: ParsedTaskCliArgs['flags'],
 ): void {
   const allowed = SUBCOMMAND_FLAGS[subcommand];
   for (const flag of flags.keys()) {
