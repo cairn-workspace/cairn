@@ -448,7 +448,7 @@ test("Coordinator clicking active thinking row keeps zero layout shift on trigge
     "GET *api/oar/sessions/coord-oar-1/records*": page(
       rec("coord-oar-1", 1, "user", { text: "帮我检查思考中布局稳定性" }, T_BASE + 1000),
       rec("coord-oar-1", 2, "thinking", { text: "先检查历史记录和当前滚动锚定状态，确保展开思考细节时触发行原地不动。" }, T_BASE + 2000),
-      rec("coord-oar-1", 3, "tool", { callId: "c1", tool: "read_file", stage: "started", input: { path: "apps/nsh/src/components/WorkTrace.tsx" } }, T_BASE + 3000),
+      rec("coord-oar-1", 3, "tool", { callId: "c1", tool: "read_file", stage: "started", input: { path: "apps/nsh/src/features/conversation/WorkTrace.tsx" } }, T_BASE + 3000),
     ),
   });
   await app.waitFor("trace-group", { timeout: 5000 });

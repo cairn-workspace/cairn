@@ -17,8 +17,8 @@ const supervisor = vi.hoisted(() => ({
   stopRunner: vi.fn(async (): Promise<unknown> => ({ stopped: true, service: null })),
 }));
 
-vi.mock('../src/supervisor.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../src/supervisor.js')>()),
+vi.mock('../src/machine/supervisor.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/machine/supervisor.js')>()),
   ...supervisor,
 }));
 

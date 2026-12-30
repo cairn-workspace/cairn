@@ -1,8 +1,8 @@
 import { existsSync, lstatSync, readdirSync, rmSync, statSync, truncateSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { MachineCleanupGroup, MachineCleanupGroupId } from '@cairn/shared';
-import { STRUCTURED_ERROR_LOG_FILENAME } from '../log.js';
-import type { StatePaths } from '../state.js';
+import { STRUCTURED_ERROR_LOG_FILENAME } from '../machine/log.js';
+import type { StatePaths } from '../machine/state.js';
 import { projectDepsTemplateDir } from './deps-template.js';
 import { gitPrim } from './git/index.js';
 import type { WorkspaceManager } from './index.js';

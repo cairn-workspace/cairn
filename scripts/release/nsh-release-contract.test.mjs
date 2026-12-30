@@ -69,8 +69,11 @@ test('the retired desktop-host updater chain is gone', () => {
     assert.equal(existsSync(join(ROOT, path)), false, `${path} should be retired`);
   }
   assert.doesNotMatch(read('packages/shared/package.json'), /client-host\/updater/);
-  assert.doesNotMatch(read('apps/daemon/src/desktop-host/service.ts'), /\/host\/update/);
-  assert.doesNotMatch(read('apps/daemon/src/desktop-host/paths.ts'), /updaterStateFile|updatesDir/);
+  assert.doesNotMatch(read('apps/daemon/src/machine/desktop-host/service.ts'), /\/host\/update/);
+  assert.doesNotMatch(
+    read('apps/daemon/src/machine/desktop-host/paths.ts'),
+    /updaterStateFile|updatesDir/,
+  );
 });
 
 test('nsh-canary batches hourly without cancelling in-flight macOS arm64 / Windows builds', () => {

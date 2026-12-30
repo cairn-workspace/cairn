@@ -15,7 +15,7 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { writeMemoryDocumentAtomic } from '../src/services/memory/memory-files.js';
+import { writeMemoryDocumentAtomic } from '../src/memory/memory-files.js';
 import { insertMachine, seedRoute } from './helpers.js';
 
 interface CapturedCall {

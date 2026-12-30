@@ -5,10 +5,10 @@ import {
 } from '@cairn/shared';
 import { sessionRow } from '../../routes/oar-streams/shared.js';
 import type { AppContext } from '../../system/context.js';
+import type { TeamStreamConnection } from '../../system/events.js';
 import { deviceStreamsOf, pairedDeviceExists } from '../machines/paired-devices.js';
 import { compactWorkerStreamRecords } from '../oar/oar-stream-compact.js';
 import { oarStreamStoreOf } from '../oar/oar-worker-dispatch-context.js';
-import type { TeamStreamConnection } from '../system/events.js';
 
 const OAR_WS_MAX_RECORDS_PER_FRAME = 100;
 const OAR_WS_REPLAY_PAGE_SIZE = 200;

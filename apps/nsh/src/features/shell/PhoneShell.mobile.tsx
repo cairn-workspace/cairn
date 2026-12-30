@@ -1,11 +1,11 @@
 import { Text, View, windowSize } from "nsh";
 import { t } from "../../i18n";
 import { NavPage, NavStack } from "nsh/base";
-import { AccountLoginSheet } from "../../components/AccountLoginSheet";
-import { ConnectionNotice } from "../../components/ConnectionNotice";
-import { ConversationPane } from "../../components/ConversationPane";
-import { RightTabBody } from "../../components/RightPanel";
-import { ConnectSheets } from "../../components/ConnectSheets";
+import { AccountLoginSheet } from "../settings/AccountLoginSheet";
+import { ConnectionNotice } from "./ConnectionNotice";
+import { ConversationPane } from "../conversation/ConversationPane";
+import { RightTabBody } from "./RightPanel";
+import { ConnectSheets } from "../settings/ConnectSheets";
 import { barTop, footRoom } from "../../lib/phone";
 import { withLatinSpaces } from "../../lib/task-standing";
 import { closePhoneDrawer, openPhoneDrawer, phoneDrawerOpen, rightTabs, settingsOpen } from "../../store/app-store";

@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { memoryEdit, project } from '../src/db/schema.js';
-import { submitMemoryEdit } from '../src/services/memory/memory-edit.js';
+import { submitMemoryEdit } from '../src/memory/memory-edit.js';
 import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 
 registerChiefHarness();

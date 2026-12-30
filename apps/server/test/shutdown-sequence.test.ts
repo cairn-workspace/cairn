@@ -1,8 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import {
-  runShutdownSteps,
-  SHUTDOWN_TURN_DRAIN_MS,
-} from '../src/services/system/shutdown-sequence.js';
+import { runShutdownSteps, SHUTDOWN_TURN_DRAIN_MS } from '../src/system/shutdown-sequence.js';
 
 function deferred() {
   let resolve!: () => void;

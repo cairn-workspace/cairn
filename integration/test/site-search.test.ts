@@ -164,11 +164,11 @@ test('all public pages load one deferred Cloudflare beacon with the site token',
 });
 
 test.each([
-  { name: 'English', path: '/', oldEval: '/eval/', locale: 'en-US' },
-  { name: 'Chinese', path: '/zh-cn/', oldEval: '/zh-cn/eval/', locale: 'zh-CN' },
+  { name: 'English', path: '/', library: '/eval/', locale: 'en-US' },
+  { name: 'Chinese', path: '/zh-cn/', library: '/zh-cn/eval/', locale: 'zh-CN' },
 ])(
-  'the retired eval page sends visitors home and nothing links to it: $name',
-  async ({ path, oldEval, locale }) => {
+  'the shared navigation leads to interactive development cases: $name',
+  async ({ path, library, locale }) => {
     const context = await browser.newContext({ locale });
     try {
       await context.route('https://static.cloudflareinsights.com/**', (route) =>
@@ -176,9 +176,22 @@ test.each([
       );
       const page = await context.newPage();
       await page.goto(`${baseUrl}${path}`);
-      await browserExpect(page.locator(`a[href="${oldEval}"]`)).toHaveCount(0);
-      await page.goto(`${baseUrl}${oldEval}`);
-      await browserExpect(page).toHaveURL(`${baseUrl}${path}`);
+      await page.locator(`#nav a[href="${library}"]`).click();
+      await browserExpect(page).toHaveURL(`${baseUrl}${library}`);
+      await browserExpect(page.locator('#nav [aria-current="page"]')).toHaveAttribute(
+        'href',
+        library,
+      );
+      await page.locator('[data-choice]').first().click();
+      await browserExpect(page.locator('[data-verdict]:visible')).toHaveCount(1);
+      const search = page.locator('#case-search');
+      await search.fill('no-such-case-7784');
+      await browserExpect(page.locator('[data-empty]')).toBeVisible();
+      await search.fill('mem-ku-07-port-rollback-chain');
+      const item = page.locator('details.case:visible');
+      await browserExpect(item).toHaveCount(1);
+      await item.locator(':scope > summary').click();
+      await browserExpect(item.locator('code').first()).toContainText('--suite memory');
     } finally {
       await context.close();
     }

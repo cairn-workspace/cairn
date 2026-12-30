@@ -51,9 +51,9 @@ import {
   type ProjectTx,
 } from '../../services/projects/projects.js';
 import { releaseOarQuotaWaitForHandoff } from '../../services/providers/quota-wait.js';
-import type { ConversationStreamHub, TeamStreamHub } from '../../services/system/events.js';
-import { localeOfTeam } from '../../services/system/user-locale.js';
 import { deleteTodo } from '../../services/tasks/todos.js';
+import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
+import { localeOfTeam } from '../../system/user-locale.js';
 import {
   cardDigest,
   cardRow,

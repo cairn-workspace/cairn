@@ -37,8 +37,8 @@ import {
   writeProviderOrder,
 } from '../../services/providers/providers.js';
 import { testSubscriptionModel } from '../../services/providers/subscription-models.js';
-import type { MachinePresenceFacet } from '../../services/system/events.js';
 import type { AppContext } from '../../system/context.js';
+import type { MachinePresenceFacet } from '../../system/events.js';
 import { jsonBody, optionalJsonBody, requireTeam, zodJson } from '../helpers.js';
 
 export function createProviderResourceRoutes(ctx: AppContext) {

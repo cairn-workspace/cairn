@@ -18,8 +18,8 @@ import {
   activeNotificationProject,
   canDeliverNotification,
 } from '../../services/projects/project-visibility.js';
-import type { TeamStreamHub } from '../../services/system/events.js';
 import { includingArchived } from '../../services/tasks/active-records.js';
+import type { TeamStreamHub } from '../../system/events.js';
 import { imNotice } from '../im/runtime.js';
 import {
   cancelPendingNotificationDelivery,
@@ -55,7 +55,10 @@ function noticeText(
   notice: ServerNotice | null | undefined,
   snippet: string | null,
 ): string | null {
-  return notice == null ? snippet : renderServerNotice(userLocale(deps.user), notice);
+  if (notice == null) return snippet;
+  const rendered = renderServerNotice(userLocale(deps.user), notice);
+  const trimmed = snippet?.trim();
+  return trimmed ? `${rendered}\n${trimmed}` : rendered;
 }
 
 function upsertAndPublish(

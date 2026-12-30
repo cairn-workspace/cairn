@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { ProcessTree } from '../src/process-tree.js';
+import { ProcessTree } from '../src/machine/process-tree.js';
 import { measureDirectoryBytesLowPriority } from '../src/workspace/worktree-catalog.js';
 
 const tempDirs: string[] = [];

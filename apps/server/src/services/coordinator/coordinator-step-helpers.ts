@@ -2,6 +2,7 @@ import { canonicalHarnessWireModel, isHarnessRuntime } from '@cairn/shared';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { chiefThread, coordinatorInput, session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import { readDeployLease } from '../../system/deploy-lease.js';
 import { connectorSlugs } from '../integrations/mcp-servers.js';
 import {
   type MachineDeps,
@@ -12,7 +13,6 @@ import {
 import { settleCoordinatorTurn } from '../oar/agent-turn-kernel.js';
 import { resolveHarnessEffort } from '../oar/oar-worker-dispatch.js';
 import { writeSessionStatus } from '../oar/session-writers.js';
-import { readDeployLease } from '../system/deploy-lease.js';
 import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
 import { reconcileSupersededFailedTodosOnStartup } from '../tasks/todo-archive-cleanup.js';
 import {

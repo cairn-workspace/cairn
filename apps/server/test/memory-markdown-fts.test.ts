@@ -4,24 +4,24 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
 import { HttpError } from '../src/lib/errors.js';
-import { boundMemoryPrompt } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import {
   appendMemoryJournal,
   MEMORY_REMOVED_FILE,
   memoryScopeRoot,
   readMemoryDocument,
   writeMemoryDocumentAtomic,
-} from '../src/services/memory/memory-files.js';
+} from '../src/memory/memory-files.js';
 import {
   memoryFtsMatchQuery,
   rebuildMemoryIndex,
   reconcileMemoryFts,
   searchMemoryFts,
-} from '../src/services/memory/memory-index.js';
+} from '../src/memory/memory-index.js';
 import {
   executeMemorySearchTool,
   executeMemoryWriteTool,
-} from '../src/services/memory/memory-tools-vnext.js';
+} from '../src/memory/memory-tools-vnext.js';
+import { boundMemoryPrompt } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {

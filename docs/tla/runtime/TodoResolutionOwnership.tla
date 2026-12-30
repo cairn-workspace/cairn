@@ -1,11 +1,26 @@
 --------------------------- MODULE TodoResolutionOwnership ---------------------------
 EXTENDS TLC
 
-CONSTANTS Mode, AllowWorkerAutoDoneZeroDiff, AllowClosePlanWithoutQuote, AllowDoneWhileUnmerged
+CONSTANTS
+  Mode,
+  AllowWorkerAutoDoneZeroDiff,
+  AllowClosePlanWithoutQuote,
+  AllowDoneWhileUnmerged,
+  AllowDoneWithPendingCard,
+  AllowUnwatchedZeroDiffStuckBuilding
 
-VARIABLES phase, hasChanges, merged, pendingCard, ownerQuoteVerified, wakeOutcome, wakeFailed
+VARIABLES
+  phase,
+  hasChanges,
+  merged,
+  pendingCard,
+  ownerQuoteVerified,
+  wakeOutcome,
+  wakeFailed,
+  watched,
+  workerFinished
 
-vars == <<phase, hasChanges, merged, pendingCard, ownerQuoteVerified, wakeOutcome, wakeFailed>>
+vars == <<phase, hasChanges, merged, pendingCard, ownerQuoteVerified, wakeOutcome, wakeFailed, watched, workerFinished>>
 
 TypeOK ==
   /\ phase \in {"building", "needs_input", "waiting_merge", "confirm", "done", "failed", "stopped"}
@@ -15,6 +30,8 @@ TypeOK ==
   /\ ownerQuoteVerified \in BOOLEAN
   /\ wakeOutcome \in {"none", "no_action", "reply", "ask", "pending"}
   /\ wakeFailed \in BOOLEAN
+  /\ watched \in BOOLEAN
+  /\ workerFinished \in BOOLEAN
 
 Init ==
   /\ phase = "building"
@@ -24,41 +41,48 @@ Init ==
   /\ ownerQuoteVerified = FALSE
   /\ wakeOutcome = "pending"
   /\ wakeFailed = FALSE
+  /\ watched \in BOOLEAN
+  /\ workerFinished = FALSE
 
 WorkerFinishZeroDiff ==
   /\ phase = "building"
+  /\ ~workerFinished
   /\ ~hasChanges
   /\ ~pendingCard
+  /\ workerFinished' = TRUE
   /\ IF AllowWorkerAutoDoneZeroDiff
      THEN phase' = "done"
-     ELSE IF Mode = "plan"
+     ELSE IF Mode = "plan" \/ (~watched /\ ~AllowUnwatchedZeroDiffStuckBuilding)
           THEN phase' = "confirm"
           ELSE phase' = "building"
-  /\ UNCHANGED <<hasChanges, merged, pendingCard, ownerQuoteVerified, wakeOutcome, wakeFailed>>
+  /\ UNCHANGED <<hasChanges, merged, pendingCard, ownerQuoteVerified, wakeOutcome, wakeFailed, watched>>
 
 WorkerFinishWithDiff ==
   /\ phase = "building"
+  /\ ~workerFinished
   /\ hasChanges
   /\ ~pendingCard
+  /\ workerFinished' = TRUE
   /\ phase' = "waiting_merge"
-  /\ UNCHANGED <<hasChanges, merged, pendingCard, ownerQuoteVerified, wakeOutcome, wakeFailed>>
+  /\ UNCHANGED <<hasChanges, merged, pendingCard, ownerQuoteVerified, wakeOutcome, wakeFailed, watched>>
 
 WorkerDiesCancelsCard ==
   /\ phase = "building"
   /\ phase' = "failed"
   /\ pendingCard' = FALSE
-  /\ UNCHANGED <<hasChanges, merged, ownerQuoteVerified, wakeOutcome, wakeFailed>>
+  /\ UNCHANGED <<hasChanges, merged, ownerQuoteVerified, wakeOutcome, wakeFailed, watched, workerFinished>>
 
 OwnerProvidesQuote ==
   /\ phase = "confirm"
   /\ ownerQuoteVerified' = TRUE
-  /\ UNCHANGED <<phase, hasChanges, merged, pendingCard, wakeOutcome, wakeFailed>>
+  /\ UNCHANGED <<phase, hasChanges, merged, pendingCard, wakeOutcome, wakeFailed, watched, workerFinished>>
 
 OwnerSteersDuringConfirm ==
   /\ phase = "confirm"
   /\ phase' = "building"
   /\ ownerQuoteVerified' = FALSE
-  /\ UNCHANGED <<hasChanges, merged, pendingCard, wakeOutcome, wakeFailed>>
+  /\ workerFinished' = FALSE
+  /\ UNCHANGED <<hasChanges, merged, pendingCard, wakeOutcome, wakeFailed, watched>>
 
 WakeEndsFailClosed ==
   /\ phase = "building"
@@ -66,31 +90,31 @@ WakeEndsFailClosed ==
   /\ ~pendingCard
   /\ (wakeFailed \/ wakeOutcome \in {"none", "no_action"})
   /\ phase' = "confirm"
-  /\ UNCHANGED <<hasChanges, merged, pendingCard, ownerQuoteVerified, wakeOutcome, wakeFailed>>
+  /\ UNCHANGED <<hasChanges, merged, pendingCard, ownerQuoteVerified, wakeOutcome, wakeFailed, watched, workerFinished>>
 
 MergeLands ==
   /\ phase = "waiting_merge"
   /\ hasChanges
   /\ merged' = TRUE
-  /\ UNCHANGED <<phase, hasChanges, pendingCard, ownerQuoteVerified, wakeOutcome, wakeFailed>>
+  /\ UNCHANGED <<phase, hasChanges, merged, pendingCard, ownerQuoteVerified, wakeOutcome, wakeFailed, watched, workerFinished>>
 
 CoordCompleteTask ==
   /\ phase \in {"building", "confirm", "waiting_merge", "needs_input"}
-  /\ ~pendingCard
+  /\ (AllowDoneWithPendingCard \/ ~pendingCard)
   /\ (AllowDoneWhileUnmerged \/ ~hasChanges \/ merged)
   /\ (AllowClosePlanWithoutQuote \/ Mode /= "plan" \/ ownerQuoteVerified)
   /\ phase' = "done"
-  /\ UNCHANGED <<hasChanges, merged, pendingCard, ownerQuoteVerified, wakeOutcome, wakeFailed>>
+  /\ UNCHANGED <<hasChanges, merged, pendingCard, ownerQuoteVerified, wakeOutcome, wakeFailed, watched, workerFinished>>
 
 WakeOutcomeSet ==
   /\ wakeOutcome = "pending"
   /\ wakeOutcome' \in {"none", "no_action", "reply", "ask"}
-  /\ UNCHANGED <<phase, hasChanges, merged, pendingCard, ownerQuoteVerified, wakeFailed>>
+  /\ UNCHANGED <<phase, hasChanges, merged, pendingCard, ownerQuoteVerified, wakeFailed, watched, workerFinished>>
 
 WakeFails ==
   /\ ~wakeFailed
   /\ wakeFailed' = TRUE
-  /\ UNCHANGED <<phase, hasChanges, merged, pendingCard, ownerQuoteVerified, wakeOutcome>>
+  /\ UNCHANGED <<phase, hasChanges, merged, pendingCard, ownerQuoteVerified, wakeOutcome, watched, workerFinished>>
 
 Next ==
   \/ WorkerFinishZeroDiff
@@ -115,6 +139,9 @@ NoDoneWithPendingCard ==
 PlanDoneRequiresQuote ==
   (Mode = "plan" /\ phase = "done") => ownerQuoteVerified
 
+UnwatchedZeroDiffNotStuckBuilding ==
+  (workerFinished /\ ~hasChanges /\ ~pendingCard /\ ~watched) => phase /= "building"
+
 NoWorkerAutoDoneZeroDiff ==
   (phase = "done" /\ wakeOutcome = "pending" /\ ~wakeFailed) =>
     ((~hasChanges => FALSE) /\ (Mode = "plan" => ownerQuoteVerified))
@@ -124,5 +151,6 @@ Safety ==
   /\ NoDoneWhileUnmerged
   /\ NoDoneWithPendingCard
   /\ PlanDoneRequiresQuote
+  /\ UnwatchedZeroDiffNotStuckBuilding
 
 =============================================================================

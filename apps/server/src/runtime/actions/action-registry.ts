@@ -41,12 +41,12 @@ import {
 import { isPersonalSpace } from '../../services/projects/project-scope.js';
 import { deleteProject } from '../../services/projects/projects.js';
 import { cancelQuotaWaitControl } from '../../services/providers/quota-classifier.js';
-import type { ConversationStreamHub } from '../../services/system/events.js';
-import { localeOfTeam } from '../../services/system/user-locale.js';
 import {
   type ProjectWorkerMachineHub,
   stopProjectWorkerSessions,
 } from '../../services/tasks/build-stop.js';
+import type { ConversationStreamHub } from '../../system/events.js';
+import { localeOfTeam } from '../../system/user-locale.js';
 import { proposeAction, settlePendingProposal } from './proposal-store.js';
 
 export interface ExecuteActionDeps {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { MachineClient } from '../src/machine-client.js';
+import { MachineClient } from '../src/machine/client.js';
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {

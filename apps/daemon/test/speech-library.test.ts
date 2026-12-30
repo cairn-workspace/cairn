@@ -3,12 +3,12 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createSpeechLibrary } from '../src/transcribe/speech-library.js';
+import { createSpeechLibrary } from '../src/machine/transcribe/speech-library.js';
 import {
   SPEECH_MODELS,
   type SpeechModel,
   speechEnginePackages,
-} from '../src/transcribe/speech-models.js';
+} from '../src/machine/transcribe/speech-models.js';
 
 const weights = Buffer.from('speech model weights');
 const model: SpeechModel = {

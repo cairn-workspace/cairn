@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'vitest';
 import {
   executeMemoryWriteTool,
   memoryDocumentStableId,
-} from '../src/services/memory/memory-tools-vnext.js';
+} from '../src/memory/memory-tools-vnext.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

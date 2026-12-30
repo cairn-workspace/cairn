@@ -17,7 +17,7 @@ import {
 } from '@cairn/shared';
 import { sha256File } from '@cairn/shared/managed-bin';
 import { readEnvValue } from '@cairn/shared/shell-env';
-import { childEnv } from '../child-env.js';
+import { childEnv } from '../machine/child-env.js';
 
 const execFileAsync = promisify(execFile);
 

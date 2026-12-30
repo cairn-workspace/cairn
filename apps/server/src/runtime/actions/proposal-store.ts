@@ -27,7 +27,7 @@ import {
   askQuestionContentOf,
 } from '../../services/coordinator/coordinator-question-store.js';
 import type { ProjectTx } from '../../services/projects/projects.js';
-import { localeOfTeam } from '../../services/system/user-locale.js';
+import { localeOfTeam } from '../../system/user-locale.js';
 
 export type Decision = ApprovalDecision;
 

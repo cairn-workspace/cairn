@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AppContext } from '../../system/context.js';
+import { StreamSessionRegistry, type TeamStreamConnection } from '../../system/events.js';
 import { deviceStreamsOf, pairedDeviceExists } from '../machines/paired-devices.js';
-import { StreamSessionRegistry, type TeamStreamConnection } from '../system/events.js';
 
 export const TEAM_STREAM_PING = JSON.stringify({ type: 'ping' });
 

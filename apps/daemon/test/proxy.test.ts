@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fetch, getGlobalDispatcher, setGlobalDispatcher } from 'undici';
 import { afterEach, describe, expect, test } from 'vitest';
-import { followTerminalProxy, loopbackNoProxy } from '../src/proxy.js';
+import { followTerminalProxy, loopbackNoProxy } from '../src/machine/proxy.js';
 
 describe('loopbackNoProxy', () => {
   test('127.0.0.1 server merged into existing NO_PROXY without swallowing entries', () => {

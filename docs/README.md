@@ -58,6 +58,7 @@ Start with [`../ARCHITECTURE.md`](../ARCHITECTURE.md) for the 5-minute bird's-ey
 - `architecture/14-domain-events-and-state-catalog.md` — `Todo.phase`, `OarSessionStatus` semantic groups, secondary enums, and SSE event catalog
 - `architecture/15-contributor-engineering-guide.md` — local setup, test taxonomy, CI gate/ratchet catalog, landing, and post-deploy checks
 - `architecture/16-agent-settings-control-plane.md` — `CAIRN_API_OPS` `agentPolicy` SSOT, 4 permission groups, 3-tier risk isolation, and Prompt-Cache-safe runtime context
+- `architecture/17-coordination-tool-routing.md` — single tool registry, L1/L2 tiers, deterministic routing order, cross-thread provenance envelope, `callerTrust` ACL, and per-tool exam coverage
 
 ### Local module rules
 

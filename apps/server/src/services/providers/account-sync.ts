@@ -18,9 +18,9 @@ import type { Db } from '../../db/client.js';
 import { accountSync, machine } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import type { TeamStreamHub } from '../../system/events.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import { isServerHostMachineId } from '../machines/server-host-accounts.js';
-import type { TeamStreamHub } from '../system/events.js';
 
 const STAGE_TIMEOUT_MS = 120_000;
 const AUTHORIZE_TIMEOUT_MS = 600_000;

@@ -2,11 +2,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { createDisabledDesktopController } from '../src/capabilities/disabled-desktop.js';
-import { createRunnerCapabilityRegistry } from '../src/capabilities/toggles.js';
-import { resolveDesktopHostPaths } from '../src/desktop-host/paths.js';
-import { startDesktopHostServer } from '../src/desktop-host/service.js';
-import { agentReachEnabled, webToolsPathEntries } from '../src/web-tools.js';
+import { createDisabledDesktopController } from '../src/inventory/capabilities/disabled-desktop.js';
+import { createRunnerCapabilityRegistry } from '../src/inventory/capabilities/toggles.js';
+import { resolveDesktopHostPaths } from '../src/machine/desktop-host/paths.js';
+import { startDesktopHostServer } from '../src/machine/desktop-host/service.js';
+import { agentReachEnabled, webToolsPathEntries } from '../src/machine/web-tools.js';
 
 const tempDirs: string[] = [];
 const disposables: Array<() => Promise<void> | void> = [];

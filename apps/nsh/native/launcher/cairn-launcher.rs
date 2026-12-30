@@ -277,6 +277,94 @@ fn parse_handoff_args(args: &[String]) -> Option<HandoffArgs> {
     })
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
+fn atomic_write_text(path: &Path, content: &str) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+    fs::write(&tmp, content)?;
+    for attempt in 0..12 {
+        match fs::rename(&tmp, path) {
+            Ok(()) => return Ok(()),
+            Err(err)
+                if cfg!(windows)
+                    && (err.kind() == io::ErrorKind::PermissionDenied
+                        || matches!(err.raw_os_error(), Some(5 | 32 | 33)))
+                    && attempt < 11 =>
+            {
+                let delay_ms = (((attempt as u64) + 1) * 50).min(250);
+                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+            }
+            Err(err) => {
+                let _ = fs::remove_file(&tmp);
+                return Err(err);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+struct BootWatch {
+    candidate: String,
+    rollback_to: String,
+    timeout_ms: u64,
+    archive_path: String,
+    started_at_unix_ms: u64,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn load_boot_watch(root: &Path, current_gen: &str, launched_at_unix_ms: u64) -> Option<BootWatch> {
+    let text = fs::read_to_string(root.join("state/pending-boot.json")).ok()?;
+    let candidate = extract_json_string(&text, "candidate")?;
+    let rollback_to = extract_json_string(&text, "rollbackTo")?;
+    let timeout_ms = extract_json_u64(&text, "timeoutMs").unwrap_or(20_000);
+    if candidate != current_gen
+        || !is_valid_generation_id(&candidate)
+        || !is_valid_generation_id(&rollback_to)
+    {
+        return None;
+    }
+    let archive_path = extract_json_string(&text, "archivePath")
+        .unwrap_or_else(|| root.join("state").to_string_lossy().into_owned());
+    Some(BootWatch {
+        candidate,
+        rollback_to,
+        timeout_ms,
+        archive_path,
+        started_at_unix_ms: launched_at_unix_ms,
+    })
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn rollback_pointer(root: &Path, watch: &BootWatch, reason: &str) -> io::Result<()> {
+    let now = now_unix_ms();
+    let ptr_json = format_pointer_json(&watch.rollback_to, None, now);
+    atomic_write_text(&root.join("state/current.json"), &ptr_json)?;
+    let result_json =
+        format_rollback_result_json(&watch.candidate, reason, &watch.archive_path, now);
+    atomic_write_text(&root.join("state/update-result.json"), &result_json)?;
+    let _ = fs::remove_file(root.join("state/pending-boot.json"));
+    Ok(())
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn resolve_launch_generation_or_rollback(install_root: &Path) -> io::Result<String> {
+    let text = fs::read_to_string(install_root.join("state").join("current.json"))?;
+    let generation = read_generation_from_pointer_json(&text)?;
+    if install_root.join("versions").join(&generation).join("Cairn.exe").is_file() {
+        return Ok(generation);
+    }
+    if let Some(watch) = load_boot_watch(install_root, &generation, now_unix_ms()) {
+        rollback_pointer(install_root, &watch, "candidate-binary-missing")?;
+        if install_root.join("versions").join(&watch.rollback_to).join("Cairn.exe").is_file() {
+            return Ok(watch.rollback_to);
+        }
+    }
+    Err(invalid_data("active generation Cairn.exe is missing"))
+}
+
 #[cfg(windows)]
 mod win {
     use super::*;
@@ -513,74 +601,6 @@ mod win {
         }
     }
 
-    fn atomic_write_text(path: &Path, content: &str) -> io::Result<()> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
-        fs::write(&tmp, content)?;
-        for attempt in 0..12 {
-            match fs::rename(&tmp, path) {
-                Ok(()) => return Ok(()),
-                Err(err)
-                    if cfg!(windows)
-                        && (err.kind() == io::ErrorKind::PermissionDenied
-                            || matches!(err.raw_os_error(), Some(5 | 32 | 33)))
-                        && attempt < 11 =>
-                {
-                    let delay_ms = (((attempt as u64) + 1) * 50).min(250);
-                    thread::sleep(Duration::from_millis(delay_ms));
-                }
-                Err(err) => {
-                    let _ = fs::remove_file(&tmp);
-                    return Err(err);
-                }
-            }
-        }
-        Ok(())
-    }
-
-    struct BootWatch {
-        candidate: String,
-        rollback_to: String,
-        timeout_ms: u64,
-        archive_path: String,
-        started_at_unix_ms: u64,
-    }
-
-    fn load_boot_watch(root: &Path, current_gen: &str, launched_at_unix_ms: u64) -> Option<BootWatch> {
-        let text = fs::read_to_string(root.join("state/pending-boot.json")).ok()?;
-        let candidate = extract_json_string(&text, "candidate")?;
-        let rollback_to = extract_json_string(&text, "rollbackTo")?;
-        let timeout_ms = extract_json_u64(&text, "timeoutMs").unwrap_or(20_000);
-        if candidate != current_gen
-            || !is_valid_generation_id(&candidate)
-            || !is_valid_generation_id(&rollback_to)
-        {
-            return None;
-        }
-        let archive_path = extract_json_string(&text, "archivePath")
-            .unwrap_or_else(|| root.join("state").to_string_lossy().into_owned());
-        Some(BootWatch {
-            candidate,
-            rollback_to,
-            timeout_ms,
-            archive_path,
-            started_at_unix_ms: launched_at_unix_ms,
-        })
-    }
-
-    fn rollback_pointer(root: &Path, watch: &BootWatch, reason: &str) -> io::Result<()> {
-        let now = now_unix_ms();
-        let ptr_json = format_pointer_json(&watch.rollback_to, None, now);
-        atomic_write_text(&root.join("state/current.json"), &ptr_json)?;
-        let result_json =
-            format_rollback_result_json(&watch.candidate, reason, &watch.archive_path, now);
-        atomic_write_text(&root.join("state/update-result.json"), &result_json)?;
-        let _ = fs::remove_file(root.join("state/pending-boot.json"));
-        Ok(())
-    }
-
     fn spawn_inner(root: &Path, generation: &str) -> io::Result<Child> {
         Command::new(root.join("versions").join(generation).join("Cairn.exe"))
             .args(std::env::args_os().skip(1))
@@ -594,16 +614,21 @@ mod win {
         }
         let mut current_gen = initial_gen;
         'supervise: loop {
+            let mut watch = load_boot_watch(&root, &current_gen, now_unix_ms());
             let mut child = match spawn_inner(&root, &current_gen) {
                 Ok(c) => c,
                 Err(err) => {
+                    if let Some(w) = &watch {
+                        rollback_pointer(&root, w, "candidate-spawn-failed")?;
+                        current_gen = w.rollback_to.clone();
+                        continue 'supervise;
+                    }
                     eprintln!("cairn-launcher: cannot spawn generation {current_gen}: {err}");
                     return Err(err);
                 }
             };
             CHILD_PID.store(child.id(), Ordering::Relaxed);
             let job = unsafe { create_job_for_child(child.as_raw_handle() as *mut c_void) };
-            let mut watch = load_boot_watch(&root, &current_gen, now_unix_ms());
             let pending_path = root.join("state/pending-boot.json");
 
             loop {
@@ -613,6 +638,9 @@ mod win {
                 }
                 match child.try_wait()? {
                     Some(status) => {
+                        if watch.is_some() && !pending_path.exists() {
+                            watch = None;
+                        }
                         if let Some(w) = &watch {
                             rollback_pointer(&root, w, "candidate-exited-before-healthy")?;
                             if !job.is_null() {
@@ -701,20 +729,6 @@ mod win {
     }
 }
 
-#[cfg(windows)]
-fn resolve_inner_exe(install_root: &Path) -> io::Result<(String, PathBuf)> {
-    let text = fs::read_to_string(install_root.join("state").join("current.json"))?;
-    let generation = read_generation_from_pointer_json(&text)?;
-    let inner = install_root
-        .join("versions")
-        .join(&generation)
-        .join("Cairn.exe");
-    if !inner.is_file() {
-        return Err(invalid_data("active generation Cairn.exe is missing"));
-    }
-    Ok((generation, inner))
-}
-
 fn main() {
     #[cfg(windows)]
     {
@@ -730,7 +744,7 @@ fn main() {
             Some(r) => r,
             None => std::process::exit(2),
         };
-        let (generation, _inner) = match resolve_inner_exe(&root) {
+        let generation = match resolve_launch_generation_or_rollback(&root) {
             Ok(v) => v,
             Err(err) => {
                 eprintln!("cairn-launcher: cannot resolve current generation: {err}");
@@ -894,6 +908,33 @@ mod tests {
         assert!(!dir.join("state/handoff-launch").exists());
         assert!(!consume_handoff_launch_intent(&dir, false));
         assert!(consume_handoff_launch_intent(&dir, true));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn missing_candidate_binary_with_pending_boot_rolls_back_pointer_and_records_result() {
+        let dir = std::env::temp_dir().join(format!(
+            "cairn-launcher-rb-missing-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let good = "0.1.9998-aaaaaaaaaaaa";
+        let cand = "0.1.9999-bbbbbbbbbbbb";
+        fs::create_dir_all(dir.join("versions").join(good)).unwrap();
+        fs::write(dir.join("versions").join(good).join("Cairn.exe"), b"good-exe").unwrap();
+        fs::create_dir_all(dir.join("state")).unwrap();
+        fs::write(dir.join("state/current.json"), format_pointer_json(cand, Some(good), 100)).unwrap();
+        fs::write(
+            dir.join("state/pending-boot.json"),
+            format!(r#"{{"candidate":"{cand}","rollbackTo":"{good}","timeoutMs":20000,"archivePath":"C:\\tmp\\update.zip"}}"#),
+        ).unwrap();
+        assert_eq!(resolve_launch_generation_or_rollback(&dir).unwrap(), good);
+        let ptr_text = fs::read_to_string(dir.join("state/current.json")).unwrap();
+        assert_eq!(read_generation_from_pointer_json(&ptr_text).unwrap(), good);
+        assert!(!dir.join("state/pending-boot.json").exists());
+        let res_text = fs::read_to_string(dir.join("state/update-result.json")).unwrap();
+        assert_eq!(extract_json_string(&res_text, "outcome").as_deref(), Some("rolled-back"));
+        assert_eq!(extract_json_string(&res_text, "reason").as_deref(), Some("candidate-binary-missing"));
         fs::remove_dir_all(&dir).unwrap();
     }
 

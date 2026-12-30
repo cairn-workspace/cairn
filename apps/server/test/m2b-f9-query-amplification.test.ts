@@ -18,9 +18,9 @@ import { newestMessagePage } from '../src/services/conversations/message-page.js
 import { channelUsageSummary } from '../src/services/coordinator/coordinator-context.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { oarStreamStoreOf } from '../src/services/oar/oar-worker-dispatch-context.js';
-import { ownershipOf } from '../src/services/system/owner-state.js';
 import { listTasks } from '../src/services/tasks/tasks.js';
 import { createTodo } from '../src/services/tasks/todos.js';
+import { ownershipOf } from '../src/system/owner-state.js';
 import { bootServer, insertMachine, postProject, type TestServer } from './helpers.js';
 
 function seedThread(

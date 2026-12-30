@@ -5,7 +5,7 @@ import { automationRun, chiefThread, project, schedule, team } from '../src/db/s
 import { sha256Hex } from '../src/lib/crypto.js';
 import { fireScheduleWebhook } from '../src/services/schedules/schedule-webhook.js';
 import { createScheduler } from '../src/services/schedules/scheduler.js';
-import { TeamStreamHub } from '../src/services/system/events.js';
+import { TeamStreamHub } from '../src/system/events.js';
 
 function setupBase() {
   const db = openMemoryDb();

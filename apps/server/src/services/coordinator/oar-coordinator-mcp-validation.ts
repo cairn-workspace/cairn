@@ -24,6 +24,7 @@ import {
 } from '../../db/schema.js';
 import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { HttpError } from '../../lib/errors.js';
+import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import { attachmentIdsInUserText } from '../conversations/attachment-authorization.js';
 import type { ConnectorBrokerDeps } from '../integrations/connector-broker.js';
 import { coordinatorMachineNames } from '../machines/machine-display.js';
@@ -34,7 +35,6 @@ import type { OarStreamStore } from '../oar/oar-stream-store.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
 import { quotaWaitDispatchPorts } from '../oar/oar-worker-dispatch-context.js';
 import { turnProvenance } from '../oar/turn-provenance.js';
-import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import {
   isOwnerChiefMessageRow,
   isThreadAuthorizedAttachment,

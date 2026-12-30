@@ -17,6 +17,7 @@ import { machine, session, team, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId } from '../../lib/ids.js';
 import type { AppContext } from '../../system/context.js';
+import type { MachinePresenceFacet } from '../../system/events.js';
 import { bindTeamThreadsToAccount } from '../coordinator/thread-account.js';
 import { handoffOarSession } from '../oar/oar-session-handoff.js';
 import {
@@ -38,7 +39,6 @@ import {
   noteManualAccountSelection,
   withOarSessionAccount,
 } from '../providers/automatic-account-switch.js';
-import type { MachinePresenceFacet } from '../system/events.js';
 import {
   clearQuotaWaitOnManualAccountSwitch,
   resumeQuotaWaitSessionsOnAccountSwitch,

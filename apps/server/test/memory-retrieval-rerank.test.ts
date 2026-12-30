@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
-import { writeMemoryDocumentAtomic } from '../src/services/memory/memory-files.js';
-import { reconcileMemoryFts, searchMemoryFts } from '../src/services/memory/memory-index.js';
-import { isNonAuthoritativeMemoryDoc } from '../src/services/memory/memory-stale-rules.js';
-import { executeMemorySearchTool } from '../src/services/memory/memory-tools-vnext.js';
+import { writeMemoryDocumentAtomic } from '../src/memory/memory-files.js';
+import { reconcileMemoryFts, searchMemoryFts } from '../src/memory/memory-index.js';
+import { isNonAuthoritativeMemoryDoc } from '../src/memory/memory-stale-rules.js';
+import { executeMemorySearchTool } from '../src/memory/memory-tools-vnext.js';
 
 const tempDirs: string[] = [];
 

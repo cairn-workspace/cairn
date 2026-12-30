@@ -1,7 +1,7 @@
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { OnboardingFlow } from "../src/components/OnboardingFlow";
-import { ToastBanner } from "../src/components/ToastBanner";
+import { OnboardingFlow } from "../src/features/shell/OnboardingFlow";
+import { ToastBanner } from "../src/features/shell/ToastBanner";
 import {
   closeOnboarding,
   noteAppVersion,

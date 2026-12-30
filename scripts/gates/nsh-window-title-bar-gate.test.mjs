@@ -9,7 +9,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 test('App.tsx and SettingsWindow.tsx use desktopWindowTitleBar instead of unconditional controlsOffset', () => {
   const appSource = readFileSync(resolve(repoRoot, 'apps/nsh/App.tsx'), 'utf8');
   const settingsSource = readFileSync(
-    resolve(repoRoot, 'apps/nsh/src/components/SettingsWindow.tsx'),
+    resolve(repoRoot, 'apps/nsh/src/features/settings/SettingsWindow.tsx'),
     'utf8',
   );
 

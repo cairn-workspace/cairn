@@ -18,7 +18,7 @@ import {
   isPushRejectedNoFastForward,
   machineGitEnv,
 } from '@cairn/shared/git';
-import { childEnv } from '../../child-env.js';
+import { childEnv } from '../../machine/child-env.js';
 import {
   CHECKOUT_TIMEOUT_MS,
   type GitRunResult,

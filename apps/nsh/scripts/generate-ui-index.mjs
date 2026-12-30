@@ -63,21 +63,31 @@ function extractRuleSections(filePath) {
   return sections;
 }
 
-function extractSurfaces(componentsDir) {
-  if (!existsSync(componentsDir)) return [];
+function collectTsx(dir) {
+  if (!existsSync(dir)) return [];
+  const out = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...collectTsx(full));
+    else if (entry.name.endsWith(".tsx")) out.push(full);
+  }
+  return out.sort();
+}
+
+function extractSurfaces(featuresDir) {
+  if (!existsSync(featuresDir)) return [];
   const placeRe = /testID="([a-z0-9-]+-(?:sheet|popover|page|palette|overlay))"/g;
   const seen = new Set();
   const surfaces = [];
-  for (const file of readdirSync(componentsDir)
-    .filter((f) => f.endsWith(".tsx"))
-    .sort()) {
-    const source = readFileSync(path.join(componentsDir, file), "utf8");
+  for (const full of collectTsx(featuresDir)) {
+    const rel = path.relative(NSH_DIR, full).replace(/\\/g, "/");
+    const source = readFileSync(full, "utf8");
     for (const match of source.matchAll(placeRe)) {
       const testId = match[1];
-      const key = `${testId}:${file}`;
+      const key = `${testId}:${rel}`;
       if (!seen.has(key)) {
         seen.add(key);
-        surfaces.push({ testId, file: `src/components/${file}` });
+        surfaces.push({ testId, file: rel });
       }
     }
   }
@@ -91,12 +101,12 @@ export function buildUiIndex() {
       "apps/nsh/tokens.json",
       "apps/nsh/feature-map/map.ts",
       "apps/nsh/src/ui/*.{ts,tsx}",
-      "apps/nsh/src/components/*.tsx",
+      "apps/nsh/src/features/**/*.tsx",
       "apps/nsh/AGENTS.md",
     ],
     tokens: extractTokens(path.join(NSH_DIR, "tokens.json")),
     pages: extractFeaturePages(path.join(NSH_DIR, "feature-map", "map.ts")),
-    surfaces: extractSurfaces(path.join(NSH_DIR, "src", "components")),
+    surfaces: extractSurfaces(path.join(NSH_DIR, "src", "features")),
     uiComponents: extractUiExports(path.join(NSH_DIR, "src", "ui")),
     ruleSections: extractRuleSections(path.join(NSH_DIR, "AGENTS.md")),
   };

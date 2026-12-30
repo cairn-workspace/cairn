@@ -27,7 +27,7 @@ import { FoldChevron } from "../../ui/fold-chevron";
 import { CairnMark, Icon, machineIconName, ProjectMark } from "../../ui/icons";
 import { GlassCircleButton, StatusDot } from "../../ui/primitives";
 import { FILL } from "../../ui/surface-tokens";
-import { SidebarTaskTree } from "../../components/SidebarTaskTree";
+import { SidebarTaskTree } from "./SidebarTaskTree";
 import { openTask } from "../../ui/task-menu";
 
 const HIT_PX = 44;

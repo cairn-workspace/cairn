@@ -82,15 +82,15 @@ import {
   OAR_QUOTA_CONTROL_PREFIX,
 } from '../src/services/providers/quota-classifier.js';
 import { upsertRoutingRule } from '../src/services/providers/routing-rules.js';
+import { listTasks } from '../src/services/tasks/tasks.js';
+import { readOarStreamTail, toTodoRecords } from '../src/services/tasks/todo-read.js';
+import { createTodo, listTodos } from '../src/services/tasks/todos.js';
 import {
   buildBootstrapPayload,
   listTeamMachines,
   listTeamProjects,
   readTeamRoutingSettings,
-} from '../src/services/system/bootstrap.js';
-import { listTasks } from '../src/services/tasks/tasks.js';
-import { readOarStreamTail, toTodoRecords } from '../src/services/tasks/todo-read.js';
-import { createTodo, listTodos } from '../src/services/tasks/todos.js';
+} from '../src/system/bootstrap.js';
 import { bootServer, insertMachine, postProject, type TestServer } from './helpers.js';
 
 function streamLine(

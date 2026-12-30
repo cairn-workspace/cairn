@@ -27,8 +27,8 @@ const ALLOWED_SVG_URI_FUNCTIONS = {
   ]),
   'ui/loading.tsx': new Set(['spinnerUri']),
   'ui/primitives.tsx': new Set(['treeConnectorUri']),
-  'components/FileDropOverlay.tsx': new Set(['fanIconsUri']),
-  'components/ConnectSheets.tsx': new Set(['qrImage']),
+  'features/conversation/FileDropOverlay.tsx': new Set(['fanIconsUri']),
+  'features/settings/ConnectSheets.tsx': new Set(['qrImage']),
 };
 
 const FORBIDDEN_REACTIVE_PATTERNS = [

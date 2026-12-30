@@ -17,7 +17,7 @@ import {
 } from '@cairn/shared';
 import { notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import type { MachinePresenceFacet, TeamStreamHub } from '../system/events.js';
+import type { MachinePresenceFacet, TeamStreamHub } from '../../system/events.js';
 
 import {
   defaultPiProviderAuthFactory,

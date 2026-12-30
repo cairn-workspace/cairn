@@ -1,5 +1,5 @@
 import { expect, test, type StubRequest, type StubResponse } from "nsh/test";
-import { SHORTCUT_GROUPS } from "../../src/components/ShortcutsSheet";
+import { SHORTCUT_GROUPS } from "../../src/features/shell/ShortcutsSheet";
 import { open } from "../open-app";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 

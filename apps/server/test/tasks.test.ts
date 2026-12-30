@@ -24,9 +24,9 @@ import {
   answerQuestion,
   createOrGetQuestion,
 } from '../src/services/coordinator/coordinator-questions.js';
-import * as ownership from '../src/services/system/owner.js';
 import { listTasks } from '../src/services/tasks/tasks.js';
 import { createTodo, getTodo } from '../src/services/tasks/todos.js';
+import * as ownership from '../src/system/owner.js';
 import { bootServer, postProject, req, seedRoute } from './helpers.js';
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;

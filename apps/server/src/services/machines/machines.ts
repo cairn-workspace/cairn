@@ -1,4 +1,4 @@
-export type { MachinePresenceFacet } from '../system/events.js';
+export type { MachinePresenceFacet } from '../../system/events.js';
 export { machineRunningCount, machineRunningCounts } from '../tasks/dispatch-eligibility.js';
 export { isChiefConversation, type MachineDeps, type StepRow } from './machine-deps.js';
 export {

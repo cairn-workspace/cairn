@@ -10,24 +10,24 @@ import {
   type AutoDreamRunnerContext,
   listAutoDreamSnapshots,
   undoAutoDreamSnapshot,
-} from '../src/services/memory/memory-autodream.js';
-import { maybeRunAutoDreamAsync } from '../src/services/memory/memory-autodream-async.js';
-import { normalizeRelativeDates } from '../src/services/memory/memory-autodream-semantic.js';
+} from '../src/memory/memory-autodream.js';
+import { maybeRunAutoDreamAsync } from '../src/memory/memory-autodream-async.js';
+import { normalizeRelativeDates } from '../src/memory/memory-autodream-semantic.js';
 import {
   AUTODREAM_MIN_INTERVAL_MS,
   AUTODREAM_MIN_NEW_SESSIONS,
-} from '../src/services/memory/memory-autodream-state.js';
-import { memoryScopeRoot } from '../src/services/memory/memory-file-layout.js';
+} from '../src/memory/memory-autodream-state.js';
+import { memoryScopeRoot } from '../src/memory/memory-file-layout.js';
 import {
   MEMORY_REMOVED_FILE,
   readMemoryDocument,
   writeMemoryDocumentAtomic,
-} from '../src/services/memory/memory-files.js';
+} from '../src/memory/memory-files.js';
 import {
   executeMemoryWriteTool,
   MEMORY_TOPIC_MAX_BYTES,
-} from '../src/services/memory/memory-tools-vnext.js';
-import { splitOversizedMemoryTopic } from '../src/services/memory/memory-topic-split.js';
+} from '../src/memory/memory-tools-vnext.js';
+import { splitOversizedMemoryTopic } from '../src/memory/memory-topic-split.js';
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {

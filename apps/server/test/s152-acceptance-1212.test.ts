@@ -24,7 +24,7 @@ import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { resolveCoordinatorReplyFileSource } from '../src/services/coordinator/index.js';
 import { renderWakeState } from '../src/services/coordinator/wake-state.js';
 import { syncOarWorkerTodoStatus } from '../src/services/oar/oar-worker-todo-sync.js';
-import * as ownership from '../src/services/system/owner.js';
+import * as ownership from '../src/system/owner.js';
 import { bootServer, insertMachine, redeemTestPairing } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-s152-acceptance-1212';

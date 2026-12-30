@@ -24,9 +24,9 @@ import {
 } from '../../services/oar/oar-worker-dispatch-context.js';
 import { parkOarWorkerTodoForQuestion } from '../../services/oar/oar-worker-todo-sync.js';
 import { writeSessionStatus } from '../../services/oar/session-writers.js';
-import { localeOfTeam } from '../../services/system/user-locale.js';
 import { isEndedOarSessionStatus } from '../../services/tasks/queued-send.js';
 import type { AppContext } from '../../system/context.js';
+import { localeOfTeam } from '../../system/user-locale.js';
 import { svcOf } from '../helpers.js';
 import { dispatchOarWorkerControlWithResult, oarControlPlaneDepsOf, sessionRow } from './shared.js';
 

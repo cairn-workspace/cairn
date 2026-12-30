@@ -12,7 +12,7 @@ import {
   WORKSPACE_MARKERS,
   type WorkspaceHookNoteData,
 } from '@cairn/shared';
-import type { DaemonLogger } from '../log.js';
+import type { DaemonLogger } from '../machine/log.js';
 import { hydrateWorktreeDeps } from './deps-template.js';
 import { gitPrim } from './git/index.js';
 import { runWorkspaceHook, WorkspaceHookError, workspaceHookErrorMessage } from './hooks.js';

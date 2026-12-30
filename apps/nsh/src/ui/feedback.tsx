@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
-import { Icon } from "./icons";
+import { Icon, type IconSize } from "./icons";
 import { Spinner } from "./loading";
 import { MacButton } from "./primitives";
 import { FILL } from "./surface-tokens";
@@ -134,5 +134,23 @@ export function EmptyLine(props: {
     >
       {props.text}
     </Text>
+  );
+}
+
+export function StatusIconBadge(props: {
+  icon: Parameters<typeof Icon>[0]["name"];
+  tone?: "error";
+  size?: number;
+  iconSize?: IconSize;
+  class?: string;
+}) {
+  const size = props.size ?? 16;
+  return (
+    <View
+      style={{ width: size, height: size }}
+      class={`items-center justify-center rounded-full bg-status-error-soft border-[0.5px] border-status-error/35 ${props.class ?? ""}`.trim()}
+    >
+      <Icon name={props.icon} size={props.iconSize ?? 12} tone={props.tone ?? "error"} />
+    </View>
   );
 }

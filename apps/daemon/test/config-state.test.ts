@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { BRAND, ENV_VARS, MACHINE_TOKEN_PATTERN, WORKSPACE_HOOK_TIMEOUT_MS } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { DEFAULT_SERVER_URL, loadDaemonConfig, WorkspacesDirError } from '../src/config.js';
+import { DEFAULT_SERVER_URL, loadDaemonConfig, WorkspacesDirError } from '../src/machine/config.js';
 import {
   forgetMachine,
   loadDaemonJson,
@@ -11,7 +11,7 @@ import {
   saveMachineJson,
   statePaths,
   writeDaemonJson,
-} from '../src/state.js';
+} from '../src/machine/state.js';
 import { testTempDir } from './test-temp-dir.js';
 
 function tmp(): string {

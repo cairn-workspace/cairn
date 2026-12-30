@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'site/**'
+      - 'eval/suites/**'
       - 'apps/nsh/**'
       - 'scripts/site/**'
       - 'packages/shared/src/ui-tokens/site-config.json'
@@ -31,7 +32,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile --ignore-scripts --filter @cairn/site --filter @cairn/shared --filter "{.}"
+      - run: pnpm install --frozen-lockfile --ignore-scripts --filter @cairn/site --filter @cairn/eval --filter @cairn/shared --filter "{.}"
       - name: Install nsh (sha256-verified)
         run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
       - name: Build the homepage window from the app

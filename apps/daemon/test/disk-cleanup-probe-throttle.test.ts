@@ -3,15 +3,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DesktopController } from '../src/desktop/desktop-stream.js';
-import { createDaemonLogger } from '../src/log.js';
-import type { MachineClient } from '../src/machine-client.js';
+import type { MachineClient } from '../src/machine/client.js';
+import { createDaemonLogger } from '../src/machine/log.js';
+import { statePaths } from '../src/machine/state.js';
+import type { MachineToolService } from '../src/machine/tools/service.js';
 import {
   createPresenceController,
   DEFAULT_CLEANUP_PROBE_TTL_MS,
 } from '../src/machine-oar-runner/presence.js';
 import type { CachedAccountProber } from '../src/machine-oar-runner/types.js';
-import type { MachineToolService } from '../src/machine-tools/service.js';
-import { statePaths } from '../src/state.js';
 import type { WorkspaceDiskGuard } from '../src/workspace/disk.js';
 import { measureDiskCleanupGroups } from '../src/workspace/disk-cleanup.js';
 import { WorkspaceManager } from '../src/workspace/index.js';

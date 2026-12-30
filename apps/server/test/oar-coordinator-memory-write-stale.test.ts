@@ -1,11 +1,11 @@
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { readMemoryDocument, replaceMemoryDocument } from '../src/services/memory/memory-files.js';
+import { readMemoryDocument, replaceMemoryDocument } from '../src/memory/memory-files.js';
 import {
   executeMemoryWriteTool,
   memoryDocumentStableId,
-} from '../src/services/memory/memory-tools-vnext.js';
+} from '../src/memory/memory-tools-vnext.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, req } from './helpers.js';
 

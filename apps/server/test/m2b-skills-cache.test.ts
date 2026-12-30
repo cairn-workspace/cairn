@@ -52,6 +52,7 @@ vi.mock('node:fs', async (importOriginal) => {
 });
 
 import { skillState } from '../src/db/schema.js';
+import { gateAndPromoteReflexion, REFLEXION_ORIGIN_MARKER } from '../src/memory/reflexion.js';
 import { skillSourceStatus } from '../src/services/integrations/skill-import.js';
 import {
   archiveSkill,
@@ -83,11 +84,7 @@ import {
   computeSyncRevision,
   ingestMachineSyncReport,
 } from '../src/services/integrations/skills-sync.js';
-import {
-  gateAndPromoteReflexion,
-  REFLEXION_ORIGIN_MARKER,
-} from '../src/services/memory/reflexion.js';
-import { listTeamSkills } from '../src/services/system/bootstrap.js';
+import { listTeamSkills } from '../src/system/bootstrap.js';
 import { bootServer } from './helpers.js';
 
 const extraTempDirs: string[] = [];

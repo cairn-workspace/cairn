@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { runForeground } from '../src/cli.js';
 import { testTempDir } from './test-temp-dir.js';
 
-vi.mock('../src/shell-env.js', () => ({ ensureDaemonShellEnv: async () => {} }));
+vi.mock('../src/machine/shell-env.js', () => ({ ensureDaemonShellEnv: async () => {} }));
 
 afterEach(() => {
   process.exitCode = undefined;

@@ -1,8 +1,8 @@
 import { Clipboard, colorScheme, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { shareViaNativeBridge } from "../../lib/phone-bridge";
-import { focusComposer } from "../../components/ConversationComposer";
-import { openOutput } from "../../components/MessageAttachments";
+import { focusComposer } from "../conversation/ConversationComposer";
+import { openOutput } from "../conversation/MessageAttachments";
 import { t } from "../../i18n";
 import { buildMakeItems, filterMakeItems, type MakeArtifactItem, type MakeCategory, type Output } from "../../lib/outputs";
 import { footRoom } from "../../lib/phone";
@@ -18,6 +18,7 @@ import {
   selectView,
   tasksBySection,
 } from "../../store/app-store";
+import { InlineError } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { LITERAL_TEXT } from "../../ui/literal-text";
 import { SkeletonRows } from "../../ui/loading";
@@ -191,17 +192,12 @@ export function PhoneMake(props: { bottomInset?: number } = {}) {
 
         <If when={shareError()}>
           {(message) => (
-            <View testID="phone-make-error" role="alert" class="flex-row items-center gap-2 rounded-[14px] bg-status-error/15 px-3.5 py-2.5">
-              <Text class="min-w-0 flex-1 text-[13px] leading-[18px] text-status-error">{message()}</Text>
-              <Button
-                testID="phone-make-error-dismiss"
-                accessibilityLabel={t("phoneSessions.dismissError")}
-                onPress={() => shareError.set(null)}
-                class="h-11 w-11 shrink-0 items-center justify-center rounded-full"
-              >
-                <Icon name="close" size={16} tone="muted" />
-              </Button>
-            </View>
+            <InlineError
+              testID="phone-make-error"
+              message={message()}
+              onDismiss={() => shareError.set(null)}
+              class="rounded-[14px] px-3.5 py-2.5"
+            />
           )}
         </If>
         <View testID="phone-make-list" class="gap-3">

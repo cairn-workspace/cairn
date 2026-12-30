@@ -9,6 +9,7 @@ import {
 import { sortTodosByRecencyDesc, sortTodosForQueue } from '@cairn/shared/recency-order';
 import { and, asc, eq, gte, inArray, isNull, or } from 'drizzle-orm';
 import { chiefMessage, chiefThread, coordinatorInput, todo } from '../../db/schema.js';
+import { ownershipsOf, sectionOf, TASKS_RECENT_MS } from '../../system/owner.js';
 import {
   askQuestionContentOf,
   pendingChiefQuestionSql,
@@ -17,7 +18,6 @@ import { oarCardSessionIdOf } from '../oar/oar-card-markers.js';
 import { HAND_BACK_PROVENANCE_PREFIX, turnProvenance } from '../oar/turn-provenance.js';
 import { outsideArchivedProject } from '../projects/project-visibility.js';
 import { coordinatorProfile, type TeamRoutingSnapshot } from '../providers/routing-rules.js';
-import { ownershipsOf, sectionOf, TASKS_RECENT_MS } from '../system/owner.js';
 import { harnessRuntimeForTeamProvider } from './dispatch-eligibility.js';
 import { getTodoRow, type TodoDeps, type TodoRow, toTodoRecords } from './todo-read.js';
 

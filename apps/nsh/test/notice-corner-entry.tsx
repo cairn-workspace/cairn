@@ -1,7 +1,7 @@
 import { mount, View } from "nsh";
-import { ConnectionNotice } from "../src/components/ConnectionNotice";
-import { NoticeCorner, ToastBanner } from "../src/components/ToastBanner";
-import { UpdatedNotice } from "../src/components/UpdatedNotice";
+import { ConnectionNotice } from "../src/features/shell/ConnectionNotice";
+import { NoticeCorner, ToastBanner } from "../src/features/shell/ToastBanner";
+import { UpdatedNotice } from "../src/features/shell/UpdatedNotice";
 import { showToast } from "../src/lib/toast";
 import { connectionError, connectionState, noteAppVersion } from "../src/store/app-store";
 

@@ -3,18 +3,18 @@ import type { AvailableInstallation, RawEvent, Runtime, SessionOptions } from '@
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefThread } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
-import { abortShadowCompactionSlot } from '../src/services/conversations/shadow-compaction.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { writeMemoryDocumentAtomic } from '../src/services/memory/memory-files.js';
+import { writeMemoryDocumentAtomic } from '../src/memory/memory-files.js';
 import {
   clearSessionMemoryPrefix,
   freezeSessionMemoryPrefix,
   markSessionMemoryDelivered,
   promoteSessionMemoryPrefix,
   resolveSessionMemoryPrompt,
-} from '../src/services/memory/memory-prefix-cache.js';
+} from '../src/memory/memory-prefix-cache.js';
+import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
+import { abortShadowCompactionSlot } from '../src/services/conversations/shadow-compaction.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, type TestServer } from './helpers.js';
 

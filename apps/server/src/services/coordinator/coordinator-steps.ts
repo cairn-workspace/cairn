@@ -30,6 +30,7 @@ import {
 } from '../../db/schema.js';
 import { imTurnFinished } from '../../integrations/im/runtime.js';
 import { nowMs } from '../../lib/ids.js';
+import { settleMemoryEditTurn } from '../../memory/memory-edit-turns.js';
 import { emitLangfuseScore, emitRuntimeStepSpan } from '../../system/runtime-otel.js';
 import {
   isChiefConversation,
@@ -39,7 +40,6 @@ import {
   stepTeamId,
   upsertChiefRow,
 } from '../machines/machine-deps.js';
-import { settleMemoryEditTurn } from '../memory/memory-edit-turns.js';
 import { turnProvenance, WAKE_PROMPT_PREFIX } from '../oar/turn-provenance.js';
 import { stepScopeProjectId } from '../projects/picked-project.js';
 import { loadTeamModelCatalog, resolveTeamModelEntry } from '../providers/model-catalog.js';

@@ -10,7 +10,7 @@ export const DEFAULT_REPO_ROOT = resolve(HERE, '..', '..');
 const SCAN_ROOTS = [
   'apps/nsh/src',
   'apps/server/src/services/tasks',
-  'apps/server/src/services/system',
+  'apps/server/src/system',
   'apps/server/src/services/schedules',
 ];
 
@@ -21,7 +21,7 @@ const CANONICAL_WIRING = [
     importRe: /from\s+['"]@cairn\/shared\/recency-order['"]/,
   },
   {
-    file: 'apps/server/src/services/system/bootstrap.ts',
+    file: 'apps/server/src/system/bootstrap.ts',
     helpers: ['sortArchivedTodosDesc', 'sortByTimestampDesc'],
     importRe: /from\s+['"]@cairn\/shared\/recency-order['"]/,
   },
@@ -41,19 +41,19 @@ const CANONICAL_WIRING = [
     importRe: /from\s+['"]\.\.\/\.\.\/lib\/recency-order['"]/,
   },
   {
-    file: 'apps/nsh/src/components/Memories.tsx',
+    file: 'apps/nsh/src/features/settings/Memories.tsx',
     helpers: ['sortByTimestampDesc'],
-    importRe: /from\s+['"]\.\.\/lib\/recency-order['"]/,
+    importRe: /from\s+['"](?:\.\.\/)+lib\/recency-order['"]/,
   },
   {
-    file: 'apps/nsh/src/components/AutomationsSection.tsx',
+    file: 'apps/nsh/src/features/settings/AutomationsSection.tsx',
     helpers: ['sortByTimestampDesc'],
-    importRe: /from\s+['"]\.\.\/lib\/recency-order['"]/,
+    importRe: /from\s+['"](?:\.\.\/)+lib\/recency-order['"]/,
   },
   {
-    file: 'apps/nsh/src/components/ComposerSuggestions.tsx',
+    file: 'apps/nsh/src/features/conversation/ComposerSuggestions.tsx',
     helpers: ['sortTodosByRecencyDesc'],
-    importRe: /from\s+['"]\.\.\/lib\/recency-order['"]/,
+    importRe: /from\s+['"](?:\.\.\/)+lib\/recency-order['"]/,
   },
   {
     file: 'apps/nsh/src/lib/search-items.ts',
@@ -68,7 +68,7 @@ const CANONICAL_WIRING = [
   {
     file: 'apps/nsh/src/store/project-settings.ts',
     helpers: ['sortByTimestampDesc'],
-    importRe: /from\s+['"]\.\.\/lib\/recency-order['"]/,
+    importRe: /from\s+['"](?:\.\.\/)+lib\/recency-order['"]/,
   },
   {
     file: 'apps/nsh/src/lib/outputs.ts',

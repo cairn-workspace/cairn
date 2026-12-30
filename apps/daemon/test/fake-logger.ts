@@ -1,4 +1,4 @@
-import type { DaemonLogger } from '../src/log.js';
+import type { DaemonLogger } from '../src/machine/log.js';
 
 export function fakeLogger(): DaemonLogger & { lines: string[] } {
   const lines: string[] = [];
