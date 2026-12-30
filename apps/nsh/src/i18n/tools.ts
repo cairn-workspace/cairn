@@ -188,6 +188,15 @@ const CAIRN_TOOLS: Record<ToolName, ToolId> = {
   [TOOL_NAMES.mcpExecuteJs]: "callTool",
   [TOOL_NAMES.offerApp]: "offerApp",
   [TOOL_NAMES.watch]: "watch",
+  [TOOL_NAMES.readMention]: "read",
+  [TOOL_NAMES.requestApproval]: "requestApproval",
+  [TOOL_NAMES.noActionNeeded]: "unnamed",
+  [TOOL_NAMES.getSecret]: "listSecrets",
+  [TOOL_NAMES.webSearch]: "webSearch",
+  [TOOL_NAMES.callHelper]: "callHelper",
+  [TOOL_NAMES.listHelpers]: "waitHelpers",
+  [TOOL_NAMES.readHelper]: "waitHelpers",
+  [TOOL_NAMES.cancelHelper]: "callHelper",
 };
 
 const ENGINE_TOOLS: Record<string, ToolId> = {

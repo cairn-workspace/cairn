@@ -387,7 +387,7 @@ export interface CancelWatchInput {
   readonly chiefThreadId?: string | undefined;
 }
 
-const WATCH_SCHEDULE_KINDS = new Set(['once', 'event', 'webhook']);
+const WATCH_SCHEDULE_KINDS: readonly string[] = ['once', 'event', 'webhook'];
 
 export function cancelWatch(
   deps: ScheduleDeps & { user: UserRecord },
@@ -398,7 +398,7 @@ export function cancelWatch(
     throw new HttpError(400, 'watchId must be a non-empty string');
   }
   const row = deps.db.select().from(schedule).where(eq(schedule.id, watchId)).get();
-  if (!row || row.teamId !== input.teamId || !WATCH_SCHEDULE_KINDS.has(row.kind)) {
+  if (!row || row.teamId !== input.teamId || !WATCH_SCHEDULE_KINDS.includes(row.kind)) {
     throw new HttpError(404, `watch ${watchId} not found`);
   }
   if (input.todoId !== undefined && row.todoId !== input.todoId) {
