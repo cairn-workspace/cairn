@@ -1,8 +1,11 @@
-import { Speech, type SpeechSession } from "nsh-extra";
-import type { RichEditorSession } from "nsh/base";
 import { type App, expect, test } from "nsh/test";
 import { STORAGE_KEYS } from "../src/lib/storage-keys";
-import { createVoiceInput } from "../src/lib/voice-input";
+import {
+  createVoiceInput,
+  type VoiceEditorPort,
+  type VoiceSpeechPort,
+  type VoiceSpeechSession,
+} from "../src/lib/voice-input";
 import { open } from "./open-app";
 
 const BOOTSTRAP = {
@@ -19,10 +22,10 @@ const SPEECH = "nsh-extra/speech";
 const hear = (app: App, text: string) => app.fake(SPEECH, "hear", [text]);
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function makeStubEditor(): RichEditorSession & { editable: () => boolean } {
+function makeStubEditor(): VoiceEditorPort & { editable: () => boolean } {
   let editable = true;
   return {
-    selection: { anchor: 0, head: 0 },
+    selection: { type: "text", anchor: 0, head: 0 },
     doc: { type: "doc", content: [] },
     characters: () => 0,
     textBetween: () => "",
@@ -33,22 +36,20 @@ function makeStubEditor(): RichEditorSession & { editable: () => boolean } {
     },
     focus: () => {},
     editable: () => editable,
-  } as unknown as RichEditorSession & { editable: () => boolean };
+  };
 }
 
 function makeHangingSpeech(): {
-  session: SpeechSession;
-  emit: (event: string, payload?: unknown) => void;
+  speech: VoiceSpeechPort;
+  emit: (event: "start" | "result" | "end", payload?: unknown) => void;
   counts: { stop: number; abort: number };
 } {
-  const listeners = new Map<string, Array<(payload: unknown) => void>>();
+  const startListeners: Array<() => void> = [];
   const counts = { stop: 0, abort: 0 };
-  const session = {
-    on(event: string, fn: (payload: unknown) => void) {
-      const list = listeners.get(event) ?? [];
-      list.push(fn);
-      listeners.set(event, list);
-      return session;
+  const session: VoiceSpeechSession = {
+    on(event: string, fn: (...args: never[]) => void) {
+      if (event === "start") startListeners.push(fn as () => void);
+      return () => {};
     },
     stop() {
       counts.stop += 1;
@@ -57,12 +58,18 @@ function makeHangingSpeech(): {
     abort() {
       counts.abort += 1;
     },
-  } as unknown as SpeechSession;
+  };
+  const speech: VoiceSpeechPort = {
+    available: async () => true,
+    start: () => session,
+  };
   return {
-    session,
+    speech,
     counts,
-    emit(event: string, payload?: unknown) {
-      for (const fn of listeners.get(event) ?? []) fn(payload);
+    emit(event: "start" | "result" | "end") {
+      if (event === "start") {
+        for (const fn of startListeners) fn();
+      }
     },
   };
 }
@@ -120,54 +127,36 @@ test("rapidly clicking mic button 10 times never freezes voice input or hides co
 
 test("finish() during asking leaves immediately instead of hanging in finishing", async () => {
   const fake = makeHangingSpeech();
-  const origStart = Speech.start;
-  const origAvailable = Speech.available;
-  Speech.start = () => fake.session;
-  Speech.available = async () => true;
-  try {
-    const editor = makeStubEditor();
-    const voice = createVoiceInput({ editor, onProblem: () => {} });
-    await wait(0);
-    voice.start();
-    expect(voice.phase()).toBe("asking");
-    expect(editor.editable()).toBe(false);
+  const editor = makeStubEditor();
+  const voice = createVoiceInput({ editor, onProblem: () => {}, speech: fake.speech });
+  await wait(0);
+  voice.start();
+  expect(voice.phase()).toBe("asking");
+  expect(editor.editable()).toBe(false);
 
-    voice.finish();
-    expect(voice.phase()).toBe("off");
-    expect(editor.editable()).toBe(true);
-    expect(fake.counts.abort).toBe(1);
-    expect(fake.counts.stop).toBe(0);
-  } finally {
-    Speech.start = origStart;
-    Speech.available = origAvailable;
-  }
+  voice.finish();
+  expect(voice.phase()).toBe("off");
+  expect(editor.editable()).toBe(true);
+  expect(fake.counts.abort).toBe(1);
+  expect(fake.counts.stop).toBe(0);
 });
 
 test("VoiceInput watchdog unfreezes UI when native SpeechSession hangs without emitting end", async () => {
   const fake = makeHangingSpeech();
-  const origStart = Speech.start;
-  const origAvailable = Speech.available;
-  Speech.start = () => fake.session;
-  Speech.available = async () => true;
-  try {
-    const editor = makeStubEditor();
-    const voice = createVoiceInput({ editor, onProblem: () => {} });
-    await wait(0);
-    voice.start();
-    fake.emit("start");
-    expect(voice.phase()).toBe("listening");
+  const editor = makeStubEditor();
+  const voice = createVoiceInput({ editor, onProblem: () => {}, speech: fake.speech });
+  await wait(0);
+  voice.start();
+  fake.emit("start");
+  expect(voice.phase()).toBe("listening");
 
-    voice.finish();
-    expect(voice.phase()).toBe("finishing");
-    expect(fake.counts.stop).toBe(1);
+  voice.finish();
+  expect(voice.phase()).toBe("finishing");
+  expect(fake.counts.stop).toBe(1);
 
-    // Wait just past FINISHING_TIMEOUT_MS (2500ms); watchdog must unfreeze back to "off".
-    await wait(2700);
-    expect(voice.phase()).toBe("off");
-    expect(editor.editable()).toBe(true);
-    expect(fake.counts.abort).toBe(1);
-  } finally {
-    Speech.start = origStart;
-    Speech.available = origAvailable;
-  }
+  // Wait just past FINISHING_TIMEOUT_MS (2500ms); watchdog must unfreeze back to "off".
+  await wait(2700);
+  expect(voice.phase()).toBe("off");
+  expect(editor.editable()).toBe(true);
+  expect(fake.counts.abort).toBe(1);
 });

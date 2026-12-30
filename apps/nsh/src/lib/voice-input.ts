@@ -149,13 +149,27 @@ export function parseRunnerFrame(raw: string): RunnerFrame | null {
   }
 }
 
+export type VoiceEditorPort = Pick<
+  RichEditorSession,
+  "selection" | "doc" | "characters" | "textBetween" | "run" | "setContent" | "setEditable" | "focus"
+>;
+
+export type VoiceSpeechSession = Pick<SpeechSession, "on" | "stop" | "abort">;
+
+export type VoiceSpeechPort = {
+  available(): Promise<boolean>;
+  start(options?: { lang?: string; interim?: boolean }): VoiceSpeechSession;
+};
+
 export function createVoiceInput(input: {
-  editor: RichEditorSession;
+  editor: VoiceEditorPort;
   onProblem: (problem: VoiceProblem) => void;
   host?: () => HostConfig | null;
   teamId?: () => string | undefined;
   machines?: () => readonly CairnMachine[];
+  speech?: VoiceSpeechPort;
 }) {
+  const speech = input.speech ?? Speech;
   const phase = signal<VoicePhase>("off");
   const seconds = signal(0);
   const heard = signal<readonly HeardLevel[]>([]);
@@ -165,10 +179,10 @@ export function createVoiceInput(input: {
   const partialStable = signal("");
   const partialTentative = signal("");
   const systemAvailable = signal(isPlatformCapabilityNative("system_dictation", currentPlatformOs()));
-  void Speech.available().then((yes) => systemAvailable.set(yes));
+  void speech.available().then((yes) => systemAvailable.set(yes));
   const modelInUse = () => speechModelInUse(input.machines?.() ?? [], voicePrefs().engine);
 
-  let session: SpeechSession | null = null;
+  let session: VoiceSpeechSession | null = null;
   let runnerSocket: TranscribeSocketLike | null = null;
   let runnerActive = false;
   let mockActive = false;
@@ -302,7 +316,7 @@ export function createVoiceInput(input: {
     seconds.set(0);
     phase.set("asking");
     input.editor.setEditable(false);
-    const mine = Speech.start({ lang: untracked(voicePrefs).language, interim: true });
+    const mine = speech.start({ lang: untracked(voicePrefs).language, interim: true });
     session = mine;
     askingTimer = setTimeout(() => {
       if (sessionToken !== myToken || session !== mine || untracked(phase) !== "asking") return;
