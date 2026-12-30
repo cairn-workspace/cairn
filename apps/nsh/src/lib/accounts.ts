@@ -9,7 +9,7 @@ import {
   providerAliasesOf,
   providerSourceOfVendor,
 } from "../../../../packages/shared/src/models/runner-accounts";
-import type { CairnMachine, MachineAccountEntry, MachineAccountWindow, MachineVendorAccounts } from "../api/types";
+import type { CairnMachine, CairnTodoExecution, MachineAccountEntry, MachineAccountWindow, MachineVendorAccounts } from "../api/types";
 import { type I18nKey, t } from "../i18n";
 import { formatQuotaPercent, formatQuotaResetAbsolute, formatQuotaResetCountdown } from "./format";
 
@@ -150,6 +150,33 @@ export function accountDisplay(account: MachineAccountEntry, vendor?: string): A
 
 export const accountTitle = (account: MachineAccountEntry, vendor?: string) =>
   accountDisplay(account, vendor).primary;
+
+export function executionAccountBadge(execution: CairnTodoExecution | null | undefined): string | null {
+  if (!execution) return null;
+  const id = execution.accountId?.trim() ?? "";
+  const label = execution.accountLabel?.trim() ?? "";
+  const identity = execution.accountIdentity?.trim() ?? "";
+  const plan = execution.accountPlan?.trim() ?? "";
+  if (!id && !label && !identity && !plan) return null;
+  const vendor = execution.provider?.trim() || execution.runtime?.trim() || undefined;
+  const primary =
+    id || label || identity
+      ? accountDisplay(
+          {
+            id: id || label || identity,
+            label,
+            identity: identity || undefined,
+            state: "signed-in",
+            paused: false,
+          },
+          vendor,
+        ).primary.trim()
+      : "";
+  if (!primary) return plan || null;
+  if (!plan) return primary;
+  if (primary.toLowerCase().includes(plan.toLowerCase())) return primary;
+  return `${primary} · ${plan}`;
+}
 
 const STATE_KEYS: Record<string, I18nKey> = {
   limited: "libAccounts.state.limited",

@@ -147,6 +147,10 @@ export interface CairnTodoExecution {
   modelId?: string | null;
   provider?: string | null;
   machineId?: string | null;
+  accountId?: string | null;
+  accountLabel?: string | null;
+  accountIdentity?: string | null;
+  accountPlan?: string | null;
   preparing?: OarPreparing | null;
 }
 
