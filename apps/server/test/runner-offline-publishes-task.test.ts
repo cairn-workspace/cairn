@@ -5,8 +5,8 @@ import {
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
+import { sweepOfflineRunners } from '../src/machines/runner-offline.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
-import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
 import { createTodo } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine, seedResearchProject } from './helpers.js';
 

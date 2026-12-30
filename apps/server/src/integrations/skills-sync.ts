@@ -39,7 +39,7 @@ export interface SecretBox {
 }
 
 import { newRecordId, nowMs } from '../lib/ids.js';
-import { machineRowDisplayName } from '../services/machines/machine-display.js';
+import { machineRowDisplayName } from '../machines/machine-display.js';
 import { normalizeLocalSlug } from './local-slug.js';
 import { storeDetectedMcp } from './mcp-local.js';
 import { openStdioEnv, safeStdioLaunch, stdioConnectorStatus } from './mcp-servers.js';

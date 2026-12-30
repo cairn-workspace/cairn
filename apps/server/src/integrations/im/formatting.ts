@@ -22,13 +22,13 @@ import type { Db } from '../../db/client.js';
 import { attachment, chiefMessage, externalEffect } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { isStrictNoop } from '../../lib/noop.js';
-import { attachmentMime } from '../../services/conversations/agent-attachments.js';
+import { attachmentMime } from '../../runtime/conversations/agent-attachments.js';
 import {
   extOf,
   isValidFileName,
   validateAttachmentUpload,
   writeAttachmentFile,
-} from '../../services/conversations/attachments.js';
+} from '../../runtime/conversations/attachments.js';
 import { askQuestionContentOf } from '../../services/coordinator/coordinator-question-store.js';
 import { extractText } from '../../services/coordinator/service.js';
 import type { ImStepRow } from './runtime.js';

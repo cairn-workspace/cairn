@@ -8,8 +8,8 @@ import { connectorToolDescriptorsForTeam } from '../../integrations/connector-br
 import { recordSkillUses } from '../../integrations/skill-lifecycle.js';
 import { listSkillFiles, readSkillFile, resolveLocalSkill } from '../../integrations/skills.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
-import { attachOarWorkerFile } from '../../services/conversations/agent-attachments.js';
-import { normalizeAttachmentIdRef } from '../../services/conversations/attachment-authorization.js';
+import { attachOarWorkerFile } from '../../runtime/conversations/agent-attachments.js';
+import { normalizeAttachmentIdRef } from '../../runtime/conversations/attachment-authorization.js';
 import { resolveOarTargetThread } from '../../services/oar/oar-control-plane-hooks.js';
 import { grantWorkerAttachments } from '../../services/oar/oar-worker-dispatch.js';
 import { oarStreamStoreOf } from '../../services/oar/oar-worker-dispatch-context.js';

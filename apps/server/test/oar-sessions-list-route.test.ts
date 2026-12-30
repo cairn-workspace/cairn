@@ -2,8 +2,8 @@ import { newChiefThreadId, oarSessionListResponseSchema } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefThread, team as teamTable } from '../src/db/schema.js';
 import { newUuidv7 } from '../src/lib/ids.js';
+import { createPairedDevice } from '../src/machines/paired-devices.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
-import { createPairedDevice } from '../src/services/machines/paired-devices.js';
 import {
   bootServer,
   insertMachine,

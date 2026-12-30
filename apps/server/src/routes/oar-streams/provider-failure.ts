@@ -11,8 +11,8 @@ import { nowMs } from '../../lib/ids.js';
 import {
   isModelConfirmationMismatchError,
   markAccountModelIneligible,
-} from '../../services/machines/account-model-ineligibility.js';
-import { resolveNextRunnerVendorAccount } from '../../services/machines/runner-account-eligibility.js';
+} from '../../machines/account-model-ineligibility.js';
+import { resolveNextRunnerVendorAccount } from '../../machines/runner-account-eligibility.js';
 import {
   createProviderFailureFoldState,
   foldProviderFailureRecord,

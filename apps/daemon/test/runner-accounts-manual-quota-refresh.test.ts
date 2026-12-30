@@ -508,4 +508,123 @@ describe('Antigravity Paseo manual quota refresh policy', () => {
       manager.cachedSnapshot()?.antigravity?.accounts.find((a) => a.id === firstId)?.state,
     ).toBe('signed-in');
   });
+
+  test('refreshAccountQuota classifies thrown non-timeout errors as probe_failed with original detail instead of timeout', async () => {
+    let clock = 1_800_000_000_000;
+    let mode: 'ok' | 'network' | 'http500' = 'ok';
+    const usageFn = vi.fn(async (): Promise<AccountUsageSnapshot> => {
+      if (mode === 'network') {
+        throw new Error('connect ECONNREFUSED 127.0.0.1:443');
+      }
+      if (mode === 'http500') {
+        throw new Error('HTTP 500 Internal Server Error');
+      }
+      return {
+        kind: 'available',
+        rateLimited: false,
+        windows: [
+          {
+            id: 'gemini-5h',
+            label: 'Gemini 5h',
+            usedRatio: 0.4,
+            scope: { kind: 'account' },
+            resetsAt: isoInstant(clock + 3_600_000),
+          },
+        ],
+      };
+    });
+
+    const { manager, firstId } = createTwoAccountAntigravityManager({
+      clock: () => clock,
+      usageProbeTimeoutMs: 500,
+      accountUsage: usageFn,
+    });
+
+    const seeded = await manager.refreshAccountQuota('antigravity', firstId);
+    expect(seeded.ok).toBe(true);
+
+    mode = 'network';
+    clock += 10_000;
+    const networkFailure = await manager.refreshAccountQuota('antigravity', firstId);
+    expect(networkFailure.ok).toBe(false);
+    expect(networkFailure.errorCode).toBe('probe_failed');
+    expect(networkFailure.detail).toContain('ECONNREFUSED');
+    expect(networkFailure.retainedCache).toBe(true);
+    expect(networkFailure.usage?.windows[0]?.usedPercent).toBe(40);
+
+    mode = 'http500';
+    clock += 10_000;
+    const serverFailure = await manager.refreshAccountQuota('antigravity', firstId);
+    expect(serverFailure.ok).toBe(false);
+    expect(serverFailure.errorCode).toBe('probe_failed');
+    expect(serverFailure.detail).toContain('HTTP 500');
+    expect(serverFailure.retainedCache).toBe(true);
+  });
+
+  test('refreshAccountQuota surfaces resolved 429 rate_limited and structured reauth_required/unsupported reasons', async () => {
+    let clock = 1_800_000_000_000;
+    let mode: 'ok' | 'resolved-429' | 'reauth-missing' | 'unsupported' = 'ok';
+    const usageFn = vi.fn(async (): Promise<AccountUsageSnapshot> => {
+      if (mode === 'resolved-429') {
+        return Object.assign(
+          { kind: 'unsupported' as const, reason: 'quota_unavailable' as const },
+          {
+            status: 429,
+            headers: new Headers({ 'retry-after': '120' }),
+            message: 'HTTP 429 Too Many Requests',
+          },
+        );
+      }
+      if (mode === 'reauth-missing') {
+        return { kind: 'reauth_required', reason: 'credentials_missing' };
+      }
+      if (mode === 'unsupported') {
+        return { kind: 'unsupported', reason: 'quota_unavailable' };
+      }
+      return {
+        kind: 'available',
+        rateLimited: false,
+        windows: [
+          {
+            id: 'gemini-5h',
+            label: 'Gemini 5h',
+            usedRatio: 0.25,
+            scope: { kind: 'account' },
+            resetsAt: isoInstant(clock + 3_600_000),
+          },
+        ],
+      };
+    });
+
+    const { manager, firstId } = createTwoAccountAntigravityManager({
+      clock: () => clock,
+      usageProbeTimeoutMs: 500,
+      accountUsage: usageFn,
+    });
+
+    const seeded = await manager.refreshAccountQuota('antigravity', firstId);
+    expect(seeded.ok).toBe(true);
+
+    mode = 'resolved-429';
+    clock += 10_000;
+    const rateLimited = await manager.refreshAccountQuota('antigravity', firstId);
+    expect(rateLimited.ok).toBe(false);
+    expect(rateLimited.errorCode).toBe('rate_limited');
+    expect(rateLimited.retainedCache).toBe(true);
+
+    mode = 'reauth-missing';
+    clock += 10_000;
+    const reauthMissing = await manager.refreshAccountQuota('antigravity', firstId);
+    expect(reauthMissing.ok).toBe(false);
+    expect(reauthMissing.errorCode).toBe('probe_failed');
+    expect(reauthMissing.detail).toContain('credentials_missing');
+    expect(reauthMissing.retainedCache).toBe(true);
+
+    mode = 'unsupported';
+    clock += 10_000;
+    const unsupported = await manager.refreshAccountQuota('antigravity', firstId);
+    expect(unsupported.ok).toBe(false);
+    expect(unsupported.errorCode).toBe('probe_failed');
+    expect(unsupported.detail).toContain('quota_unavailable');
+  });
 });

@@ -12,6 +12,7 @@ import {
   CREATE_PROJECT_TOOL_DEF,
   MEMORY_TOOL_CATALOG,
   THINKING_LEVELS,
+  TODO_MODES,
   TOOL_NAMES,
 } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
@@ -26,7 +27,10 @@ import {
   buildAgentSettingsControlPlaneTools,
   FORBIDDEN_COORDINATOR_TOOL_NAMES,
 } from './agent-settings-control-plane.js';
-import { buildCoordinatorCommunicationTools } from './communication-tools.js';
+import {
+  buildCoordinatorCommunicationTools,
+  COORDINATOR_COMMUNICATION_TOOL_NAMES,
+} from './communication-tools.js';
 import { coordinatorAttachmentTool } from './coordinator-attachment-tool.js';
 import { TASK_LIST_MAX_LIMIT, TASK_LIST_SECTIONS } from './coordinator-task-list.js';
 import { coordinatorCardTools } from './oar-coordinator-card-tools.js';
@@ -202,6 +206,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Optional runner account ID to pin this task to (for multi-account isolation under the same provider). Omit to use the runner active account.',
           },
+          mode: {
+            type: 'string',
+            enum: [...TODO_MODES],
+            description:
+              'Optional task execution mode: "lookup" for read-only investigation/Q&A (no merge card), "plan" for design/planning, or "execute" (default) for implementation.',
+          },
           helperPolicy: {
             type: 'string',
             enum: ['inherit', 'none'],
@@ -256,6 +266,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             items: { type: 'string' },
             description:
               'Optional owner message IDs from this conversation whose verbatim words should be forwarded to the Worker alongside your note. Omit during a normal chat turn to forward the current turn’s owner message(s) automatically.',
+          },
+          mode: {
+            type: 'string',
+            enum: [...TODO_MODES],
+            description:
+              'Optional mode update when steering an unarchived task (e.g. mode: "execute" promotes lookup -> execute or plan -> execute in place).',
           },
           mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
           ...STEER_SCOPE_TOOL_PROPERTIES,
@@ -668,8 +684,26 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       alwaysLoad: true,
     };
   });
-  return [...builtInTools, ...connectorTools]
-    .filter((tool) => !FORBIDDEN_COORDINATOR_TOOL_NAMES.has(tool.name))
+  const requiredNames = new Set<string>([
+    ...COORDINATOR_CORE_TOOL_NAMES,
+    ...COORDINATOR_COMMUNICATION_TOOL_NAMES,
+  ]);
+  const seenNames = new Set<string>();
+  const combinedTools: HostToolDefinition[] = [];
+  for (const tool of builtInTools) {
+    if (FORBIDDEN_COORDINATOR_TOOL_NAMES.has(tool.name) && !requiredNames.has(tool.name)) continue;
+    if (seenNames.has(tool.name)) continue;
+    seenNames.add(tool.name);
+    combinedTools.push(tool);
+  }
+  for (const tool of connectorTools) {
+    if (FORBIDDEN_COORDINATOR_TOOL_NAMES.has(tool.name)) continue;
+    if (seenNames.has(tool.name)) continue;
+    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(tool.name)) continue;
+    seenNames.add(tool.name);
+    combinedTools.push(tool);
+  }
+  return combinedTools
     .map((tool) =>
       tool.name === 'dispatch_task'
         ? {
@@ -694,15 +728,30 @@ export interface CoordinatorMcpMount {
  * Start the `0600` Unix socket HostTools bridge via `@cairn/oar-runtime` and build
  * the credential-free `cairn-oar-mcp-bridge` MCP server list for the Coordinator session.
  */
+const COORDINATOR_TOOLS_REFRESH_ACK_MS = 1_500;
+
+function assertRequiredCoordinatorTools(tools: readonly HostToolDefinition[]): void {
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  for (const name of [...COORDINATOR_CORE_TOOL_NAMES, ...COORDINATOR_COMMUNICATION_TOOL_NAMES]) {
+    const tool = byName.get(name);
+    if (tool === undefined || tool.alwaysLoad !== true) {
+      throw new Error(`coordinator MCP tool set is missing required tool: ${name}`);
+    }
+  }
+}
+
 export async function mountCoordinatorMcpServers(
   deps: CoordinatorMcpDeps & {
     readonly socketDirectory: string;
     readonly serverName?: string;
     readonly runnerCommand?: string;
     readonly runnerArgs?: readonly string[];
+    readonly refreshAckTimeoutMs?: number;
   },
 ): Promise<CoordinatorMcpMount> {
-  let tools = buildCoordinatorMcpTools(deps);
+  const initialTools = buildCoordinatorMcpTools(deps);
+  assertRequiredCoordinatorTools(initialTools);
+  const tools = initialTools;
   const serverName = deps.serverName ?? CAIRN_COORDINATOR_MCP_SERVER_NAME;
   const bridge = await startHostToolsBridge({
     directory: deps.socketDirectory,
@@ -723,17 +772,23 @@ export async function mountCoordinatorMcpServers(
       name: serverName,
     });
 
+    let refreshQueue: Promise<unknown> = Promise.resolve();
+    const refreshAckTimeoutMs = deps.refreshAckTimeoutMs ?? COORDINATOR_TOOLS_REFRESH_ACK_MS;
     return {
       bridge,
       get tools() {
-        return tools;
+        return bridge.tools;
       },
       mcpServers: [bridgeEntry, ...externalServers],
-      async refreshTools() {
-        const nextTools = buildCoordinatorMcpTools(deps);
-        await bridge.setTools(nextTools);
-        tools = nextTools;
-        return nextTools;
+      refreshTools() {
+        const run = refreshQueue.then(async () => {
+          const nextTools = buildCoordinatorMcpTools(deps);
+          assertRequiredCoordinatorTools(nextTools);
+          await bridge.setTools(nextTools, { waitForToolsListMs: refreshAckTimeoutMs });
+          return bridge.tools;
+        });
+        refreshQueue = run.catch(() => {});
+        return run;
       },
       close: () => bridge.close(),
     };

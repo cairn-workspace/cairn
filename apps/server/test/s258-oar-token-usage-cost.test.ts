@@ -19,7 +19,7 @@ import {
   todo as todoTable,
   tokenUsage,
 } from '../src/db/schema.js';
-import { conversationUsage } from '../src/services/conversations/conversation-usage.js';
+import { conversationUsage } from '../src/runtime/conversations/conversation-usage.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';

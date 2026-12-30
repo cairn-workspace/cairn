@@ -11,16 +11,16 @@ import { conditionalGet } from '../lib/conditional-get.js';
 import { notFound, parseWith } from '../lib/errors.js';
 import { openSseStream } from '../lib/sse-headers.js';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
-import { compactionMarkerOf } from '../services/conversations/compaction-state.js';
-import { newestMessagePage } from '../services/conversations/message-page.js';
+import { isChiefConversation } from '../machines/machines.js';
+import { deviceStreamsOf, pairedDeviceExists } from '../machines/paired-devices.js';
+import { compactionMarkerOf } from '../runtime/conversations/compaction-state.js';
+import { newestMessagePage } from '../runtime/conversations/message-page.js';
 import {
   chiefTurnStepIdOfMessage,
   chiefTurnTokenUsageByStep,
 } from '../services/coordinator/coordinator-rows.js';
 import { getThreadHoldingUpdates } from '../services/coordinator/holding-updates.js';
 import { getChiefThread } from '../services/coordinator/service.js';
-import { isChiefConversation } from '../services/machines/machines.js';
-import { deviceStreamsOf, pairedDeviceExists } from '../services/machines/paired-devices.js';
 import { requireTeamConversation } from '../services/tasks/tool-guards.js';
 import { workspaceFileLinksOf } from '../state/projects/file-source.js';
 import type { AppContext } from '../system/context.js';

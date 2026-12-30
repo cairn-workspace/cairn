@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
+import type { StepRow } from '../src/machines/machine-deps.js';
 import {
   isUnseenWakeTurn,
   turnKindForStep,
 } from '../src/services/coordinator/coordinator-reply-source.js';
-import type { StepRow } from '../src/services/machines/machine-deps.js';
 import { bootServer } from './helpers.js';
 
 function fakeStep(overrides: Partial<StepRow> = {}): StepRow {

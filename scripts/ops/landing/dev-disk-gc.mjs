@@ -524,12 +524,14 @@ export function selectReclaimableWorktrees(worktrees) {
   return { reclaimable, kept };
 }
 
-function loadPrStatesByBranch(repo) {
+export function loadPrStatesByBranch(repo, options = {}) {
+  const execFileSyncFn = options.execFileSyncFn ?? execFileSync;
+  const warn = options.warn ?? ((msg) => console.error(msg));
   const byBranch = new Map();
   const rank = { OPEN: 0, MERGED: 1, CLOSED: 2 };
   let raw;
   try {
-    raw = execFileSync(
+    raw = execFileSyncFn(
       'gh',
       [
         'pr',
@@ -547,9 +549,7 @@ function loadPrStatesByBranch(repo) {
     );
   } catch (err) {
     const msg = err instanceof Error ? err.message.split('\n')[0] : String(err);
-    console.error(
-      `[dev-disk-gc] warn: gh pr list unavailable, falling back to ancestor-only: ${msg}`,
-    );
+    warn(`[dev-disk-gc] warn: gh pr list unavailable, falling back to ancestor-only: ${msg}`);
     return byBranch;
   }
   for (const pr of JSON.parse(raw)) {
@@ -561,9 +561,26 @@ function loadPrStatesByBranch(repo) {
   return byBranch;
 }
 
-function inspectWorktrees({ repoRoot, worktreesDir, repo }) {
+function inspectWorktrees({
+  repoRoot,
+  worktreesDir,
+  repo,
+  loadPrStatesFn = loadPrStatesByBranch,
+  spawnSyncFn = spawnSync,
+  warn,
+}) {
   if (!existsSync(worktreesDir)) return [];
-  const byBranch = loadPrStatesByBranch(repo);
+  const byBranch = loadPrStatesFn(repo, { warn });
+  if (byBranch.size === 0) {
+    try {
+      spawnSyncFn('git', ['-C', repoRoot, 'fetch', 'origin', 'main', '--quiet'], {
+        stdio: 'ignore',
+        timeout: 15_000,
+      });
+    } catch {
+      // Best-effort refresh when gh PR state lookup is unavailable.
+    }
+  }
   const psOutput = listProcesses()
     .filter((proc) => proc.pid !== process.pid && proc.ppid !== process.pid)
     .map((proc) => proc.command)
@@ -595,7 +612,7 @@ function inspectWorktrees({ repoRoot, worktreesDir, repo }) {
     }
     const isAncestor =
       head.length > 0 &&
-      spawnSync('git', ['-C', repoRoot, 'merge-base', '--is-ancestor', head, 'origin/main'])
+      spawnSyncFn('git', ['-C', repoRoot, 'merge-base', '--is-ancestor', head, 'origin/main'])
         .status === 0;
     const prState = byBranch.get(branch) ?? byBranch.get(`land/${head}`) ?? null;
     candidates.push({
@@ -617,7 +634,16 @@ export function reclaimMergedWorktrees(options = {}) {
   const repo = options.repo ?? process.env.CAIRN_REPO ?? 'cairn-workspace/cairn';
   const dryRun = options.dryRun !== false;
   const skipSet = new Set((options.skipPaths ?? []).map((p) => resolve(p)));
-  const candidates = options.candidates ?? inspectWorktrees({ repoRoot, worktreesDir, repo });
+  const candidates =
+    options.candidates ??
+    inspectWorktrees({
+      repoRoot,
+      worktreesDir,
+      repo,
+      loadPrStatesFn: options.loadPrStatesFn,
+      spawnSyncFn: options.spawnSyncFn,
+      warn: options.warn,
+    });
 
   const eligible = [];
   const skippedCallers = [];

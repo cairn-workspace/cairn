@@ -6,7 +6,7 @@ import {
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { machine as machineTable } from '../src/db/schema.js';
-import { SERVER_HOST_MACHINE_ID } from '../src/services/machines/server-host-accounts-types.js';
+import { SERVER_HOST_MACHINE_ID } from '../src/machines/server-host-accounts-types.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-quota-ensure';

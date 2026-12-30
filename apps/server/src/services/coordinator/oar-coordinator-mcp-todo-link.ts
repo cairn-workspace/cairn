@@ -2,6 +2,7 @@ import {
   PLACEHOLDER_TITLE_FALLBACK,
   type RouteOverride,
   type TaskDecision,
+  type TodoMode,
   type TodoRecord,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -115,6 +116,7 @@ export function linkWorkerTodoAndWatch(
     readonly routeOverrideUpdate?: RouteOverride | undefined;
     readonly inheritedDecisions?: readonly TaskDecision[] | undefined;
     readonly inheritedUserSpecAttachmentIds?: readonly string[] | undefined;
+    readonly mode?: TodoMode | undefined;
   },
 ): TodoRecord | null {
   const existing = deps.db
@@ -135,6 +137,7 @@ export function linkWorkerTodoAndWatch(
         ? { routeOverride: args.routeOverrideUpdate }
         : {}),
       ...(args.blockedBy !== undefined ? { blockedBy: [...args.blockedBy] } : {}),
+      ...(args.mode !== undefined ? { mode: args.mode } : {}),
     };
     writeTodoPhase(deps.db, {
       target: { todoId: target.id },
@@ -199,7 +202,8 @@ export function linkWorkerTodoAndWatch(
       ...(args.inheritedUserSpecAttachmentIds && args.inheritedUserSpecAttachmentIds.length > 0
         ? { userSpecAttachmentIds: [...args.inheritedUserSpecAttachmentIds] }
         : {}),
-      output: projectRow?.repoKind ? 'code' : 'info',
+      ...(args.mode !== undefined ? { mode: args.mode } : {}),
+      output: args.mode === 'lookup' ? 'info' : projectRow?.repoKind ? 'code' : 'info',
       publish: false,
       ...(deps.threadId?.startsWith('chief-')
         ? { orchestration: { threadId: deps.threadId } }
@@ -286,6 +290,7 @@ export function recordTodoWithoutStarting(
     blockedBy?: readonly string[] | undefined;
     decisions?: readonly TaskDecision[] | undefined;
     userSpecAttachmentIds?: readonly string[] | undefined;
+    mode?: TodoMode | undefined;
   },
 ) {
   const rawProjectId = args.projectId ?? deps.projectId ?? undefined;
@@ -323,7 +328,8 @@ export function recordTodoWithoutStarting(
             },
           }
         : {}),
-      output: projectRow?.repoKind ? 'code' : 'info',
+      ...(args.mode !== undefined ? { mode: args.mode } : {}),
+      output: args.mode === 'lookup' ? 'info' : projectRow?.repoKind ? 'code' : 'info',
       publish: false,
       ...(deps.threadId?.startsWith('chief-')
         ? { orchestration: { threadId: deps.threadId } }

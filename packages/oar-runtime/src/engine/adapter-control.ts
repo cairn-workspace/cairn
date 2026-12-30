@@ -202,6 +202,7 @@ export class OarWorkerControl {
   private terminalSettled = false;
   private terminalStateValue: OarWorkerControlTerminal | undefined;
   private sessionClosed = false;
+  private unattachedSettled = false;
   private readonly abortDeferred = controlDeferred<OarControlOutcome>();
   private readonly disposeDeferred = controlDeferred<void>();
   private readonly terminalDeferred = controlDeferred<OarWorkerControlTerminal>();
@@ -258,6 +259,15 @@ export class OarWorkerControl {
 
   noteClosed(): void {
     this.sessionClosed = true;
+  }
+
+  settleUnattached(): void {
+    if (this.session !== undefined || this.unattachedSettled) return;
+    this.unattachedSettled = true;
+    this.abortStarted = true;
+    this.disposeStarted = true;
+    this.abortDeferred.resolve({ kind: 'accepted' });
+    this.disposeDeferred.resolve(undefined);
   }
 
   attach(session: OarRuntimeSession): void {

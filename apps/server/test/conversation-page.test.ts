@@ -7,7 +7,7 @@ import {
   messageText,
   readConversationPage,
   traceMetadataOf,
-} from '../src/services/conversations/conversation-page.js';
+} from '../src/runtime/conversations/conversation-page.js';
 import { bootServer } from './helpers.js';
 
 describe('conversation-page formatting and pagination', () => {

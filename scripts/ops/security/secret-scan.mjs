@@ -89,8 +89,16 @@ function scanRange(copy, run, base, head) {
       code: COULD_NOT_RUN,
       message: `line ${unpinned + 1} of ${IGNORE_FILE} is not shown: every entry must start with the commit it excuses, or it hides later secrets. If that line holds a secret, treat it as leaked: rotate it first, then remove it from every commit that holds it.`,
     };
-  writeFileSync(join(copy, IGNORE_FILE), `${lines.filter(isEntry).join('\n')}\n`);
   const range = `${base}..${head}`;
+  const rangeCommits = new Set(run('rev-list', range).split('\n').filter(Boolean));
+  const checkSquashParity = process.env.GITHUB_EVENT_NAME === 'pull_request';
+  const activeEntries = lines.filter((line) => {
+    if (!isEntry(line)) return false;
+    if (checkSquashParity && rangeCommits.has(line.slice(0, 40))) return false;
+    return true;
+  });
+  const branchPinnedCount = lines.filter(isEntry).length - activeEntries.length;
+  writeFileSync(join(copy, IGNORE_FILE), `${activeEntries.join('\n')}\n`);
   const label = `${base.slice(0, 9)}..${head.slice(0, 9)}`;
   if (run('rev-list', '--min-parents=3', range))
     return {
@@ -98,7 +106,11 @@ function scanRange(copy, run, base, head) {
       message: 'a merge with more than two parents cannot be scanned; merge one branch at a time',
     };
   const diffs = ['git', `--log-opts=--text --diff-merges=remerge ${range}`, '.'];
-  const inDiffs = scan(copy, diffs, { range: label, remedy: FILE_REMEDY });
+  const diffRemedy =
+    branchPinnedCount > 0
+      ? `${LEAKED} Do not pin a PR commit SHA in ${IGNORE_FILE} — squash merges in merge_group assign a new SHA, so the entry will not match there.`
+      : FILE_REMEDY;
+  const inDiffs = scan(copy, diffs, { range: label, remedy: diffRemedy });
   if (inDiffs) return inDiffs;
   for (const commit of run('rev-list', range).split('\n').filter(Boolean)) {
     const input = run('show', '--no-patch', '--format=%B', commit);

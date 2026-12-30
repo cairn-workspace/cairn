@@ -4,16 +4,13 @@ import type {
   MachineVendorAccounts,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import {
-  hasHeadroomForRole,
-  selectBalancedAccount,
-} from '../src/services/machines/account-pool-routing.js';
+import { hasHeadroomForRole, selectBalancedAccount } from '../src/machines/account-pool-routing.js';
 import {
   chooseRunnerVendorAccount,
   isRunnerVendorAccountQuotaBlocked,
   isRunnerVendorAccountUsable,
   runnerHasUsableVendorAccount,
-} from '../src/services/machines/runner-account-eligibility.js';
+} from '../src/machines/runner-account-eligibility.js';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_POLL_SECONDS, isTransientGitNetworkError } from './land.mjs';
+import './merge-queue-poison.test.mjs';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '../../..');
 const read = (rel) => readFileSync(join(ROOT, rel), 'utf8');

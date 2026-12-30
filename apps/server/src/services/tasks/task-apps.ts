@@ -7,11 +7,12 @@ import {
   type TaskAppsReportBody,
 } from '@cairn/shared';
 import { and, eq, isNotNull } from 'drizzle-orm';
+import type { Db } from '../../db/client.js';
 import { todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
-import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
-import { type RunnerReplyHub, requestRunnerReply } from '../machines/runner-replies.js';
+import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
+import { type RunnerReplyHub, requestRunnerReply } from '../../machines/runner-replies.js';
 import { getTodo, type TodoDeps } from './todo-read.js';
 
 const OUTPUT_TIMEOUT_MS = 5_000;
@@ -104,6 +105,33 @@ export function stopTaskAppIfLive(deps: TaskAppStopDeps, todoId: string): void {
   saveApp(deps, todoId, { ...settled(app), status: 'stopped' });
 }
 
+export function stopProjectTaskAppsIfLive(
+  deps: { db: Db; machineHub?: AppChannel | undefined },
+  teamId: string,
+  projectId: string,
+): string[] {
+  const rows = deps.db
+    .select({ id: todo.id, app: todo.app })
+    .from(todo)
+    .where(and(eq(todo.teamId, teamId), eq(todo.projectId, projectId), isNotNull(todo.app)))
+    .all();
+  const stopped: string[] = [];
+  for (const row of rows) {
+    if (row.app === null || !isTaskAppLive(row.app.status)) continue;
+    deps.machineHub?.sendToMachine(row.app.machineId, {
+      type: 'machine.app.stop',
+      todoId: row.id,
+    });
+    deps.db
+      .update(todo)
+      .set({ app: { ...settled(row.app), status: 'stopped' } })
+      .where(eq(todo.id, row.id))
+      .run();
+    stopped.push(row.id);
+  }
+  return stopped;
+}
+
 export function settleFixedTaskApp(
   deps: TaskAppDeps,
   sessionId: string,
@@ -137,6 +165,7 @@ export function applyTaskAppReports(
     .from(todo)
     .where(and(eq(todo.teamId, machine.teamId), isNotNull(todo.app)))
     .all();
+  const knownTodoIds = new Set(rows.map((row) => row.id));
   for (const { id, app } of rows) {
     if (app === null) continue;
     const report = reports.get(id);
@@ -154,6 +183,14 @@ export function applyTaskAppReports(
     }
     if (live && !wanted) {
       deps.machineHub.sendToMachine(machine.id, { type: 'machine.app.stop', todoId: id });
+    }
+  }
+  for (const report of body.apps) {
+    if (isTaskAppLive(report.status) && !knownTodoIds.has(report.todoId)) {
+      deps.machineHub.sendToMachine(machine.id, {
+        type: 'machine.app.stop',
+        todoId: report.todoId,
+      });
     }
   }
 }

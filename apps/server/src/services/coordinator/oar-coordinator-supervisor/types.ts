@@ -3,12 +3,12 @@ import type { MessageTokenUsage, SecretBox, UserRecord } from '@cairn/shared';
 import type { Logger } from 'pino';
 import type { Db } from '../../../db/client.js';
 import type { createSubdirAgentsSessionTracker } from '../../../memory/subdir-agents-lazyload.js';
-import type { TeamStreamHub } from '../../../system/events.js';
 import type {
   ShadowCompactionSlot,
   ShadowIncrementalTurn,
   WrittenSummary,
-} from '../../conversations/shadow-compaction.js';
+} from '../../../runtime/conversations/shadow-compaction.js';
+import type { TeamStreamHub } from '../../../system/events.js';
 import type { OarStreamStore } from '../../oar/oar-stream-store.js';
 import type { ProviderCredentialStateMachine } from '../../providers/provider-state-machine.js';
 import type { CoordinatorMcpDeps, CoordinatorMcpMount } from '../oar-coordinator-mcp.js';

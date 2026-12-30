@@ -12,12 +12,12 @@ import { eq } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, describe, expect, test } from 'vitest';
 import { machine, session } from '../src/db/schema.js';
+import { chooseRunnerVendorAccount } from '../src/machines/runner-account-eligibility.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { resolveCoordinatorRuntimeInfo } from '../src/services/coordinator/agent-settings-control-plane.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
 import { handleGetRuntimeInfo } from '../src/services/coordinator/oar-coordinator-mcp-query.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { chooseRunnerVendorAccount } from '../src/services/machines/runner-account-eligibility.js';
 import { relayOarWorkerInput } from '../src/services/oar/oar-worker-dispatch.js';
 import { bootServer, insertMachine, machineToken, seedRoute, type TestServer } from './helpers.js';
 

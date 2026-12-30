@@ -1,4 +1,7 @@
 import {
+  type AgentRole,
+  assertRoleCapability,
+  assertRoleTrustTier,
   CAIRN_BUILTIN_SKILL_RESOURCES,
   type HostResourceDefinition,
   type HostToolDefinition,
@@ -27,6 +30,7 @@ import { project, session, todo } from '../../db/schema.js';
 import { listSkillFiles, readSkillFile, scanLocalSkills } from '../../integrations/skills.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import { newRecordId } from '../../lib/ids.js';
+import { listMachinesHealth } from '../../machines/machine-health.js';
 import { readMemoryDocument } from '../../memory/memory-files.js';
 import {
   executeMemorySearchTool,
@@ -34,11 +38,10 @@ import {
 } from '../../memory/memory-tools-vnext.js';
 import { proposalCardId } from '../../runtime/actions/action-proposals.js';
 import { executeAction } from '../../runtime/actions/action-registry.js';
+import { resolveQuestionAttachments } from '../../runtime/conversations/question-attachments.js';
 import { assertProjectWritable } from '../../state/projects/project-writable.js';
 import { executeAutomationsTool } from '../../state/schedules/automations-tool.js';
 import { TeamStreamHub } from '../../system/events.js';
-import { resolveQuestionAttachments } from '../conversations/question-attachments.js';
-import { listMachinesHealth } from '../machines/machine-health.js';
 import { oarQuestionAnswerText } from '../oar/oar-control-plane-hooks.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
 import { listActiveWorkerScopeLeases } from '../oar/worker-scope-leases.js';
@@ -820,7 +823,10 @@ export async function handleAskUser(
   deps: CoordinatorMcpDeps,
   runtime: Pick<CoordinatorQueryRuntime, 'dispatchDeps'>,
   args: Record<string, unknown>,
+  role: AgentRole = 'coordinator',
 ) {
+  assertRoleCapability(role, 'ask_owner');
+  assertRoleTrustTier(role, 'owner_interaction');
   const questions = parseWith(
     askUserQuestionSchema.array().min(1).max(4),
     args.questions,

@@ -20,14 +20,14 @@ import { parseGithubPrUrl } from '../../lib/github-pr-url.js';
 import type { AppToken, UserToken } from '../../lib/github-token.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { safeParseJson } from '../../lib/safe-json.js';
+import {
+  archiveCleanWorktreesForBuild,
+  readTeamGitSettings,
+} from '../../machines/machine-worktrees.js';
 import { githubRepoOfProject } from '../../state/projects/git.js';
 import { settleLandedWaitingMergeTodo } from '../../state/projects/main-catch-up.js';
 import { hasPendingTaskCard } from '../coordinator/coordinator-question-store.js';
 import { shipLandedOnBase } from '../coordinator/delivery-fact.js';
-import {
-  archiveCleanWorktreesForBuild,
-  readTeamGitSettings,
-} from '../machines/machine-worktrees.js';
 import type { BuildDeps } from './build-core.js';
 import { sendBuildSteer } from './build-steer.js';
 import {

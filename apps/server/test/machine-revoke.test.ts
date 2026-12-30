@@ -6,7 +6,7 @@ import type pino from 'pino';
 import { describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { machine as machineTable, provider as providerTable } from '../src/db/schema.js';
-import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
+import { MachineWakeHub } from '../src/machines/machine-wake-hub.js';
 import {
   bootServer,
   createTestApiKey,

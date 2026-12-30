@@ -6,7 +6,7 @@ import {
   addUserMessageAttachmentGrants,
   attachmentIdsInUserText,
   normalizeAttachmentIdRef,
-} from '../src/services/conversations/attachment-authorization.js';
+} from '../src/runtime/conversations/attachment-authorization.js';
 import { bootServer } from './helpers.js';
 
 const disposables: (() => void)[] = [];

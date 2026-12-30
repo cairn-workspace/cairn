@@ -6,8 +6,8 @@ import {
 import { describe, expect, it } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
 import { machine, team } from '../src/db/schema.js';
+import { machineRuntimeAvailable } from '../src/machines/runtime-availability.js';
 import { openCoordinatorOarSession } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { machineRuntimeAvailable } from '../src/services/machines/runtime-availability.js';
 import { resolveOarWorkerRunner } from '../src/services/oar/oar-worker-dispatch.js';
 import {
   loadTeamModelCatalog,

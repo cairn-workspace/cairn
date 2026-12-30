@@ -37,6 +37,11 @@ import { skillState } from '../../db/schema/machines.js';
 import { attachment, machine, project, session, team, todo } from '../../db/schema.js';
 import { scanLocalSkills } from '../../integrations/skills.js';
 import { HttpError, notFound } from '../../lib/errors.js';
+import { machineRowDisplayName } from '../../machines/machine-display.js';
+import {
+  attachmentIdsInUserText,
+  normalizeAttachmentIdRef,
+} from '../../runtime/conversations/attachment-authorization.js';
 import { resolveCommitIdentity } from '../../state/projects/commit-identity.js';
 import {
   githubCloneUrl,
@@ -44,11 +49,6 @@ import {
   readLocalCheckoutOriginUrl,
   repositoriesOfProjectRow,
 } from '../../state/projects/git.js';
-import {
-  attachmentIdsInUserText,
-  normalizeAttachmentIdRef,
-} from '../conversations/attachment-authorization.js';
-import { machineRowDisplayName } from '../machines/machine-display.js';
 import { DEFAULT_HELPER_POLICY } from './hierarchical-workers.js';
 import { buildLazySkillsIndexBlock } from './lazy-skills-index.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';

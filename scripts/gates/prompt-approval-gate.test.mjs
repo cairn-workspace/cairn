@@ -569,3 +569,96 @@ test('positive control: allows editing existing component, deleting a component,
   });
   assert.deepEqual(findings, []);
 });
+
+test('exempts pure relative import-path relocations on non-prompt protected files (#8440)', (t) => {
+  const { dir, base } = repoWithChange(t, (root) => {
+    write(
+      root,
+      'apps/server/src/services/coordinator/coordinator-inputs.ts',
+      "import type { StepRow } from '../machines/step-row.js';\nexport const x = 1;\n",
+    );
+    write(
+      root,
+      'apps/server/src/services/coordinator/oar-coordinator-supervisor/prompts.ts',
+      [
+        "import { foo } from '../../conversations/compaction-state.js';",
+        "import { formatMachinesRoutingPromptSection } from '../../machines/machine-health.js';",
+        'export const P = foo;',
+      ].join('\n'),
+    );
+  });
+
+  // Relocation only (with biome-style alphabetical import reordering across hunks)
+  write(
+    dir,
+    'apps/server/src/services/coordinator/coordinator-inputs.ts',
+    "import type { StepRow } from '../../machines/step-row.js';\nexport const x = 1;\n",
+  );
+  write(
+    dir,
+    'apps/server/src/services/coordinator/oar-coordinator-supervisor/prompts.ts',
+    [
+      "import { formatMachinesRoutingPromptSection } from '../../../machines/machine-health.js';",
+      "import { foo } from '../../conversations/compaction-state.js';",
+      'export const P = foo;',
+    ].join('\n'),
+  );
+  const baseReloc = git(dir, ['rev-parse', 'HEAD']);
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '-m', 'relocate machine imports']);
+
+  const ok = quietRun({ rootDir: dir, baseRef: baseReloc, eventName: 'pull_request' });
+  assert.equal(ok.code, 0, ok.output);
+  assert.match(ok.output, /relative-import-relocation exempt/);
+
+  // Negative control 1: changing a prompt/logic line alongside an import relocation MUST still fail
+  write(
+    dir,
+    'apps/server/src/services/coordinator/oar-coordinator-supervisor/prompts.ts',
+    [
+      "import { formatMachinesRoutingPromptSection } from '../../../machines/machine-health.js';",
+      "import { foo } from '../../conversations/compaction-state.js';",
+      'export const P = "changed";',
+    ].join('\n'),
+  );
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '-m', 'also edit logic']);
+
+  const blockedLogic = quietRun({
+    rootDir: dir,
+    baseRef: baseReloc,
+    eventName: 'pull_request',
+    repo: 'o/r',
+    prNumber: '8440',
+    fetchLabels: () => [],
+  });
+  assert.equal(blockedLogic.code, 1, blockedLogic.output);
+
+  // Negative control 2: never exempt files under apps/server/src/prompts/ even for import-only edits
+  write(
+    dir,
+    'apps/server/src/prompts/worker.ts',
+    "import { x } from './helper.js';\nexport const B = x;\n",
+  );
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '-m', 'add prompt import']);
+  const basePrompt = git(dir, ['rev-parse', 'HEAD']);
+  write(
+    dir,
+    'apps/server/src/prompts/worker.ts',
+    "import { x } from '../prompts/helper.js';\nexport const B = x;\n",
+  );
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '-m', 'relocate prompt dir import']);
+
+  const blockedPrompt = quietRun({
+    rootDir: dir,
+    baseRef: basePrompt,
+    eventName: 'pull_request',
+    repo: 'o/r',
+    prNumber: '8441',
+    fetchLabels: () => [],
+  });
+  assert.equal(blockedPrompt.code, 1, blockedPrompt.output);
+  assert.ok(base.length > 0);
+});

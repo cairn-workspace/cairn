@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { RawEvent } from '@cairn/oar-runtime';
+import { getRoleProfile } from '@cairn/oar-runtime';
 import {
   type AccountVendor,
   canonicalHarnessWireModel,
@@ -11,9 +12,9 @@ import { eq, sql } from 'drizzle-orm';
 import { chiefTurnUsage, session } from '../../../db/schema.js';
 import { connectorToolDefsForTeam } from '../../../integrations/connector-broker.js';
 import { nowMs } from '../../../lib/ids.js';
+import { activeServerPiProviders } from '../../../machines/server-host-accounts.js';
 import { clearSessionMemoryPrefix } from '../../../memory/memory-prefix-cache.js';
-import { abortShadowCompactionSlot } from '../../conversations/shadow-compaction.js';
-import { activeServerPiProviders } from '../../machines/server-host-accounts.js';
+import { abortShadowCompactionSlot } from '../../../runtime/conversations/shadow-compaction.js';
 import {
   cleanupCoordinatorSessionArtifacts,
   syncCoordinatorPiAgentDir,
@@ -107,6 +108,9 @@ export function mountMcpServers(
     | 'runtimeBinding'
   > & { readonly projectId: string | null; readonly socketDirectory: string },
 ): Promise<CoordinatorMcpMount> {
+  if (!getRoleProfile('coordinator').supportsHostTools) {
+    throw new Error('Role "coordinator" does not permit host MCP tools');
+  }
   const threadIdForTitle =
     typeof input.threadId === 'string' && input.threadId !== '' ? input.threadId : null;
   return mountCoordinatorMcpServers({

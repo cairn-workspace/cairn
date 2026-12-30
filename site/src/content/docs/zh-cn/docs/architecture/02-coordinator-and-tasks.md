@@ -56,9 +56,9 @@ stateDiagram-v2
 
 | 共享 helper（`packages/shared/src/phase.ts`） | 包含阶段 | 主要用途 |
 |---|---|---|
-| `ENDED_PHASES` / `isEndedPhase` | `done`, `stopped`, `closed` | 工作区回收（`apps/server/src/services/machines/machine-workspaces.ts`）与终态判定 |
+| `ENDED_PHASES` / `isEndedPhase` | `done`, `stopped`, `closed` | 工作区回收（`apps/server/src/machines/machine-workspaces.ts`）与终态判定 |
 | `TERMINAL_TODO_PHASES` / `isTerminalTodoPhase` | `done`, `stopped`, `closed`, `failed` | 合并队列收尾、停止清理与构建生命周期 |
-| `NON_RUNNING_COMPACTION_PHASES` | `todo`, `done`, `stopped`, `closed`, `failed` | 上下文压缩门控（`apps/server/src/services/conversations/compaction-state.ts`） |
+| `NON_RUNNING_COMPACTION_PHASES` | `todo`, `done`, `stopped`, `closed`, `failed` | 上下文压缩门控（`apps/server/src/runtime/conversations/compaction-state.ts`） |
 | `ACTIVE_LINKABLE_PHASES` | `todo`, `queued`, `planning`, `building`, `confirm`, `needs_input` | 新消息与追问关联到未完结任务 |
 | `isSettledTodoPhase` | `done`, `stopped`, `closed`, `failed`, `waiting_merge` | Worker 唤醒同步（`apps/server/src/services/oar/worker-todo-sync-lifecycle.ts`） |
 

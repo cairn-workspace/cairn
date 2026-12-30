@@ -9,7 +9,7 @@ import {
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { artifactNote, session as sessionTable, todo } from '../src/db/schema.js';
-import { listReclaimableMachineWorkspaces } from '../src/services/machines/machine-workspaces.js';
+import { listReclaimableMachineWorkspaces } from '../src/machines/machine-workspaces.js';
 import { settleFixedTaskApp } from '../src/services/tasks/task-apps.js';
 import {
   bootServer,
@@ -305,5 +305,24 @@ describe('the web app of a task', () => {
       });
     expect(reclaimable(now + 5 * HOUR)).toEqual([]);
     expect(reclaimable(now + 80 * HOUR)).toEqual([workerId]);
+  });
+
+  test('a live app report for a deleted todo is stopped instead of orphaned', async () => {
+    const res = await post(MACHINE_API_ROUTES.apps, {
+      complete: true,
+      apps: [
+        {
+          todoId: 'todo-deleted-orphan',
+          status: 'running',
+          startedAt: Date.now(),
+          port: 41_300,
+        },
+      ],
+    });
+    expect(res.status).toBe(200);
+    expect(sent).toContainEqual({
+      type: 'machine.app.stop',
+      todoId: 'todo-deleted-orphan',
+    });
   });
 });

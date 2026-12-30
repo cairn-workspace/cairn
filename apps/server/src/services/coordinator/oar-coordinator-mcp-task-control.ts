@@ -1,4 +1,5 @@
-import { serverText } from '@cairn/shared';
+import { type AgentRole, assertRoleCapability, assertRoleTrustTier } from '@cairn/oar-runtime';
+import { serverText, TODO_MODES, type TodoMode } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { oarSessionFollowup, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
@@ -76,6 +77,7 @@ export function createCoordinatorDispatchRuntime(
         'todoId',
         'sourceTodoId',
         'supersedesTodoId',
+        'mode',
         'model',
         'effort',
         'thinkingLevel',
@@ -157,7 +159,10 @@ export async function handleSteerTask(
   deps: CoordinatorMcpDeps,
   runtime: CoordinatorDispatchRuntime,
   args: Record<string, unknown>,
+  role: AgentRole = 'coordinator',
 ) {
+  assertRoleCapability(role, 'mutate_durable_state');
+  assertRoleTrustTier(role, 'state_mutation');
   const { dispatchDeps, machineNameOf, reopenSteeredTodo, addChiefWatchForResumedTodo } = runtime;
   const text = str(args, 'text');
   if (!text) throw new HttpError(400, 'steer_task requires text');
@@ -204,6 +209,14 @@ export async function handleSteerTask(
       .where(and(eq(todo.id, sourceTodoId), eq(todo.teamId, deps.teamId)))
       .get();
     if (srcRow === undefined) throw notFound(`todo ${sourceTodoId}`);
+  }
+  const rawMode = args.mode;
+  let explicitMode: TodoMode | undefined;
+  if (rawMode !== undefined) {
+    if (typeof rawMode !== 'string' || !(TODO_MODES as readonly string[]).includes(rawMode)) {
+      throw new HttpError(400, `mode must be one of: ${TODO_MODES.join(', ')}`);
+    }
+    explicitMode = rawMode as TodoMode;
   }
   const target = sessionOrTodo(args);
   if (target.sessionId !== undefined && target.todoId !== undefined) {
@@ -314,12 +327,62 @@ export async function handleSteerTask(
     }
     explicitOwnerMessageIds = args.ownerMessageIds.map((id) => id.trim());
   }
+  const targetTodoForMode = deps.db
+    .select()
+    .from(todo)
+    .where(
+      and(
+        eq(todo.teamId, deps.teamId),
+        target.todoId !== undefined
+          ? eq(todo.id, target.todoId)
+          : eq(todo.latestBuildId, targetSessionId),
+      ),
+    )
+    .get();
+  let promotedFrom: TodoMode | null = null;
+  let effectiveTaskMode: TodoMode | undefined = targetTodoForMode?.mode;
+  if (explicitMode !== undefined && targetTodoForMode) {
+    if (targetTodoForMode.mode !== explicitMode) {
+      promotedFrom = targetTodoForMode.mode;
+      let nextOutput = targetTodoForMode.output;
+      if (
+        explicitMode === 'execute' &&
+        targetTodoForMode.output === 'info' &&
+        targetTodoForMode.projectId
+      ) {
+        const proj = deps.db
+          .select({ repoKind: project.repoKind })
+          .from(project)
+          .where(and(eq(project.id, targetTodoForMode.projectId), eq(project.teamId, deps.teamId)))
+          .get();
+        if (proj?.repoKind) nextOutput = 'code';
+      }
+      deps.db
+        .update(todo)
+        .set({
+          mode: explicitMode,
+          output: nextOutput,
+          v: targetTodoForMode.v + 1,
+        })
+        .where(and(eq(todo.id, targetTodoForMode.id), eq(todo.teamId, deps.teamId)))
+        .run();
+      deps.hub?.publish(deps.teamId, () => ({
+        type: 'todo.updated',
+        todoId: targetTodoForMode.id,
+      }));
+    }
+    effectiveTaskMode = explicitMode;
+  }
   const steerForward = resolveSteerOwnerAttachments(
     deps,
     text,
     targetSessionId,
     explicitOwnerMessageIds,
   );
+  const forwardedText =
+    promotedFrom !== null && explicitMode !== undefined
+      ? `[mode promoted: ${promotedFrom} -> ${explicitMode}]\n\n${steerForward.text}`
+      : steerForward.text;
   const inputClientMessageId =
     clientMessageId ??
     (handoffRequestId !== undefined
@@ -329,7 +392,7 @@ export async function handleSteerTask(
   await relayOarWorkerInput(
     dispatchDeps,
     targetSessionId,
-    { text: steerForward.text, clientMessageId: inputClientMessageId },
+    { text: forwardedText, clientMessageId: inputClientMessageId },
     {
       origin: 'coordinator',
       ...(steerForward.grantAttachmentIds.length > 0
@@ -378,6 +441,10 @@ export async function handleSteerTask(
           receiptClientMessageId: handoffReceiptClientMessageId(handoffRequestId),
         }
       : {};
+  const modeFields = {
+    ...(effectiveTaskMode !== undefined ? { taskMode: effectiveTaskMode } : {}),
+    ...(promotedFrom !== null ? { promotedFrom } : {}),
+  };
   const machineId = freshRow?.machineId ?? row.machineId;
   if (liveBefore && followupRow?.state === 'relayed' && followupRow.targetEpoch === row.runEpoch) {
     return {
@@ -386,6 +453,7 @@ export async function handleSteerTask(
       sessionId: targetSessionId,
       ...(linkedTask ?? {}),
       ...handoffFields,
+      ...modeFields,
       summary: describeSteerOutcome({
         mode: 'live_steer',
         machineName: machineNameOf(machineId),
@@ -404,6 +472,7 @@ export async function handleSteerTask(
       sessionId: row.id,
       ...(linkedTask ?? {}),
       ...handoffFields,
+      ...modeFields,
       runEpoch: freshRow.runEpoch,
       ...(machineId !== null ? { machineId } : {}),
       summary: describeSteerOutcome({
@@ -418,6 +487,7 @@ export async function handleSteerTask(
     sessionId: row.id,
     ...(linkedTask ?? {}),
     ...handoffFields,
+    ...modeFields,
     ...(machineId !== null ? { machineId } : {}),
     summary: describeSteerOutcome({
       mode: 'followup_queued',
@@ -430,7 +500,10 @@ export async function handleShipTask(
   deps: CoordinatorMcpDeps,
   runtime: CoordinatorDispatchRuntime,
   args: Record<string, unknown>,
+  role: AgentRole = 'coordinator',
 ) {
+  assertRoleCapability(role, 'mutate_durable_state');
+  assertRoleTrustTier(role, 'state_mutation');
   const { dispatchDeps, reopenSteeredTodo } = runtime;
   const target = sessionOrTodo(args);
   if (!target.sessionId && !target.todoId) throw new HttpError(400, 'ship_task requires sessionId');
@@ -506,7 +579,10 @@ export async function handleStopTask(
   deps: CoordinatorMcpDeps,
   runtime: CoordinatorDispatchRuntime,
   args: Record<string, unknown>,
+  role: AgentRole = 'coordinator',
 ) {
+  assertRoleCapability(role, 'mutate_durable_state');
+  assertRoleTrustTier(role, 'state_mutation');
   const { dispatchDeps } = runtime;
   const target = sessionOrTodo(args);
   const targetSessionId = resolveTaskSessionId(deps.db, deps.teamId, target, 'stop_task');
@@ -563,7 +639,10 @@ export async function handleCompleteTask(
   deps: CoordinatorMcpDeps,
   _runtime: CoordinatorDispatchRuntime,
   args: Record<string, unknown>,
+  role: AgentRole = 'coordinator',
 ) {
+  assertRoleCapability(role, 'mutate_durable_state');
+  assertRoleTrustTier(role, 'state_mutation');
   const todoId = str(args, 'todoId');
   if (!todoId) throw new HttpError(400, 'complete_task requires todoId');
   const summary = str(args, 'summary')?.trim() ?? '';

@@ -3,7 +3,7 @@ import type { Db } from '../../db/client.js';
 import {
   type ActiveServerPiProvider,
   activeServerPiProviderFor,
-} from '../machines/server-host-accounts.js';
+} from '../../machines/server-host-accounts.js';
 import { openProviderKey } from '../providers/providers.js';
 import { keylessEndpoint } from '../providers/routing-rules.js';
 import { coordinatorRoute } from './coordinator-route.js';

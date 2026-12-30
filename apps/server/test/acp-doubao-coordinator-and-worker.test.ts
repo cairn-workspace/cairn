@@ -15,6 +15,7 @@ import {
   routingRule,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { machineRuntimeAvailable } from '../src/machines/runtime-availability.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
 import { coordinatorRouteVerdict } from '../src/services/coordinator/coordinator-route.js';
@@ -22,7 +23,6 @@ import { startCoordinator } from '../src/services/coordinator/index.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { sendChiefMessage } from '../src/services/coordinator/service.js';
-import { machineRuntimeAvailable } from '../src/services/machines/runtime-availability.js';
 import {
   dispatchOarWorker,
   resolveOarWorkerRunner,
