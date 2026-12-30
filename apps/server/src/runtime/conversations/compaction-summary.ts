@@ -30,6 +30,12 @@ import {
 } from '../../services/coordinator/coordinator-oneshot.js';
 import { clipSummaryText, selectDeterministicSummaryLines } from './compaction-constraints.js';
 import { cardAskOf, compactionMarkerOf, saveCompactionSummary } from './compaction-state.js';
+import {
+  extractFallbackTranscript,
+  FALLBACK_TRANSCRIPT_LINE_MAX_CHARS,
+  FALLBACK_TRANSCRIPT_MAX_CHARS,
+  sanitizeFallbackTranscriptText,
+} from './fallback-transcript-extractor.js';
 
 export type CompactionSummarize = (prompt: string) => Promise<string | null>;
 
@@ -59,12 +65,10 @@ interface SegmentFacts {
   messageCount: number;
 }
 
-const SEGMENT_MAX_CHARS = 120_000;
 const SUMMARIZE_TIMEOUT_MS = 25_000;
 const TASK_LINK_RE = /\[([^\]\n]{1,200})\]\(todo:([A-Za-z0-9_-]+)\)/g;
 const PATH_CLUE_RE = /\b(?:apps|packages|scripts|docs)\/[A-Za-z0-9_./-]{2,80}(?:\.[A-Za-z0-9]+)?/g;
 const TOOLCALL_LINE_RE = /^\[toolcall:[^\n]*\]$/gm;
-const NOOP_RE = /<noop\s*\/>/gi;
 
 const inFlightByDb = new WeakMap<Db, Map<string, Promise<CompactionSummaryResponse>>>();
 
@@ -114,14 +118,7 @@ function parseJsonValue(raw: unknown): unknown {
   }
 }
 
-function sanitizeReadableLine(text: string): string {
-  const redacted = String(redactSecrets(text).value ?? '');
-  return redacted
-    .replace(TOOLCALL_LINE_RE, '')
-    .replace(NOOP_RE, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
+const sanitizeReadableLine = sanitizeFallbackTranscriptText;
 
 const clipText = clipSummaryText;
 
@@ -180,17 +177,6 @@ function extractTextBlocksFromContent(parsed: unknown): string {
   const record = parsed as Record<string, unknown>;
   if (record.type === 'text' && typeof record.text === 'string') return record.text;
   return '';
-}
-
-function newestLines(lines: readonly string[], maxChars: number): string[] {
-  let room = maxChars;
-  let from = lines.length;
-  while (from > 0) {
-    room -= (lines[from - 1] ?? '').length;
-    if (room < 0) break;
-    from -= 1;
-  }
-  return lines.slice(from);
 }
 
 function collectSegmentFacts(
@@ -295,7 +281,12 @@ function collectSegmentFacts(
   }
 
   return {
-    transcriptLines: newestLines(transcriptLines, SEGMENT_MAX_CHARS),
+    transcriptLines: extractFallbackTranscript({
+      lines: transcriptLines,
+      goal: userLines[0],
+      maxChars: FALLBACK_TRANSCRIPT_MAX_CHARS,
+      maxLineChars: FALLBACK_TRANSCRIPT_LINE_MAX_CHARS,
+    }).lines,
     userLines,
     assistantLines,
     tasks,

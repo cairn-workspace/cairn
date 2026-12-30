@@ -8,6 +8,12 @@ import {
 } from '@cairn/shared';
 import type { todo } from '../../db/schema.js';
 import {
+  extractFallbackTranscript,
+  FALLBACK_TRANSCRIPT_LINE_MAX_CHARS,
+  FALLBACK_TRANSCRIPT_MAX_CHARS,
+  sanitizeFallbackTranscriptText,
+} from '../../runtime/conversations/fallback-transcript-extractor.js';
+import {
   fairSectionBudgets,
   HANDOFF_SECTION_BUDGETS,
   historyExcerpt,
@@ -19,8 +25,6 @@ import { extractRecordUsage } from './run-timeline-shared.js';
 type TodoRow = typeof todo.$inferSelect;
 
 const TAIL_LINE_MAX_CHARS = 300;
-const SUMMARY_TAIL_LINE_MAX_CHARS = 1_200;
-const SUMMARY_TAIL_MAX_CHARS = 24_000;
 export const HANDOFF_BRIEF_MAX_CHARS = 20_000;
 
 export interface HandoffFacts {
@@ -88,16 +92,16 @@ function clip(text: string, max = TAIL_LINE_MAX_CHARS): string {
   return oneLine.length <= max ? oneLine : `${oneLine.slice(0, max - 1)}…`;
 }
 
-function stepLineOf(record: StreamRecord): string | null {
+function stepLineOf(record: StreamRecord, maxChars = TAIL_LINE_MAX_CHARS): string | null {
   const payload = record.payload;
   switch (record.kind) {
     case 'user': {
       const text = payloadText(payload);
-      return text === null ? null : clip(`user: ${text}`);
+      return text === null ? null : clip(`user: ${text}`, maxChars);
     }
     case 'assistant': {
       const text = payloadText(payload);
-      return text === null ? null : clip(`assistant: ${text}`);
+      return text === null ? null : clip(`assistant: ${text}`, maxChars);
     }
     case 'tool': {
       if (typeof payload !== 'object' || payload === null) return null;
@@ -109,18 +113,19 @@ function stepLineOf(record: StreamRecord): string | null {
             ? entry.type
             : 'tool';
       const text = payloadText(payload) ?? (typeof entry.summary === 'string' ? entry.summary : '');
-      return clip(`tool ${name}${text === '' ? '' : `: ${text}`}`);
+      return clip(`tool ${name}${text === '' ? '' : `: ${text}`}`, maxChars);
     }
     case 'question':
     case 'approval': {
       const text = payloadText(payload);
-      return text === null ? null : clip(`${record.kind}: ${text}`);
+      return text === null ? null : clip(`${record.kind}: ${text}`, maxChars);
     }
     case 'error': {
       if (typeof payload !== 'object' || payload === null) return null;
       const entry = payload as Record<string, unknown>;
       return clip(
         `error: ${String(entry.failure ?? entry.event ?? 'error')}: ${String(entry.reason ?? '')}`,
+        maxChars,
       );
     }
     default:
@@ -155,28 +160,30 @@ export async function collectHandoffFacts(
   if (linkedTodoRow !== undefined) {
     rawGoal = appendTaskDecisionsOnce(rawGoal, linkedTodoRow.decisions);
   }
-  const goal = historyExcerpt(rawGoal, 6_000, 'goal clipped');
-  const newestFirst = [...mergeAdjacentAssistantRecords(records)].reverse();
-  const budgetedRecentLines = (maxChars: number, lineCap: number): string[] => {
-    const out: string[] = [];
-    let budget = maxChars;
-    for (const record of newestFirst) {
-      if (budget <= 0) break;
-      const raw = stepLineOf(record);
-      if (raw === null) continue;
-      const line = raw.length > lineCap ? `${raw.slice(0, lineCap - 1)}…` : raw;
-      if (out.length > 0 && line.length + 1 > budget) break;
-      const clipped = line.slice(0, Math.max(1, budget));
-      out.push(clipped);
-      budget -= clipped.length + 1;
-    }
-    return out.reverse();
-  };
+  const goal = historyExcerpt(sanitizeFallbackTranscriptText(rawGoal), 6_000, 'goal clipped');
+  const mergedRecords = mergeAdjacentAssistantRecords(records);
+  const rawStepLines = mergedRecords
+    .map((record) => stepLineOf(record, TAIL_LINE_MAX_CHARS))
+    .filter((line): line is string => line !== null);
+  const rawSummaryLines = mergedRecords
+    .map((record) => stepLineOf(record, FALLBACK_TRANSCRIPT_LINE_MAX_CHARS))
+    .filter((line): line is string => line !== null);
   const stepBudget = HANDOFF_SECTION_BUDGETS[1]?.max ?? 8_000;
-  const stepLines = budgetedRecentLines(stepBudget, TAIL_LINE_MAX_CHARS);
-  const summaryTail = budgetedRecentLines(SUMMARY_TAIL_MAX_CHARS, SUMMARY_TAIL_LINE_MAX_CHARS).join(
-    '\n',
-  );
+  const stepLines = extractFallbackTranscript({
+    lines: rawStepLines,
+    maxChars: stepBudget,
+    maxLineChars: TAIL_LINE_MAX_CHARS,
+    collapseWhitespace: true,
+    preserveGoalOnOverflow: false,
+  }).lines;
+  const summaryTail = extractFallbackTranscript({
+    lines: rawSummaryLines,
+    goal,
+    maxChars: FALLBACK_TRANSCRIPT_MAX_CHARS,
+    maxLineChars: FALLBACK_TRANSCRIPT_LINE_MAX_CHARS,
+    collapseWhitespace: true,
+    preserveGoalOnOverflow: true,
+  }).text;
   let diffStat = '(diff unavailable: the worktree lives on the runner)';
   const localPath =
     metadata?.workspace?.repoKind === 'local' ? metadata.workspace.localPath : undefined;
@@ -192,9 +199,11 @@ export async function collectHandoffFacts(
   }
   const lastError = [...records].reverse().find((record) => record.kind === 'error');
   const rateLimitLine = clip(
-    typeof lastError?.payload === 'object' && lastError.payload !== null
-      ? `rate limited: ${String((lastError.payload as Record<string, unknown>).reason ?? '')}`
-      : 'rate limited (error line unavailable)',
+    sanitizeFallbackTranscriptText(
+      typeof lastError?.payload === 'object' && lastError.payload !== null
+        ? `rate limited: ${String((lastError.payload as Record<string, unknown>).reason ?? '')}`
+        : 'rate limited (error line unavailable)',
+    ),
   );
   return {
     goal,
