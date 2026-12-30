@@ -79,17 +79,47 @@ export function extractReleasePublishedSha(release) {
   return null;
 }
 
-export function fetchNshPublishedSha({ repo, channel = DEFAULT_NSH_CHANNEL, gh }) {
+export function extractLatestJsonUpdatedAt(release) {
+  if (release === null || release === undefined || typeof release !== 'object') return null;
+  const assets = Array.isArray(release.assets) ? release.assets : [];
+  const latestAsset = assets.find((asset) => asset?.name === 'latest.json');
+  const updatedAt =
+    typeof latestAsset?.updated_at === 'string' ? latestAsset.updated_at.trim() : '';
+  if (!updatedAt || !Number.isFinite(Date.parse(updatedAt))) return null;
+  return updatedAt;
+}
+
+export function isWithinReleaseCooldown({
+  publishedAtIso,
+  minIntervalMinutes = 0,
+  nowMs = Date.now(),
+  force = false,
+}) {
+  if (force) return false;
+  const minMinutes = Number(minIntervalMinutes);
+  if (!Number.isFinite(minMinutes) || minMinutes <= 0) return false;
+  if (typeof publishedAtIso !== 'string' || publishedAtIso.trim().length === 0) return false;
+  const publishedMs = Date.parse(publishedAtIso);
+  if (!Number.isFinite(publishedMs) || !Number.isFinite(nowMs)) return false;
+  const elapsedMs = nowMs - publishedMs;
+  if (elapsedMs < 0) return false;
+  return elapsedMs < minMinutes * 60_000;
+}
+
+export function fetchNshRelease({ repo, channel = DEFAULT_NSH_CHANNEL, gh }) {
   const tag = nshChannelReleaseTag(channel);
-  let release;
   try {
-    release = JSON.parse(gh(['api', `repos/${repo}/releases/tags/${tag}`]));
+    return JSON.parse(gh(['api', `repos/${repo}/releases/tags/${tag}`]));
   } catch (error) {
+    if (error instanceof SyntaxError) return null;
     const msg = String(error?.stderr ?? error?.message ?? error);
     if (/404|not found/i.test(msg)) return null;
     throw error;
   }
-  return extractReleasePublishedSha(release);
+}
+
+export function fetchNshPublishedSha({ repo, channel = DEFAULT_NSH_CHANNEL, gh }) {
+  return extractReleasePublishedSha(fetchNshRelease({ repo, channel, gh }));
 }
 
 export function nshBundleChanged({ baseSha, sha, git }) {
@@ -136,12 +166,33 @@ function main() {
   const channel = (process.env.NSH_CHANNEL || DEFAULT_NSH_CHANNEL).trim() || DEFAULT_NSH_CHANNEL;
   const force = process.env.FORCE_RELEASE === 'true';
   const minAgeHours = Number(process.env.MIN_AGE_HOURS || '0');
+  const minReleaseIntervalMinutes = Number(process.env.MIN_RELEASE_INTERVAL_MINUTES || '0');
   const tipSha = (process.argv[2] || process.env.RELEASE_SHA || '').trim();
   if (!/^[0-9a-f]{40}$/i.test(tipSha)) {
     throw new Error(`invalid tip SHA: ${tipSha}`);
   }
 
-  const currentPublishedSha = fetchNshPublishedSha({ repo, channel, gh: defaultGh });
+  const release = fetchNshRelease({ repo, channel, gh: defaultGh });
+  const currentPublishedSha = extractReleasePublishedSha(release);
+  const latestJsonUpdatedAt = extractLatestJsonUpdatedAt(release);
+  const nowMs = Date.now();
+
+  if (
+    isWithinReleaseCooldown({
+      publishedAtIso: latestJsonUpdatedAt,
+      minIntervalMinutes: minReleaseIntervalMinutes,
+      nowMs,
+      force,
+    })
+  ) {
+    const elapsedMinutes = Math.floor((nowMs - Date.parse(latestJsonUpdatedAt)) / 60_000);
+    console.log('release=false');
+    console.log(`tag=${nshChannelReleaseTag(channel)}`);
+    console.log(
+      `reason=cooldown active: latest.json updated ${elapsedMinutes}m ago (< ${minReleaseIntervalMinutes}m)`,
+    );
+    return;
+  }
 
   const limit =
     Number.isFinite(minAgeHours) && minAgeHours > 0
