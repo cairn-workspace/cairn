@@ -31,6 +31,7 @@ import {
   isBlockedHostname,
   isPrivateOrTailnetHost,
   normalizeHost,
+  toGlobalResponse,
 } from './connector-url-safety.js';
 import { githubAppRegistration } from './github-app-registration.js';
 import { connectionToken, readGithubConnectionStatus } from './github-connection.js';
@@ -442,13 +443,15 @@ export function createPublicOAuthFetch(env: NodeJS.ProcessEnv): typeof fetch {
   const connect = { lookup: publicLookup };
   const dispatcher =
     proxy === null ? new Agent({ connect }) : new EnvHttpProxyAgent({ ...proxy, connect });
-  return (async (input: string | URL, init?: RequestInit) => {
-    if (proxy !== null) await requirePublicHost(new URL(input).hostname);
-    return undiciFetch(input, {
+  return async (input, init) => {
+    const target = input instanceof Request ? input.url : input;
+    if (proxy !== null) await requirePublicHost(new URL(target).hostname);
+    const res = await undiciFetch(target, {
       ...(init as Parameters<typeof undiciFetch>[1]),
       dispatcher,
     });
-  }) as unknown as typeof fetch;
+    return toGlobalResponse(res);
+  };
 }
 
 export const publicOAuthFetch = createPublicOAuthFetch(process.env);

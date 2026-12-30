@@ -1,12 +1,32 @@
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import { isIP } from 'node:net';
 import { isPrivateAddress } from '@cairn/shared/private-address';
-import { Agent, type RequestInit as UndiciRequestInit, fetch as undiciFetch } from 'undici';
+import {
+  Agent,
+  type RequestInit as UndiciRequestInit,
+  type Response as UndiciResponse,
+  fetch as undiciFetch,
+} from 'undici';
 import { HttpError } from '../lib/errors.js';
 
 // Direct dispatcher for explicitly authorized loopback/private/tailnet MCP hosts
 // so ambient HTTP_PROXY / HTTPS_PROXY / NODE_USE_ENV_PROXY never hijack local
 // or tailnet connections after assertBrokerUrlSafe approves them.
+const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
+
+export function toGlobalResponse(res: UndiciResponse): Response {
+  const headers = new Headers();
+  for (const [key, value] of res.headers) {
+    headers.append(key, value);
+  }
+  const body = NULL_BODY_STATUSES.has(res.status) ? null : res.body;
+  return new Response(body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  });
+}
+
 const directPrivateAgent = new Agent();
 
 const OFFICIAL_SAAS_MCP_HOSTS = [
@@ -212,7 +232,7 @@ export function createBrokerFetch(opts: BrokerFetchOptions = {}): typeof fetch {
           : {}),
         ...(signal ? { signal } : {}),
       };
-      return (await undiciFetch(url.toString(), directInit)) as unknown as Response;
+      return toGlobalResponse(await undiciFetch(url.toString(), directInit));
     }
 
     const forwarded = input instanceof Request ? new Request(url, input) : url.toString();

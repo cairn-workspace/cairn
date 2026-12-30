@@ -1,8 +1,10 @@
+import { Response as UndiciResponse } from 'undici';
 import { describe, expect, test } from 'vitest';
 import {
   assertBrokerUrlSafe,
   isBlockedHostname,
   isPrivateOrTailnetHost,
+  toGlobalResponse,
 } from '../src/integrations/connector-url-safety.js';
 import { assertAllowedMcpConnectorUrl } from '../src/integrations/mcp-servers-store.js';
 import { HttpError } from '../src/lib/errors.js';
@@ -82,5 +84,25 @@ describe('connector URL safety and trailing-dot FQDN normalization', () => {
       }),
     ).rejects.toMatchObject({ status: 403 });
     expect(lookupCalled).toBe(false);
+  });
+
+  test('toGlobalResponse preserves status, body, multi-value headers, and null-body statuses', async () => {
+    const okHeaders = new Headers();
+    okHeaders.append('set-cookie', 'a=1; Path=/');
+    okHeaders.append('set-cookie', 'b=2; Path=/');
+    okHeaders.set('content-type', 'text/plain');
+    const okRes = toGlobalResponse(
+      new UndiciResponse('hello-mcp', { status: 200, statusText: 'OK', headers: okHeaders }),
+    );
+    expect(okRes).toBeInstanceOf(Response);
+    expect(okRes.status).toBe(200);
+    expect(await okRes.text()).toBe('hello-mcp');
+    expect(okRes.headers.getSetCookie()).toEqual(['a=1; Path=/', 'b=2; Path=/']);
+
+    const noContentRes = toGlobalResponse(
+      new UndiciResponse(null, { status: 204, statusText: 'No Content' }),
+    );
+    expect(noContentRes.status).toBe(204);
+    expect(noContentRes.body).toBeNull();
   });
 });
