@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import type { AppContext } from '../system/context.js';
 import { createArtifactNoteRoutes } from './artifact-notes.js';
-import { registerArtifactRoutes } from './artifacts.js';
+import { createArtifactRoutes } from './artifacts.js';
 import { createBootstrapRoutes } from './bootstrap.js';
 import { createBrowserRoutes } from './browser.js';
 import { createBtwAndRecapRoutes } from './btw-and-recap.js';
@@ -49,8 +49,8 @@ export function createRoutes(ctx: AppContext) {
     .route('/', createOarStreamRoutes(ctx))
     .route('/', createScheduleWebhookRoutes(ctx))
     .route('/', createTranscriptionRoutes(ctx))
-    .route('/', createVoiceRoutes(ctx));
-  registerArtifactRoutes(app as unknown as Hono, ctx);
+    .route('/', createVoiceRoutes(ctx))
+    .route('/', createArtifactRoutes(ctx));
   return app;
 }
 
