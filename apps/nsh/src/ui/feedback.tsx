@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
-import { Icon } from "./icons";
+import { Icon, type IconSize } from "./icons";
 import { Spinner } from "./loading";
 import { MacButton } from "./primitives";
 import { FILL } from "./surface-tokens";
@@ -141,7 +141,7 @@ export function StatusIconBadge(props: {
   icon: Parameters<typeof Icon>[0]["name"];
   tone?: "error";
   size?: number;
-  iconSize?: number;
+  iconSize?: IconSize;
   class?: string;
 }) {
   const size = props.size ?? 16;
