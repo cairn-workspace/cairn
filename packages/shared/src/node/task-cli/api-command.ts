@@ -72,10 +72,22 @@ export async function executeApiSubcommand(
       'INVALID_METHOD',
     );
   }
-  if (!rawPath.startsWith('/')) {
-    throw new TaskCliError('API path must start with "/".', TASK_CLI_EXIT.usage, 'INVALID_PATH');
+  if (!rawPath.startsWith('/') || rawPath.startsWith('//')) {
+    throw new TaskCliError(
+      'API path must start with a single "/".',
+      TASK_CLI_EXIT.usage,
+      'INVALID_PATH',
+    );
   }
-  const body = await parseApiDataFlag(flagStr(flags, '--data'), io);
+  const rawData = flagStr(flags, '--data');
+  if (method === 'GET' && rawData !== undefined) {
+    throw new TaskCliError(
+      '--data cannot be used with GET requests.',
+      TASK_CLI_EXIT.usage,
+      'INVALID_OPTION',
+    );
+  }
+  const body = await parseApiDataFlag(rawData, io);
   const res = await requestTaskApiRaw(client, method, rawPath, body);
   if (res.status >= 200 && res.status < 300) {
     if (res.text.length > 0) {
