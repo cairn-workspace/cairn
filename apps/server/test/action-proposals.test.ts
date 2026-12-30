@@ -405,12 +405,12 @@ describe('todo deletion approval', () => {
     return s;
   }
 
-  async function modelDeletes(s: ReturnType<typeof taskWorld>, todoIds: string[]) {
+  async function modelDeletes(s: ReturnType<typeof taskWorld>, taskIds: string[]) {
     return (await testCoordinatorMcpTool(s, 'delete_tasks', {
       threadId: 'thread-a',
       projectId: 'project-a',
       sessionId: 'coord-session-action-proposals',
-    }).invoke({ todoIds })) as { status: string; proposalId: string };
+    }).invoke({ taskIds })) as { status: string; proposalId: string };
   }
 
   const tasks = (s: ReturnType<typeof taskWorld>) =>

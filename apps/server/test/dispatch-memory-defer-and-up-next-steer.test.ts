@@ -447,7 +447,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
       .where(eq(todoTable.id, taskB.todoId))
       .run();
     await expect(
-      h.steerTool([]).invoke({ todoId: taskB.todoId, text: 'Try steering archived' }),
+      h.steerTool([]).invoke({ taskId: taskB.todoId, text: 'Try steering archived' }),
     ).rejects.toMatchObject({ status: 409 });
   });
 
@@ -748,7 +748,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
               expectedTags[act.target].push(marker);
             } else if (existingRow.latestBuildId === null && existingRow.phase === 'todo') {
               await h.dispatchTool([]).invoke({
-                todoId: existingRow.id,
+                taskId: existingRow.id,
                 briefing: `Update ${marker}`,
                 clientMessageId: `cm-${stepSeq}`,
               });
@@ -771,7 +771,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
               expectedTags[act.target].push(marker);
             } else if (existingRow.latestBuildId === null && existingRow.phase === 'todo') {
               await h.dispatchTool([]).invoke({
-                todoId: existingRow.id,
+                taskId: existingRow.id,
                 briefing: `Append ${marker}`,
                 start: false,
               });
@@ -779,7 +779,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
             } else {
               await expect(
                 h.dispatchTool([]).invoke({
-                  todoId: existingRow.id,
+                  taskId: existingRow.id,
                   briefing: `Reject ${marker}`,
                   start: false,
                 }),

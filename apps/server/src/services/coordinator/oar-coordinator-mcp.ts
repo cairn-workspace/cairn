@@ -118,7 +118,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.dispatchTask,
       description:
-        'Delegate coding, prototyping, or verification asynchronously to an isolated Worker; returns at once, end your turn to wait. Route via list_tasks (includeArchived: true for archived): unarchived with session -> message_task; unstarted -> dispatch_task(taskId) (start: false updates Up next); archived -> dispatch_task(sourceTaskId); bare dispatch_task -> independent new work (distinct title). Lookup follow-ups: small fix -> message_task(taskId, mode: "execute"); larger/separate -> dispatch_task(sourceTaskId). Offline target machine -> ask_user (wait vs online). Low runner memory saves to Up next for auto-start. Multi-project thread naming no project -> ask_user.',
+        'Delegate coding, prototyping, or verification asynchronously to a fresh isolated Worker; end your turn to wait. Route via list_tasks (includeArchived: true for archived): unarchived w/ session -> message_task; unstarted -> dispatch_task with taskId (start: false updates Up next); archived -> dispatch_task with sourceTaskId; bare dispatch_task is only for genuinely independent new deliverables (distinct title). Lookup follow-ups: small fix -> message_task(taskId, mode: "execute"); larger/separate -> dispatch_task(sourceTaskId). Offline target machine -> ask_user (wait vs online). Low runner memory saves to Up next for auto-start. Multi-project thread naming no project -> ask_user.',
       inputSchema: {
         type: 'object',
         properties: {

@@ -399,7 +399,7 @@ describe('parked_offline recovery when an online runner holds, streams, or admit
       projectId: project.id,
     });
     const steerRes = (await steerTool.invoke({
-      todoId: dispatched.id,
+      taskId: dispatched.id,
       text: '更正：主按钮不要蓝色，改成绿色。',
       clientMessageId: 'parked-steer-idem-1',
     })) as { ok: boolean; mode: string; sessionId: string; summary: string };
@@ -411,7 +411,7 @@ describe('parked_offline recovery when an online runner holds, streams, or admit
     });
 
     await steerTool.invoke({
-      todoId: dispatched.id,
+      taskId: dispatched.id,
       text: '更正：主按钮不要蓝色，改成绿色。',
       clientMessageId: 'parked-steer-idem-1',
     });
