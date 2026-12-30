@@ -1,6 +1,7 @@
 import type { MachineAccountEntry, MachineVendorAccounts } from '@cairn/shared';
 import { effectiveAccountPlanWeight, quotaRenewedSinceHold } from '@cairn/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { session as sessionTable } from '../src/db/schema.js';
 import {
   acquireAccountDispatchReservation,
   collectSharedInFlightByAccountId,
@@ -14,6 +15,7 @@ import {
   resolveNextRunnerVendorAccount,
 } from '../src/machines/runner-account-eligibility.js';
 import { earliestResumeAt } from '../src/services/coordinator/coordinator-account.js';
+import { bootServer, insertMachine } from './helpers.js';
 
 const NOW = Date.parse('2026-12-30T07:05:30.000Z');
 const H = 3_600_000;
@@ -625,69 +627,107 @@ describe('issue #8582: 8-account deterministic routing eval (T1-T9)', () => {
   });
 
   it('T9: counts shared Coordinator+Worker in-flight DB sessions and scoped burst reservations that release immediately', () => {
-    const fakeDb = {
-      select: () => ({
-        from: () => ({
-          where: () => ({
-            all: () => [{ id: 'sess_coord' }, { id: 'sess_worker' }],
-          }),
-        }),
-      }),
-    } as unknown as Parameters<typeof collectSharedInFlightByAccountId>[0];
-    const fakeStore = {
-      readSessionMetadata: (id: string) =>
-        id === 'sess_coord' ? { accountId: 'acct_a' } : { accountId: 'acct_a' },
-    };
-    const releaseA = acquireAccountDispatchReservation({
-      teamId: 't1',
-      machineId: 'm1',
-      vendor: 'antigravity',
-      accountId: 'acct_a',
-      now: NOW,
-    });
-    const releaseB = acquireAccountDispatchReservation({
-      teamId: 't1',
-      machineId: 'm1',
-      vendor: 'antigravity',
-      accountId: 'acct_b',
-      now: NOW,
-    });
+    const s = bootServer({ authToken: 'owner-token-t9-routing' });
+    try {
+      const m1 = insertMachine(s, { name: 'runner-t9' });
+      const now = NOW;
+      s.db
+        .insert(sessionTable)
+        .values([
+          {
+            id: 'sess_coord',
+            teamId: s.team.id,
+            kind: 'coordinator',
+            runtime: 'antigravity',
+            machineId: m1,
+            status: 'active',
+            epochCursors: {},
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: 'sess_worker',
+            teamId: s.team.id,
+            kind: 'worker',
+            runtime: 'antigravity',
+            machineId: m1,
+            status: 'opening',
+            epochCursors: {},
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: 'sess_idle_ignored',
+            teamId: s.team.id,
+            kind: 'worker',
+            runtime: 'antigravity',
+            machineId: m1,
+            status: 'warm_idle',
+            epochCursors: {},
+            createdAt: now,
+            updatedAt: now,
+          },
+        ])
+        .run();
+      const fakeStore = {
+        readSessionMetadata: (id: string) =>
+          id === 'sess_coord' || id === 'sess_worker'
+            ? { accountId: 'acct_a' }
+            : { accountId: 'acct_a' },
+      };
+      const releaseA = acquireAccountDispatchReservation({
+        teamId: s.team.id,
+        machineId: m1,
+        vendor: 'antigravity',
+        accountId: 'acct_a',
+        now: NOW,
+      });
+      const releaseB = acquireAccountDispatchReservation({
+        teamId: s.team.id,
+        machineId: m1,
+        vendor: 'antigravity',
+        accountId: 'acct_b',
+        now: NOW,
+      });
 
-    const live = collectSharedInFlightByAccountId(fakeDb, fakeStore, {
-      teamId: 't1',
-      machineId: 'm1',
-      runtime: 'antigravity',
-      vendor: 'antigravity',
-      now: NOW + 1_000,
-    });
-    expect(live.get('acct_a')).toBe(3);
-    expect(live.get('acct_b')).toBe(1);
+      const live = collectSharedInFlightByAccountId(s.db, fakeStore, {
+        teamId: s.team.id,
+        machineId: m1,
+        runtime: 'antigravity',
+        vendor: 'antigravity',
+        now: NOW + 1_000,
+      });
+      expect(live.get('acct_a')).toBe(3);
+      expect(live.get('acct_b')).toBe(1);
 
-    // Calling release removes the exact reservation immediately without waiting for TTL
-    releaseA();
-    const afterReleaseA = collectSharedInFlightByAccountId(fakeDb, fakeStore, {
-      teamId: 't1',
-      machineId: 'm1',
-      runtime: 'antigravity',
-      vendor: 'antigravity',
-      now: NOW + 1_000,
-    });
-    expect(afterReleaseA.get('acct_a')).toBe(2);
-    expect(afterReleaseA.get('acct_b')).toBe(1);
+      // Calling release removes the exact reservation immediately without waiting for TTL
+      releaseA();
+      const afterReleaseA = collectSharedInFlightByAccountId(s.db, fakeStore, {
+        teamId: s.team.id,
+        machineId: m1,
+        runtime: 'antigravity',
+        vendor: 'antigravity',
+        now: NOW + 1_000,
+      });
+      expect(afterReleaseA.get('acct_a')).toBe(2);
+      expect(afterReleaseA.get('acct_b')).toBe(1);
 
-    // Idempotent double-release does not throw or affect other reservations
-    releaseA();
+      // Idempotent double-release does not throw or affect other reservations
+      releaseA();
 
-    // After 5s TTL, unreleased reservations expire while active DB sessions remain counted
-    const afterTtl = collectSharedInFlightByAccountId(fakeDb, fakeStore, {
-      teamId: 't1',
-      machineId: 'm1',
-      runtime: 'antigravity',
-      vendor: 'antigravity',
-      now: NOW + 6_000,
-    });
-    expect(afterTtl.get('acct_a')).toBe(2);
-    expect(afterTtl.get('acct_b')).toBeUndefined();
-    releaseB();
+      // After 5s TTL, unreleased reservations expire while active DB sessions remain counted
+      const afterTtl = collectSharedInFlightByAccountId(s.db, fakeStore, {
+        teamId: s.team.id,
+        machineId: m1,
+        runtime: 'antigravity',
+        vendor: 'antigravity',
+        now: NOW + 6_000,
+      });
+      expect(afterTtl.get('acct_a')).toBe(2);
+      expect(afterTtl.get('acct_b')).toBeUndefined();
+      releaseB();
+    } finally {
+      s.dispose();
+    }
   });
 });
