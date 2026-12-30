@@ -19,6 +19,10 @@ import { isDoubaoModelSpec } from '../../harness/cli-model.js';
 import { acquireEvalSlot } from '../../harness/eval-slot.js';
 import { seedBrokeredRoute } from '../../harness/script.js';
 import { createEvalChainMonitor } from '../../harness/trace-invariants.js';
+import {
+  collectCoordinatorTurnFailure,
+  formatCoordinatorTurnIncompleteReason,
+} from '../coordinator/observed-calls.js';
 import { startShimBridge, unwrapObservedToolCall } from '../coordinator/runner.js';
 import { gradeConnectorsMcpCase, loadConnectorsMcpSuite } from './grader.js';
 import type {
@@ -29,8 +33,28 @@ import type {
 } from './schema.js';
 
 const DEFAULT_MODEL = 'doubao/person-deepseek-v4-1-flash-261017';
-const SILENT_LOGGER = { info: () => {}, warn: () => {}, error: () => {} };
 const PUBLIC_DNS_STUB = async () => [{ address: '93.184.216.34', family: 4 as const }];
+
+export function createConnectorsEvalLogger(turnErrors: string[]) {
+  return {
+    info: () => {},
+    warn: () => {},
+    error: (obj: Record<string, unknown>, message: string) => {
+      const turnErr = collectCoordinatorTurnFailure(message, obj);
+      if (turnErr !== null) turnErrors.push(turnErr);
+    },
+  };
+}
+
+export function resolveConnectorsIncompleteReason(
+  turnErrors: readonly string[],
+  chainTrace: { readonly ok: boolean; readonly violations: readonly string[] },
+): string | undefined {
+  return (
+    formatCoordinatorTurnIncompleteReason(turnErrors) ??
+    (!chainTrace.ok ? `chain_trace_violation:${chainTrace.violations.join(' | ')}` : undefined)
+  );
+}
 
 interface JsonRpcRequest {
   jsonrpc?: string;
@@ -215,6 +239,7 @@ export async function runConnectorsMcpCase(
     }
 
     const store = oarStreamStoreOf(s.ctx);
+    const coordinatorTurnErrors: string[] = [];
     coordinator = startCoordinator({
       machine: {
         db: s.db,
@@ -242,7 +267,7 @@ export async function runConnectorsMcpCase(
           ...(event.isError ? { isError: true } : {}),
         });
       },
-      logger: SILENT_LOGGER,
+      logger: createConnectorsEvalLogger(coordinatorTurnErrors),
       heartbeatMs: 1_000,
       tickMs: 3_600_000,
       stopPollMs: 50,
@@ -340,9 +365,7 @@ export async function runConnectorsMcpCase(
         'stream_collected',
       ],
     });
-    const incompleteReason = !chainTrace.ok
-      ? `chain_trace_violation:${chainTrace.violations.join(' | ')}`
-      : undefined;
+    const incompleteReason = resolveConnectorsIncompleteReason(coordinatorTurnErrors, chainTrace);
 
     return {
       caseId: testCase.id,
