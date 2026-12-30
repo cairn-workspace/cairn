@@ -18,6 +18,7 @@ import {
 } from "../../store/app-store";
 import { executionEngineKey } from "../../lib/brand-identity";
 import { EngineMark, hasEngineMark, Icon, MachineMark, SourceMark } from "../../ui/icons";
+import { InlineError } from "../../ui/feedback";
 import { LITERAL_TEXT } from "../../ui/literal-text";
 import { Spinner } from "../../ui/loading";
 import { PhoneSheet } from "../../ui/phone-sheet";
@@ -303,17 +304,12 @@ export function PhoneSessionsSheet() {
       <View class="gap-3 px-4 pt-2 pb-6">
         <If when={error()}>
           {(message) => (
-            <View testID="phone-sessions-error" role="alert" class="flex-row items-center gap-2 rounded-[14px] bg-status-error/15 px-3.5 py-2.5">
-              <Text class="min-w-0 flex-1 text-[13px] leading-[18px] text-status-error">{message()}</Text>
-              <Button
-                testID="phone-sessions-error-dismiss"
-                accessibilityLabel={t("phoneSessions.dismissError")}
-                onPress={() => error.set(null)}
-                class="h-11 w-11 shrink-0 items-center justify-center rounded-full"
-              >
-                <Icon name="close" size={16} tone="muted" />
-              </Button>
-            </View>
+            <InlineError
+              testID="phone-sessions-error"
+              message={message()}
+              onDismiss={() => error.set(null)}
+              class="rounded-[14px] px-3.5 py-2.5"
+            />
           )}
         </If>
         <If when={mode() === "list"}>
