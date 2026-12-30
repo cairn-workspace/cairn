@@ -199,8 +199,7 @@ describe('workspace hook primitive (#1149)', () => {
 
   test('failure mode 7: credentials non-null → GIT_CONFIG_* enters the hook env; null → no injection', async () => {
     const root = tmpRoot();
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell-script content embedded in a JS string; ${GIT_CONFIG_COUNT} is sh parameter expansion, not JS template
-    writeHook(root, 'setup', '#!/bin/sh\necho "cred=${GIT_CONFIG_COUNT:-unset}"\n');
+    writeHook(root, 'setup', `#!/bin/sh\necho "cred=\${GIT_CONFIG_COUNT:-unset}"\n`);
     stubOutInheritedGitConfig();
     let withCreds: Awaited<ReturnType<typeof runWorkspaceHook>>;
     let without: Awaited<ReturnType<typeof runWorkspaceHook>>;
@@ -212,8 +211,7 @@ describe('workspace hook primitive (#1149)', () => {
         timeoutMs: 30_000,
         log: () => {},
       });
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: shell-script content embedded in a JS string; ${GIT_CONFIG_COUNT} is sh parameter expansion, not JS template
-      writeHook(root, 'setup', '#!/bin/sh\necho "cred=${GIT_CONFIG_COUNT:-unset}"\n');
+      writeHook(root, 'setup', `#!/bin/sh\necho "cred=\${GIT_CONFIG_COUNT:-unset}"\n`);
       without = await runWorkspaceHook({
         cwd: root,
         name: 'setup',
@@ -233,8 +231,7 @@ describe('workspace hook primitive (#1149)', () => {
     writeHook(
       root,
       'setup',
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: shell-script content embedded in a JS string; ${GIT_CONFIG_COUNT} is sh parameter expansion, not JS template
-      '#!/bin/sh\necho "cred=${GIT_CONFIG_COUNT:-unset}"\necho "probe=$(git config --get cairn.probe)"\n',
+      `#!/bin/sh\necho "cred=\${GIT_CONFIG_COUNT:-unset}"\necho "probe=$(git config --get cairn.probe)"\n`,
     );
     stubOutInheritedGitConfig();
     vi.stubEnv('GIT_CONFIG_COUNT', '1');

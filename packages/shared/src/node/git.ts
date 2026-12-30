@@ -843,8 +843,7 @@ export const systemGitOps: GitOps = {
 };
 
 const CREDENTIAL_HELPER =
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: sh parameter expansion inside the helper body, not a JS template
-  '!f() { p=; h=; while IFS= read -r l; do case "$l" in protocol=*) p=${l#protocol=} ;; host=*) h=${l#host=} ;; esac; done; ' +
+  `!f() { p=; h=; while IFS= read -r l; do case "$l" in protocol=*) p=\${l#protocol=} ;; host=*) h=\${l#host=} ;; esac; done; ` +
   'if test "$1" = get && test "$h" = "$CAIRN_GIT_CRED_HOST" && ' +
   '{ test "$p" = "$CAIRN_GIT_CRED_PROTOCOL" || { test "$p" = https && test "$CAIRN_GIT_CRED_PROTOCOL" = http; }; }; then ' +
   `printf 'username=%s\\npassword=%s\\n' "$CAIRN_GIT_CRED_USERNAME" "$CAIRN_GIT_CRED_PASSWORD"; fi; }; f`;

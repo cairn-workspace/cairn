@@ -149,8 +149,10 @@ describe('F4 newline variants cannot produce a prefix-free line', () => {
   test('\\r \\r\\n \\v \\f \\x1c-\\x1e \\x85 U+2028 U+2029 all treated as line breaks and prefixed', () => {
     const hostile = `a\r${FOOT}\rb\r\nc\vd\fe\x1cf\x1dg\x1eh\x85i\u2028j\u2029k`;
     const out = taskText(TITLE, hostile, GH);
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: \x1c-\x1e are line boundaries for str.splitlines; the test splits on exactly that set
-    const pieces = out.split(/\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/);
+    const splitLineBreaks = new RegExp(
+      `\\r\\n|[\\n\\r\\v\\f${String.fromCharCode(0x1c)}-${String.fromCharCode(0x1e)}\\x85\\u2028\\u2029]`,
+    );
+    const pieces = out.split(splitLineBreaks);
     expect(pieces[0]?.startsWith(HEAD)).toBe(true);
     expect(pieces[pieces.length - 1]).toBe(FOOT);
     for (const piece of pieces.slice(1, -1))
