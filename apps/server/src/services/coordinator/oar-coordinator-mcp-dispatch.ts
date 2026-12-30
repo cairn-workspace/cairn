@@ -782,6 +782,7 @@ async function dispatchTask(
         reasonMessage: err.message,
         autoStartOnMemoryRecovery: true,
         id: saved.id,
+        taskId: saved.todoId,
         todoId: saved.todoId,
         seqNum: saved.seqNum,
         title: saved.title,
@@ -841,6 +842,7 @@ async function dispatchTask(
     linkedTodo !== null
       ? {
           id: linkedTodo.id,
+          taskId: linkedTodo.id,
           todoId: linkedTodo.id,
           seqNum: linkedTodo.seqNum,
           title: linkedTodo.title,
@@ -923,7 +925,7 @@ async function dispatchTask(
     ? `Reused existing in-flight task "${linkedTodo.title}" (${linkedTodo.id}) instead of starting a duplicate; an identical dispatch (same title and prompt in this coordinator thread) is still active within the 2-minute dedup window.`
     : 'Reused an existing in-flight worker session instead of starting a duplicate worker (2-minute active dedup window).';
   const dedupNote =
-    'No new worker was started for this call (deduplicated: true); the returned workerSessionId and todoId belong to that existing task, not a newly created one. To add or change work on that existing task, use message_task with its taskId. To intentionally start a separate task in the same turn, call dispatch_task with a distinct title or an explicit clientMessageId.';
+    'No new worker was started for this call (deduplicated: true); the returned workerSessionId, taskId, and todoId belong to that existing task, not a newly created one. To add or change work on that existing task, use message_task with its taskId. To intentionally start a separate task in the same turn, call dispatch_task with a distinct title or an explicit clientMessageId.';
   return {
     ...dispatched,
     ...todoResult,

@@ -89,7 +89,7 @@ export function coordinatorWakeTools(deps: CoordinatorMcpDeps): HostToolDefiniti
       name: TOOL_NAMES.watch,
       alwaysLoad: true,
       description:
-        'Create or cancel a one-shot wake watch for a timer (delaySeconds/runAt), GitHub PR event (prNumber), or inbound webhook callback URL. Use action="create" with kind="timer"|"pr"|"webhook", or action="cancel" with watchId.',
+        'Create or cancel a one-shot wake watch for a timer (delaySeconds/runAt), GitHub PR event (prNumber), or inbound webhook callback URL. Use action="create" with kind="timer"|"pr"|"webhook", or action="cancel" with watchId. If interval, target, timing, or alert criteria are underspecified, clarify via ask_user before creating.',
       inputSchema: COORDINATOR_WATCH_TOOL_INPUT_SCHEMA,
       invoke: async (args) => {
         const input = parseWatchArgs(args);

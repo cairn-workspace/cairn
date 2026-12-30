@@ -118,7 +118,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.dispatchTask,
       description:
-        'Delegate coding, prototyping, or verification asynchronously to a fresh isolated Worker; returns at once, so end your turn to wait for completion. Route each task (via list_tasks, includeArchived: true for archived): unarchived with a Worker session -> message_task; never started -> dispatch_task with taskId (pass start: false to update Up next without starting); archived -> dispatch_task with sourceTaskId; bare dispatch_task is only for genuinely independent new deliverables (distinct title per task). Low runner memory saves/updates under Up next for recovery auto-start. Multi-project thread naming no project -> ask via ask_user.',
+        'Delegate coding, prototyping, or verification asynchronously to an isolated Worker; returns at once, end your turn to wait. Route via list_tasks (includeArchived: true for archived): unarchived with session -> message_task; unstarted -> dispatch_task(taskId) (start: false updates Up next); archived -> dispatch_task(sourceTaskId); bare dispatch_task -> independent new work (distinct title). Lookup follow-ups: small fix -> message_task(taskId, mode: "execute"); larger/separate -> dispatch_task(sourceTaskId). Offline target machine -> ask_user (wait vs online). Low runner memory saves to Up next for auto-start. Multi-project thread naming no project -> ask_user.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -240,7 +240,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.shipTask,
       description:
-        'Merge/ship a finished project task Worker session into its target branch (atomic local merge into baseBranch for local repos, or push/PR for GitHub repos). It merges at once when ownerQuote matches the owner in this turn, or when the merge request recorded on the task still stands; otherwise it shows the owner the merge card.',
+        'Merge/ship a finished project task Worker session into its target branch (atomic local merge into baseBranch for local repos, or push/PR for GitHub repos). It merges at once when ownerQuote matches the owner in this turn, or when the merge request recorded on the task still stands; otherwise it shows the owner the merge card. When asked how to wrap up multiple finished tasks, inspect them first and propose a concrete merge/archive plan via ask_user before merging.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -295,7 +295,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.listTasks,
       description:
-        'Read-only list of team tasks (todoId, sessionId, link [title](todo:<id>) for citations, status group, model, accountId, machine online state, archived flag, last activity, newest first) plus online computers, totalCount, and explicit window metadata; call before machine_* tools, when the owner refers to a task, or before dispatching. By default returns non-archived open tasks plus non-archived tasks resolved in the last 24 hours (window + omittedOlderResolved + totalCount are always reported so totals are never misstated); sinceHours overrides the 24h cutoff; includeArchived: true includes archived tasks (archived: true) and lifts that cutoff; non-empty query searches non-archived resolved tasks of any age. Logs: inspect_task.',
+        'Read-only list of team tasks (taskId, sessionId, link [title](todo:<id>) for citations, status group, model, accountId, machine online state, archived flag, last activity, newest first) plus online computers, totalCount, and explicit window metadata; call when the owner refers to a task or before dispatching. By default returns non-archived open tasks plus non-archived tasks resolved in the last 24 hours (window + omittedOlderResolved + totalCount are always reported so totals are never misstated); sinceHours overrides the 24h cutoff; includeArchived: true includes archived tasks (archived: true) and lifts that cutoff; non-empty query searches non-archived resolved tasks of any age. Logs: inspect_task.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -425,7 +425,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.updateProject,
       description:
-        'Update regular project settings (name, description, instructions, shipInstruction, baseBranch, maxConcurrent, group, icon, color). Restricted or high-risk settings (repoKind, githubRepo, localPath, localMachineId, repositories, landingMode, evidenceStore, modelOverrides) are refused and return a direct link button to Project Settings.',
+        'Update regular project settings (name, description, instructions, shipInstruction, baseBranch, maxConcurrent, group, icon, color). Call get_settings_snapshot first when inspecting existing project settings. Restricted or high-risk settings (repoKind, githubRepo, localPath, localMachineId, repositories, landingMode, evidenceStore, modelOverrides) are refused and return a direct link button to Project Settings.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -471,7 +471,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.automations,
       description:
-        'List, create, update, pause, resume, or delete team schedules and automations (cron, one-time runAt, or event triggers).',
+        'List, create, update, pause, resume, or delete team schedules and automations (cron, one-time runAt, or event triggers). If interval, target, timing, or alert criteria are underspecified, clarify via ask_user before creating.',
       inputSchema: {
         type: 'object',
         properties: {

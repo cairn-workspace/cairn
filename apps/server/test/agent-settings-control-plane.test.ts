@@ -1,7 +1,7 @@
 import { CAIRN_API_OPS, DEFAULT_AGENT_TOOL_GROUPS } from '@cairn/shared/client-api';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { actionProposal, machine, provider, secret } from '../src/db/schema.js';
+import { actionProposal, machine, project, provider, secret } from '../src/db/schema.js';
 import { createSecret } from '../src/integrations/secrets.js';
 import { HttpError } from '../src/lib/errors.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
@@ -155,6 +155,22 @@ describe('agent settings control plane', () => {
       })
       .run();
 
+    s.db
+      .insert(project)
+      .values({
+        id: 'proj-snap-1',
+        teamId: s.team.id,
+        name: 'cairn-demo',
+        description: 'Demo project',
+        repoKind: 'github',
+        githubRepo: 'org/cairn-demo',
+        localPath: '/secret/host/path/never-leak',
+        baseBranch: 'main',
+        shipInstruction: 'Squash merge after green CI',
+        autonomy: { landingMode: 'main' },
+      })
+      .run();
+
     const secretRows = s.db.select().from(secret).where(eq(secret.teamId, s.team.id)).all();
     expect(secretRows.length).toBeGreaterThan(0);
 
@@ -167,10 +183,19 @@ describe('agent settings control plane', () => {
     expect(text).not.toContain('apiKeyCipher');
     expect(text).not.toContain('sk-...9999');
     expect(text).not.toContain('tokenHash');
+    expect(text).not.toContain('/secret/host/path/never-leak');
 
     const snapshot = JSON.parse(text) as {
       activeAccount: { label: string; vendor: string; machineName: string } | null;
       providers: Array<{ providerId: string; hasKey: boolean }>;
+      projects: Array<{
+        id: string;
+        name: string;
+        baseBranch: string | null;
+        shipInstruction: string | null;
+        landingMode: string;
+        archived: boolean;
+      }>;
       machines: Array<{
         id: string;
         accountPools: Array<{ vendor: string; accountCount: number; backupCount: number }>;
@@ -184,6 +209,16 @@ describe('agent settings control plane', () => {
     });
     expect(snapshot.providers.some((p) => p.providerId === 'openai' && p.hasKey === true)).toBe(
       true,
+    );
+    expect(snapshot.projects).toContainEqual(
+      expect.objectContaining({
+        id: 'proj-snap-1',
+        name: 'cairn-demo',
+        baseBranch: 'main',
+        shipInstruction: 'Squash merge after green CI',
+        landingMode: 'main',
+        archived: false,
+      }),
     );
     expect(snapshot.quotaSummary.totalAccounts).toBe(2);
     expect(snapshot.quotaSummary.limitedAccounts).toBe(1);

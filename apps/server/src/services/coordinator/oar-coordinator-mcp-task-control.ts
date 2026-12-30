@@ -188,6 +188,7 @@ export async function handleMessageTask(
           started: false,
           mode: 'up_next_updated' as const,
           id: updated.id,
+          taskId: updated.todoId,
           todoId: updated.todoId,
           seqNum: updated.seqNum,
           title: updated.title,

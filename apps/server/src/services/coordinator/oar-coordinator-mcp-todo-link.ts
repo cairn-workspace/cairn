@@ -402,12 +402,13 @@ export function recordTodoWithoutStarting(
     ok: true,
     started: false,
     id: saved.id,
+    taskId: saved.id,
     todoId: saved.id,
     seqNum: saved.seqNum,
     title: saved.title,
     link,
     projectId: saved.projectId,
-    summary: `Saved ${link} under Up next in ${whereLabel}; no Worker was started. Call dispatch_task with todoId "${saved.id}" when the owner wants it run.`,
+    summary: `Saved ${link} under Up next in ${whereLabel}; no Worker was started. Call dispatch_task with taskId "${saved.id}" when the owner wants it run.`,
   };
 }
 
@@ -606,11 +607,12 @@ export function updateRecordedTodoWithoutStarting(
     mode: 'up_next_updated' as const,
     ...(updated.mode !== undefined ? { taskMode: updated.mode } : {}),
     id: updated.id,
+    taskId: updated.id,
     todoId: updated.id,
     seqNum: updated.seqNum,
     title: updated.title,
     link,
     projectId: updated.projectId,
-    summary: `Updated ${link} under Up next in ${whereLabel}; no Worker was started. Call dispatch_task with todoId "${updated.id}" when the owner wants it run.`,
+    summary: `Updated ${link} under Up next in ${whereLabel}; no Worker was started. Call dispatch_task with taskId "${updated.id}" when the owner wants it run.`,
   };
 }

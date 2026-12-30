@@ -42,6 +42,7 @@ export interface TaskListQuery {
 }
 
 export interface TaskListItem {
+  readonly taskId: string;
   readonly todoId: string;
   readonly sessionId: string | null;
   readonly title: string;
@@ -502,6 +503,7 @@ export async function listCoordinatorTasks(
           : `${baseNote}: ${waitingDetail}`
         : baseNote;
     tasks.push({
+      taskId: row.todo.id,
       todoId: row.todo.id,
       sessionId,
       title: row.todo.title,
@@ -573,6 +575,7 @@ export function resolveTaskSessionId(
 }
 
 export interface LinkedTaskRef {
+  readonly taskId: string;
   readonly todoId: string;
   readonly title: string;
   readonly link: string;
@@ -607,6 +610,7 @@ export function linkedTaskRefForSession(
       .get();
   if (row === undefined) return null;
   return {
+    taskId: row.id,
     todoId: row.id,
     title: row.title,
     link: safeTaskLink(row),
@@ -622,6 +626,7 @@ export function undispatchedTaskView(
 ): {
   readonly summary: string;
   readonly task: {
+    readonly taskId: string;
     readonly todoId: string;
     readonly title: string;
     readonly link: string;
@@ -656,6 +661,7 @@ export function undispatchedTaskView(
   return {
     summary: `Task ${link} has no Worker session; this is the recorded request.`,
     task: {
+      taskId: row.id,
       todoId: row.id,
       title: row.title,
       link,
