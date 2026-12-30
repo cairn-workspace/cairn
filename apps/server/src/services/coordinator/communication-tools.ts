@@ -12,6 +12,7 @@ import {
 } from '@cairn/oar-runtime';
 import { extractRepliesTail, QUICK_REPLIES_MAX, QUICK_REPLY_MAX_CHARS } from '@cairn/shared';
 import { HttpError } from '../../lib/errors.js';
+import { cancelVoluntaryHoldingRewake, scheduleVoluntaryHoldingRewake } from './holding-updates.js';
 import type { CoordinatorMcpDeps } from './oar-coordinator-mcp-validation.js';
 import { type NoActionReason, recordTurnOutcome } from './turn-outcome.js';
 
@@ -176,7 +177,19 @@ export function buildCoordinatorCommunicationTools(
       turnId: mcpDeps.turnId?.() ?? null,
       threadId: mcpDeps.threadId ?? null,
     }),
-    record: (input) => recordTurnOutcome({ db: mcpDeps.db, ...input }),
+    record: (input) => {
+      const row = recordTurnOutcome({ db: mcpDeps.db, ...input });
+      if (input.kind === 'no_action' && input.reason === 'holding_updates') {
+        scheduleVoluntaryHoldingRewake(mcpDeps.db, {
+          threadId: input.threadId,
+          turnId: input.turnId,
+          ...(input.evidence !== undefined ? { evidence: input.evidence } : {}),
+        });
+      } else if (input.kind === 'reply') {
+        cancelVoluntaryHoldingRewake(mcpDeps.db, input.threadId);
+      }
+      return row;
+    },
   };
   const tools: HostToolDefinition[] = [];
   if (roleHasCapability(role, 'ask_owner') && roleAllowsTrustTier(role, 'owner_interaction')) {

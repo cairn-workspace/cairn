@@ -137,6 +137,7 @@ export interface CoordinatorMcpDeps {
   };
   readonly askUserParkMs?: number;
   readonly vapidKeys?: VapidKeys | null;
+  readonly webSearchFetch?: typeof fetch;
   readonly onMcpToolCall?: (event: CoordinatorMcpToolEvent) => void;
 }
 

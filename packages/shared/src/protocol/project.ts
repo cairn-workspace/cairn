@@ -327,8 +327,12 @@ export const projectRecordSchema = z.object({
 });
 export type ProjectRecord = z.infer<typeof projectRecordSchema>;
 
+export const projectProactivitySchema = z.enum(['conservative', 'balanced', 'proactive']);
+export type ProjectProactivity = z.infer<typeof projectProactivitySchema>;
+
 export const projectMergeConfigSchema = z.object({
   landingMode: projectLandingModeSchema.default('branch'),
+  proactivity: projectProactivitySchema.default('balanced'),
 });
 export type ProjectMergeConfig = z.infer<typeof projectMergeConfigSchema>;
 export const githubRepoRefSchema = z.object({
@@ -414,6 +418,7 @@ export const patchProjectBodySchema = z
     icon: projectIconSchema.nullable().optional(),
     color: projectColorSchema.nullable().optional(),
     landingMode: projectLandingModeSchema.optional(),
+    proactivity: projectProactivitySchema.optional(),
     baseBranch: gitBranchNameSchema.nullable().optional(),
   })
   .strict();

@@ -442,6 +442,11 @@ export function defaultAppendSystemPromptLoader(
     const sections: string[] = [
       COORDINATOR_PROTOCOL_PROMPT,
       COORDINATOR_HELPER_BOUNDARY_NOTE,
+      REPLY_UI_VS_HTML_PROMPT,
+      STEP_DESCRIPTION_PROMPT,
+      TURN_CLOSING_PROMPT,
+      MARKED_SENTENCE_PROMPT,
+      SUGGESTED_REPLIES_PROMPT,
       ...(globalInstructionsBackfill.prompt !== null ? [globalInstructionsBackfill.prompt] : []),
     ];
     if (dataDir) {
@@ -493,8 +498,6 @@ export function defaultAppendSystemPromptLoader(
     if (machinesSection !== '') {
       sections.push(machinesSection);
     }
-    sections.push(REPLY_UI_VS_HTML_PROMPT, STEP_DESCRIPTION_PROMPT);
-    sections.push(TURN_CLOSING_PROMPT, MARKED_SENTENCE_PROMPT, SUGGESTED_REPLIES_PROMPT);
     if (voiceOverlay !== null) {
       sections.push(voiceOverlay);
     }

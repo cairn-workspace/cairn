@@ -91,6 +91,8 @@ export const TOOL_NAMES = Object.freeze({
   noActionNeeded: 'no_action_needed',
   getSecret: 'get_secret',
   webSearch: 'web_search',
+  webFetch: 'web_fetch',
+  messageCoordinator: 'message_coordinator',
   callHelper: 'call_helper',
   listHelpers: 'list_helpers',
   readHelper: 'read_helper',

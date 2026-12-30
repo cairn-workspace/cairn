@@ -12,6 +12,8 @@ export const L0_SHARED_TOOL_NAMES = [
   TOOL_NAMES.askUser,
   TOOL_NAMES.watch,
   TOOL_NAMES.readAttachment,
+  TOOL_NAMES.webSearch,
+  TOOL_NAMES.webFetch,
 ] as const;
 
 export const L1_COORDINATOR_CORE_TOOL_NAMES = [
@@ -55,6 +57,8 @@ export const COORDINATOR_CORE_TOOL_NAMES_SSOT = [
   TOOL_NAMES.automations,
   TOOL_NAMES.watch,
   TOOL_NAMES.readAttachment,
+  TOOL_NAMES.webSearch,
+  TOOL_NAMES.webFetch,
 ] as const;
 
 export const L1_WORKER_CORE_TOOL_NAMES = [
@@ -66,6 +70,7 @@ export const L1_WORKER_CORE_TOOL_NAMES = [
   TOOL_NAMES.offerApp,
   TOOL_NAMES.searchHistory,
   TOOL_NAMES.readHistory,
+  TOOL_NAMES.messageCoordinator,
 ] as const;
 
 export const WORKER_CORE_TOOL_NAMES_SSOT = [
@@ -78,6 +83,10 @@ export const WORKER_CORE_TOOL_NAMES_SSOT = [
   TOOL_NAMES.getSecret,
   TOOL_NAMES.offerApp,
   TOOL_NAMES.watch,
+  TOOL_NAMES.webSearch,
+  TOOL_NAMES.webFetch,
+  TOOL_NAMES.messageCoordinator,
+  TOOL_NAMES.messageTask,
   TOOL_NAMES.searchHistory,
   TOOL_NAMES.readHistory,
 ] as const;
@@ -94,7 +103,7 @@ const L1_COORDINATOR_SET = new Set<string>([
 ]);
 const L1_WORKER_ONLY_SET = new Set<string>([
   ...L1_WORKER_CORE_TOOL_NAMES,
-  TOOL_NAMES.webSearch,
+  TOOL_NAMES.messageTask,
   TOOL_NAMES.callHelper,
   TOOL_NAMES.listHelpers,
   TOOL_NAMES.readHelper,
@@ -142,6 +151,27 @@ export const READ_ATTACHMENT_TOOL_INPUT_SCHEMA = {
     attachmentId: { type: 'string', minLength: 1, maxLength: 500 },
   },
   required: ['attachmentId'],
+  additionalProperties: false,
+} as const satisfies Readonly<Record<string, unknown>>;
+
+export const WEB_SEARCH_TOOL_INPUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    query: { type: 'string', minLength: 1, maxLength: 1000 },
+    maxResults: { type: 'integer', minimum: 1, maximum: 20 },
+    provider: { type: 'string' },
+  },
+  required: ['query'],
+  additionalProperties: false,
+} as const satisfies Readonly<Record<string, unknown>>;
+
+export const WEB_FETCH_TOOL_INPUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    url: { type: 'string', minLength: 1, maxLength: 2000 },
+    maxChars: { type: 'integer', minimum: 500, maximum: 24_000 },
+  },
+  required: ['url'],
   additionalProperties: false,
 } as const satisfies Readonly<Record<string, unknown>>;
 
