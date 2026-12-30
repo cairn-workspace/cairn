@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
+import { assertStableAcrossTransition } from "../assert-layout-stability";
 import { open } from "../open-app";
 import { createRichTimelineFixture } from "./rich-timeline-fixture";
 
@@ -29,6 +30,18 @@ test("ConversationPane and TaskThreadTab render richTimelineFixture through shar
   await app.waitFor("ConversationSurface rendered cleanly for Worker mode with rich timeline states.");
   expect(app.shows("conversation-surface-main")).toBe(true);
   expect(app.shows("conversation-surface-drawer")).toBe(true);
+  await assertStableAcrossTransition(
+    app,
+    {
+      siblingTestIds: ["conversation-surface-main", "conversation-surface-drawer"],
+      actionButtonTestIds: ["worker-row-t1"],
+      tolerancePx: 1,
+    },
+    async () => {
+      await app.press("worker-row-t1");
+      await app.waitFor("ConversationSurface rendered cleanly for Worker mode with rich timeline states.");
+    },
+  );
   await sleep(800);
   await app.screenshot(`${SHOT_DIR}/02-rich-timeline-worker.png`).catch(() => undefined);
 });

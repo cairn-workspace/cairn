@@ -21,6 +21,7 @@ import {
 import { withLatinSpaces } from "../../lib/task-standing";
 import { type PlacedWork, type TraceItem, visibleReply } from "../../lib/work-trace";
 import { plainFindText } from "./ConversationFind";
+import type { ConversationSurfaceMode } from "./ConversationSurface";
 import { replyFindBlocks, userFindBlock } from "./ConversationMessageParts";
 
 export function placedWorkEqual(a: PlacedWork, b: PlacedWork): boolean {
@@ -77,11 +78,11 @@ export function buildAppsAfterByMessage(
 }
 
 export function buildConversationFindBlocks(input: {
-  isOarView: boolean;
+  mode: ConversationSurfaceMode;
   groupedOar: readonly TraceItem[];
   visibleMessages: readonly CairnMessage[];
 }): FindBlock[] {
-  if (input.isOarView) {
+  if (input.mode === "worker") {
     return input.groupedOar.flatMap((item) => {
       if (item.kind === "user") {
         return [
@@ -114,11 +115,11 @@ export function buildConversationFindBlocks(input: {
 }
 
 export function buildConversationReadLines(input: {
-  isOarView: boolean;
+  mode: ConversationSurfaceMode;
   groupedOar: readonly TraceItem[];
   visibleMessages: readonly CairnMessage[];
 }): ThreadLine[] {
-  if (input.isOarView) {
+  if (input.mode === "worker") {
     return input.groupedOar.flatMap((item): ThreadLine[] => {
       if (item.kind === "user") {
         const body = mentionsAsText(item.text);
