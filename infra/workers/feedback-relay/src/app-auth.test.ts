@@ -186,7 +186,7 @@ describe('GitHub App bot identity for feedback relay', () => {
       GITHUB_APP_PRIVATE_KEY: keys.pkcs1Pem,
       GITHUB_REPO: 'cairn-workspace/cairn',
       GITHUB_API_BASE: gh.url,
-      FEEDBACK_STATE: ns as unknown as Env['FEEDBACK_STATE'],
+      FEEDBACK_STATE: ns,
     };
 
     const health = await worker.fetch(new Request('https://feedback.cairne.org/health'), currentEnv);
