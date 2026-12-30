@@ -154,12 +154,6 @@ function handoffSummarizePrompt(input: OarHandoffSummarizerInput): string {
   ].join('\n');
 }
 
-/**
- * Real handoff summarizer over the Coordinator's configured lightweight
- * compaction model (explicit `compaction` routing rule, falling back to the
- * coordinator route). Returns `null` when no compaction model is available so
- * the caller falls back to the deterministic brief.
- */
 export function coordinatorHandoffSummarizer(deps: {
   db: Db;
   box?: SecretBox;
