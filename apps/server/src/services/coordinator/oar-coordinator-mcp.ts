@@ -34,10 +34,9 @@ import { coordinatorCardTools } from './oar-coordinator-card-tools.js';
 import {
   createCoordinatorDispatchRuntime,
   DISPATCH_SCOPE_TOOL_PROPERTIES,
-  handleCompleteTask,
   handleDispatchTask,
+  handleMessageTask,
   handleShipTask,
-  handleSteerTask,
   handleStopTask,
 } from './oar-coordinator-mcp-dispatch.js';
 import {
@@ -45,7 +44,6 @@ import {
   cairnDocsSearchTool,
   coordinatorActionTools,
   createCoordinatorQueryRuntime,
-  findThreadTool,
   handleArchiveTodos,
   handleAskUser,
   handleAutomations,
@@ -58,8 +56,6 @@ import {
   handleMemorySearch,
   handleMemoryWrite,
   handleUpdateProject,
-  handleUpdateTopModelNote,
-  readThreadTool,
   searchHistoryTool,
 } from './oar-coordinator-mcp-query.js';
 import {
@@ -72,7 +68,7 @@ import {
   type MemorySearchInput,
   type MemoryWriteHandler,
   type MemoryWriteInput,
-  TODO_ID_PARAM_DESCRIPTION,
+  TASK_ID_PARAM_DESCRIPTION,
 } from './oar-coordinator-mcp-validation.js';
 import { coordinatorWakeTools } from './oar-coordinator-mcp-wake-tools.js';
 import { refuseRestrictedTurnTool } from './report-turn.js';
@@ -122,24 +118,24 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.dispatchTask,
       description:
-        'Delegate coding, prototyping, or verification asynchronously to a fresh isolated Worker; returns at once, so end your turn to wait for completion. Route each task (via list_tasks, includeArchived: true for archived): unarchived with a Worker session -> steer_task; never started -> dispatch_task with todoId (pass start: false to update Up next without starting); archived -> dispatch_task with sourceTodoId; bare dispatch_task is only for genuinely independent new deliverables (distinct title per task). Low runner memory saves/updates under Up next for recovery auto-start. Multi-project thread naming no project -> ask via ask_user. An @-named app (`[name](app:<slug>)`) reaches the Worker; use connector_<slug>__* yourself for read-only checks.',
+        'Delegate coding, prototyping, or verification asynchronously to a fresh isolated Worker; end your turn to wait. Route via list_tasks (includeArchived: true for archived): unarchived w/ session -> message_task; unstarted -> dispatch_task with taskId (start: false updates Up next); archived -> dispatch_task with sourceTaskId; bare dispatch_task is only for genuinely independent new deliverables (distinct title). Lookup follow-ups: small fix -> message_task(taskId, mode: "execute"); larger/separate -> dispatch_task(sourceTaskId). Offline target machine -> ask_user (wait vs online). Low runner memory saves to Up next for auto-start. Multi-project thread naming no project -> ask_user.',
       inputSchema: {
         type: 'object',
         properties: {
           title: {
             type: 'string',
             description:
-              'Concise specific task title (<=20 Chinese chars or <=6 English words, in the owner’s language) naming the concrete work—never a generic verb like "排查并修复" and never the owner’s raw message truncated. Omit only when continuing via todoId, sourceTodoId, or supersedesTodoId.',
+              'Concise specific task title (<=20 Chinese chars or <=6 English words, in the owner’s language) naming the concrete work—never a generic verb like "排查并修复" and never the owner’s raw message truncated. Omit only when continuing via taskId, sourceTaskId, or supersedesTaskId.',
+          },
+          prompt: {
+            type: 'string',
+            description:
+              'Task requirement for wake/automation turns or non-owner dispatches. On normal owner chat turns, omit it so the server forwards the owner’s verbatim message automatically.',
           },
           briefing: {
             type: 'string',
             description:
               'Optional concise factual clues from chat, memory, or a recent related task not already in the owner’s message—such as known target file paths or confirmed coordinates to skip blind repo search (1–3 short lines max; never pre-diagnose code, never write a step-by-step plan, and never repeat generic coding rules).',
-          },
-          prompt: {
-            type: 'string',
-            description:
-              'Task goal (ONLY used outside a substantive user chat turn, e.g. automation wake). During a user chat turn, ALWAYS omit prompt — the server forwards the owner’s verbatim message and attachments directly with a quote marker. When continuing, retrying, or splitting an existing task, pass sourceTodoId, supersedesTodoId, or todoId instead of rewriting the original requirement.',
           },
           scopeQuote: {
             type: 'string',
@@ -165,18 +161,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             type: 'string',
             enum: [...THINKING_LEVELS],
             description:
-              'Optional reasoning effort / thinking level override (alias of `thinkingLevel`). Omit to preserve the selected model’s favorite default thinking level.',
-          },
-          thinkingLevel: {
-            type: 'string',
-            enum: [...THINKING_LEVELS],
-            description:
-              'Optional thinking level override (alias of `effort`). Omit to preserve the selected model’s favorite default thinking level.',
-          },
-          accountId: {
-            type: 'string',
-            description:
-              'Optional runner account ID to pin this task to (for multi-account isolation under the same provider). Omit to use the runner active account.',
+              'Optional reasoning effort override. Omit to preserve the selected model’s default.',
           },
           mode: {
             type: 'string',
@@ -184,31 +169,25 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Optional task execution mode: "lookup" for read-only investigation/Q&A (no merge card), "plan" for design/planning, or "execute" (default) for implementation.',
           },
-          helperPolicy: {
+          taskId: {
             type: 'string',
-            enum: ['inherit', 'none'],
             description:
-              'Optional task-level helper policy: omit (defaults to inherit, Worker inspects the code and decides based on task difficulty) for normal tasks; set to "none" ONLY for obviously trivial 1-step micro-tasks (typo, 1-line copy tweak, simple Q&A/lookup).',
+              'Existing unarchived task ID to start or update in place; reuses that task row and inherits its requirement, briefing, decisions, attachments, projectId and machine/model unless overridden. Mutually exclusive with sourceTaskId.',
           },
-          todoId: {
+          sourceTaskId: {
             type: 'string',
             description:
-              'Existing unarchived todo ID to start or update in place; reuses that todo row and inherits its requirement, briefing, decisions, attachments, projectId and machine/model unless overridden. Mutually exclusive with sourceTodoId.',
+              'Prior task ID (finished or archived) that this new linked task hands off from or continues; the new task inherits its requirement, briefing, decisions, attachments and project. Mutually exclusive with taskId.',
           },
-          sourceTodoId: {
+          supersedesTaskId: {
             type: 'string',
             description:
-              'Prior todo ID (finished or archived) that this new linked task hands off from or continues; the new todo inherits its requirement, briefing, decisions, attachments and project. Mutually exclusive with todoId.',
-          },
-          supersedesTodoId: {
-            type: 'string',
-            description:
-              'Optional prior failed or stopped todo ID that this new dispatch retries, hands off from, and supersedes. The server automatically inherits that task’s full original requirement, prior briefing, owner decisions, attachments, and project — never re-type them in briefing.',
+              'Optional prior failed or stopped task ID that this new dispatch retries, hands off from, and supersedes. The server automatically inherits that task’s full original requirement, prior briefing, owner decisions, attachments, and project — never re-type them in briefing.',
           },
           start: {
             type: 'boolean',
             description:
-              'Default true. Pass false to save a new task or append to an unstarted todoId under Up next without starting a Worker (e.g. "先记下来，先别开始"). Start later with dispatch_task and its todoId.',
+              'Default true. Pass false to save a new task or append to an unstarted taskId under Up next without starting a Worker (e.g. "先记下来，先别开始"). Start later with dispatch_task and its taskId.',
           },
           ownerMessageIds: {
             type: 'array',
@@ -218,7 +197,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           },
           ...DISPATCH_SCOPE_TOOL_PROPERTIES,
           mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
-          clientMessageId: { type: 'string' },
         },
         required: [],
         additionalProperties: false,
@@ -226,14 +204,14 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleDispatchTask(deps, dispatchRuntime, args),
     },
     {
-      name: TOOL_NAMES.steerTask,
+      name: TOOL_NAMES.messageTask,
       description:
-        'Steer an in-flight OAR Worker (mid-run adjustments or added constraints, pre-landing verification rework on a just-finished task, or continue a task the owner explicitly named): unarchived tasks with a session (running, done, failed, stopped, needs_input, or waiting_merge) resume in place via followup_resume; unstarted Up next tasks (todoId) append the note and ownerMessageIds in place without starting a Worker. Never steer unrelated work into an in-flight task or archived tasks.',
+        'Send a message to an in-flight OAR Worker (mid-run adjustments or added constraints, pre-landing verification rework on a just-finished task, or continue a task the owner explicitly named): unarchived tasks with a session (running, done, failed, stopped, needs_input, or waiting_merge) resume in place via followup_resume; unstarted Up next tasks (taskId) append the note and ownerMessageIds in place without starting a Worker. Never send unrelated work into an in-flight task or archived tasks.',
       inputSchema: {
         type: 'object',
         properties: {
           sessionId: { type: 'string' },
-          todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
+          taskId: { type: 'string', description: TASK_ID_PARAM_DESCRIPTION },
           text: {
             type: 'string',
             description:
@@ -249,7 +227,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             type: 'string',
             enum: [...TODO_MODES],
             description:
-              'Optional mode update when steering an unarchived task (e.g. mode: "execute" promotes lookup -> execute or plan -> execute in place).',
+              'Optional mode update when messaging an unarchived task (e.g. mode: "execute" promotes lookup -> execute or plan -> execute in place).',
           },
           mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
           clientMessageId: { type: 'string' },
@@ -257,17 +235,17 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         required: ['text'],
         additionalProperties: false,
       },
-      invoke: (args) => handleSteerTask(deps, dispatchRuntime, args),
+      invoke: (args) => handleMessageTask(deps, dispatchRuntime, args),
     },
     {
       name: TOOL_NAMES.shipTask,
       description:
-        'Merge/ship a finished project task Worker session into its target branch (atomic local merge into baseBranch for local repos, or push/PR for GitHub repos). It merges at once when ownerQuote matches the owner in this turn, or when the merge request recorded on the task still stands; otherwise it shows the owner the merge card.',
+        'Merge/ship a finished project task Worker session into its target branch (atomic local merge into baseBranch for local repos, or push/PR for GitHub repos). It merges at once when ownerQuote matches the owner in this turn, or when the merge request recorded on the task still stands; otherwise it shows the owner the merge card. When asked how to wrap up multiple finished tasks, inspect them first and propose a concrete merge/archive plan via ask_user before merging.',
       inputSchema: {
         type: 'object',
         properties: {
           sessionId: { type: 'string' },
-          todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
+          taskId: { type: 'string', description: TASK_ID_PARAM_DESCRIPTION },
           headSha: {
             type: 'string',
             description:
@@ -291,7 +269,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         type: 'object',
         properties: {
           sessionId: { type: 'string' },
-          todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
+          taskId: { type: 'string', description: TASK_ID_PARAM_DESCRIPTION },
           reason: { type: 'string' },
         },
         additionalProperties: false,
@@ -299,30 +277,14 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleStopTask(deps, dispatchRuntime, args),
     },
     {
-      name: TOOL_NAMES.completeTask,
-      description:
-        'Mark a task done after verifying there are no unmerged changes, no open ask_user or approval cards, and (for plan-mode tasks) a verified ownerQuote from the current turn.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
-          summary: { type: 'string' },
-          ownerQuote: { type: 'string' },
-        },
-        required: ['todoId', 'summary'],
-        additionalProperties: false,
-      },
-      invoke: (args) => handleCompleteTask(deps, dispatchRuntime, args),
-    },
-    {
       name: TOOL_NAMES.inspectTask,
       description:
-        'Read-only inspection of an OAR Worker status, stream tail, and trace metadata. With a todoId for a task that was never dispatched, it returns the recorded request instead.',
+        'Read-only inspection of an OAR Worker status, stream tail, and trace metadata. With a taskId for a task that was never dispatched, it returns the recorded request instead.',
       inputSchema: {
         type: 'object',
         properties: {
           sessionId: { type: 'string' },
-          todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
+          taskId: { type: 'string', description: TASK_ID_PARAM_DESCRIPTION },
           limit: { type: 'number' },
           afterSeq: { type: 'number' },
         },
@@ -333,7 +295,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.listTasks,
       description:
-        'Read-only list of team tasks (todoId, sessionId, link [title](todo:<id>) for citations, status group, model, accountId, machine online state, archived flag, last activity, newest first) plus online computers, totalCount, and explicit window metadata; call before machine_* tools, when the owner refers to a task, or before dispatching. By default returns non-archived open tasks plus non-archived tasks resolved in the last 24 hours (window + omittedOlderResolved + totalCount are always reported so totals are never misstated); sinceHours overrides the 24h cutoff; includeArchived: true includes archived tasks (archived: true) and lifts that cutoff; non-empty query searches non-archived resolved tasks of any age. Logs: inspect_task.',
+        'Read-only list of team tasks (taskId, sessionId, link [title](todo:<id>) for citations, status group, model, accountId, machine online state, archived flag, last activity, newest first) plus online computers, totalCount, and explicit window metadata; call when the owner refers to a task or before dispatching. By default returns non-archived open tasks plus non-archived tasks resolved in the last 24 hours (window + omittedOlderResolved + totalCount are always reported so totals are never misstated); sinceHours overrides the 24h cutoff; includeArchived: true includes archived tasks (archived: true) and lifts that cutoff; non-empty query searches non-archived resolved tasks of any age. Logs: inspect_task.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -377,7 +339,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       inputSchema: {
         type: 'object',
         properties: {
-          todoIds: {
+          taskIds: {
             type: 'array',
             items: { type: 'string' },
             minItems: 1,
@@ -393,7 +355,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description: 'Bring the archived todos back into the active task lists.',
           },
         },
-        required: ['todoIds'],
+        required: ['taskIds'],
         additionalProperties: false,
       },
       invoke: (args) => handleArchiveTodos(deps, queryRuntime, args),
@@ -422,35 +384,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         additionalProperties: false,
       },
       invoke: (args) => handleListModels(deps, args),
-    },
-    {
-      name: TOOL_NAMES.updateTopModelNote,
-      description:
-        'Update ONLY the concise roleNote of an existing favorite model in Team Top Models. Cannot add, remove, or reorder favorites, and never overwrites a manually edited roleNote.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          model: {
-            type: 'string',
-            description: 'Existing favorite model reference as "provider/modelId".',
-          },
-          provider: {
-            type: 'string',
-            description: 'Optional provider ID when not passing model as "provider/modelId".',
-          },
-          modelId: {
-            type: 'string',
-            description: 'Optional model ID when not passing model as "provider/modelId".',
-          },
-          roleNote: {
-            type: 'string',
-            description: 'Concise note describing when to pick this favorite model.',
-          },
-        },
-        required: ['roleNote'],
-        additionalProperties: false,
-      },
-      invoke: (args) => handleUpdateTopModelNote(deps, args),
     },
     {
       name: TOOL_NAMES.listMachines,
@@ -492,7 +425,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.updateProject,
       description:
-        'Update regular project settings (name, description, instructions, shipInstruction, baseBranch, maxConcurrent, group, icon, color). Restricted or high-risk settings (repoKind, githubRepo, localPath, localMachineId, repositories, landingMode, evidenceStore, modelOverrides) are refused and return a direct link button to Project Settings.',
+        'Update regular project settings (name, description, instructions, shipInstruction, baseBranch, maxConcurrent, group, icon, color). Call get_settings_snapshot first when inspecting existing project settings. Restricted or high-risk settings (repoKind, githubRepo, localPath, localMachineId, repositories, landingMode, evidenceStore, modelOverrides) are refused and return a direct link button to Project Settings.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -538,7 +471,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.automations,
       description:
-        'List, create, update, pause, resume, or delete team schedules and automations (cron, one-time runAt, or event triggers).',
+        'List, create, update, pause, resume, or delete team schedules and automations (cron, one-time runAt, or event triggers). If interval, target, timing, or alert criteria are underspecified, clarify via ask_user before creating.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -604,8 +537,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     ...coordinatorWakeTools(deps),
     searchHistoryTool(deps),
     cairnDocsSearchTool(),
-    findThreadTool(deps),
-    readThreadTool(deps),
     ...buildCoordinatorCommunicationTools(deps),
     ...buildAgentSettingsControlPlaneTools(deps),
   ].map((tool) => {
@@ -616,7 +547,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     return {
       ...tool,
       ...(cleanDesc !== undefined ? { description: cleanDesc } : {}),
-      alwaysLoad: true,
+      alwaysLoad: tool.alwaysLoad ?? true,
     };
   });
   const requiredNames = new Set<string>([
@@ -686,7 +617,6 @@ export async function mountCoordinatorMcpServers(
     sessionId: deps.sessionId,
     tools,
     serverName,
-    toolEconomy: { maxDirectTools: 24 },
     resources: () => buildCoordinatorSkillResources(deps.skillsDir),
   });
 

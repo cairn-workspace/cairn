@@ -156,7 +156,7 @@ describe('ship_task merge authority (#7418)', () => {
   test('"merge when done" on a running task: the wake says so, and one request covers one merge', async () => {
     const { t, threadId, insertMsg, mergeCards, shipRow, tool, recorded } = await ctx();
     insertMsg('msg-when-done', { text: '标题改成蓝色，做完直接合并' });
-    await tool('steer_task', ['msg-when-done']).invoke({
+    await tool('message_task', ['msg-when-done']).invoke({
       sessionId: 'sess_box',
       text: 'Make the title blue',
       mergeRequestQuote: '做完直接合并',
@@ -185,7 +185,7 @@ describe('ship_task merge authority (#7418)', () => {
   test('the recorded request is enough without a quote', async () => {
     const { t, insertMsg, shipRow, tool } = await ctx();
     insertMsg('msg-when-done', { text: '做完直接合并' });
-    await tool('steer_task', ['msg-when-done']).invoke({
+    await tool('message_task', ['msg-when-done']).invoke({
       sessionId: 'sess_box',
       text: 'Merge when done',
       mergeRequestQuote: '做完直接合并',

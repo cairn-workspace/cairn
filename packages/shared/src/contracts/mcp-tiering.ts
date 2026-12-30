@@ -63,7 +63,7 @@ export const COORDINATOR_ONLY_TOOL_NAMES = [
   'dispatch_task',
   'inspect_task',
   'list_tasks',
-  'steer_task',
+  'message_task',
   'cancel_task',
   'ship_task',
   'archive_tasks',

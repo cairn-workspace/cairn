@@ -151,7 +151,7 @@ describe('s135: coordinator tool results use plain owner-facing language without
     expect(raw.summary).not.toMatch(INTERNAL_JARGON);
     expect(raw.note).not.toMatch(INTERNAL_JARGON);
 
-    const steered = (await testCoordinatorMcpTool(s, 'steer_task', {
+    const steered = (await testCoordinatorMcpTool(s, 'message_task', {
       threadId: 'chief-s135-online',
       sessionId: 'coord-s135-online',
     }).invoke({ sessionId: raw.workerSessionId, text: 'extra note' })) as { summary?: string };

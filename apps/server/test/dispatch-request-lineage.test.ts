@@ -259,7 +259,7 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
       threadId,
       turnOwnerMessageIds: () => ['msg-turn-q'],
     })({
-      supersedesTodoId: todoAId,
+      supersedesTaskId: todoAId,
       briefing: nextBriefing,
       machineId: runnerId,
     });
@@ -297,7 +297,7 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
       threadId,
       turnOwnerMessageIds: () => ['msg-turn-q'],
     })({
-      supersedesTodoId: todoBId,
+      supersedesTaskId: todoBId,
       briefing: thirdBriefing,
       machineId: runnerId,
     });
@@ -348,7 +348,7 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
       threadId,
       turnOwnerMessageIds: () => ['msg-split-child'],
     })({
-      sourceTodoId: parentId,
+      sourceTaskId: parentId,
       machineId: runnerId,
     });
     const childId = String(child.todoId);
@@ -408,8 +408,8 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
     });
     const sharedBriefing = '从最新 main 续做，改走 Mac mini。';
     const [handoffA, handoffB] = await Promise.all([
-      handoff({ sourceTodoId: a.todoId, briefing: sharedBriefing, machineId: runnerId }),
-      handoff({ sourceTodoId: b.todoId, briefing: sharedBriefing, machineId: runnerId }),
+      handoff({ sourceTaskId: a.todoId, briefing: sharedBriefing, machineId: runnerId }),
+      handoff({ sourceTaskId: b.todoId, briefing: sharedBriefing, machineId: runnerId }),
     ]);
 
     expect(handoffA.todoId).not.toBe(handoffB.todoId);
@@ -444,7 +444,7 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
     const runQ = await dispatchTool(s, {
       threadId,
       turnOwnerMessageIds: () => ['msg-inplace-q'],
-    })({ todoId: saved.todoId, machineId: runnerId });
+    })({ taskId: saved.todoId, machineId: runnerId });
     const promptQ = String(
       events.find((event) => event.sessionId === String(runQ.workerSessionId))?.prompt ?? '',
     );
@@ -456,7 +456,7 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
     const runGo = await dispatchTool(s, {
       threadId,
       turnOwnerMessageIds: () => ['msg-inplace-go'],
-    })({ todoId: saved.todoId, machineId: runnerId });
+    })({ taskId: saved.todoId, machineId: runnerId });
     const promptGo = String(
       events.find((event) => event.sessionId === String(runGo.workerSessionId))?.prompt ?? '',
     );
@@ -488,7 +488,7 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
       .run();
 
     const handed = await dispatchTool(s)({
-      supersedesTodoId: issueTodoId,
+      supersedesTaskId: issueTodoId,
       machineId: runnerId,
     });
     const sessionId = String(handed.workerSessionId);
@@ -590,15 +590,15 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
 
     const dispatch = dispatchTool(s);
     await expect(
-      dispatch({ todoId: ownId, sourceTodoId: ownId, machineId: runnerId }),
+      dispatch({ taskId: ownId, sourceTaskId: ownId, machineId: runnerId }),
     ).rejects.toMatchObject({ status: 400 });
     await expect(
-      dispatch({ sourceTodoId: ownId, supersedesTodoId: 'different-id', machineId: runnerId }),
+      dispatch({ sourceTaskId: ownId, supersedesTaskId: 'different-id', machineId: runnerId }),
     ).rejects.toMatchObject({ status: 400 });
     await expect(
-      dispatch({ sourceTodoId: 'missing-todo', machineId: runnerId }),
+      dispatch({ sourceTaskId: 'missing-todo', machineId: runnerId }),
     ).rejects.toMatchObject({ status: 404 });
-    await expect(dispatch({ sourceTodoId: otherId, machineId: runnerId })).rejects.toMatchObject({
+    await expect(dispatch({ sourceTaskId: otherId, machineId: runnerId })).rejects.toMatchObject({
       status: 404,
     });
   });
@@ -642,7 +642,7 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
     const retry = await dispatchTool(s, {
       threadId,
       turnOwnerMessageIds: () => ['msg-wx-q'],
-    })({ supersedesTodoId: first.todoId, briefing: '重派执行', machineId: runnerId });
+    })({ supersedesTaskId: first.todoId, briefing: '重派执行', machineId: runnerId });
 
     expect(imChatOfTodo(s.db, String(retry.todoId))).toEqual({
       connId: 'conn-wx-lineage',
@@ -697,7 +697,7 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
       .run();
 
     const handed = await dispatchTool(s)({
-      sourceTodoId: priorTodoId,
+      sourceTaskId: priorTodoId,
       briefing: '改用 Mac mini 复核并修掉',
       machineId: runnerId,
     });

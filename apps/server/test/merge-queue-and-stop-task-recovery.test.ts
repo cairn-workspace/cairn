@@ -62,7 +62,7 @@ describe('dead shipping lock recovery, stop_task guidance, and exhausted-runner 
     const result = (await testCoordinatorMcpTool(t.srv, 'stop_task', {
       threadId: 'chief-thread-test',
       sessionId: 'coord-session-stop-waiting-merge',
-    }).invoke({ todoId: 'todo_box' })) as {
+    }).invoke({ taskId: 'todo_box' })) as {
       ok: boolean;
       status: string;
       summary: string;

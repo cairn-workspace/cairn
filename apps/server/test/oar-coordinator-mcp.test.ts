@@ -85,7 +85,7 @@ describe('Coordinator archive_tasks tool', () => {
     expect(archiveTool).toBeDefined();
 
     const archRes = (await archiveTool?.invoke({
-      todoIds: [t1.id, 'non-existent-id'],
+      taskIds: [t1.id, 'non-existent-id'],
       supersededBy: t2.id,
     })) as { ok: boolean; archived: Array<{ id: string; title: string }>; missing: string[] };
     expect(archRes.ok).toBe(true);
@@ -103,7 +103,7 @@ describe('Coordinator archive_tasks tool', () => {
       .get();
     expect(stoppedSession?.status).not.toBe('active');
 
-    const unarchRes = (await archiveTool?.invoke({ todoIds: [t1.id], restore: true })) as {
+    const unarchRes = (await archiveTool?.invoke({ taskIds: [t1.id], restore: true })) as {
       ok: boolean;
       unarchived: Array<{ id: string }>;
       missing: string[];

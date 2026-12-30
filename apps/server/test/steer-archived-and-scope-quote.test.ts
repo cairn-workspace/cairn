@@ -18,7 +18,7 @@ import {
   createCoordinatorDispatchRuntime,
   handleDispatchTask,
 } from '../src/services/coordinator/oar-coordinator-mcp-dispatch.js';
-import { handleSteerTask } from '../src/services/coordinator/oar-coordinator-mcp-task-control.js';
+import { handleMessageTask } from '../src/services/coordinator/oar-coordinator-mcp-task-control.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];
@@ -164,7 +164,7 @@ function seedOwnerTurn(s: TestServer, threadId: string, messageId: string, text:
     .run();
 }
 
-describe('steer_task archived boundary and session/todo consistency', () => {
+describe('message_task archived boundary and session/todo consistency', () => {
   test('rejects steering an archived todo without mutating its phase or emitting worker input, while non-archived sibling still steers', async () => {
     const { s, runnerId, events } = createRig();
     const archTodoId = seedSessionAndTodo(s, runnerId, {
@@ -187,8 +187,8 @@ describe('steer_task archived boundary and session/todo consistency', () => {
     const runtime = createCoordinatorDispatchRuntime(deps);
 
     await expect(
-      handleSteerTask(deps, runtime, { todoId: archTodoId, text: 'add xlsx support' }),
-    ).rejects.toThrow(/archived|sourceTodoId/i);
+      handleMessageTask(deps, runtime, { taskId: archTodoId, text: 'add xlsx support' }),
+    ).rejects.toThrow(/archived|sourceTaskId/i);
 
     const afterArch = s.db.select().from(todoTable).where(eq(todoTable.id, archTodoId)).get();
     expect(afterArch?.archivedAt).not.toBeNull();
@@ -199,8 +199,8 @@ describe('steer_task archived boundary and session/todo consistency', () => {
     expect(archInputs).toHaveLength(0);
 
     // Sibling negative control: non-archived running todo still receives live steer.
-    const liveRes = (await handleSteerTask(deps, runtime, {
-      todoId: liveTodoId,
+    const liveRes = (await handleMessageTask(deps, runtime, {
+      taskId: liveTodoId,
       text: 'also cover csv fallback',
     })) as { ok: boolean; mode: string };
     expect(liveRes.ok).toBe(true);
@@ -232,12 +232,12 @@ describe('steer_task archived boundary and session/todo consistency', () => {
     const runtime = createCoordinatorDispatchRuntime(deps);
 
     await expect(
-      handleSteerTask(deps, runtime, { sessionId: 'sess-arch-sid', text: 'resume archived' }),
+      handleMessageTask(deps, runtime, { sessionId: 'sess-arch-sid', text: 'resume archived' }),
     ).rejects.toThrow(/archived|sourceTodoId/i);
 
     await expect(
-      handleSteerTask(deps, runtime, {
-        todoId: otherTodoId,
+      handleMessageTask(deps, runtime, {
+        taskId: otherTodoId,
         sessionId: 'sess-arch-sid',
         text: 'mismatched pair',
       }),
@@ -318,7 +318,7 @@ describe('dispatch_task scopeQuote verbatim intent scoping', () => {
     const runtime = createCoordinatorDispatchRuntime(deps);
     const res = (await handleDispatchTask(deps, runtime, {
       title: '订单导出新增 xlsx',
-      sourceTodoId: prior.id,
+      sourceTaskId: prior.id,
       scopeQuote: '把订单导出加上 xlsx 格式支持',
     } as Record<string, unknown>)) as Record<string, unknown>;
     expect(res.todoId).toBeTruthy();

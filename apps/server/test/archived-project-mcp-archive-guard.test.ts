@@ -69,18 +69,18 @@ describe('archived project blocks MCP archive_tasks (both ways) and setTodoArchi
 
     const expectedMsg = `project ${projectId} is archived; unarchive it before changing it`;
 
-    await expect(archiveTool!.invoke({ todoIds: [activeTodoId] })).rejects.toMatchObject({
+    await expect(archiveTool!.invoke({ taskIds: [activeTodoId] })).rejects.toMatchObject({
       status: 409,
       message: expectedMsg,
     });
     await expect(
-      archiveTool!.invoke({ todoIds: [activeTodoId], close: true }),
+      archiveTool!.invoke({ taskIds: [activeTodoId], close: true }),
     ).rejects.toMatchObject({
       status: 409,
       message: expectedMsg,
     });
     await expect(
-      archiveTool!.invoke({ todoIds: [closedTodoId], restore: true }),
+      archiveTool!.invoke({ taskIds: [closedTodoId], restore: true }),
     ).rejects.toMatchObject({
       status: 409,
       message: expectedMsg,

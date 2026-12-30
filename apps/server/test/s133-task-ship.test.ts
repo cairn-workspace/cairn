@@ -1387,7 +1387,7 @@ describe('s133: project shipInstruction & startOarSessionShip', () => {
       });
       await postWorkerStatus(srv, rawToken, sessionId, 2, 'active');
       await parkShipEpochAsRateLimited(srv, sessionId);
-      const steerTask = testCoordinatorMcpTool(srv, 'steer_task');
+      const steerTask = testCoordinatorMcpTool(srv, 'message_task');
 
       const result = (await steerTask.invoke({
         sessionId,

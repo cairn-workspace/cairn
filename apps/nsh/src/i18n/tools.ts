@@ -35,6 +35,7 @@ export const TOOLS = {
   inspectTask: { en: "Inspect Task", zh: "查看任务", icon: "git-branch" },
   listTasks: { en: "List Tasks", zh: "列出任务", icon: "git-branch" },
   dispatchTask: { en: "Dispatch Worker", zh: "派发 Worker", icon: "git-branch", changesSomething: true },
+  messageTask: { en: "Message Task", zh: "向任务发消息", icon: "git-branch", changesSomething: true },
   steerTask: { en: "Steer Task", zh: "补充任务要求", icon: "git-branch", changesSomething: true },
   shipTask: { en: "Ship Task", zh: "提交任务成果", icon: "git-branch", changesSomething: true },
   stopTask: { en: "Stop Task", zh: "停止任务", icon: "git-branch", changesSomething: true },
@@ -98,14 +99,12 @@ export type ToolId = keyof typeof TOOLS;
 
 const CAIRN_TOOLS: Record<ToolName, ToolId> = {
   [TOOL_NAMES.dispatchTask]: "dispatchTask",
-  [TOOL_NAMES.steerTask]: "steerTask",
+  [TOOL_NAMES.messageTask]: "messageTask",
   [TOOL_NAMES.shipTask]: "shipTask",
   [TOOL_NAMES.stopTask]: "stopTask",
-  [TOOL_NAMES.completeTask]: "completeTask",
   [TOOL_NAMES.inspectTask]: "inspectTask",
   [TOOL_NAMES.listTasks]: "listTasks",
   [TOOL_NAMES.listModels]: "listModels",
-  [TOOL_NAMES.updateTopModelNote]: "updateTopModelNote",
   [TOOL_NAMES.listMachines]: "listMachines",
   [TOOL_NAMES.getRuntimeInfo]: "runtimeInfo",
   [TOOL_NAMES.memorySearch]: "searchMemory",
@@ -129,8 +128,6 @@ const CAIRN_TOOLS: Record<ToolName, ToolId> = {
   [TOOL_NAMES.conversation]: "readThread",
   [TOOL_NAMES.searchHistory]: "searchHistory",
   [TOOL_NAMES.readHistory]: "readHistory",
-  [TOOL_NAMES.findThread]: "findThread",
-  [TOOL_NAMES.readThread]: "readThread",
   [TOOL_NAMES.channelMessages]: "readThread",
   [TOOL_NAMES.inspectRun]: "inspectTask",
   [TOOL_NAMES.updateTodo]: "updateTask",
@@ -196,7 +193,6 @@ const CAIRN_TOOLS: Record<ToolName, ToolId> = {
   [TOOL_NAMES.callHelper]: "callHelper",
   [TOOL_NAMES.listHelpers]: "waitHelpers",
   [TOOL_NAMES.readHelper]: "waitHelpers",
-  [TOOL_NAMES.cancelHelper]: "callHelper",
 };
 
 const ENGINE_TOOLS: Record<string, ToolId> = {
@@ -242,6 +238,7 @@ const ENGINE_TOOLS: Record<string, ToolId> = {
   tool_search: "findTools",
   call_helper: "callHelper",
   wait_helpers: "waitHelpers",
+  steer_task: "steerTask",
 };
 
 const TOOL_OF = new Map<string, ToolId>([...Object.entries(ENGINE_TOOLS), ...Object.entries(CAIRN_TOOLS)]);

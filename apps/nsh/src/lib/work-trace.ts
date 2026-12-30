@@ -638,6 +638,7 @@ function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" |
       if (
         source === "coordinator" ||
         source === "synthetic" ||
+        source === "message_task" ||
         source === "steer_task" ||
         source === "ship" ||
         source === "main-catch-up"
@@ -650,6 +651,7 @@ function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" |
   const clientId = str(p.clientMessageId);
   if (
     clientId.startsWith("steer-followup-") ||
+    clientId.startsWith("message_task-") ||
     clientId.startsWith("steer_task-") ||
     clientId.startsWith("ship-") ||
     clientId.startsWith("main-catch-up-")

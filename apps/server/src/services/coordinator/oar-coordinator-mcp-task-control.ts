@@ -13,7 +13,7 @@ import {
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
 } from '../oar/oar-worker-dispatch.js';
-import { closeMergeCardsForSession, hasPendingTaskCard } from './coordinator-question-store.js';
+import { closeMergeCardsForSession } from './coordinator-question-store.js';
 import { linkedTaskRefForSession, resolveTaskSessionId } from './coordinator-task-list.js';
 import { describeSteerOutcome, describeStopOutcome } from './coordinator-tool-summary.js';
 import { mergeAuthority, quotedOwnerMessage, recordMergeRequest } from './merge-authority.js';
@@ -68,9 +68,9 @@ export function createCoordinatorDispatchRuntime(
         'briefing',
         'scopeQuote',
         'projectId',
-        'todoId',
-        'sourceTodoId',
-        'supersedesTodoId',
+        'taskId',
+        'sourceTaskId',
+        'supersedesTaskId',
         'mode',
         'model',
         'effort',
@@ -134,7 +134,7 @@ export function createCoordinatorDispatchRuntime(
   };
 }
 
-export async function handleSteerTask(
+export async function handleMessageTask(
   deps: CoordinatorMcpDeps,
   runtime: CoordinatorDispatchRuntime,
   args: Record<string, unknown>,
@@ -144,7 +144,7 @@ export async function handleSteerTask(
   assertRoleTrustTier(role, 'state_mutation');
   const { dispatchDeps, machineNameOf, reopenSteeredTodo, addChiefWatchForResumedTodo } = runtime;
   const text = str(args, 'text');
-  if (!text) throw new HttpError(400, 'steer_task requires text');
+  if (!text) throw new HttpError(400, 'message_task requires text');
   const rawMode = args.mode;
   let explicitMode: TodoMode | undefined;
   if (rawMode !== undefined) {
@@ -164,7 +164,7 @@ export async function handleSteerTask(
       if (targetTodoRow.archivedAt !== null) {
         throw new HttpError(
           409,
-          'Task is archived and steer_task never resumes archived tasks. To continue it, call list_tasks with includeArchived: true to find it and dispatch_task with sourceTodoId to hand it off (or unarchive first via archive_tasks with restore: true).',
+          'Task is archived and message_task never resumes archived tasks. To continue it, call list_tasks with includeArchived: true to find it and dispatch_task with sourceTaskId to hand it off (or unarchive first via archive_tasks with restore: true).',
         );
       }
       if (targetTodoRow.latestBuildId === null && targetTodoRow.phase === 'todo') {
@@ -188,6 +188,7 @@ export async function handleSteerTask(
           started: false,
           mode: 'up_next_updated' as const,
           id: updated.id,
+          taskId: updated.todoId,
           todoId: updated.todoId,
           seqNum: updated.seqNum,
           title: updated.title,
@@ -210,11 +211,11 @@ export async function handleSteerTask(
     if (explicitTodo.latestBuildId !== target.sessionId) {
       throw new HttpError(
         400,
-        'todoId and sessionId do not refer to the same task; pass only one identifier or a matching pair',
+        'taskId and sessionId do not refer to the same task; pass only one identifier or a matching pair',
       );
     }
   }
-  const targetSessionId = resolveTaskSessionId(deps.db, deps.teamId, target, 'steer_task');
+  const targetSessionId = resolveTaskSessionId(deps.db, deps.teamId, target, 'message_task');
   const row = deps.db
     .select()
     .from(session)
@@ -242,7 +243,7 @@ export async function handleSteerTask(
   if (allLinked.some((item) => item.archivedAt !== null)) {
     throw new HttpError(
       409,
-      'Task is archived and steer_task never resumes archived tasks. To continue it, call list_tasks with includeArchived: true to find it and dispatch_task with sourceTodoId to hand it off (or unarchive first via archive_tasks with restore: true).',
+      'Task is archived and message_task never resumes archived tasks. To continue it, call list_tasks with includeArchived: true to find it and dispatch_task with sourceTaskId to hand it off (or unarchive first via archive_tasks with restore: true).',
     );
   }
   const clientMessageId = str(args, 'clientMessageId');
@@ -528,100 +529,6 @@ export async function handleStopTask(
     delivered: stopped.delivered,
     status: stopped.status,
     ...(alreadyFinished ? { alreadyFinished: true } : {}),
-    summary,
-  };
-}
-
-export async function handleCompleteTask(
-  deps: CoordinatorMcpDeps,
-  _runtime: CoordinatorDispatchRuntime,
-  args: Record<string, unknown>,
-  role: AgentRole = 'coordinator',
-) {
-  assertRoleCapability(role, 'mutate_durable_state');
-  assertRoleTrustTier(role, 'state_mutation');
-  const todoId = str(args, 'todoId');
-  if (!todoId) throw new HttpError(400, 'complete_task requires todoId');
-  const summary = str(args, 'summary')?.trim() ?? '';
-  if (summary === '') {
-    throw new HttpError(409, 'complete_task requires a non-empty summary');
-  }
-  const row = deps.db
-    .select()
-    .from(todo)
-    .where(and(eq(todo.teamId, deps.teamId), eq(todo.id, todoId)))
-    .get();
-  if (!row) throw notFound(`task ${todoId}`);
-  if (
-    row.archivedAt !== null ||
-    row.supersededBy !== null ||
-    row.phase === 'stopped' ||
-    row.phase === 'closed'
-  ) {
-    throw new HttpError(409, 'Cannot complete an archived, superseded, stopped, or closed task');
-  }
-  if (row.phase === 'waiting_merge') {
-    throw new HttpError(
-      409,
-      'Cannot complete a task with unmerged changes; merge or archive it instead',
-    );
-  }
-  if (row.hasChanges) {
-    const workerSession =
-      row.latestBuildId !== null
-        ? deps.db
-            .select({ ship: session.ship })
-            .from(session)
-            .where(and(eq(session.id, row.latestBuildId), eq(session.teamId, deps.teamId)))
-            .get()
-        : undefined;
-    const shipState = workerSession?.ship?.state;
-    if (shipState !== 'shipped') {
-      throw new HttpError(
-        409,
-        'Cannot complete a task with unmerged changes; merge or archive it instead',
-      );
-    }
-  }
-  if (row.latestBuildId !== null && hasPendingTaskCard(deps.db, row.latestBuildId)) {
-    throw new HttpError(
-      409,
-      'Cannot complete a task while an ask_user or approval card is still pending',
-    );
-  }
-  if (row.mode === 'plan') {
-    let ownerQuoteId: string | null = null;
-    try {
-      ownerQuoteId = quotedOwnerMessage(deps, args, 'ownerQuote');
-    } catch {
-      throw new HttpError(
-        409,
-        'Cannot complete a plan task without a verified ownerQuote from the current turn',
-      );
-    }
-    if (ownerQuoteId === null) {
-      throw new HttpError(
-        409,
-        'Cannot complete a plan task without a verified ownerQuote from the current turn',
-      );
-    }
-  }
-  const at = Date.now();
-  if (row.phase !== 'done') {
-    writeTodoPhase(deps.db, {
-      target: { todoId: row.id },
-      phase: 'done',
-      phaseAt: at,
-      lastRunAt: at,
-      nextVersion: row.v + 1,
-    });
-    deps.hub?.publish(deps.teamId, () => ({ type: 'todo.updated', todoId: row.id }));
-  }
-  return {
-    ok: true,
-    todoId: row.id,
-    phase: 'done' as const,
-    mode: row.mode,
     summary,
   };
 }

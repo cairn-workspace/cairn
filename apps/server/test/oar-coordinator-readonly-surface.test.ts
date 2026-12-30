@@ -116,14 +116,13 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
       'list_tasks',
       'memory_search',
       'memory_write',
+      'message_task',
       'read_attachment',
       'request_project_code',
       'request_secret',
       'ship_task',
-      'steer_task',
       'stop_task',
       'update_project',
-      'update_top_model_note',
       'watch',
     ]);
     const deferred = tools.filter((tool) => tool.alwaysLoad !== true).map((tool) => tool.name);

@@ -64,7 +64,7 @@ describe('wakeFacts text', () => {
     const failed = wakeFacts('failed', todo(), 'ENOENT: no such file');
     expect(failed).toContain('failed');
     expect(failed).toContain('inspect_task');
-    expect(failed).toContain('steer_task');
+    expect(failed).toContain('message_task');
     expect(failed).toContain('the technical choice is theirs');
     expect(failed).not.toContain('confirm_builds');
 

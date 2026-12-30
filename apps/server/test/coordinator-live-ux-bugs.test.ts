@@ -745,7 +745,7 @@ describe('coordinator live activity, mid-turn steer ordering, and turn settlemen
     await ctrl.prompted;
     ctrl.emitEvents([
       { kind: 'text_delta', text: '-' },
-      { kind: 'tool_call_started', callId: 'tc-1', tool: 'mcp__cairn__steer_task' },
+      { kind: 'tool_call_started', callId: 'tc-1', tool: 'mcp__cairn__message_task' },
       { kind: 'tool_call_ended', callId: 'tc-1', result: 'ok' },
       { kind: 'text_delta', text: '任务完成。' },
       { kind: 'turn_ended', outcome: { kind: 'completed' } },

@@ -313,24 +313,27 @@ describe('P1-1 dual-path MCP tool economy', () => {
     }
   });
 
-  test('triggers deferred meta-tools when serialized schema bytes >= maxDirectSchemaBytes', async () => {
+  test('defers alwaysLoad:false tools and keeps alwaysLoad:true direct regardless of schema bytes', async () => {
     const directory = tempDir('oar-economy-bytes-');
     const bigDescription = 'x'.repeat(12 * 1024);
     const tools: HostToolDefinition[] = [
       {
-        name: 'heavy_a',
+        name: 'heavy_always',
+        alwaysLoad: true,
         description: bigDescription,
         inputSchema: { type: 'object', properties: {} },
-        invoke: () => 'a',
+        invoke: () => 'always',
       },
       {
         name: 'heavy_b',
+        alwaysLoad: false,
         description: bigDescription,
         inputSchema: { type: 'object', properties: {} },
         invoke: () => 'b',
       },
       {
         name: 'heavy_c',
+        alwaysLoad: false,
         description: bigDescription,
         inputSchema: { type: 'object', properties: {} },
         invoke: () => 'c',
@@ -352,7 +355,12 @@ describe('P1-1 dual-path MCP tool economy', () => {
       peer.send({ jsonrpc: '2.0', id: 'list', method: 'tools/list' });
       const listed = await peer.response('list');
       const names = (listed.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
-      expect(names).toEqual([MCP_SEARCH_TOOLS_NAME, MCP_CALL_TOOL_NAME, QUERY_RESULT_TOOL_NAME]);
+      expect(names).toEqual([
+        'heavy_always',
+        MCP_SEARCH_TOOLS_NAME,
+        MCP_CALL_TOOL_NAME,
+        QUERY_RESULT_TOOL_NAME,
+      ]);
     } finally {
       peer.end();
       await running;

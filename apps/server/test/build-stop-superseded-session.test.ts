@@ -67,7 +67,7 @@ describe('a task restarted on a new session retires the session it replaced', ()
     const w = world();
     const first = await w.dispatch({ prompt: 'research the doubao CLI' });
     w.waitOnQuota(first.workerSessionId);
-    const again = await w.dispatch({ todoId: first.todoId, prompt: 'pick the research back up' });
+    const again = await w.dispatch({ taskId: first.todoId, prompt: 'pick the research back up' });
     w.waitOnQuota(again.workerSessionId);
     w.events.length = 0;
 
@@ -87,7 +87,7 @@ describe('a task restarted on a new session retires the session it replaced', ()
       .set({ status: 'active' })
       .where(eq(session.id, first.workerSessionId))
       .run();
-    const again = await w.dispatch({ todoId: first.todoId, prompt: 'start the login fix over' });
+    const again = await w.dispatch({ taskId: first.todoId, prompt: 'start the login fix over' });
     w.events.length = 0;
 
     await w.scheduler.tick(Date.now() + 1_000);
@@ -105,7 +105,7 @@ describe('a task restarted on a new session retires the session it replaced', ()
       .set({ status: 'needs_attention' })
       .where(eq(session.id, first.workerSessionId))
       .run();
-    await w.dispatch({ todoId: first.todoId, prompt: 'try the flaky upload again' });
+    await w.dispatch({ taskId: first.todoId, prompt: 'try the flaky upload again' });
     w.goOffline();
 
     await w.scheduler.tick(Date.now() + 1_000);

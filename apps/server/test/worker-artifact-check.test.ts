@@ -425,7 +425,7 @@ describe('worker artifact self-check', () => {
     expect(replyIdx).toBeGreaterThan(debugIdx);
     expect(turn1Rendered).toContain('desktop-light.png (UI screenshot)');
     expect(turn1Rendered).toContain('4 UI screenshot(s)');
-    expect(turn1Rendered).toContain('Use steer_task if the right file is still missing');
+    expect(turn1Rendered).toContain('Use message_task if the right file is still missing');
 
     s.db
       .update(sessionTable)
@@ -553,7 +553,7 @@ describe('worker artifact self-check', () => {
       wakeStateToken('closing', 'todo-art-1', { sessionId: 'sess-art-1' }),
     );
     expect(renderedClosing).toContain('[artifact check] above found a wrong or mismatched file');
-    expect(renderedClosing).toContain('Use steer_task if the right file is still missing');
+    expect(renderedClosing).toContain('Use message_task if the right file is still missing');
   });
 
   test('formatTurnPrompt appends fallback self-check reminder only when missing from worker_completion', async () => {
@@ -800,7 +800,7 @@ describe('worker artifact self-check', () => {
     const plainRendered = await makeRun('plain', '<html><body><p>Text only</p></body></html>');
     expect(plainRendered).toContain(`${WORKER_ARTIFACT_CHECK_HEADER} status=warn`);
     expect(plainRendered).toContain('[artifact check] above found a wrong or mismatched file');
-    expect(plainRendered).toContain('Use steer_task if the right file is still missing');
+    expect(plainRendered).toContain('Use message_task if the right file is still missing');
 
     const embeddedPng =
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';

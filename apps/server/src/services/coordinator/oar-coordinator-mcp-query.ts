@@ -25,10 +25,7 @@ import {
   WORKSPACE_MARKERS,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
-import {
-  listLiveModelCatalog,
-  updateTopModelRoleNote,
-} from '../../accounts/providers/top-models.js';
+import { listLiveModelCatalog } from '../../accounts/providers/top-models.js';
 import { project, session, todo } from '../../db/schema.js';
 import { listSkillFiles, readSkillFile, scanLocalSkills } from '../../integrations/skills.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
@@ -280,14 +277,14 @@ function coordinatorActionInputSchema(name: string): HostToolDefinition['inputSc
     return {
       type: 'object',
       properties: {
-        todoIds: {
+        taskIds: {
           type: 'array',
           items: { type: 'string' },
           minItems: 1,
           maxItems: 50,
         },
       },
-      required: ['todoIds'],
+      required: ['taskIds'],
       additionalProperties: false,
     };
   }
@@ -358,7 +355,12 @@ export function coordinatorActionTools(deps: CoordinatorMcpDeps): HostToolDefini
             },
             {
               id: action.id,
-              input: withProjectId(deps, input),
+              input:
+                name === 'delete_tasks'
+                  ? {
+                      todoIds: input.taskIds,
+                    }
+                  : withProjectId(deps, input),
               actor: 'coordinator',
               surface: 'coordinator',
               teamId: deps.teamId,
@@ -417,8 +419,6 @@ export function searchHistoryTool(deps: CoordinatorMcpDeps): HostToolDefinition 
       }),
   };
 }
-
-export { findThreadTool, readThreadTool } from './oar-coordinator-mcp-thread-tools.js';
 
 export function buildCoordinatorSkillResources(
   skillsDir: string | undefined,
@@ -668,51 +668,6 @@ export async function handleListModels(deps: CoordinatorMcpDeps, args: Record<st
     ...(machineFilter !== undefined ? { machineId: machineFilter } : {}),
     ...(runnableOnly !== undefined ? { runnableOnly } : {}),
   });
-}
-export async function handleUpdateTopModelNote(
-  deps: CoordinatorMcpDeps,
-  args: Record<string, unknown>,
-) {
-  const rawModel = str(args, 'model');
-  let provider = str(args, 'provider');
-  let modelId = str(args, 'modelId');
-  if (rawModel?.includes('/')) {
-    const slash = rawModel.indexOf('/');
-    provider = provider ?? rawModel.slice(0, slash).trim();
-    modelId = modelId ?? rawModel.slice(slash + 1).trim();
-  }
-  const roleNote = str(args, 'roleNote');
-  if (!provider || !modelId) {
-    return { ok: false, reason: 'invalid_model', message: 'Provide model as "provider/modelId".' };
-  }
-  if (!roleNote) {
-    return { ok: false, reason: 'invalid_note', message: 'roleNote must be a non-empty string.' };
-  }
-  const res = updateTopModelRoleNote(deps.db, deps.teamId, {
-    provider,
-    modelId,
-    roleNote,
-    source: 'auto',
-  });
-  if (!res.ok) {
-    return {
-      ok: false,
-      reason: res.reason,
-      message:
-        res.reason === 'manual_locked'
-          ? 'This favorite model has a manually edited roleNote and cannot be overwritten automatically.'
-          : res.reason === 'not_found'
-            ? `Model "${provider}/${modelId}" is not in Team Top Models; this tool only updates roleNote on existing favorites.`
-            : 'Invalid roleNote.',
-    };
-  }
-  return {
-    ok: true,
-    model: `${res.model.provider}/${res.model.modelId}`,
-    roleNote: res.model.roleNote,
-    roleNoteSource: res.model.roleNoteSource,
-    updatedAt: res.updatedAt,
-  };
 }
 export async function handleMemorySearch(
   deps: CoordinatorMcpDeps,

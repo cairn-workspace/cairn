@@ -131,7 +131,7 @@ describe('decoupled landing authorization and retired Cairn merge-queue (#8100)'
     expect(t.sessionRow('box')?.ship).toBeNull();
   });
 
-  test('ship_task accepts todoId and headSha, retiring stale merge cards and issuing a fresh card on head-moved', async () => {
+  test('ship_task accepts taskId and headSha, retiring stale merge cards and issuing a fresh card on head-moved', async () => {
     const t = await board();
     const chiefDeps = { db: t.srv.db, hub: t.srv.hub, user: t.srv.user };
     const threadId = coordinatorThreadRow(chiefDeps, ensureChief(chiefDeps, t.srv.team.id)).id;
@@ -156,7 +156,7 @@ describe('decoupled landing authorization and retired Cairn merge-queue (#8100)'
     });
     const staleSha = '0'.repeat(40);
     const moved = (await shipTool.invoke({
-      todoId: 'todo_box',
+      taskId: 'todo_box',
       headSha: staleSha,
       ownerQuote: 'approve landing for box now',
     })) as Record<string, unknown>;
@@ -190,7 +190,7 @@ describe('decoupled landing authorization and retired Cairn merge-queue (#8100)'
     expect(cardsBefore.some((c) => c.status === 'pending' && c.merge?.headSha === HEAD)).toBe(true);
 
     const movedAgain = (await shipTool.invoke({
-      todoId: 'todo_box',
+      taskId: 'todo_box',
       headSha: staleSha,
       ownerQuote: 'approve landing for box now',
     })) as Record<string, unknown>;
@@ -210,7 +210,7 @@ describe('decoupled landing authorization and retired Cairn merge-queue (#8100)'
     ).toHaveLength(1);
 
     const started = (await shipTool.invoke({
-      todoId: 'todo_box',
+      taskId: 'todo_box',
       headSha: HEAD,
       ownerQuote: 'approve landing for box now',
     })) as Record<string, unknown>;
@@ -222,7 +222,7 @@ describe('decoupled landing authorization and retired Cairn merge-queue (#8100)'
     });
   });
 
-  test('ship_task MCP inputSchema exposes optional todoId and headSha without requiring sessionId', async () => {
+  test('ship_task MCP inputSchema exposes optional taskId and headSha without requiring sessionId', async () => {
     const t = await board();
     const chiefDeps = { db: t.srv.db, hub: t.srv.hub, user: t.srv.user };
     const threadId = coordinatorThreadRow(chiefDeps, ensureChief(chiefDeps, t.srv.team.id)).id;
@@ -237,7 +237,7 @@ describe('decoupled landing authorization and retired Cairn merge-queue (#8100)'
       additionalProperties?: boolean;
     };
     expect(schema.properties?.sessionId?.type).toBe('string');
-    expect(schema.properties?.todoId?.type).toBe('string');
+    expect(schema.properties?.taskId?.type).toBe('string');
     expect(schema.properties?.headSha?.type).toBe('string');
     expect(schema.properties?.ownerQuote?.type).toBe('string');
     expect(schema.required ?? []).not.toContain('sessionId');

@@ -66,4 +66,36 @@ describe('Worker cairn-worker MCP tool budget for Antigravity native_lazy_list',
     const matches = searchToolsBm25f(connectorTools, 'github issue_action_42', 5);
     expect(matches.some((m) => m.name === 'connector_github__issue_action_42')).toBe(true);
   });
+
+  test('loads every alwaysLoad:true tool deterministically with no 20-tool/30KB cap', () => {
+    const alwaysTools: ToolEconomyCandidate[] = Array.from({ length: 25 }, (_, i) => ({
+      name: `core_tool_${i}`,
+      description: `Core tool ${i} `.repeat(30),
+      inputSchema: { type: 'object', properties: { id: { type: 'string' } } },
+      alwaysLoad: true,
+    }));
+    const deferred: ToolEconomyCandidate[] = [
+      {
+        name: 'connector_github__list_issues',
+        description: 'List GitHub issues',
+        inputSchema: { type: 'object', properties: {} },
+        alwaysLoad: false,
+      },
+    ];
+    for (const tier of ['native_lazy_list', 'eager_needs_search'] as const) {
+      const listed = buildEconomyToolsList({
+        permittedTools: [...alwaysTools, ...deferred],
+        clientName: tier === 'native_lazy_list' ? ANTIGRAVITY_CLIENT_NAME : 'doubao',
+        mcpLoadingTier: tier,
+        economy: { enabled: true },
+        queryResultTool: QUERY_RESULT_TOOL_DESCRIPTOR,
+        hasStoredResults: false,
+      });
+      const names = listed.map((t) => t.name);
+      for (const tool of alwaysTools) expect(names).toContain(tool.name);
+      expect(names).toContain(MCP_SEARCH_TOOLS_NAME);
+      expect(names).toContain(MCP_CALL_TOOL_NAME);
+      expect(names).not.toContain('connector_github__list_issues');
+    }
+  });
 });

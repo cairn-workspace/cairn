@@ -127,7 +127,7 @@ describe('s158 P5 helperPolicy and Worker/Coordinator prompts', () => {
       });
       expect(prompt).toContain(COORDINATOR_HELPER_BOUNDARY_NOTE);
       expect(prompt).toContain('常用模型');
-      expect(prompt).toContain('helperPolicy');
+      expect(prompt).not.toContain('helperPolicy');
       expect(prompt).toContain('call_helper');
     } finally {
       s.dispose();

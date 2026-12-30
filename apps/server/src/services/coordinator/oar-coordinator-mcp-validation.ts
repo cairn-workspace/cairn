@@ -173,15 +173,15 @@ export const COORDINATOR_ASK_USER_INPUT_SCHEMA = {
   },
 } as const;
 
-export const TODO_ID_PARAM_DESCRIPTION =
-  "Task todoId, from list_tasks or a (todo:<id>) link; give it instead of sessionId to target the task's latest Worker session.";
+export const TASK_ID_PARAM_DESCRIPTION =
+  "Task ID (taskId), from list_tasks or a (todo:<id>) link; give it instead of sessionId to target the task's latest Worker session.";
 
 export function sessionOrTodo(raw: Readonly<Record<string, unknown>>): {
   sessionId?: string;
   todoId?: string;
 } {
   const sessionId = str(raw, 'sessionId');
-  const todoId = str(raw, 'todoId');
+  const todoId = str(raw, 'taskId');
   return {
     ...(sessionId !== undefined ? { sessionId } : {}),
     ...(todoId !== undefined ? { todoId } : {}),
@@ -685,12 +685,12 @@ export function normalizeTodoRefs(
   args: Readonly<Record<string, unknown>>,
   toolName: string,
 ): string[] {
-  const rawIds = Array.isArray(args.todoIds) ? args.todoIds : [];
+  const rawIds = Array.isArray(args.taskIds) ? args.taskIds : [];
   const uniqueIds = [
     ...new Set(rawIds.filter((v): v is string => typeof v === 'string' && v.trim() !== '')),
   ].slice(0, 50);
   if (uniqueIds.length === 0) {
-    throw new HttpError(400, `${toolName} requires at least one todo id`);
+    throw new HttpError(400, `${toolName} requires at least one taskId`);
   }
   return uniqueIds;
 }
