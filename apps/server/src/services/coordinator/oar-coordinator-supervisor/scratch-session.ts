@@ -179,6 +179,7 @@ export async function runStandaloneOarOneShot(
   const live = await openCoordinatorOarSession({
     sessionId: created.session.id,
     runtime,
+    role: 'oneshot',
     registry: state.registry,
     store: state.deps.store,
     lifecycleStore: state.lifecycleStore,
