@@ -1,7 +1,7 @@
 import { getLocale } from "../../i18n";
 import { resolveTraceLocale } from "../../lib/trace-text";
 import { t } from "../../i18n";
-import type { SettledQuestion, SettledQuestionReceipt } from "../../lib/pending-question";
+import type { SettledQuestion } from "../../lib/pending-question";
 import { showToast } from "../../lib/toast";
 import type { HostContent } from "../../api/auth-and-machines";
 import type { ViewerSocket } from "../../lib/computer-viewer-html";
@@ -454,8 +454,6 @@ export async function withHost(failure: string, work: (host: HostConfig, teamId:
 }
 
 export const settledQuestions = signal<ReadonlyMap<string, SettledQuestion>>(new Map());
-
-export const recentSettledReceipts = signal<readonly SettledQuestionReceipt[]>([]);
 
 export const coordinatorDraft = signal<string | null>(null);
 

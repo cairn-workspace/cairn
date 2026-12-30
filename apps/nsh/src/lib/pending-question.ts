@@ -74,18 +74,6 @@ export interface QuestionCard {
   merge?: QuestionMergeMeta;
 }
 
-export interface SettledQuestionReceipt {
-  threadId: string;
-  requestId: string;
-  question: string;
-  answer: string;
-  dismissed: boolean;
-  todoId?: string;
-  taskTitle?: string;
-  statusLabel?: string;
-  settledAt: number;
-}
-
 export interface PendingTaskQuestion {
   card: QuestionCard;
   threadId: string;
@@ -542,10 +530,4 @@ export function questionTaskOf(card: QuestionCard, todos: readonly CairnTodo[]):
 export function choosesMergeOption(card: QuestionCard, settled: SettledQuestion): boolean {
   if (settled === "dismissed" || !card.merge) return false;
   return settled.answers[0]?.choices?.includes(card.merge.option) === true;
-}
-
-export function settledAnswersSummary(settled: SettledQuestion, unansweredLabel: string): string {
-  if (settled === "dismissed") return unansweredLabel;
-  const joined = settled.answers.map((item) => answerText(item)).filter(Boolean).join(" · ");
-  return joined || unansweredLabel;
 }
