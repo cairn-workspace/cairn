@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
-const SERVER_SERVICES = join(REPO_ROOT, 'apps/server/src/services');
+const SERVER_SRC = join(REPO_ROOT, 'apps/server/src');
 
 function serviceFiles(): string[] {
   const out: string[] = [];
@@ -15,7 +15,7 @@ function serviceFiles(): string[] {
       else if (entry.name.endsWith('.ts')) out.push(full);
     }
   };
-  walk(SERVER_SERVICES);
+  walk(SERVER_SRC);
   return out;
 }
 
