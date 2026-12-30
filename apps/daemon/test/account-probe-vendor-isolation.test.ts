@@ -267,4 +267,56 @@ describe('per-vendor dirty isolation in account prober and presence controller',
 
     unwatch();
   });
+
+  test('invokes accountUsage only when runtime is available and provides accountUsage', async () => {
+    const root = makeTempDir('cairn-usage-probe-guard-');
+    const claudeAuth = vi.fn(async () => ({
+      kind: 'logged_in' as const,
+      source: 'claude',
+      account: { email: 'claude@example.com' },
+    }));
+    const claudeUsage = vi.fn(async () => ({
+      kind: 'available' as const,
+      rateLimited: false,
+      windows: [],
+    }));
+    const codexUsage = vi.fn(async () => ({
+      kind: 'available' as const,
+      rateLimited: false,
+      windows: [],
+    }));
+
+    const runtimes = Object.fromEntries(
+      RUNNER_ACCOUNT_VENDORS.map((vendor) => [vendor, unavailableRuntime()]),
+    ) as Record<RunnerAccountVendor, RunnerAccountRuntime>;
+    runtimes.claude = {
+      installation: async () => ({
+        kind: 'available',
+        via: 'executable',
+        command: '/usr/local/bin/claude',
+        version: '1.0.0',
+      }),
+      authStatus: claudeAuth,
+      accountUsage: claudeUsage,
+    };
+    runtimes.codex = {
+      installation: async () => ({ kind: 'not_found' }),
+      accountUsage: codexUsage,
+    };
+
+    const manager = new RunnerAccountsManager({
+      home: join(root, 'home'),
+      hostHome: join(root, 'host-home'),
+      probeTimeoutMs: 5_000,
+      usageProbeTimeoutMs: 5_000,
+      runtimes,
+    });
+    manager.ensureAccount('claude', 'acct_claude_1', 'Claude 1');
+    manager.ensureAccount('codex', 'acct_codex_1', 'Codex 1');
+
+    const snap = await manager.snapshot({ vendors: ['claude', 'codex'], forceRefresh: true });
+    expect(snap.claude?.accounts[0]?.state).toBe('signed-in');
+    expect(claudeUsage).toHaveBeenCalledTimes(1);
+    expect(codexUsage).not.toHaveBeenCalled();
+  });
 });
