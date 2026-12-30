@@ -41,9 +41,20 @@ function bootFileBacked(opts?: { name?: string }) {
   return { ...server, root, dataDir, homeDir, skillsDir, attachmentsDir };
 }
 
-// biome-ignore lint/suspicious/noExplicitAny: test helper
-async function j(res: Response): Promise<any> {
-  return res.json();
+type HostMigrationJson = {
+  empty?: boolean;
+  reason?: string;
+  code?: string;
+  moved?: boolean;
+  deleted?: boolean;
+  counts?: { projects: number };
+  coordinatorChief?: unknown;
+  chiefThreads?: unknown[];
+  runner?: { machineId: string; token: string; teamId?: string };
+};
+
+async function j(res: Response): Promise<HostMigrationJson> {
+  return (await res.json()) as HostMigrationJson;
 }
 
 function sqliteOf(s: ReturnType<typeof bootFileBacked>) {
@@ -108,7 +119,7 @@ describe('host migration', () => {
     );
     expect(targetStatus.empty).toBe(false);
     expect(targetStatus.reason).toBe('target_has_data');
-    expect(targetStatus.counts.projects).toBeGreaterThanOrEqual(1);
+    expect(targetStatus.counts?.projects).toBeGreaterThanOrEqual(1);
 
     const exportRes = await source.app.request(
       'http://localhost/api/server/host-migration/export',
@@ -151,13 +162,13 @@ describe('host migration', () => {
       const moveJson = await j(moveRes);
       expect(moveJson.moved).toBe(false);
       expect(moveJson.reason).toBe('target_has_data');
-      expect(moveJson.counts.projects).toBeGreaterThanOrEqual(1);
+      expect(moveJson.counts?.projects).toBeGreaterThanOrEqual(1);
 
       const targetStatusAfter = await j(
         await target.app.request('http://localhost/api/server/host-migration/status'),
       );
       expect(targetStatusAfter.empty).toBe(false);
-      expect(targetStatusAfter.counts.projects).toBeGreaterThanOrEqual(1);
+      expect(targetStatusAfter.counts?.projects).toBeGreaterThanOrEqual(1);
       const srcProj = source.db.select().from(project).all() as Array<{ id: string }>;
       expect(srcProj.find((p) => p.id === 'proj-source-keep')).toBeTruthy();
       expect(existsSync(join(source.homeDir, 'streams', 'dummy.txt'))).toBe(true);
@@ -351,7 +362,7 @@ describe('host migration', () => {
     expect(targetMsgs.length).toBeGreaterThan(0);
     const opened = await j(await target.app.request('http://localhost/api/bootstrap'));
     expect(opened.coordinatorChief).not.toBeNull();
-    expect(opened.chiefThreads.length).toBeGreaterThan(0);
+    expect(opened.chiefThreads?.length).toBeGreaterThan(0);
     const targetTodos = target.db.select().from(todo).all() as Array<{ id: string }>;
     expect(targetTodos.some((r) => r.id === todoId)).toBe(true);
     expect(existsSync(join(target.homeDir, 'streams', `${sessionId}.jsonl`))).toBe(true);
@@ -476,9 +487,9 @@ describe('host migration', () => {
       expect(existsSync(remoteCredPath)).toBe(true);
       const remoteCred = JSON.parse(readFileSync(remoteCredPath, 'utf8'));
       expect(remoteCred).toEqual({
-        machineId: body.runner.machineId,
-        token: body.runner.token,
-        teamId: body.runner.teamId,
+        machineId: body.runner?.machineId,
+        token: body.runner?.token,
+        teamId: body.runner?.teamId,
         serverUrl: 'http://target.test',
       });
 
