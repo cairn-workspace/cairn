@@ -16,11 +16,21 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(windows)]
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::AtomicU32;
+use std::io::Write;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::{io, path::Path};
 
 use std::fs;
 use std::path::PathBuf;
+
+#[cfg_attr(not(windows), allow(dead_code))]
+static NEXT_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn next_tmp_seq() -> u64 {
+    NEXT_TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+}
 
 #[cfg_attr(not(windows), allow(dead_code))]
 const LAYOUT_DIRS: [&str; 4] = ["versions", "state", "retired", "launcher"];
@@ -101,19 +111,41 @@ fn remove_file_with_retry(path: &Path) -> io::Result<()> {
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
-fn promote_outer_binary_atomic(source: &Path, target: &Path) -> io::Result<()> {
+fn promote_outer_binary_atomic_with<C, R>(
+    source: &Path,
+    target: &Path,
+    mut copy_fn: C,
+    mut rename_fn: R,
+) -> io::Result<()>
+where
+    C: FnMut(&Path, &Path) -> io::Result<u64>,
+    R: FnMut(&Path, &Path) -> io::Result<()>,
+{
     let parent = target
         .parent()
         .ok_or_else(|| invalid_data("target outer binary has no parent directory"))?;
     fs::create_dir_all(parent)?;
-    let tmp = parent.join(format!(".Cairn.exe.promote-{}", std::process::id()));
-    let _ = fs::remove_file(&tmp);
-    fs::copy(source, &tmp)?;
-    let res = retry_transient_lock_with(cfg!(windows), 24, 250, || fs::rename(&tmp, target));
+    let tmp = parent.join(format!(".Cairn.exe.promote-{}-{}", std::process::id(), next_tmp_seq()));
+    let _ = remove_file_with_retry(&tmp);
+    if let Err(err) = copy_fn(source, &tmp) {
+        let _ = remove_file_with_retry(&tmp);
+        return Err(err);
+    }
+    let res = rename_fn(&tmp, target);
     if res.is_err() {
-        let _ = fs::remove_file(&tmp);
+        let _ = remove_file_with_retry(&tmp);
     }
     res
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn promote_outer_binary_atomic(source: &Path, target: &Path) -> io::Result<()> {
+    promote_outer_binary_atomic_with(
+        source,
+        target,
+        |src, dst| retry_transient_lock_with(cfg!(windows), 12, 50, || fs::copy(src, dst)),
+        |src, dst| retry_transient_lock_with(cfg!(windows), 24, 250, || fs::rename(src, dst)),
+    )
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -402,27 +434,23 @@ fn atomic_write_text(path: &Path, content: &str) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
-    fs::write(&tmp, content)?;
-    for attempt in 0..12 {
-        match fs::rename(&tmp, path) {
-            Ok(()) => return Ok(()),
-            Err(err)
-                if cfg!(windows)
-                    && (err.kind() == io::ErrorKind::PermissionDenied
-                        || matches!(err.raw_os_error(), Some(5 | 32 | 33)))
-                    && attempt < 11 =>
-            {
-                let delay_ms = (((attempt as u64) + 1) * 50).min(250);
-                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
-            }
-            Err(err) => {
-                let _ = fs::remove_file(&tmp);
-                return Err(err);
-            }
-        }
+    let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("state.json");
+    let tmp = path.with_file_name(format!(".{file_name}.tmp-{}-{}", std::process::id(), next_tmp_seq()));
+    let write_res = (|| -> io::Result<()> {
+        let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        f.write_all(content.as_bytes())?;
+        f.sync_all()?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = remove_file_with_retry(&tmp);
+        return Err(err);
     }
-    Ok(())
+    let res = retry_transient_lock_with(cfg!(windows), 12, 50, || fs::rename(&tmp, path));
+    if res.is_err() {
+        let _ = remove_file_with_retry(&tmp);
+    }
+    res
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -468,6 +496,23 @@ where
 #[cfg_attr(not(windows), allow(dead_code))]
 fn load_boot_watch(root: &Path, current_gen: &str, launched_at_unix_ms: u64) -> Option<BootWatch> {
     load_boot_watch_with(root, current_gen, launched_at_unix_ms, read_text_with_retry)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn boot_watch_still_active_with<R>(root: &Path, candidate: &str, mut read_fn: R) -> bool
+where
+    R: FnMut(&Path) -> io::Result<String>,
+{
+    match read_fn(&root.join("state").join("pending-boot.json")) {
+        Ok(text) => extract_json_string(&text, "candidate").as_deref() == Some(candidate),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => false,
+        Err(_) => true,
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn boot_watch_still_active(root: &Path, candidate: &str) -> bool {
+    boot_watch_still_active_with(root, candidate, read_text_with_retry)
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -773,17 +818,19 @@ mod win {
             };
             CHILD_PID.store(child.id(), Ordering::Relaxed);
             let job = unsafe { create_job_for_child(child.as_raw_handle() as *mut c_void) };
-            let pending_path = root.join("state/pending-boot.json");
-
             loop {
                 unsafe { pump_messages() };
-                if watch.is_some() && !pending_path.exists() {
-                    watch = None;
+                if let Some(w) = &watch {
+                    if !boot_watch_still_active(&root, &w.candidate) {
+                        watch = None;
+                    }
                 }
                 match child.try_wait()? {
                     Some(status) => {
-                        if watch.is_some() && !pending_path.exists() {
-                            watch = None;
+                        if let Some(w) = &watch {
+                            if !boot_watch_still_active(&root, &w.candidate) {
+                                watch = None;
+                            }
                         }
                         if let Some(w) = &watch {
                             rollback_pointer(&root, w, "candidate-exited-before-healthy")?;
@@ -864,10 +911,10 @@ mod win {
             Err(_) => return 9,
         };
         if should_launch
-            && Command::new(&target_outer)
-                .current_dir(&root)
-                .spawn()
-                .is_err()
+            && retry_transient_lock_with(cfg!(windows), 12, 100, || {
+                Command::new(&target_outer).current_dir(&root).spawn()
+            })
+            .is_err()
         {
             return 8;
         }
@@ -1285,6 +1332,120 @@ mod tests {
         .expect("pointer read must survive transient lock");
         assert_eq!(ptr_attempts, 3);
         assert_eq!(resolved, generation);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn boot_watch_still_active_disarms_on_missing_or_superseded_and_fails_closed_on_lock() {
+        let dir = std::env::temp_dir().join(format!(
+            "cairn-watch-active-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let g1 = "0.2.0-deadbeef1234";
+        let g2 = "0.3.0-cafebabe5678";
+        let prev = "0.1.0-aaaaaaaaaaaa";
+        fs::create_dir_all(dir.join("state")).unwrap();
+        let pending_path = dir.join("state").join("pending-boot.json");
+        fs::write(
+            &pending_path,
+            format!(r#"{{"candidate":"{g1}","rollbackTo":"{prev}","timeoutMs":20000,"archivePath":"a.zip"}}"#),
+        ).unwrap();
+
+        assert!(boot_watch_still_active(&dir, g1));
+
+        let mut lock_attempts = 0usize;
+        assert!(boot_watch_still_active_with(&dir, g1, |p| {
+            retry_transient_lock_with(true, 4, 0, || {
+                lock_attempts += 1;
+                if lock_attempts < 3 {
+                    return Err(io::Error::from_raw_os_error(32));
+                }
+                fs::read_to_string(p)
+            })
+        }));
+        assert_eq!(lock_attempts, 3);
+
+        assert!(boot_watch_still_active_with(&dir, g1, |_| {
+            Err(io::Error::from_raw_os_error(32))
+        }));
+
+        fs::write(
+            &pending_path,
+            format!(r#"{{"candidate":"{g2}","rollbackTo":"{prev}","timeoutMs":20000,"archivePath":"b.zip"}}"#),
+        ).unwrap();
+        assert!(!boot_watch_still_active(&dir, g1));
+        assert!(boot_watch_still_active(&dir, g2));
+
+        fs::remove_file(&pending_path).unwrap();
+        assert!(!boot_watch_still_active(&dir, g2));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn promote_outer_binary_atomic_retries_transient_copy_and_rename_locks() {
+        let dir = std::env::temp_dir().join(format!(
+            "cairn-promote-retry-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("bootstrap.exe");
+        let dst = dir.join("Cairn.exe");
+        fs::write(&src, b"NEW_OUTER_LOCK_RETRY").unwrap();
+        fs::write(&dst, b"OLD_OUTER").unwrap();
+
+        let mut copy_attempts = 0usize;
+        let mut rename_attempts = 0usize;
+        promote_outer_binary_atomic_with(
+            &src,
+            &dst,
+            |s, d| retry_transient_lock_with(true, 4, 0, || {
+                copy_attempts += 1;
+                if copy_attempts < 3 { return Err(io::Error::from_raw_os_error(32)); }
+                fs::copy(s, d)
+            }),
+            |s, d| retry_transient_lock_with(true, 4, 0, || {
+                rename_attempts += 1;
+                if rename_attempts < 3 { return Err(io::Error::from_raw_os_error(32)); }
+                fs::rename(s, d)
+            }),
+        ).unwrap();
+
+        assert_eq!(copy_attempts, 3);
+        assert_eq!(rename_attempts, 3);
+        assert_eq!(fs::read(&dst).unwrap(), b"NEW_OUTER_LOCK_RETRY");
+        let leftovers: Vec<String> = fs::read_dir(&dir).unwrap().filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with(".Cairn.exe.promote-")).collect();
+        assert!(leftovers.is_empty(), "leftover promote temp files: {leftovers:?}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn atomic_write_text_uses_unique_temp_files_across_concurrent_writers() {
+        let dir = std::env::temp_dir().join(format!(
+            "cairn-atomic-conc-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("current.json");
+        let handles: Vec<_> = (0..6).map(|i| {
+            let target = target.clone();
+            std::thread::spawn(move || {
+                for j in 0..40 {
+                    atomic_write_text(&target, &format!("{{\"i\":{i},\"j\":{j}}}")).unwrap();
+                }
+            })
+        }).collect();
+        for h in handles { h.join().unwrap(); }
+        let final_text = fs::read_to_string(&target).unwrap();
+        assert!(final_text.starts_with("{\"i\":") && final_text.ends_with('}'));
+        let leftovers: Vec<String> = fs::read_dir(&dir).unwrap().filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(".tmp-")).collect();
+        assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");
         fs::remove_dir_all(&dir).unwrap();
     }
 }
