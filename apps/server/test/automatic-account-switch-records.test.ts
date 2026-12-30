@@ -43,7 +43,7 @@ describe('automatic-account-switch-records', () => {
   });
 
   it('appends a validated lifecycle account-switch record after the latest epoch sequence', async () => {
-    const appendServerOwned = vi.fn(async () => {});
+    const appendServerOwned = vi.fn(async (_arg: { records: Array<{ oarSeq: number }> }) => {});
     const store = {
       readAll: () => [
         { runEpoch: 1, oarSeq: 0 },
@@ -62,10 +62,8 @@ describe('automatic-account-switch-records', () => {
       automatic: true,
     });
     expect(appendServerOwned).toHaveBeenCalledTimes(1);
-    const arg = (
-      appendServerOwned.mock.calls[0] as unknown as [{ records: Array<{ oarSeq: number }> }]
-    )[0];
-    expect(arg.records[0]?.oarSeq).toBe(5);
+    const arg = appendServerOwned.mock.calls[0]?.[0];
+    expect(arg?.records[0]?.oarSeq).toBe(5);
   });
 
   it('publishes account_switch team events via ctx.hub.publish', () => {

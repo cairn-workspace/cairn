@@ -310,10 +310,10 @@ describe('a new conversation or task avoids an account that is nearly used up', 
 
 test('running out of Sonnet moves the Sonnet task and leaves an idle Gemini task where it is', async () => {
   const { s, machineId, store, activeAccount } = boot([account('acct-a'), account('acct-b')]);
-  const frames: Array<Record<string, unknown>> = [];
+  const frames: Array<Parameters<Parameters<typeof s.machineHub.subscribeMachine>[2]>[0]> = [];
   disposables.push(
     s.machineHub.subscribeMachine(s.team.id, machineId, (frame) => {
-      frames.push(frame as unknown as Record<string, unknown>);
+      frames.push(frame);
     }),
   );
   const token = machineToken(s, machineId);
