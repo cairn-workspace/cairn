@@ -499,3 +499,101 @@ test('efficiency invariant: nsh-build skips artifact upload on non-native cache 
     /Extract native build artifact\n\s+if: needs\.nsh-build\.outputs\.artifact-uploaded == 'true'/,
   );
 });
+
+function runCodeqlDetectSnippet(
+  codeql,
+  changedFiles,
+  { eventName = 'pull_request', isDraft = false } = {},
+) {
+  const startMarker = '          set -euo pipefail\n';
+  const start = codeql.indexOf(startMarker);
+  assert.notEqual(start, -1, 'detect script must exist in codeql.yml');
+  const end = codeql.indexOf('\n  analyze:', start);
+  assert.notEqual(end, -1, 'analyze job must follow detect job in codeql.yml');
+  const rawSnippet = codeql
+    .slice(start, end)
+    .split('\n')
+    .map((line) => line.replace(/^ {10}/, ''))
+    .join('\n');
+  const changedMarker =
+    'if [ -z "$base_ref" ]; then\n  changed=\'package.json\'\nelse\n  changed=$(git diff --name-only "$base_ref" HEAD)\nfi';
+  assert.ok(
+    rawSnippet.includes(changedMarker),
+    'codeql.yml must derive changed files from git diff',
+  );
+  const snippet = rawSnippet.replace(changedMarker, 'changed="$CHANGED_FILES"');
+  const dir = mkdtempSync(join(tmpdir(), 'cairn-codeql-detect-'));
+  const outputPath = join(dir, 'github-output');
+  try {
+    execFileSync('bash', ['-ec', snippet], {
+      cwd: dir,
+      env: {
+        ...process.env,
+        CHANGED_FILES: changedFiles.join('\n'),
+        EVENT_NAME: eventName,
+        EVENT_BASE: '',
+        IS_DRAFT: String(isDraft),
+        GITHUB_OUTPUT: outputPath,
+      },
+      stdio: 'pipe',
+    });
+    const out = {};
+    for (const line of readFileSync(outputPath, 'utf8').split('\n')) {
+      const idx = line.indexOf('=');
+      if (idx > 0) out[line.slice(0, idx)] = line.slice(idx + 1);
+    }
+    return out;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('efficiency invariant: custom CodeQL workflow is path-scoped, pinned, and excludes ruby', () => {
+  assert.equal(existsSync(join(ROOT, '.github/workflows/codeql.yml')), true);
+  const codeql = read('.github/workflows/codeql.yml');
+  assert.match(codeql, /^concurrency:\n {2}group: /m);
+  assert.doesNotMatch(codeql, /\bruby\b/i);
+  for (const line of codeql.split('\n')) {
+    const useMatch = /^\s*uses:\s*(\S+)/.exec(line);
+    if (!useMatch) continue;
+    assert.match(useMatch[1], /@[0-9a-f]{40}$/, `unpinned action: ${useMatch[1]}`);
+  }
+  assert.match(codeql, /category:\s*\/language:\$\{\{\s*matrix\.language\s*\}\}/);
+
+  for (const eventName of ['push', 'schedule']) {
+    const out = runCodeqlDetectSnippet(codeql, [], { eventName });
+    assert.equal(out['should-run'], 'true');
+    assert.deepEqual(JSON.parse(out.languages), ['javascript-typescript', 'rust', 'actions']);
+  }
+
+  const draftPr = runCodeqlDetectSnippet(codeql, ['apps/server/src/index.ts'], { isDraft: true });
+  assert.equal(draftPr['should-run'], 'false');
+
+  for (const skipFiles of [
+    ['docs/tla/runtime/AccountSwitchHandoffCompaction.tla'],
+    ['docs/ops/ci-playbook.md'],
+    ['infra/homebrew/Casks/cairn.rb'],
+  ]) {
+    const out = runCodeqlDetectSnippet(codeql, skipFiles);
+    assert.equal(out['should-run'], 'false', skipFiles.join(','));
+  }
+
+  const tsOnly = runCodeqlDetectSnippet(codeql, ['apps/server/src/index.ts']);
+  assert.equal(tsOnly['should-run'], 'true');
+  assert.deepEqual(JSON.parse(tsOnly.languages), ['javascript-typescript']);
+
+  const rsOnly = runCodeqlDetectSnippet(codeql, ['apps/nsh/native/src/lib.rs']);
+  assert.equal(rsOnly['should-run'], 'true');
+  assert.deepEqual(JSON.parse(rsOnly.languages), ['rust']);
+
+  const wfOnly = runCodeqlDetectSnippet(codeql, ['.github/workflows/codeql.yml']);
+  assert.equal(wfOnly['should-run'], 'true');
+  assert.deepEqual(JSON.parse(wfOnly.languages), ['actions']);
+
+  const mixed = runCodeqlDetectSnippet(codeql, [
+    'apps/nsh/src/App.tsx',
+    'apps/nsh/native/Cargo.toml',
+  ]);
+  assert.equal(mixed['should-run'], 'true');
+  assert.deepEqual(JSON.parse(mixed.languages), ['javascript-typescript', 'rust']);
+});
