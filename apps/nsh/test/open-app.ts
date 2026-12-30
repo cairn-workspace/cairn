@@ -33,22 +33,23 @@ export const open: typeof openEntry = async (entry, options) => {
     }
   };
 
-  if (
-    typeof process !== "undefined" &&
-    typeof (process as { once?: unknown }).once === "function"
-  ) {
-    (process as { once: (event: string, listener: () => void) => void }).once("beforeExit", () => {
-      void finishHandshake();
-    });
+  if (typeof process !== "undefined" && process !== null) {
+    const maybeOnce = Reflect.get(process, "once");
+    if (typeof maybeOnce === "function") {
+      maybeOnce.call(process, "beforeExit", () => {
+        void finishHandshake();
+      });
+    }
   }
 
-  const maybeCloseable = app as unknown as { close?: () => Promise<void> | void };
-  if (typeof maybeCloseable.close === "function") {
-    const originalClose = maybeCloseable.close.bind(app);
-    maybeCloseable.close = async () => {
-      await finishHandshake();
-      await originalClose();
-    };
+  if (typeof app === "object" && app !== null) {
+    const originalClose = Reflect.get(app, "close");
+    if (typeof originalClose === "function") {
+      Reflect.set(app, "close", async () => {
+        await finishHandshake();
+        await originalClose.call(app);
+      });
+    }
   }
   return app;
 };
