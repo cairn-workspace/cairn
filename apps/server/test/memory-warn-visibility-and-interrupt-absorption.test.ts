@@ -259,8 +259,22 @@ describe('#8335 non-blocking WARN(2) dispatch, zero Coordinator WARN disclosure,
             resolvePrompted();
             return Promise.resolve(ACCEPTED);
           },
-          deliver(input: string): Promise<DeliverResult> {
+          deliver(input: string, options?: { when?: string }): Promise<DeliverResult> {
             delivered.push(input);
+            if (options?.when === 'interrupt') {
+              emit({
+                kind: 'frame',
+                seq: nextSeq(),
+                receivedAt: Date.now(),
+                sessionId: sid,
+                agentPath: [],
+                body: {
+                  type: 'assistant',
+                  native: {},
+                  events: [{ kind: 'turn_ended', outcome: { kind: 'aborted' } }],
+                },
+              });
+            }
             return Promise.resolve({
               landed: 'prompted',
               inputId: 'in-1',

@@ -23,12 +23,12 @@ import {
 } from '@cairn/shared/client-api';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
+import { coordinatorProfile } from '../../accounts/providers/routing-rules.js';
 import type { Db } from '../../db/client.js';
 import { machine, provider, session, team } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { proposeAction } from '../../runtime/actions/proposal-store.js';
 import { localeOfTeam } from '../../system/user-locale.js';
-import { coordinatorProfile } from '../providers/routing-rules.js';
 import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
 import type { CoordinatorMcpDeps } from './oar-coordinator-mcp-validation.js';
 

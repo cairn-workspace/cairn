@@ -3,6 +3,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import {
+  builtinModelIds,
+  catalogContextWindow,
+  catalogModelCost,
+  DEFAULT_CONTEXT_WINDOW,
+  isBuiltinProvider,
+} from '../src/accounts/providers/provider-catalog.js';
+import { probeProvider } from '../src/accounts/providers/provider-probe.js';
+import {
   compactionSummaryText,
   runDirectOneShot,
 } from '../src/services/coordinator/coordinator-oneshot.js';
@@ -11,14 +19,6 @@ import {
   HANDOFF_SECTION_BUDGETS,
   historyExcerpt,
 } from '../src/services/coordinator/handoff-text.js';
-import {
-  builtinModelIds,
-  catalogContextWindow,
-  catalogModelCost,
-  DEFAULT_CONTEXT_WINDOW,
-  isBuiltinProvider,
-} from '../src/services/providers/provider-catalog.js';
-import { probeProvider } from '../src/services/providers/provider-probe.js';
 
 const serverRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -28,15 +28,15 @@ const PI_DURABLE_RE = new RegExp(['@earendil-works', `pi-${'durable'}`].join('/'
 /** Files Wave 30 must keep decoupled from legacy coordinator runtime and durable store. */
 const decoupledFiles = [
   'src/services/oar/oar-session-handoff.ts',
-  'src/services/providers/providers.ts',
-  'src/services/providers/token-usage-cost.ts',
-  'src/services/providers/routing-rules.ts',
+  'src/accounts/providers/providers.ts',
+  'src/accounts/providers/token-usage-cost.ts',
+  'src/accounts/providers/routing-rules.ts',
   'src/state/projects/source-tiers.ts',
-  'src/services/providers/provider-test.ts',
-  'src/services/providers/provider-catalog.ts',
+  'src/accounts/providers/provider-test.ts',
+  'src/accounts/providers/provider-catalog.ts',
   'src/services/coordinator/handoff-text.ts',
   'src/services/coordinator/coordinator-oneshot.ts',
-  'src/services/providers/provider-probe.ts',
+  'src/accounts/providers/provider-probe.ts',
   'build.mjs',
 ];
 
@@ -69,7 +69,7 @@ describe('neutral handoff text helpers', () => {
   });
 });
 
-describe('neutral lightweight summarizer', () => {
+describe('neutral direct one-shot summarizer', () => {
   function fakeModels() {
     const seen: Record<string, unknown>[] = [];
     const models = {

@@ -1,6 +1,6 @@
 import { mentionsIn } from '@cairn/shared';
+import { resolveTopModelRef } from '../../accounts/providers/top-models.js';
 import { HttpError } from '../../lib/errors.js';
-import { resolveTopModelRef } from '../providers/top-models.js';
 import {
   type CoordinatorMcpDeps,
   resolveDispatchTodoOrigin,

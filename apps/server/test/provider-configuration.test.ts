@@ -1,16 +1,16 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, expect, it, vi } from 'vitest';
+import {
+  providerConfigurationInput,
+  providerCredentialId,
+} from '../src/accounts/providers/provider-configuration.js';
+import { listProviders } from '../src/accounts/providers/provider-harness-sources.js';
+import { testProviderConnection } from '../src/accounts/providers/provider-test.js';
+import { createProvider, updateProvider } from '../src/accounts/providers/providers.js';
 import { openDbWithHandle } from '../src/db/client.js';
 import { provider } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import {
-  providerConfigurationInput,
-  providerCredentialId,
-} from '../src/services/providers/provider-configuration.js';
-import { listProviders } from '../src/services/providers/provider-harness-sources.js';
-import { testProviderConnection } from '../src/services/providers/provider-test.js';
-import { createProvider, updateProvider } from '../src/services/providers/providers.js';
 
 const KEY = 'fixture-provider-key';
 const NOW = 1_800_000_000_000;

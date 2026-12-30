@@ -216,19 +216,20 @@ test("TaskThreadTab orders origin -> single checkout branch, keeps 用时 inside
 
   await app.waitFor("started-task-t1");
   await app.press("started-task-t1");
-  await app.waitFor("task-checkout-branch");
   await app.waitFor("评测系统核心结论已整理完毕。");
+  await app.waitFor("trace-turn");
   await app.wait(300);
 
-  const texts = app.texts();
-  expect(texts.join(" ")).not.toContain("Workspace checkout");
-  expect(app.count("task-checkout-branch")).toBe(1);
+  // B1: successful workspace_checkout lives inside the collapsible WorkTrace ("用时"), not floating outside
+  expect(app.shows("task-checkout-branch")).toBe(false);
   expect(app.shows("trace-reconnecting")).toBe(false);
   expect(app.shows("id:task-thread-tab-t1 >> id:time-divider")).toBe(false);
 
-  const originRect = app.layout("task-origin-link")!;
-  const branchRect = app.layout("task-checkout-branch")!;
-  expect(branchRect.y).toBeGreaterThan(originRect.y);
+  await app.press("trace-turn");
+  await app.waitFor("cairn/task-review-eval");
+  const texts = app.texts();
+  expect(texts.join(" ")).not.toContain("Workspace checkout");
+  expect(texts.join(" ")).toContain("cairn/task-review-eval");
 
   await shoot(app, "01-task-thread-order-and-duration");
 });

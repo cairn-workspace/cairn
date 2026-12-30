@@ -475,15 +475,18 @@ describe('Plan A Code Mode (mcp_execute_js) QuickJS WASM sandbox', () => {
       directory,
       sessionId: 'codemode-unix',
       tools,
+      codeMode: { enabled: true },
     });
     const httpBridge = await startHttpHostToolsBridge({
       serverName: 'cairn_codemode_http',
       tools,
+      codeMode: { enabled: true },
     });
     const claudeHttpBridge = await startHttpHostToolsBridge({
       serverName: 'cairn_codemode_claude',
       clientName: CLAUDE_CODE_CLIENT_NAME,
       tools,
+      codeMode: { enabled: true },
     });
     const peer = createStdioPeer();
     const running = runStdioMcpBridge({

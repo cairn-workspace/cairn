@@ -1,10 +1,10 @@
 import type { OutsideUsageRow } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, test } from 'vitest';
+import { storeOutsideUsage } from '../src/accounts/providers/outside-usage.js';
+import { dailyUsage } from '../src/accounts/providers/usage-daily.js';
 import { machine, outsideUsage, project } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { storeOutsideUsage } from '../src/services/providers/outside-usage.js';
-import { dailyUsage } from '../src/services/providers/usage-daily.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const NOW = Date.parse('2026-12-20T10:00:00Z');

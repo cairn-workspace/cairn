@@ -88,6 +88,8 @@ export const enUSSettings: Record<keyof typeof zhCNSettings, string> = {
   "settings.account.disconnected": "Not connected to server",
   "settings.account.switchBtn": "Switch server…",
   "settings.account.signOut": "Sign out",
+  "settings.account.signOutFailed": "Could not sign out; try again",
+  "settings.account.removeHostFailed": "Could not remove server; try again",
   "settings.account.dataLocal": "Data location: Local",
   "settings.account.dataLocalDesc": "Tasks stop when this computer sleeps or shuts down. Move to a server for continuous multi-device access.",
   "settings.account.moveBtn": "Move to server…",
@@ -279,6 +281,7 @@ export const enUSSettings: Record<keyof typeof zhCNSettings, string> = {
   "settings.secrets.deleteDesc": "Tasks relying on it will no longer receive this value.",
   "settings.secrets.deleteConfirm": "Delete",
   "settings.secrets.replaceValue": "Replace value…",
+  "settings.secrets.deleteFailed": "Could not delete secret; try again",
 
   "settings.search.git": "Search branches or tasks",
   "settings.search.apps": "Search apps",

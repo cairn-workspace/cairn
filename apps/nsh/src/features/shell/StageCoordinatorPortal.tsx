@@ -3,6 +3,7 @@ import {
   computed,
   effect,
   keymap,
+  type MouseEvent,
   type ScrollRef,
   signal,
   Text,
@@ -15,14 +16,16 @@ import { openMacPermissionPane } from "../../api/auth-and-machines";
 import type { MessageArrival } from "../../api/types";
 import { t } from "../../i18n";
 import { animateLayout } from "../../lib/animate-layout";
+import { hasMarkdownList } from "../../lib/composer-doc";
 import { draftScopeForView } from "../../lib/composer-drafts";
 import { lastSentConversationText } from "../../lib/composer-recall";
 import { extractMessageText, isPureSystemNoise, phaseTone } from "../../lib/format";
-import { firstPendingQuestion, quickAnswersOf } from "../../lib/pending-question";
+import { firstPendingQuestion, quickAnswersOf, sameQuestionCard } from "../../lib/pending-question";
 import { isPhone } from "../../lib/phone";
 import { SHORTCUTS } from "../../lib/shortcuts";
 import {
   createInitialStagePortalState,
+  decideStageSwipe,
   hasStagePinGuard,
   reduceStagePortal,
   registerStagePortalCommands,
@@ -43,6 +46,7 @@ import {
   uploadStageDroppedUris,
   uploadStagePastedFiles,
 } from "../../lib/stage-portal-actions";
+import { readyAttachmentTokensFor, takeQuestionAttachmentsForScope } from "../../lib/question-answer-attachments";
 import { createVoiceInput } from "../../lib/voice-input";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../../lib/window-shortcuts";
 import { visibleReply } from "../../lib/work-trace";
@@ -65,6 +69,7 @@ import {
   modelNeededOpen,
   onboardingOpen,
   outboxForConversation,
+  MAIN_ATTACHMENT_SCOPE,
   pendingAttachments,
   quotedSnippet,
   rightExpanded,
@@ -102,7 +107,7 @@ import {
 import { ComposerPlusMenu } from "../conversation/ConversationMenus";
 import { AssistantReply, LiveReply } from "../conversation/ConversationMessageParts";
 import { PendingAttachments, UserBubble } from "../conversation/MessageAttachments";
-import { createQuestionSession, QuestionActions, QuestionPanel } from "../conversation/QuestionPanel";
+import { createQuestionSession, QuestionPanel } from "../conversation/QuestionPanel";
 import { SharedComposerShell } from "../conversation/SharedComposerShell";
 
 const TAIL_MESSAGE_LIMIT = 14;
@@ -208,11 +213,32 @@ export function StageCoordinatorPortal() {
     },
     { equals: (a, b) => a?.requestId === b?.requestId },
   );
+  const livePendingCard = computed(
+    () => {
+      if (!showsTargetMessages() || targetView().kind === "worker" || surface()?.kind === "media") return null;
+      return firstPendingQuestion(messages(), settledQuestions());
+    },
+    { equals: sameQuestionCard },
+  );
   const asked = computed(() => {
     const card = pendingCard();
-    return card ? { session: createQuestionSession(card), quick: quickAnswersOf(card) !== null } : null;
+    if (!card) return null;
+    const readCard = () => {
+      const current = livePendingCard();
+      return current && current.requestId === card.requestId ? current : card;
+    };
+    return {
+      session: createQuestionSession(readCard, undefined, undefined, {
+        takeAttachments: () => takeQuestionAttachmentsForScope(MAIN_ATTACHMENT_SCOPE),
+      }),
+      quick: quickAnswersOf(card) !== null,
+    };
   });
   const question = () => (asked()?.quick ? null : (asked()?.session ?? null));
+  const activeQuestion = () => {
+    const session = question();
+    return session && !session.collapsed() ? session : null;
+  };
   const pendingNotesCount = () => pendingAttachments().filter((a) => Boolean(a.note)).length;
 
   const isAnnotatingCurrent = () => {
@@ -265,7 +291,7 @@ export function StageCoordinatorPortal() {
 
   const suggestions = createComposerSuggestions(composer.editor, {
     running: () => targetRunning(),
-    quiet: () => question() !== null,
+    quiet: () => activeQuestion() !== null,
     pickModel: () => stageModelPickerOpen.set(true),
   });
 
@@ -345,6 +371,36 @@ export function StageCoordinatorPortal() {
     else toggleRightExpanded();
   };
 
+  let swipeStart: { x: number; y: number } | null = null;
+  const handleDockSwipeMove = (e: MouseEvent) => {
+    if (!e.pressedButton) {
+      swipeStart = null;
+      return;
+    }
+    if (!swipeStart) {
+      swipeStart = { x: e.position.x, y: e.position.y };
+      return;
+    }
+    const decision = decideStageSwipe(
+      e.position.y - swipeStart.y,
+      e.position.x - swipeStart.x,
+      untracked(portalState).dock,
+    );
+    if (decision === "collapse") {
+      swipeStart = null;
+      composer.editor.blur();
+      inputFocused.set(false);
+      hoveringDock.set(false);
+      dispatch({ type: "swipe-collapse" });
+    } else if (decision === "expand") {
+      swipeStart = null;
+      dispatch({ type: "swipe-expand" });
+    }
+  };
+  const resetSwipe = () => {
+    swipeStart = null;
+  };
+
   const submitDraft = (mode?: MessageArrival) => {
     const s = untracked(surface);
     if (!s) return;
@@ -355,7 +411,7 @@ export function StageCoordinatorPortal() {
       canSend: untracked(canSend),
       running: untracked(targetRunning),
       sending: untracked(sendingMessage),
-      question: untracked(asked)?.session ?? null,
+      question: Boolean(untracked(asked)?.quick) ? (untracked(asked)?.session ?? null) : null,
       quickQuestion: Boolean(untracked(asked)?.quick),
       quote: untracked(quotedSnippet),
       voice,
@@ -368,12 +424,6 @@ export function StageCoordinatorPortal() {
 
   const composerPlaceholder = () => {
     if (voice.active()) return t("convPane.placeholderListening");
-    const activeQuestion = question();
-    if (activeQuestion) {
-      return activeQuestion.card.questions[activeQuestion.step()]!.options.length > 0
-        ? t("convPane.placeholderQuestionOptions")
-        : t("convPane.placeholderQuestion");
-    }
     const v = targetView();
     if (v.kind === "worker") return t("stagePortal.placeholderWorker");
     const name = targetProjectName();
@@ -424,7 +474,7 @@ export function StageCoordinatorPortal() {
       composerWidth: composerWidth(),
       voiceAvailable: voice.available(),
       voiceActive: voice.active(),
-      question: question(),
+      question: null,
     });
 
   effect(() => {
@@ -495,16 +545,20 @@ export function StageCoordinatorPortal() {
     );
   });
 
+  const appendStageText = (text: string) => {
+    expandAndFocus();
+    const existing = untracked(composer.text);
+    const sep = existing.length > 0 && !existing.endsWith("\n") && hasMarkdownList(text) ? "\n" : "";
+    composer.setText(`${existing}${sep}${text}`);
+  };
+
   effect(() => {
     if (!surface()) return;
     cleanup(
       registerStageComposer({
         focus: expandAndFocus,
         isFocused: isEditorFocusedInFullDock,
-        appendText: (text) => {
-          expandAndFocus();
-          composer.setText(`${untracked(composer.text)}${text}`);
-        },
+        appendText: appendStageText,
         setText: (text) => {
           expandAndFocus();
           composer.setText(text);
@@ -530,15 +584,14 @@ export function StageCoordinatorPortal() {
         clearTextSelection: () => selectionQuote.set(null),
         isComposerFocused: isEditorFocusedInFullDock,
         focusComposer: expandAndFocus,
-        appendText: (text) => {
-          expandAndFocus();
-          composer.setText(`${untracked(composer.text)}${text}`);
-        },
+        appendText: appendStageText,
         pasteFiles: (paste) => uploadStagePastedFiles(paste),
-        activeQuestion: () =>
-          toWindowQuestionControls(question(), draft(), () => composer.editor.blur(), (session) => {
-            if (session.submit(draft())) clearCurrentDraft();
-          }),
+        activeQuestion: () => {
+          const session = question();
+          return toWindowQuestionControls(session, session?.draft() ?? "", () => composer.editor.blur(), (s) => {
+            s.submit();
+          }, readyAttachmentTokensFor(pendingAttachments()));
+        },
       }),
     );
   });
@@ -546,7 +599,7 @@ export function StageCoordinatorPortal() {
   const stageEscapeAction = () =>
     resolveStageEscapeAction({
       popoverOpen: plusOpen() || stageModelPickerOpen(),
-      hasQuestion: Boolean(question()?.canDismiss()),
+      hasQuestion: Boolean(activeQuestion()?.canDismiss()),
       tailOpen: portalState().tailOpen,
       inputFocused: isEditorFocusedInFullDock(),
       annotating: isAnnotatingCurrent(),
@@ -626,6 +679,7 @@ export function StageCoordinatorPortal() {
             right: 0,
             bottom: 0,
             paddingBottom: 14,
+            zIndex: 30,
             pointerEvents: "box-none",
           }}
           class="px-4"
@@ -640,7 +694,11 @@ export function StageCoordinatorPortal() {
           >
             <If when={portalState().tailOpen}>
               <FloatingSurface preset="popover" testID="stage-portal-tail-popover" style={glassOverPage()} class="w-full">
-                <View class="h-10 flex-row items-center justify-between border-b-[0.5px] border-foreground/[0.08] px-3.5">
+                <View
+                  onMouseMove={handleDockSwipeMove}
+                  onMouseUp={resetSwipe}
+                  class="h-10 flex-row items-center justify-between border-b-[0.5px] border-foreground/[0.08] px-3.5"
+                >
                   <View class="min-w-0 flex-1 flex-row items-center gap-2">
                     <If when={targetRunning()} else={<Text class="shrink text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>{tailHeaderTitle()}</Text>}>
                       <ShimmerText class="text-[13px] font-medium">{tailHeaderTitle()}</ShimmerText>
@@ -821,13 +879,7 @@ export function StageCoordinatorPortal() {
                 <View class="pb-1">
                   <QuestionPanel
                     session={session()}
-                    typing={draft().trim().length > 0}
-                    composerFocused={Boolean(composer.editor.isFocused)}
                     live={true}
-                    onAnswer={() => {
-                      if (session().submit(draft())) clearCurrentDraft();
-                    }}
-                    onReturnToOptions={() => composer.editor.blur()}
                   />
                 </View>
               )}
@@ -866,6 +918,8 @@ export function StageCoordinatorPortal() {
                       <Button
                         testID="stage-portal-compact-btn"
                         accessibilityLabel={t("stagePortal.expandDockLabel")}
+                        onMouseMove={handleDockSwipeMove}
+                        onMouseUp={resetSwipe}
                         onPress={expandAndFocus}
                         class="h-[30px] flex-row items-center gap-2 rounded-full px-3.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
                       >
@@ -903,6 +957,16 @@ export function StageCoordinatorPortal() {
                   if (h > 0 && untracked(dockHeight) !== h) dockHeight.set(h);
                 }}
               >
+                <View
+                  testID="stage-portal-drag-handle"
+                  role="button"
+                  accessibilityLabel={t("stagePortal.collapseDockLabel")}
+                  onMouseMove={handleDockSwipeMove}
+                  onMouseUp={resetSwipe}
+                  class="h-4 w-full items-center justify-center"
+                >
+                  <View class="h-1 w-9 rounded-full bg-foreground/20" />
+                </View>
                 <SharedComposerShell
                   testID="stage-portal-composer"
                   inputTestID="stage-portal-input"
@@ -920,7 +984,7 @@ export function StageCoordinatorPortal() {
                   busy={sendingMessage()}
                   running={targetRunning()}
                   singleRow={composerSingleRow()}
-                  hideSend={question() !== null}
+                  hideSend={false}
                   overPage
                   stopLabel={t("convPane.stopRun")}
                   onSend={() => submitDraft()}
@@ -935,7 +999,7 @@ export function StageCoordinatorPortal() {
                   }
                   leading={
                     <ComposerPlusMenu
-                      quiet={question() !== null}
+                      quiet={false}
                       popupWidth={composerWidth()}
                       composer={() => composerBarRef}
                       open={plusOpen}
@@ -945,7 +1009,7 @@ export function StageCoordinatorPortal() {
                     />
                   }
                   controls={
-                    <If when={!question()}>
+                    <>
                       <ModelPickerPopover
                         open={stageModelPickerOpen}
                         onOpenChange={(next) => stageModelPickerOpen.set(next)}
@@ -955,19 +1019,7 @@ export function StageCoordinatorPortal() {
                       <If when={conversationContext()}>
                         {(context) => <ContextRing context={context()} zoom={appZoom()} />}
                       </If>
-                    </If>
-                  }
-                  trailing={
-                    <If when={question()}>
-                      {(session) => (
-                        <QuestionActions
-                          session={session()}
-                          onAnswer={() => {
-                            if (session().submit(draft())) clearCurrentDraft();
-                          }}
-                        />
-                      )}
-                    </If>
+                    </>
                   }
                 />
               </View>

@@ -39,11 +39,13 @@ const CLAUDE_FAMILY_RE =
 const SWE_MODEL_RE =
   /^swe-(\d+)(?:[.-](\d+))?(?:-(flash))?(?:-(?:none|off|minimal|low|medium|high|xhigh|max))?$/i;
 const DEEPSEEK_V_RE = /^deepseek-v(\d+(?:\.\d+)?)(?:-(flash|chat|reasoner))?$/i;
-const HY_MODEL_RE = /^hy(\d+(?:\.\d+)?)(?:[-_]?(flash|std))?(?:[-_:](free))?$/i;
-const HUNYUAN_MODEL_RE = /^hunyuan[-_]?(\d+(?:\.\d+)?)(?:[-_]?(flash|std))?(?:[-_:](free))?$/i;
+const HY_MODEL_RE = /^hy(\d+(?:\.\d+)?)(?:[-_]?(flash|std))?(?:[-_:](free|paid))?$/i;
+const HUNYUAN_MODEL_RE = /^hunyuan[-_]?(\d+(?:\.\d+)?)(?:[-_]?(flash|std))?(?:[-_:](free|paid))?$/i;
 const FREE_MODEL_ID_SUFFIX_RE = /[-_:]free$/i;
+const PAID_MODEL_ID_SUFFIX_RE = /[-_:]paid$/i;
 const CREDITS_COST_RE = /(?:^|[\s(])(?:x[ \t]*)?(\d+(?:\.\d+)?)[ \t]*credits?(?:$|[\s),.;])/i;
 const HAS_FREE_LABEL_RE = /(?:^|[\s\-_:(/[（])free(?:$|[\s\-_:)/\]）])|免费/i;
+const HAS_PAID_LABEL_RE = /(?:^|[\s\-_:(/[（])paid(?:$|[\s\-_:)/\]）])|付费/i;
 
 function titleWord(word: string): string {
   return word.length === 0 ? '' : `${word.slice(0, 1).toUpperCase()}${word.slice(1).toLowerCase()}`;
@@ -186,13 +188,30 @@ export function normalizeModelDisplayName(
   const id = rawOrId.trim();
   const { modelId } = parseModelKey(id);
   const candidate = rawName?.trim() ?? '';
-  const base = candidate !== '' ? candidate : id;
+  const isRawIdCandidate =
+    candidate === '' ||
+    candidate.toLowerCase() === id.toLowerCase() ||
+    candidate.toLowerCase() === modelId.toLowerCase();
+  const formattedFromId = isRawIdCandidate && id !== '' ? formatModelDisplayName(id, metadata) : '';
+  const base =
+    isRawIdCandidate &&
+    formattedFromId !== '' &&
+    formattedFromId !== modelId &&
+    formattedFromId !== id
+      ? formattedFromId
+      : candidate !== ''
+        ? candidate
+        : id;
   if (base === '') return '';
   const flaggedFree =
     !isExplicitNonFree(metadata) &&
     (isFreeModelMetadata(metadata) || FREE_MODEL_ID_SUFFIX_RE.test(modelId));
   if (flaggedFree && !HAS_FREE_LABEL_RE.test(base)) {
     return `${base} Free`;
+  }
+  const flaggedPaid = !flaggedFree && PAID_MODEL_ID_SUFFIX_RE.test(modelId);
+  if (flaggedPaid && !HAS_PAID_LABEL_RE.test(base)) {
+    return `${base} Paid`;
   }
   return base;
 }
@@ -240,21 +259,27 @@ export function formatModelDisplayName(
   const hy = HY_MODEL_RE.exec(bareId);
   if (hy !== null) {
     const variant = hy[2]?.toLowerCase() === 'flash' ? ' flash' : '';
-    const free =
-      !isExplicitNonFree(metadata) && (hy[3] !== undefined || isFreeModelMetadata(metadata))
-        ? ' Free'
-        : '';
-    return `Hy${hy[1]}${variant}${free}`;
+    const tierSuffix = hy[3]?.toLowerCase();
+    const tier =
+      tierSuffix === 'paid'
+        ? ' Paid'
+        : !isExplicitNonFree(metadata) && (tierSuffix === 'free' || isFreeModelMetadata(metadata))
+          ? ' Free'
+          : '';
+    return `Hy${hy[1]}${variant}${tier}`;
   }
 
   const hunyuan = HUNYUAN_MODEL_RE.exec(bareId);
   if (hunyuan !== null) {
     const variant = hunyuan[2]?.toLowerCase() === 'flash' ? ' Flash' : '';
-    const free =
-      !isExplicitNonFree(metadata) && (hunyuan[3] !== undefined || isFreeModelMetadata(metadata))
-        ? ' Free'
-        : '';
-    return `Hunyuan ${hunyuan[1]}${variant}${free}`;
+    const tierSuffix = hunyuan[3]?.toLowerCase();
+    const tier =
+      tierSuffix === 'paid'
+        ? ' Paid'
+        : !isExplicitNonFree(metadata) && (tierSuffix === 'free' || isFreeModelMetadata(metadata))
+          ? ' Free'
+          : '';
+    return `Hunyuan ${hunyuan[1]}${variant}${tier}`;
   }
 
   if (bareId === 'deepseek-chat') return appendMetadataFree('DeepSeek Chat', metadata);

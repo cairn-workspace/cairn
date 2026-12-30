@@ -114,6 +114,7 @@ export function latestTurnReplyKey(
 export interface EarlierPrependAnchor {
   readonly prevOffsetY: number;
   readonly prevContentHeight: number;
+  readonly ready: boolean;
 }
 
 export interface TranscriptScrollSnapshot {
@@ -167,6 +168,7 @@ export interface TranscriptScrollController {
   beginSettling(): void;
   clearSettling(): void;
   beginEarlierPrepend(): EarlierPrependAnchor;
+  notifyEarlierPrepended(addedCount: number): void;
   consumeEarlierPrepend(nextContentHeight: number): number | null;
   cancelEarlierPrepend(): void;
   shouldFollowBottomLayout(opts: {
@@ -441,14 +443,24 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
       held = true;
       pinned = false;
       settling = false;
+      const baseContentHeight = measuredContentHeight > 0 ? measuredContentHeight : lastContentHeight;
       prependAnchor = {
         prevOffsetY: lastOffsetY,
-        prevContentHeight: lastContentHeight,
+        prevContentHeight: baseContentHeight,
+        ready: false,
       };
       return prependAnchor;
     },
+    notifyEarlierPrepended(addedCount) {
+      if (!prependAnchor) return;
+      if (addedCount <= 0) {
+        prependAnchor = null;
+        return;
+      }
+      prependAnchor = { ...prependAnchor, ready: true };
+    },
     consumeEarlierPrepend(nextContentHeight) {
-      if (!prependAnchor) return null;
+      if (!prependAnchor || !prependAnchor.ready) return null;
       const anchor = prependAnchor;
       prependAnchor = null;
       if (nextContentHeight <= anchor.prevContentHeight) return null;
@@ -458,7 +470,8 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
         nextContentHeight,
       });
       lastOffsetY = nextOffset;
-      lastContentHeight = nextContentHeight;
+      measuredContentHeight = nextContentHeight;
+      lastContentHeight = Math.max(lastContentHeight, nextContentHeight);
       return nextOffset;
     },
     cancelEarlierPrepend() {

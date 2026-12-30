@@ -1,8 +1,8 @@
 import { AGENT_TOOL_PUSH, type RoutingRuleRecord, type TeamRoutingSettings } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
+import { createProvider } from '../src/accounts/providers/providers.js';
 import { routingRule } from '../src/db/schema.js';
-import { createProvider } from '../src/services/providers/providers.js';
 import {
   bootServer,
   insertMachine,

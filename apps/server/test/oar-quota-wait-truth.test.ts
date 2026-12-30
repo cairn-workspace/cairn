@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { quotaWaitForSession } from '../src/accounts/providers/quota-wait.js';
 import {
   chiefMessage,
   notification,
@@ -7,7 +8,6 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { oarWaitSignalOf } from '../src/services/oar/oar-stream-tail-cache.js';
-import { quotaWaitForSession } from '../src/services/providers/quota-wait.js';
 import { getTodo } from '../src/services/tasks/todo-read.js';
 import {
   bootServer,

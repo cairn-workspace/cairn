@@ -1,8 +1,8 @@
 import { accountNeedsSignIn, parseStoredCapabilities } from '@cairn/shared';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
+import { defaultCoordinatorRule } from '../../accounts/providers/routing-rules.js';
 import type { Db } from '../../db/client.js';
 import { chiefThread, machine, routingRule, team } from '../../db/schema.js';
-import { defaultCoordinatorRule } from '../providers/routing-rules.js';
 import type { CoordinatorLogger } from './index.js';
 
 function teamHasLocalRunnableCoordinator(db: Db, teamId: string): boolean {

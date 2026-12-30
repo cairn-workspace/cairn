@@ -1,4 +1,10 @@
 import { expect, type OpenOptions, test } from "nsh/test";
+import {
+  composerDocText,
+  composerTextDoc,
+  hasMarkdownList,
+  transformPastedComposerSlice,
+} from "../../src/lib/composer-doc";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { open } from "../open-app";
 
@@ -140,6 +146,8 @@ test("collapsing QuestionPanel switches composer back to normal dispatch with de
   const sentMessages: Array<Record<string, unknown>> = [];
   const answerCalls: Array<Record<string, unknown>> = [];
   const cancelCalls: number[] = [];
+  const pendingFrames: string[] = [];
+  let bootstrapHits = 0;
 
   const app = await open("../../App.tsx", {
     platform: "macos",
@@ -148,14 +156,50 @@ test("collapsing QuestionPanel switches composer back to normal dispatch with de
     height: 820,
     storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     network: {
-      "GET *api/bootstrap": { status: 200, body: BOOT },
+      "GET *api/bootstrap": () => {
+        bootstrapHits += 1;
+        return {
+          status: 200,
+          body: {
+            ...BOOT,
+            projects: [{ id: "proj-alt", name: "Other Project", icon: "folder" }],
+            chiefThreads: [
+              { id: "chief-1", projectId: null },
+              { id: "chief-proj-alt", projectId: "proj-alt" },
+            ],
+            revision: bootstrapHits,
+          },
+        };
+      },
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
       "GET *conversations/chief-1/messages*": () => ({
         status: 200,
         body: {
-          messages: [{ id: "ask-collapse", role: "assistant", content: JSON.stringify(card), createdAt: 1 }],
+          messages: [
+            { id: "ask-collapse", role: "assistant", content: JSON.stringify(card), createdAt: 1 },
+            ...sentMessages.map((m, i) => ({
+              id: `u-${i + 1}`,
+              role: "user",
+              content: String(m.content ?? ""),
+              createdAt: 2 + i,
+            })),
+          ],
         },
       }),
+      "GET *conversations/chief-proj-alt/messages*": {
+        status: 200,
+        body: { messages: [] },
+      },
+      "POST *api/auth/stream-ticket*": {
+        status: 200,
+        body: { ticket: "ticket-collapse", testStreamPath: "/api/test-collapse-stream" },
+      },
+      "GET *api/test-collapse-stream*": () => {
+        const next = pendingFrames.shift();
+        return next !== undefined
+          ? { status: 200, body: { frame: next, nextDelayMs: 30 } }
+          : { status: 200, body: { empty: true, nextDelayMs: 50 } };
+      },
       "POST *conversations/chief-1/messages": (request) => {
         const body = JSON.parse(String(request.body ?? "{}")) as Record<string, unknown>;
         sentMessages.push(body);
@@ -183,7 +227,7 @@ test("collapsing QuestionPanel switches composer back to normal dispatch with de
 
   await app.waitFor("question-panel");
   await app.waitFor("question-answer");
-  expect(app.shows("composer-send-btn")).toBe(false);
+  expect(app.shows("question-input")).toBe(true);
 
   // Collapse the question panel: composer switches back to normal send/talk + model picker.
   await app.press("question-collapse");
@@ -209,11 +253,36 @@ test("collapsing QuestionPanel switches composer back to normal dispatch with de
   expect(sentMessages[0]?.deferQuestions).toBe(true);
   expect(answerCalls).toHaveLength(0);
   expect(app.shows("question-panel")).toBe(true);
+  expect(app.shows("question-answer")).toBe(false);
+
+  // Simulated SSE/bootstrap refresh must NOT re-expand the collapsed question card.
+  pendingFrames.push(
+    JSON.stringify({ type: "bootstrap" }),
+    JSON.stringify({
+      type: "conversation",
+      conversationId: "chief-1",
+      event: {
+        type: "message",
+        message: { id: "ask-collapse", role: "assistant", content: JSON.stringify(card), createdAt: 1 },
+      },
+    }),
+  );
+  await app.wait(220);
+  expect(app.shows("question-panel")).toBe(true);
+  expect(app.shows("question-answer")).toBe(false);
+
+  // Switching to another view and back to Coordinator must preserve collapsed state.
+  await app.press("text:Other Project");
+  await app.waitUntil(() => !app.shows("question-panel"));
+  await app.press("nav-coordinator");
+  await app.waitFor("question-panel");
+  await app.wait(120);
+  expect(app.shows("question-answer")).toBe(false);
 
   // Re-expanding restores answer controls and submits all three steps cleanly.
   await app.press("question-collapse");
   await app.waitFor("question-answer");
-  expect(app.shows("composer-send-btn")).toBe(false);
+  expect(app.shows("question-input")).toBe(true);
   await app.press("question-option-1");
   await app.press("question-option-1");
   await app.press("question-option-1");
@@ -331,4 +400,82 @@ test("unfocused Cmd+V pastes Markdown lists as rendered list markers", async () 
   await app2.keyboard.press("enter");
   await app2.waitUntil(() => sent2.length === 1);
   expect(sent2[0]).toBe("1. alpha\n2. beta");
+});
+
+test("composer-doc accepts NBSP/tab/multi-space lists, embedded newlines, and mixed pasted slices", () => {
+  expect(hasMarkdownList("1.\u00a0alpha\n2.\tbeta")).toBe(true);
+  expect(hasMarkdownList("-\u00a0\u00a0bullet one\n*\tbullet two")).toBe(true);
+  expect(hasMarkdownList("plain text only")).toBe(false);
+
+  const nbspDoc = composerTextDoc("1.\u00a0alpha\n2.   beta\n\t3.\tgamma");
+  expect(nbspDoc.content?.[0]?.type).toBe("orderedList");
+  expect(composerDocText(nbspDoc)).toContain("1. alpha");
+  expect(composerDocText(nbspDoc)).toContain("2. beta");
+
+  // Single paragraph with embedded \n splits cleanly into paragraph + ordered list.
+  const embedded = transformPastedComposerSlice({
+    content: [{ type: "paragraph", content: [{ type: "text", text: "前情\n6. 第六条\n7. 第七条" }] }],
+    openStart: 1,
+    openEnd: 1,
+  });
+  expect((embedded.content ?? []).map((n) => n.type)).toEqual(["paragraph", "orderedList"]);
+  expect(embedded.content?.[1]?.attrs?.start).toBe(6);
+
+  // Mixed slice containing an existing bulletList followed by plain Markdown list paragraphs converts the paragraph run.
+  const mixed = transformPastedComposerSlice({
+    content: [
+      {
+        type: "bulletList",
+        content: [{ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "existing" }] }] }],
+      },
+      { type: "paragraph", content: [{ type: "text", text: "6.\u00a0item six" }] },
+      { type: "paragraph", content: [{ type: "text", text: "7.\titem seven" }] },
+    ],
+    openStart: 0,
+    openEnd: 1,
+  });
+  expect((mixed.content ?? []).map((n) => n.type)).toEqual(["bulletList", "orderedList"]);
+  expect(mixed.content?.[1]?.attrs?.start).toBe(6);
+  expect(composerDocText({ type: "doc", content: mixed.content ?? [] })).toBe("- existing\n\n6. item six\n7. item seven");
+});
+
+test("unfocused Cmd+V of Markdown list into non-empty composer inserts newline before list", async () => {
+  const sent: string[] = [];
+  const app = await open("../../App.tsx", {
+    platform: "macos",
+    colorScheme: "light",
+    width: 1280,
+    height: 820,
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
+    clipboard: "6. alpha\n7. beta",
+    network: {
+      "GET *api/bootstrap": { status: 200, body: BOOT },
+      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+      "GET *conversations/chief-1/messages*": { status: 200, body: { messages: [] } },
+      "POST *conversations/chief-1/messages": (request) => {
+        const body = JSON.parse(String(request.body ?? "{}")) as { content?: string };
+        sent.push(String(body.content ?? ""));
+        return {
+          status: 200,
+          body: {
+            thread: { id: "chief-1", projectId: null },
+            message: { id: `m3-${sent.length}`, role: "user", content: String(body.content ?? ""), createdAt: Date.now() },
+          },
+        };
+      },
+    },
+  });
+
+  await app.waitFor("composer-input");
+  await app.type("composer-input", "请按以下清单处理：");
+  // Open and close SearchPalette so composer-input is blurred before pressing unfocused Cmd+V.
+  await app.keyboard.press("mod+k");
+  await app.wait(80);
+  await app.keyboard.press("Escape");
+  await app.wait(80);
+  await app.keyboard.press("mod+v");
+  await app.waitUntil(() => app.texts().includes("6.") && app.texts().includes("7."));
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sent.length === 1);
+  expect(sent[0]).toBe("请按以下清单处理：\n6. alpha\n7. beta");
 });

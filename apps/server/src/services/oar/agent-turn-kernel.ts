@@ -7,12 +7,12 @@ import {
 } from '@cairn/shared';
 import type { OtelObservation } from '@cairn/shared/genai-conventions';
 import { eq } from 'drizzle-orm';
+import { ranModel, recordProviderOutcome } from '../../accounts/providers/model-fallback.js';
+import { coordinatorProfile, type RouteProfile } from '../../accounts/providers/routing-rules.js';
 import { runAfterCommit } from '../../db/commit-effects.js';
 import { chiefThread } from '../../db/schema.js';
 import { type MachineDeps, type StepRow, stepTeamId } from '../../machines/machine-deps.js';
 import { finishCoordinatorTurn, recordStepUsage } from '../coordinator/coordinator-steps.js';
-import { ranModel, recordProviderOutcome } from '../providers/model-fallback.js';
-import { coordinatorProfile, type RouteProfile } from '../providers/routing-rules.js';
 
 export function agentTurnKind(stepRow: { kind: StepKind; buildId: string }): AgentTurnKind {
   return agentTurnKindOf(stepRow.kind, stepRow.buildId);

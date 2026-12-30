@@ -9,6 +9,7 @@ import {
   WORKSPACE_MARKERS,
 } from '@cairn/shared';
 import { and, desc, eq, gt, sql } from 'drizzle-orm';
+import { formatTopModelsPromptSection } from '../../../accounts/providers/top-models.js';
 import type { Db } from '../../../db/client.js';
 import { chiefMessage, project } from '../../../db/schema.js';
 import { scanLocalSkills } from '../../../integrations/skills.js';
@@ -40,7 +41,6 @@ import {
   WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER,
   WORKER_ARTIFACT_CHECK_HEADER,
 } from '../../oar/worker-artifact-check.js';
-import { formatTopModelsPromptSection } from '../../providers/top-models.js';
 import { buildCoordinatorShipPromptSection } from '../../tasks/task-ship.js';
 import { askQuestionContentOf } from '../coordinator-question-store.js';
 import { assertCoordinatorStablePrefix } from '../prompt-split.js';

@@ -1,7 +1,8 @@
 import { barTop, isPhone } from "../../lib/phone";
-import { cleanup, createMotion, Easing, effect, Image, keymap, reduceMotion, type ScrollRef, signal, Text, untracked, Video, View, type ViewRef, WebView } from "nsh";
+import { cleanup, computed, createMotion, Easing, effect, Image, keymap, linkedSignal, reduceMotion, type ScrollRef, signal, Text, untracked, Video, View, type ViewRef, WebView } from "nsh";
 import { Button } from "nsh/base";
 import { attachmentSource } from "../../api/cairn-client";
+import { prefetchAttachmentSource } from "../../api/projects-and-conversations";
 import type { PendingAttachment } from "../../api/types"; import { t } from "../../i18n";
 import type { OutboxItemStatus } from "../../lib/offline-outbox";
 import { formatMessageTime } from "../../lib/format";
@@ -20,13 +21,18 @@ import { DocumentShape, Icon } from "../../ui/icons";
 import { openImageContextMenu } from "../../ui/image-menu";
 import { Skeleton, Spinner } from "../../ui/loading";
 import { NativeTooltip } from "../../ui/native-tooltip";
-import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW, READING, REMOVE_SHADOW, TEXT_SELECTION_CLASS, VIEWER_CONTROL } from "../../ui/surface-tokens";
+import { createSlideFadeMotion } from "../../ui/panel-slide";
+import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW, INTERACTION_CURSOR, READING, REMOVE_SHADOW, TEXT_SELECTION_CLASS, VIEWER_CONTROL } from "../../ui/surface-tokens";
 import { FindableText } from "./ConversationFind";
 import { LoadedImage, NoteTile, openPendingNote, SentNotes, splitNotes, ViewerAnnotate, ViewerPicture } from "../preview/NoteParts";
 import { SendQueuedNow } from "./QueuedMessageActions";
 import { traceText } from "./WorkTrace";
 
 type Pixels = { width: number; height: number };
+
+export function quantizeThumbnailWidth(width: number): number {
+  return Math.max(16, Math.round(width / 16) * 16);
+}
 
 export function AttachmentImage(props: {
   image: Extract<Attachment, { kind: "image" }>;
@@ -39,9 +45,10 @@ export function AttachmentImage(props: {
       accessibilityLabel={t("attachments.viewNamed", { label: props.image.label })}
       onPress={() => void openAttachment(props.image)}
       onContextMenu={(e) => openImageContextMenu(props.image, e)}
-      class={`${props.align === "end" ? "self-end" : "self-start"} hover:opacity-90`}
+      style={{ cursor: INTERACTION_CURSOR.media }}
+      class={`${props.align === "end" ? "self-end" : "self-start"} hover:opacity-90 transition-opacity duration-150`}
     >
-      <LoadedImage outlined image={props.image} radius={14} box={(size) => fitImage(size, { width: Math.min(420, props.maxWidth ?? 420), height: 320 })} onNatural={notifyTranscriptMediaLoaded} />
+      <LoadedImage outlined cursor={INTERACTION_CURSOR.media} image={props.image} radius={14} box={(size) => fitImage(size, { width: Math.min(420, props.maxWidth ?? 420), height: 320 })} onNatural={notifyTranscriptMediaLoaded} />
     </Button>
   );
 }
@@ -64,21 +71,26 @@ function AttachmentCard(props: {
   const file = () => (props.item.kind === "file" ? props.item : null);
   const openAction = useFallibleAction({ resetOn: () => props.item.attachmentId });
   const opening = openAction.pending;
+  const cardHovered = signal(false);
+  const isHovered = () => Boolean(props.hovered || cardHovered());
   const open = () => openAction.run(() => openAttachment(props.item, props.among), { fallbackError: t("attachments.loadFailed", { label: props.item.label }) });
   return (
     <Button
       testID={`${image() ? "message-image" : "reply-file"}-${props.item.attachmentId}`}
       accessibilityLabel={image() ? t("attachments.viewNamed", { label: props.item.label }) : t("attachments.openNamed", { label: props.item.label })}
       onPress={() => void open()}
+      onMouseEnter={() => cardHovered.set(true)}
+      onMouseLeave={() => cardHovered.set(false)}
       onContextMenu={(e) => {
         const value = image();
         if (value) openImageContextMenu(value, e);
       }}
       style={{
         ...CARD,
+        cursor: INTERACTION_CURSOR.media,
         borderRadius: 14,
         borderCurve: "continuous",
-        boxShadow: props.hovered
+        boxShadow: isHovered()
           ? ATTACHMENT_CARD_HOVER_SHADOW
           : props.raised
             ? ATTACHMENT_CARD_SHADOW
@@ -86,9 +98,9 @@ function AttachmentCard(props: {
         transitionProperty: "box-shadow",
         transitionDuration: reduceMotion() ? "0ms" : "240ms",
       }}
-      class="bg-background"
+      class="bg-background hover:opacity-95 transition-opacity duration-150"
     >
-      <If when={image()}>{(value) => <LoadedImage outlined image={value()} radius={12} box={() => CARD} />}</If>
+      <If when={image()}>{(value) => <LoadedImage outlined cursor={INTERACTION_CURSOR.media} image={value()} radius={12} box={() => CARD} />}</If>
       <If when={file()}>
         {(value) => (
           <View class="flex-1 overflow-hidden border-[0.5px] border-hairline bg-foreground/[0.09]" style={{ borderRadius: 12, borderCurve: "continuous" }}>
@@ -143,7 +155,7 @@ function PageThumbnail(props: { attachmentId: string; width: number }) {
           <View class="flex-1 bg-white" style={{ opacity: shown() ? 1 : 0, pointerEvents: "none" }}>
             <WebView
               testID={`output-thumbnail-${props.attachmentId}`}
-              html={pageThumbnailDocument(text(), props.width)}
+              html={pageThumbnailDocument(text(), quantizeThumbnailWidth(props.width))}
               allowNavigation={[]}
               incognito
               onLoad={() => shown.set(true)}
@@ -185,13 +197,14 @@ export function OutputCard(props: { output: Output; among: readonly Output[]; wi
           const value = image();
           if (value) openImageContextMenu(value, e);
         }}
-        class="gap-1.5 hover:opacity-90"
+        style={{ cursor: INTERACTION_CURSOR.media }}
+        class="gap-1.5 hover:opacity-90 transition-opacity duration-150"
       >
       <View
         class="overflow-hidden border-[0.5px] border-hairline bg-foreground/[0.05]"
         style={{ width: props.width, height: height(), borderRadius: 12, borderCurve: "continuous" }}
       >
-        <If when={image()}>{(value) => <LoadedImage image={value()} radius={12} box={() => ({ width: props.width, height: height() })} />}</If>
+        <If when={image()}>{(value) => <LoadedImage cursor={INTERACTION_CURSOR.media} image={value()} radius={12} box={() => ({ width: props.width, height: height() })} />}</If>
         <If when={props.output.type === "page" && props.thumbnail}>
           <PageThumbnail attachmentId={props.output.attachmentId} width={props.width} />
         </If>
@@ -420,8 +433,13 @@ function PendingTile(props: { file: PendingAttachment; scope?: string }) {
           testID={`pending-${props.file.id}`}
           accessibilityLabel={`${failed() ? t("attachments.reupload") : t("attachments.view")} ${props.file.fileName}`}
           onPress={press}
-          style={{ height: TILE, borderRadius: 12, borderCurve: "continuous" }}
-          class={FILE_TILE}
+          style={{
+            height: TILE,
+            borderRadius: 12,
+            borderCurve: "continuous",
+            ...(image() || note() || item() ? { cursor: INTERACTION_CURSOR.media } : {}),
+          }}
+          class={`${FILE_TILE} ${image() ? "hover:opacity-90 transition-opacity duration-150" : ""}`}
         >
           <If when={note()}>{(file) => <NoteTile file={file()} />}</If>
           <If
@@ -436,7 +454,7 @@ function PendingTile(props: { file: PendingAttachment; scope?: string }) {
               />
             }
           >
-            {(value) => <LoadedImage outlined image={value()} radius={12} box={() => ({ width: TILE, height: TILE })} />}
+            {(value) => <LoadedImage outlined cursor={INTERACTION_CURSOR.media} image={value()} radius={12} box={() => ({ width: TILE, height: TILE })} />}
           </If>
         </Button>
       </NativeTooltip>
@@ -575,8 +593,11 @@ export function PageCard(props: { part: MessageFile; drawn: boolean }) {
         testID={`page-card-${props.part.attachmentId}`}
       accessibilityLabel={t("attachments.openNamed", { label: props.part.label })}
       onPress={() => void open()}
-      onLayout={(e) => width.set(e.bounds.size.width)}
-      style={{ width: PAGE_CARD.width, borderRadius: 12, borderCurve: "continuous" }}
+      onLayout={(e) => {
+        const next = quantizeThumbnailWidth(e.bounds.size.width);
+        if (next > 0 && untracked(width) !== next) width.set(next);
+      }}
+      style={{ width: PAGE_CARD.width, borderRadius: 12, borderCurve: "continuous", cursor: INTERACTION_CURSOR.media }}
       class={`max-w-full self-start ${FILE_TILE}`}
     >
       <View testID="page-card-picture" class="w-full border-b-[0.5px] border-hairline" style={{ height: PAGE_CARD.picture }}>
@@ -589,6 +610,23 @@ export function PageCard(props: { part: MessageFile; drawn: boolean }) {
       <InlineErrorSlot testID={`page-card-error-${props.part.attachmentId}`} compact message={openAction.error()} onRetry={() => void open()} onDismiss={openAction.clearError} />
     </View>
   );
+}
+
+const BRIEFING_COLLAPSE_LINES = 4;
+const BRIEFING_COLLAPSE_CHARS = 220;
+
+function isLongBriefingText(text: string): boolean {
+  const lines = text.split("\n");
+  return lines.length > BRIEFING_COLLAPSE_LINES || text.length > BRIEFING_COLLAPSE_CHARS;
+}
+
+function previewBriefingText(text: string): string {
+  const lines = text.split("\n");
+  const clippedLines = lines.slice(0, BRIEFING_COLLAPSE_LINES).join("\n");
+  if (clippedLines.length > BRIEFING_COLLAPSE_CHARS) {
+    return `${clippedLines.slice(0, BRIEFING_COLLAPSE_CHARS - 1).trimEnd()}…`;
+  }
+  return lines.length > BRIEFING_COLLAPSE_LINES ? `${clippedLines.trimEnd()}…` : clippedLines;
 }
 
 const wordsOf = (body: string) => body || t("attachments.emptyMessage");
@@ -617,6 +655,10 @@ export function UserBubble(props: {
   const parts = () => ({ text: split().text, attachments: splitNotes(split().attachments).rest });
   const quoted = () => splitQuote(parts().text);
   const width = signal(520);
+  const briefingExpanded = signal(false);
+  const originFused = () => Boolean(props.briefing && props.origin);
+  const copyPayload = () => [mentionsAsText(parts().text), props.briefing ?? ""].filter(Boolean).join("\n\n");
+  const formattedTime = () => formatMessageTime(props.at);
   const cornerClass = () => {
     if (props.groupedPrev && props.groupedNext) return "rounded-[14px] rounded-tr-[6px] rounded-br-[6px]";
     if (props.groupedPrev) return "rounded-[14px] rounded-tr-[6px]";
@@ -632,6 +674,46 @@ export function UserBubble(props: {
     const item = single();
     return item?.kind === "file" ? item : null;
   };
+  const renderOriginBadge = (
+    origin: NonNullable<typeof props.origin>,
+    compact: boolean,
+  ) => (
+    <If
+      when={origin.onPress}
+      else={
+        <View
+          testID={origin.testID ?? "coordinator-message-origin"}
+          class={`shrink-0 flex-row items-center gap-1 ${compact ? "px-1 py-0.5" : "px-1.5 py-0.5"}`}
+        >
+          <If when={!compact}>
+            <Icon name="message" size={12} tone="muted" />
+          </If>
+          <Text class={`${compact ? "text-[11px]" : "text-[12px]"} text-muted-foreground`} style={{ numberOfLines: 1 }}>
+            {origin.label}
+          </Text>
+        </View>
+      }
+    >
+      {(onPress) => (
+        <Button
+          testID={origin.testID ?? "task-origin-link"}
+          onPress={onPress()}
+          style={{ cursor: INTERACTION_CURSOR.link }}
+          class={`shrink-0 flex-row items-center gap-1 rounded-md hover:bg-foreground/[0.055] active:bg-foreground/[0.14] ${
+            compact ? "px-1.5 py-0.5" : "px-1.5 py-0.5"
+          }`}
+        >
+          <If when={!compact}>
+            <Icon name="message" size={12} tone="muted" />
+          </If>
+          <Text class={`${compact ? "text-[11px]" : "text-[12px]"} text-muted-foreground`} style={{ numberOfLines: 1 }}>
+            {origin.label}
+          </Text>
+          <Icon name="chevron-right" size={12} tone="muted" />
+        </Button>
+      )}
+    </If>
+  );
   return (
     <View class="group w-full max-w-[76%] items-end gap-1.5" onLayout={(e) => width.set(e.bounds.size.width)}>
       <If when={image()}>{(value) => <AttachmentImage image={value()} maxWidth={width()} align="end" />}</If>
@@ -653,24 +735,47 @@ export function UserBubble(props: {
             <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class={`${READING} ${TEXT_SELECTION_CLASS} text-bubble-user-foreground/85`} />
           </If>
           <If when={props.briefing}>
-            {(briefing) => (
-              <View
-                testID="coordinator-briefing-block"
-                class={`min-w-0 max-w-full gap-1 ${quoted().body.length > 0 || quoted().quote || notes().length > 0 ? "border-t border-foreground/[0.08] pt-1.5" : ""}`}
-              >
-                <View class="flex-row items-center gap-1">
-                  <Icon name="message" size={12} tone="muted" />
-                  <Text class="text-[11px] font-medium text-muted-foreground" style={{ numberOfLines: 1 }}>
-                    {t("attachments.coordinatorBriefing")}
-                  </Text>
+            {(briefing) => {
+              const longBriefing = () => isLongBriefingText(briefing());
+              const shownBriefing = () =>
+                briefingExpanded() || !longBriefing() ? briefing() : previewBriefingText(briefing());
+              return (
+                <View
+                  testID="coordinator-briefing-block"
+                  style={{ borderCurve: "continuous" }}
+                  class="min-w-0 max-w-full gap-1.5 rounded-[10px] bg-foreground/[0.04] border-[0.5px] border-hairline px-3 py-2 mt-2"
+                >
+                  <View class="flex-row items-center justify-between gap-2">
+                    <View class="min-w-0 shrink flex-row items-center gap-1">
+                      <Icon name="message" size={12} tone="muted" />
+                      <Text class="text-[11px] font-medium text-muted-foreground" style={{ numberOfLines: 1 }}>
+                        {t("attachments.coordinatorBriefing")}
+                      </Text>
+                    </View>
+                    <If when={props.origin}>
+                      {(origin) => renderOriginBadge(origin(), true)}
+                    </If>
+                  </View>
+                  <FindableText
+                    findKey={props.findKey ? `${props.findKey}:briefing` : undefined}
+                    plain={wordsOf(shownBriefing())}
+                    class={`min-w-0 shrink text-[13px] leading-[20px] ${TEXT_SELECTION_CLASS} text-muted-foreground`}
+                  />
+                  <If when={longBriefing()}>
+                    <Button
+                      testID="coordinator-briefing-toggle"
+                      onPress={() => briefingExpanded.update((v) => !v)}
+                      style={{ cursor: INTERACTION_CURSOR.link }}
+                      class="self-start rounded-md px-1 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+                    >
+                      <Text class="text-[11px] font-medium text-muted-foreground">
+                        {briefingExpanded() ? t("attachments.collapseBriefing") : t("attachments.expandBriefing")}
+                      </Text>
+                    </Button>
+                  </If>
                 </View>
-                <FindableText
-                  findKey={props.findKey ? `${props.findKey}:briefing` : undefined}
-                  plain={wordsOf(briefing())}
-                  class={`min-w-0 shrink text-[13px] leading-[20px] ${TEXT_SELECTION_CLASS} text-muted-foreground`}
-                />
-              </View>
-            )}
+              );
+            }}
           </If>
         </View>
       </If>
@@ -686,52 +791,30 @@ export function UserBubble(props: {
           onSend={props.onRetry!}
         />
       </If>
-      <If when={!props.hideFooter && !props.queued && !props.offlineStatus ? props.origin : null}>
-        {(origin) => (
-          <View class="h-6 flex-row items-center gap-1 -mb-2 pr-1">
-            <If when={parts().text.length > 0 || Boolean(props.briefing)}>
-              <CopyButton
-                testID="copy-message"
-                text={() => [mentionsAsText(parts().text), props.briefing ?? ""].filter(Boolean).join("\n\n")}
-                label={traceText().copyMessage}
-                copiedLabel={traceText().copied}
-                revealOnHover
-              />
-            </If>
-            <If
-              when={origin().onPress}
-              else={
-                <View testID={origin().testID ?? "coordinator-message-origin"} class="flex-row items-center gap-1 px-1.5 py-0.5">
-                  <Icon name="message" size={12} tone="muted" />
-                  <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                    {origin().label}
-                  </Text>
-                </View>
-              }
-            >
-              {(onPress) => (
-                <Button
-                  testID={origin().testID ?? "task-origin-link"}
-                  onPress={onPress()}
-                  class="flex-row items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-                >
-                  <Icon name="message" size={12} tone="muted" />
-                  <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                    {origin().label}
-                  </Text>
-                </Button>
-              )}
-            </If>
-          </View>
-        )}
-      </If>
-      <If when={!props.origin && !props.hideFooter && !props.queued && !props.offlineStatus && parts().text.length > 0}>
+      <If
+        when={
+          !props.hideFooter &&
+          !props.queued &&
+          !props.offlineStatus &&
+          (parts().text.length > 0 || Boolean(props.briefing) || Boolean(props.origin))
+        }
+      >
         <MessageActions
           testID="copy-message"
-          text={() => mentionsAsText(parts().text)}
+          text={copyPayload}
           label={traceText().copyMessage}
           copiedLabel={traceText().copied}
-          time={formatMessageTime(props.at)}
+          time={formattedTime()}
+          trailing={
+            props.origin && !originFused() ? (
+              <View class="flex-row items-center gap-1">
+                <If when={Boolean(formattedTime())}>
+                  <Text class="text-[12px] text-muted-foreground/60 opacity-0 group-hover:opacity-100">·</Text>
+                </If>
+                {renderOriginBadge(props.origin, false)}
+              </View>
+            ) : undefined
+          }
           class="-mb-2 pr-1.5"
         />
       </If>
@@ -791,18 +874,64 @@ import { notifyStageCanvasPress, stagePortalCapturingKeys, stagePortalTailOpen, 
 
 export function MediaViewer(props: { width: number; height: number }) {
   const shown = () => mediaViewer();
+  const isOpen = computed(() => shown() !== null);
   const current = () => shown()?.items[shown()!.index] ?? null;
   const count = () => shown()?.items.length ?? 0;
+  const switchDir = linkedSignal<-1 | 0 | 1>(() => {
+    void isOpen();
+    return 0;
+  });
+  const lastFittedBox = linkedSignal<Pixels | null>(() => {
+    void isOpen();
+    return null;
+  });
   const close = () => mediaViewer.set(null);
-  const step = (by: number) => mediaViewer.update((v) => (v ? { ...v, index: (v.index + by + v.items.length) % v.items.length } : v));
+  const step = (by: number) => {
+    switchDir.set(by < 0 ? -1 : 1);
+    mediaViewer.update((v) => (v ? { ...v, index: (v.index + by + v.items.length) % v.items.length } : v));
+  };
   const room = () => ({ width: props.width - 168, height: props.height - 136 });
   const motion = createMotion({ initial: { opacity: 1 } });
+  const slideMotion = createSlideFadeMotion();
   effect(() => {
-    if (!shown()) return;
+    if (!isOpen()) return;
+    if (reduceMotion()) {
+      motion.reset();
+      return;
+    }
     void motion.play({ duration: 120, easing: Easing.out(Easing.cubic), keyframes: { opacity: [0, 1] } });
   });
+  let prevAttachmentId: string | null = null;
   effect(() => {
-    if (!shown() || annotating() === current()?.attachmentId || stagePortalCapturingKeys()) return;
+    const id = current()?.attachmentId ?? null;
+    if (!id) {
+      prevAttachmentId = null;
+      return;
+    }
+    const view = untracked(shown);
+    const host = untracked(hostConfig);
+    if (view && host && view.items.length > 1) {
+      for (const offset of [-1, 1]) {
+        const neighbor = view.items[(view.index + offset + view.items.length) % view.items.length];
+        if (neighbor?.kind === "image") {
+          void prefetchAttachmentSource(host, neighbor);
+        }
+      }
+    }
+    const dir = untracked(switchDir);
+    if (prevAttachmentId !== null && prevAttachmentId !== id && dir !== 0 && !reduceMotion()) {
+      void slideMotion.play({
+        duration: 160,
+        easing: Easing.out(Easing.cubic),
+        keyframes: { opacity: [0.35, 1], translateX: [dir * 16, 0] },
+      });
+    } else {
+      slideMotion.reset();
+    }
+    prevAttachmentId = id;
+  });
+  effect(() => {
+    if (!isOpen() || annotating() === current()?.attachmentId || stagePortalCapturingKeys()) return;
     cleanup(keymap.bind({ escape: close, left: () => step(-1), right: () => step(1), space: close }, { when: "always", overFocused: true }));
   });
   const arrow = (side: "left" | "right") => (
@@ -827,7 +956,7 @@ export function MediaViewer(props: { width: number; height: number }) {
         <View
           testID="media-viewer"
           class="items-center justify-center bg-viewer"
-          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, ...motion.style }}
+          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 20, ...motion.style }}
           onPress={() => {
             if (stagePortalTailOpen()) return tuckStagePortalTail();
             if (stagePortalCapturingKeys()) return notifyStageCanvasPress();
@@ -835,24 +964,44 @@ export function MediaViewer(props: { width: number; height: number }) {
             close();
           }}
         >
-          <Each of={[item()]} key={(it) => it.attachmentId}>
-            {(it) => {
-              const image = () => {
-                const value = it();
-                return value.kind === "image" ? value : null;
-              };
-              const video = () => {
-                const value = it();
-                return value.kind === "file" ? value : null;
-              };
-              return (
-                <View>
-                  <If when={image()}>{(value) => <ViewerPicture image={value()} room={room()} />}</If>
-                  <If when={video()}>{(value) => <ViewerVideo file={value()} width={room().width} height={room().height} />}</If>
-                </View>
-              );
+          <View
+            testID="media-viewer-stage"
+            class="items-center justify-center"
+            style={{
+              ...slideMotion.style,
+              ...(lastFittedBox() ? { minWidth: lastFittedBox()!.width, minHeight: lastFittedBox()!.height } : {}),
             }}
-          </Each>
+          >
+            <Each of={[item()]} key={(it) => it.attachmentId}>
+              {(it) => {
+                const image = () => {
+                  const value = it();
+                  return value.kind === "image" ? value : null;
+                };
+                const video = () => {
+                  const value = it();
+                  return value.kind === "file" ? value : null;
+                };
+                return (
+                  <View
+                    onLayout={(e) => {
+                      const w = Math.round(e.bounds.size.width);
+                      const h = Math.round(e.bounds.size.height);
+                      if (w > 0 && h > 0 && !(w === 240 && h === 150)) {
+                        const prev = untracked(lastFittedBox);
+                        if (!prev || prev.width !== w || prev.height !== h) {
+                          lastFittedBox.set({ width: w, height: h });
+                        }
+                      }
+                    }}
+                  >
+                    <If when={image()}>{(value) => <ViewerPicture image={value()} room={room()} />}</If>
+                    <If when={video()}>{(value) => <ViewerVideo file={value()} width={room().width} height={room().height} />}</If>
+                  </View>
+                );
+              }}
+            </Each>
+          </View>
           <If when={count() > 1}>{arrow("left")}</If>
           <If when={count() > 1}>{arrow("right")}</If>
           <View

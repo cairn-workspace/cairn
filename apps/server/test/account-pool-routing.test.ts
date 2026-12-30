@@ -1,6 +1,16 @@
 import type { MachineAccountEntry, MachineVendorAccounts } from '@cairn/shared';
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
+import {
+  cleanupRemovedAccountRoutingState,
+  MAX_ACCOUNT_SWITCHES_PER_TURN,
+  recordTurnAccountFailure,
+  recordTurnAccountSwitchCommit,
+  recordVendorRateLimitFailure,
+  revalidateSwitchDestination,
+  VENDOR_CIRCUIT_BREAKER_WINDOW_MS,
+  vendorCircuitBreakerOpenUntil,
+} from '../src/accounts/providers/account-circuit-breaker.js';
 import { openDbWithHandle } from '../src/db/client.js';
 import { machine, session, team } from '../src/db/schema.js';
 import {
@@ -12,16 +22,6 @@ import {
   chooseRunnerVendorAccount,
   resolveNextRunnerVendorAccount,
 } from '../src/machines/runner-account-eligibility.js';
-import {
-  cleanupRemovedAccountRoutingState,
-  MAX_ACCOUNT_SWITCHES_PER_TURN,
-  recordTurnAccountFailure,
-  recordTurnAccountSwitchCommit,
-  recordVendorRateLimitFailure,
-  revalidateSwitchDestination,
-  VENDOR_CIRCUIT_BREAKER_WINDOW_MS,
-  vendorCircuitBreakerOpenUntil,
-} from '../src/services/providers/account-circuit-breaker.js';
 
 const NOW = 1_750_000_000_000;
 

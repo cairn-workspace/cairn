@@ -25,7 +25,8 @@ export type Situation =
   | "answer-needs-you" | "agent-asks-for-code"
   | "agent-asks-for-takeover"
   | "runtime-tells-more"
-  | "task-made-an-app";
+  | "task-made-an-app"
+  | "task-archived";
 
 export interface Feature {
   id: string;
@@ -79,7 +80,7 @@ export const FEATURES: readonly Feature[] = [
     id: "coordinator", title: "Coordinator 对话", enter: [{ press: "nav-coordinator" }], shows: "assistant-bubble",
     also: ["conversation-pane", "user-bubble", "task-group", "sidebar"],
     use: "Type in `composer-input`, ↩ sends, ⇧↩ starts a line. Tasks it starts appear as `started-task-<id>` rows; pressing one opens the task. ⌘N starts a new conversation.",
-    code: ["src/features/conversation/ConversationPane.tsx", "src/features/conversation/ConversationMessageParts.tsx", "src/features/conversation/HoldingUpdatesIndicator.tsx", "src/features/conversation/SharedComposerShell.tsx", "src/features/tasks/TaskGroup.tsx", "src/features/tasks/ReportedTaskGroup.tsx", "src/features/tasks/TaskOriginLink.tsx", "src/features/conversation/WorkTrace.tsx", "src/lib/reported-tasks.ts", "src/lib/task-origin.ts", "src/features/conversation/MessageAttachments.tsx", "src/features/conversation/ConversationComposer.tsx", "src/features/shell/Sidebar.tsx", "src/features/shell/SidebarProjectsSection.tsx", "src/lib/manual-unread.ts"],
+    code: ["src/features/conversation/ConversationPane.tsx", "src/features/conversation/ConversationSurface.tsx", "src/features/conversation/ConversationChiefTranscript.tsx", "src/features/conversation/conversation-timeline.ts", "src/features/conversation/ConversationMessageParts.tsx", "src/features/conversation/HoldingUpdatesIndicator.tsx", "src/features/conversation/SharedComposerShell.tsx", "src/features/tasks/TaskGroup.tsx", "src/features/tasks/ReportedTaskGroup.tsx", "src/features/tasks/TaskOriginLink.tsx", "src/features/conversation/WorkTrace.tsx", "src/lib/reported-tasks.ts", "src/lib/task-origin.ts", "src/features/conversation/MessageAttachments.tsx", "src/features/conversation/ConversationComposer.tsx", "src/features/shell/Sidebar.tsx", "src/features/shell/SidebarProjectsSection.tsx", "src/lib/manual-unread.ts"],
   },
   {
     id: "composer-add", title: "输入框的 + 菜单", after: "coordinator", enter: [{ press: "composer-plus-btn" }], shows: "composer-plus-popover-body",
@@ -161,7 +162,7 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "task", title: "右侧面板 → 任务标签页", enter: [{ press: "worker-row-t-merge" }], shows: "oar-work-group", optional: ["helper-inspector"],
     use: "A tab in the right panel, one per task, beside the conversation. A message sent here goes to that agent; `task-thread-menu-btn` renames, copies the link, archives.",
-    code: ["src/features/tasks/TaskThreadTab.tsx", "src/lib/task-artifact-anchors.ts", "src/features/tasks/TaskThreadBanners.tsx", "src/features/conversation/SharedComposerShell.tsx", "src/ui/task-menu.ts"],
+    code: ["src/features/tasks/TaskThreadTab.tsx", "src/features/conversation/ConversationSurface.tsx", "src/features/conversation/ConversationOarTranscript.tsx", "src/features/conversation/conversation-timeline.ts", "src/lib/task-artifact-anchors.ts", "src/features/tasks/TaskThreadBanners.tsx", "src/features/conversation/SharedComposerShell.tsx", "src/ui/task-menu.ts"],
   },
   {
     id: "task-steps", title: "任务的每一步", after: "task", enter: [{ press: "trace-turn" }, { press: "work-tool-row >> nth=0" }], shows: "work-tool-card",
@@ -186,6 +187,10 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "task-waiting", title: "还没开工的任务", after: "panel-tasks", enter: [{ press: "task-row-t-queue" }], shows: "task-before-log",
     use: "Before the first record: state, model and computer, one per line. The link `cairn://todo/<id>` opens any task too.", code: ["src/features/tasks/TaskBeforeLog.tsx"],
+  },
+  {
+    id: "task-archived", title: "已归档任务", given: "task-archived", after: "panel-tasks", enter: [{ press: "tasks-section-archived" }, { press: "task-row-t-arch" }], shows: "task-archived-overlay", also: ["task-archived-restore-btn"],
+    use: "Archived tasks open read-only with a frosted restore overlay over the composer; `task-archived-restore-btn` restores the task so it can continue.", code: ["src/features/tasks/TaskThreadTab.tsx", "src/features/shell/RightPanel.tsx", "src/features/tasks/TaskSelectionBar.tsx"],
   },
   {
     id: "question", title: "问题卡", enter: [{ press: "project-open-p2" }], shows: "question-panel",
@@ -348,6 +353,14 @@ export const FEATURES: readonly Feature[] = [
     use: "Subscription, API key, OpenAI-compatible service or a local model.", code: ["src/features/settings/ProviderChoices.tsx", "src/features/settings/ProviderSubscriptionTab.tsx"],
   },
   {
+    id: "edit-api-key-provider", title: "编辑 API Key 服务商", after: "settings-models", window: "settings", enter: [{ press: "source-minimax-cn" }, { press: "api-key-provider-edit-minimax-cn" }], shows: "api-key-provider-edit-sheet",
+    use: "Update API key, Base URL, protocol, auth header mode, and model list for a configured API-key provider.", code: ["src/features/settings/ApiKeyProviderCard.tsx"],
+  },
+  {
+    id: "delete-api-key-provider", title: "删除 API Key 服务商", after: "settings-models", window: "settings", enter: [{ press: "source-minimax-cn" }, { press: "api-key-provider-delete-minimax-cn" }], shows: "api-key-provider-delete-sheet",
+    use: "Confirm and delete a configured API-key provider from Settings.", code: ["src/features/settings/ApiKeyProviderCard.tsx"],
+  },
+  {
     id: "auto-switch", title: "多账号策略", after: "settings-models", window: "settings", enter: [], shows: "multi-account-policy-menu",
     use: "On by default. Toggling saves directly without a confirmation dialog; a task moves to the next account of the same vendor after its current turn.", code: ["src/features/settings/ModelsSection.tsx", "src/features/settings/MultiAccountPolicyRow.tsx"],
   },
@@ -433,6 +446,10 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "custom-app", title: "自定义 MCP", after: "settings-apps", window: "settings", enter: [{ press: "apps-custom" }], shows: "custom-app-sheet",
     use: "Name and address of an MCP server of your own.", code: ["src/features/settings/AppsSection.tsx"],
+  },
+  {
+    id: "connector-detail", title: "连接器详情", after: "settings-apps", window: "settings", enter: [{ press: "app-inspect-mcp-1" }], shows: "connector-detail-sheet",
+    use: "Shows a connected app's status, tools, rename, reconnect, and disconnect actions.", code: ["src/features/settings/ConnectorDetailSheet.tsx", "src/features/settings/AppsSection.tsx"],
   },
   {
     id: "connect-github", title: "连接 GitHub", given: "nothing-connected", after: "settings-apps", window: "settings", enter: [{ press: "catalog-add-github" }], shows: "github-sheet",

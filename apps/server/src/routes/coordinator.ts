@@ -13,6 +13,7 @@ import {
 } from '@cairn/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { pickChiefTurnModel } from '../accounts/providers/model-pick.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { pairedDeviceIdOf, sameOriginPageWrite } from '../lib/token-auth.js';
@@ -47,7 +48,6 @@ import {
   retryFailedChiefTurns,
   sendChiefMessageFromComposer,
 } from '../services/coordinator/service.js';
-import { pickChiefTurnModel } from '../services/providers/model-pick.js';
 import { sendBuildSteer } from '../services/tasks/builds.js';
 import { queueTaskMessage } from '../services/tasks/task-message-queue.js';
 import { requireTeamConversation } from '../services/tasks/tool-guards.js';

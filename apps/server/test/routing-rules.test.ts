@@ -3,6 +3,18 @@ import { AGENT_TOOL_DEFAULTS } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
+import { builtinModelIds } from '../src/accounts/providers/provider-catalog.js';
+import { createProvider } from '../src/accounts/providers/providers.js';
+import { anthropicCoordinatorChoice } from '../src/accounts/providers/routing-defaults.js';
+import { seedDefaultRouting } from '../src/accounts/providers/routing-migration.js';
+import {
+  coordinatorMemoryOwner,
+  coordinatorProfile,
+  listRoutingSettings,
+  routeProfile,
+  upsertRoutingRule,
+  workPolicyFor,
+} from '../src/accounts/providers/routing-rules.js';
 import {
   chief as chiefTable,
   machine as machineTable,
@@ -14,18 +26,6 @@ import {
 } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
 import { coordinatorRoute } from '../src/services/coordinator/coordinator-route.js';
-import { builtinModelIds } from '../src/services/providers/provider-catalog.js';
-import { createProvider } from '../src/services/providers/providers.js';
-import { anthropicCoordinatorChoice } from '../src/services/providers/routing-defaults.js';
-import { seedDefaultRouting } from '../src/services/providers/routing-migration.js';
-import {
-  coordinatorMemoryOwner,
-  coordinatorProfile,
-  listRoutingSettings,
-  routeProfile,
-  upsertRoutingRule,
-  workPolicyFor,
-} from '../src/services/providers/routing-rules.js';
 import {
   bootServer,
   insertClaudeSubscription,

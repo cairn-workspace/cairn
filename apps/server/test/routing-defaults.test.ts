@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { afterAll, describe, expect, test } from 'vitest';
-import { createProvider } from '../src/services/providers/providers.js';
+import { createProvider } from '../src/accounts/providers/providers.js';
 import {
   anthropicCoordinatorChoice,
   defaultCoordinatorChoice,
@@ -10,8 +10,8 @@ import {
   ruleRow,
   servingProviders,
   storedRuleRow,
-} from '../src/services/providers/routing-defaults.js';
-import { upsertRoutingRule } from '../src/services/providers/routing-settings-store.js';
+} from '../src/accounts/providers/routing-defaults.js';
+import { upsertRoutingRule } from '../src/accounts/providers/routing-settings-store.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];
@@ -22,15 +22,15 @@ afterAll(() => {
 describe('providers/routing-defaults (#6315)', () => {
   test('splits routing-rules.ts into focused acyclic modules', () => {
     const source = readFileSync(
-      new URL('../src/services/providers/routing-rules.ts', import.meta.url),
+      new URL('../src/accounts/providers/routing-rules.ts', import.meta.url),
       'utf8',
     );
     expect(source.split('\n').length).toBeLessThanOrEqual(350);
     expect(
-      existsSync(new URL('../src/services/providers/routing-defaults.ts', import.meta.url)),
+      existsSync(new URL('../src/accounts/providers/routing-defaults.ts', import.meta.url)),
     ).toBe(true);
     expect(
-      existsSync(new URL('../src/services/providers/routing-settings-store.ts', import.meta.url)),
+      existsSync(new URL('../src/accounts/providers/routing-settings-store.ts', import.meta.url)),
     ).toBe(true);
   });
 

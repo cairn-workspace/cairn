@@ -7,6 +7,7 @@ import {
   TURN_RUNNING_OAR_SESSION_STATUSES,
 } from '@cairn/shared';
 import { and, eq, inArray, notInArray, or } from 'drizzle-orm';
+import { cancelQuotaWaitControl } from '../../accounts/providers/quota-classifier.js';
 import type { Db } from '../../db/client.js';
 import { session, todo, todoRun } from '../../db/schema.js';
 import { NotFoundError } from '../../lib/errors.js';
@@ -18,7 +19,6 @@ import { cancelPendingOarSessionFollowups } from '../oar/oar-worker-dispatch.js'
 import { notifyCoordinatorOfStoppedWorker } from '../oar/oar-worker-todo-sync.js';
 import { writeSessionStatus } from '../oar/session-writers.js';
 import { supersededSessionCondition } from '../oar/superseded-session.js';
-import { cancelQuotaWaitControl } from '../providers/quota-classifier.js';
 import type { BuildDeps } from './build-core.js';
 import { settleAfterStopPhase } from './build-stop-phase.js';
 import {

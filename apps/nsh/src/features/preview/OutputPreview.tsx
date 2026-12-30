@@ -43,7 +43,6 @@ import {
   versionBumpKey,
 } from "../../store/app-store";
 import { type FallibleOutcome, useFallibleAction } from "../../ui/fallible-action";
-import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { Spinner } from "../../ui/loading";
 import { MacButton, PopUpButton } from "../../ui/primitives";
@@ -693,13 +692,6 @@ export function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }
                 </View>
               </If>
 
-              <InlineErrorSlot
-                compact
-                testID="preview-action-error"
-                message={versionAction.error()}
-                onDismiss={() => versionAction.clearError()}
-                class="px-3 pt-1.5"
-              />
 
               <View class="min-h-0 flex-1 flex-row">
                 <If when={comparing() ? compareVersion() : null}>
@@ -756,8 +748,13 @@ export function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }
                   <View
                     testID={isMobile() ? "output-preview-mobile-stage" : "output-preview-desktop-stage"}
                     onLayout={(e) => {
-                      const { width, height } = e.bounds.size;
-                      if (width > 0 && height > 0) stageSize.set({ width, height });
+                      const width = Math.round(e.bounds.size.width);
+                      const height = Math.round(e.bounds.size.height);
+                      if (width <= 0 || height <= 0) return;
+                      const prev = untracked(stageSize);
+                      if (Math.abs(prev.width - width) >= 1 || Math.abs(prev.height - height) >= 1) {
+                        stageSize.set({ width, height });
+                      }
                     }}
                     class={isMobile() ? "min-h-0 flex-1 items-center bg-foreground/[0.04]" : "min-h-0 flex-1"}
                     style={

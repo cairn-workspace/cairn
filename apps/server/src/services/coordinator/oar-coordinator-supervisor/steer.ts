@@ -270,9 +270,10 @@ export async function deliverPendingSteers(
         let deliveredRejected = false;
         try {
           const input = { inputId: runtimeInputIdForClientMessage(firstRow.id) };
-          const result = shouldCutIn
-            ? await managed.live.cutIn(deliveredPrompt, input)
-            : await managed.live.deliver(deliveredPrompt, buildInterruptDeliverOptions(input));
+          const result = await managed.live.deliver(
+            deliveredPrompt,
+            buildInterruptDeliverOptions(input),
+          );
           landed = result.landed;
           deliveredRejected = result.landed === 'rejected';
         } finally {

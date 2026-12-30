@@ -13,6 +13,13 @@ import {
   SSE_EVENT_TYPES,
 } from '@cairn/shared';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { cleanupRemovedAccountRoutingState } from '../accounts/providers/account-circuit-breaker.js';
+import { noteAccountRemovedFromRunner } from '../accounts/providers/account-sync.js';
+import {
+  accountVendorOfHarnessRuntime,
+  noteManualAccountSelection,
+  withOarSessionAccount,
+} from '../accounts/providers/automatic-account-switch.js';
 import { machine, session, team, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
@@ -30,13 +37,6 @@ import {
   oarWorkerDispatchOf,
 } from '../services/oar/oar-worker-dispatch-context.js';
 import { writeSessionStatus } from '../services/oar/session-writers.js';
-import { cleanupRemovedAccountRoutingState } from '../services/providers/account-circuit-breaker.js';
-import { noteAccountRemovedFromRunner } from '../services/providers/account-sync.js';
-import {
-  accountVendorOfHarnessRuntime,
-  noteManualAccountSelection,
-  withOarSessionAccount,
-} from '../services/providers/automatic-account-switch.js';
 import type { AppContext } from '../system/context.js';
 import type { MachinePresenceFacet } from '../system/events.js';
 import {

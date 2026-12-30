@@ -1,7 +1,7 @@
 import { zstdDecompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
+import { inServerThinking, piThinking } from '../../src/accounts/providers/provider-catalog.js';
 import { createDirectOneShotModels } from '../../src/services/coordinator/coordinator-oneshot.js';
-import { inServerThinking, piThinking } from '../../src/services/providers/provider-catalog.js';
 
 const config = {
   kind: 'http' as const,

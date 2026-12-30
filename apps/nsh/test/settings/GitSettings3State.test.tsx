@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
+import { assertZeroLayoutShift, captureLayoutSnapshot } from "../assert-layout-stability";
 import { open } from "../open-app";
 
 const PROJECT_GH = {
@@ -114,16 +115,27 @@ test("BranchPrefixRow surfaces inline error on failure and recovers on retry", a
   });
   const captureDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
 
+  const layoutBeforeError = captureLayoutSnapshot(app, {
+    siblingTestIds: ["git-autofix-toggle", "git-worktrees-open"],
+  });
   await app.clear("git-branch-prefix");
   await app.type("git-branch-prefix", "dev");
   await app.keyboard.press("Enter");
-  await app.waitFor("git-branch-prefix-error");
+  await app.waitFor("toast-banner");
   expect(app.texts().some((line) => line.includes("Failed to persist branch prefix"))).toBe(true);
-  await app.screenshot(`${captureDir}/01-git-section-inline-errors.png`).catch(() => undefined);
+  expect(app.count("git-branch-prefix-error")).toBe(0);
+  assertZeroLayoutShift(
+    layoutBeforeError,
+    captureLayoutSnapshot(app, {
+      siblingTestIds: ["git-autofix-toggle", "git-worktrees-open"],
+    }),
+  );
+  await app.screenshot(`${captureDir}/01-git-section-toast-only-error.png`).catch(() => undefined);
 
-  await app.press("git-branch-prefix-error-retry");
-  await app.waitUntil(() => app.count("git-branch-prefix-error") === 0);
-  expect(counts().gitPatchCounts.branchPrefix).toBe(2);
+  await app.clear("git-branch-prefix");
+  await app.type("git-branch-prefix", "dev");
+  await app.keyboard.press("Enter");
+  await app.waitUntil(() => counts().gitPatchCounts.branchPrefix === 2);
 });
 
 test("AllWorktrees removal surfaces inline error on failure and removes worktree on retry", async () => {
@@ -136,13 +148,13 @@ test("AllWorktrees removal surfaces inline error on failure and removes worktree
 
   app.onDialog(() => "移除");
   await app.press("git-worktrees-clean");
-  await app.waitFor("git-worktrees-remove-error");
+  await app.waitFor("toast-banner");
   expect(app.shows("worktree-w1")).toBe(true);
   expect(app.texts().some((line) => line.includes("Worktree directory is locked by another process"))).toBe(true);
-  await app.screenshot(`${captureDir}/02-worktrees-remove-inline-error.png`).catch(() => undefined);
+  expect(app.count("git-worktrees-remove-error")).toBe(0);
+  await app.screenshot(`${captureDir}/02-worktrees-remove-toast-only-error.png`).catch(() => undefined);
 
-  await app.press("git-worktrees-remove-error-retry");
-  await app.waitUntil(() => app.count("git-worktrees-remove-error") === 0);
+  await app.press("git-worktrees-clean");
   await app.waitUntil(() => !app.shows("worktree-w1"));
   expect(counts().removeAttempts).toBe(2);
 });
@@ -162,30 +174,33 @@ test("ProjectGitSettings surfaces inline errors for landing mode, repo, and merg
 
   await app.press("git-landing-mode-p-gh");
   await app.chooseMenuItem("目标分支");
-  await app.waitFor("git-settings-error-p-gh");
-  expect(app.texts().some((line) => line.includes("Project config locked"))).toBe(true);
-  await app.press("git-settings-error-p-gh-retry");
-  await app.waitUntil(() => app.count("git-settings-error-p-gh") === 0);
-  expect(counts().projectPatchCounts.landingMode).toBe(2);
+  await app.waitUntil(() => app.shows("toast-banner") && app.texts().some((line) => line.includes("Project config locked")));
+  expect(app.count("git-settings-error-p-gh")).toBe(0);
+  await app.press("git-landing-mode-p-gh");
+  await app.chooseMenuItem("目标分支");
+  await app.waitUntil(() => counts().projectPatchCounts.landingMode === 2);
 
   await app.press("git-edit-repo-p-gh");
   await app.clear("git-repo-input-p-gh");
-  await app.type("git-repo-input-p-gh", "acme/cairn-next");
+  await app.type("git-repo-input-p-gh", "not-a-repo");
   await app.press("git-repo-save-p-gh");
   await app.waitFor("git-repo-error-p-gh");
-  expect(app.texts().some((line) => line.includes("Repository not accessible"))).toBe(true);
-  await app.press("git-repo-error-p-gh-retry");
-  await app.waitUntil(() => app.count("git-repo-error-p-gh") === 0);
-  expect(counts().projectPatchCounts.githubRepo).toBe(2);
+
+  await app.clear("git-repo-input-p-gh");
+  await app.type("git-repo-input-p-gh", "acme/cairn-next");
+  await app.press("git-repo-save-p-gh");
+  await app.waitUntil(() => app.shows("toast-banner") && app.texts().some((line) => line.includes("Repository not accessible")));
+  expect(app.count("git-repo-error-p-gh")).toBe(0);
+  await app.press("git-repo-save-p-gh");
+  await app.waitUntil(() => counts().projectPatchCounts.githubRepo === 2);
 
   await app.press("git-edit-ship-p-gh");
   await app.clear("git-ship-input-p-gh");
   await app.type("git-ship-input-p-gh", "Rebase before merge");
   await app.press("git-ship-save-p-gh");
-  await app.waitFor("git-ship-error-p-gh");
-  expect(app.texts().some((line) => line.includes("Merge instructions write failed"))).toBe(true);
-  await app.screenshot(`${captureDir}/03-project-git-inline-error.png`).catch(() => undefined);
-  await app.press("git-ship-error-p-gh-retry");
-  await app.waitUntil(() => app.count("git-ship-error-p-gh") === 0);
-  expect(counts().projectPatchCounts.shipInstruction).toBe(2);
+  await app.waitUntil(() => app.shows("toast-banner") && app.texts().some((line) => line.includes("Merge instructions write failed")));
+  expect(app.count("git-ship-error-p-gh")).toBe(0);
+  await app.screenshot(`${captureDir}/03-project-git-toast-only-error.png`).catch(() => undefined);
+  await app.press("git-ship-save-p-gh");
+  await app.waitUntil(() => counts().projectPatchCounts.shipInstruction === 2);
 });

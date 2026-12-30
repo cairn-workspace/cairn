@@ -25,7 +25,7 @@ import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshPendingMa
 import { activeTaskTodo, openTaskTab, openTaskTabIds, outputs, pruneVisitedRightTabs } from "./panels";
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
-import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
+import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest, clearPendingAppOAuth } from "./settings";
 import { persistBootstrapCache } from "./offline-cache";
 import { runQuietWorkspaceUpdate, showWorkspace } from "./workspace-moves";
 import { draftScopeForView } from "../../lib/composer-drafts";
@@ -194,11 +194,11 @@ function focusForDeepLink(onFocus?: () => void) {
 async function refreshAuthTarget(authKind: DeepLinkAuthKind) {
   if (authKind === "github-connection") {
     githubCode.set(null);
-    await Promise.all([refreshBootstrapQuiet(), loadSettingsSection("apps")]);
+    await Promise.all([refreshBootstrapQuiet(), loadSettingsSection("apps", { force: true })]);
     return;
   }
   if (authKind === "mcp-connector") {
-    await Promise.all([refreshBootstrapQuiet(), loadSettingsSection("apps")]);
+    await Promise.all([refreshBootstrapQuiet(), loadSettingsSection("apps", { force: true })]);
     return;
   }
   await Promise.all([refreshBootstrapQuiet(), loadServerAccounts()]);
@@ -246,9 +246,15 @@ async function applyAuthOutcomeRoute(
   route: Extract<DeepLinkRoute, { kind: "auth-done" | "auth-error" }>,
 ): Promise<void> {
   if (route.kind === "auth-done") {
+    if (route.authKind === "mcp-connector" || route.authKind === "github-connection") {
+      clearPendingAppOAuth(route.connectorId);
+    }
     await refreshAuthTarget(route.authKind);
     showToast(formatAuthDoneMessage(route.authKind));
     return;
+  }
+  if (route.authKind === "mcp-connector" || route.authKind === "github-connection") {
+    clearPendingAppOAuth(null);
   }
   await refreshBootstrapQuiet();
   showToast(route.message);

@@ -13,6 +13,7 @@ export function SubDialogComposerDock(props: {
   withBottomPadding?: boolean;
   children: JSX.Element;
 }) {
+  let lastWidth = -1;
   return (
     <>
       <LatestButton
@@ -22,8 +23,8 @@ export function SubDialogComposerDock(props: {
       />
       <View
         onLayout={(e) => {
-          const next = e.bounds.size.height;
-          if (untracked(props.composerHeight) !== next) props.composerHeight.set(next);
+          const next = Math.round(e.bounds.size.height);
+          if (next > 0 && untracked(props.composerHeight) !== next) props.composerHeight.set(next);
         }}
         style={{
           position: "absolute",
@@ -38,7 +39,11 @@ export function SubDialogComposerDock(props: {
         <View
           class="w-full"
           onLayout={(e) => {
-            props.composerWidth.set(e.bounds.size.width);
+            const next = Math.round(e.bounds.size.width);
+            if (next > 0 && next !== lastWidth) {
+              lastWidth = next;
+              props.composerWidth.set(next);
+            }
           }}
         >
           <If when={props.voice.fallback()}>

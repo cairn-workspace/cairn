@@ -124,4 +124,101 @@ describe('cli-worker-tools', () => {
     expect('attachmentIds' in (bodies[1] ?? {})).toBe(false);
     expect(bodies[2]?.attachmentIds).toEqual(['att-1']);
   });
+
+  it('uploads ask_user per-question and top-level files via oarAttachments with dedup and keeps attach_file working', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'cairn-cli-ask-files-'));
+    dirs.push(home);
+    const paths = statePaths(home);
+    writeFileSync(
+      paths.machineJson,
+      JSON.stringify({
+        machineId: 'm-1',
+        teamId: '01234567-89ab-4cde-8f01-23456789abcd',
+        serverUrl: 'http://127.0.0.1:9999',
+      }),
+    );
+    writeFileSync(join(home, 'proto-a.html'), '<html><body>A</body></html>');
+    writeFileSync(join(home, 'proto-b.html'), '<html><body>B</body></html>');
+    writeFileSync(join(home, 'summary.md'), '# Summary');
+
+    let nextId = 1;
+    const uploadCalls: Array<Record<string, unknown>> = [];
+    const questionCalls: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        if (String(url).includes('/attachments')) {
+          uploadCalls.push(body);
+          const id = `att-${nextId++}`;
+          return new Response(
+            JSON.stringify({
+              id,
+              key: `team/${id}.html`,
+              token: `![${String(body.fileName)}](attachment:team/${id}.html)`,
+              sha256: 'deadbeef',
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        questionCalls.push(body);
+        return new Response(JSON.stringify({ answer: 'A' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }),
+    );
+
+    const tools = createOarHostTools(
+      { serverUrl: 'http://127.0.0.1:9999' } as Parameters<typeof createOarHostTools>[0],
+      paths,
+      {
+        cwd: home,
+        sessionId: 'sess-1',
+        runEpoch: () => 1,
+        isClosed: () => false,
+        onSessionClosed: () => {},
+      },
+    );
+    const askUser = tools.find((tool) => tool.name === 'ask_user');
+    const attachFile = tools.find((tool) => tool.name === 'attach_file');
+    expect(askUser).toBeDefined();
+    expect(attachFile).toBeDefined();
+
+    await askUser?.invoke({
+      requestId: 'req-files-1',
+      files: ['summary.md'],
+      questions: [
+        {
+          header: 'Layout',
+          question: 'Pick layout',
+          options: [{ label: 'A' }],
+          files: ['proto-a.html'],
+        },
+        {
+          header: 'Colors',
+          question: 'Pick colors',
+          options: [{ label: 'B' }],
+          files: ['proto-b.html', 'proto-a.html'],
+        },
+      ],
+    });
+
+    expect(uploadCalls).toHaveLength(3);
+    expect(uploadCalls.map((c) => c.fileName)).toEqual([
+      'summary.md',
+      'proto-a.html',
+      'proto-b.html',
+    ]);
+    expect(questionCalls).toHaveLength(1);
+    expect(questionCalls[0]?.attachmentIds).toEqual(['att-1']);
+    const qs = questionCalls[0]?.questions as Array<Record<string, unknown>>;
+    expect(qs[0]?.attachmentIds).toEqual(['att-2']);
+    expect('files' in (qs[0] ?? {})).toBe(false);
+    expect(qs[1]?.attachmentIds).toEqual(['att-3', 'att-2']);
+    expect('files' in (qs[1] ?? {})).toBe(false);
+
+    const standalone = await attachFile?.invoke({ requestId: 'req-attach-1', path: 'summary.md' });
+    expect(JSON.parse(String(standalone)).id).toBe('att-4');
+  });
 });

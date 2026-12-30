@@ -1,6 +1,7 @@
 import { chiefDigestThreadId } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { dailyUsage } from '../src/accounts/providers/usage-daily.js';
 import {
   build,
   chiefThread,
@@ -9,7 +10,6 @@ import {
   todo,
   tokenUsage,
 } from '../src/db/schema.js';
-import { dailyUsage } from '../src/services/providers/usage-daily.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { req } from './helpers.js';
 

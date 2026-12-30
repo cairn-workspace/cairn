@@ -4,6 +4,7 @@ import {
   ASK_USER_QUESTION_KIND,
   type AskUserAnswer,
   type AskUserAttachment,
+  type AskUserOrigin,
   type AskUserQuestion,
   type AskUserQuestionContent,
   askUserAnswerAttachmentTokenSchema,
@@ -17,6 +18,7 @@ import {
   type UserRecord,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
+import { coordinatorProfile } from '../../accounts/providers/routing-rules.js';
 import type { Db } from '../../db/client.js';
 import type { CommitEffects } from '../../db/commit-effects.js';
 import { chief, chiefMessage, chiefThread, todo } from '../../db/schema.js';
@@ -25,7 +27,6 @@ import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
-import { coordinatorProfile } from '../providers/routing-rules.js';
 import {
   chiefQuestionWakeups,
   closeQuestionsForOwnerMessage,
@@ -85,13 +86,26 @@ export function createOrGetQuestion(
           .from(todo)
           .where(eq(todo.latestBuildId, input.merge.sessionId))
           .get()?.id;
+  const effectiveTodoId = input.todoId ?? mergeTodoId;
+  const linkedTodo =
+    effectiveTodoId === undefined
+      ? undefined
+      : deps.db
+          .select({ id: todo.id, title: todo.title })
+          .from(todo)
+          .where(eq(todo.id, effectiveTodoId))
+          .get();
+  const origin: AskUserOrigin = linkedTodo
+    ? { kind: 'worker', todoId: linkedTodo.id, title: linkedTodo.title }
+    : { kind: 'coordinator' };
   const content: AskUserQuestionContent = {
     kind: ASK_USER_QUESTION_KIND,
     requestId: input.requestId,
     status: 'pending',
     questions,
     answers: null,
-    ...((input.todoId ?? mergeTodoId) !== undefined ? { todoId: input.todoId ?? mergeTodoId } : {}),
+    ...(effectiveTodoId !== undefined ? { todoId: effectiveTodoId } : {}),
+    origin,
     ...(input.provenance !== undefined ? { provenance: input.provenance } : {}),
     askedFor: input.askedFor,
     ...(input.merge !== undefined ? { merge: input.merge } : {}),
