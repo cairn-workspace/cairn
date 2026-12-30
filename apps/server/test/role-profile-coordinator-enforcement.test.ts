@@ -8,13 +8,13 @@ import {
 } from '../src/services/coordinator/communication-tools.js';
 import {
   type CoordinatorDispatchRuntime,
-  handleCompleteTask,
   handleDispatchTask,
   handleShipTask,
   handleSteerTask,
   handleStopTask,
 } from '../src/services/coordinator/oar-coordinator-mcp-dispatch.js';
 import { handleAskUser } from '../src/services/coordinator/oar-coordinator-mcp-query.js';
+import { handleCompleteTask } from '../src/services/coordinator/oar-coordinator-mcp-task-control.js';
 import type { CoordinatorMcpDeps } from '../src/services/coordinator/oar-coordinator-mcp-validation.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';

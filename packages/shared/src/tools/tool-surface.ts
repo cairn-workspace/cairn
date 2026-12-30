@@ -25,7 +25,6 @@ export const L1_COORDINATOR_CORE_TOOL_NAMES = [
   TOOL_NAMES.listModels,
   TOOL_NAMES.listMachines,
   TOOL_NAMES.getRuntimeInfo,
-  TOOL_NAMES.updateTopModelNote,
   TOOL_NAMES.createProject,
   TOOL_NAMES.updateProject,
   TOOL_NAMES.requestSecret,
@@ -47,7 +46,6 @@ export const COORDINATOR_CORE_TOOL_NAMES_SSOT = [
   TOOL_NAMES.listModels,
   TOOL_NAMES.listMachines,
   TOOL_NAMES.getRuntimeInfo,
-  TOOL_NAMES.updateTopModelNote,
   TOOL_NAMES.createProject,
   TOOL_NAMES.updateProject,
   TOOL_NAMES.requestSecret,
@@ -89,8 +87,6 @@ const L1_COORDINATOR_SET = new Set<string>([
   ...L1_COORDINATOR_CORE_TOOL_NAMES,
   TOOL_NAMES.searchHistory,
   TOOL_NAMES.readHistory,
-  TOOL_NAMES.findThread,
-  TOOL_NAMES.readThread,
   TOOL_NAMES.cairnDocsSearch,
   'get_settings_snapshot',
   'reply',
@@ -102,7 +98,6 @@ const L1_WORKER_ONLY_SET = new Set<string>([
   TOOL_NAMES.callHelper,
   TOOL_NAMES.listHelpers,
   TOOL_NAMES.readHelper,
-  TOOL_NAMES.cancelHelper,
 ]);
 
 export function toolSurfaceLayerOf(name: string): ToolSurfaceLayer | null {

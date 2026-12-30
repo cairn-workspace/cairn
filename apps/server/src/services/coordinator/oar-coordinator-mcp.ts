@@ -34,7 +34,6 @@ import { coordinatorCardTools } from './oar-coordinator-card-tools.js';
 import {
   createCoordinatorDispatchRuntime,
   DISPATCH_SCOPE_TOOL_PROPERTIES,
-  handleCompleteTask,
   handleDispatchTask,
   handleShipTask,
   handleSteerTask,
@@ -45,7 +44,6 @@ import {
   cairnDocsSearchTool,
   coordinatorActionTools,
   createCoordinatorQueryRuntime,
-  findThreadTool,
   handleArchiveTodos,
   handleAskUser,
   handleAutomations,
@@ -58,8 +56,6 @@ import {
   handleMemorySearch,
   handleMemoryWrite,
   handleUpdateProject,
-  handleUpdateTopModelNote,
-  readThreadTool,
   searchHistoryTool,
 } from './oar-coordinator-mcp-query.js';
 import {
@@ -136,11 +132,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Optional concise factual clues from chat, memory, or a recent related task not already in the owner’s message—such as known target file paths or confirmed coordinates to skip blind repo search (1–3 short lines max; never pre-diagnose code, never write a step-by-step plan, and never repeat generic coding rules).',
           },
-          prompt: {
-            type: 'string',
-            description:
-              'Task goal (ONLY used outside a substantive user chat turn, e.g. automation wake). During a user chat turn, ALWAYS omit prompt — the server forwards the owner’s verbatim message and attachments directly with a quote marker. When continuing, retrying, or splitting an existing task, pass sourceTodoId, supersedesTodoId, or todoId instead of rewriting the original requirement.',
-          },
           scopeQuote: {
             type: 'string',
             description:
@@ -165,30 +156,13 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             type: 'string',
             enum: [...THINKING_LEVELS],
             description:
-              'Optional reasoning effort / thinking level override (alias of `thinkingLevel`). Omit to preserve the selected model’s favorite default thinking level.',
-          },
-          thinkingLevel: {
-            type: 'string',
-            enum: [...THINKING_LEVELS],
-            description:
-              'Optional thinking level override (alias of `effort`). Omit to preserve the selected model’s favorite default thinking level.',
-          },
-          accountId: {
-            type: 'string',
-            description:
-              'Optional runner account ID to pin this task to (for multi-account isolation under the same provider). Omit to use the runner active account.',
+              'Optional reasoning effort override. Omit to preserve the selected model’s default.',
           },
           mode: {
             type: 'string',
             enum: [...TODO_MODES],
             description:
               'Optional task execution mode: "lookup" for read-only investigation/Q&A (no merge card), "plan" for design/planning, or "execute" (default) for implementation.',
-          },
-          helperPolicy: {
-            type: 'string',
-            enum: ['inherit', 'none'],
-            description:
-              'Optional task-level helper policy: omit (defaults to inherit, Worker inspects the code and decides based on task difficulty) for normal tasks; set to "none" ONLY for obviously trivial 1-step micro-tasks (typo, 1-line copy tweak, simple Q&A/lookup).',
           },
           todoId: {
             type: 'string',
@@ -218,7 +192,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           },
           ...DISPATCH_SCOPE_TOOL_PROPERTIES,
           mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
-          clientMessageId: { type: 'string' },
         },
         required: [],
         additionalProperties: false,
@@ -297,22 +270,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         additionalProperties: false,
       },
       invoke: (args) => handleStopTask(deps, dispatchRuntime, args),
-    },
-    {
-      name: TOOL_NAMES.completeTask,
-      description:
-        'Mark a task done after verifying there are no unmerged changes, no open ask_user or approval cards, and (for plan-mode tasks) a verified ownerQuote from the current turn.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
-          summary: { type: 'string' },
-          ownerQuote: { type: 'string' },
-        },
-        required: ['todoId', 'summary'],
-        additionalProperties: false,
-      },
-      invoke: (args) => handleCompleteTask(deps, dispatchRuntime, args),
     },
     {
       name: TOOL_NAMES.inspectTask,
@@ -422,35 +379,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         additionalProperties: false,
       },
       invoke: (args) => handleListModels(deps, args),
-    },
-    {
-      name: TOOL_NAMES.updateTopModelNote,
-      description:
-        'Update ONLY the concise roleNote of an existing favorite model in Team Top Models. Cannot add, remove, or reorder favorites, and never overwrites a manually edited roleNote.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          model: {
-            type: 'string',
-            description: 'Existing favorite model reference as "provider/modelId".',
-          },
-          provider: {
-            type: 'string',
-            description: 'Optional provider ID when not passing model as "provider/modelId".',
-          },
-          modelId: {
-            type: 'string',
-            description: 'Optional model ID when not passing model as "provider/modelId".',
-          },
-          roleNote: {
-            type: 'string',
-            description: 'Concise note describing when to pick this favorite model.',
-          },
-        },
-        required: ['roleNote'],
-        additionalProperties: false,
-      },
-      invoke: (args) => handleUpdateTopModelNote(deps, args),
     },
     {
       name: TOOL_NAMES.listMachines,
@@ -604,8 +532,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     ...coordinatorWakeTools(deps),
     searchHistoryTool(deps),
     cairnDocsSearchTool(),
-    findThreadTool(deps),
-    readThreadTool(deps),
     ...buildCoordinatorCommunicationTools(deps),
     ...buildAgentSettingsControlPlaneTools(deps),
   ].map((tool) => {
