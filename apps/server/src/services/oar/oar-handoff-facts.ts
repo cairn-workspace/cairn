@@ -134,7 +134,7 @@ function stepLineOf(record: StreamRecord, maxChars = TAIL_LINE_MAX_CHARS): strin
 }
 
 export async function collectHandoffFacts(
-  deps: { store: OarStreamStore },
+  deps: { store: Pick<OarStreamStore, 'readAll' | 'readSessionMetadata'> },
   input: {
     sessionId: string;
     linkedTodoRow?: TodoRow | undefined;

@@ -1,38 +1,55 @@
+import type { StreamRecord } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { collectHandoffFacts } from '../src/services/oar/oar-handoff-facts.js';
-import type { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 
-function makeLongWorkerRecords(count: number, bodyChars: number) {
-  const records: Array<{ id: string; kind: string; at: number; payload: Record<string, unknown> }> =
-    [];
+function makeRecord(
+  seq: number,
+  sessionId: string,
+  kind: 'user' | 'assistant',
+  at: number,
+  text: string,
+): StreamRecord {
+  return {
+    oarSeq: seq,
+    globalSeq: seq,
+    sessionId,
+    runEpoch: 1,
+    kind,
+    at,
+    payload: { text },
+  };
+}
+
+function makeLongWorkerRecords(
+  sessionId: string,
+  count: number,
+  bodyChars: number,
+): StreamRecord[] {
+  const records: StreamRecord[] = [];
   for (let i = 0; i < count; i += 1) {
     const kind = i % 2 === 0 ? 'assistant' : 'user';
-    records.push({
-      id: `r-${i}`,
-      kind,
-      at: 1_700_000_000_000 + i * 1_000,
-      payload: {
-        text: `entry-${i} ${'x'.repeat(bodyChars)}`,
-      },
-    });
+    records.push(
+      makeRecord(
+        i + 1,
+        sessionId,
+        kind,
+        1_700_000_000_000 + i * 1_000,
+        `entry-${i} ${'x'.repeat(bodyChars)}`,
+      ),
+    );
   }
   return records;
 }
 
 describe('Unified Path 2 fallback transcript extractor (#8576)', () => {
   test('Worker summaryTail uses shared 120KB budget instead of 24KB blind spot and preserves >300-char lines', async () => {
-    const records = makeLongWorkerRecords(100, 600);
+    const records = makeLongWorkerRecords('s-120k', 100, 600);
     const midMarker = `MID-CONSTRAINT-BEYOND-24KB ${'detail '.repeat(60)}TAIL-OF-LONG-LINE-MARKER`;
-    records[20] = {
-      id: 'r-mid',
-      kind: 'user',
-      at: 1_700_000_020_000,
-      payload: { text: midMarker },
-    };
+    records[20] = makeRecord(21, 's-120k', 'user', 1_700_000_020_000, midMarker);
     const store = {
       readAll: () => records,
       readSessionMetadata: () => ({ prompt: 'PRIMARY-GOAL-ANCHOR migrate worker pipeline' }),
-    } as unknown as OarStreamStore;
+    };
 
     const facts = await collectHandoffFacts({ store }, { sessionId: 's-120k' });
     const tail = facts.summaryTail ?? '';
@@ -45,23 +62,19 @@ describe('Unified Path 2 fallback transcript extractor (#8576)', () => {
   test('Worker handoff facts redact secrets in goal, stepLines, and summaryTail', async () => {
     const leakedToken = ['ghp_', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890'].join('');
     const records = [
-      {
-        id: 'r-1',
-        kind: 'user',
-        at: 1_700_000_001_000,
-        payload: { text: `Use token ${leakedToken} only in env` },
-      },
-      {
-        id: 'r-2',
-        kind: 'assistant',
-        at: 1_700_000_002_000,
-        payload: { text: `Verified auth with ${leakedToken} <noop />` },
-      },
+      makeRecord(1, 's-secret', 'user', 1_700_000_001_000, `Use token ${leakedToken} only in env`),
+      makeRecord(
+        2,
+        's-secret',
+        'assistant',
+        1_700_000_002_000,
+        `Verified auth with ${leakedToken} <noop />`,
+      ),
     ];
     const store = {
       readAll: () => records,
       readSessionMetadata: () => ({ prompt: `Deploy with ${leakedToken}` }),
-    } as unknown as OarStreamStore;
+    };
 
     const facts = await collectHandoffFacts({ store }, { sessionId: 's-secret' });
     expect(facts.goal).not.toContain(leakedToken);
@@ -71,17 +84,14 @@ describe('Unified Path 2 fallback transcript extractor (#8576)', () => {
   });
 
   test('Worker summaryTail preserves original goal when transcript overflows 120KB', async () => {
-    const records = makeLongWorkerRecords(260, 700);
-    records.push({
-      id: 'r-final',
-      kind: 'assistant',
-      at: 1_700_000_999_000,
-      payload: { text: 'FINAL-OVERFLOW-STEP-MARKER' },
-    });
+    const records = makeLongWorkerRecords('s-overflow', 260, 700);
+    records.push(
+      makeRecord(261, 's-overflow', 'assistant', 1_700_000_999_000, 'FINAL-OVERFLOW-STEP-MARKER'),
+    );
     const store = {
       readAll: () => records,
       readSessionMetadata: () => ({ prompt: 'ORIGINAL-GOAL-MUST-SURVIVE-OVERFLOW' }),
-    } as unknown as OarStreamStore;
+    };
 
     const facts = await collectHandoffFacts({ store }, { sessionId: 's-overflow' });
     const tail = facts.summaryTail ?? '';
