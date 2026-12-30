@@ -445,7 +445,7 @@ export function updateRecordedTodoWithoutStarting(
   if (targetTodoRow.latestBuildId !== null) {
     throw new HttpError(
       400,
-      'This todo already has a Worker session; use steer_task to adjust it.',
+      'This todo already has a Worker session; use message_task to adjust it.',
     );
   }
   if (targetTodoRow.phase !== 'todo') {
@@ -587,7 +587,7 @@ export function updateRecordedTodoWithoutStarting(
     if (fresh.archivedAt !== null) throw taskArchived();
     throw new HttpError(
       400,
-      'This todo already has a Worker session; use steer_task to adjust it.',
+      'This todo already has a Worker session; use message_task to adjust it.',
     );
   }
 

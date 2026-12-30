@@ -8,12 +8,12 @@ import {
   createCoordinatorDispatchRuntime,
   handleDispatchTask,
 } from '../../src/services/coordinator/oar-coordinator-mcp-dispatch.js';
-import { handleSteerTask } from '../../src/services/coordinator/oar-coordinator-mcp-task-control.js';
+import { handleMessageTask } from '../../src/services/coordinator/oar-coordinator-mcp-task-control.js';
 import { settleWakePrompt } from '../../src/services/coordinator/prompts.js';
 import { bootServer, insertMachine, postProject } from '../helpers.js';
 
 describe('two-layer mode, lookup->execute promotion, wake weight, and sourceTodoId handoff (#8468)', () => {
-  test('2 parallel lookups -> wake weight -> 1 steer_task promotion + 1 sourceTodoId handoff', async () => {
+  test('2 parallel lookups -> wake weight -> 1 message_task promotion + 1 sourceTodoId handoff', async () => {
     const srv = bootServer();
     let releaseMachine: (() => void) | undefined;
     try {
@@ -153,8 +153,8 @@ describe('two-layer mode, lookup->execute promotion, wake weight, and sourceTodo
         .set({ status: 'warm_idle' })
         .where(eq(session.id, lookupA.workerSessionId))
         .run();
-      const promoted = (await handleSteerTask(deps, runtime, {
-        todoId: lookupA.todoId,
+      const promoted = (await handleMessageTask(deps, runtime, {
+        taskId: lookupA.todoId,
         mode: 'execute',
         text: 'Extend auth token TTL to 30m and add a regression test.',
       })) as { ok: boolean; taskMode?: string; promotedFrom?: string };
@@ -167,7 +167,7 @@ describe('two-layer mode, lookup->execute promotion, wake weight, and sourceTodo
 
       const handoffB = (await handleDispatchTask(deps, runtime, {
         title: 'Implement jittered billing retries',
-        sourceTodoId: lookupB.todoId,
+        sourceTaskId: lookupB.todoId,
         mode: 'execute',
         prompt: 'Add jitter to the 3x billing webhook retry schedule.',
         projectId,
@@ -194,7 +194,7 @@ describe('two-layer mode, lookup->execute promotion, wake weight, and sourceTodo
     }
   });
 
-  test('rejects invalid mode on dispatch_task and steer_task', async () => {
+  test('rejects invalid mode on dispatch_task and message_task', async () => {
     const srv = bootServer();
     let releaseMachine: (() => void) | undefined;
     try {

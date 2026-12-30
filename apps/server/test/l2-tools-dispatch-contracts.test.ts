@@ -242,7 +242,7 @@ describe('#6 dispatch_task effort/thinkingLevel and favorite default preservatio
         dispatchTool?.inputSchema as { properties?: Record<string, { enum?: readonly string[] }> }
       )?.properties;
       expect(props?.effort?.enum).toEqual([...THINKING_LEVELS]);
-      expect(props?.thinkingLevel?.enum).toEqual([...THINKING_LEVELS]);
+      expect(props?.thinkingLevel).toBeUndefined();
     } finally {
       release();
     }
@@ -353,7 +353,7 @@ describe('#6 dispatch_task effort/thinkingLevel and favorite default preservatio
       expect(recordedRow?.routeOverride?.model?.thinkingLevel).toBe('high');
 
       const startedLater = (await handleDispatchTask(deps, runtime, {
-        todoId: String(recorded.todoId),
+        taskId: String(recorded.todoId),
         machineId,
       })) as Record<string, unknown>;
       const resumedWorker = events.find(

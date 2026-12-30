@@ -19,7 +19,7 @@ describe('Coordinator routing rule single-source invariants', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('unarchived');
   });
 
-  it('keeps routing in dispatch_task (with compact descriptions) and not repeated in steer_task', () => {
+  it('keeps routing in dispatch_task (with compact descriptions) and not repeated in message_task', () => {
     const s = bootServer();
     onTestFinished(() => s.dispose());
     const tools = buildCoordinatorMcpTools({
@@ -34,7 +34,7 @@ describe('Coordinator routing rule single-source invariants', () => {
       attachmentsDir: s.attachmentsDir,
     });
     const byName = new Map(tools.map((t) => [t.name, t]));
-    const steer = byName.get('steer_task')!;
+    const steer = byName.get('message_task')!;
     const dispatch = byName.get('dispatch_task')!;
     const listTasks = byName.get('list_tasks')!;
 

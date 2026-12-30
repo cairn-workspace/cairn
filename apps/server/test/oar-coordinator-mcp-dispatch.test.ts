@@ -211,7 +211,7 @@ describe('oar-coordinator-mcp-dispatch', () => {
         ownerId: null,
       });
       const linkedRes = (await handleDispatchTask(deps, runtime, {
-        todoId: existing.id,
+        taskId: existing.id,
         machineId,
       })) as Record<string, unknown>;
       expect(linkedRes.todoId).toBe(existing.id);
@@ -281,7 +281,7 @@ describe('oar-coordinator-mcp-dispatch', () => {
         expect(trueDup.todoId).toBe(first.todoId);
         expect(trueDup.deduplicated).toBe(true);
         expect(String(trueDup.summary)).toMatch(/existing|already|reused|in-flight/i);
-        expect(String(trueDup.note)).toMatch(/steer_task/);
+        expect(String(trueDup.note)).toMatch(/message_task/);
         expect(String(trueDup.note)).toMatch(/title|clientMessageId/);
       } finally {
         releaseMachine();

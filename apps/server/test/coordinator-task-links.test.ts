@@ -128,7 +128,7 @@ describe('Coordinator task reference contract', () => {
     expect(inspectedParked.task.link).toBe(taskLink(parked.todoId, '稍后再做'));
     expect(inspectedParked.summary).toContain(taskLink(parked.todoId, '稍后再做'));
 
-    const steered = (await testCoordinatorMcpTool(s, 'steer_task', {
+    const steered = (await testCoordinatorMcpTool(s, 'message_task', {
       threadId: THREAD_ID,
       sessionId: 'coord-session-links',
     }).invoke({ sessionId: dispatched.workerSessionId, text: 'Keep going' })) as {

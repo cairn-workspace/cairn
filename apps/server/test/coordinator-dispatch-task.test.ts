@@ -645,7 +645,7 @@ describe('dispatch_task (live Coordinator MCP tool)', () => {
 
     // Lineage continuation without title -> inherits original title, refiner never called
     const continued = await dispatch({
-      sourceTodoId: concise.todoId,
+      sourceTaskId: concise.todoId,
       machineId,
       clientMessageId: 'guard-lineage',
     });

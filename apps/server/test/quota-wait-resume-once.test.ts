@@ -114,7 +114,7 @@ describe('a quota-parked task continues once', () => {
       .set({ status: 'rate_limited' })
       .where(eq(session.id, first.workerSessionId))
       .run();
-    const again = await w.dispatch({ todoId: first.todoId, prompt: 'start over' });
+    const again = await w.dispatch({ taskId: first.todoId, prompt: 'start over' });
     expect(again.workerSessionId).not.toBe(first.workerSessionId);
     w.events.length = 0;
 
@@ -164,7 +164,7 @@ describe('a quota-parked task continues once', () => {
 
     const sweep = sweepQuotaWaitSteps(deps, Date.now() + 10_000);
     await new Promise((resolve) => setTimeout(resolve, 20));
-    await w.dispatch({ todoId: second.todoId, prompt: 'start task B over' });
+    await w.dispatch({ taskId: second.todoId, prompt: 'start task B over' });
     finishHandoff();
     await sweep;
 
@@ -182,7 +182,7 @@ describe('a message to a session its task replaced', () => {
       .set({ status: 'completed' })
       .where(eq(session.id, first.workerSessionId))
       .run();
-    await w.dispatch({ todoId: first.todoId, prompt: 'start over' });
+    await w.dispatch({ taskId: first.todoId, prompt: 'start over' });
     w.events.length = 0;
 
     await relayOarWorkerInput(

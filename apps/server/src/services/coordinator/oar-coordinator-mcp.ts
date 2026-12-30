@@ -35,8 +35,8 @@ import {
   createCoordinatorDispatchRuntime,
   DISPATCH_SCOPE_TOOL_PROPERTIES,
   handleDispatchTask,
+  handleMessageTask,
   handleShipTask,
-  handleSteerTask,
   handleStopTask,
 } from './oar-coordinator-mcp-dispatch.js';
 import {
@@ -68,7 +68,7 @@ import {
   type MemorySearchInput,
   type MemoryWriteHandler,
   type MemoryWriteInput,
-  TODO_ID_PARAM_DESCRIPTION,
+  TASK_ID_PARAM_DESCRIPTION,
 } from './oar-coordinator-mcp-validation.js';
 import { coordinatorWakeTools } from './oar-coordinator-mcp-wake-tools.js';
 import { refuseRestrictedTurnTool } from './report-turn.js';
@@ -118,14 +118,19 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.dispatchTask,
       description:
-        'Delegate coding, prototyping, or verification asynchronously to a fresh isolated Worker; returns at once, so end your turn to wait for completion. Route each task (via list_tasks, includeArchived: true for archived): unarchived with a Worker session -> steer_task; never started -> dispatch_task with todoId (pass start: false to update Up next without starting); archived -> dispatch_task with sourceTodoId; bare dispatch_task is only for genuinely independent new deliverables (distinct title per task). Low runner memory saves/updates under Up next for recovery auto-start. Multi-project thread naming no project -> ask via ask_user. An @-named app (`[name](app:<slug>)`) reaches the Worker; use connector_<slug>__* yourself for read-only checks.',
+        'Delegate coding, prototyping, or verification asynchronously to a fresh isolated Worker; returns at once, so end your turn to wait for completion. Route each task (via list_tasks, includeArchived: true for archived): unarchived with a Worker session -> message_task; never started -> dispatch_task with taskId (pass start: false to update Up next without starting); archived -> dispatch_task with sourceTaskId; bare dispatch_task is only for genuinely independent new deliverables (distinct title per task). Low runner memory saves/updates under Up next for recovery auto-start. Multi-project thread naming no project -> ask via ask_user.',
       inputSchema: {
         type: 'object',
         properties: {
           title: {
             type: 'string',
             description:
-              'Concise specific task title (<=20 Chinese chars or <=6 English words, in the owner’s language) naming the concrete work—never a generic verb like "排查并修复" and never the owner’s raw message truncated. Omit only when continuing via todoId, sourceTodoId, or supersedesTodoId.',
+              'Concise specific task title (<=20 Chinese chars or <=6 English words, in the owner’s language) naming the concrete work—never a generic verb like "排查并修复" and never the owner’s raw message truncated. Omit only when continuing via taskId, sourceTaskId, or supersedesTaskId.',
+          },
+          prompt: {
+            type: 'string',
+            description:
+              'Task requirement for wake/automation turns or non-owner dispatches. On normal owner chat turns, omit it so the server forwards the owner’s verbatim message automatically.',
           },
           briefing: {
             type: 'string',
@@ -164,25 +169,25 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Optional task execution mode: "lookup" for read-only investigation/Q&A (no merge card), "plan" for design/planning, or "execute" (default) for implementation.',
           },
-          todoId: {
+          taskId: {
             type: 'string',
             description:
-              'Existing unarchived todo ID to start or update in place; reuses that todo row and inherits its requirement, briefing, decisions, attachments, projectId and machine/model unless overridden. Mutually exclusive with sourceTodoId.',
+              'Existing unarchived task ID to start or update in place; reuses that task row and inherits its requirement, briefing, decisions, attachments, projectId and machine/model unless overridden. Mutually exclusive with sourceTaskId.',
           },
-          sourceTodoId: {
+          sourceTaskId: {
             type: 'string',
             description:
-              'Prior todo ID (finished or archived) that this new linked task hands off from or continues; the new todo inherits its requirement, briefing, decisions, attachments and project. Mutually exclusive with todoId.',
+              'Prior task ID (finished or archived) that this new linked task hands off from or continues; the new task inherits its requirement, briefing, decisions, attachments and project. Mutually exclusive with taskId.',
           },
-          supersedesTodoId: {
+          supersedesTaskId: {
             type: 'string',
             description:
-              'Optional prior failed or stopped todo ID that this new dispatch retries, hands off from, and supersedes. The server automatically inherits that task’s full original requirement, prior briefing, owner decisions, attachments, and project — never re-type them in briefing.',
+              'Optional prior failed or stopped task ID that this new dispatch retries, hands off from, and supersedes. The server automatically inherits that task’s full original requirement, prior briefing, owner decisions, attachments, and project — never re-type them in briefing.',
           },
           start: {
             type: 'boolean',
             description:
-              'Default true. Pass false to save a new task or append to an unstarted todoId under Up next without starting a Worker (e.g. "先记下来，先别开始"). Start later with dispatch_task and its todoId.',
+              'Default true. Pass false to save a new task or append to an unstarted taskId under Up next without starting a Worker (e.g. "先记下来，先别开始"). Start later with dispatch_task and its taskId.',
           },
           ownerMessageIds: {
             type: 'array',
@@ -199,14 +204,14 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleDispatchTask(deps, dispatchRuntime, args),
     },
     {
-      name: TOOL_NAMES.steerTask,
+      name: TOOL_NAMES.messageTask,
       description:
-        'Steer an in-flight OAR Worker (mid-run adjustments or added constraints, pre-landing verification rework on a just-finished task, or continue a task the owner explicitly named): unarchived tasks with a session (running, done, failed, stopped, needs_input, or waiting_merge) resume in place via followup_resume; unstarted Up next tasks (todoId) append the note and ownerMessageIds in place without starting a Worker. Never steer unrelated work into an in-flight task or archived tasks.',
+        'Send a message to an in-flight OAR Worker (mid-run adjustments or added constraints, pre-landing verification rework on a just-finished task, or continue a task the owner explicitly named): unarchived tasks with a session (running, done, failed, stopped, needs_input, or waiting_merge) resume in place via followup_resume; unstarted Up next tasks (taskId) append the note and ownerMessageIds in place without starting a Worker. Never send unrelated work into an in-flight task or archived tasks.',
       inputSchema: {
         type: 'object',
         properties: {
           sessionId: { type: 'string' },
-          todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
+          taskId: { type: 'string', description: TASK_ID_PARAM_DESCRIPTION },
           text: {
             type: 'string',
             description:
@@ -222,7 +227,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             type: 'string',
             enum: [...TODO_MODES],
             description:
-              'Optional mode update when steering an unarchived task (e.g. mode: "execute" promotes lookup -> execute or plan -> execute in place).',
+              'Optional mode update when messaging an unarchived task (e.g. mode: "execute" promotes lookup -> execute or plan -> execute in place).',
           },
           mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
           clientMessageId: { type: 'string' },
@@ -230,7 +235,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         required: ['text'],
         additionalProperties: false,
       },
-      invoke: (args) => handleSteerTask(deps, dispatchRuntime, args),
+      invoke: (args) => handleMessageTask(deps, dispatchRuntime, args),
     },
     {
       name: TOOL_NAMES.shipTask,
@@ -240,7 +245,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         type: 'object',
         properties: {
           sessionId: { type: 'string' },
-          todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
+          taskId: { type: 'string', description: TASK_ID_PARAM_DESCRIPTION },
           headSha: {
             type: 'string',
             description:
@@ -264,7 +269,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         type: 'object',
         properties: {
           sessionId: { type: 'string' },
-          todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
+          taskId: { type: 'string', description: TASK_ID_PARAM_DESCRIPTION },
           reason: { type: 'string' },
         },
         additionalProperties: false,
@@ -274,12 +279,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.inspectTask,
       description:
-        'Read-only inspection of an OAR Worker status, stream tail, and trace metadata. With a todoId for a task that was never dispatched, it returns the recorded request instead.',
+        'Read-only inspection of an OAR Worker status, stream tail, and trace metadata. With a taskId for a task that was never dispatched, it returns the recorded request instead.',
       inputSchema: {
         type: 'object',
         properties: {
           sessionId: { type: 'string' },
-          todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
+          taskId: { type: 'string', description: TASK_ID_PARAM_DESCRIPTION },
           limit: { type: 'number' },
           afterSeq: { type: 'number' },
         },
@@ -334,7 +339,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       inputSchema: {
         type: 'object',
         properties: {
-          todoIds: {
+          taskIds: {
             type: 'array',
             items: { type: 'string' },
             minItems: 1,
@@ -350,7 +355,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description: 'Bring the archived todos back into the active task lists.',
           },
         },
-        required: ['todoIds'],
+        required: ['taskIds'],
         additionalProperties: false,
       },
       invoke: (args) => handleArchiveTodos(deps, queryRuntime, args),
@@ -542,7 +547,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     return {
       ...tool,
       ...(cleanDesc !== undefined ? { description: cleanDesc } : {}),
-      alwaysLoad: true,
+      alwaysLoad: tool.alwaysLoad ?? true,
     };
   });
   const requiredNames = new Set<string>([
@@ -612,7 +617,6 @@ export async function mountCoordinatorMcpServers(
     sessionId: deps.sessionId,
     tools,
     serverName,
-    toolEconomy: { maxDirectTools: 24 },
     resources: () => buildCoordinatorSkillResources(deps.skillsDir),
   });
 

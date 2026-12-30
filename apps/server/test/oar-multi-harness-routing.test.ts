@@ -172,7 +172,7 @@ describe('OAR multi-harness direct host worker routing (s99)', () => {
     expect(env?.CUSTOM_WORKER_FLAG).toBe('enabled');
   });
 
-  test('follow-up steer_task resume keeps original claude runtime and model directly on host without accountId', async () => {
+  test('follow-up message_task resume keeps original claude runtime and model directly on host without accountId', async () => {
     const { s, machineId, sent } = setupServer();
     seedTaskModel(s, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
 
@@ -187,7 +187,7 @@ describe('OAR multi-harness direct host worker routing (s99)', () => {
       dataDir: s.dataDir,
     });
     const dispatchTask = tools.find((tool) => tool.name === 'dispatch_task');
-    const steerTask = tools.find((tool) => tool.name === 'steer_task');
+    const steerTask = tools.find((tool) => tool.name === 'message_task');
     expect(dispatchTask).toBeDefined();
     expect(steerTask).toBeDefined();
 

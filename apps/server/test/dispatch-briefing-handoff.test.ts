@@ -7,7 +7,7 @@ import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
 
 describe('Coordinator dispatch/briefing & steer boundary', () => {
-  test('dispatch_task and steer_task schemas enforce fresh-worker default, factual briefing, and steer scope', () => {
+  test('dispatch_task and message_task schemas enforce fresh-worker default, factual briefing, and steer scope', () => {
     const s = bootServer();
     try {
       const store =
@@ -28,7 +28,7 @@ describe('Coordinator dispatch/briefing & steer boundary', () => {
       });
 
       const dispatchTool = tools.find((tool) => tool.name === 'dispatch_task');
-      const steerTool = tools.find((tool) => tool.name === 'steer_task');
+      const steerTool = tools.find((tool) => tool.name === 'message_task');
       expect(dispatchTool).toBeDefined();
       expect(steerTool).toBeDefined();
 
@@ -36,7 +36,7 @@ describe('Coordinator dispatch/briefing & steer boundary', () => {
       expect(dispatchTool?.description).toContain(
         'only for genuinely independent new deliverables',
       );
-      expect(dispatchTool?.description).toContain('dispatch_task with sourceTodoId');
+      expect(dispatchTool?.description).toContain('dispatch_task with sourceTaskId');
       expect(dispatchTool?.description).not.toContain(
         'default for every new or post-completion deliverable',
       );
@@ -59,7 +59,7 @@ describe('Coordinator dispatch/briefing & steer boundary', () => {
       expect(steerTool?.description).toContain('pre-landing verification rework');
       expect(steerTool?.description).toContain('continue a task the owner explicitly named');
       expect(steerTool?.description).toContain('followup_resume');
-      expect(steerTool?.description).toContain('Never steer unrelated work into an in-flight task');
+      expect(steerTool?.description).toContain('Never send unrelated work into an in-flight task');
       expect(steerTool?.description).not.toContain(
         'Open separate or post-landing deliverables via `dispatch_task` instead.',
       );
@@ -78,7 +78,7 @@ describe('Coordinator dispatch/briefing & steer boundary', () => {
     expect(() => assertCoordinatorStablePrefix(COORDINATOR_PROTOCOL_PROMPT)).not.toThrow();
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('`briefing`');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('file paths');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('`steer_task`');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('`message_task`');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('in-flight edits');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('unarchived');
     expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('new goals -> `dispatch_task`');

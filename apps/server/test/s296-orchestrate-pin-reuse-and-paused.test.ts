@@ -182,7 +182,7 @@ describe('s296: orchestrate preserves pinned machine+model, dispatch_task reuses
 
     const beforeCount = s.db.select().from(todoTable).all().length;
     const body = await dispatchTool(s)({
-      todoId: created.id,
+      taskId: created.id,
       prompt: 'Execute the pinned task on the pinned runner.',
       clientMessageId: 's296-reuse-1',
     });
@@ -320,7 +320,7 @@ describe('s296: orchestrate preserves pinned machine+model, dispatch_task reuses
     disposables.push(rel1, rel2);
 
     const body = await dispatchTool(s)({
-      todoId: created.id,
+      taskId: created.id,
       machineId: 'box-b',
       prompt: 'Run on box-b while preserving codex/gpt-5.4',
       clientMessageId: 's296-override-1',

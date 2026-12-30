@@ -312,7 +312,7 @@ describe('coordinator list_tasks', () => {
 
     const listed = (await h.invoke('list_tasks', {})) as Listed;
     expect(listed.tasks.map((task) => task.todoId)).toEqual(['t-mine']);
-    await expect(h.invoke('inspect_task', { todoId: 't-other' })).rejects.toMatchObject({
+    await expect(h.invoke('inspect_task', { taskId: 't-other' })).rejects.toMatchObject({
       status: 404,
     });
   });
@@ -395,7 +395,7 @@ describe('coordinator list_tasks', () => {
     ).rejects.toMatchObject({ status: 404 });
     const updated = (await h.invoke('dispatch_task', {
       prompt: '补充支持导出 PDF',
-      todoId: saved.todoId,
+      taskId: saved.todoId,
       start: false,
     })) as { started: boolean; updated?: boolean; mode?: string; todoId: string };
     expect(updated).toMatchObject({
@@ -414,11 +414,11 @@ describe('coordinator list_tasks', () => {
       machineId: h.laptop,
     });
     await expect(
-      h.invoke('dispatch_task', { prompt: 'x', todoId: 't-already-started', start: false }),
+      h.invoke('dispatch_task', { prompt: 'x', taskId: 't-already-started', start: false }),
     ).rejects.toMatchObject({ status: 400 });
   });
 
-  test('inspect_task, steer_task and stop_task accept a todoId', async () => {
+  test('inspect_task, message_task and stop_task accept a todoId', async () => {
     const h = await harness();
     const workerId = await h.addTask({
       id: 't-run',
@@ -428,7 +428,7 @@ describe('coordinator list_tasks', () => {
     });
     await h.addTask({ id: 't-idle', title: 'Idle', phase: 'todo' });
 
-    const inspected = (await h.invoke('inspect_task', { todoId: 't-run' })) as {
+    const inspected = (await h.invoke('inspect_task', { taskId: 't-run' })) as {
       sessionId?: string;
       todoId?: string;
       title?: string;
@@ -441,13 +441,13 @@ describe('coordinator list_tasks', () => {
       link: '[Run](todo:t-run)',
     });
 
-    const idle = (await h.invoke('inspect_task', { todoId: 't-idle' })) as {
+    const idle = (await h.invoke('inspect_task', { taskId: 't-idle' })) as {
       task?: { request: string; link?: string };
     };
     expect(idle.task?.request).toBe('Idle spec');
     expect(idle.task?.link).toBe('[Idle](todo:t-idle)');
 
-    const steered = (await h.invoke('steer_task', { todoId: 't-run', text: 'check logs' })) as {
+    const steered = (await h.invoke('message_task', { taskId: 't-run', text: 'check logs' })) as {
       ok: boolean;
       todoId?: string;
       title?: string;
@@ -460,7 +460,7 @@ describe('coordinator list_tasks', () => {
       link: '[Run](todo:t-run)',
     });
 
-    const stopped = (await h.invoke('stop_task', { todoId: 't-run' })) as {
+    const stopped = (await h.invoke('stop_task', { taskId: 't-run' })) as {
       ok: boolean;
       todoId?: string;
       title?: string;
@@ -472,8 +472,8 @@ describe('coordinator list_tasks', () => {
       title: 'Run',
       link: '[Run](todo:t-run)',
     });
-    const steeredIdle = (await h.invoke('steer_task', {
-      todoId: 't-idle',
+    const steeredIdle = (await h.invoke('message_task', {
+      taskId: 't-idle',
       text: 'go',
     })) as { ok: boolean; started?: boolean; mode?: string; todoId?: string };
     expect(steeredIdle).toMatchObject({
@@ -483,10 +483,10 @@ describe('coordinator list_tasks', () => {
       todoId: 't-idle',
     });
     await expect(h.invoke('inspect_task', {})).rejects.toMatchObject({ status: 400 });
-    await expect(h.invoke('steer_task', { todoId: 't-run' })).rejects.toMatchObject({
+    await expect(h.invoke('message_task', { taskId: 't-run' })).rejects.toMatchObject({
       status: 400,
     });
-    await expect(h.invoke('stop_task', { todoId: 'nope' })).rejects.toMatchObject({ status: 404 });
+    await expect(h.invoke('stop_task', { taskId: 'nope' })).rejects.toMatchObject({ status: 404 });
   });
 
   test('third-party GitHub issue todos never inject untrusted titles into tool link fields', async () => {
@@ -509,7 +509,7 @@ describe('coordinator list_tasks', () => {
       | undefined;
     expect(ghItem?.link).toBe('[#42](todo:t-gh)');
 
-    const inspected = (await h.invoke('inspect_task', { todoId: 't-gh' })) as { link?: string };
+    const inspected = (await h.invoke('inspect_task', { taskId: 't-gh' })) as { link?: string };
     expect(inspected.link).toBe('[#42](todo:t-gh)');
   });
 

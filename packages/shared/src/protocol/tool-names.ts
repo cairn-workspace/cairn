@@ -1,13 +1,11 @@
 export const TOOL_NAMES = Object.freeze({
   dispatchTask: 'dispatch_task',
-  steerTask: 'steer_task',
+  messageTask: 'message_task',
   shipTask: 'ship_task',
   stopTask: 'stop_task',
-  completeTask: 'complete_task',
   inspectTask: 'inspect_task',
   listTasks: 'list_tasks',
   listModels: 'list_models',
-  updateTopModelNote: 'update_top_model_note',
   listMachines: 'list_machines',
   getRuntimeInfo: 'get_runtime_info',
   memorySearch: 'memory_search',
@@ -31,8 +29,6 @@ export const TOOL_NAMES = Object.freeze({
   conversation: 'conversation',
   searchHistory: 'search_history',
   readHistory: 'read_history',
-  findThread: 'find_thread',
-  readThread: 'read_thread',
   channelMessages: 'channel_messages',
   inspectRun: 'inspect_run',
   updateTodo: 'update_todo',
@@ -98,7 +94,6 @@ export const TOOL_NAMES = Object.freeze({
   callHelper: 'call_helper',
   listHelpers: 'list_helpers',
   readHelper: 'read_helper',
-  cancelHelper: 'cancel_helper',
 } as const);
 
 export type ToolName = (typeof TOOL_NAMES)[keyof typeof TOOL_NAMES];

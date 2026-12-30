@@ -614,7 +614,7 @@ ${handBackText}`,
     expect(wake2).toContain(`inspect_task sessionId=${task2.workerSessionId}`);
   });
 
-  test('surfaces PPTX, XLSX, and PNG preview attachments directly into chat and passes steer_task proof guidance', async () => {
+  test('surfaces PPTX, XLSX, and PNG preview attachments directly into chat and passes message_task proof guidance', async () => {
     const s = bootServer({ authToken: 'owner-token-worker-office-proof' });
     disposables.push(() => s.dispose());
     seedCoordinatorThread(s);
@@ -684,13 +684,13 @@ ${handBackText}`,
 
     const wake = wakePromptFor(s, task.id);
     expect(wake).toContain(`sessionId=${task.workerSessionId}`);
-    expect(wake).toContain('steer_task');
+    expect(wake).toContain('message_task');
     expect(wake).toContain('quarterly.pptx');
     expect(wake).toContain('budget.xlsx');
     expect(wake).toContain('slide-1-preview.png');
   });
 
-  test('steer_task followup_resume reopens done todo to building so epoch-2 proof surfaces and wakes Coordinator again', async () => {
+  test('message_task followup_resume reopens done todo to building so epoch-2 proof surfaces and wakes Coordinator again', async () => {
     const { buildCoordinatorMcpTools } = await import(
       '../src/services/coordinator/oar-coordinator-mcp.js'
     );
@@ -722,7 +722,7 @@ ${handBackText}`,
       dataDir: s.ctx.dataDir,
     });
     const dispatchTool = mcpTools.find((t) => t.name === 'dispatch_task');
-    const steerTool = mcpTools.find((t) => t.name === 'steer_task');
+    const steerTool = mcpTools.find((t) => t.name === 'message_task');
     expect(dispatchTool).toBeDefined();
     expect(steerTool).toBeDefined();
 
@@ -755,14 +755,14 @@ ${handBackText}`,
     ).toBe('done');
     expect(wakePrompts(s)).toHaveLength(1);
     expect(wakePrompts(s)[0]).toContain('epoch1-broken-draft.png');
-    // Simulate Coordinator consuming Epoch 1's wake turn before invoking steer_task.
+    // Simulate Coordinator consuming Epoch 1's wake turn before invoking message_task.
     s.db
       .update(coordinatorInput)
       .set({ state: 'consumed', entryId: 'entry-epoch-1' })
       .where(eq(coordinatorInput.threadId, THREAD_ID))
       .run();
 
-    // Coordinator pushes back via steer_task instead of spamming the owner.
+    // Coordinator pushes back via message_task instead of spamming the owner.
     const steered = (await steerTool!.invoke({
       sessionId: dispatched.workerSessionId,
       text: 'Attach the rendered screenshot proof before finishing.',
@@ -824,7 +824,7 @@ ${handBackText}`,
     expect(allWakes[1]).toContain('hero-proof.png');
     expect(allWakes[1]).not.toContain('epoch1-broken-draft.png');
 
-    // Epoch 3: Even if todo was already moved back to building manually before steer_task,
+    // Epoch 3: Even if todo was already moved back to building manually before message_task,
     // Chief watch is re-added; and if Epoch 3 finishes with 0 assistant records & 0 new files,
     // wake prompt reports neither Epoch 2's text nor older attachments.
     s.db
@@ -866,7 +866,7 @@ ${handBackText}`,
       expect((await setStatus(s, token, task.workerSessionId, 'active')).status).toBe(200);
       expect((await setStatus(s, token, task.workerSessionId, status)).status).toBe(200);
 
-      const steered = (await testCoordinatorMcpTool(s, 'steer_task', {
+      const steered = (await testCoordinatorMcpTool(s, 'message_task', {
         threadId: THREAD_ID,
         sessionId: 'coord-session-worker-todo-sync',
       }).invoke({
@@ -906,7 +906,7 @@ ${handBackText}`,
     ).toBe(false);
 
     release();
-    const steered = (await testCoordinatorMcpTool(s, 'steer_task', {
+    const steered = (await testCoordinatorMcpTool(s, 'message_task', {
       threadId: THREAD_ID,
       sessionId: 'coord-session-worker-todo-sync',
     }).invoke({
@@ -2620,7 +2620,7 @@ describe('a finished worker lands in the section that matches what the owner doe
     expect(notifs.map((n) => n.type)).not.toContain('todo_done');
   });
 
-  test('steering a needs_input task via Coordinator steer_task reopens it to building', async () => {
+  test('steering a needs_input task via Coordinator message_task reopens it to building', async () => {
     const s = bootServer({ authToken: 'owner-token-steer-needs-input' });
     disposables.push(() => s.dispose());
     seedCoordinatorThread(s);
@@ -2642,11 +2642,11 @@ describe('a finished worker lands in the section that matches what the owner doe
       'needs_input',
     );
 
-    await testCoordinatorMcpTool(s, 'steer_task', {
+    await testCoordinatorMcpTool(s, 'message_task', {
       threadId: THREAD_ID,
       sessionId: 'coord-session-steer-needs-input',
     }).invoke({
-      todoId: task.id,
+      taskId: task.id,
       text: '采用方案 A，请继续实现',
     });
     expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(

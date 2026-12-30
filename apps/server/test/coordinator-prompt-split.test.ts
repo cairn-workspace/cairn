@@ -63,7 +63,7 @@ describe('coordinator prompt-split & 8-turn re-anchor', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('search_history');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('zero preamble');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('好的，我来帮你');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('steer_task');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('message_task');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('memory_write');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('templates/skills');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('linters');
@@ -81,17 +81,17 @@ describe('coordinator prompt-split & 8-turn re-anchor', () => {
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('(todo:');
   });
 
-  test('DEFAULT_COORDINATOR_REANCHOR_NOTE prohibits trailing offer questions and duplicate dispatch over steer_task', () => {
+  test('DEFAULT_COORDINATOR_REANCHOR_NOTE prohibits trailing offer questions and duplicate dispatch over message_task', () => {
     expect(() => assertCoordinatorStablePrefix(DEFAULT_COORDINATOR_REANCHOR_NOTE)).not.toThrow();
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).not.toContain('list_tasks');
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).not.toContain('search_history');
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('plain declarative sentences');
-    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('steer_task');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('message_task');
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).not.toContain(
       'for all new work, call `dispatch_task` normally',
     );
-    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('`dispatch_task` with `todoId`');
-    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('`dispatch_task` with `sourceTodoId`');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('`dispatch_task` with `taskId`');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('`dispatch_task` with `sourceTaskId`');
   });
   test('DEFAULT_COORDINATOR_REANCHOR_NOTE and AGENT_ASK_PARKED_REASON forbid trailing offer questions and duplicate parked ask loops', () => {
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('error explanations');

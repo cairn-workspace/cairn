@@ -32,7 +32,7 @@ const watchArgsSchema = z.union([
     runAt: z.union([z.number().int().positive(), z.string().trim().min(1).max(128)]).optional(),
     delaySeconds: z.number().finite().positive().optional(),
     targetThreadId: z.string().trim().min(1).optional(),
-    todoId: z.string().trim().min(1).optional(),
+    taskId: z.string().trim().min(1).optional(),
     requestId: z.string().trim().min(1).optional(),
   }),
   z.object({
@@ -48,7 +48,7 @@ const watchArgsSchema = z.union([
     maxWakes: z.number().int().min(1).max(PR_SUBSCRIPTION_MAX_WAKES).optional(),
     debounceMs: z.number().int().min(0).max(PR_SUBSCRIPTION_MAX_DEBOUNCE_MS).optional(),
     targetThreadId: z.string().trim().min(1).optional(),
-    todoId: z.string().trim().min(1).optional(),
+    taskId: z.string().trim().min(1).optional(),
     requestId: z.string().trim().min(1).optional(),
   }),
   z.object({
@@ -63,14 +63,14 @@ const watchArgsSchema = z.union([
       .optional(),
     filter: automationFilterSchema.optional(),
     targetThreadId: z.string().trim().min(1).optional(),
-    todoId: z.string().trim().min(1).optional(),
+    taskId: z.string().trim().min(1).optional(),
     requestId: z.string().trim().min(1).optional(),
   }),
   z.object({
     action: z.literal('cancel'),
     watchId: z.string().trim().min(1).max(256),
     targetThreadId: z.string().trim().min(1).optional(),
-    todoId: z.string().trim().min(1).optional(),
+    taskId: z.string().trim().min(1).optional(),
     requestId: z.string().trim().min(1).optional(),
   }),
 ]);
@@ -101,16 +101,16 @@ export function coordinatorWakeTools(deps: CoordinatorMcpDeps): HostToolDefiniti
             {
               teamId: deps.teamId,
               watchId: input.watchId,
-              ...(input.todoId !== undefined ? { todoId: input.todoId } : {}),
+              ...(input.taskId !== undefined ? { todoId: input.taskId } : {}),
               chiefThreadId: input.targetThreadId ?? defaultThreadId,
             },
           );
         }
         const chiefThreadId =
-          input.targetThreadId ?? (input.todoId === undefined ? defaultThreadId : undefined);
+          input.targetThreadId ?? (input.taskId === undefined ? defaultThreadId : undefined);
         const target = {
           ...(chiefThreadId !== undefined ? { chiefThreadId } : {}),
-          ...(input.todoId !== undefined ? { todoId: input.todoId } : {}),
+          ...(input.taskId !== undefined ? { todoId: input.taskId } : {}),
         };
         if (input.kind === 'timer') {
           return scheduleSendLater(

@@ -277,14 +277,14 @@ function coordinatorActionInputSchema(name: string): HostToolDefinition['inputSc
     return {
       type: 'object',
       properties: {
-        todoIds: {
+        taskIds: {
           type: 'array',
           items: { type: 'string' },
           minItems: 1,
           maxItems: 50,
         },
       },
-      required: ['todoIds'],
+      required: ['taskIds'],
       additionalProperties: false,
     };
   }
@@ -355,7 +355,12 @@ export function coordinatorActionTools(deps: CoordinatorMcpDeps): HostToolDefini
             },
             {
               id: action.id,
-              input: withProjectId(deps, input),
+              input:
+                name === 'delete_tasks'
+                  ? {
+                      todoIds: input.taskIds,
+                    }
+                  : withProjectId(deps, input),
               actor: 'coordinator',
               surface: 'coordinator',
               teamId: deps.teamId,

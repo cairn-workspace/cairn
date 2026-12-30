@@ -368,9 +368,18 @@ export function buildEconomyToolsList(input: BuildToolsListInput): McpToolDescri
     return claudeTools;
   }
 
-  const deferredTools = input.permittedTools.filter((tool) => tool.alwaysLoad !== true);
+  const hasExplicitAlwaysLoad = input.permittedTools.some((tool) => tool.alwaysLoad === true);
+  const deferredSet = new Set(
+    input.permittedTools.filter(
+      (tool) =>
+        tool.alwaysLoad === false ||
+        CONNECTOR_PREFIX_RE.test(tool.name) ||
+        (hasExplicitAlwaysLoad && tool.alwaysLoad !== true),
+    ),
+  );
+  const deferredTools = [...deferredSet];
   const alwaysLoadTools = input.permittedTools
-    .filter((tool) => tool.alwaysLoad === true)
+    .filter((tool) => !deferredSet.has(tool))
     .map((tool) => formatToolDescriptor(tool, false));
 
   if (deferredTools.length > 0) {

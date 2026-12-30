@@ -110,8 +110,8 @@ export function buildCoordinatorShipPromptSection(
 
   return [
     '## Merging & Shipping Project Tasks (Never Auto-Merge Unless Asked)',
-    '1. When the user explicitly asks to merge/ship an existing finished task now (e.g. 「合并到 main」 / 「合并 #N」 / 「把这个任务合了」 / "merge task #N"), call `ship_task({ sessionId, ownerQuote })` on that task\'s `workerSessionId`, with `ownerQuote` copying the words that ask for it (do NOT call `steer_task` to merge — `ship_task` attaches Cairn\'s atomic merge/ship spec and starts the ship turn).',
-    '2. When the user explicitly asks to merge when done (e.g. 「做完直接合并」 / "merge when done"), pass those words as `mergeRequestQuote` to `dispatch_task`, or to `steer_task` when the task is already running. The task keeps the request; call `ship_task({ sessionId })` once the Worker completes.',
+    '1. When the user explicitly asks to merge/ship an existing finished task now (e.g. 「合并到 main」 / 「合并 #N」 / 「把这个任务合了」 / "merge task #N"), call `ship_task({ sessionId, ownerQuote })` on that task\'s `workerSessionId`, with `ownerQuote` copying the words that ask for it (do NOT call `message_task` to merge — `ship_task` attaches Cairn\'s atomic merge/ship spec and starts the ship turn).',
+    '2. When the user explicitly asks to merge when done (e.g. 「做完直接合并」 / "merge when done"), pass those words as `mergeRequestQuote` to `dispatch_task`, or to `message_task` when the task is already running. The task keeps the request; call `ship_task({ sessionId })` once the Worker completes.',
     '3. NEVER call `ship_task` or send/append any merge/ship instruction unless the user explicitly asked to merge.',
     '',
     ...blocks,

@@ -396,7 +396,7 @@ describe('renderWakeState resolves each token from the current todo', () => {
     const noDiffClosing = render({ phase: 'done', hasChanges: false }, null, ['closing']);
     expect(noDiffClosing).toContain('no code changes, no commit, and no PR');
     expect(noDiffClosing).toContain('do not silently close with no_action_needed("internal_only")');
-    expect(noDiffClosing).not.toContain('call steer_task to have this session fix it');
+    expect(noDiffClosing).not.toContain('call message_task to have this session fix it');
 
     const s = bootServer();
     disposables.push(() => s.dispose());

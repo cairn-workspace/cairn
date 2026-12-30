@@ -555,7 +555,7 @@ export function resolveTaskSessionId(
 ): string {
   if (args.sessionId !== undefined) return args.sessionId;
   if (args.todoId === undefined) {
-    throw new HttpError(400, `${toolName} requires sessionId or todoId`);
+    throw new HttpError(400, `${toolName} requires sessionId or taskId`);
   }
   const row = db
     .select({ latestBuildId: todo.latestBuildId })

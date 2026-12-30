@@ -5,8 +5,8 @@ import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { createTodo } from '../src/runtime/tasks/todos.js';
 import {
   createCoordinatorDispatchRuntime,
+  handleMessageTask,
   handleShipTask,
-  handleSteerTask,
   handleStopTask,
 } from '../src/services/coordinator/oar-coordinator-mcp-task-control.js';
 import { bootServer, postProject } from './helpers.js';
@@ -91,7 +91,9 @@ describe('oar-coordinator-mcp-task-control', () => {
       const reopened = srv.db.select().from(todo).where(eq(todo.id, t.id)).get();
       expect(reopened?.phase).toBe('building');
 
-      await expect(handleSteerTask(deps, runtime, {})).rejects.toThrow('steer_task requires text');
+      await expect(handleMessageTask(deps, runtime, {})).rejects.toThrow(
+        'message_task requires text',
+      );
       await expect(handleShipTask(deps, runtime, {})).rejects.toThrow(
         'ship_task requires sessionId',
       );
