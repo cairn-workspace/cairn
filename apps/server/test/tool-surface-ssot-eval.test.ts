@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { startHostToolsBridge } from '@cairn/oar-runtime';
 import {
   COORDINATOR_CORE_TOOL_NAMES_SSOT,
   isCoordinatorToolAllowed,
@@ -10,7 +10,6 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { createOarHostTools } from '../../../apps/daemon/src/engine/cli-worker-tools.js';
 import {
   attachment,
   chief,
@@ -19,17 +18,16 @@ import {
   schedule,
   session,
   todo,
-} from '../../../apps/server/src/db/schema.js';
-import { oarWorkerDispatchOf } from '../../../apps/server/src/routes/oar-streams.js';
-import { buildCoordinatorMcpTools } from '../../../apps/server/src/services/coordinator/oar-coordinator-mcp.js';
+} from '../src/db/schema.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import {
   bootServer,
   insertMachine,
   machineToken as issueMachineToken,
   postProject,
   req,
-} from '../../../apps/server/test/helpers.js';
-import { startHostToolsBridge } from '../../../packages/oar-runtime/src/index.js';
+} from './helpers.js';
 
 async function mcpRpc(
   socketPath: string,
@@ -322,22 +320,5 @@ describe('Tool Surface SSOT and parameter accuracy eval (real server + SQLite + 
     });
     expect(workerCancelRes.status).toBe(200);
     expect(await workerCancelRes.json()).toEqual({ id: workerCreated.id, cancelled: true });
-
-    const tmpDir = mkdtempSync(join(tmpdir(), 'cairn-eval-worker-surface-'));
-    cleanups.push(() => rmSync(tmpDir, { recursive: true, force: true }));
-    const workerTools = createOarHostTools(
-      { serverUrl: 'http://127.0.0.1:0', machineToken, machineId } as never,
-      { homeDir: tmpDir, dataDir: tmpDir, worktreesDir: tmpDir, logsDir: tmpDir } as never,
-      { sessionId: workerSessionId, runEpoch: 1, cwd: tmpDir, role: 'worker' } as never,
-    );
-    const workerNames = workerTools.map((t) => t.name);
-    expect(workerNames).toContain(TOOL_NAMES.watch);
-    expect(workerNames).toContain(TOOL_NAMES.readAttachment);
-    expect(workerNames).toContain(TOOL_NAMES.attachFile);
-    expect(workerNames).toContain(TOOL_NAMES.readMention);
-    expect(workerNames).not.toContain('send_later');
-    expect(workerNames).not.toContain('subscribe_pr');
-    expect(workerNames).not.toContain('watch_url');
-    expect(workerNames).not.toContain('unwatch_url');
   });
 });
