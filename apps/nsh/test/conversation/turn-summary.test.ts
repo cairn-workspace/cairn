@@ -16,7 +16,7 @@ const makeStep = (overrides: Partial<TurnSummaryStepInput>): TurnSummaryStepInpu
 });
 
 test("classifyChangedFile maps core, tests, docs, and other files consistently", () => {
-  expect(classifyChangedFile("apps/nsh/src/components/WorkTrace.tsx")).toBe("core");
+  expect(classifyChangedFile("apps/nsh/src/features/conversation/WorkTrace.tsx")).toBe("core");
   expect(classifyChangedFile("apps/nsh/test/html-preview-zoom.test.ts")).toBe("tests");
   expect(classifyChangedFile("docs/ui/preview-gestures.md")).toBe("docs");
   expect(classifyChangedFile("assets/demo.mp4")).toBe("other");

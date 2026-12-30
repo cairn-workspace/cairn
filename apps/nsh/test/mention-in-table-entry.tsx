@@ -1,5 +1,5 @@
 import { mount, View } from "nsh";
-import { AssistantReply } from "../src/components/ConversationMessageParts";
+import { AssistantReply } from "../src/features/conversation/ConversationMessageParts";
 
 const TASK = "[排查 get_runtime_info 与 create_project 未挂载日志以及相关的所有服务端配置](todo:t-long)";
 

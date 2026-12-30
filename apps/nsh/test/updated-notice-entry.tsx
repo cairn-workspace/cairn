@@ -1,5 +1,5 @@
 import { mount, View } from "nsh";
-import { UpdatedNotice } from "../src/components/UpdatedNotice";
+import { UpdatedNotice } from "../src/features/shell/UpdatedNotice";
 import { noteAppVersion } from "../src/store/app-store";
 
 function UpdatedNoticeEntry() {

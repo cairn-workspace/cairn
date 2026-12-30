@@ -1,6 +1,6 @@
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { AssistantReply, LiveReply } from "../src/components/ConversationMessageParts";
+import { AssistantReply, LiveReply } from "../src/features/conversation/ConversationMessageParts";
 
 const SAMPLE_REPLY = [
   "Here is a unified answer with Markdown and interactive blocks.",

@@ -2,7 +2,7 @@ import { expect, test } from "nsh/test";
 import { createTranscriptScroller } from "../src/lib/transcript-pane";
 import { createTranscriptScrollState } from "../src/lib/transcript-follow";
 import { projectWorkTrace } from "../src/lib/work-trace";
-import { TranscriptList } from "../src/components/TranscriptList";
+import { TranscriptList } from "../src/features/conversation/TranscriptList";
 import type { CairnMessage } from "../src/api/types";
 
 test("createTranscriptScroller unifies reply-top anchoring, bottom-follow timers, and jumpToLatest", async () => {

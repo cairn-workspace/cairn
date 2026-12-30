@@ -1,8 +1,8 @@
 import { Clipboard, colorScheme, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { shareViaNativeBridge } from "../../lib/phone-bridge";
-import { focusComposer } from "../../components/ConversationComposer";
-import { openOutput } from "../../components/MessageAttachments";
+import { focusComposer } from "../conversation/ConversationComposer";
+import { openOutput } from "../conversation/MessageAttachments";
 import { t } from "../../i18n";
 import { buildMakeItems, filterMakeItems, type MakeArtifactItem, type MakeCategory, type Output } from "../../lib/outputs";
 import { footRoom } from "../../lib/phone";

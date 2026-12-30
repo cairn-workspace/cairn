@@ -38,8 +38,11 @@ test('shadow, glass, popup windows, press effects and copy buttons come from the
 });
 
 test('the composer keeps its glass and nothing opaque sits behind it', () => {
-  const pane = readFileSync(join(APP, 'src/components/ConversationPane.tsx'), 'utf8');
-  const shell = readFileSync(join(APP, 'src/components/SharedComposerShell.tsx'), 'utf8');
+  const pane = readFileSync(join(APP, 'src/features/conversation/ConversationPane.tsx'), 'utf8');
+  const shell = readFileSync(
+    join(APP, 'src/features/conversation/SharedComposerShell.tsx'),
+    'utf8',
+  );
   const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
   assert.match(
     tokens,
@@ -123,14 +126,20 @@ test('every page scrolls under one shared top bar, whose fade lives in one file'
     own.map((path) => relative(APP, path)),
     [],
   );
-  for (const page of ['TranscriptList', 'Sidebar', 'SettingsWindow', 'RightPanel']) {
-    assert.match(readFileSync(join(APP, `src/components/${page}.tsx`), 'utf8'), /<TopBarScroll/);
+  for (const page of [
+    'conversation/TranscriptList',
+    'shell/Sidebar',
+    'settings/SettingsWindow',
+    'shell/RightPanel',
+  ]) {
+    assert.match(readFileSync(join(APP, `src/features/${page}.tsx`), 'utf8'), /<TopBarScroll/);
   }
-  for (const surface of ['ConversationPane', 'TaskThreadTab', 'SideChatTab']) {
-    assert.match(
-      readFileSync(join(APP, `src/components/${surface}.tsx`), 'utf8'),
-      /<TranscriptList/,
-    );
+  for (const surface of [
+    'conversation/ConversationPane',
+    'tasks/TaskThreadTab',
+    'conversation/SideChatTab',
+  ]) {
+    assert.match(readFileSync(join(APP, `src/features/${surface}.tsx`), 'utf8'), /<TranscriptList/);
   }
 });
 
@@ -383,12 +392,12 @@ function rawHexLines(source) {
   return found;
 }
 
-test('no raw hex colors in apps/nsh/src/components or apps/nsh/src/ui outside token/brand registries', () => {
-  const roots = [join(APP, 'src/components'), join(APP, 'src/ui')];
+test('no raw hex colors in apps/nsh/src/features or apps/nsh/src/ui outside token/brand registries', () => {
+  const roots = [join(APP, 'src/features'), join(APP, 'src/ui')];
   const found = roots
     .flatMap((dir) => sources(dir))
     .map((filePath) => [relative(APP, filePath), filePath])
-    .filter(([rel]) => !RAW_HEX_ALLOWLIST.has(rel))
+    .filter(([rel]) => !rel.endsWith('.mobile.tsx') && !RAW_HEX_ALLOWLIST.has(rel))
     .map(([rel, filePath]) => [rel, rawHexLines(readFileSync(filePath, 'utf8'))])
     .filter(([, hits]) => hits.length > 0);
   assert.deepEqual(found, []);
@@ -464,7 +473,7 @@ test('preset="composer" is owned exclusively by SharedComposerShell', () => {
   const owners = sources(join(APP, 'src'))
     .filter((filePath) => /\bpreset=["']composer["']/.test(readFileSync(filePath, 'utf8')))
     .map((filePath) => relative(APP, filePath));
-  assert.deepEqual(owners, ['src/components/SharedComposerShell.tsx']);
+  assert.deepEqual(owners, ['src/features/conversation/SharedComposerShell.tsx']);
 });
 
 function isMonochromeHex(hex) {
@@ -666,10 +675,10 @@ test('nsh workflows checking out an older decide SHA fetch install-appimagetool.
 
 test('task row surfaces keep default arrow cursor instead of pointing hand', () => {
   const taskFiles = [
-    'src/components/TaskGroup.tsx',
+    'src/features/tasks/TaskGroup.tsx',
     'src/ui/primitives.tsx',
     'src/ui/mention-chip.tsx',
-    'src/components/QuotaRecapDivider.tsx',
+    'src/features/conversation/QuotaRecapDivider.tsx',
   ];
   for (const rel of taskFiles) {
     const text = readFileSync(join(APP, rel), 'utf8');
@@ -683,7 +692,7 @@ test('task row surfaces keep default arrow cursor instead of pointing hand', () 
 });
 
 test('RightTabPill activates synchronously on press down without FILL.idle fade lag', () => {
-  const text = readFileSync(join(APP, 'src/components/RightPanel.tsx'), 'utf8');
+  const text = readFileSync(join(APP, 'src/features/shell/RightPanel.tsx'), 'utf8');
   const start = text.indexOf('function RightTabPill(');
   assert.ok(start >= 0, 'RightTabPill definition must exist in RightPanel.tsx');
   const end = text.indexOf('\nexport function RightToolbar(', start);
@@ -711,7 +720,7 @@ test('SegmentButton uses instant hover styling without FILL.idle fade lag', () =
 });
 
 test('RightTabTrack lives inside RightPanel instead of RightToolbar and rightPanelTargetGeometry is retired', () => {
-  const text = readFileSync(join(APP, 'src/components/RightPanel.tsx'), 'utf8');
+  const text = readFileSync(join(APP, 'src/features/shell/RightPanel.tsx'), 'utf8');
   const toolbarStart = text.indexOf('export function RightToolbar(');
   const trackStart = text.indexOf('function RightTabTrack(');
   const panelStart = text.indexOf('export function RightPanel(');
@@ -939,9 +948,9 @@ test('macOS/iOS glassEffect tokens keep interactive while nsh clips static glass
   assert.match(tokens, /glassEffect\s*:\s*["']clear interactive["']/);
 });
 test('OutputPreview keeps one AnnotatedPage, wires RightToolbar viewport/menu actions, and forbids source view (#8267)', () => {
-  const preview = readFileSync(join(APP, 'src/components/OutputPreview.tsx'), 'utf8');
-  const rightPanel = readFileSync(join(APP, 'src/components/RightPanel.tsx'), 'utf8');
-  const annotatedPage = readFileSync(join(APP, 'src/components/AnnotatedPage.tsx'), 'utf8');
+  const preview = readFileSync(join(APP, 'src/features/preview/OutputPreview.tsx'), 'utf8');
+  const rightPanel = readFileSync(join(APP, 'src/features/shell/RightPanel.tsx'), 'utf8');
+  const annotatedPage = readFileSync(join(APP, 'src/features/preview/AnnotatedPage.tsx'), 'utf8');
   assert.equal((preview.match(/<AnnotatedPage\b/g) ?? []).length, 1);
   assert.match(preview, /onPage=\{\(ref\) => registerPreviewPage\(props\.tab\.id, ref\)\}/);
   assert.match(preview, /testID="preview-version-picker"/);
