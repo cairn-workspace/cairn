@@ -146,7 +146,7 @@ function parseCliArgs(argv: readonly string[]): {
     }
     if (!SEND_ONLY_FLAGS.has(arg)) throw new CliError(`Unknown option ${arg}.`, EXIT.usage);
     const value = argv[++i];
-    if (value === undefined || value.startsWith('-')) {
+    if (value === undefined || value.startsWith('-') || value.trim() === '') {
       throw new CliError(`${arg} requires a value.`, EXIT.usage);
     }
     flags.set(arg, value);
@@ -188,11 +188,12 @@ function buildAnswers(
       return [{ header: q.header, text }];
     }
     if (q.multiSelect === true) {
+      const choices = answerArgs.map((arg) => arg.trim());
+      if (choices.some((arg) => arg === '')) {
+        throw new CliError('Answer value cannot be empty.', EXIT.usage);
+      }
       return [
-        {
-          header: q.header,
-          choices: answerArgs.map((arg) => matchOptionLabel(q.options, arg)),
-        },
+        { header: q.header, choices: choices.map((arg) => matchOptionLabel(q.options, arg)) },
       ];
     }
     const single = answerArgs.join(' ').trim();
@@ -306,7 +307,8 @@ async function execute(
       };
     }
     case 'schedule-run': {
-      const [scheduleId, ...extra] = rest;
+      const [rawScheduleId, ...extra] = rest;
+      const scheduleId = rawScheduleId?.trim();
       if (!scheduleId || extra.length > 0) throw new CliError(usage, EXIT.usage);
       const target = await connect();
       const data = await requestLocalApi<{ ok: boolean; schedule: { id: string } }>(
@@ -336,7 +338,8 @@ async function execute(
       };
     }
     case 'answer': {
-      const [questionId, ...answerArgs] = rest;
+      const [rawQuestionId, ...answerArgs] = rest;
+      const questionId = rawQuestionId?.trim();
       if (!questionId || answerArgs.length === 0) throw new CliError(usage, EXIT.usage);
       const target = await connect();
       const pending = await requestLocalApi<LocalApiPendingResponse>(target, 'GET', '/v1/pending');
@@ -350,7 +353,8 @@ async function execute(
       return { data, text: `Answered question ${questionId}` };
     }
     case 'respond': {
-      const [requestId, decision, ...extra] = rest;
+      const [rawRequestId, decision, ...extra] = rest;
+      const requestId = rawRequestId?.trim();
       if (!requestId || !decision || extra.length > 0) throw new CliError(usage, EXIT.usage);
       if (
         decision !== 'accept' &&
