@@ -37,7 +37,11 @@ import { attachSessionStreamObserver } from './adapter-stream-observer.js';
 import type { OarWorkerLifecycle } from './lifecycle.js';
 import { ownedFirstTurnPromptGuidanceForRuntime } from './owned-capabilities.js';
 import { isTerminalOarAppendError, OarStreamRecordPump } from './record-pump.js';
-import { classifyOarFailureClass, type OarStreamRecordPart } from './stream-mapper.js';
+import {
+  classifyOarFailureClass,
+  isNoActiveTurnRejection,
+  type OarStreamRecordPart,
+} from './stream-mapper.js';
 
 export {
   buildCredentialFreeMcpServers,
@@ -189,7 +193,11 @@ export async function runOarWorkerSession(
             lastForkAnchor = event.forkAnchor;
           }
           if (event.outcome.kind === 'completed') {
-            signalRuntimeTerminal({ status: 'completed' });
+            if (interruptDeliveriesInFlight > 0) {
+              interruptAbortedTurn = true;
+            } else {
+              signalRuntimeTerminal({ status: 'completed' });
+            }
           } else if (event.outcome.kind === 'aborted' && interruptDeliveriesInFlight > 0) {
             interruptAbortedTurn = true;
           } else {
@@ -217,7 +225,9 @@ export async function runOarWorkerSession(
     }
     if (record.kind !== 'response') return;
     if (record.body.kind === 'rejected') {
-      if (stopTaskRequestIds.has(record.requestId)) return;
+      if (stopTaskRequestIds.has(record.requestId) || isNoActiveTurnRejection(record.body.code)) {
+        return;
+      }
       signalRuntimeTerminal({
         status: 'failed',
         error: `${record.body.code}: ${record.body.reason}`,

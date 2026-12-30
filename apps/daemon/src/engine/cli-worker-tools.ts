@@ -21,6 +21,7 @@ import {
   askUserQuestionSchema,
   BRAND,
   CAIRN_WORKER_MCP_SERVER_NAME,
+  filterToolsForMcpTier,
   MACHINE_API_ROUTES,
   OAR_WORKER_ASK_PARKED_REASON,
   TOOL_NAMES,
@@ -34,6 +35,7 @@ import { RunnerAccess } from '../machine/credential.js';
 import { loadMachineJson, type StatePaths } from '../machine/state.js';
 import type { MachineToolService } from '../machine/tools/service.js';
 import { withRunnerProgram } from '../sync/mcp-programs.js';
+import { createWorkerHistoryHostTools } from './cli-worker-history-tools.js';
 import { buildHelperHostTools, type HelperCrewManager } from './oar/helper-crew.js';
 import { productionOarLifecycleOptions } from './oar/lifecycle-store.js';
 import type { HostToolDefinition } from './oar/mcp.js';
@@ -684,6 +686,7 @@ export function createOarHostTools(
         return JSON.stringify(result);
       },
     },
+    ...createWorkerHistoryHostTools(transport, sessionBinding),
   ];
   const ownerTools = new Set(['ask_user', 'request_approval']);
   const workspaceWriteTools = new Set(['attach_file', 'offer_app']);
@@ -729,5 +732,10 @@ export function createOarHostTools(
     options?.helperCrew === undefined || !roleProfile.supportsSubagents
       ? []
       : buildHelperHostTools(options.helperCrew);
-  return [...permittedCoreTools, ...connectorTools, ...machineHostTools, ...helperTools].map(guard);
+  return filterToolsForMcpTier('worker', [
+    ...permittedCoreTools,
+    ...connectorTools,
+    ...machineHostTools,
+    ...helperTools,
+  ]).map(guard);
 }

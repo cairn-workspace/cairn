@@ -6,7 +6,7 @@ import { machine, session, todo } from '../src/db/schema.js';
 import {
   type ConnectorBrokerDeps,
   type ConnectorCallContext,
-  connectorToolDefsForTeam,
+  connectorToolDescriptorsForTeam,
   type DnsLookupFn,
   executeConnectorToolCall,
 } from '../src/integrations/connector-broker.js';
@@ -425,8 +425,8 @@ describe('#10 Connector Schema single source of truth & field-level validation e
       ],
     });
 
-    const defs = connectorToolDefsForTeam(s.db, s.team.id);
-    const params = defs[0]?.parameters as Record<string, unknown>;
+    const defs = connectorToolDescriptorsForTeam(s.db, s.team.id);
+    const params = defs[0]?.inputSchema as Record<string, unknown>;
     expect(params).toEqual({
       type: 'object',
       required: ['label'],
