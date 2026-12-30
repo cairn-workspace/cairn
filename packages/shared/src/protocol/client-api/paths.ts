@@ -1,9 +1,5 @@
 import { appendQuery, enc } from './types.js';
 
-const teamBase = (teamId: string) => `/api/teams/${enc(teamId, 'teamId')}`;
-const machineBase = (machineId: string) => `/api/machines/${enc(machineId, 'machineId')}`;
-const oarSessionBase = (sessionId: string) => `/api/oar/sessions/${enc(sessionId, 'sessionId')}`;
-
 export const remotePairPath = () => '/api/remote/pair';
 export const authPasswordPath = () => '/api/auth/password';
 export const hostMigrationMovePath = () => '/api/server/host-migration/move';
@@ -18,48 +14,56 @@ export const remoteRoutesPath = () => '/api/remote/routes';
 export const remoteTailnetPeersPath = () => '/api/remote/tailnet/peers';
 export const remoteTailnetJobsPath = () => '/api/remote/tailnet/jobs';
 export const remoteLanHostsPath = () => '/api/remote/lan/hosts';
-export const machineEnrollmentsPath = (teamId: string) => `${teamBase(teamId)}/machine-enrollments`;
+export const machineEnrollmentsPath = (teamId: string) =>
+  `/api/teams/${enc(teamId, 'teamId')}/machine-enrollments`;
 export const machineEnrollConfirmPath = () => '/api/machine/enroll/confirm';
 export const machineEnrollmentRejectPath = (teamId: string, enrollId: string) =>
-  `${teamBase(teamId)}/machine-enrollments/${enc(enrollId, 'enrollId')}/reject`;
-export const machinePath = (machineId: string) => machineBase(machineId);
-export const machinePtyTokenPath = (machineId: string) => `${machineBase(machineId)}/pty-token`;
+  `/api/teams/${enc(teamId, 'teamId')}/machine-enrollments/${enc(enrollId, 'enrollId')}/reject`;
+export const machinePath = (machineId: string) => `/api/machines/${enc(machineId, 'machineId')}`;
+export const machinePtyTokenPath = (machineId: string) =>
+  `/api/machines/${enc(machineId, 'machineId')}/pty-token`;
 export const machinePtySessionPath = (machineId: string, sessionKey: string) =>
-  `${machineBase(machineId)}/pty/${enc(sessionKey, 'sessionKey')}`;
+  `/api/machines/${enc(machineId, 'machineId')}/pty/${enc(sessionKey, 'sessionKey')}`;
 export const machineDiskCleanupPath = (teamId: string, machineId: string) =>
-  `${teamBase(teamId)}/machines/${enc(machineId, 'machineId')}/cleanup`;
+  `/api/teams/${enc(teamId, 'teamId')}/machines/${enc(machineId, 'machineId')}/cleanup`;
 export const computersPath = () => '/api/computers';
 export const computerScreenPath = (teamId: string, computerId: string) =>
-  `${teamBase(teamId)}/computers/${enc(computerId, 'computerId')}/screen`;
+  `/api/teams/${enc(teamId, 'teamId')}/computers/${enc(computerId, 'computerId')}/screen`;
 export const computerControlPath = (teamId: string, computerId: string) =>
-  `${teamBase(teamId)}/computers/${enc(computerId, 'computerId')}/control`;
+  `/api/teams/${enc(teamId, 'teamId')}/computers/${enc(computerId, 'computerId')}/control`;
 export const transcriptionsSessionPath = (teamId: string) =>
-  `${teamBase(teamId)}/transcriptions/session`;
+  `/api/teams/${enc(teamId, 'teamId')}/transcriptions/session`;
 export const machineSpeechModelPath = (machineId: string, modelId: string) =>
-  `${machineBase(machineId)}/speech-models/${enc(modelId, 'modelId')}`;
-export const teamPath = (teamId: string) => teamBase(teamId);
-export const teamGitSettingsPath = (teamId: string) => `${teamBase(teamId)}/git-settings`;
-export const teamWorktreesPath = (teamId: string) => `${teamBase(teamId)}/worktrees`;
+  `/api/machines/${enc(machineId, 'machineId')}/speech-models/${enc(modelId, 'modelId')}`;
+export const teamPath = (teamId: string) => `/api/teams/${enc(teamId, 'teamId')}`;
+export const teamGitSettingsPath = (teamId: string) =>
+  `/api/teams/${enc(teamId, 'teamId')}/git-settings`;
+export const teamWorktreesPath = (teamId: string) =>
+  `/api/teams/${enc(teamId, 'teamId')}/worktrees`;
 export const teamWorktreePath = (teamId: string, machineId: string, worktreeId: string) =>
-  `${teamBase(teamId)}/worktrees/${enc(machineId, 'machineId')}/${enc(worktreeId, 'worktreeId')}`;
-export const teamWebSearchPath = (teamId: string) => `${teamBase(teamId)}/web-search`;
-export const teamTopModelsPath = (teamId: string) => `${teamBase(teamId)}/top-models`;
+  `/api/teams/${enc(teamId, 'teamId')}/worktrees/${enc(machineId, 'machineId')}/${enc(worktreeId, 'worktreeId')}`;
+export const teamWebSearchPath = (teamId: string) =>
+  `/api/teams/${enc(teamId, 'teamId')}/web-search`;
+export const teamTopModelsPath = (teamId: string) =>
+  `/api/teams/${enc(teamId, 'teamId')}/top-models`;
 export const machineAccountsPath = (teamId: string, machineId: string) =>
-  `${teamBase(teamId)}/machines/${enc(machineId, 'machineId')}/accounts`;
-export const teamProviderOrderPath = (teamId: string) => `${teamBase(teamId)}/provider-order`;
+  `/api/teams/${enc(teamId, 'teamId')}/machines/${enc(machineId, 'machineId')}/accounts`;
+export const teamProviderOrderPath = (teamId: string) =>
+  `/api/teams/${enc(teamId, 'teamId')}/provider-order`;
 export const teamProviderRuntimesCheckUpdatesPath = (teamId: string) =>
-  `${teamBase(teamId)}/providers/runtimes/check-updates`;
+  `/api/teams/${enc(teamId, 'teamId')}/providers/runtimes/check-updates`;
 export const teamProviderRuntimeUpdatePath = (teamId: string, runtime: string) =>
-  `${teamBase(teamId)}/providers/runtimes/${enc(runtime, 'runtime')}/update`;
-export const teamProvidersPath = (teamId: string) => `${teamBase(teamId)}/providers`;
+  `/api/teams/${enc(teamId, 'teamId')}/providers/runtimes/${enc(runtime, 'runtime')}/update`;
+export const teamProvidersPath = (teamId: string) =>
+  `/api/teams/${enc(teamId, 'teamId')}/providers`;
 export const teamProviderPath = (teamId: string, providerId: string) =>
-  `${teamBase(teamId)}/providers/${enc(providerId, 'providerId')}`;
+  `/api/teams/${enc(teamId, 'teamId')}/providers/${enc(providerId, 'providerId')}`;
 export const teamProviderTestPath = (teamId: string, providerId: string) =>
-  `${teamBase(teamId)}/providers/${enc(providerId, 'providerId')}/test`;
+  `/api/teams/${enc(teamId, 'teamId')}/providers/${enc(providerId, 'providerId')}/test`;
 export const teamSubscriptionModelTestPath = (teamId: string, vendor: string) =>
-  `${teamBase(teamId)}/subscription-models/${enc(vendor, 'vendor')}/test`;
+  `/api/teams/${enc(teamId, 'teamId')}/subscription-models/${enc(vendor, 'vendor')}/test`;
 export const teamCoordinatorRoutingRulePath = (teamId: string) =>
-  `${teamBase(teamId)}/routing-rules/coordinator`;
+  `/api/teams/${enc(teamId, 'teamId')}/routing-rules/coordinator`;
 export const oarSessionsPath = (query?: {
   kind?: string;
   parentChiefThreadId?: string;
@@ -72,32 +76,37 @@ export const oarSessionsPath = (query?: {
     ['parentSessionId', query?.parentSessionId],
     ['limit', query?.limit],
   ]);
-export const oarSessionPath = (sessionId: string) => oarSessionBase(sessionId);
+export const oarSessionPath = (sessionId: string) =>
+  `/api/oar/sessions/${enc(sessionId, 'sessionId')}`;
 export const oarSessionRecordsPath = (
   sessionId: string,
   query?: { viewKind?: string; limit?: number; beforeSeq?: number },
 ) =>
-  appendQuery(`${oarSessionBase(sessionId)}/records`, [
+  appendQuery(`/api/oar/sessions/${enc(sessionId, 'sessionId')}/records`, [
     ['viewKind', query?.viewKind],
     ['limit', query?.limit],
     ['beforeSeq', query?.beforeSeq],
   ]);
-export const oarSessionInputPath = (sessionId: string, clientMessageId?: string) => {
-  const base = `${oarSessionBase(sessionId)}/input`;
-  return clientMessageId ? `${base}/${enc(clientMessageId, 'clientMessageId')}` : base;
-};
-export const oarSessionStopPath = (sessionId: string) => `${oarSessionBase(sessionId)}/stop`;
+export const oarSessionInputPath = (sessionId: string, clientMessageId?: string) =>
+  clientMessageId
+    ? `/api/oar/sessions/${enc(sessionId, 'sessionId')}/input/${enc(clientMessageId, 'clientMessageId')}`
+    : `/api/oar/sessions/${enc(sessionId, 'sessionId')}/input`;
+export const oarSessionStopPath = (sessionId: string) =>
+  `/api/oar/sessions/${enc(sessionId, 'sessionId')}/stop`;
 export const oarSessionHandoffTargetsPath = (sessionId: string) =>
-  `${oarSessionBase(sessionId)}/handoff-targets`;
-export const oarSessionHandoffPath = (sessionId: string) => `${oarSessionBase(sessionId)}/handoff`;
-export const oarSessionModelPath = (sessionId: string) => `${oarSessionBase(sessionId)}/model`;
-export const oarSessionAccountPath = (sessionId: string) => `${oarSessionBase(sessionId)}/account`;
+  `/api/oar/sessions/${enc(sessionId, 'sessionId')}/handoff-targets`;
+export const oarSessionHandoffPath = (sessionId: string) =>
+  `/api/oar/sessions/${enc(sessionId, 'sessionId')}/handoff`;
+export const oarSessionModelPath = (sessionId: string) =>
+  `/api/oar/sessions/${enc(sessionId, 'sessionId')}/model`;
+export const oarSessionAccountPath = (sessionId: string) =>
+  `/api/oar/sessions/${enc(sessionId, 'sessionId')}/account`;
 export const streamConversationsPath = (connectionId: string) =>
   `/api/streams/${enc(connectionId, 'connectionId')}/conversations`;
 export const chiefThreadPath = (teamId: string, threadId: string) =>
-  appendQuery(`${teamBase(teamId)}/chief`, [['threadId', threadId]]);
+  appendQuery(`/api/teams/${enc(teamId, 'teamId')}/chief`, [['threadId', threadId]]);
 export const chiefThreadModelPath = (teamId: string, threadId: string) =>
-  `${teamBase(teamId)}/chief/threads/${enc(threadId, 'threadId')}/model`;
+  `/api/teams/${enc(teamId, 'teamId')}/chief/threads/${enc(threadId, 'threadId')}/model`;
 export const schedulesPath = (teamId?: string) => appendQuery('/api/schedules', [['team', teamId]]);
 export const schedulePath = (id: string) => `/api/schedules/${enc(id, 'id')}`;
 export const scheduleRunPath = (id: string) => `/api/schedules/${enc(id, 'id')}/run`;
@@ -113,36 +122,38 @@ export const schedulesActivityPath = (opts?: {
   ]);
 export const projectTriggersSyncPath = (projectId: string) =>
   `/api/projects/${enc(projectId, 'projectId')}/triggers/sync`;
-export const teamMcpConnectorsPath = (teamId: string) => `${teamBase(teamId)}/mcp-connectors`;
+export const teamMcpConnectorsPath = (teamId: string) =>
+  `/api/teams/${enc(teamId, 'teamId')}/mcp-connectors`;
 export const teamMcpConnectorPath = (teamId: string, connectorId: string) =>
-  `${teamBase(teamId)}/mcp-connectors/${enc(connectorId, 'connectorId')}`;
+  `/api/teams/${enc(teamId, 'teamId')}/mcp-connectors/${enc(connectorId, 'connectorId')}`;
 export const teamMcpGithubDevicePath = (teamId: string, attemptId: string) =>
-  `${teamBase(teamId)}/mcp-connectors/github/device/${enc(attemptId, 'attemptId')}`;
+  `/api/teams/${enc(teamId, 'teamId')}/mcp-connectors/github/device/${enc(attemptId, 'attemptId')}`;
 export const teamMcpComposioKeyPath = (teamId: string) =>
-  `${teamBase(teamId)}/mcp-connectors/composio/key`;
+  `/api/teams/${enc(teamId, 'teamId')}/mcp-connectors/composio/key`;
 export const teamMcpOauthStartPath = (teamId: string) =>
-  `${teamBase(teamId)}/mcp-connectors/oauth/start`;
-export const teamSecretsPath = (teamId: string) => `${teamBase(teamId)}/secrets`;
+  `/api/teams/${enc(teamId, 'teamId')}/mcp-connectors/oauth/start`;
+export const teamSecretsPath = (teamId: string) => `/api/teams/${enc(teamId, 'teamId')}/secrets`;
 export const teamSecretPath = (teamId: string, id: string) =>
-  `${teamBase(teamId)}/secrets/${enc(id, 'id')}`;
-export const teamImPath = (teamId: string) => `${teamBase(teamId)}/im`;
-export const teamImSlackPath = (teamId: string) => `${teamBase(teamId)}/im/slack`;
-export const teamImWechatLoginPath = (teamId: string, loginId?: string) => {
-  const base = `${teamBase(teamId)}/im/wechat/login`;
-  return loginId ? `${base}/${enc(loginId, 'loginId')}` : base;
-};
+  `/api/teams/${enc(teamId, 'teamId')}/secrets/${enc(id, 'id')}`;
+export const teamImPath = (teamId: string) => `/api/teams/${enc(teamId, 'teamId')}/im`;
+export const teamImSlackPath = (teamId: string) => `/api/teams/${enc(teamId, 'teamId')}/im/slack`;
+export const teamImWechatLoginPath = (teamId: string, loginId?: string) =>
+  loginId
+    ? `/api/teams/${enc(teamId, 'teamId')}/im/wechat/login/${enc(loginId, 'loginId')}`
+    : `/api/teams/${enc(teamId, 'teamId')}/im/wechat/login`;
 export const teamImConnectionPath = (teamId: string, id: string) =>
-  `${teamBase(teamId)}/im/connections/${enc(id, 'id')}`;
+  `/api/teams/${enc(teamId, 'teamId')}/im/connections/${enc(id, 'id')}`;
 export const teamImConnectionReconnectPath = (teamId: string, id: string) =>
-  `${teamBase(teamId)}/im/connections/${enc(id, 'id')}/reconnect`;
+  `/api/teams/${enc(teamId, 'teamId')}/im/connections/${enc(id, 'id')}/reconnect`;
 export const teamImPairingRequestDecisionPath = (teamId: string, id: string, decision: string) =>
-  `${teamBase(teamId)}/im/pairing-requests/${enc(id, 'id')}/${enc(decision, 'decision')}`;
+  `/api/teams/${enc(teamId, 'teamId')}/im/pairing-requests/${enc(id, 'id')}/${enc(decision, 'decision')}`;
 export const teamGlobalInstructionsPath = (teamId: string) =>
-  `${teamBase(teamId)}/global-instructions`;
+  `/api/teams/${enc(teamId, 'teamId')}/global-instructions`;
 export const teamSkillPath = (teamId: string, skillId: string) =>
-  `${teamBase(teamId)}/skills/${enc(skillId, 'skillId')}`;
+  `/api/teams/${enc(teamId, 'teamId')}/skills/${enc(skillId, 'skillId')}`;
 export const teamSkillStatePath = (teamId: string, skillId: string) =>
-  `${teamBase(teamId)}/skills/${enc(skillId, 'skillId')}/state`;
-export const teamSkillsImportPath = (teamId: string) => `${teamBase(teamId)}/skills/import`;
+  `/api/teams/${enc(teamId, 'teamId')}/skills/${enc(skillId, 'skillId')}/state`;
+export const teamSkillsImportPath = (teamId: string) =>
+  `/api/teams/${enc(teamId, 'teamId')}/skills/import`;
 export const teamSkillFilePath = (teamId: string, skillId: string) =>
-  `${teamBase(teamId)}/skills/${enc(skillId, 'skillId')}/file`;
+  `/api/teams/${enc(teamId, 'teamId')}/skills/${enc(skillId, 'skillId')}/file`;
