@@ -1,12 +1,11 @@
 import type { MachineAccountEntry, MachineVendorAccounts } from '@cairn/shared';
 import { effectiveAccountPlanWeight, quotaRenewedSinceHold } from '@cairn/shared';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { session as sessionTable } from '../src/db/schema.js';
 import {
   acquireAccountDispatchReservation,
   collectSharedInFlightByAccountId,
   pacedRemainingEffectiveCapacity,
-  resetAccountDispatchReservationsForTest,
 } from '../src/machines/account-pool-routing.js';
 import {
   chooseRunnerVendorAccount,
@@ -386,10 +385,6 @@ const geminiScope = { vendor: 'antigravity' as const, model: 'gemini-4-neon' };
 const claudeScope = { vendor: 'antigravity' as const, model: 'claude-sonnet-5-5' };
 
 describe('issue #8582: 8-account deterministic routing eval (T1-T9)', () => {
-  beforeEach(() => {
-    resetAccountDispatchReservationsForTest();
-  });
-
   it('T4: protects Ultra 5h high-watermark (69.6% and 90%) by routing low concurrency to idle Pro accounts', () => {
     for (const ultra5h of [69.6, 90]) {
       const accounts = makeAnonymizedAccounts().map((a) =>
@@ -689,43 +684,46 @@ describe('issue #8582: 8-account deterministic routing eval (T1-T9)', () => {
         accountId: 'acct_b',
         now: NOW,
       });
+      try {
+        const live = collectSharedInFlightByAccountId(s.db, fakeStore, {
+          teamId: s.team.id,
+          machineId: m1,
+          runtime: 'antigravity',
+          vendor: 'antigravity',
+          now: NOW + 1_000,
+        });
+        expect(live.get('acct_a')).toBe(3);
+        expect(live.get('acct_b')).toBe(1);
 
-      const live = collectSharedInFlightByAccountId(s.db, fakeStore, {
-        teamId: s.team.id,
-        machineId: m1,
-        runtime: 'antigravity',
-        vendor: 'antigravity',
-        now: NOW + 1_000,
-      });
-      expect(live.get('acct_a')).toBe(3);
-      expect(live.get('acct_b')).toBe(1);
+        // Calling release removes the exact reservation immediately without waiting for TTL
+        releaseA();
+        const afterReleaseA = collectSharedInFlightByAccountId(s.db, fakeStore, {
+          teamId: s.team.id,
+          machineId: m1,
+          runtime: 'antigravity',
+          vendor: 'antigravity',
+          now: NOW + 1_000,
+        });
+        expect(afterReleaseA.get('acct_a')).toBe(2);
+        expect(afterReleaseA.get('acct_b')).toBe(1);
 
-      // Calling release removes the exact reservation immediately without waiting for TTL
-      releaseA();
-      const afterReleaseA = collectSharedInFlightByAccountId(s.db, fakeStore, {
-        teamId: s.team.id,
-        machineId: m1,
-        runtime: 'antigravity',
-        vendor: 'antigravity',
-        now: NOW + 1_000,
-      });
-      expect(afterReleaseA.get('acct_a')).toBe(2);
-      expect(afterReleaseA.get('acct_b')).toBe(1);
+        // Idempotent double-release does not throw or affect other reservations
+        releaseA();
 
-      // Idempotent double-release does not throw or affect other reservations
-      releaseA();
-
-      // After 5s TTL, unreleased reservations expire while active DB sessions remain counted
-      const afterTtl = collectSharedInFlightByAccountId(s.db, fakeStore, {
-        teamId: s.team.id,
-        machineId: m1,
-        runtime: 'antigravity',
-        vendor: 'antigravity',
-        now: NOW + 6_000,
-      });
-      expect(afterTtl.get('acct_a')).toBe(2);
-      expect(afterTtl.get('acct_b')).toBeUndefined();
-      releaseB();
+        // After 5s TTL, unreleased reservations expire while active DB sessions remain counted
+        const afterTtl = collectSharedInFlightByAccountId(s.db, fakeStore, {
+          teamId: s.team.id,
+          machineId: m1,
+          runtime: 'antigravity',
+          vendor: 'antigravity',
+          now: NOW + 6_000,
+        });
+        expect(afterTtl.get('acct_a')).toBe(2);
+        expect(afterTtl.get('acct_b')).toBeUndefined();
+      } finally {
+        releaseA();
+        releaseB();
+      }
     } finally {
       s.dispose();
     }

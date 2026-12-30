@@ -140,10 +140,6 @@ export function collectSharedInFlightByAccountId(
   }
   return counts;
 }
-
-export function resetAccountDispatchReservationsForTest(): void {
-  dispatchReservations.clear();
-}
 const WEEKLY_DURATION_THRESHOLD_MS = 24 * 60 * 60 * 1000;
 const WEEKLY_REMAINING_THRESHOLD_MS = 12 * 60 * 60 * 1000;
 const WEEKLY_WINDOW_NAME_PATTERN = /weekly|7d|week/i;

@@ -15,6 +15,7 @@ import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { machine, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
+import { acquireAccountDispatchReservation } from '../../machines/account-pool-routing.js';
 import { schedulePreParkAntigravityQuotaProbe } from '../../machines/machine-account-quota-ensure-fresh.js';
 import { coalesceClientMessage } from '../../runtime/conversations/client-message.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
@@ -502,23 +503,37 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         });
         return { row: parked, created: true };
       }
-      const delivery = await dispatchOrParkWithScopeLease(
-        deps,
-        row,
-        projectId,
-        body,
-        runner,
-        event,
-      );
-      if (!delivery.dispatched) return { row: delivery.row, created: true };
-      if (body.parentChiefThreadId) {
-        guardStore.activeDispatchIndex.set(activeDedupKey, {
-          teamId: deps.teamId,
-          sessionId: row.id,
-          recordedAt: nowMs(),
-        });
+      const effectiveVendor = accountVendorOfHarnessRuntime(row.runtime);
+      const releaseAccountReservation =
+        runner !== null && effectiveVendor !== null && effectiveAccountId !== undefined
+          ? acquireAccountDispatchReservation({
+              teamId: deps.teamId,
+              machineId: runner.id,
+              vendor: effectiveVendor,
+              accountId: effectiveAccountId,
+            })
+          : undefined;
+      try {
+        const delivery = await dispatchOrParkWithScopeLease(
+          deps,
+          row,
+          projectId,
+          body,
+          runner,
+          event,
+        );
+        if (!delivery.dispatched) return { row: delivery.row, created: true };
+        if (body.parentChiefThreadId) {
+          guardStore.activeDispatchIndex.set(activeDedupKey, {
+            teamId: deps.teamId,
+            sessionId: row.id,
+            recordedAt: nowMs(),
+          });
+        }
+        return { row, created: true };
+      } finally {
+        releaseAccountReservation?.();
       }
-      return { row, created: true };
     },
   );
   const row = dispatch.row;
