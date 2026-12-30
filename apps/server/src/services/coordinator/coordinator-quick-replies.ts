@@ -1,4 +1,5 @@
 import {
+  extractRepliesTail,
   QUICK_REPLIES_KIND,
   type QuickRepliesContent,
   quickRepliesRowId,
@@ -7,8 +8,11 @@ import {
 import type { Db } from '../../db/client.js';
 import { nowMs } from '../../lib/ids.js';
 import type { ConversationStreamHub } from '../../system/events.js';
+import { markEscapedOutputsInReply } from '../tasks/reply-external-outputs.js';
 import { repliesInOwnerLanguage } from './coordinator-steps.js';
 import { upsertChiefMessage } from './coordinator-store.js';
+import { normalizeTeamCoordinatorTaskLinks } from './coordinator-task-links.js';
+import { takeTurnOutcomeSuggestedReplies } from './turn-outcome.js';
 
 const metrics = {
   stored: 0,
@@ -100,4 +104,63 @@ export function storeQuickReplies(
   deps.convHub?.publishMessage(threadId, stored);
   metrics.stored += 1;
   return sanitized.replies;
+}
+
+export interface CoordinatorReplyPostProcessResult {
+  readonly answerText: string;
+  readonly persistQuickReplies: (replyCreatedAt: number, allowQuickReplies: boolean) => void;
+}
+
+export function postProcessCoordinatorReply(
+  deps: {
+    db: Db;
+    convHub?: ConversationStreamHub;
+    logger?: { warn(obj: Record<string, unknown>, msg: string): void };
+  },
+  input: {
+    readonly teamId: string;
+    readonly threadId: string;
+    readonly stepId: string;
+    readonly scopeProjectId: string | null;
+    readonly rawText: string;
+    readonly fromClosingTool: boolean;
+    readonly streamSuggestedReplies?: readonly string[] | undefined;
+    readonly streamDroppedCount?: number | undefined;
+    readonly resultStatus: string;
+  },
+): CoordinatorReplyPostProcessResult {
+  const extracted = extractRepliesTail(input.rawText);
+  const visibleText = extracted.text.trim() || input.rawText;
+  const answerText = markEscapedOutputsInReply(
+    normalizeTeamCoordinatorTaskLinks(deps.db, input.teamId, visibleText, input.scopeProjectId),
+  );
+  const toolOutcomeReplies = input.fromClosingTool
+    ? takeTurnOutcomeSuggestedReplies(input.stepId)
+    : undefined;
+  const suggestedReplies =
+    toolOutcomeReplies?.suggestedReplies ??
+    input.streamSuggestedReplies ??
+    (extracted.suggestedReplies.length > 0 ? extracted.suggestedReplies : undefined);
+  const droppedCount =
+    toolOutcomeReplies?.droppedCount ?? input.streamDroppedCount ?? extracted.droppedCount;
+  return {
+    answerText,
+    persistQuickReplies: (replyCreatedAt: number, allowQuickReplies: boolean) => {
+      if (!allowQuickReplies) return;
+      if (suggestedReplies !== undefined) {
+        storeQuickReplies(deps, input.threadId, input.stepId, suggestedReplies, {
+          minCreatedAt: replyCreatedAt,
+        });
+      } else if (droppedCount > 0) {
+        recordQuickRepliesTailDrop(deps.logger, input.threadId, input.stepId, droppedCount);
+      } else if (input.resultStatus === 'completed' && answerText.trim().length > 0) {
+        recordQuickRepliesOmitted(
+          deps.logger,
+          input.threadId,
+          input.stepId,
+          answerText.trim().length,
+        );
+      }
+    },
+  };
 }

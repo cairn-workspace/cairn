@@ -202,7 +202,22 @@ export function createRepliesTailReader(): RepliesTailReader {
   };
 }
 
-export function withoutRepliesTail(text: string): string {
+export interface ExtractedRepliesTail {
+  readonly text: string;
+  readonly suggestedReplies: string[];
+  readonly droppedCount: number;
+}
+
+export function extractRepliesTail(text: string): ExtractedRepliesTail {
   const reader = createRepliesTailReader();
-  return reader.push(text) + reader.flush();
+  const visible = reader.push(text) + reader.flush();
+  return {
+    text: visible,
+    suggestedReplies: reader.take(),
+    droppedCount: reader.takeDroppedCount(),
+  };
+}
+
+export function withoutRepliesTail(text: string): string {
+  return extractRepliesTail(text).text;
 }

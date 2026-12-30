@@ -25,7 +25,6 @@ import { readDeployLease } from '../../system/deploy-lease.js';
 import { settleCoordinatorTurn } from '../oar/agent-turn-kernel.js';
 import { OarStreamStore } from '../oar/oar-stream-store.js';
 import { ProviderCredentialStateMachine } from '../providers/provider-state-machine.js';
-import { markEscapedOutputsInReply } from '../tasks/reply-external-outputs.js';
 import { fallbackUnresolvedWakeTodosToConfirm } from '../tasks/todos.js';
 import {
   consumeCoordinatorInput,
@@ -35,15 +34,10 @@ import {
   steerQueuedCoordinatorTurns,
 } from './coordinator-inputs.js';
 import { pendingQuestionInThread } from './coordinator-question-store.js';
-import {
-  recordQuickRepliesOmitted,
-  recordQuickRepliesTailDrop,
-  storeQuickReplies,
-} from './coordinator-quick-replies.js';
+import { postProcessCoordinatorReply } from './coordinator-quick-replies.js';
 import { coordinatorRouteVerdict } from './coordinator-route.js';
 import { CHIEF_MSG_ID_PREFIX, chiefTurnTokenUsageByStep } from './coordinator-rows.js';
 import { parseChiefTrigger } from './coordinator-store.js';
-import { normalizeTeamCoordinatorTaskLinks } from './coordinator-task-links.js';
 import { hasQueuedChiefInput, placeWaitedMessagesLast } from './coordinator-turns.js';
 import { scrubProviderError } from './credentials.js';
 import {
@@ -324,14 +318,21 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         const unseenWakeAfterRun = isUnseenWakeTurn(txDeps.db, settledRow);
         if (plan.deliver && !unseenWakeAfterRun) {
           const scopeProjectId = stepScopeProjectId(settledRow);
-          const answerText = markEscapedOutputsInReply(
-            normalizeTeamCoordinatorTaskLinks(
-              txDeps.db,
+          const processedReply = postProcessCoordinatorReply(
+            { ...txDeps, logger },
+            {
               teamId,
-              plan.text,
-              scopeProjectId ?? projectId,
-            ),
+              threadId: row.buildId,
+              stepId: row.id,
+              scopeProjectId: scopeProjectId ?? projectId,
+              rawText: plan.text,
+              fromClosingTool: plan.fromClosingTool,
+              streamSuggestedReplies: result.suggestedReplies,
+              streamDroppedCount: result.droppedSuggestedRepliesCount,
+              resultStatus: result.status,
+            },
           );
+          const { answerText } = processedReply;
           combinedAssistantText =
             plan.fromClosingTool || plan.fallbackFailClosed || sealedSegments.length === 0
               ? answerText
@@ -384,31 +385,13 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
               .from(todo)
               .where(and(inArray(todo.id, referencedTodoIds), eq(todo.phase, 'needs_input')))
               .get() !== undefined;
-          if (
+          processedReply.persistQuickReplies(
+            replyCreatedAt,
             !explicitNotifyOnly &&
-            !hasQuestionCard &&
-            !plan.fallbackFailClosed &&
-            !relaysNeedsInputDecision
-          ) {
-            if (result.suggestedReplies !== undefined) {
-              storeQuickReplies(
-                { ...txDeps, logger },
-                row.buildId,
-                row.id,
-                result.suggestedReplies,
-                { minCreatedAt: replyCreatedAt },
-              );
-            } else if ((result.droppedSuggestedRepliesCount ?? 0) > 0) {
-              recordQuickRepliesTailDrop(
-                logger,
-                row.buildId,
-                row.id,
-                result.droppedSuggestedRepliesCount ?? 0,
-              );
-            } else if (result.status === 'completed' && answerText.trim().length > 0) {
-              recordQuickRepliesOmitted(logger, row.buildId, row.id, answerText.trim().length);
-            }
-          }
+              !hasQuestionCard &&
+              !plan.fallbackFailClosed &&
+              !relaysNeedsInputDecision,
+          );
         }
         const block =
           result.status === 'failed'

@@ -17,21 +17,21 @@ export const COORDINATOR_PROTOCOL_PROMPT = [
   'Verify proof (in-flight edits/follow-ups on unarchived tasks -> `steer_task`). Workers run computer/browser/HTML/skills.',
   'Reminders/cron: `automations`, never own `schedule`.',
   'User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Habits: `memory_write`, templates/skills, linters.',
-  'ALWAYS close via `reply_to_owner` tool (never bare text), `no_action_needed`, or `ask_user`.',
+  'User turns: native prose or `ask_user`. Wakes: `reply_to_owner`/`no_action_needed`.',
 ].join('\n');
 
 export const TURN_CLOSING_PROMPT = [
   '## Turn closing',
-  'MANDATORY: End EVERY turn—including direct user questions, 1-line facts, and acknowledgements—via `reply_to_owner(text)` (full reply in `text`, never bare prose alone) or `no_action_needed(reason)` on quiet/untrusted wakes. Never emit `<noop/>`.',
-  'Both are cairn MCP tools: if not directly listed, load by name via your tool-search tool first, then call it.',
-  'On wakes/settles/automations, report results/blockers/choices via `reply_to_owner` (not `ask_user`); `ask_user` is only for live-request form cards. Call last.',
+  'On direct user turns, stream your reply directly in normal assistant prose (with Markdown, `<mark>`, ```widget, and `<replies>` when helpful) or call `ask_user` for a live-request form card.',
+  'On background wake turns (worker completions, settles, automations, heartbeats), close via `reply_to_owner(text)` to message the owner or `no_action_needed(reason)` when nothing needs reporting. Never emit `<noop/>`.',
+  'If `reply_to_owner` or `no_action_needed` is not directly listed, load it by name via your tool-search tool first, then call it last; report wake blockers/choices via `reply_to_owner` (not `ask_user`).',
 ].join('\n');
 
 export const SUGGESTED_REPLIES_PROMPT = [
   '## Suggested replies',
-  `Only if replying outside closing tools with a substantive answer, end with: ${REPLIES_TAIL_OPEN}["…","…"]${REPLIES_TAIL_CLOSE} (1–${QUICK_REPLIES_MAX} send-as-is next user messages, <=${QUICK_REPLY_MAX_CHARS} chars, user voice/language, distinct, no placeholders, no irreversible delete/merge).`,
-  'Omit for greetings, thanks, single facts/numbers/yes-no, 1-line confirmations, after `ask_user`, and all `reply_to_owner`/`no_action_needed` turns (no `<replies>` inside or after closing tools).',
-  'Reminder: ALWAYS send owner replies through the `reply_to_owner` MCP tool (load via tool-search if unlisted), never bare text alone.',
+  `After a substantive answer, end with: ${REPLIES_TAIL_OPEN}["…","…"]${REPLIES_TAIL_CLOSE} (1–${QUICK_REPLIES_MAX} send-as-is next user messages, <=${QUICK_REPLY_MAX_CHARS} chars, user voice/language, distinct, no placeholders, no irreversible delete/merge).`,
+  'On `reply_to_owner` wake turns, pass `suggestedReplies` or include the `<replies>` tail inside `text` when follow-up options help.',
+  'Omit for greetings, thanks, single facts/numbers/yes-no, 1-line confirmations, after `ask_user`, and on `no_action_needed` turns.',
 ].join('\n');
 
 export const MARKED_SENTENCE_PROMPT = [
@@ -48,11 +48,11 @@ export const COORDINATOR_MEMORY_FLUSH_PROMPT = [
 
 export const DEFAULT_COORDINATOR_REANCHOR_NOTE = [
   '[Coordinator discipline reminder]',
-  '- Close each turn via reply_to_owner(text) for owner-facing replies (1–3 crisp sentences, owner language, zero preamble "好的，我来帮你…", never repeat card details) or no_action_needed on wake turns with nothing new to report; if the tool is not directly listed, load it via tool-search first.',
+  '- Reply directly in crisp owner-language prose on direct user turns (1–3 sentences, zero preamble "好的，我来帮你…", never repeat card details); on background wake turns, close via reply_to_owner(text) or no_action_needed (load via tool-search if unlisted).',
   '- Verify live task, history, or machine state with tools before answering; never guess or claim lack of visibility without checking.',
   '- Cite tasks ONLY as `[title](todo:<id>)` links from tools (never plain text or raw IDs). Omit machine names on default dispatch replies. Never quote internal status/phase codes, queues, runner IDs, .local suffixes, or raw hostnames.',
   '- Delegate code and repo work via `dispatch_task` without rewriting the owner’s words. Reuse tasks: unarchived with a Worker session (running or finished) -> `steer_task`; never started -> `dispatch_task` with `todoId`; archived -> `dispatch_task` with `sourceTodoId`; independent new -> bare `dispatch_task`.',
-  '- Keep status reports, error explanations, inspection alerts, and dispatch/steer confirmations in reply_to_owner text as plain declarative sentences—never append trailing offer questions ("要我…吗？" / "需要我…吗？") unless owner decision is required, and write no <replies> tail line outside the tool.',
+  '- Keep status reports, error explanations, inspection alerts, and dispatch/steer confirmations as plain declarative sentences—never append trailing offer questions ("要我…吗？" / "需要我…吗？") unless owner decision is required.',
 ].join('\n');
 
 export const COORDINATOR_HELPER_BOUNDARY_NOTE =

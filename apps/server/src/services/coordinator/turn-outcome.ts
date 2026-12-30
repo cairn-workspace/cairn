@@ -26,7 +26,40 @@ export interface RecordTurnOutcomeInput {
   readonly reason?: NoActionReason | null | undefined;
   readonly evidence?: readonly string[] | undefined;
   readonly dedupeKey?: string | null | undefined;
+  readonly suggestedReplies?: readonly string[] | undefined;
+  readonly droppedSuggestedRepliesCount?: number | undefined;
   readonly now?: number | undefined;
+}
+
+export interface TurnOutcomeSuggestedReplies {
+  readonly suggestedReplies?: readonly string[] | undefined;
+  readonly droppedCount: number;
+}
+
+const turnOutcomeSuggestedReplies = new Map<string, TurnOutcomeSuggestedReplies>();
+
+function rememberTurnOutcomeSuggestedReplies(
+  turnId: string,
+  suggestedReplies: readonly string[] | undefined,
+  droppedCount: number,
+): void {
+  if (suggestedReplies === undefined && droppedCount <= 0) return;
+  if (turnOutcomeSuggestedReplies.size >= 1000) {
+    const oldest = turnOutcomeSuggestedReplies.keys().next().value;
+    if (oldest !== undefined) turnOutcomeSuggestedReplies.delete(oldest);
+  }
+  turnOutcomeSuggestedReplies.set(turnId, {
+    ...(suggestedReplies !== undefined ? { suggestedReplies: [...suggestedReplies] } : {}),
+    droppedCount,
+  });
+}
+
+export function takeTurnOutcomeSuggestedReplies(
+  turnId: string,
+): TurnOutcomeSuggestedReplies | undefined {
+  const entry = turnOutcomeSuggestedReplies.get(turnId);
+  if (entry !== undefined) turnOutcomeSuggestedReplies.delete(turnId);
+  return entry;
 }
 
 export interface RecordTurnOutcomeResult {
@@ -224,6 +257,13 @@ export function recordTurnOutcome(input: RecordTurnOutcomeInput): RecordTurnOutc
     }
   }
 
+  if (input.kind === 'reply') {
+    rememberTurnOutcomeSuggestedReplies(
+      turnId,
+      input.suggestedReplies,
+      input.droppedSuggestedRepliesCount ?? 0,
+    );
+  }
   const verificationState: TurnVerificationState =
     evidence.length > 0 ? 'evidence_attached' : 'reported';
   try {

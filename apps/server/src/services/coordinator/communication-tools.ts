@@ -10,7 +10,7 @@ import {
   roleHasCapability,
   TURN_EVIDENCE_SCHEMA,
 } from '@cairn/oar-runtime';
-import { withoutRepliesTail } from '@cairn/shared';
+import { extractRepliesTail, QUICK_REPLIES_MAX, QUICK_REPLY_MAX_CHARS } from '@cairn/shared';
 import { HttpError } from '../../lib/errors.js';
 import type { CoordinatorMcpDeps } from './oar-coordinator-mcp-validation.js';
 import { type NoActionReason, recordTurnOutcome } from './turn-outcome.js';
@@ -30,6 +30,8 @@ export interface RecordCommunicationInput {
   readonly reason?: NoActionReason | undefined;
   readonly evidence?: readonly string[] | undefined;
   readonly dedupeKey?: string | undefined;
+  readonly suggestedReplies?: readonly string[] | undefined;
+  readonly droppedSuggestedRepliesCount?: number | undefined;
 }
 
 export interface CommunicationToolDeps {
@@ -47,6 +49,15 @@ function parseDedupeKey(raw: unknown): string | undefined {
     throw badRequest('dedupeKey must be a non-empty string');
   }
   return raw.trim();
+}
+
+function parseSuggestedReplies(raw: unknown): readonly string[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw) || raw.some((item) => typeof item !== 'string')) {
+    throw badRequest('suggestedReplies must be an array of strings');
+  }
+  const cleaned = raw.map((item) => item.trim()).filter((item) => item !== '');
+  return cleaned.length > 0 ? cleaned : undefined;
 }
 
 export function createReplyToOwnerTool(
@@ -82,6 +93,12 @@ export function createReplyToOwnerTool(
           description:
             'Stable event identifier for this alert (for example taskId + revision). Replays with an already-delivered dedupeKey are ignored without a second delivery.',
         },
+        suggestedReplies: {
+          type: 'array',
+          maxItems: QUICK_REPLIES_MAX,
+          items: { type: 'string', minLength: 1, maxLength: QUICK_REPLY_MAX_CHARS },
+          description: 'Optional concise next-step replies for the owner.',
+        },
         evidence: TURN_EVIDENCE_SCHEMA,
       },
     },
@@ -92,12 +109,21 @@ export function createReplyToOwnerTool(
       if (!ctx.turnId || !ctx.threadId) {
         throw badRequest('reply_to_owner requires an active turn context');
       }
-      const text = withoutRepliesTail(typeof args.text === 'string' ? args.text : '').trim();
+      const extracted = extractRepliesTail(typeof args.text === 'string' ? args.text : '');
+      const text = extracted.text.trim();
       if (text === '') {
         throw badRequest('reply_to_owner requires non-empty text');
       }
       const evidence = parseTurnEvidence(args.evidence, badRequest);
       const dedupeKey = parseDedupeKey(args.dedupeKey);
+      const explicitReplies = parseSuggestedReplies(args.suggestedReplies);
+      const suggestedReplies =
+        explicitReplies ??
+        (extracted.suggestedReplies.length > 0 ? extracted.suggestedReplies : undefined);
+      const droppedSuggestedRepliesCount =
+        explicitReplies === undefined && extracted.droppedCount > 0
+          ? extracted.droppedCount
+          : undefined;
       return deps.record({
         turnId: ctx.turnId,
         threadId: ctx.threadId,
@@ -105,6 +131,8 @@ export function createReplyToOwnerTool(
         text,
         ...(evidence !== undefined ? { evidence } : {}),
         ...(dedupeKey !== undefined ? { dedupeKey } : {}),
+        ...(suggestedReplies !== undefined ? { suggestedReplies } : {}),
+        ...(droppedSuggestedRepliesCount !== undefined ? { droppedSuggestedRepliesCount } : {}),
       });
     },
   };
