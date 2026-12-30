@@ -48,11 +48,10 @@ export function ShimmerText(props: { children: string; class: string; style?: Te
     );
   }
   const width = signal(0);
-  const staticText = () => reduceMotion() || platform.os === "windows";
   const glint = createMotion({ initial: { translateX: -GLINT } });
   const words = createMotion({ initial: { translateX: GLINT } });
   effect(() => {
-    if (width() === 0 || staticText()) return;
+    if (width() === 0 || reduceMotion()) return;
     const across = GLINT_TRAVEL - GLINT;
     const timing = { duration: GLINT_MS, easing: Easing.linear, iterations: "infinite", frameRate: 30 } as const;
     void glint.play({ ...timing, keyframes: { translateX: [-GLINT, across] } });
@@ -67,7 +66,7 @@ export function ShimmerText(props: { children: string; class: string; style?: Te
       <Text testID={props.testID} class={`${props.class} text-foreground/45`} style={props.style}>
         {props.children}
       </Text>
-      <If when={width() > 0 && !staticText()}>
+      <If when={width() > 0 && !reduceMotion()}>
         <View
           testID="shimmer-overlay"
           accessibilityElementsHidden
