@@ -19,16 +19,16 @@ test("ConversationPane and TaskThreadTab render richTimelineFixture through shar
   });
 
   await app.waitFor("conversation-surface-main");
-  await app.waitFor("All checks are green on main.");
+  await app.waitFor("Queued steer bar and AskUserQuestion approval card are active in the Worker timeline.");
   expect(app.shows("conversation-surface-main")).toBe(true);
-  await sleep(600);
+  await sleep(800);
   await app.screenshot(`${SHOT_DIR}/01-rich-timeline-coordinator.png`).catch(() => undefined);
 
   await app.press("worker-row-t1");
   await app.waitFor("conversation-surface-drawer");
-  await app.waitFor("ConversationSurface rendered cleanly for Worker mode.");
+  await app.waitFor("ConversationSurface rendered cleanly for Worker mode with rich timeline states.");
   expect(app.shows("conversation-surface-main")).toBe(true);
   expect(app.shows("conversation-surface-drawer")).toBe(true);
-  await sleep(600);
+  await sleep(800);
   await app.screenshot(`${SHOT_DIR}/02-rich-timeline-worker.png`).catch(() => undefined);
 });
