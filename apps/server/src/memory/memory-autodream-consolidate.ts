@@ -7,6 +7,7 @@ import {
   normalizeRelativeDates,
 } from './memory-autodream-semantic.js';
 import type { AutoDreamAsyncResult, AutoDreamSkippedReason } from './memory-autodream-state.js';
+import { extractMemorySubjectKey } from './memory-conflict.js';
 import {
   BULLET_PREFIX_RE,
   isStaleMemoryLine,
@@ -17,7 +18,6 @@ import {
 } from './memory-file-layout.js';
 
 const EXPIRES_DATE_RE = /(?:\bexpires\s*:\s*|\buntil\s+)(\d{4})-(\d{2})-(\d{2})\b/i;
-const KEY_VALUE_BULLET_RE = /^\s*[-*]\s+([^:=：]{2,64}?)\s*(?::|：|=|->)\s*(.+)$/;
 
 export function lineHash(line: string): string {
   const normalized = line.replace(/\s+/g, ' ').trim();
@@ -32,14 +32,6 @@ function normalizeFragmentKey(line: string): string {
     .replace(/\s+/g, ' ')
     .trim()
     .replace(TRAILING_PUNCT_RE, '');
-}
-
-function extractSubjectKey(line: string): string | null {
-  const match = KEY_VALUE_BULLET_RE.exec(line);
-  if (match === null) return null;
-  const rawKey = (match[1] ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
-  if (rawKey.length < 2) return null;
-  return rawKey;
 }
 
 function isStaleLine(line: string, now: number): boolean {
@@ -143,7 +135,7 @@ export function consolidateDocumentContent(
   for (let i = 0; i < deduped.length; i += 1) {
     const item = deduped[i];
     if (item === undefined || item.structural) continue;
-    const subject = extractSubjectKey(item.line);
+    const subject = extractMemorySubjectKey(item.line);
     if (subject !== null) lastIndexBySubject.set(subject, i);
   }
 
@@ -155,7 +147,7 @@ export function consolidateDocumentContent(
       resolved.push(item);
       continue;
     }
-    const subject = extractSubjectKey(item.line);
+    const subject = extractMemorySubjectKey(item.line);
     if (subject !== null && lastIndexBySubject.get(subject) !== i) {
       contradictionsPruned += 1;
       prunedLines.push(item.line);
