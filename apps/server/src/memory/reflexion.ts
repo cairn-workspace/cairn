@@ -9,13 +9,13 @@ import {
 import { inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { skillState } from '../db/schema.js';
-import { REFLEXION_ORIGIN_MARKER } from '../services/integrations/skill-fs-cache.js';
+import { REFLEXION_ORIGIN_MARKER } from '../integrations/skill-fs-cache.js';
 import {
   assertCairnWritable,
   invalidateSkillHashCache,
   invalidateSkillScanCache,
   scanLocalSkills,
-} from '../services/integrations/skills.js';
+} from '../integrations/skills.js';
 
 export { REFLEXION_ORIGIN_MARKER };
 export const DEFAULT_REFLEXION_STALE_MS = 30 * 24 * 60 * 60 * 1000;

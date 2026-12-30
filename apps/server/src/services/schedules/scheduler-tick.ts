@@ -10,6 +10,8 @@ import {
   effectRegistry,
   reconcileEffects,
 } from '../../runtime/actions/external-effects.js';
+import { dispatchHostedCleanup } from '../../state/projects/hosted-cleanup.js';
+import { sweepWaitingTaskTests } from '../../state/projects/main-catch-up.js';
 import {
   ATTACHMENT_GC_INTERVAL_MS,
   type GcLogger,
@@ -24,8 +26,6 @@ import { fireDueChiefWakes, sweepAbandonedChiefSteps } from '../coordinator/serv
 import { MACHINE_STALE_OFFLINE_MS, sweepStaleMachines } from '../machines/machines.js';
 import { sweepOfflineRunners } from '../machines/runner-offline.js';
 import { expireStalledStops } from '../oar/oar-stop-timeout.js';
-import { dispatchHostedCleanup } from '../projects/hosted-cleanup.js';
-import { sweepWaitingTaskTests } from '../projects/main-catch-up.js';
 import { sweepQuotaWaitSteps } from '../providers/quota-wait.js';
 import { retireSupersededWorkerSessions } from '../tasks/build-stop.js';
 import { sweepFailedRetries } from '../tasks/needs-you.js';

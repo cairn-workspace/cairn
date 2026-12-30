@@ -44,6 +44,7 @@ import {
   markNotificationRead,
   markNotificationUnread,
 } from '../integrations/notifications/notifications.js';
+import { filterKnownSkillIds } from '../integrations/skills.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError, parseWith } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
@@ -63,7 +64,6 @@ import {
 } from '../services/conversations/team-stream-session.js';
 import { runCoordinatorOneShot } from '../services/coordinator/coordinator-oneshot.js';
 import { installMissingCoordinatorRuntime } from '../services/coordinator/host-runtime-block.js';
-import { filterKnownSkillIds } from '../services/integrations/skills.js';
 import {
   AUTH_COOKIE,
   clearAuthCookie,

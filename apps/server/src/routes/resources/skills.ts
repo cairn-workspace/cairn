@@ -11,13 +11,6 @@ import {
 } from '@cairn/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { conditionalGet } from '../../lib/conditional-get.js';
-import { HttpError, notFound, parseWith } from '../../lib/errors.js';
-import { nowMs } from '../../lib/ids.js';
-import {
-  loadLockedHoldoutCases,
-  runHoldoutGatedPrune,
-} from '../../memory/reflexion-holdout-prune.js';
 import {
   checkSkillUpdates,
   importSkill,
@@ -26,7 +19,7 @@ import {
   SKILL_UPDATE_CHECK_MIN_INTERVAL_MS,
   type SkillImportOpts,
   skillImportOptsOf,
-} from '../../services/integrations/skill-import.js';
+} from '../../integrations/skill-import.js';
 import {
   listArchivedSkills,
   pruneReflexionSkills,
@@ -34,7 +27,7 @@ import {
   runReflexionCycle,
   setSkillLocked,
   setSkillState,
-} from '../../services/integrations/skill-lifecycle.js';
+} from '../../integrations/skill-lifecycle.js';
 import {
   createLocalSkill,
   deleteLocalSkill,
@@ -44,11 +37,18 @@ import {
   resolveTeamSkill,
   rollbackLocalSkill,
   updateLocalSkill,
-} from '../../services/integrations/skills.js';
+} from '../../integrations/skills.js';
 import {
   getTeamGlobalInstructions,
   updateTeamGlobalInstructions,
-} from '../../services/integrations/skills-sync.js';
+} from '../../integrations/skills-sync.js';
+import { conditionalGet } from '../../lib/conditional-get.js';
+import { HttpError, notFound, parseWith } from '../../lib/errors.js';
+import { nowMs } from '../../lib/ids.js';
+import {
+  loadLockedHoldoutCases,
+  runHoldoutGatedPrune,
+} from '../../memory/reflexion-holdout-prune.js';
 import { listTeamSkills, withSkillSource } from '../../system/bootstrap.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody, optionalJsonBody, requireTeam, zodJson, zodQuery } from '../helpers.js';

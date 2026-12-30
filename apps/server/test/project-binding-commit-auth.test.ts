@@ -5,8 +5,8 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { migrateDatabase } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
+import { upsertGithubConnection } from '../src/integrations/github-connection.js';
 import type { FetchLike } from '../src/lib/github.js';
-import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
 import { createPairedDevice } from '../src/services/machines/paired-devices.js';
 import { bootServer } from './helpers.js';
 

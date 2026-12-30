@@ -11,8 +11,8 @@ import {
   team,
   todo,
 } from '../../db/schema.js';
+import { stdioConnectorStatus } from '../../integrations/mcp-servers.js';
 import { nowMs } from '../../lib/ids.js';
-import { stdioConnectorStatus } from '../integrations/mcp-servers.js';
 import { includingArchived } from '../tasks/active-records.js';
 import type { MachineDeps } from './machine-deps.js';
 

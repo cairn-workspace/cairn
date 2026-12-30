@@ -26,10 +26,6 @@ import {
 import { requireCoordinatorRule } from '../services/coordinator/helpers.js';
 import { handoffOarSession } from '../services/oar/oar-session-handoff.js';
 import { oarHandoffDepsOf, oarStreamStoreOf } from '../services/oar/oar-worker-dispatch-context.js';
-import {
-  assertProjectWritable,
-  assertTodoWritable,
-} from '../services/projects/project-writable.js';
 import { setQuotaResume } from '../services/providers/quota-wait.js';
 import { assertPlatformUnlocked } from '../services/providers/routing-rules.js';
 import {
@@ -54,6 +50,7 @@ import {
 } from '../services/tasks/todos.js';
 import { requireTeamTodo } from '../services/tasks/tool-guards.js';
 import { markArtifactNotesSent } from '../state/artifacts/artifact-notes.js';
+import { assertProjectWritable, assertTodoWritable } from '../state/projects/project-writable.js';
 import type { AppContext } from '../system/context.js';
 import {
   patchTodoBodySchema,

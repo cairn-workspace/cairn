@@ -22,6 +22,7 @@ import {
   type ProposalStatus,
   proposalCardId,
 } from '../../runtime/actions/action-proposals.js';
+import type { ProjectPatchDeps } from '../../state/projects/project-validation.js';
 import {
   QUESTION_ANSWER_FOLLOWUP_PREFIX,
   QUESTION_CANCEL_FOLLOWUP_PREFIX,
@@ -42,7 +43,6 @@ import {
   reopenTodoForFollowup,
 } from '../oar/oar-worker-dispatch.js';
 import { writeSessionStatus } from '../oar/session-writers.js';
-import type { ProjectPatchDeps } from '../projects/project-validation.js';
 import { answerCodeCard } from './code-cards.js';
 import {
   askQuestionContentOf,

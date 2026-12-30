@@ -6,7 +6,7 @@ import {
   machine as machineTable,
   type session as sessionTable,
 } from '../src/db/schema.js';
-import { createSecret } from '../src/services/integrations/secrets.js';
+import { createSecret } from '../src/integrations/secrets.js';
 import { acceptRunnerAccountChange } from '../src/services/machines/runner-account-changes.js';
 import {
   isRunnerVendorAccountSwitchDestination,

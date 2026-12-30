@@ -7,9 +7,8 @@ const SCANNED = ['apps/server/src', 'apps/daemon/src'];
 const DECL = /^(?:export )?(?:const|let) ([A-Za-z_$][\w$]*) = new (Map|Set)\s*[<(]/;
 
 const ALLOWED: Record<string, string> = {
-  'apps/server/src/services/integrations/skill-source-store.ts:OS_METADATA_FILES':
-    'constant lookup table',
-  'apps/server/src/services/integrations/skill-import/update-checks.ts:checksInFlight':
+  'apps/server/src/integrations/skill-source-store.ts:OS_METADATA_FILES': 'constant lookup table',
+  'apps/server/src/integrations/skill-import/update-checks.ts:checksInFlight':
     'dedupes concurrent update checks keyed on skill-sources file path and team; coordinates a filesystem resource',
   'apps/daemon/src/machine/child-env.ts:STRIPPED_ENV_KEYS': 'constant lookup table',
   'apps/daemon/src/workspace/local-merge.ts:repoMergeChains':
@@ -48,16 +47,15 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/machines/account-model-ineligibility.ts:ineligibleUntilByKey':
     'TTL-bounded model ineligibility cache keyed on unique machineId+vendor+accountId+model; cleared via clearAccountModelIneligibility()',
   'apps/server/src/services/machines/machine-deps.ts:DEFERRED_SIGNALS': 'constant lookup table',
-  'apps/server/src/services/integrations/mcp-icons.ts:ICON_TYPES': 'constant lookup table',
-  'apps/server/src/services/integrations/mcp-package.ts:SCRIPT_RUNNERS': 'constant lookup table',
-  'apps/server/src/services/integrations/mcp-package.ts:NOT_A_PACKAGE': 'constant lookup table',
-  'apps/server/src/services/integrations/mcp-package.ts:NPX_VALUE_FLAGS': 'constant lookup table',
-  'apps/server/src/services/integrations/mcp-package.ts:UVX_VALUE_FLAGS': 'constant lookup table',
-  'apps/server/src/services/integrations/mcp-package.ts:DOCKER_VALUE_FLAGS':
+  'apps/server/src/integrations/mcp-icons.ts:ICON_TYPES': 'constant lookup table',
+  'apps/server/src/integrations/mcp-package.ts:SCRIPT_RUNNERS': 'constant lookup table',
+  'apps/server/src/integrations/mcp-package.ts:NOT_A_PACKAGE': 'constant lookup table',
+  'apps/server/src/integrations/mcp-package.ts:NPX_VALUE_FLAGS': 'constant lookup table',
+  'apps/server/src/integrations/mcp-package.ts:UVX_VALUE_FLAGS': 'constant lookup table',
+  'apps/server/src/integrations/mcp-package.ts:DOCKER_VALUE_FLAGS': 'constant lookup table',
+  'apps/server/src/integrations/mcp-paste-shell.ts:CAIRN_MANAGED_MCP_PROGRAMS':
     'constant lookup table',
-  'apps/server/src/services/integrations/mcp-paste-shell.ts:CAIRN_MANAGED_MCP_PROGRAMS':
-    'constant lookup table',
-  'apps/server/src/services/integrations/mcp-paste-shell.ts:FORBIDDEN_INLINE_EXEC_FLAGS':
+  'apps/server/src/integrations/mcp-paste-shell.ts:FORBIDDEN_INLINE_EXEC_FLAGS':
     'constant lookup table',
   'apps/server/src/memory/memory-edit.ts:CONTINUABLE_STATUSES': 'constant lookup table',
   'apps/server/src/memory/memory-index.ts:GENERIC_QUERY_WORDS': 'constant lookup table',
@@ -79,11 +77,11 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/oar/oar-session-meta-cache.ts:metaCache':
     'bounded LRU stat-validated cache of OAR .meta.json session metadata keyed on resolved filesystem path',
   'apps/server/src/services/tasks/todo-read.ts:TERMINAL_SESSION_STATUSES': 'constant lookup table',
-  'apps/server/src/services/integrations/skill-source-store.ts:skillSourcesCache':
+  'apps/server/src/integrations/skill-source-store.ts:skillSourcesCache':
     'bounded LRU stat-validated cache of skill-sources.json files keyed on resolved filesystem path',
-  'apps/server/src/services/integrations/skills-discovery.ts:skillScanCache':
+  'apps/server/src/integrations/skills-discovery.ts:skillScanCache':
     'bounded LRU stat-validated cache of local skill directory scans keyed on resolved filesystem path',
-  'apps/server/src/services/integrations/skills-integrity.ts:skillHashCache':
+  'apps/server/src/integrations/skills-integrity.ts:skillHashCache':
     'bounded LRU stat-validated cache of skill directory content digests keyed on resolved filesystem path',
   'apps/server/src/integrations/notifications/push.ts:GONE_STATUSES': 'constant lookup table',
   'apps/server/src/services/tasks/thread-pr.ts:PASSING_CONCLUSIONS': 'constant lookup table',
@@ -100,16 +98,14 @@ const ALLOWED: Record<string, string> = {
     'constant lookup table inside the generated extension source',
   'apps/server/src/services/oar/oar-stream-compact.ts:PRESERVED_METADATA_KEYS':
     'constant lookup table',
-  'apps/server/src/services/integrations/connector-url-safety.ts:BLOCKED_HOSTNAMES':
+  'apps/server/src/integrations/connector-url-safety.ts:BLOCKED_HOSTNAMES': 'constant lookup table',
+  'apps/server/src/integrations/connector-broker.ts:SENSITIVE_HEADER_NAMES':
     'constant lookup table',
-  'apps/server/src/services/integrations/connector-broker.ts:SENSITIVE_HEADER_NAMES':
+  'apps/server/src/integrations/mcp-paste-shell.ts:DIRECT_COMMAND_EXECUTABLES':
     'constant lookup table',
-  'apps/server/src/services/integrations/mcp-paste-shell.ts:DIRECT_COMMAND_EXECUTABLES':
+  'apps/server/src/integrations/mcp-paste-shell.ts:FORBIDDEN_SHELL_EXECUTABLES':
     'constant lookup table',
-  'apps/server/src/services/integrations/mcp-paste-shell.ts:FORBIDDEN_SHELL_EXECUTABLES':
-    'constant lookup table',
-  'apps/server/src/services/integrations/mcp-paste-shell.ts:FORBIDDEN_SHELL_FLAGS':
-    'constant lookup table',
+  'apps/server/src/integrations/mcp-paste-shell.ts:FORBIDDEN_SHELL_FLAGS': 'constant lookup table',
   'apps/server/src/services/providers/automatic-account-switch.ts:pendingAutomaticSwitches':
     'in-flight automatic account switch states keyed on unique sessionId:runEpoch; cleared on settle',
   'apps/server/src/services/providers/account-circuit-breaker.ts:manualSelectionSeqByScope':
@@ -130,7 +126,7 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/oar/worker-artifact-check.ts:SPREADSHEET_EXTS': 'constant lookup table',
   'apps/server/src/services/oar/worker-artifact-check.ts:DOCUMENT_EXTS': 'constant lookup table',
   'apps/server/src/services/oar/worker-artifact-check.ts:DATA_EXTS': 'constant lookup table',
-  'apps/server/src/services/integrations/mcp-http-transport.ts:detectedProtocolByUrl':
+  'apps/server/src/integrations/mcp-http-transport.ts:detectedProtocolByUrl':
     'Bounded (max 256) process-wide cache of detected Streamable HTTP vs legacy SSE protocol per normalized external MCP URL',
   'apps/server/src/services/machines/machine-account-quota-ensure-fresh.ts:preParkProbeLastAtByKey':
     'coalesces concurrent pre-park Antigravity quota probes per (teamId, model) for 60s across the server process; prunes entries older than 10 min once over 512 keys',

@@ -5,6 +5,12 @@ import { build, chiefMessage, message, project, secret, todo } from '../src/db/s
 import { createSlackAdapter } from '../src/integrations/im/slack.js';
 import type { ImOutboundMessage } from '../src/integrations/im/types.js';
 import { createWechatAdapter } from '../src/integrations/im/wechat.js';
+import {
+  createSecret,
+  deleteSecret,
+  syncRegisteredTeamSecrets,
+  updateSecret,
+} from '../src/integrations/secrets.js';
 import { createServerLogger } from '../src/lib/logger.js';
 import { insertMessageRow } from '../src/services/conversations/transcript.js';
 import { buildCoordinatorDiagnostics } from '../src/services/coordinator/coordinator-diagnostics.js';
@@ -13,12 +19,6 @@ import {
   ensureChief,
   upsertChiefMessage,
 } from '../src/services/coordinator/coordinator-store.js';
-import {
-  createSecret,
-  deleteSecret,
-  syncRegisteredTeamSecrets,
-  updateSecret,
-} from '../src/services/integrations/secrets.js';
 import { upsertMessage } from '../src/services/machines/machine-deps.js';
 import { readRunTrace } from '../src/services/oar/run-trace.js';
 import { bootServer } from './helpers.js';

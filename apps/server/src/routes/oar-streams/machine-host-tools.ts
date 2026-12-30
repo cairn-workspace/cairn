@@ -13,6 +13,17 @@ import { and, desc, eq, like, ne } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { chiefMessage, oarSessionFollowup, session, todo } from '../../db/schema.js';
+import {
+  connectorToolDescriptorsForTeam,
+  executeConnectorToolCall,
+} from '../../integrations/connector-broker.js';
+import {
+  connectorSlugs,
+  mcpConnectorDepsOf,
+  stdioMcpServerSpecs,
+} from '../../integrations/mcp-servers.js';
+import { openGrantedSecretValue, recordSecretAudit } from '../../integrations/secrets.js';
+import { executeWebSearch } from '../../integrations/web-search.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { proposalCardId } from '../../runtime/actions/action-proposals.js';
@@ -23,17 +34,6 @@ import {
   readQuestion,
   writeQuestion,
 } from '../../services/coordinator/coordinator-question-store.js';
-import {
-  connectorToolDescriptorsForTeam,
-  executeConnectorToolCall,
-} from '../../services/integrations/connector-broker.js';
-import {
-  connectorSlugs,
-  mcpConnectorDepsOf,
-  stdioMcpServerSpecs,
-} from '../../services/integrations/mcp-servers.js';
-import { openGrantedSecretValue, recordSecretAudit } from '../../services/integrations/secrets.js';
-import { executeWebSearch } from '../../services/integrations/web-search.js';
 import {
   forwardOarApproval,
   forwardOarQuestion,

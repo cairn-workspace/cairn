@@ -4,7 +4,7 @@ import {
   readWebSearchConfig,
   saveWebSearchConfig,
   testWebSearchConnection,
-} from '../../services/integrations/web-search.js';
+} from '../../integrations/web-search.js';
 import type { AppContext } from '../../system/context.js';
 import { requireTeam, zodJson } from '../helpers.js';
 

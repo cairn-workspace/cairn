@@ -15,7 +15,7 @@ import {
   deleteProject,
   deleteProjectInTx,
   finalizeProjectDelete,
-} from '../src/services/projects/projects.js';
+} from '../src/state/projects/projects.js';
 import { bootServer, postProject } from './helpers.js';
 
 const disposables: Array<() => void> = [];

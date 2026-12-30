@@ -52,19 +52,15 @@ vi.mock('node:fs', async (importOriginal) => {
 });
 
 import { skillState } from '../src/db/schema.js';
-import { gateAndPromoteReflexion, REFLEXION_ORIGIN_MARKER } from '../src/memory/reflexion.js';
-import { skillSourceStatus } from '../src/services/integrations/skill-import.js';
-import {
-  archiveSkill,
-  restoreArchivedSkill,
-} from '../src/services/integrations/skill-lifecycle.js';
+import { skillSourceStatus } from '../src/integrations/skill-import.js';
+import { archiveSkill, restoreArchivedSkill } from '../src/integrations/skill-lifecycle.js';
 import {
   invalidateSkillSourcesCache,
   readAllSkillSources,
   readSkillSource,
   removeSkillSource,
   writeSkillSource,
-} from '../src/services/integrations/skill-source-store.js';
+} from '../src/integrations/skill-source-store.js';
 import {
   createLocalSkill,
   deleteLocalSkill,
@@ -79,11 +75,9 @@ import {
   scanLocalSkillsWithMeta,
   scanSkillsRoot,
   updateLocalSkill,
-} from '../src/services/integrations/skills.js';
-import {
-  computeSyncRevision,
-  ingestMachineSyncReport,
-} from '../src/services/integrations/skills-sync.js';
+} from '../src/integrations/skills.js';
+import { computeSyncRevision, ingestMachineSyncReport } from '../src/integrations/skills-sync.js';
+import { gateAndPromoteReflexion, REFLEXION_ORIGIN_MARKER } from '../src/memory/reflexion.js';
 import { listTeamSkills } from '../src/system/bootstrap.js';
 import { bootServer } from './helpers.js';
 

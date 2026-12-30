@@ -7,9 +7,7 @@ import {
   chiefThread,
   coordinatorInput,
 } from '../src/db/schema.js';
-import { HttpError } from '../src/lib/errors.js';
-import { answerProposal, dispatchActionWakes } from '../src/runtime/actions/action-proposals.js';
-import * as broker from '../src/services/integrations/connector-broker.js';
+import * as broker from '../src/integrations/connector-broker.js';
 import {
   type ConnectorBrokerDeps,
   type ConnectorCallContext,
@@ -18,16 +16,18 @@ import {
   type DnsLookupFn,
   executeConnectorToolCall,
   sanitizeBrokerText,
-} from '../src/services/integrations/connector-broker.js';
+} from '../src/integrations/connector-broker.js';
 import {
   assertBrokerUrlSafe,
   createBrokerFetch,
-} from '../src/services/integrations/connector-url-safety.js';
+} from '../src/integrations/connector-url-safety.js';
 import {
   mcpConnectorDepsOf,
   newMcpOAuthState,
   publicOAuthFetch,
-} from '../src/services/integrations/mcp-servers.js';
+} from '../src/integrations/mcp-servers.js';
+import { HttpError } from '../src/lib/errors.js';
+import { answerProposal, dispatchActionWakes } from '../src/runtime/actions/action-proposals.js';
 import { fakeMcp, insertConnector } from './fake-mcp-connector.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 

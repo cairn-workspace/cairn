@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
-import { deleteProject } from '../src/services/projects/projects.js';
+import { deleteProject } from '../src/state/projects/projects.js';
 import { AGENT_ID, H, registerChiefHarness } from './chief-harness.js';
 import { listStoredMemoryEntries } from './memory-corrections-harness.js';
 

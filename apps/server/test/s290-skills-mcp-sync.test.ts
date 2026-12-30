@@ -7,13 +7,13 @@ import { describe, expect, it } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { openMemoryDb } from '../src/db/client.js';
 import { machine, mcpConnector, skillState, team } from '../src/db/schema.js';
-import { localMcpEntries } from '../src/services/integrations/mcp-local.js';
+import { localMcpEntries } from '../src/integrations/mcp-local.js';
 import {
   buildMachineSyncBundle,
   computeSyncRevision,
   ingestMachineSyncReport,
   type SecretBox,
-} from '../src/services/integrations/skills-sync.js';
+} from '../src/integrations/skills-sync.js';
 import { buildLazySkillsIndexBlock } from '../src/services/oar/lazy-skills-index.js';
 import { bootServer, issueApiKey } from './helpers.js';
 import { importLocalMcp } from './mcp-local-test-helper.js';

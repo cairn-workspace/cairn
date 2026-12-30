@@ -11,8 +11,8 @@ import {
   project as projectTable,
   todo as todoTable,
 } from '../src/db/schema.js';
+import { upsertGithubConnection } from '../src/integrations/github-connection.js';
 import type { FetchLike } from '../src/lib/github.js';
-import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
 import type { AppContext } from '../src/system/context.js';
 import { bootServer, insertMachine, req } from './helpers.js';
 

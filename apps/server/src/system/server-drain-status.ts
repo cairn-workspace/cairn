@@ -2,7 +2,7 @@ import type { ServerDrainStatus } from '@cairn/shared';
 import { and, count, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { chiefThread, computerCall, coordinatorInput, session } from '../db/schema.js';
-import { outsideArchivedProject } from '../services/projects/project-visibility.js';
+import { outsideArchivedProject } from '../state/projects/project-visibility.js';
 
 const ACTIVE_WORKER_STATUSES = ['opening', 'active', 'stopping'] as const;
 const WORKER_KINDS = ['worker', 'helper'] as const;
