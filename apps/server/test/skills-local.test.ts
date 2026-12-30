@@ -5,7 +5,7 @@ import { parseSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
 import { afterAll, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { scanLocalSkills } from '../src/integrations/skills.js';
-import { bootServer, req, type TestServer } from './helpers.js';
+import { bootServer, req } from './helpers.js';
 
 const roots: string[] = [];
 function makeRoot(): string {
@@ -353,103 +353,6 @@ describe('the skills REST surface (rescanned source)', () => {
       expect(detail.fileNames).not.toContain('leak.txt');
       const inner = await req(s.app, 'GET', `${base}?fileName=inner-link.md`);
       expect(inner.status).toBe(200);
-    } finally {
-      s.dispose();
-    }
-  });
-});
-
-describe('work policy skillsAllowlist / defaultSkill validation against the live scan (#1169 field split)', () => {
-  function setup() {
-    const skillsDir = makeRoot();
-    addSkill(skillsDir, 'deploy', { name: 'deploy' });
-    addSkill(skillsDir, 'review', { name: 'review' });
-    const s = bootServer({ skillsDir });
-    return { s, skillsDir };
-  }
-
-  function patchPolicy(s: TestServer, body: Record<string, unknown>) {
-    return req(s.app, 'PATCH', `/api/teams/${s.team.id}/work-policies/session`, body);
-  }
-
-  async function policyOf(res: Response): Promise<Record<string, unknown>> {
-    expect(res.status).toBe(200);
-    return (await res.json()) as Record<string, unknown>;
-  }
-
-  test('A1: creating with skillsAllowlist carrying an unknown id = silently filtered; absent = null (unrestricted, no longer [])', async () => {
-    const { s } = setup();
-    try {
-      expect(
-        await policyOf(await patchPolicy(s, { skillsAllowlist: ['deploy', 'ghost'] })),
-      ).toMatchObject({
-        skillsAllowlist: ['deploy'],
-        defaultSkill: null,
-      });
-      const fresh = bootServer({ skillsDir: makeRoot() });
-      try {
-        expect(await policyOf(await patchPolicy(fresh, { tools: [] }))).toMatchObject({
-          skillsAllowlist: null,
-          defaultSkill: null,
-        });
-      } finally {
-        fresh.dispose();
-      }
-    } finally {
-      s.dispose();
-    }
-  });
-
-  test('A2: PATCH with null = explicitly cleared to unrestricted; without the field = the list unchanged (undefined and null must not collapse)', async () => {
-    const { s } = setup();
-    try {
-      expect(await policyOf(await patchPolicy(s, { skillsAllowlist: ['deploy'] }))).toMatchObject({
-        skillsAllowlist: ['deploy'],
-      });
-      expect(
-        (await policyOf(await patchPolicy(s, { skillsAllowlist: null }))).skillsAllowlist,
-      ).toBeNull();
-      await patchPolicy(s, { skillsAllowlist: ['deploy'] });
-      expect((await policyOf(await patchPolicy(s, { tools: [] }))).skillsAllowlist).toEqual([
-        'deploy',
-      ]);
-      expect(
-        (await policyOf(await patchPolicy(s, { skillsAllowlist: ['review'] }))).skillsAllowlist,
-      ).toEqual(['review']);
-    } finally {
-      s.dispose();
-    }
-  });
-
-  test('A3: defaultSkill is a single-value slot -- string/null pass, arrays (single-element included) are rejected; an unknown id filters to null', async () => {
-    const { s } = setup();
-    try {
-      expect(await policyOf(await patchPolicy(s, { defaultSkill: 'deploy' }))).toMatchObject({
-        defaultSkill: 'deploy',
-        skillsAllowlist: null,
-      });
-      expect(
-        (await policyOf(await patchPolicy(s, { defaultSkill: 'ghost' }))).defaultSkill,
-      ).toBeNull();
-      expect((await policyOf(await patchPolicy(s, { defaultSkill: 'review' }))).defaultSkill).toBe(
-        'review',
-      );
-      expect(
-        (await policyOf(await patchPolicy(s, { defaultSkill: null }))).defaultSkill,
-      ).toBeNull();
-      expect((await patchPolicy(s, { defaultSkill: ['deploy'] })).status).toBe(400);
-    } finally {
-      s.dispose();
-    }
-  });
-
-  test('A4: zero regression on a non-empty allowlist -- the selected subset passes as is (the filter only eats unknown ids, no reordering, no drops)', async () => {
-    const { s, skillsDir } = setup();
-    try {
-      await patchPolicy(s, { skillsAllowlist: ['review', 'deploy'] });
-      rmSync(join(skillsDir, 'deploy'), { recursive: true, force: true });
-      const patched = await patchPolicy(s, { skillsAllowlist: ['deploy', 'review', 'ghost'] });
-      expect((await policyOf(patched)).skillsAllowlist).toEqual(['review']);
     } finally {
       s.dispose();
     }

@@ -67,7 +67,6 @@ describe('skills split contract & skills-crud (#6219)', () => {
       'scanTeamSkills',
       'scanTeamSkillsWithMeta',
       'resolveTeamSkill',
-      'filterKnownSkillIds',
     ] as const;
     for (const key of expectedExports) {
       expect(key in skills, `missing export: ${key}`).toBe(true);

@@ -12,7 +12,7 @@ import {
 import { connectorEndpointBySlug } from '../src/integrations/mcp-servers-runtime.js';
 import { openStdioEnv } from '../src/integrations/mcp-servers-store.js';
 import { buildMachineSyncBundle } from '../src/integrations/skills-sync.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, seedPolicy, type TestServer } from './helpers.js';
 
 async function call(
   app: Hono,
@@ -71,15 +71,9 @@ function stdioRow(
 }
 
 describe('work policies carry no MCP grant', () => {
-  test('a PATCH that only names mcpServers is refused and no policy reports a grant', async () => {
+  test('no work policy reported by routing-settings carries an mcpServers grant', async () => {
     const s = bootServer();
-    const patch = await call(s.app, 'PATCH', `/api/teams/${s.team.id}/work-policies/session`, {
-      body: { mcpServers: ['ghost', 'demo'] },
-    });
-    expect(patch.status).toBe(400);
-    await call(s.app, 'PATCH', `/api/teams/${s.team.id}/work-policies/session`, {
-      body: { tools: [] },
-    });
+    seedPolicy(s, 'session', { tools: [] });
     const get = await call(s.app, 'GET', `/api/teams/${s.team.id}/routing-settings`);
     const settings = (await get.json()) as { policies: Record<string, unknown>[] };
     expect(settings.policies.length).toBeGreaterThan(0);

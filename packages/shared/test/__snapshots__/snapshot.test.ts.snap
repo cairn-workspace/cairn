@@ -13015,6 +13015,26 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
             "execution": {
               "additionalProperties": false,
               "properties": {
+                "accountId": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "accountIdentity": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "accountLabel": {
+                  "maxLength": 120,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "accountPlan": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string",
+                },
                 "machineId": {
                   "type": "string",
                 },
@@ -17053,11 +17073,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "PATCH",
     "note": "D60 PR8: upsert a routing_rule by use",
     "path": "/api/teams/{id}/routing-rules/{use}",
-  },
-  {
-    "method": "PATCH",
-    "note": "D60 PR8: upsert a work_policy by use",
-    "path": "/api/teams/{id}/work-policies/{use}",
   },
   {
     "method": "PATCH",
@@ -31151,6 +31166,26 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
     "execution": {
       "additionalProperties": false,
       "properties": {
+        "accountId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+        },
+        "accountIdentity": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string",
+        },
+        "accountLabel": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string",
+        },
+        "accountPlan": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+        },
         "machineId": {
           "type": "string",
         },

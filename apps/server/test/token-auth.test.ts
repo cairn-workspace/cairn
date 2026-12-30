@@ -117,7 +117,6 @@ describe('token auth: the protected surface (failure modes 1/2/6)', () => {
       const routes: Array<[string, string, unknown?]> = [
         ['POST', '/api/machine/enroll/confirm', { enrollId }],
         ['PATCH', `/api/teams/${s.team.id}/routing-rules/coordinator`, { provider: 'openai' }],
-        ['PATCH', `/api/teams/${s.team.id}/work-policies/session`, { tools: [] }],
         ['POST', `/api/teams/${s.team.id}/im/slack`, { appToken: 'xapp-1', botToken: 'xoxb-1' }],
         ['GET', `/api/teams/${s.team.id}/im/wechat/login/wx_test`],
         ['DELETE', `/api/teams/${s.team.id}/im/connections/c1`],

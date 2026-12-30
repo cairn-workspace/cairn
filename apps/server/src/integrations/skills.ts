@@ -86,8 +86,3 @@ export interface SkillDocument {
   content: string;
   files: string[];
 }
-
-export function filterKnownSkillIds(source: SkillsSource, ids: string[]): string[] {
-  const known = new Set(scanTeamSkills(source).map((s) => s.id));
-  return ids.filter((id) => known.has(id));
-}

@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, signal, untracked } from "nsh";
+import { cleanup, computed, effect, signal, untracked, View } from "nsh";
 import {
   acquireMobileControl,
   closeMobileSession,
@@ -12,6 +12,8 @@ import {
 import { t } from "../../i18n";
 import type { MobileControlHolder, MobileDeviceTarget, MobileToolbarAction } from "../../lib/mobile-device";
 import { hostConfig, showToast } from "../../store/app-store";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineError } from "../../ui/feedback";
 import { MobileLiveView } from "./MobileLiveView";
 
 export interface MobileLiveTabProps {
@@ -34,6 +36,8 @@ function actionLabel(action: MobileToolbarAction): string {
 export function MobileLiveTab(props: MobileLiveTabProps) {
   const sessionId = signal<string | null>(null);
   const liveFrameUri = signal<string | null>(null);
+  const actionState = useFallibleAction<"control" | "action" | "tap">({ resetOn: () => props.device.id });
+  const retryHandler = signal<(() => void) | null>(null);
   const holderId = `nsh-owner-${props.device.id}`;
   let generation = 0;
   let streamAbort: AbortController | null = null;
@@ -75,6 +79,7 @@ export function MobileLiveTab(props: MobileLiveTabProps) {
           return;
         }
         sessionId.set(opened.sessionId);
+        actionState.clearError();
         if (props.initialControl === "human") {
           const acq = await acquireMobileControl(host, opened.sessionId, "human", holderId, true);
           if (gen === generation && acq.ok) heldByHuman = true;
@@ -92,7 +97,11 @@ export function MobileLiveTab(props: MobileLiveTabProps) {
           },
           ac.signal,
         ).catch(() => undefined);
-      } catch {
+      } catch (err) {
+        if (gen === generation) {
+          retryHandler.set(null);
+          actionState.setError(err instanceof Error ? err.message : String(err));
+        }
       }
     })();
   });
@@ -119,18 +128,21 @@ export function MobileLiveTab(props: MobileLiveTabProps) {
     const host = hostConfig();
     const sid = sessionId();
     if (!host || !sid) return true;
-    if (holder === "human") {
-      const res = await acquireMobileControl(host, sid, "human", holderId, true);
-      if (!res.ok) {
-        showToast(t("mobile.control.conflict"), { tone: "warn" });
-        return false;
-      }
-      heldByHuman = true;
-      return true;
-    }
-    heldByHuman = false;
-    await releaseMobileControl(host, sid, "human", holderId);
-    return true;
+    retryHandler.set(() => void handleControlChange(holder));
+    return actionState.run(
+      async () => {
+        if (holder === "human") {
+          const res = await acquireMobileControl(host, sid, "human", holderId, true);
+          if (!res.ok) return { ok: false, error: t("mobile.control.conflict") };
+          heldByHuman = true;
+          return { ok: true };
+        }
+        heldByHuman = false;
+        await releaseMobileControl(host, sid, "human", holderId);
+        return { ok: true };
+      },
+      { key: "control", fallbackError: t("mobile.control.conflict") },
+    );
   };
 
   const handleAction = async (action: MobileToolbarAction) => {
@@ -140,11 +152,16 @@ export function MobileLiveTab(props: MobileLiveTabProps) {
       showToast(t("mobile.action.bridgePending", { action: actionLabel(action) }), { tone: "info" });
       return;
     }
-    const res = await sendMobileInput(host, sid, "human", holderId, { kind: action });
-    if (!res.ok) {
-      showToast(t("mobile.action.controlConflict"), { tone: "warn" });
-      return;
-    }
+    retryHandler.set(() => void handleAction(action));
+    const ok = await actionState.run(
+      async () => {
+        const res = await sendMobileInput(host, sid, "human", holderId, { kind: action });
+        if (!res.ok) return { ok: false, error: t("mobile.action.controlConflict") };
+        return { ok: true };
+      },
+      { key: "action", fallbackError: t("mobile.action.controlConflict") },
+    );
+    if (!ok) return;
     if (action === "screenshot") {
       showToast(t("mobile.action.screenshotDone"), { tone: "ok" });
       return;
@@ -156,19 +173,37 @@ export function MobileLiveTab(props: MobileLiveTabProps) {
     const host = hostConfig();
     const sid = sessionId();
     if (!host || !sid) return;
-    const res = await sendMobileInput(host, sid, "human", holderId, { kind: "tap", x, y });
-    if (!res.ok) {
-      showToast(t("mobile.action.controlConflict"), { tone: "warn" });
-    }
+    retryHandler.set(() => void handleTap(x, y));
+    await actionState.run(
+      async () => {
+        const res = await sendMobileInput(host, sid, "human", holderId, { kind: "tap", x, y });
+        if (!res.ok) return { ok: false, error: t("mobile.action.controlConflict") };
+        return { ok: true };
+      },
+      { key: "tap", fallbackError: t("mobile.action.controlConflict") },
+    );
   };
 
   return (
-    <MobileLiveView
-      device={mergedDevice()}
-      initialControl={props.initialControl}
-      onAction={(action) => void handleAction(action)}
-      onControlChange={handleControlChange}
-      onTap={(x, y) => void handleTap(x, y)}
-    />
+    <View class="flex-1 flex-col">
+      <If when={actionState.error() !== null}>
+        <View class="shrink-0 px-3 pt-2">
+          <InlineError
+            testID="mobile-live-action-error"
+            compact
+            message={actionState.error() ?? ""}
+            onRetry={retryHandler() ?? undefined}
+            onDismiss={actionState.clearError}
+          />
+        </View>
+      </If>
+      <MobileLiveView
+        device={mergedDevice()}
+        initialControl={props.initialControl}
+        onAction={(action) => void handleAction(action)}
+        onControlChange={handleControlChange}
+        onTap={(x, y) => void handleTap(x, y)}
+      />
+    </View>
   );
 }

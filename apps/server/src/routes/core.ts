@@ -17,8 +17,6 @@ import {
   patchGitSettingsBodySchema,
   patchRoutingRuleBodySchema,
   patchUserBodySchema,
-  patchWorkPolicyBodySchema,
-  policyUseSchema,
   putTopModelsBodySchema,
   routeUseSchema,
   streamConversationsBodySchema,
@@ -44,7 +42,6 @@ import {
   markNotificationRead,
   markNotificationUnread,
 } from '../integrations/notifications/notifications.js';
-import { filterKnownSkillIds } from '../integrations/skills.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError, parseWith } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
@@ -89,7 +86,7 @@ import {
 } from '../services/machines/paired-devices.js';
 import { noteAutomaticAccountSwitchingChanged } from '../services/providers/automatic-account-switch.js';
 import { getModelRouting } from '../services/providers/model-routing.js';
-import { upsertRoutingRule, upsertWorkPolicy } from '../services/providers/routing-rules.js';
+import { upsertRoutingRule } from '../services/providers/routing-rules.js';
 import {
   readTopModels,
   updateTopModelRoleNote,
@@ -711,19 +708,6 @@ export function createCoreRoutes(ctx: AppContext) {
       const saved = upsertRoutingRule(ctx.db, id, use, body);
       if (use === 'coordinator') installMissingCoordinatorRuntime(ctx, id, saved.provider);
       return c.json(saved);
-    })
-    .patch('/api/teams/:id/work-policies/:use', zodJson(patchWorkPolicyBodySchema), (c) => {
-      const id = requireTeam(ctx, c.req.param('id'));
-      const use = parseWith(policyUseSchema, c.req.param('use'), 'use');
-      const body = c.req.valid('json');
-      const known: typeof body = { ...body };
-      if (body.skillsAllowlist != null) {
-        known.skillsAllowlist = filterKnownSkillIds(ctx, body.skillsAllowlist);
-      }
-      if (body.defaultSkill != null) {
-        known.defaultSkill = filterKnownSkillIds(ctx, [body.defaultSkill])[0] ?? null;
-      }
-      return c.json(upsertWorkPolicy(ctx.db, id, use, known));
     })
     .get('/api/teams/:id/members', conditionalGet(), (c) => {
       const id = requireTeam(ctx, c.req.param('id'));

@@ -163,7 +163,6 @@ describe('paired devices hold full owner rights', () => {
         ['POST', `/api/teams/${s.team.id}/providers/runtimes/claude-code/update`],
         ['POST', `/api/teams/${s.team.id}/mcp-connectors`, {}],
         ['PATCH', `/api/teams/${s.team.id}/routing-rules/coordinator`, { provider: 'openai' }],
-        ['PATCH', `/api/teams/${s.team.id}/work-policies/session`, { tools: [] }],
         ['POST', `/api/teams/${s.team.id}/im/slack`, { appToken: 'xapp-1', botToken: 'xoxb-1' }],
         ['GET', `/api/teams/${s.team.id}/im/wechat/login/wx_test`],
         ['POST', `/api/teams/${s.team.id}/skills/import`, { localPath: '/nonexistent-path' }],

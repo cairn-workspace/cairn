@@ -420,3 +420,50 @@ test("mod+enter submits feedback while the multiline message input is focused (#
   expect(bodies.length).toBe(1);
   expect(bodies[0]?.message).toBe("Shortcut submit test from focused multiline input");
 });
+
+test("account menu exposes feedback entry next to docs and release notes in en-US and zh-CN, and opening a draft never submits (#7935)", async () => {
+  for (const scenario of [
+    { language: "en-US", feedbackLabel: "Feedback" },
+    { language: "zh-CN", feedbackLabel: "意见反馈" },
+  ] as const) {
+    let submitCalls = 0;
+    const app = await open("../../App.tsx", {
+      platform: "macos",
+      colorScheme: "light",
+      width: 1280,
+      height: 820,
+      localeSettings: { languages: [scenario.language] },
+      storage: SIGNED_IN,
+      network: {
+        ...NETWORK,
+        "POST *api/feedback": () => {
+          submitCalls += 1;
+          return { status: 201, body: { ok: true, id: "unexpected", reportId: "unexpected", status: "sent" } };
+        },
+      },
+    });
+
+    await app.waitFor("open-settings-btn");
+    await app.press("open-settings-btn");
+    await app.waitFor("account-menu-docs");
+    await app.waitFor("account-menu-feedback");
+    await app.waitFor("account-menu-changelog");
+
+    const docsY = app.layout("account-menu-docs")!.y;
+    const feedbackY = app.layout("account-menu-feedback")!.y;
+    const changelogY = app.layout("account-menu-changelog")!.y;
+    expect(docsY < feedbackY).toBe(true);
+    expect(feedbackY < changelogY).toBe(true);
+    expect(app.texts().some((line) => line.includes(scenario.feedbackLabel))).toBe(true);
+
+    await app.press("account-menu-feedback");
+    await app.waitFor("feedback-sheet");
+    expect(app.texts().some((line) => line.includes(nshConfig.version))).toBe(true);
+    await app.type("feedback-message", "Draft only, do not submit");
+    await app.nativeEvent("feedback-include-logs", "change", { checked: false });
+    await app.press("feedback-sheet-cancel");
+    await app.waitUntil(() => !app.shows("feedback-sheet"));
+
+    expect(submitCalls).toBe(0);
+  }
+});

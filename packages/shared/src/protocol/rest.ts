@@ -163,11 +163,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   },
   {
     method: 'PATCH',
-    path: '/api/teams/{id}/work-policies/{use}',
-    note: 'D60 PR8: upsert a work_policy by use',
-  },
-  {
-    method: 'PATCH',
     path: '/api/teams/{id}/git-settings',
     note: 'update team branchPrefix and autoFixNewPrs default (#6370)',
   },

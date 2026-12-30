@@ -114,6 +114,10 @@ export const todoExecutionSchema = z.object({
   modelId: z.string().min(1).optional(),
   provider: z.string().min(1).optional(),
   machineId: recordId.optional(),
+  accountId: z.string().min(1).max(64).optional(),
+  accountLabel: z.string().min(1).max(120).optional(),
+  accountIdentity: z.string().min(1).max(200).optional(),
+  accountPlan: z.string().min(1).max(64).optional(),
   preparing: oarPreparingSchema.optional(),
 });
 export type TodoExecution = z.infer<typeof todoExecutionSchema>;
