@@ -697,7 +697,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                 }}
                 scroller={scroller}
                 contentClass={`grow px-4 pb-4 gap-4 ${TEXT_SELECTION_CLASS}`}
-                contentStyle={{ paddingTop: 8 }}
+                contentStyle={{ paddingTop: 24 }}
                 spacerHeight={Math.max(0, composerHeight() - 8)}
               >
                 <ConversationSurface
