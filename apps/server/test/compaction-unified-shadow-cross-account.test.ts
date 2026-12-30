@@ -7,8 +7,6 @@ import {
   planContextCompaction,
   planHarnessDegradations,
   type RawEvent,
-  type Runtime,
-  type Session,
 } from '@cairn/oar-runtime';
 import type { MachineAccountEntry } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
@@ -106,7 +104,7 @@ function createScriptedRuntime(opts: {
           sessionId: nativeId,
           agentPath: [],
           body: { type: 'assistant', events },
-        } as unknown as RawEvent;
+        } as never;
         for (const fn of listeners) fn(frame);
       };
 
@@ -170,9 +168,9 @@ function createScriptedRuntime(opts: {
           return () => listeners.delete(listener);
         },
       };
-      return liveSession as unknown as Session;
+      return liveSession as never;
     },
-  } as unknown as Runtime;
+  } as never;
 
   return {
     runtime,

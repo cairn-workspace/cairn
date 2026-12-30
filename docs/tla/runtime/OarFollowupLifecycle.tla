@@ -1,7 +1,7 @@
 ------------------------ MODULE OarFollowupLifecycle ------------------------
 EXTENDS Naturals, Sequences, FiniteSets
 
-\* Negative controls (Mut): "refuseOfflineSend", "doubleExecOnDuplicateSend", "skipCoordNotifyOnFail".
+\* Negative controls (Mut): "refuseOfflineSend", "doubleExecOnDuplicateSend", "skipCoordNotifyOnFail", "doubleStreamBubbleOnDrain", "skipUserStreamOnRelayedAccept", "skipPromptExecOnResume".
 
 CONSTANTS Messages, MaxEpoch, Mut
 
@@ -121,7 +121,9 @@ OwnerSend(m) ==
           /\ inbox' = [inbox EXCEPT ![m] = "resuming"]
           /\ inboxEpoch' = [inboxEpoch EXCEPT ![m] = nextEp]
           /\ userStreamCount' = [userStreamCount EXCEPT ![m] = @ + 1]
-          /\ promptExecCount' = [promptExecCount EXCEPT ![m] = @ + 1]
+          /\ promptExecCount' = IF Mut = "skipPromptExecOnResume"
+                                THEN promptExecCount
+                                ELSE [promptExecCount EXCEPT ![m] = @ + 1]
           /\ UNCHANGED <<runnerOnline, refusedCount, coordNotifiedEpoch>>
 
 \* 2. Runner accepts a relayed oar.worker.input in a live (running or warm_idle) session
@@ -133,7 +135,9 @@ RunnerAcceptRelayed(m) ==
   /\ inbox' = [inbox EXCEPT ![m] = "delivered"]
   /\ runnerPhase' = "running"
   /\ serverState' = "active"
-  /\ userStreamCount' = [userStreamCount EXCEPT ![m] = IF @ = 0 THEN 1 ELSE @]
+  /\ userStreamCount' = IF Mut = "skipUserStreamOnRelayedAccept"
+                        THEN userStreamCount
+                        ELSE [userStreamCount EXCEPT ![m] = IF @ = 0 THEN 1 ELSE @]
   /\ promptExecCount' = [promptExecCount EXCEPT ![m] = @ + 1]
   /\ UNCHANGED <<serverEpoch, runnerOnline, runnerEpoch, inboxEpoch, refusedCount, coordNotifiedEpoch>>
 
@@ -182,7 +186,10 @@ DrainQueuedFollowup(m) ==
           /\ inbox' = [inbox EXCEPT ![m] = "resuming"]
           /\ inboxEpoch' = [inboxEpoch EXCEPT ![m] = nextEp]
           /\ promptExecCount' = [promptExecCount EXCEPT ![m] = @ + 1]
-          /\ UNCHANGED <<runnerOnline, userStreamCount, refusedCount, coordNotifiedEpoch>>
+          /\ userStreamCount' = IF Mut = "doubleStreamBubbleOnDrain"
+                                THEN [userStreamCount EXCEPT ![m] = IF @ < 2 THEN @ + 1 ELSE 2]
+                                ELSE userStreamCount
+          /\ UNCHANGED <<runnerOnline, refusedCount, coordNotifiedEpoch>>
 
 \* 6. Lifecycle transitions of active/opening/warm_idle worker
 RunnerBecomeActive ==

@@ -28,7 +28,7 @@ function setupServer() {
   const machineId = insertMachine(s, { name: 'runner-route' });
   const sent: Array<Record<string, unknown>> = [];
   const detach = s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
-    sent.push(event as unknown as Record<string, unknown>);
+    sent.push({ ...event });
   });
   disposables.push(detach);
   return { s, machineId, sent };
@@ -285,12 +285,12 @@ describe('OAR multi-harness direct host worker routing (s99)', () => {
     const sentB: Array<Record<string, unknown>> = [];
     disposables.push(
       s.machineHub.subscribeMachine(s.team.id, runnerA, (e) => {
-        sentA.push(e as unknown as Record<string, unknown>);
+        sentA.push({ ...e });
       }),
     );
     disposables.push(
       s.machineHub.subscribeMachine(s.team.id, runnerB, (e) => {
-        sentB.push(e as unknown as Record<string, unknown>);
+        sentB.push({ ...e });
       }),
     );
 
