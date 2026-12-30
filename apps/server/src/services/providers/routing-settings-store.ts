@@ -1,10 +1,7 @@
 import {
   devinSweVariant,
   devinWireModelAtEffort,
-  filterAgentTools,
   type PatchRoutingRuleBody,
-  type PatchWorkPolicyBody,
-  type PolicyUse,
   ROUTE_USES,
   type RouteUse,
   type RoutingRuleRecord,
@@ -21,7 +18,6 @@ import {
   type RoutingRuleRow,
   type TeamRoutingSnapshot,
 } from './routing-defaults.js';
-import { defaultWorkPolicy, storedWorkPolicy } from './routing-migration.js';
 
 type WorkPolicyRow = typeof workPolicy.$inferSelect;
 
@@ -62,12 +58,6 @@ function requireRoutingRule(db: Db, id: string): RoutingRuleRecord {
   const row = db.select().from(routingRule).where(eq(routingRule.id, id)).get();
   if (row === undefined) throw notFound(`routing_rule ${id}`);
   return toRoutingRuleRecord(row);
-}
-
-function requireWorkPolicy(db: Db, id: string): WorkPolicyRecord {
-  const row = db.select().from(workPolicy).where(eq(workPolicy.id, id)).get();
-  if (row === undefined) throw notFound(`work_policy ${id}`);
-  return toWorkPolicyRecord(row);
 }
 
 export function listRoutingSettings(
@@ -227,42 +217,4 @@ export function clearTeamRuleMachinePins(db: Db, teamId: string): void {
       ),
     )
     .run();
-}
-
-export function upsertWorkPolicy(
-  db: Db,
-  teamId: string,
-  use: PolicyUse,
-  body: PatchWorkPolicyBody,
-): WorkPolicyRecord {
-  const existing = storedWorkPolicy(db, teamId, use);
-  const now = nowMs();
-  if (existing === null) {
-    const id = newRecordId();
-    const defaults = defaultWorkPolicy(use);
-    db.insert(workPolicy)
-      .values({
-        id,
-        teamId,
-        use,
-        tools: filterAgentTools(body.tools ?? defaults.tools),
-        mcpServers: [],
-        skillsAllowlist:
-          body.skillsAllowlist === undefined ? defaults.skillsAllowlist : body.skillsAllowlist,
-        defaultSkill: body.defaultSkill === undefined ? defaults.defaultSkill : body.defaultSkill,
-        secrets: body.secrets ?? defaults.secrets,
-        seededFromAgentId: null,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .run();
-    return requireWorkPolicy(db, id);
-  }
-  const sets: Partial<WorkPolicyRow> = { updatedAt: now };
-  if (body.tools !== undefined) sets.tools = filterAgentTools(body.tools);
-  if (body.skillsAllowlist !== undefined) sets.skillsAllowlist = body.skillsAllowlist;
-  if (body.defaultSkill !== undefined) sets.defaultSkill = body.defaultSkill;
-  if (body.secrets !== undefined) sets.secrets = body.secrets;
-  db.update(workPolicy).set(sets).where(eq(workPolicy.id, existing.id)).run();
-  return requireWorkPolicy(db, existing.id);
 }

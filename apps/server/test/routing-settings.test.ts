@@ -1,9 +1,4 @@
-import {
-  AGENT_TOOL_PUSH,
-  type RoutingRuleRecord,
-  type TeamRoutingSettings,
-  type WorkPolicyRecord,
-} from '@cairn/shared';
+import { AGENT_TOOL_PUSH, type RoutingRuleRecord, type TeamRoutingSettings } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { routingRule } from '../src/db/schema.js';
@@ -83,27 +78,12 @@ describe('routing settings API (D60 PR8)', () => {
     expect(missingMachine.status).toBe(404);
   });
 
-  test('PATCH upserts a work policy and filters unknown tools, the retired merge switch included', async () => {
+  test('PATCH /api/teams/:id/work-policies/:use is removed and returns 404 (#7642)', async () => {
     const s = bootServer();
-    const created = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/work-policies/session`, {
-      tools: [AGENT_TOOL_PUSH, 'not-a-tool', '合并分支'],
-      secrets: ['OPENAI_API_KEY'],
-    });
-    expect(created.status).toBe(200);
-    const policy = (await created.json()) as WorkPolicyRecord;
-    expect(policy).toMatchObject({
-      teamId: s.team.id,
-      use: 'session',
-      tools: [AGENT_TOOL_PUSH],
-      secrets: ['OPENAI_API_KEY'],
-    });
-    const updated = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/work-policies/session`, {
+    const res = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/work-policies/session`, {
       tools: [AGENT_TOOL_PUSH],
     });
-    expect((await updated.json()) as WorkPolicyRecord).toMatchObject({
-      id: policy.id,
-      tools: [AGENT_TOOL_PUSH],
-    });
+    expect(res.status).toBe(404);
   });
 
   test('a stored policy that still lists the retired merge switch loads as stored', async () => {
