@@ -30,8 +30,6 @@
       "apps/daemon/scripts/**",
       "apps/daemon/package.json",
       "apps/daemon/tsconfig.json",
-      "eval/**/*.ts",
-      "eval/**/*.mjs",
       "integration/test/**/*.ts",
       "integration/*.ts",
       "integration/package.json",
@@ -146,8 +144,7 @@
         "apps/daemon/src/backend/**",
         "apps/server/src/services/coordinator/**",
         "apps/server/src/db/client.ts",
-        "apps/server/test/**",
-        "eval/**/*.ts"
+        "apps/server/test/**"
       ],
       "linter": {
         "rules": {

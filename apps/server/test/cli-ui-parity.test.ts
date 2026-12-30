@@ -2,10 +2,6 @@ import { ASK_USER_QUESTION_KIND, COMPACTION_ROW_KIND } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
-  type CairnCliDriver,
-  startCairnCliDriver,
-} from '../../../eval/harness/cairn-cli-driver.js';
-import {
   build,
   chiefMessage,
   chiefThread,
@@ -16,6 +12,7 @@ import {
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { writeMemoryDocumentAtomic } from '../src/memory/memory-files.js';
+import { type CairnCliDriver, startCairnCliDriver } from './helpers/cairn-cli-driver.js';
 import { insertMachine, seedRoute } from './helpers.js';
 
 interface CapturedCall {

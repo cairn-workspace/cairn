@@ -420,13 +420,11 @@ test('efficiency invariant: pure docs and AGENTS.md fast path skips heavy suites
   const promptMd = runClassifySnippet(ci, ['packages/shared/src/prompts/task.md']);
   assert.equal(promptMd['has-code'], 'true');
   assert.equal(promptMd['docs-only'], 'false');
-  assert.equal(promptMd['eval-overfit'], 'true');
   assert.equal(promptMd['vitest-light'], 'true');
 
   const serverPromptMd = runClassifySnippet(ci, ['apps/server/src/prompts/worker.md']);
   assert.equal(serverPromptMd['has-code'], 'true');
   assert.equal(serverPromptMd['docs-only'], 'false');
-  assert.equal(serverPromptMd['eval-overfit'], 'true');
 
   const workflow = runClassifySnippet(ci, ['.github/workflows/ci.yml']);
   assert.equal(workflow['has-code'], 'true');

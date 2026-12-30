@@ -77,7 +77,6 @@ import {
   maybeRunAutoDreamForTeamAsync,
 } from './memory/memory-autodream.js';
 import { migrateRowMemoryToFiles } from './memory/memory-migrate-files.js';
-import { resolveHoldoutCasesPath, runHoldoutGatedPrune } from './memory/reflexion-holdout-prune.js';
 import { syncApprovalSettlementToSession } from './routes/oar-streams/approval-bridge.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from './routes/oar-streams.js';
 import {
@@ -675,21 +674,10 @@ const hostUpdateIdleWatch = setInterval(() => {
 }, 15_000);
 hostUpdateIdleWatch.unref();
 
-const WEEKLY_REFLEXION_PRUNE_MS = 7 * 24 * 60 * 60 * 1000;
-let lastWeeklyHoldoutPruneAt = 0;
-
 const skillUpdateWatch = setInterval(() => {
   const now = Date.now();
   try {
-    if (
-      now - lastWeeklyHoldoutPruneAt >= WEEKLY_REFLEXION_PRUNE_MS &&
-      existsSync(resolveHoldoutCasesPath())
-    ) {
-      runHoldoutGatedPrune({ db: ctx.db, skillsDir: ctx.skillsDir, now });
-      lastWeeklyHoldoutPruneAt = now;
-    } else {
-      pruneReflexionSkills(ctx.db, ctx.skillsDir, now);
-    }
+    pruneReflexionSkills(ctx.db, ctx.skillsDir, now);
   } catch (error: unknown) {
     logger.warn({ err: error }, 'reflexion skill prune failed');
   }

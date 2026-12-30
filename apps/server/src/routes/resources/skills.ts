@@ -45,10 +45,6 @@ import {
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
-import {
-  loadLockedHoldoutCases,
-  runHoldoutGatedPrune,
-} from '../../memory/reflexion-holdout-prune.js';
 import { listTeamSkills, withSkillSource } from '../../system/bootstrap.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody, optionalJsonBody, requireTeam, zodJson, zodQuery } from '../helpers.js';
@@ -197,8 +193,6 @@ export function createSkillResourceRoutes(ctx: AppContext) {
           ? parseWith(
               z.object({
                 staleAfterMs: z.number().int().positive().optional(),
-                holdoutAudit: z.boolean().optional(),
-                repoRoot: nonBlankText.optional(),
                 evalResults: z
                   .record(
                     z.string(),
@@ -214,31 +208,6 @@ export function createSkillResourceRoutes(ctx: AppContext) {
               'body',
             )
           : {};
-      if (body.holdoutAudit === true) {
-        if (body.repoRoot !== undefined) {
-          try {
-            loadLockedHoldoutCases(body.repoRoot);
-          } catch (error) {
-            throw new HttpError(
-              400,
-              `invalid body at repoRoot: ${error instanceof Error ? error.message : 'holdout cases unreadable'}`,
-            );
-          }
-        }
-        const report = runHoldoutGatedPrune({
-          db: ctx.db,
-          skillsDir: ctx.skillsDir,
-          repoRoot: body.repoRoot,
-          now: nowMs(),
-          staleAfterMs: body.staleAfterMs,
-        });
-        return c.json({
-          holdoutCaseCount: report.holdoutCaseCount,
-          evaluatedSkillCount: report.evaluatedSkillCount,
-          regressiveSkillIds: report.regressiveSkillIds,
-          ...report.outcome,
-        });
-      }
       const outcome = pruneReflexionSkills(ctx.db, ctx.skillsDir, nowMs(), {
         staleAfterMs: body.staleAfterMs,
         evalResults: body.evalResults,

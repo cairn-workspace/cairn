@@ -12,7 +12,7 @@ import {
 } from '@cairn/shared';
 import { runTaskCliCommand } from '@cairn/shared/task-cli';
 import { serve } from '@hono/node-server';
-import { bootServer, type TestServer } from '../../apps/server/test/helpers.js';
+import { bootServer, type TestServer } from '../helpers.js';
 import { assertEvalTraceAndIsolationInvariants } from './trace-invariants.js';
 
 export interface CairnCliResult {

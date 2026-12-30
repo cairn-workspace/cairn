@@ -3,7 +3,6 @@ import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import {
-  CHAIN_VERIFICATION_MATRIX_PATH,
   DUNE_ROLE_PROFILES,
   DUNE_ROLES,
   DURABLE_STATE_KEYS,
@@ -103,7 +102,6 @@ describe('dune slot schemas (#8181)', () => {
       expect(entry.state).toBe(key);
       expect(existsSync(resolve(repoRoot, entry.ownerModule))).toBe(true);
     }
-    expect(CHAIN_VERIFICATION_MATRIX_PATH).toBe('scripts/gates/chain-verification-matrix.json');
   });
 
   test('validateSingleWriterAllowlist enforces monotonic ceiling, owner approval ref, and expiry', () => {

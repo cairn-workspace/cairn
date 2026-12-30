@@ -1,9 +1,5 @@
-import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
 import { BRAND } from '@cairn/shared';
 import { runLocalApiCommand } from '@cairn/shared/local-api-command';
-import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { runPasswordCommand } from '@cairn/shared/owner-password';
 import { isTaskCliInvocation, runTaskCliCommand } from '@cairn/shared/task-cli';
 import { runTokenCommand } from '@cairn/shared/token-command';
@@ -44,7 +40,6 @@ function serverUsage(): string {
     '  password           Set or rotate the owner password',
     '  pair               Generate a pairing code for a device',
     '  docs-search <q>    Search bundled Cairn documentation',
-    '  eval [args...]     Run the source-checkout eval CLI',
     '  local-api          Manage the local API bridge',
     '  run, ls, status, logs, attach, send, stop, ...  Task CLI commands',
     '',
@@ -52,48 +47,6 @@ function serverUsage(): string {
     '  -h, --help         Show this usage message and exit',
     '',
   ].join('\n');
-}
-
-function locateEvalCli(
-  cwd: string,
-  env: NodeJS.ProcessEnv,
-): { cliPath: string; runCwd: string } | null {
-  const override = env.CAIRN_EVAL_CLI?.trim();
-  if (override) {
-    const resolved = resolve(override);
-    if (!existsSync(resolved)) return null;
-    return { cliPath: resolved, runCwd: cwd };
-  }
-  let dir = resolve(cwd);
-  for (;;) {
-    const candidate = join(dir, 'eval', 'cli', 'index.ts');
-    if (existsSync(candidate)) {
-      return { cliPath: candidate, runCwd: dir };
-    }
-    const parent = dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
-  }
-}
-
-function runEvalCommand(args: readonly string[], io: ServerCommandIo): number {
-  const found = locateEvalCli(process.cwd(), io.env);
-  if (found === null) {
-    io.writeErr(
-      `\`${BRAND.cliCommandName} eval\` requires a Cairn source checkout containing \`eval/cli/index.ts\` (not bundled in the standalone npm package).\nRun this command from inside a Cairn checkout, or set \`CAIRN_EVAL_CLI\` to the path of \`eval/cli/index.ts\`.\n`,
-    );
-    return 1;
-  }
-  const result = spawnSync(nodeExecPath(), ['--import', 'tsx', found.cliPath, ...args], {
-    cwd: found.runCwd,
-    env: io.env,
-    stdio: 'inherit',
-  });
-  if (result.error) {
-    io.writeErr(`Failed to launch eval CLI (${found.cliPath}): ${result.error.message}\n`);
-    return 1;
-  }
-  return result.status ?? 1;
 }
 
 function isValidDocsSearchLang(value: string): boolean {
@@ -250,9 +203,8 @@ export function runServerCommand(args: readonly string[], io: ServerCommandIo): 
   }
   if (command === 'pair') return runPairCommand(rest, io);
   if (command === 'docs-search') return runDocsSearchCommand(rest, io);
-  if (command === 'eval') return runEvalCommand(rest, io);
   io.writeErr(
-    `\`${BRAND.runnerCommandName} ${command}\` is a Runner command. This \`${BRAND.cliCommandName}\` is the server, which takes no command except \`token\`, \`password\`, \`pair\`, \`docs-search\`, \`eval\`, \`local-api\`, and task CLI commands (\`run\`, \`ls\`, \`wait\`, \`logs\`, \`attach\`, \`send\`, \`stop\`, \`steer\`, \`cancel\`, \`retry\`, \`archive\`, \`questions\`, \`answer\`, \`approve\`, \`decline\`, \`artifacts\`, \`helpers\`, \`pr\`, \`chat\`, \`history\`, \`memory\`, \`api\`, \`status\`, \`open\`); run it with no arguments to serve.\nTo run tasks on this computer, install the Runner with \`curl -fsSL <server-url>/install-runner.sh | sh\` (the add-computer page shows the exact command) and run it there; this server binary only serves.\n`,
+    `\`${BRAND.runnerCommandName} ${command}\` is a Runner command. This \`${BRAND.cliCommandName}\` is the server, which takes no command except \`token\`, \`password\`, \`pair\`, \`docs-search\`, \`local-api\`, and task CLI commands (\`run\`, \`ls\`, \`wait\`, \`logs\`, \`attach\`, \`send\`, \`stop\`, \`steer\`, \`cancel\`, \`retry\`, \`archive\`, \`questions\`, \`answer\`, \`approve\`, \`decline\`, \`artifacts\`, \`helpers\`, \`pr\`, \`chat\`, \`history\`, \`memory\`, \`api\`, \`status\`, \`open\`); run it with no arguments to serve.\nTo run tasks on this computer, install the Runner with \`curl -fsSL <server-url>/install-runner.sh | sh\` (the add-computer page shows the exact command) and run it there; this server binary only serves.\n`,
   );
   return 1;
 }

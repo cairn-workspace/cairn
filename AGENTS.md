@@ -19,10 +19,10 @@ Run `git fetch origin main` and read `AGENTS.md` and any linked docs from `origi
 | Model prompt text | `docs/ops/prompts.md` (how to write, measure and grow it). It lives only in `packages/shared/src/prompts/` and `apps/server/src/prompts/`; a PR touching them needs the owner's `approved` label (`scripts/gates/prompt-approval-gate.mjs`) |
 | `infra/systemd/` | `infra/systemd/AGENTS.md` |
 | Landing on `main` or production checks | `docs/ops/landing.md`, `docs/ops/production-checks.md` (`cairn/task-*`: `node scripts/ops/landing/ship-cairn-task.mjs`) |
-| Verifying changes (path-to-gate matrix, 3x3 real-model core evals, TLA+, red-first gates, CLI-only backend, native `apps/nsh`) | `docs/ops/verification-3-layer.md` and `scripts/gates/chain-verification-matrix.json` (enforced by `scripts/gates/chain-verification-gate.mjs`) |
+| Verifying changes (TLA+, red-first gates, CLI-only backend, native `apps/nsh`) | `docs/ops/verification-3-layer.md` |
 | `scripts/ops/landing/{land,github-ci-evidence}.mjs` or `.github/workflows/` | `docs/ops/ci-playbook.md`; pass `node --test scripts/ops/landing/merge-queue-invariants.test.mjs`; PRs touching `.github/workflows/` need the owner's `approved` label (`scripts/gates/prompt-approval-gate.mjs`) |
 | The composer of `apps/nsh` (main box, selected text, annotations) | One component, look fixed by the owner: `scripts/gates/nsh-composer-lock.test.mjs`; a PR touching its files needs the owner's `approved` label (`scripts/gates/prompt-approval-gate.mjs`) |
-| Running evals, diagnosing eval failures, or touching `eval/` | `docs/ops/eval-playbook.md` (anti-overfitting and CLI-only rules enforced by `scripts/gates/eval-overfit-gate.mjs` and `scripts/gates/eval-cli-only-gate.mjs`) |
+| Rebuilding evaluations under `eval/` | Protected behind the owner's `approved` label (`scripts/gates/prompt-approval-gate.mjs`) |
 | `infra/`, `docs/` | `docs/deploy/self-hosted-vps.md`, `docs/README.md` |
 
 ## Invariants
