@@ -5,6 +5,7 @@ import {
   effectiveCapacityScore,
   effectivePacedRemainingCapacity,
   effectiveRemainingCapacity,
+  type HarnessRuntime,
   type MachineAccountEntry,
   type MachineAccountUsageWindow,
   normalizeAccountWeight,
@@ -13,6 +14,9 @@ import {
   type SeparatedQuotaWindowInput,
   separatedEffectiveCapacity,
 } from '@cairn/shared';
+import { and, eq, inArray } from 'drizzle-orm';
+import type { Db } from '../db/client.js';
+import { session } from '../db/schema.js';
 import { accountWeightCalibration } from './account-weight-calibration.js';
 
 export const WORKER_RESERVE_THRESHOLD_PERCENT = 85;
@@ -26,7 +30,91 @@ export interface AccountRoutingScope {
 }
 
 const swrrCursors = new Map<string, Map<string, number>>();
+const dispatchReservations = new Map<string, number[]>();
+const DISPATCH_RESERVATION_TTL_MS = 5_000;
 const CAPACITY_EPSILON = 1e-9;
+
+function reservationKey(machineId: string, vendor: AccountVendor, accountId: string): string {
+  return `${machineId}:${vendor}:${accountId}`;
+}
+
+function liveReservationsFor(
+  machineId: string,
+  vendor: AccountVendor,
+  accountId: string,
+  now: number,
+): number[] {
+  const key = reservationKey(machineId, vendor, accountId);
+  const existing = dispatchReservations.get(key);
+  if (existing === undefined) return [];
+  const alive = existing.filter((exp) => exp > now);
+  if (alive.length === 0) dispatchReservations.delete(key);
+  else if (alive.length !== existing.length) dispatchReservations.set(key, alive);
+  return alive;
+}
+
+export function noteAccountDispatchReservation(input: {
+  readonly machineId: string;
+  readonly vendor: AccountVendor;
+  readonly accountId: string;
+  readonly now?: number | undefined;
+}): void {
+  const now = input.now ?? Date.now();
+  const key = reservationKey(input.machineId, input.vendor, input.accountId);
+  const alive = liveReservationsFor(input.machineId, input.vendor, input.accountId, now);
+  alive.push(now + DISPATCH_RESERVATION_TTL_MS);
+  dispatchReservations.set(key, alive);
+}
+
+export function collectSharedInFlightByAccountId(
+  db: Pick<Db, 'select'>,
+  store:
+    | { readSessionMetadata(sessionId: string): { accountId?: string | null } | null }
+    | undefined,
+  input: {
+    readonly teamId: string;
+    readonly machineId: string;
+    readonly runtime: HarnessRuntime;
+    readonly vendor: AccountVendor;
+    readonly now?: number | undefined;
+  },
+): Map<string, number> {
+  const now = input.now ?? Date.now();
+  const counts = new Map<string, number>();
+  if (store !== undefined) {
+    const activeRows = db
+      .select({ id: session.id })
+      .from(session)
+      .where(
+        and(
+          eq(session.teamId, input.teamId),
+          eq(session.machineId, input.machineId),
+          eq(session.runtime, input.runtime),
+          inArray(session.kind, ['worker', 'coordinator']),
+          inArray(session.status, ['opening', 'active']),
+        ),
+      )
+      .all();
+    for (const activeRow of activeRows) {
+      const acctId = store.readSessionMetadata(activeRow.id)?.accountId?.trim();
+      if (acctId) counts.set(acctId, (counts.get(acctId) ?? 0) + 1);
+    }
+  }
+  const prefix = `${input.machineId}:${input.vendor}:`;
+  for (const key of [...dispatchReservations.keys()]) {
+    if (!key.startsWith(prefix)) continue;
+    const accountId = key.slice(prefix.length);
+    const alive = liveReservationsFor(input.machineId, input.vendor, accountId, now);
+    if (alive.length > 0) {
+      counts.set(accountId, (counts.get(accountId) ?? 0) + alive.length);
+    }
+  }
+  return counts;
+}
+
+export function resetAccountDispatchReservationsForTest(): void {
+  dispatchReservations.clear();
+}
 const WEEKLY_DURATION_THRESHOLD_MS = 24 * 60 * 60 * 1000;
 const WEEKLY_REMAINING_THRESHOLD_MS = 12 * 60 * 60 * 1000;
 const WEEKLY_WINDOW_NAME_PATTERN = /weekly|7d|week/i;
@@ -248,4 +336,5 @@ export function pruneAccountRoutingCursors(
     cursor.delete(accountId);
     if (cursor.size === 0) swrrCursors.delete(key);
   }
+  dispatchReservations.delete(reservationKey(machineId, vendor, accountId));
 }

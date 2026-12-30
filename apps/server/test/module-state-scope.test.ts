@@ -116,6 +116,8 @@ const ALLOWED: Record<string, string> = {
     'per-vendor anti-ping-pong circuit breaker timestamps keyed on unique teamId:vendor:quotaGroup',
   'apps/server/src/machines/account-pool-routing.ts:swrrCursors':
     'in-memory SWRR routing cursors keyed on unique machineId:vendor:quotaGroup; pruned on account deletion',
+  'apps/server/src/machines/account-pool-routing.ts:dispatchReservations':
+    'short-TTL (5s) in-memory burst reservations keyed on unique machineId:vendor:accountId; auto-pruned on read and account deletion',
   'apps/server/src/runtime/oar/worker-artifact-check.ts:DIAGRAM_EXTS': 'constant lookup table',
   'apps/server/src/runtime/oar/worker-artifact-check.ts:RASTER_IMAGE_EXTS': 'constant lookup table',
   'apps/server/src/runtime/oar/worker-artifact-check.ts:HTML_EXTS': 'constant lookup table',

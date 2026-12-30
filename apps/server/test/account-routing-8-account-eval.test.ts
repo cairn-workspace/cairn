@@ -1,0 +1,666 @@
+import type { MachineAccountEntry, MachineVendorAccounts } from '@cairn/shared';
+import { effectiveAccountPlanWeight, quotaRenewedSinceHold } from '@cairn/shared';
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  collectSharedInFlightByAccountId,
+  noteAccountDispatchReservation,
+  pacedRemainingEffectiveCapacity,
+  resetAccountDispatchReservationsForTest,
+} from '../src/machines/account-pool-routing.js';
+import {
+  chooseRunnerVendorAccount,
+  isRunnerVendorAccountQuotaBlocked,
+  isRunnerVendorAccountUsable,
+  resolveNextRunnerVendorAccount,
+} from '../src/machines/runner-account-eligibility.js';
+import { earliestResumeAt } from '../src/services/coordinator/coordinator-account.js';
+
+const NOW = Date.parse('2026-12-30T07:05:30.000Z');
+const H = 3_600_000;
+const D = 24 * H;
+
+function makeAnonymizedAccounts(): MachineAccountEntry[] {
+  return [
+    {
+      id: 'acct_pro_1',
+      label: 'pro-1',
+      state: 'signed-in',
+      plan: 'Google AI Pro',
+      paused: false,
+      usage: {
+        updatedAt: NOW,
+        windows: [
+          {
+            name: 'gemini-weekly',
+            id: 'gemini-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 27.5,
+            resetsAt: '2027-01-02T13:29:41.000Z',
+          },
+          {
+            name: 'gemini-5h',
+            id: 'gemini-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 0,
+            resetsAt: '2026-12-30T12:05:14.000Z',
+          },
+          {
+            name: '3p-weekly',
+            id: '3p-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Claude and GPT models' },
+            usedPercent: 40.1,
+            resetsAt: '2027-01-02T12:26:06.000Z',
+          },
+          {
+            name: '3p-5h',
+            id: '3p-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Claude and GPT models' },
+            usedPercent: 0,
+          },
+        ],
+      },
+    },
+    {
+      id: 'acct_pro_stale_hold',
+      label: 'pro-2-stale-hold',
+      state: 'limited',
+      plan: 'Google AI Pro',
+      paused: false,
+      groupHolds: {
+        gemini: {
+          limitedUntil: Date.parse('2026-12-31T18:58:51.762Z'),
+          cooldownUntil: Date.parse('2026-12-31T18:58:51.762Z'),
+          heldAt: Date.parse('2026-12-28T06:42:41.488Z'),
+        },
+        '3p': {
+          limitedUntil: Date.parse('2026-12-31T18:59:13.783Z'),
+          heldAt: Date.parse('2026-12-28T09:56:41.901Z'),
+        },
+      },
+      usage: {
+        updatedAt: NOW - 15_000,
+        windows: [
+          {
+            name: 'gemini-weekly',
+            id: 'gemini-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 76.9,
+            resetsAt: '2026-12-31T18:58:52.000Z',
+          },
+          {
+            name: 'gemini-5h',
+            id: 'gemini-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 0,
+            resetsAt: '2026-12-30T12:05:13.000Z',
+          },
+          {
+            name: '3p-weekly',
+            id: '3p-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Claude and GPT models' },
+            usedPercent: 100,
+            resetsAt: '2026-12-31T18:59:13.000Z',
+          },
+          {
+            name: '3p-5h',
+            id: '3p-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Claude and GPT models' },
+            usedPercent: 0,
+          },
+        ],
+      },
+    },
+    {
+      id: 'acct_pro_3',
+      label: 'pro-3',
+      state: 'signed-in',
+      plan: 'Google AI Pro',
+      paused: false,
+      usage: {
+        updatedAt: NOW,
+        windows: [
+          {
+            name: 'gemini-weekly',
+            id: 'gemini-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 98.4,
+            resetsAt: '2027-01-04T08:25:14.000Z',
+          },
+          {
+            name: 'gemini-5h',
+            id: 'gemini-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 10.5,
+            resetsAt: '2026-12-30T11:14:49.000Z',
+          },
+          {
+            name: '3p-weekly',
+            id: '3p-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Claude and GPT models' },
+            usedPercent: 50,
+            resetsAt: '2027-01-04T09:10:30.000Z',
+          },
+          {
+            name: '3p-5h',
+            id: '3p-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Claude and GPT models' },
+            usedPercent: 0,
+          },
+        ],
+      },
+    },
+    {
+      id: 'acct_pro_4',
+      label: 'pro-4',
+      state: 'signed-in',
+      plan: 'Google AI Pro',
+      paused: false,
+      usage: {
+        updatedAt: NOW,
+        windows: [
+          {
+            name: 'gemini-weekly',
+            id: 'gemini-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 13.1,
+            resetsAt: '2027-01-02T08:08:15.000Z',
+          },
+          {
+            name: 'gemini-5h',
+            id: 'gemini-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 0,
+            resetsAt: '2026-12-30T12:05:14.000Z',
+          },
+          {
+            name: '3p-weekly',
+            id: '3p-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Claude and GPT models' },
+            usedPercent: 53.1,
+            resetsAt: '2027-01-02T12:31:33.000Z',
+          },
+          {
+            name: '3p-5h',
+            id: '3p-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Claude and GPT models' },
+            usedPercent: 0,
+          },
+        ],
+      },
+    },
+    {
+      id: 'acct_pro_5',
+      label: 'pro-5',
+      state: 'signed-in',
+      plan: 'Google AI Pro',
+      paused: false,
+      usage: {
+        updatedAt: NOW,
+        windows: [
+          {
+            name: 'gemini-weekly',
+            id: 'gemini-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 25.8,
+            resetsAt: '2027-01-02T03:05:44.000Z',
+          },
+          {
+            name: 'gemini-5h',
+            id: 'gemini-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 0,
+            resetsAt: '2026-12-30T12:05:26.000Z',
+          },
+          {
+            name: '3p-weekly',
+            id: '3p-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Claude and GPT models' },
+            usedPercent: 3.8,
+            resetsAt: '2027-01-03T09:13:43.000Z',
+          },
+          {
+            name: '3p-5h',
+            id: '3p-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Claude and GPT models' },
+            usedPercent: 0,
+          },
+        ],
+      },
+    },
+    {
+      id: 'acct_ultra_1',
+      label: 'ultra-1',
+      state: 'signed-in',
+      plan: 'Google AI Ultra',
+      paused: false,
+      usage: {
+        updatedAt: NOW,
+        windows: [
+          {
+            name: 'gemini-weekly',
+            id: 'gemini-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 25.7,
+            resetsAt: '2027-01-05T11:21:21.000Z',
+          },
+          {
+            name: 'gemini-5h',
+            id: 'gemini-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 69.6,
+            resetsAt: '2026-12-30T07:18:19.000Z',
+          },
+          {
+            name: '3p-weekly',
+            id: '3p-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Claude and GPT models' },
+            usedPercent: 9.1,
+            resetsAt: '2027-01-06T02:23:18.000Z',
+          },
+          {
+            name: '3p-5h',
+            id: '3p-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Claude and GPT models' },
+            usedPercent: 18.3,
+            resetsAt: '2026-12-30T07:23:18.000Z',
+          },
+        ],
+      },
+    },
+    {
+      id: 'acct_pro_6',
+      label: 'pro-6',
+      state: 'signed-in',
+      plan: 'Google AI Pro',
+      paused: false,
+      usage: {
+        updatedAt: NOW,
+        windows: [
+          {
+            name: 'gemini-weekly',
+            id: 'gemini-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 24.9,
+            resetsAt: '2027-01-03T12:03:29.000Z',
+          },
+          {
+            name: 'gemini-5h',
+            id: 'gemini-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 0,
+            resetsAt: '2026-12-30T12:05:25.000Z',
+          },
+          {
+            name: '3p-weekly',
+            id: '3p-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Claude and GPT models' },
+            usedPercent: 50,
+            resetsAt: '2027-01-05T06:52:24.000Z',
+          },
+          {
+            name: '3p-5h',
+            id: '3p-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Claude and GPT models' },
+            usedPercent: 0,
+          },
+        ],
+      },
+    },
+    {
+      id: 'acct_pro_7',
+      label: 'pro-7',
+      state: 'signed-in',
+      plan: 'Google AI Pro',
+      paused: false,
+      usage: {
+        updatedAt: NOW,
+        windows: [
+          {
+            name: 'gemini-weekly',
+            id: 'gemini-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 26.4,
+            resetsAt: '2027-01-05T06:05:28.000Z',
+          },
+          {
+            name: 'gemini-5h',
+            id: 'gemini-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 0,
+            resetsAt: '2026-12-30T12:05:24.000Z',
+          },
+          {
+            name: '3p-weekly',
+            id: '3p-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Claude and GPT models' },
+            usedPercent: 50,
+            resetsAt: '2027-01-05T08:33:20.000Z',
+          },
+          {
+            name: '3p-5h',
+            id: '3p-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Claude and GPT models' },
+            usedPercent: 0,
+          },
+        ],
+      },
+    },
+  ];
+}
+
+const geminiScope = { vendor: 'antigravity' as const, model: 'gemini-4-neon' };
+const claudeScope = { vendor: 'antigravity' as const, model: 'claude-sonnet-5-5' };
+
+describe('issue #8582: 8-account deterministic routing eval (T1-T9)', () => {
+  beforeEach(() => {
+    resetAccountDispatchReservationsForTest();
+  });
+
+  it('T4: protects Ultra 5h high-watermark (69.6% and 90%) by routing low concurrency to idle Pro accounts', () => {
+    for (const ultra5h of [69.6, 90]) {
+      const accounts = makeAnonymizedAccounts().map((a) =>
+        a.id !== 'acct_ultra_1'
+          ? a
+          : {
+              ...a,
+              usage: a.usage
+                ? {
+                    ...a.usage,
+                    windows: a.usage.windows.map((w) =>
+                      w.id === 'gemini-5h' ? { ...w, usedPercent: ultra5h } : w,
+                    ),
+                  }
+                : undefined,
+            },
+      );
+      const pool: MachineVendorAccounts = {
+        activeAccountId: 'acct_pro_1',
+        routingMode: 'balanced',
+        accounts,
+      };
+      const ultra = accounts.find((a) => a.id === 'acct_ultra_1');
+      const idlePro = accounts.find((a) => a.id === 'acct_pro_4');
+      expect(ultra).toBeDefined();
+      expect(idlePro).toBeDefined();
+      const ultraScore = pacedRemainingEffectiveCapacity(ultra!, NOW, geminiScope);
+      const idleProScore = pacedRemainingEffectiveCapacity(idlePro!, NOW, geminiScope);
+      expect(ultraScore).toBeLessThan(idleProScore);
+      const firstPick = chooseRunnerVendorAccount(pool, {
+        now: NOW,
+        scope: geminiScope,
+        role: 'worker',
+      });
+      expect(firstPick?.id).not.toBe('acct_ultra_1');
+    }
+  });
+
+  it('T7: auto-clears stale groupHolds.gemini on fresh healthy usage while keeping exhausted 3p locked', () => {
+    const accounts = makeAnonymizedAccounts();
+    const stale = accounts.find((a) => a.id === 'acct_pro_stale_hold')!;
+    expect(quotaRenewedSinceHold(stale.groupHolds!.gemini!, stale.usage, 'gemini', NOW)).toBe(true);
+    expect(quotaRenewedSinceHold(stale.groupHolds!['3p']!, stale.usage, '3p', NOW)).toBe(false);
+    expect(isRunnerVendorAccountQuotaBlocked(stale, NOW, geminiScope)).toBe(false);
+    expect(isRunnerVendorAccountUsable(stale, NOW, geminiScope)).toBe(true);
+    expect(isRunnerVendorAccountQuotaBlocked(stale, NOW, claudeScope)).toBe(true);
+    expect(isRunnerVendorAccountUsable(stale, NOW, claudeScope)).toBe(false);
+  });
+
+  it('T1/T2/T3/T5/T6/T8: keeps dual-pool isolation, same-pool failover, 5:1:1:1 balance, pacing, stickiness, and fail-closed', () => {
+    const accounts = makeAnonymizedAccounts();
+    const pool: MachineVendorAccounts = {
+      activeAccountId: 'acct_pro_1',
+      routingMode: 'balanced',
+      accounts,
+    };
+
+    // T2: 429 failover stays in 3p pool and skips exhausted account
+    const failover = resolveNextRunnerVendorAccount(pool, 'acct_ultra_1', NOW, claudeScope, {
+      role: 'worker',
+    });
+    expect(failover?.id).toBeDefined();
+    expect(failover?.id).not.toBe('acct_ultra_1');
+    expect(failover?.id).not.toBe('acct_pro_stale_hold');
+
+    // T3: Ultra 5x + 3 Pro (0% used) -> 5:1:1:1
+    const synT3: MachineVendorAccounts = {
+      activeAccountId: 'Pro1',
+      routingMode: 'balanced',
+      accounts: ['Ultra', 'Pro1', 'Pro2', 'Pro3'].map((id) => ({
+        id,
+        state: 'signed-in' as const,
+        plan: id === 'Ultra' ? 'Google AI Ultra' : 'Google AI Pro',
+        usage: {
+          updatedAt: NOW,
+          windows: [
+            {
+              id: 'gemini-weekly',
+              name: 'gemini-weekly',
+              durationMs: 7 * D,
+              scope: { kind: 'models' as const, name: 'Gemini Models' },
+              usedPercent: 0,
+              resetsAt: new Date(NOW + 6 * D).toISOString(),
+            },
+          ],
+        },
+      })),
+    };
+    const inf3 = new Map<string, number>();
+    const counts3: Record<string, number> = {};
+    for (let i = 0; i < 8; i++) {
+      const p = chooseRunnerVendorAccount(synT3, {
+        now: NOW,
+        scope: geminiScope,
+        role: 'worker',
+        inFlightByAccountId: inf3,
+      });
+      expect(p).not.toBeNull();
+      inf3.set(p!.id, (inf3.get(p!.id) ?? 0) + 1);
+      counts3[p!.id] = (counts3[p!.id] ?? 0) + 1;
+    }
+    expect(effectiveAccountPlanWeight(synT3.accounts[0]!)).toBe(5);
+    expect(counts3).toEqual({ Ultra: 5, Pro1: 1, Pro2: 1, Pro3: 1 });
+
+    // T5: Expiring weekly quota preferred
+    const expiring: MachineAccountEntry = {
+      id: 'A_expiring',
+      state: 'signed-in',
+      plan: 'Google AI Pro',
+      usage: {
+        updatedAt: NOW,
+        windows: [
+          {
+            id: 'gemini-weekly',
+            name: 'gemini-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 70,
+            resetsAt: new Date(NOW + 6 * H).toISOString(),
+          },
+        ],
+      },
+    };
+    const fresh: MachineAccountEntry = {
+      id: 'B_fresh',
+      state: 'signed-in',
+      plan: 'Google AI Pro',
+      usage: {
+        updatedAt: NOW,
+        windows: [
+          {
+            id: 'gemini-weekly',
+            name: 'gemini-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 10,
+            resetsAt: new Date(NOW + 6 * D).toISOString(),
+          },
+        ],
+      },
+    };
+    expect(
+      chooseRunnerVendorAccount(
+        { activeAccountId: 'B_fresh', routingMode: 'balanced', accounts: [expiring, fresh] },
+        { now: NOW, scope: geminiScope, role: 'worker' },
+      )?.id,
+    ).toBe('A_expiring');
+
+    // T6: Coordinator stickiness preserves boundAccountId
+    expect(
+      chooseRunnerVendorAccount(pool, {
+        now: NOW,
+        scope: claudeScope,
+        role: 'coordinator',
+        boundAccountId: 'acct_pro_4',
+      })?.id,
+    ).toBe('acct_pro_4');
+
+    // T8: All 3p exhausted + paused healthy -> fail-closed with earliestResumeAt
+    const exhaustedPool: MachineAccountEntry[] = [
+      {
+        id: 'A',
+        state: 'limited',
+        plan: 'Google AI Pro',
+        paused: false,
+        usage: {
+          updatedAt: NOW,
+          windows: [
+            {
+              id: '3p-weekly',
+              name: '3p-weekly',
+              durationMs: 7 * D,
+              scope: { kind: 'models', name: 'Claude and GPT models' },
+              usedPercent: 100,
+              resetsAt: new Date(NOW + 4 * H).toISOString(),
+            },
+          ],
+        },
+      },
+      {
+        id: 'B',
+        state: 'limited',
+        plan: 'Google AI Pro',
+        paused: false,
+        usage: {
+          updatedAt: NOW,
+          windows: [
+            {
+              id: '3p-weekly',
+              name: '3p-weekly',
+              durationMs: 7 * D,
+              scope: { kind: 'models', name: 'Claude and GPT models' },
+              usedPercent: 100,
+              resetsAt: new Date(NOW + 2 * H).toISOString(),
+            },
+          ],
+        },
+      },
+      {
+        id: 'C_paused',
+        state: 'signed-in',
+        plan: 'Google AI Pro',
+        paused: true,
+        usage: {
+          updatedAt: NOW,
+          windows: [
+            {
+              id: '3p-weekly',
+              name: '3p-weekly',
+              durationMs: 7 * D,
+              scope: { kind: 'models', name: 'Claude and GPT models' },
+              usedPercent: 0,
+              resetsAt: new Date(NOW + 6 * D).toISOString(),
+            },
+          ],
+        },
+      },
+    ];
+    expect(
+      chooseRunnerVendorAccount(
+        { activeAccountId: 'A', routingMode: 'balanced', accounts: exhaustedPool },
+        { now: NOW, scope: claudeScope, role: 'worker' },
+      ),
+    ).toBeNull();
+    expect(earliestResumeAt(exhaustedPool, NOW, claudeScope, 'A')).toBe(NOW + 2 * H);
+  });
+
+  it('T9: counts short-TTL burst reservations together with shared Coordinator+Worker in-flight sessions', () => {
+    const fakeDb = {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            all: () => [{ id: 'sess_coord' }, { id: 'sess_worker' }],
+          }),
+        }),
+      }),
+    } as unknown as Parameters<typeof collectSharedInFlightByAccountId>[0];
+    const fakeStore = {
+      readSessionMetadata: (id: string) =>
+        id === 'sess_coord' ? { accountId: 'acct_a' } : { accountId: 'acct_a' },
+    };
+    noteAccountDispatchReservation({
+      machineId: 'm1',
+      vendor: 'antigravity',
+      accountId: 'acct_a',
+      now: NOW,
+    });
+    noteAccountDispatchReservation({
+      machineId: 'm1',
+      vendor: 'antigravity',
+      accountId: 'acct_b',
+      now: NOW,
+    });
+
+    const live = collectSharedInFlightByAccountId(fakeDb, fakeStore, {
+      teamId: 't1',
+      machineId: 'm1',
+      runtime: 'antigravity',
+      vendor: 'antigravity',
+      now: NOW + 1_000,
+    });
+    expect(live.get('acct_a')).toBe(3);
+    expect(live.get('acct_b')).toBe(1);
+
+    // After 5s TTL, reservations expire while active DB sessions remain counted
+    const afterTtl = collectSharedInFlightByAccountId(fakeDb, fakeStore, {
+      teamId: 't1',
+      machineId: 'm1',
+      runtime: 'antigravity',
+      vendor: 'antigravity',
+      now: NOW + 6_000,
+    });
+    expect(afterTtl.get('acct_a')).toBe(2);
+    expect(afterTtl.get('acct_b')).toBeUndefined();
+  });
+});
