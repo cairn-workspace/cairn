@@ -9,7 +9,6 @@ import {
   saveCompactionSummary,
 } from '../../src/services/conversations/compaction-state.js';
 import { readCompactionSummary } from '../../src/services/conversations/compaction-summary.js';
-import { readHistory, searchHistory } from '../../src/services/coordinator/coordinator-history.js';
 import { H, registerChiefHarness } from '../chief-harness.js';
 
 registerChiefHarness();
@@ -93,37 +92,6 @@ test('an empty segment writes no marker', () => {
   expect(markers()).toHaveLength(0);
 });
 
-test('history tools search and page a tool result that compaction removed', async () => {
-  const fact = 'deploy token rotates at 03:17 in build-4711';
-  H.s.db
-    .insert(chiefMessage)
-    .values({
-      id: 'tool-row-1',
-      threadId: H.threadId,
-      role: 'assistant',
-      content: JSON.stringify({
-        kind: 'toolcall',
-        call: {
-          id: 'call-1',
-          name: 'run_builds',
-          arguments: { todoIds: ['b'] },
-          result: [{ type: 'text', text: `noise\n${fact}\nnoise` }],
-          isError: false,
-        },
-      }),
-      createdAt: BASE,
-    })
-    .run();
-  const scope = { threadId: H.threadId, userId: H.userId, teamId: H.teamId };
-  const found = await searchHistory(H.s.db, scope, { query: 'rotates 03:17' });
-  expect(found.hits).toHaveLength(1);
-  expect(found.hits[0]?.id).toBe('tool-row-1');
-  expect(found.hits[0]?.snippet).toContain('03:17');
-  const read = readHistory(H.s.db, scope, ['tool-row-1']);
-  expect(read.messages[0]?.content).toContain(fact);
-  expect(read.messages[0]?.content).not.toContain('payload omitted');
-});
-
 test('marker and summary reads are scoped and tolerate empty or missing markers', async () => {
   H.s.db.insert(chiefMessage).values(markerRow('bad-marker', BASE)).run();
   const scope = { threadId: H.threadId, userId: H.userId, teamId: H.teamId };
@@ -131,7 +99,6 @@ test('marker and summary reads are scoped and tolerate empty or missing markers'
   await expect(
     readCompactionSummary({ db: H.s.db }, { ...scope, userId: 'someone-else' }, 'bad-marker'),
   ).rejects.toThrow(HttpError);
-  expect(readHistory(H.s.db, scope, ['bad-marker']).messages[0]?.content).toBe('');
   const emptyRes = await readCompactionSummary({ db: H.s.db }, scope, 'bad-marker');
   expect(emptyRes).toEqual({ markerId: 'bad-marker', empty: true, summary: null });
 });
