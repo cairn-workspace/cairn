@@ -15,6 +15,10 @@ import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import {
+  loadLockedHoldoutCases,
+  runHoldoutGatedPrune,
+} from '../../memory/reflexion-holdout-prune.js';
+import {
   checkSkillUpdates,
   importSkill,
   listGithubSkillCandidates,
@@ -45,11 +49,7 @@ import {
   getTeamGlobalInstructions,
   updateTeamGlobalInstructions,
 } from '../../services/integrations/skills-sync.js';
-import {
-  loadLockedHoldoutCases,
-  runHoldoutGatedPrune,
-} from '../../services/memory/reflexion-holdout-prune.js';
-import { listTeamSkills, withSkillSource } from '../../services/system/bootstrap.js';
+import { listTeamSkills, withSkillSource } from '../../system/bootstrap.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody, optionalJsonBody, requireTeam, zodJson, zodQuery } from '../helpers.js';
 

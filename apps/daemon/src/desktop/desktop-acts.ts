@@ -1,7 +1,12 @@
 import { Duplex } from 'node:stream';
 import { isRecord } from '@cairn/shared';
 import type { ComputerScreenConnection } from '../browser/agent-browser-stream.js';
-import { type LiveAct, type LiveActKind, showLiveAct, watchLiveActs } from '../live-acts.js';
+import {
+  type LiveAct,
+  type LiveActKind,
+  showLiveAct,
+  watchLiveActs,
+} from '../machine/live-acts.js';
 
 const DESKTOP = 'desktop';
 const STATE_TOOL = 'get_agent_cursor_state';

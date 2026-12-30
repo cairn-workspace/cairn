@@ -14,7 +14,7 @@ import {
   loadComputers,
 } from "../../store/app-store";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { InlineActionCard } from "../../ui/action-card";
 import { CARD_ROW } from "../../ui/notice-card";
@@ -148,16 +148,7 @@ export function TakeoverCard(props: { card: TakeoverCardContent }) {
               onPress={() => void openAndTakeOver()}
             />
           </View>
-          <If when={action.error()}>
-            {(message) => (
-              <InlineError
-                testID="takeover-error"
-                message={message()}
-                onRetry={() => void openAndTakeOver()}
-                onDismiss={action.clearError}
-              />
-            )}
-          </If>
+          <InlineErrorSlot slotTestID="takeover-error-slot" testID="takeover-error" message={action.error()} onRetry={() => void openAndTakeOver()} onDismiss={action.clearError} />
         </View>
       </InlineActionCard>
     </If>

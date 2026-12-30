@@ -55,7 +55,7 @@
     "duplicates"
   ],
   "ignoreIssues": {
-    "apps/daemon/src/agent-reach.ts": [
+    "apps/daemon/src/machine/agent-reach.ts": [
       "files"
     ],
     "apps/daemon/src/backend/memory-hold.ts": [
@@ -67,7 +67,7 @@
     "apps/daemon/src/workspace/github-push-probe.ts": [
       "files"
     ],
-    "apps/daemon/src/process-tree.ts": [
+    "apps/daemon/src/machine/process-tree.ts": [
       "files"
     ],
     "apps/server/src/lib/github-feedback.ts": [

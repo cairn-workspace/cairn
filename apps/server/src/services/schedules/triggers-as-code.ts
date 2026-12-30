@@ -10,7 +10,7 @@ import type { Db } from '../../db/client.js';
 import { chiefThread, project, schedule } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import type { TeamStreamHub } from '../system/events.js';
+import type { TeamStreamHub } from '../../system/events.js';
 import { resolveProjectRepoCwd } from './automation-pipeline.js';
 import { ownerTimeZone } from './schedule-cadence.js';
 import { clearScheduleDueEvent, notifyScheduleClock } from './schedules.js';

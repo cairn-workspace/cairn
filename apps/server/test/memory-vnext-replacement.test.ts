@@ -10,12 +10,12 @@ import {
   rotateMemoryFileIfNeededSync,
   softDeleteMemoryDocumentSync,
   writeMemoryDocumentAtomic,
-} from '../src/services/memory/memory-files.js';
-import { searchMemoryFts } from '../src/services/memory/memory-index.js';
+} from '../src/memory/memory-files.js';
+import { searchMemoryFts } from '../src/memory/memory-index.js';
 import {
   clearSessionMemoryPrefix,
   resolveSessionMemoryPrompt,
-} from '../src/services/memory/memory-prefix-cache.js';
+} from '../src/memory/memory-prefix-cache.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 let s: TestServer;

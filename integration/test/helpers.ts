@@ -27,13 +27,10 @@ import { MachineWakeHub } from '../../apps/server/src/services/machines/machine-
 import { ProviderCredentialStateMachine } from '../../apps/server/src/services/providers/provider-state-machine.js';
 import { writeTopModels } from '../../apps/server/src/services/providers/top-models.js';
 import { createScheduler } from '../../apps/server/src/services/schedules/scheduler.js';
-import {
-  ConversationStreamHub,
-  TeamStreamHub,
-} from '../../apps/server/src/services/system/events.js';
 import type { BuildDeps } from '../../apps/server/src/services/tasks/builds.js';
 import { createApp } from '../../apps/server/src/system/app.js';
 import type { AppContext } from '../../apps/server/src/system/context.js';
+import { ConversationStreamHub, TeamStreamHub } from '../../apps/server/src/system/events.js';
 import { createTestApiKey, stampPersonSendBody } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDirs } from '../../scripts/testing/test-tmpdir.mjs';
 

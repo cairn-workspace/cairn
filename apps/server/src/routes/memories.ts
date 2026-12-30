@@ -7,28 +7,25 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError, notFound } from '../lib/errors.js';
-import {
-  listAutoDreamSnapshots,
-  undoAutoDreamSnapshot,
-} from '../services/memory/memory-autodream.js';
+import { listAutoDreamSnapshots, undoAutoDreamSnapshot } from '../memory/memory-autodream.js';
 import {
   currentMemoryEdit,
   stopMemoryEdit,
   submitMemoryEdit,
   toMemoryEditRecord,
-} from '../services/memory/memory-edit.js';
+} from '../memory/memory-edit.js';
 import {
   canonicalMemoryTopicRenamePath,
   deleteMemoryDocument,
   readMemoryDocument,
   renameMemoryDocument,
   replaceMemoryDocument,
-} from '../services/memory/memory-files.js';
+} from '../memory/memory-files.js';
 import {
   decodeProjectedMemoryId,
   listProjectedMemoryFiles,
   memoryFileRecord,
-} from '../services/memory/memory-route-projection.js';
+} from '../memory/memory-route-projection.js';
 import { assertProjectWritable } from '../services/projects/project-writable.js';
 import type { AppContext } from '../system/context.js';
 import { requireTeam, svcOf, zodJson, zodQuery } from './helpers.js';

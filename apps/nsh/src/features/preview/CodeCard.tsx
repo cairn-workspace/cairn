@@ -5,7 +5,7 @@ import type { CodeCardContent } from "../../lib/code-card";
 import { projectColorValue } from "../../lib/project-colors";
 import { bootstrapData, declineCode, linkCode } from "../../store/app-store";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { BrandMark, Icon, projectIconName } from "../../ui/icons";
 import { CARD_ROW } from "../../ui/notice-card";
 import { MacButton } from "../../ui/primitives";
@@ -108,11 +108,7 @@ export function CodeCard(props: { card: CodeCardContent }) {
               </Button>
             </If>
           </View>
-          <If when={action.error()}>
-            {(message) => (
-              <InlineError testID="code-problem" message={message()} onRetry={retry} onDismiss={action.clearError} />
-            )}
-          </If>
+          <InlineErrorSlot slotTestID="code-problem-slot" testID="code-problem" message={action.error()} onRetry={retry} onDismiss={action.clearError} />
         </View>
       </If>
     </View>

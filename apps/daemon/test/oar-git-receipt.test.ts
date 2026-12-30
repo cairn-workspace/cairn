@@ -1,8 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { createDaemonLogger } from '../src/log.js';
-import { MachineApiError } from '../src/machine-client.js';
+import { MachineApiError } from '../src/machine/client.js';
+import { createDaemonLogger } from '../src/machine/log.js';
 import { commitEnv, runGit, runGitOk } from '../src/workspace/git/index.js';
 import {
   appendAtNextOarSeq,

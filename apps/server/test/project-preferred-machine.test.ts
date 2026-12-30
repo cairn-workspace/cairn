@@ -11,7 +11,7 @@ import {
 import { newRecordId } from '../src/lib/ids.js';
 import { deleteMachineRecord } from '../src/services/machines/machine-revoke.js';
 import { tryWorkerDispatchRunner } from '../src/services/oar/worker-dispatch-runner-selection.js';
-import { TeamStreamHub } from '../src/services/system/events.js';
+import { TeamStreamHub } from '../src/system/events.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-preferred-machine-8081';

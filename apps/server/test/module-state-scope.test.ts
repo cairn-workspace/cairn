@@ -11,10 +11,10 @@ const ALLOWED: Record<string, string> = {
     'constant lookup table',
   'apps/server/src/services/integrations/skill-import/update-checks.ts:checksInFlight':
     'dedupes concurrent update checks keyed on skill-sources file path and team; coordinates a filesystem resource',
-  'apps/daemon/src/child-env.ts:STRIPPED_ENV_KEYS': 'constant lookup table',
+  'apps/daemon/src/machine/child-env.ts:STRIPPED_ENV_KEYS': 'constant lookup table',
   'apps/daemon/src/workspace/local-merge.ts:repoMergeChains':
     'FIFO per-canonical-repository merge lock queues keyed on resolved filesystem repo path; entries delete when idle',
-  'apps/daemon/src/live-acts.ts:viewers':
+  'apps/daemon/src/machine/live-acts.ts:viewers':
     'live views watching each browser session of this runner process; entries leave when the view closes',
   'apps/daemon/src/browser/agent-browser.ts:ACT_KINDS': 'constant lookup table',
   'apps/daemon/src/browser/agent-browser.ts:SECRET_AUTOCOMPLETE': 'constant lookup table',
@@ -59,10 +59,9 @@ const ALLOWED: Record<string, string> = {
     'constant lookup table',
   'apps/server/src/services/integrations/mcp-paste-shell.ts:FORBIDDEN_INLINE_EXEC_FLAGS':
     'constant lookup table',
-  'apps/server/src/services/memory/memory-edit.ts:CONTINUABLE_STATUSES': 'constant lookup table',
-  'apps/server/src/services/memory/memory-index.ts:GENERIC_QUERY_WORDS': 'constant lookup table',
-  'apps/server/src/services/memory/memory-multihop.ts:GENERIC_BRIDGE_WORDS':
-    'constant lookup table',
+  'apps/server/src/memory/memory-edit.ts:CONTINUABLE_STATUSES': 'constant lookup table',
+  'apps/server/src/memory/memory-index.ts:GENERIC_QUERY_WORDS': 'constant lookup table',
+  'apps/server/src/memory/memory-multihop.ts:GENERIC_BRIDGE_WORDS': 'constant lookup table',
   'apps/server/src/services/providers/model-liveness.ts:catalogCache':
     'probe cache keyed on teamId+provider; teamIds are unique per database',
   'apps/server/src/services/providers/model-liveness.ts:minProbeCache':

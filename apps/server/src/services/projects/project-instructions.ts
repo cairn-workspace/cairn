@@ -6,7 +6,7 @@ import {
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { project } from '../../db/schema.js';
-import { readMemoryDocument } from '../memory/memory-files.js';
+import { readMemoryDocument } from '../../memory/memory-files.js';
 import { repositoriesOfProjectRow } from './git.js';
 import { listedProjects } from './project-scope.js';
 

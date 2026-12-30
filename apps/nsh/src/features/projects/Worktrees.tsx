@@ -8,7 +8,7 @@ import { matchesGitQuery } from "../../lib/git-settings";
 import { branchPrefixProblem, finishedWorktrees, splitBranch, whyKept, worktreeKey } from "../../lib/worktrees";
 import { bootstrapData, settingsOpen, settingsQuery } from "../../store/app-store";
 import { loadWorktrees, removeWorktreesResult, removingWorktrees, saveGitSettingsResult, worktrees, worktreesError, worktreesOpen } from "../../store/git-settings";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { FieldFrame } from "../../ui/fields";
 import { Icon, MachineMark } from "../../ui/icons";
 import { SkeletonRows, Spinner } from "../../ui/loading";
@@ -61,21 +61,7 @@ function BranchPrefixRow(props: { settings: GitSettings }) {
           </If>
         </FieldFrame>
       </SettingsRow>
-      <If when={saveError()}>
-        {(err) => (
-          <InlineError
-            testID="git-branch-prefix-error"
-            compact
-            class="mb-2"
-            message={err().message}
-            onRetry={() => void save(err().value)}
-            onDismiss={() => {
-              saveError.set(null);
-              draft.set(initial());
-            }}
-          />
-        )}
-      </If>
+      <InlineErrorSlot slotTestID="git-branch-prefix-error-slot" testID="git-branch-prefix-error" compact class="mb-2" message={saveError()?.message} onRetry={() => { const e = saveError(); if (e) void save(e.value); }} onDismiss={() => { saveError.set(null); draft.set(initial()); }} />
     </>
   );
 }
@@ -107,18 +93,7 @@ export function WorktreeSettings(props: { settings: GitSettings }) {
             onChange={(autoArchiveMerged) => void updateAutoArchive(autoArchiveMerged)}
           />
         </SettingsRow>
-        <If when={autoArchiveError()}>
-          {(err) => (
-            <InlineError
-              testID="git-auto-archive-error"
-              compact
-              class="mb-2"
-              message={err().message}
-              onRetry={() => void updateAutoArchive(err().next)}
-              onDismiss={() => autoArchiveError.set(null)}
-            />
-          )}
-        </If>
+        <InlineErrorSlot slotTestID="git-auto-archive-error-slot" testID="git-auto-archive-error" compact class="mb-2" message={autoArchiveError()?.message} onRetry={() => { const e = autoArchiveError(); if (e) void updateAutoArchive(e.next); }} onDismiss={() => autoArchiveError.set(null)} />
       </If>
       <SettingsPressRow testID="git-worktrees-open" last onPress={() => worktreesOpen.set(true)}>
         <Text class="flex-1 text-[13px] text-foreground">{t("worktrees.allTitle")}</Text>
@@ -260,20 +235,7 @@ export function AllWorktrees() {
           />
         </If>
       </View>
-      <If when={removeError()}>
-        {(err) => (
-          <InlineError
-            testID="git-worktrees-remove-error"
-            message={err().message}
-            onRetry={() => {
-              if (busy() || removingWorktrees().size > 0) return;
-              busy.set(true);
-              void runRemove(err().failedTrees).finally(() => busy.set(false));
-            }}
-            onDismiss={() => removeError.set(null)}
-          />
-        )}
-      </If>
+      <InlineErrorSlot slotTestID="git-worktrees-remove-error-slot" testID="git-worktrees-remove-error" message={removeError()?.message} onRetry={() => { const e = removeError(); if (!e || busy() || removingWorktrees().size > 0) return; busy.set(true); void runRemove(e.failedTrees).finally(() => busy.set(false)); }} onDismiss={() => removeError.set(null)} />
       <If when={!worktrees() && !worktreesError()}>
         <SettingsGroup>
           <SkeletonRows inGroup count={4} label={t("worktrees.loading")} />

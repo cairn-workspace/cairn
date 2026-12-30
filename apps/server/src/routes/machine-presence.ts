@@ -61,8 +61,8 @@ import {
   reconcileTeamLiveRunnerQuotaStates,
   sweepQuotaWaitSteps,
 } from '../services/providers/quota-wait.js';
-import { localeOfTeam } from '../services/system/user-locale.js';
 import type { AppContext } from '../system/context.js';
+import { localeOfTeam } from '../system/user-locale.js';
 import { jsonBody, zodJson } from './helpers.js';
 import {
   bearer,

@@ -12,7 +12,7 @@ import type { Db } from '../../db/client.js';
 import { databaseIdentity } from '../../db/identity.js';
 import { chief, chiefMessage, project, session, todo } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import type { ConversationStreamHub } from '../system/events.js';
+import type { ConversationStreamHub } from '../../system/events.js';
 import { upsertChiefMessage } from './coordinator-store.js';
 
 export interface HeldWakeItem {

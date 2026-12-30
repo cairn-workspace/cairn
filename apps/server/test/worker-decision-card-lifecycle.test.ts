@@ -12,6 +12,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefMessage, session, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { writeMemoryDocumentAtomic } from '../src/memory/memory-files.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
   askQuestionContentOf,
@@ -24,7 +25,6 @@ import {
 } from '../src/services/coordinator/coordinator-store.js';
 import { buildHandoffSummaryForThread } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { renderWakeState, wakeStateToken } from '../src/services/coordinator/wake-state.js';
-import { writeMemoryDocumentAtomic } from '../src/services/memory/memory-files.js';
 import { forwardOarQuestion } from '../src/services/oar/oar-control-plane-hooks.js';
 import { relayOarWorkerInput } from '../src/services/oar/worker-dispatch-followup-relay.js';
 import { projectTurnContextTraced } from '../src/services/projects/project-instructions.js';

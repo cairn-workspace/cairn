@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { waitForOtherRunnerToExit } from '../src/supervisor.js';
+import { waitForOtherRunnerToExit } from '../src/machine/supervisor.js';
 import { testTempDir } from './test-temp-dir.js';
 
 test('a replacement runner refused by a slow-to-exit old runner is retried once the old one is gone, not abandoned', async () => {

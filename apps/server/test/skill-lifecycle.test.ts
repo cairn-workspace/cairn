@@ -3,6 +3,11 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { skillState } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
+import {
+  distillReflexionCandidate,
+  evaluateReflexionReplay,
+  gateAndPromoteReflexion,
+} from '../src/memory/reflexion.js';
 import * as skillLifecycle from '../src/services/integrations/skill-lifecycle.js';
 import {
   archiveSkill,
@@ -20,11 +25,6 @@ import {
   scanLocalSkills,
   updateLocalSkill,
 } from '../src/services/integrations/skills.js';
-import {
-  distillReflexionCandidate,
-  evaluateReflexionReplay,
-  gateAndPromoteReflexion,
-} from '../src/services/memory/reflexion.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

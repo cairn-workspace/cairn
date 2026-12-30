@@ -23,10 +23,6 @@ import {
 import { runTokenCommand } from '@cairn/shared/token-command';
 import { Command } from 'commander';
 import {
-  type ForegroundRunnerOptionsInput,
-  foregroundRunnerOptions,
-} from './cli-foreground-options.js';
-import {
   buildOarWorkerRuntime,
   createOarHostTools,
   HostToolRejectedError,
@@ -35,12 +31,6 @@ import {
   type WorkerConnectorToolDescriptor,
 } from './cli-worker-tools.js';
 import {
-  type DaemonConfig,
-  type DaemonConfigInput,
-  loadDaemonConfig,
-  WorkspacesDirError,
-} from './config.js';
-import {
   clearLocalVncPassword,
   clearMacUnlockCredentials,
   getMacUnlockStatus,
@@ -48,27 +38,36 @@ import {
   saveLocalVncPassword,
   saveMacUnlockCredentials,
 } from './desktop/mac-vnc-credentials.js';
-import { startDesktopHostServer } from './desktop-host/service.js';
-import { realDoctorEnv, runDoctorCommand } from './doctor.js';
-import { migrateLegacyRunnerWrapper } from './legacy-wrapper.js';
-import { createDaemonLogger } from './log.js';
-import { machineNameSuffix, pendingEnrollment, readPendingApproval } from './machine-enroll.js';
-import { connectOarMachineRunner, type OarMachineRunnerOptions } from './machine-oar-runner.js';
-import { browseLanCairnHosts } from './mdns-discovery.js';
-import { yieldToServer } from './priority.js';
-import { ensurePrivateDir } from './private-fs.js';
-import { followTerminalProxy } from './proxy.js';
-import { applyServiceEnv, realServiceHost } from './runner-service.js';
-import { runStdioMcpBridge } from './runtime/oar/mcp-bridge.js';
-import { registerSessionSearchCommand } from './sessions/cli-command.js';
-import { ensureDaemonShellEnv } from './shell-env.js';
+import { realDoctorEnv, runDoctorCommand } from './inventory/doctor.js';
+import { browseLanCairnHosts } from './inventory/mdns-discovery.js';
+import { registerSessionSearchCommand } from './inventory/sessions/cli-command.js';
+import { registerOutsideUsageCommand } from './inventory/usage/outside-usage-process.js';
+import {
+  type ForegroundRunnerOptionsInput,
+  foregroundRunnerOptions,
+} from './machine/cli-foreground-options.js';
+import {
+  type DaemonConfig,
+  type DaemonConfigInput,
+  loadDaemonConfig,
+  WorkspacesDirError,
+} from './machine/config.js';
+import { startDesktopHostServer } from './machine/desktop-host/service.js';
+import { machineNameSuffix, pendingEnrollment, readPendingApproval } from './machine/enroll.js';
+import { migrateLegacyRunnerWrapper } from './machine/legacy-wrapper.js';
+import { createDaemonLogger } from './machine/log.js';
+import { yieldToServer } from './machine/priority.js';
+import { ensurePrivateDir } from './machine/private-fs.js';
+import { followTerminalProxy } from './machine/proxy.js';
+import { applyServiceEnv, realServiceHost } from './machine/runner-service.js';
+import { ensureDaemonShellEnv } from './machine/shell-env.js';
 import {
   forgetMachine,
   loadDaemonJson,
   loadMachineJson,
   type StatePaths,
   statePaths,
-} from './state.js';
+} from './machine/state.js';
 import {
   assertNoTokenInArgv,
   DAEMON_LOG_REDIRECTED_ENV,
@@ -78,9 +77,20 @@ import {
   serviceManagerFor,
   startRunner,
   stopRunner,
-} from './supervisor.js';
+} from './machine/supervisor.js';
+import { runSpeechWorker, SPEECH_WORKER_COMMAND } from './machine/transcribe/speech-worker.js';
+import { DAEMON_VERSION } from './machine/version.js';
+import {
+  activateWebTools,
+  agentReachEnabled,
+  ensureWebTools,
+  readScrapling,
+  runAgentReach,
+  setAgentReachEnabled,
+} from './machine/web-tools.js';
+import { connectOarMachineRunner, type OarMachineRunnerOptions } from './machine-oar-runner.js';
+import { runStdioMcpBridge } from './runtime/oar/mcp-bridge.js';
 import { runStdioMcpProxyCli } from './sync/mcp-proxy-cli.js';
-import { runSpeechWorker, SPEECH_WORKER_COMMAND } from './transcribe/speech-worker.js';
 import { runSelfUpdateBootstrap } from './updater/bootstrap.js';
 import {
   classifyRunnerInstall,
@@ -95,16 +105,6 @@ import {
   runBootstrapShim,
   writeBootstrapConfirmation,
 } from './updater/shim.js';
-import { registerOutsideUsageCommand } from './usage/outside-usage-process.js';
-import { DAEMON_VERSION } from './version.js';
-import {
-  activateWebTools,
-  agentReachEnabled,
-  ensureWebTools,
-  readScrapling,
-  runAgentReach,
-  setAgentReachEnabled,
-} from './web-tools.js';
 
 interface StartOptions {
   foreground?: boolean;
@@ -232,7 +232,7 @@ function serviceStatusLine(home: string): string | null {
   return `Service: ${status.unit} (${status.active}, ${status.enabled})`;
 }
 
-export { ensureDaemonShellEnv } from './shell-env.js';
+export { ensureDaemonShellEnv } from './machine/shell-env.js';
 
 export interface ForegroundRunDeps {
   readonly connectRunner?: typeof connectOarMachineRunner;

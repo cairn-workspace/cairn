@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { resolveDesktopHostPaths } from '../src/desktop-host/paths.js';
+import { resolveDesktopHostPaths } from '../src/machine/desktop-host/paths.js';
 import {
   DAEMON_DESKTOP_APP_ID,
   resolveCairnHomeDir,

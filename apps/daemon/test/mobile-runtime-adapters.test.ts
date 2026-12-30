@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { createMobileBridge } from '../src/mobile/mobile-bridge.js';
-import { mobileRuntime } from '../src/mobile/mobile-runtime-adapters.js';
+import { createMobileBridge } from '../src/machine/mobile/mobile-bridge.js';
+import { mobileRuntime } from '../src/machine/mobile/mobile-runtime-adapters.js';
 
 function fakePng(width: number, height: number): Uint8Array {
   const buf = new Uint8Array(24);

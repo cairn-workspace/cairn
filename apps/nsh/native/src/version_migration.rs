@@ -8,13 +8,15 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 use super::version_store::{
-    CurrentPointer, format_generation_id, generation_dir, is_valid_generation_id,
-    publish_staged_generation, read_pointer, retry_on_windows_lock, staging_dir, switch_pointer,
-    write_pointer_atomic,
+    CurrentPointer, format_generation_id, generation_dir, is_valid_generation_id, read_pointer,
+    retry_on_windows_lock, switch_pointer, write_pointer_atomic,
 };
+
+static NEXT_STAGE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 const LAYOUT_DIRS: [&str; 4] = ["versions", "state", "retired", "launcher"];
 
@@ -137,12 +139,23 @@ pub fn stage_generation(
     let generation = format_generation_id(version, content_hash)?;
     let target = generation_dir(install_root, &generation)?;
     if !target.is_dir() {
-        let staging = staging_dir(install_root, &generation)?;
-        if staging.exists() {
-            retry_on_windows_lock(|| fs::remove_dir_all(&staging))?;
+        let versions_dir = install_root.join("versions");
+        fs::create_dir_all(&versions_dir)?;
+        let seq = NEXT_STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let staging = versions_dir.join(format!(
+            ".staging-{generation}-{}-{seq}",
+            std::process::id()
+        ));
+        if let Err(err) = copy_dir_fresh(payload_dir, &staging) {
+            let _ = retry_on_windows_lock(|| fs::remove_dir_all(&staging));
+            return Err(err);
         }
-        copy_dir_fresh(payload_dir, &staging)?;
-        publish_staged_generation(install_root, &generation)?;
+        if let Err(err) = retry_on_windows_lock(|| fs::rename(&staging, &target)) {
+            let _ = retry_on_windows_lock(|| fs::remove_dir_all(&staging));
+            if !target.is_dir() {
+                return Err(err);
+            }
+        }
     }
     Ok(StagedGeneration {
         generation,
@@ -244,6 +257,42 @@ mod tests {
             format!("runner-{marker}"),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn concurrent_stage_generation_for_same_candidate_never_clobbers_or_leaks() {
+        for round in 0..8 {
+            let tmp = TempRoot::new(&format!("conc-stage-{round}"));
+            let root = tmp.path().join("install");
+            let payload = tmp.path().join("payload");
+            fs::create_dir_all(&root).unwrap();
+            write_fake_payload(&payload, "conc");
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
+            let mut handles = Vec::new();
+            for _ in 0..4 {
+                let b = std::sync::Arc::clone(&barrier);
+                let r = root.clone();
+                let p = payload.clone();
+                handles.push(std::thread::spawn(move || {
+                    b.wait();
+                    stage_generation(&r, &p, "0.1.99", "deadbeef12345678")
+                }));
+            }
+            for h in handles {
+                let res = h.join().expect("thread panicked");
+                assert!(res.is_ok(), "round {round} concurrent stage_generation failed: {res:?}");
+            }
+            let target = root.join("versions/0.1.99-deadbeef12345678");
+            assert_eq!(fs::read(target.join("Cairn.exe")).unwrap(), b"inner-exe-conc");
+            assert_eq!(fs::read(target.join("local-host/runner.bin")).unwrap(), b"runner-conc");
+            let leftovers: Vec<String> = fs::read_dir(root.join("versions"))
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|n| n.starts_with(".staging-"))
+                .collect();
+            assert!(leftovers.is_empty(), "leftover staging dirs: {leftovers:?}");
+        }
     }
 
     #[test]

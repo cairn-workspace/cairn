@@ -5,7 +5,7 @@ import { agentBrowserSessionName } from '@cairn/shared/agent-browser-session';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { type AgentBrowserExec, runAgentBrowserTool } from '../src/browser/agent-browser.js';
 import { ComputerRefusal } from '../src/browser/refusal.js';
-import { type LiveAct, watchLiveActs } from '../src/live-acts.js';
+import { type LiveAct, watchLiveActs } from '../src/machine/live-acts.js';
 
 const install = {
   binary: '/tools/agent-browser',

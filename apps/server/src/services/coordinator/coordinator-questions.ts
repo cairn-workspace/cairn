@@ -24,8 +24,8 @@ import { notifyChiefMessage } from '../../integrations/notifications/notificatio
 import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
+import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import { coordinatorProfile } from '../providers/routing-rules.js';
-import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import {
   chiefQuestionWakeups,
   closeQuestionsForOwnerMessage,

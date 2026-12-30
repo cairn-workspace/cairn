@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { openDb } from '../src/db/client.js';
 import { machine, session, team } from '../src/db/schema.js';
 import { tryWorkerDispatchRunner } from '../src/services/oar/worker-dispatch-runner-selection.js';
-import { TeamStreamHub } from '../src/services/system/events.js';
+import { TeamStreamHub } from '../src/system/events.js';
 
 const NOW = Date.now() - 10 * 60_000;
 const HOUR = 60 * 60 * 1000;

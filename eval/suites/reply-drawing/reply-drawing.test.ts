@@ -31,7 +31,7 @@ describe('reply drawing eval', () => {
     expect(count('drawing', true)).toBeGreaterThanOrEqual(2);
     expect(count('text', false)).toBeGreaterThanOrEqual(5);
     expect(new Set(DRAWING_CASES.map((c) => c.id)).size).toBe(DRAWING_CASES.length);
-    expect(DRAWING_CASES.filter((c) => c.split === 'dev')).toHaveLength(8);
+    expect(DRAWING_CASES.filter((c) => c.split === 'dev')).toHaveLength(10);
     expect(DRAWING_CASES.filter((c) => c.split === 'holdout')).toHaveLength(6);
   });
 
@@ -96,6 +96,12 @@ describe('reply drawing eval', () => {
         expect((await grade(inReply(SOUND), { ...wanted, expect: 'text' })).choice).toBe(
           'needless',
         );
+        const component =
+          '<script>\nconst [n, setN] = useState(205);\n</script>\n<Card title="205">\n  <Slider value={n} onChange={setN} />\n</Card>\n';
+        expect(await grade(component)).toEqual({ drew: true, choice: 'right', faults: [] });
+        expect(
+          (await grade(component.replace('<script>\n', '').replace('</script>\n', ''))).faults,
+        ).toContain('script-source-shown');
         const broken: ReadonlyArray<readonly [string, string]> = [
           ['', 'blank'],
           [`${SOUND}<script>nothing()</script>`, 'script-error'],

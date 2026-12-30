@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { zstdCompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
-import { LocalSessionIndex } from '../src/sessions/local-session-index.js';
+import { LocalSessionIndex } from '../src/inventory/sessions/local-session-index.js';
 
 const tempDirs: string[] = [];
 

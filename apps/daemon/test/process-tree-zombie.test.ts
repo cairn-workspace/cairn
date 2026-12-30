@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ProcessTree, SESSION_TREE_ENV } from '../src/process-tree.js';
+import { ProcessTree, SESSION_TREE_ENV } from '../src/machine/process-tree.js';
 
 describe.skipIf(process.platform !== 'linux')('ProcessTree.kill with zombie children', () => {
   it('returns promptly without burning graceMs when the target exits into zombie Z state', async () => {

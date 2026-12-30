@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { type OrphanCleanupInput, READONLY_EXPORT_MARKER } from '@cairn/shared';
-import type { DaemonLogger } from '../log.js';
+import type { DaemonLogger } from '../machine/log.js';
 import { projectDepsTemplateDir } from './deps-template.js';
 import { gitPrim } from './git/index.js';
 import { archiveWorktreeMetadata, saveDirtyWorktreePatch } from './include.js';

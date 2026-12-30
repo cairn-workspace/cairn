@@ -1,4 +1,5 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
+import { openChinese as open } from "../open-app";
 import type { StubRequest, StubResponse } from "nsh/test";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { NETWORK, SIGNED_IN, SITUATIONS, TASK_APP } from "../../feature-map/world";

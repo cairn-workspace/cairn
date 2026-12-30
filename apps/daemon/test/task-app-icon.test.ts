@@ -2,7 +2,7 @@ import { createServer, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { taskAppIconSchema } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { readAppIcon } from '../src/task-app-icon.js';
+import { readAppIcon } from '../src/machine/task-app-icon.js';
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg"/>';
 const servers: Server[] = [];

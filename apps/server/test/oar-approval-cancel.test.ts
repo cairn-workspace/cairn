@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { chiefMessage, project, session, todo } from '../src/db/schema.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import { oarApprovalCardId } from '../src/services/oar/oar-control-plane-hooks.js';
-import { localeOfTeam } from '../src/services/system/user-locale.js';
+import { localeOfTeam } from '../src/system/user-locale.js';
 import {
   bootServer,
   insertMachine,

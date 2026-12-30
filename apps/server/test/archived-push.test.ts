@@ -21,8 +21,8 @@ import {
 } from '../src/integrations/notifications/notifications.js';
 import { pushToUserSafely } from '../src/integrations/notifications/push.js';
 import { upsertMessage } from '../src/services/machines/machine-deps.js';
-import { reconcileOwners } from '../src/services/system/owner.js';
 import { createTodo, setTodoPhase } from '../src/services/tasks/todos.js';
+import { reconcileOwners } from '../src/system/owner.js';
 import { bootServer, postProject, req } from './helpers.js';
 
 async function world(phase: Phase = 'building') {

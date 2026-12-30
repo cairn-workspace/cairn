@@ -4,7 +4,9 @@ EXTENDS Naturals
   Active dispatch dedup window (2 min) for two distinct deliverables sharing the forwarded owner prompt.
   Key = IF Mut = "noTitleKey" THEN shared prompt ELSE title (fixed activeDispatchDedupFingerprint).
   On a dedup hit, the new call is linked to the session owning that key (old linkWorkerTodoAndWatch behavior).
-  Mut negative controls (header): Mut = "noTitleKey" omits title from the active-dedup key and breaks DistinctTitlesNotAliased.
+  Mut negative controls (header):
+  - Mut = "noTitleKey" omits title from the active-dedup key and breaks DistinctTitlesNotAliased.
+  - Mut = "noDedup" allocates a fresh session on exact repeat and breaks ExactRepeatReusesFirstSession.
 *)
 CONSTANT Mut
 
@@ -44,10 +46,15 @@ ExactRepeatA ==
   /\ step = 2
   /\ LET k == KeyFor("tA") IN
      /\ k \in activeKeys
-     /\ repeatSid' = keySid[k]
-     /\ titleSession' = [titleSession EXCEPT !["tA"] = keySid[k]]
+     /\ IF Mut = "noDedup"
+        THEN /\ repeatSid' = nextSid
+             /\ titleSession' = [titleSession EXCEPT !["tA"] = nextSid]
+             /\ nextSid' = nextSid + 1
+        ELSE /\ repeatSid' = keySid[k]
+             /\ titleSession' = [titleSession EXCEPT !["tA"] = keySid[k]]
+             /\ UNCHANGED nextSid
   /\ step' = 3
-  /\ UNCHANGED <<activeKeys, keySid, nextSid>>
+  /\ UNCHANGED <<activeKeys, keySid>>
 
 Next == Dispatch("tA") \/ Dispatch("tB") \/ ExactRepeatA
 
@@ -57,7 +64,7 @@ TypeOK ==
   /\ step \in 0..MaxSteps
   /\ nextSid \in 1..4
   /\ activeKeys \subseteq Keys
-  /\ repeatSid \in 0..3
+  /\ repeatSid \in 0..4
 
 DistinctTitlesNotAliased ==
   step >= 2 => (titleSession["tA"] # 0 /\ titleSession["tB"] # 0 /\ titleSession["tA"] # titleSession["tB"])

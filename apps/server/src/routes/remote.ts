@@ -35,9 +35,9 @@ import {
   pairFromGrant,
   revokePairedDevice,
 } from '../services/machines/paired-devices.js';
-import { createPasswordAttempts } from '../services/system/owner-password.js';
 import { resolveRelayUrl } from '../system/config.js';
 import type { AppContext } from '../system/context.js';
+import { createPasswordAttempts } from '../system/owner-password.js';
 import { jsonBody, zodJson } from './helpers.js';
 
 export function createRemoteRoutes(ctx: AppContext) {

@@ -3,7 +3,7 @@ import { mkdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { createTaskSleepPrevention } from '../src/task-sleep-prevention.js';
+import { createTaskSleepPrevention } from '../src/machine/task-sleep-prevention.js';
 
 const roots: string[] = [];
 

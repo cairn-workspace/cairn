@@ -112,6 +112,10 @@ export const zhCNSettings = {
   "settings.appearance.theme": "主题",
   "settings.appearance.scheme": "配色",
   "settings.appearance.schemeDesc": "发送按钮、标记和气泡的强调色",
+  "settings.language.label": "语言",
+  "settings.language.system": "跟随系统",
+  "settings.language.zh": "简体中文",
+  "settings.language.en": "English",
   "settings.appearance.zoom": "界面缩放",
 
   "settings.notify.group": "通知",
@@ -290,7 +294,7 @@ export const zhCNSettings = {
   "settings.windowTitle": "Cairn 设置",
   "settings.searchPlaceholder": "搜索设置…",
 
-  "settings.keywords.general": "通用 外观 主题 配色 缩放 通知 快捷键 文档 手册 更新 引导 general theme shortcuts docs help",
+  "settings.keywords.general": "语言 language 通用 外观 主题 配色 缩放 通知 快捷键 文档 手册 更新 引导 general theme shortcuts docs help",
   "settings.keywords.projects": "项目 分支 目标分支 仓库 projects branch baseBranch",
   "settings.keywords.usage": "用量 token 费用 统计 分享图 usage cost",
   "settings.keywords.models": "模型 账号 服务商 provider api key 订阅 豆包 codebuddy codex claude models accounts",

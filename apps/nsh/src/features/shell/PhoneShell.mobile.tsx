@@ -8,7 +8,7 @@ import { RightTabBody } from "./RightPanel";
 import { ConnectSheets } from "../settings/ConnectSheets";
 import { barTop, footRoom } from "../../lib/phone";
 import { withLatinSpaces } from "../../lib/task-standing";
-import { closePhoneDrawer, openPhoneDrawer, phoneDrawerOpen, rightTabs, settingsOpen } from "../../store/app-store";
+import { closePhoneDrawer, openPhoneDrawer, phoneDrawerOpen, rightTabs, rightTabTitle, settingsOpen } from "../../store/app-store";
 import { canArbitrateDrawerEdgeGesture, decideDrawerEdgeGesture, DRAWER_EDGE_ZONE_PX } from "../../lib/phone-bridge";
 import { PhoneBack, TopBar } from "../../ui/top-bar";
 import { PhoneDrawer } from "./PhoneDrawer.mobile";
@@ -24,11 +24,15 @@ const DRAWER_RATIO = 0.8;
 
 function PanelPage(props: { tabId: string }) {
   const tab = () => rightTabs().find((t) => t.id === props.tabId);
+  const title = () => {
+    const open = tab();
+    return open ? rightTabTitle(open) : "";
+  };
   return (
     <View testID="right-panel" class="flex-1 bg-panel">
       <TopBar>
         <Text testID="phone-panel-title" class="min-w-0 flex-1 pl-3 text-[16px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
-          {withLatinSpaces(tab()?.title ?? "")}
+          {withLatinSpaces(title())}
         </Text>
       </TopBar>
       <Each of={tab() ? [tab()!] : []} key={(t) => t.id}>

@@ -5,7 +5,7 @@ import { t } from "../../i18n";
 import { formatResetMoment } from "../../lib/format";
 import { useLimitResetResult } from "../../store/app-store";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { MacButton } from "../../ui/primitives";
 
@@ -62,17 +62,7 @@ export function LimitResetRow(props: { host: CairnMachine; vendor: string; accou
             onPress={() => void run()}
           />
         </View>
-        <If when={action.error()}>
-          {(err) => (
-            <InlineError
-              testID={`limit-reset-error-${props.account.id}`}
-              message={err()}
-              onRetry={() => void executeReset()}
-              onDismiss={action.clearError}
-              compact
-            />
-          )}
-        </If>
+        <InlineErrorSlot slotTestID={`limit-reset-error-slot-${props.account.id}`} testID={`limit-reset-error-${props.account.id}`} message={action.error()} onRetry={() => void executeReset()} onDismiss={action.clearError} compact />
       </View>
     </If>
   );

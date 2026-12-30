@@ -22,6 +22,7 @@ import type { Db } from '../../db/client.js';
 import { machine, session, team, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
+import type { TeamStreamHub } from '../../system/events.js';
 import { requireOfferedModel } from '../conversations/conversation-model.js';
 import { saveTaskModel } from '../conversations/conversation-model-store.js';
 import { composeRoleHandoffBrief } from '../conversations/role-compaction.js';
@@ -32,7 +33,6 @@ import {
 import { machineRowDisplayName } from '../machines/machine-display.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import { releaseOarQuotaWaitForHandoff } from '../providers/quota-wait.js';
-import type { TeamStreamHub } from '../system/events.js';
 import { getTodo } from '../tasks/todo-read.js';
 import { writeTodoPhase } from '../tasks/todo-writers.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';

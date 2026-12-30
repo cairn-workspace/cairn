@@ -128,9 +128,10 @@ test('new fallible async components in apps/nsh/src/features enforce the 3-state
     const name = entry.name;
     const content = readFileSync(join(entry.parentPath, entry.name), 'utf8');
     const hasAsync = /\basync\s*\(|\basync\s+function\b|\bawait\s+/.test(content);
-    const has3State = /\b(?:useFallibleAction|InlineActionFeedback|InlineError|FormSheet)\b/.test(
-      content,
-    );
+    const has3State =
+      /\b(?:useFallibleAction|InlineActionFeedback|InlineErrorSlot|InlineError|FormSheet)\b/.test(
+        content,
+      );
     if (hasAsync && !has3State) {
       if (!LEGACY_ASYNC_COMPONENTS_WITHOUT_3STATE.has(name)) {
         violations.push(name);

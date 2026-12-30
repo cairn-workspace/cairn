@@ -33,11 +33,11 @@ jobs:
     env:
       LOOK: ${{ github.workspace }}/windows-look
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           package-manager-cache: false
@@ -50,7 +50,7 @@ jobs:
           if [ -z "$pages" ]; then pages=$(node scripts/testing/nsh-feature-map.mjs changed HEAD^1); fi
           if [ -z "$pages" ]; then pages='coordinator settings-general'; fi
           echo "pages=$pages" | tee -a "$GITHUB_OUTPUT"
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Install nsh (sha256-verified)
         run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
@@ -59,7 +59,7 @@ jobs:
           toolchain: stable-x86_64-pc-windows-msvc
       - name: Restore nsh Rust screenshot build artifacts
         if: github.event_name == 'pull_request'
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             apps/nsh/target
@@ -70,7 +70,7 @@ jobs:
           restore-keys: nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-
       - name: Cache nsh Rust screenshot build artifacts
         if: github.event_name != 'pull_request'
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             apps/nsh/target
@@ -103,7 +103,7 @@ jobs:
           node scripts/testing/nsh-feature-map.mjs shots $PAGES --target windows --out "$LOOK/after" || status=$?
           taskkill //F //IM ffmpeg.exe || true
           exit "$status"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: artifact
         if: always()
         with:

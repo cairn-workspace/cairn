@@ -6,6 +6,8 @@ import test from 'node:test';
 import {
   extractPlaceholders,
   scanNshHardcodedChinese,
+  scanNshTextsReadAtLoad,
+  textsReadAtLoad,
   validateNshI18nGate,
 } from './nsh-i18n-gate.mjs';
 
@@ -63,4 +65,18 @@ test('repo nsh-i18n gate enforces zero hardcoded Chinese without a baseline file
     false,
     'local-host.ts should be migrated to i18n',
   );
+});
+
+test('a table of texts read while the module loads is caught, a getter is not', () => {
+  const head = 'import { t } from "../i18n";\n';
+  assert.deepEqual(textsReadAtLoad('a.ts', `${head}export const A = [{ label: t("x") }];`), [2]);
+  assert.deepEqual(
+    textsReadAtLoad('a.ts', `${head}export const A = [{ get label() { return t("x"); } }];`),
+    [],
+  );
+  assert.deepEqual(textsReadAtLoad('a.ts', `${head}export const f = () => t("x");`), []);
+});
+
+test('no text of the app is fixed to the language it started in', () => {
+  assert.deepEqual(scanNshTextsReadAtLoad(process.cwd()), []);
 });
