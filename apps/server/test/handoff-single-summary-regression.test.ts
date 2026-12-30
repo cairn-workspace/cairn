@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import { collectHandoffFacts } from '../src/services/oar/oar-handoff-facts.js';
 import { buildWorkerHandoffContinuationBrief } from '../src/services/oar/oar-session-handoff.js';
-import type { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 
 function makeRecords() {
   const records: Array<{ id: string; kind: string; at: number; payload: Record<string, unknown> }> =
@@ -46,10 +46,10 @@ function makeRecords() {
 describe('Single summary handoff regressions (behavioral red on parent)', () => {
   test('handoff facts keep newest steps and recent owner constraints instead of 40-record/4K head truncation', async () => {
     const records = makeRecords();
-    const store = {
+    const store = Object.assign(new OarStreamStore('/tmp/handoff-test-unused'), {
       readAll: () => records,
       readSessionMetadata: () => ({ prompt: 'Build the export dashboard' }),
-    } as unknown as OarStreamStore;
+    });
 
     const facts = await collectHandoffFacts({ store }, { sessionId: 's-long' });
 
@@ -64,10 +64,10 @@ describe('Single summary handoff regressions (behavioral red on parent)', () => 
 
   test('brief assembly calls one summary model channel even below half of a 500K window (no direct tier skip)', async () => {
     const records = makeRecords();
-    const store = {
+    const store = Object.assign(new OarStreamStore('/tmp/handoff-test-unused'), {
       readAll: () => records,
       readSessionMetadata: () => ({ prompt: 'Build the export dashboard' }),
-    } as unknown as OarStreamStore;
+    });
     const summarize = vi.fn(async () => 'SUMMARIZED-CONTEXT-BODY preserves port constraint.');
 
     const res = await buildWorkerHandoffContinuationBrief(

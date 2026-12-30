@@ -192,7 +192,7 @@ describe('Issue #6838: Runtime approval choices and answering', () => {
     const received: Array<Record<string, unknown>> = [];
     let allowDelivery = true;
     s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
-      const rec = event as unknown as Record<string, unknown>;
+      const rec: Record<string, unknown> = { ...event };
       if (rec.type === 'oar.worker.control') {
         received.push(rec);
         resolvePendingWorkerControl({
@@ -365,7 +365,7 @@ describe('Issue #6838: Runtime approval choices and answering', () => {
       .run();
     const received: Array<Record<string, unknown>> = [];
     s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
-      const rec = event as unknown as Record<string, unknown>;
+      const rec: Record<string, unknown> = { ...event };
       if (rec.type === 'oar.worker.control') {
         received.push(rec);
         resolvePendingWorkerControl({

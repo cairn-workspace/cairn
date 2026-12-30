@@ -702,7 +702,7 @@ ${handBackText}`,
     const token = machineToken(s, machineId);
     const sentEvents: Array<Record<string, unknown>> = [];
     const release = s.machineHub.subscribeMachine(s.team.id, machineId, (ev) => {
-      sentEvents.push(ev as unknown as Record<string, unknown>);
+      sentEvents.push({ ...ev });
     });
     disposables.push(release);
 
@@ -1148,7 +1148,7 @@ ${handBackText}`,
       ])
       .run();
 
-    const fakeStore = {
+    const fakeStore = Object.assign(new OarStreamStore(s.dataDir), {
       read: async () => ({
         records: [
           {
@@ -1172,7 +1172,7 @@ ${handBackText}`,
         ],
         nextAfter: 2,
       }),
-    } as unknown as OarStreamStore;
+    });
 
     s.db
       .insert(todoTable)
