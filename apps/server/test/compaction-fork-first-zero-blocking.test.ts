@@ -64,6 +64,31 @@ function createForkTestRuntime(opts: {
       const observers = new Set<(record: RawEvent) => void>();
       let seq = 0;
       const queryNull = () => ({ value: null, freshness: 'live' as const, seq });
+      const acceptedOutcome = (next: number) => ({
+        kind: 'accepted' as const,
+        inputId: `in-${next}`,
+        seq: next,
+        requestId: `req-${next}`,
+        request: {
+          kind: 'request' as const,
+          id: `req-${next}`,
+          seq: next,
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          direction: 'toRuntime' as const,
+          body: { kind: 'native' as const, type: 'control', native: {} },
+        },
+        response: {
+          kind: 'response' as const,
+          requestId: `req-${next}`,
+          seq: next,
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: { kind: 'answered' as const, native: {} },
+        },
+      });
       const emit = (events: Extract<RawEvent, { kind: 'frame' }>['body']['events']) => {
         for (const fn of [...observers]) {
           fn({
@@ -142,26 +167,38 @@ function createForkTestRuntime(opts: {
           } else {
             queueMicrotask(fire);
           }
-          return { kind: 'accepted' as const, inputId: `in-${mySeq}`, seq: mySeq };
+          return acceptedOutcome(mySeq);
         },
         async deliver(input: string) {
           prompts.push(input);
+          const next = ++seq;
           return {
             landed: 'queued' as const,
-            inputId: `in-${seq}`,
-            result: { kind: 'accepted' as const, inputId: `in-${seq}`, seq },
+            inputId: `in-${next}`,
+            result: acceptedOutcome(next),
+          };
+        },
+        async queue() {
+          return acceptedOutcome(++seq);
+        },
+        async steerOrQueue() {
+          const next = ++seq;
+          return {
+            landed: 'queued' as const,
+            inputId: `in-${next}`,
+            result: acceptedOutcome(next),
           };
         },
         async interrupt() {
-          return { kind: 'accepted' as const };
+          return acceptedOutcome(++seq);
         },
         async abort() {
-          return { kind: 'accepted' as const };
+          return acceptedOutcome(++seq);
         },
         async dispose() {
           observers.clear();
         },
-      } as unknown as Awaited<ReturnType<Runtime['session']>>;
+      };
     },
   };
   return { runtime, openedOptions, sessionPrompts, forkedSessionIds };
@@ -441,13 +478,20 @@ describe('fork-first zero-blocking shadow compaction (#8575)', () => {
             }
             return { kind: 'accepted' as const, inputId: 'in-1', seq: 1 };
           },
+          async deliver() {
+            return {
+              landed: 'queued' as const,
+              inputId: 'in-d',
+              result: { kind: 'accepted' as const, inputId: 'in-d', seq: 1 },
+            };
+          },
           async abort() {
             return { kind: 'accepted' as const };
           },
           async dispose() {
             disposed.push('forked-worker-1');
           },
-        } as unknown as Awaited<ReturnType<OarRuntimeClient['openSession']>>;
+        };
       },
     };
     const summarizer = createWorkerForkSummarizer({

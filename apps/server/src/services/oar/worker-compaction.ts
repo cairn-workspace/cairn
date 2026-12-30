@@ -33,7 +33,13 @@ import {
   estimateLastTurnCacheUsage,
   HANDOFF_BRIEF_MAX_CHARS,
 } from './oar-handoff-facts.js';
-import { applyWorkerShadowHandoff, type OarSessionHandoffDeps } from './oar-session-handoff.js';
+import {
+  applyWorkerShadowHandoff,
+  type OarSessionHandoffDeps,
+  type WorkerForkSummarize,
+  type WorkerForkSummarizeInput,
+  type WorkerForkSummarizeResult,
+} from './oar-session-handoff.js';
 import { isSupersededWorkerSession } from './superseded-session.js';
 
 const DEFAULT_FALLBACK_WINDOW = 500_000;
@@ -44,25 +50,7 @@ interface WorkerPreparedBrief {
   readonly summaryKind: 'native' | 'deterministic';
 }
 
-export type WorkerForkSummarizeResult =
-  | { readonly ok: true; readonly summary: string | null }
-  | {
-      readonly ok: false;
-      readonly code: 'fork_unsupported' | 'account_unavailable';
-      readonly reason?: string;
-    };
-
-export interface WorkerForkSummarizeInput {
-  readonly sessionId: string;
-  readonly goal: string;
-  readonly tail: string;
-  readonly diffStat: string;
-  readonly rateLimitLine: string;
-}
-
-export type WorkerForkSummarize = (
-  input: WorkerForkSummarizeInput,
-) => Promise<WorkerForkSummarizeResult>;
+export type { WorkerForkSummarize, WorkerForkSummarizeInput, WorkerForkSummarizeResult };
 
 export interface WorkerForkTarget {
   readonly client: OarRuntimeClient;
