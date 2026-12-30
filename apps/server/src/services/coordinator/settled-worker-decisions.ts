@@ -8,9 +8,13 @@ import { askQuestionContentOf } from './coordinator-question-store.js';
 const MAX_SCAN_ROWS = 100;
 const MAX_DECISIONS = 8;
 
+function todoIdOf(content: AskUserQuestionContent): string | undefined {
+  return content.todoId ?? (content.origin?.kind === 'worker' ? content.origin.todoId : undefined);
+}
+
 function isWorkerBoundCard(content: AskUserQuestionContent): boolean {
   return (
-    content.todoId !== undefined ||
+    todoIdOf(content) !== undefined ||
     content.merge !== undefined ||
     oarCardSessionIdOf(content) !== null
   );
@@ -18,7 +22,9 @@ function isWorkerBoundCard(content: AskUserQuestionContent): boolean {
 
 export function formatSettledWorkerDecision(content: AskUserQuestionContent): string | null {
   if (!isWorkerBoundCard(content)) return null;
-  const todoPart = content.todoId !== undefined ? `todoId=${content.todoId}, ` : '';
+  const todoId = todoIdOf(content);
+  const targetLabel =
+    todoId !== undefined ? `worker ${todoId}` : `worker (requestId=${content.requestId})`;
   const questionSummary = content.questions
     .map((q) => `${q.header}: ${q.question}`)
     .join('; ')
@@ -26,7 +32,7 @@ export function formatSettledWorkerDecision(content: AskUserQuestionContent): st
   if (content.status === 'answered' && content.answers !== null && content.answers.length > 0) {
     const answerText = askUserAnswersText(content, content.answers).replace(/\s+/g, ' ').trim();
     if (answerText === '') return null;
-    return `[Settled Worker decision (${todoPart}requestId=${content.requestId})] ${questionSummary} -> Owner answered: ${answerText.slice(0, 400)} (already delivered to Worker; do not re-ask)`;
+    return `[owner answered ${targetLabel}: ${questionSummary} -> ${answerText.slice(0, 400)}] (read-only receipt; already delivered to Worker — do not re-ask or echo)`;
   }
   if (
     content.status === 'cancelled' &&
@@ -35,7 +41,7 @@ export function formatSettledWorkerDecision(content: AskUserQuestionContent): st
     content.supersededByMessage.trim() !== ''
   ) {
     const msg = content.supersededByMessage.replace(/\s+/g, ' ').trim().slice(0, 400);
-    return `[Settled Worker decision (${todoPart}requestId=${content.requestId})] ${questionSummary} -> Superseded by direct owner message: ${msg}`;
+    return `[owner answered ${targetLabel}: ${questionSummary} -> superseded by direct owner message: ${msg}] (read-only receipt; already delivered to Worker — do not re-ask or echo)`;
   }
   return null;
 }
@@ -58,7 +64,7 @@ export function settledWorkerDecisionsBlock(
   for (const row of rows) {
     const content = askQuestionContentOf(row.content);
     if (content === null) continue;
-    if (opts.todoId !== undefined && content.todoId !== opts.todoId) continue;
+    if (opts.todoId !== undefined && todoIdOf(content) !== opts.todoId) continue;
     const settledAt = content.answeredAt ?? row.createdAt;
     if (opts.sinceMs !== undefined && settledAt <= opts.sinceMs) continue;
     const formatted = formatSettledWorkerDecision(content);
