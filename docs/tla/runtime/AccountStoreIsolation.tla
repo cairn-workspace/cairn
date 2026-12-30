@@ -42,7 +42,7 @@ Init ==
 ResolveIsolatedEnvOk ==
   /\ present
   /\ ~isSystem
-  /\ storeState' = "dir0700"
+  /\ storeState' = (IF Mut = "worldReadableDir" THEN "dir0755" ELSE "dir0700")
   /\ convLink' = (IF Mut = "linkHostConversations" THEN "host_gemini" ELSE "cairn_shared")
   /\ envResult' = "isolated"
   /\ UNCHANGED <<present, isSystem, hostSignedIn, removedEverywhere, migrated, adoptedFromCopy>>
@@ -93,7 +93,7 @@ Spec == Init /\ [][Next]_vars
 TypeOK ==
   /\ present \in BOOLEAN
   /\ isSystem \in BOOLEAN
-  /\ storeState \in {"none", "dir0700"}
+  /\ storeState \in {"none", "dir0700", "dir0755"}
   /\ convLink \in {"none", "cairn_shared", "host_gemini"}
   /\ envResult \in {"unset", "isolated", "host_empty", "refused"}
   /\ hostSignedIn \in BOOLEAN

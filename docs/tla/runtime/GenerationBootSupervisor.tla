@@ -148,6 +148,17 @@ TickClock ==
   /\ UNCHANGED <<present, current, previous, lastGood, running, pendingFile,
                  pendingRollback, watch, archiveKept, outcome>>
 
+BadGcDeletesRunning ==
+  /\ Mut = "gcDeletesRunning"
+  /\ running # NoGen
+  /\ running # current
+  /\ running # lastGood
+  /\ running # pendingRollback
+  /\ running \in present
+  /\ present' = present \ {running}
+  /\ UNCHANGED <<current, previous, lastGood, running, pendingFile,
+                 pendingRollback, watch, ticks, archiveKept, outcome>>
+
 Next ==
   \/ MaterializeCandidate
   \/ \E g \in GenNames : StageAndSwitch(g)
@@ -157,6 +168,7 @@ Next ==
   \/ ObserveInnerExit
   \/ ObserveBootTimeout
   \/ TickClock
+  \/ BadGcDeletesRunning
 
 Spec == Init /\ [][Next]_vars
 
