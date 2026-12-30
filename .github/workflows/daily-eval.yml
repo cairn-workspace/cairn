@@ -57,7 +57,6 @@ jobs:
       - name: Run live Daily Cairn Eval (smoke)
         id: run-smoke
         if: always()
-        continue-on-error: true
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -97,11 +96,34 @@ jobs:
           const stepSummary = process.env.GITHUB_STEP_SUMMARY;
           const ghOutput = process.env.GITHUB_OUTPUT;
 
+          const smokeReportPath = '/tmp/eval-out/smoke-report.json';
           if (!existsSync(reportPath)) {
-            const msg = '## Daily Cairn Eval\n\nReport file missing; live eval did not finish.\n';
+            const fallbackLines = ['## Daily Cairn Eval', '', 'Memory dev report file missing; live memory eval did not finish.', ''];
+            let smokeRegressed = false;
+            if (existsSync(smokeReportPath)) {
+              const smoke = JSON.parse(readFileSync(smokeReportPath, 'utf8'));
+              const sc = smoke.counts ?? { total: 0, pass: 0, fail: 0, infraError: 0, passRate: 0 };
+              const pctFallback = (v) => `${(Number(v) * 100).toFixed(1)}%`;
+              smokeRegressed = sc.total > 0 && sc.infraError < sc.total && sc.fail > 0;
+              fallbackLines.push(
+                '### Live Smoke Eval',
+                '',
+                '| Metric | Value |',
+                '|---|---|',
+                `| Model | \`${smoke.model ?? 'unknown'}\` |`,
+                `| Total | ${sc.total} |`,
+                `| Passed | ${sc.pass} |`,
+                `| Failed | ${sc.fail} |`,
+                `| Infra Errors | ${sc.infraError} |`,
+                `| Pass Rate | **${pctFallback(sc.passRate)}** |`,
+                '',
+              );
+            }
+            const msg = fallbackLines.join('\n');
+            writeFileSync(summaryPath, msg);
             if (stepSummary) appendFileSync(stepSummary, msg);
             if (ghOutput) {
-              appendFileSync(ghOutput, 'regressed=false\n');
+              appendFileSync(ghOutput, `regressed=${smokeRegressed}\n`);
               appendFileSync(ghOutput, 'can_cluster=false\n');
             }
             process.exit(0);
@@ -163,10 +185,12 @@ jobs:
             lines.push('');
           }
 
-          const smokeReportPath = '/tmp/eval-out/smoke-report.json';
           if (existsSync(smokeReportPath)) {
             const smoke = JSON.parse(readFileSync(smokeReportPath, 'utf8'));
             const sc = smoke.counts ?? { total: 0, pass: 0, fail: 0, infraError: 0, passRate: 0 };
+            if (sc.total > 0 && sc.infraError < sc.total && sc.fail > 0) {
+              regressed = true;
+            }
             lines.push(
               '### Live Smoke Eval',
               '',
@@ -180,6 +204,15 @@ jobs:
               `| Pass Rate | **${pct(sc.passRate)}** |`,
               '',
             );
+            const smokeFailures = (smoke.cases ?? []).filter((c) => c.verdict !== 'PASS');
+            if (smokeFailures.length > 0) {
+              lines.push('#### Non-Passing Smoke Cases', '', '| Case | Verdict | Reasons |', '|---|---|---|');
+              for (const c of smokeFailures) {
+                const reasons = (c.reasons ?? []).join('; ').replaceAll('|', '\\|');
+                lines.push(`| \`${c.id}\` | ${c.verdict} | ${reasons} |`);
+              }
+              lines.push('');
+            }
           }
 
           const md = lines.join('\n');
@@ -209,6 +242,30 @@ jobs:
           path: /tmp/eval-out/
           retention-days: 30
           if-no-files-found: warn
+      - name: Update pinned daily eval scoreboard issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ARTIFACT_NAME: daily-eval-report-${{ github.run_id }}
+        run: |
+          DASHBOARD_TITLE="[eval-dashboard] Daily Cairn Eval Scoreboard"
+          DASHBOARD_BODY=/tmp/eval-out/dashboard-body.md
+          mkdir -p /tmp/eval-out
+          {
+            if [ -f /tmp/eval-out/summary.md ]; then
+              cat /tmp/eval-out/summary.md
+            else
+              printf '## Daily Cairn Eval\n\nSummary markdown was not generated.\n'
+            fi
+            printf '\nWorkflow run: %s\nHTML report artifact: `%s`\n' "$RUN_URL" "$ARTIFACT_NAME"
+          } > "$DASHBOARD_BODY"
+          DASHBOARD_ISSUE="$(gh issue list --repo "${{ github.repository }}" --state open --search '[eval-dashboard] in:title' --json number --jq '.[0].number // empty')"
+          if [ -n "$DASHBOARD_ISSUE" ]; then
+            gh issue edit "$DASHBOARD_ISSUE" --repo "${{ github.repository }}" --body-file "$DASHBOARD_BODY"
+          else
+            gh issue create --repo "${{ github.repository }}" --title "$DASHBOARD_TITLE" --body-file "$DASHBOARD_BODY"
+          fi
       - name: Open or comment on regression issue
         if: steps.summary.outputs.regressed == 'true'
         env:
