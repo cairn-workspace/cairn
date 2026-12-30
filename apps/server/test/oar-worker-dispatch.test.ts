@@ -149,6 +149,7 @@ describe('OAR worker dispatch', () => {
           sessionId: body.session.id,
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
+          promptOrigin: { kind: 'user', source: 'owner' },
           appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${REPLY_UI_VS_HTML_PROMPT}\n\n${STEP_DESCRIPTION_PROMPT}`,
           helperPolicy: 'inherit',
           runEpoch: 1,
@@ -401,6 +402,7 @@ describe('OAR worker dispatch', () => {
         runEpoch: 1,
         text: 'Continue with the tests',
         clientMessageId: 'client-2',
+        origin: { kind: 'user', source: 'owner' },
       });
       expect(
         s.db.select().from(sessionTable).where(eq(sessionTable.machineId, machineId)).all(),
@@ -556,6 +558,7 @@ describe('OAR worker dispatch', () => {
           sessionId: body.workerSessionId,
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
+          promptOrigin: { kind: 'user', source: 'owner' },
           appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${REPLY_UI_VS_HTML_PROMPT}\n\n${STEP_DESCRIPTION_PROMPT}`,
           helperPolicy: 'inherit',
           runEpoch: 1,
