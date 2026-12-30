@@ -43,8 +43,8 @@ describe('cairn eval CLI', () => {
     expect(audit.suites.selfEvolution.splits).toEqual({ dev: 6, holdout: 4 });
     expect(audit.suites.selfEvolution.chain).toBe('real-cli-sandbox');
     expect(audit.suites.selfEvolution.mode).toBe('live');
-    expect(audit.suites.replyDrawing.count).toBe(14);
-    expect(audit.suites.replyDrawing.splits).toEqual({ dev: 8, holdout: 6 });
+    expect(audit.suites.replyDrawing.count).toBe(16);
+    expect(audit.suites.replyDrawing.splits).toEqual({ dev: 10, holdout: 6 });
     expect(audit.suites.replyDrawing.chain).toBe('real-server-coordinator');
     expect(audit.suites.replyDrawing.mode).toBe('live');
     expect(audit.suites.suggestReplies.count).toBe(8);
@@ -112,7 +112,7 @@ describe('cairn eval CLI', () => {
     expect(byName.get('reply-drawing')).toMatchObject({
       mode: 'live',
       chain: 'real-server-coordinator',
-      caseCount: 14,
+      caseCount: 16,
     });
     expect(byName.get('suggest-replies')).toMatchObject({
       mode: 'live',

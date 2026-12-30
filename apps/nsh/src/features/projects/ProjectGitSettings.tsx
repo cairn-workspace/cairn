@@ -5,7 +5,7 @@ import type { CairnProject } from "../../api/types";
 import { t } from "../../i18n";
 import { LANDING_MODE_OPTIONS, normalizeGithubRepoInput, presentLandingMode } from "../../lib/git-settings";
 import { bootstrapData, updateProjectGitSettingsResult } from "../../store/app-store";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { SHEET_INPUT, SHEET_TEXTAREA } from "../../ui/fields";
 import { MacButton, NativePopover, PopUpButton, SettingsGroup, SettingsRow } from "../../ui/primitives";
 import { ProjectBaseBranchPicker } from "./ProjectBaseBranchPicker";
@@ -157,18 +157,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
                 placeholder="owner/repo"
                 class={`${SHEET_INPUT} font-mono`}
               />
-              <If when={repoError()}>
-                <InlineError
-                  testID={`git-repo-error-${props.project.id}`}
-                  compact
-                  message={repoError()}
-                  onRetry={repoCanRetry() ? () => void submitRepo() : undefined}
-                  onDismiss={() => {
-                    repoError.set("");
-                    repoCanRetry.set(false);
-                  }}
-                />
-              </If>
+              <InlineErrorSlot slotTestID={`git-repo-error-slot-${props.project.id}`} testID={`git-repo-error-${props.project.id}`} compact message={repoError() || null} onRetry={repoCanRetry() ? () => void submitRepo() : undefined} onDismiss={() => { repoError.set(""); repoCanRetry.set(false); }} />
               <View class="flex-row justify-end gap-2">
                 <MacButton label={t("projectDetails.cancel")} onPress={() => repoOpen.set(false)} />
                 <MacButton
@@ -256,15 +245,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
                 style={{ borderCurve: "continuous" }}
                 class={`min-h-[96px] max-h-[220px] ${SHEET_TEXTAREA}`}
               />
-              <If when={shipError()}>
-                <InlineError
-                  testID={`git-ship-error-${props.project.id}`}
-                  compact
-                  message={shipError()}
-                  onRetry={() => void submitShip()}
-                  onDismiss={() => shipError.set("")}
-                />
-              </If>
+              <InlineErrorSlot slotTestID={`git-ship-error-slot-${props.project.id}`} testID={`git-ship-error-${props.project.id}`} compact message={shipError() || null} onRetry={() => void submitShip()} onDismiss={() => shipError.set("")} />
               <View class="flex-row justify-end gap-2">
                 <MacButton label={t("projectDetails.cancel")} onPress={() => shipOpen.set(false)} />
                 <MacButton
@@ -279,18 +260,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
           </NativePopover>
         </SettingsRow>
       </If>
-      <If when={patchError()}>
-        {(err) => (
-          <InlineError
-            testID={`git-settings-error-${props.project.id}`}
-            compact
-            class="mb-2"
-            message={err().message}
-            onRetry={() => void applyInlinePatch(err().patch)}
-            onDismiss={() => patchError.set(null)}
-          />
-        )}
-      </If>
+      <InlineErrorSlot slotTestID={`git-settings-error-slot-${props.project.id}`} testID={`git-settings-error-${props.project.id}`} compact class="mb-2" message={patchError()?.message} onRetry={() => { const e = patchError(); if (e) void applyInlinePatch(e.patch); }} onDismiss={() => patchError.set(null)} />
       </SettingsGroup>
     </View>
   );

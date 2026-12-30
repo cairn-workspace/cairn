@@ -165,12 +165,48 @@ test('isolation paths and generated scripts enforce mutex lock, detached /tmp wo
   assert.match(recScript, /ensure_disk_headroom/);
   assert.match(recScript, /insufficient disk space on host/);
   assert.match(recScript, /nsh test --target macos --display 1 --foreground "\$TEST_REL"/);
-  assert.match(
-    recScript,
-    /\/usr\/sbin\/screencapture -v -x -k -R "\$WIN_RECT" -V "\$DURATION_SEC"/,
-  );
-  assert.match(recScript, /\/usr\/bin\/avconvert/);
+  assert.match(recScript, /import ScreenCaptureKit/);
+  assert.match(recScript, /SCContentFilter\(display: display, including: matchingApps/);
+  assert.match(recScript, /AVAssetWriter/);
+  assert.doesNotMatch(recScript, /\/usr\/sbin\/screencapture -v/);
+  assert.doesNotMatch(recScript, /\/usr\/bin\/avconvert/);
   assert.match(recScript, /UNIQUE_HASHES=/);
+  assert.match(recScript, /CAIRN_CAPTURE_HANDSHAKE_DIR/);
+  assert.match(recScript, /window-ready\.json/);
+  assert.match(recScript, /recording-started/);
+  assert.match(recScript, /test-done\.json/);
+  assert.match(recScript, /recording-stopped/);
+  assert.match(recScript, /flicker-probe\.raw/);
+  assert.match(recScript, /minX\s*=\s*min\(/);
+
+  const cmp = parseArgs(
+    [
+      'compare',
+      'conversation/FeedbackSheet.test.tsx',
+      '--base',
+      'origin/main',
+      '--duration',
+      '18',
+      '--step-hold-ms',
+      '900',
+      '--allow-zero-diff',
+      '--json',
+    ],
+    {},
+    '/tmp/ws',
+  );
+  assert.equal(cmp.mode, 'compare');
+  assert.equal(cmp.baseRef, 'origin/main');
+  assert.equal(cmp.durationSec, 18);
+  assert.equal(cmp.stepHoldMs, 900);
+  assert.equal(cmp.allowZeroDiff, true);
+  assert.equal(cmp.newSurface, false);
+  assert.equal(cmp.allowFlicker, false);
+  assert.equal(cmp.json, true);
+  assert.throws(
+    () => parseArgs(['screenshot', 'App.test.tsx', '--base', 'origin/main']),
+    /only valid/,
+  );
 
   assert.equal(isLocalMacMiniHost({ CAIRN_MACMINI_LOCAL: '1' }, 'devbox'), true);
   assert.equal(isLocalMacMiniHost({ CAIRN_MACMINI_LOCAL: '0' }, 'qa-mac-mini.local'), false);

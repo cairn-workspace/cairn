@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MachineCapabilities } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { DesktopController } from '../src/desktop/desktop-stream.js';
 import type { MachineClient } from '../src/machine/client.js';
+import type { DesktopController } from '../src/machine/desktop/desktop-stream.js';
 import { statePaths } from '../src/machine/state.js';
 import { createMachineToolService } from '../src/machine/tools/service.js';
 import {

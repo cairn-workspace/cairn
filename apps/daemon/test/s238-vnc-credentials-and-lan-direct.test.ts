@@ -9,14 +9,14 @@ import {
   isPrivateLanIpv4,
   type LanDirectServer,
   startLanDirectServer,
-} from '../src/desktop/lan-direct-server.js';
+} from '../src/machine/desktop/lan-direct-server.js';
 import {
   clearLocalVncPassword,
   hasLocalVncPassword,
   loadLocalVncPassword,
   saveLocalVncPassword,
-} from '../src/desktop/mac-vnc-credentials.js';
-import { resolveLocalVncPassword } from '../src/desktop/mac-vnc-stream.js';
+} from '../src/machine/desktop/mac-vnc-credentials.js';
+import { resolveLocalVncPassword } from '../src/machine/desktop/mac-vnc-stream.js';
 
 const tempDirs: string[] = [];
 const servers: LanDirectServer[] = [];

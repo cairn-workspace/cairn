@@ -1,4 +1,4 @@
-import { open as openEntry } from "nsh/test";
+import { openChinese as openEntry } from "./open-app";
 import { STORAGE_KEYS } from "../src/lib/storage-keys";
 
 type OpenOptions = NonNullable<Parameters<typeof openEntry>[1]>;

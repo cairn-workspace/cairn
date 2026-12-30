@@ -406,6 +406,7 @@ export {
   activeTaskTodo,
   openTaskTabIds,
   RIGHT_TAB_LABELS,
+  rightTabTitle,
   activateRightTab,
   markRightTabVisited,
   pruneVisitedRightTabs,

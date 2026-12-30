@@ -14,7 +14,7 @@ import { readEnvValue } from '@cairn/shared/shell-env';
 import {
   isRunnerAccountVendor,
   type RunnerAccountsManager,
-} from './runtime/oar/runner-accounts.js';
+} from '../runtime/oar/runner-accounts.js';
 
 export type FetchOarWorkerCredential = (
   input: MachineOarWorkerCredentialRequest,

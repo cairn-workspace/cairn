@@ -7,14 +7,14 @@ import {
   createDesktopController,
   probeDesktop,
   resolveCuaDriverBinary,
-} from '../src/desktop/desktop-stream.js';
-import { connectDesktopScreen } from '../src/desktop/desktop-stream-transport.js';
+} from '../src/machine/desktop/desktop-stream.js';
+import { connectDesktopScreen } from '../src/machine/desktop/desktop-stream-transport.js';
 import {
   captureWindowsDesktopFrame,
   frameWindowsH264AccessUnit,
   negotiateWindowsScreenCapture,
   WINDOWS_POWERSHELL_CAPTURE_TIMEOUT_MS,
-} from '../src/desktop/windows-screen-capture.js';
+} from '../src/machine/desktop/windows-screen-capture.js';
 
 const tempDirs: string[] = [];
 

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MACHINE_API_ROUTES } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { createOarHostTools } from '../src/cli-worker-tools.js';
+import { createOarHostTools } from '../src/engine/cli-worker-tools.js';
 import type { DaemonConfig } from '../src/machine/config.js';
 import { statePaths } from '../src/machine/state.js';
 

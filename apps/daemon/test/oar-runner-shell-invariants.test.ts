@@ -85,18 +85,18 @@ const RETAINED_MODULES: readonly RetainedModule[] = [
     symbols: ['MemoryHold', 'resolveMemoryHoldThresholds'],
   },
   {
-    rel: 'browser/refusal.ts',
-    load: () => import('../src/browser/refusal.js'),
+    rel: 'machine/browser/refusal.ts',
+    load: () => import('../src/machine/browser/refusal.js'),
     symbols: ['ComputerRefusal'],
   },
   {
-    rel: 'browser/agent-browser.ts',
-    load: () => import('../src/browser/agent-browser.js'),
+    rel: 'machine/browser/agent-browser.ts',
+    load: () => import('../src/machine/browser/agent-browser.js'),
     symbols: ['runAgentBrowserTool'],
   },
   {
-    rel: 'browser/agent-browser-stream.ts',
-    load: () => import('../src/browser/agent-browser-stream.js'),
+    rel: 'machine/browser/agent-browser-stream.ts',
+    load: () => import('../src/machine/browser/agent-browser-stream.js'),
     symbols: ['connectAgentBrowserScreen'],
   },
 ];

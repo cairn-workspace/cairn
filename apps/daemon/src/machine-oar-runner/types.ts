@@ -3,17 +3,17 @@ import type {
   MachineCapabilities,
   RunnerAutoUpdateReport,
 } from '@cairn/shared';
-import type { DesktopController } from '../desktop/desktop-stream.js';
-import type { LanDirectServer } from '../desktop/lan-direct-server.js';
+import type { FetchOarWorkerCredential } from '../engine/oar-runtime-env.js';
 import type { OutsideUsageReportsOptions } from '../inventory/usage/outside-usage-reports.js';
 import type { DaemonConfig } from '../machine/config.js';
+import type { DesktopController } from '../machine/desktop/desktop-stream.js';
+import type { LanDirectServer } from '../machine/desktop/lan-direct-server.js';
 import type { DaemonLogger } from '../machine/log.js';
 import type { MobileBridge } from '../machine/mobile/mobile-bridge.js';
 import type { StatePaths } from '../machine/state.js';
 import type { CaffeinateSpawn } from '../machine/task-sleep-prevention.js';
 import type { MachineToolService } from '../machine/tools/service.js';
 import type { TranscribeEngine } from '../machine/transcribe/transcribe-service.js';
-import type { FetchOarWorkerCredential } from '../oar-runtime-env.js';
 import type { OarPresenceCapabilities } from '../runtime/oar/presence-capabilities.js';
 import type { RunnerAccountsManager, RunnerAccountVendor } from '../runtime/oar/runner-accounts.js';
 import type { createAgySessionlessOperations } from '../runtime/oar/sessionless.js';

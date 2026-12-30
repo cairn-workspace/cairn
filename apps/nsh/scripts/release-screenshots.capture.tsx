@@ -1,5 +1,6 @@
 import { platform } from "nsh";
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
+import { openChinese as open } from "../test/open-app";
 import { STORAGE_KEYS } from "../src/lib/storage-keys";
 
 const OUT_DIR = "dist/nsh-screenshots";

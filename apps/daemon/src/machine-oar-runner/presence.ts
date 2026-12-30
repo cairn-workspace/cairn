@@ -8,10 +8,13 @@ import {
   resolveManagedHarnessBinaryPath,
   type VerifiedHarnessRecord,
 } from '../backend/harness-reconcile.js';
-import { openAgentBrowserSessions } from '../browser/agent-browser-stream.js';
-import type { DesktopController } from '../desktop/desktop-stream.js';
-import { type LanDirectServer, startLanDirectServer } from '../desktop/lan-direct-server.js';
+import { openAgentBrowserSessions } from '../machine/browser/agent-browser-stream.js';
 import type { MachineClient } from '../machine/client.js';
+import type { DesktopController } from '../machine/desktop/desktop-stream.js';
+import {
+  type LanDirectServer,
+  startLanDirectServer,
+} from '../machine/desktop/lan-direct-server.js';
 import type { DaemonLogger } from '../machine/log.js';
 import type { StatePaths } from '../machine/state.js';
 import type { MachineToolService } from '../machine/tools/service.js';

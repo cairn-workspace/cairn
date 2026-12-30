@@ -7,16 +7,12 @@ const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const DAEMON_SRC = join(REPO_ROOT, 'apps/daemon/src');
 
 describe('daemon inventory and machine bucket topology (#8186)', () => {
-  test('ratchets/daemon.json burns down to 3 unplaced root files and 4 legacy dirs', () => {
+  test('ratchets/daemon.json burns down to 1 unplaced root file and 2 legacy dirs', () => {
     const ratchet = JSON.parse(
       readFileSync(join(REPO_ROOT, 'scripts/gates/architecture/ratchets/daemon.json'), 'utf8'),
     ) as { unplacedRootFiles: string[]; legacyDirs: string[] };
-    expect(ratchet.unplacedRootFiles).toEqual([
-      'cli-worker-tools.ts',
-      'machine-oar-runner.ts',
-      'oar-runtime-env.ts',
-    ]);
-    expect(ratchet.legacyDirs).toEqual(['browser', 'desktop', 'machine-oar-runner', 'runtime']);
+    expect(ratchet.unplacedRootFiles).toEqual(['machine-oar-runner.ts']);
+    expect(ratchet.legacyDirs).toEqual(['machine-oar-runner', 'runtime']);
   });
 
   test('inventory, machine, and workspace buckets contain their canonical modules', () => {

@@ -295,7 +295,7 @@ describe('quota exhausted -> switch model and continue', () => {
     expect(chiefAfterJson.outage).toBeNull();
   });
 
-  test('rate-limited worker session switches to CodeBuddy via PUT /api/todos/:id/model and immediately hands off to continue', async () => {
+  test('rate-limited worker session switches to CodeBuddy via PUT /api/oar/sessions/:id/model and immediately hands off to continue', async () => {
     const s = bootServer({ authToken: null });
     onTestFinished(() => s.dispose());
     const machineId = seedRunnerWithClaudeAndCodebuddy(s);
@@ -356,14 +356,14 @@ describe('quota exhausted -> switch model and continue', () => {
       },
     );
 
-    const modelBefore = await req(s.app, 'GET', `/api/todos/${createdTodo.id}/model`);
+    const modelBefore = await req(s.app, 'GET', `/api/oar/sessions/${sessionId}/model`);
     expect(modelBefore.status).toBe(200);
     const modelBeforeJson = (await modelBefore.json()) as {
       out: { provider: string; reason: string } | null;
     };
     expect(modelBeforeJson.out).toMatchObject({ provider: 'claude-code', reason: 'quota' });
 
-    const switchRes = await req(s.app, 'PUT', `/api/todos/${createdTodo.id}/model`, {
+    const switchRes = await req(s.app, 'PUT', `/api/oar/sessions/${sessionId}/model`, {
       model: { provider: 'codebuddy', modelId: 'hy4flash-free', thinkingLevel: null },
     });
     expect(switchRes.status).toBe(200);

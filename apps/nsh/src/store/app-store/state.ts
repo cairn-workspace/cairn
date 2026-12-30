@@ -63,7 +63,7 @@ export const activeRun = signal<unknown>(null);
 export const holdingUpdates = signal<HoldingUpdatesState | null>(null);
 export const flushingHoldingUpdates = signal(false);
 
-export const traceLocale = () => resolveTraceLocale(bootstrapData()?.user?.locale ?? getLocale());
+export const traceLocale = () => resolveTraceLocale(getLocale());
 
 export const helperSessions = signal<ChildSession[]>([]);
 
@@ -140,7 +140,7 @@ export const rightExpanded = signal(false);
 
 export const rightWidth = signal(336);
 
-export const rightTabs = signal<RightPanelTab[]>([{ id: "tab-tasks", kind: "tasks", title: t("storePanels.tab.tasks") }]);
+export const rightTabs = signal<RightPanelTab[]>([{ id: "tab-tasks", kind: "tasks", title: "" }]);
 
 export const activeRightTabId = signal<string>("tab-tasks");
 
@@ -380,7 +380,7 @@ export const shortcutsOpen = signal(false);
 export const runnersPopoverOpen = signal(false);
 export const sidebarAccountsDetailOpen = signal(false);
 
-type ClosedTab = { index: number; kind: Exclude<RightPanelTab["kind"], "new-tab">; title: string; machineId?: string; artifact?: CairnArtifact; todoId?: string; projectId?: string | null; mobileDevice?: RightPanelTab["mobileDevice"] };
+type ClosedTab = { index: number; number?: number; kind: Exclude<RightPanelTab["kind"], "new-tab">; title: string; machineId?: string; artifact?: CairnArtifact; todoId?: string; projectId?: string | null; mobileDevice?: RightPanelTab["mobileDevice"] };
 
 export const recentlyClosed: ClosedTab[] = [];
 

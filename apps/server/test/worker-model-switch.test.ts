@@ -187,13 +187,13 @@ describe('worker model switching regressions', () => {
     seedCodexMachine(s, machineId);
     const projectId = createProject(s, 'wm-warm-project');
     const sessionId = insertWorker(s, { machineId, status: 'warm_idle', runtime: 'pi' });
-    const todoId = seedLinkedTodo(s, { sessionId, projectId, phase: 'done' });
+    seedLinkedTodo(s, { sessionId, projectId, phase: 'done' });
     oarStreamStoreOf(s.ctx).writeSessionMetadata(sessionId, {
       projectId,
       model: 'alpha/alpha-1',
     });
 
-    const put = await s.app.request(`/api/todos/${todoId}/model`, {
+    const put = await s.app.request(`/api/oar/sessions/${sessionId}/model`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -242,13 +242,13 @@ describe('worker model switching regressions', () => {
     seedCodexMachine(s, machineId);
     const projectId = createProject(s, 'wm-active-project');
     const sessionId = insertWorker(s, { machineId, status: 'active', runtime: 'pi' });
-    const todoId = seedLinkedTodo(s, { sessionId, projectId, phase: 'building' });
+    seedLinkedTodo(s, { sessionId, projectId, phase: 'building' });
     oarStreamStoreOf(s.ctx).writeSessionMetadata(sessionId, {
       projectId,
       model: 'alpha/alpha-1',
     });
 
-    const put = await s.app.request(`/api/todos/${todoId}/model`, {
+    const put = await s.app.request(`/api/oar/sessions/${sessionId}/model`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -287,9 +287,9 @@ describe('worker model switching regressions', () => {
     seedPiProvider(s, 'beta', 'beta-2', 'Beta 2');
     const projectId = createProject(s, 'wm-reset-project');
     const sessionId = insertWorker(s, { machineId, status: 'completed', runtime: 'pi' });
-    const todoId = seedLinkedTodo(s, { sessionId, projectId, phase: 'done' });
+    seedLinkedTodo(s, { sessionId, projectId, phase: 'done' });
 
-    await s.app.request(`/api/todos/${todoId}/model`, {
+    await s.app.request(`/api/oar/sessions/${sessionId}/model`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -298,7 +298,7 @@ describe('worker model switching regressions', () => {
     });
     expect(oarStreamStoreOf(s.ctx).readSessionMetadata(sessionId)?.model).toBe('beta/beta-2');
 
-    const reset = await s.app.request(`/api/todos/${todoId}/model`, {
+    const reset = await s.app.request(`/api/oar/sessions/${sessionId}/model`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ model: null }),
@@ -347,7 +347,13 @@ describe('worker model switching regressions', () => {
     const createdTodoId = parsed.todoId;
     expect(createdTodoId).toBeTruthy();
 
-    const getModel = await s.app.request(`/api/todos/${createdTodoId}/model`);
+    const createdSessionId = s.db
+      .select()
+      .from(todo)
+      .where(eq(todo.id, createdTodoId!))
+      .get()?.latestBuildId;
+    expect(createdSessionId).toBeTruthy();
+    const getModel = await s.app.request(`/api/oar/sessions/${createdSessionId}/model`);
     expect(getModel.status).toBe(200);
     expect(await getModel.json()).toMatchObject({
       choice: { provider: 'beta', modelId: 'beta-2' },
@@ -355,7 +361,7 @@ describe('worker model switching regressions', () => {
     });
   });
 
-  test('PUT /api/todos/:id/model refuses Devin on a runner without it, even when the team still holds a retired Devin key', async () => {
+  test('PUT /api/oar/sessions/:id/model refuses Devin on a runner without it, even when the team still holds a retired Devin key', async () => {
     const s = bootServer();
     const machineId = insertMachine(s, { name: 'wm-devin-static' });
     s.db
@@ -390,9 +396,10 @@ describe('worker model switching regressions', () => {
       .where(eq(machine.id, machineId))
       .run();
     const projectId = createProject(s, 'wm-devin-project');
-    const todoId = seedLinkedTodo(s, { sessionId: null, projectId, phase: 'todo' });
+    const sessionId = insertWorker(s, { machineId, status: 'completed', runtime: 'pi' });
+    seedLinkedTodo(s, { sessionId, projectId, phase: 'todo' });
 
-    const put = await s.app.request(`/api/todos/${todoId}/model`, {
+    const put = await s.app.request(`/api/oar/sessions/${sessionId}/model`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({

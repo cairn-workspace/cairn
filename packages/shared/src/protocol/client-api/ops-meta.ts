@@ -534,6 +534,37 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
       ]),
   },
   {
+    id: 'user.patch-me',
+    domain: 'user',
+    action: 'patch-me',
+    method: 'PATCH',
+    routeTemplate: '/api/user/me',
+    summary: 'Update the signed-in user profile preferences (such as locale).',
+    uiOnly: true,
+    agentPolicy: { group: 'confirm-actions', risk: 'forbid' },
+    params: {
+      locale: {
+        in: 'body',
+        type: 'string',
+        required: false,
+        description: 'Preferred UI locale (zh or en)',
+      },
+      body: {
+        in: 'body',
+        type: 'json',
+        required: false,
+        description: 'User preference patch payload',
+      },
+    },
+    buildPath: () => '/api/user/me',
+    buildBody: (input) => {
+      if (input.body && typeof input.body === 'object' && !Array.isArray(input.body)) {
+        return input.body;
+      }
+      return { ...(input.locale !== undefined ? { locale: input.locale } : {}) };
+    },
+  },
+  {
     id: 'search.query',
     domain: 'search',
     action: 'query',

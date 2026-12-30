@@ -9,7 +9,7 @@ import {
   agentBrowserSessionName,
 } from '@cairn/shared/agent-browser-session';
 import { WebSocket } from 'undici';
-import { watchLiveActs } from '../machine/live-acts.js';
+import { watchLiveActs } from '../live-acts.js';
 import {
   type BrowserFileChooserBridge,
   defaultBrowserFileChooserBridge,
