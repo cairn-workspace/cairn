@@ -21,6 +21,7 @@ import {
   askUserQuestionSchema,
   BRAND,
   CAIRN_WORKER_MCP_SERVER_NAME,
+  filterToolsForMcpTier,
   MACHINE_API_ROUTES,
   OAR_WORKER_ASK_PARKED_REASON,
   TOOL_NAMES,
@@ -731,5 +732,10 @@ export function createOarHostTools(
     options?.helperCrew === undefined || !roleProfile.supportsSubagents
       ? []
       : buildHelperHostTools(options.helperCrew);
-  return [...permittedCoreTools, ...connectorTools, ...machineHostTools, ...helperTools].map(guard);
+  return filterToolsForMcpTier('worker', [
+    ...permittedCoreTools,
+    ...connectorTools,
+    ...machineHostTools,
+    ...helperTools,
+  ]).map(guard);
 }
