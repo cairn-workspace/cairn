@@ -64,7 +64,8 @@ describe('web_fetch SSRF, privacy, and Coordinator shared lookup tools', () => {
           }
           return new Response(
             '<html><head><title>Hello &amp; Docs</title><style>body{color:red}</style></head>' +
-              '<body><script>secret()</script><h1>Heading</h1><p>Clean body text.</p></body></html>',
+              '<body><script>secret()</script><script>alert(1)</script ><h1>Heading</h1>' +
+              '<p>Clean body text. &amp;lt;script&amp;gt;</p></body></html>',
             { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } },
           );
         },
@@ -74,7 +75,9 @@ describe('web_fetch SSRF, privacy, and Coordinator shared lookup tools', () => {
     expect(result.title).toBe('Hello & Docs');
     expect(result.content).toContain('Heading');
     expect(result.content).toContain('Clean body text.');
+    expect(result.content).toContain('&lt;script&gt;');
     expect(result.content).not.toContain('secret()');
+    expect(result.content).not.toContain('alert(1)');
     expect(result.content).not.toContain('color:red');
     expect((seenHeaders as Record<string, string>)['User-Agent']).toBe(WEB_FETCH_USER_AGENT);
     expect((seenHeaders as Record<string, string>).Cookie).toBeUndefined();

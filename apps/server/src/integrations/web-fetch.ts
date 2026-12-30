@@ -124,26 +124,50 @@ async function assertSafePublicUrl(
   return parsed;
 }
 
+const NAMED_HTML_ENTITIES: Readonly<Record<string, string>> = {
+  nbsp: ' ',
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+};
+
+const SKIP_CONTENT_TAGS = new Set(['script', 'style', 'noscript', 'svg']);
+const BLOCK_BREAK_TAGS = new Set([
+  'p',
+  'div',
+  'section',
+  'article',
+  'header',
+  'footer',
+  'main',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'li',
+  'tr',
+  'blockquote',
+  'pre',
+]);
+
 function decodeHtmlEntities(input: string): string {
-  return input
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&#(\d+);/g, (_m, dec: string) => {
-      const code = Number.parseInt(dec, 10);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : '';
-    })
-    .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) => {
-      const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : '';
-    });
+  return input.replace(/&(?:([a-z]+)|#(\d+)|#x([0-9a-f]+));/gi, (match, named, dec, hex) => {
+    if (typeof named === 'string') {
+      const replacement = NAMED_HTML_ENTITIES[named.toLowerCase()];
+      return replacement ?? match;
+    }
+    const code =
+      typeof dec === 'string'
+        ? Number.parseInt(dec, 10)
+        : typeof hex === 'string'
+          ? Number.parseInt(hex, 16)
+          : Number.NaN;
+    return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+  });
 }
 
 function extractTitle(html: string): string | null {
@@ -153,17 +177,73 @@ function extractTitle(html: string): string | null {
   return cleaned === '' ? null : cleaned;
 }
 
+function parseTagHeader(rawTag: string): { isClose: boolean; name: string; selfClosing: boolean } {
+  let inner = rawTag.trim();
+  const isClose = inner.startsWith('/');
+  if (isClose) inner = inner.slice(1).trimStart();
+  const selfClosing = inner.endsWith('/');
+  if (selfClosing) inner = inner.slice(0, -1).trimEnd();
+  let end = 0;
+  while (end < inner.length) {
+    const ch = inner.charCodeAt(end);
+    const isNameChar =
+      (ch >= 97 && ch <= 122) ||
+      (ch >= 65 && ch <= 90) ||
+      (ch >= 48 && ch <= 57) ||
+      ch === 45 ||
+      ch === 58;
+    if (!isNameChar) break;
+    end += 1;
+  }
+  return { isClose, name: inner.slice(0, end).toLowerCase(), selfClosing };
+}
+
 function htmlToReadableText(html: string): string {
-  const stripped = html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, ' ')
-    .replace(/<svg\b[^>]*>[\s\S]*?<\/svg>/gi, ' ')
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<\/(p|div|section|article|header|footer|main|h[1-6]|li|tr|blockquote|pre)>/gi, '\n')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ');
-  return decodeHtmlEntities(stripped)
+  const parts: string[] = [];
+  let skipTag: string | null = null;
+  let i = 0;
+  while (i < html.length) {
+    const lt = html.indexOf('<', i);
+    if (lt === -1) {
+      if (skipTag === null) parts.push(html.slice(i));
+      break;
+    }
+    if (skipTag === null && lt > i) {
+      parts.push(html.slice(i, lt));
+    }
+    if (html.startsWith('<!--', lt)) {
+      const commentEnd = html.indexOf('-->', lt + 4);
+      i = commentEnd === -1 ? html.length : commentEnd + 3;
+      if (skipTag === null) parts.push(' ');
+      continue;
+    }
+    const gt = html.indexOf('>', lt + 1);
+    if (gt === -1) break;
+    const { isClose, name, selfClosing } = parseTagHeader(html.slice(lt + 1, gt));
+    i = gt + 1;
+    if (skipTag !== null) {
+      if (isClose && name === skipTag) {
+        skipTag = null;
+        parts.push(' ');
+      }
+      continue;
+    }
+    if (name === '') {
+      parts.push('<');
+      i = lt + 1;
+      continue;
+    }
+    if (!isClose && !selfClosing && SKIP_CONTENT_TAGS.has(name)) {
+      skipTag = name;
+      continue;
+    }
+    if (name === 'br' || (isClose && BLOCK_BREAK_TAGS.has(name))) {
+      parts.push('\n');
+    } else {
+      parts.push(' ');
+    }
+  }
+  return decodeHtmlEntities(parts.join(''))
     .replace(/[ \t\f\v]+/g, ' ')
     .replace(/ *\n */g, '\n')
     .replace(/\n{3,}/g, '\n\n')
