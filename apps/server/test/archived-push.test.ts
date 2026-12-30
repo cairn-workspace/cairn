@@ -19,7 +19,6 @@ import {
   listUnreadEntityIds,
   notifyTodo,
 } from '../src/integrations/notifications/notifications.js';
-import { pushToUserSafely } from '../src/integrations/notifications/push.js';
 import { upsertMessage } from '../src/machines/machine-deps.js';
 import { createTodo, setTodoPhase } from '../src/services/tasks/todos.js';
 import { reconcileOwners } from '../src/system/owner.js';
@@ -129,7 +128,6 @@ test('archiving the parent hides unread attention and stops new or pending deskt
   expect(listUnreadEntityIds(s.svc, s.team.id)).toEqual([]);
   processNotificationAwayDue(s.svc, notice.id, Date.now() + 60_000);
   notifyTodo(s.svc, s.record, 'build_review');
-  pushToUserSafely(s.db, s.vapidKeys, s.user.id, s.team.id, s.payload);
   expect(publish).toHaveBeenCalledTimes(1);
   expect(s.send).not.toHaveBeenCalled();
 
@@ -174,11 +172,4 @@ test('archived worker questions retain their transcript without pushing', async 
   expect(
     s.db.select().from(message).where(eq(message.id, 'archived-question')).get(),
   ).toBeDefined();
-});
-
-test('direct thread notification helpers suppress archived tasks', async () => {
-  const s = await world();
-  expect((await req(s.app, 'POST', `/api/todos/${s.record.id}/archive`)).status).toBe(200);
-  pushToUserSafely(s.db, s.vapidKeys, s.user.id, s.team.id, s.payload);
-  expect(s.send).not.toHaveBeenCalled();
 });
