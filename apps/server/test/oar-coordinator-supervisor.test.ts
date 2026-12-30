@@ -10,7 +10,9 @@ import type {
   DeliverResult,
   RawEvent,
   Runtime,
+  Session,
   SessionOptions,
+  TurnOutcome,
 } from '@cairn/oar-runtime';
 import { chiefAutomationThreadId, RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { otlpStepSpanIdOfBuild, otlpTraceIdOfStep } from '@cairn/shared/otel';
@@ -99,6 +101,91 @@ interface FakeRuntimeOptions {
   readonly replayOnSubscribe?: boolean;
 }
 
+const FAKE_INSTALLATION: AvailableInstallation = {
+  kind: 'available',
+  via: 'executable',
+  command: 'fake',
+  version: '1.0.0-fake',
+};
+
+function acceptedOutcome(sessionId = 'fake-native-coord-1', seq = 0): ControlOutcome {
+  return {
+    kind: 'accepted',
+    seq,
+    requestId: `fake-req-${seq}`,
+    request: {
+      kind: 'request',
+      id: `fake-req-${seq}`,
+      seq,
+      receivedAt: Date.now(),
+      sessionId,
+      agentPath: [],
+      direction: 'toRuntime',
+      body: { kind: 'native', type: 'control', native: {} },
+    },
+    response: {
+      kind: 'response',
+      requestId: `fake-req-${seq}`,
+      seq,
+      receivedAt: Date.now(),
+      sessionId,
+      agentPath: [],
+      body: { kind: 'answered', native: {} },
+    },
+  };
+}
+
+function createFakeSession(
+  id: string,
+  overrides: Pick<Session, 'rawEvents' | 'prompt' | 'deliver' | 'dispose'> & Partial<Session>,
+): Session {
+  const queryNull = () => ({ value: null, freshness: 'live' as const, seq: 0 });
+  return {
+    id,
+    placement: null,
+    capabilities: {
+      queue: { durable: false },
+      attribution: 'none',
+      images: false,
+    },
+    events: () => () => {},
+    async queue() {
+      return acceptedOutcome(id);
+    },
+    async abort() {
+      return acceptedOutcome(id);
+    },
+    async steerOrQueue() {
+      return { landed: 'queued' as const, result: acceptedOutcome(id) };
+    },
+    model: queryNull,
+    effort: queryNull,
+    serviceTier: queryNull,
+    usage: () => ({
+      value: {
+        total: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+        byAgent: [],
+        unattributed: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+      },
+      freshness: 'live' as const,
+      seq: 0,
+    }),
+    contextUsage: queryNull,
+    status: () => ({ value: { kind: 'idle' as const }, freshness: 'live' as const, seq: 0 }),
+    records: () => [],
+    graph: () => ({ nodes: [], edges: [] }),
+    ...overrides,
+  };
+}
+
+function createFakeRuntimeBase(
+  session: Runtime['session'],
+  installation: Runtime['installation'] = async () => FAKE_INSTALLATION,
+): Runtime {
+  const base = createCoordinatorRuntimeRegistry().get('pi');
+  return { ...base, installation, session };
+}
+
 function createFakeOarRuntime(opts: FakeRuntimeOptions = {}): {
   runtime: Runtime;
   openedOptions: SessionOptions[];
@@ -109,11 +196,8 @@ function createFakeOarRuntime(opts: FakeRuntimeOptions = {}): {
   const reopenedIds: string[] = [];
   let disposed = 0;
 
-  const runtime = {
-    async installation() {
-      return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
-    },
-    async session(_installation: AvailableInstallation, options: SessionOptions) {
+  const runtime = createFakeRuntimeBase(
+    async (_installation: AvailableInstallation, options: SessionOptions) => {
       openedOptions.push(options);
       opts.onOpen?.(options);
       const resumeId = options.resume;
@@ -126,8 +210,7 @@ function createFakeOarRuntime(opts: FakeRuntimeOptions = {}): {
       };
       const seq = () => nextSeq++;
 
-      return {
-        id: sessionId,
+      return createFakeSession(sessionId, {
         rawEvents(observer: (record: RawEvent) => void, _cursor?: unknown) {
           observers.add(observer);
           if (opts.replayOnSubscribe) {
@@ -142,7 +225,7 @@ function createFakeOarRuntime(opts: FakeRuntimeOptions = {}): {
                 events: [],
                 native: { command: 'get_session', success: true },
               },
-            } as unknown as RawEvent);
+            });
           }
           return () => {
             observers.delete(observer);
@@ -159,14 +242,15 @@ function createFakeOarRuntime(opts: FakeRuntimeOptions = {}): {
             sessionId,
             agentPath: [],
             body: {
+              native: {},
               type: 'assistant',
               events: [
                 { kind: 'text_delta', text: `ack:${input}` },
                 { kind: 'turn_ended', outcome: { kind: 'completed' } },
               ],
             },
-          } as unknown as RawEvent);
-          return { kind: 'accepted' } as unknown as ControlOutcome;
+          });
+          return acceptedOutcome();
         },
         async deliver(input: string, deliverOptions?: DeliverOptions): Promise<DeliverResult> {
           // The real runtime rejects any inputId that is not a UUID; record ids are not UUIDs.
@@ -187,19 +271,20 @@ function createFakeOarRuntime(opts: FakeRuntimeOptions = {}): {
             sessionId,
             agentPath: [],
             body: {
+              native: {},
               type: 'user',
-              events: [{ kind: 'user_message', text: input }],
+              events: [{ kind: 'user_message', input, evidence: 'acknowledged' }],
             },
-          } as unknown as RawEvent);
+          });
           return { landed: 'steered' } as DeliverResult;
         },
         async dispose() {
           await opts.onDispose?.();
           disposed += 1;
         },
-      };
+      });
     },
-  } as unknown as Runtime;
+  );
 
   return {
     runtime,
@@ -988,14 +1073,15 @@ describe('OAR Coordinator Supervisor', () => {
           sessionId,
           agentPath: [],
           body: {
+            native: {},
             type: 'assistant',
             events: [
               { kind: 'text_delta', text: `done:${input}` },
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ],
           },
-        } as unknown as RawEvent);
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+        });
+        return acceptedOutcome();
       },
     });
     const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
@@ -1070,20 +1156,23 @@ describe('OAR Coordinator Supervisor', () => {
           sessionId,
           agentPath: [],
           body: {
+            native: {},
             type: 'turn_ended',
             events: [
               {
                 kind: 'turn_ended',
                 outcome:
                   mode === 'tos'
-                    ? {
-                        kind: 'failed',
-                        failure: 'auth',
-                        credential: 'rejected',
-                        status: 403,
-                        reason: 'TOS_VIOLATION: credential revoked',
-                        appealUrl: 'https://example.com/appeal',
-                      }
+                    ? (Object.assign(
+                        {
+                          kind: 'failed' as const,
+                          failure: 'auth' as const,
+                          credential: 'rejected' as const,
+                          status: 403,
+                          reason: 'TOS_VIOLATION: credential revoked',
+                        },
+                        { appealUrl: 'https://example.com/appeal' },
+                      ) satisfies TurnOutcome)
                     : {
                         kind: 'failed',
                         failure: 'provider',
@@ -1093,8 +1182,8 @@ describe('OAR Coordinator Supervisor', () => {
               },
             ],
           },
-        } as unknown as RawEvent);
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+        });
+        return acceptedOutcome();
       },
     });
 
@@ -1141,14 +1230,23 @@ describe('OAR Coordinator Supervisor', () => {
     expect(stillLatched.appealUrl).toBe('https://example.com/appeal');
   });
 
-  test.each([
-    [{ failure: 'provider', status: 404, reason: 'model_not_found' }, 'dead'],
-    [{ failure: 'provider', status: 529, reason: 'overloaded' }, 'unknown'],
+  test.each<[Extract<TurnOutcome, { kind: 'failed' }>, 'dead' | 'unknown']>([
+    [{ kind: 'failed', failure: 'provider', status: 404, reason: 'model_not_found' }, 'dead'],
+    [{ kind: 'failed', failure: 'provider', status: 529, reason: 'overloaded' }, 'unknown'],
     [
-      { failure: 'auth', credential: 'rejected', status: 401, reason: 'invalid api key' },
+      {
+        kind: 'failed',
+        failure: 'auth',
+        credential: 'rejected',
+        status: 401,
+        reason: 'invalid api key',
+      },
       'unknown',
     ],
-    [{ failure: 'quota', status: 429, reason: 'usage limit reached' }, 'unknown'],
+    [
+      { kind: 'failed', failure: 'limit_reached', status: 429, reason: 'usage limit reached' },
+      'unknown',
+    ],
   ])('a turn that failed with %j leaves its model %s', async (failed, liveness) => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
@@ -1162,11 +1260,12 @@ describe('OAR Coordinator Supervisor', () => {
           sessionId,
           agentPath: [],
           body: {
+            native: {},
             type: 'turn_ended',
-            events: [{ kind: 'turn_ended', outcome: { kind: 'failed', ...failed } }],
+            events: [{ kind: 'turn_ended', outcome: failed }],
           },
-        } as unknown as RawEvent);
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+        });
+        return acceptedOutcome();
       },
     });
     const supervisor = new OarCoordinatorSupervisor({
@@ -1209,14 +1308,15 @@ describe('OAR Coordinator Supervisor', () => {
           sessionId,
           agentPath: [],
           body: {
+            native: {},
             type: 'assistant',
             events: [
               { kind: 'text_delta', text: 'ok' },
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ],
           },
-        } as unknown as RawEvent);
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+        });
+        return acceptedOutcome();
       },
     });
     const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
@@ -1269,14 +1369,15 @@ describe('OAR Coordinator Supervisor', () => {
           sessionId,
           agentPath: [],
           body: {
+            native: {},
             type: 'assistant',
             events: [
               { kind: 'text_delta', text: 'ok' },
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ],
           },
-        } as unknown as RawEvent);
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+        });
+        return acceptedOutcome();
       },
     });
     const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
@@ -1430,8 +1531,8 @@ describe('OAR Coordinator Supervisor', () => {
           receivedAt: Date.now(),
           sessionId,
           agentPath: [],
-          body: { type: 'text_delta', events: [{ kind: 'text_delta', text: 'ok' }] },
-        } as unknown as RawEvent);
+          body: { native: {}, type: 'text_delta', events: [{ kind: 'text_delta', text: 'ok' }] },
+        });
         emit({
           kind: 'frame',
           seq: seq(),
@@ -1439,11 +1540,12 @@ describe('OAR Coordinator Supervisor', () => {
           sessionId,
           agentPath: [],
           body: {
+            native: {},
             type: 'turn_ended',
             events: [{ kind: 'turn_ended', outcome: { kind: 'completed' } }],
           },
-        } as unknown as RawEvent);
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+        });
+        return acceptedOutcome();
       },
     });
     const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
@@ -1687,18 +1789,14 @@ describe('OAR Coordinator Supervisor', () => {
 
     const promptsSeen: string[] = [];
     let openCount = 0;
-    const fake = {
-      async installation() {
-        return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
-      },
-      async session(_installation: AvailableInstallation, options: SessionOptions) {
+    const fake = createFakeRuntimeBase(
+      async (_installation: AvailableInstallation, options: SessionOptions) => {
         openCount += 1;
         const isResumed = options.resume !== undefined;
         const nativeId = isResumed ? options.resume! : `fresh-native-${openCount}`;
         let nextSeq = 0;
         const observers = new Set<(record: RawEvent) => void>();
-        return {
-          id: nativeId,
+        return createFakeSession(nativeId, {
           rawEvents(observer: (record: RawEvent) => void) {
             observers.add(observer);
             return () => observers.delete(observer);
@@ -1706,22 +1804,23 @@ describe('OAR Coordinator Supervisor', () => {
           async prompt(input: string): Promise<ControlOutcome> {
             promptsSeen.push(input);
             const seq = nextSeq++;
-            const events = isResumed
-              ? [
-                  {
-                    kind: 'turn_ended',
-                    outcome: {
-                      kind: 'failed',
-                      failure: 'invalid_request',
-                      reason:
-                        '400 {"type":"error","error":{"type":"invalid_request_error","message":"messages.13.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation."}}',
+            const events: NonNullable<Extract<RawEvent, { kind: 'frame' }>['body']['events']> =
+              isResumed
+                ? [
+                    {
+                      kind: 'turn_ended',
+                      outcome: {
+                        kind: 'failed',
+                        failure: 'invalid_request',
+                        reason:
+                          '400 {"type":"error","error":{"type":"invalid_request_error","message":"messages.13.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation."}}',
+                      },
                     },
-                  },
-                ]
-              : [
-                  { kind: 'text_delta', text: 'Recovered cleanly!' },
-                  { kind: 'turn_ended', outcome: { kind: 'completed' } },
-                ];
+                  ]
+                : [
+                    { kind: 'text_delta', text: 'Recovered cleanly!' },
+                    { kind: 'turn_ended', outcome: { kind: 'completed' } },
+                  ];
             for (const observer of observers) {
               observer({
                 kind: 'frame',
@@ -1729,27 +1828,27 @@ describe('OAR Coordinator Supervisor', () => {
                 receivedAt: Date.now(),
                 sessionId: nativeId,
                 agentPath: [],
-                body: { type: 'assistant', events },
-              } as unknown as RawEvent);
+                body: { type: 'assistant', native: {}, events },
+              });
             }
-            return { kind: 'accepted' } as unknown as ControlOutcome;
+            return acceptedOutcome();
           },
           async deliver() {
             return { landed: 'steered' } as DeliverResult;
           },
           async dispose() {},
-        };
+        });
       },
-    } as unknown as Runtime;
+    );
 
     const openedOptions: SessionOptions[] = [];
-    const wrappedFake = {
+    const wrappedFake: Runtime = {
       ...fake,
       async session(inst: AvailableInstallation, options: SessionOptions) {
         openedOptions.push(options);
         return fake.session(inst, options);
       },
-    } as unknown as Runtime;
+    };
 
     const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: wrappedFake } });
     const supervisor = new OarCoordinatorSupervisor({
@@ -1838,11 +1937,8 @@ describe('OAR Coordinator Supervisor', () => {
       .run();
 
     const seenPrompts: string[] = [];
-    const runtime = {
-      async installation() {
-        return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
-      },
-      async session(_inst: AvailableInstallation, options: SessionOptions) {
+    const runtime = createFakeRuntimeBase(
+      async (_inst: AvailableInstallation, options: SessionOptions) => {
         if (options.resume === 'old-cwd-native-id') {
           throw new Error('0 session(s) there for cwd /tmp/new-isolated-workspace');
         }
@@ -1851,8 +1947,7 @@ describe('OAR Coordinator Supervisor', () => {
         const emit = (r: RawEvent) => {
           for (const fn of observers) fn(r);
         };
-        return {
-          id: 'fresh-cwd-native-id',
+        return createFakeSession('fresh-cwd-native-id', {
           rawEvents(fn: (record: RawEvent) => void) {
             observers.add(fn);
             return () => observers.delete(fn);
@@ -1874,16 +1969,22 @@ describe('OAR Coordinator Supervisor', () => {
                 ],
               },
             });
-            return { kind: 'accepted' as const };
+            return acceptedOutcome('fresh-cwd-native-id');
           },
           async deliver() {
-            return { kind: 'accepted' as const };
+            return {
+              landed: 'steered' as const,
+              inputId: 'fake-deliver-id',
+              result: acceptedOutcome('fresh-cwd-native-id'),
+            };
           },
-          async abort() {},
+          async abort() {
+            return acceptedOutcome('fresh-cwd-native-id');
+          },
           async dispose() {},
-        };
+        });
       },
-    } as unknown as Runtime;
+    );
 
     const supervisor = new OarCoordinatorSupervisor({
       box: s.secretBox,
@@ -2036,14 +2137,15 @@ describe('OAR Coordinator Supervisor', () => {
           sessionId,
           agentPath: [],
           body: {
+            native: {},
             type: 'assistant',
             events: [
               { kind: 'text_delta', text: '<noop/>' },
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ],
           },
-        } as unknown as RawEvent);
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+        });
+        return acceptedOutcome();
       },
     });
     const prompt = 'Check the bulletin and stay quiet when nothing changed.';
@@ -2173,6 +2275,7 @@ describe('OAR Coordinator Supervisor', () => {
           sessionId,
           agentPath: [],
           body: {
+            native: {},
             type: 'assistant',
             events: [
               {
@@ -2182,8 +2285,8 @@ describe('OAR Coordinator Supervisor', () => {
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ],
           },
-        } as unknown as RawEvent);
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+        });
+        return acceptedOutcome();
       },
     });
 
@@ -2310,14 +2413,15 @@ describe('OAR Coordinator Supervisor', () => {
           sessionId,
           agentPath: [],
           body: {
+            native: {},
             type: 'assistant',
             events: [
               { kind: 'text_delta', text: 'I am writing leftover prose that must stay silent.' },
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ],
           },
-        } as unknown as RawEvent);
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+        });
+        return acceptedOutcome();
       },
     });
 
@@ -2442,14 +2546,15 @@ describe('OAR Coordinator Supervisor', () => {
             sessionId,
             agentPath: [],
             body: {
+              native: {},
               type: 'assistant',
               events: [
                 { kind: 'text_delta', text: 'leftover silent prose' },
                 { kind: 'turn_ended', outcome: { kind: 'completed' } },
               ],
             },
-          } as unknown as RawEvent);
-          return { kind: 'accepted' } as unknown as ControlOutcome;
+          });
+          return acceptedOutcome();
         },
       });
       const coordinator = startInServerCoordinator(s, fake);
@@ -2494,11 +2599,12 @@ describe('OAR Coordinator Supervisor', () => {
             sessionId,
             agentPath: [],
             body: {
+              native: {},
               type: 'assistant',
               events: [{ kind: 'turn_ended', outcome: { kind: 'completed' } }],
             },
-          } as unknown as RawEvent);
-          return { kind: 'accepted' } as unknown as ControlOutcome;
+          });
+          return acceptedOutcome();
         },
       });
       const coordinator = startInServerCoordinator(s, fake);
@@ -2571,14 +2677,15 @@ describe('OAR Coordinator Supervisor', () => {
           sessionId,
           agentPath: [],
           body: {
+            native: {},
             type: 'assistant',
             events: [
               { kind: 'text_delta', text: 'RAW_PROSE_SHOULD_NOT_BE_DELIVERED' },
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ],
           },
-        } as unknown as RawEvent);
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+        });
+        return acceptedOutcome();
       },
     });
     const coordinator = startInServerCoordinator(s, fake);
@@ -2618,14 +2725,15 @@ describe('OAR Coordinator Supervisor', () => {
           sessionId,
           agentPath: [],
           body: {
+            native: {},
             type: 'assistant',
             events: [
               { kind: 'text_delta', text: '<noop/>' },
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ],
           },
-        } as unknown as RawEvent);
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+        });
+        return acceptedOutcome();
       },
     });
     const created = createSchedule(s.svc, {
@@ -2799,7 +2907,7 @@ describe('OAR Coordinator Supervisor', () => {
       const threadId = seedChiefThread(s, 'chief-score-interrupt');
       const stepId = queueInServerUserTurn(s, threadId, 'interrupt this turn');
       const fake = createFakeOarRuntime({
-        onPrompt: async () => ({ kind: 'accepted' }) as unknown as ControlOutcome,
+        onPrompt: async () => acceptedOutcome(),
       });
       const coordinator = startInServerCoordinator(s, fake);
       disposables.push(async () => {
@@ -2884,14 +2992,15 @@ describe('OAR Coordinator Supervisor', () => {
           sessionId,
           agentPath: [],
           body: {
+            native: {},
             type: 'assistant',
             events: [
               { kind: 'text_delta', text: `done:${input}` },
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ],
           },
-        } as unknown as RawEvent);
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+        });
+        return acceptedOutcome();
       },
     });
 
@@ -2970,14 +3079,15 @@ describe('OAR Coordinator Supervisor', () => {
           sessionId,
           agentPath: [],
           body: {
+            native: {},
             type: 'assistant',
             events: [
               { kind: 'text_delta', text: 'done' },
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ],
           },
-        } as unknown as RawEvent);
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+        });
+        return acceptedOutcome();
       },
       onDeliver: async (input) => {
         onDeliver(input);
@@ -3106,7 +3216,7 @@ describe('OAR Coordinator Supervisor', () => {
     await coordinator.idle();
   });
 
-  function acceptedOutcome(sessionId: string): ControlOutcome {
+  function acceptedOutcome(sessionId = 'fake-native-coord-1'): ControlOutcome {
     return {
       kind: 'accepted',
       seq: 0,
@@ -3262,14 +3372,15 @@ describe('OAR Coordinator Supervisor', () => {
           sessionId: controls.sessionId,
           agentPath: [],
           body: {
+            native: {},
             type: 'assistant',
             events: [
               { kind: 'text_delta', text: '-' },
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ],
           },
-        } as unknown as RawEvent);
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+        });
+        return acceptedOutcome();
       },
     });
     const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
@@ -3344,6 +3455,7 @@ describe('OAR Coordinator Supervisor', () => {
               sessionId: controls.sessionId,
               agentPath: [],
               body: {
+                native: {},
                 type: 'assistant',
                 events: [
                   { kind: 'tool_call_started', callId: 'c1', tool: 'mcp__cairn__list_tasks' },
