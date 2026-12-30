@@ -63,10 +63,10 @@ canvas {
 canvas {
 	opacity: 0;
 }
-.live canvas {
+.live:not(.still) canvas {
 	opacity: 1;
 }
-.live #scene {
+.live:not(.still) #scene {
 	background-image: none;
 }
 header,

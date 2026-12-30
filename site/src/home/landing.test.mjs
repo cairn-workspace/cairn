@@ -66,3 +66,14 @@ test('legacy links work on first load and on fragment changes in an open page', 
 		}
 	}
 });
+
+test('paused pages display the theme poster even when WebGL has a stale frame', () => {
+  const css = read('styles/home.css');
+  for (const selector of ['canvas', '#scene']) {
+    const rules = css.split('}').filter((rule) => rule.includes('.live') && rule.includes(selector));
+    assert.equal(rules.length, 1);
+    assert.ok(rules[0].includes('.live:not(.still) ' + selector), selector);
+  }
+  assert.match(css, /canvas\s*\{\s*opacity: 0/);
+  assert.match(css, /\.day #scene\s*\{\s*background:\s*var\(--poster\)/);
+});
