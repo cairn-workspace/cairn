@@ -149,6 +149,7 @@ export const compactionRowContentSchema = z.object({
   firstKept: z.string().max(200),
   entries: z.number().int().nonnegative(),
   boundaryAt: z.number().int().nullable(),
+  reason: z.string().max(64).optional(),
   summary: compactionSummarySchema.optional(),
   summaryText: z.string().min(1).optional(),
 });

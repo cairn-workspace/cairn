@@ -79,6 +79,7 @@ export const enUSLibCadenceFormat: Record<keyof typeof zhCNLibCadenceFormat, str
   "format.quotaWaitLabel": "Quota wait {state} · {provider}",
   "format.quotaWaitDetail": "Session quota state updated to {state}",
   "format.compactionLabel": "Context compacted",
+  "format.compactionModelChangeLabel": "Switched model · context carried over",
   "format.compactionDetail": "Conversation continues uninterrupted with earlier context summarized.",
   "format.systemEventKind": "System event · {kind}",
   "format.systemEventFallback": "System status record",

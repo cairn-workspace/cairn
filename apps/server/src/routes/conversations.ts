@@ -28,7 +28,11 @@ import { createSerialConnection } from '../system/events.js';
 import { svcOf, zodQuery } from './helpers.js';
 
 function chiefPageContent(content: unknown): unknown {
-  return compactionMarkerOf(content) === null ? content : { kind: COMPACTION_ROW_KIND };
+  const marker = compactionMarkerOf(content);
+  if (marker === null) return content;
+  return marker.reason === 'model_change'
+    ? { kind: COMPACTION_ROW_KIND, reason: 'model_change' }
+    : { kind: COMPACTION_ROW_KIND };
 }
 
 function activeStepActivityOf(ctx: AppContext, conversationId: string) {
