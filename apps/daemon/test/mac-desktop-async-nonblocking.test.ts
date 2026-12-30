@@ -1744,7 +1744,7 @@ describe('DesktopController async permissions, session-gated lock polling, and d
 
   test('macOS desktop modules contain zero synchronous child_process exec/spawn calls', () => {
     const testDir = dirname(fileURLToPath(import.meta.url));
-    const desktopDir = resolve(testDir, '..', 'src', 'desktop');
+    const desktopDir = resolve(testDir, '..', 'src', 'machine', 'desktop');
     for (const fileName of [
       'mac-lockscreen.ts',
       'mac-vnc-credentials.ts',
