@@ -10,7 +10,15 @@ import {
   searchMemoryFts,
 } from '../../../apps/server/src/memory/memory-index.js';
 import { type EvalAcpRuntime, runEvalAcpScratchPrompt } from '../../harness/acp-coordinator.js';
-import { isClaudeModelSpec, isDoubaoModelSpec, runClaudePrompt } from '../../harness/cli-model.js';
+import {
+  isClaudeModelSpec,
+  isCodebuddyModelSpec,
+  isDoubaoModelSpec,
+  isOpenCodeModelSpec,
+  runClaudePrompt,
+  runCodebuddyPrompt,
+  runOpenCodePrompt,
+} from '../../harness/cli-model.js';
 import { loadMemoryCases } from './datasets/index.js';
 import {
   gradeMemoryCase,
@@ -81,8 +89,16 @@ async function askCliModel(
     const res = await runClaudePrompt({ modelSpec: requestedModel, prompt, timeoutMs: 120_000 });
     return { model: requestedModel, provider: 'claude-cli', answer: res.text.trim() };
   }
+  if (isCodebuddyModelSpec(requestedModel)) {
+    const res = await runCodebuddyPrompt({ modelSpec: requestedModel, prompt, timeoutMs: 120_000 });
+    return { model: requestedModel, provider: 'codebuddy-cli', answer: res.text.trim() };
+  }
+  if (isOpenCodeModelSpec(requestedModel)) {
+    const res = await runOpenCodePrompt({ modelSpec: requestedModel, prompt, timeoutMs: 120_000 });
+    return { model: requestedModel, provider: 'opencode-cli', answer: res.text.trim() };
+  }
   throw new Error(
-    `unsupported memory eval model "${requestedModel}": use a real CLI/ACP model (doubao/<model> or claude/<model>)`,
+    `unsupported memory eval model "${requestedModel}": use a real CLI/ACP model (doubao/<model>, codebuddy/<free-model>, opencode/<free-model>, or claude/<model>)`,
   );
 }
 
@@ -497,9 +513,13 @@ export async function executeMemoryCase(options: {
       model: coord.actualModel,
       provider: isDoubaoModelSpec(coord.actualModel)
         ? 'real-coordinator/doubao-cli'
-        : isClaudeModelSpec(coord.actualModel)
-          ? 'real-coordinator/claude-cli'
-          : 'real-coordinator',
+        : isCodebuddyModelSpec(coord.actualModel)
+          ? 'real-coordinator/codebuddy-cli'
+          : isOpenCodeModelSpec(coord.actualModel)
+            ? 'real-coordinator/opencode-cli'
+            : isClaudeModelSpec(coord.actualModel)
+              ? 'real-coordinator/claude-cli'
+              : 'real-coordinator',
       fellBack: coord.fellBack,
     };
   } catch (error) {

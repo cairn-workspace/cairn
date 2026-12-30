@@ -567,7 +567,7 @@ function ComputersTab() {
                 else={
                   <View
                     style={{ borderCurve: "continuous" }}
-                    class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] border-[0.5px] border-hairline bg-white"
+                    class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] border-[0.5px] border-hairline bg-card"
                   >
                     <Mark src={mobileMcpIcon} style={{ width: 14, height: 14 }} />
                   </View>

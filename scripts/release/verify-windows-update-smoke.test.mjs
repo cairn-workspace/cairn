@@ -1959,3 +1959,10 @@ test('versioned negative control: rollback to base generation fails versioned qu
   });
   assert.equal(result.passed, false, 'rolled-back candidate must never pass the release gate');
 });
+
+test('UIAutomation PowerShell script scopes to process windows and retries transient FindAll errors', () => {
+  const ps = buildUiInvokePowerShell();
+  assert.match(ps, /TreeScope\]::Children/);
+  assert.match(ps, /try\s*\{[\s\S]*?FindAll\([\s\S]*?\}\s*catch\s*\{/);
+  assert.match(ps, /UIA_LAST_ERROR\|/);
+});

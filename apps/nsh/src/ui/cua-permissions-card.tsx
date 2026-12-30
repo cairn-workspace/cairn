@@ -156,7 +156,7 @@ export function CuaDriverPermissionsCard(props: {
         last={!driverState().showMacTccRows && !installError() && !props.extraRows}
         icon={
           <View
-            class={`${variant() === "onboarding" ? "h-9 w-9" : "h-8 w-8"} shrink-0 items-center justify-center overflow-hidden rounded-[9px] border-[0.5px] border-hairline bg-white`}
+            class={`${variant() === "onboarding" ? "h-9 w-9" : "h-8 w-8"} shrink-0 items-center justify-center overflow-hidden rounded-[9px] border-[0.5px] border-hairline bg-card`}
             style={{ borderCurve: "continuous" }}
           >
             <Image
