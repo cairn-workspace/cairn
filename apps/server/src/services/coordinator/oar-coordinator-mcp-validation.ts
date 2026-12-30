@@ -473,6 +473,140 @@ function stripAttachmentTokens(text: string, tokensToStrip: readonly string[]): 
     .trim();
 }
 
+export function parseOwnerMessageIds(
+  args: Readonly<Record<string, unknown>>,
+): string[] | undefined {
+  if (args.ownerMessageIds === undefined) return undefined;
+  if (
+    !Array.isArray(args.ownerMessageIds) ||
+    args.ownerMessageIds.some((id) => typeof id !== 'string' || id.trim() === '')
+  ) {
+    throw new HttpError(400, 'ownerMessageIds must be an array of non-empty message ids');
+  }
+  return args.ownerMessageIds.map((id) => id.trim());
+}
+
+interface ResolvedOwnerMessageEntry {
+  readonly segment: TaskSegment;
+  readonly displayText: string;
+  readonly attachmentTokens: Map<string, string>;
+}
+
+function resolveOwnerMessages(
+  deps: CoordinatorMcpDeps,
+  ownerIds: readonly string[],
+  strict: boolean,
+): ResolvedOwnerMessageEntry[] {
+  if (ownerIds.length === 0) return [];
+  const threadId = deps.threadId;
+  if (!threadId) {
+    if (strict) {
+      throw new HttpError(400, 'ownerMessageIds requires an active conversation thread');
+    }
+    return [];
+  }
+  const thread = deps.db
+    .select({ id: chiefThread.id })
+    .from(chiefThread)
+    .where(and(eq(chiefThread.id, threadId), eq(chiefThread.teamId, deps.teamId)))
+    .get();
+  if (thread === undefined) {
+    if (strict) {
+      throw new HttpError(
+        400,
+        'ownerMessageIds must reference owner messages from this conversation',
+      );
+    }
+    return [];
+  }
+  const rows = deps.db
+    .select({
+      id: chiefMessage.id,
+      role: chiefMessage.role,
+      content: chiefMessage.content,
+      origin: chiefMessage.origin,
+      sentByAgent: chiefMessage.sentByAgent,
+    })
+    .from(chiefMessage)
+    .where(and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, [...ownerIds])))
+    .all();
+  const rowById = new Map(rows.map((row) => [row.id, row]));
+  const entries: ResolvedOwnerMessageEntry[] = [];
+  for (const messageId of ownerIds) {
+    const row = rowById.get(messageId);
+    if (row !== undefined && row.role === 'user' && isOwnerChiefMessageRow(row)) {
+      const ownerText = extractChiefMessageText(row.content, '');
+      const displayText = ownerSaidText(row.content);
+      entries.push({
+        segment: {
+          author: 'owner',
+          sourceRef: null,
+          text: ownerText,
+          source: { kind: 'chat', threadId, messageId, span: 'whole' },
+        },
+        displayText,
+        attachmentTokens: attachmentTokenByIdInOwnerText(ownerText, deps.teamId),
+      });
+      continue;
+    }
+    if (row !== undefined && row.role === 'assistant' && row.sentByAgent !== true) {
+      const card = askQuestionContentOf(row.content);
+      if (card !== null && card.status === 'answered' && card.answeredBy !== 'coordinator') {
+        const answerLines = oarQuestionOwnerAnswerTexts(card).join('\n');
+        const segmentText =
+          card.answers !== null ? askUserAnswersText(card, card.answers) : answerLines;
+        entries.push({
+          segment: {
+            author: 'owner',
+            sourceRef: null,
+            text: segmentText,
+            source: { kind: 'answer', threadId, requestId: messageId, span: 'whole' },
+            context: {
+              messages: [
+                {
+                  threadId,
+                  messageId,
+                  role: 'assistant',
+                  text: card.questions
+                    .map((question) => `${question.header}: ${question.question}`)
+                    .join('\n'),
+                },
+              ],
+              incomplete: false,
+            },
+          },
+          displayText: answerLines,
+          attachmentTokens: attachmentTokenByIdInOwnerText(answerLines, deps.teamId),
+        });
+        continue;
+      }
+    }
+    if (strict) {
+      throw new HttpError(
+        400,
+        `ownerMessageIds contains an invalid or non-owner message id: ${messageId}`,
+      );
+    }
+  }
+  return entries;
+}
+
+export function resolveExplicitOwnerSegments(
+  deps: CoordinatorMcpDeps,
+  explicitOwnerMessageIds: readonly string[],
+): { readonly segments: TaskSegment[]; readonly attachmentIds: string[] } {
+  const entries = resolveOwnerMessages(deps, explicitOwnerMessageIds, true);
+  const segments: TaskSegment[] = [];
+  const attachmentIds = new Set<string>();
+  for (const entry of entries) {
+    segments.push(entry.segment);
+    for (const id of entry.attachmentTokens.keys()) {
+      attachmentIds.add(id);
+    }
+  }
+  return { segments, attachmentIds: [...attachmentIds] };
+}
+
 export function resolveSteerOwnerAttachments(
   deps: CoordinatorMcpDeps,
   text: string,
@@ -499,74 +633,25 @@ export function resolveSteerOwnerAttachments(
       : currentTurnOwnerMessageIds(deps, threadId);
   const missingTokens: string[] = [];
   const forwardedOwnerTexts: string[] = [];
-  if (ownerIds.length > 0) {
-    const thread = deps.db
-      .select({ id: chiefThread.id })
-      .from(chiefThread)
-      .where(and(eq(chiefThread.id, threadId), eq(chiefThread.teamId, deps.teamId)))
-      .get();
-    if (thread === undefined) {
-      if (explicitOwnerMessageIds !== undefined) {
-        throw new HttpError(
-          400,
-          'ownerMessageIds must reference owner messages from this conversation',
-        );
+  const resolvedEntries = resolveOwnerMessages(
+    deps,
+    ownerIds,
+    explicitOwnerMessageIds !== undefined,
+  );
+  for (const entry of resolvedEntries) {
+    const alreadyGrantedTokens: string[] = [];
+    for (const [id, token] of entry.attachmentTokens) {
+      if (alreadyGranted.has(id)) {
+        alreadyGrantedTokens.push(token);
+        continue;
       }
-    } else {
-      const rows = deps.db
-        .select({
-          id: chiefMessage.id,
-          role: chiefMessage.role,
-          content: chiefMessage.content,
-          origin: chiefMessage.origin,
-          sentByAgent: chiefMessage.sentByAgent,
-        })
-        .from(chiefMessage)
-        .where(and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, [...ownerIds])))
-        .all();
-      const rowById = new Map(rows.map((row) => [row.id, row]));
-      for (const messageId of ownerIds) {
-        const row = rowById.get(messageId);
-        let ownerText: string | null = null;
-        let displayText: string | null = null;
-        if (row !== undefined) {
-          if (row.role === 'user') {
-            if (isOwnerChiefMessageRow(row)) {
-              ownerText = extractChiefMessageText(row.content, '');
-              displayText = ownerSaidText(row.content);
-            }
-          } else if (row.role === 'assistant' && row.sentByAgent !== true) {
-            const card = askQuestionContentOf(row.content);
-            if (card !== null && card.status === 'answered' && card.answeredBy !== 'coordinator') {
-              ownerText = oarQuestionOwnerAnswerTexts(card).join('\n');
-              displayText = ownerText;
-            }
-          }
-        }
-        if (ownerText === null || displayText === null) {
-          if (explicitOwnerMessageIds !== undefined) {
-            throw new HttpError(
-              400,
-              `ownerMessageIds contains an invalid or non-owner message id: ${messageId}`,
-            );
-          }
-          continue;
-        }
-        const alreadyGrantedTokens: string[] = [];
-        for (const [id, token] of attachmentTokenByIdInOwnerText(ownerText, deps.teamId)) {
-          if (alreadyGranted.has(id)) {
-            alreadyGrantedTokens.push(token);
-            continue;
-          }
-          if (granted.has(id)) continue;
-          granted.add(id);
-          missingTokens.push(token);
-        }
-        const cleanedOwnerText = stripAttachmentTokens(displayText, alreadyGrantedTokens);
-        if (cleanedOwnerText !== '') {
-          forwardedOwnerTexts.push(cleanedOwnerText);
-        }
-      }
+      if (granted.has(id)) continue;
+      granted.add(id);
+      missingTokens.push(token);
+    }
+    const cleanedOwnerText = stripAttachmentTokens(entry.displayText, alreadyGrantedTokens);
+    if (cleanedOwnerText !== '') {
+      forwardedOwnerTexts.push(cleanedOwnerText);
     }
   }
   let relayedText = renderForwardedSteerText({

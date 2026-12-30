@@ -16,6 +16,7 @@ import { forwardedHostFor, isTrustedProxyPeer } from '../lib/request-origin.js';
 import { findMachineByBearer } from '../services/machines/machine-credential.js';
 import { publishLinkedTodo } from '../services/machines/runner-offline.js';
 import { readRunnerPackages } from '../services/machines/runner-packages.js';
+import { resumeMemoryDeferredTodosForMachine } from '../services/oar/memory-deferred-resume.js';
 import { resumeParkedOarWorkersForMachine } from '../services/oar/oar-worker-dispatch.js';
 import type { AppContext } from '../system/context.js';
 import { readServerVersionInfo } from '../system/server-version.js';
@@ -41,18 +42,25 @@ export function resumeAndPublishQueuedWorkers(
     .all()
     .map((entry) => entry.id);
   const resumed = resumeParkedOarWorkersForMachine(oarWorkerDispatchOf(ctx), machineId);
-  if (resumed <= 0) return;
-  for (const sessionId of queuedIds) {
-    const current = ctx.db
-      .select({ status: session.status })
-      .from(session)
-      .where(eq(session.id, sessionId))
-      .get();
-    if (current !== undefined && current.status !== 'parked_offline') {
-      publishLinkedTodo(ctx, sessionId);
+  if (resumed > 0) {
+    for (const sessionId of queuedIds) {
+      const current = ctx.db
+        .select({ status: session.status })
+        .from(session)
+        .where(eq(session.id, sessionId))
+        .get();
+      if (current !== undefined && current.status !== 'parked_offline') {
+        publishLinkedTodo(ctx, sessionId);
+      }
     }
+    ctx.hub.publish(teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   }
-  ctx.hub.publish(teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
+  void resumeMemoryDeferredTodosForMachine(ctx, teamId, machineId).catch((error) => {
+    ctx.logger?.warn(
+      { err: error, machineId },
+      'failed to resume memory-deferred todos for runner',
+    );
+  });
 }
 
 function resolvePresenceTargetVersion(

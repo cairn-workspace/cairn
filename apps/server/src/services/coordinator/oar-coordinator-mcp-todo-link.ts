@@ -2,15 +2,16 @@ import {
   PLACEHOLDER_TITLE_FALLBACK,
   type RouteOverride,
   type TaskDecision,
+  type ThinkingLevel,
   type TodoRecord,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { chiefThread, todo } from '../../db/schema.js';
-import { notFound } from '../../lib/errors.js';
+import { HttpError, notFound, taskArchived } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { TeamStreamHub } from '../../system/events.js';
-import type { DispatchOrigin } from '../oar/dispatch-request-lineage.js';
-import { getTodo } from '../tasks/todo-read.js';
+import { type DispatchOrigin, inheritTodoRequestState } from '../oar/dispatch-request-lineage.js';
+import { getTodo, type TodoRow } from '../tasks/todo-read.js';
 import { writeTodoPhase } from '../tasks/todo-writers.js';
 import { archiveSupersededTodo, createAutonomousTodo } from '../tasks/todos.js';
 import {
@@ -18,6 +19,8 @@ import {
   findTeamProjectByIdOrName,
   resolveCoordinatorUser,
   resolveDispatchTodoOrigin,
+  resolveExplicitOwnerSegments,
+  threadAuthorizedAttachmentIdsInText,
 } from './oar-coordinator-mcp-validation.js';
 import { addChiefWatch, safeTaskLink } from './service.js';
 import { distillConciseTaskTitle } from './task-title.js';
@@ -125,22 +128,51 @@ export function linkWorkerTodoAndWatch(
 
   const resolvedUser = resolveCoordinatorUser(deps);
   if (args.targetTodoId !== undefined) {
-    const target = getTodo({ db: deps.db, user: resolvedUser }, args.targetTodoId);
-    if (!target || target.teamId !== deps.teamId) return null;
-    const projectRow = findTeamProjectByIdOrName(deps.db, deps.teamId, target.projectId ?? '');
+    const targetRow = deps.db
+      .select()
+      .from(todo)
+      .where(and(eq(todo.id, args.targetTodoId), eq(todo.teamId, deps.teamId)))
+      .get();
+    if (!targetRow) return null;
+    const projectRow = findTeamProjectByIdOrName(deps.db, deps.teamId, targetRow.projectId ?? '');
     const now = nowMs();
+    const baseRoute = args.routeOverrideUpdate ?? targetRow.routeOverride ?? undefined;
+    const shouldWriteRouteOverride =
+      args.routeOverrideUpdate !== undefined ||
+      targetRow.routeOverride?.deferredStart !== undefined;
+    const nextRouteOverride: RouteOverride | null | undefined = shouldWriteRouteOverride
+      ? (() => {
+          if (baseRoute === undefined) return null;
+          const { deferredStart: _cleared, ...rest } = baseRoute;
+          return Object.keys(rest).length > 0 ? rest : null;
+        })()
+      : undefined;
+    const mergedSpecAttachmentIds =
+      args.inheritedUserSpecAttachmentIds && args.inheritedUserSpecAttachmentIds.length > 0
+        ? [...new Set([...targetRow.userSpecAttachmentIds, ...args.inheritedUserSpecAttachmentIds])]
+        : undefined;
+    const targetExtra: Partial<typeof todo.$inferInsert> = {
+      ...(args.prompt.trim() !== '' ? { spec: args.prompt } : {}),
+      ...(args.origin?.request !== undefined ? { request: args.origin.request } : {}),
+      ...(mergedSpecAttachmentIds !== undefined
+        ? { userSpecAttachmentIds: mergedSpecAttachmentIds }
+        : {}),
+      ...(args.title !== undefined && args.title.trim() !== '' && args.title !== targetRow.title
+        ? { title: args.title }
+        : {}),
+      ...(shouldWriteRouteOverride ? { routeOverride: nextRouteOverride ?? null } : {}),
+    };
     writeTodoPhase(deps.db, {
-      target: { todoId: target.id },
+      target: { todoId: targetRow.id },
       phase: args.parked ? 'queued' : 'building',
       phaseAt: now,
       latestBuildId: args.workerSessionId,
       ...(args.parked ? {} : { lastRunAt: now }),
-      ...(args.routeOverrideUpdate !== undefined
-        ? { extra: { routeOverride: args.routeOverrideUpdate } }
-        : {}),
-      nextVersion: target.v + 1,
+      ...(Object.keys(targetExtra).length > 0 ? { extra: targetExtra } : {}),
+      nextVersion: targetRow.v + 1,
     });
-    const linked = getTodo({ db: deps.db, user: resolvedUser }, target.id) ?? target;
+    const linked = getTodo({ db: deps.db, user: resolvedUser }, targetRow.id);
+    if (!linked) return null;
     deps.hub?.publishTodoDoc(deps.teamId, linked);
 
     if (deps.threadId && deps.hub && deps.user) {
@@ -267,11 +299,15 @@ export function recordTodoWithoutStarting(
     prompt: string;
     title: string | undefined;
     projectId: string | undefined;
+    machineId?: string | undefined;
+    requiredCapabilities?: RouteOverride['requiredCapabilities'] | undefined;
+    deferredStart?: RouteOverride['deferredStart'] | undefined;
+    publish?: boolean | undefined;
     model?:
       | {
           provider: string;
           modelId: string;
-          thinkingLevel?: 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
+          thinkingLevel?: ThinkingLevel | null;
         }
       | null
       | undefined;
@@ -291,6 +327,28 @@ export function recordTodoWithoutStarting(
   const hub = deps.hub ?? new TeamStreamHub();
   const origin = args.origin ?? resolveDispatchTodoOrigin(deps, args.prompt);
   const title = args.title ?? (distillConciseTaskTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
+  const routeOverride: RouteOverride | undefined =
+    args.model ||
+    args.machineId !== undefined ||
+    args.requiredCapabilities !== undefined ||
+    args.deferredStart !== undefined
+      ? {
+          ...(args.machineId !== undefined ? { machineId: args.machineId } : {}),
+          ...(args.requiredCapabilities !== undefined
+            ? { requiredCapabilities: args.requiredCapabilities }
+            : {}),
+          ...(args.model
+            ? {
+                model: {
+                  provider: args.model.provider,
+                  modelId: args.model.modelId,
+                  thinkingLevel: args.model.thinkingLevel ?? null,
+                },
+              }
+            : {}),
+          ...(args.deferredStart !== undefined ? { deferredStart: args.deferredStart } : {}),
+        }
+      : undefined;
   const created = createAutonomousTodo(
     { db: deps.db, hub, user: resolvedUser },
     {
@@ -305,17 +363,7 @@ export function recordTodoWithoutStarting(
       ...(args.userSpecAttachmentIds && args.userSpecAttachmentIds.length > 0
         ? { userSpecAttachmentIds: [...args.userSpecAttachmentIds] }
         : {}),
-      ...(args.model
-        ? {
-            routeOverride: {
-              model: {
-                provider: args.model.provider,
-                modelId: args.model.modelId,
-                thinkingLevel: args.model.thinkingLevel ?? null,
-              },
-            },
-          }
-        : {}),
+      ...(routeOverride !== undefined ? { routeOverride } : {}),
       output: projectRow?.repoKind ? 'code' : 'info',
       publish: false,
       ...(deps.threadId?.startsWith('chief-')
@@ -338,17 +386,215 @@ export function recordTodoWithoutStarting(
       .where(eq(todo.id, created.id))
       .run();
   }
-  const link = safeTaskLink(created);
+  const saved = getTodo({ db: deps.db, user: resolvedUser }, created.id) ?? created;
+  if (args.publish !== false) {
+    deps.hub?.publishTodoDoc(deps.teamId, saved);
+  }
+  const link = safeTaskLink(saved);
   const whereLabel = projectRow ? projectRow.name : 'Coordinator';
   return {
     ok: true,
     started: false,
-    id: created.id,
-    todoId: created.id,
-    seqNum: created.seqNum,
-    title: created.title,
+    id: saved.id,
+    todoId: saved.id,
+    seqNum: saved.seqNum,
+    title: saved.title,
     link,
-    projectId: created.projectId,
-    summary: `Saved ${link} under Up next in ${whereLabel}; no Worker was started. Call dispatch_task with todoId "${created.id}" when the owner wants it run.`,
+    projectId: saved.projectId,
+    summary: `Saved ${link} under Up next in ${whereLabel}; no Worker was started. Call dispatch_task with todoId "${saved.id}" when the owner wants it run.`,
+  };
+}
+
+export function updateRecordedTodoWithoutStarting(
+  deps: CoordinatorMcpDeps,
+  targetTodoRow: TodoRow,
+  args: {
+    rawPrompt?: string | undefined;
+    rawBriefing?: string | undefined;
+    title?: string | undefined;
+    projectId?: string | undefined;
+    machineId?: string | undefined;
+    model?:
+      | {
+          provider: string;
+          modelId: string;
+          thinkingLevel?: ThinkingLevel | null;
+        }
+      | null
+      | undefined;
+    deferredStart?: RouteOverride['deferredStart'] | undefined;
+    explicitOwnerMessageIds?: readonly string[] | undefined;
+    turnOrigin?: DispatchOrigin | undefined;
+    extraUserSpecAttachmentIds?: readonly string[] | undefined;
+    publish?: boolean | undefined;
+  },
+) {
+  if (targetTodoRow.teamId !== deps.teamId) {
+    throw notFound(`todo ${targetTodoRow.id}`);
+  }
+  if (targetTodoRow.archivedAt !== null) {
+    throw taskArchived();
+  }
+  if (targetTodoRow.latestBuildId !== null) {
+    throw new HttpError(
+      400,
+      'This todo already has a Worker session; use steer_task to adjust it.',
+    );
+  }
+  if (targetTodoRow.phase !== 'todo') {
+    throw new HttpError(
+      400,
+      'Only unstarted Up next tasks can be updated without starting a Worker.',
+    );
+  }
+
+  let explicitAttachmentIds: string[] = [];
+  let effectiveTurnOrigin: DispatchOrigin;
+  if (args.turnOrigin !== undefined) {
+    effectiveTurnOrigin = args.turnOrigin;
+  } else if (args.explicitOwnerMessageIds !== undefined) {
+    const explicit = resolveExplicitOwnerSegments(deps, args.explicitOwnerMessageIds);
+    explicitAttachmentIds = explicit.attachmentIds;
+    effectiveTurnOrigin = {
+      turnOrigin: targetTodoRow.turnOrigin ?? 'typed',
+      ...(explicit.segments.length > 0
+        ? {
+            request: {
+              segments: explicit.segments,
+              siblings: [],
+              difficulty: null,
+              titleSource: 'coordinator',
+              titleSourceRef: null,
+            },
+          }
+        : {}),
+    };
+  } else {
+    effectiveTurnOrigin = resolveDispatchTodoOrigin(
+      deps,
+      args.rawPrompt ?? args.rawBriefing ?? targetTodoRow.spec ?? targetTodoRow.title ?? '',
+    );
+  }
+
+  const trimmedPrompt = args.rawPrompt?.trim();
+  const promptAlreadyPresent =
+    trimmedPrompt === undefined ||
+    trimmedPrompt === '' ||
+    targetTodoRow.spec.includes(trimmedPrompt) ||
+    (effectiveTurnOrigin.request?.segments ?? []).some((seg) => seg.text.includes(trimmedPrompt));
+  const mergedRawBriefing = !promptAlreadyPresent
+    ? args.rawBriefing !== undefined && args.rawBriefing.trim() !== ''
+      ? `${trimmedPrompt}\n\n${args.rawBriefing.trim()}`
+      : trimmedPrompt
+    : args.rawBriefing;
+
+  const resolved = inheritTodoRequestState(
+    { db: deps.db, store: deps.store, teamId: deps.teamId },
+    targetTodoRow,
+    {
+      rawPrompt: args.rawPrompt,
+      rawBriefing: mergedRawBriefing,
+      turnOrigin: effectiveTurnOrigin,
+    },
+  );
+
+  const projectRow =
+    args.projectId !== undefined
+      ? findTeamProjectByIdOrName(deps.db, deps.teamId, args.projectId)
+      : targetTodoRow.projectId !== null
+        ? findTeamProjectByIdOrName(deps.db, deps.teamId, targetTodoRow.projectId)
+        : undefined;
+  if (args.projectId !== undefined && !projectRow) {
+    throw notFound(`project ${args.projectId}`);
+  }
+  const resolvedProjectId =
+    args.projectId !== undefined ? (projectRow?.id ?? null) : targetTodoRow.projectId;
+  const resolvedTitle =
+    args.title !== undefined && args.title.trim() !== '' ? args.title.trim() : targetTodoRow.title;
+
+  const mergedUserSpecAttachmentIds = [
+    ...new Set([
+      ...targetTodoRow.userSpecAttachmentIds,
+      ...resolved.inheritedUserSpecAttachmentIds,
+      ...(args.extraUserSpecAttachmentIds ?? []),
+      ...explicitAttachmentIds,
+      ...threadAuthorizedAttachmentIdsInText(deps, resolved.storedPrompt),
+    ]),
+  ];
+
+  const baseRoute = targetTodoRow.routeOverride ?? {};
+  const nextRoute: RouteOverride = {
+    ...baseRoute,
+    ...(args.machineId !== undefined ? { machineId: args.machineId } : {}),
+    ...(args.model
+      ? {
+          model: {
+            provider: args.model.provider,
+            modelId: args.model.modelId,
+            thinkingLevel: args.model.thinkingLevel ?? null,
+          },
+        }
+      : {}),
+    ...(args.deferredStart !== undefined ? { deferredStart: args.deferredStart } : {}),
+  };
+  const mergedRouteOverride = Object.keys(nextRoute).length > 0 ? nextRoute : null;
+
+  const updatedRows = deps.db
+    .update(todo)
+    .set({
+      title: resolvedTitle,
+      projectId: resolvedProjectId,
+      spec: resolved.storedPrompt,
+      request: resolved.origin.request ?? targetTodoRow.request,
+      userSpecAttachmentIds: mergedUserSpecAttachmentIds,
+      routeOverride: mergedRouteOverride,
+      phaseAt: nowMs(),
+      v: targetTodoRow.v + 1,
+    })
+    .where(
+      and(
+        eq(todo.id, targetTodoRow.id),
+        eq(todo.teamId, deps.teamId),
+        isNull(todo.archivedAt),
+        isNull(todo.latestBuildId),
+        eq(todo.phase, 'todo'),
+      ),
+    )
+    .run();
+
+  if (updatedRows.changes !== 1) {
+    const fresh = deps.db
+      .select()
+      .from(todo)
+      .where(and(eq(todo.id, targetTodoRow.id), eq(todo.teamId, deps.teamId)))
+      .get();
+    if (!fresh) throw notFound(`todo ${targetTodoRow.id}`);
+    if (fresh.archivedAt !== null) throw taskArchived();
+    throw new HttpError(
+      400,
+      'This todo already has a Worker session; use steer_task to adjust it.',
+    );
+  }
+
+  const resolvedUser = resolveCoordinatorUser(deps);
+  const updated = getTodo({ db: deps.db, user: resolvedUser }, targetTodoRow.id);
+  if (!updated) throw notFound(`todo ${targetTodoRow.id}`);
+  if (args.publish !== false) {
+    deps.hub?.publishTodoDoc(deps.teamId, updated);
+  }
+  const link = safeTaskLink(updated);
+  const whereLabel = projectRow ? projectRow.name : 'Coordinator';
+  return {
+    ok: true,
+    started: false,
+    updated: true,
+    mode: 'up_next_updated' as const,
+    id: updated.id,
+    todoId: updated.id,
+    seqNum: updated.seqNum,
+    title: updated.title,
+    link,
+    projectId: updated.projectId,
+    summary: `Updated ${link} under Up next in ${whereLabel}; no Worker was started. Call dispatch_task with todoId "${updated.id}" when the owner wants it run.`,
   };
 }
