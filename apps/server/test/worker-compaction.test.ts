@@ -12,12 +12,16 @@ import {
   composeRoleHandoffBrief,
   decideRoleCompactionRoute,
 } from '../src/runtime/conversations/role-compaction.js';
-import { OAR_QUESTION_SESSION_PREFIX } from '../src/services/oar/oar-card-markers.js';
+import {
+  OAR_QUESTION_SESSION_PREFIX,
+  QUESTION_ANSWER_FOLLOWUP_PREFIX,
+} from '../src/services/oar/oar-card-markers.js';
 import { estimateLastTurnCacheUsage } from '../src/services/oar/oar-handoff-facts.js';
 import {
   isWorkerAwaitingHumanInput,
   WorkerCompactionEngine,
 } from '../src/services/oar/worker-compaction.js';
+import { enqueueOarWorkerFollowup } from '../src/services/oar/worker-dispatch-followup-store.js';
 
 const cleanups: Array<() => void> = [];
 async function waitFor(cond: () => boolean, timeoutMs = 2_000): Promise<void> {
@@ -600,6 +604,14 @@ describe('Worker idle_pre_ttl gating for completed warm_idle vs needs_input (#85
     insertWorker('w-unlinked');
     insertWorker('w-needs-input', 'needs_input');
     insertWorker('w-ask-user', 'done');
+    insertWorker('w-followup', 'done');
+    enqueueOarWorkerFollowup(db, {
+      sessionId: 'w-followup',
+      teamId: 't1',
+      machineId: 'm1',
+      clientMessageId: `${QUESTION_ANSWER_FOLLOWUP_PREFIX}req-followup-1`,
+      text: 'Proceed with option A',
+    });
 
     db.insert(chiefMessage)
       .values({
@@ -634,5 +646,33 @@ describe('Worker idle_pre_ttl gating for completed warm_idle vs needs_input (#85
     expect(isWorkerAwaitingHumanInput(db, 'w-unlinked')).toBe(false);
     expect(isWorkerAwaitingHumanInput(db, 'w-needs-input')).toBe(true);
     expect(isWorkerAwaitingHumanInput(db, 'w-ask-user')).toBe(true);
+    expect(isWorkerAwaitingHumanInput(db, 'w-followup')).toBe(true);
+  });
+
+  test('defaults shouldArmIdlePreTtl to false when omitted so warm_idle does not arm', () => {
+    const engine = new WorkerCompactionEngine({
+      readContext: () => ({
+        contextTokens: 120_000,
+        contextWindow: 500_000,
+        cacheRead: 5_000,
+        ttlMs: 3_600_000,
+        model: 'claude/sonnet',
+      }),
+      buildHandoffInput: async () => ({
+        goal: 'Task',
+        tail: 'progress',
+        diffStat: 'clean',
+        rateLimitLine: '',
+        fallbackBrief: 'FALLBACK',
+      }),
+      readIncrementalTurns: () => [],
+      isIdleForEpoch: () => true,
+      applyHandoff: async () => true,
+      preTtlIdleDelayOverrideMs: 40,
+    });
+    cleanups.push(() => engine.dispose());
+
+    engine.onStatus('s-default', 'warm_idle', 1);
+    expect(engine.inspect('s-default').hasIdleTimer).toBe(false);
   });
 });
