@@ -18,7 +18,8 @@
 \*   "lightPromptOnCold"         sends light continue prompt on cold/fresh open
 \*   "lightPromptWithFollowup"   sends light continue prompt when owner follow-up queued
 \*   "dropIncrementalTurns"      swaps without appending incremental turns
-\*   "disableWorkerIdleTtl"      turns off idle_pre_ttl for Worker
+\*   "disableWorkerIdleTtl"         turns off idle_pre_ttl for awaiting-human Worker
+\*   "armIdleTtlForCompletedWorker" arms idle_pre_ttl for completed warm_idle Worker
 \*   "swapWhileBusy"             applies shadow swap while a turn is in flight
 \*   "blockMainOnFork"           locks the main session during shadow/fork compaction
 
@@ -40,6 +41,7 @@ VARIABLES
   turnBusy,
   incrementalArrived,
   incrementalIncluded,
+  workerAwaitingHuman,
   workerIdleTtlEnabled,
   sameNative,
   hasFollowup,
@@ -47,7 +49,7 @@ VARIABLES
   summarizedOnOldWorker
 
 vars == <<phase, role, trigger, forkMode, mainBlocked, turnBusy, incrementalArrived,
-          incrementalIncluded, workerIdleTtlEnabled, sameNative, hasFollowup,
+          incrementalIncluded, workerAwaitingHuman, workerIdleTtlEnabled, sameNative, hasFollowup,
           lightSent, summarizedOnOldWorker>>
 
 TypeOK ==
@@ -59,6 +61,7 @@ TypeOK ==
   /\ turnBusy \in BOOLEAN
   /\ incrementalArrived \in BOOLEAN
   /\ incrementalIncluded \in BOOLEAN
+  /\ workerAwaitingHuman \in BOOLEAN
   /\ workerIdleTtlEnabled \in BOOLEAN
   /\ sameNative \in BOOLEAN
   /\ hasFollowup \in BOOLEAN
@@ -66,16 +69,17 @@ TypeOK ==
   /\ summarizedOnOldWorker \in BOOLEAN
 
 Init ==
-  /\ \E r \in Roles, t \in Triggers :
+  /\ \E r \in Roles, t \in Triggers, awaiting \in BOOLEAN :
        /\ role = r
        /\ trigger = t
+       /\ workerAwaitingHuman = awaiting
   /\ phase = "init"
   /\ forkMode = "none"
   /\ mainBlocked = FALSE
   /\ turnBusy = TRUE
   /\ incrementalArrived = FALSE
   /\ incrementalIncluded = FALSE
-  /\ workerIdleTtlEnabled = TRUE
+  /\ workerIdleTtlEnabled = (IF role = "worker" THEN workerAwaitingHuman ELSE TRUE)
   /\ sameNative = FALSE
   /\ hasFollowup = FALSE
   /\ lightSent = FALSE
@@ -88,11 +92,13 @@ PrepareShadow ==
        /\ forkMode' = fm
        /\ mainBlocked' = (Mut = "blockMainOnFork")
        /\ workerIdleTtlEnabled' =
-            IF Mut = "disableWorkerIdleTtl" /\ role = "worker"
-            THEN FALSE
+            IF role = "worker" THEN
+              IF Mut = "disableWorkerIdleTtl" THEN FALSE
+              ELSE IF Mut = "armIdleTtlForCompletedWorker" THEN TRUE
+              ELSE workerAwaitingHuman
             ELSE TRUE
        /\ phase' = "preparing"
-       /\ UNCHANGED <<role, turnBusy, incrementalArrived, incrementalIncluded, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
+       /\ UNCHANGED <<role, turnBusy, incrementalArrived, incrementalIncluded, workerAwaitingHuman, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
 
 ConcurrentTurnFinishes ==
   /\ phase \in {"preparing", "ready"}
@@ -100,26 +106,26 @@ ConcurrentTurnFinishes ==
   /\ incrementalArrived = FALSE
   /\ incrementalArrived' = TRUE
   /\ turnBusy' = FALSE
-  /\ UNCHANGED <<phase, role, trigger, forkMode, mainBlocked, incrementalIncluded, workerIdleTtlEnabled, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
+  /\ UNCHANGED <<phase, role, trigger, forkMode, mainBlocked, incrementalIncluded, workerAwaitingHuman, workerIdleTtlEnabled, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
 
 NextTurnStarts ==
   /\ phase \in {"preparing", "ready"}
   /\ mainBlocked = FALSE
   /\ turnBusy' = TRUE
-  /\ UNCHANGED <<phase, role, trigger, forkMode, mainBlocked, incrementalArrived, incrementalIncluded, workerIdleTtlEnabled, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
+  /\ UNCHANGED <<phase, role, trigger, forkMode, mainBlocked, incrementalArrived, incrementalIncluded, workerAwaitingHuman, workerIdleTtlEnabled, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
 
 ShadowReady ==
   /\ phase = "preparing"
   /\ phase' = "ready"
   /\ summarizedOnOldWorker' = (Mut = "summarizeOnExhausted")
-  /\ UNCHANGED <<role, trigger, forkMode, mainBlocked, turnBusy, incrementalArrived, incrementalIncluded, workerIdleTtlEnabled, sameNative, hasFollowup, lightSent>>
+  /\ UNCHANGED <<role, trigger, forkMode, mainBlocked, turnBusy, incrementalArrived, incrementalIncluded, workerAwaitingHuman, workerIdleTtlEnabled, sameNative, hasFollowup, lightSent>>
 
 ApplyShadow ==
   /\ phase = "ready"
   /\ (turnBusy = FALSE \/ Mut = "swapWhileBusy")
   /\ phase' = "applied"
   /\ incrementalIncluded' = (Mut /= "dropIncrementalTurns")
-  /\ UNCHANGED <<role, trigger, forkMode, mainBlocked, turnBusy, incrementalArrived, workerIdleTtlEnabled, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
+  /\ UNCHANGED <<role, trigger, forkMode, mainBlocked, turnBusy, incrementalArrived, workerAwaitingHuman, workerIdleTtlEnabled, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
 
 AccountSwitch ==
   /\ phase = "init"
@@ -136,7 +142,7 @@ AccountSwitch ==
        /\ hasFollowup' = effFollowup
        /\ lightSent' = effLight
        /\ summarizedOnOldWorker' = (Mut = "summarizeOnExhausted")
-       /\ UNCHANGED <<role, trigger, mainBlocked, turnBusy, incrementalArrived, incrementalIncluded, workerIdleTtlEnabled>>
+       /\ UNCHANGED <<role, trigger, mainBlocked, turnBusy, incrementalArrived, incrementalIncluded, workerAwaitingHuman, workerIdleTtlEnabled>>
 
 Next == PrepareShadow \/ ConcurrentTurnFinishes \/ NextTurnStarts \/ ShadowReady \/ ApplyShadow \/ AccountSwitch
 Spec == Init /\ [][Next]_vars
@@ -146,7 +152,7 @@ InvLightPromptOnlyOnNativeResume == (lightSent => (sameNative /\ phase = "done")
 InvOwnerFollowupNeverDropped == (hasFollowup => ~lightSent)
 InvIncrementalTurnsPreserved == (phase = "applied" /\ incrementalArrived => incrementalIncluded)
 InvSwapOnlyWhenIdle == (phase = "applied" => ~turnBusy)
-InvWorkerIdlePreTtlEnabled == (role = "worker" => workerIdleTtlEnabled = TRUE)
+InvWorkerIdlePreTtlEnabled == (role = "worker" => workerIdleTtlEnabled = workerAwaitingHuman)
 InvMainNeverBlocked == mainBlocked = FALSE
 
 =============================================================================
