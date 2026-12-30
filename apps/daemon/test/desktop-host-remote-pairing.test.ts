@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ACCESS_TOKEN_FILE_NAME, parseAccessTokenFile } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { resolveDesktopHostPaths } from '../src/desktop-host/paths.js';
-import { startDesktopHostServer } from '../src/desktop-host/service.js';
+import { resolveDesktopHostPaths } from '../src/machine/desktop-host/paths.js';
+import { startDesktopHostServer } from '../src/machine/desktop-host/service.js';
 
 describe('desktop-host local server owner token bridge (#8138)', () => {
   const cleanups: Array<() => Promise<void> | void> = [];
