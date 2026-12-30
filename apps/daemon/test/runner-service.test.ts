@@ -13,8 +13,8 @@ import {
   runnerUnitName,
   SERVICE_ENV_FILE,
   type ServiceHost,
-} from '../src/runner-service.js';
-import { startRunner, stopRunner } from '../src/supervisor.js';
+} from '../src/machine/runner-service.js';
+import { startRunner, stopRunner } from '../src/machine/supervisor.js';
 
 interface FakeManager {
   up: boolean;

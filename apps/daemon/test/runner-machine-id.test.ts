@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   enrolledMachineId,
   resolveDesktopHostMachineId,
-} from '../src/desktop-host/runner-machine-id.js';
+} from '../src/machine/desktop-host/runner-machine-id.js';
 
 describe('runner-machine-id', () => {
   it('returns null when origin is null or machine.json is missing/invalid', () => {

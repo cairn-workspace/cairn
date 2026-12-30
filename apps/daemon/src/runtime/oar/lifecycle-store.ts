@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { createSessionLifecycleSpool, openOarRuntimeSession } from '@cairn/oar-runtime';
-import { ensurePrivateDir, writePrivateFile } from '../../private-fs.js';
-import { ProcessTree, SESSION_TREE_ENV } from '../../process-tree.js';
+import { ensurePrivateDir, writePrivateFile } from '../../machine/private-fs.js';
+import { ProcessTree, SESSION_TREE_ENV } from '../../machine/process-tree.js';
 import type { OarWorkerLifecycleAdapterOptions, OarWorkerReopenContext } from './worker-adapter.js';
 import type {
   OarBufferedRecord,

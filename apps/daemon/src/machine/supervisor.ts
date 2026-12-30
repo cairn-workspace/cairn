@@ -6,6 +6,13 @@ import { pathToFileURL } from 'node:url';
 import { ENV_VARS, sleep } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { runnerLockHeldByOther } from '@cairn/shared/runner-lock';
+import {
+  CAIRN_RUNNER_PID_ENV,
+  deferredSwapMarkerPath,
+  detectSelfUpgradeEscape,
+  type EscapeCheckOptions,
+  writeDeferredSwapRequest,
+} from '../updater/escape-guard.js';
 import { createDaemonLogger } from './log.js';
 import { ensurePrivateDir } from './private-fs.js';
 import { launchdManager } from './runner-launch-agent.js';
@@ -20,13 +27,6 @@ import {
   writeServiceEnv,
 } from './runner-service.js';
 import { clearDaemonJson, loadDaemonJson, statePaths, writeDaemonJson } from './state.js';
-import {
-  CAIRN_RUNNER_PID_ENV,
-  deferredSwapMarkerPath,
-  detectSelfUpgradeEscape,
-  type EscapeCheckOptions,
-  writeDeferredSwapRequest,
-} from './updater/escape-guard.js';
 
 const INITIAL_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 30_000;

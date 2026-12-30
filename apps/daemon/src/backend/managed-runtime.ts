@@ -29,8 +29,8 @@ import {
   unsafeManagedVersion,
 } from '@cairn/shared/managed-bin';
 import { z } from 'zod';
-import { childEnv } from '../child-env.js';
-import { ensurePrivateDir } from '../private-fs.js';
+import { childEnv } from '../machine/child-env.js';
+import { ensurePrivateDir } from '../machine/private-fs.js';
 import { contains } from './path-contains.js';
 
 const LOCK_STALE_MS = 15 * 60_000;

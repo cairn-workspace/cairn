@@ -25,20 +25,18 @@ import {
   nodeCliArgv,
   type WorkerConnectorToolDescriptor,
   workerToolTransport,
-} from './cli-worker-tools.js';
-import type { DaemonConfig } from './config.js';
-import { createDesktopController } from './desktop/desktop-stream.js';
-import type { DaemonLogger } from './log.js';
+} from '../cli-worker-tools.js';
+import { createDesktopController } from '../desktop/desktop-stream.js';
+import {
+  OUTSIDE_USAGE_COMMAND,
+  scanOutsideUsageInProcess,
+} from '../inventory/usage/outside-usage-process.js';
 import type {
   OarMachineRunnerOptions,
   OarRunnerRelease,
   OarRunnerSelfUpdateControls,
-} from './machine-oar-runner.js';
-import {
-  createMachineToolService,
-  type MachineToolServiceOptions,
-} from './machine-tools/service.js';
-import { HelperCrewManager, type HelperOptionItem } from './runtime/oar/helper-crew.js';
+} from '../machine-oar-runner.js';
+import { HelperCrewManager, type HelperOptionItem } from '../runtime/oar/helper-crew.js';
 import {
   backfillHelperSpools,
   createHelperSpoolStore,
@@ -46,17 +44,19 @@ import {
   reportHelperStatusOnServer,
   uploadHelperSession,
   waitForHelperSlotOnServer,
-} from './runtime/oar/helper-upload.js';
-import { createOarPresenceCapabilitiesCollector } from './runtime/oar/presence-capabilities.js';
-import { createProviderCatalogCache } from './runtime/oar/provider-catalog-cache.js';
-import { isRunnerAccountVendor, RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
-import type { StatePaths } from './state.js';
+} from '../runtime/oar/helper-upload.js';
+import { createOarPresenceCapabilitiesCollector } from '../runtime/oar/presence-capabilities.js';
+import { createProviderCatalogCache } from '../runtime/oar/provider-catalog-cache.js';
+import { isRunnerAccountVendor, RunnerAccountsManager } from '../runtime/oar/runner-accounts.js';
 import {
   createRunnerSelfUpdater,
   type RunnerSelfUpdater,
   readRunnerReleaseVersion,
-} from './updater/index.js';
-import { OUTSIDE_USAGE_COMMAND, scanOutsideUsageInProcess } from './usage/outside-usage-process.js';
+} from '../updater/index.js';
+import type { DaemonConfig } from './config.js';
+import type { DaemonLogger } from './log.js';
+import type { StatePaths } from './state.js';
+import { createMachineToolService, type MachineToolServiceOptions } from './tools/service.js';
 
 export interface ForegroundRunnerOptionsInput {
   readonly config: DaemonConfig;
@@ -278,7 +278,7 @@ export function foregroundRunnerOptions(
         }
         const helpersEnabled = worker.helperPolicy !== 'none';
         let helperCrew: HelperCrewManager | undefined;
-        let workerTools: readonly import('./runtime/oar/mcp.js').HostToolDefinition[] = [];
+        let workerTools: readonly import('../runtime/oar/mcp.js').HostToolDefinition[] = [];
         if (helpersEnabled) {
           const runtimesRegistry = createOarHarnessRegistry();
           const reportHelperError = (error: unknown) =>

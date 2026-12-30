@@ -14,7 +14,7 @@ import {
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DOWNLOAD_TIMEOUT_MS, MAX_DOWNLOAD_BYTES, safeFetch } from '../backend/managed-runtime.js';
-import { ensurePrivateDir } from '../private-fs.js';
+import { ensurePrivateDir } from '../machine/private-fs.js';
 import {
   type CuaReleaseAsset,
   cuaBinaryNameFor,

@@ -2,9 +2,9 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { runnerUnitName, type ServiceHost } from '../src/runner-service.js';
-import { statePaths, writeDaemonJson } from '../src/state.js';
-import { startRunner, stopRunner } from '../src/supervisor.js';
+import { runnerUnitName, type ServiceHost } from '../src/machine/runner-service.js';
+import { statePaths, writeDaemonJson } from '../src/machine/state.js';
+import { startRunner, stopRunner } from '../src/machine/supervisor.js';
 import {
   CAIRN_RUNNER_PID_ENV,
   collectAncestorPids,

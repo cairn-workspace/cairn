@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createDaemonLogger } from '../src/log.js';
-import { statePaths } from '../src/state.js';
+import { createDaemonLogger } from '../src/machine/log.js';
+import { statePaths } from '../src/machine/state.js';
 import { projectDepsTemplateDir } from '../src/workspace/deps-template.js';
 import { measureDiskCleanupGroups, runDiskCleanup } from '../src/workspace/disk-cleanup.js';
 import { WorkspaceManager } from '../src/workspace/index.js';

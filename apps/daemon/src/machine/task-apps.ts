@@ -14,10 +14,10 @@ import {
   type TaskAppStep,
   type TaskAppsReportBody,
 } from '@cairn/shared';
+import { type WorkspacePortAllocator, worktreePortEnv } from '../workspace/port-allocator.js';
 import { childEnv } from './child-env.js';
 import { ProcessTree, StepReaper } from './process-tree.js';
 import { readAppIcon } from './task-app-icon.js';
-import { type WorkspacePortAllocator, worktreePortEnv } from './workspace-port-allocator.js';
 
 const APP_TREE_ENV = 'CAIRN_APP_TREE';
 const APP_OWNER_ENV = 'CAIRN_APP_OWNER';

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { enrollDisplayName } from '@cairn/shared';
 import { type DeviceKey, type DeviceProof, ensureDeviceKey } from '@cairn/shared/runner-credential';
 import { z } from 'zod';
-import { MachineApiError, type MachineClient } from './machine-client.js';
+import { MachineApiError, type MachineClient } from './client.js';
 import { writePrivateFile } from './private-fs.js';
 import type { StatePaths } from './state.js';
 import { saveMachineJson } from './state.js';

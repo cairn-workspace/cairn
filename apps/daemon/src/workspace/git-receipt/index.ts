@@ -4,7 +4,7 @@ import {
   type StreamAppendRequest,
   type StreamRecordInput,
 } from '@cairn/shared';
-import { MachineApiError } from '../../machine-client.js';
+import { MachineApiError } from '../../machine/client.js';
 import { buildWorkspaceGitReceipt, type WorkspaceGitReceiptInput } from './build-receipt.js';
 import type { ActiveWorkspaceShipContext } from './custom-ship.js';
 import { errorDetail, receiptOf } from './remote-git.js';

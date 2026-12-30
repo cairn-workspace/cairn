@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { childEnv } from '../src/child-env.js';
+import { childEnv } from '../src/machine/child-env.js';
 import { runWorkspaceHook } from '../src/workspace/hooks.js';
 import { testTempDir } from './test-temp-dir.js';
 

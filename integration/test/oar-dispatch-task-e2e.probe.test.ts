@@ -5,7 +5,7 @@ import type { MachineOarSessionStatusBody, StreamRecordInput } from '@cairn/shar
 import { serve } from '@hono/node-server';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { MachineClient } from '../../apps/daemon/src/machine-client.js';
+import { MachineClient } from '../../apps/daemon/src/machine/client.js';
 import { createBotiverseAntigravityClient } from '../../apps/daemon/src/runtime/oar/worker-adapter.js';
 import {
   type OarWorkerMachineStreamHandle,

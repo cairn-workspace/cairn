@@ -3,7 +3,7 @@ import { MemoryHold, resolveMemoryHoldThresholds } from '../src/backend/memory-h
 import {
   parseDarwinAvailableMemoryBytes,
   probeDarwinMemoryPressureLevel,
-} from '../src/memory-probe.js';
+} from '../src/inventory/memory-probe.js';
 
 describe('#8335 non-blocking WARN(2) memory probe and silent idle eviction', () => {
   test('macOS WARN(2) keeps partial clean file cache instead of collapsing to 8% floor while CRITICAL(4) stays strict', () => {

@@ -11,7 +11,7 @@ import {
   setAgentReachEnabled,
   uvArchive,
   webToolsBin,
-} from '../src/web-tools.js';
+} from '../src/machine/web-tools.js';
 import { testTempDir } from './test-temp-dir.js';
 
 afterEach(() => {

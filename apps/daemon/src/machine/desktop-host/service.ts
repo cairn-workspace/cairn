@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { type DiscoveredLanHost, stripTrailingSlashes } from '@cairn/shared';
-import { browseLanCairnHosts } from '../mdns-discovery.js';
+import { browseLanCairnHosts } from '../../inventory/mdns-discovery.js';
 import { DAEMON_VERSION } from '../version.js';
 import {
   createDesktopHostLifecycle,
@@ -65,7 +65,7 @@ import {
   type MacosUnlockAdapter,
 } from '@cairn/shared/client-host/unlock';
 import { timingSafeTokenEqual } from '@cairn/shared/timing-safe';
-import { createRunnerCapabilityRegistry } from '../capabilities/toggles.js';
+import { createRunnerCapabilityRegistry } from '../../inventory/capabilities/toggles.js';
 import { type DesktopHostPaths, resolveDesktopHostPaths } from './paths.js';
 
 const PREVIOUS_APP_EXIT_MS = 8_000;

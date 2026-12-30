@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { prepareFileAttachment } from '../src/attach-file.js';
+import { prepareFileAttachment } from '../src/machine/attach-file.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const roots: string[] = [];

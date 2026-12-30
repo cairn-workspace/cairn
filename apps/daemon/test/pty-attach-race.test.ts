@@ -2,7 +2,10 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { PtySessionManager, type PtyWebSocketLike } from '../src/pty/pty-session-manager.js';
+import {
+  PtySessionManager,
+  type PtyWebSocketLike,
+} from '../src/machine/pty/pty-session-manager.js';
 
 function isPidAlive(pid: number): boolean {
   try {

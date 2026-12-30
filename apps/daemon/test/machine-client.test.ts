@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { MachineApiError, MachineClient } from '../src/machine-client.js';
+import { MachineApiError, MachineClient } from '../src/machine/client.js';
 
 const ME = {
   id: 'm1',

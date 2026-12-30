@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { oarWorkerSessionOptions } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
-import { createDaemonLogger } from '../src/log.js';
+import { createDaemonLogger } from '../src/machine/log.js';
 import {
   baseBranchGuardEnv,
   installBaseBranchGuardHooks,

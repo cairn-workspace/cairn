@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { conversationBranch, RETRY_PARKED_MARK, type WorktreePrepareInput } from '@cairn/shared';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { createDaemonLogger } from '../src/log.js';
+import { createDaemonLogger } from '../src/machine/log.js';
 import { publishedBranchRef } from '../src/workspace/git/exec.js';
 import { commitEnv, gitPrim, runGitOk } from '../src/workspace/git/index.js';
 import { workspaceGitReceipt } from '../src/workspace/git-receipt/index.js';

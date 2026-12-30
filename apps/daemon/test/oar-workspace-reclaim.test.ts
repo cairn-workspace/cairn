@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { saveMachineJson, statePaths } from '../src/machine/state.js';
+import { createMachineToolService } from '../src/machine/tools/service.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
-import { createMachineToolService } from '../src/machine-tools/service.js';
-import { saveMachineJson, statePaths } from '../src/state.js';
 import { WorkspaceDiskGuard } from '../src/workspace/disk.js';
 import { commitEnv, runGit } from '../src/workspace/git/index.js';
 import { WorkspaceManager } from '../src/workspace/index.js';

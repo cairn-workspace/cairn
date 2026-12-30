@@ -9,9 +9,9 @@ import {
   readAvailableMemoryBytes,
 } from '../src/backend/memory-hold.js';
 import * as cliModule from '../src/cli.js';
-import * as memoryProbeModule from '../src/memory-probe.js';
-import * as processTreeModule from '../src/process-tree.js';
-import { ProcessTree, SESSION_TREE_ENV } from '../src/process-tree.js';
+import * as memoryProbeModule from '../src/inventory/memory-probe.js';
+import * as processTreeModule from '../src/machine/process-tree.js';
+import { ProcessTree, SESSION_TREE_ENV } from '../src/machine/process-tree.js';
 import { productionOarLifecycleOptions } from '../src/runtime/oar/lifecycle-store.js';
 
 const tempDirs: string[] = [];

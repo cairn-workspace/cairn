@@ -26,9 +26,10 @@ import { agentBrowserSessionName } from '@cairn/shared/agent-browser-session';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { buildOarWorkerRuntime, buildProgram, foregroundRunnerOptions } from '../src/cli.js';
-import type { DaemonConfig } from '../src/config.js';
 import { CUA_DRIVER_TOOL_SPECS } from '../src/desktop/cua-driver-tool-specs.js';
-import type { DaemonLogger } from '../src/log.js';
+import type { DaemonConfig } from '../src/machine/config.js';
+import type { DaemonLogger } from '../src/machine/log.js';
+import { statePaths } from '../src/machine/state.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import type { HostToolDefinition } from '../src/runtime/oar/mcp.js';
 import { OAR_PRESENCE_PROBE_GRACE_MS } from '../src/runtime/oar/presence-capabilities.js';
@@ -38,7 +39,6 @@ import {
   runOarWorkerSession,
 } from '../src/runtime/oar/worker-adapter.js';
 import type { WorkerPersistedState } from '../src/runtime/oar/worker-lifecycle.js';
-import { statePaths } from '../src/state.js';
 import { readSelfUpdateState } from '../src/updater/index.js';
 import { testTempDir } from './test-temp-dir.js';
 

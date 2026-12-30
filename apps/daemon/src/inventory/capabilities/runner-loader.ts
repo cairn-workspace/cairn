@@ -1,7 +1,7 @@
-import type { DesktopController } from '../desktop/desktop-stream-types.js';
-import type { OarMachineRunnerOptions } from '../machine-oar-runner/types.js';
-import type { SpeechLibrary } from '../transcribe/speech-library.js';
-import type { LocalTranscribeService } from '../transcribe/transcribe-service.js';
+import type { DesktopController } from '../../desktop/desktop-stream-types.js';
+import type { SpeechLibrary } from '../../machine/transcribe/speech-library.js';
+import type { LocalTranscribeService } from '../../machine/transcribe/transcribe-service.js';
+import type { OarMachineRunnerOptions } from '../../machine-oar-runner/types.js';
 import { createDisabledDesktopController } from './disabled-desktop.js';
 import { createRunnerCapabilityRegistry } from './toggles.js';
 
@@ -21,7 +21,7 @@ export async function loadOptionalRunnerCapabilities(
   const desktop =
     options.desktop ??
     (await capabilities.loadIfEnabled('cua', async () => {
-      const mod = await import('../desktop/desktop-stream.js');
+      const mod = await import('../../desktop/desktop-stream.js');
       return mod.createDesktopController({
         cairnHome: options.paths.home,
         ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
@@ -31,7 +31,7 @@ export async function loadOptionalRunnerCapabilities(
     })) ??
     createDisabledDesktopController();
   const speech = await capabilities.loadIfEnabled('voice', async () => {
-    const mod = await import('../machine-oar-runner/transcribe.js');
+    const mod = await import('../../machine-oar-runner/transcribe.js');
     return mod.startRunnerTranscribe(options, onStateChange);
   });
   return { desktop, speech };

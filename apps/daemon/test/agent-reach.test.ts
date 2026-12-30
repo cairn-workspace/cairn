@@ -3,7 +3,7 @@ import {
   AGENT_REACH_REFRESH_MS,
   AgentReachProbe,
   parseAgentReachDoctor,
-} from '../src/agent-reach.js';
+} from '../src/machine/agent-reach.js';
 
 const DOCTOR_1_6_1 = JSON.stringify({
   schema_version: 1,

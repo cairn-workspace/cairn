@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { createDaemonLogger } from '../src/log.js';
+import { createDaemonLogger } from '../src/machine/log.js';
 import {
   commitEnv,
   GIT_NET_RETRY_DELAYS_MS,

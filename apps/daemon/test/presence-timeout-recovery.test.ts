@@ -2,9 +2,9 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MachineStreamEvent } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
+import { statePaths } from '../src/machine/state.js';
+import { createMachineToolService } from '../src/machine/tools/service.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
-import { createMachineToolService } from '../src/machine-tools/service.js';
-import { statePaths } from '../src/state.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const DEV_AUTO_UPDATE = { supported: false, state: 'unsupported', reason: 'development' } as const;

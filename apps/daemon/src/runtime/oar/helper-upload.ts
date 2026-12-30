@@ -20,7 +20,7 @@ import {
   type StreamCreateSessionResponse,
   type StreamRecordInput,
 } from '@cairn/shared';
-import { ensurePrivateDir, writePrivateFile } from '../../private-fs.js';
+import { ensurePrivateDir, writePrivateFile } from '../../machine/private-fs.js';
 
 const RETRY_BASE_MS = 200;
 const RETRY_CAP_MS = 5_000;

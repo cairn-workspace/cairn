@@ -10,9 +10,9 @@ import {
 } from '@cairn/shared';
 import { createMdnsDiscoveryCache } from '@cairn/shared/client-host';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { resolveDesktopHostPaths } from '../src/desktop-host/paths.js';
-import { startDesktopHostServer } from '../src/desktop-host/service.js';
-import { browseLanCairnHosts } from '../src/mdns-discovery.js';
+import { browseLanCairnHosts } from '../src/inventory/mdns-discovery.js';
+import { resolveDesktopHostPaths } from '../src/machine/desktop-host/paths.js';
+import { startDesktopHostServer } from '../src/machine/desktop-host/service.js';
 
 const cleanups: Array<() => Promise<void> | void> = [];
 
