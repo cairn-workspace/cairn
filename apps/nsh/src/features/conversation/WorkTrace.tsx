@@ -39,6 +39,7 @@ function TraceDisclosure(props: {
   toggle: () => void;
   hideTrigger?: boolean;
   reveal?: boolean;
+  fadeTrigger?: boolean;
   level: "turn" | "row";
   fixed?: boolean;
   content: JSX.Element;
@@ -53,7 +54,7 @@ function TraceDisclosure(props: {
       return;
     }
     void opacity.timing(open ? 1 : 0, {
-      duration: open ? 200 : 120,
+      duration: open ? 200 : 180,
       delay: open ? 40 : 0,
       easing: Easing.out(Easing.cubic),
     });
@@ -70,28 +71,30 @@ function TraceDisclosure(props: {
       }
     >
       <If when={!props.hideTrigger}>
-        <Button
-          testID={props.testID}
-          accessibilityState={{ expanded: props.open }}
-          disabled={props.fixed}
-          onPress={() => {
-            holdTraceScroll();
-            props.toggle();
-          }}
-          class={`group self-start max-w-full flex-row items-center ${props.level === "turn" ? "-mx-2 gap-1 px-2 py-2" : "-mx-2 gap-2 px-2 py-2"}`}
-        >
-          {props.children}
-          <If when={!props.fixed}>
-            <View
-              testID={`${props.testID}-chevron`}
-              class={`${props.level === "turn" ? "" : "-ml-1"} transition-opacity duration-150 ${
-                props.open ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
-              }`}
-            >
-              <FoldChevron open={props.open} ms={150} />
-            </View>
-          </If>
-        </Button>
+        <Appear fresh={props.fadeTrigger ?? false}>
+          <Button
+            testID={props.testID}
+            accessibilityState={{ expanded: props.open }}
+            disabled={props.fixed}
+            onPress={() => {
+              holdTraceScroll();
+              props.toggle();
+            }}
+            class={`group self-start max-w-full flex-row items-center ${props.level === "turn" ? "-mx-2 gap-1 px-2 py-2" : "-mx-2 gap-2 px-2 py-2"}`}
+          >
+            {props.children}
+            <If when={!props.fixed}>
+              <View
+                testID={`${props.testID}-chevron`}
+                class={`${props.level === "turn" ? "" : "-ml-1"} transition-opacity duration-150 ${
+                  props.open ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                }`}
+              >
+                <FoldChevron open={props.open} ms={150} />
+              </View>
+            </If>
+          </Button>
+        </Appear>
       </If>
     </Collapsible>
   );
@@ -570,6 +573,7 @@ export function WorkTraceDisclosure(props: {
   const isStopped = () => props.state === "stopped";
   let shown = false;
   let wasActive = untracked(active);
+  let everActive = wasActive;
   const showing = setTimeout(() => {
     shown = true;
   });
@@ -604,8 +608,9 @@ export function WorkTraceDisclosure(props: {
       isRemembered: isRememberedStep,
       hasMark: (step) => Boolean(stepMark(step)),
     });
-  const disclosure = computed(() =>
-    deriveWorkTraceDisclosure(
+  const disclosure = computed(() => {
+    if (active()) everActive = true;
+    return deriveWorkTraceDisclosure(
       {
         state: props.state,
         hasHeader: Boolean(props.header),
@@ -613,13 +618,15 @@ export function WorkTraceDisclosure(props: {
         stepCount: props.steps.length,
         didWork: didWork(),
         singleQuietStep: singleQuietStep(),
+        everActive,
       },
       uiState(),
-    ),
-  );
+    );
+  });
   effect(() => {
     if (active()) {
       wasActive = true;
+      everActive = true;
       const current = untracked(uiState);
       if (current.userExpanded || current.flat || current.userToggled) {
         queueMicrotask(() => {
@@ -648,6 +655,7 @@ export function WorkTraceDisclosure(props: {
           open={disclosure().open}
           hideTrigger={disclosure().hideTrigger}
           reveal={disclosure().reveal}
+          fadeTrigger={disclosure().fadeTrigger}
           fixed={sections().length === 0 && !props.header}
           toggle={() => {
             uiState.set(toggleWorkTraceTurn(untracked(() => disclosure().open)));

@@ -1191,6 +1191,7 @@ test('runtime execution traces render zero decorative icons (apps/nsh/AGENTS.md)
   for (const rel of [
     'src/features/conversation/RememberedStepRow.tsx',
     'src/features/conversation/HoldingUpdatesIndicator.tsx',
+    'src/features/conversation/TurnSummaryCards.tsx',
   ]) {
     const src = readFileSync(join(APP, rel), 'utf8');
     assert.deepEqual(
@@ -1199,4 +1200,14 @@ test('runtime execution traces render zero decorative icons (apps/nsh/AGENTS.md)
       `${rel} must not render decorative <Icon> elements during runtime execution`,
     );
   }
+  const summarySrc = readFileSync(
+    join(APP, 'src/features/conversation/TurnSummaryCards.tsx'),
+    'utf8',
+  );
+  assert.equal(
+    summarySrc.includes('TurnOutputsCard'),
+    false,
+    'dead TurnOutputsCard must stay retired',
+  );
+  assert.equal(summarySrc.includes('CategoryBar'), false, 'colored CategoryBar must stay retired');
 });

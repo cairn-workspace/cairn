@@ -10,13 +10,6 @@ export interface ChangedFileEntry {
   diffLines: string[];
 }
 
-export interface TurnOutputEntry {
-  id: string;
-  title: string;
-  subtitle: string;
-  kind: "video" | "markdown" | "html" | "file";
-}
-
 export interface TurnSummaryStepInput {
   key: string;
   kind: "thinking" | "tool" | "note";
@@ -105,32 +98,4 @@ export function extractChangedFiles(steps: readonly TurnSummaryStepInput[]): Cha
   }
 
   return [...byPath.values()].sort((a, b) => CATEGORY_ORDER[a.category] - CATEGORY_ORDER[b.category]);
-}
-
-function classifyOutputKind(path: string): TurnOutputEntry["kind"] {
-  if (/\.(?:mp4|mov|webm)$/i.test(path)) return "video";
-  if (/\.mdx?$/i.test(path)) return "markdown";
-  if (/\.html?$/i.test(path)) return "html";
-  return "file";
-}
-
-export function extractTurnOutputs(steps: readonly TurnSummaryStepInput[]): TurnOutputEntry[] {
-  const out: TurnOutputEntry[] = [];
-  for (const step of steps) {
-    if (step.kind !== "tool" || step.tool !== "attachFile") continue;
-    const firstInputLine = (step.input ?? "")
-      .split("\n")
-      .map((line) => line.replace(/^[a-zA-Z_]+:\s*/, "").trim())
-      .find(Boolean);
-    const rawPath = (step.command ?? firstInputLine ?? "").trim();
-    const { name, dir } = splitPath(rawPath || step.key);
-    const subtitle = step.detail.trim() || dir;
-    out.push({
-      id: step.key,
-      title: name || rawPath || step.title,
-      subtitle,
-      kind: classifyOutputKind(rawPath || name),
-    });
-  }
-  return out;
 }

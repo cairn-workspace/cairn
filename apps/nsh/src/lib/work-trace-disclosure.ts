@@ -30,6 +30,7 @@ export interface WorkTraceDisclosureInputs {
   stepCount: number;
   didWork: boolean;
   singleQuietStep: boolean;
+  everActive?: boolean;
 }
 
 export interface WorkTraceDisclosureView {
@@ -37,6 +38,7 @@ export interface WorkTraceDisclosureView {
   hideTrigger: boolean;
   open: boolean;
   reveal: boolean;
+  fadeTrigger: boolean;
   flat: boolean;
 }
 
@@ -53,17 +55,21 @@ export function deriveWorkTraceDisclosure(
 ): WorkTraceDisclosureView {
   const active = inputs.state === "active";
   const stopped = inputs.state === "stopped";
+  const everActive = Boolean(inputs.everActive || active);
   const pinned =
     active ||
     stopped ||
     inputs.singleQuietStep ||
     (inputs.state !== "failed" && inputs.stepCount > 0 && !inputs.didWork);
   const open = pinned || ui.peeking || ui.userExpanded;
+  const reveal = !pinned && (ui.userToggled || everActive);
+  const fadeTrigger = !pinned && everActive && !ui.userToggled;
   return {
     pinned,
     hideTrigger: pinned,
     open,
-    reveal: !pinned && ui.userToggled,
+    reveal,
+    fadeTrigger,
     flat: ui.flat && !active,
   };
 }

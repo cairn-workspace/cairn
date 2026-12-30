@@ -163,16 +163,52 @@ test("stepLine renders settled thinking duration instead of forcing underway shi
   expect(stepLine(settledThought, "en")).toBe("Thought for 3s");
 });
 
+test("WorkTraceDisclosure enables smooth reveal on live settle while keeping historical mount quiet", () => {
+  const historyView = deriveWorkTraceDisclosure(
+    {
+      state: undefined,
+      hasHeader: false,
+      hasLabel: false,
+      stepCount: 4,
+      didWork: true,
+      singleQuietStep: false,
+      everActive: false,
+    },
+    INITIAL_WORK_TRACE_UI_STATE,
+  );
+  expect(historyView.open).toBe(false);
+  expect(historyView.reveal).toBe(false);
+  expect(historyView.fadeTrigger).toBe(false);
+
+  const liveSettledView = deriveWorkTraceDisclosure(
+    {
+      state: undefined,
+      hasHeader: false,
+      hasLabel: false,
+      stepCount: 4,
+      didWork: true,
+      singleQuietStep: false,
+      everActive: true,
+    },
+    INITIAL_WORK_TRACE_UI_STATE,
+  );
+  expect(liveSettledView.open).toBe(false);
+  expect(liveSettledView.reveal).toBe(true);
+  expect(liveSettledView.fadeTrigger).toBe(true);
+});
+
 test("WorkTraceDisclosure state machine preserves all Layer 1 TLA+ invariants across seeded interleavings", () => {
-  let seed = 0x8642_1337;
+  let seed = 0x8642_2026;
   const nextRand = () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed;
   };
 
   for (let trial = 0; trial < 200; trial += 1) {
-    let phase: "active" | "settled" | "stopped" | "failed" = "active";
-    let shape: "empty" | "thinking" | "burst" | "multi_section" = "empty";
+    const startHistorical = trial % 4 === 0;
+    let phase: "active" | "settled" | "stopped" | "failed" = startHistorical ? "settled" : "active";
+    let shape: "empty" | "thinking" | "burst" | "multi_section" = startHistorical ? "burst" : "empty";
+    let everActive = !startHistorical;
     let ui = { ...INITIAL_WORK_TRACE_UI_STATE };
 
     const toInputs = (): WorkTraceDisclosureInputs => ({
@@ -182,6 +218,7 @@ test("WorkTraceDisclosure state machine preserves all Layer 1 TLA+ invariants ac
       stepCount: shape === "empty" ? 0 : shape === "thinking" ? 1 : 4,
       didWork: shape === "burst" || shape === "multi_section",
       singleQuietStep: phase === "settled" && shape === "thinking",
+      everActive,
     });
 
     for (let step = 0; step < 18; step += 1) {
@@ -201,8 +238,8 @@ test("WorkTraceDisclosure state machine preserves all Layer 1 TLA+ invariants ac
         // Invariant 1 (NoDoubleSnapOnSettle): auto-collapse closes atomically on frame 0
         if (autoCollapse) {
           expect(afterView.open).toBe(false);
-          // Invariant 2 (NoHeightSpikeOnAutoCollapse): reveal is off on auto-collapse
-          expect(afterView.reveal).toBe(false);
+          // Invariant 2 (SmoothRevealOnLiveSettle): live auto-collapse uses smooth reveal animation
+          expect(afterView.reveal).toBe(true);
         }
         // Invariant 3 (PeekingPreservedOnSettle): peeking stays open across settle
         if (wasPeeking) {
@@ -221,6 +258,7 @@ test("WorkTraceDisclosure state machine preserves all Layer 1 TLA+ invariants ac
         expect(afterView.reveal).toBe(true);
       } else if (action === 6 && phase === "settled") {
         phase = "active";
+        everActive = true;
         ui = reactivateWorkTrace(ui);
         const afterView = deriveWorkTraceDisclosure(toInputs(), ui);
         expect(afterView.open).toBe(true);
@@ -233,6 +271,9 @@ test("WorkTraceDisclosure state machine preserves all Layer 1 TLA+ invariants ac
       if (phase === "active" || phase === "stopped") {
         expect(view.open).toBe(true);
         expect(view.hideTrigger).toBe(true);
+      }
+      if (phase === "settled" && !everActive && !ui.userToggled) {
+        expect(view.reveal).toBe(false);
       }
       if (phase === "settled" && ui.peeking) {
         expect(view.open).toBe(true);
