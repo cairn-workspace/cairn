@@ -4,6 +4,8 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 export const OUTSIDE_USAGE_CACHE_VERSION = 3;
+export const OUTSIDE_USAGE_RETENTION_DAYS = 30;
+export const OUTSIDE_USAGE_RETENTION_MS = OUTSIDE_USAGE_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
 export interface UsageCounts {
   readonly input: number;
@@ -75,6 +77,7 @@ CREATE TABLE usage_records (
   service_tier TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (tool, dedupe_key)
 );
+CREATE INDEX usage_records_at ON usage_records (at);
 CREATE INDEX usage_records_tool_at ON usage_records (tool, at);
 CREATE INDEX usage_records_tool_file ON usage_records (tool, file);
 `;
@@ -92,28 +95,43 @@ type Statement = ReturnType<DatabaseSync['prepare']>;
 
 export class OutsideUsageCache {
   private readonly db: DatabaseSync;
+  private readonly isFileBacked: boolean;
   private readonly stateStmt: Statement;
   private readonly saveStateStmt: Statement;
   private readonly deleteFileStmt: Statement;
   private readonly deleteCountsStmt: Statement;
+  private readonly pruneRecordsStmt: Statement;
   private readonly putRecordStmt: Statement;
   private readonly rowsStmt: Statement;
 
   constructor(path: string) {
-    if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
+    this.isFileBacked = path !== ':memory:';
+    if (this.isFileBacked) mkdirSync(dirname(path), { recursive: true });
     this.db = new DatabaseSync(path);
     this.db.exec('PRAGMA busy_timeout = 5000');
-    if (path !== ':memory:') this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL');
     const row = this.db.prepare('PRAGMA user_version').get() as
       | { user_version?: number }
       | undefined;
-    if (row?.user_version !== OUTSIDE_USAGE_CACHE_VERSION) {
+    const isCurrentVersion = row?.user_version === OUTSIDE_USAGE_CACHE_VERSION;
+    if (this.isFileBacked) {
+      const avRow = this.db.prepare('PRAGMA auto_vacuum').get() as
+        | { auto_vacuum?: number }
+        | undefined;
+      if (avRow?.auto_vacuum !== 2) {
+        this.db.exec('PRAGMA auto_vacuum = INCREMENTAL');
+        if (isCurrentVersion) {
+          this.db.exec('VACUUM');
+        }
+      }
+      this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL');
+    }
+    if (!isCurrentVersion) {
       this.db.exec(
         `DROP TABLE IF EXISTS file_state; DROP TABLE IF EXISTS usage_records; ${SCHEMA} PRAGMA user_version = ${OUTSIDE_USAGE_CACHE_VERSION};`,
       );
     }
     this.db.exec(
-      'CREATE INDEX IF NOT EXISTS usage_records_tool_file ON usage_records (tool, file)',
+      'CREATE INDEX IF NOT EXISTS usage_records_at ON usage_records (at); CREATE INDEX IF NOT EXISTS usage_records_tool_file ON usage_records (tool, file)',
     );
     this.stateStmt = this.db.prepare(
       'SELECT tool, path, ino, size, mtime, offset, guard_hash AS guardHash, mode, last_total AS lastTotal FROM file_state WHERE tool = ? AND path = ?',
@@ -130,6 +148,7 @@ export class OutsideUsageCache {
     this.deleteCountsStmt = this.db.prepare(
       "DELETE FROM usage_records WHERE tool = ? AND file = ? AND dedupe_key LIKE 'count:%'",
     );
+    this.pruneRecordsStmt = this.db.prepare('DELETE FROM usage_records WHERE at < ?');
     this.putRecordStmt = this.db.prepare(
       `INSERT INTO usage_records (
          tool, dedupe_key, file, at, model, folder, provider, session_id,
@@ -212,6 +231,16 @@ export class OutsideUsageCache {
 
   deleteFileCountRecords(tool: string, file: string): void {
     this.deleteCountsStmt.run(tool, file);
+  }
+
+  pruneOlderThan(cutoffMs: number, maxPages = 200): number {
+    if (!Number.isFinite(cutoffMs)) return 0;
+    const result = this.pruneRecordsStmt.run(cutoffMs);
+    const changes = Number(result.changes ?? 0);
+    if (changes > 0 && this.isFileBacked && maxPages > 0) {
+      this.db.exec(`PRAGMA incremental_vacuum(${Math.floor(maxPages)})`);
+    }
+    return changes;
   }
 
   putRecord(record: OutsideUsageRecord): void {

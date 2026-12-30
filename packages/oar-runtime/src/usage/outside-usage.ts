@@ -28,6 +28,7 @@ import {
 } from './outside-usage-files.js';
 import { scanPiOutsideUsage } from './outside-usage-pi.js';
 import {
+  OUTSIDE_USAGE_RETENTION_MS,
   OutsideUsageCache,
   type OutsideUsageFileState,
   type OutsideUsageRecord,
@@ -1052,6 +1053,8 @@ export async function scanOutsideUsage(
       originCache.set(memoKey, hash);
       return hash;
     };
+    const retentionCutoff = Math.min(scan.since, Date.now() - OUTSIDE_USAGE_RETENTION_MS);
+    cache.pruneOlderThan(retentionCutoff);
     for (const entry of cache.iterateRowsSince(scan.since)) {
       const { tool, provider, at, model, folder } = entry;
       if (!(at >= scan.since) || ownedByCairn(folder, scan.cairnDirs)) continue;
