@@ -3,6 +3,7 @@ import {
   computed,
   effect,
   keymap,
+  type MouseEvent,
   type ScrollRef,
   signal,
   Text,
@@ -347,7 +348,7 @@ export function StageCoordinatorPortal() {
   };
 
   let swipeStart: { x: number; y: number } | null = null;
-  const handleDockSwipeMove = (e: { pressedButton?: number | null; position: { x: number; y: number } }) => {
+  const handleDockSwipeMove = (e: MouseEvent) => {
     if (!e.pressedButton) {
       swipeStart = null;
       return;

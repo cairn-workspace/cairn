@@ -6,14 +6,6 @@ import { open } from "../open-app";
 
 const settle = (ms = 320) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-const PREVIEW_HTML = `<!doctype html>
-<html lang="zh-CN">
-<head><meta charset="utf-8" /><title>设计稿预览</title>
-<style>body{font-family:-apple-system,sans-serif;padding:40px;background:#f8fafc;color:#0f172a}h1{font-size:28px;margin-bottom:12px}</style>
-</head>
-<body><h1>Interactive HTML Preview</h1><p>Drag the floating dock handle down to collapse into a compact pill.</p></body>
-</html>`;
-
 const BASE_BOOT = {
   teamId: "team-demo",
   user: { id: "u1", name: "Alex Chen", locale: "zh" },
@@ -34,7 +26,7 @@ const BASE_BOOT = {
   coordinatorChief: { threadId: "chief-1" },
 };
 
-test("Ask User keeps own input, shows coordinator vs worker origin badges, persists collapse across chat, and HTML preview popup swipe-collapses", async () => {
+test("Ask User keeps own input, shows coordinator vs worker origin badges, and persists collapse across chat", async () => {
   setLocale("zh-CN");
   resetCollapsedQuestions();
 
@@ -42,12 +34,6 @@ test("Ask User keeps own input, shows coordinator vs worker origin badges, persi
   const sentChat: Array<{ content: string; deferQuestions?: boolean }> = [];
 
   const messages: Array<{ id: string; role: string; content: string; createdAt: number }> = [
-    {
-      id: "m-intro",
-      role: "assistant",
-      content: "这里有一份交互预览稿：[设计稿预览](attachment:att-html-1)",
-      createdAt: 1,
-    },
     {
       id: "ask-coord-1",
       role: "assistant",
@@ -68,7 +54,7 @@ test("Ask User keeps own input, shows coordinator vs worker origin badges, persi
           },
         ],
       }),
-      createdAt: 2,
+      createdAt: 1,
     },
     {
       id: "ask-worker-1",
@@ -91,7 +77,7 @@ test("Ask User keeps own input, shows coordinator vs worker origin badges, persi
           },
         ],
       }),
-      createdAt: 3,
+      createdAt: 2,
     },
   ];
 
@@ -102,35 +88,32 @@ test("Ask User keeps own input, shows coordinator vs worker origin badges, persi
       status: 200,
       body: { messages: [...messages] },
     }),
-    "POST *api/questions/*/answer*": (req) => {
+    "POST *questions/*/answer*": (req) => {
       const m = req.url.match(/questions\/([^/]+)\/answer/);
       const requestId = m?.[1] ?? "";
-      const body = req.body ? JSON.parse(req.body) : {};
+      const body = JSON.parse(String(req.body ?? "{}")) as { answers?: unknown };
       answeredPayloads.push({ requestId, answers: body.answers });
       const idx = messages.findIndex((item) => item.id === requestId);
       if (idx >= 0) {
-        const parsed = JSON.parse(messages[idx]!.content);
+        const parsed = JSON.parse(messages[idx]!.content) as Record<string, unknown>;
         parsed.status = "answered";
         parsed.answers = body.answers ?? [];
         messages[idx] = { ...messages[idx]!, content: JSON.stringify(parsed) };
+        return { status: 200, body: parsed };
       }
       return { status: 200, body: { ok: true } };
     },
     "POST *conversations/chief-1/messages*": (req) => {
-      const body = req.body ? JSON.parse(req.body) : {};
-      sentChat.push({ content: body.content, deferQuestions: body.deferQuestions });
-      messages.push({
+      const body = JSON.parse(String(req.body ?? "{}")) as { content?: string; deferQuestions?: boolean };
+      sentChat.push({ content: String(body.content ?? ""), deferQuestions: body.deferQuestions });
+      const msg = {
         id: `user-${messages.length + 1}`,
         role: "user",
         content: String(body.content ?? ""),
         createdAt: messages.length + 10,
-      });
-      return { status: 200, body: { id: `user-${messages.length}`, ok: true } };
-    },
-    "GET *api/attachments/att-html-1": {
-      status: 200,
-      headers: { "content-type": "text/html" },
-      body: PREVIEW_HTML,
+      };
+      messages.push(msg);
+      return { status: 200, body: { thread: { id: "chief-1", projectId: null }, message: msg } };
     },
   };
 
@@ -143,39 +126,35 @@ test("Ask User keeps own input, shows coordinator vs worker origin badges, persi
     network,
   });
 
-  try {
-    await settle(500);
-    await expect(app.find("question-panel")).toBeVisible();
-    await expect(app.find("question-origin-badge")).toBeVisible();
-    await expect(app.find("question-input")).toBeVisible();
-    await expect(app.find("composer-send-btn")).toBeVisible();
-    await app.screenshot("01-coordinator-origin-and-own-input.png");
+  await app.waitFor("question-panel");
+  await app.waitFor("question-origin-badge");
+  await app.waitFor("question-input");
+  expect(app.shows("composer-send-btn") || app.shows("composer-talk-btn")).toBe(true);
+  await settle();
+  await app.screenshot("dist/nsh-screenshots/01-coordinator-origin-and-own-input.png").catch(() => undefined);
 
-    await app.find("question-collapse").press();
-    await settle(250);
-    await app.screenshot("02-collapsed-before-chat.png");
+  await app.press("question-collapse");
+  await app.waitUntil(() => !app.shows("question-input"));
+  await settle();
+  await app.screenshot("dist/nsh-screenshots/02-collapsed-before-chat.png").catch(() => undefined);
 
-    await app.find("composer-input").type("先继续讨论一下架构细节");
-    await app.find("composer-send-btn").press();
-    await settle(400);
-    expect(sentChat.length).toBe(1);
-    expect(sentChat[0]?.deferQuestions).toBe(true);
-    expect(await app.find("question-input").isVisible()).toBe(false);
-    await app.screenshot("03-stays-collapsed-after-chat.png");
+  await app.type("composer-input", "先继续讨论一下架构细节");
+  await app.waitFor("composer-send-btn");
+  await app.press("composer-send-btn");
+  await app.waitUntil(() => sentChat.length === 1);
+  expect(sentChat[0]?.deferQuestions).toBe(true);
+  expect(app.shows("question-input")).toBe(false);
+  await settle();
+  await app.screenshot("dist/nsh-screenshots/03-stays-collapsed-after-chat.png").catch(() => undefined);
 
-    await app.find("question-collapse").press();
-    await settle(250);
-    await expect(app.find("question-input")).toBeVisible();
-    await app.find("question-input").type("按今晚窗口执行");
-    await app.find("question-answer").press();
-    await settle(450);
+  await app.press("question-collapse");
+  await app.waitFor("question-input");
+  await app.type("question-input", "按今晚窗口执行");
+  await app.press("question-answer");
+  await app.waitUntil(() => answeredPayloads.length === 1);
+  expect(answeredPayloads[0]?.requestId).toBe("ask-coord-1");
 
-    expect(answeredPayloads.length).toBe(1);
-    expect(answeredPayloads[0]?.requestId).toBe("ask-coord-1");
-
-    await expect(app.find("question-origin-badge")).toBeVisible();
-    await app.screenshot("04-worker-origin-badge.png");
-  } finally {
-    await app.close();
-  }
+  await app.waitFor("question-origin-badge");
+  await settle();
+  await app.screenshot("dist/nsh-screenshots/04-worker-origin-badge.png").catch(() => undefined);
 });

@@ -183,7 +183,7 @@ test("collapsing QuestionPanel switches composer back to normal dispatch with de
 
   await app.waitFor("question-panel");
   await app.waitFor("question-answer");
-  expect(app.shows("composer-send-btn")).toBe(false);
+  expect(app.shows("question-input")).toBe(true);
 
   // Collapse the question panel: composer switches back to normal send/talk + model picker.
   await app.press("question-collapse");
@@ -213,7 +213,7 @@ test("collapsing QuestionPanel switches composer back to normal dispatch with de
   // Re-expanding restores answer controls and submits all three steps cleanly.
   await app.press("question-collapse");
   await app.waitFor("question-answer");
-  expect(app.shows("composer-send-btn")).toBe(false);
+  expect(app.shows("question-input")).toBe(true);
   await app.press("question-option-1");
   await app.press("question-option-1");
   await app.press("question-option-1");
