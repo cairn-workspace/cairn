@@ -1,0 +1,108 @@
+name: CodeQL
+
+# Third-party actions are pinned to full commit SHAs (#1076); the trailing version is Dependabot's anchor.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: '23 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('codeql-pr-{0}', github.event.pull_request.number) || format('codeql-ref-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should-run: ${{ steps.classify.outputs.should-run }}
+      languages: ${{ steps.classify.outputs.languages }}
+    steps:
+      - if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Select CodeQL languages
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          IS_DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "schedule" ]; then
+            printf 'should-run=true\n' >> "$GITHUB_OUTPUT"
+            printf 'languages=["javascript-typescript","rust","actions"]\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "${IS_DRAFT:-false}" = "true" ]; then
+            printf 'should-run=false\n' >> "$GITHUB_OUTPUT"
+            printf 'languages=["actions"]\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base_ref=""
+          if git rev-parse --verify -q HEAD^2 >/dev/null 2>&1; then
+            base_ref=$(git rev-parse HEAD^1)
+          elif [ -n "${EVENT_BASE:-}" ] && ! printf '%s\n' "$EVENT_BASE" | grep -qE '^0+$' && git cat-file -e "${EVENT_BASE}^{commit}" 2>/dev/null; then
+            base_ref=$(git merge-base "$EVENT_BASE" HEAD 2>/dev/null || printf '%s' "$EVENT_BASE")
+          fi
+          if [ -z "$base_ref" ]; then
+            changed='package.json'
+          else
+            changed=$(git diff --name-only "$base_ref" HEAD)
+          fi
+          langs=()
+          if printf '%s\n' "$changed" | grep -qE '(\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$|^package\.json$|^pnpm-lock\.yaml$)'; then
+            langs+=('"javascript-typescript"')
+          fi
+          if printf '%s\n' "$changed" | grep -qE '(\.rs$|(^|/)Cargo\.(toml|lock)$|(^|/)rust-toolchain(\.toml)?$|^apps/nsh/\.cargo/)'; then
+            langs+=('"rust"')
+          fi
+          if printf '%s\n' "$changed" | grep -qE '^\.github/(workflows|actions)/'; then
+            langs+=('"actions"')
+          fi
+          if [ "${#langs[@]}" -eq 0 ]; then
+            printf 'should-run=false\n' >> "$GITHUB_OUTPUT"
+            printf 'languages=["actions"]\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          joined=$(IFS=,; printf '%s' "${langs[*]}")
+          printf 'should-run=true\n' >> "$GITHUB_OUTPUT"
+          printf 'languages=[%s]\n' "$joined" >> "$GITHUB_OUTPUT"
+
+  analyze:
+    needs: detect
+    if: needs.detect.outputs.should-run == 'true'
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ${{ fromJSON(needs.detect.outputs.languages) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          dependency-caching: true
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}

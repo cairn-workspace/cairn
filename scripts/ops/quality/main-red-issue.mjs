@@ -13,6 +13,7 @@ export const PRIORITIES = {
   'nsh-build': 'P1',
   'nsh-canary': 'P1',
   'nsh-cache': 'P2',
+  CodeQL: 'P2',
   'OAR drift': 'P2',
   'Upstream Release Watch': 'P2',
   'Weekly Clock-Skew Test': 'P2',
