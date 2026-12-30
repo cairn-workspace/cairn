@@ -108,7 +108,7 @@ export function GitSection() {
                 <StatusBadge label={t("git.autoFixDefaultBadge")} tone="running" />
               </If>
             </View>
-            <InlineErrorSlot slotTestID="git-autofix-error-slot" testID="git-autofix-error" compact class="mb-2" message={autoFixError()?.message} onRetry={() => { const e = autoFixError(); if (e) void updateAutoFix(e.next); }} onDismiss={() => autoFixError.set(null)} />
+            <InlineErrorSlot slotTestID="git-autofix-error-slot" testID="git-autofix-error" compact class="pb-2" message={autoFixError()?.message} onRetry={() => { const e = autoFixError(); if (e) void updateAutoFix(e.next); }} onDismiss={() => autoFixError.set(null)} />
           </SettingsGroup>
 
           <If when={settings()}>{(git) => <WorktreeSettings settings={git()} />}</If>

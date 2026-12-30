@@ -13,7 +13,7 @@ import { t } from "../../i18n";
 import type { MobileControlHolder, MobileDeviceTarget, MobileToolbarAction } from "../../lib/mobile-device";
 import { hostConfig, showToast } from "../../store/app-store";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { MobileLiveView } from "./MobileLiveView";
 
 export interface MobileLiveTabProps {
@@ -186,17 +186,16 @@ export function MobileLiveTab(props: MobileLiveTabProps) {
 
   return (
     <View class="flex-1 flex-col">
-      <If when={actionState.error() !== null}>
-        <View class="shrink-0 px-3 pt-2">
-          <InlineError
-            testID="mobile-live-action-error"
-            compact
-            message={actionState.error() ?? ""}
-            onRetry={retryHandler() ?? undefined}
-            onDismiss={actionState.clearError}
-          />
-        </View>
-      </If>
+      <View class="shrink-0 px-3">
+        <InlineErrorSlot
+          testID="mobile-live-action-error"
+          compact
+          class="pt-2"
+          message={actionState.error()}
+          onRetry={retryHandler() ?? undefined}
+          onDismiss={actionState.clearError}
+        />
+      </View>
       <MobileLiveView
         device={mergedDevice()}
         initialControl={props.initialControl}

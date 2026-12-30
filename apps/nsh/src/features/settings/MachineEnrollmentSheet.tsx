@@ -8,7 +8,7 @@ import {
   enrollmentActionBusy,
   enrollmentError,
 } from "../../store/app-store";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { FormSheet, SheetButton, SheetCard, SheetRow } from "../../ui/settings-parts";
 
@@ -81,9 +81,7 @@ export function MachineEnrollmentSheet() {
               </SheetRow>
             </SheetCard>
 
-            <If when={Boolean(enrollmentError())}>
-              <InlineError testID="machine-enrollment-error" message={enrollmentError() ?? ""} />
-            </If>
+            <InlineErrorSlot testID="machine-enrollment-error" message={enrollmentError()} />
           </View>
         )}
       </If>

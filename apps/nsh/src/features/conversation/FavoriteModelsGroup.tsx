@@ -15,7 +15,7 @@ import {
 } from "../../store/app-store";
 import { type DropEdge, ReorderableRow } from "../../ui/drag-reorder";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { SHEET_INPUT } from "../../ui/fields";
 import { NativePressButton } from "../../ui/floating-primitives";
 import { ModelMark } from "../../ui/icons";
@@ -184,20 +184,22 @@ function FavoriteModelRow(props: {
           </If>
         </View>
       </View>
-      <If when={editing() ? saveAction.error() : null}>
-        {(err) => (
-          <View class="pb-1.5 pl-8">
-            <InlineError testID={`favorite-role-error-${props.entry.modelId}`} message={err()} onRetry={() => void commit()} onDismiss={saveAction.clearError} compact />
-          </View>
-        )}
-      </If>
-      <If when={starError()}>
-        {(err) => (
-          <View class="pb-1.5 pl-8">
-            <InlineError testID={`favorite-star-error-${props.entry.modelId}`} message={err()} onRetry={() => void retryStar()} onDismiss={() => starError.set(null)} compact />
-          </View>
-        )}
-      </If>
+      <InlineErrorSlot
+        testID={`favorite-role-error-${props.entry.modelId}`}
+        message={editing() ? saveAction.error() : null}
+        onRetry={() => void commit()}
+        onDismiss={saveAction.clearError}
+        compact
+        class="pb-1.5 pl-8"
+      />
+      <InlineErrorSlot
+        testID={`favorite-star-error-${props.entry.modelId}`}
+        message={starError()}
+        onRetry={() => void retryStar()}
+        onDismiss={() => starError.set(null)}
+        compact
+        class="pb-1.5 pl-8"
+      />
     </ReorderableRow>
   );
 }
@@ -242,21 +244,17 @@ export function FavoriteModelsGroup(props: { onInspectProvider?: (provider: stri
             )}
           </Each>
         </SettingsGroup>
-        <If when={reorderAction.error()}>
-          {(err) => (
-            <InlineError
-              testID="favorite-models-reorder-error"
-              message={err()}
-              onRetry={() => {
-                const req = lastReorder();
-                if (req) handleReorder(req.draggedKey, req.targetKey, req.edge);
-              }}
-              onDismiss={reorderAction.clearError}
-              compact
-              class="mt-1.5"
-            />
-          )}
-        </If>
+        <InlineErrorSlot
+          testID="favorite-models-reorder-error"
+          message={reorderAction.error()}
+          onRetry={() => {
+            const req = lastReorder();
+            if (req) handleReorder(req.draggedKey, req.targetKey, req.edge);
+          }}
+          onDismiss={reorderAction.clearError}
+          compact
+          class="pt-1.5"
+        />
       </View>
     </If>
   );

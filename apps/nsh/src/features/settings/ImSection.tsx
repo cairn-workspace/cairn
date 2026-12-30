@@ -13,7 +13,7 @@ import {
 } from "../../store/app-store";
 import { AppBrandTile } from "../../ui/icons";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { SkeletonRows } from "../../ui/loading";
 import {
   MacButton,
@@ -57,15 +57,15 @@ export function ImSection() {
       .map((r) => ({ id: String(r.id), name: String(r.senderName ?? r.senderId ?? ""), platform: String(r.platform ?? "") }));
 
   return (
-    <View class="gap-4">
-      <If when={Boolean(entry()?.error)}>
-        <InlineError
-          testID="im-load-error"
-          message={t("settings.im.loadError")}
-          detail={entry()?.error ?? ""}
-          onRetry={() => void loadSettingsSection("im", { force: true })}
-        />
-      </If>
+    <View>
+      <InlineErrorSlot
+        testID="im-load-error"
+        message={entry()?.error ? t("settings.im.loadError") : null}
+        detail={entry()?.error || undefined}
+        onRetry={() => void loadSettingsSection("im", { force: true })}
+        class="pb-4"
+      />
+      <View class="gap-4">
 
       <If when={requests().length > 0}>
         <SettingsGroup title={t("settings.im.pendingGroup")}>
@@ -199,17 +199,13 @@ export function ImSection() {
         </Each>
       </SettingsGroup>
 
-      <View class="h-[40px] justify-center">
-        <If when={action.error()}>
-          {(message) => (
-            <InlineError
-              compact
-              testID="im-action-error"
-              message={message()}
-              onDismiss={action.clearError}
-            />
-          )}
-        </If>
+      <InlineErrorSlot
+        compact
+        testID="im-action-error"
+        message={action.error()}
+        onDismiss={action.clearError}
+        class="pt-1.5"
+      />
       </View>
     </View>
   );
