@@ -2,6 +2,7 @@ import { isWorkspaceTaskRole } from '@cairn/oar-runtime';
 import {
   type GitReceipt,
   isEndedPhase,
+  isOwnerWaitingTodoPhase,
   isSettledTodoPhase as isSharedSettledTodoPhase,
   LIVE_OR_WARM_OAR_SESSION_STATUSES,
   OAR_QUESTION_SESSION_PREFIX,
@@ -198,9 +199,16 @@ async function syncOarWorkerTodoStatusInner(
   const warmIdleDisposal =
     status === 'disposed' &&
     (options.fromStatus === 'warm_idle' || options.fromStatus === 'completed');
+  const isProcessColdStatus =
+    status === 'disposed' ||
+    status === 'interrupted' ||
+    status === 'failed' ||
+    status === 'rate_limited';
   const isSettledTodoPhase = (phase: string) =>
-    isSharedSettledTodoPhase(phase) || (phase === 'needs_input' && warmIdleDisposal);
-  const disposalAfterSettled = status === 'disposed' && isSettledTodoPhase(record.phase);
+    isSharedSettledTodoPhase(phase) ||
+    (phase === 'needs_input' && warmIdleDisposal) ||
+    (isProcessColdStatus && isOwnerWaitingTodoPhase(phase));
+  const disposalAfterSettled = isProcessColdStatus && isSettledTodoPhase(record.phase);
   const duplicateCompleted =
     status === 'completed' &&
     !resumedFromLive &&
@@ -239,7 +247,7 @@ async function syncOarWorkerTodoStatusInner(
     latestRecord === null ||
     latestRecord.archivedAt !== null ||
     latestRecord.phase === 'closed' ||
-    (status === 'disposed' && isSettledTodoPhase(latestRecord.phase)) ||
+    (isProcessColdStatus && isSettledTodoPhase(latestRecord.phase)) ||
     (status === 'completed' &&
       !resumedFromLive &&
       (latestRecord.phase === 'waiting_merge' || latestRecord.phase === 'needs_input')) ||
@@ -350,7 +358,7 @@ async function syncOarWorkerTodoStatusInner(
         phase: 'failed',
       });
     }
-    const completedPhase: 'needs_input' | 'waiting_merge' | 'confirm' | 'done' | 'building' | null =
+    const completedPhase: 'needs_input' | 'waiting_merge' | 'done' | 'building' | null =
       parseWorkerNeedsOwner(result) !== null
         ? 'needs_input'
         : unmerged
@@ -364,7 +372,7 @@ async function syncOarWorkerTodoStatusInner(
                 deps.quietWakes === true ||
                 (sessionRow.parentChiefThreadId === null &&
                   !hasWatchingCoordinator(deps.db, currentRecord.teamId, currentRecord.id))
-              ? 'confirm'
+              ? 'needs_input'
               : currentRecord.phase === 'needs_input'
                 ? 'building'
                 : null;

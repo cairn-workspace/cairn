@@ -77,16 +77,10 @@ const CONTINUE_PHASES: ReadonlySet<string> = new Set([
   'waiting_merge',
   'done',
   'stopped',
-  'confirm',
   'failed',
 ]);
 // No turn is running in these phases, so the follow-up always opens the next one.
-const NO_TURN_PHASES: ReadonlySet<string> = new Set([
-  'stopped',
-  'confirm',
-  'waiting_merge',
-  'failed',
-]);
+const NO_TURN_PHASES: ReadonlySet<string> = new Set(['stopped', 'waiting_merge', 'failed']);
 
 async function deliver(
   deps: BuildDeps,
@@ -111,7 +105,7 @@ async function deliver(
     );
     return { conversationId: sent.conversationId, delivered: sent.delivered };
   }
-  if (running || CONTINUE_PHASES.has(row.phase) || (deadTurnEnded && row.phase === 'planning')) {
+  if (running || CONTINUE_PHASES.has(row.phase) || (deadTurnEnded && row.phase === 'building')) {
     const sent = await sendBuildSteer(
       deps,
       buildId,

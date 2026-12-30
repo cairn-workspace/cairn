@@ -158,7 +158,6 @@ async function relayLiveOarSteer(
       const startsNextTurn =
         continuationOptions.afterTurn === true ||
         task.phase === 'stopped' ||
-        task.phase === 'confirm' ||
         task.phase === 'failed';
       const liveInput =
         isLiveOarSessionStatus(sessionRow.status) &&
@@ -214,7 +213,7 @@ async function relayLiveOarSteer(
         };
       }
       if (!liveInput) {
-        if (task.phase !== 'building' && task.phase !== 'planning' && task.phase !== 'queued') {
+        if (task.phase !== 'building' && task.phase !== 'queued') {
           setTodoPhase(fencedDeps, task.id, 'queued', {
             lastRunAt: now,
             latestBuildId: sessionRow.id,
@@ -530,8 +529,7 @@ export async function sendBuildSteer(
           })
           .where(eq(build.id, targetBuildId))
           .run();
-        const nextPhase =
-          todoRow.phase === 'building' || todoRow.phase === 'planning' ? todoRow.phase : 'queued';
+        const nextPhase = todoRow.phase === 'building' ? todoRow.phase : 'queued';
         if (!continuationOptions.schedule) {
           setTodoPhase(fencedDeps, todoRow.id, nextPhase, {
             lastRunAt: now,

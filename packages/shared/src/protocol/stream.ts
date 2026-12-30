@@ -1,7 +1,13 @@
 import { z } from 'zod';
 import { serviceTierSchema } from '../models/fast-mode.js';
 import { oarSessionAccountSchema } from '../models/runner-accounts.js';
-import { epochMs, messageArrivalSchema, nonBlankText, recordId } from './common.js';
+import {
+  epochMs,
+  messageArrivalSchema,
+  nonBlankText,
+  recordId,
+  sessionProcessStateSchema,
+} from './common.js';
 import { streamViewCheckpointSchema } from './stream-checkpoint.js';
 
 export const STREAM_RECORD_FORMAT_VERSION = 1;
@@ -517,6 +523,7 @@ export const oarSessionSchema = z.object({
   sharedWrite: z.boolean().optional(),
   queuedAt: epochMs.nullable().optional(),
   status: oarSessionStatusSchema,
+  processState: sessionProcessStateSchema.optional(),
   runEpoch: z.number().int().positive(),
   nextGlobalSeq: z.number().int().positive(),
   epochCursors: z.record(z.string(), z.number().int().min(-1)),

@@ -89,8 +89,8 @@ function corpus() {
   const phases: Phase[] = [
     'todo',
     'queued',
-    'planning',
-    'confirm',
+    'building',
+    'needs_input',
     'building',
     'needs_input',
     'done',

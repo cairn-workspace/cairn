@@ -671,7 +671,7 @@ describe('phase pushes reach only needs-human events (#1784); 410 prunes', () =>
     try {
       subscribe(s, fake.endpoint('/route'));
       const todo = await makeTodo(s);
-      const response = await req(s.app, 'PATCH', `/api/todos/${todo.id}`, { phase: 'confirm' });
+      const response = await req(s.app, 'PATCH', `/api/todos/${todo.id}`, { phase: 'needs_input' });
       expect(response.status).toBe(200);
       await expect.poll(() => fake.requests.length, { timeout: 1500 }).toBe(1);
     } finally {
@@ -686,7 +686,7 @@ describe('phase pushes reach only needs-human events (#1784); 410 prunes', () =>
     try {
       const endpoint = fake.endpoint('/merged');
       const todo = await makeTodo(s);
-      setTodoPhase(s.svc, todo.id, 'confirm');
+      setTodoPhase(s.svc, todo.id, 'needs_input');
       setTodoPhase(s.svc, todo.id, 'building');
       const buildId = 'build-push-1';
       s.db
@@ -732,7 +732,7 @@ describe('phase pushes reach only needs-human events (#1784); 410 prunes', () =>
     const send = vi.spyOn(webpush, 'sendNotification');
     try {
       const todo = await makeTodo(s);
-      setTodoPhase(s.svc, todo.id, 'confirm');
+      setTodoPhase(s.svc, todo.id, 'needs_input');
       setTodoPhase(s.svc, todo.id, 'building');
       setTodoPhase(s.svc, todo.id, 'done');
       setTodoPhase(s.svc, todo.id, 'done');
@@ -775,7 +775,7 @@ describe('phase pushes reach only needs-human events (#1784); 410 prunes', () =>
     const todo = await makeTodo(s);
     const send = vi.spyOn(webpush, 'sendNotification');
     try {
-      setTodoPhase(s.svc, todo.id, 'confirm');
+      setTodoPhase(s.svc, todo.id, 'needs_input');
       expect(send).not.toHaveBeenCalled();
     } finally {
       send.mockRestore();

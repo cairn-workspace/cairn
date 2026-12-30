@@ -3,7 +3,14 @@ import { routeOverrideSchema } from '../models/routing-rule.js';
 import { thinkingLevelSchema } from '../models/thinking-levels.js';
 import { contextCacheSchema } from '../models/token-usage.js';
 import { CHIEF_THREAD_ID_PREFIX } from './chief.js';
-import { epochMs, nonBlankText, phaseSchema, recordId, workStateSchema } from './common.js';
+import {
+  epochMs,
+  nonBlankText,
+  phaseSchema,
+  recordId,
+  todoLifecycleSchema,
+  todoWaitReasonSchema,
+} from './common.js';
 import { stepQueueBlockedSchema } from './machine-capabilities.js';
 import { githubIssueSourceRef, parseGithubIssueSourceRef } from './project.js';
 import { quotaWaitSchema } from './step.js';
@@ -129,7 +136,8 @@ export const todoRecordSchema = z.object({
   title: z.string(),
   spec: z.string(),
   phase: phaseSchema,
-  workState: workStateSchema.optional(),
+  lifecycle: todoLifecycleSchema.optional(),
+  waitReason: todoWaitReasonSchema.optional(),
   phaseAt: epochMs,
   archivedAt: epochMs.nullish(),
   seqNum: z.number().int(),

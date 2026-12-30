@@ -178,7 +178,6 @@ export function reopenTodoForFollowup(
   if (
     !linked ||
     linked.phase === 'building' ||
-    linked.phase === 'planning' ||
     linked.phase === 'closed' ||
     linked.archivedAt !== null
   ) {

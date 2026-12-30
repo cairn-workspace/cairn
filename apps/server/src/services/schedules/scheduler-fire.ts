@@ -466,7 +466,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
     const formattedWake = formatScheduleWakePrompt(row, triggerKind, basePrompt);
     const prompt = formattedWake.prompt;
     let buildId = todoRow.latestBuildId;
-    const freshAtConfirm = !workerCreated && todoRow.phase === 'confirm';
+    const freshAtConfirm = !workerCreated && todoRow.phase === 'needs_input';
     const wake = {
       id: row.id,
       createdBy: row.createdBy,

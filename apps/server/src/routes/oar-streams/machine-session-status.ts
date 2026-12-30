@@ -1,4 +1,5 @@
 import {
+  isOwnerWaitingSessionStatus,
   MACHINE_API_ROUTES,
   machineOarSessionStatusBodySchema,
   machineOarWorkerControlResultBodySchema,
@@ -367,12 +368,13 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
         updated.status === 'interrupted')
     ) {
       settleFixedTaskApp(ctx, updated.id, updated.status === 'completed' ? 'completed' : 'ended');
-      if (row.status === 'waiting_question' && updated.status === 'completed') {
+      const ownerWaiting = isOwnerWaitingSessionStatus(row.status);
+      if (ownerWaiting) {
         parkPendingOarQuestionsForSession(oarControlPlaneDepsOf(ctx), updated.id);
       }
       const warmIdleDisposed = row.status === 'warm_idle' && updated.status === 'disposed';
       closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), updated.id, {
-        includeParked: updated.status !== 'completed' && !warmIdleDisposed,
+        includeParked: updated.status !== 'completed' && !warmIdleDisposed && !ownerWaiting,
       });
       const settledShip = settleOarSessionShipIfPending({
         db: ctx.db,
