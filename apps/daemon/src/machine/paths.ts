@@ -1,13 +1,8 @@
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  CAIRN_DESKTOP_APP_ID,
-  resolveCairnHome,
-  resolveDesktopAppDataDir,
-} from '@cairn/shared/node';
+import { resolveCairnHome, resolveDesktopAppDataDir } from '@cairn/shared/node';
 
-export const DAEMON_DESKTOP_APP_ID = CAIRN_DESKTOP_APP_ID;
 export { resolveDesktopAppDataDir };
 
 export interface DesktopHostPaths {
@@ -26,18 +21,6 @@ export interface DaemonDiskPaths {
   readonly cairnHome: string;
   readonly workspacesDir: string;
   readonly desktopAppDataDir: string;
-}
-
-export function resolveCairnHomeDir(
-  env: NodeJS.ProcessEnv = process.env,
-  home: string = homedir(),
-  explicitHome?: string,
-): string {
-  return resolveCairnHome({
-    env,
-    userHome: home,
-    ...(explicitHome !== undefined ? { explicitHome } : {}),
-  });
 }
 
 export function resolveDesktopHostPaths(options?: {

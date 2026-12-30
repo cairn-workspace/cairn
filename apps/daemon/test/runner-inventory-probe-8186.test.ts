@@ -1,15 +1,11 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { CAIRN_DESKTOP_APP_ID, resolveCairnHome } from '@cairn/shared/node';
 import { describe, expect, it, vi } from 'vitest';
 import { QuotaRefreshCoordinator } from '../src/engine/oar/runner-accounts/quota-refresh-coordinator.js';
 import { createRunnerInventoryProbe } from '../src/engine/oar/runner-inventory-probe.js';
 import { resolveDesktopHostPaths } from '../src/machine/desktop-host/paths.js';
-import {
-  DAEMON_DESKTOP_APP_ID,
-  resolveCairnHomeDir,
-  resolveDaemonDiskPaths,
-  resolveDesktopAppDataDir,
-} from '../src/machine/paths.js';
+import { resolveDaemonDiskPaths, resolveDesktopAppDataDir } from '../src/machine/paths.js';
 
 function walkTsFiles(dir: string): string[] {
   const out: string[] = [];
@@ -39,11 +35,13 @@ describe('issue #8186 daemon architecture consolidation', () => {
   });
 
   it('unifies canonical daemon home and desktop app-data disk paths', () => {
-    expect(DAEMON_DESKTOP_APP_ID).toBe('com.xiechimon.cairn');
-    expect(resolveCairnHomeDir({ CAIRN_HOME: '/tmp/custom-cairn' }, '/Users/alice')).toBe(
-      resolve('/tmp/custom-cairn'),
+    expect(CAIRN_DESKTOP_APP_ID).toBe('com.xiechimon.cairn');
+    expect(
+      resolveCairnHome({ env: { CAIRN_HOME: '/tmp/custom-cairn' }, userHome: '/Users/alice' }),
+    ).toBe(resolve('/tmp/custom-cairn'));
+    expect(resolveCairnHome({ env: {}, userHome: '/Users/alice' })).toBe(
+      resolve('/Users/alice/.cairn'),
     );
-    expect(resolveCairnHomeDir({}, '/Users/alice')).toBe(resolve('/Users/alice/.cairn'));
 
     const darwinDir = resolveDesktopAppDataDir({}, 'darwin', '/Users/alice');
     expect(darwinDir).toBe(
