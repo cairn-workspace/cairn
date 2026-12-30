@@ -1,4 +1,4 @@
-import type { IncomingMessage } from 'node:http';
+import { IncomingMessage } from 'node:http';
 import { Socket } from 'node:net';
 import { TLSSocket } from 'node:tls';
 import { describe, expect, test } from 'vitest';
@@ -12,7 +12,11 @@ function fakeRequest(
   headers: Record<string, string | string[] | undefined>,
   socket: object = { remoteAddress: '127.0.0.1' },
 ): IncomingMessage {
-  return { headers, socket } as unknown as IncomingMessage;
+  const sock =
+    socket instanceof Socket
+      ? socket
+      : Object.defineProperties(new Socket(), Object.getOwnPropertyDescriptors(socket));
+  return Object.assign(new IncomingMessage(sock), { headers });
 }
 
 describe('isSameOriginRequest', () => {
