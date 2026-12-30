@@ -3,6 +3,7 @@ import { Button } from "nsh/base";
 import { t } from "../../i18n";
 import { formatRelativeAge } from "../../lib/format";
 import { presentDesktopDevices } from "../../lib/paired-devices";
+import { isLoopbackOrigin } from "../../lib/remote-url";
 import {
   createPairingCode,
   hostConfig,
@@ -57,7 +58,9 @@ export function RemoteSection() {
         }
       }
     }
-    if (list.length === 0 && hostConfig()?.url) list.push({ label: t("settings.remote.currentServer"), url: hostConfig()!.url });
+    if (list.length === 0 && hostConfig()?.url && !isLoopbackOrigin(hostConfig()!.url)) {
+      list.push({ label: t("settings.remote.currentServer"), url: hostConfig()!.url });
+    }
     return list;
   };
 
