@@ -10,7 +10,7 @@
 use std::{
     collections::BTreeSet,
     fs::{self, OpenOptions},
-    io::{self, Read},
+    io,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
     thread,
@@ -252,14 +252,11 @@ pub fn publish_staged_generation(install_root: &Path, generation: &str) -> io::R
 
 pub fn read_pointer(install_root: &Path) -> io::Result<Option<CurrentPointer>> {
     let path = install_root.join("state").join(CURRENT_POINTER_FILE);
-    let mut text = String::new();
-    match fs::File::open(&path) {
-        Ok(mut file) => {
-            file.read_to_string(&mut text)?;
-        }
+    let text = match retry_on_windows_lock(|| fs::read_to_string(&path)) {
+        Ok(text) => text,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(err),
-    }
+    };
     parse_pointer(&text).map(Some)
 }
 
