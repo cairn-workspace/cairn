@@ -36,7 +36,7 @@ flowchart TD
 - Unknown senders must be paired/approved before interacting with the Coordinator.
 - Decision cards (`ask_user` and merge confirmations) route answers through the exact same `answerChiefQuestion` handler used by Web and native clients.
 
-## Schedules & Automations (`apps/server/src/services/schedules/`)
+## Schedules & Automations (`apps/server/src/state/schedules/`)
 
 - Drives cron and one-shot recurring prompts (`scheduler.ts`, `scheduler-tick.ts`, `scheduler-fire.ts`, `schedule-cadence.ts`, `schedule-dispatch.ts`, `schedule-history.ts`).
 - Inbound webhooks enter via `apps/server/src/routes/schedule-webhook.ts` and `schedule-webhook.ts` in services.
@@ -44,10 +44,10 @@ flowchart TD
 
 ## Browser, Desktop & PTY Control
 
-1. **Coordinator headless browser (`apps/server/src/services/machines/agent-browser-computer.ts`, `browser-session.ts`, `browser-screen.ts`, `browser-vault.ts`, `apps/daemon/src/browser/`)**: Runs a pinned Chrome for Testing in an isolated profile per conversation; owners can inspect the screen and take over for login or 2FA.
+1. **Coordinator headless browser (`apps/server/src/machines/agent-browser-computer.ts`, `browser-session.ts`, `browser-screen.ts`, `browser-vault.ts`, `apps/daemon/src/browser/`)**: Runs a pinned Chrome for Testing in an isolated profile per conversation; owners can inspect the screen and take over for login or 2FA.
 2. **Own Chrome**: Connects only when explicitly requested, keeping cookies and pairing local on the owner's computer.
-3. **Desktop CUA (`apps/server/src/services/machines/desktop-computer.ts`, `apps/daemon/src/desktop/`)**: Exposes structured accessibility/screen control behind owner-controlled permissions.
-4. **Manual Shell PTY (`apps/server/src/services/machines/manual-shell-gateway.ts`, `apps/daemon/src/pty/pty-session-manager.ts`)**: Streams interactive terminal sessions over WebSocket subprotocols while keeping lifecycle guarded by TLA+ model `docs/tla/runtime/ManualShellPtyLifecycle.tla`.
+3. **Desktop CUA (`apps/server/src/machines/desktop-computer.ts`, `apps/daemon/src/desktop/`)**: Exposes structured accessibility/screen control behind owner-controlled permissions.
+4. **Manual Shell PTY (`apps/server/src/machines/manual-shell-gateway.ts`, `apps/daemon/src/pty/pty-session-manager.ts`)**: Streams interactive terminal sessions over WebSocket subprotocols while keeping lifecycle guarded by TLA+ model `docs/tla/runtime/ManualShellPtyLifecycle.tla`.
 
 ## Related Decisions
 

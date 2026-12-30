@@ -3,6 +3,7 @@ import {
   cleanup,
   computed,
   effect,
+  linkedSignal,
   type ScrollRef,
   signal,
   Storage,
@@ -14,6 +15,7 @@ import { openMacPermissionPane } from "../../api/auth-and-machines";
 import { fetchComposerDraft, saveComposerDraft } from "../../api/cairn-client";
 import type { MessageArrival } from "../../api/types";
 import { parseSideChatCommand } from "../../lib/btw-command";
+import { hasMarkdownList } from "../../lib/composer-doc";
 import { ComposerDraftManager } from "../../lib/composer-drafts";
 import { composerNeedsTwoRows } from "../../lib/composer-layout";
 import {
@@ -75,6 +77,7 @@ import {
   loadEarlierTaskThreadRecords,
   openSideChatTab,
   reloadTaskThread,
+  rightWidth,
   sendQueuedTaskThreadInput,
   sendTaskThreadMessage,
   serverAccountHost,
@@ -104,7 +107,7 @@ import {
 } from "../conversation/ConversationComposer";
 import { ConversationSurface } from "../conversation/ConversationSurface";
 import { SubDialogComposerDock } from "../conversation/TranscriptOverlays";
-import { createQuestionSession, QuestionActions, QuestionPanel, type QuestionSession } from "../conversation/QuestionPanel";
+import { createQuestionSession, QuestionPanel, type QuestionSession } from "../conversation/QuestionPanel";
 import { ComposerSuggestionPanel, createComposerSuggestions } from "../conversation/ComposerSuggestions";
 import { FileDropOverlay } from "../conversation/FileDropOverlay";
 import { PendingAttachments } from "../conversation/MessageAttachments";
@@ -181,18 +184,26 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   );
 
   const selectionSource = `todo:${props.todoId}`;
-  const pane = usePaneArea(336);
-  const composerWidth = signal(312);
+  const seededRightWidth = Math.max(240, Math.round(untracked(rightWidth)));
+  const pane = usePaneArea(seededRightWidth);
+  const composerWidth = signal(Math.max(240, seededRightWidth - 24));
   const paneHeight = signal(640);
   const attachmentScope = () => taskAttachmentScope(props.todoId);
   const scopedComposer = createScopedComposer({ scope: attachmentScope });
   const composerHeight = signal(72);
   const quoted = signal<{ msgId: string; text: string } | null>(null);
   const farFromLatest = signal(false);
+  const initialBottomSettled = linkedSignal<boolean>(() => {
+    void helper()?.session.id;
+    return false;
+  });
+  let initialSettleTimer: ReturnType<typeof setTimeout> | undefined;
+  let prevHasItems = false;
   let scrollRef: ScrollRef | undefined;
   let prevHelperId: string | undefined;
   const assistantViews = new Map<string, ViewRef>();
   const scrollCtrl = createTranscriptScrollState("bottom");
+  cleanup(() => clearTimeout(initialSettleTimer));
 
   const scope = `todo:${props.todoId}`;
   let sendingWords: string | null = null;
@@ -312,10 +323,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     if (justCollapsed) focusTaskComposer();
   });
   const answerTaskQuestion = (session: QuestionSession) => {
-    if (session.submit(untracked(composer.text))) {
-      composer.setText("");
-      void draftManager.clear(scope);
-    }
+    session.submit();
   };
 
   const dispatchThreadMessage = async (
@@ -335,11 +343,6 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   };
 
   const sendDraft = async (mode?: MessageArrival) => {
-    const waiting = untracked(activeTaskQuestion);
-    if (waiting) {
-      answerTaskQuestion(waiting);
-      return;
-    }
     const words = untracked(composer.text);
     const quote = untracked(quoted);
     if (!untracked(() => scopedComposer.canSend(words)) || untracked(thread).sending || sendAction.pending()) return;
@@ -490,9 +493,15 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const triggerEarlierLoad = (retry = false) => {
     if (!isOar() || helper()) return;
     if (!hasEarlier() || thread().earlierLoading || (!retry && Boolean(thread().earlierError))) return;
+    const prevCount = untracked(() => thread().records.length);
     scrollCtrl.beginEarlierPrepend();
     void loadEarlierTaskThreadRecords(props.todoId).then((loaded) => {
-      if (!loaded) scrollCtrl.cancelEarlierPrepend();
+      if (!loaded) {
+        scrollCtrl.cancelEarlierPrepend();
+        return;
+      }
+      const added = Math.max(0, untracked(() => thread().records.length) - prevCount);
+      scrollCtrl.notifyEarlierPrepended(added);
     });
   };
 
@@ -518,6 +527,8 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     }
     if (view?.session.id !== prevHelperId) {
       prevHelperId = view?.session.id;
+      prevHasItems = false;
+      clearTimeout(initialSettleTimer);
       assistantViews.clear();
       scrollCtrl.reset({ pinned: true, held: false });
       if (untracked(farFromLatest)) queueMicrotask(() => farFromLatest.set(false));
@@ -540,6 +551,18 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
         false,
       );
     }
+    const isInitialArrival = !prevHasItems && hasItems;
+    prevHasItems = hasItems;
+    if (!hasItems && !thread().recordsLoading && !thread().messagesLoading) {
+      queueMicrotask(() => { if (!untracked(initialBottomSettled)) initialBottomSettled.set(true); });
+    }
+    if (nextMode === "bottom" && isInitialArrival) {
+      scroller.syncReplyFollow({ latestReplyKey: latestAssistantKey, hasItems, settleMs: 700, delayMs: 0 });
+      queueMicrotask(() => scroller.followBottom(false));
+      clearTimeout(initialSettleTimer);
+      initialSettleTimer = setTimeout(() => initialBottomSettled.set(true), 220);
+      return;
+    }
     scroller.syncReplyFollow({ latestReplyKey: latestAssistantKey, hasItems, settleMs: 700 });
   });
 
@@ -548,15 +571,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const taskChoice = () => taskModelChoiceOf(props.todoId);
   const taskMeta = () => modelMetaOf(taskChoice());
   const taskPlaceholder = () =>
-    voice.active()
-      ? tr("convPane.placeholderListening")
-      : activeTaskQuestion()?.reviseLabel()
-        ? tr("convPane.placeholderRevise")
-        : activeTaskQuestion()
-          ? askedApproval()
-            ? tr("approval.placeholder")
-            : tr("convPane.placeholderQuestionOptions")
-          : tr("taskThread.placeholder");
+    voice.active() ? tr("convPane.placeholderListening") : tr("taskThread.placeholder");
   const composerSingleRow = () =>
     !composerNeedsTwoRows({
       draft: mentionsAsText(composer.text()),
@@ -565,7 +580,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       controlsWidth: composerBottomControlsWidth({
         hasContextRing: false,
         hasVoiceButton: voice.available(),
-        question: activeTaskQuestion(),
+        question: null,
         modelLabel: taskChoice()?.label || tr("composer.selectModel"),
         hasModelChoice: Boolean(taskChoice()),
         thinkingLevel:
@@ -584,7 +599,9 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   };
   const appendTaskComposer = (text: string) => {
     if (!text) return;
-    composer.setText(`${composer.text()}${text}`);
+    const existing = untracked(composer.text);
+    const sep = existing.length > 0 && !existing.endsWith("\n") && hasMarkdownList(text) ? "\n" : "";
+    composer.setText(`${existing}${sep}${text}`);
     composer.editor.focus();
   };
   const handleQuote = (snippet: { msgId: string; text: string }) => {
@@ -615,7 +632,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
         const session = activeTaskQuestion();
         if (!session) return null;
         const prompt = session.card.questions[session.step()]!;
-        const typed = composer.text();
+        const typed = session.draft();
         const canSubmit = Boolean(
           session.reviseLabel() !== null ||
             answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted() }),
@@ -654,9 +671,11 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
         onFileDragLeave={scopedComposer.onFileDragLeave}
         onFileDrop={scopedComposer.onFileDrop}
         onLayout={(e) => {
-          pane.onLayout(e.bounds.size.width);
-          if (untracked(paneHeight) !== e.bounds.size.height) paneHeight.set(e.bounds.size.height);
-          scrollCtrl.noteViewportHeight(e.bounds.size.height);
+          const w = Math.round(e.bounds.size.width);
+          const h = Math.round(e.bounds.size.height);
+          pane.onLayout(w);
+          if (h > 0 && untracked(paneHeight) !== h) paneHeight.set(h);
+          scrollCtrl.noteViewportHeight(h);
         }}
         class="flex-1"
       >
@@ -766,7 +785,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                   room={paneHeight()}
                 />
                 <SubDialogComposerDock
-                  farFromLatest={farFromLatest}
+                  farFromLatest={() => (initialBottomSettled() || scrollCtrl.snapshot().held) && farFromLatest()}
                   composerHeight={composerHeight}
                   composerWidth={composerWidth}
                   onJumpToLatest={scroller.jumpToLatest}
@@ -779,13 +798,10 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                         <View class="pb-2">
                           <QuestionPanel
                             session={session()}
-                            typing={composer.text().trim().length > 0}
-                            composerFocused={composer.editor.isFocused}
                             live={props.active !== false && activeTaskQuestion() !== null}
                             inTaskView
+                            shortcutTargetKind="task-thread"
                             queuedCount={taskQueuedCount()}
-                            onAnswer={() => answerTaskQuestion(session())}
-                            onReturnToOptions={() => composer.editor.blur()}
                           />
                         </View>
                       </Reveal>
@@ -816,7 +832,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     busy={thread().sending || sendAction.pending()}
                     running={running()}
                     singleRow={composerSingleRow()}
-                    hideSend={activeTaskQuestion() !== null}
+                    hideSend={false}
                     stopLabel={tr("taskThread.stopLabel")}
                     onSend={() => void sendDraft()}
                     onQueueSend={() => void sendDraft("queue")}
@@ -834,22 +850,10 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       </>
                     }
                     controls={
-                      <If when={!activeTaskQuestion()}>
-                        <TaskModelPicker
-                          todoId={props.todoId}
-                          notice={() => limitSignIn(taskAccount())}
-                        />
-                      </If>
-                    }
-                    trailing={
-                      <If when={activeTaskQuestion()}>
-                        {(session) => (
-                          <QuestionActions
-                            session={session()}
-                            onAnswer={() => answerTaskQuestion(session())}
-                          />
-                        )}
-                      </If>
+                      <TaskModelPicker
+                        todoId={props.todoId}
+                        notice={() => limitSignIn(taskAccount())}
+                      />
                     }
                     leading={
                       <NativeTooltip

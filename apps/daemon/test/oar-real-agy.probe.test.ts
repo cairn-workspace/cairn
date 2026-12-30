@@ -14,8 +14,8 @@ import {
   createBotiverseAntigravityClient,
   type OarWorkerRunInput,
   runOarWorkerSession,
-} from '../src/runtime/oar/worker-adapter.js';
-import type { WorkerPersistedState } from '../src/runtime/oar/worker-lifecycle.js';
+} from '../src/engine/oar/worker-adapter.js';
+import type { WorkerPersistedState } from '../src/engine/oar/worker-lifecycle.js';
 
 // Opt-in only: the real agy CLI consumes quota and needs local auth. The
 // default suite collects this file but never invokes the runtime.

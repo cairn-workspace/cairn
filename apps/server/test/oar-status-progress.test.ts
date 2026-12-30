@@ -6,8 +6,8 @@ import {
   coordinatorInput,
   machine as machineTable,
 } from '../src/db/schema.js';
-import { taskModel } from '../src/services/conversations/conversation-model.js';
-import { newestMessagePage } from '../src/services/conversations/message-page.js';
+import { taskModel } from '../src/runtime/conversations/conversation-model.js';
+import { newestMessagePage } from '../src/runtime/conversations/message-page.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import {
   bootServer,

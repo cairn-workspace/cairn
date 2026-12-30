@@ -98,6 +98,42 @@ describe('ask_user card attachment contract (#7807 PR 1)', () => {
     ).toBe(false);
 
     expect(ASK_USER_TOOL_INPUT_SCHEMA.properties).toHaveProperty('attachmentIds');
+    expect(ASK_USER_TOOL_INPUT_SCHEMA.properties).toHaveProperty('files');
+    expect(ASK_USER_TOOL_INPUT_SCHEMA.properties.questions.items.properties).toHaveProperty(
+      'files',
+    );
+    expect(ASK_USER_TOOL_INPUT_SCHEMA.properties.questions.items.properties).toHaveProperty(
+      'attachmentIds',
+    );
+
+    const perQuestionContent = askUserQuestionContentSchema.parse({
+      kind: 'ask_user_question',
+      requestId: 'ask-12345679',
+      status: 'pending',
+      questions: [
+        {
+          header: 'Layout',
+          question: 'Pick layout',
+          options: [{ label: 'A' }],
+          attachments: [
+            {
+              attachmentId: 'att-1',
+              key: 'thread-1/att-1.html',
+              label: 'layout.html',
+              ext: 'html',
+            },
+          ],
+        },
+        {
+          header: 'Notes',
+          question: 'Any notes?',
+          options: [{ label: 'No' }],
+        },
+      ],
+      answers: null,
+    });
+    expect(perQuestionContent.questions[0]?.attachments).toHaveLength(1);
+    expect(perQuestionContent.questions[1]?.attachments).toBeUndefined();
   });
 
   test('extractInlineAttachmentRefs ignores block embeds and collects unique inline refs in order', () => {

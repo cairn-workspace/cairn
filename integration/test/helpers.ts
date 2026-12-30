@@ -21,13 +21,13 @@ import {
 import { seed } from '../../apps/server/src/db/seed.js';
 import { newMcpOAuthState } from '../../apps/server/src/integrations/mcp-servers.js';
 import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
-import { attachTeamStreamSockets } from '../../apps/server/src/services/conversations/team-stream-socket.js';
-import { createStreamTicketBook } from '../../apps/server/src/services/machines/browser-session.js';
-import { MachineWakeHub } from '../../apps/server/src/services/machines/machine-wake-hub.js';
+import { createStreamTicketBook } from '../../apps/server/src/machines/browser-session.js';
+import { MachineWakeHub } from '../../apps/server/src/machines/machine-wake-hub.js';
+import { attachTeamStreamSockets } from '../../apps/server/src/runtime/conversations/team-stream-socket.js';
 import { ProviderCredentialStateMachine } from '../../apps/server/src/services/providers/provider-state-machine.js';
 import { writeTopModels } from '../../apps/server/src/services/providers/top-models.js';
-import { createScheduler } from '../../apps/server/src/services/schedules/scheduler.js';
 import type { BuildDeps } from '../../apps/server/src/services/tasks/builds.js';
+import { createScheduler } from '../../apps/server/src/state/schedules/scheduler.js';
 import { createApp } from '../../apps/server/src/system/app.js';
 import type { AppContext } from '../../apps/server/src/system/context.js';
 import { ConversationStreamHub, TeamStreamHub } from '../../apps/server/src/system/events.js';

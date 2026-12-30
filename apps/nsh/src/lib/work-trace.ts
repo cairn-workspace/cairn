@@ -590,6 +590,16 @@ function resumeReplayFilter(): (rec: OarStreamRecord) => boolean {
   };
 }
 
+export const WORKSPACE_CHECKOUT_STEP_TITLE = "Working dir created";
+
+export function hasCheckoutWorkStep(items: readonly TraceItem[]): boolean {
+  return items.some(
+    (item) =>
+      item.kind === "work" &&
+      Boolean(item.steps?.some((step) => step.title === WORKSPACE_CHECKOUT_STEP_TITLE)),
+  );
+}
+
 export function groupOarRecords(records: OarStreamRecord[], active = false): TraceItem[] {
   const out: TraceItem[] = [];
   const calls = new Map<string, WorkStep>();
@@ -599,19 +609,56 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     turn = 0,
     settled = false,
     startedAt: number | undefined;
+  let pendingCheckoutStep: WorkStep | null = null;
   const elapsed = (at: number) => (startedAt === undefined ? undefined : Math.max(0, at - startedAt));
   for (const rec of records) {
     if (rec.kind === "user" && repeatsShownInput(rec.payload)) continue;
     if (rec.kind === "tool" && rec.payload?.type === GIT_RECEIPT_STREAM_TYPE) continue;
     if (rec.kind === "tool" && rec.payload?.type === WORKSPACE_CHECKOUT_STREAM_TYPE) {
       const checkout = workspaceCheckoutOfStreamPayload(rec.payload);
+      const checkoutKey = `${rec.sessionId}-${rec.runEpoch}-${rec.globalSeq}`;
       if (checkout?.status === "failed") {
         out.push({
-          key: `${rec.sessionId}-${rec.runEpoch}-${rec.globalSeq}`,
+          key: checkoutKey,
           at: rec.at,
           kind: "error",
           text: checkout.reason || str(rec.payload.text) || "Workspace checkout failed",
         });
+      } else if (checkout?.status === "ok" && checkout.branch.trim()) {
+        const checkoutStep: WorkStep = {
+          key: checkoutKey,
+          kind: "tool",
+          icon: "git-branch",
+          title: WORKSPACE_CHECKOUT_STEP_TITLE,
+          command: checkout.branch.trim(),
+          ...(checkout.cwd ? { cwd: shortPath(checkout.cwd) } : {}),
+          detail: [
+            checkout.baseBranch ? `base: ${checkout.baseBranch}` : "",
+            checkout.cwd ? shortPath(checkout.cwd) : "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          status: "done",
+        };
+        const prevItem = out.at(-1);
+        if (
+          prevItem?.kind === "work" &&
+          prevItem.key.startsWith(`${rec.sessionId}-${rec.runEpoch}-`)
+        ) {
+          prevItem.steps!.push(checkoutStep);
+          prevItem.durationMs = elapsed(rec.at);
+        } else if (out.some((item) => item.kind === "user")) {
+          out.push({
+            key: checkoutKey,
+            at: startedAt ?? rec.at,
+            kind: "work",
+            text: "",
+            steps: [checkoutStep],
+            durationMs: elapsed(rec.at),
+          });
+        } else {
+          pendingCheckoutStep = checkoutStep;
+        }
       }
       continue;
     }
@@ -667,8 +714,11 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       if (prev?.kind === "work" && prev.key.startsWith(rec.sessionId + "-" + rec.runEpoch + "-")) {
         for (const step of steps) appendCoalescedStep(prev.steps!, step);
         prev.durationMs = elapsed(at);
-      } else if (steps.length) out.push({ key, at: startedAt, kind: "work", text: "", steps, durationMs: elapsed(at) });
-      else if (underway) underway.durationMs = elapsed(at);
+      } else if (steps.length) {
+        const mergedSteps = pendingCheckoutStep ? [pendingCheckoutStep, ...steps] : steps;
+        pendingCheckoutStep = null;
+        out.push({ key, at: startedAt, kind: "work", text: "", steps: mergedSteps, durationMs: elapsed(at) });
+      } else if (underway) underway.durationMs = elapsed(at);
       continue;
     }
     if (

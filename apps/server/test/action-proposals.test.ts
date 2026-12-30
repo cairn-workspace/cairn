@@ -16,6 +16,7 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
+import { BROWSER_SECRET_AUTHORIZE_ACTION } from '../src/machines/browser-vault.js';
 import {
   answerProposal,
   type Decision,
@@ -32,7 +33,6 @@ import {
 } from '../src/services/coordinator/coordinator-question-store.js';
 import { answerQuestion } from '../src/services/coordinator/coordinator-questions.js';
 import { upsertChiefMessage } from '../src/services/coordinator/coordinator-store.js';
-import { BROWSER_SECRET_AUTHORIZE_ACTION } from '../src/services/machines/browser-vault.js';
 import { bootServer, req } from './helpers.js';
 import { testCoordinatorMcpTool, testCoordinatorMcpTools } from './oar-coordinator-mcp-tools.js';
 
@@ -162,13 +162,6 @@ describe('action proposals', () => {
       { label: uiText('zh', 'card.choice.approve'), decision: 'allow-once' },
       { label: uiText('zh', 'card.choice.refuse'), decision: 'refuse' },
     ]);
-    const direct = await req(
-      s.app,
-      'POST',
-      `/api/actions/proposals/${proposed.proposalId}/answer`,
-      { decision: 'allow-once' },
-    );
-    expect(direct.status).toBe(409);
     s.dispose();
   });
 
@@ -257,30 +250,14 @@ describe('action proposals', () => {
     s.dispose();
   });
 
-  test('an answer that contains input writes nothing', async () => {
-    const s = world();
-    const proposed = propose(s, 'thread-a', null) as { proposalId: string };
-    const response = await req(
-      s.app,
-      'POST',
-      `/api/actions/proposals/${proposed.proposalId}/answer`,
-      {
-        decision: 'allow-once',
-        input: { projectId: 'elsewhere' },
-      },
-    );
-    expect(response.status).toBe(400);
-    expect(proposalById(s.db, proposed.proposalId)?.status).toBe('pending');
-    expect(s.db.select().from(projectTable).get()?.id).toBe('project-a');
-    s.dispose();
-  });
-
   test('unknown, not pending, and expired answers do not run the handler', async () => {
     const s = world();
-    expect(
-      (await req(s.app, 'POST', '/api/actions/proposals/missing/answer', { decision: 'refuse' }))
-        .status,
-    ).toBe(409);
+    expect(() =>
+      answerProposal(
+        { db: s.db, reposDir: s.reposDir, dataDir: s.dataDir, hub: s.hub, user: s.user },
+        { proposalId: 'missing', teamId: s.team.id, decision: 'refuse', decidedBy: s.user.id },
+      ),
+    ).toThrow(expect.objectContaining({ status: 409 }));
     const proposed = propose(s, 'thread-a', 'project-a') as { proposalId: string };
     s.db
       .update(actionProposal)
@@ -523,15 +500,6 @@ describe('todo deletion approval', () => {
         answers: [{ header: '审批', choices: ['批准执行'] }],
       }),
     ).toThrow(expect.objectContaining({ status: 403 }));
-    const direct = await req(
-      s.app,
-      'POST',
-      `/api/actions/proposals/${proposed.proposalId}/answer`,
-      {
-        decision: 'allow-once',
-      },
-    );
-    expect(direct.status).toBe(409);
     expect(card(s, proposed.proposalId)?.status).toBe('pending');
     expect(proposalById(s.db, proposed.proposalId)?.status).toBe('pending');
     expect(tasks(s)).toEqual(['todo-1', 'todo-2']);
@@ -590,15 +558,6 @@ describe('todo deletion approval', () => {
       .delete(chiefMessage)
       .where(eq(chiefMessage.id, `approval-${proposed.proposalId}`))
       .run();
-    const direct = await req(
-      s.app,
-      'POST',
-      `/api/actions/proposals/${proposed.proposalId}/answer`,
-      {
-        decision: 'allow-once',
-      },
-    );
-    expect(direct.status).toBe(409);
     expect(tasks(s)).toEqual(['todo-1', 'todo-2']);
     s.dispose();
   });

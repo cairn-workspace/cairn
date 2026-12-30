@@ -1,9 +1,28 @@
-import type { HarnessRuntime } from '@cairn/shared';
+import {
+  assertRoleCapability,
+  assertRoleTrustTier,
+  DUNE_ROLE_PROFILES,
+  DUNE_ROLES,
+  type DuneRole,
+  type RoleProfile as DuneRoleProfile,
+  type HarnessRuntime,
+  type RoleCapability,
+  roleAllowsTrustTier,
+  roleHasCapability,
+} from '@cairn/shared';
 import { verifierDisallowedToolsForRuntime } from './adapter-helpers.js';
 import { ownedDisallowedToolsForRuntime } from './owned-capabilities.js';
 
-export const AGENT_ROLES = ['coordinator', 'worker', 'helper', 'side_chat', 'oneshot'] as const;
-export type AgentRole = (typeof AGENT_ROLES)[number];
+export const AGENT_ROLES = DUNE_ROLES;
+export type AgentRole = DuneRole;
+
+export {
+  assertRoleCapability,
+  assertRoleTrustTier,
+  type RoleCapability,
+  roleAllowsTrustTier,
+  roleHasCapability,
+};
 
 export type AgentToolTier = 'control' | 'workspace' | 'read_only' | 'none';
 export type HostToolsTransportKind = 'unix' | 'http';
@@ -16,11 +35,13 @@ export interface RoleProfile {
   readonly supportsSubagents: boolean;
   readonly supportsHostTools: boolean;
   readonly defaultTransport: HostToolsTransportKind;
+  readonly permissions: DuneRoleProfile;
 }
 
 export const ROLE_PROFILES: Readonly<Record<AgentRole, RoleProfile>> = Object.freeze({
   coordinator: Object.freeze({
     role: 'coordinator' as const,
+    permissions: DUNE_ROLE_PROFILES.coordinator,
     toolTier: 'control' as const,
     tracksTokenUsage: true as const,
     streamsToStore: true as const,
@@ -30,6 +51,7 @@ export const ROLE_PROFILES: Readonly<Record<AgentRole, RoleProfile>> = Object.fr
   }),
   worker: Object.freeze({
     role: 'worker' as const,
+    permissions: DUNE_ROLE_PROFILES.worker,
     toolTier: 'workspace' as const,
     tracksTokenUsage: true as const,
     streamsToStore: true as const,
@@ -39,6 +61,7 @@ export const ROLE_PROFILES: Readonly<Record<AgentRole, RoleProfile>> = Object.fr
   }),
   helper: Object.freeze({
     role: 'helper' as const,
+    permissions: DUNE_ROLE_PROFILES.helper,
     toolTier: 'workspace' as const,
     tracksTokenUsage: true as const,
     streamsToStore: true as const,
@@ -48,6 +71,7 @@ export const ROLE_PROFILES: Readonly<Record<AgentRole, RoleProfile>> = Object.fr
   }),
   side_chat: Object.freeze({
     role: 'side_chat' as const,
+    permissions: DUNE_ROLE_PROFILES.side_chat,
     toolTier: 'read_only' as const,
     tracksTokenUsage: true as const,
     streamsToStore: true as const,
@@ -57,6 +81,7 @@ export const ROLE_PROFILES: Readonly<Record<AgentRole, RoleProfile>> = Object.fr
   }),
   oneshot: Object.freeze({
     role: 'oneshot' as const,
+    permissions: DUNE_ROLE_PROFILES.oneshot,
     toolTier: 'none' as const,
     tracksTokenUsage: true as const,
     streamsToStore: true as const,
@@ -79,6 +104,7 @@ export interface ResolvedRuntimeToolPolicy {
   readonly runtime: HarnessRuntime;
   readonly toolTier: AgentToolTier;
   readonly readOnly: boolean;
+  readonly permissions: DuneRoleProfile;
   readonly disallowedTools: readonly string[];
   readonly sessionDisallowedTools: readonly string[] | undefined;
   readonly preDroppedReason?: string;
@@ -105,6 +131,7 @@ export function resolveRuntimeToolPolicy(
         runtime,
         toolTier: profile.toolTier,
         readOnly: true,
+        permissions: profile.permissions,
         disallowedTools: [],
         sessionDisallowedTools: undefined,
         preDroppedReason: verifierPlan.preDroppedReason,
@@ -121,6 +148,7 @@ export function resolveRuntimeToolPolicy(
       runtime,
       toolTier: profile.toolTier,
       readOnly: true,
+      permissions: profile.permissions,
       disallowedTools: effective ?? [],
       sessionDisallowedTools: effective,
       allowRefusedDisallowedTools: true,
@@ -141,6 +169,7 @@ export function resolveRuntimeToolPolicy(
     runtime,
     toolTier: profile.toolTier,
     readOnly: false,
+    permissions: profile.permissions,
     disallowedTools: effective ?? [],
     sessionDisallowedTools: effective,
     allowRefusedDisallowedTools:

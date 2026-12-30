@@ -18,9 +18,9 @@ import { pairedDeviceIdOf } from '../lib/token-auth.js';
 import {
   ensureMachineBrowser,
   readAgentBrowserActivity,
-} from '../services/machines/agent-browser-computer.js';
-import { browserScreensOf } from '../services/machines/browser-screen.js';
-import { machineRowDisplayName } from '../services/machines/machine-display.js';
+} from '../machines/agent-browser-computer.js';
+import { browserScreensOf } from '../machines/browser-screen.js';
+import { machineRowDisplayName } from '../machines/machine-display.js';
 import type { AppContext } from '../system/context.js';
 import { zodJson } from './helpers.js';
 

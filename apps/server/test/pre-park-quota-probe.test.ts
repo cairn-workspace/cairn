@@ -10,8 +10,8 @@ import { machine as machineTable } from '../src/db/schema.js';
 import {
   ensureFreshAntigravityQuota,
   schedulePreParkAntigravityQuotaProbe,
-} from '../src/services/machines/machine-account-quota-ensure-fresh.js';
-import { SERVER_HOST_MACHINE_ID } from '../src/services/machines/server-host-accounts-types.js';
+} from '../src/machines/machine-account-quota-ensure-fresh.js';
+import { SERVER_HOST_MACHINE_ID } from '../src/machines/server-host-accounts-types.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-pre-park-quota';

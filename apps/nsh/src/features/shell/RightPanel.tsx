@@ -68,6 +68,7 @@ import {
   openMachineBrowser,
   loadArtifactsForActiveView,
   loadComputers,
+  mediaViewer,
   moveRightTab,
   openMobileLiveTab,
   openNativeMenu,
@@ -89,12 +90,14 @@ import {
 } from "../../store/app-store";
 import { ComputerLive } from "../preview/ComputerLive";
 import { MobileLiveTab } from "../preview/MobileLiveTab";
-import { OutputCard, OutputFile } from "../conversation/MessageAttachments";
+import { OutputCard, OutputFile, quantizeThumbnailWidth } from "../conversation/MessageAttachments";
 import { activeHtmlPreviewTab, outputPreviewMenu, OutputPreviewTab, tabViewportOf, toggleTabViewport } from "../preview/OutputPreview";
 import { appMenu, TaskAppCard, TaskAppTab } from "../tasks/TaskApp";
 import { SideChatTab } from "../conversation/SideChatTab";
 import { TaskThreadTab } from "../tasks/TaskThreadTab";
 import { dimmedBehind } from "../../ui/app-focus";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { FloatingSurface } from "../../ui/floating-primitives";
 import { FoldChevron } from "../../ui/fold-chevron";
 import { executionEngineKey } from "../../lib/brand-identity";
@@ -302,8 +305,13 @@ function OutputsTab() {
       .filter((section) => section.items.length > 0);
   const thumbnails = () => new Set(outputs().filter((o) => o.type === "page").slice(0, THUMBNAIL_LIMIT).map((o) => o.key));
   const columns = () => outputsGridColumns(width(), { gap: OUTPUT_GRID.gap, tile: OUTPUT_GRID.tile, max: OUTPUT_GRID.most });
-  const tile = (type: OutputType, count: number) =>
-    count === 1 && type !== "image" ? Math.min(width(), OUTPUT_GRID.single) : Math.floor((width() - OUTPUT_GRID.gap * (columns() - 1)) / columns()) - 1;
+  const tile = (type: OutputType, count: number) => {
+    const raw =
+      count === 1 && type !== "image"
+        ? Math.min(width(), OUTPUT_GRID.single)
+        : Math.floor((width() - OUTPUT_GRID.gap * (columns() - 1)) / columns()) - 1;
+    return type === "page" ? Math.min(raw, quantizeThumbnailWidth(raw)) : raw;
+  };
   const empty = () => outputs().length === 0;
   return (
     <TopBarScroll surface="panel" contentClass="grow px-3 pt-2 pb-6 gap-3">
@@ -316,7 +324,14 @@ function OutputsTab() {
       <If when={artifactStatus() === "ready" && empty()}>
         <EmptyState title={t("rightPanel.emptyOutputsTitle")} detail={t("rightPanel.emptyOutputsDetail")} />
       </If>
-      <View testID="outputs-list" class="gap-6" onLayout={(e) => { const next = Math.round(e.bounds.size.width); if (next > 0) width.set(next); }}>
+      <View
+        testID="outputs-list"
+        class="gap-6"
+        onLayout={(e) => {
+          const next = quantizeThumbnailWidth(e.bounds.size.width);
+          if (e.bounds.size.width > 0 && untracked(width) !== next) width.set(next);
+        }}
+      >
         <Each of={width() > 0 ? sections() : []} key={(section) => section.type}>
           {(section) => {
             const type = section().type;
@@ -565,7 +580,7 @@ function ComputersTab() {
                 else={
                   <View
                     style={{ borderCurve: "continuous" }}
-                    class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] border-[0.5px] border-hairline bg-white"
+                    class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] border-[0.5px] border-hairline bg-card"
                   >
                     <Mark src={mobileMcpIcon} style={{ width: 14, height: 14 }} />
                   </View>
@@ -624,6 +639,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
   let size = { cols: 80, rows: 24 };
   const state = signal<"starting" | "live" | "ended" | "failed">("starting");
   const problem = signal("");
+  const connectAction = useFallibleAction({ resetOn: () => props.tab.id });
 
   const teardown = () => {
     attempt += 1;
@@ -707,12 +723,15 @@ function TerminalTab(props: { tab: RightPanelTab }) {
     const mine = attempt;
     state.set("starting");
     const machineId = props.tab.machineId ?? ownRunner();
-    try {
-      if (machineId) await startRemote(ref, machineId, mine);
-      else startLocal(ref, mine);
-    } catch (err) {
-      if (mine !== attempt) return;
-      problem.set(err instanceof Error ? err.message : String(err));
+    const ok = await connectAction.run(
+      async () => {
+        if (machineId) await startRemote(ref, machineId, mine);
+        else startLocal(ref, mine);
+      },
+      { fallbackError: t("rightPanel.cannotConnect", { target: props.tab.machineId ? ` ${props.tab.title}` : t("rightPanel.terminal") }) },
+    );
+    if (!ok && mine === attempt) {
+      problem.set(connectAction.error() ?? "");
       state.set("failed");
     }
   };
@@ -754,11 +773,14 @@ function TerminalTab(props: { tab: RightPanelTab }) {
         </View>
       </If>
       <If when={state() === "failed"}>
-        <View testID="terminal-failed" class="absolute inset-0 bg-background">
-          <EmptyState
-            title={t("rightPanel.cannotConnect", { target: props.tab.machineId ? ` ${props.tab.title}` : t("rightPanel.terminal") })}
-            detail={problem()}
-            action={{ label: t("rightPanel.reconnect"), onPress: () => term && void start(term) }}
+        <View testID="terminal-failed" class="absolute inset-0 items-center justify-center bg-background px-6">
+          <InlineErrorSlot
+            testID="terminal-failed-error"
+            message={t("rightPanel.cannotConnect", { target: props.tab.machineId ? ` ${props.tab.title}` : t("rightPanel.terminal") })}
+            detail={connectAction.error() ?? problem()}
+            retryLabel={t("rightPanel.reconnect")}
+            onRetry={() => term && void start(term)}
+            onDismiss={connectAction.clearError}
           />
         </View>
       </If>
@@ -879,7 +901,6 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
         testID={props.tab.todoId ? `right-task-tab-${props.tab.todoId}` : undefined}
         accessibilityLabel={tabTitle()}
         onPressDown={() => activateRightTab(props.tab.id)}
-        onPress={() => activateRightTab(props.tab.id)}
         style={{ cursor: "default" }}
         class={`h-7 min-w-0 flex-1 flex-row items-center justify-center ${
           props.iconOnly ? "px-0" : props.compact ? "gap-1 pl-5 pr-3" : "gap-1 px-6"
@@ -936,88 +957,102 @@ export function RightToolbar() {
   const windowRightInset = () => hostWindow().titleBar().right;
   let toolbarEl: ViewRef | undefined;
   let pillEl: ViewRef | undefined;
-  let prevChromeKey: string | null = null;
+  let prevOpen: boolean | null = null;
+  let prevWidth: number | null = null;
+  let prevZoom: number | null = null;
   effect(() => {
-    const key = `${rightOpen() ? 1 : 0}:${toolbarWidth()}`;
-    if (prevChromeKey !== null && prevChromeKey !== key && !reduceMotion() && !untracked(panelResizing)) {
+    const open = rightOpen();
+    const width = toolbarWidth();
+    const zoom = appZoom();
+    const resizing = panelResizing();
+    const changed =
+      prevOpen !== null &&
+      prevWidth !== null &&
+      (prevOpen !== open || Math.abs(width - prevWidth) >= 1);
+    const zoomChanged = prevZoom !== null && prevZoom !== zoom;
+    if (changed && !zoomChanged && !reduceMotion() && !resizing) {
       toolbarEl?.animateLayout(CHROME_SLIDE);
       pillEl?.animateLayout(CHROME_SLIDE);
     }
-    prevChromeKey = key;
+    prevOpen = open;
+    prevWidth = width;
+    prevZoom = zoom;
   });
   return (
-    <View ref={(el) => { toolbarEl = el; }} testID="right-toolbar" style={{ position: "absolute", top: 8, right: 10 + windowRightInset(), zIndex: 2 }}>
-      <GlassPillGroup surfaceRef={(el) => { pillEl = el; }}>
-        <If when={annotatable()}>
-          {(id) => (
+    <If when={!mediaViewer()}>
+      <View ref={(el) => { toolbarEl = el; }} testID="right-toolbar" style={{ position: "absolute", top: 8, right: 10 + windowRightInset(), zIndex: 2 }}>
+        <GlassPillGroup surfaceRef={(el) => { pillEl = el; }}>
+          <If when={annotatable()}>
+            {(id) => (
+              <GlassIconButton
+                testID="right-annotate-btn"
+                icon="message"
+                active={annotating() === id()}
+                disabled={!readySurfaces().includes(id())}
+                accessibilityLabel={annotating() === id() ? t("annotate.stop") : t("annotate.start")}
+                tooltip={annotating() === id() ? t("annotate.stop") : t("annotate.start")}
+                tooltipPlacement="bottom"
+                tooltipTestID="tooltip-right-annotate"
+                onPress={() => annotating.set(annotating() === id() ? null : id())}
+              />
+            )}
+          </If>
+          <If when={activeHtmlPreviewTab()}>
+            {(tab) => (
+              <GlassIconButton
+                testID="right-viewport-btn"
+                icon={tabViewportOf(tab().id) === "mobile" ? "monitor" : "smartphone"}
+                active={tabViewportOf(tab().id) === "mobile"}
+                accessibilityLabel={tabViewportOf(tab().id) === "mobile" ? t("outputPreview.toggleDesktop") : t("outputPreview.toggleMobile")}
+                tooltip={tabViewportOf(tab().id) === "mobile" ? t("outputPreview.toggleDesktop") : t("outputPreview.toggleMobile")}
+                tooltipPlacement="bottom"
+                tooltipTestID="tooltip-right-viewport"
+                onPress={() => toggleTabViewport(tab().id)}
+              />
+            )}
+          </If>
+          <If when={activeHtmlPreviewTab()}>
+            {(tab) => (
+              <GlassIconButton
+                testID="right-output-menu"
+                icon="ellipsis-vertical"
+                accessibilityLabel={t("outputPreview.more")}
+                tooltip={t("outputPreview.more")}
+                tooltipPlacement="bottom"
+                tooltipTestID="tooltip-right-output-menu"
+                menu={() => outputPreviewMenu(tab())}
+              />
+            )}
+          </If>
+          <If when={runningApp()}>
+            {(id) => <GlassIconButton testID="right-app-menu" icon="ellipsis-vertical" accessibilityLabel={t("taskApp.more")} tooltip={t("taskApp.more")} tooltipPlacement="bottom" tooltipTestID="tooltip-right-app-menu" menu={() => appMenu(id())} />}
+          </If>
+          <If when={rightOpen()}>
             <GlassIconButton
-              testID="right-annotate-btn"
-              icon="message"
-              active={annotating() === id()}
-              disabled={!readySurfaces().includes(id())}
-              accessibilityLabel={annotating() === id() ? t("annotate.stop") : t("annotate.start")}
-              tooltip={annotating() === id() ? t("annotate.stop") : t("annotate.start")}
+              testID="right-expand-btn"
+              icon={rightExpanded() ? "minimize" : "maximize"}
+              accessibilityLabel={rightExpanded() ? t("rightPanel.restorePanel") : t("rightPanel.expandPanel")}
+              tooltip={rightExpanded() ? t("rightPanel.restorePanel") : t("rightPanel.expandPanel")}
+              tooltipKeys={SHORTCUTS.toggleRightExpand.keys}
               tooltipPlacement="bottom"
-              tooltipTestID="tooltip-right-annotate"
-              onPress={() => annotating.set(annotating() === id() ? null : id())}
+              tooltipTestID="tooltip-right-expand"
+              onPress={() => toggleRightExpanded()}
             />
-          )}
-        </If>
-        <If when={activeHtmlPreviewTab()}>
-          {(tab) => (
-            <GlassIconButton
-              testID="right-viewport-btn"
-              icon={tabViewportOf(tab().id) === "mobile" ? "monitor" : "smartphone"}
-              active={tabViewportOf(tab().id) === "mobile"}
-              accessibilityLabel={tabViewportOf(tab().id) === "mobile" ? t("outputPreview.toggleDesktop") : t("outputPreview.toggleMobile")}
-              tooltip={tabViewportOf(tab().id) === "mobile" ? t("outputPreview.toggleDesktop") : t("outputPreview.toggleMobile")}
-              tooltipPlacement="bottom"
-              tooltipTestID="tooltip-right-viewport"
-              onPress={() => toggleTabViewport(tab().id)}
-            />
-          )}
-        </If>
-        <If when={activeHtmlPreviewTab()}>
-          {(tab) => (
-            <GlassIconButton
-              testID="right-output-menu"
-              icon="ellipsis-vertical"
-              accessibilityLabel={t("outputPreview.more")}
-              tooltip={t("outputPreview.more")}
-              tooltipPlacement="bottom"
-              tooltipTestID="tooltip-right-output-menu"
-              menu={() => outputPreviewMenu(tab())}
-            />
-          )}
-        </If>
-        <If when={runningApp()}>
-          {(id) => <GlassIconButton testID="right-app-menu" icon="ellipsis-vertical" accessibilityLabel={t("taskApp.more")} tooltip={t("taskApp.more")} tooltipPlacement="bottom" tooltipTestID="tooltip-right-app-menu" menu={() => appMenu(id())} />}
-        </If>
-        <If when={rightOpen()}>
-          <GlassIconButton
-            testID="right-expand-btn"
-            icon={rightExpanded() ? "minimize" : "maximize"}
-            accessibilityLabel={rightExpanded() ? t("rightPanel.restorePanel") : t("rightPanel.expandPanel")}
-            tooltip={rightExpanded() ? t("rightPanel.restorePanel") : t("rightPanel.expandPanel")}
-            tooltipKeys={SHORTCUTS.toggleRightExpand.keys}
+          </If>
+          <PanelToggleButton
+            side="right"
+            shown={rightSlide.shown}
+            testID={rightOpen() ? "right-close-btn" : "right-toggle-btn"}
+            accessibilityLabel={rightOpen() ? t("rightPanel.collapsePanel") : t("rightPanel.openPanel")}
+            tooltip={rightOpen() ? t("rightPanel.collapsePanel") : t("rightPanel.openPanel")}
+            tooltipKeys={SHORTCUTS.toggleRightPanel.keys}
             tooltipPlacement="bottom"
-            tooltipTestID="tooltip-right-expand"
-            onPress={() => toggleRightExpanded()}
+            tooltipTestID="tooltip-right-toggle"
+            onPress={toggleRightPanel}
           />
-        </If>
-        <PanelToggleButton
-          side="right"
-          shown={rightSlide.shown}
-          testID={rightOpen() ? "right-close-btn" : "right-toggle-btn"}
-          accessibilityLabel={rightOpen() ? t("rightPanel.collapsePanel") : t("rightPanel.openPanel")}
-          tooltip={rightOpen() ? t("rightPanel.collapsePanel") : t("rightPanel.openPanel")}
-          tooltipKeys={SHORTCUTS.toggleRightPanel.keys}
-          tooltipPlacement="bottom"
-          tooltipTestID="tooltip-right-toggle"
-          onPress={toggleRightPanel}
-        />
-      </GlassPillGroup>
-    </View>
+        </GlassPillGroup>
+      </View>
+    </If>
   );
 }
 
@@ -1051,13 +1086,25 @@ function RightTabTrack(props: { collapsedLeftReserve?: number }) {
     return tabs[tabs.findIndex((t) => t.id === id) + 1]?.id ?? null;
   };
   let trackEl: ViewRef | undefined;
-  let prevInsetKey: string | null = null;
+  let prevLeft: number | null = null;
+  let prevRight: number | null = null;
+  let prevZoom: number | null = null;
   effect(() => {
-    const key = `${leftInset()}:${rightInset()}`;
-    if (prevInsetKey !== null && prevInsetKey !== key && !reduceMotion() && !untracked(panelResizing)) {
+    const left = leftInset();
+    const right = rightInset();
+    const zoom = appZoom();
+    const resizing = panelResizing();
+    const moved =
+      prevLeft !== null &&
+      prevRight !== null &&
+      (Math.abs(left - prevLeft) >= 1 || Math.abs(right - prevRight) >= 1);
+    const zoomChanged = prevZoom !== null && prevZoom !== zoom;
+    if (moved && !zoomChanged && !reduceMotion() && !resizing) {
       trackEl?.animateLayout(CHROME_SLIDE);
     }
-    prevInsetKey = key;
+    prevLeft = left;
+    prevRight = right;
+    prevZoom = zoom;
   });
 
   return (
@@ -1066,7 +1113,7 @@ function RightTabTrack(props: { collapsedLeftReserve?: number }) {
       testID="right-tab-track"
       onLayout={(e) => {
         const next = Math.round(e.bounds.size.width);
-        if (next > 0 && Math.abs(next - measuredTrackWidth()) >= 1) measuredTrackWidth.set(next);
+        if (next > 0 && Math.abs(next - untracked(measuredTrackWidth)) >= 1) measuredTrackWidth.set(next);
       }}
       style={{
         pointerEvents: rightOpen() ? "auto" : "none",
@@ -1131,25 +1178,30 @@ export function RightTabBody(props: { tab: RightPanelTab; active?: boolean }) {
   if (kind === "mobile-live") return props.tab.mobileDevice ? <MobileLiveTab device={props.tab.mobileDevice} initialControl={props.tab.mobileInitialControl} active={props.active} /> : null;
   if (kind === "terminal") return <TerminalTab tab={props.tab} />;
   if (kind === "memory") return <MemoryPanel />;
-  if (kind === "side-chat") return <SideChatTab scope={props.tab.sideChatScope} />;
+  if (kind === "side-chat") return <SideChatTab scope={props.tab.sideChatScope} active={props.active} />;
   return props.tab.todoId ? <TaskThreadTab todoId={props.tab.todoId} active={props.active} /> : null;
 }
 
 export function RightPanel(props?: { collapsedLeftReserve?: number }) {
   const activeId = () => activeRightTabObj()?.id ?? "";
   let keepAliveOrder: string[] = [];
-  const mountedTabs = computed(() => {
-    const active = activeId();
-    const visited = visitedRightTabIds();
-    const tabs = rightTabs();
-    keepAliveOrder = reconcileKeepAliveTabIds(keepAliveOrder, tabs, active || null);
-    const keepAliveSet = new Set(keepAliveOrder);
-    return tabs.filter((t) =>
-      isKeepAliveTabKind(t.kind)
-        ? keepAliveSet.has(t.id) || (t.kind === "terminal" && visited.size === 0)
-        : t.id === active || visited.has(t.id),
-    );
-  });
+  const mountedTabs = computed(
+    () => {
+      const active = activeId();
+      const visited = visitedRightTabIds();
+      const tabs = rightTabs();
+      keepAliveOrder = reconcileKeepAliveTabIds(keepAliveOrder, tabs, active || null);
+      const keepAliveSet = new Set(keepAliveOrder);
+      return tabs.filter((t) =>
+        isKeepAliveTabKind(t.kind)
+          ? keepAliveSet.has(t.id) || (t.kind === "terminal" && visited.size === 0)
+          : t.id === active || visited.has(t.id),
+      );
+    },
+    {
+      equals: (a, b) => a.length === b.length && a.every((tab, idx) => tab === b[idx]),
+    },
+  );
   return (
     <View
       testID="right-panel"

@@ -2,9 +2,9 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { automationRun, schedule as scheduleTable } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
-import { applyMisfireCoalescing } from '../src/services/schedules/scheduler-fire.js';
-import { MANUAL_TRIGGER_KEY_PREFIX } from '../src/services/schedules/schedules.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
+import { applyMisfireCoalescing } from '../src/state/schedules/scheduler-fire.js';
+import { MANUAL_TRIGGER_KEY_PREFIX } from '../src/state/schedules/schedules.js';
 import {
   bootServer,
   insertMachine,

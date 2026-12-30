@@ -17,7 +17,7 @@ import {
 import { upsertGithubConnection } from '../src/integrations/github-connection.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { sweepStepSessions } from '../src/services/conversations/attachment-gc.js';
+import { sweepStepSessions } from '../src/runtime/conversations/attachment-gc.js';
 import { issueStepGitCredential } from '../src/services/providers/credentials.js';
 import { recordBuildFeedback } from '../src/services/tasks/build-provenance.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';

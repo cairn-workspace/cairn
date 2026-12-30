@@ -26,6 +26,7 @@ import {
   type WorkerSessionHandle,
 } from './lifecycle.js';
 import type { OarStreamRecordPart } from './stream-mapper.js';
+import { isNoActiveTurnRejection } from './stream-mapper.js';
 
 export const VERIFIER_DISALLOWED_TOOLS = [
   'Write',
@@ -202,6 +203,7 @@ export class OarWorkerControl {
   private terminalSettled = false;
   private terminalStateValue: OarWorkerControlTerminal | undefined;
   private sessionClosed = false;
+  private unattachedSettled = false;
   private readonly abortDeferred = controlDeferred<OarControlOutcome>();
   private readonly disposeDeferred = controlDeferred<void>();
   private readonly terminalDeferred = controlDeferred<OarWorkerControlTerminal>();
@@ -258,6 +260,15 @@ export class OarWorkerControl {
 
   noteClosed(): void {
     this.sessionClosed = true;
+  }
+
+  settleUnattached(): void {
+    if (this.session !== undefined || this.unattachedSettled) return;
+    this.unattachedSettled = true;
+    this.abortStarted = true;
+    this.disposeStarted = true;
+    this.abortDeferred.resolve({ kind: 'accepted' });
+    this.disposeDeferred.resolve(undefined);
   }
 
   attach(session: OarRuntimeSession): void {
@@ -413,7 +424,17 @@ export class OarWorkerControl {
     if (!this.abortRequested || this.abortStarted || this.session === undefined) return;
     this.abortStarted = true;
     try {
-      void this.session.abort().then(this.abortDeferred.resolve, this.abortDeferred.reject);
+      void this.session
+        .abort()
+        .then(
+          (outcome) =>
+            this.abortDeferred.resolve(
+              outcome.kind === 'rejected' && isNoActiveTurnRejection(outcome.code)
+                ? { kind: 'accepted' }
+                : outcome,
+            ),
+          this.abortDeferred.reject,
+        );
     } catch (error) {
       this.abortDeferred.reject(error);
     }

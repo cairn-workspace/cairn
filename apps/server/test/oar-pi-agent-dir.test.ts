@@ -18,12 +18,12 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefTurnUsage, provider, tokenUsage } from '../src/db/schema.js';
 import { createKeyfileSecretBox } from '../src/lib/secret-box.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import {
   registerServerAccountsForDb,
   ServerAccountsManager,
-} from '../src/services/machines/server-host-accounts.js';
+} from '../src/machines/server-host-accounts.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import {
   buildPiAgentCredential,
   syncCoordinatorPiAgentDir,

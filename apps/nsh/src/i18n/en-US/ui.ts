@@ -2,6 +2,7 @@ import type { zhCNUi } from "../zh-CN/ui";
 
 export const enUSUi: Record<keyof typeof zhCNUi, string> = {
   "ui.composer.messageLabel": "Message",
+  "ui.copyButton.copyTime": "Copy time",
   "ui.connTest.failed": "Test failed",
   "ui.connTest.testConnection": "Test connection",
   "ui.connTest.test": "Test",

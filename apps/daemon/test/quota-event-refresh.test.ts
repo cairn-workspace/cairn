@@ -1,19 +1,19 @@
 import type { AccountState, MachineAccountUsageWindow } from '@cairn/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { ProgressiveVendorCache } from '../src/runtime/oar/runner-accounts/progressive-cache.js';
-import { EventQuotaRefresher } from '../src/runtime/oar/runner-accounts/quota-event-refresh.js';
-import { QuotaRateLimitTracker } from '../src/runtime/oar/runner-accounts/quota-refresh-policy.js';
+import { ProgressiveVendorCache } from '../src/engine/oar/runner-accounts/progressive-cache.js';
+import { EventQuotaRefresher } from '../src/engine/oar/runner-accounts/quota-event-refresh.js';
+import { QuotaRateLimitTracker } from '../src/engine/oar/runner-accounts/quota-refresh-policy.js';
 import type {
   ProbedUsageRecord,
   RunnerAccountRuntime,
   RunnerAccountVendor,
   StoredAccountMeta,
   StoredVendorState,
-} from '../src/runtime/oar/runner-accounts/types.js';
+} from '../src/engine/oar/runner-accounts/types.js';
 import {
   mergeObservedUsageWindows,
   normalizeUsageWindows,
-} from '../src/runtime/oar/runner-accounts/usage-record.js';
+} from '../src/engine/oar/runner-accounts/usage-record.js';
 
 const T0 = 1_800_000_000_000;
 

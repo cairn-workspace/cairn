@@ -477,7 +477,7 @@ export function scanCoordinatorTools(cwd) {
 }
 
 export function scanHostTools(cwd) {
-  const candidates = ['apps/daemon/src/cli.ts', 'apps/daemon/src/runtime/oar/helper-crew.ts'];
+  const candidates = ['apps/daemon/src/cli.ts', 'apps/daemon/src/engine/oar/helper-crew.ts'];
   const found = new Map();
   for (const rel of candidates) {
     const raw = readTextIfExists(path.join(cwd, rel));
@@ -590,7 +590,7 @@ export function extractInventory(cwd) {
 
 const VERIFIED_FEATURE_CODE_ANCHORS = {
   'agent-computer': ['apps/server/src/services/coordinator/oar-coordinator-mcp.ts'],
-  composer: ['apps/server/src/services/conversations/composer-drafts.ts'],
+  composer: ['apps/server/src/runtime/conversations/composer-drafts.ts'],
   'coordinator-context': [
     'apps/server/src/services/coordinator/oar-coordinator-supervisor.ts',
     'apps/server/src/services/coordinator/prompts.ts',
@@ -607,7 +607,7 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
   ],
   'git-hosting': ['apps/server/src/state/projects/git.ts'],
   'local-scripts-api': ['apps/server/src/system/local-api.ts'],
-  'machine-enrollment': ['apps/server/src/services/machines/machine-enrollment.ts'],
+  'machine-enrollment': ['apps/server/src/machines/machine-enrollment.ts'],
   'mail-connector': ['apps/server/src/integrations/connector-broker.ts'],
   'merge-gate': [
     'apps/server/src/services/tasks/task-ship.ts',

@@ -1,6 +1,6 @@
 import type { AcpReport } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { mergeAcpReportPreservingLastGood } from '../src/runtime/oar/presence-capabilities.js';
+import { mergeAcpReportPreservingLastGood } from '../src/engine/oar/presence-capabilities.js';
 
 describe('mergeAcpReportPreservingLastGood (#8203)', () => {
   const prevGood: AcpReport = {

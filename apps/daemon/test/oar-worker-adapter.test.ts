@@ -22,21 +22,21 @@ import type {
 import { machineStreamEventSchema } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { MachineApiError } from '../src/machine/client.js';
-import { buildCredentialFreeMcpServers, type HostToolDefinition } from '../src/runtime/oar/mcp.js';
-import type { OarRuntimeClient, OarRuntimeSession } from '../src/runtime/oar/worker-adapter.js';
+import { buildCredentialFreeMcpServers, type HostToolDefinition } from '../src/engine/oar/mcp.js';
+import type { OarRuntimeClient, OarRuntimeSession } from '../src/engine/oar/worker-adapter.js';
 import {
   createOarWorkerLifecycle,
   mapOarRawEvent,
   OarWorkerControl,
   runOarWorkerSession,
-} from '../src/runtime/oar/worker-adapter.js';
+} from '../src/engine/oar/worker-adapter.js';
 import type {
   WorkerLifecycleClock,
   WorkerPersistedState,
-} from '../src/runtime/oar/worker-lifecycle.js';
-import { OarWorkerSessionDispatcher } from '../src/runtime/oar/worker-stream.js';
-import { OarWorkerInputQueue } from '../src/runtime/oar/worker-stream-dispatcher.js';
+} from '../src/engine/oar/worker-lifecycle.js';
+import { OarWorkerSessionDispatcher } from '../src/engine/oar/worker-stream.js';
+import { OarWorkerInputQueue } from '../src/engine/oar/worker-stream-dispatcher.js';
+import { MachineApiError } from '../src/machine/client.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',

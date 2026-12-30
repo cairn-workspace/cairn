@@ -23,6 +23,9 @@ pub(crate) struct RuntimeMetadata {
     pub(crate) url: String,
     pub(crate) token: String,
     pub(crate) pid: u32,
+    pub(crate) runtime_version: Option<String>,
+    pub(crate) entry_path: Option<String>,
+    pub(crate) app_version: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -135,7 +138,22 @@ pub(crate) fn read_runtime_metadata(path: &Path) -> Option<RuntimeMetadata> {
     if url.is_empty() || token.is_empty() || pid == 0 {
         return None;
     }
-    Some(RuntimeMetadata { url, token, pid })
+    let opt_str = |key: &str| {
+        parsed
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    Some(RuntimeMetadata {
+        url,
+        token,
+        pid,
+        runtime_version: opt_str("runtimeVersion"),
+        entry_path: opt_str("entryPath"),
+        app_version: opt_str("appVersion"),
+    })
 }
 
 pub(crate) fn read_bundled_client_version(dir: &Path) -> Option<String> {
@@ -241,20 +259,41 @@ fn http_json_request(
     Some((status, json))
 }
 
-fn check_health(meta: &RuntimeMetadata, expected_app_data_dir: &Path) -> bool {
-    let Some((status, json)) = http_json_request(&meta.url, "GET", "/health", &meta.token, None) else {
-        return false;
-    };
+struct HealthInfo {
+    runtime_version: Option<String>,
+    entry_path: Option<String>,
+    app_version: Option<String>,
+}
+
+fn json_non_empty_str(json: &JsonValue, key: &str) -> Option<String> {
+    json.get(key)
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+fn has_stale_updater_path(path: Option<&str>) -> bool {
+    path.is_some_and(|p| crate::platform::current_bridge().is_stale_updater_path(p))
+}
+
+fn check_health(meta: &RuntimeMetadata, expected_app_data_dir: &Path) -> Option<HealthInfo> {
+    let (status, json) = http_json_request(&meta.url, "GET", "/health", &meta.token, None)?;
     if status != 200 || json.get("ok").and_then(|v| v.as_bool()) != Some(true) {
-        return false;
+        return None;
     }
     if json.get("pid").and_then(|v| v.as_u64()) != Some(u64::from(meta.pid)) {
-        return false;
+        return None;
     }
-    let Some(reported_dir) = json.get("appDataDir").and_then(|v| v.as_str()) else {
-        return false;
-    };
-    canonical_path_key(Path::new(reported_dir)) == canonical_path_key(expected_app_data_dir)
+    let reported_dir = json.get("appDataDir").and_then(|v| v.as_str())?;
+    if canonical_path_key(Path::new(reported_dir)) != canonical_path_key(expected_app_data_dir) {
+        return None;
+    }
+    Some(HealthInfo {
+        runtime_version: json_non_empty_str(&json, "runtimeVersion"),
+        entry_path: json_non_empty_str(&json, "entryPath"),
+        app_version: json_non_empty_str(&json, "appVersion"),
+    })
 }
 
 fn wait_for_pid_exit(pid: u32, timeout: Duration) {
@@ -267,11 +306,43 @@ fn wait_for_pid_exit(pid: u32, timeout: Duration) {
     }
 }
 
+fn request_graceful_swap_and_invalidate(meta: &RuntimeMetadata, runtime_path: &Path) -> ReattachOutcome {
+    let shutdown_body = serde_json::json!({ "markPendingIfBusy": true });
+    if let Some((shutdown_status, shutdown_json)) = http_json_request(
+        &meta.url,
+        "POST",
+        "/host/shutdown-if-idle",
+        &meta.token,
+        Some(&shutdown_body),
+    ) && shutdown_status == 200
+        && shutdown_json.get("shuttingDown").and_then(|v| v.as_bool()) == Some(true)
+    {
+        wait_for_pid_exit(meta.pid, SWAP_WAIT_TIMEOUT);
+    }
+    let _ = fs::remove_file(runtime_path);
+    ReattachOutcome::FreshLaunchRequired
+}
+
+#[cfg(test)]
+fn try_reattach_basic(
+    app_data_dir: &Path,
+    parent_pid: u32,
+    client_version: Option<&str>,
+    entry_path: Option<&str>,
+    pid_alive: fn(u32) -> bool,
+) -> ReattachOutcome {
+    try_reattach_or_swap_in(
+        app_data_dir, parent_pid, client_version, entry_path, None, None, pid_alive,
+    )
+}
+
 pub(crate) fn try_reattach_or_swap_in(
     app_data_dir: &Path,
     parent_pid: u32,
     client_version: Option<&str>,
     entry_path: Option<&str>,
+    running_exe_path: Option<&str>,
+    expected_app_version: Option<&str>,
     pid_alive: fn(u32) -> bool,
 ) -> ReattachOutcome {
     let runtime_path = runtime_file_path(app_data_dir);
@@ -282,9 +353,29 @@ pub(crate) fn try_reattach_or_swap_in(
         let _ = fs::remove_file(&runtime_path);
         return ReattachOutcome::FreshLaunchRequired;
     };
-    if !pid_alive(meta.pid) || !check_health(&meta, app_data_dir) {
+    if !pid_alive(meta.pid) {
         let _ = fs::remove_file(&runtime_path);
         return ReattachOutcome::FreshLaunchRequired;
+    }
+    let Some(health) = check_health(&meta, app_data_dir) else {
+        let _ = fs::remove_file(&runtime_path);
+        return ReattachOutcome::FreshLaunchRequired;
+    };
+
+    let stale_path = has_stale_updater_path(running_exe_path)
+        || has_stale_updater_path(meta.entry_path.as_deref())
+        || has_stale_updater_path(health.entry_path.as_deref());
+    let reported_app_version = health.app_version.as_deref().or(meta.app_version.as_deref());
+    let app_version_mismatch = match (expected_app_version, reported_app_version) {
+        (Some(expected), Some(reported)) => expected != reported,
+        _ => false,
+    };
+    let health_runtime_mismatch = match (client_version, health.runtime_version.as_deref()) {
+        (Some(expected), Some(reported)) => expected != reported,
+        _ => false,
+    };
+    if stale_path || app_version_mismatch || health_runtime_mismatch {
+        return request_graceful_swap_and_invalidate(&meta, &runtime_path);
     }
 
     let mut attach_body = serde_json::Map::new();
@@ -294,6 +385,9 @@ pub(crate) fn try_reattach_or_swap_in(
     }
     if let Some(entry) = entry_path {
         attach_body.insert("entryPath".into(), JsonValue::from(entry));
+    }
+    if let Some(app_ver) = expected_app_version {
+        attach_body.insert("appVersion".into(), JsonValue::from(app_ver));
     }
     let Some((status, attach_json)) = http_json_request(
         &meta.url,
@@ -310,25 +404,14 @@ pub(crate) fn try_reattach_or_swap_in(
         return ReattachOutcome::FreshLaunchRequired;
     }
 
+    let version_mismatch =
+        attach_json.get("versionMismatch").and_then(|v| v.as_bool()).unwrap_or(false);
     let restart_recommended =
         attach_json.get("restartRecommended").and_then(|v| v.as_bool()).unwrap_or(false);
     let restart_pending_on_idle =
         attach_json.get("restartPendingOnIdle").and_then(|v| v.as_bool()).unwrap_or(false);
-    if restart_recommended {
-        let shutdown_body = serde_json::json!({ "markPendingIfBusy": true });
-        if let Some((shutdown_status, shutdown_json)) = http_json_request(
-            &meta.url,
-            "POST",
-            "/host/shutdown-if-idle",
-            &meta.token,
-            Some(&shutdown_body),
-        ) && shutdown_status == 200
-            && shutdown_json.get("shuttingDown").and_then(|v| v.as_bool()) == Some(true)
-        {
-            wait_for_pid_exit(meta.pid, SWAP_WAIT_TIMEOUT);
-            let _ = fs::remove_file(&runtime_path);
-            return ReattachOutcome::FreshLaunchRequired;
-        }
+    if version_mismatch || restart_recommended {
+        return request_graceful_swap_and_invalidate(&meta, &runtime_path);
     }
 
     ReattachOutcome::Attached {
@@ -464,7 +547,7 @@ mod tests {
             ],
         );
         write_runtime(&dir, &url, "secret-tok", pid);
-        let outcome = try_reattach_or_swap_in(&dir, 9999, Some("1.0.0"), Some("/old/cli.mjs"), always_alive);
+        let outcome = try_reattach_basic(&dir, 9999, Some("1.0.0"), Some("/old/cli.mjs"), always_alive);
         handle.join().unwrap();
         assert_eq!(
             outcome,
@@ -486,12 +569,12 @@ mod tests {
     fn cleans_up_stale_runtime_file_when_pid_dead_or_health_unauthorized() {
         let dir = make_temp_dir("stale");
         let file = write_runtime(&dir, "http://127.0.0.1:9", "tok", 424242);
-        assert_eq!(try_reattach_or_swap_in(&dir, 1234, None, None, always_dead), ReattachOutcome::FreshLaunchRequired);
+        assert_eq!(try_reattach_basic(&dir, 1234, None, None, always_dead), ReattachOutcome::FreshLaunchRequired);
         assert!(!file.exists());
 
         let (url, _recorded, handle) = spawn_mock_host("expected-tok", vec![(200, serde_json::json!({ "ok": true }))]);
         let file2 = write_runtime(&dir, &url, "wrong-tok", 424242);
-        assert_eq!(try_reattach_or_swap_in(&dir, 1234, None, None, always_alive), ReattachOutcome::FreshLaunchRequired);
+        assert_eq!(try_reattach_basic(&dir, 1234, None, None, always_alive), ReattachOutcome::FreshLaunchRequired);
         handle.join().unwrap();
         assert!(!file2.exists());
         let _ = fs::remove_dir_all(&dir);
@@ -511,7 +594,7 @@ mod tests {
         );
         let file_idle = write_runtime(&dir, &url_idle, "tok-idle", pid);
         assert_eq!(
-            try_reattach_or_swap_in(&dir, 2000, Some("2.0.0"), Some("/new/cli.mjs"), always_alive),
+            try_reattach_basic(&dir, 2000, Some("2.0.0"), Some("/new/cli.mjs"), always_alive),
             ReattachOutcome::FreshLaunchRequired
         );
         handle_idle.join().unwrap();
@@ -523,19 +606,18 @@ mod tests {
             vec![
                 (200, serde_json::json!({ "ok": true, "pid": pid, "appDataDir": dir.to_string_lossy(), "inFlightCount": 2 })),
                 (200, serde_json::json!({ "ok": true, "versionMismatch": true, "restartPendingOnIdle": true, "restartRecommended": false })),
+                (200, serde_json::json!({ "ok": true, "shuttingDown": false, "inFlightCount": 2, "restartPendingOnIdle": true })),
             ],
         );
-        write_runtime(&dir, &url_busy, "tok-busy", pid);
+        let file_busy = write_runtime(&dir, &url_busy, "tok-busy", pid);
         assert_eq!(
-            try_reattach_or_swap_in(&dir, 2001, Some("2.0.0"), Some("/new/cli.mjs"), always_alive),
-            ReattachOutcome::Attached {
-                pid,
-                address: LocalHostAddress::new(url_busy, "tok-busy".into()),
-                restart_pending_on_idle: true,
-            }
+            try_reattach_basic(&dir, 2001, Some("2.0.0"), Some("/new/cli.mjs"), always_alive),
+            ReattachOutcome::FreshLaunchRequired
         );
         handle_busy.join().unwrap();
-        assert_eq!(recorded_busy.lock().unwrap().len(), 2);
+        assert!(!file_busy.exists());
+        assert_eq!(recorded_busy.lock().unwrap().len(), 3);
+        assert_eq!(recorded_busy.lock().unwrap()[2].1, "/host/shutdown-if-idle");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -616,7 +698,7 @@ mod tests {
         .expect("isolated data dir must resolve");
         assert_eq!(resolved, isolated_dir);
 
-        let outcome = try_reattach_or_swap_in(
+        let outcome = try_reattach_basic(
             &resolved,
             std::process::id(),
             Some("9.9.9-test"),
@@ -629,5 +711,79 @@ mod tests {
         assert!(runtime_file_path(&live_app_dir).is_file());
         let _ = fs::remove_dir_all(&live_home);
         let _ = fs::remove_dir_all(&isolated_dir);
+    }
+
+    #[test]
+    fn rejects_busy_version_mismatched_and_stale_updater_entry_sidecars() {
+        let dir = make_temp_dir("reject-stale-sidecar");
+        let pid = 999_999_992;
+        let (url_busy, _recorded_busy, handle_busy) = spawn_mock_host(
+            "tok-busy-mismatch",
+            vec![
+                (200, serde_json::json!({ "ok": true, "pid": pid, "appDataDir": dir.to_string_lossy(), "inFlightCount": 2 })),
+                (200, serde_json::json!({ "ok": true, "versionMismatch": true, "restartPendingOnIdle": true, "restartRecommended": false })),
+                (200, serde_json::json!({ "ok": true, "shuttingDown": false, "inFlightCount": 2, "restartPendingOnIdle": true })),
+            ],
+        );
+        let file_busy = write_runtime(&dir, &url_busy, "tok-busy-mismatch", pid);
+        let outcome_busy = try_reattach_basic(
+            &dir,
+            2002,
+            Some("2.0.0"),
+            Some("/Applications/Cairn.app/Contents/Resources/local-host/runner/dist/cli.mjs"),
+            always_alive,
+        );
+        assert_eq!(outcome_busy, ReattachOutcome::FreshLaunchRequired);
+        assert!(!file_busy.exists());
+        let _ = handle_busy.join();
+        let (url_stale, recorded_stale, handle_stale) = spawn_mock_host(
+            "tok-stale-exe",
+            vec![
+                (200, serde_json::json!({ "ok": true, "pid": pid, "appDataDir": dir.to_string_lossy(), "inFlightCount": 0 })),
+                (200, serde_json::json!({ "ok": true, "shuttingDown": true, "inFlightCount": 0 })),
+            ],
+        );
+        let file_stale = write_runtime(&dir, &url_stale, "tok-stale-exe", pid);
+        assert_eq!(
+            try_reattach_or_swap_in(
+                &dir,
+                2003,
+                Some("1.0.0"),
+                Some("/Applications/Cairn.app/Contents/Resources/local-host/runner/dist/cli.mjs"),
+                Some("/Applications/Cairn.app/.nsh-updater-old-34341-Contents/Resources/local-host/server"),
+                Some("0.1.10341"),
+                always_alive,
+            ),
+            ReattachOutcome::FreshLaunchRequired
+        );
+        handle_stale.join().unwrap();
+        assert!(!file_stale.exists());
+        assert_eq!(recorded_stale.lock().unwrap()[1].1, "/host/shutdown-if-idle");
+
+        let (url_ver, recorded_ver, handle_ver) = spawn_mock_host(
+            "tok-app-ver",
+            vec![
+                (200, serde_json::json!({ "ok": true, "pid": pid, "appDataDir": dir.to_string_lossy(), "appVersion": "0.1.10340" })),
+                (200, serde_json::json!({ "ok": true, "shuttingDown": true, "inFlightCount": 0 })),
+            ],
+        );
+        let file_ver = write_runtime(&dir, &url_ver, "tok-app-ver", pid);
+        assert_eq!(
+            try_reattach_or_swap_in(
+                &dir,
+                2004,
+                Some("1.0.0"),
+                Some("/Applications/Cairn.app/Contents/Resources/local-host/runner/dist/cli.mjs"),
+                Some("/Applications/Cairn.app/Contents/Resources/local-host/node"),
+                Some("0.1.10341"),
+                always_alive,
+            ),
+            ReattachOutcome::FreshLaunchRequired
+        );
+        handle_ver.join().unwrap();
+        assert!(!file_ver.exists());
+        assert_eq!(recorded_ver.lock().unwrap()[1].1, "/host/shutdown-if-idle");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -284,20 +284,94 @@ export async function uploadAttachment(
   };
 }
 
+const ATTACHMENT_SOURCE_CACHE_MAX = 24;
+const attachmentSourceCache = new Map<string, { attachmentId: string; uri: string }>();
+const attachmentSourceInflight = new Map<string, Promise<string>>();
+
+function attachmentSourceCacheKey(host: HostConfig, attachmentId: string, fallbackMime: string): string {
+  const base = host.url.replace(/\/+$/, "");
+  const path = attachmentPath(attachmentId, fallbackMime === "image/jpeg" ? 960 : undefined);
+  return `${base}${path}`;
+}
+
+function touchAttachmentSourceCache(key: string, entry: { attachmentId: string; uri: string }): void {
+  attachmentSourceCache.delete(key);
+  attachmentSourceCache.set(key, entry);
+  while (attachmentSourceCache.size > ATTACHMENT_SOURCE_CACHE_MAX) {
+    const oldest = attachmentSourceCache.keys().next().value;
+    if (oldest === undefined) break;
+    attachmentSourceCache.delete(oldest);
+  }
+}
+
+export function getCachedAttachmentSource(
+  attachmentId: string,
+  host?: HostConfig | null,
+  fallbackMime?: string,
+): string | null {
+  if (!attachmentId) return null;
+  if (host) {
+    const key = attachmentSourceCacheKey(host, attachmentId, fallbackMime ?? "");
+    const hit = attachmentSourceCache.get(key);
+    if (hit) {
+      touchAttachmentSourceCache(key, hit);
+      return hit.uri;
+    }
+    if (fallbackMime !== undefined) return null;
+  }
+  for (const [key, entry] of attachmentSourceCache) {
+    if (entry.attachmentId === attachmentId) {
+      touchAttachmentSourceCache(key, entry);
+      return entry.uri;
+    }
+  }
+  return null;
+}
+
+export function prefetchAttachmentSource(
+  host: HostConfig,
+  attachment: { attachmentId: string; mime: string },
+): Promise<string | null> {
+  if (!attachment.attachmentId || attachment.attachmentId.startsWith("local:")) {
+    return Promise.resolve(null);
+  }
+  return attachmentSource(host, attachment.attachmentId, attachment.mime).catch(() => null);
+}
+
 export async function attachmentSource(
   host: HostConfig,
   attachmentId: string,
   fallbackMime: string,
 ): Promise<string> {
+  const key = attachmentSourceCacheKey(host, attachmentId, fallbackMime);
+  const cached = attachmentSourceCache.get(key);
+  if (cached) {
+    touchAttachmentSourceCache(key, cached);
+    return cached.uri;
+  }
+  const inflight = attachmentSourceInflight.get(key);
+  if (inflight) return inflight;
   const path = attachmentPath(attachmentId, fallbackMime === "image/jpeg" ? 960 : undefined);
-  const res = await fetch(`${host.url.replace(/\/+$/, "")}${path}`, {
-    headers: { Authorization: `Bearer ${host.token}` },
-    redirect: "error",
-  });
-  if (!res.ok) throw requestError(res.status, "");
-  const mime = res.headers.get("content-type")?.split(";")[0]?.trim() || fallbackMime;
-  const bytes = Buffer.from(await res.arrayBuffer()).toString("base64");
-  return `data:${mime};base64,${bytes}`;
+  const promise = (async () => {
+    const res = await fetch(`${host.url.replace(/\/+$/, "")}${path}`, {
+      headers: { Authorization: `Bearer ${host.token}` },
+      redirect: "error",
+    });
+    if (!res.ok) throw requestError(res.status, "");
+    const mime = res.headers.get("content-type")?.split(";")[0]?.trim() || fallbackMime;
+    const bytes = Buffer.from(await res.arrayBuffer()).toString("base64");
+    const uri = `data:${mime};base64,${bytes}`;
+    touchAttachmentSourceCache(key, { attachmentId, uri });
+    return uri;
+  })();
+  attachmentSourceInflight.set(key, promise);
+  try {
+    return await promise;
+  } finally {
+    if (attachmentSourceInflight.get(key) === promise) {
+      attachmentSourceInflight.delete(key);
+    }
+  }
 }
 
 async function fetchAttachment(host: HostConfig, attachmentId: string): Promise<Response> {

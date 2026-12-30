@@ -1,7 +1,7 @@
 import type { OarRuntimeSession } from '@cairn/oar-runtime';
 import { describe, expect, test } from 'vitest';
 import { MemoryHold } from '../src/backend/memory-hold.js';
-import { OarWorkerSessionDispatcher } from '../src/runtime/oar/worker-stream-dispatcher.js';
+import { OarWorkerSessionDispatcher } from '../src/engine/oar/worker-stream-dispatcher.js';
 
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;

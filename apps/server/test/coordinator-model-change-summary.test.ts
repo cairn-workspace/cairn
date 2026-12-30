@@ -3,7 +3,7 @@ import type { Runtime } from '@cairn/oar-runtime';
 import { eq } from 'drizzle-orm';
 import { afterEach, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread } from '../src/db/schema.js';
-import { compactionMarkerOf } from '../src/services/conversations/compaction-state.js';
+import { compactionMarkerOf } from '../src/runtime/conversations/compaction-state.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';

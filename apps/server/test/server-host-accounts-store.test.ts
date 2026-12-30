@@ -6,7 +6,7 @@ import {
   ensureDir0700,
   readJsonRecord,
   writeJsonAtomic0600,
-} from '../src/services/machines/server-host-accounts-store.js';
+} from '../src/machines/server-host-accounts-store.js';
 
 const tempDirs: string[] = [];
 

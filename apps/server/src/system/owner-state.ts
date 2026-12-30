@@ -57,10 +57,7 @@ export const HAS_PENDING_QUESTION: SQL = sql`exists (select 1 from ${chiefMessag
 
 export const OWNED_CANDIDATE: SQL = and(
   isNull(todo.archivedAt),
-  or(
-    inArray(todo.phase, ['confirm', 'needs_input', 'waiting_merge', 'failed']),
-    HAS_PENDING_QUESTION,
-  ),
+  or(inArray(todo.phase, ['needs_input', 'waiting_merge', 'failed']), HAS_PENDING_QUESTION),
 ) as SQL;
 
 const OWNERSHIP_QUERY_CHUNK = 500;
@@ -265,9 +262,6 @@ function workOwnership(db: Db, row: TodoRow, prefetch?: OwnershipPrefetch): Owne
   }
   if (row.phase === 'needs_input') {
     return { owner: 'owner', reason: 'question', workKey: `needs_input:${phaseWork(row)}` };
-  }
-  if (row.phase === 'confirm') {
-    return { owner: 'owner', reason: 'confirm', workKey: `confirm:${phaseWork(row)}` };
   }
   if (row.phase === 'waiting_merge') {
     return { owner: 'owner', reason: 'waiting_merge', workKey: `waiting_merge:${phaseWork(row)}` };

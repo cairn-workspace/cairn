@@ -14,7 +14,7 @@ import {
   tokenUsage,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { newestMessagePage } from '../src/services/conversations/message-page.js';
+import { newestMessagePage } from '../src/runtime/conversations/message-page.js';
 import { channelUsageSummary } from '../src/services/coordinator/coordinator-context.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { oarStreamStoreOf } from '../src/services/oar/oar-worker-dispatch-context.js';
@@ -232,7 +232,11 @@ describe('M2b F9: query amplification remediation across tasks, ownership, messa
       });
       s.db
         .update(todo)
-        .set({ phase: i === 0 ? 'confirm' : 'building', latestBuildId: sid, phaseAt: now - 500 })
+        .set({
+          phase: i === 0 ? 'needs_input' : 'building',
+          latestBuildId: sid,
+          phaseAt: now - 500,
+        })
         .where(eq(todo.id, created.id))
         .run();
       if (i === 1) {

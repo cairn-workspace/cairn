@@ -22,14 +22,15 @@ import {
   accountVendorOfHarnessRuntime,
   accountVendorOfProvider,
   BRAND,
+  businessStateFromPhase,
   ENDED_OAR_SESSION_STATUSES,
   ENV_VARS,
   IN_PROGRESS_PHASES,
   missingSetupCommand,
+  normalizeLegacyPhase,
   type StreamFileRecord,
   systemRowOf,
   WORKSPACE_HOOK_ROW_KIND,
-  workStateOfPhase,
 } from '@cairn/shared';
 import { and, asc, desc, eq, inArray, isNull, like, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -49,6 +50,8 @@ import type { FetchLike } from '../../lib/github.js';
 import type { GithubWriteToken } from '../../lib/github-token.js';
 import { nowMs } from '../../lib/ids.js';
 import type { OAuthClientConfig } from '../../lib/oauth-client.js';
+import { machineRowDisplayName } from '../../machines/machine-display.js';
+import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import {
   activeOrchestrationTodoIds,
@@ -56,8 +59,6 @@ import {
   ownershipsOf,
   sectionOf,
 } from '../../system/owner-state.js';
-import { machineRowDisplayName } from '../machines/machine-display.js';
-import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import { readCachedOarSessionMetaExecution } from '../oar/oar-session-meta-cache.js';
 import {
   type OarStreamTailSummary,
@@ -693,8 +694,17 @@ function todoRecordOf(
     projectId: row.projectId,
     title: row.title,
     spec: row.spec,
-    phase: row.phase,
-    workState: workStateOfPhase(row.phase),
+    phase: normalizeLegacyPhase(row.phase),
+    ...(() => {
+      const business = businessStateFromPhase(row.phase, { archivedAt: row.archivedAt });
+      const waitReason =
+        business.lifecycle === 'running' &&
+        business.waitReason === 'none' &&
+        (workerQuotaWait !== null || waitingOn !== undefined)
+          ? 'system'
+          : business.waitReason;
+      return { lifecycle: business.lifecycle, waitReason };
+    })(),
     phaseAt: row.phaseAt,
     archivedAt: row.archivedAt,
     ...(row.decisions.length > 0 ? { decisions: row.decisions } : {}),

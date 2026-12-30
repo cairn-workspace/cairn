@@ -7,7 +7,7 @@ import { migrateDatabase } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
 import { upsertGithubConnection } from '../src/integrations/github-connection.js';
 import type { FetchLike } from '../src/lib/github.js';
-import { createPairedDevice } from '../src/services/machines/paired-devices.js';
+import { createPairedDevice } from '../src/machines/paired-devices.js';
 import { bootServer } from './helpers.js';
 
 function setup() {

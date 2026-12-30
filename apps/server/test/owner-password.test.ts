@@ -5,7 +5,7 @@ import { BROWSER_AUTH_HEADER } from '@cairn/shared';
 import { writeOwnerPassword } from '@cairn/shared/owner-password';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { createPairedDevice } from '../src/services/machines/paired-devices.js';
+import { createPairedDevice } from '../src/machines/paired-devices.js';
 import { runServerCommand } from '../src/system/server-command.js';
 import {
   ensureInitialOwnerPassword,

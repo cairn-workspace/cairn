@@ -8,13 +8,13 @@ import type { Db } from '../../db/client.js';
 import { chiefMessage, chiefThread, message as messageTable, session } from '../../db/schema.js';
 import { notFound } from '../../lib/errors.js';
 import type { KeySecretBox } from '../../lib/secret-box.js';
+import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 import { ISOLATED_BTW_SYSTEM_PROMPT } from '../../prompts/btw.js';
 import {
   type OarOneShotExecutor,
   runCoordinatorOneShot,
 } from '../../services/coordinator/coordinator-oneshot.js';
 import type { OarCoordinatorSupervisor } from '../../services/coordinator/oar-coordinator-supervisor.js';
-import type { MachineWakeHub } from '../../services/machines/machine-wake-hub.js';
 import type { OarStreamStore } from '../../services/oar/oar-stream-store.js';
 import { requireTeamTodo } from '../../services/tasks/tool-guards.js';
 import {

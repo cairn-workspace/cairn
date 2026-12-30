@@ -14,9 +14,9 @@ import {
   ensureAutomationChiefThread,
   relayAutomationResultToTarget,
   resolveAutomationModelChoice,
-} from '../src/services/schedules/automation-conversation.js';
-import { createScheduleRunner } from '../src/services/schedules/scheduler-fire.js';
-import { createSchedule, updateSchedule } from '../src/services/schedules/schedules.js';
+} from '../src/state/schedules/automation-conversation.js';
+import { createScheduleRunner } from '../src/state/schedules/scheduler-fire.js';
+import { createSchedule, updateSchedule } from '../src/state/schedules/schedules.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

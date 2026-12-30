@@ -15,7 +15,7 @@ import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/te
 import { openDbWithHandle } from '../src/db/client.js';
 import { machine as machineTable, session as sessionTable } from '../src/db/schema.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
+import { sweepOfflineRunners } from '../src/machines/runner-offline.js';
 import { readOarStreamFileRecords } from '../src/services/oar/oar-stream-file-io.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import type { OarWorkerDispatchDeps } from '../src/services/oar/oar-worker-dispatch-deps.js';

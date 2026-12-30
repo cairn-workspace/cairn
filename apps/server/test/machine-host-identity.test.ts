@@ -13,7 +13,7 @@ import {
   session,
   skillState,
 } from '../src/db/schema.js';
-import { seedLocalMachine } from '../src/services/machines/machines.js';
+import { seedLocalMachine } from '../src/machines/machines.js';
 import {
   bootServer,
   insertMachine,

@@ -4,7 +4,7 @@ import { chiefMessage } from '../../src/db/schema.js';
 import {
   compactionMarkerId,
   saveCompactionSummary,
-} from '../../src/services/conversations/compaction-state.js';
+} from '../../src/runtime/conversations/compaction-state.js';
 import { buildColdStartHandoff } from '../../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { H, registerChiefHarness } from '../chief-harness.js';
 

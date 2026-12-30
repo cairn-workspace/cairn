@@ -3,13 +3,13 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { Hono } from 'hono';
 import { requestOrigin } from '../lib/request-origin.js';
-import { buildInstallRunnerScript } from '../services/machines/install-runner-script.js';
+import { buildInstallRunnerScript } from '../machines/install-runner-script.js';
 import {
   RUNNER_FEED_PREFIX,
   RUNNER_FEED_TAG,
   RUNNER_MANIFEST_NAME,
   readRunnerPackages,
-} from '../services/machines/runner-packages.js';
+} from '../machines/runner-packages.js';
 import type { AppContext } from '../system/context.js';
 
 const FEED_ROOT = `${RUNNER_FEED_PREFIX}/download/${RUNNER_FEED_TAG}`;

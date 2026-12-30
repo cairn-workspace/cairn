@@ -25,9 +25,9 @@ import {
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import * as workerPrompts from '../../prompts/worker.js';
+import { mergeQuestionAttachments } from '../../runtime/conversations/question-attachments.js';
 import { projectTurnContextTraced } from '../../state/projects/project-instructions.js';
 import type { TeamStreamHub } from '../../system/events.js';
-import { mergeQuestionAttachments } from '../conversations/question-attachments.js';
 import {
   closeTaskCardsForSession,
   openWorkerCard,
@@ -229,7 +229,7 @@ export function forwardOarQuestion(
     input.sessionId === undefined
       ? undefined
       : deps.db
-          .select({ id: todo.id })
+          .select({ id: todo.id, title: todo.title })
           .from(todo)
           .where(eq(todo.latestBuildId, input.sessionId))
           .get();
@@ -241,6 +241,10 @@ export function forwardOarQuestion(
     questions,
     answers: null,
     ...(linkedTodo !== undefined ? { todoId: linkedTodo.id } : {}),
+    origin:
+      linkedTodo !== undefined
+        ? { kind: 'worker', todoId: linkedTodo.id, title: linkedTodo.title }
+        : { kind: 'coordinator' },
     ...(record.provenance !== undefined ? { provenance: record.provenance } : {}),
     askedFor: [
       ...workerAskedFor,
@@ -598,6 +602,14 @@ export function forwardOarApproval(
       content,
     };
   }
+  const approvalTodo =
+    cardFields.todoId === undefined
+      ? undefined
+      : deps.db
+          .select({ id: todo.id, title: todo.title })
+          .from(todo)
+          .where(eq(todo.id, cardFields.todoId))
+          .get();
   const content: AskUserQuestionContent = {
     kind: ASK_USER_QUESTION_KIND,
     requestId: cardId,
@@ -605,6 +617,10 @@ export function forwardOarApproval(
     questions,
     answers: null,
     ...(cardFields.todoId !== undefined ? { todoId: cardFields.todoId } : {}),
+    origin:
+      approvalTodo !== undefined
+        ? { kind: 'worker', todoId: approvalTodo.id, title: approvalTodo.title }
+        : { kind: 'coordinator' },
     askedFor: [
       `${OAR_APPROVAL_SESSION_PREFIX}${input.sessionId}`,
       `${OAR_APPROVAL_REQUEST_PREFIX}${input.record.requestId}`,

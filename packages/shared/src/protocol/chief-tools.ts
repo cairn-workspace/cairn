@@ -74,8 +74,29 @@ export const ASK_USER_TOOL_INPUT_SCHEMA = {
             },
           },
           multiSelect: { type: 'boolean' },
+          files: {
+            type: 'array',
+            maxItems: 8,
+            items: { type: 'string', minLength: 1 },
+            description:
+              'Optional worktree file paths (HTML prototypes, reports, images) to upload and bind inline to this specific question (max 8).',
+          },
+          attachmentIds: {
+            type: 'array',
+            maxItems: 8,
+            items: { type: 'string', minLength: 1 },
+            description:
+              'Optional attachmentIds returned by attach_file to bind inline to this specific question (max 8).',
+          },
         },
       },
+    },
+    files: {
+      type: 'array',
+      maxItems: 8,
+      items: { type: 'string', minLength: 1 },
+      description:
+        'Optional worktree file paths to upload and bind directly to this Needs You card without a separate attach_file call (max 8).',
     },
     attachmentIds: {
       type: 'array',

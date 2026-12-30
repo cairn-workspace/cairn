@@ -3,13 +3,13 @@ import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { chiefThread, coordinatorInput, session } from '../../db/schema.js';
 import { connectorSlugs } from '../../integrations/mcp-servers.js';
 import { nowMs } from '../../lib/ids.js';
-import { readDeployLease } from '../../system/deploy-lease.js';
 import {
   type MachineDeps,
   publishStepStatus,
   type StepRow,
   withFencedTransaction,
-} from '../machines/machine-deps.js';
+} from '../../machines/machine-deps.js';
+import { readDeployLease } from '../../system/deploy-lease.js';
 import { settleCoordinatorTurn } from '../oar/agent-turn-kernel.js';
 import { resolveHarnessEffort } from '../oar/oar-worker-dispatch.js';
 import { writeSessionStatus } from '../oar/session-writers.js';

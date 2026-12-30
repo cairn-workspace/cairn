@@ -8,12 +8,12 @@ import { attachment } from '../src/db/schema.js';
 import {
   imagePreviewKeyOf,
   sweepAttachmentBatches,
-} from '../src/services/conversations/attachment-gc.js';
+} from '../src/runtime/conversations/attachment-gc.js';
 import {
   ensurePhoton,
   normalizePreviewWidth,
   readOrCreateImagePreview,
-} from '../src/services/conversations/image-preview.js';
+} from '../src/runtime/conversations/image-preview.js';
 import { bootServer, req } from './helpers.js';
 
 function sweepAttachments(deps: Parameters<typeof sweepAttachmentBatches>[0], now?: number) {

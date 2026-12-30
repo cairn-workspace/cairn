@@ -16,7 +16,7 @@ const MIGRATED_SESSION_WRITER_FILES = [
   'routes/oar-streams/owner-control.ts',
   'services/coordinator/coordinator-step-helpers.ts',
   'services/coordinator/interaction-card-settlement.ts',
-  'services/machines/runner-offline.ts',
+  'machines/runner-offline.ts',
   'services/providers/automatic-account-switch-records.ts',
   'services/providers/automatic-account-switch.ts',
   'services/providers/quota-wait.ts',

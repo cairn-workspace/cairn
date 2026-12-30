@@ -28,7 +28,7 @@ async function withConfirmTodo(): Promise<TestServer & { todoId: string }> {
   s.db.update(todoTable).set({ latestBuildId: buildId }).where(eq(todoTable.id, todoDoc.id)).run();
   // OAR vNext drops the todo -> planning edge; an unstarted task moves straight
   // to confirm when a plan is presented.
-  setTodoPhase(s.svc, todoDoc.id, 'confirm');
+  setTodoPhase(s.svc, todoDoc.id, 'needs_input');
   return { ...s, todoId: todoDoc.id };
 }
 
@@ -41,15 +41,15 @@ describe('phase funnel same-phase idempotency (the XMON-59 main break)', () => {
     const s = await withConfirmTodo();
     try {
       const before = rowOf(s, s.todoId);
-      const rec = setTodoPhase(s.svc, s.todoId, 'confirm');
-      expect(rec?.phase).toBe('confirm');
+      const rec = setTodoPhase(s.svc, s.todoId, 'needs_input');
+      expect(rec?.phase).toBe('needs_input');
       const after = rowOf(s, s.todoId);
       expect(after.v).toBe(before.v);
       expect(after.phaseAt).toBe(before.phaseAt);
 
       const stream = await openStream(s.app, s.team.id);
       try {
-        setTodoPhase(s.svc, s.todoId, 'confirm');
+        setTodoPhase(s.svc, s.todoId, 'needs_input');
         await expect(stream.next((ev) => ev.type === 'todo', 300)).rejects.toThrow(/timeout/);
       } finally {
         stream.close();
@@ -65,16 +65,16 @@ describe('phase funnel same-phase idempotency (the XMON-59 main break)', () => {
     try {
       const before = rowOf(s, s.todoId);
       expect(before.hasPlan).toBe(false);
-      const rec = setTodoPhase(s.svc, s.todoId, 'confirm', { hasPlan: true });
+      const rec = setTodoPhase(s.svc, s.todoId, 'needs_input', { hasPlan: true });
       const after = rowOf(s, s.todoId);
       expect(after.hasPlan).toBe(true);
       expect(after.v).toBe(before.v + 1);
-      expect(after.phase).toBe('confirm');
+      expect(after.phase).toBe('needs_input');
       expect(after.phaseAt).toBe(before.phaseAt);
       expect(rec?.hasPlan).toBe(true);
 
       const ev = todoDocEventSchema.parse(await stream.next((e) => e.type === 'todo', 3000));
-      expect(ev.doc).toMatchObject({ id: s.todoId, phase: 'confirm', hasPlan: true });
+      expect(ev.doc).toMatchObject({ id: s.todoId, phase: 'needs_input', hasPlan: true });
     } finally {
       stream.close();
       s.dispose();

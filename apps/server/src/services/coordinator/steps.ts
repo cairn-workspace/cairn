@@ -30,9 +30,9 @@ import { notifyChiefMessage } from '../../integrations/notifications/notificatio
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { isStrictNoop } from '../../lib/noop.js';
+import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 import { memoryEditIdOfPrompt } from '../../memory/memory-edit-turns.js';
 import type { ConversationStreamHub } from '../../system/events.js';
-import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import { isHandBackPrompt, turnProvenance, WAKE_PROMPT_PREFIX } from '../oar/turn-provenance.js';
 import { coordinatorProfile } from '../providers/routing-rules.js';
 import { wakeCoordinator } from './coordinator-context.js';

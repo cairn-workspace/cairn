@@ -24,10 +24,10 @@ flowchart TD
 
 ## 注册与在线状态
 
-1. **注册换证**：`apps/daemon/src/machine-enroll.ts` 用一次性注册码换取持久化机器凭据，由 `apps/server/src/routes/machine-auth.ts` 与 `apps/server/src/services/machines/machine-credential.ts` 校验。
-2. **出站唤醒通道**：`apps/daemon/src/machine-client.ts` 维持到 `apps/server/src/services/machines/machine-wake-hub.ts` 和 `apps/server/src/routes/machine-presence.ts` 的长连接。
+1. **注册换证**：`apps/daemon/src/machine-enroll.ts` 用一次性注册码换取持久化机器凭据，由 `apps/server/src/routes/machine-auth.ts` 与 `apps/server/src/machines/machine-credential.ts` 校验。
+2. **出站唤醒通道**：`apps/daemon/src/machine-client.ts` 维持到 `apps/server/src/machines/machine-wake-hub.ts` 和 `apps/server/src/routes/machine-presence.ts` 的长连接。
 3. **结果回调**：流事件、工具结果与产物经由 `apps/server/src/routes/machine-callbacks.ts` 回传，协议定义统一在 `packages/shared/src/protocol/machine-wire.ts`。
-4. **吊销**：`apps/server/src/services/machines/machine-revoke.ts` 可立即作废凭据并切断新任务派发。
+4. **吊销**：`apps/server/src/machines/machine-revoke.ts` 可立即作废凭据并切断新任务派发。
 
 ## 工作区隔离与 CoW 策略
 
@@ -37,7 +37,7 @@ flowchart TD
 - **CoW 依赖模板复用（`apps/daemon/src/workspace-deps-template.ts`）**：在支持写时复制的文件系统上复用依赖模板缓存，避免每个任务重复拷贝数 GB 的 `node_modules`。
 - **动态端口分配（`apps/daemon/src/workspace-port-allocator.ts`）**：为并发任务分配互不冲突的本地端口，防止多个开发服务器撞端口。
 - **初始化钩子（`apps/daemon/src/workspace/setup-env.ts`、`apps/daemon/src/workspace-hooks.ts`、`apps/daemon/src/workspace-include.ts`）**：按白名单同步本地忽略文件并执行环境准备钩子。
-- **磁盘水位与自动回收（`apps/daemon/src/workspace-disk.ts`、`apps/daemon/src/workspace/reclaim.ts`、`apps/server/src/services/machines/machine-workspaces.ts`）**：仅回收处于 `ENDED_PHASES`（`done`、`stopped`、`closed`）且对应 OAR 会话已终结的工作区，严格跳过仍在运行或等待中的会话。
+- **磁盘水位与自动回收（`apps/daemon/src/workspace-disk.ts`、`apps/daemon/src/workspace/reclaim.ts`、`apps/server/src/machines/machine-workspaces.ts`）**：仅回收处于 `ENDED_PHASES`（`done`、`stopped`、`closed`）且对应 OAR 会话已终结的工作区，严格跳过仍在运行或等待中的会话。
 
 ## 运维与自更新
 

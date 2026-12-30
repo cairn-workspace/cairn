@@ -4,15 +4,26 @@ import { createRequire as createTsxRequire } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { createSharedNoActionNeededTool } from '@cairn/oar-runtime';
+import {
+  type AgentRole,
+  assertRoleCapability,
+  assertRoleTrustTier,
+  createSharedNoActionNeededTool,
+  getRoleProfile,
+  roleAllowsTrustTier,
+  roleHasCapability,
+} from '@cairn/oar-runtime';
 import { createAcpOarClient, createHomeAcpRuntime } from '@cairn/oar-runtime/acp';
 import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
 import {
+  ASK_USER_CARD_MAX_ATTACHMENTS,
   ASK_USER_TOOL_INPUT_SCHEMA,
   askUserAttachmentIdsSchema,
+  askUserFilesSchema,
   askUserQuestionSchema,
   BRAND,
   CAIRN_WORKER_MCP_SERVER_NAME,
+  filterToolsForMcpTier,
   MACHINE_API_ROUTES,
   OAR_WORKER_ASK_PARKED_REASON,
   TOOL_NAMES,
@@ -25,17 +36,18 @@ import type { DaemonConfig } from '../machine/config.js';
 import { RunnerAccess } from '../machine/credential.js';
 import { loadMachineJson, type StatePaths } from '../machine/state.js';
 import type { MachineToolService } from '../machine/tools/service.js';
-import { buildHelperHostTools, type HelperCrewManager } from '../runtime/oar/helper-crew.js';
-import { productionOarLifecycleOptions } from '../runtime/oar/lifecycle-store.js';
-import type { HostToolDefinition } from '../runtime/oar/mcp.js';
-import type { RunnerAccountsManager } from '../runtime/oar/runner-accounts.js';
+import { withRunnerProgram } from '../sync/mcp-programs.js';
+import { createWorkerHistoryHostTools } from './cli-worker-history-tools.js';
+import { buildHelperHostTools, type HelperCrewManager } from './oar/helper-crew.js';
+import { productionOarLifecycleOptions } from './oar/lifecycle-store.js';
+import type { HostToolDefinition } from './oar/mcp.js';
+import type { RunnerAccountsManager } from './oar/runner-accounts.js';
 import {
   createOarRuntimeClientFor,
   type OarWorkerAdapterOptions,
   type OarWorkerHostToolsBridgeOptions,
   runOarWorkerSession,
-} from '../runtime/oar/worker-adapter.js';
-import { withRunnerProgram } from '../sync/mcp-programs.js';
+} from './oar/worker-adapter.js';
 import { createRuntimeEnvResolver, type FetchOarWorkerCredential } from './oar-runtime-env.js';
 
 export interface OarWorkerRuntimeOptions {
@@ -242,10 +254,16 @@ export function createOarHostTools(
   },
   machineTools?: MachineToolService,
   options?: {
+    role?: AgentRole;
     connectorTools?: readonly WorkerConnectorToolDescriptor[];
     helperCrew?: HelperCrewManager;
   },
 ): readonly HostToolDefinition[] {
+  const role: AgentRole = options?.role ?? 'worker';
+  const roleProfile = getRoleProfile(role);
+  if (!roleProfile.supportsHostTools) {
+    return [];
+  }
   const transport = workerToolTransport(config, paths);
   const sessionBinding = () => ({ sessionId: worker.sessionId, runEpoch: worker.runEpoch() });
   const requestIdOf = (args: Readonly<Record<string, unknown>>): string =>
@@ -272,14 +290,82 @@ export function createOarHostTools(
       name: 'ask_user',
       alwaysLoad: true,
       description:
-        'Ask the owner structured questions; delivered as a compact Needs You card and keeps the task waiting for the owner instead of closing as finished. Use this whenever a prototype, options comparison, or plan awaits the owner’s pick or approval. Keep question text concise plain/inline prose only—never embed ![...](attachment:...) tokens, images, or HTML prototypes inside ask_user (call attach_file first and Cairn surfaces attached files in the chat above the card).',
+        'Ask the owner structured questions; delivered as a compact Needs You card and keeps the task waiting for the owner instead of closing as finished. Use this whenever a prototype, options comparison, or plan awaits the owner’s pick or approval. Pass worktree file/HTML paths directly in questions[i].files (for per-question inline preview) or top-level files instead of a separate attach_file call; keep standalone attach_file for deliverables/proofs without an ask_user card. Keep question text concise plain/inline prose only—never embed ![...](attachment:...) tokens inside ask_user.',
       inputSchema: ASK_USER_TOOL_INPUT_SCHEMA,
       invoke: async (args) => {
+        assertRoleCapability(role, 'ask_owner');
+        const baseRequestId = requestIdOf(args);
         const questions = askUserQuestionSchema.array().min(1).max(4).parse(args.questions);
-        const attachmentIds =
+        const topAttachmentIds =
           args.attachmentIds === undefined
-            ? undefined
+            ? []
             : askUserAttachmentIdsSchema.parse(args.attachmentIds);
+        const topFiles = args.files === undefined ? [] : askUserFilesSchema.parse(args.files);
+        const uniqueFilePaths: string[] = [];
+        const seenPaths = new Set<string>();
+        const registerPath = (rawPath: string) => {
+          const trimmed = rawPath.trim();
+          if (!trimmed || seenPaths.has(trimmed)) return;
+          seenPaths.add(trimmed);
+          uniqueFilePaths.push(trimmed);
+        };
+        for (const filePath of topFiles) registerPath(filePath);
+        for (const q of questions) {
+          for (const filePath of q.files ?? []) registerPath(filePath);
+        }
+        if (uniqueFilePaths.length > ASK_USER_CARD_MAX_ATTACHMENTS) {
+          throw new Error(
+            `ask_user accepts at most ${ASK_USER_CARD_MAX_ATTACHMENTS} unique files per card`,
+          );
+        }
+        const uploadedIdByPath = new Map<string, string>();
+        if (uniqueFilePaths.length > 0) {
+          assertRoleCapability(role, 'write_workspace');
+          for (const [i, filePath] of uniqueFilePaths.entries()) {
+            const prepared = prepareFileAttachment(worker.cwd, { path: filePath });
+            const uploaded = await transport.post<{
+              id: string;
+              key: string;
+              token: string;
+              sha256: string;
+            }>(MACHINE_API_ROUTES.oarAttachments, {
+              ...prepared,
+              requestId: `${baseRequestId}:file:${i}`,
+              ...sessionBinding(),
+            });
+            uploadedIdByPath.set(filePath, uploaded.id);
+          }
+        }
+        const dedupeCap = (ids: readonly string[]): string[] => {
+          const out: string[] = [];
+          const seen = new Set<string>();
+          for (const id of ids) {
+            if (!id || seen.has(id)) continue;
+            seen.add(id);
+            out.push(id);
+            if (out.length >= ASK_USER_CARD_MAX_ATTACHMENTS) break;
+          }
+          return out;
+        };
+        const resolvedTopIds = dedupeCap([
+          ...topAttachmentIds,
+          ...topFiles
+            .map((filePath) => uploadedIdByPath.get(filePath.trim()))
+            .filter((id): id is string => id !== undefined),
+        ]);
+        const wireQuestions = questions.map((q) => {
+          const { files: qFiles, attachmentIds: qIds, ...rest } = q;
+          const resolvedQuestionIds = dedupeCap([
+            ...(qIds ?? []),
+            ...(qFiles ?? [])
+              .map((filePath) => uploadedIdByPath.get(filePath.trim()))
+              .filter((id): id is string => id !== undefined),
+          ]);
+          return {
+            ...rest,
+            ...(resolvedQuestionIds.length > 0 ? { attachmentIds: resolvedQuestionIds } : {}),
+          };
+        });
         const result = await transport.post<{
           answer?: string;
           cancelled?: boolean;
@@ -287,9 +373,9 @@ export function createOarHostTools(
           reason?: string;
         }>(MACHINE_API_ROUTES.oarQuestions, {
           ...sessionBinding(),
-          requestId: requestIdOf(args),
-          questions,
-          ...(attachmentIds && attachmentIds.length > 0 ? { attachmentIds } : {}),
+          requestId: baseRequestId,
+          questions: wireQuestions,
+          ...(resolvedTopIds.length > 0 ? { attachmentIds: resolvedTopIds } : {}),
         });
         if (result.parked === true) {
           return result.reason ?? OAR_WORKER_ASK_PARKED_REASON;
@@ -312,6 +398,7 @@ export function createOarHostTools(
         required: [],
       },
       invoke: async (args) => {
+        assertRoleCapability(role, 'ask_owner');
         const result = await transport.post<{ approved: boolean }>(
           MACHINE_API_ROUTES.oarApprovals,
           {
@@ -383,6 +470,7 @@ export function createOarHostTools(
         additionalProperties: false,
       },
       invoke: async (args) => {
+        assertRoleCapability(role, 'write_workspace');
         if ('cwd' in args) throw new Error('attach_file cwd is pinned by the worker session');
         const prepared = prepareFileAttachment(worker.cwd, args);
         const result = await transport.post<{
@@ -667,28 +755,42 @@ export function createOarHostTools(
         return JSON.stringify(result);
       },
     },
+    ...createWorkerHistoryHostTools(transport, sessionBinding),
   ];
-  const connectorTools: HostToolDefinition[] = (options?.connectorTools ?? []).map((tool) => ({
-    name: tool.name,
-    alwaysLoad: false,
-    ...(tool.description !== undefined ? { description: tool.description } : {}),
-    inputSchema: tool.inputSchema,
-    ...(tool.annotations !== undefined ? { annotations: tool.annotations as never } : {}),
-    invoke: async (args) => {
-      const result = await transport.post<{ output: string }>(
-        MACHINE_API_ROUTES.oarConnectorsCall,
-        {
-          ...sessionBinding(),
-          requestId: requestIdOf(args),
-          toolName: tool.name,
-          arguments: args,
+  const ownerTools = new Set(['ask_user', 'request_approval']);
+  const workspaceWriteTools = new Set(['attach_file', 'offer_app']);
+  const workspaceExecTools = new Set(['read_secret']);
+  const permittedCoreTools = coreTools.filter((tool) => {
+    if (ownerTools.has(tool.name)) return roleHasCapability(role, 'ask_owner');
+    if (workspaceWriteTools.has(tool.name)) return roleHasCapability(role, 'write_workspace');
+    if (workspaceExecTools.has(tool.name)) return roleAllowsTrustTier(role, 'workspace_exec');
+    return true;
+  });
+  const canUseWorkspaceExec = roleAllowsTrustTier(role, 'workspace_exec');
+  const connectorTools: HostToolDefinition[] = canUseWorkspaceExec
+    ? (options?.connectorTools ?? []).map((tool) => ({
+        name: tool.name,
+        alwaysLoad: false,
+        ...(tool.description !== undefined ? { description: tool.description } : {}),
+        inputSchema: tool.inputSchema,
+        ...(tool.annotations !== undefined ? { annotations: tool.annotations as never } : {}),
+        invoke: async (args) => {
+          assertRoleTrustTier(role, 'workspace_exec');
+          const result = await transport.post<{ output: string }>(
+            MACHINE_API_ROUTES.oarConnectorsCall,
+            {
+              ...sessionBinding(),
+              requestId: requestIdOf(args),
+              toolName: tool.name,
+              arguments: args,
+            },
+          );
+          return result.output;
         },
-      );
-      return result.output;
-    },
-  }));
+      }))
+    : [];
   const machineHostTools =
-    machineTools === undefined
+    machineTools === undefined || !canUseWorkspaceExec
       ? []
       : machineTools.hostTools({
           scopeKey: workerBrowserScopeKey(worker.sessionId),
@@ -696,6 +798,13 @@ export function createOarHostTools(
           workspaceDir: worker.cwd,
         });
   const helperTools =
-    options?.helperCrew === undefined ? [] : buildHelperHostTools(options.helperCrew);
-  return [...coreTools, ...connectorTools, ...machineHostTools, ...helperTools].map(guard);
+    options?.helperCrew === undefined || !roleProfile.supportsSubagents
+      ? []
+      : buildHelperHostTools(options.helperCrew);
+  return filterToolsForMcpTier('worker', [
+    ...permittedCoreTools,
+    ...connectorTools,
+    ...machineHostTools,
+    ...helperTools,
+  ]).map(guard);
 }

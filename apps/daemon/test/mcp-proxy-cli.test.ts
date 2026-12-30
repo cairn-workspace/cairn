@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import { buildProgram } from '../src/cli.js';
+import { connectOarMachineRunner } from '../src/engine/machine-oar-runner.js';
 import { statePaths } from '../src/machine/state.js';
 import { createMachineToolService } from '../src/machine/tools/service.js';
-import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 
 function sseLine(event: unknown): string {
   return `data: ${JSON.stringify(event)}\n\n`;

@@ -11,7 +11,7 @@ import {
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { executeAction } from '../src/runtime/actions/action-registry.js';
-import { compactionStateBlock } from '../src/services/conversations/compaction-state.js';
+import { compactionStateBlock } from '../src/runtime/conversations/compaction-state.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { steerChiefMessage } from '../src/services/coordinator/coordinator-turns.js';
 import { classifyBatchItemsFromDb } from '../src/services/coordinator/holding-updates-summary.js';

@@ -20,7 +20,7 @@ import {
 import {
   type CompactionSummarize,
   readCompactionSummary,
-} from '../../../apps/server/src/services/conversations/compaction-summary.js';
+} from '../../../apps/server/src/runtime/conversations/compaction-summary.js';
 import { parsePersistedItems, scoreWriteCuration, type WriteCurationScore } from './grader.js';
 import type { CompactionSpec, MemoryEvalCase, WriteCurationSpec } from './schema.js';
 

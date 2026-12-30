@@ -4,6 +4,10 @@ import type { Db } from '../../db/client.js';
 import type { CommitEffects } from '../../db/commit-effects.js';
 import { todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import {
+  ARCHIVED_SCHEDULE_PAUSE_REASON,
+  pauseTodoSchedule,
+} from '../../state/schedules/schedules.js';
 import { type ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import {
   closeMergeCardsForSession,
@@ -12,7 +16,6 @@ import {
 import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
 import { removeChiefWatchesForTodos } from '../coordinator/watch-store.js';
 import { cancelQuotaWaitControlsForTodo } from '../providers/quota-classifier.js';
-import { ARCHIVED_SCHEDULE_PAUSE_REASON, pauseTodoSchedule } from '../schedules/schedules.js';
 
 export interface TodoArchiveCleanupDeps extends CommitEffects {
   db: Db;

@@ -6,10 +6,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createOarPresenceCapabilitiesCollector,
   presenceProbeIncomplete,
-} from '../src/runtime/oar/presence-capabilities.js';
-import { createProviderCatalogCache } from '../src/runtime/oar/provider-catalog-cache.js';
-import { decidePublication } from '../src/runtime/oar/provider-refresh-schedule.js';
-import type { SessionlessRuntime } from '../src/runtime/oar/sessionless.js';
+} from '../src/engine/oar/presence-capabilities.js';
+import { createProviderCatalogCache } from '../src/engine/oar/provider-catalog-cache.js';
+import { decidePublication } from '../src/engine/oar/provider-refresh-schedule.js';
+import type { SessionlessRuntime } from '../src/engine/oar/sessionless.js';
 
 const tempDirs: string[] = [];
 

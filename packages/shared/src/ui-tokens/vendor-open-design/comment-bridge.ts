@@ -133,9 +133,21 @@ export function buildCommentBridgeScript(): string {
     }
     return el;
   }
+  var scrollPending = false;
   function postScroll(){
     var frame = document.scrollingElement || document.documentElement;
     window.parent.postMessage({ type: 'od:preview-scroll', left: Math.round(frame.scrollLeft || 0), top: Math.round(frame.scrollTop || 0) }, '*');
+  }
+  function schedulePostScroll(){
+    if (scrollPending) return;
+    scrollPending = true;
+    var raf = typeof requestAnimationFrame === 'function'
+      ? requestAnimationFrame
+      : (typeof window.requestAnimationFrame === 'function' ? window.requestAnimationFrame.bind(window) : function(cb){ return setTimeout(cb, 16); });
+    raf(function(){
+      scrollPending = false;
+      postScroll();
+    });
   }
   window.addEventListener('message', function(ev){
     var data = ev && ev.data;
@@ -180,9 +192,9 @@ export function buildCommentBridgeScript(): string {
   document.addEventListener('keydown', function(ev){
     if (commentEnabled && ev.key === 'Escape' && !ev.isComposing) window.parent.postMessage({ type: 'od:preview-keydown', key: 'Escape' }, '*');
   });
-  document.addEventListener('scroll', postScroll, true);
-  document.addEventListener('click', function(){ if (!commentEnabled) setTimeout(postScroll, 350); }, true);
-  window.addEventListener('resize', postScroll);
+  document.addEventListener('scroll', schedulePostScroll, true);
+  document.addEventListener('click', function(){ if (!commentEnabled) setTimeout(schedulePostScroll, 350); }, true);
+  window.addEventListener('resize', schedulePostScroll);
   window.parent.postMessage({ type: 'od:comment-ready' }, '*');
 })();</script>`;
 }
