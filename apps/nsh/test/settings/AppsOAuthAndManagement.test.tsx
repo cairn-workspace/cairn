@@ -211,3 +211,41 @@ test("CustomAppSheet stays open with inline error on failure, maintains zero CLS
   await app.press("custom-app-sheet-confirm");
   await app.waitUntil(() => attempts === 2 && !app.shows("custom-app-sheet"), { timeout: 5_000 });
 });
+
+test("catalog sections display explicit not-connected status in browsing and filtered views", async () => {
+  const app = await openApps({
+    "GET *api/teams/*/mcp-connectors": {
+      status: 200,
+      body: {
+        connectors: [
+          {
+            id: "conn-notion-1",
+            slug: "notion",
+            catalogId: "notion",
+            label: "Notion Workspace",
+            transport: "http",
+            url: "https://mcp.notion.com/mcp",
+            authKind: "oauth",
+            status: "connected",
+          },
+        ],
+      },
+    },
+  });
+
+  await app.waitFor("app-row-conn-notion-1");
+  const browsingTexts = app.texts();
+  expect(browsingTexts.some((line) => line.includes(t("apps.connectedHeading")))).toBe(true);
+  expect(browsingTexts.some((line) => line.includes(t("apps.catalogNotConnectedHint")))).toBe(true);
+  expect(browsingTexts.some((line) => line === t("apps.catalogNotConnected"))).toBe(true);
+
+  await app.press("apps-search-open");
+  await app.waitFor("apps-search-input");
+  await app.type("apps-search-input", "slack");
+  await app.waitFor("catalog-slack");
+  const filteredTexts = app.texts();
+  const filteredPattern = new RegExp(
+    `^${t("apps.catalogNotConnectedCount", { count: 99999 }).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace("99999", "\\d+")}$`,
+  );
+  expect(filteredTexts.some((line) => filteredPattern.test(line))).toBe(true);
+});
