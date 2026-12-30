@@ -53,7 +53,7 @@ test('production dead-code and zero-stale gates are wired into scripts and pull 
 
 test('every knip ignoreIssues ratchet entry exists on disk', () => {
   const knip = readJson('knip.json');
-  for (const path of Object.keys(knip.ignoreIssues)) {
+  for (const path of Object.keys(knip.ignoreIssues ?? {})) {
     assert.equal(existsSync(join(root, path)), true, path);
   }
 });
@@ -95,7 +95,7 @@ test('retired idle-memory and memory-flush files are absent from disk and knip r
   ]) {
     assert.equal(existsSync(join(root, retired)), false, `${retired} should be deleted`);
     assert.equal(
-      retired in knip.ignoreIssues,
+      retired in (knip.ignoreIssues ?? {}),
       false,
       `${retired} should be removed from knip.json`,
     );
@@ -113,7 +113,7 @@ test('s82: pruned daemon oar shims and dead shared modules are absent from disk 
   ]) {
     assert.equal(existsSync(join(root, retired)), false, `${retired} should be deleted`);
     assert.equal(
-      retired in knip.ignoreIssues,
+      retired in (knip.ignoreIssues ?? {}),
       false,
       `${retired} should be removed from knip.json`,
     );
@@ -161,7 +161,7 @@ test('scheme C wave 1 removes dead shims, stale biome rules, and consolidates in
   ]) {
     assert.equal(existsSync(join(root, removed)), false, `${removed} should be deleted`);
     assert.equal(
-      removed in knip.ignoreIssues,
+      removed in (knip.ignoreIssues ?? {}),
       false,
       `${removed} should be removed from knip.json`,
     );

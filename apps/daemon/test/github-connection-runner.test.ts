@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import type { BoundGitCredentials } from '@cairn/shared';
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
 import { gitPrim, runGit, withGitCredentialFallback } from '../src/workspace/git/index.js';
-import { probeGithubPr } from '../src/workspace/github-probe.js';
 import { WorkspaceManager } from '../src/workspace/index.js';
 import { fakeLogger } from './fake-logger.js';
 import { testTempDir } from './test-temp-dir.js';
@@ -16,60 +15,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function markerGh(markerFile: string): string {
-  const dir = testTempDir('cairn-gh-marker-');
-  disposables.push(dir);
-  const path = join(dir, 'gh');
-  writeFileSync(
-    path,
-    `#!/bin/sh\necho called >> '${markerFile}'\necho '[{"number":999,"url":"https://github.com/o/r/pull/999","state":"open"}]'\n`,
-    { mode: 0o755 },
-  );
-  return path;
-}
-
 describe('daemon GitHub connection token precedence and refresh on every machine', () => {
-  test('probeGithubPr prefers Cairn GitHub connection token over host gh and refreshes once on 401', async () => {
-    const dir = testTempDir('cairn-gh-probe-conn-');
-    disposables.push(dir);
-    const marker = join(dir, 'gh-called');
-    const gh = markerGh(marker);
-
-    let attempts = 0;
-    let refreshes = 0;
-    const auths: (string | undefined)[] = [];
-    const probe = await probeGithubPr({
-      owner: 'xiechimon',
-      repo: 'offer',
-      branch: 'cairn/conv-1',
-      token: 'ghu_stale_probe',
-      tokenKind: 'unattributed',
-      ghPath: gh,
-      refreshToken: async () => {
-        refreshes += 1;
-        return 'ghu_fresh_probe';
-      },
-      fetchImpl: async (_url, init) => {
-        attempts += 1;
-        auths.push(init?.headers?.authorization);
-        if (attempts === 1) {
-          return { ok: false, status: 401, json: async () => ({ message: 'Bad credentials' }) };
-        }
-        return {
-          ok: true,
-          status: 200,
-          json: async () => [
-            { number: 42, html_url: 'https://github.com/xiechimon/offer/pull/42', state: 'open' },
-          ],
-        };
-      },
-    });
-
-    expect(probe).toEqual({ number: 42, url: 'https://github.com/xiechimon/offer/pull/42' });
-    expect(refreshes).toBe(1);
-    expect(auths).toEqual(['Bearer ghu_stale_probe', 'Bearer ghu_fresh_probe']);
-  });
-
   test('withGitCredentialFallback refreshes an unattributed Cairn GitHub token before falling back to machine credentials', async () => {
     const stale: BoundGitCredentials = {
       username: 'x-access-token',

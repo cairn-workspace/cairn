@@ -75,6 +75,17 @@ export interface ClientErrorReporterDeps {
 const SAFE_SUMMARY_FALLBACK = "desktop technical error";
 const REPORT_ID_RE = /^[A-Za-z0-9_.:-]{6,80}$/;
 
+function stripControlChars(input: string): string {
+  let out = "";
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i);
+    if (code === 9 || code === 10 || code === 13 || (code >= 32 && code !== 127)) {
+      out += input[i];
+    }
+  }
+  return out;
+}
+
 function redactTechnicalText(raw: string): string {
   let text = String(raw ?? "");
   // URL credentials and query strings (magic-link codes, tokens in query params).
@@ -95,8 +106,7 @@ function redactTechnicalText(raw: string): string {
   text = text.replace(/([A-Za-z]:[\\/]+Users[\\/]+)[^\\/.\s][^\\/\s]*/gi, "$1~");
   text = text.replace(/(\/(?:Users|home)\/)[^/\s]+/g, "$1~");
   // Strip C0 control characters except newlines/tabs, then cap length.
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: strip non-printable control characters from diagnostics
-  text = text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
+  text = stripControlChars(text);
   return text.trim();
 }
 

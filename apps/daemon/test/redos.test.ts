@@ -1,12 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { githubRepoRefOf } from '../src/workspace/github-probe.js';
 import { repoLabel } from '../src/workspace/index.js';
 
 const BOUND_MS = 1_500;
 const N = 160_000;
 
 const hostile: [string, () => unknown][] = [
-  ['clone address', () => githubRepoRefOf(`https://github.com/a${'/'.repeat(N)}x`)],
   ['repository label', () => repoLabel(`https://example.test/a${'/'.repeat(N)}x`)],
 ];
 
