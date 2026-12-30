@@ -582,20 +582,22 @@ export function QuestionPanel(props: {
             </Button>
           )}
         </Each>
-        <View class="mt-2 flex-row items-center gap-2 px-1">
-          <Input
-            testID="question-input"
-            accessibilityLabel={inputPlaceholder()}
-            value={props.session.draft()}
-            placeholder={inputPlaceholder()}
-            onChange={(e) => props.session.setDraft(e.value)}
-            onFocus={() => inputFocused.set(true)}
-            onBlur={() => inputFocused.set(false)}
-            onSubmit={submitCard}
-            class={`${SHEET_INPUT} min-w-0 flex-1`}
-          />
-          <QuestionActions session={props.session} onAnswer={submitCard} />
-        </View>
+        <If when={open()}>
+          <View class="mt-2 flex-row items-center gap-2 px-1">
+            <Input
+              testID="question-input"
+              accessibilityLabel={inputPlaceholder()}
+              value={props.session.draft()}
+              placeholder={inputPlaceholder()}
+              onChange={(e) => props.session.setDraft(e.value)}
+              onFocus={() => inputFocused.set(true)}
+              onBlur={() => inputFocused.set(false)}
+              onSubmit={submitCard}
+              class={`${SHEET_INPUT} min-w-0 flex-1`}
+            />
+            <QuestionActions session={props.session} onAnswer={submitCard} />
+          </View>
+        </If>
       </Reveal>
     </FloatingSurface>
   );
