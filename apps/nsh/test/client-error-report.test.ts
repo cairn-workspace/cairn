@@ -133,7 +133,7 @@ test("2A defaults to ON and sends redacted win32-x64 clientContext and clientLog
   // Wire contract: ops-feedback buildBody must preserve clientContext/clientLogs and pass strict server schema.
   const op = FEEDBACK_API_OPS.find((entry) => entry.id === "feedback.submit");
   expect(op).toBeDefined();
-  const body = op?.buildBody ? op.buildBody(payload as unknown as Record<string, unknown>) : null;
+  const body = op?.buildBody ? op.buildBody({ ...payload }) : null;
   const parsed = feedbackSubmitBodySchema.parse(body);
   expect(parsed.clientContext?.platform).toBe("win32");
   expect(parsed.clientContext?.arch).toBe("x64");
@@ -463,7 +463,7 @@ test("two sibling coordinators keep bounded spool and unique dedup keys under se
 
 test("concurrent sibling flush + new 422 reject never resurrects a removed reportId into auto spool", async () => {
   const kv = makeKv();
-  let releaseSlow: (() => void) | null = null;
+  const slowGate: { release: (() => void) | null } = { release: null };
   const attempts: string[] = [];
   const makeSibling = (seed: string, failMode: "timeout503" | "reject422") =>
     createClientErrorReporter({
@@ -477,7 +477,7 @@ test("concurrent sibling flush + new 422 reject never resurrects a removed repor
         if (failMode === "timeout503") {
           // Simulate slow request still in flight while sibling window settles its fate.
           await new Promise<void>((resolve) => {
-            releaseSlow = resolve;
+            slowGate.release = resolve;
           });
           throw new RequestError(503, "timeout after long wait");
         }
@@ -514,15 +514,15 @@ test("concurrent sibling flush + new 422 reject never resurrects a removed repor
   const fastSibling = makeSibling("fast", "reject422");
   const slowPromise = slowSibling.flushPending();
   // Wait until slow request is actually in flight (releaseSlow assigned).
-  for (let i = 0; i < 50 && releaseSlow === null; i += 1) {
+  for (let i = 0; i < 50 && slowGate.release === null; i += 1) {
     await new Promise<void>((resolve) => setTimeout(resolve, 1));
   }
-  expect(releaseSlow !== null).toBe(true);
+  expect(slowGate.release !== null).toBe(true);
   await fastSibling.flushPending();
   expect(readPersisted(kv.map).spool.length).toBe(0);
 
   // Now slow request times out after the item was already rejected: must not resurrect it.
-  (releaseSlow as unknown as () => void)();
+  slowGate.release?.();
   await slowPromise;
   expect(readPersisted(kv.map).spool.length).toBe(0);
   await fastSibling.flushPending();
