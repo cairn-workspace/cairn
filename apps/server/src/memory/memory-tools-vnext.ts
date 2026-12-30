@@ -40,19 +40,9 @@ import {
 import { reconcileMemoryFts, searchMemoryFts } from './memory-index.js';
 import { recallTerms } from './memory-recall.js';
 import { isFullySupersededMemoryDoc } from './memory-stale-rules.js';
-import {
-  buildOversizedTopicGuidance,
-  MEMORY_TOPIC_MAX_BYTES,
-  type MemoryTopicSplitPlan,
-  type MemoryTopicSplitResult,
-} from './memory-topic-split.js';
+import { buildOversizedTopicGuidance, MEMORY_TOPIC_MAX_BYTES } from './memory-topic-split.js';
 
-export {
-  buildOversizedTopicGuidance,
-  MEMORY_TOPIC_MAX_BYTES,
-  type MemoryTopicSplitPlan,
-  type MemoryTopicSplitResult,
-};
+export { buildOversizedTopicGuidance, MEMORY_TOPIC_MAX_BYTES };
 
 export interface MemoryToolDeps {
   db: Db;
