@@ -20,6 +20,9 @@ export function InlineComposer(props: {
   busy: boolean;
   running?: boolean;
   overPage?: boolean;
+  autoFocus?: boolean;
+  onFocusIn?: () => void;
+  onFocusOut?: () => void;
   action?: JSX.Element;
   leading?: JSX.Element;
   voice?: VoiceInput;
@@ -48,7 +51,9 @@ export function InlineComposer(props: {
         micTestID={`${props.testID}-mic`}
         session={props.session}
         width={placed().width}
-        autoFocus
+        autoFocus={props.autoFocus ?? true}
+        onFocusIn={props.onFocusIn}
+        onFocusOut={props.onFocusOut}
         overPage={props.overPage}
         placeholder={props.placeholder}
         singleRow={singleRow()}

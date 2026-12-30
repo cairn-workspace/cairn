@@ -13,7 +13,7 @@ const MONTH_TOKEN_RE =
   /^(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/;
 
 const YEAR_TOKEN_RE = /\b(19\d{2}|20\d{2})\b/g;
-const CJK_MONTH_RE = /\d{1,2}月/g;
+const CJK_MONTH_RE = /(?<!\d)(?:0([1-9])|(1[0-2]|[1-9]))月/g;
 const ASCII_WORD_RE = /[a-z]+/gi;
 
 export function isTemporalRelationQuery(query: string): boolean {
@@ -29,10 +29,19 @@ export function extractTemporalPeriodTokens(query: string): ReadonlySet<string> 
   for (const match of query.matchAll(YEAR_TOKEN_RE)) {
     tokens.add(match[0]);
   }
-  for (const match of query.matchAll(CJK_MONTH_RE)) {
-    tokens.add(match[0]);
+  for (const month of extractCjkMonthTokens(query)) {
+    tokens.add(month);
   }
   return tokens;
+}
+
+function extractCjkMonthTokens(text: string): ReadonlySet<string> {
+  const months = new Set<string>();
+  for (const match of text.matchAll(CJK_MONTH_RE)) {
+    const num = match[1] ?? match[2];
+    if (num !== undefined) months.add(`${num}月`);
+  }
+  return months;
 }
 
 export function matchesTemporalPeriod(
@@ -41,9 +50,13 @@ export function matchesTemporalPeriod(
   content: string,
 ): boolean {
   if (periodTokens.size === 0) return false;
+  let contentCjkMonths: ReadonlySet<string> | undefined;
   for (const tok of periodTokens) {
     if (docTokens.has(tok)) return true;
-    if (tok.endsWith('月') && content.includes(tok)) return true;
+    if (tok.endsWith('月')) {
+      contentCjkMonths ??= extractCjkMonthTokens(content);
+      if (contentCjkMonths.has(tok)) return true;
+    }
   }
   return false;
 }

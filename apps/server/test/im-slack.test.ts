@@ -292,7 +292,7 @@ function fakeSlackEnv(): FakeSlack {
                   for (const action of frame.payload.actions ?? []) {
                     void actionHandler?.({
                       ack: async () => {},
-                      body: frame.payload as unknown as Record<string, unknown>,
+                      body: { ...frame.payload },
                       action,
                     });
                   }
@@ -684,7 +684,7 @@ describe('slack adapter', () => {
   const markdownOf = (post: RecordedCall) =>
     blocksOf(post)
       .filter((block) => block.type === 'markdown')
-      .map((block) => block.text as unknown as string);
+      .map((block) => String(block.text ?? ''));
   const actionBlocksOf = (post: RecordedCall) =>
     blocksOf(post).filter((block) => block.type === 'actions');
   const escaped = (text: string) =>

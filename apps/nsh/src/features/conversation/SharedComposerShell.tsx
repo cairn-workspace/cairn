@@ -73,6 +73,8 @@ export function SharedComposerShell(props: {
   width?: number;
   overPage?: boolean;
   autoFocus?: boolean;
+  onFocusIn?: () => void;
+  onFocusOut?: () => void;
 }) {
   const voiceBar = signal(false);
   const surfaceWidth = signal(props.width ?? 0);
@@ -201,6 +203,8 @@ export function SharedComposerShell(props: {
           testID={props.inputTestID}
           session={props.session}
           autoFocus={props.autoFocus}
+          onFocusIn={props.onFocusIn}
+          onFocusOut={props.onFocusOut}
           placeholder={props.placeholder}
           minHeight={props.minHeight}
           onPasteFiles={props.onPasteFiles ?? (() => {})}
