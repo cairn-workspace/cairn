@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { feedbackSubmitResponseSchema } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { bootServer, ownerHeaders } from './helpers.js';
+import { bootServer, ownerHeaders, sqliteClientOf, type TestServer } from './helpers.js';
 
 const AUTH_TOKEN = 'feedback-route-test-token-0123456789abcdef';
 
@@ -16,19 +16,12 @@ function authHeaders(token = AUTH_TOKEN): Record<string, string> {
 }
 
 function selectFeedbackRow(
-  db: unknown,
+  db: TestServer['db'],
   id: string,
 ): { id: string; status: string; payload: string } | undefined {
-  const sqlite = (
-    db as unknown as {
-      $client: {
-        prepare(sql: string): { get(rowId: string): Record<string, unknown> | undefined };
-      };
-    }
-  ).$client;
-  return sqlite.prepare('SELECT id, status, payload FROM feedback_report WHERE id = ?').get(id) as
-    | { id: string; status: string; payload: string }
-    | undefined;
+  return sqliteClientOf(db)
+    .prepare('SELECT id, status, payload FROM feedback_report WHERE id = ?')
+    .get(id) as { id: string; status: string; payload: string } | undefined;
 }
 
 describe('POST /api/feedback route and SQLite persistence', () => {

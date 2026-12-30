@@ -9,7 +9,7 @@ import {
 import { and, eq, inArray, notInArray, or } from 'drizzle-orm';
 import { cancelQuotaWaitControl } from '../../accounts/providers/quota-classifier.js';
 import type { Db } from '../../db/client.js';
-import { session, todo, todoRun } from '../../db/schema.js';
+import { session, todo } from '../../db/schema.js';
 import { NotFoundError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { firstActiveWatchThreadIdForTodo } from '../../services/coordinator/watch-store.js';
@@ -33,6 +33,7 @@ import {
 } from './queued-send.js';
 import { stopProjectTaskAppsIfLive, stopTaskAppIfLive } from './task-apps.js';
 import { endMergeOfStoppedSession } from './task-ship.js';
+import { cancelPendingOarFollowupsForTodo } from './todo-archive-cleanup.js';
 import { writeTodoPhase } from './todo-writers.js';
 import { setTodoPhase } from './todos.js';
 
@@ -458,14 +459,7 @@ function teardownTodoFollowupsAndMerge(
   deps: StopArchiveDeps,
   todoRow: Pick<TodoRow, 'id' | 'latestBuildId'>,
 ): void {
-  const sessionIds = deps.db
-    .select({ id: todoRun.runId })
-    .from(todoRun)
-    .where(eq(todoRun.todoId, todoRow.id))
-    .all()
-    .map((run) => run.id);
-  if (todoRow.latestBuildId !== null) sessionIds.push(todoRow.latestBuildId);
-  cancelPendingOarSessionFollowups(deps.db, sessionIds);
+  cancelPendingOarFollowupsForTodo(deps.db, todoRow.id, todoRow.latestBuildId);
   if (todoRow.latestBuildId !== null) endMergeOfStopped(deps, todoRow.latestBuildId);
   stopTaskAppIfLive(deps, todoRow.id);
 }

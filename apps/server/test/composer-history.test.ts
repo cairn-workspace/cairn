@@ -1,8 +1,8 @@
 import { COMPOSER_HISTORY_LIMIT } from '@cairn/shared';
 import { afterEach, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread, session, user } from '../src/db/schema.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { readComposerHistory } from '../src/runtime/conversations/composer-history.js';
-import type { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 let server: TestServer | null = null;
@@ -126,7 +126,7 @@ test('worker session ownerInputs skip blank entries and merge trimmed text by ti
       updatedAt: now,
     })
     .run();
-  const store = {
+  const store = Object.assign(oarStreamStoreOf(s.ctx), {
     readSessionMetadata: (id: string) =>
       id === 'ws-hist-1'
         ? {
@@ -136,7 +136,7 @@ test('worker session ownerInputs skip blank entries and merge trimmed text by ti
             ],
           }
         : null,
-  } as unknown as OarStreamStore;
+  });
   const result = readComposerHistory(s.db, { teamId: s.team.id, userId: s.user.id }, { store });
   expect(result.entries).toEqual(['worker follow-up']);
 });

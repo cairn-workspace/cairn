@@ -189,15 +189,19 @@ describe('Issue #6838: Runtime approval choices and answering', () => {
       .set({ tokenHash: sha256Hex(machineToken) })
       .where(eq(machineTable.id, machineId))
       .run();
-    const received: Array<Record<string, unknown>> = [];
+    const received: Array<
+      Extract<
+        Parameters<Parameters<typeof s.machineHub.subscribeMachine>[2]>[0],
+        { type: 'oar.worker.control' }
+      >
+    > = [];
     let allowDelivery = true;
     s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
-      const rec: Record<string, unknown> = { ...event };
-      if (rec.type === 'oar.worker.control') {
-        received.push(rec);
+      if (event.type === 'oar.worker.control') {
+        received.push(event);
         resolvePendingWorkerControl({
-          requestId: String(rec.requestId),
-          runEpoch: Number(rec.runEpoch ?? 1),
+          requestId: String(event.requestId),
+          runEpoch: Number(event.runEpoch ?? 1),
           ok: allowDelivery,
           ...(allowDelivery ? {} : { error: 'runtime exited' }),
         });
@@ -363,14 +367,18 @@ describe('Issue #6838: Runtime approval choices and answering', () => {
       .set({ tokenHash: sha256Hex(machineToken) })
       .where(eq(machineTable.id, machineId))
       .run();
-    const received: Array<Record<string, unknown>> = [];
+    const received: Array<
+      Extract<
+        Parameters<Parameters<typeof s.machineHub.subscribeMachine>[2]>[0],
+        { type: 'oar.worker.control' }
+      >
+    > = [];
     s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
-      const rec: Record<string, unknown> = { ...event };
-      if (rec.type === 'oar.worker.control') {
-        received.push(rec);
+      if (event.type === 'oar.worker.control') {
+        received.push(event);
         resolvePendingWorkerControl({
-          requestId: String(rec.requestId),
-          runEpoch: Number(rec.runEpoch ?? 1),
+          requestId: String(event.requestId),
+          runEpoch: Number(event.runEpoch ?? 1),
           ok: true,
         });
       }

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { sanitizeFeedbackText } from '../src/system/feedback.js';
-import { bootServer, ownerHeaders } from './helpers.js';
+import { bootServer, ownerHeaders, sqliteClientOf, type TestServer } from './helpers.js';
 
 const AUTH_TOKEN = 'fb-sanitize-test-token-abcdef1234567890';
 const cleanups: Array<() => void> = [];
@@ -22,13 +22,11 @@ function makeDir(): string {
   return dir;
 }
 
-function readStoredPayload(db: unknown, id: string): string {
-  const sqlite = (
-    db as unknown as {
-      $client: { prepare(sql: string): { get(rowId: string): { payload: string } | undefined } };
-    }
-  ).$client;
-  return sqlite.prepare('SELECT payload FROM feedback_report WHERE id = ?').get(id)?.payload ?? '';
+function readStoredPayload(db: TestServer['db'], id: string): string {
+  const row = sqliteClientOf(db)
+    .prepare('SELECT payload FROM feedback_report WHERE id = ?')
+    .get(id) as { payload: string } | undefined;
+  return row?.payload ?? '';
 }
 
 describe('feedback sanitization', () => {
