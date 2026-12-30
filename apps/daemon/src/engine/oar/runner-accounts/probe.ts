@@ -269,9 +269,10 @@ export async function probeRunnerAccount(
     return null;
   };
   const previousUsageRecord = ctx.lastProbedUsage.get(accountKey);
+  const accountUsageFn = runtime.accountUsage;
   const shouldProbeUsage =
-    instAvailable &&
-    typeof runtime.accountUsage === 'function' &&
+    availableInst !== null &&
+    typeof accountUsageFn === 'function' &&
     shouldProbeAccountUsage({
       vendor,
       forceRefresh,
@@ -282,18 +283,17 @@ export async function probeRunnerAccount(
       rateLimitBlockedUntil: ctx.rateLimitTracker?.blockedUntil(accountKey),
     });
   const usageTimeoutToken = Symbol('usage-timeout');
-  const usagePromise = shouldProbeUsage
-    ? withTimeout<unknown>(
-        (
-          runtime.accountUsage as unknown as (
-            installation: unknown,
-            opts?: { env?: Record<string, string>; timeoutMs?: number },
-          ) => Promise<unknown>
-        )(inst, { env: probeEnv, timeoutMs: ctx.usageProbeTimeoutMs }).catch(noteFailure),
-        ctx.usageProbeTimeoutMs,
-        usageTimeoutToken,
-      )
-    : Promise.resolve<unknown>(null);
+  const usagePromise =
+    shouldProbeUsage && availableInst !== null && typeof accountUsageFn === 'function'
+      ? withTimeout<unknown>(
+          accountUsageFn(availableInst, {
+            env: probeEnv,
+            timeoutMs: ctx.usageProbeTimeoutMs,
+          }).catch(noteFailure),
+          ctx.usageProbeTimeoutMs,
+          usageTimeoutToken,
+        )
+      : Promise.resolve<unknown>(null);
 
   const [authRaw, usageRawOrTimeout] = await Promise.all([authPromise, usagePromise]);
   const usageTimedOut = usageRawOrTimeout === usageTimeoutToken;
