@@ -70,3 +70,107 @@ test("what is said before the last message has left waits for it, and the conver
   expect([talk.phase(), sent]).toEqual(["thinking", ["先改登录页"]]);
   talk.end();
 });
+
+test("trailing ASR words after send succeeds do not kill the conversation; false return does", async () => {
+  const words = signal("");
+  const sending = signal(false);
+  const active = signal(false);
+  let nextResult: boolean = true;
+  const voice = {
+    phase: () => (active() ? "listening" : "off"),
+    active,
+    heard: signal([]),
+    start: () => active.set(true),
+    cancel: () => active.set(false),
+    leave: () => active.set(false),
+    hangUp: () => {},
+    mute: () => {},
+    level: () => 0,
+    hearsOverSpeaker: () => false,
+    finishAndSend: (send: () => void) => {
+      active.set(false);
+      send();
+    },
+  } as unknown as VoiceInput;
+  const talk = createVoiceConversation({
+    voice,
+    words,
+    sending,
+    send: async () => {
+      // Simulate trailing ASR text arriving right after composer clears
+      words.set("呃");
+      return nextResult;
+    },
+    stop: async () => {},
+    running: () => false,
+    reply: () => null,
+    writing: () => "",
+    host: () => null,
+    onUnspoken: () => {},
+  });
+  talk.start();
+  words.set("先改登录页");
+  talk.saidIt();
+  await turn();
+  await turn();
+  expect(talk.phase()).toBe("thinking");
+  talk.end();
+
+  nextResult = false;
+  talk.start();
+  words.set("再试一次");
+  talk.saidIt();
+  await turn();
+  await turn();
+  expect(talk.phase()).toBe("off");
+});
+
+test("a reply arriving 2000ms after running drops still enters speaking instead of resetting to listening", async () => {
+  const words = signal("");
+  const sending = signal(false);
+  const running = signal(false);
+  const active = signal(false);
+  const reply = signal<{ id: string; text: string } | null>(null);
+  const voice = {
+    phase: () => (active() ? "listening" : "off"),
+    active,
+    heard: signal([]),
+    start: () => active.set(true),
+    cancel: () => active.set(false),
+    leave: () => active.set(false),
+    hangUp: () => {},
+    mute: () => {},
+    level: () => 0,
+    hearsOverSpeaker: () => false,
+    finishAndSend: (send: () => void) => {
+      active.set(false);
+      send();
+    },
+  } as unknown as VoiceInput;
+  const talk = createVoiceConversation({
+    voice,
+    words,
+    sending,
+    send: async () => {
+      words.set("");
+      running.set(true);
+      setTimeout(() => running.set(false), 50);
+      setTimeout(() => reply.set({ id: "r-delayed", text: "两秒后依然播报。" }), 2000);
+      return true;
+    },
+    stop: async () => {},
+    running,
+    reply,
+    writing: () => "",
+    host: () => ({ host: { id: "h", name: "local", url: "https://example.invalid", token: "t", source: "local-config" }, teamId: "t1" }),
+    onUnspoken: () => {},
+  });
+  talk.start();
+  words.set("什么时候好");
+  talk.saidIt();
+  await new Promise((r) => setTimeout(r, 1800));
+  expect(talk.phase()).toBe("thinking");
+  await new Promise((r) => setTimeout(r, 400));
+  expect(talk.phase()).toBe("speaking");
+  talk.end();
+});

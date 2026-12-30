@@ -248,10 +248,20 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     sending: sendingMessage,
     running: () => isRunningNow(),
     reply: () => {
+      if (isOarView()) {
+        const last = groupedOar().findLast((item) => item.kind === "assistant" && item.text.trim().length > 0 && !item.streaming);
+        return last && last.kind === "assistant" ? { id: last.key, text: last.text } : null;
+      }
       const last = messages().findLast((m) => m.role === "assistant" && extractMessageText(visibleReply(m.content)).trim().length > 0);
       return last ? { id: last.id, text: extractMessageText(visibleReply(last.content)) } : null;
     },
-    writing: liveStreamText,
+    writing: () => {
+      if (isOarView()) {
+        const last = groupedOar().at(-1);
+        return last?.kind === "assistant" && last.streaming ? last.text : "";
+      }
+      return liveStreamText();
+    },
     host: () => {
       const host = hostConfig();
       const teamId = bootstrapData()?.teamId;
@@ -853,25 +863,25 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     session.submit();
   };
 
-  const sendDraft = async (mode?: MessageArrival) => {
+  const sendDraft = async (mode?: MessageArrival): Promise<boolean> => {
     const waiting = asked();
     if (waiting && waiting.quick && canSend()) {
       if (waiting.session.submit(draft())) {
         composer.setText("");
         void draftManager.clear(currentDraftScope());
+        return true;
       }
-      return;
+      return false;
     }
-    if (!canSend() || sendingMessage() || keptFromSending()) return;
+    if (!canSend() || sendingMessage() || keptFromSending()) return false;
     const deferQuestions = Boolean(question());
     const quote = quotedSnippet();
     const words = draft();
     const sideChat = parseSideChatCommand(words);
     if (sideChat.isSideChat) {
-      await sendAndEmpty(() =>
+      return sendAndEmpty(() =>
         openSideChatTab({ initialPrompt: sideChat.question, scope: currentDraftScope() }),
       );
-      return;
     }
     const lastVoice = voice.consumeLastVoiceText();
     if (lastVoice) learnCorrections(lastVoice, words);
@@ -888,6 +898,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     );
     if (quote && shouldRestoreClearedQuote({ ok: sent, currentQuotePresent: Boolean(quotedSnippet()) }))
       quotedSnippet.set(quote);
+    return sent;
   };
 
   const blockingOverlayOpen = () =>

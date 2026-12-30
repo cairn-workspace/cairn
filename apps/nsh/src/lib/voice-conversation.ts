@@ -14,7 +14,7 @@ export interface SpokenReply {
   text: string;
 }
 
-const REPLY_LANDS_MS = 1500;
+const REPLY_LANDS_MS = 4500;
 const WATCH_MS = 50;
 const FALSE_ALARM_MS = 1500;
 const LONGEST_TRY_MS = 3000;
@@ -115,8 +115,8 @@ export function createVoiceConversation(input: {
   };
 
   const deliver = async () => {
-    await input.send();
-    if (now() === "thinking" && spokenWords()) end();
+    const result = await input.send();
+    if (now() === "thinking" && result === false) end();
   };
 
   const saidIt = () => {

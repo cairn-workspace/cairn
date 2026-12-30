@@ -34,6 +34,8 @@ import {
 } from "../../lib/transcript-pane";
 import { TranscriptQuoteContext } from "../../lib/transcript-quote";
 import { createVoiceInput } from "../../lib/voice-input";
+import { createVoiceConversation } from "../../lib/voice-conversation";
+import { createVoiceSounds } from "../../lib/voice-sounds";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../../lib/window-shortcuts";
 import {
   activeView,
@@ -121,13 +123,13 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
     return { ok, sent };
   };
 
-  const sendDraft = async () => {
+  const sendDraft = async (): Promise<boolean> => {
     const raw = untracked(composer.text).trim();
     const quote = untracked(quoted);
-    if (!raw || untracked(loading) || sendAction.pending()) return;
+    if (!raw || untracked(loading) || sendAction.pending()) return false;
     const parsed = parseSideChatCommand(raw);
     const questionText = parsed.isSideChat ? parsed.question : raw;
-    if (!questionText) return;
+    if (!questionText) return false;
     const body = withOptionalQuote(quote?.text, questionText);
     scrollCtrl.onSend();
     if (quote) quoted.set(null);
@@ -163,7 +165,8 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
 
   const composer = createComposerEditor(
     () => {
-      if (untracked(voice.active)) voice.finish();
+      if (untracked(talk.active)) talk.saidIt();
+      else if (untracked(voice.active)) voice.finish();
       else void sendDraft();
     },
     undefined,
@@ -192,6 +195,38 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
       }),
   });
   cleanup(voice.leave);
+  const talk = createVoiceConversation({
+    voice,
+    words: composer.text,
+    send: () => sendDraft(),
+    stop: async () => {},
+    sending: () => sendAction.pending(),
+    running: loading,
+    reply: () => {
+      const last = turns().findLast((turn) => Boolean(turn.answer?.trim()));
+      return last && last.answer ? { id: String(last.id), text: last.answer } : null;
+    },
+    writing: () => {
+      if (!loading()) return "";
+      return turns().at(-1)?.answer ?? "";
+    },
+    host: () => {
+      const host = hostConfig();
+      const teamId = bootstrapData()?.teamId;
+      return host && teamId ? { host, teamId } : null;
+    },
+    onUnspoken: (why) => {
+      const key =
+        why === "stand-in"
+          ? "voiceControls.talkStandIn"
+          : why === "no-voice"
+            ? "voiceControls.talkNoVoice"
+            : "voiceControls.talkFailed";
+      showToast(t(key), { tone: "warn" });
+    },
+  });
+  createVoiceSounds({ talking: talk.active, hearing: voice.active });
+  cleanup(talk.end);
 
   const scroller = createTranscriptScroller({
     ctrl: scrollCtrl,
@@ -218,8 +253,18 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
     drawnPagesOf(turns().flatMap((turn) => (turn.answer ? [turn.answer] : []))),
   );
 
-  const placeholder = () =>
-    voice.active() ? t("convPane.placeholderListening") : t("btw.placeholder");
+  const canTalk = () => !loading() && !canSend() && voice.available();
+  const placeholder = () => {
+    if (talk.active()) {
+      if (talk.phase() === "speaking") {
+        return talk.canCutIn()
+          ? t("voiceControls.talkCutInPlaceholder")
+          : t("voiceControls.talkButtonBreakInPlaceholder");
+      }
+      return talk.phase() === "listening" && voice.active() ? t("convPane.placeholderListening") : "";
+    }
+    return voice.active() ? t("convPane.placeholderListening") : t("btw.placeholder");
+  };
   const modelMeta = () => modelMetaOf(activeModelChoice());
   const composerSingleRow = () =>
     !composerNeedsTwoRows({
@@ -355,9 +400,12 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
               inputTestID="side-chat-composer-input"
               sendTestID="side-chat-send-btn"
               micTestID="side-chat-mic-btn"
+              talkTestID="side-chat-talk-btn"
               session={composer}
               placeholder={placeholder()}
               voice={voice}
+              talk={talk}
+              canTalk={canTalk()}
               canSend={canSend()}
               busy={loading()}
               singleRow={composerSingleRow()}
