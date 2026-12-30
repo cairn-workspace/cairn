@@ -80,7 +80,10 @@ import { reconcileOwners } from '../../system/owner.js';
 import { insertGateAnnouncement } from '../conversations/transcript.js';
 import { includingArchived } from './active-records.js';
 import { assertPhaseTransition, canManualMovePhase, canTransitionPhase } from './phase.js';
-import { applyTodoArchiveCleanupInTx } from './todo-archive-cleanup.js';
+import {
+  applyTodoArchiveCleanupInTx,
+  cancelPendingOarFollowupsForTodo,
+} from './todo-archive-cleanup.js';
 import {
   deleteTodosByIds,
   type TransitionTodoPhaseParams,
@@ -770,6 +773,7 @@ export function deleteTodo(deps: TodoDeps, id: string): boolean {
     retireTodoDeliverables(db, [id]);
     retireTodoPushState(db, existing.teamId, [id]);
     retireEntityNotifications(db, existing.teamId, [id]);
+    cancelPendingOarFollowupsForTodo(db, id, existing.latestBuildId);
     deleteTodosByIds(db, [id]);
     removeChiefWatchesForTodos(db, existing.teamId, [id]);
   });

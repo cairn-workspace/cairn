@@ -3,7 +3,7 @@ import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { cancelQuotaWaitControlsForTodo } from '../../accounts/providers/quota-classifier.js';
 import type { Db } from '../../db/client.js';
 import type { CommitEffects } from '../../db/commit-effects.js';
-import { todo } from '../../db/schema.js';
+import { todo, todoRun } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import {
   closeMergeCardsForSession,
@@ -11,6 +11,7 @@ import {
 } from '../../services/coordinator/coordinator-question-store.js';
 import { dropHeldUpdatesForTodos } from '../../services/coordinator/holding-updates.js';
 import { removeChiefWatchesForTodos } from '../../services/coordinator/watch-store.js';
+import { cancelPendingOarSessionFollowups } from '../../services/oar/oar-worker-dispatch.js';
 import {
   ARCHIVED_SCHEDULE_PAUSE_REASON,
   pauseTodoSchedule,
@@ -21,6 +22,21 @@ export interface TodoArchiveCleanupDeps extends CommitEffects {
   db: Db;
   hub?: TeamStreamHub;
   convHub?: ConversationStreamHub;
+}
+
+export function cancelPendingOarFollowupsForTodo(
+  db: Db,
+  todoId: string,
+  latestBuildId: string | null,
+): number {
+  const runIds = db
+    .select({ id: todoRun.runId })
+    .from(todoRun)
+    .where(eq(todoRun.todoId, todoId))
+    .all()
+    .map((run) => run.id);
+  const sessionIds = latestBuildId !== null ? [...new Set([...runIds, latestBuildId])] : runIds;
+  return cancelPendingOarSessionFollowups(db, sessionIds);
 }
 
 export function applyTodoArchiveCleanupInTx(
@@ -38,6 +54,7 @@ export function applyTodoArchiveCleanupInTx(
     ARCHIVED_SCHEDULE_PAUSE_REASON,
   );
   cancelQuotaWaitControlsForTodo(deps.db, row.id, [row.latestBuildId], at);
+  cancelPendingOarFollowupsForTodo(deps.db, row.id, row.latestBuildId);
   if (row.latestBuildId !== null) {
     closeTaskCardsForSession(deps, row.latestBuildId, OAR_TASK_ENDED_REASON, {
       includeParked: true,
