@@ -67,7 +67,7 @@ describe('s123 RunnerAccountsManager login relay', () => {
       vendor: 'claude',
       label: 'Work',
       onEvent: (ev) => {
-        events.push(ev as unknown as Record<string, unknown>);
+        events.push({ ...ev });
         if (ev.state === 'enter-code') {
           mgr.submitLoginCode('login_1', 'CODE-FROM-BROWSER');
         }
@@ -129,7 +129,7 @@ describe('s123 RunnerAccountsManager login relay', () => {
       loginId: 'login_cancel',
       vendor: 'codex',
       onEvent: (ev) => {
-        events.push(ev as unknown as Record<string, unknown>);
+        events.push({ ...ev });
         if (ev.state === 'enter-code') {
           mgr.cancelLogin('login_cancel');
         }

@@ -377,11 +377,7 @@ describe('s111: MacBook runner agent-browser provisioning & workspaceDisk free s
       fetchImpl,
     } as Parameters<typeof createMachineToolService>[0]);
 
-    (
-      service as unknown as {
-        startProvisioning?: (opts: { signal: AbortSignal; onChange: () => void }) => void;
-      }
-    ).startProvisioning?.({
+    service.startProvisioning?.({
       signal: abort.signal,
       onChange: () => {
         seenReasons.push(service.list()[0]?.unavailableReason);
@@ -493,11 +489,7 @@ describe('s111: MacBook runner agent-browser provisioning & workspaceDisk free s
 
     const abort = new AbortController();
     const reasons: string[] = [];
-    (
-      service as unknown as {
-        startProvisioning?: (opts: { signal: AbortSignal; onChange: () => void }) => void;
-      }
-    ).startProvisioning?.({
+    service.startProvisioning?.({
       signal: abort.signal,
       onChange: () => {
         const reason = service.list()[0]?.unavailableReason;

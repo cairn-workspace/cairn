@@ -168,12 +168,17 @@ describe('Antigravity probe negative cache and listModels single-flight deduplic
     const antigravityPlanCache = new Map();
     const ctx: ProbeAccountContext = {
       runtimes,
-      vendors: Object.fromEntries(
-        RUNNER_ACCOUNT_VENDORS.map((v) => [
-          v,
-          { active: null, accounts: v === 'antigravity' ? { [meta.id]: meta } : {}, order: [] },
-        ]),
-      ) as unknown as ProbeAccountContext['vendors'],
+      vendors: RUNNER_ACCOUNT_VENDORS.reduce(
+        (acc, v) => {
+          acc[v] = {
+            activeAccountId: null,
+            accounts: v === 'antigravity' ? { [meta.id]: meta } : {},
+            order: [],
+          };
+          return acc;
+        },
+        {} as ProbeAccountContext['vendors'],
+      ),
       disableHostProbes: false,
       probeTimeoutMs: 300,
       usageProbeTimeoutMs: 300,
