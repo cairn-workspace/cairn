@@ -38,7 +38,7 @@ describe('Area 4 (Server): 5-Layer Notification Restraint', () => {
     ).json()) as { id: string };
 
     // Put both into needs_input
-    s.db.update(todo).set({ phase: 'confirm' }).where(eq(todo.id, parentTodo.id)).run();
+    s.db.update(todo).set({ phase: 'needs_input' }).where(eq(todo.id, parentTodo.id)).run();
 
     const childSessionId = 'child-sess-1';
     s.db
@@ -57,7 +57,7 @@ describe('Area 4 (Server): 5-Layer Notification Restraint', () => {
       .run();
     s.db
       .update(todo)
-      .set({ phase: 'confirm', latestBuildId: childSessionId })
+      .set({ phase: 'needs_input', latestBuildId: childSessionId })
       .where(eq(todo.id, childTodo.id))
       .run();
 

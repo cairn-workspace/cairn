@@ -78,10 +78,10 @@ async function world(phase: Phase = 'building') {
 
 afterEach(() => vi.restoreAllMocks());
 
-test.each(['done', 'failed', 'confirm'] as const)(
+test.each(['done', 'failed', 'needs_input'] as const)(
   'archived %s phase events remain silent without preventing reconciliation',
   async (phase) => {
-    const s = await world(phase === 'confirm' ? 'planning' : 'building');
+    const s = await world(phase === 'needs_input' ? 'building' : 'building');
     expect((await req(s.app, 'POST', `/api/todos/${s.record.id}/archive`)).status).toBe(200);
     setTodoPhase(s.svc, s.record.id, phase);
     expect(s.send).not.toHaveBeenCalled();
@@ -95,7 +95,7 @@ test.each(['done', 'failed', 'confirm'] as const)(
 test('the owner sweep sends nothing for a task archived before its phase changed', async () => {
   const s = await world();
   expect((await req(s.app, 'POST', `/api/todos/${s.record.id}/archive`)).status).toBe(200);
-  s.db.update(todo).set({ phase: 'confirm' }).where(eq(todo.id, s.record.id)).run();
+  s.db.update(todo).set({ phase: 'needs_input' }).where(eq(todo.id, s.record.id)).run();
   reconcileOwners(s.svc);
   expect(s.send).not.toHaveBeenCalled();
 });

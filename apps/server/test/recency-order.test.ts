@@ -280,7 +280,7 @@ describe('server recency ordering contracts', () => {
       .run();
 
     const phaseForSection = {
-      needs_input: 'confirm',
+      needs_input: 'needs_input',
       failed: 'failed',
       up_next: 'todo',
       working: 'building',

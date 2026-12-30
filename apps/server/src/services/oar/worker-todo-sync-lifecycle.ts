@@ -2,6 +2,7 @@ import { isWorkspaceTaskRole } from '@cairn/oar-runtime';
 import {
   type GitReceipt,
   isEndedPhase,
+  isOwnerWaitingTodoPhase,
   isSettledTodoPhase as isSharedSettledTodoPhase,
   LIVE_OR_WARM_OAR_SESSION_STATUSES,
   OAR_QUESTION_SESSION_PREFIX,
@@ -119,7 +120,7 @@ export async function syncOarWorkerTodoStatus(
     parentChiefThreadId?: string | null;
   },
   status: OarWorkerTerminalStatus,
-  options: { fromStatus?: string } = {},
+  options: { fromStatus?: string; skipOwnerNotify?: boolean } = {},
 ): Promise<TodoRecord | null> {
   if (!isWorkspaceTaskRole(sessionRow.kind)) return null;
   if (status !== 'active') {
@@ -155,7 +156,7 @@ async function syncOarWorkerTodoStatusInner(
     parentChiefThreadId?: string | null;
   },
   status: OarWorkerTerminalStatus,
-  options: { fromStatus?: string } = {},
+  options: { fromStatus?: string; skipOwnerNotify?: boolean } = {},
 ): Promise<TodoRecord | null> {
   const row = linkedTodo(deps.db, sessionRow.id);
   if (row === undefined || row.teamId !== sessionRow.teamId) return null;
@@ -200,11 +201,17 @@ async function syncOarWorkerTodoStatusInner(
     (options.fromStatus === 'warm_idle' ||
       options.fromStatus === 'completed' ||
       options.fromStatus === 'waiting_question');
+  const isProcessColdStatus =
+    status === 'disposed' ||
+    status === 'interrupted' ||
+    status === 'failed' ||
+    status === 'rate_limited';
   const isSettledTodoPhase = (phase: string) =>
     isSharedSettledTodoPhase(phase) ||
     (phase === 'needs_input' &&
-      (warmIdleDisposal || hasPendingParkedOarQuestion(deps.db, sessionRow.id)));
-  const disposalAfterSettled = status === 'disposed' && isSettledTodoPhase(record.phase);
+      (warmIdleDisposal || hasPendingParkedOarQuestion(deps.db, sessionRow.id))) ||
+    (isProcessColdStatus && isOwnerWaitingTodoPhase(phase));
+  const disposalAfterSettled = isProcessColdStatus && isSettledTodoPhase(record.phase);
   const duplicateCompleted =
     status === 'completed' &&
     !resumedFromLive &&
@@ -243,7 +250,7 @@ async function syncOarWorkerTodoStatusInner(
     latestRecord === null ||
     latestRecord.archivedAt !== null ||
     latestRecord.phase === 'closed' ||
-    (status === 'disposed' && isSettledTodoPhase(latestRecord.phase)) ||
+    (isProcessColdStatus && isSettledTodoPhase(latestRecord.phase)) ||
     (status === 'completed' &&
       !resumedFromLive &&
       (latestRecord.phase === 'waiting_merge' || latestRecord.phase === 'needs_input')) ||
@@ -354,7 +361,7 @@ async function syncOarWorkerTodoStatusInner(
         phase: 'failed',
       });
     }
-    const completedPhase: 'needs_input' | 'waiting_merge' | 'confirm' | 'done' | 'building' | null =
+    const completedPhase: 'needs_input' | 'waiting_merge' | 'done' | 'building' | null =
       parseWorkerNeedsOwner(result) !== null
         ? 'needs_input'
         : unmerged
@@ -368,7 +375,7 @@ async function syncOarWorkerTodoStatusInner(
                 deps.quietWakes === true ||
                 (sessionRow.parentChiefThreadId === null &&
                   !hasWatchingCoordinator(deps.db, currentRecord.teamId, currentRecord.id))
-              ? 'confirm'
+              ? 'needs_input'
               : currentRecord.phase === 'needs_input'
                 ? 'building'
                 : null;
@@ -454,7 +461,11 @@ async function syncOarWorkerTodoStatusInner(
           currentRecord.id,
           completedPhase,
           { lastRunAt: nowMs() },
-          { silentNotification: true, silentSettleThreadId: threadId },
+          {
+            silentNotification: true,
+            silentSettleThreadId: threadId,
+            ...(options.skipOwnerNotify === true ? { skipOwnerNotify: true } : {}),
+          },
         );
       } else {
         directTerminalPhase(deps, currentRecord, completedPhase);

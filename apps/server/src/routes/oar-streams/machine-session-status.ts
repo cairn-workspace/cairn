@@ -1,4 +1,5 @@
 import {
+  isOwnerWaitingSessionStatus,
   MACHINE_API_ROUTES,
   machineOarSessionStatusBodySchema,
   machineOarWorkerControlResultBodySchema,
@@ -370,25 +371,19 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
         updated.status === 'interrupted')
     ) {
       settleFixedTaskApp(ctx, updated.id, updated.status === 'completed' ? 'completed' : 'ended');
-      const waitingQuestionEnded =
-        row.status === 'waiting_question' &&
-        (updated.status === 'completed' ||
-          updated.status === 'disposed' ||
-          updated.status === 'interrupted' ||
-          updated.status === 'failed');
-      if (waitingQuestionEnded) {
+      const ownerWaiting = isOwnerWaitingSessionStatus(row.status);
+      if (ownerWaiting) {
         parkPendingOarQuestionsForSession(oarControlPlaneDepsOf(ctx), updated.id);
+      } else {
+        const warmIdleEnded =
+          row.status === 'warm_idle' &&
+          (updated.status === 'disposed' ||
+            updated.status === 'interrupted' ||
+            updated.status === 'failed');
+        closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), updated.id, {
+          includeParked: updated.status !== 'completed' && !warmIdleEnded,
+        });
       }
-      const warmIdleEnded =
-        row.status === 'warm_idle' &&
-        (updated.status === 'disposed' ||
-          updated.status === 'interrupted' ||
-          updated.status === 'failed');
-      const preserveParkedQuestions =
-        updated.status === 'completed' || warmIdleEnded || waitingQuestionEnded;
-      closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), updated.id, {
-        includeParked: !preserveParkedQuestions,
-      });
       const settledShip = settleOarSessionShipIfPending({
         db: ctx.db,
         store: oarStreamStoreOf(ctx),
@@ -521,6 +516,7 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
       updated.kind === 'worker' &&
       watchedByCoordinator &&
       (updated.status === 'completed' || updated.status === 'failed');
+    let lifecycleNeedsOwnerNotified = false;
     if (
       !parkedForQuestion &&
       !answersNextMessage &&
@@ -546,6 +542,9 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
           }),
           lifecycleOutcome,
         );
+        if (lifecycleOutcome === 'waiting_question') {
+          lifecycleNeedsOwnerNotified = true;
+        }
       } catch (error) {
         ctx.logger?.warn(
           {
@@ -594,7 +593,10 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
           oarWorkerTodoSyncDepsOf(ctx),
           { ...updated, kind: 'worker' },
           updated.status as Parameters<typeof syncOarWorkerTodoStatus>[2],
-          { fromStatus: row.status },
+          {
+            fromStatus: row.status,
+            ...(lifecycleNeedsOwnerNotified ? { skipOwnerNotify: true } : {}),
+          },
         );
       } catch (error) {
         ctx.logger?.warn(

@@ -3,8 +3,6 @@ import { UI_SHARED } from '../i18n/ui/shared.js';
 export const PHASE_VALUES = [
   'todo',
   'queued',
-  'planning',
-  'confirm',
   'building',
   'needs_input',
   'waiting_merge',
@@ -16,24 +14,82 @@ export const PHASE_VALUES = [
 
 export type Phase = (typeof PHASE_VALUES)[number];
 
-export const WORK_STATE_VALUES = [
-  'unstarted',
-  'queued',
-  'planning',
-  'confirm',
-  'building',
-  'needs_input',
-  'waiting_merge',
-  'done',
-  'failed',
-  'stopped',
-  'closed',
-] as const;
+export const TODO_LIFECYCLE_VALUES = ['pending', 'running', 'done', 'failed', 'stopped'] as const;
 
-export type WorkState = (typeof WORK_STATE_VALUES)[number];
+export type TodoLifecycle = (typeof TODO_LIFECYCLE_VALUES)[number];
 
-export function workStateOfPhase(phase: Phase): WorkState {
-  return phase === 'todo' ? 'unstarted' : phase;
+export const TODO_WAIT_REASON_VALUES = ['none', 'owner', 'system'] as const;
+
+export type TodoWaitReason = (typeof TODO_WAIT_REASON_VALUES)[number];
+
+export const SESSION_PROCESS_STATE_VALUES = ['cold', 'running', 'warm'] as const;
+
+export type SessionProcessState = (typeof SESSION_PROCESS_STATE_VALUES)[number];
+
+export interface BusinessTodoState {
+  readonly lifecycle: TodoLifecycle;
+  readonly waitReason: TodoWaitReason;
+  readonly archived: boolean;
+}
+
+export function normalizeLegacyPhase(phase: string): Phase {
+  if (phase === 'planning') return 'building';
+  if (phase === 'confirm') return 'needs_input';
+  if ((PHASE_VALUES as readonly string[]).includes(phase)) return phase as Phase;
+  return 'todo';
+}
+
+export function businessStateFromPhase(
+  phase: Phase | string,
+  options?: { readonly archivedAt?: number | null; readonly waitReason?: TodoWaitReason },
+): BusinessTodoState {
+  const normalized = normalizeLegacyPhase(phase);
+  const archived = options?.archivedAt != null || normalized === 'closed';
+  switch (normalized) {
+    case 'todo':
+      return { lifecycle: 'pending', waitReason: options?.waitReason ?? 'none', archived };
+    case 'queued':
+      return { lifecycle: 'running', waitReason: options?.waitReason ?? 'system', archived };
+    case 'building':
+      return { lifecycle: 'running', waitReason: options?.waitReason ?? 'none', archived };
+    case 'needs_input':
+    case 'waiting_merge':
+      return { lifecycle: 'running', waitReason: options?.waitReason ?? 'owner', archived };
+    case 'done':
+      return { lifecycle: 'done', waitReason: 'none', archived };
+    case 'failed':
+      return { lifecycle: 'failed', waitReason: 'none', archived };
+    case 'stopped':
+    case 'closed':
+      return { lifecycle: 'stopped', waitReason: 'none', archived };
+  }
+}
+
+export function isOwnerWaitingTodoPhase(phase: string): boolean {
+  const normalized = normalizeLegacyPhase(phase);
+  return normalized === 'needs_input' || normalized === 'waiting_merge';
+}
+
+export function processStateFromSessionStatus(status: string): SessionProcessState {
+  switch (status) {
+    case 'opening':
+    case 'active':
+    case 'stopping':
+      return 'running';
+    case 'warm_idle':
+    case 'waiting_approval':
+    case 'waiting_question':
+    case 'needs_attention':
+      return 'warm';
+    default:
+      return 'cold';
+  }
+}
+
+export function isOwnerWaitingSessionStatus(status: string): boolean {
+  return (
+    status === 'waiting_approval' || status === 'waiting_question' || status === 'needs_attention'
+  );
 }
 
 export type TodoPhaseAction = 'complete' | 'retry' | 'archive' | 'open';
@@ -58,18 +114,6 @@ export const TODO_PHASE_CONTRACT: Readonly<Record<Phase, TodoPhaseContractEntry>
   },
   queued: {
     section: 'working',
-    leftControl: 'checkbox',
-    allowedActions: ['complete', 'archive', 'open'],
-    primaryAction: 'open',
-  },
-  planning: {
-    section: 'working',
-    leftControl: 'checkbox',
-    allowedActions: ['complete', 'archive', 'open'],
-    primaryAction: 'open',
-  },
-  confirm: {
-    section: 'needs_input',
     leftControl: 'checkbox',
     allowedActions: ['complete', 'archive', 'open'],
     primaryAction: 'open',
@@ -135,8 +179,6 @@ export function todoLeftControl(phase: string): TodoLeftControl {
 export const PHASE_SEMANTICS: Readonly<Record<Phase, string>> = {
   todo: UI_SHARED['phase.todo.semantics'].zh,
   queued: UI_SHARED['phase.queued.semantics'].zh,
-  planning: UI_SHARED['phase.planning.semantics'].zh,
-  confirm: UI_SHARED['phase.confirm.semantics'].zh,
   building: UI_SHARED['phase.building.semantics'].zh,
   needs_input: UI_SHARED['phase.needs_input.semantics'].zh,
   waiting_merge: UI_SHARED['phase.waiting_merge.semantics'].zh,
@@ -146,9 +188,9 @@ export const PHASE_SEMANTICS: Readonly<Record<Phase, string>> = {
   closed: UI_SHARED['phase.closed.semantics'].zh,
 };
 
-export const IN_PROGRESS_PHASES = ['queued', 'planning', 'building'] as const;
+export const IN_PROGRESS_PHASES = ['queued', 'building'] as const;
 
-export const WAITING_PHASES = ['confirm', 'needs_input', 'waiting_merge'] as const;
+export const WAITING_PHASES = ['needs_input', 'waiting_merge'] as const;
 
 export function isWaitingPhase(phase: string): boolean {
   return (WAITING_PHASES as readonly string[]).includes(phase);
@@ -170,9 +212,7 @@ export const NON_RUNNING_COMPACTION_PHASES = [
 export const ACTIVE_LINKABLE_PHASES = [
   'todo',
   'queued',
-  'planning',
   'building',
-  'confirm',
   'needs_input',
 ] as const satisfies readonly Phase[];
 
@@ -246,11 +286,8 @@ export function orthogonalStateFromPhase(phase: Phase): OrthogonalTaskState {
       return { execution: 'idle', blockedBy: 'none', archived: false };
     case 'queued':
       return { execution: 'queued', blockedBy: 'none', archived: false };
-    case 'planning':
     case 'building':
       return { execution: 'running', blockedBy: 'none', archived: false };
-    case 'confirm':
-      return { execution: 'paused', blockedBy: 'confirm', archived: false };
     case 'needs_input':
       return { execution: 'paused', blockedBy: 'input', archived: false };
     case 'waiting_merge':
