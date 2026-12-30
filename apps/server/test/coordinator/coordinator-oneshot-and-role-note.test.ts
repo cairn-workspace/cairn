@@ -10,13 +10,13 @@ import {
   writeTopModels,
 } from '../../src/accounts/providers/top-models.js';
 import { chiefTurnUsage, machine, routingRule, teamTopModels } from '../../src/db/schema.js';
+import { coordinatorHandoffSummarizer } from '../../src/runtime/oar/oar-session-handoff.js';
 import { createCoordinatorAutoDreamResolver } from '../../src/services/coordinator/autodream-model-runner.js';
 import {
   isCoordinatorAccountExhausted,
   runCoordinatorOneShot,
 } from '../../src/services/coordinator/coordinator-oneshot.js';
 import { buildCoordinatorMcpTools } from '../../src/services/coordinator/oar-coordinator-mcp.js';
-import { coordinatorHandoffSummarizer } from '../../src/services/oar/oar-session-handoff.js';
 import { bootServer } from '../helpers.js';
 
 const disposers: Array<() => void> = [];

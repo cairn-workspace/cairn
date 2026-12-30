@@ -14,13 +14,13 @@ import {
 import {
   OAR_QUESTION_SESSION_PREFIX,
   QUESTION_ANSWER_FOLLOWUP_PREFIX,
-} from '../src/services/oar/oar-card-markers.js';
-import { estimateLastTurnCacheUsage } from '../src/services/oar/oar-handoff-facts.js';
+} from '../src/runtime/oar/oar-card-markers.js';
+import { estimateLastTurnCacheUsage } from '../src/runtime/oar/oar-handoff-facts.js';
 import {
   isWorkerAwaitingHumanInput,
   WorkerCompactionEngine,
-} from '../src/services/oar/worker-compaction.js';
-import { enqueueOarWorkerFollowup } from '../src/services/oar/worker-dispatch-followup-store.js';
+} from '../src/runtime/oar/worker-compaction.js';
+import { enqueueOarWorkerFollowup } from '../src/runtime/oar/worker-dispatch-followup-store.js';
 import { openMemoryDb } from './test-db.js';
 
 const cleanups: Array<() => void> = [];

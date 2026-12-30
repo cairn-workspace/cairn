@@ -12,7 +12,7 @@ import {
 } from '../src/accounts/providers/quota-wait.js';
 import { chiefMessage, machine as machineTable, todo as todoTable } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
+import { oarWorkerDispatchOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
 import type { AppContext } from '../src/system/context.js';
 import { bootServer, insertMachine, postProject, req } from './helpers.js';
 

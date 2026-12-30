@@ -2,13 +2,13 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { helperReport, oarSessionFollowup, session, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { recordHelperReport } from '../src/runtime/oar/hierarchical-workers.js';
 import {
   stopActiveStepsForArchive,
   stopOarWorker,
   stopProjectWorkerSessions,
 } from '../src/runtime/tasks/build-stop.js';
 import { createTodo } from '../src/runtime/tasks/todos.js';
-import { recordHelperReport } from '../src/services/oar/hierarchical-workers.js';
 import { projectRunningWork } from '../src/state/projects/project-validation.js';
 import { createProject, deleteProject } from '../src/state/projects/projects.js';
 import { bootServer, insertMachine } from './helpers.js';

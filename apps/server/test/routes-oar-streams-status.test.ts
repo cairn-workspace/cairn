@@ -15,10 +15,10 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { oarApprovalCardId } from '../src/runtime/oar/oar-control-plane-hooks.js';
+import { DEFAULT_QUOTA_COOLDOWN_MS } from '../src/runtime/oar/worker-dispatch-runner-selection.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import { oarApprovalCardId } from '../src/services/oar/oar-control-plane-hooks.js';
-import { DEFAULT_QUOTA_COOLDOWN_MS } from '../src/services/oar/worker-dispatch-runner-selection.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 
 function activeQuotaCooldownUntil(

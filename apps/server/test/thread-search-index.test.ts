@@ -3,10 +3,10 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefMessage, chief as chiefTable, chiefThread, project, team } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { findThread, readThread } from '../src/services/coordinator/thread-search-index.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

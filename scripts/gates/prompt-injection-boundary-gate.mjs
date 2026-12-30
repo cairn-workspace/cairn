@@ -32,9 +32,9 @@ const RULE_B_TYPE_OR_SCHEMA_RHS_RE =
 export const RULE_B_ALLOWLIST = new Set([
   'apps/server/src/runtime/btw/btw-side-question.ts',
   'apps/server/src/services/coordinator/coordinator-oneshot.ts',
-  'apps/server/src/services/oar/oar-control-plane-hooks.ts',
-  'apps/server/src/services/oar/run-trace.ts',
-  'apps/server/src/services/oar/worker-dispatch-event-plan.ts',
+  'apps/server/src/runtime/oar/oar-control-plane-hooks.ts',
+  'apps/server/src/runtime/oar/run-trace.ts',
+  'apps/server/src/runtime/oar/worker-dispatch-event-plan.ts',
   'apps/server/src/services/coordinator/oar-coordinator-runtime.ts',
   'apps/server/src/services/coordinator/oar-coordinator-supervisor/session-lifecycle.ts',
   'packages/oar-runtime/src/engine/session-options.ts',

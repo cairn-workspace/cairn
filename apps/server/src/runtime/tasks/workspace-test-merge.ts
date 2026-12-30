@@ -4,7 +4,7 @@ import type {
   WorkspaceTestMergeResult,
   WorkspaceTestMergeSource,
 } from '@cairn/shared';
-import type { TestMergeHub } from '../../services/oar/oar-worker-dispatch-deps.js';
+import type { TestMergeHub } from '../../runtime/oar/oar-worker-dispatch-deps.js';
 
 export type TestMergeOutcome = WorkspaceTestMergeResult | { status: 'offline' };
 

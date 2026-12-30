@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { project as projectTable } from '../src/db/schema.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import { resolveOarWorkerPlacement } from '../src/services/oar/worker-dispatch-event-plan.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
+import { resolveOarWorkerPlacement } from '../src/runtime/oar/worker-dispatch-event-plan.js';
 import { bootServer, req } from './helpers.js';
 
 describe('per-project landingMode (c03)', () => {

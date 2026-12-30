@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { chiefMessage, chief as chiefTable, chiefThread, team } from '../src/db/schema.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import {
   coordinatorThreadRow,
   ensureChief,
@@ -10,7 +11,6 @@ import {
   COORDINATOR_CORE_TOOL_NAMES,
 } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { searchCoordinatorHistory } from '../src/services/coordinator/thread-search-index.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

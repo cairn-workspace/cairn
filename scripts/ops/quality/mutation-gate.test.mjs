@@ -132,8 +132,8 @@ describe('mutation-gate failure names the source no test file is paired with', (
         tests: ['test/oar-git-receipt.test.ts'],
       });
 
-      const serverSub = 'apps/server/src/services/oar/oar-stream-file-io.ts';
-      const serverBarrel = 'apps/server/src/services/oar/oar-stream-store.ts';
+      const serverSub = 'apps/server/src/runtime/oar/oar-stream-file-io.ts';
+      const serverBarrel = 'apps/server/src/runtime/oar/oar-stream-store.ts';
       fs.mkdirSync(path.dirname(path.join(tmp, serverSub)), { recursive: true });
       fs.mkdirSync(path.join(tmp, 'apps/server/test'), { recursive: true });
       fs.writeFileSync(path.join(tmp, serverSub), 'export const read = true;\n', 'utf8');
@@ -144,7 +144,7 @@ describe('mutation-gate failure names the source no test file is paired with', (
       );
       fs.writeFileSync(
         path.join(tmp, 'apps/server/test/oar-store-behavior.test.ts'),
-        "import { read } from '../src/services/oar/oar-stream-store.js';\n",
+        "import { read } from '../src/runtime/oar/oar-stream-store.js';\n",
         'utf8',
       );
 

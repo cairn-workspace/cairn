@@ -1,11 +1,11 @@
 import type { StreamRecord } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
+import { extractRecordUsage } from '../src/runtime/oar/run-timeline-shared.js';
 import {
   automaticRetryDueAt,
   classifyOarFailure,
   resolvedClassFor,
 } from '../src/runtime/tasks/retry-policy.js';
-import { extractRecordUsage } from '../src/services/oar/run-timeline-shared.js';
 
 describe('s156: OAR observe usage + failureAdvice wiring', () => {
   it('extractRecordUsage reads canonical OAR UsageReport shapes and falls back to legacy payloads', () => {

@@ -27,6 +27,9 @@ import {
   todo as todoTable,
 } from '../../../apps/server/src/db/schema.js';
 import { isStrictNoop } from '../../../apps/server/src/lib/noop.js';
+import type { OarStreamStore } from '../../../apps/server/src/runtime/oar/oar-stream-store.js';
+import { oarStreamStoreOf } from '../../../apps/server/src/runtime/oar/oar-worker-dispatch-context.js';
+import { syncOarWorkerTodoStatus } from '../../../apps/server/src/runtime/oar/oar-worker-todo-sync.js';
 import { setCoordinatorWake } from '../../../apps/server/src/services/coordinator/coordinator-context.js';
 import { setCoordinatorSignal } from '../../../apps/server/src/services/coordinator/coordinator-signal.js';
 import {
@@ -40,9 +43,6 @@ import {
   extractText,
   scheduleChiefThreadTurn,
 } from '../../../apps/server/src/services/coordinator/service.js';
-import type { OarStreamStore } from '../../../apps/server/src/services/oar/oar-stream-store.js';
-import { oarStreamStoreOf } from '../../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
-import { syncOarWorkerTodoStatus } from '../../../apps/server/src/services/oar/oar-worker-todo-sync.js';
 import { insertMachine, type TestServer } from '../../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {

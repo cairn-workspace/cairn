@@ -8,7 +8,7 @@ import {
 import {
   DEFAULT_HELPER_POLICY,
   resolveEffectiveHelperPolicy,
-} from '../services/oar/hierarchical-workers.js';
+} from '../runtime/oar/hierarchical-workers.js';
 
 export function buildWorkerHelperInstructions(
   policy: HelperPolicy = DEFAULT_HELPER_POLICY,

@@ -10,6 +10,17 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import {
+  forwardOarApproval,
+  forwardOarQuestion,
+  oarQuestionRefOf,
+} from '../src/runtime/oar/oar-control-plane-hooks.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
+import {
+  type OarWorkerDispatchDeps,
+  relayOarWorkerInput,
+} from '../src/runtime/oar/oar-worker-dispatch.js';
+import { parkOarWorkerTodoForQuestion } from '../src/runtime/oar/oar-worker-todo-sync.js';
 import { stopActiveStepsForArchive } from '../src/runtime/tasks/build-stop.js';
 import { listTasks } from '../src/runtime/tasks/tasks.js';
 import { createTodo } from '../src/runtime/tasks/todos.js';
@@ -20,17 +31,6 @@ import {
   parkPendingOarQuestionsForSession,
 } from '../src/services/coordinator/coordinator-question-store.js';
 import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
-import {
-  forwardOarApproval,
-  forwardOarQuestion,
-  oarQuestionRefOf,
-} from '../src/services/oar/oar-control-plane-hooks.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import {
-  type OarWorkerDispatchDeps,
-  relayOarWorkerInput,
-} from '../src/services/oar/oar-worker-dispatch.js';
-import { parkOarWorkerTodoForQuestion } from '../src/services/oar/oar-worker-todo-sync.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { insertMachine, req } from './helpers.js';
 

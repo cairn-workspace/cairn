@@ -106,7 +106,7 @@ const READ_ROOTS = [
   'packages/oar-runtime/src/',
   'apps/daemon/src/',
   'apps/server/src/routes/oar-streams/',
-  'apps/server/src/services/oar/',
+  'apps/server/src/runtime/oar/',
   'apps/server/src/services/coordinator/oar-',
 ];
 
@@ -381,7 +381,7 @@ export function scanCairnOarUsage(rootDir, universe) {
     const isSessionOptionFile =
       relPath.startsWith('packages/oar-runtime/src/') ||
       relPath.startsWith('apps/daemon/src/engine/oar/') ||
-      relPath.startsWith('apps/server/src/services/oar/') ||
+      relPath.startsWith('apps/server/src/runtime/oar/') ||
       relPath.startsWith('apps/server/src/services/coordinator/oar-');
 
     const readsOar = READ_ROOTS.some((root) => relPath.startsWith(root));

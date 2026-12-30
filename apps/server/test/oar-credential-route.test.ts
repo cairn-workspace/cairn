@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { machine as machineTable, session as sessionTable } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
+import { dispatchOarWorker } from '../src/runtime/oar/oar-worker-dispatch.js';
 import {
   bootServer,
   insertClaudeSubscription,

@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { session, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
-import type { OarStreamStore } from '../services/oar/oar-stream-store.js';
+import type { OarStreamStore } from '../runtime/oar/oar-stream-store.js';
 import type { MemoryScope } from './memory-file-layout.js';
 import { appendMemoryJournal, readMemoryDocument } from './memory-files.js';
 

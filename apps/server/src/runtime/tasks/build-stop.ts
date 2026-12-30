@@ -12,18 +12,18 @@ import type { Db } from '../../db/client.js';
 import { session, todo, todoRun } from '../../db/schema.js';
 import { NotFoundError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
-import { firstActiveWatchThreadIdForTodo } from '../../services/coordinator/watch-store.js';
 import {
   cascadeStopHelpersForParent,
   notifyHelperSlotChange,
   promoteNextQueuedHelper,
-} from '../../services/oar/hierarchical-workers.js';
-import { closeOarWorkerCardsForSession } from '../../services/oar/oar-control-plane-hooks.js';
-import { expireStoppingSession, STOP_ACK_TIMEOUT_MS } from '../../services/oar/oar-stop-timeout.js';
-import { cancelPendingOarSessionFollowups } from '../../services/oar/oar-worker-dispatch.js';
-import { notifyCoordinatorOfStoppedWorker } from '../../services/oar/oar-worker-todo-sync.js';
-import { writeSessionStatus } from '../../services/oar/session-writers.js';
-import { supersededSessionCondition } from '../../services/oar/superseded-session.js';
+} from '../../runtime/oar/hierarchical-workers.js';
+import { closeOarWorkerCardsForSession } from '../../runtime/oar/oar-control-plane-hooks.js';
+import { expireStoppingSession, STOP_ACK_TIMEOUT_MS } from '../../runtime/oar/oar-stop-timeout.js';
+import { cancelPendingOarSessionFollowups } from '../../runtime/oar/oar-worker-dispatch.js';
+import { notifyCoordinatorOfStoppedWorker } from '../../runtime/oar/oar-worker-todo-sync.js';
+import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
+import { supersededSessionCondition } from '../../runtime/oar/superseded-session.js';
+import { firstActiveWatchThreadIdForTodo } from '../../services/coordinator/watch-store.js';
 import type { BuildDeps } from './build-core.js';
 import { settleAfterStopPhase } from './build-stop-phase.js';
 import {

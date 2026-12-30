@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   listActiveWorkerScopeLeases,
   releaseWorkerScopeLease,
-} from '../src/services/oar/worker-scope-leases.js';
+} from '../src/runtime/oar/worker-scope-leases.js';
 import {
   formatTouchedFileOverlapAlert,
   processWorkerStreamTouchedFiles,
-} from '../src/services/oar/worker-scope-stream.js';
+} from '../src/runtime/oar/worker-scope-stream.js';
 
 describe('worker-scope-stream', () => {
   it('records normalized relative paths from mutation tool calls and ignores read-only tools', () => {

@@ -23,7 +23,7 @@ import {
   formatWorkerArtifactCheckLines,
   listSessionDeliverables,
   requestTextOfTodo,
-} from '../oar/worker-artifact-check.js';
+} from '../../runtime/oar/worker-artifact-check.js';
 import { extractText, promptProjectName, taskLink } from './helpers.js';
 import { OWNER_SHAPED_DELIVERABLE_RULE, wakeStateToken } from './wake-state.js';
 

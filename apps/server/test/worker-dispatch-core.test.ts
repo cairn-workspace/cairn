@@ -9,7 +9,7 @@ import {
   isDeterministicDispatchError,
   recordDeterministicDispatchFailure,
   resumeParkedOarWorkersForMachine,
-} from '../src/services/oar/worker-dispatch-core.js';
+} from '../src/runtime/oar/worker-dispatch-core.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => void> = [];

@@ -5,7 +5,7 @@ import { nowMs } from '../src/lib/ids.js';
 import {
   markOarFollowupDeliveredFromRecord,
   noteOarFollowupUserEchoFromRecord,
-} from '../src/services/oar/oar-worker-dispatch.js';
+} from '../src/runtime/oar/oar-worker-dispatch.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-followup-delivery';

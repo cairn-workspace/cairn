@@ -53,18 +53,18 @@ test('all 8 chains match expected positive paths and ignore unrelated or test-on
     ['packages/shared/src/prompts/system.ts', 'core-agent-chain'],
     ['apps/server/src/services/coordinator/supervisor.ts', 'core-agent-chain'],
     ['apps/server/src/memory/retrieval.ts', 'core-agent-chain'],
-    ['apps/server/src/services/oar/worker-dispatch.ts', 'core-agent-chain'],
+    ['apps/server/src/runtime/oar/worker-dispatch.ts', 'core-agent-chain'],
     ['packages/shared/src/coordination/protocol.ts', 'core-agent-chain'],
     ['packages/oar-runtime/src/mcp/mcp-bridge.ts', 'core-agent-chain'],
     ['apps/server/src/machines/account-pool-routing.ts', 'account-pool-routing'],
     ['apps/server/src/services/coordinator/coordinator-account.ts', 'account-pool-routing'],
     ['apps/server/src/services/coordinator/coordinator-account-switch.ts', 'account-pool-routing'],
-    ['apps/server/src/services/oar/worker-dispatch-runner-selection.ts', 'account-pool-routing'],
+    ['apps/server/src/runtime/oar/worker-dispatch-runner-selection.ts', 'account-pool-routing'],
     ['packages/shared/src/models/account-quota-scope.ts', 'account-pool-routing'],
     ['apps/daemon/src/runner.ts', 'daemon-oar-runtime'],
     ['packages/oar-runtime/src/session.ts', 'daemon-oar-runtime'],
-    ['apps/server/src/services/oar/session-compaction.ts', 'daemon-oar-runtime'],
-    ['apps/server/src/services/oar/session-compaction.ts', 'core-agent-chain'],
+    ['apps/server/src/runtime/oar/session-compaction.ts', 'daemon-oar-runtime'],
+    ['apps/server/src/runtime/oar/session-compaction.ts', 'core-agent-chain'],
     ['apps/server/src/runtime/tasks/phase.ts', 'state-machines'],
     ['docs/tla/runtime/MergeSettle.tla', 'state-machines'],
     ['apps/server/src/db/schema/todos.ts', 'db-schema-migrations'],
@@ -131,7 +131,7 @@ test('Chain 1 negative controls: missing block, repeats < 3, bad model, no uplif
   }
 
   const noUplift = evaluateChainVerification({
-    changedFiles: ['apps/server/src/services/oar/worker-dispatch.ts', 'eval/cases/d.json'],
+    changedFiles: ['apps/server/src/runtime/oar/worker-dispatch.ts', 'eval/cases/d.json'],
     prBody: validBlock({
       before: { head: 'origin/main', repeats: 3, pass: 2, total: 3, incomplete: 0 },
       after: { head: 'HEAD', repeats: 3, pass: 2, total: 3, incomplete: 0 },
@@ -221,7 +221,7 @@ test('deterministic account-selection and runner-selection files route only to a
   for (const filePath of [
     'apps/server/src/services/coordinator/coordinator-account.ts',
     'apps/server/src/services/coordinator/coordinator-account-switch.ts',
-    'apps/server/src/services/oar/worker-dispatch-runner-selection.ts',
+    'apps/server/src/runtime/oar/worker-dispatch-runner-selection.ts',
   ]) {
     const matched = matchChangedChains([filePath], matrix).map((m) => m.chain.id);
     assert.deepEqual(matched, ['account-pool-routing'], `${filePath} -> ${matched.join(',')}`);
@@ -234,7 +234,7 @@ test('deterministic account-selection and runner-selection files route only to a
   }
   for (const coreFile of [
     'apps/server/src/services/coordinator/supervisor.ts',
-    'apps/server/src/services/oar/worker-dispatch.ts',
+    'apps/server/src/runtime/oar/worker-dispatch.ts',
   ]) {
     const evaluated = evaluateChainVerification({
       changedFiles: [coreFile],

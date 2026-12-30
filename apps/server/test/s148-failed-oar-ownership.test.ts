@@ -3,10 +3,10 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { build, coordinatorInput, dueEvent, session, todo } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
+import { reconcileOpeningWorkerSessions } from '../src/runtime/oar/oar-worker-todo-sync.js';
 import { listNeedsYou } from '../src/runtime/tasks/needs-you.js';
 import { getTodo } from '../src/runtime/tasks/todos.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import { reconcileOpeningWorkerSessions } from '../src/services/oar/oar-worker-todo-sync.js';
 import {
   handoffUnclaimedOwnershipWake,
   ownershipHandoffEventId,

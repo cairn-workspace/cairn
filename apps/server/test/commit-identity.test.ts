@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { todo } from '../src/db/schema.js';
 import { upsertGithubConnection } from '../src/integrations/github-connection.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
-import { buildOarWorkerEventPlan } from '../src/services/oar/oar-worker-dispatch.js';
+import { buildOarWorkerEventPlan } from '../src/runtime/oar/oar-worker-dispatch.js';
 import { resolveCommitIdentity } from '../src/state/projects/commit-identity.js';
 import { bootServer, insertMachine, postProject, req } from './helpers.js';
 

@@ -13,9 +13,9 @@ import { chief, chiefMessage, chiefThread, chiefTurnUsage } from '../src/db/sche
 import { nowMs } from '../src/lib/ids.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
 import { compactionWindow } from '../src/runtime/conversations/compaction-window.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

@@ -32,13 +32,6 @@ import { HttpError, parseWith } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { proposalCardId } from '../../runtime/actions/action-proposals.js';
 import { resolveQuestionAttachments } from '../../runtime/conversations/question-attachments.js';
-import { isEndedOarSessionStatus } from '../../runtime/tasks/queued-send.js';
-import {
-  chiefQuestionWakeups,
-  publishQuestion,
-  readQuestion,
-  writeQuestion,
-} from '../../services/coordinator/coordinator-question-store.js';
 import {
   forwardOarApproval,
   forwardOarQuestion,
@@ -46,28 +39,35 @@ import {
   oarQuestionAnswerText,
   resolveOarTargetThread,
   routeOarLifecycleOutcome,
-} from '../../services/oar/oar-control-plane-hooks.js';
+} from '../../runtime/oar/oar-control-plane-hooks.js';
 import {
   resolveOarAdditionalGitCredentials,
   resolveOarSessionGitCredential,
-} from '../../services/oar/oar-git-credential.js';
-import { buildPiAgentCredential } from '../../services/oar/oar-pi-agent-dir.js';
-import { admitOarSessionWrite } from '../../services/oar/oar-stream-store.js';
+} from '../../runtime/oar/oar-git-credential.js';
+import { buildPiAgentCredential } from '../../runtime/oar/oar-pi-agent-dir.js';
+import { admitOarSessionWrite } from '../../runtime/oar/oar-stream-store.js';
 import {
   allowedPiProviderIds,
   providerIdOfModel,
   reopenTodoForFollowup,
   resolveWorkerRoute,
-} from '../../services/oar/oar-worker-dispatch.js';
+} from '../../runtime/oar/oar-worker-dispatch.js';
 import {
   oarStreamStoreOf,
   oarWorkerDispatchOf,
-} from '../../services/oar/oar-worker-dispatch-context.js';
+} from '../../runtime/oar/oar-worker-dispatch-context.js';
 import {
   parkOarWorkerTodoForQuestion,
   surfaceWorkerSessionAttachments,
-} from '../../services/oar/oar-worker-todo-sync.js';
-import { writeSessionStatus } from '../../services/oar/session-writers.js';
+} from '../../runtime/oar/oar-worker-todo-sync.js';
+import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
+import { isEndedOarSessionStatus } from '../../runtime/tasks/queued-send.js';
+import {
+  chiefQuestionWakeups,
+  publishQuestion,
+  readQuestion,
+  writeQuestion,
+} from '../../services/coordinator/coordinator-question-store.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody } from '../helpers.js';
 import {

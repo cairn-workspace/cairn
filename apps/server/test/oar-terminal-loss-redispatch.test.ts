@@ -65,7 +65,7 @@ async function lostActiveWorker(records: Rec[]) {
   s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
     events.push(event);
   });
-  const { reconcileOarWorkerPresence } = await import('../src/services/oar/oar-worker-dispatch.js');
+  const { reconcileOarWorkerPresence } = await import('../src/runtime/oar/oar-worker-dispatch.js');
   reconcileOarWorkerPresence(
     {
       db: s.db,

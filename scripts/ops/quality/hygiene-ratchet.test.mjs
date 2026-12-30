@@ -56,7 +56,7 @@ test('machines and agent-turn-kernel carry no remaining unused exports in hygien
   const remaining = Object.keys(debt.unusedExports).filter(
     (file) =>
       file.startsWith('apps/server/src/machines/') ||
-      file === 'apps/server/src/services/oar/agent-turn-kernel.ts',
+      file === 'apps/server/src/runtime/oar/agent-turn-kernel.ts',
   );
   assert.deepEqual(remaining, []);
 });

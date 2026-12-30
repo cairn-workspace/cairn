@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createProvider } from '../src/accounts/providers/providers.js';
-import { syncCoordinatorPiAgentDir } from '../src/services/oar/oar-pi-agent-dir.js';
+import { syncCoordinatorPiAgentDir } from '../src/runtime/oar/oar-pi-agent-dir.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 describe('s126: syncCoordinatorPiAgentDir does not carry over host Pi OAuth tokens', () => {

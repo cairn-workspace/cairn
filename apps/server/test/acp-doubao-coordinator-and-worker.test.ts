@@ -24,6 +24,10 @@ import { nowMs } from '../src/lib/ids.js';
 import { machineRuntimeAvailable } from '../src/machines/runtime-availability.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
+  dispatchOarWorker,
+  resolveOarWorkerRunner,
+} from '../src/runtime/oar/oar-worker-dispatch.js';
+import {
   harnessRuntimeForProvider,
   missingCapabilityItems,
   runnerVendorSignedIn,
@@ -35,10 +39,6 @@ import { startCoordinator } from '../src/services/coordinator/index.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { sendChiefMessage } from '../src/services/coordinator/service.js';
-import {
-  dispatchOarWorker,
-  resolveOarWorkerRunner,
-} from '../src/services/oar/oar-worker-dispatch.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const silentLogger = pino({ level: 'silent' });

@@ -8,7 +8,7 @@ import {
   writeComposerDraft,
 } from '../runtime/conversations/composer-drafts.js';
 import { readComposerHistory } from '../runtime/conversations/composer-history.js';
-import { oarStreamStoreOf } from '../services/oar/oar-worker-dispatch-context.js';
+import { oarStreamStoreOf } from '../runtime/oar/oar-worker-dispatch-context.js';
 import type { AppContext } from '../system/context.js';
 import { requireTeam, zodJson } from './helpers.js';
 

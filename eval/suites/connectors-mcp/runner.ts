@@ -6,13 +6,13 @@ import { type McpConnectorTool, toolCallRecordSchema } from '@cairn/shared';
 import { asc, eq } from 'drizzle-orm';
 import { chiefMessage, chiefThread, mcpConnector } from '../../../apps/server/src/db/schema.js';
 import { isStrictNoop } from '../../../apps/server/src/lib/noop.js';
+import { oarStreamStoreOf } from '../../../apps/server/src/runtime/oar/oar-worker-dispatch-context.js';
 import { setCoordinatorWake } from '../../../apps/server/src/services/coordinator/coordinator-context.js';
 import {
   type Coordinator,
   startCoordinator,
 } from '../../../apps/server/src/services/coordinator/index.js';
 import { extractText } from '../../../apps/server/src/services/coordinator/service.js';
-import { oarStreamStoreOf } from '../../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
 import { seedDoubaoAcpCoordinatorRoute } from '../../harness/acp-coordinator.js';
 import { startCairnCliDriver } from '../../harness/cairn-cli-driver.js';
 import { isDoubaoModelSpec } from '../../harness/cli-model.js';

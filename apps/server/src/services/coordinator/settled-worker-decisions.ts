@@ -2,7 +2,7 @@ import { type AskUserQuestionContent, askUserAnswersText } from '@cairn/shared';
 import { and, desc, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefMessage } from '../../db/schema.js';
-import { oarCardSessionIdOf } from '../oar/oar-card-markers.js';
+import { oarCardSessionIdOf } from '../../runtime/oar/oar-card-markers.js';
 import { askQuestionContentOf } from './coordinator-question-store.js';
 
 const MAX_SCAN_ROWS = 100;

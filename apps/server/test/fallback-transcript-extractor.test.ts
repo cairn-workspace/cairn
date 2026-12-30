@@ -1,6 +1,6 @@
 import type { StreamRecord } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { collectHandoffFacts } from '../src/services/oar/oar-handoff-facts.js';
+import { collectHandoffFacts } from '../src/runtime/oar/oar-handoff-facts.js';
 
 function makeRecord(
   seq: number,

@@ -2,9 +2,9 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { project } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import { buildOarWorkerEvent } from '../src/services/oar/oar-worker-dispatch.js';
-import { resolveOarWorkerPlacement } from '../src/services/oar/worker-dispatch-event-plan.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
+import { buildOarWorkerEvent } from '../src/runtime/oar/oar-worker-dispatch.js';
+import { resolveOarWorkerPlacement } from '../src/runtime/oar/worker-dispatch-event-plan.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

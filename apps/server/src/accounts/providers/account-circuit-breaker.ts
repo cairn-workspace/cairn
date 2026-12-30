@@ -15,7 +15,7 @@ import {
   type AccountQuotaScope,
   isRunnerVendorAccountUsable,
 } from '../../machines/runner-account-eligibility.js';
-import type { OarStreamStore } from '../../services/oar/oar-stream-store.js';
+import type { OarStreamStore } from '../../runtime/oar/oar-stream-store.js';
 
 export const MAX_ACCOUNT_SWITCHES_PER_TURN = 2;
 export const VENDOR_CIRCUIT_BREAKER_WINDOW_MS = 30_000;

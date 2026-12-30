@@ -56,7 +56,7 @@ describe('task decisions reach the agent through one renderer', () => {
   const ROOT = join(import.meta.dirname, '..', '..', '..');
   const SOURCE_DIRS = ['apps/server/src', 'apps/daemon/src', 'packages/shared/src'];
   const RENDERER_HOME = 'packages/shared/src/protocol/prompts.ts';
-  const RENDERER_CALLERS: string[] = ['apps/server/src/services/oar/dispatch-request-lineage.ts'];
+  const RENDERER_CALLERS: string[] = ['apps/server/src/runtime/oar/dispatch-request-lineage.ts'];
 
   function sourceFiles(dir: string): string[] {
     return readdirSync(dir).flatMap((name) => {

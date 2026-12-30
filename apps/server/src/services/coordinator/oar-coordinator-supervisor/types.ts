@@ -9,8 +9,8 @@ import type {
   ShadowIncrementalTurn,
   WrittenSummary,
 } from '../../../runtime/conversations/shadow-compaction.js';
+import type { OarStreamStore } from '../../../runtime/oar/oar-stream-store.js';
 import type { TeamStreamHub } from '../../../system/events.js';
-import type { OarStreamStore } from '../../oar/oar-stream-store.js';
 import type { CoordinatorMcpDeps, CoordinatorMcpMount } from '../oar-coordinator-mcp.js';
 import type {
   CoordinatorHarnessRuntime,

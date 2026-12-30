@@ -9,7 +9,7 @@ import {
   statusTextOf,
   toolItem,
   withPreviewBudget,
-} from '../src/services/oar/run-trace-items.js';
+} from '../src/runtime/oar/run-trace-items.js';
 
 describe('run-trace-items', () => {
   test('withPreviewBudget keeps small tools, drops oversized result, and drops oversized arguments', () => {

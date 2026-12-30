@@ -4,8 +4,8 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { writeTopModels } from '../src/accounts/providers/top-models.js';
 import { machine as machineTable } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
-import { resolveWorkerRouteCandidates } from '../src/services/oar/worker-dispatch-routing.js';
+import { dispatchOarWorker } from '../src/runtime/oar/oar-worker-dispatch.js';
+import { resolveWorkerRouteCandidates } from '../src/runtime/oar/worker-dispatch-routing.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => void> = [];

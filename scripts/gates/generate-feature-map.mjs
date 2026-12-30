@@ -604,7 +604,7 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
   ],
   'coordinator-dispatch': [
     'apps/server/src/services/coordinator/oar-coordinator-mcp.ts',
-    'apps/server/src/services/oar/oar-worker-dispatch.ts',
+    'apps/server/src/runtime/oar/oar-worker-dispatch.ts',
   ],
   'design-surface': [
     'apps/server/src/routes/artifacts.ts',
@@ -631,10 +631,10 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
   ],
   'quota-wait': [
     'apps/server/src/accounts/providers/provider-state-machine.ts',
-    'apps/server/src/services/oar/oar-worker-dispatch.ts',
+    'apps/server/src/runtime/oar/oar-worker-dispatch.ts',
   ],
   'research-loop': [
-    'apps/server/src/services/oar/agent-turn-kernel.ts',
+    'apps/server/src/runtime/oar/agent-turn-kernel.ts',
     'apps/server/src/services/coordinator/report-turn.ts',
   ],
   routing: ['apps/server/src/accounts/providers/routing-rules.ts'],
@@ -644,11 +644,11 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
   ],
   'server-status': ['apps/server/src/system/app.ts'],
   'steer-queue-stop': [
-    'apps/server/src/services/oar/oar-worker-dispatch.ts',
+    'apps/server/src/runtime/oar/oar-worker-dispatch.ts',
     'apps/server/src/routes/oar-streams.ts',
   ],
   'step-claim': [
-    'apps/server/src/services/oar/oar-worker-dispatch.ts',
+    'apps/server/src/runtime/oar/oar-worker-dispatch.ts',
     'apps/server/src/runtime/tasks/task-ship.ts',
   ],
   'tailnet-login': [

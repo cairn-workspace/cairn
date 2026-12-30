@@ -13,7 +13,7 @@ import { and, eq } from 'drizzle-orm';
 import { type Db, sqliteClientOf } from '../../db/client.js';
 import { session, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { oarStreamPath, readOarStreamFileRecords } from '../oar/oar-stream-file-io.js';
+import { oarStreamPath, readOarStreamFileRecords } from '../../runtime/oar/oar-stream-file-io.js';
 
 const SNIPPET_CHARS = 240;
 const MAX_RECORD_CHARS = 4_000;

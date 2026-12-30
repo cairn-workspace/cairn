@@ -11,7 +11,7 @@ describe('worker stale memory hint protocol (#6143)', () => {
       'STALE_MEMORY_HINT: Unlimited worker concurrency is allowed',
       'STALE_MEMORY_TOPIC: Concurrency',
       'STALE_MEMORY_ACTUAL: Per-project worker concurrency is capped by maxConcurrent',
-      'STALE_MEMORY_EVIDENCE: apps/server/src/services/oar/oar-worker-dispatch.ts',
+      'STALE_MEMORY_EVIDENCE: apps/server/src/runtime/oar/oar-worker-dispatch.ts',
     ].join('\n');
 
     expect(parseWorkerStaleMemoryHints(reply)).toEqual([
@@ -19,7 +19,7 @@ describe('worker stale memory hint protocol (#6143)', () => {
         claim: 'Unlimited worker concurrency is allowed',
         topic: 'Concurrency',
         actual: 'Per-project worker concurrency is capped by maxConcurrent',
-        evidence: 'apps/server/src/services/oar/oar-worker-dispatch.ts',
+        evidence: 'apps/server/src/runtime/oar/oar-worker-dispatch.ts',
       },
     ]);
     expect(stripWorkerStaleMemoryLines(reply)).toBe('Implemented the concurrency guard.');

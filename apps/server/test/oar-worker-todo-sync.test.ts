@@ -12,23 +12,23 @@ import {
 import { readMemoryDocument } from '../src/memory/memory-files.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { attachOarWorkerFile } from '../src/runtime/conversations/agent-attachments.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import { renderWakeState } from '../src/services/coordinator/wake-state.js';
-import { forwardOarQuestion } from '../src/services/oar/oar-control-plane-hooks.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import { drainOarSessionFollowups } from '../src/services/oar/oar-worker-dispatch.js';
+import { forwardOarQuestion } from '../src/runtime/oar/oar-control-plane-hooks.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
+import { drainOarSessionFollowups } from '../src/runtime/oar/oar-worker-dispatch.js';
 import {
   reconcileLandedWaitingMergeTodos,
   reconcileOpeningWorkerSessions,
   settleOarWorkerTodoStopped,
   syncOarWorkerTodoStatus,
-} from '../src/services/oar/oar-worker-todo-sync.js';
+} from '../src/runtime/oar/oar-worker-todo-sync.js';
 import {
   gitReceiptHasChanges,
   hasUnmergedRepoChanges,
   OAR_WORKER_RESULT_MAX_CHARS,
   receiptLandedOnBase,
-} from '../src/services/oar/worker-todo-sync-state.js';
+} from '../src/runtime/oar/worker-todo-sync-state.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { renderWakeState } from '../src/services/coordinator/wake-state.js';
 import {
   bootServer,
   insertMachine,
@@ -2190,7 +2190,7 @@ ${handBackText}`,
       .where(eq(todoTable.id, task.id))
       .run();
     const { settleOarWorkerTodoStopped } = await import(
-      '../src/services/oar/oar-worker-todo-sync.js'
+      '../src/runtime/oar/oar-worker-todo-sync.js'
     );
     settleOarWorkerTodoStopped(
       { db: s.db, hub: s.hub, user: s.user, machineHub: s.machineHub },

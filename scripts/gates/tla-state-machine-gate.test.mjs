@@ -31,13 +31,13 @@ function makeTempRepo() {
 
 test('isStatefulRuntimePath matches coordinator, oar, and nsh app-store runtime files only', () => {
   assert.equal(isStatefulRuntimePath('apps/server/src/services/coordinator/dispatch.ts'), true);
-  assert.equal(isStatefulRuntimePath('apps/server/src/services/oar/session.ts'), true);
+  assert.equal(isStatefulRuntimePath('apps/server/src/runtime/oar/session.ts'), true);
   assert.equal(isStatefulRuntimePath('apps/nsh/src/store/app-store/sync.ts'), true);
   assert.equal(
     isStatefulRuntimePath('apps/server/src/services/coordinator/dispatch.test.ts'),
     false,
   );
-  assert.equal(isStatefulRuntimePath('apps/server/src/services/oar/types.ts'), false);
+  assert.equal(isStatefulRuntimePath('apps/server/src/runtime/oar/types.ts'), false);
   assert.equal(isStatefulRuntimePath('apps/server/src/state/schedules/runner.ts'), false);
   assert.equal(isTlaSpecPath('docs/tla/runtime/CoordinatorLoop.tla'), true);
   assert.equal(isTlaSpecPath('docs/ops/verification-3-layer.md'), false);
@@ -74,14 +74,14 @@ test('passes when explicit [no-tla-change: <reason>] justification is provided i
   assert.equal(findNoTlaChangeReason(['[no-tla-change:   ]']), null);
 
   const fromBody = evaluateTlaStateMachineGate({
-    changedFiles: ['apps/server/src/services/oar/session.ts'],
+    changedFiles: ['apps/server/src/runtime/oar/session.ts'],
     prBody:
       'Adjusted log line. [no-tla-change: log message format only, no state transition change]',
   });
   assert.equal(fromBody.ok, true);
 
   const fromComment = evaluateTlaStateMachineGate({
-    changedFiles: ['apps/server/src/services/oar/session.ts'],
+    changedFiles: ['apps/server/src/runtime/oar/session.ts'],
     prBody: 'Small cleanup',
     prComments: ['[no-tla-change: pure helper extraction, transitions unchanged]'],
   });

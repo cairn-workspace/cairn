@@ -17,6 +17,13 @@ import {
   todo,
 } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import type { OarStreamStore } from '../../runtime/oar/oar-stream-store.js';
+import {
+  type OarWorkerDispatchDeps,
+  relayOarWorkerInput,
+  reopenTodoForFollowup,
+} from '../../runtime/oar/oar-worker-dispatch.js';
+import type { TestMergeHub } from '../../runtime/oar/oar-worker-dispatch-deps.js';
 import { getTodo } from '../../runtime/tasks/todo-read.js';
 import { writeTodoPhase } from '../../runtime/tasks/todo-writers.js';
 import { requestWorkspaceTestMerge } from '../../runtime/tasks/workspace-test-merge.js';
@@ -32,13 +39,6 @@ import {
 } from '../../services/coordinator/coordinator-store.js';
 import { shipLandedOnBase } from '../../services/coordinator/delivery-fact.js';
 import { removeChiefWatchesForTodos } from '../../services/coordinator/watch-store.js';
-import type { OarStreamStore } from '../../services/oar/oar-stream-store.js';
-import {
-  type OarWorkerDispatchDeps,
-  relayOarWorkerInput,
-  reopenTodoForFollowup,
-} from '../../services/oar/oar-worker-dispatch.js';
-import type { TestMergeHub } from '../../services/oar/oar-worker-dispatch-deps.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 
 type PublishDeps = {

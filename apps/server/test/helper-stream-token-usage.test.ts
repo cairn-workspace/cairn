@@ -8,7 +8,7 @@ import {
   session as sessionTable,
   tokenUsage,
 } from '../src/db/schema.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const RATES = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };

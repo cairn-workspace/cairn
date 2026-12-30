@@ -14,12 +14,12 @@ import {
   todo as todoTable,
 } from '../../apps/server/src/db/schema.js';
 import { nowMs } from '../../apps/server/src/lib/ids.js';
+import { oarStreamStoreOf } from '../../apps/server/src/runtime/oar/oar-worker-dispatch-context.js';
 import { findTeamProjectByIdOrName } from '../../apps/server/src/services/coordinator/oar-coordinator-mcp-validation.js';
 import {
   type CoordinatorRuntimeRegistry,
   createCoordinatorRuntimeRegistry,
 } from '../../apps/server/src/services/coordinator/oar-coordinator-runtime.js';
-import { oarStreamStoreOf } from '../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
 import { seedRoute, type TestServer } from '../../apps/server/test/helpers.js';
 import {
   type AcpPermissionPolicy,

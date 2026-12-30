@@ -18,6 +18,7 @@ import {
   provider as providerTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { formatCoalescedUserMessages } from '../src/services/coordinator/coordinator-inputs.js';
 import { claimPendingChiefStep } from '../src/services/coordinator/coordinator-steps.js';
 import {
@@ -26,7 +27,6 @@ import {
 } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { sendChiefMessageFromComposer } from '../src/services/coordinator/service.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, seedRoute, type TestServer } from './helpers.js';
 
 const ACCEPTED_OUTCOME = { kind: 'accepted' } as unknown as ControlOutcome;

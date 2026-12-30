@@ -34,6 +34,8 @@ import {
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { sweepOfflineRunners } from '../src/machines/runner-offline.js';
 import { createOarStreamRoutes, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
+import { disposeWarmWorkersWithoutRunner } from '../src/runtime/oar/oar-worker-dispatch.js';
 import { updateAgentToolGroups } from '../src/services/coordinator/agent-settings-control-plane.js';
 import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
 import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
@@ -62,8 +64,6 @@ import {
   FAILURE_WAKE_FALLBACK_NOTICE,
   readTurnOutcomeKind,
 } from '../src/services/coordinator/turn-outcome.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import { disposeWarmWorkersWithoutRunner } from '../src/services/oar/oar-worker-dispatch.js';
 import { latestAutomationRun } from '../src/state/schedules/automation-pipeline.js';
 import { createScheduler } from '../src/state/schedules/scheduler.js';
 import { createSchedule } from '../src/state/schedules/schedules.js';

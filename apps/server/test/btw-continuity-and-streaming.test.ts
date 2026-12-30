@@ -5,7 +5,7 @@ import {
   askChiefThreadBtw,
   type BtwIsolatedAnswerRequest,
 } from '../src/runtime/btw/btw-side-question.js';
-import { oarStreamStoreOf } from '../src/services/oar/oar-worker-dispatch-context.js';
+import { oarStreamStoreOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
 import { bootServer } from './helpers.js';
 
 const NOW = 1_750_000_000_000;

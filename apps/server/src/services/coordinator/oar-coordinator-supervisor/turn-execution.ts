@@ -17,12 +17,12 @@ import { HttpError } from '../../../lib/errors.js';
 import { newRecordId, nowMs } from '../../../lib/ids.js';
 import { markSessionMemoryDelivered } from '../../../memory/memory-prefix-cache.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../../../prompts/coordinator.js';
+import { writeTurnLockFile } from '../../../runtime/oar/oar-pi-turn-lock-extension.js';
 import {
   type CoordinatorTurnSpanRecord,
   emitCoordinatorTurnSpans,
   emitLangfuseScore,
 } from '../../../system/runtime-otel.js';
-import { writeTurnLockFile } from '../../oar/oar-pi-turn-lock-extension.js';
 import { settleCoordinatorQuotaFailure } from '../coordinator-account-switch.js';
 import {
   consumeCoordinatorInput,

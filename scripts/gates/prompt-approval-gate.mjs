@@ -26,7 +26,7 @@ const PROTECTED_FILES = [
   'apps/nsh/src/lib/platform/capabilities.ts',
   'apps/server/src/services/coordinator/oar-coordinator-supervisor/prompts.ts',
   'apps/server/src/services/coordinator/coordinator-inputs.ts',
-  'apps/server/src/services/oar/oar-control-plane-hooks.ts',
+  'apps/server/src/runtime/oar/oar-control-plane-hooks.ts',
   'apps/server/src/services/coordinator/oar-coordinator-mcp.ts',
   'packages/oar-runtime/src/mcp/mcp-tool-economy.ts',
   'apps/daemon/src/engine/oar/runner-accounts/login.ts',

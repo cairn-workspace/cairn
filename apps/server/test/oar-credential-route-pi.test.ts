@@ -4,7 +4,7 @@ import { writeTopModels } from '../src/accounts/providers/top-models.js';
 import { machine as machineTable, provider } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
+import { dispatchOarWorker } from '../src/runtime/oar/oar-worker-dispatch.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-credential-route-pi';

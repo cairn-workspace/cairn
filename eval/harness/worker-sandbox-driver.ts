@@ -20,8 +20,8 @@ import { newRecordId } from '../../apps/server/src/lib/ids.js';
 import {
   oarStreamStoreOf,
   oarWorkerDispatchOf,
-} from '../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
-import { dispatchOarWorker } from '../../apps/server/src/services/oar/worker-dispatch-core.js';
+} from '../../apps/server/src/runtime/oar/oar-worker-dispatch-context.js';
+import { dispatchOarWorker } from '../../apps/server/src/runtime/oar/worker-dispatch-core.js';
 import { insertMachine, seedRoute } from '../../apps/server/test/helpers.js';
 import type { AcpStreamRecordPart } from '../../packages/oar-runtime/src/harnesses/acp/index.js';
 import {

@@ -11,8 +11,8 @@ import type { Hono } from 'hono';
 import { z } from 'zod';
 import { todo } from '../../db/schema.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
+import { oarStreamStoreOf } from '../../runtime/oar/oar-worker-dispatch-context.js';
 import { offerTaskApp } from '../../runtime/tasks/task-apps.js';
-import { oarStreamStoreOf } from '../../services/oar/oar-worker-dispatch-context.js';
 import {
   cancelWatch,
   createWatchUrl,

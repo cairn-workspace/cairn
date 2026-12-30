@@ -35,15 +35,15 @@
         "packages/shared/src/prompts/**",
         "apps/server/src/services/coordinator/**",
         "apps/server/src/memory/**",
-        "apps/server/src/services/oar/worker-dispatch*",
-        "apps/server/src/services/oar/*compaction*",
+        "apps/server/src/runtime/oar/worker-dispatch*",
+        "apps/server/src/runtime/oar/*compaction*",
         "packages/shared/src/coordination/**",
         "packages/oar-runtime/src/mcp/**"
       ],
       "ignorePaths": [
         "apps/server/src/services/coordinator/coordinator-account.ts",
         "apps/server/src/services/coordinator/coordinator-account-switch.ts",
-        "apps/server/src/services/oar/worker-dispatch-runner-selection.ts"
+        "apps/server/src/runtime/oar/worker-dispatch-runner-selection.ts"
       ],
       "gates": [
         "scripts/gates/chain-verification-gate.mjs",
@@ -64,7 +64,7 @@
         "apps/server/src/machines/runner-account-eligibility.ts",
         "apps/server/src/services/coordinator/coordinator-account.ts",
         "apps/server/src/services/coordinator/coordinator-account-switch.ts",
-        "apps/server/src/services/oar/worker-dispatch-runner-selection.ts",
+        "apps/server/src/runtime/oar/worker-dispatch-runner-selection.ts",
         "packages/oar-runtime/src/**/quota*"
       ],
       "gates": [
@@ -80,7 +80,7 @@
       "paths": [
         "apps/daemon/src/**",
         "packages/oar-runtime/src/**",
-        "apps/server/src/services/oar/*compaction*"
+        "apps/server/src/runtime/oar/*compaction*"
       ],
       "gates": [
         "scripts/gates/red-on-parent-evidence-gate.mjs",

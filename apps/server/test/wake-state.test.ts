@@ -11,6 +11,8 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { enqueueCoalescedWorkerWake } from '../src/runtime/oar/oar-worker-wake-coalesce.js';
+import { WORKER_ARTIFACT_CHECK_HEADER } from '../src/runtime/oar/worker-artifact-check.js';
 import { getTodo } from '../src/runtime/tasks/todo-read.js';
 import {
   coordinatorThreadRow,
@@ -24,8 +26,6 @@ import {
   renderWakeState,
   wakeStateToken,
 } from '../src/services/coordinator/wake-state.js';
-import { enqueueCoalescedWorkerWake } from '../src/services/oar/oar-worker-wake-coalesce.js';
-import { WORKER_ARTIFACT_CHECK_HEADER } from '../src/services/oar/worker-artifact-check.js';
 import { bootServer, seedRoute } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

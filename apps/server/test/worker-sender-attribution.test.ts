@@ -5,9 +5,9 @@ import {
   dispatchOarWorker,
   enrichLegacyUserRecordOrigin,
   relayOarWorkerInput,
-} from '../src/services/oar/oar-worker-dispatch.js';
-import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
-import { resolveFollowupInputOrigin } from '../src/services/oar/worker-dispatch-followup-store.js';
+} from '../src/runtime/oar/oar-worker-dispatch.js';
+import { oarWorkerDispatchOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
+import { resolveFollowupInputOrigin } from '../src/runtime/oar/worker-dispatch-followup-store.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-worker-sender-attribution';

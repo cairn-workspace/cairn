@@ -10,13 +10,13 @@ import {
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { chief, chiefThread } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import {
   createWorkerForkSummarizer,
   WorkerCompactionEngine,
-} from '../src/services/oar/worker-compaction.js';
+} from '../src/runtime/oar/worker-compaction.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

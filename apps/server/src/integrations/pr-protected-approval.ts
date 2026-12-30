@@ -25,7 +25,7 @@ const PROTECTED_FILES: ReadonlySet<string> = new Set([
   'apps/nsh/src/lib/composer-layout.ts',
   'apps/server/src/services/coordinator/oar-coordinator-supervisor/prompts.ts',
   'apps/server/src/services/coordinator/coordinator-inputs.ts',
-  'apps/server/src/services/oar/oar-control-plane-hooks.ts',
+  'apps/server/src/runtime/oar/oar-control-plane-hooks.ts',
 ]);
 
 const EVAL_TEST_FILE_RE = /\.test\.[cm]?[jt]sx?$/;

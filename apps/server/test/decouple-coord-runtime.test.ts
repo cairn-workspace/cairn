@@ -27,7 +27,7 @@ const PI_DURABLE_RE = new RegExp(['@earendil-works', `pi-${'durable'}`].join('/'
 
 /** Files Wave 30 must keep decoupled from legacy coordinator runtime and durable store. */
 const decoupledFiles = [
-  'src/services/oar/oar-session-handoff.ts',
+  'src/runtime/oar/oar-session-handoff.ts',
   'src/accounts/providers/providers.ts',
   'src/accounts/providers/token-usage-cost.ts',
   'src/accounts/providers/routing-rules.ts',

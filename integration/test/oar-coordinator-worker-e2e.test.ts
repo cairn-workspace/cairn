@@ -29,7 +29,7 @@ import {
   dispatchOarWorker,
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
-} from '../../apps/server/src/services/oar/oar-worker-dispatch.js';
+} from '../../apps/server/src/runtime/oar/oar-worker-dispatch.js';
 import type { AppContext } from '../../apps/server/src/system/context.js';
 import { makeTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 import { bootRealServer, type RealServer, waitFor } from './helpers.js';

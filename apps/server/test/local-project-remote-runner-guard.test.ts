@@ -11,7 +11,7 @@ import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams
 import {
   resumeParkedOarWorkersForMachine,
   sessionWorkspaceOnRunner,
-} from '../src/services/oar/oar-worker-dispatch.js';
+} from '../src/runtime/oar/oar-worker-dispatch.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-local-project-remote-guard';

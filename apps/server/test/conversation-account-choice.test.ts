@@ -9,11 +9,11 @@ import {
   team as teamTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { oarStreamStoreOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
+import { workerAccountOnRunner } from '../src/runtime/oar/worker-dispatch-runner-selection.js';
 import { selectCoordinatorAccount } from '../src/services/coordinator/coordinator-account.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { oarStreamStoreOf } from '../src/services/oar/oar-worker-dispatch-context.js';
-import { workerAccountOnRunner } from '../src/services/oar/worker-dispatch-runner-selection.js';
 import {
   bootServer,
   insertMachine,

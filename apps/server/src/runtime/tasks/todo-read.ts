@@ -56,13 +56,13 @@ import { nowMs } from '../../lib/ids.js';
 import type { OAuthClientConfig } from '../../lib/oauth-client.js';
 import { machineRowDisplayName } from '../../machines/machine-display.js';
 import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
-import { readCachedOarSessionMetaExecution } from '../../services/oar/oar-session-meta-cache.js';
+import { readCachedOarSessionMetaExecution } from '../../runtime/oar/oar-session-meta-cache.js';
 import {
   type OarStreamTailSummary,
   type OarWaitSignal,
   oarFailureReasonOf,
   readCachedOarStreamTailSummary,
-} from '../../services/oar/oar-stream-tail-cache.js';
+} from '../../runtime/oar/oar-stream-tail-cache.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import {
   activeOrchestrationTodoIds,

@@ -7,14 +7,14 @@ import {
   releaseWorkerScopeLease,
   reportWorkerTouchedFiles,
   scopesOverlap,
-} from '../src/services/oar/worker-scope-leases.js';
+} from '../src/runtime/oar/worker-scope-leases.js';
 
 describe('worker scope leases and touched-file overlap detection (#7064)', () => {
   test('normalizes relative scope paths and distinguishes overlapping prefixes from siblings', () => {
     expect(normalizeScopePath('./apps/server/src/services/**')).toBe('apps/server/src/services');
     expect(normalizeScopePath('apps\\server\\src\\index.ts')).toBe('apps/server/src/index.ts');
-    expect(scopesOverlap('apps/server/src', 'apps/server/src/services/oar.ts')).toBe(true);
-    expect(scopesOverlap('apps/server/src/services/oar.ts', 'apps/server/src/**')).toBe(true);
+    expect(scopesOverlap('apps/server/src', 'apps/server/src/runtime/oar.ts')).toBe(true);
+    expect(scopesOverlap('apps/server/src/runtime/oar.ts', 'apps/server/src/**')).toBe(true);
     expect(scopesOverlap('apps/server', 'apps/server-extra/index.ts')).toBe(false);
     expect(scopesOverlap('apps/server/a.ts', 'apps/daemon/a.ts')).toBe(false);
   });
@@ -26,7 +26,7 @@ describe('worker scope leases and touched-file overlap detection (#7064)', () =>
       teamId: 'team-1',
       repo: 'cairn-workspace/cairn',
       issueId: '7064',
-      plannedScopes: ['apps/server/src/services/oar/worker-scope-leases.ts'],
+      plannedScopes: ['apps/server/src/runtime/oar/worker-scope-leases.ts'],
       now: 1000,
     });
     expect(first.acquired).toBe(true);
@@ -73,7 +73,7 @@ describe('worker scope leases and touched-file overlap detection (#7064)', () =>
         teamId: 'team-1',
         repo: 'cairn-workspace/cairn',
         issueId: '7001',
-        plannedScopes: ['apps/server/src/services/oar/**'],
+        plannedScopes: ['apps/server/src/runtime/oar/**'],
         now: 1000,
       }).acquired,
     ).toBe(true);
@@ -93,7 +93,7 @@ describe('worker scope leases and touched-file overlap detection (#7064)', () =>
       teamId: 'team-1',
       repo: 'cairn-workspace/cairn',
       issueId: '7003',
-      plannedScopes: ['apps/server/src/services/oar/worker-dispatch-core.ts'],
+      plannedScopes: ['apps/server/src/runtime/oar/worker-dispatch-core.ts'],
       now: 2000,
     });
     expect(colliding).toEqual({
@@ -102,7 +102,7 @@ describe('worker scope leases and touched-file overlap detection (#7064)', () =>
         kind: 'scope',
         blockerSessionId: 'sess-a',
         repo: 'cairn-workspace/cairn',
-        overlappingScopes: ['apps/server/src/services/oar/worker-dispatch-core.ts'],
+        overlappingScopes: ['apps/server/src/runtime/oar/worker-dispatch-core.ts'],
       },
     });
 
@@ -111,7 +111,7 @@ describe('worker scope leases and touched-file overlap detection (#7064)', () =>
       teamId: 'team-1',
       repo: 'cairn-workspace/other-repo',
       issueId: '7001',
-      plannedScopes: ['apps/server/src/services/oar/**'],
+      plannedScopes: ['apps/server/src/runtime/oar/**'],
       now: 2500,
     });
     expect(otherRepo.acquired).toBe(true);
@@ -125,7 +125,7 @@ describe('worker scope leases and touched-file overlap detection (#7064)', () =>
       teamId: 'team-1',
       repo: 'cairn-workspace/cairn',
       issueId: '7010',
-      plannedScopes: ['apps/server/src/services/oar'],
+      plannedScopes: ['apps/server/src/runtime/oar'],
       now: 1000,
     });
     acquireWorkerScopeLease(db, {

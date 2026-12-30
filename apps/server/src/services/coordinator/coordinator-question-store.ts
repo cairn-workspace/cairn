@@ -27,14 +27,14 @@ import {
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { KeyedWakeup } from '../../lib/wait-signal.js';
-import type { ConversationStreamHub } from '../../system/events.js';
 import {
   isOarWorkerCard,
   OAR_QUESTION_SESSION_PREFIX,
   oarCardSessionIdOf,
   oarSessionMarkers,
   QUESTION_ANSWER_FOLLOWUP_PREFIX,
-} from '../oar/oar-card-markers.js';
+} from '../../runtime/oar/oar-card-markers.js';
+import type { ConversationStreamHub } from '../../system/events.js';
 
 export interface StoreDeps {
   db: Db;

@@ -19,14 +19,8 @@ import {
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { attachOarWorkerFile } from '../src/runtime/conversations/agent-attachments.js';
-import { getTodo } from '../src/runtime/tasks/todo-read.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { settleWakePrompt } from '../src/services/coordinator/prompts.js';
-import { renderWakeState, wakeStateToken } from '../src/services/coordinator/wake-state.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import { syncOarWorkerTodoStatus } from '../src/services/oar/oar-worker-todo-sync.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
+import { syncOarWorkerTodoStatus } from '../src/runtime/oar/oar-worker-todo-sync.js';
 import {
   classifyDeliverableCategory,
   evaluateWorkerArtifactCheck,
@@ -35,7 +29,13 @@ import {
   isNshUiGitFile,
   WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER,
   WORKER_ARTIFACT_CHECK_HEADER,
-} from '../src/services/oar/worker-artifact-check.js';
+} from '../src/runtime/oar/worker-artifact-check.js';
+import { getTodo } from '../src/runtime/tasks/todo-read.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { settleWakePrompt } from '../src/services/coordinator/prompts.js';
+import { renderWakeState, wakeStateToken } from '../src/services/coordinator/wake-state.js';
 import { bootServer, seedResearchProject } from './helpers.js';
 
 const TINY_PNG_BASE64 =

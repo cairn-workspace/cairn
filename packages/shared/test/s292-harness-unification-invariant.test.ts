@@ -33,7 +33,7 @@ const S292_AUDITED_FILES: readonly string[] = [
   'apps/server/src/services/coordinator/coordinator-steps.ts',
   'packages/shared/src/protocol/brief-file.ts',
   'apps/daemon/src/engine/oar/presence-capabilities.ts',
-  'apps/server/src/services/oar/oar-worker-dispatch.ts',
+  'apps/server/src/runtime/oar/oar-worker-dispatch.ts',
   'apps/server/src/accounts/providers/providers.ts',
   'packages/shared/src/contracts/harness-desired-state.ts',
 ];

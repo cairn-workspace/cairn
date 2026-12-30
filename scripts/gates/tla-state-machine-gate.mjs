@@ -14,7 +14,7 @@ const DOC_POINTER = 'docs/ops/verification-3-layer.md';
 const REMEDIATION_CMD =
   'node --test scripts/gates/tla-inventory-gate.test.mjs scripts/gates/tla-tlc-check.test.mjs';
 const STATEFUL_RUNTIME_RE =
-  /^(?:apps\/server\/src\/services\/(?:coordinator|oar)|apps\/nsh\/src\/store\/app-store)\/.+\.(?:ts|tsx|js|jsx|mjs|cjs)$/;
+  /^(?:apps\/server\/src\/(?:services\/coordinator|runtime\/oar)|apps\/nsh\/src\/store\/app-store)\/.+\.(?:ts|tsx|js|jsx|mjs|cjs)$/;
 const IGNORED_PATH_RE =
   /(?:\.(?:test|spec)\.[^/]+|\.d\.ts|(?:^|\/)types?\.ts|\/types\/[^/]+\.ts)$/i;
 const TLA_SPEC_RE = /^docs\/tla\/.+/;

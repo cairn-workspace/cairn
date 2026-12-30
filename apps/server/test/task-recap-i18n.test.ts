@@ -2,8 +2,8 @@ import type { Phase } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { session as sessionTable, todo as todoTable } from '../src/db/schema.js';
+import { oarStreamStoreOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
 import { getTaskThreadRecap } from '../src/runtime/tasks/task-recap.js';
-import { oarStreamStoreOf } from '../src/services/oar/oar-worker-dispatch-context.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const OWNER = 'owner-token-7268';

@@ -11,7 +11,7 @@ import { proposeAction } from '../src/runtime/actions/proposal-store.js';
 import {
   OAR_METERED_DISPATCH_ACTION,
   type OarWorkerDispatchDeps,
-} from '../src/services/oar/oar-worker-dispatch.js';
+} from '../src/runtime/oar/oar-worker-dispatch.js';
 import { createLocalApiService } from '../src/system/local-api.js';
 import { bootServer, postProject, seedRoute } from './helpers.js';
 

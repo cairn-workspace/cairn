@@ -31,6 +31,7 @@ import {
 } from '../../apps/server/src/integrations/mcp-servers.js';
 import * as mcpServersStore from '../../apps/server/src/integrations/mcp-servers-store.js';
 import { nowMs } from '../../apps/server/src/lib/ids.js';
+import { OarStreamStore } from '../../apps/server/src/runtime/oar/oar-stream-store.js';
 import {
   COORDINATOR_CORE_TOOL_NAMES,
   mountCoordinatorMcpServers,
@@ -40,7 +41,6 @@ import {
   createCoordinatorRuntimeRegistry,
   openCoordinatorOarSession,
 } from '../../apps/server/src/services/coordinator/oar-coordinator-runtime.js';
-import { OarStreamStore } from '../../apps/server/src/services/oar/oar-stream-store.js';
 import { bootServer } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDirs } from '../../scripts/testing/test-tmpdir.mjs';
 

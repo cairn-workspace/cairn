@@ -34,7 +34,7 @@ import {
   missingCapabilityItems,
   workerToolsRefusal,
 } from '../../runtime/tasks/dispatch-eligibility.js';
-import { earliestResumeAt } from '../coordinator/coordinator-account.js';
+import { earliestResumeAt } from '../../services/coordinator/coordinator-account.js';
 import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';
 import { writeSessionStatus } from './session-writers.js';
 

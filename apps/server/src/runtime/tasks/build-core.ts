@@ -9,7 +9,7 @@ import type { systemGitOps } from '../../lib/git.js';
 import type { FetchLike } from '../../lib/github.js';
 import type { OAuthClientConfig } from '../../lib/oauth-client.js';
 import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
-import type { OarWorkerDispatchDeps } from '../../services/oar/oar-worker-dispatch.js';
+import type { OarWorkerDispatchDeps } from '../../runtime/oar/oar-worker-dispatch.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import type { Replacement } from './queued-send.js';
 

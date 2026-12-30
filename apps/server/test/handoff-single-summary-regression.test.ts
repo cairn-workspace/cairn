@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
-import { collectHandoffFacts } from '../src/services/oar/oar-handoff-facts.js';
-import { buildWorkerHandoffContinuationBrief } from '../src/services/oar/oar-session-handoff.js';
-import type { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { collectHandoffFacts } from '../src/runtime/oar/oar-handoff-facts.js';
+import { buildWorkerHandoffContinuationBrief } from '../src/runtime/oar/oar-session-handoff.js';
+import type { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 
 function makeRecords() {
   const records: Array<{ id: string; kind: string; at: number; payload: Record<string, unknown> }> =

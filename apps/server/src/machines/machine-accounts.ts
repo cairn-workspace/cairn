@@ -23,20 +23,20 @@ import {
 import { machine, session, team, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
-import { bindTeamThreadsToAccount } from '../services/coordinator/thread-account.js';
-import { handoffOarSession } from '../services/oar/oar-session-handoff.js';
+import { handoffOarSession } from '../runtime/oar/oar-session-handoff.js';
 import {
   buildOarWorkerEventPlan,
   emitFollowupEpochRestartUserEcho,
   resolveFollowupEpochRestartInTransaction,
   runnerRef,
-} from '../services/oar/oar-worker-dispatch.js';
+} from '../runtime/oar/oar-worker-dispatch.js';
 import {
   oarHandoffDepsOf,
   oarStreamStoreOf,
   oarWorkerDispatchOf,
-} from '../services/oar/oar-worker-dispatch-context.js';
-import { writeSessionStatus } from '../services/oar/session-writers.js';
+} from '../runtime/oar/oar-worker-dispatch-context.js';
+import { writeSessionStatus } from '../runtime/oar/session-writers.js';
+import { bindTeamThreadsToAccount } from '../services/coordinator/thread-account.js';
 import type { AppContext } from '../system/context.js';
 import type { MachinePresenceFacet } from '../system/events.js';
 import {

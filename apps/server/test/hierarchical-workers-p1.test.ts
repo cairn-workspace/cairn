@@ -4,7 +4,7 @@ import { helperReport, session } from '../src/db/schema.js';
 import {
   cascadeStopHelpersForParent,
   recordHelperReport,
-} from '../src/services/oar/hierarchical-workers.js';
+} from '../src/runtime/oar/hierarchical-workers.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 function createTestEnv() {

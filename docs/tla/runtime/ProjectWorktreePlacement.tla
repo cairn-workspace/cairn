@@ -1,6 +1,6 @@
 ---- MODULE ProjectWorktreePlacement ----
 \* Formal placement model for Cairn OAR worker dispatch
-\* (apps/server/src/services/oar-worker-dispatch.ts + apps/daemon/src/machine-oar-runner.ts).
+\* (apps/server/src/runtime/oar-worker-dispatch.ts + apps/daemon/src/machine-oar-runner.ts).
 
 EXTENDS Integers
 

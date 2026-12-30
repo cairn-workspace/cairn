@@ -115,7 +115,7 @@ export const SINGLE_WRITER_REGISTRY: Readonly<Record<DurableStateKey, SingleWrit
     }),
     plannedScopes: Object.freeze({
       state: 'plannedScopes',
-      ownerModule: 'apps/server/src/services/oar/worker-scope-leases.ts',
+      ownerModule: 'apps/server/src/runtime/oar/worker-scope-leases.ts',
       description: 'Worker planned scope lease mutations',
     }),
     interaction_card_settlement: Object.freeze({
@@ -135,7 +135,7 @@ export const SINGLE_WRITER_REGISTRY: Readonly<Record<DurableStateKey, SingleWrit
     }),
     'OarStreamStore.projection': Object.freeze({
       state: 'OarStreamStore.projection',
-      ownerModule: 'apps/server/src/services/oar/oar-stream-store.ts',
+      ownerModule: 'apps/server/src/runtime/oar/oar-stream-store.ts',
       description: 'OAR stream usage and failure projection persistence',
     }),
   });

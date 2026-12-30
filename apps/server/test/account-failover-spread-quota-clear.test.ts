@@ -145,7 +145,7 @@ import { applyOarQuotaWait, quotaWaitForSession } from '../src/accounts/provider
 import { providerCredentialState, session as sessionTable } from '../src/db/schema.js';
 import { switchOarSessionAccount } from '../src/machines/machine-accounts.js';
 import { recordWorkerFailure } from '../src/routes/oar-streams/provider-failure.js';
-import { oarStreamStoreOf } from '../src/services/oar/oar-worker-dispatch-context.js';
+import { oarStreamStoreOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 describe('issue #7779: server integration for provider state isolation and manual switch quotaWait clearing', () => {

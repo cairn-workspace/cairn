@@ -19,8 +19,8 @@ import type { Db } from '../../db/client.js';
 import { build, message, type todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { attachmentIdsInUserText } from '../../runtime/conversations/attachment-authorization.js';
-import { ownerAuthorizedAttachmentIdsInText } from '../coordinator/coordinator-attachment-tool.js';
-import { extractText } from '../coordinator/helpers.js';
+import { ownerAuthorizedAttachmentIdsInText } from '../../services/coordinator/coordinator-attachment-tool.js';
+import { extractText } from '../../services/coordinator/helpers.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import { listSessionDeliverables } from './worker-artifact-check.js';
 

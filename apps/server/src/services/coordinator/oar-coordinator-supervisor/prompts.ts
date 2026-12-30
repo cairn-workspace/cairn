@@ -35,13 +35,13 @@ import {
   summarizedUntil,
 } from '../../../runtime/conversations/compaction-state.js';
 import { formatShadowIncrementalTurns } from '../../../runtime/conversations/shadow-compaction.js';
-import { buildCoordinatorShipPromptSection } from '../../../runtime/tasks/task-ship.js';
-import { formatWorkspaceProjectsPromptSection } from '../../../state/projects/project-instructions.js';
-import { buildOarAppendSystemPrompt } from '../../oar/oar-control-plane-hooks.js';
+import { buildOarAppendSystemPrompt } from '../../../runtime/oar/oar-control-plane-hooks.js';
 import {
   WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER,
   WORKER_ARTIFACT_CHECK_HEADER,
-} from '../../oar/worker-artifact-check.js';
+} from '../../../runtime/oar/worker-artifact-check.js';
+import { buildCoordinatorShipPromptSection } from '../../../runtime/tasks/task-ship.js';
+import { formatWorkspaceProjectsPromptSection } from '../../../state/projects/project-instructions.js';
 import { askQuestionContentOf } from '../coordinator-question-store.js';
 import { assertCoordinatorStablePrefix } from '../prompt-split.js';
 import {

@@ -18,6 +18,7 @@ import {
   provider as providerTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
 import { formatCoalescedUserMessages } from '../src/services/coordinator/coordinator-inputs.js';
 import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
@@ -36,7 +37,6 @@ import {
   extractText,
   sendChiefMessageFromComposer,
 } from '../src/services/coordinator/service.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, req, seedRoute, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-coord-cold-open-interrupt';

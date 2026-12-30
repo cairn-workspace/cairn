@@ -15,9 +15,9 @@ import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/te
 import { openDbWithHandle } from '../src/db/client.js';
 import { machine as machineTable, session as sessionTable } from '../src/db/schema.js';
 import { sweepOfflineRunners } from '../src/machines/runner-offline.js';
-import { readOarStreamFileRecords } from '../src/services/oar/oar-stream-file-io.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import type { OarWorkerDispatchDeps } from '../src/services/oar/oar-worker-dispatch-deps.js';
+import { readOarStreamFileRecords } from '../src/runtime/oar/oar-stream-file-io.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
+import type { OarWorkerDispatchDeps } from '../src/runtime/oar/oar-worker-dispatch-deps.js';
 import { bootServer, insertMachine } from './helpers.js';
 import { createEphemeralSecretBox } from './test-secret-box.js';
 
@@ -116,7 +116,7 @@ describe('Gate 2 — extreme resilience', () => {
       import { appendFileSync, renameSync, writeFileSync } from 'node:fs';
       const { openDbWithHandle } = await import(${JSON.stringify(join(SRC, 'db/client.js'))});
       const { seed } = await import(${JSON.stringify(join(SRC, 'db/seed.js'))});
-      const { OarStreamStore } = await import(${JSON.stringify(join(SRC, 'services/oar/oar-stream-store.js'))});
+      const { OarStreamStore } = await import(${JSON.stringify(join(SRC, 'runtime/oar/oar-stream-store.js'))});
       const opened = openDbWithHandle(${JSON.stringify(dbPath)});
       const teamId = seed(opened.db).team.id;
       const store = new OarStreamStore({ db: opened.db, streamsDir: ${JSON.stringify(streamsDir)}, now: () => 1000 });
@@ -166,7 +166,7 @@ describe('Gate 2 — extreme resilience', () => {
     const state = JSON.parse(readFileSync(statePath, 'utf8')) as WriterState;
     const opened = openDbWithHandle(dbPath);
     try {
-      const { OarStreamStore } = await import('../src/services/oar/oar-stream-store.js');
+      const { OarStreamStore } = await import('../src/runtime/oar/oar-stream-store.js');
       const store = new OarStreamStore({ db: opened.db, streamsDir, now: () => 2000 });
 
       // Startup reconciliation runs before the runner reconnects. An already-active
@@ -274,8 +274,8 @@ describe('Gate 2 — extreme resilience', () => {
     const streamsDir = join(home, 'streams');
     const opened = openDbWithHandle(join(home, 'server.db'));
     try {
-      const { OarStreamStore } = await import('../src/services/oar/oar-stream-store.js');
-      const { oarStreamPath } = await import('../src/services/oar/oar-stream-store.js');
+      const { OarStreamStore } = await import('../src/runtime/oar/oar-stream-store.js');
+      const { oarStreamPath } = await import('../src/runtime/oar/oar-stream-store.js');
       const { seed } = await import('../src/db/seed.js');
       const teamId = seed(opened.db).team.id;
       const store = new OarStreamStore({ db: opened.db, streamsDir, now: () => 1000 });
@@ -428,7 +428,7 @@ describe('Gate 2 — extreme resilience', () => {
     });
     sweepOfflineRunners(s.svc, 1_000 + 2 * 60_000 + 2);
     const { reconcileOarWorkerPresence } = await import(
-      '../src/services/oar/oar-worker-dispatch.js'
+      '../src/runtime/oar/oar-worker-dispatch.js'
     );
     reconcileOarWorkerPresence(
       {
@@ -473,7 +473,7 @@ describe('Gate 2 — extreme resilience', () => {
 
   test('unconfirmed input is resent on hello after delivery timeout (s43)', async () => {
     const { relayOarWorkerInput, resendUnconfirmedOarWorkerInputsForMachine } = await import(
-      '../src/services/oar/oar-worker-dispatch.js'
+      '../src/runtime/oar/oar-worker-dispatch.js'
     );
 
     const home = tempHome('s43-input-');
@@ -594,7 +594,7 @@ describe('Gate 2 — extreme resilience', () => {
 
     const sent: Array<Record<string, unknown>> = [];
     const { reconcileOarWorkerPresence } = await import(
-      '../src/services/oar/oar-worker-dispatch.js'
+      '../src/runtime/oar/oar-worker-dispatch.js'
     );
     const deps = {
       db: opened.db,

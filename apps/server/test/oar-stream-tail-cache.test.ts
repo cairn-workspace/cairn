@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   formatSessionStalledReason,
   oarFailureReasonOf,
-} from '../src/services/oar/oar-stream-tail-cache.js';
+} from '../src/runtime/oar/oar-stream-tail-cache.js';
 
 describe('oar-stream-tail-cache session_stalled attribution', () => {
   test('formats session_stalled reason with duration and last record kind', () => {

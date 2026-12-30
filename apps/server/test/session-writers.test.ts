@@ -4,8 +4,8 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { machine, session as sessionTable, todo } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { writeSessionStatus } from '../src/runtime/oar/session-writers.js';
 import { writeTodoPhase } from '../src/runtime/tasks/todo-writers.js';
-import { writeSessionStatus } from '../src/services/oar/session-writers.js';
 import { bootServer } from './helpers.js';
 
 const SERVER_SRC = join(import.meta.dirname, '..', 'src');

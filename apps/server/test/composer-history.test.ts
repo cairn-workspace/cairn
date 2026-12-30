@@ -2,7 +2,7 @@ import { COMPOSER_HISTORY_LIMIT } from '@cairn/shared';
 import { afterEach, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread, session, user } from '../src/db/schema.js';
 import { readComposerHistory } from '../src/runtime/conversations/composer-history.js';
-import type { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import type { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 let server: TestServer | null = null;

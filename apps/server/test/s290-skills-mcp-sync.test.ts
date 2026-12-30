@@ -13,7 +13,7 @@ import {
   ingestMachineSyncReport,
   type SecretBox,
 } from '../src/integrations/skills-sync.js';
-import { buildLazySkillsIndexBlock } from '../src/services/oar/lazy-skills-index.js';
+import { buildLazySkillsIndexBlock } from '../src/runtime/oar/lazy-skills-index.js';
 import { bootServer, issueApiKey } from './helpers.js';
 import { importLocalMcp } from './mcp-local-test-helper.js';
 import { openMemoryDb } from './test-db.js';

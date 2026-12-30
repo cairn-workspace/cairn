@@ -18,10 +18,16 @@ import { abortShadowCompactionSlot } from '../../../runtime/conversations/shadow
 import {
   cleanupCoordinatorSessionArtifacts,
   syncCoordinatorPiAgentDir,
-} from '../../oar/oar-pi-agent-dir.js';
-import { CAIRN_TURN_LOCK_ENV, turnLockFilePath } from '../../oar/oar-pi-turn-lock-extension.js';
-import { uncachedTokenTotals } from '../../oar/oar-token-totals.js';
-import { coordinatorPiProviderIds, providerIdOfModel } from '../../oar/oar-worker-dispatch.js';
+} from '../../../runtime/oar/oar-pi-agent-dir.js';
+import {
+  CAIRN_TURN_LOCK_ENV,
+  turnLockFilePath,
+} from '../../../runtime/oar/oar-pi-turn-lock-extension.js';
+import { uncachedTokenTotals } from '../../../runtime/oar/oar-token-totals.js';
+import {
+  coordinatorPiProviderIds,
+  providerIdOfModel,
+} from '../../../runtime/oar/oar-worker-dispatch.js';
 import { readAgentToolGroups } from '../agent-settings-control-plane.js';
 import {
   assertCoordinatorAccountLaunchEnv,

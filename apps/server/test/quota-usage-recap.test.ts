@@ -29,7 +29,7 @@ import {
   tokenUsage,
   workerUsageMinute,
 } from '../src/db/schema.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
 
 const HOUR = 3_600_000;

@@ -12,8 +12,8 @@ import { seed } from '../src/db/seed.js';
 import {
   OAR_USAGE_CUTOVER_MS,
   rebaseOarInputToUncached,
-} from '../src/services/oar/oar-input-rebase.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+} from '../src/runtime/oar/oar-input-rebase.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
 import { openMemoryDb } from './test-db.js';
 

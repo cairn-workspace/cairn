@@ -5,9 +5,9 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread } from '../src/db/schema.js';
 import { compactionMarkerOf } from '../src/runtime/conversations/compaction-state.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { createFakeCoordinatorSession } from './fake-coordinator-session.js';
 import { bootServer } from './helpers.js';
 

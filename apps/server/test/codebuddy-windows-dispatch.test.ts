@@ -3,8 +3,8 @@ import { describe, expect, test } from 'vitest';
 import { getModelSources } from '../src/accounts/providers/providers.js';
 import { machine, team } from '../src/db/schema.js';
 import { machineRuntimeAvailable } from '../src/machines/runtime-availability.js';
+import { resolveOarWorkerRunner } from '../src/runtime/oar/oar-worker-dispatch.js';
 import { workerToolsRefusal } from '../src/runtime/tasks/dispatch-eligibility.js';
-import { resolveOarWorkerRunner } from '../src/services/oar/oar-worker-dispatch.js';
 import { openMemoryDb } from './test-db.js';
 
 describe('CodeBuddy Windows dispatch in @xiechimon/cairn', () => {

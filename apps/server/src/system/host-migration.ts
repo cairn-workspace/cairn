@@ -34,7 +34,7 @@ import { HttpError } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
 import { newMachineToken } from '../lib/keys.js';
 import { createAesGcmEnvelopeCodec, type KeySecretBox } from '../lib/secret-box.js';
-import { clearOarStreamTailCache } from '../services/oar/oar-stream-tail-cache.js';
+import { clearOarStreamTailCache } from '../runtime/oar/oar-stream-tail-cache.js';
 
 type SqliteDb = {
   prepare: (sql: string) => {

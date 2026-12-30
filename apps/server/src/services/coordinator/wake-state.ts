@@ -7,7 +7,7 @@ import {
   listSessionDeliverables,
   requestTextOfTodo,
   WORKER_ARTIFACT_CHECK_HEADER,
-} from '../oar/worker-artifact-check.js';
+} from '../../runtime/oar/worker-artifact-check.js';
 import { askQuestionContentOf, openWorkerCard } from './coordinator-question-store.js';
 import {
   baseBranchOf,

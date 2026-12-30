@@ -2,8 +2,8 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { machine, project, session, team } from '../src/db/schema.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import { buildOarWorkerEvent } from '../src/services/oar/oar-worker-dispatch.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
+import { buildOarWorkerEvent } from '../src/runtime/oar/oar-worker-dispatch.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const TOKEN = 'tok-project-folder';

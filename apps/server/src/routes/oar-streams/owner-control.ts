@@ -23,38 +23,38 @@ import {
   setWorkerSessionModel,
   workerSessionModel,
 } from '../../runtime/conversations/conversation-model.js';
-import { sendOarWorkerControl } from '../../runtime/tasks/queued-send.js';
-import { endMergeOfStoppedSession } from '../../runtime/tasks/task-ship.js';
 import {
   cascadeStopHelpersForParent,
   notifyHelperSlotChange,
   promoteNextQueuedHelper,
   recordHelperReport,
-} from '../../services/oar/hierarchical-workers.js';
-import { closeOarWorkerCardsForSession } from '../../services/oar/oar-control-plane-hooks.js';
+} from '../../runtime/oar/hierarchical-workers.js';
+import { closeOarWorkerCardsForSession } from '../../runtime/oar/oar-control-plane-hooks.js';
 import {
   handoffOarSession,
   type OarHandoffRequest,
   oarHandoffRequestSchema,
   oarHandoffTargets,
-} from '../../services/oar/oar-session-handoff.js';
+} from '../../runtime/oar/oar-session-handoff.js';
 import {
   cancelPendingOarSessionFollowups,
   dispatchOarWorker,
   listFollowupsWaitingTheirTurn,
   relayOarWorkerInput,
   withdrawQueuedFollowup,
-} from '../../services/oar/oar-worker-dispatch.js';
+} from '../../runtime/oar/oar-worker-dispatch.js';
 import {
   oarHandoffDepsOf,
   oarStreamStoreOf,
   oarWorkerDispatchOf,
-} from '../../services/oar/oar-worker-dispatch-context.js';
+} from '../../runtime/oar/oar-worker-dispatch-context.js';
 import {
   reconcileOpeningWorkerSessions,
   settleOarWorkerTodoStopped,
-} from '../../services/oar/oar-worker-todo-sync.js';
-import { writeSessionStatus } from '../../services/oar/session-writers.js';
+} from '../../runtime/oar/oar-worker-todo-sync.js';
+import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
+import { sendOarWorkerControl } from '../../runtime/tasks/queued-send.js';
+import { endMergeOfStoppedSession } from '../../runtime/tasks/task-ship.js';
 import { markArtifactNotesSent } from '../../state/artifacts/artifact-notes.js';
 import { assertProjectWritable } from '../../state/projects/project-writable.js';
 import type { AppContext } from '../../system/context.js';

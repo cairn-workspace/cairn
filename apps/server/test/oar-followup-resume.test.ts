@@ -13,9 +13,9 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { listReclaimableMachineWorkspaces } from '../src/machines/machine-workspaces.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
-import { buildWorkerHandoffContinuationBrief } from '../src/services/oar/oar-session-handoff.js';
-import { relayOarWorkerInput } from '../src/services/oar/oar-worker-dispatch.js';
-import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
+import { buildWorkerHandoffContinuationBrief } from '../src/runtime/oar/oar-session-handoff.js';
+import { relayOarWorkerInput } from '../src/runtime/oar/oar-worker-dispatch.js';
+import { oarWorkerDispatchOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
 import { bootServer, machineHeaders, type TestServer } from './helpers.js';
 import { openMemoryDb } from './test-db.js';
 

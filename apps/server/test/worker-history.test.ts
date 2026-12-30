@@ -9,7 +9,7 @@ import {
   readWorkerHistory,
   searchWorkerHistory,
   WORKER_HISTORY_TRUST,
-} from '../src/services/oar/worker-history.js';
+} from '../src/runtime/oar/worker-history.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 function seedMachine(s: TestServer, name: string, teamId = s.team.id) {

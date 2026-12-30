@@ -11,6 +11,7 @@ import {
   UnsupportedOptionError,
 } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { buildCoordinatorDiagnostics } from '../src/services/coordinator/coordinator-diagnostics.js';
 import {
   createCoordinatorLifecycleStore,
@@ -18,7 +19,6 @@ import {
   openCoordinatorOarSession,
 } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
 import { createEphemeralSecretBox } from './test-secret-box.js';
 
