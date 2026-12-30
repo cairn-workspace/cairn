@@ -12,7 +12,11 @@ function fakeRequest(
   headers: Record<string, string | string[] | undefined>,
   socket: object = { remoteAddress: '127.0.0.1' },
 ): IncomingMessage {
-  return Object.assign(new IncomingMessage(Object.assign(new Socket(), socket)), { headers });
+  const sock =
+    socket instanceof Socket
+      ? socket
+      : Object.defineProperties(new Socket(), Object.getOwnPropertyDescriptors(socket));
+  return Object.assign(new IncomingMessage(sock), { headers });
 }
 
 describe('isSameOriginRequest', () => {
