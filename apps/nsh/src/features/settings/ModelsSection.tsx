@@ -829,7 +829,7 @@ export function ModelsSection() {
                   return (bootstrapData()?.providers?.providers ?? []).find((p) => (p.providerId ?? p.id) === src.key) ?? null;
                 })()}
               >
-                {(provider) => <ApiKeyProviderCard provider={provider()} onDeleted={() => picked.set(null)} />}
+                {(provider) => <ApiKeyProviderCard provider={provider()} onDeleted={() => picked.set("")} />}
               </If>
               <If when={current()}>
                 {(source) => (

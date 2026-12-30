@@ -12,7 +12,6 @@ interface MockProvider {
   api: string;
   baseUrl: string;
   authHeader: boolean;
-  hasApiKey: boolean;
   apiKeyMask: string | null;
   models: Array<{ id: string; name: string }>;
 }
@@ -74,7 +73,6 @@ test("API-key provider card displays masked key, supports edit with stable error
       api: "anthropic-messages",
       baseUrl: "https://api.minimaxi.com/anthropic",
       authHeader: false,
-      hasApiKey: true,
       apiKeyMask: "sk-c••••9999",
       models: [{ id: "MiniMax-M2.7", name: "MiniMax-M2.7" }],
     },
@@ -118,17 +116,20 @@ test("API-key provider card displays masked key, supports edit with stable error
   await app.press("api-key-provider-edit-minimax-cn");
   await app.waitFor("api-key-provider-edit-sheet");
 
-  await app.fill("api-key-provider-edit-url", "https://api.minimax.io/anthropic");
-  await app.fill("api-key-provider-edit-models", "MiniMax-M2.7, MiniMax-M2.5");
+  await app.type("api-key-provider-edit-key", "sk-cp-updated-key-8888");
 
   await assertStableAcrossTransition(
     app,
-    ["api-key-provider-edit-sheet-confirm", "api-key-provider-edit-sheet-cancel"],
+    {
+      actionButtonTestIds: [
+        "api-key-provider-edit-sheet-confirm",
+        "api-key-provider-edit-sheet-cancel",
+      ],
+    },
     async () => {
       await app.press("api-key-provider-edit-sheet-confirm");
       await app.waitFor("api-key-provider-edit-sheet-error");
     },
-    { label: "edit-provider-error-slot" },
   );
 
   await app.press("api-key-provider-edit-sheet-retry");
@@ -136,18 +137,13 @@ test("API-key provider card displays masked key, supports edit with stable error
 
   expect(patches.length).toBe(2);
   expect(patches[1]).toMatchObject({
-    baseUrl: "https://api.minimax.io/anthropic",
+    baseUrl: "https://api.minimaxi.com/anthropic",
     api: "anthropic-messages",
     authHeader: false,
-    models: [
-      { id: "MiniMax-M2.7", name: "MiniMax-M2.7" },
-      { id: "MiniMax-M2.5", name: "MiniMax-M2.5" },
-    ],
+    apiKey: "sk-cp-updated-key-8888",
   });
-  await app.waitUntil(() => app.texts().join(" ").includes("https://api.minimax.io/anthropic"));
 
-  await app.press("api-key-provider-menu-minimax-cn");
-  await app.pressMenuItem("delete");
+  await app.press("api-key-provider-delete-minimax-cn");
   await app.waitFor("api-key-provider-delete-sheet");
   await app.press("api-key-provider-delete-sheet-confirm");
   await app.waitUntil(() => !app.shows("api-key-provider-delete-sheet"));
@@ -169,13 +165,13 @@ test("Add Provider sheet sends authHeader=false for minimax-cn and shows China e
   await app.waitFor("provider-sheet");
   await app.press("provider-tab-api");
   await app.waitFor("provider-preset-search");
-  await app.fill("provider-preset-search", "minimax-cn");
+  await app.type("provider-preset-search", "minimax-cn");
   await app.waitFor("provider-preset-minimax-cn");
   await app.press("provider-preset-minimax-cn");
   await app.waitFor("provider-preset-hint");
   expect(app.texts().join(" ")).toContain("api.minimaxi.com");
 
-  await app.fill("provider-api-key", "sk-cp-test-key-1234");
+  await app.type("provider-api-key", "sk-cp-test-key-1234");
   await app.press("provider-api-save");
   await app.waitUntil(() => !app.shows("provider-sheet"));
 

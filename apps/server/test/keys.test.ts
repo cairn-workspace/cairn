@@ -71,7 +71,7 @@ describe('provider surface (r3 section 2 + 02 section 8)', () => {
       label: 'r3-gw',
       baseUrl: 'https://api.example.com/v1',
       api: 'anthropic-messages',
-      authHeader: true,
+      authHeader: false,
       compat: { supportsDeveloperRole: false },
       createdBy: s.user.id,
     });

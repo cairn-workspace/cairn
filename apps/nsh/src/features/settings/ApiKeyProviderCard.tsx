@@ -15,7 +15,7 @@ import { useFallibleAction } from "../../ui/fallible-action";
 import { SHEET_INPUT } from "../../ui/fields";
 import { LITERAL_TEXT } from "../../ui/literal-text";
 import { MacButton, SegmentedControl, SettingsGroup, SettingsRow, Tag } from "../../ui/primitives";
-import { FormSheet, RowMenuButton, SheetCard, SheetRow, ToggleSwitch } from "../../ui/settings-parts";
+import { FormSheet, SheetCard, SheetRow, ToggleSwitch } from "../../ui/settings-parts";
 
 const PROTOCOL_OPTIONS: readonly { id: ProviderApi; label: string }[] = [
   { id: "openai-completions", label: "OpenAI" },
@@ -54,14 +54,18 @@ export function ApiKeyProviderCard(props: {
   const saveAction = useFallibleAction({ resetOn: () => editOpen() });
   const deleteAction = useFallibleAction({ resetOn: () => deleteOpen() });
 
+  const providerKey = () => props.provider.providerId ?? props.provider.id ?? "provider";
+  const recordId = () => props.provider.id ?? "";
+
   const resolvedAuthHeader = () =>
     typeof props.provider.authHeader === "boolean"
       ? props.provider.authHeader
-      : defaultAuthHeaderForProvider(props.provider.providerId, props.provider.api);
+      : defaultAuthHeaderForProvider(providerKey(), props.provider.api);
 
   const openEdit = () => {
     const p = props.provider;
-    label.set(p.label ?? p.providerId);
+    const key = providerKey();
+    label.set(p.label ?? key);
     apiKey.set("");
     baseUrl.set(p.baseUrl ?? "");
     const nextApi = (p.api ?? "openai-completions") as ProviderApi;
@@ -69,7 +73,7 @@ export function ApiKeyProviderCard(props: {
     authHeader.set(
       typeof p.authHeader === "boolean"
         ? p.authHeader
-        : defaultAuthHeaderForProvider(p.providerId, nextApi),
+        : defaultAuthHeaderForProvider(key, nextApi),
     );
     modelsText.set((p.models ?? []).map((m) => m.id).join(", "));
     saveAction.clearError();
@@ -82,15 +86,16 @@ export function ApiKeyProviderCard(props: {
   };
 
   const submitEdit = async () => {
+    const id = recordId();
     const trimmedUrl = baseUrl().trim();
     const trimmedLabel = label().trim();
-    if (!trimmedUrl) return;
+    if (!id || !trimmedUrl) return;
     const trimmedKey = apiKey().trim();
     const parsedModels = parseModelsInput(modelsText());
     const ok = await saveAction.run(
       async () => {
-        const res = await updateProviderFromSettings(props.provider.id, {
-          label: trimmedLabel || props.provider.providerId,
+        const res = await updateProviderFromSettings(id, {
+          label: trimmedLabel || providerKey(),
           baseUrl: trimmedUrl,
           api: api(),
           authHeader: authHeader(),
@@ -105,9 +110,11 @@ export function ApiKeyProviderCard(props: {
   };
 
   const submitDelete = async () => {
+    const id = recordId();
+    if (!id) return;
     const ok = await deleteAction.run(
       async () => {
-        const res = await deleteProviderFromSettings(props.provider.id);
+        const res = await deleteProviderFromSettings(id);
         return res.ok ? { ok: true } : { ok: false, error: res.error ?? t("models.apiKeyProvider.deleteFailed") };
       },
       { fallbackError: t("models.apiKeyProvider.deleteFailed") },
@@ -118,38 +125,32 @@ export function ApiKeyProviderCard(props: {
     }
   };
 
-  const keyDisplay = () => {
-    if (props.provider.apiKeyMask) return props.provider.apiKeyMask;
-    if (props.provider.hasApiKey) return "••••••••";
-    return t("models.apiKeyProvider.keyUnset");
-  };
+  const keyDisplay = () => props.provider.apiKeyMask || t("models.apiKeyProvider.keyUnset");
 
   return (
-    <View testID={`api-key-provider-card-${props.provider.providerId}`}>
-      <SettingsGroup
-        title={t("models.apiKeyProvider.title")}
-        accessory={
-          <View class="flex-row items-center gap-1.5">
-            <MacButton
-              testID={`api-key-provider-edit-${props.provider.providerId}`}
-              label={t("models.apiKeyProvider.edit")}
-              onPress={openEdit}
-            />
-            <RowMenuButton
-              testID={`api-key-provider-menu-${props.provider.providerId}`}
-              accessibilityLabel={t("models.apiKeyProvider.menu")}
-              menu={() => [
-                { id: "edit", label: t("models.apiKeyProvider.edit"), onSelect: openEdit },
-                { id: "delete", label: t("models.apiKeyProvider.delete"), destructive: true, onSelect: openDelete },
-              ]}
-            />
-          </View>
-        }
-      >
+    <View testID={`api-key-provider-card-${providerKey()}`} class="gap-1.5">
+      <View class="flex-row items-center justify-between px-3.5">
+        <Text class="text-[13px] font-medium text-foreground">
+          {t("models.apiKeyProvider.title")}
+        </Text>
+        <View class="flex-row items-center gap-1.5">
+          <MacButton
+            testID={`api-key-provider-edit-${providerKey()}`}
+            label={t("models.apiKeyProvider.edit")}
+            onPress={openEdit}
+          />
+          <MacButton
+            testID={`api-key-provider-delete-${providerKey()}`}
+            label={t("models.apiKeyProvider.delete")}
+            onPress={openDelete}
+          />
+        </View>
+      </View>
+      <SettingsGroup>
         <SettingsRow label={t("models.apiKeyProvider.keyLabel")}>
           <View class="flex-row items-center gap-1.5">
             <Text
-              testID={`api-key-provider-mask-${props.provider.providerId}`}
+              testID={`api-key-provider-mask-${providerKey()}`}
               class="text-[12px] text-muted-foreground"
               style={{ fontVariant: ["tabular-nums"], numberOfLines: 1 }}
             >
@@ -161,18 +162,17 @@ export function ApiKeyProviderCard(props: {
                   ? t("models.apiKeyProvider.authHeaderBearer")
                   : t("models.apiKeyProvider.authHeaderXApiKey")
               }
-              tone="neutral"
             />
           </View>
         </SettingsRow>
         <SettingsRow label={t("models.apiKeyProvider.baseUrlLabel")}>
           <View class="min-w-0 max-w-[260px] flex-row items-center gap-1.5">
             <ClippedText
-              testID={`api-key-provider-url-${props.provider.providerId}`}
+              testID={`api-key-provider-url-${providerKey()}`}
               text={props.provider.baseUrl || "—"}
               class="text-[12px] text-muted-foreground"
             />
-            <Tag label={protocolLabel(props.provider.api)} tone="neutral" />
+            <Tag label={protocolLabel(props.provider.api)} />
           </View>
         </SettingsRow>
       </SettingsGroup>
@@ -262,7 +262,7 @@ export function ApiKeyProviderCard(props: {
       <FormSheet
         testID="api-key-provider-delete-sheet"
         open={deleteOpen()}
-        title={t("models.apiKeyProvider.deleteTitle", { label: props.provider.label || props.provider.providerId })}
+        title={t("models.apiKeyProvider.deleteTitle", { label: props.provider.label || providerKey() })}
         width={420}
         confirm={t("models.apiKeyProvider.deleteConfirm")}
         busy={deleteAction.pending()}

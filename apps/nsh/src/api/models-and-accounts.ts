@@ -243,13 +243,17 @@ export function batchImportCairnProviders(
   });
 }
 
+function providerItemPath(teamId: string, id: string): string {
+  return `/api/teams/${encodeURIComponent(teamId)}/providers/${encodeURIComponent(id)}`;
+}
+
 export function updateCairnProvider(
   host: HostConfig,
   teamId: string,
   id: string,
   body: Partial<CreateProviderInput>,
 ): Promise<unknown> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/providers/${encodeURIComponent(id)}`, {
+  return cairnFetch(host, providerItemPath(teamId, id), {
     method: "PATCH",
     body,
   });
@@ -260,7 +264,7 @@ export function deleteCairnProvider(
   teamId: string,
   id: string,
 ): Promise<unknown> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/providers/${encodeURIComponent(id)}`, {
+  return cairnFetch(host, providerItemPath(teamId, id), {
     method: "DELETE",
   });
 }
