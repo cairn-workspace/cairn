@@ -53,7 +53,11 @@ export interface TakeoverPalette {
 const gentle = bezier(0.32, 0.72, 0, 1);
 const even = bezier(0.42, 0, 0.58, 1);
 
-const shade = (from: Rgb, to: Rgb, t: number): Rgb => [0, 1, 2].map((i) => Math.round(mix(from[i]!, to[i]!, t))) as unknown as Rgb;
+const shade = (from: Rgb, to: Rgb, t: number): Rgb => [
+  Math.round(mix(from[0], to[0], t)),
+  Math.round(mix(from[1], to[1], t)),
+  Math.round(mix(from[2], to[2], t)),
+];
 export const css = (color: Rgb) => `rgb(${color.join(",")})`;
 
 export const pointerHome = (t: number) => gentle(span(t, 0, 240));
