@@ -56,7 +56,7 @@ describe('issue #5475: canonical harness wire model invariant across all 24 OAR 
     }
   });
 
-  test('PUT /api/todos/:id/model stores canonical Devin ACP wire model instead of bare swe-2-1', async () => {
+  test('PUT /api/oar/sessions/:id/model stores canonical Devin ACP wire model instead of bare swe-2-1', async () => {
     const s = setupServer();
     const projectId = await postProject(s.app, 'p-5475');
     const machineId = insertMachine(s, { name: 'devin-host' });
@@ -98,7 +98,7 @@ describe('issue #5475: canonical harness wire model invariant across all 24 OAR 
 
     s.db.update(todo).set({ latestBuildId: created.id }).where(eq(todo.id, todoId)).run();
 
-    const res = await req(s.app, 'PUT', `/api/todos/${todoId}/model`, {
+    const res = await req(s.app, 'PUT', `/api/oar/sessions/${created.id}/model`, {
       model: { provider: 'devin', modelId: 'swe-2-1', thinkingLevel: 'high' },
     });
     expect(res.status).toBe(200);
