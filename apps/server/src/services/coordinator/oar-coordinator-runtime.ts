@@ -437,6 +437,7 @@ export interface CoordinatorSessionOpenOptions {
   readonly mcpServers?: readonly McpServer[];
   readonly hostToolsBridge?: Partial<HostToolsReadinessProbe>;
   readonly verifyHostToolsHandshake?: boolean;
+  readonly allowRefusedDisallowedTools?: boolean;
   readonly keepaliveTtlMs?: number;
   readonly resumeTimeoutMs?: number;
   readonly forceFreshNativeSession?: boolean;
@@ -549,12 +550,19 @@ async function openWithAppendFallback(
   installation: AvailableInstallation,
   options: SessionOptions,
   onDrop: (parts: readonly OarStreamRecordPart[]) => void,
+  extra?: { readonly allowRefusedDisallowedTools?: boolean },
 ): Promise<OarRuntimeSession> {
   const firstDrops: OarStreamRecordPart[] = [];
   try {
-    const session = await openOarRuntimeSession(client, installation, options, (parts) => {
-      firstDrops.push(...parts);
-    });
+    const session = await openOarRuntimeSession(
+      client,
+      installation,
+      options,
+      (parts) => {
+        firstDrops.push(...parts);
+      },
+      extra,
+    );
     if (firstDrops.length > 0) onDrop(firstDrops);
     return session;
   } catch (error) {
@@ -570,9 +578,15 @@ async function openWithAppendFallback(
       };
       const retryDrops: OarStreamRecordPart[] = [];
       const { effort: _dropped, ...withoutEffort } = options;
-      const session = await openOarRuntimeSession(client, installation, withoutEffort, (parts) => {
-        retryDrops.push(...parts);
-      });
+      const session = await openOarRuntimeSession(
+        client,
+        installation,
+        withoutEffort,
+        (parts) => {
+          retryDrops.push(...parts);
+        },
+        extra,
+      );
       onDrop([effortDrop, ...retryDrops]);
       return session;
     }
@@ -786,15 +800,23 @@ export async function openCoordinatorOarSession(
       }
       recoveredFreshNative = true;
       openedSession = await openWithReadinessGate(() =>
-        openWithAppendFallback(client, installation, baseOptions, (parts) =>
-          openDropParts.push(...parts),
+        openWithAppendFallback(
+          client,
+          installation,
+          baseOptions,
+          (parts) => openDropParts.push(...parts),
+          opts.allowRefusedDisallowedTools ? { allowRefusedDisallowedTools: true } : undefined,
         ),
       );
     }
   } else {
     openedSession = await openWithReadinessGate(() =>
-      openWithAppendFallback(client, installation, baseOptions, (parts) =>
-        openDropParts.push(...parts),
+      openWithAppendFallback(
+        client,
+        installation,
+        baseOptions,
+        (parts) => openDropParts.push(...parts),
+        opts.allowRefusedDisallowedTools ? { allowRefusedDisallowedTools: true } : undefined,
       ),
     );
   }

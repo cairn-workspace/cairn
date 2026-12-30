@@ -207,6 +207,7 @@ export async function runStandaloneOarOneShot(
     ...(accountEnv !== undefined ? { accountEnv } : {}),
     mcpServers: [],
     forceFreshNativeSession: true,
+    allowRefusedDisallowedTools: true,
     onRawEvent,
     onProviderFailure: () => settle?.(null),
   });

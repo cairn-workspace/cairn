@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { accountDirFor } from '@cairn/oar-runtime';
+import { accountDirFor, UnsupportedOptionError } from '@cairn/oar-runtime';
 import { WORKSPACE_MARKERS } from '@cairn/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { machine, project, routingRule } from '../src/db/schema.js';
@@ -507,6 +507,16 @@ describe('AI top-models organizer and role-note routing', () => {
       }),
       session: async (_installation: unknown, opts: Record<string, unknown>) => {
         capturedOpens.push({ runtime: runtimeName, opts });
+        if (
+          runtimeName === 'codex' &&
+          Array.isArray(opts.disallowedTools) &&
+          opts.disallowedTools.length > 0
+        ) {
+          throw new UnsupportedOptionError(
+            'disallowedTools',
+            'codex only filters MCP tools qualified as mcp__server__tool',
+          );
+        }
         let handler: ((record: unknown) => void) | undefined;
         return {
           id: `native-${runtimeName}`,
@@ -554,7 +564,7 @@ describe('AI top-models organizer and role-note routing', () => {
       registry: {
         get: (runtime: string) => fakeRuntime(runtime) as never,
         has: () => true,
-        list: () => ['acp', 'antigravity'],
+        list: () => ['acp', 'antigravity', 'codex'],
       },
       lifecycleStore: {
         load: () => undefined,
@@ -603,5 +613,18 @@ describe('AI top-models organizer and role-note routing', () => {
     });
     expect(exhaustedRes).toBeNull();
     expect(capturedOpens).toHaveLength(2);
+
+    const codexRes = await runStandaloneOarOneShot(state, {
+      teamId: s.team.id,
+      purpose: 'organize-top-models',
+      runtime: 'codex',
+      provider: 'codex',
+      modelId: 'gpt-6.1-sol',
+      thinkingLevel: null,
+      prompt: 'hi',
+    });
+    expect(codexRes?.text).toBe('{"models":[]}');
+    expect(capturedOpens.length).toBeGreaterThanOrEqual(4);
+    expect(capturedOpens[capturedOpens.length - 1]?.opts.disallowedTools).toBeUndefined();
   });
 });
