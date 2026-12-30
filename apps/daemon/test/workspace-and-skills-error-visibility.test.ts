@@ -41,6 +41,7 @@ vi.mock('../src/workspace/reclaim.js', async (importOriginal) => {
   };
 });
 
+import { statePaths } from '../src/machine/state.js';
 import { materializeSkillDirectory } from '../src/sync/skills-directory.js';
 import { runDiskCleanup } from '../src/workspace/disk-cleanup.js';
 import { WorkspaceHookError } from '../src/workspace/hooks.js';
@@ -84,12 +85,24 @@ describe('workspace & skills error visibility (#6365)', () => {
     );
     mocks.removeStaleWorktree.mockRejectedValueOnce(new Error('EBUSY: worktree locked'));
 
-    const ctx = {
+    const noop = () => {};
+    const ctx: WorkspaceEnvHooksContext = {
       hookTimeoutMs: 5_000,
       logger: {
+        raw: noop,
+        prefixed: noop,
+        supervisor: noop,
+        machine: noop,
+        step: noop,
         workspace: (line: string) => workspaceLogs.push(line),
+        recover: noop,
+        wake: noop,
+        mcp: noop,
+        skills: noop,
+        gate: noop,
+        trust: noop,
       },
-    } as unknown as WorkspaceEnvHooksContext;
+    };
 
     await expect(runWorkspaceHookStage(ctx, dir, 'setup', null)).rejects.toThrow();
     expect(workspaceLogs.some((line) => line.includes('EBUSY: worktree locked'))).toBe(true);
@@ -106,9 +119,9 @@ describe('workspace & skills error visibility (#6365)', () => {
     chmodSync(daemonLog, 0o400);
 
     const paths = {
-      workspacesDir: join(dir, 'workspaces'),
+      ...statePaths(dir),
       daemonLog,
-    } as unknown as Parameters<typeof runDiskCleanup>[0]['paths'];
+    };
 
     await runDiskCleanup({
       paths,

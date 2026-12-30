@@ -54,7 +54,9 @@ describe('s112 cua-driver lifecycle, macOS TCC preservation & Linux auto-provisi
   test('macOS desktop.install() skips download and ditto overwrite when pinned version is already installed', async () => {
     const home = mkdtempSync(join(tmpdir(), 'cairn-s112-mac-'));
     dirs.push(home);
-    const fetchSpy = vi.fn(async () => new Response(new Uint8Array(), { status: 200 }));
+    const fetchSpy: typeof fetch = vi.fn<typeof fetch>(
+      async () => new Response(new Uint8Array(), { status: 200 }),
+    );
     const execCalls: Array<{ cmd: string; args: readonly string[] }> = [];
 
     const controller = createDesktopController({
@@ -62,7 +64,7 @@ describe('s112 cua-driver lifecycle, macOS TCC preservation & Linux auto-provisi
       platform: 'darwin',
       arch: 'arm64',
       cuaBinaryOverride: '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
-      fetchImpl: fetchSpy as unknown as typeof fetch,
+      fetchImpl: fetchSpy,
       readMacPermissions: async () => ({
         accessibility: 'unknown',
         screenRecording: 'unknown',
@@ -123,7 +125,7 @@ describe('s112 cua-driver lifecycle, macOS TCC preservation & Linux auto-provisi
     const home = mkdtempSync(join(tmpdir(), 'cairn-s112-linux-'));
     dirs.push(home);
     let fetchCalled = 0;
-    const fetchSpy = vi.fn(async () => {
+    const fetchSpy: typeof fetch = vi.fn<typeof fetch>(async () => {
       fetchCalled += 1;
       return new Response('not found', { status: 404 });
     });
@@ -141,7 +143,7 @@ describe('s112 cua-driver lifecycle, macOS TCC preservation & Linux auto-provisi
         passwordlessSudo: () => true,
         pollIntervalMs: 60_000,
       },
-      fetchImpl: fetchSpy as unknown as typeof fetch,
+      fetchImpl: fetchSpy,
     });
 
     try {

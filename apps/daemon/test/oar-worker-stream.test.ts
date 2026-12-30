@@ -580,11 +580,15 @@ describe('OAR worker stream dispatcher', () => {
           control.attach({
             id: 'native-1',
             rawEvents: () => () => {},
-            prompt: async () => ({ kind: 'completed' }),
-            deliver: async () => ({ landed: 'landed' }),
-            abort: async () => ({ kind: 'aborted' }),
+            prompt: async () => ({ kind: 'accepted' }),
+            deliver: async () => ({
+              landed: 'prompted',
+              inputId: 'in-1',
+              result: { kind: 'accepted' },
+            }),
+            abort: async () => ({ kind: 'accepted' }),
             dispose: async () => {},
-          } as unknown as Parameters<typeof control.attach>[0]);
+          });
           const abort = control.abort.bind(control);
           control.abort = () => {
             aborts += 1;
@@ -1308,21 +1312,21 @@ describe('foreground OAR machine presence heartbeat', () => {
         type: 'computer.screen',
         channel: {
           id: 'ch-1',
+          computerId: 'comp-1',
           surface: 'browser',
           kind: 'view',
           scopeKey: 'scope-1',
-        } as unknown as Parameters<
-          NonNullable<Parameters<typeof createOarWorkerStreamEventHandler>[0]['onComputerScreen']>
-        >[0],
+          generation: 1,
+          expiresAt: 9_000_000_000_000,
+          controlLeaseId: null,
+          controlFence: 0,
+        },
       },
       'browser.action': {
         type: 'browser.action',
         requestId: '00000000-0000-4000-8000-000000000005',
         scopeKey: 'scope-1',
-        action: { kind: 'reload' } as unknown as Extract<
-          MachineStreamEvent,
-          { type: 'browser.action' }
-        >['action'],
+        action: { action: 'reload' },
       },
       'browser.ensure': {
         type: 'browser.ensure',

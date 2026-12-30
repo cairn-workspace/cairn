@@ -97,7 +97,7 @@ describe('cli-worker-tools', () => {
     );
 
     const tools = createOarHostTools(
-      { serverUrl: 'http://127.0.0.1:9999' } as unknown as Parameters<typeof createOarHostTools>[0],
+      { serverUrl: 'http://127.0.0.1:9999' } as Parameters<typeof createOarHostTools>[0],
       paths,
       {
         cwd: home,
