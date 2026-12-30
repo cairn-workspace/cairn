@@ -76,4 +76,57 @@ describe('task-cli target and auto-ops --data validation', () => {
       });
     }
   });
+
+  test('rejects pairing URL with non-http/https server protocol', () => {
+    for (const hostFlag of [
+      'cairn://pair?server=ftp://example.com',
+      'cairn://pair?server=file:///etc/passwd',
+    ]) {
+      expect(() => resolveTaskTarget({ hostFlag, env: {} })).toThrowError(TaskCliError);
+      try {
+        resolveTaskTarget({ hostFlag, env: {} });
+      } catch (err) {
+        expect(err).toBeInstanceOf(TaskCliError);
+        expect((err as TaskCliError).exitCode).toBe(TASK_CLI_EXIT.usage);
+        expect((err as TaskCliError).code).toBe('INVALID_TARGET');
+      }
+    }
+  });
+
+  test('accepts valid http and https pairing URLs, non-empty npipe, and valid ssh usernames', () => {
+    const httpTarget = resolveTaskTarget({
+      hostFlag: 'cairn://pair?server=http://127.0.0.1:4100',
+      env: {},
+    });
+    expect(httpTarget.transport).toBe('http');
+    expect(httpTarget.baseUrl).toBe('http://127.0.0.1:4100');
+
+    const httpsTarget = resolveTaskTarget({
+      hostFlag: 'cairn://pair?server=https://cairn.example.com',
+      env: {},
+    });
+    expect(httpsTarget.transport).toBe('http');
+    expect(httpsTarget.baseUrl).toBe('https://cairn.example.com');
+
+    const npipeTarget = resolveTaskTarget({
+      hostFlag: 'npipe://./pipe/cairn-daemon',
+      env: {},
+    });
+    expect(npipeTarget.transport).toBe('socket');
+    expect(npipeTarget.socketPath).toBe('.\\pipe\\cairn-daemon');
+
+    const sshWithUser = resolveTaskTarget({
+      hostFlag: 'ssh://alice%20smith@example.com',
+      env: {},
+    });
+    expect(sshWithUser.transport).toBe('ssh');
+    expect(sshWithUser.ssh?.user).toBe('alice smith');
+
+    const sshNoUser = resolveTaskTarget({
+      hostFlag: 'ssh://example.com',
+      env: {},
+    });
+    expect(sshNoUser.transport).toBe('ssh');
+    expect(sshNoUser.ssh?.user).toBeNull();
+  });
 });
