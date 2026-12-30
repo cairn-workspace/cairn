@@ -535,22 +535,25 @@ async function probeAntigravity(
     ctx.catalogCache !== undefined ? computeBinaryFingerprint(command, version) : undefined;
   const cachedEntry =
     fingerprint !== undefined ? ctx.catalogCache?.get('antigravity', fingerprint) : undefined;
-  const cachedModels =
-    !ctx.forceRefresh && cachedEntry?.models !== undefined && cachedEntry.models.length > 0
+  const diskCachedModels =
+    cachedEntry?.models !== undefined && cachedEntry.models.length > 0
       ? cachedEntry.models
       : undefined;
+  const toModelSummaries = (items: NonNullable<typeof diskCachedModels>): readonly ModelSummary[] =>
+    items.map((m) => ({
+      id: m.id,
+      displayName: m.name,
+      ...(m.thinkingLevels !== undefined ? { effortLevels: m.thinkingLevels } : {}),
+      ...(m.thinkingDefault !== undefined ? { defaultEffort: m.thinkingDefault } : {}),
+      ...(m.thinkingUnknown === true ? { effortUnavailableReason: 'cached' } : {}),
+    }));
+  const cachedModels = !ctx.forceRefresh ? diskCachedModels : undefined;
   const [auth, models] = await Promise.all([
     probeAuthWithInstallation(runtime, raw, ctx, env),
     cachedModels !== undefined
       ? Promise.resolve<SessionlessResult<readonly ModelSummary[]>>({
           kind: 'ok',
-          value: cachedModels.map((m) => ({
-            id: m.id,
-            displayName: m.name,
-            ...(m.thinkingLevels !== undefined ? { effortLevels: m.thinkingLevels } : {}),
-            ...(m.thinkingDefault !== undefined ? { defaultEffort: m.thinkingDefault } : {}),
-            ...(m.thinkingUnknown === true ? { effortUnavailableReason: 'cached' } : {}),
-          })),
+          value: toModelSummaries(cachedModels),
         })
       : probeModelsWithInstallation(runtime, raw, ctx, env),
   ]);
@@ -559,14 +562,24 @@ async function probeAntigravity(
     models.kind === 'unavailable' &&
     report.installed &&
     report.authenticated !== false &&
-    report.models === undefined &&
-    prev?.models !== undefined &&
-    prev.models.length > 0 &&
-    (prev.accountName == null ||
-      report.accountName == null ||
-      prev.accountName === report.accountName)
+    report.models === undefined
   ) {
-    return { ...report, models: prev.models };
+    if (
+      prev?.models !== undefined &&
+      prev.models.length > 0 &&
+      (prev.accountName == null ||
+        report.accountName == null ||
+        prev.accountName === report.accountName)
+    ) {
+      return { ...report, models: prev.models };
+    }
+    if (diskCachedModels !== undefined) {
+      return mapAntigravityInventory({
+        installation,
+        auth,
+        models: { kind: 'ok', value: toModelSummaries(diskCachedModels) },
+      });
+    }
   }
   return report;
 }
