@@ -7,9 +7,9 @@ import {
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, chiefTurnUsage } from '../src/db/schema.js';
+import { upsertChiefRow } from '../src/machines/machine-deps.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { upsertChiefRow } from '../src/services/machines/machine-deps.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { req } from './helpers.js';

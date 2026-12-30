@@ -9,11 +9,11 @@ import {
 import {
   maxActiveWindowUsedPercent,
   remainingEffectiveCapacity,
-} from '../machines/account-pool-routing.js';
+} from '../../machines/account-pool-routing.js';
 import {
   type AccountQuotaScope,
   isRunnerVendorAccountUsable,
-} from '../machines/runner-account-eligibility.js';
+} from '../../machines/runner-account-eligibility.js';
 
 export const COORDINATOR_COMPACTION_STRESS_PERCENT = 90;
 const CAPACITY_EPSILON = 1e-9;

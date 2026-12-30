@@ -6,12 +6,12 @@ import {
   session as sessionTable,
   team as teamTable,
 } from '../src/db/schema.js';
+import { formatMachinesRoutingPromptSection } from '../src/machines/machine-health.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
 } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { formatMachinesRoutingPromptSection } from '../src/services/machines/machine-health.js';
 import { buildOarAppendSystemPrompt } from '../src/services/oar/oar-control-plane-hooks.js';
 import {
   formatTopModelsPromptSection,

@@ -13,9 +13,9 @@ import { chief, chiefMessage, chiefThread, type MessageFileSource } from '../../
 import { sha256Hex } from '../../lib/crypto.js';
 import { HttpError } from '../../lib/errors.js';
 import { newUuidv7, nowMs } from '../../lib/ids.js';
+import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 import { resolveFileSource } from '../../state/projects/file-source.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
-import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import { chiefRemoteTools } from '../providers/routing-rules.js';
 import { APPROVAL_CARD_ID_PREFIX } from './coordinator-question-store.js';
 import { chiefRowOf, existingCoordinatorThread } from './coordinator-rows.js';

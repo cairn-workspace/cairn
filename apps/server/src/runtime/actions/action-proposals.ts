@@ -27,18 +27,18 @@ import { HttpError, notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { safeParseJson, safeParseJsonObject } from '../../lib/safe-json.js';
 import {
+  BROWSER_SECRET_AUTHORIZE_ACTION,
+  browserSecretWakePrompt,
+  parseBrowserSecretBinding,
+  validateBrowserSecretApproval,
+} from '../../machines/browser-vault.js';
+import {
   askQuestionContentOf,
   proposalIdOfCard,
   publishQuestion,
 } from '../../services/coordinator/coordinator-question-store.js';
 import { isPersonDecider } from '../../services/coordinator/person-decider.js';
 import { type ChiefDeps, enqueueChiefStep } from '../../services/coordinator/service.js';
-import {
-  BROWSER_SECRET_AUTHORIZE_ACTION,
-  browserSecretWakePrompt,
-  parseBrowserSecretBinding,
-  validateBrowserSecretApproval,
-} from '../../services/machines/browser-vault.js';
 import {
   OAR_METERED_DISPATCH_ACTION,
   type OarWorkerDispatchDeps,

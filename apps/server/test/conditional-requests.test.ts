@@ -19,8 +19,8 @@ import { createImService } from '../src/integrations/im/core.js';
 import type { ImEnv } from '../src/integrations/im/types.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
-import { issuePairingGrant, pairFromGrant } from '../src/services/machines/paired-devices.js';
+import { MachineWakeHub } from '../src/machines/machine-wake-hub.js';
+import { issuePairingGrant, pairFromGrant } from '../src/machines/paired-devices.js';
 import { ConversationStreamHub, TeamStreamHub } from '../src/system/events.js';
 import {
   bootServer,

@@ -25,17 +25,16 @@ import { computeSyncRevision, ingestMachineSyncReport } from '../integrations/sk
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { isDirectLoopbackPeer, requestPeerOf } from '../lib/request-origin.js';
 import { isAuthenticatedCaller } from '../lib/token-auth.js';
-import { sweepCoordinatorQuotaRetries } from '../services/coordinator/coordinator-quota-resume.js';
-import { getTeamDesiredHarnessVersions } from '../services/machines/desired-harness-versions.js';
-import { provenDeviceKey } from '../services/machines/machine-credential.js';
+import { getTeamDesiredHarnessVersions } from '../machines/desired-harness-versions.js';
+import { provenDeviceKey } from '../machines/machine-credential.js';
 import {
   confirmEnrollment,
   createEnrollment,
   pollEnrollment,
   publishEnrollmentsChanged,
   publishEnrollmentsChangedAtExpiry,
-} from '../services/machines/machine-enrollment.js';
-import { storeMachineWorktrees } from '../services/machines/machine-worktrees.js';
+} from '../machines/machine-enrollment.js';
+import { storeMachineWorktrees } from '../machines/machine-worktrees.js';
 import {
   enrollMachine,
   findApiKeyByPlain,
@@ -43,8 +42,9 @@ import {
   markOffline,
   markPresence,
   toMachineRecord,
-} from '../services/machines/machines.js';
-import { publishLinkedTodo } from '../services/machines/runner-offline.js';
+} from '../machines/machines.js';
+import { publishLinkedTodo } from '../machines/runner-offline.js';
+import { sweepCoordinatorQuotaRetries } from '../services/coordinator/coordinator-quota-resume.js';
 import {
   drainQueuedOarFollowupsForMachine,
   reconcileOarWorkerPresence,

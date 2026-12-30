@@ -33,16 +33,16 @@ import type { VapidKeys } from '../src/integrations/notifications/push.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { createStreamTicketBook } from '../src/services/machines/browser-session.js';
-import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
-import { manualShellsOf } from '../src/services/machines/manual-shell-gateway.js';
-import { acceptRunnerAccountChange } from '../src/services/machines/runner-account-changes.js';
+import { createStreamTicketBook } from '../src/machines/browser-session.js';
+import { MachineWakeHub } from '../src/machines/machine-wake-hub.js';
+import { manualShellsOf } from '../src/machines/manual-shell-gateway.js';
+import { acceptRunnerAccountChange } from '../src/machines/runner-account-changes.js';
 import {
   type PiProviderAuthFactory,
   registerServerAccountsForDb,
   ServerAccountsManager,
-} from '../src/services/machines/server-host-accounts.js';
+} from '../src/machines/server-host-accounts.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { ProviderCredentialStateMachine } from '../src/services/providers/provider-state-machine.js';
 import { createProvider } from '../src/services/providers/providers.js';
 import { writeTopModels } from '../src/services/providers/top-models.js';

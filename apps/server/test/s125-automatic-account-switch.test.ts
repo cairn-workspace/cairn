@@ -7,11 +7,11 @@ import {
   type session as sessionTable,
 } from '../src/db/schema.js';
 import { createSecret } from '../src/integrations/secrets.js';
-import { acceptRunnerAccountChange } from '../src/services/machines/runner-account-changes.js';
+import { acceptRunnerAccountChange } from '../src/machines/runner-account-changes.js';
 import {
   isRunnerVendorAccountSwitchDestination,
   resolveNextRunnerVendorAccount,
-} from '../src/services/machines/runner-account-eligibility.js';
+} from '../src/machines/runner-account-eligibility.js';
 import { evaluateSessionAccountSwitchEligibility } from '../src/services/providers/automatic-account-switch.js';
 import {
   bootServer,

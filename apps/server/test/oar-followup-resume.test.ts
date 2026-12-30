@@ -12,8 +12,8 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
+import { listReclaimableMachineWorkspaces } from '../src/machines/machine-workspaces.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
-import { listReclaimableMachineWorkspaces } from '../src/services/machines/machine-workspaces.js';
 import { buildWorkerHandoffContinuationBrief } from '../src/services/oar/oar-session-handoff.js';
 import { relayOarWorkerInput } from '../src/services/oar/oar-worker-dispatch.js';
 import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';

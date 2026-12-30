@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   isRunnerVendorAccountQuotaBlocked,
   isRunnerVendorAccountUsable,
-} from '../src/services/machines/runner-account-eligibility.js';
+} from '../src/machines/runner-account-eligibility.js';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;

@@ -27,6 +27,7 @@ import type {
 } from '../src/integrations/im/types.js';
 import { notifyChiefMessage } from '../src/integrations/notifications/notifications.js';
 import { nowMs } from '../src/lib/ids.js';
+import { upsertChiefRow } from '../src/machines/machine-deps.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { executeAction } from '../src/runtime/actions/action-registry.js';
 import {
@@ -42,7 +43,6 @@ import {
   answerQuestion,
   createOrGetQuestion,
 } from '../src/services/coordinator/coordinator-questions.js';
-import { upsertChiefRow } from '../src/services/machines/machine-deps.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 let s: TestServer;

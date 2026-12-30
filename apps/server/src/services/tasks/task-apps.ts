@@ -10,8 +10,8 @@ import { and, eq, isNotNull } from 'drizzle-orm';
 import { todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
-import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
-import { type RunnerReplyHub, requestRunnerReply } from '../machines/runner-replies.js';
+import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
+import { type RunnerReplyHub, requestRunnerReply } from '../../machines/runner-replies.js';
 import { getTodo, type TodoDeps } from './todo-read.js';
 
 const OUTPUT_TIMEOUT_MS = 5_000;

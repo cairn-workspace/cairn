@@ -9,8 +9,8 @@ import {
   MACHINE_OFFLINE_GRACE_MS,
   MACHINE_STARTING_MS,
   MachineWakeHub,
-} from '../src/services/machines/machine-wake-hub.js';
-import { sweepStaleMachines } from '../src/services/machines/machines.js';
+} from '../src/machines/machine-wake-hub.js';
+import { sweepStaleMachines } from '../src/machines/machines.js';
 import { bootServer, createTestApiKey, type TestServer } from './helpers.js';
 
 const GRACE_MS = 600;

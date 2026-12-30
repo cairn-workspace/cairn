@@ -21,6 +21,7 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { listMachinesHealth } from '../src/machines/machine-health.js';
 import { handleListMachines } from '../src/services/coordinator/oar-coordinator-mcp-query.js';
 import {
   createCoordinatorLifecycleStore,
@@ -28,7 +29,6 @@ import {
 } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { isShortNonSubstantiveOpeningDraft } from '../src/services/coordinator/oar-coordinator-supervisor/turn-execution.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { listMachinesHealth } from '../src/services/machines/machine-health.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { listTasks } from '../src/services/tasks/tasks.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';

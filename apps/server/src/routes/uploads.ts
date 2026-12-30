@@ -5,6 +5,7 @@ import { type Context, Hono } from 'hono';
 import { z } from 'zod';
 import { attachmentDownloadDisposition } from '../lib/attachment-disposition.js';
 import { HttpError } from '../lib/errors.js';
+import { assertDeviceActive } from '../machines/paired-devices.js';
 import {
   grantUpload as grantAttachmentUpload,
   readAttachment,
@@ -14,7 +15,6 @@ import {
   normalizePreviewWidth,
   readOrCreateImagePreview,
 } from '../services/conversations/image-preview.js';
-import { assertDeviceActive } from '../services/machines/paired-devices.js';
 import type { AppContext } from '../system/context.js';
 import { formDataBody, zodJson } from './helpers.js';
 
