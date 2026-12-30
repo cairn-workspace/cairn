@@ -1,4 +1,5 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
+import { openChinese as open } from "../open-app";
 import { NETWORK, SIGNED_IN } from "../../feature-map/world";
 
 test("Make artifact center omits promo hero, filters categories, and opens preview", async () => {

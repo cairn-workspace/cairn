@@ -1,4 +1,5 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
+import { openChinese as open } from "../open-app";
 import { NETWORK, SIGNED_IN } from "../../feature-map/world";
 
 async function capture(app: { screenshot: (path: string) => Promise<Uint8Array> }, name: string) {

@@ -39,6 +39,7 @@ import { isMobileDevice, mobileDeviceMetaLine, toMobileDeviceTarget } from "../.
 import { rowDetail, taskTone, withLatinSpaces } from "../../lib/task-standing";
 import {
   RIGHT_TAB_LABELS,
+  rightTabTitle,
   annotating,
   appNoteId,
   noteTargetOf,
@@ -120,13 +121,13 @@ import { TopBar, TopBarScroll } from "../../ui/top-bar";
 import { hostWindow } from "../../ui/host-window";
 
 export const RIGHT_TAB_DEFS: { id: RightTabId; label: string; icon: string; keys: string[] }[] = [
-  { id: "tasks", label: RIGHT_TAB_LABELS.tasks, icon: "layers", keys: ["⌥", "⇧", "⌘", "T"] },
-  { id: "outputs", label: RIGHT_TAB_LABELS.outputs, icon: "box", keys: ["⌥", "⇧", "⌘", "O"] },
-  { id: "browser", label: RIGHT_TAB_LABELS.browser, icon: "globe", keys: ["⌥", "⇧", "⌘", "B"] },
-  { id: "computers", label: RIGHT_TAB_LABELS.computers, icon: "monitor", keys: ["⌥", "⇧", "⌘", "C"] },
-  { id: "terminal", label: RIGHT_TAB_LABELS.terminal, icon: "terminal", keys: ["⌃", "⇧", "`"] },
-  { id: "memory", label: RIGHT_TAB_LABELS.memory, icon: "sparkles", keys: ["⌥", "⇧", "⌘", "M"] },
-  { id: "side-chat", label: RIGHT_TAB_LABELS["side-chat"], icon: "message", keys: [] },
+  { id: "tasks", get label() { return RIGHT_TAB_LABELS.tasks; }, icon: "layers", keys: ["⌥", "⇧", "⌘", "T"] },
+  { id: "outputs", get label() { return RIGHT_TAB_LABELS.outputs; }, icon: "box", keys: ["⌥", "⇧", "⌘", "O"] },
+  { id: "browser", get label() { return RIGHT_TAB_LABELS.browser; }, icon: "globe", keys: ["⌥", "⇧", "⌘", "B"] },
+  { id: "computers", get label() { return RIGHT_TAB_LABELS.computers; }, icon: "monitor", keys: ["⌥", "⇧", "⌘", "C"] },
+  { id: "terminal", get label() { return RIGHT_TAB_LABELS.terminal; }, icon: "terminal", keys: ["⌃", "⇧", "`"] },
+  { id: "memory", get label() { return RIGHT_TAB_LABELS.memory; }, icon: "sparkles", keys: ["⌥", "⇧", "⌘", "M"] },
+  { id: "side-chat", get label() { return RIGHT_TAB_LABELS["side-chat"]; }, icon: "message", keys: [] },
 ];
 
 function tabIconName(kind: RightPanelTabKind): string {
@@ -749,7 +750,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
       <If when={state() === "starting" && props.tab.machineId}>
         <View class="flex-row items-center gap-2" style={{ position: "absolute", top: 4, left: 16 }}>
           <Spinner size={13} />
-          <Text class="text-[12px] text-muted-foreground">{t("rightPanel.connecting", { title: props.tab.title })}</Text>
+          <Text class="text-[12px] text-muted-foreground">{t("rightPanel.connecting", { title: rightTabTitle(props.tab) })}</Text>
         </View>
       </If>
       <If when={state() === "failed"}>
@@ -813,7 +814,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
     props.tab.kind === "task-thread" && props.tab.todoId
       ? allTodos().find((t) => t.id === props.tab.todoId)
       : undefined;
-  const tabTitle = () => taskTodo()?.title ?? props.tab.title;
+  const tabTitle = () => taskTodo()?.title ?? rightTabTitle(props.tab);
   const taskRuntime = () => executionEngineKey(taskTodo()?.execution);
   const tabMenu = (): MenuItem[] => {
     const todo = taskTodo();
@@ -1101,7 +1102,7 @@ function RightTabTrack(props: { collapsedLeftReserve?: number }) {
           testID="right-tab-list"
           accessibilityLabel={t("rightPanel.allTabs")}
           items={() => rightTabs().map((t) => ({
-            label: t.title,
+            label: rightTabTitle(t),
             checked: t.id === activeRightTabId(),
             onSelect: () => activateRightTab(t.id),
           }))}

@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseSync } from 'oxc-parser';
 
 const CJK_RE = /[\u4e00-\u9fff]/;
 const PLACEHOLDER_RE = /\{([a-zA-Z0-9_]+)\}/g;
@@ -27,10 +28,51 @@ export function extractPlaceholders(text) {
   return [...found].sort();
 }
 
+function appSourceFiles(rootDir) {
+  const app = join(rootDir, 'apps', 'nsh', 'App.tsx');
+  return [
+    ...walkSourceFiles(join(rootDir, 'apps', 'nsh', 'src')),
+    ...(existsSync(app) ? [app] : []),
+  ];
+}
+
+const FUNCTIONS = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
+
+/** `t()` run while a module loads keeps the language of that moment. */
+export function textsReadAtLoad(file, source) {
+  const { program } = parseSync(file, source);
+  const lines = [];
+  const names = new Set();
+  for (const node of program.body) {
+    if (node.type !== 'ImportDeclaration' || !/i18n/.test(node.source.value)) continue;
+    for (const spec of node.specifiers) {
+      if (spec.imported?.name === 't') names.add(spec.local.name);
+    }
+  }
+  const visit = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (FUNCTIONS.has(node.type)) return;
+    if (node.type === 'CallExpression' && names.has(node.callee?.name)) {
+      lines.push(source.slice(0, node.start).split('\n').length);
+    }
+    for (const key in node) visit(node[key]);
+  };
+  visit(program.body);
+  return lines;
+}
+
+export function scanNshTextsReadAtLoad(rootDir = process.cwd()) {
+  return appSourceFiles(rootDir).flatMap((file) =>
+    textsReadAtLoad(file, readFileSync(file, 'utf8')).map(
+      (line) => `${relative(rootDir, file).split(sep).join('/')}:${line}`,
+    ),
+  );
+}
+
 export function scanNshHardcodedChinese(rootDir = process.cwd()) {
-  const srcDir = join(rootDir, 'apps', 'nsh', 'src');
   const hits = [];
-  for (const absPath of walkSourceFiles(srcDir)) {
+  for (const absPath of appSourceFiles(rootDir)) {
     const rel = relative(rootDir, absPath).split(sep).join('/');
     if (rel.startsWith('apps/nsh/src/i18n/')) {
       continue;
@@ -77,6 +119,13 @@ function main() {
     writeFileSync(join(rootDir, BASELINE_REL), `${JSON.stringify(payload, null, 2)}\n`);
     console.log(`[nsh-i18n-gate] wrote baseline (${detected.length} files)`);
     return;
+  }
+  const early = scanNshTextsReadAtLoad(rootDir);
+  if (early.length > 0) {
+    console.error(
+      `[nsh-i18n-gate] FAIL: text read while the module loads does not follow the language; use a getter or a function:\n  - ${early.join('\n  - ')}`,
+    );
+    process.exit(1);
   }
   const result = validateNshI18nGate({ rootDir });
   if (!result.ok) {
