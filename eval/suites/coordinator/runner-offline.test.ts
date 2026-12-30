@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
@@ -417,6 +417,43 @@ describe('behavior runner against the live coordinator, scripted model', () => {
       expect(graded.failures).toEqual([]);
     } finally {
       await bridge.close();
+    }
+  });
+
+  test('startShimBridge materializes opencode.json with shim agent idempotently (#8550)', async () => {
+    const freshDir = mkdtempSync(join(tmpdir(), 'cairn-shim-cfg-'));
+    const customDir = mkdtempSync(join(tmpdir(), 'cairn-shim-custom-'));
+    const customConfig = JSON.stringify({ agent: { shim: { mode: 'subagent' } } });
+    writeFileSync(join(customDir, 'opencode.json'), customConfig);
+    try {
+      const bridge = await startShimBridge(
+        freshDir,
+        ['opencode/deepseek-v4.1-flash-free'],
+        async () => say('ok'),
+      );
+      try {
+        const configPath = join(freshDir, 'opencode.json');
+        expect(existsSync(configPath)).toBe(true);
+        const parsed = JSON.parse(readFileSync(configPath, 'utf8'));
+        expect(parsed.$schema).toBe('https://opencode.ai/config.json');
+        expect(parsed.agent?.shim?.mode).toBe('primary');
+        expect(parsed.agent?.shim?.permission?.['*']).toBe('deny');
+      } finally {
+        await bridge.close();
+      }
+      const customBridge = await startShimBridge(
+        customDir,
+        ['opencode/deepseek-v4.1-flash-free'],
+        async () => say('ok'),
+      );
+      try {
+        expect(readFileSync(join(customDir, 'opencode.json'), 'utf8')).toBe(customConfig);
+      } finally {
+        await customBridge.close();
+      }
+    } finally {
+      rmSync(freshDir, { recursive: true, force: true });
+      rmSync(customDir, { recursive: true, force: true });
     }
   });
 });

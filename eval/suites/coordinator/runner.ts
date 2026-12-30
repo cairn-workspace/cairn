@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { homedir } from 'node:os';
@@ -541,11 +541,33 @@ function stderrLogger(caseId: string): CoordinatorLogger {
   return { info: () => {}, warn: print('warn'), error: print('error') };
 }
 
+function ensureShimOpencodeConfig(shimDir: string): void {
+  if (!shimDir.trim()) return;
+  mkdirSync(shimDir, { recursive: true });
+  const configPath = join(shimDir, 'opencode.json');
+  if (existsSync(configPath)) return;
+  writeFileSync(
+    configPath,
+    JSON.stringify({
+      $schema: 'https://opencode.ai/config.json',
+      agent: {
+        shim: {
+          mode: 'primary',
+          prompt:
+            'You are executing an API chat-completions turn for Cairn Coordinator. Never invoke built-in tools; reply ONLY with the requested JSON object.',
+          permission: { '*': 'deny' },
+        },
+      },
+    }),
+  );
+}
+
 export async function startShimBridge(
   shimDir: string,
   models: readonly string[],
   decide?: DecideModelTurn,
 ) {
+  ensureShimOpencodeConfig(shimDir);
   let activeModel = models[0] ?? DEFAULT_PRIMARY_MODEL;
   let closed = false;
   let caseSeq = 0;
@@ -1857,20 +1879,6 @@ export async function runBehaviorSuite(
   const cases = selected.filter((c) => options.includeGaps === true || c.requires.length === 0);
 
   const shimDir = mkdtempSync('/tmp/cairn-l2-eval-');
-  writeFileSync(
-    join(shimDir, 'opencode.json'),
-    JSON.stringify({
-      $schema: 'https://opencode.ai/config.json',
-      agent: {
-        shim: {
-          mode: 'primary',
-          prompt:
-            'You are executing an API chat-completions turn for Cairn Coordinator. Never invoke built-in tools; reply ONLY with the requested JSON object.',
-          permission: { '*': 'deny' },
-        },
-      },
-    }),
-  );
 
   const models = resolveModelSequence();
   const externalBaseUrl = process.env.CAIRN_BEHAVIOR_BASE_URL;
