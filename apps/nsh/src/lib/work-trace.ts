@@ -623,7 +623,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     settled = false,
     startedAt: number | undefined;
   const elapsed = (at: number) => (startedAt === undefined ? undefined : Math.max(0, at - startedAt));
-  for (const rec of records) {
+  for (const [recIndex, rec] of records.entries()) {
     if (rec.kind === "user" && repeatsShownInput(rec.payload)) continue;
     if (rec.kind === "tool" && rec.payload?.type === GIT_RECEIPT_STREAM_TYPE) continue;
     if (rec.kind === "tool" && rec.payload?.type === WORKSPACE_CHECKOUT_STREAM_TYPE) {
