@@ -100,15 +100,12 @@ test('apps/nsh/src/lib/window-shortcuts.ts reads ClipboardImage.url for unfocuse
 
 const LEGACY_ASYNC_COMPONENTS_WITHOUT_3STATE = new Set([
   'AnnotatedPage.tsx',
-  'ComputerLive.tsx',
   'ConversationComposer.tsx',
   'ConversationPane.tsx',
   'MessageAttachments.tsx',
-  'MobileLiveTab.tsx',
   'OnboardingFlow.tsx',
   'RightPanel.tsx',
   'SettingsWindow.tsx',
-  'SideChatTab.tsx',
   'TaskApp.tsx',
   'TaskThreadTab.tsx',
   'WorkTrace.tsx',
