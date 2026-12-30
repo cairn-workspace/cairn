@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { captureStep } from "../capture-steps";
-import { open } from "../open-app";
+import { open, openChinese } from "../open-app";
 
 type TopModel = {
   provider: string;
@@ -315,12 +315,13 @@ test("runs async 202 organize across Settings with periodic toggle, closes Setti
 test("shows onboarding organize card and lets user continue while organizing in background", async () => {
   let organizeCalls = 0;
 
-  const app = await open("../../App.tsx", {
+  const app = await openChinese("../../App.tsx", {
     platform: "macos",
     colorScheme: "light",
     width: 1200,
     height: 800,
     storage: {
+      [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "t", name: "test" }),
       [STORAGE_KEYS.APPEARANCE]: "light",
     },
     network: {
@@ -371,4 +372,96 @@ test("shows onboarding organize card and lets user continue while organizing in 
   await app.waitUntil(() => organizeCalls === 1);
   await app.press("onboard-next-btn");
   await app.waitUntil(() => app.shows("favorite-models-organize-undo"), { timeout: 8_000 });
+});
+
+test("offers background organize toast after adding a new provider outside onboarding", async () => {
+  let organizeCalls = 0;
+  let createCalls = 0;
+
+  const app = await open("../../App.tsx", {
+    platform: "macos",
+    colorScheme: "light",
+    width: 1200,
+    height: 800,
+    storage: {
+      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
+      [STORAGE_KEYS.APPEARANCE]: "light",
+    },
+    network: {
+      "GET *api/bootstrap": () => ({
+        status: 200,
+        body: buildBootstrap(INITIAL_FAVORITES, 100, false),
+      }),
+      "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
+      "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
+      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
+      "POST *api/teams/team-demo/providers": () => {
+        createCalls += 1;
+        return {
+          status: 201,
+          body: {
+            id: "prov-new-1",
+            kind: "custom",
+            providerId: "anthropic",
+            label: "Anthropic",
+            baseUrl: "https://api.anthropic.com",
+            api: "anthropic-messages",
+            authHeader: false,
+            compat: {},
+            models: [{ id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" }],
+            createdBy: "u1",
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          },
+        };
+      },
+      "POST *api/teams/team-demo/top-models/organize": () => {
+        organizeCalls += 1;
+        return {
+          status: 202,
+          body: { jobId: "post-add-job-1", status: "running", trigger: "manual", startedAt: Date.now() },
+        };
+      },
+      "GET *api/teams/team-demo/top-models/organize/status": () => ({
+        status: 200,
+        body: {
+          job: {
+            jobId: "post-add-job-1",
+            status: "completed",
+            trigger: "manual",
+            startedAt: Date.now() - 100,
+            finishedAt: Date.now(),
+            count: ORGANIZED_FAVORITES.length,
+            models: ORGANIZED_FAVORITES,
+            updatedAt: 101,
+            previousModels: INITIAL_FAVORITES,
+          },
+        },
+      }),
+    },
+  });
+
+  await app.waitFor("产品调研与日常办公");
+  await app.keyboard.press("mod+,");
+  await app.press("settings-nav-models");
+  await app.waitFor("provider-add");
+  await app.press("provider-add");
+  await app.waitFor("provider-choice-api");
+  await app.press("provider-choice-api");
+  await app.waitFor("provider-api-key");
+  await app.type("provider-api-key", "sk-test-demo-key");
+  await app.press("provider-api-save");
+  await app.waitUntil(() => createCalls === 1);
+  await app.waitFor("toast-new-subscription-organize", { timeout: 6_000 });
+  await app.wait(200);
+  await captureStep(app.window("settings"), "04-new-provider-toast-organize", {
+    label: "接入新模型源后 · 弹出带「智能整理」动作按钮的全局 Toast",
+    holdMs: 800,
+  });
+
+  await app.press("toast-new-subscription-organize");
+  await app.waitUntil(() => organizeCalls === 1);
+  await app.waitUntil(() => app.window("settings").shows("favorite-models-organize-undo"), {
+    timeout: 8_000,
+  });
 });
