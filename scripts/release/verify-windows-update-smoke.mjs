@@ -1372,6 +1372,39 @@ export function evaluateBusyHostEvidence({
 }
 
 export const BUSY_HOST_HELPER_MIN_BUDGET_MS = 15 * 60 * 1000;
+export const BUSY_HOST_STARTUP_TIMEOUT_MS = 20_000;
+export const BUSY_HOST_POST_SWAP_TIMEOUT_MS = 3_000;
+export const BUSY_HOST_POLL_INTERVAL_MS = 250;
+
+export async function waitForBusyHostHeartbeat({
+  pid,
+  heartbeatFile,
+  alive = isPidAlive,
+  readHeartbeatCount = readHeartbeatCountSafe,
+  sleepFn = sleep,
+  nowFn = () => Date.now(),
+  timeoutMs = BUSY_HOST_STARTUP_TIMEOUT_MS,
+  pollIntervalMs = BUSY_HOST_POLL_INTERVAL_MS,
+  minBeats = 1,
+}) {
+  const deadline = nowFn() + timeoutMs;
+  let beats = 0;
+  for (;;) {
+    const workerAlive = Boolean(alive(pid));
+    beats = readHeartbeatCount(heartbeatFile);
+    if (!workerAlive) {
+      return { ok: false, workerAlive: false, beats };
+    }
+    if (beats >= minBeats) {
+      return { ok: true, workerAlive: true, beats };
+    }
+    const remaining = deadline - nowFn();
+    if (remaining <= 0) {
+      return { ok: false, workerAlive: true, beats };
+    }
+    await sleepFn(Math.min(pollIntervalMs, remaining));
+  }
+}
 
 export function assertBusyHostHelperBudgetSufficient({
   workerIterations,
@@ -1520,9 +1553,17 @@ export async function runOneInstallPath({
         spawnImpl: deps.spawn ?? spawn,
         env: process.env,
       });
-      await sleepFn(3500);
-      busyBeatsBeforeQuit = readHeartbeatCountSafe(busyCtx.heartbeatFile);
-      const preOk = alive(busyCtx.workerChild.pid) && busyBeatsBeforeQuit >= 1;
+      const preHeartbeat = await waitForBusyHostHeartbeat({
+        pid: busyCtx.workerChild.pid,
+        heartbeatFile: busyCtx.heartbeatFile,
+        alive,
+        sleepFn,
+        timeoutMs: BUSY_HOST_STARTUP_TIMEOUT_MS,
+        pollIntervalMs: BUSY_HOST_POLL_INTERVAL_MS,
+        minBeats: 1,
+      });
+      busyBeatsBeforeQuit = preHeartbeat.beats;
+      const preOk = preHeartbeat.ok;
       checks.push({
         name: 'busy-external-work-active-before-update',
         ok: preOk,
@@ -1703,10 +1744,19 @@ export async function runOneInstallPath({
       const stillExpected = checkActiveInstallPayload(installDir, expectedHashes);
       checks.push({ name: 'files-still-candidate-after-relaunch', ...stillExpected });
       if (busyCtx) {
+        const postHeartbeat = await waitForBusyHostHeartbeat({
+          pid: busyCtx.workerChild.pid,
+          heartbeatFile: busyCtx.heartbeatFile,
+          alive,
+          sleepFn,
+          timeoutMs: BUSY_HOST_POST_SWAP_TIMEOUT_MS,
+          pollIntervalMs: BUSY_HOST_POLL_INTERVAL_MS,
+          minBeats: busyBeatsBeforeQuit + 1,
+        });
         const evidence = evaluateBusyHostEvidence({
           beatsBeforeQuit: busyBeatsBeforeQuit,
-          beatsAfterSwap: readHeartbeatCountSafe(busyCtx.heartbeatFile),
-          workerAliveAfter: alive(busyCtx.workerChild.pid),
+          beatsAfterSwap: postHeartbeat.beats,
+          workerAliveAfter: postHeartbeat.workerAlive,
           lockHolderAliveDuringSwap: alive(busyCtx.lockChild.pid),
         });
         checks.push(...evidence.checks);
