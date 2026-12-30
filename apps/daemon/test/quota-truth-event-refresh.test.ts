@@ -1,18 +1,20 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { type AccountUsageWindow, utcInstantFromDate } from '@botiverse/oar';
 import type { AccountState, MachineAccountQuotaSync } from '@cairn/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { startRunnerLogin } from '../src/engine/oar/runner-accounts/login.js';
 import { ProgressiveVendorCache } from '../src/engine/oar/runner-accounts/progressive-cache.js';
 import { EventQuotaRefresher } from '../src/engine/oar/runner-accounts/quota-event-refresh.js';
 import { QuotaRateLimitTracker } from '../src/engine/oar/runner-accounts/quota-refresh-policy.js';
-import type {
-  ProbedUsageRecord,
-  RunnerAccountRuntime,
-  RunnerAccountVendor,
-  StoredAccountMeta,
-  StoredVendorState,
+import {
+  type ProbedUsageRecord,
+  RUNNER_ACCOUNT_VENDORS,
+  type RunnerAccountRuntime,
+  type RunnerAccountVendor,
+  type StoredAccountMeta,
+  type StoredVendorState,
 } from '../src/engine/oar/runner-accounts/types.js';
 import { RunnerAccountsManager } from '../src/engine/oar/runner-accounts.js';
 
@@ -21,7 +23,7 @@ const tempDirs: string[] = [];
 
 interface RefresherHarnessOptions {
   readonly accountIds: readonly string[];
-  readonly accountUsage: (inst: unknown, opts?: unknown) => Promise<unknown>;
+  readonly accountUsage: NonNullable<RunnerAccountRuntime['accountUsage']>;
   readonly lastPlan?: string;
   readonly resolveFreshPlan?: (
     accountId: string,
@@ -31,13 +33,19 @@ interface RefresherHarnessOptions {
   readonly usageProbeTimeoutMs?: number;
 }
 
-function makeWindow(id: string, name: string, usedPercent: number, resetsAt?: string) {
+function makeWindow(
+  id: string,
+  name: string,
+  usedPercent: number,
+  resetsAt?: string,
+): AccountUsageWindow {
+  const parsedReset = resetsAt !== undefined ? utcInstantFromDate(new Date(resetsAt)) : null;
   return {
     id,
-    name,
-    usedPercent,
-    scope: { kind: 'models' as const, name: name.includes('gemini') ? 'Gemini' : 'Claude/GPT' },
-    ...(resetsAt !== undefined ? { resetsAt } : {}),
+    label: name,
+    usedRatio: usedPercent / 100,
+    scope: { kind: 'models', name: name.includes('gemini') ? 'Gemini' : 'Claude/GPT' },
+    ...(parsedReset ? { resetsAt: parsedReset } : {}),
   };
 }
 
@@ -66,26 +74,32 @@ function makeEventHarness(options: RefresherHarnessOptions) {
   const rateLimitTracker = new QuotaRateLimitTracker();
   const progressive = new ProgressiveVendorCache(() => {});
   const notifyObserved = vi.fn();
-  const runtime = {
-    installation: vi.fn(async () => ({
+  const runtime: RunnerAccountRuntime = {
+    installation: vi.fn<NonNullable<RunnerAccountRuntime['installation']>>(async () => ({
       kind: 'available',
       via: 'executable',
       command: '/usr/local/bin/agy',
       version: '1.6.4',
     })),
     accountUsage: vi.fn(options.accountUsage),
-    listModels: vi.fn(async () => ({ kind: 'ok', models: [] })),
-    login: vi.fn(),
-  } as unknown as RunnerAccountRuntime;
+    listModels: vi.fn<NonNullable<RunnerAccountRuntime['listModels']>>(async () => ({
+      kind: 'ok',
+      models: [],
+    })),
+    login: vi.fn<NonNullable<RunnerAccountRuntime['login']>>(),
+  };
+  const runtimes = Object.fromEntries(
+    RUNNER_ACCOUNT_VENDORS.map((v): [RunnerAccountVendor, RunnerAccountRuntime] => [
+      v,
+      v === 'antigravity' ? runtime : { installation: async () => ({ kind: 'not_found' }) },
+    ]),
+  ) as Record<RunnerAccountVendor, RunnerAccountRuntime>;
 
   const refresher = new EventQuotaRefresher({
     now: () => clock.now,
     probeTimeoutMs: 2_000,
     usageProbeTimeoutMs: options.usageProbeTimeoutMs ?? 2_000,
-    runtimes: { antigravity: runtime } as unknown as Record<
-      RunnerAccountVendor,
-      RunnerAccountRuntime
-    >,
+    runtimes,
     vendors: () => vendors as Record<RunnerAccountVendor, StoredVendorState>,
     lastProbedStates,
     lastProbedUsage,
@@ -100,14 +114,8 @@ function makeEventHarness(options: RefresherHarnessOptions) {
     ...(options.confirmPlan !== undefined ? { confirmPlan: options.confirmPlan } : {}),
   });
 
-  const getSync = (accountId: string): MachineAccountQuotaSync | undefined => {
-    const fn = (
-      refresher as unknown as {
-        getQuotaSync?: (v: string, id: string) => MachineAccountQuotaSync;
-      }
-    ).getQuotaSync;
-    return fn?.call(refresher, 'antigravity', accountId);
-  };
+  const getSync = (accountId: string): MachineAccountQuotaSync | undefined =>
+    refresher.getQuotaSync('antigravity', accountId);
 
   return {
     refresher,
@@ -280,7 +288,6 @@ describe('Antigravity quota truth regressions (red on parent)', () => {
       accountUsage: async () => ({
         kind: 'available',
         rateLimited: false,
-        plan: undefined,
         windows: [makeWindow('gemini-5h', 'gemini-5h', 5, new Date(T0 + 3_600_000).toISOString())],
       }),
     });
@@ -343,9 +350,9 @@ describe('Antigravity quota truth regressions (red on parent)', () => {
             source: 'mock',
             account: { email: 'u@example.com' },
           }),
-          accountUsage: async () => ({ kind: 'unsupported', reason: 'test' }),
+          accountUsage: async () => ({ kind: 'unsupported' }),
           listModels: async () => ({ kind: 'ok', models: [] }),
-        } as unknown as RunnerAccountRuntime,
+        },
       },
     });
     const meta = manager.ensureAccount('antigravity', 'acct-starter', 'Starter', {

@@ -54,11 +54,11 @@ function createContext(overrides: Partial<HostLoginContext> = {}) {
     RUNNER_ACCOUNT_VENDORS.map((v) => [v, defaultVendorState()]),
   ) as Record<RunnerAccountVendor, StoredVendorState>;
   const runtimes = Object.fromEntries(
-    RUNNER_ACCOUNT_VENDORS.map((v) => [
+    RUNNER_ACCOUNT_VENDORS.map((v): [RunnerAccountVendor, RunnerAccountRuntime] => [
       v,
       {
         installation: async () => ({ kind: 'not_found' }),
-      } as unknown as RunnerAccountRuntime,
+      },
     ]),
   ) as Record<RunnerAccountVendor, RunnerAccountRuntime>;
 
@@ -122,7 +122,12 @@ describe('three-layer fast host discovery', () => {
       }),
     );
 
-    const accountUsage = vi.fn(async () => ({ email: 'remote@example.com' }));
+    const accountUsage = vi.fn<NonNullable<RunnerAccountRuntime['accountUsage']>>(async () => ({
+      kind: 'available',
+      rateLimited: false,
+      windows: [],
+      email: 'remote@example.com',
+    }));
     const { ctx } = createContext();
     ctx.runtimes.codex = {
       installation: async () => ({
@@ -132,10 +137,11 @@ describe('three-layer fast host discovery', () => {
       }),
       authStatus: async () => ({
         kind: 'logged_in',
+        source: 'cli',
         account: { accountId: 'dc9a1fbd-8ea0-42bd-bcd0-80fa1b7b030d' },
       }),
       accountUsage,
-    } as unknown as RunnerAccountRuntime;
+    };
 
     const res = await probeVendorHostLogin(
       ctx,
@@ -151,11 +157,16 @@ describe('three-layer fast host discovery', () => {
 
   test('slow doubao authStatus does not block first-screen buildAccountsSnapshot', async () => {
     const { ctx } = createContext();
-    const slowDoubaoAuth = vi.fn(
+    const slowDoubaoAuth = vi.fn<NonNullable<RunnerAccountRuntime['authStatus']>>(
       () =>
         new Promise((resolve) => {
           setTimeout(
-            () => resolve({ kind: 'logged_in', account: { accountId: '1014187177031284' } }),
+            () =>
+              resolve({
+                kind: 'logged_in',
+                source: 'cli',
+                account: { accountId: '1014187177031284' },
+              }),
             4_000,
           );
         }),
@@ -167,7 +178,7 @@ describe('three-layer fast host discovery', () => {
         command: '/usr/bin/doubao',
       }),
       authStatus: slowDoubaoAuth,
-    } as unknown as RunnerAccountRuntime;
+    };
 
     const startedAt = Date.now();
     const snapshot = await buildAccountsSnapshot(ctx);
@@ -228,8 +239,15 @@ describe('three-layer fast host discovery', () => {
   });
 
   test('codebuddy uses single initialize probe when probeCodebuddyAccount is provided', async () => {
-    const authStatus = vi.fn(async () => ({ kind: 'logged_in' }));
-    const accountUsage = vi.fn(async () => ({}));
+    const authStatus = vi.fn<NonNullable<RunnerAccountRuntime['authStatus']>>(async () => ({
+      kind: 'logged_in',
+      source: 'cli',
+    }));
+    const accountUsage = vi.fn<NonNullable<RunnerAccountRuntime['accountUsage']>>(async () => ({
+      kind: 'available',
+      rateLimited: false,
+      windows: [],
+    }));
     const probeCodebuddyAccount = vi.fn(async () => ({
       kind: 'logged_in' as const,
       account: { nickname: 'xmon' },
@@ -243,7 +261,7 @@ describe('three-layer fast host discovery', () => {
       }),
       authStatus,
       accountUsage,
-    } as unknown as RunnerAccountRuntime;
+    };
 
     const res = await probeVendorHostLogin(ctx, 'codebuddy', {
       kind: 'available',
@@ -308,8 +326,9 @@ describe('three-layer fast host discovery', () => {
           via: 'executable',
           command: '/usr/bin/codebuddy',
         }),
-        authStatus: async () => ({ kind: authKind }),
-      } as unknown as RunnerAccountRuntime;
+        authStatus: async () =>
+          authKind === 'logged_out' ? { kind: 'logged_out', source: 'cli' } : { kind: 'unknown' },
+      };
 
       const snap1 = await buildAccountsSnapshot(ctx);
       expect(snap1.codebuddy?.detected).toBeUndefined();
@@ -395,7 +414,7 @@ process.stdin.on('data', (c) => {
           ctx.runtimes.codebuddy = {
             installation: async () => ({ kind: 'available', via: 'executable', command: cli }),
             authStatus: async () => ({ kind: 'unknown' }),
-          } as unknown as RunnerAccountRuntime;
+          };
 
           const probe = await probeVendorHostLogin(ctx, 'codebuddy', {
             kind: 'available',
@@ -454,8 +473,8 @@ process.stdin.on('data', (c) => {
         ctx.hostLoginOf = (v, host) => resolveVendorHostLogin(ctx, v, host);
         ctx.runtimes.codebuddy = {
           installation: async () => ({ kind: 'available', via: 'executable', command: cli }),
-          authStatus: async () => ({ kind: 'logged_out' }),
-        } as unknown as RunnerAccountRuntime;
+          authStatus: async () => ({ kind: 'logged_out', source: 'cli' }),
+        };
 
         const probe = await probeVendorHostLogin(ctx, 'codebuddy', {
           kind: 'available',
@@ -541,7 +560,7 @@ process.stdin.on('data', (c) => {
               }
               throw new Error(`${vendor} transient failure`);
             },
-          } as unknown as RunnerAccountRuntime;
+          };
 
           const probe = await probeVendorHostLogin(ctx, vendor, {
             kind: 'available',
@@ -633,8 +652,8 @@ process.stdin.on('data', (c) => {
             via: 'executable',
             command: '/usr/bin/fake',
           }),
-          authStatus: async () => ({ kind: 'logged_out' }),
-        } as unknown as RunnerAccountRuntime;
+          authStatus: async () => ({ kind: 'logged_out', source: 'cli' }),
+        };
 
         const snap = await buildAccountsSnapshot(ctx);
         expect(ctx.hostLogins.has(vendor), vendor).toBe(false);
@@ -701,7 +720,7 @@ process.stdin.on('data', (c) => {
         ctx.hostLoginOf = (v, host) => resolveVendorHostLogin(ctx, v, host);
         ctx.runtimes[vendor] = {
           installation: () => new Promise<never>(() => {}),
-        } as unknown as RunnerAccountRuntime;
+        };
 
         const snap = await buildAccountsSnapshot(ctx);
         expect(snap[vendor]?.detected, `${vendor}:defer=${deferSlowDoubao}`).toEqual({
@@ -727,14 +746,14 @@ process.stdin.on('data', (c) => {
       const coldTimeout = createContext({ probeTimeoutMs: 120 });
       coldTimeout.runtimes[vendor] = {
         installation: () => new Promise<never>(() => {}),
-      } as unknown as RunnerAccountRuntime;
+      };
       const coldSnap = await buildAccountsSnapshot(coldTimeout.ctx);
       expect(coldSnap[vendor], `${vendor}:cold-timeout`).toBeUndefined();
 
       const notFound = createContext({ probeTimeoutMs: 120 });
       notFound.runtimes[vendor] = {
         installation: async () => ({ kind: 'not_found' }),
-      } as unknown as RunnerAccountRuntime;
+      };
       const notFoundSnap = await buildAccountsSnapshot(notFound.ctx);
       expect(notFoundSnap[vendor], `${vendor}:not-found`).toBeUndefined();
     }
