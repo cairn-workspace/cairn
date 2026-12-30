@@ -416,6 +416,45 @@ describe('settleEffectRow and cancellation', () => {
     expect(rowById(row.id).state).toBe('delivered');
   });
 
+  test('a sender that waits between tries keeps its row, and stops when it was cancelled', async () => {
+    const registry = createEffectRegistry();
+    const wake: Array<() => void> = [];
+    const tries: string[] = [];
+    registry.set('test-kind', {
+      policy: 'unsafe',
+      send: async (row, _db, claim) => {
+        tries.push(row.dedupeKey);
+        const mine = await claim.pause(
+          20_000,
+          'busy',
+          () => new Promise<void>((resolve) => wake.push(resolve)),
+        );
+        if (!mine) throw failEffect('no longer mine');
+        tries.push(row.dedupeKey);
+      },
+    });
+    const kept = recordEffect(s.db, intent('kept')).row;
+    const cancelled = recordEffect(s.db, intent('cancelled')).row;
+    const runs = [kept, cancelled].map((row) => runEffectRow(s.db, registry, row.id));
+    await vi.waitFor(() => expect(wake).toHaveLength(2));
+    expect(rowById(kept.id)).toMatchObject({ state: 'pending', lastError: 'busy', attempts: 0 });
+
+    // The drain runs just as the wait ends: the sender that is still alive comes first.
+    await drainEffects(s.db, registry, { now: Date.now() + 20_500 });
+    expect(tries).toEqual(['kept', 'cancelled']);
+    s.db
+      .update(externalEffect)
+      .set({ state: 'cancelled' })
+      .where(eq(externalEffect.id, cancelled.id))
+      .run();
+    for (const resolve of wake) resolve();
+
+    await Promise.all(runs);
+    expect(tries).toEqual(['kept', 'cancelled', 'kept']);
+    expect(rowById(kept.id).state).toBe('delivered');
+    expect(rowById(cancelled.id).state).toBe('cancelled');
+  });
+
   test('settleEffectRow replay-safe does not clobber newer claim fence', async () => {
     const registry = createEffectRegistry();
     registry.set('test-kind', { policy: 'replay-safe' });

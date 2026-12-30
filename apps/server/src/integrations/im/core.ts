@@ -107,6 +107,7 @@ export function createImService(deps: ImServiceDeps): ImService {
     pendingStatusTimers,
     connRow: connections.connRow,
     ownerAllowlist,
+    imLocale,
     recordDiagnostic: connections.recordDiagnostic,
     markStatus: connections.markStatus,
   });

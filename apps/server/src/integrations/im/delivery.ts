@@ -1,11 +1,17 @@
-import type { ImConnectionStatus, ImDiagnosticEventKind, ImSendFailureReason } from '@cairn/shared';
-import { IM_PLATFORMS } from '@cairn/shared';
+import type {
+  ImConnectionStatus,
+  ImDiagnosticEventKind,
+  ImSendFailureReason,
+  Locale,
+} from '@cairn/shared';
+import { IM_PLATFORMS, serverText } from '@cairn/shared';
 import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../../db/commit-effects.js';
 import { externalEffect, imConnection, notification } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import {
+  type EffectClaim,
   effectDedupeKey,
   effectRegistry,
   failEffect,
@@ -22,6 +28,7 @@ import type { ImCardMessageRef, ImEnv, ImLiveSession, ImOutboundMessage } from '
 type ConnectionRow = typeof imConnection.$inferSelect;
 
 const SEND_ATTEMPTS = 4;
+const UNCONFIRMED_QUOTE_CHARS = 60;
 const AWAY_NOTICE_WINDOW_MS = 10 * 60 * 1000;
 
 export interface ImSendScope {
@@ -41,6 +48,7 @@ export interface ImSendScope {
     notificationId: string;
     snippet: string;
   };
+  about?: string;
   defer?: CommitEffects;
 }
 
@@ -54,6 +62,7 @@ export interface ImDeliveryDeps {
   pendingStatusTimers: Map<string, ReturnType<typeof setTimeout>>;
   connRow(connId: string): ConnectionRow | undefined;
   ownerAllowlist: ReadonlySet<string>;
+  imLocale(): Locale;
   recordDiagnostic(
     row: Pick<ConnectionRow, 'id' | 'teamId' | 'platform'> | undefined,
     kind: ImDiagnosticEventKind,
@@ -79,6 +88,22 @@ function imSendNotice(payload: unknown): { notificationId: string } | null {
   if (typeof notice !== 'object' || notice === null) return null;
   const notificationId = (notice as Record<string, unknown>).notificationId;
   return typeof notificationId === 'string' ? { notificationId } : null;
+}
+
+/** The unconfirmed send that this message tells the owner about. */
+function imSendAbout(payload: unknown): string | null {
+  if (typeof payload !== 'object' || payload === null) return null;
+  const about = (payload as Record<string, unknown>).about;
+  return typeof about === 'string' ? about : null;
+}
+
+function noticeWasRead(db: Db, notice: { notificationId: string }): boolean {
+  const row = db
+    .select({ readAt: notification.readAt })
+    .from(notification)
+    .where(eq(notification.id, notice.notificationId))
+    .get();
+  return row === undefined || row.readAt !== null;
 }
 
 function imSendButtons(raw: unknown): { label: string; value: string }[][] | undefined {
@@ -255,8 +280,8 @@ export function createImDelivery(ctx: ImDeliveryDeps) {
   const deliverOnce = async (
     connId: string,
     msg: ImOutboundMessage,
-    opts?: { allowReplaceStatus?: boolean },
-  ): Promise<'delivered' | 'dropped' | 'permanent' | 'failed' | 'offline'> => {
+    opts: { allowReplaceStatus?: boolean; claim: EffectClaim },
+  ): Promise<'delivered' | 'dropped' | 'permanent' | 'failed' | 'offline' | 'taken'> => {
     const session = ctx.live.get(connId);
     if (session === undefined) return 'offline';
     const safeMsg = sanitizeOutbound(msg);
@@ -266,7 +291,7 @@ export function createImDelivery(ctx: ImDeliveryDeps) {
     const hasButtons = safeMsg.buttons !== undefined && safeMsg.buttons.length > 0;
     if (statusRef !== undefined) {
       ctx.activeStatusByChat.delete(chatStateKey);
-      if (opts?.allowReplaceStatus === true && !hasButtons && session.replaceStatus !== undefined) {
+      if (opts.allowReplaceStatus === true && !hasButtons && session.replaceStatus !== undefined) {
         const replaced = await session.replaceStatus(statusRef, safeMsg).catch(() => false);
         if (replaced) {
           if (ctx.live.get(connId) === session) {
@@ -316,7 +341,8 @@ export function createImDelivery(ctx: ImDeliveryDeps) {
           ctx.recordDiagnostic(ctx.connRow(connId), 'outbound_error', `failed: ${sendErr.message}`);
           return 'failed';
         }
-        await ctx.env.sleep(sendErr.retryAfterMs ?? sendBackoffMs(attempt));
+        const waitMs = sendErr.retryAfterMs ?? sendBackoffMs(attempt);
+        if (!(await opts.claim.pause(waitMs, sendErr.message, ctx.env.sleep))) return 'taken';
         if (ctx.live.get(connId) !== session) return 'offline';
       }
     }
@@ -329,33 +355,57 @@ export function createImDelivery(ctx: ImDeliveryDeps) {
       const connId = imSendConnId(effectRow.payload);
       return connId === null || ctx.connRow(connId) === undefined;
     },
-    send: async (effectRow, db) => {
+    onInterrupted: (effectRow, db) => {
+      const msg = imSendPayload(effectRow.payload);
+      if (msg === null || imSendAbout(effectRow.payload) !== null) return;
+      const notice = imSendNotice(effectRow.payload);
+      if (notice !== null && noticeWasRead(db, notice)) return;
+      ctx.recordDiagnostic(
+        ctx.connRow(msg.connId),
+        'outbound_error',
+        'unconfirmed: the server stopped while sending',
+      );
+      const text =
+        msg.message.text.length > UNCONFIRMED_QUOTE_CHARS
+          ? `${msg.message.text.slice(0, UNCONFIRMED_QUOTE_CHARS)}…`
+          : msg.message.text;
+      enqueueSend(
+        msg.connId,
+        {
+          chatKey: msg.message.chatKey,
+          text: serverText(ctx.imLocale(), 'im_send_unconfirmed', { text }),
+        },
+        {
+          kind: 'imConnection',
+          id: msg.connId,
+          dedupe: `unconfirmed:${effectRow.id}`,
+          about: effectRow.id,
+        },
+      );
+    },
+    send: async (effectRow, db, claim) => {
       const msg = imSendPayload(effectRow.payload);
       if (msg === null) throw failEffect('im-send payload is malformed');
       const notice = imSendNotice(effectRow.payload);
-      const noticeStillUnread = () => {
-        if (notice === null) return false;
-        const row = db
-          .select({ readAt: notification.readAt })
-          .from(notification)
-          .where(eq(notification.id, notice.notificationId))
-          .get();
-        return row !== undefined && row.readAt === null;
-      };
+      const noticeStillUnread = () => notice !== null && !noticeWasRead(db, notice);
       if (notice !== null && !noticeStillUnread()) return { skipped: 'seen' };
       const outcome = await deliverOnce(msg.connId, msg.message, {
         allowReplaceStatus: effectRow.stepId !== null,
+        claim,
       });
+      if (outcome === 'taken') throw waitEffect('another sender took over');
       if (outcome === 'delivered') return { sent: true };
       if (notice !== null && noticeStillUnread()) {
         const teamId = ctx.connRow(msg.connId)?.teamId;
         if (teamId !== undefined) {
           for (const target of noticeTargets(teamId)) {
             if (target.connId === msg.connId) continue;
-            const next = await deliverOnce(target.connId, {
-              ...msg.message,
-              chatKey: target.chatKey,
-            });
+            const next = await deliverOnce(
+              target.connId,
+              { ...msg.message, chatKey: target.chatKey },
+              { claim },
+            );
+            if (next === 'taken') throw waitEffect('another sender took over');
             if (next === 'delivered') {
               db.update(notification)
                 .set({ deliveryTarget: `im:${target.connId}` })
@@ -404,6 +454,7 @@ export function createImDelivery(ctx: ImDeliveryDeps) {
         originSenderId: scope?.senderId ?? null,
         deliveryId: scope?.deliveryId ?? null,
         notice: scope?.notice ?? null,
+        ...(scope?.about !== undefined ? { about: scope.about } : {}),
       },
     });
     if (row.state !== 'pending') return;
