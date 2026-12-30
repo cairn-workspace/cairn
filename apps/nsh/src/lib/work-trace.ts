@@ -801,6 +801,26 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       if (!text) continue;
       if (prev?.kind === "assistant") prev.text += text;
       else out.push({ key, at, kind: "assistant", text });
+    } else if (rec.kind === "approval" && p.answered === true) {
+      if (p.safetyBlocked === true) {
+        const blockedStep: WorkStep = {
+          key,
+          kind: "tool",
+          icon: "terminal",
+          title: str(p.title) || "Permission blocked",
+          detail: str(p.safetyReason),
+          status: "error",
+        };
+        if (prev?.kind === "work" && prev.key.startsWith(rec.sessionId + "-" + rec.runEpoch + "-")) {
+          appendCoalescedStep(prev.steps!, blockedStep);
+          prev.durationMs = elapsed(at);
+        } else {
+          const mergedSteps = pendingCheckoutStep ? [pendingCheckoutStep, blockedStep] : [blockedStep];
+          pendingCheckoutStep = null;
+          out.push({ key, at: startedAt ?? at, kind: "work", text: "", steps: mergedSteps, durationMs: elapsed(at) });
+        }
+      }
+      continue;
     } else if (rec.kind === "approval" && p.stage === "answered") {
       const asked = out.find((item) => item.approval?.requestId === str(p.requestId));
       if (asked?.approval) asked.approval = { ...asked.approval, answered: str(p.answerLabel, obj(p.answer).kind) };
