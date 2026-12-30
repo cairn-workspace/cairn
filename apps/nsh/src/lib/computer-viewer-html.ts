@@ -187,18 +187,25 @@ ${DESKTOP_SCREEN_SCRIPT}
       if (mine !== ws) return;
       if (ev.data instanceof ArrayBuffer) screen.receive(ev.data);
     };
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       if (closed || ended || mine !== ws) return;
       const wasLive = canvas.classList.contains("live") && !swapping;
+      const code = ev && typeof ev.code === "number" ? ev.code : 0;
+      const reason = ev && typeof ev.reason === "string" ? ev.reason.trim() : "";
       canvas.classList.remove("live");
       swapping = false;
-      if (!wasLive) return window.cairnFailed(window.CAIRN_VIEWER_COPY.disconnected);
+      tell({ type: "closed", code, reason, wasLive });
+      if (!wasLive) {
+        const diag = code ? "ws " + code + (reason ? ": " + reason : "") : "";
+        const detail = [cfg.title, diag].filter(Boolean).join(" · ");
+        return window.cairnFailed(window.CAIRN_VIEWER_COPY.disconnected, detail);
+      }
       setStatus(window.CAIRN_VIEWER_COPY.reconnecting, cfg.title || "", false);
       tell({ type: "reconnect" });
     };
   }
 
-  window.cairnFailed = (message) => setStatus(message, cfg.title || "", true);
+  window.cairnFailed = (message, detail) => setStatus(message, detail || cfg.title || "", true);
   window.cairnSession = (next) => {
     Object.assign(cfg, next);
     const old = ws;
