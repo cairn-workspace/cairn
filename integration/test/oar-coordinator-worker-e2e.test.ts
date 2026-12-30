@@ -30,7 +30,6 @@ import {
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
 } from '../../apps/server/src/runtime/oar/oar-worker-dispatch.js';
-import type { AppContext } from '../../apps/server/src/system/context.js';
 import { makeTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 import { bootRealServer, type RealServer, waitFor } from './helpers.js';
 
@@ -272,7 +271,7 @@ function workerDispatchDeps(server: RealServer, homeDir: string): OarWorkerDispa
     machineHub: server.svc.machineHub,
     homeDir,
     team: { id: server.teamId },
-  } as unknown as AppContext);
+  } as never);
 }
 
 async function readOwnerRecords(serverUrl: string, sessionId: string): Promise<StreamReadResponse> {

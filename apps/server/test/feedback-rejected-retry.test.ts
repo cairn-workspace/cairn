@@ -1,6 +1,8 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { feedbackReport } from '../src/db/schema/feedback.js';
 import * as feedbackService from '../src/system/feedback.js';
 import { bootServer, ownerHeaders } from './helpers.js';
 
@@ -81,19 +83,15 @@ describe('feedback rejected report retry semantics', () => {
     expect(relay.received[0]?.reportId).toBe('rep-retry-0001');
     expect(relay.received[1]?.reportId).toBe('rep-retry-0001');
 
-    const row = (
-      s.db as unknown as {
-        $client: {
-          prepare(sql: string): {
-            get(
-              id: string,
-            ): { status: string; attempts: number; lastError: string | null } | undefined;
-          };
-        };
-      }
-    ).$client
-      .prepare('SELECT status, attempts, "lastError" FROM feedback_report WHERE id = ?')
-      .get('rep-retry-0001');
+    const row = s.db
+      .select({
+        status: feedbackReport.status,
+        attempts: feedbackReport.attempts,
+        lastError: feedbackReport.lastError,
+      })
+      .from(feedbackReport)
+      .where(eq(feedbackReport.id, 'rep-retry-0001'))
+      .get();
     expect(row?.status).toBe('sent');
     expect(row?.attempts).toBe(2);
     expect(row?.lastError).toBeNull();
@@ -110,13 +108,8 @@ describe('feedback rejected report retry semantics', () => {
     });
     expect(first.status).toBe(422);
 
-    const runTick = (
-      feedbackService as unknown as {
-        runFeedbackOutboxTick?: (i: Record<string, unknown>) => Promise<{ attempted: number }>;
-      }
-    ).runFeedbackOutboxTick;
-    expect(typeof runTick).toBe('function');
-    const tick = await runTick!({
+    expect(typeof feedbackService.runFeedbackOutboxTick).toBe('function');
+    const tick = await feedbackService.runFeedbackOutboxTick({
       db: s.db,
       endpoint: relay.url,
       now: Date.now() + 3_600_000,

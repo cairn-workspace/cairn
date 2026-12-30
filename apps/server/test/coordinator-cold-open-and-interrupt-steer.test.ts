@@ -40,7 +40,7 @@ import {
 import { bootServer, req, seedRoute, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-coord-cold-open-interrupt';
-const ACCEPTED_OUTCOME = { kind: 'accepted' } as unknown as ControlOutcome;
+const ACCEPTED_OUTCOME = { kind: 'accepted' } as never;
 const disposables: Array<() => Promise<void> | void> = [];
 
 afterEach(async () => {
@@ -71,7 +71,7 @@ function createControlledRuntime(opts: {
 }): Runtime {
   return {
     async installation() {
-      return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
+      return { kind: 'available', version: '1.0.0-fake' } as never;
     },
     async session(_installation: AvailableInstallation, options: SessionOptions) {
       await opts.onSessionOpen?.(options);
@@ -117,7 +117,7 @@ function createControlledRuntime(opts: {
           : {}),
       };
     },
-  } as unknown as Runtime;
+  } as never;
 }
 
 function seedThread(s: TestServer, threadId: string): string {
@@ -635,7 +635,7 @@ describe('Coordinator cold-open active window and InterruptBatch steering', () =
               sessionId,
               agentPath: [],
               body: { type: 'assistant', native: {}, events },
-            } as unknown as RawEvent);
+            } as never);
           log.push(input.includes('count the stairs') ? 'prompt:count' : 'prompt:next');
           return ACCEPTED_OUTCOME;
         },

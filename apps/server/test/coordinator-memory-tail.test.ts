@@ -62,7 +62,7 @@ function seedChiefThread(s: TestServer, threadId = 'chief-memory-tail-1'): strin
 function createFakeOarRuntime(prompts: string[], opened: SessionOptions[]): Runtime {
   return {
     async installation() {
-      return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
+      return { kind: 'available', version: '1.0.0-fake' } as never;
     },
     async session(_installation: AvailableInstallation, options: SessionOptions) {
       opened.push(options);
@@ -92,9 +92,9 @@ function createFakeOarRuntime(prompts: string[], opened: SessionOptions[]): Runt
                 { kind: 'turn_ended', outcome: { kind: 'completed' } },
               ],
             },
-          } as unknown as RawEvent;
+          } as never;
           for (const observer of observers) observer(record);
-          return { kind: 'accepted' } as unknown as ControlOutcome;
+          return { kind: 'accepted' } as never;
         },
         async deliver(): Promise<DeliverResult> {
           return { landed: 'steered' } as DeliverResult;
@@ -102,7 +102,7 @@ function createFakeOarRuntime(prompts: string[], opened: SessionOptions[]): Runt
         async dispose() {},
       };
     },
-  } as unknown as Runtime;
+  } as never;
 }
 
 test('a mid-session MEMORY.md change reaches the next turn prompt as a tail while appendSystemPrompt stays frozen', async () => {

@@ -14,7 +14,7 @@ export interface SpokenReply {
   text: string;
 }
 
-const REPLY_LANDS_MS = 1500;
+const REPLY_LANDS_MS = 4500;
 const WATCH_MS = 50;
 const FALSE_ALARM_MS = 1500;
 const LONGEST_TRY_MS = 3000;
@@ -29,8 +29,72 @@ export function readyToSay(writing: string): string | null {
   return sentences.length >= VOICE_DEFAULT_MAX_SENTENCES && SENTENCE_DONE.test(spokenText) ? spokenText : null;
 }
 
+export type ConversationVoice = {
+  phase: () => ReturnType<VoiceInput["phase"]>;
+  active: () => boolean;
+  heard: VoiceInput["heard"];
+  start: VoiceInput["start"];
+  finish: VoiceInput["finish"];
+  cancel: VoiceInput["cancel"];
+  leave: VoiceInput["leave"];
+  hangUp: VoiceInput["hangUp"];
+  mute: VoiceInput["mute"];
+  level: VoiceInput["level"];
+  hearsOverSpeaker: VoiceInput["hearsOverSpeaker"];
+  finishAndSend: VoiceInput["finishAndSend"];
+};
+
+export type UnspokenReason = "no-voice" | "failed" | "stand-in";
+
+export function unspokenMessageKey(why: UnspokenReason) {
+  return why === "stand-in"
+    ? "voiceControls.talkStandIn"
+    : why === "no-voice"
+      ? "voiceControls.talkNoVoice"
+      : "voiceControls.talkFailed";
+}
+
+export function latestSpokenReplyFromTranscript<TContent>(input: {
+  isOar: boolean;
+  oarItems: readonly { kind: string; key: string; text?: string; streaming?: boolean }[];
+  messages: readonly { id: string; role: string; content: TContent }[];
+  extractText: (raw: TContent) => string;
+}): SpokenReply | null {
+  if (input.isOar) {
+    const last = input.oarItems.findLast(
+      (item) => item.kind === "assistant" && (item.text ?? "").trim().length > 0 && !item.streaming,
+    );
+    return last && last.text ? { id: last.key, text: last.text } : null;
+  }
+  const last = input.messages.findLast(
+    (m) => m.role === "assistant" && input.extractText(m.content).trim().length > 0,
+  );
+  return last ? { id: last.id, text: input.extractText(last.content) } : null;
+}
+
+export function latestWritingFromTranscript(input: {
+  isOar: boolean;
+  oarItems: readonly { kind: string; text?: string; streaming?: boolean }[];
+  streamText: string;
+}): string {
+  if (input.isOar) {
+    const last = input.oarItems.at(-1);
+    return last?.kind === "assistant" && last.streaming ? (last.text ?? "") : "";
+  }
+  return input.streamText;
+}
+
+export function resolveVoiceHost(
+  getHost: () => HostConfig | null,
+  getTeamId: () => string | undefined,
+): { host: HostConfig; teamId: string } | null {
+  const host = getHost();
+  const teamId = getTeamId();
+  return host && teamId ? { host, teamId } : null;
+}
+
 export function createVoiceConversation(input: {
-  voice: VoiceInput;
+  voice: ConversationVoice;
   words: () => string;
   send: () => Promise<unknown>;
   stop: () => Promise<unknown>;
@@ -115,8 +179,8 @@ export function createVoiceConversation(input: {
   };
 
   const deliver = async () => {
-    await input.send();
-    if (now() === "thinking" && spokenWords()) end();
+    const result = await input.send();
+    if (now() === "thinking" && result === false) end();
   };
 
   const saidIt = () => {

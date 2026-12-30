@@ -3,7 +3,7 @@ import {
   createCairnApiClient,
 } from "../../../../packages/shared/src/protocol/client-api/index";
 import { requestError, unreachableError } from "../lib/request-error";
-import { nshApiClient } from "./http";
+import { hostWriteHeaders, nshApiClient } from "./http";
 import { type HostConfig, isReadyHostConfig } from "./types";
 
 export interface BtwSideQuestionUsage {
@@ -111,11 +111,10 @@ async function postBtw(
   try {
     res = await fetch(url, {
       method,
-      headers: {
-        Authorization: `Bearer ${host.token}`,
+      headers: hostWriteHeaders(host, {
         Accept: wantsStream ? "text/event-stream, application/json" : "application/json",
         "Content-Type": "application/json",
-      },
+      }),
       body: JSON.stringify(bodyPayload),
     });
   } catch {

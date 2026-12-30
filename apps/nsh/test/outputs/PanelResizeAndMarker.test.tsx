@@ -192,23 +192,24 @@ test("at 280px right width, long model names truncate cleanly without clipping s
   await app.press("task-row-t-merge");
   await app.waitFor("task-thread-composer-bar");
   await app.waitFor("task-model-picker-trigger");
-  await app.waitFor("task-thread-send-btn");
+  await app.waitUntil(() => app.shows("task-thread-talk-btn") || app.shows("task-thread-send-btn"));
   await app.waitFor("task-thread-menu-btn");
   await app.wait(300);
 
   const taskBar = app.layout("task-thread-composer-bar")!;
   const taskMenu = app.layout("task-thread-menu-btn")!;
   const taskPicker = app.layout("task-model-picker-trigger")!;
-  const taskSend = app.layout("task-thread-send-btn")!;
-  expect(taskSend.x + taskSend.width).toBeLessThanOrEqual(taskBar.x + taskBar.width + 1);
-  expect(taskSend.x + taskSend.width).toBeLessThanOrEqual(panel.x + panel.width);
+  const taskPrimaryId = app.shows("task-thread-talk-btn") ? "task-thread-talk-btn" : "task-thread-send-btn";
+  const taskPrimary = app.layout(taskPrimaryId)!;
+  expect(taskPrimary.x + taskPrimary.width).toBeLessThanOrEqual(taskBar.x + taskBar.width + 1);
+  expect(taskPrimary.x + taskPrimary.width).toBeLessThanOrEqual(panel.x + panel.width);
   expect(taskPicker.x).toBeGreaterThanOrEqual(taskMenu.x + taskMenu.width - 1);
   if (app.shows("task-thread-mic-btn")) {
     const taskMic = app.layout("task-thread-mic-btn")!;
-    expect(taskMic.x + taskMic.width).toBeLessThanOrEqual(taskSend.x + 1);
+    expect(taskMic.x + taskMic.width).toBeLessThanOrEqual(taskPrimary.x + 1);
     expect(taskPicker.x + taskPicker.width).toBeLessThanOrEqual(taskMic.x + 1);
   } else {
-    expect(taskPicker.x + taskPicker.width).toBeLessThanOrEqual(taskSend.x + 1);
+    expect(taskPicker.x + taskPicker.width).toBeLessThanOrEqual(taskPrimary.x + 1);
   }
   await capture(app, "panel-after-task-thread-280");
 
@@ -217,20 +218,21 @@ test("at 280px right width, long model names truncate cleanly without clipping s
   await app.press("new-tab-option-side-chat");
   await app.waitFor("side-chat-composer-bar");
   await app.waitFor("side-chat-model-picker-trigger");
-  await app.waitFor("side-chat-send-btn");
+  await app.waitUntil(() => app.shows("side-chat-talk-btn") || app.shows("side-chat-send-btn"));
   await app.wait(220);
 
   const sideBar = app.layout("side-chat-composer-bar")!;
   const sidePicker = app.layout("side-chat-model-picker-trigger")!;
-  const sideSend = app.layout("side-chat-send-btn")!;
-  expect(sideSend.x + sideSend.width).toBeLessThanOrEqual(sideBar.x + sideBar.width + 1);
-  expect(sideSend.x + sideSend.width).toBeLessThanOrEqual(panel.x + panel.width);
+  const sidePrimaryId = app.shows("side-chat-talk-btn") ? "side-chat-talk-btn" : "side-chat-send-btn";
+  const sidePrimary = app.layout(sidePrimaryId)!;
+  expect(sidePrimary.x + sidePrimary.width).toBeLessThanOrEqual(sideBar.x + sideBar.width + 1);
+  expect(sidePrimary.x + sidePrimary.width).toBeLessThanOrEqual(panel.x + panel.width);
   if (app.shows("side-chat-mic-btn")) {
     const sideMic = app.layout("side-chat-mic-btn")!;
-    expect(sideMic.x + sideMic.width).toBeLessThanOrEqual(sideSend.x + 1);
+    expect(sideMic.x + sideMic.width).toBeLessThanOrEqual(sidePrimary.x + 1);
     expect(sidePicker.x + sidePicker.width).toBeLessThanOrEqual(sideMic.x + 1);
   } else {
-    expect(sidePicker.x + sidePicker.width).toBeLessThanOrEqual(sideSend.x + 1);
+    expect(sidePicker.x + sidePicker.width).toBeLessThanOrEqual(sidePrimary.x + 1);
   }
   await capture(app, "panel-after-side-chat-280");
 

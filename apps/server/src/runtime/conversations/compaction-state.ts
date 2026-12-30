@@ -171,6 +171,7 @@ export function recordCompactionMarker(
     firstKept: evidence.firstKept,
     entries: evidence.entries,
     boundaryAt: evidence.boundaryAt ?? null,
+    ...(evidence.reason ? { reason: evidence.reason } : {}),
     ...(evidence.summary !== undefined ? { summary: evidence.summary } : {}),
   };
   const row: TranscriptRow = {
@@ -193,7 +194,11 @@ export function recordCompactionMarker(
     .run();
   deps.hub?.publishMessage(evidence.threadId, {
     ...row,
-    content: JSON.stringify({ kind: COMPACTION_ROW_KIND }),
+    content: JSON.stringify(
+      evidence.reason === 'model_change'
+        ? { kind: COMPACTION_ROW_KIND, reason: 'model_change' }
+        : { kind: COMPACTION_ROW_KIND },
+    ),
   });
   return id;
 }
@@ -202,6 +207,7 @@ export function compactionMarkerOf(content: unknown): {
   firstKept: string;
   entries: number;
   boundaryAt: number | null;
+  reason?: string;
   summary?: CompactionSummary;
 } | null {
   let parsed: unknown = content;
@@ -219,6 +225,7 @@ export function compactionMarkerOf(content: unknown): {
         firstKept: row.data.firstKept,
         entries: row.data.entries,
         boundaryAt: row.data.boundaryAt,
+        ...(row.data.reason !== undefined ? { reason: row.data.reason } : {}),
         ...(row.data.summary !== undefined ? { summary: row.data.summary } : {}),
       }
     : null;
@@ -243,6 +250,7 @@ export function saveCompactionSummary(
     firstKept: parsed.firstKept,
     entries: parsed.entries,
     boundaryAt: parsed.boundaryAt,
+    ...(parsed.reason !== undefined ? { reason: parsed.reason } : {}),
     summary,
   });
   db.update(chiefMessage)

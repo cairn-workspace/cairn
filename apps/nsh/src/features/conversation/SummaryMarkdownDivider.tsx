@@ -194,7 +194,7 @@ export function CompactionSummaryDivider(props: { id: string; notice: Compaction
         trigger={
           <EventDivider testID={`compaction-divider-${props.id}`}>
             <Text testID={`compaction-headline-${props.id}`} class="shrink text-[13px] text-muted-foreground">
-              {compactionHeadline()}
+              {compactionHeadline(props.notice)}
             </Text>
             <SummaryToggleButton
               testID={`compaction-toggle-${props.id}`}

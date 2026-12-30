@@ -16,6 +16,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
+import { classifyChanges } from '../ops/ci/classify-changes.mjs';
 import * as smokeExports from './verify-windows-update-smoke.mjs';
 import {
   assertBusyHostHelperBudgetSufficient,
@@ -686,13 +687,18 @@ test('workflow and CI wiring includes pre-publish verify-windows-upgrade, cargo 
 
   const changes = extractJobBlock(ciText, 'changes');
   assert.doesNotMatch(changes, /updater_files/);
-  const nativeMatch =
-    /native_client=false[\s\S]*?grep -qE '([^']+)'[\s\S]*?native_client=true/.exec(changes);
-  assert.ok(nativeMatch, 'changes classifier should compute native_client from a grep -E pattern');
-  const nativePattern = new RegExp(nativeMatch[1]);
-  assert.equal(nativePattern.test('apps/nsh/src/lib/app-update.ts'), true);
-  assert.equal(nativePattern.test('apps/nsh/src/store/app-store/ui-state.ts'), true);
-  assert.equal(nativePattern.test('apps/nsh/test/app-update.test.ts'), true);
+  assert.match(changes, /node scripts\/ops\/ci\/classify-changes\.mjs/);
+  for (const file of [
+    'apps/nsh/src/lib/app-update.ts',
+    'apps/nsh/src/store/app-store/ui-state.ts',
+    'apps/nsh/test/app-update.test.ts',
+  ]) {
+    assert.equal(
+      classifyChanges({ changedFiles: [file], eventName: 'pull_request' })['native-client'],
+      'true',
+      `${file} must trigger native-client`,
+    );
+  }
 
   const verifyCore = extractJobBlock(ciText, 'verify-core');
   assert.ok(verifyCore.includes('scripts/release/verify-windows-update-smoke.test.mjs'));

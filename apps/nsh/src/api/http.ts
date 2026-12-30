@@ -105,6 +105,18 @@ function hostOrigin(rawUrl: string): string | null {
   }
 }
 
+export function hostWriteHeaders(
+  host: HostConfig,
+  extra?: Record<string, string>,
+): Record<string, string> {
+  const origin = hostOrigin(host.url);
+  return {
+    Authorization: `Bearer ${host.token}`,
+    ...(origin !== null ? { Origin: origin } : {}),
+    ...extra,
+  };
+}
+
 export async function cairnFetch<T>(
   host: HostConfig,
   path: string,
@@ -115,14 +127,14 @@ export async function cairnFetch<T>(
     throw unreachableError(path);
   }
   const method = (init?.method ?? "GET").toUpperCase();
-  const origin = WRITE_METHODS.has(method) ? hostOrigin(host.url) : null;
   const url = `${host.url.trim().replace(/\/+$/, "")}${path}`;
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${host.token}`,
-    Accept: "application/json",
-    ...(origin !== null ? { Origin: origin } : {}),
-    ...init?.headers,
-  };
+  const headers: Record<string, string> = WRITE_METHODS.has(method)
+    ? hostWriteHeaders(host, { Accept: "application/json", ...init?.headers })
+    : {
+        Authorization: `Bearer ${host.token}`,
+        Accept: "application/json",
+        ...init?.headers,
+      };
   const bodyStr = init?.body !== undefined ? JSON.stringify(init.body) : undefined;
   if (bodyStr !== undefined) {
     headers["Content-Type"] = "application/json";

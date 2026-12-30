@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -124,6 +125,57 @@ export function checkTlaInventory(rootDir = ROOT) {
   return { ok: violations.length === 0, violations, specCount: tlaNames.length };
 }
 
+export function checkTlaSuitesAndNoStrayFiles(rootDir = ROOT) {
+  const violations = [];
+  for (const suite of ['runtime', 'merge-gate', 'step-claim']) {
+    const suiteDir = join(rootDir, 'docs/tla', suite);
+    if (!existsSync(suiteDir)) {
+      violations.push(`missing TLA suite directory: docs/tla/${suite}`);
+      continue;
+    }
+    const files = readdirSync(suiteDir);
+    if (!files.some((f) => f.endsWith('.tla'))) {
+      violations.push(`docs/tla/${suite} must contain at least one .tla file`);
+    }
+    if (!files.some((f) => f.endsWith('.cfg'))) {
+      violations.push(`docs/tla/${suite} must contain at least one .cfg file`);
+    }
+  }
+  const hasGit = existsSync(join(rootDir, '.git'));
+  const allFiles = hasGit
+    ? execFileSync('git', ['ls-files', '-z', '*.tla', '*.cfg'], {
+        cwd: rootDir,
+        encoding: 'utf8',
+      })
+        .split('\0')
+        .filter(Boolean)
+    : [];
+  const strayFiles = allFiles.filter((rel) => !rel.startsWith('docs/tla/'));
+  if (!hasGit) {
+    const stack = [''];
+    while (stack.length > 0) {
+      const rel = stack.pop();
+      const abs = join(rootDir, rel);
+      for (const entry of readdirSync(abs, { withFileTypes: true })) {
+        if (entry.name === 'node_modules' || entry.name === '.git') continue;
+        const next = rel ? `${rel}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) stack.push(next);
+        else if (
+          entry.isFile() &&
+          (entry.name.endsWith('.tla') || entry.name.endsWith('.cfg')) &&
+          !next.startsWith('docs/tla/')
+        ) {
+          strayFiles.push(next);
+        }
+      }
+    }
+  }
+  for (const stray of strayFiles) {
+    violations.push(`stray TLA file outside docs/tla/: ${stray}`);
+  }
+  return { ok: violations.length === 0, violations };
+}
+
 function writeFixture(files) {
   const dir = mkdtempSync(join(tmpdir(), 'tla-inventory-gate-'));
   for (const [rel, content] of Object.entries(files)) {
@@ -138,6 +190,28 @@ test('checkTlaInventory passes on current repository', () => {
   const result = checkTlaInventory(ROOT);
   assert.equal(result.ok, true, result.violations.join('\n'));
   assert.ok(result.specCount > 0, 'expected at least one runtime TLA+ spec');
+});
+
+test('checkTlaSuitesAndNoStrayFiles passes on current repo and catches stray .tla/.cfg outside docs/tla/', (t) => {
+  const current = checkTlaSuitesAndNoStrayFiles(ROOT);
+  assert.equal(current.ok, true, current.violations.join('\n'));
+
+  const tmp = writeFixture({
+    'docs/tla/runtime/A.tla': '---- MODULE A ----\n====\n',
+    'docs/tla/runtime/A.cfg': 'SPECIFICATION Spec\n',
+    'docs/tla/merge-gate/B.tla': '---- MODULE B ----\n====\n',
+    'docs/tla/merge-gate/B.cfg': 'SPECIFICATION Spec\n',
+    'docs/tla/step-claim/C.tla': '---- MODULE C ----\n====\n',
+    'docs/tla/step-claim/C.cfg': 'SPECIFICATION Spec\n',
+    'apps/server/Stray.tla': '---- MODULE Stray ----\n====\n',
+  });
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const bad = checkTlaSuitesAndNoStrayFiles(tmp);
+  assert.equal(bad.ok, false);
+  assert.match(
+    bad.violations.join('\n'),
+    /stray TLA file outside docs\/tla\/: apps\/server\/Stray\.tla/,
+  );
 });
 
 test('checkTlaInventory rejects missing baseline cfg, unregistered spec, orphan cfg, and unwired Mut controls', () => {

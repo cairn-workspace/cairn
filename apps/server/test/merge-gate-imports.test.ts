@@ -123,8 +123,8 @@ const entries = existsSync(GATE_DIR)
   : [];
 const gateFiles = entries.filter((f) => CODE_FILE.test(f));
 const gateJs = gateFiles.map((file) => ({ file, js: toJs(readFileSync(file, 'utf8'), file) }));
-const sharedValues = shared as unknown as Record<string, unknown>;
-const recordValues = records as unknown as Record<string, unknown>;
+const sharedValues: Record<string, unknown> = { ...shared };
+const recordValues: Record<string, unknown> = { ...records };
 const foreignName = (name: string) =>
   !(name in recordValues) || sharedValues[name] !== recordValues[name];
 

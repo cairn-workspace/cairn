@@ -14,7 +14,9 @@ import {
   project,
   schedule,
   secret,
+  session,
   todo,
+  todoRun,
 } from '../../db/schema.js';
 import type { GithubConnectionPin, GithubTokenDeps } from '../../integrations/github-connection.js';
 import { retireEntityNotifications } from '../../integrations/notifications/notifications.js';
@@ -23,6 +25,7 @@ import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { CairnSourceRoots } from '../../lib/local-source.js';
 import { retireTodoDeliverables } from '../../machines/machine-deliverables.js';
+import { cancelPendingOarSessionFollowups } from '../../runtime/oar/oar-worker-dispatch.js';
 import { deleteTodosByIds } from '../../runtime/tasks/todo-writers.js';
 import { dropHeldUpdatesForTodos } from '../../services/coordinator/holding-updates.js';
 import { removeChiefWatchesForProject } from '../../services/coordinator/watch-store.js';
@@ -177,11 +180,36 @@ export function deleteProjectInTx(
     );
   }
   const todoRows = tx
-    .select({ id: todo.id, app: todo.app })
+    .select({ id: todo.id, app: todo.app, latestBuildId: todo.latestBuildId })
     .from(todo)
     .where(eq(todo.projectId, id))
     .all();
   const todoIds = todoRows.map((r) => r.id);
+  const runSessionIds =
+    todoIds.length > 0
+      ? tx
+          .select({ runId: todoRun.runId })
+          .from(todoRun)
+          .where(inArray(todoRun.todoId, todoIds))
+          .all()
+          .map((r) => r.runId)
+      : [];
+  const projectSessionIds = tx
+    .select({ id: session.id })
+    .from(session)
+    .where(eq(session.projectId, id))
+    .all()
+    .map((r) => r.id);
+  const followupSessionIds = [
+    ...new Set([
+      ...projectSessionIds,
+      ...todoRows.map((r) => r.latestBuildId).filter((sid): sid is string => sid !== null),
+      ...runSessionIds,
+    ]),
+  ];
+  if (followupSessionIds.length > 0) {
+    cancelPendingOarSessionFollowups(deps.db, followupSessionIds);
+  }
   const liveApps: LiveProjectTaskApp[] = [];
   for (const r of todoRows) {
     if (r.app !== null && isTaskAppLive(r.app.status)) {

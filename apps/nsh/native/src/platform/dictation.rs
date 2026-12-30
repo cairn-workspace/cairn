@@ -23,7 +23,24 @@ use objc2_speech::{
 use crate::microphone::heard;
 
 const SPEECH_RATE: f64 = 16_000.0;
-const LAST_WORDS_MS: i64 = 3_000;
+const LAST_WORDS_MS: i64 = 1_500;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StopAction {
+    Ignore,
+    FinishNow,
+    EndAudioAndWait,
+}
+
+fn stop_action(already_stopping: bool, has_hearing: bool) -> StopAction {
+    if already_stopping {
+        StopAction::Ignore
+    } else if has_hearing {
+        StopAction::EndAudioAndWait
+    } else {
+        StopAction::FinishNow
+    }
+}
 
 thread_local! {
     static SESSION: RefCell<Option<Session>> = const { RefCell::new(None) };
@@ -298,37 +315,51 @@ fn speech_error(domain: &str, code: isize, stopping: bool) -> Option<SpeechError
 }
 
 fn stop(id: u64) {
-    let hearing = with(id, |session| {
-        if session.stopping {
-            return false;
+    let action = with(id, |session| {
+        let action = stop_action(session.stopping, session.hearing.is_some());
+        if action != StopAction::Ignore {
+            session.stopping = true;
         }
-        session.stopping = true;
-        let Some(hearing) = &session.hearing else {
-            return false;
-        };
-        heard().unfollow();
-        unsafe { hearing.buffers.endAudio() };
-        true
+        if action == StopAction::EndAudioAndWait
+            && let Some(hearing) = &session.hearing
+        {
+            heard().unfollow();
+            unsafe { hearing.buffers.endAudio() };
+        }
+        action
     });
-    if hearing != Some(true) {
-        return;
-    }
-    let late = move || {
-        if let Some((text, sink)) = with(id, |session| (session.text.clone(), session.sink.clone())) {
-            if !text.is_empty() {
-                sink.result(text, true);
-            }
+    match action {
+        Some(StopAction::FinishNow) => {
             finish(id, None);
         }
-    };
-    let _ = DispatchQueue::main().after(DispatchTime::NOW.time(LAST_WORDS_MS * 1_000_000), late);
+        Some(StopAction::EndAudioAndWait) => {
+            let late = move || {
+                if let Some((text, sink)) = with(id, |session| (session.text.clone(), session.sink.clone())) {
+                    if !text.is_empty() {
+                        sink.result(text, true);
+                    }
+                    finish(id, None);
+                }
+            };
+            let _ = DispatchQueue::main().after(DispatchTime::NOW.time(LAST_WORDS_MS * 1_000_000), late);
+        }
+        Some(StopAction::Ignore) | None => {}
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use nsh_extra::speech::SpeechError;
 
-    use super::{speech_buffer, speech_error};
+    use super::{StopAction, speech_buffer, speech_error, stop_action};
+
+    #[test]
+    fn stopping_before_hearing_starts_finishes_immediately() {
+        assert_eq!(stop_action(false, false), StopAction::FinishNow);
+        assert_eq!(stop_action(false, true), StopAction::EndAudioAndWait);
+        assert_eq!(stop_action(true, false), StopAction::Ignore);
+        assert_eq!(stop_action(true, true), StopAction::Ignore);
+    }
 
     #[test]
     fn what_was_said_reaches_the_recognizer_sample_for_sample() {

@@ -136,6 +136,7 @@ function parseCliArgs(argv: readonly string[]): {
       const key = arg.slice(0, eqIdx);
       const value = arg.slice(eqIdx + 1);
       if (!SEND_ONLY_FLAGS.has(key)) throw new CliError(`Unknown option ${key}.`, EXIT.usage);
+      if (value.trim() === '') throw new CliError(`${key} requires a value.`, EXIT.usage);
       flags.set(key, value);
       continue;
     }
@@ -145,7 +146,9 @@ function parseCliArgs(argv: readonly string[]): {
     }
     if (!SEND_ONLY_FLAGS.has(arg)) throw new CliError(`Unknown option ${arg}.`, EXIT.usage);
     const value = argv[++i];
-    if (value === undefined) throw new CliError(`${arg} requires a value.`, EXIT.usage);
+    if (value === undefined || value.startsWith('-')) {
+      throw new CliError(`${arg} requires a value.`, EXIT.usage);
+    }
     flags.set(arg, value);
   }
   return { positional, flags };
@@ -193,6 +196,7 @@ function buildAnswers(
       ];
     }
     const single = answerArgs.join(' ').trim();
+    if (!single) throw new CliError('Answer value cannot be empty.', EXIT.usage);
     return [{ header: q.header, choices: [matchOptionLabel(q.options, single)] }];
   }
   if (answerArgs.length !== entry.questions.length) {
@@ -203,6 +207,7 @@ function buildAnswers(
   }
   return entry.questions.map((q, index) => {
     const raw = (answerArgs[index] ?? '').trim();
+    if (!raw) throw new CliError(`Answer for ${q.header} cannot be empty.`, EXIT.usage);
     if (q.options.length === 0) {
       return { header: q.header, text: raw };
     }
@@ -369,11 +374,19 @@ async function execute(
   }
 }
 
+function hasJsonFlagBeforeDoubleDash(args: readonly string[]): boolean {
+  for (const token of args) {
+    if (token === '--') return false;
+    if (token === '--json') return true;
+  }
+  return false;
+}
+
 export async function runLocalApiCommand(
   args: readonly string[],
   io: LocalApiCommandIo,
 ): Promise<number> {
-  let json = false;
+  let json = hasJsonFlagBeforeDoubleDash(args);
   try {
     const { positional, flags } = parseCliArgs(args);
     json = flags.has('--json');
@@ -383,10 +396,10 @@ export async function runLocalApiCommand(
   } catch (error) {
     const exitCode = error instanceof CliError ? error.exitCode : EXIT.failed;
     const message = error instanceof Error ? error.message : String(error);
-    if (json) {
-      io.writeOut(`${JSON.stringify({ ok: exitCode === EXIT.done, exitCode, error: message })}\n`);
-    } else if (exitCode === EXIT.done) {
+    if (exitCode === EXIT.done) {
       io.writeOut(`${message}\n`);
+    } else if (json) {
+      io.writeOut(`${JSON.stringify({ ok: false, exitCode, error: message })}\n`);
     } else {
       io.writeErr(`${message}\n`);
     }

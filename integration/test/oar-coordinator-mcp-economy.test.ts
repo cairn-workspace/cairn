@@ -5,7 +5,6 @@ import { PassThrough } from 'node:stream';
 import {
   type AvailableInstallation,
   CAIRN_MCP_SERVER_NAME,
-  type Runtime,
   runStdioMcpBridge,
   type SessionOptions,
   startHostToolsBridge,
@@ -669,7 +668,7 @@ describe('s34: unified cairn MCP gateway, turn trust, SSRF & worker alwaysLoad',
     let capturedOptions: SessionOptions | undefined;
     const fakeRuntime = {
       async installation() {
-        return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
+        return { kind: 'available', version: '1.0.0-fake' } as never;
       },
       async session(_installation: AvailableInstallation, options: SessionOptions) {
         capturedOptions = options;
@@ -681,7 +680,7 @@ describe('s34: unified cairn MCP gateway, turn trust, SSRF & worker alwaysLoad',
           dispose: async () => {},
         };
       },
-    } as unknown as Runtime;
+    } as never;
     const registry = createCoordinatorRuntimeRegistry({ overrides: { claude: fakeRuntime } });
     const created = await store.createSessionIfAbsent({
       teamId: s.team.id,

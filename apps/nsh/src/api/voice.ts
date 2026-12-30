@@ -4,7 +4,7 @@ import type {
   VoiceSynthesisRequest,
   VoiceTtsStreamEvent,
 } from "../../../../packages/shared/src/protocol/voice-wire";
-import { nshApiClient } from "./http";
+import { hostWriteHeaders, nshApiClient } from "./http";
 import type { HostConfig } from "./types";
 
 function voiceSpeakPath(teamId: string): string {
@@ -27,11 +27,10 @@ export async function speakReply(
   const url = `${host.url.replace(/\/+$/, "")}${voiceSpeakPath(teamId)}`;
   const res = await fetch(url, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${host.token}`,
+    headers: hostWriteHeaders(host, {
       Accept: "text/event-stream",
       "Content-Type": "application/json",
-    },
+    }),
     body: JSON.stringify(body),
     signal,
   });

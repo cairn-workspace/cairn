@@ -244,15 +244,39 @@ describe('F-D1 descriptor leaks nothing', () => {
 });
 
 describe('F-R1 routes: listeners, interfaces and tailnet', () => {
-  const interfaces = {
-    lo: [{ address: '127.0.0.1', family: 'IPv4', internal: true }],
+  const iface = (
+    address: string,
+    family: 'IPv4' | 'IPv6',
+    internal: boolean,
+  ): import('node:os').NetworkInterfaceInfo =>
+    family === 'IPv4'
+      ? {
+          address,
+          netmask: '255.255.255.0',
+          family: 'IPv4',
+          mac: '00:00:00:00:00:00',
+          internal,
+          cidr: `${address}/24`,
+        }
+      : {
+          address,
+          netmask: 'ffff:ffff:ffff:ffff::',
+          family: 'IPv6',
+          mac: '00:00:00:00:00:00',
+          internal,
+          cidr: `${address}/64`,
+          scopeid: 0,
+        };
+
+  const interfaces: NodeJS.Dict<import('node:os').NetworkInterfaceInfo[]> = {
+    lo: [iface('127.0.0.1', 'IPv4', true)],
     eth0: [
-      { address: '192.168.1.20', family: 'IPv4', internal: false },
-      { address: 'fe80::1', family: 'IPv6', internal: false },
-      { address: '169.254.9.9', family: 'IPv4', internal: false },
+      iface('192.168.1.20', 'IPv4', false),
+      iface('fe80::1', 'IPv6', false),
+      iface('169.254.9.9', 'IPv4', false),
     ],
-    wlan0: [{ address: '10.0.0.5', family: 'IPv4', internal: false }],
-  } as unknown as NodeJS.Dict<import('node:os').NetworkInterfaceInfo[]>;
+    wlan0: [iface('10.0.0.5', 'IPv4', false)],
+  };
 
   async function routesOf(
     remote: Parameters<typeof bootServer>[0] extends infer O
@@ -271,12 +295,11 @@ describe('F-R1 routes: listeners, interfaces and tailnet', () => {
   test('the default Docker bridge range is never advertised as a LAN route', async () => {
     const body = await routesOf({
       listenHost: '0.0.0.0',
-      networkInterfaces: () =>
-        ({
-          eth0: [{ address: '172.17.0.2', family: 'IPv4', internal: false }],
-          eth1: [{ address: '172.18.0.2', family: 'IPv4', internal: false }],
-          wlan0: [{ address: '192.168.1.20', family: 'IPv4', internal: false }],
-        }) as unknown as NodeJS.Dict<import('node:os').NetworkInterfaceInfo[]>,
+      networkInterfaces: () => ({
+        eth0: [iface('172.17.0.2', 'IPv4', false)],
+        eth1: [iface('172.18.0.2', 'IPv4', false)],
+        wlan0: [iface('192.168.1.20', 'IPv4', false)],
+      }),
     });
     expect(body.routes.map((route) => route.url)).toEqual([
       'http://172.18.0.2:8787',

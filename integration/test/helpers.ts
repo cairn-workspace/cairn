@@ -284,7 +284,8 @@ export async function bootRealServer(opts: {
       liveServers.delete(close);
       try {
         closeTeamStreams();
-        (server as unknown as { closeAllConnections?: () => void }).closeAllConnections?.();
+        if ('closeAllConnections' in server && typeof server.closeAllConnections === 'function')
+          server.closeAllConnections();
         await new Promise<void>((resolve, reject) => {
           server.close((err) => (err ? reject(err) : resolve()));
         });

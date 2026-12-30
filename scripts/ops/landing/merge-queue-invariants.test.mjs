@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { MAX_VITEST_LIGHT_SHARDS } from '../ci/classify-changes.mjs';
 import { DEFAULT_POLL_SECONDS, isTransientGitNetworkError } from './land.mjs';
 import './merge-queue-poison.test.mjs';
 
@@ -125,23 +126,27 @@ test('efficiency invariant: poll cadence, shard cap, and poll resilience stay bo
   );
 
   const ci = read('.github/workflows/ci.yml');
-  for (const [jobName, maxShards] of [
-    ['vitest-integration', 2],
-    ['vitest-light', 8],
-  ]) {
-    const jobBlock = ci.split(`\n  ${jobName}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
-    const shardMatch = /shard:\s*\[([^\]]+)\]/.exec(jobBlock);
-    assert.ok(shardMatch, `${jobName} defines a shard matrix`);
-    const shards = shardMatch[1]
-      .split(',')
-      .map((item) => item.trim())
-      .filter(Boolean);
-    assert.ok(
-      shards.length >= 1 && shards.length <= maxShards,
-      `${jobName} shards=${shards.length} > ${maxShards}`,
-    );
-  }
+  const integrationBlock =
+    ci.split('\n  vitest-integration:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  const integrationShardMatch = /shard:\s*\[([^\]]+)\]/.exec(integrationBlock);
+  assert.ok(integrationShardMatch, 'vitest-integration defines a shard matrix');
+  const integrationShards = integrationShardMatch[1]
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  assert.ok(
+    integrationShards.length >= 1 && integrationShards.length <= 2,
+    `vitest-integration shards=${integrationShards.length} > 2`,
+  );
   const vitestLightBlock = ci.split('\n  vitest-light:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(
+    vitestLightBlock,
+    /shard:\s*\$\{\{\s*fromJSON\(needs\.changes\.outputs\.vitest-shards\)\s*\}\}/,
+  );
+  assert.ok(
+    MAX_VITEST_LIGHT_SHARDS >= 1 && MAX_VITEST_LIGHT_SHARDS <= 8,
+    `MAX_VITEST_LIGHT_SHARDS=${MAX_VITEST_LIGHT_SHARDS} > 8`,
+  );
   assert.doesNotMatch(
     vitestLightBlock,
     /apt-get install[^\n]*(?:fish|zsh)/,
@@ -160,12 +165,8 @@ test('merge invariant: a non-draft pull request gets verify-core, vitest-light a
   );
   assert.match(
     ci,
-    /if \[ "\$EVENT_NAME" != "pull_request" \] && \[ "\$has_code" = "true" \]; then\n\s+heavy=true\n\s+fi/,
-  );
-  assert.match(
-    ci,
-    /ops_tests=false\n\s+if printf '%s\\n' "\$changed" \| grep -qE '\^\(\\\.github\/\|package\\\.json\$\|pnpm-lock\\\.yaml\$\|docs\/tla\/\)'/,
-    'ops tests trigger on infra, lockfile, scripts code, and docs/tla without pulling in pure docs or AGENTS.md',
+    /node scripts\/ops\/ci\/classify-changes\.mjs/,
+    'ci delegates change classification to scripts/ops/ci/classify-changes.mjs',
   );
   for (const job of ['ops-tests', 'pack-smoke']) {
     const block = ci.split(`\n  ${job}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
@@ -191,6 +192,8 @@ test('merge invariant: a non-draft pull request gets verify-core, vitest-light a
     /case "\$VITEST_INTEGRATION_RESULT\/\$PR_INTEGRATION_ENABLED" in success\/true \| skipped\/false\) ;; \*\) exit 1 ;; esac/,
   );
   assert.match(checkBlock, /\[ "\$PACK_SMOKE_RESULT" = skipped \]/);
+  assert.match(checkBlock, /VITEST_SHARD_COUNT:/);
+  assert.match(checkBlock, /vitest-light enabled with empty shard matrix/);
   const onPullRequest = checkBlock.slice(0, checkBlock.indexOf('exit 0'));
   assert.match(
     onPullRequest,
@@ -198,7 +201,6 @@ test('merge invariant: a non-draft pull request gets verify-core, vitest-light a
     'a failed ops test keeps the pull request out of the queue',
   );
   assert.doesNotMatch(onPullRequest, /for result in "\$OPS_TESTS_RESULT"/);
-  assert.match(ci, /grep -qE '\^\(apps\/nsh\/\|packages\/shared\/\|/);
   const nshBuildBlock = ci.split('\n  nsh-build:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
   assert.match(nshBuildBlock, /if: needs\.changes\.outputs\.native-client == 'true'/);
   assert.match(nshBuildBlock, /run: nsh check\n/);
@@ -354,6 +356,7 @@ function runClassifySnippet(
       snippet,
     ].join('\n');
     execFileSync('bash', ['-ec', script], {
+      cwd: ROOT,
       env: {
         ...process.env,
         CHANGED_FILES: changedFiles.join('\n'),
@@ -415,7 +418,33 @@ test('efficiency invariant: pure docs and AGENTS.md fast path skips heavy suites
   const tla = runClassifySnippet(ci, ['docs/tla/runtime/AccountPoolRotation.tla']);
   assert.equal(tla['docs-only'], 'false');
   assert.equal(tla['tla-tlc'], 'true');
-  assert.equal(tla['ops-tests'], 'true');
+  assert.equal(tla['ops-tests'], 'false');
+
+  const daemonPr = runClassifySnippet(ci, ['apps/daemon/test/cli-worker-tools.test.ts']);
+  assert.equal(daemonPr['vitest-scope'], 'apps/daemon/');
+  assert.equal(daemonPr['vitest-shards'], '[1,2]');
+  assert.equal(daemonPr['vitest-shard-count'], '2');
+
+  const serverPr = runClassifySnippet(ci, ['apps/server/src/index.ts']);
+  assert.equal(serverPr['vitest-scope'], 'apps/server/');
+  assert.equal(serverPr['vitest-shards'], '[1,2,3,4]');
+
+  const sharedTestPr = runClassifySnippet(ci, ['packages/shared/test/snapshot.test.ts']);
+  assert.equal(sharedTestPr['native-client'], 'false');
+  assert.equal(sharedTestPr['vitest-scope'], 'packages/shared/');
+  assert.equal(sharedTestPr['vitest-shards'], '[1]');
+
+  const sharedNodePr = runClassifySnippet(ci, ['packages/shared/src/node/local-api-command.ts']);
+  assert.equal(sharedNodePr['native-client'], 'false');
+  assert.equal(sharedNodePr['vitest-scope'], 'all');
+  assert.equal(sharedNodePr['vitest-shards'], '[1,2,3,4,5,6]');
+
+  const daemonMg = runClassifySnippet(ci, ['apps/daemon/test/cli-worker-tools.test.ts'], {
+    eventName: 'merge_group',
+  });
+  assert.equal(daemonMg['vitest-scope'], 'all');
+  assert.equal(daemonMg['vitest-shards'], '[1,2,3,4,5,6]');
+  assert.equal(daemonMg.heavy, 'true');
 
   const promptMd = runClassifySnippet(ci, ['packages/shared/src/prompts/task.md']);
   assert.equal(promptMd['has-code'], 'true');

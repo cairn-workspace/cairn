@@ -29,7 +29,7 @@ import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordi
 import { sendChiefMessageFromComposer } from '../src/services/coordinator/service.js';
 import { bootServer, seedRoute, type TestServer } from './helpers.js';
 
-const ACCEPTED_OUTCOME = { kind: 'accepted' } as unknown as ControlOutcome;
+const ACCEPTED_OUTCOME = { kind: 'accepted' } as never;
 const disposables: Array<() => Promise<void> | void> = [];
 
 afterEach(async () => {
@@ -109,7 +109,7 @@ function createControlledRuntime(opts: {
 }): Runtime {
   return {
     async installation() {
-      return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
+      return { kind: 'available', version: '1.0.0-fake' } as never;
     },
     async session(_installation: AvailableInstallation, options: SessionOptions) {
       const sessionId = options.resume ?? 'fake-coalesce-session-1';
@@ -154,7 +154,7 @@ function createControlledRuntime(opts: {
           : {}),
       };
     },
-  } as unknown as Runtime;
+  } as never;
 }
 
 describe('Coordinator interrupt ordering and back-to-back coalescing', () => {

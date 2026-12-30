@@ -61,7 +61,7 @@ function createFakeOarRuntime(opts: FakeRuntimeOptions = {}): {
 
   const runtime = {
     async installation() {
-      return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
+      return { kind: 'available', version: '1.0.0-fake' } as never;
     },
     async session(_installation: AvailableInstallation, options: SessionOptions) {
       openedOptions.push(options);
@@ -110,21 +110,21 @@ function createFakeOarRuntime(opts: FakeRuntimeOptions = {}): {
                 { kind: 'turn_ended', outcome: { kind: 'completed' } },
               ],
             },
-          } as unknown as RawEvent);
-          return { kind: 'accepted' } as unknown as ControlOutcome;
+          } as never);
+          return { kind: 'accepted' } as never;
         },
         async deliver(): Promise<never> {
           throw new Error('deliver unused in test');
         },
         async abort(): Promise<ControlOutcome> {
-          return { kind: 'accepted' } as unknown as ControlOutcome;
+          return { kind: 'accepted' } as never;
         },
         async dispose(): Promise<void> {
           disposed += 1;
         },
       };
     },
-  } as unknown as Runtime;
+  } as never;
 
   return {
     runtime,
@@ -328,8 +328,8 @@ describe('coordinator idleCloseMs eviction and pi-agent cleanup', () => {
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ],
           },
-        } as unknown as RawEvent);
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+        } as never);
+        return { kind: 'accepted' } as never;
       },
     });
     let clock = 1_700_000_000_000;
@@ -495,14 +495,14 @@ describe('coordinator idleCloseMs eviction and pi-agent cleanup', () => {
       fn: () => void,
       ms?: number,
     ) => {
-      const handle = {
+      const handle: ReturnType<typeof setInterval> = {
         unref: () => {
           unrefSpy();
           return handle;
         },
         _fn: fn,
         _ms: ms,
-      } as unknown as ReturnType<typeof setInterval>;
+      } as never;
       return handle;
     }) as typeof setInterval);
     const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval').mockImplementation(() => {});

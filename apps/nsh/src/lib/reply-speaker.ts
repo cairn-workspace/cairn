@@ -198,7 +198,11 @@ export function createReplySpeaker(input: {
         onPiece,
         () => input.onStandIn?.(),
       );
-      if (outcome === "no-voice" && only === undefined && !control.signal.aborted) {
+      const canSystemFallback =
+        only === undefined &&
+        !control.signal.aborted &&
+        (outcome === "no-voice" || (speaker === "auto" && outcome === "failed"));
+      if (canSystemFallback) {
         await readBySystem(trimmed, control.signal, onPiece);
       } else if (outcome !== "read") {
         failed = outcome === "no-voice" ? "failed" : outcome;

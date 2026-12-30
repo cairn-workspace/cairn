@@ -12,7 +12,8 @@ const WORKER_CLOSE_JOURNAL_REPORT_BYTES = 2 * 1024;
 export interface WorkerCloseJournalDeps {
   db: Db;
   dataDir: string;
-  store: Pick<OarStreamStore, 'read' | 'readAll' | 'readSessionMetadata'>;
+  store: Pick<OarStreamStore, 'read' | 'readSessionMetadata'> &
+    Partial<Pick<OarStreamStore, 'readAll'>>;
 }
 
 function boundedBytes(text: string, maxBytes: number): string {
