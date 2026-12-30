@@ -240,7 +240,7 @@ describe('builtin machineTools vs imported stdio MCP conflict isolation', () => 
       builtinTool('browser_snapshot', 'Builtin managed headless browser snapshot'),
       builtinTool('browser_act', 'Builtin managed headless browser act'),
       ...Array.from({ length: 20 }, (_, i) => builtinTool(`filler_${i}`, 'Filler')),
-    ];
+    ].map((t) => ({ ...t, alwaysLoad: false }));
     const res = await inspectBridge(baseTools, STDIO_SPECS);
     expect(res.toolNames).toEqual([
       'mcp_search_tools',
@@ -284,7 +284,8 @@ describe('builtin machineTools vs imported stdio MCP conflict isolation', () => 
     );
     expect(res.toolNames).toContain('list_apps');
     expect(res.toolNames).not.toContain(connectorToolName('cua-driver', 'list_apps'));
-    expect(res.toolNames).toContain(connectorToolName('playwright', 'browser_navigate'));
-    expect(res.toolNames).toContain(connectorToolName('browsermcp', 'browser_navigate'));
+    expect(res.cuaSearchNames).not.toContain(connectorToolName('cua-driver', 'list_apps'));
+    expect(res.browserSearchNames).toContain(connectorToolName('playwright', 'browser_navigate'));
+    expect(res.browserSearchNames).toContain(connectorToolName('browsermcp', 'browser_navigate'));
   });
 });

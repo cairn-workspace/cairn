@@ -615,7 +615,6 @@ describe('OAR Coordinator Supervisor', () => {
     const dispatched = await callTool('dispatch_task', {
       title: 'Fix test suite',
       prompt: 'Fix tests',
-      clientMessageId: 'disp-1',
     });
     const workerSessionId = dispatched.workerSessionId as string;
     expect(workerSessionId).toBeTruthy();
@@ -627,11 +626,10 @@ describe('OAR Coordinator Supervisor', () => {
       'Follow strict TypeScript rules.',
     );
 
-    // 2. steer_task (live steer while opening/active)
-    const liveSteer = await callTool('steer_task', {
+    // 2. message_task (live steer while opening/active)
+    const liveSteer = await callTool('message_task', {
       sessionId: workerSessionId,
       text: 'Also run biome',
-      clientMessageId: 'live-steer-1',
     });
     expect(liveSteer.mode).toBe('live_steer');
     expect(sentEvents.at(-1)?.event.type).toBe('oar.worker.input');
@@ -656,7 +654,6 @@ describe('OAR Coordinator Supervisor', () => {
         kind: 'lifecycle',
         payload: {
           event: 'input_delivery',
-          clientMessageId: 'live-steer-1',
           outcome: 'landed',
         },
       },
@@ -685,8 +682,8 @@ describe('OAR Coordinator Supervisor', () => {
       s.db.select().from(sessionTable).where(eq(sessionTable.id, workerSessionId)).get()?.status,
     ).toBe('disposed');
 
-    // 2b. steer_task follow-up resume on finished/disposed worker
-    const followup = await callTool('steer_task', {
+    // 2b. message_task follow-up resume on finished/disposed worker
+    const followup = await callTool('message_task', {
       sessionId: workerSessionId,
       text: 'Resume with new instructions',
     });
@@ -759,8 +756,8 @@ describe('OAR Coordinator Supervisor', () => {
       sessionId: coordSession.id,
       attachmentsDir: s.attachmentsDir,
     });
-    const steerTask = tools.find((tool) => tool.name === 'steer_task');
-    if (steerTask === undefined) throw new Error('steer_task is not mounted');
+    const steerTask = tools.find((tool) => tool.name === 'message_task');
+    if (steerTask === undefined) throw new Error('message_task is not mounted');
 
     const result = await steerTask.invoke({
       sessionId: worker.id,
@@ -839,8 +836,8 @@ describe('OAR Coordinator Supervisor', () => {
       sessionId: coordSession.id,
       attachmentsDir: s.attachmentsDir,
     });
-    const steerTask = tools.find((tool) => tool.name === 'steer_task');
-    if (steerTask === undefined) throw new Error('steer_task is not mounted');
+    const steerTask = tools.find((tool) => tool.name === 'message_task');
+    if (steerTask === undefined) throw new Error('message_task is not mounted');
     await steerTask.invoke({ sessionId: worker.id, text: 'Pick the work back up' });
     expect(sentEvents.map((event) => event.type)).toEqual(['oar.worker']);
     expect(sentEvents[0]).toMatchObject({ sessionId: worker.id, runEpoch: 2 });

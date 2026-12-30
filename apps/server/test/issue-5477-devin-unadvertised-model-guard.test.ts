@@ -162,7 +162,7 @@ describe('issue #5477: guard against unadvertised Devin models like swe-2.5', ()
 
     await expect(
       dispatchTool.invoke({
-        todoId,
+        taskId: todoId,
         prompt: 'fix window drag',
       }),
     ).rejects.toMatchObject({ status: 400 });
@@ -372,14 +372,14 @@ describe('issue #5477: guard against unadvertised Devin models like swe-2.5', ()
 
     await expect(
       dispatchTool.invoke({
-        todoId: todoNoModel.id,
+        taskId: todoNoModel.id,
         prompt: 'run without saved model',
       }),
     ).resolves.toMatchObject({ todoId: todoNoModel.id, status: 'opening' });
 
     await expect(
       dispatchTool.invoke({
-        todoId: todoSavedA.id,
+        taskId: todoSavedA.id,
         machineId: machineB,
         prompt: 'run on machineB without ag-only-a',
       }),
@@ -431,7 +431,7 @@ describe('issue #5477: guard against unadvertised Devin models like swe-2.5', ()
     let errC: unknown;
     try {
       await dispatchTool.invoke({
-        todoId: todoSavedMissing.id,
+        taskId: todoSavedMissing.id,
         machineId: machineC,
         prompt: 'run on machineC without antigravity catalog',
       });

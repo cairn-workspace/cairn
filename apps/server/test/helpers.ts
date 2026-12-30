@@ -922,3 +922,5 @@ export function seedResearchProject(
   if (row === undefined) throw new Error(`failed to seed research project ${id}`);
   return row;
 }
+
+export { sqliteClientOf } from '../src/db/client.js';

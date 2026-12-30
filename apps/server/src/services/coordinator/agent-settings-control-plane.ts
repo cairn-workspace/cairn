@@ -8,6 +8,7 @@ import {
   isAcpProviderId,
   parseAcpWireModel,
   parseStoredCapabilities,
+  projectMergeConfigSchema,
 } from '@cairn/shared';
 import {
   AGENT_TOOL_GROUP_IDS,
@@ -25,7 +26,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { coordinatorProfile } from '../../accounts/providers/routing-rules.js';
 import type { Db } from '../../db/client.js';
-import { machine, provider, session, team } from '../../db/schema.js';
+import { machine, project, provider, session, team } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { proposeAction } from '../../runtime/actions/proposal-store.js';
 import { harnessRuntimeForTeamProvider } from '../../runtime/tasks/dispatch-eligibility.js';
@@ -90,6 +91,18 @@ export interface DesensitizedProviderSummary {
   readonly hasKey: boolean;
 }
 
+export interface DesensitizedProjectSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string | null;
+  readonly repoKind: string | null;
+  readonly githubRepo: string | null;
+  readonly baseBranch: string | null;
+  readonly shipInstruction: string | null;
+  readonly landingMode: string;
+  readonly archived: boolean;
+}
+
 export interface AgentSettingsSnapshot {
   readonly agentTools: AgentToolSettingsEnvelope;
   readonly coordinator: {
@@ -108,6 +121,7 @@ export interface AgentSettingsSnapshot {
   } | null;
   readonly machines: DesensitizedMachineSnapshot[];
   readonly providers: DesensitizedProviderSummary[];
+  readonly projects: DesensitizedProjectSummary[];
   readonly quotaSummary: {
     readonly machineCount: number;
     readonly onlineMachineCount: number;
@@ -309,6 +323,35 @@ export function buildDesensitizedAgentSnapshot(
     hasKey: row.apiKeyCipher !== null,
   }));
 
+  const projectRows = db
+    .select({
+      id: project.id,
+      name: project.name,
+      description: project.description,
+      repoKind: project.repoKind,
+      githubRepo: project.githubRepo,
+      baseBranch: project.baseBranch,
+      shipInstruction: project.shipInstruction,
+      autonomy: project.autonomy,
+      archivedAt: project.archivedAt,
+    })
+    .from(project)
+    .where(eq(project.teamId, teamId))
+    .orderBy(asc(project.name))
+    .all();
+
+  const projects: DesensitizedProjectSummary[] = projectRows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    description: row.description ?? null,
+    repoKind: row.repoKind ?? null,
+    githubRepo: row.githubRepo ?? null,
+    baseBranch: row.baseBranch ?? null,
+    shipInstruction: row.shipInstruction ?? null,
+    landingMode: projectMergeConfigSchema.parse(row.autonomy ?? {}).landingMode,
+    archived: row.archivedAt !== null,
+  }));
+
   return {
     agentTools,
     coordinator: {
@@ -321,6 +364,7 @@ export function buildDesensitizedAgentSnapshot(
     activeAccount,
     machines,
     providers,
+    projects,
     quotaSummary: {
       machineCount: machines.length,
       onlineMachineCount: machines.filter((m) => m.online).length,
@@ -645,7 +689,7 @@ export function buildAgentSettingsControlPlaneTools(
     {
       name: SETTINGS_SNAPSHOT_TOOL_NAME,
       description:
-        'Read-only desensitized snapshot of team agent tool permissions, active runtime/account, backup pool metadata, and quota summary. Never returns API keys, tokens, cookies, or secrets.',
+        'Read-only desensitized snapshot of team agent tool permissions, active runtime/account, backup pool metadata, project configs (shipInstruction, landingMode, baseBranch), and quota summary. Never returns API keys, tokens, cookies, localPath, or secrets.',
       inputSchema: {
         type: 'object',
         properties: {},

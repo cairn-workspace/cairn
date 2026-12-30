@@ -5,7 +5,6 @@ import type {
   AccountUsageReadOptions,
   AccountUsageSnapshot,
   AvailableInstallation,
-  RawEvent,
 } from '@botiverse/oar';
 import { utcInstantFromDate } from '@botiverse/oar';
 import { extractObservedAccountQuota } from '@cairn/oar-runtime';
@@ -379,7 +378,7 @@ describe('Antigravity Paseo manual quota refresh policy', () => {
         },
         events: [],
       },
-    } as unknown as RawEvent;
+    } as never;
 
     const observed = extractObservedAccountQuota('antigravity', frame);
     expect(observed).not.toBeNull();
@@ -418,7 +417,7 @@ describe('Antigravity Paseo manual quota refresh policy', () => {
         },
         events: [],
       },
-    } as unknown as RawEvent;
+    } as never;
     const exhausted = extractObservedAccountQuota('antigravity', exhaustFrame);
     expect(exhausted).not.toBeNull();
     expect(manager.observeUsage('antigravity', firstId, exhausted!)).toBe(true);

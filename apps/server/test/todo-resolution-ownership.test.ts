@@ -14,10 +14,7 @@ import {
   hasPendingTaskCard,
   writeQuestion,
 } from '../src/services/coordinator/coordinator-question-store.js';
-import {
-  createCoordinatorDispatchRuntime,
-  handleCompleteTask,
-} from '../src/services/coordinator/oar-coordinator-mcp-task-control.js';
+import { createCoordinatorDispatchRuntime } from '../src/services/coordinator/oar-coordinator-mcp-task-control.js';
 import type { CoordinatorMcpDeps } from '../src/services/coordinator/oar-coordinator-mcp-validation.js';
 import { ensureChief } from '../src/services/coordinator/service.js';
 import { wakeStateToken } from '../src/services/coordinator/wake-state.js';
@@ -147,67 +144,8 @@ describe('todo resolution ownership (#7818)', () => {
     expect(mk('Lookup', 'lookup').mode).toBe('lookup');
   });
 
-  test('complete_task enforces G1, G2, summary check, and terminal guard with 409', async () => {
-    const { s, deps, runtime, threadId } = createWorld();
-    const item = createAutonomousTodo(
-      { db: s.db, hub: s.hub, user: s.user },
-      {
-        teamId: s.team.id,
-        projectId: null,
-        title: 'Exec',
-        spec: 'spec',
-        createdBy: null,
-        ownerId: null,
-      },
-    );
-    addSess(s, 'sess-g1');
-    s.db
-      .update(todo)
-      .set({ phase: 'waiting_merge', hasChanges: true, latestBuildId: 'sess-g1' })
-      .where(eq(todo.id, item.id))
-      .run();
-    await expect(
-      handleCompleteTask(deps, runtime, { todoId: item.id, summary: 'done' }),
-    ).rejects.toMatchObject({ status: 409 });
-
-    s.db
-      .update(todo)
-      .set({ phase: 'building', hasChanges: false })
-      .where(eq(todo.id, item.id))
-      .run();
-    addCard(s, threadId, 'sess-g1', 'card-g2');
-    expect(hasPendingTaskCard(s.db, 'sess-g1')).toBe(true);
-    await expect(
-      handleCompleteTask(deps, runtime, { todoId: item.id, summary: 'done' }),
-    ).rejects.toMatchObject({ status: 409 });
-
-    closeTaskCardsForSession({ db: s.db }, 'sess-g1', 'worker ended', { cancelKind: 'task_ended' });
-    expect(hasPendingTaskCard(s.db, 'sess-g1')).toBe(false);
-    await expect(
-      handleCompleteTask(deps, runtime, { todoId: item.id, summary: '   ' }),
-    ).rejects.toMatchObject({ status: 409 });
-
-    expect(
-      await handleCompleteTask(deps, runtime, { todoId: item.id, summary: 'No diff needed.' }),
-    ).toMatchObject({ ok: true, todoId: item.id, phase: 'done' });
-    s.db.update(todo).set({ phase: 'stopped' }).where(eq(todo.id, item.id)).run();
-    await expect(
-      handleCompleteTask(deps, runtime, { todoId: item.id, summary: 'done' }),
-    ).rejects.toMatchObject({ status: 409 });
-  });
-
-  test('complete_task G3 requires verified ownerQuote for plan-mode and steer clears quote', async () => {
-    const { s, deps, runtime, threadId, ownerMessageId, now } = createWorld();
-    s.db
-      .insert(chiefMessage)
-      .values({
-        id: ownerMessageId,
-        threadId,
-        role: 'user',
-        content: [{ type: 'text', text: 'Plan approved, close it.' }],
-        createdAt: now,
-      })
-      .run();
+  test('steer clears mergeRequestMessageId on plan-mode task', async () => {
+    const { s, runtime } = createWorld();
     const plan = createAutonomousTodo(
       { db: s.db, hub: s.hub, user: s.user },
       {
@@ -226,20 +164,10 @@ describe('todo resolution ownership (#7818)', () => {
       .set({ phase: 'needs_input', latestBuildId: 'sess-plan', mergeRequestMessageId: 'old-q' })
       .where(eq(todo.id, plan.id))
       .run();
-    await expect(
-      handleCompleteTask(deps, runtime, { todoId: plan.id, summary: 'Plan done.' }),
-    ).rejects.toMatchObject({ status: 409 });
     runtime.reopenSteeredTodo('sess-plan');
     const after = s.db.select().from(todo).where(eq(todo.id, plan.id)).get();
     expect(after?.phase).toBe('building');
     expect(after?.mergeRequestMessageId).toBeNull();
-    expect(
-      await handleCompleteTask(deps, runtime, {
-        todoId: plan.id,
-        summary: 'Accepted.',
-        ownerQuote: 'Plan approved, close it.',
-      }),
-    ).toMatchObject({ ok: true, todoId: plan.id, phase: 'done' });
   });
 
   test('fail-closed wake-end fallback moves zero-diff todo to confirm on no_action', () => {

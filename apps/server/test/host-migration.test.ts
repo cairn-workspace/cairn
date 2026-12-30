@@ -15,7 +15,7 @@ import {
 } from '../src/db/schema.js';
 import { defaultOwnerName } from '../src/db/seed.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { bootServer } from './helpers.js';
+import { bootServer, sqliteClientOf } from './helpers.js';
 
 function bootFileBacked(opts?: { name?: string }) {
   const root = makeTestTempDir(opts?.name ?? 'host-migration-');
@@ -46,17 +46,8 @@ async function j(res: Response): Promise<any> {
   return res.json();
 }
 
-function sqliteOf(s: { db: unknown }) {
-  return (
-    s.db as unknown as {
-      $client: {
-        prepare: (sql: string) => {
-          run: (...args: unknown[]) => unknown;
-          all: (...args: unknown[]) => unknown[];
-        };
-      };
-    }
-  ).$client;
+function sqliteOf(s: ReturnType<typeof bootFileBacked>) {
+  return sqliteClientOf(s.db);
 }
 
 function insertChiefConversation(s: ReturnType<typeof bootFileBacked>) {

@@ -2,7 +2,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { RunnerAccountsManager } from '../src/engine/oar/runner-accounts.js';
 import { createRuntimeEnvResolver } from '../src/engine/oar-runtime-env.js';
 
 const tempDirs: string[] = [];
@@ -42,7 +41,7 @@ describe('antigravity worker env isolation (#7879)', () => {
 
     const nullAccounts = {
       resolveLaunchEnv: vi.fn(() => null),
-    } as unknown as RunnerAccountsManager;
+    } as never;
     const withNullAccounts = createRuntimeEnvResolver({
       home: cairnHome,
       userHome,
@@ -71,7 +70,7 @@ describe('antigravity worker env isolation (#7879)', () => {
           AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
         },
       })),
-    } as unknown as RunnerAccountsManager;
+    } as never;
 
     const resolver = createRuntimeEnvResolver({
       home: cairnHome,

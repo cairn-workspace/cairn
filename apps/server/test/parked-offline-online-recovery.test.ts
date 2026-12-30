@@ -364,7 +364,7 @@ describe('parked_offline recovery when an online runner holds, streams, or admit
     ).toBe(true);
   });
 
-  test('Coordinator steer_task and sendBuildSteer queue follow-ups onto unassigned parked_offline workers before runner reconnects', async () => {
+  test('Coordinator message_task and sendBuildSteer queue follow-ups onto unassigned parked_offline workers before runner reconnects', async () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     const threadId = 'chief-thread-parked-steer';
@@ -393,13 +393,13 @@ describe('parked_offline recovery when an online runner holds, streams, or admit
     expect(dispatched.status).toBe('parked_offline');
     expect(dispatched.machineId).toBeNull();
 
-    const steerTool = testCoordinatorMcpTool(s, 'steer_task', {
+    const steerTool = testCoordinatorMcpTool(s, 'message_task', {
       threadId,
       sessionId: 'coord-session-parked-steer',
       projectId: project.id,
     });
     const steerRes = (await steerTool.invoke({
-      todoId: dispatched.id,
+      taskId: dispatched.id,
       text: '更正：主按钮不要蓝色，改成绿色。',
       clientMessageId: 'parked-steer-idem-1',
     })) as { ok: boolean; mode: string; sessionId: string; summary: string };
@@ -411,7 +411,7 @@ describe('parked_offline recovery when an online runner holds, streams, or admit
     });
 
     await steerTool.invoke({
-      todoId: dispatched.id,
+      taskId: dispatched.id,
       text: '更正：主按钮不要蓝色，改成绿色。',
       clientMessageId: 'parked-steer-idem-1',
     });

@@ -9,10 +9,9 @@ import {
 } from '../src/services/coordinator/communication-tools.js';
 import {
   type CoordinatorDispatchRuntime,
-  handleCompleteTask,
   handleDispatchTask,
+  handleMessageTask,
   handleShipTask,
-  handleSteerTask,
   handleStopTask,
 } from '../src/services/coordinator/oar-coordinator-mcp-dispatch.js';
 import { handleAskUser } from '../src/services/coordinator/oar-coordinator-mcp-query.js';
@@ -85,16 +84,13 @@ describe('RoleProfile coordinator capability enforcement (#8542)', () => {
         );
       }
       if (!roleHasCapability(role, 'mutate_durable_state')) {
-        await expect(handleSteerTask(mcpDeps, runtime, {}, role)).rejects.toThrow(
+        await expect(handleMessageTask(mcpDeps, runtime, {}, role)).rejects.toThrow(
           /not permitted capability "mutate_durable_state"/,
         );
         await expect(handleShipTask(mcpDeps, runtime, {}, role)).rejects.toThrow(
           /not permitted capability "mutate_durable_state"/,
         );
         await expect(handleStopTask(mcpDeps, runtime, {}, role)).rejects.toThrow(
-          /not permitted capability "mutate_durable_state"/,
-        );
-        await expect(handleCompleteTask(mcpDeps, runtime, {}, role)).rejects.toThrow(
           /not permitted capability "mutate_durable_state"/,
         );
       }

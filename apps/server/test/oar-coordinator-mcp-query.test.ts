@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 describe('oar-coordinator-mcp-query renamed task tools', () => {
-  test('exposes delete_tasks with todoIds schema and not delete_todos', () => {
+  test('exposes delete_tasks with taskIds schema and not delete_todos', () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     const tools = testCoordinatorMcpTools(s);
@@ -20,8 +20,8 @@ describe('oar-coordinator-mcp-query renamed task tools', () => {
     expect(tools.find((tool) => tool.name === 'delete_todos')).toBeUndefined();
     expect(deleteTasks).toBeDefined();
     expect(deleteTasks?.description).toContain('deleting todos permanently');
-    expect(deleteTasks?.inputSchema.required).toEqual(['todoIds']);
-    expect(Object.keys(deleteTasks?.inputSchema.properties ?? {})).toEqual(['todoIds']);
+    expect(deleteTasks?.inputSchema.required).toEqual(['taskIds']);
+    expect(Object.keys(deleteTasks?.inputSchema.properties ?? {})).toEqual(['taskIds']);
     expect(deleteProject?.inputSchema.required).toEqual(['projectId']);
   });
 
@@ -52,15 +52,15 @@ describe('oar-coordinator-mcp-query renamed task tools', () => {
     await expect(archiveTool?.invoke({})).rejects.toThrow(/archive_tasks/);
     await expect(archiveTool?.invoke({ restore: true })).rejects.toThrow(/archive_tasks/);
     await expect(
-      archiveTool?.invoke({ todoIds: [todo.id], restore: true, close: true }),
+      archiveTool?.invoke({ taskIds: [todo.id], restore: true, close: true }),
     ).rejects.toThrow(/restore cannot be combined/);
 
-    const archived = (await archiveTool?.invoke({ todoIds: [todo.id] })) as {
+    const archived = (await archiveTool?.invoke({ taskIds: [todo.id] })) as {
       archived: Array<{ id: string }>;
     };
     expect(archived.archived.map((item) => item.id)).toEqual([todo.id]);
 
-    const unarchived = (await archiveTool?.invoke({ todoIds: [todo.id], restore: true })) as {
+    const unarchived = (await archiveTool?.invoke({ taskIds: [todo.id], restore: true })) as {
       unarchived: Array<{ id: string }>;
     };
     expect(unarchived.unarchived.map((item) => item.id)).toEqual([todo.id]);

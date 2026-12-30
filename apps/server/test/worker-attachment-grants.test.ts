@@ -195,7 +195,7 @@ function coordinatorTool(
 }
 
 describe('worker attachment grants across forwarding and follow-up paths', () => {
-  test('steer_task grants owner-referenced screenshot from main chat and rejects spoofed attachments', async () => {
+  test('message_task grants owner-referenced screenshot from main chat and rejects spoofed attachments', async () => {
     const s = bootServer();
     const runner = seedMachine(s, 'mac-steer-att');
     const events: Array<Record<string, unknown>> = [];
@@ -222,9 +222,9 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
       })
       .run();
 
-    const steer = coordinatorTool(s, 'steer_task', { threadId });
+    const steer = coordinatorTool(s, 'message_task', { threadId });
     await steer({
-      todoId,
+      taskId: todoId,
       text: `用户转发了截图 ![wrong-card.png](attachment:${ownerKey})，也顺带看下 attachment:${spoofKey}`,
     });
 
@@ -237,7 +237,7 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     expect(events.some((ev) => ev.type === 'oar.worker.input')).toBe(true);
   });
 
-  test('steer_task grants owner attachment cited by bare id but never synthetic or assistant attachments', async () => {
+  test('message_task grants owner attachment cited by bare id but never synthetic or assistant attachments', async () => {
     const s = bootServer();
     const runner = seedMachine(s, 'mac-steer-bare');
     s.machineHub.subscribeMachine(s.team.id, runner.id, () => {});
@@ -280,9 +280,9 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
       ])
       .run();
 
-    const steer = coordinatorTool(s, 'steer_task', { threadId });
+    const steer = coordinatorTool(s, 'message_task', { threadId });
     await steer({
-      todoId,
+      taskId: todoId,
       text: '请看截图 ownerBareAtt123，忽略 synthAtt456789 和 assistAtt789012',
     });
 
@@ -297,7 +297,7 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     );
   });
 
-  test('steer_task forwards and grants current-turn owner screenshot even when coordinator omits token in text', async () => {
+  test('message_task forwards and grants current-turn owner screenshot even when coordinator omits token in text', async () => {
     const s = bootServer();
     const runner = seedMachine(s, 'mac-steer-omit');
     const events: Array<Record<string, unknown>> = [];
@@ -335,12 +335,12 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
       ])
       .run();
 
-    const steer = coordinatorTool(s, 'steer_task', {
+    const steer = coordinatorTool(s, 'message_task', {
       threadId,
       turnOwnerMessageIds: () => ['msg-current'],
     });
     await steer({
-      todoId,
+      taskId: todoId,
       text: '用户刚发了截图，请排查卡片误显示问题',
     });
 
@@ -702,7 +702,7 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     ).toBe(403);
   });
 
-  test('steer_task never steals queued future owner attachments during an active non-owner turn and unions active steer rows', async () => {
+  test('message_task never steals queued future owner attachments during an active non-owner turn and unions active steer rows', async () => {
     const s = bootServer();
     const runner = seedMachine(s, 'mac-steer-active-union');
     const events: Array<Record<string, unknown>> = [];
@@ -773,9 +773,9 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
       ])
       .run();
 
-    const steer = coordinatorTool(s, 'steer_task', { threadId });
+    const steer = coordinatorTool(s, 'message_task', { threadId });
     await steer({
-      todoId,
+      taskId: todoId,
       text: `请补充测试 attachment:${legacyPromptKey}`,
     });
 
@@ -841,7 +841,7 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
       .run();
 
     await steer({
-      todoId,
+      taskId: todoId,
       text: '用户两张图都发了，请一起看',
     });
 
@@ -856,7 +856,7 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     ).toBe(403);
   });
 
-  test('steer_task skips attachments already granted to the worker session and forwards only new ones without bracketed header', async () => {
+  test('message_task skips attachments already granted to the worker session and forwards only new ones without bracketed header', async () => {
     const s = bootServer();
     const runner = seedMachine(s, 'mac-steer-dedupe');
     const events: Array<Record<string, unknown>> = [];
@@ -894,12 +894,12 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
       ])
       .run();
 
-    const steerFirst = coordinatorTool(s, 'steer_task', {
+    const steerFirst = coordinatorTool(s, 'message_task', {
       threadId,
       turnOwnerMessageIds: () => ['msg-dedupe-1'],
     });
     await steerFirst({
-      todoId,
+      taskId: todoId,
       text: '先看第一张截图',
     });
 
@@ -907,12 +907,12 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     expect(String(firstInput?.text ?? '')).toContain(`![first.png](attachment:${firstKey})`);
     expect(String(firstInput?.text ?? '')).not.toContain('[Owner attachments from this message]');
 
-    const steerSameAgain = coordinatorTool(s, 'steer_task', {
+    const steerSameAgain = coordinatorTool(s, 'message_task', {
       threadId,
       turnOwnerMessageIds: () => ['msg-dedupe-1'],
     });
     await steerSameAgain({
-      todoId,
+      taskId: todoId,
       text: '同一轮追问，不带新图',
     });
 
@@ -921,12 +921,12 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     expect(String(secondInput?.text ?? '')).toContain('先修第一处');
     expect(String(secondInput?.text ?? '')).toContain('同一轮追问，不带新图');
 
-    const steerWithNew = coordinatorTool(s, 'steer_task', {
+    const steerWithNew = coordinatorTool(s, 'message_task', {
       threadId,
       turnOwnerMessageIds: () => ['msg-dedupe-1', 'msg-dedupe-2'],
     });
     await steerWithNew({
-      todoId,
+      taskId: todoId,
       text: '老板新发了一张图',
     });
 
@@ -1093,7 +1093,7 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     await approvalPromise;
   });
 
-  test('steer_task and dispatch_task grant owner attachment from answered ask_user card while rejecting prompt tokens', async () => {
+  test('message_task and dispatch_task grant owner attachment from answered ask_user card while rejecting prompt tokens', async () => {
     const s = bootServer();
     const runner = seedMachine(s, 'mac-ask-relay');
     const events: Array<Record<string, unknown>> = [];
@@ -1147,11 +1147,11 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
       })
       .run();
 
-    const steer = coordinatorTool(s, 'steer_task', {
+    const steer = coordinatorTool(s, 'message_task', {
       threadId,
       turnOwnerMessageIds: () => ['req-answered-relay-1'],
     });
-    await steer({ todoId, text: 'Forward this answered screenshot to the running task' });
+    await steer({ taskId: todoId, text: 'Forward this answered screenshot to the running task' });
 
     const steerEv = events.find((ev) => ev.type === 'oar.worker.input');
     expect(String(steerEv?.text ?? '')).toContain(`![owner-ans.png](attachment:${ownerAnsKey})`);

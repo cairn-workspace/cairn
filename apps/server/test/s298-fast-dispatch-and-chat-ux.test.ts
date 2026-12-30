@@ -250,7 +250,7 @@ describe('s298 DuskBot fast dispatch & s181 chat UX fixes', () => {
     expect(CAIRN_WORKER_DELIVERY_INSTRUCTIONS).toMatch(/summary\.json|test artifacts|untracked/i);
   });
 
-  it('4b. steer_task immediately flips a done todo back to building so task trunk never shows premature checkmark', async () => {
+  it('4b. message_task immediately flips a done todo back to building so task trunk never shows premature checkmark', async () => {
     const server = bootServer();
     const machineId = insertMachine(server, { name: 'mac-runner' });
     const release = server.machineHub.subscribeMachine(server.team.id, machineId, () => {});
@@ -290,7 +290,7 @@ describe('s298 DuskBot fast dispatch & s181 chat UX fixes', () => {
         .where(eq(todoTable.id, dispatched.todoId))
         .run();
 
-      const steerTool = testCoordinatorMcpTool(server, 'steer_task', {
+      const steerTool = testCoordinatorMcpTool(server, 'message_task', {
         projectId: proj.id,
         threadId: opened.thread.id,
       });

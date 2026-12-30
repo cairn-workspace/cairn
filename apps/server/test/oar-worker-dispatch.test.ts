@@ -1145,7 +1145,7 @@ describe('OAR worker dispatch', () => {
     );
   });
 
-  test('Coordinator dispatch_task and steer_task schemas do not expose a caller directory', async () => {
+  test('Coordinator dispatch_task and message_task schemas do not expose a caller directory', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const store = oarStreamStoreOf(s.ctx);
@@ -1170,10 +1170,10 @@ describe('OAR worker dispatch', () => {
         }
       ).properties ?? {};
     expect(schemaProperties('dispatch_task')).not.toHaveProperty('cwd');
-    expect(schemaProperties('steer_task')).not.toHaveProperty('cwd');
+    expect(schemaProperties('message_task')).not.toHaveProperty('cwd');
   });
 
-  test('Coordinator dispatch_task and steer_task follow-up send workspace (never scratch cwd), and handoff succeeds with recorded workspace', async () => {
+  test('Coordinator dispatch_task and message_task follow-up send workspace (never scratch cwd), and handoff succeeds with recorded workspace', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 'runner-coord-ws-1' });
@@ -1212,7 +1212,7 @@ describe('OAR worker dispatch', () => {
         attachmentsDir: s.attachmentsDir,
       });
       const dispatchTool = tools.find((t) => t.name === 'dispatch_task');
-      const steerTool = tools.find((t) => t.name === 'steer_task');
+      const steerTool = tools.find((t) => t.name === 'message_task');
       expect(dispatchTool).toBeDefined();
       expect(steerTool).toBeDefined();
 
@@ -1235,7 +1235,7 @@ describe('OAR worker dispatch', () => {
       });
       expect('cwd' in (dispatchEvent ?? {})).toBe(false);
 
-      // 2. steer_task follow-up on finished worker -> reuses the workspace recorded at dispatch,
+      // 2. message_task follow-up on finished worker -> reuses the workspace recorded at dispatch,
       // even when the project row is later edited to point somewhere else.
       s.db
         .update(projectTable)
@@ -1514,7 +1514,6 @@ describe('OAR worker dispatch', () => {
           arguments: {
             prompt: 'Fix bug in local repo',
             projectId: localProjectId,
-            clientMessageId: 'sup-ws-1',
           },
         },
         2,

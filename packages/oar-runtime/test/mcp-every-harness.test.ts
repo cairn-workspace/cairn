@@ -21,6 +21,7 @@ import {
   runOarWorkerSession,
 } from '../src/engine/adapter.js';
 import { supportsHttpMcpHostTools } from '../src/mcp/mcp.js';
+import { MCP_CALL_TOOL_NAME, MCP_SEARCH_TOOLS_NAME } from '../src/mcp/mcp-tool-economy.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',
@@ -120,15 +121,51 @@ function harnessSession(
     const client = await connectAsHarness(cairn);
     try {
       const listed = await client.listTools();
-      view.toolNames.push(...listed.tools.map((tool) => tool.name));
+      const listedNames = listed.tools.map((tool) => tool.name);
       const name = connectorToolName('fake', 'echo');
-      writeFileSync(readyFile, 'up');
-      const first = textOf(await client.callTool({ name, arguments: { text: 'one' } }));
-      view.calls.push(first);
-      const pid = Number(/pid=(\d+)/.exec(first)?.[1]);
-      if (Number.isInteger(pid)) process.kill(pid, 'SIGKILL');
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      view.calls.push(textOf(await client.callTool({ name, arguments: { text: 'two' } })));
+      const isDirect = listedNames.includes(name);
+      if (isDirect) {
+        view.toolNames.push(...listedNames);
+        writeFileSync(readyFile, 'up');
+        const first = textOf(await client.callTool({ name, arguments: { text: 'one' } }));
+        view.calls.push(first);
+        const pid = Number(/pid=(\d+)/.exec(first)?.[1]);
+        if (Number.isInteger(pid)) process.kill(pid, 'SIGKILL');
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        view.calls.push(textOf(await client.callTool({ name, arguments: { text: 'two' } })));
+      } else {
+        expect(listedNames).toContain(MCP_SEARCH_TOOLS_NAME);
+        expect(listedNames).toContain(MCP_CALL_TOOL_NAME);
+        expect(listedNames).not.toContain(name);
+        const searchResult = JSON.parse(
+          textOf(
+            await client.callTool({
+              name: MCP_SEARCH_TOOLS_NAME,
+              arguments: { query: 'fake echo' },
+            }),
+          ),
+        ) as { matches?: Array<{ name: string }> };
+        view.toolNames.push(...(searchResult.matches ?? []).map((match) => match.name));
+        writeFileSync(readyFile, 'up');
+        const first = textOf(
+          await client.callTool({
+            name: MCP_CALL_TOOL_NAME,
+            arguments: { name, arguments: { text: 'one' } },
+          }),
+        );
+        view.calls.push(first);
+        const pid = Number(/pid=(\d+)/.exec(first)?.[1]);
+        if (Number.isInteger(pid)) process.kill(pid, 'SIGKILL');
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        view.calls.push(
+          textOf(
+            await client.callTool({
+              name: MCP_CALL_TOOL_NAME,
+              arguments: { name, arguments: { text: 'two' } },
+            }),
+          ),
+        );
+      }
     } finally {
       rmSync(readyFile, { force: true });
       await client.close();

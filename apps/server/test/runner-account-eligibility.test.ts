@@ -1,6 +1,8 @@
 import type { MachineAccountEntry } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
+import { applyQuotaHoldToAccount } from '../src/accounts/providers/shared-identity-cooldown.js';
 import {
+  chooseRunnerVendorAccount,
   isRunnerVendorAccountQuotaBlocked,
   isRunnerVendorAccountUsable,
 } from '../src/machines/runner-account-eligibility.js';
@@ -104,5 +106,113 @@ describe('an account whose quota window already reset is usable again', () => {
     expect(isRunnerVendorAccountUsable(otherGroupLimited, now, geminiScope)).toBe(true);
     expect(isRunnerVendorAccountUsable(otherGroupLimited, now, claudeScope)).toBe(false);
     expect(isRunnerVendorAccountUsable(otherGroupLimited, now)).toBe(false);
+  });
+});
+
+describe('expired limitedUntil and cooldownUntil holds release limited accounts (#8722)', () => {
+  test('a rate-limited account marked limited by applyQuotaHoldToAccount becomes usable once limitedUntil and cooldownUntil elapse', () => {
+    const t0 = Date.now();
+    const base: MachineAccountEntry = {
+      id: 'acct-codex-1',
+      label: 'Codex 1',
+      state: 'signed-in',
+      paused: false,
+      usage: {
+        updatedAt: t0 - 2 * MIN,
+        windows: [window('session-5h', 40, t0 + 3 * HOUR)],
+      },
+    };
+    const held = applyQuotaHoldToAccount(base, null, t0 + 5 * MIN, t0 + 5 * MIN, t0);
+    expect(held.state).toBe('limited');
+    const scope = { vendor: 'codex', model: 'gpt-5.4' } as const;
+
+    expect(isRunnerVendorAccountQuotaBlocked(held, t0 + MIN, scope)).toBe(true);
+    expect(isRunnerVendorAccountUsable(held, t0 + MIN, scope)).toBe(false);
+
+    const afterExpiry = t0 + 5 * MIN + 1_000;
+    expect(isRunnerVendorAccountQuotaBlocked(held, afterExpiry, scope)).toBe(false);
+    expect(isRunnerVendorAccountUsable(held, afterExpiry, scope)).toBe(true);
+    expect(
+      chooseRunnerVendorAccount(
+        { activeAccountId: held.id, accounts: [held] },
+        { now: afterExpiry, scope },
+      )?.id,
+    ).toBe(held.id);
+  });
+
+  test('expired groupHolds release only the elapsed quota group and release unscoped once all groupHolds expire', () => {
+    const now = Date.now();
+    const entry: MachineAccountEntry = {
+      id: 'acct-ag-holds',
+      label: 'Antigravity',
+      state: 'limited',
+      paused: false,
+      groupHolds: {
+        gemini: {
+          limitedUntil: now - 5 * MIN,
+          cooldownUntil: now - 5 * MIN,
+          heldAt: now - 10 * MIN,
+        },
+        '3p': {
+          limitedUntil: now + 30 * MIN,
+          cooldownUntil: now + 30 * MIN,
+          heldAt: now - 10 * MIN,
+        },
+      },
+    };
+    const geminiScope = { vendor: 'antigravity', model: 'gemini-4-hydrogen' } as const;
+    const claudeScope = { vendor: 'antigravity', model: 'claude-sonnet-4-6' } as const;
+
+    expect(isRunnerVendorAccountQuotaBlocked(entry, now, geminiScope)).toBe(false);
+    expect(isRunnerVendorAccountUsable(entry, now, geminiScope)).toBe(true);
+    expect(isRunnerVendorAccountQuotaBlocked(entry, now, claudeScope)).toBe(true);
+    expect(isRunnerVendorAccountUsable(entry, now, claudeScope)).toBe(false);
+    expect(isRunnerVendorAccountQuotaBlocked(entry, now)).toBe(true);
+    expect(isRunnerVendorAccountUsable(entry, now)).toBe(false);
+
+    const allExpired = now + 31 * MIN;
+    expect(isRunnerVendorAccountQuotaBlocked(entry, allExpired, claudeScope)).toBe(false);
+    expect(isRunnerVendorAccountUsable(entry, allExpired, claudeScope)).toBe(true);
+    expect(isRunnerVendorAccountQuotaBlocked(entry, allExpired)).toBe(false);
+    expect(isRunnerVendorAccountUsable(entry, allExpired)).toBe(true);
+  });
+
+  test('expired limitedUntil does not override an active exhausted window or active cooldownUntil, and non-finite holds stay blocked', () => {
+    const now = Date.now();
+    const scope = { vendor: 'codex', model: 'gpt-5.4' } as const;
+    const stillExhausted: MachineAccountEntry = {
+      id: 'acct-exhausted',
+      label: 'Codex',
+      state: 'limited',
+      paused: false,
+      limitedUntil: now - 5 * MIN,
+      usage: {
+        updatedAt: now - 10 * MIN,
+        windows: [window('session-5h', 100, now + 2 * HOUR)],
+      },
+    };
+    expect(isRunnerVendorAccountQuotaBlocked(stillExhausted, now, scope)).toBe(true);
+    expect(isRunnerVendorAccountUsable(stillExhausted, now, scope)).toBe(false);
+
+    const stillCooling: MachineAccountEntry = {
+      id: 'acct-cooling',
+      label: 'Codex',
+      state: 'limited',
+      paused: false,
+      limitedUntil: now - 5 * MIN,
+      cooldownUntil: now + 5 * MIN,
+    };
+    expect(isRunnerVendorAccountQuotaBlocked(stillCooling, now, scope)).toBe(true);
+    expect(isRunnerVendorAccountUsable(stillCooling, now, scope)).toBe(false);
+
+    const nonFiniteHold: MachineAccountEntry = {
+      id: 'acct-nan',
+      label: 'Codex',
+      state: 'limited',
+      paused: false,
+      limitedUntil: Number.NaN,
+    };
+    expect(isRunnerVendorAccountQuotaBlocked(nonFiniteHold, now, scope)).toBe(true);
+    expect(isRunnerVendorAccountUsable(nonFiniteHold, now, scope)).toBe(false);
   });
 });

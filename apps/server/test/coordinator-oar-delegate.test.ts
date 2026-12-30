@@ -156,7 +156,7 @@ describe('Coordinator single-task delegation through the live MCP tools', () => 
     expect(sessionRows(s)).toEqual([]);
   });
 
-  test('steer_task relays live input to the owning runner without creating another session', async () => {
+  test('message_task relays live input to the owning runner without creating another session', async () => {
     const s = bootServer({
       authToken: 'owner-token-coordinator-oar-delegate',
     });
@@ -170,7 +170,7 @@ describe('Coordinator single-task delegation through the live MCP tools', () => 
       prompt: 'Inspect the repository',
       clientMessageId: 'client-1',
     });
-    const result = await callTool(s, 'steer_task', {
+    const result = await callTool(s, 'message_task', {
       sessionId: dispatched.workerSessionId,
       text: 'Continue with the tests',
       clientMessageId: 'client-2',

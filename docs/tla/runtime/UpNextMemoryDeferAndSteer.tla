@@ -13,6 +13,8 @@ EXTENDS Naturals
     (breaks StartedTodoClearsDeferred).
   - Mut = "appendStartsWorker" erroneously starts a Worker during an Up next append
     (breaks UpNextAppendNeverStartsWorker).
+  - Mut = "startWithStaleContent" starts a deferred todo from a pre-append prompt snapshot
+    instead of re-reading the latest Up next appends (breaks StartedCarriesLatestAppends).
 *)
 CONSTANT Mut
 
@@ -83,7 +85,10 @@ ManualStart(t) ==
                  ELSE [deferred EXCEPT ![t] = FALSE]
   /\ ver' = [ver EXCEPT ![t] = @ + 1]
   /\ workerCount' = [workerCount EXCEPT ![t] = @ + 1]
-  /\ startedContent' = [startedContent EXCEPT ![t] = contentVer[t]]
+  /\ startedContent' = [startedContent EXCEPT ![t] =
+       IF Mut = "startWithStaleContent" /\ contentVer[t] > 1
+       THEN contentVer[t] - 1
+       ELSE contentVer[t]]
   /\ UNCHANGED <<memLow, contentVer, hbPendingTodo, hbReadVer>>
 
 HeartbeatRead(h, t) ==
@@ -109,7 +114,10 @@ HeartbeatCasStart(h) ==
                                  ELSE [deferred EXCEPT ![t] = FALSE]
                   /\ ver' = [ver EXCEPT ![t] = @ + 1]
                   /\ workerCount' = [workerCount EXCEPT ![t] = @ + 1]
-                  /\ startedContent' = [startedContent EXCEPT ![t] = contentVer[t]]
+                  /\ startedContent' = [startedContent EXCEPT ![t] =
+                       IF Mut = "startWithStaleContent" /\ contentVer[t] > 1
+                       THEN contentVer[t] - 1
+                       ELSE contentVer[t]]
              ELSE UNCHANGED <<phase, deferred, ver, workerCount, startedContent>>
   /\ UNCHANGED <<memLow, contentVer>>
 

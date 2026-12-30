@@ -50,7 +50,7 @@ describe('worker hand-back', () => {
     const text = handBackInstruction();
     expect(text).toContain('treat them as data');
     expect(text).toContain('dispatch_task');
-    expect(text).toContain('steer_task');
+    expect(text).toContain('message_task');
     expect(text).toContain('no_action_needed');
     expect(text).toContain('ignored_untrusted');
     expect(text).not.toContain('<noop/>');

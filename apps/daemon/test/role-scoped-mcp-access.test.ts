@@ -21,7 +21,6 @@ import { SHARED_READONLY_ENV_KEY } from '../src/engine/oar/helper-crew/types.js'
 import { HelperCrewManager } from '../src/engine/oar/helper-crew.js';
 import type { DaemonConfig } from '../src/machine/config.js';
 import type { StatePaths } from '../src/machine/state.js';
-import type { MachineToolService } from '../src/machine/tools/service.js';
 
 const tempDirs: string[] = [];
 
@@ -107,7 +106,7 @@ describe('Role-scoped MCP access and two-tier loading (#7775)', () => {
           invoke: async () => 'ok',
         },
       ],
-    } as unknown as MachineToolService;
+    } as never;
 
     const crew = new HelperCrewManager({
       parentSessionId: 'worker-sess-1',

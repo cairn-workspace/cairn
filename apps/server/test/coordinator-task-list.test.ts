@@ -74,18 +74,21 @@ describe('linkedTaskRefForSession', () => {
     expect(linkedTaskRefForSession(s.db, s.team.id, 'sess-missing', 'todo-missing')).toBeNull();
 
     expect(linkedTaskRefForSession(s.db, s.team.id, 'sess-1')).toEqual({
+      taskId: 'todo-by-session',
       todoId: 'todo-by-session',
       title: '修复列表分页',
       link: '[修复列表分页](todo:todo-by-session)',
     });
 
     expect(linkedTaskRefForSession(s.db, s.team.id, 'sess-1', 'todo-explicit-gh')).toEqual({
+      taskId: 'todo-explicit-gh',
       todoId: 'todo-explicit-gh',
       title: 'Untrusted](todo:bad)',
       link: '[#42](todo:todo-explicit-gh)',
     });
 
     expect(linkedTaskRefForSession(s.db, s.team.id, 'sess-1', 'todo-missing')).toEqual({
+      taskId: 'todo-by-session',
       todoId: 'todo-by-session',
       title: '修复列表分页',
       link: '[修复列表分页](todo:todo-by-session)',

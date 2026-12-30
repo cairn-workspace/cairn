@@ -15,11 +15,8 @@ import {
   type RunnerAccountVendor,
 } from '../src/engine/oar/runner-accounts/types.js';
 import { RunnerAccountsManager } from '../src/engine/oar/runner-accounts.js';
-import type { MachineClient } from '../src/machine/client.js';
-import type { DesktopController } from '../src/machine/desktop/desktop-stream.js';
 import { statePaths } from '../src/machine/state.js';
 import { createMachineToolService } from '../src/machine/tools/service.js';
-import type { WorkspaceDiskGuard } from '../src/workspace/disk.js';
 import { fakeLogger } from './fake-logger.js';
 
 const tempDirs: string[] = [];
@@ -125,18 +122,18 @@ describe('per-vendor dirty isolation in account prober and presence controller',
       }),
       desktop: {
         refresh: async () => ({ ready: false, reason: 'disabled' }),
-      } as unknown as DesktopController,
+      } as never,
       accountProber: {
         probe: async () => ({}),
         markDirty,
       },
       client: {
         presence: async () => ({}),
-      } as unknown as MachineClient,
+      } as never,
       machineId: 'm-1',
       diskGuard: {
         check: async () => ({ freeMb: 10_000, floorMb: 1_000, blocked: false, reclaimed: 0 }),
-      } as unknown as WorkspaceDiskGuard,
+      } as never,
       reclaimOnHeartbeat: async () => 0,
       listCachedProjectIds: () => [],
     });

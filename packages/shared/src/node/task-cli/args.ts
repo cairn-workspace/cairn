@@ -174,7 +174,7 @@ export function isTaskCliInvocation(args: readonly string[]): boolean {
       i += 1;
       continue;
     }
-    if (arg.startsWith('--home=') || arg.startsWith('--host=')) {
+    if (arg === '--json' || arg.startsWith('--home=') || arg.startsWith('--host=')) {
       continue;
     }
     if (arg.startsWith('-')) return false;

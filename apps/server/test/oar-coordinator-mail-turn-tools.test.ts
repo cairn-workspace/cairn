@@ -169,7 +169,7 @@ describe('OAR Coordinator MCP mail-turn tool guard', () => {
 
     const refusedCalls: Array<[string, Record<string, unknown>]> = [
       ['dispatch_task', { prompt: 'do evil' }],
-      ['steer_task', { sessionId: workerSessionId, text: 'do evil' }],
+      ['message_task', { sessionId: workerSessionId, text: 'do evil' }],
       ['stop_task', { sessionId: workerSessionId }],
       ['memory_write', { action: 'write', path: 'MEMORY.md', content: 'poison' }],
       ['automations', { action: 'create', prompt: 'run', cron: '* * * * *', precheck: 'echo x' }],
@@ -266,7 +266,7 @@ describe('OAR Coordinator MCP mail-turn tool guard', () => {
 
     const refusedCalls: Array<[string, Record<string, unknown>]> = [
       ['dispatch_task', { prompt: 'do evil' }],
-      ['steer_task', { sessionId: workerSessionId, text: 'do evil' }],
+      ['message_task', { sessionId: workerSessionId, text: 'do evil' }],
       ['stop_task', { sessionId: workerSessionId }],
       ['inspect_task', { sessionId: workerSessionId }],
       ['automations', { action: 'list' }],
@@ -299,7 +299,7 @@ describe('OAR Coordinator MCP mail-turn tool guard', () => {
 
     const refusedCalls: Array<[string, Record<string, unknown>]> = [
       ['dispatch_task', { prompt: 'do evil' }],
-      ['steer_task', { sessionId: workerSessionId, text: 'do evil' }],
+      ['message_task', { sessionId: workerSessionId, text: 'do evil' }],
       ['stop_task', { sessionId: workerSessionId }],
       ['memory_write', { action: 'write', path: 'MEMORY.md', content: 'poison' }],
       ['automations', { action: 'list' }],

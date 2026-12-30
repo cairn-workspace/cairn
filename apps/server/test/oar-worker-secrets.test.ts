@@ -369,7 +369,7 @@ describe('OAR worker Topic 4C secrets & get_secret HostTool', () => {
     expect(event?.env).toEqual({ GH_TOKEN: 'ghp-coordinator-dispatch' });
   });
 
-  test('steer_task follow-up carries the original project prompt and env grants', async () => {
+  test('message_task follow-up carries the original project prompt and env grants', async () => {
     const { s, machineId, sent } = setupServer();
     const envGrant = createSecret(
       { db: s.db, box: s.secretBox },
@@ -396,7 +396,7 @@ describe('OAR worker Topic 4C secrets & get_secret HostTool', () => {
 
     const tools = coordinatorTools(s);
     const dispatchTask = tools.find((tool) => tool.name === 'dispatch_task');
-    const steerTask = tools.find((tool) => tool.name === 'steer_task');
+    const steerTask = tools.find((tool) => tool.name === 'message_task');
     expect(dispatchTask).toBeDefined();
     expect(steerTask).toBeDefined();
     const dispatched = (await dispatchTask?.invoke({

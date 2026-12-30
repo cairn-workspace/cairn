@@ -389,7 +389,7 @@ describe('control-plane OAR git credential and close-teardown parity', () => {
     });
 
     const mcpRes = (await archiveTool.invoke({
-      todoIds: [second.todoId],
+      taskIds: [second.todoId],
       close: true,
     })) as { ok: boolean; archived: Array<{ id: string }> };
     expect(mcpRes.ok).toBe(true);

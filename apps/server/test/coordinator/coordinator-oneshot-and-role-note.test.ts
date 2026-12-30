@@ -243,13 +243,7 @@ describe('#8020: retire lightweight-model & agent-maintained favorite roleNote',
     });
 
     const tools = buildCoordinatorMcpTools({ db: ctx.db, teamId, threadId: 'thread-1' } as never);
-    const noteTool = tools.find((t) => t.name === 'update_top_model_note');
-    if (!noteTool) throw new Error('expected update_top_model_note tool');
-    const missingResult = await noteTool.invoke({
-      model: 'google/gemini-2.5-pro',
-      roleNote: 'No add',
-    });
-    expect(JSON.stringify(missingResult)).toContain('not_found');
+    expect(tools.find((t) => t.name === 'update_top_model_note')).toBeUndefined();
     expect(readTopModels(ctx.db, teamId).models?.map((m) => `${m.provider}/${m.modelId}`)).toEqual([
       'claude-code/gpt-5',
       'antigravity/claude-sonnet-4-6',

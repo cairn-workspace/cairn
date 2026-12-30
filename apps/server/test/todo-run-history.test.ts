@@ -55,7 +55,7 @@ describe('a task keeps every worker session it ran', () => {
       workerSessionId: string;
     };
     const again = (await dispatch.invoke({
-      todoId: first.todoId,
+      taskId: first.todoId,
       prompt: 'pick the research back up',
     })) as { todoId: string; workerSessionId: string };
     expect(again.todoId).toBe(first.todoId);

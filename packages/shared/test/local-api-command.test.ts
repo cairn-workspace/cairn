@@ -271,6 +271,10 @@ describe('runLocalApiCommand', () => {
     [['pending', 'extra'], 'Usage:'],
     [['send'], 'Usage:'],
     [['send', 'a', 'b'], 'Usage:'],
+    [['send', '   '], 'Message text is required.'],
+    [['status', '--thread', 't-1'], 'Unknown option --thread for status.'],
+    [['projects', '--tz=UTC'], 'Unknown option --tz for projects.'],
+    [['status', '--unknown=1'], 'Unknown option --unknown.'],
     [['schedule-run'], 'Usage:'],
     [['answer'], 'Usage:'],
     [['answer', 'q-1'], 'Usage:'],
@@ -297,4 +301,69 @@ describe('runLocalApiCommand', () => {
       expect(err).toContain(expectedErr);
     },
   );
+
+  test('rejects empty stdin on local-api send - with exit 2 before calling the API', async () => {
+    const dir = tempDir('local-api-cmd-empty-stdin-');
+    let out = '';
+    let err = '';
+    const code = await runLocalApiCommand(['send', '-'], {
+      command: 'cairn',
+      env: { [ENV_VARS.localApiDir]: dir },
+      stdin: Readable.from(['   \n']),
+      writeOut: (t) => {
+        out += t;
+      },
+      writeErr: (t) => {
+        err += t;
+      },
+    });
+    expect(code).toBe(2);
+    expect(out).toBe('');
+    expect(err).toContain('Message text is required.');
+  });
+
+  test('supports --flag=value syntax for local-api send options', async () => {
+    const dir = tempDir('local-api-cmd-equals-');
+    const seenBodies: string[] = [];
+    const stub = await startStubServer((_req, body, res) => {
+      seenBodies.push(body);
+      res.setHeader('content-type', 'application/json');
+      res.end(
+        JSON.stringify({
+          ok: true,
+          threadId: 'thread-eq',
+          messageId: 'msg-eq',
+          replayed: false,
+        }),
+      );
+    });
+    cleanups.push(stub.close);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'url'), stub.url);
+    writeFileSync(join(dir, 'token'), 'tok-eq');
+
+    let out = '';
+    let err = '';
+    const code = await runLocalApiCommand(
+      ['send', '--thread=thread-eq', '--tz=UTC', 'hello', '--json'],
+      {
+        command: 'cairn',
+        env: { [ENV_VARS.localApiDir]: dir },
+        writeOut: (t) => {
+          out += t;
+        },
+        writeErr: (t) => {
+          err += t;
+        },
+      },
+    );
+    expect(code).toBe(0);
+    expect(err).toBe('');
+    expect(JSON.parse(out)).toMatchObject({ ok: true, threadId: 'thread-eq', messageId: 'msg-eq' });
+    expect(JSON.parse(seenBodies[0] ?? '{}')).toEqual({
+      text: 'hello',
+      threadId: 'thread-eq',
+      tz: 'UTC',
+    });
+  });
 });

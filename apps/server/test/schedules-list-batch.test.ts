@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefThread, project, schedule, todo } from '../src/db/schema.js';
 import { listSchedules } from '../src/state/schedules/schedules.js';
-import { bootServer, type TestServer } from './helpers.js';
+import { bootServer, sqliteClientOf, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];
 afterEach(() => {
@@ -130,7 +130,7 @@ describe('listSchedules batching', () => {
       ])
       .run();
     let sqlCount = 0;
-    const sqlite = (s.db as unknown as { $client: { prepare: (sql: string) => unknown } }).$client;
+    const sqlite = sqliteClientOf(s.db);
     const orig = sqlite.prepare.bind(sqlite);
     sqlite.prepare = (sqlText: string) => {
       sqlCount += 1;

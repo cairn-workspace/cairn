@@ -17,6 +17,9 @@ describe('isTaskCliInvocation', () => {
     expect(isTaskCliInvocation(['--home', '/tmp/cairn', 'status'])).toBe(true);
     expect(isTaskCliInvocation(['--host=127.0.0.1:8787', 'wait', 't1'])).toBe(true);
     expect(isTaskCliInvocation(['--home=/tmp/cairn', 'logs', 't1'])).toBe(true);
+    expect(isTaskCliInvocation(['--json', 'ls'])).toBe(true);
+    expect(isTaskCliInvocation(['--home', '/tmp/cairn', '--json', 'status'])).toBe(true);
+    expect(isTaskCliInvocation(['--json', 'skills', 'ls'])).toBe(true);
   });
 
   test('rejects empty args, double-dash stop, unknown flags, and non-task commands', () => {
@@ -25,6 +28,7 @@ describe('isTaskCliInvocation', () => {
     expect(isTaskCliInvocation(['--unknown', 'run'])).toBe(false);
     expect(isTaskCliInvocation(['token'])).toBe(false);
     expect(isTaskCliInvocation(['--host', '127.0.0.1:8787'])).toBe(false);
+    expect(isTaskCliInvocation(['--json'])).toBe(false);
   });
 });
 

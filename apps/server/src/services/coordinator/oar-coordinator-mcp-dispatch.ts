@@ -39,9 +39,8 @@ import { quotedOwnerMessage, recordMergeRequest } from './merge-authority.js';
 import {
   type CoordinatorDispatchRuntime,
   createCoordinatorDispatchRuntime,
-  handleCompleteTask,
+  handleMessageTask,
   handleShipTask,
-  handleSteerTask,
   handleStopTask,
 } from './oar-coordinator-mcp-task-control.js';
 import {
@@ -65,9 +64,8 @@ import { planTaskTitle, scheduleAsyncTaskTitleRefine } from './task-title.js';
 export {
   type CoordinatorDispatchRuntime,
   createCoordinatorDispatchRuntime,
-  handleCompleteTask,
+  handleMessageTask,
   handleShipTask,
-  handleSteerTask,
   handleStopTask,
 };
 
@@ -219,9 +217,9 @@ async function dispatchTask(
     }
     explicitMode = rawMode as TodoMode;
   }
-  const targetTodoId = str(args, 'todoId');
-  const sourceTodoId = str(args, 'sourceTodoId');
-  const supersedesTodoId = str(args, 'supersedesTodoId');
+  const targetTodoId = str(args, 'taskId');
+  const sourceTodoId = str(args, 'sourceTaskId');
+  const supersedesTodoId = str(args, 'supersedesTaskId');
   const rawScopeQuote = str(args, 'scopeQuote');
   if (args.scopeQuote !== undefined && rawScopeQuote === undefined) {
     throw new HttpError(
@@ -241,7 +239,7 @@ async function dispatchTask(
   ) {
     throw new HttpError(
       400,
-      'pass todoId to dispatch in place, or sourceTodoId/supersedesTodoId to create a new task from a prior todo, not both',
+      'pass taskId to dispatch in place, or sourceTaskId/supersedesTaskId to create a new task from a prior task, not both',
     );
   }
   if (
@@ -249,7 +247,7 @@ async function dispatchTask(
     supersedesTodoId !== undefined &&
     sourceTodoId !== supersedesTodoId
   ) {
-    throw new HttpError(400, 'sourceTodoId and supersedesTodoId must match when both are provided');
+    throw new HttpError(400, 'sourceTaskId and supersedesTaskId must match when both are provided');
   }
   const targetTodoRow =
     targetTodoId !== undefined ? (getTodoRow({ db: deps.db }, targetTodoId) ?? null) : null;
@@ -289,7 +287,7 @@ async function dispatchTask(
     if (supersedesTodoId !== undefined) {
       throw new HttpError(
         400,
-        'start: false records a task without starting it; use sourceTodoId instead of supersedesTodoId.',
+        'start: false records a task without starting it; use sourceTaskId instead of supersedesTaskId.',
       );
     }
     const recordedModel =
@@ -318,7 +316,7 @@ async function dispatchTask(
       if (targetTodoRow.latestBuildId !== null) {
         throw new HttpError(
           400,
-          'This todo already has a Worker session; use steer_task to adjust it.',
+          'This todo already has a Worker session; use message_task to adjust it.',
         );
       }
       if (targetTodoRow.phase !== 'todo') {
@@ -649,7 +647,7 @@ async function dispatchTask(
     if (rawPrompt === undefined) {
       throw new HttpError(
         400,
-        'The current owner message contains no task requirement. To hand off, retry, or continue an existing task, pass sourceTodoId, supersedesTodoId, or todoId so the server inherits its original requirement automatically; otherwise pass prompt for a brand-new task.',
+        'The current owner message contains no task requirement. To hand off, retry, or continue an existing task, pass sourceTaskId, supersedesTaskId, or taskId so the server inherits its original requirement automatically; otherwise pass prompt for a brand-new task.',
       );
     }
     finalOrigin = { turnOrigin: turnOrigin.turnOrigin };
@@ -663,7 +661,7 @@ async function dispatchTask(
     if (rawPrompt === undefined) {
       throw new HttpError(
         400,
-        'dispatch_task requires prompt when there is no owner message in this turn; to hand off, retry, or continue an existing task, pass sourceTodoId, supersedesTodoId, or todoId.',
+        'dispatch_task requires prompt when there is no owner message in this turn; to hand off, retry, or continue an existing task, pass sourceTaskId, supersedesTaskId, or taskId.',
       );
     }
     finalOrigin = { turnOrigin: turnOrigin.turnOrigin };
@@ -784,6 +782,7 @@ async function dispatchTask(
         reasonMessage: err.message,
         autoStartOnMemoryRecovery: true,
         id: saved.id,
+        taskId: saved.todoId,
         todoId: saved.todoId,
         seqNum: saved.seqNum,
         title: saved.title,
@@ -843,6 +842,7 @@ async function dispatchTask(
     linkedTodo !== null
       ? {
           id: linkedTodo.id,
+          taskId: linkedTodo.id,
           todoId: linkedTodo.id,
           seqNum: linkedTodo.seqNum,
           title: linkedTodo.title,
@@ -925,7 +925,7 @@ async function dispatchTask(
     ? `Reused existing in-flight task "${linkedTodo.title}" (${linkedTodo.id}) instead of starting a duplicate; an identical dispatch (same title and prompt in this coordinator thread) is still active within the 2-minute dedup window.`
     : 'Reused an existing in-flight worker session instead of starting a duplicate worker (2-minute active dedup window).';
   const dedupNote =
-    'No new worker was started for this call (deduplicated: true); the returned workerSessionId and todoId belong to that existing task, not a newly created one. To add or change work on that existing task, use steer_task with its task/todoId. To intentionally start a separate task in the same turn, call dispatch_task with a distinct title or an explicit clientMessageId.';
+    'No new worker was started for this call (deduplicated: true); the returned workerSessionId, taskId, and todoId belong to that existing task, not a newly created one. To add or change work on that existing task, use message_task with its taskId. To intentionally start a separate task in the same turn, call dispatch_task with a distinct title or an explicit clientMessageId.';
   return {
     ...dispatched,
     ...todoResult,

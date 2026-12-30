@@ -32,15 +32,7 @@ describe('watchParentProcess orphan detection', () => {
     const onDead = vi.fn();
     vi.useFakeTimers();
     try {
-      const stop = (
-        watchParentProcess as unknown as (opts: {
-          pid: number;
-          onDead: () => void;
-          intervalMs?: number;
-          isAlive?: (pid: number) => boolean;
-          getPpid?: () => number;
-        }) => () => void
-      )({
+      const stop = watchParentProcess({
         pid: 4242,
         intervalMs: 100,
         isAlive: () => true,
@@ -100,7 +92,7 @@ describe('runForeground bounded parent-death shutdown', () => {
               disposeCalls.push(args);
               return new Promise<void>(() => {});
             },
-          } as unknown as OarMachineRunnerHandle;
+          } as OarMachineRunnerHandle;
         },
       } as Parameters<typeof runForeground>[1]);
 
@@ -207,18 +199,12 @@ describe('configurable idle-session timeout and dispatcher reclamation', () => {
 
     await bothAttached;
 
-    const reclaimed = await (
-      dispatcher as unknown as {
-        reclaimIdleSessions: (opts?: { maxIdleMs?: number; now?: number }) => Promise<number>;
-      }
-    ).reclaimIdleSessions();
+    const reclaimed = await dispatcher.reclaimIdleSessions();
     expect(reclaimed).toBe(1);
     expect(disposedIds).toEqual(['sess-warm']);
     expect(dispatcher.inFlightCount).toBe(1);
 
-    await (
-      dispatcher as unknown as { dispose: (opts?: { force?: boolean }) => Promise<void> }
-    ).dispose({ force: true });
+    await dispatcher.dispose({ force: true });
     expect(disposedIds).toContain('sess-active');
   });
 });

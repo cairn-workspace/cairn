@@ -365,7 +365,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
     }
   });
 
-  test('steer_task rejects a stopping worker instead of resuming it', async () => {
+  test('message_task rejects a stopping worker instead of resuming it', async () => {
     const s = bootServer();
     const buildId = 'build-stop-steer-rejected';
     const task = insertOarTask(s, {
@@ -387,8 +387,8 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
         attachmentsDir: s.attachmentsDir,
         secretBox: s.ctx.secretBox,
       });
-      const steer = tools.find((tool) => tool.name === 'steer_task');
-      if (steer === undefined) throw new Error('missing steer_task tool');
+      const steer = tools.find((tool) => tool.name === 'message_task');
+      if (steer === undefined) throw new Error('missing message_task tool');
 
       await expect(steer.invoke({ sessionId: buildId, text: 'continue' })).rejects.toMatchObject({
         status: 409,

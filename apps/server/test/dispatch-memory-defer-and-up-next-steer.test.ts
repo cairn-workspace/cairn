@@ -188,7 +188,7 @@ function createHarness() {
     });
 
   const steerTool = (turnIds?: readonly string[]) =>
-    testCoordinatorMcpTool(s, 'steer_task', {
+    testCoordinatorMcpTool(s, 'message_task', {
       threadId,
       projectId,
       sessionId: 'coord-sess-defer',
@@ -285,7 +285,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
     // Dispatching the existing unstarted Up next todo while memory is still low updates it in place.
     h.insertMsg('msg-mem-extra', { text: 'Also add UTF-8 BOM for Excel.' });
     const second = (await h.dispatchTool(['msg-mem-extra']).invoke({
-      todoId,
+      taskId: todoId,
       briefing: 'Include header row check',
       machineId: h.runnerA,
     })) as Record<string, unknown>;
@@ -333,7 +333,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
     h.insertMsg('msg-a2', { text: `Use this palette\n${attToken}` });
 
     const updated = (await h.dispatchTool([]).invoke({
-      todoId: created.todoId,
+      taskId: created.todoId,
       start: false,
       ownerMessageIds: ['msg-a2'],
       briefing: 'Check apps/nsh/src/ui/theme.ts',
@@ -367,7 +367,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
 
     // Now start Task A normally — persists request & clears any deferredStart.
     const started = (await h.dispatchTool([]).invoke({
-      todoId: created.todoId,
+      taskId: created.todoId,
       briefing: 'Run theme snapshot check',
     })) as { workerSessionId: string; todoId: string };
     expect(started.todoId).toBe(created.todoId);
@@ -383,14 +383,14 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
     // Once started, start: false must reject with 400.
     await expect(
       h.dispatchTool([]).invoke({
-        todoId: created.todoId,
+        taskId: created.todoId,
         start: false,
         briefing: 'Cannot use start: false after start',
       }),
     ).rejects.toMatchObject({ status: 400 });
   });
 
-  test('steer_task(todoId) appends text and explicit ownerMessageIds (with attachments) to unstarted Up next todo without starting, isolating siblings', async () => {
+  test('message_task(todoId) appends text and explicit ownerMessageIds (with attachments) to unstarted Up next todo without starting, isolating siblings', async () => {
     const h = createHarness();
     const taskA = (await h.dispatchTool([]).invoke({
       title: 'Export invoices',
@@ -413,7 +413,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
     });
 
     const steered = (await h.steerTool(['msg-merge-req']).invoke({
-      todoId: taskA.todoId,
+      taskId: taskA.todoId,
       text: 'Preserve existing sort order by invoice date.',
       ownerMessageIds: ['msg-hist-cols'],
       mergeRequestQuote: '做完直接合并',
@@ -439,18 +439,18 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
     const taskBAfter = h.s.db.select().from(todoTable).where(eq(todoTable.id, taskB.todoId)).get();
     expect(taskBAfter).toEqual(taskBBefore);
 
-    // Archived unstarted todo is still rejected with 409 by steer_task.
+    // Archived unstarted todo is still rejected with 409 by message_task.
     h.s.db
       .update(todoTable)
       .set({ archivedAt: nowMs() })
       .where(eq(todoTable.id, taskB.todoId))
       .run();
     await expect(
-      h.steerTool([]).invoke({ todoId: taskB.todoId, text: 'Try steering archived' }),
+      h.steerTool([]).invoke({ taskId: taskB.todoId, text: 'Try steering archived' }),
     ).rejects.toMatchObject({ status: 409 });
   });
 
-  test('anti-forgery negative controls reject invalid, cross-thread, assistant, synthetic, and agent-sent ownerMessageIds on dispatch_task and unstarted steer_task', async () => {
+  test('anti-forgery negative controls reject invalid, cross-thread, assistant, synthetic, and agent-sent ownerMessageIds on dispatch_task and unstarted message_task', async () => {
     const h = createHarness();
     const saved = (await h.dispatchTool([]).invoke({
       title: 'Up next target',
@@ -652,7 +652,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
     expect(row3After.routeOverride?.deferredStart?.reason).toBe('runner_memory_low');
   });
 
-  test('search_history returns message id usable in dispatch_task and steer_task ownerMessageIds', async () => {
+  test('search_history returns message id usable in dispatch_task and message_task ownerMessageIds', async () => {
     const h = createHarness();
     h.insertMsg('msg-discoverable-42', {
       text: 'Remember the quarterly ledger export must include currency codes.',
@@ -747,7 +747,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
               expectedTags[act.target].push(marker);
             } else if (existingRow.latestBuildId === null && existingRow.phase === 'todo') {
               await h.dispatchTool([]).invoke({
-                todoId: existingRow.id,
+                taskId: existingRow.id,
                 briefing: `Update ${marker}`,
                 clientMessageId: `cm-${stepSeq}`,
               });
@@ -770,7 +770,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
               expectedTags[act.target].push(marker);
             } else if (existingRow.latestBuildId === null && existingRow.phase === 'todo') {
               await h.dispatchTool([]).invoke({
-                todoId: existingRow.id,
+                taskId: existingRow.id,
                 briefing: `Append ${marker}`,
                 start: false,
               });
@@ -778,7 +778,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
             } else {
               await expect(
                 h.dispatchTool([]).invoke({
-                  todoId: existingRow.id,
+                  taskId: existingRow.id,
                   briefing: `Reject ${marker}`,
                   start: false,
                 }),
@@ -797,7 +797,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
               existingRow.phase === 'todo'
             ) {
               await h.steerTool([]).invoke({
-                todoId: existingRow.id,
+                taskId: existingRow.id,
                 text: `Steer ${marker}`,
               });
               expectedTags[act.target].push(marker);
@@ -823,7 +823,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
               existingRow.phase === 'todo'
             ) {
               await h.dispatchTool([]).invoke({
-                todoId: existingRow.id,
+                taskId: existingRow.id,
                 clientMessageId: `cm-start-${stepSeq}`,
               });
             }

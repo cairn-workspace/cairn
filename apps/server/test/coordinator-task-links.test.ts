@@ -121,14 +121,14 @@ describe('Coordinator task reference contract', () => {
     const inspectedParked = (await testCoordinatorMcpTool(s, 'inspect_task', {
       threadId: THREAD_ID,
       sessionId: 'coord-session-links',
-    }).invoke({ todoId: parked.todoId })) as {
+    }).invoke({ taskId: parked.todoId })) as {
       summary: string;
       task: { todoId: string; link?: string };
     };
     expect(inspectedParked.task.link).toBe(taskLink(parked.todoId, '稍后再做'));
     expect(inspectedParked.summary).toContain(taskLink(parked.todoId, '稍后再做'));
 
-    const steered = (await testCoordinatorMcpTool(s, 'steer_task', {
+    const steered = (await testCoordinatorMcpTool(s, 'message_task', {
       threadId: THREAD_ID,
       sessionId: 'coord-session-links',
     }).invoke({ sessionId: dispatched.workerSessionId, text: 'Keep going' })) as {
@@ -155,7 +155,7 @@ describe('Coordinator task reference contract', () => {
     const archived = (await testCoordinatorMcpTool(s, 'archive_tasks', {
       threadId: THREAD_ID,
       sessionId: 'coord-session-links',
-    }).invoke({ todoIds: [parked.todoId] })) as {
+    }).invoke({ taskIds: [parked.todoId] })) as {
       archived: Array<{ id: string; title: string; link?: string }>;
     };
     expect(archived.archived[0]?.link).toBe(taskLink(parked.todoId, '稍后再做'));
@@ -163,7 +163,7 @@ describe('Coordinator task reference contract', () => {
     const unarchived = (await testCoordinatorMcpTool(s, 'archive_tasks', {
       threadId: THREAD_ID,
       sessionId: 'coord-session-links',
-    }).invoke({ todoIds: [parked.todoId], restore: true })) as {
+    }).invoke({ taskIds: [parked.todoId], restore: true })) as {
       unarchived: Array<{ id: string; title: string; link?: string }>;
     };
     expect(unarchived.unarchived[0]?.link).toBe(taskLink(parked.todoId, '稍后再做'));

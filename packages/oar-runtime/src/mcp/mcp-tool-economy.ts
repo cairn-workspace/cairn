@@ -10,7 +10,6 @@ export interface McpToolAnnotations {
 
 export const DEFAULT_MAX_DIRECT_TOOLS = 20;
 export const DEFAULT_MAX_DIRECT_SCHEMA_BYTES = 30 * 1024;
-export const DEFAULT_LAZY_LIST_SAFETY_CEILING = 200;
 export const MCP_SEARCH_TOOLS_NAME = TOOL_NAMES.mcpSearchTools;
 export const MCP_CALL_TOOL_NAME = TOOL_NAMES.mcpCallTool;
 
@@ -324,18 +323,14 @@ export interface BuildToolsListInput {
 
 /**
  * Computes the `tools/list` response for the active MCP client:
- * - Claude Code (clientInfo.name `claude-code`): returns all permitted tools, tagging `alwaysLoad` tools with `_meta['anthropic/alwaysLoad']`.
- * - Non-Claude CLI over threshold (`count > maxDirectTools` or `schemaBytes >= maxDirectSchemaBytes`):
- *   returns only `alwaysLoad` tools + `mcp_search_tools` + `mcp_call_tool` + optional `mcp_execute_js` + `query_result`.
- * - Otherwise: returns all permitted tools directly plus optional `mcp_execute_js` and `query_result`.
+ * - Claude Code (`native_always_load`): returns all permitted tools, tagging `alwaysLoad` tools with `_meta['anthropic/alwaysLoad']`.
+ * - Non-Claude CLIs (`native_lazy_list` / `eager_needs_search`): deterministically returns every
+ *   `alwaysLoad: true` tool directly (no arbitrary count/byte cap), and automatically indexes every
+ *   `alwaysLoad: false` tool behind `mcp_search_tools` + `mcp_call_tool` whenever any deferred tool exists.
  * `query_result` is always listed from session start; `mcp_execute_js` is listed whenever provided and `permittedTools.length > 0`.
  */
 export function buildEconomyToolsList(input: BuildToolsListInput): McpToolDescriptor[] {
   const enabled = input.economy?.enabled !== false;
-  const maxDirectTools = input.economy?.maxDirectTools ?? DEFAULT_MAX_DIRECT_TOOLS;
-  const maxDirectSchemaBytes =
-    input.economy?.maxDirectSchemaBytes ?? DEFAULT_MAX_DIRECT_SCHEMA_BYTES;
-  const maxLazyListTools = input.economy?.maxLazyListTools ?? DEFAULT_LAZY_LIST_SAFETY_CEILING;
 
   const directTools = input.permittedTools.map((tool) => formatToolDescriptor(tool, false));
   const queryResultForClaude = formatToolDescriptor(input.queryResultTool, true);
@@ -373,40 +368,21 @@ export function buildEconomyToolsList(input: BuildToolsListInput): McpToolDescri
     return claudeTools;
   }
 
-  const deferredTools = input.permittedTools.filter((tool) => tool.alwaysLoad !== true);
+  const hasExplicitAlwaysLoad = input.permittedTools.some((tool) => tool.alwaysLoad === true);
+  const deferredSet = new Set(
+    input.permittedTools.filter(
+      (tool) =>
+        tool.alwaysLoad === false ||
+        CONNECTOR_PREFIX_RE.test(tool.name) ||
+        (hasExplicitAlwaysLoad && tool.alwaysLoad !== true),
+    ),
+  );
+  const deferredTools = [...deferredSet];
   const alwaysLoadTools = input.permittedTools
-    .filter((tool) => tool.alwaysLoad === true)
+    .filter((tool) => !deferredSet.has(tool))
     .map((tool) => formatToolDescriptor(tool, false));
 
-  const serializedBytes = Buffer.byteLength(JSON.stringify(directTools), 'utf8');
-
-  if (tier === 'native_lazy_list') {
-    if (
-      deferredTools.length > 0 &&
-      (input.permittedTools.length > maxDirectTools ||
-        serializedBytes >= maxDirectSchemaBytes ||
-        input.permittedTools.length > maxLazyListTools)
-    ) {
-      return [
-        ...alwaysLoadTools,
-        buildSearchToolsDescriptor(deferredTools),
-        MCP_CALL_TOOL_DESCRIPTOR,
-        ...(codeModeForGeneric !== undefined ? [codeModeForGeneric] : []),
-        queryResultForGeneric,
-      ];
-    }
-    return [
-      ...directTools,
-      ...(codeModeForGeneric !== undefined ? [codeModeForGeneric] : []),
-      queryResultForGeneric,
-    ];
-  }
-  if (
-    deferredTools.length > 0 &&
-    (alwaysLoadTools.length > 0 ||
-      input.permittedTools.length > maxDirectTools ||
-      serializedBytes >= maxDirectSchemaBytes)
-  ) {
+  if (deferredTools.length > 0) {
     return [
       ...alwaysLoadTools,
       buildSearchToolsDescriptor(deferredTools),
