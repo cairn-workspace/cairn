@@ -11,8 +11,8 @@ import {
 import { createHostToolsKernel } from '../src/mcp/host-tools-kernel.js';
 
 describe('issue #8184: unified RoleProfile and HostToolsKernel', () => {
-  test('declares all 5 canonical roles with uniform token usage tracking and runtime tool policy', () => {
-    expect([...AGENT_ROLES]).toEqual(['coordinator', 'worker', 'helper', 'side_chat', 'oneshot']);
+  test('declares all 4 canonical roles with uniform token usage tracking and runtime tool policy', () => {
+    expect([...AGENT_ROLES]).toEqual(['coordinator', 'worker', 'side_chat', 'oneshot']);
     for (const role of AGENT_ROLES) {
       const profile = getRoleProfile(role);
       expect(profile).toBe(ROLE_PROFILES[role]);
@@ -28,16 +28,19 @@ describe('issue #8184: unified RoleProfile and HostToolsKernel', () => {
 
     expect(coordPolicy.allowRefusedDisallowedTools).toBe(false);
 
-    const helperPolicy = resolveRuntimeToolPolicy('claude', getRoleProfile('helper'));
-    expect(helperPolicy.disallowedTools).toContain('CronCreate');
-    expect(helperPolicy.role).toBe('helper');
-    expect(helperPolicy.readOnly).toBe(false);
-    expect(helperPolicy.allowRefusedDisallowedTools).toBe(true);
+    const childWorkerPolicy = resolveRuntimeToolPolicy(
+      'claude',
+      getRoleProfile('worker', { depth: 1 }),
+    );
+    expect(childWorkerPolicy.disallowedTools).toContain('CronCreate');
+    expect(childWorkerPolicy.role).toBe('worker');
+    expect(childWorkerPolicy.readOnly).toBe(false);
+    expect(childWorkerPolicy.allowRefusedDisallowedTools).toBe(true);
 
     const idempotentHelperPolicy = resolveRuntimeToolPolicy(
       'claude',
-      getRoleProfile('helper'),
-      helperPolicy.sessionDisallowedTools,
+      getRoleProfile('worker', { depth: 1 }),
+      childWorkerPolicy.sessionDisallowedTools,
     );
     expect(idempotentHelperPolicy.allowRefusedDisallowedTools).toBe(true);
 
@@ -76,7 +79,7 @@ describe('issue #8184: unified RoleProfile and HostToolsKernel', () => {
   test('HostToolsKernel provides uniform tools, resources, allowlist filtering, and resetOpenReadiness across Unix and HTTP', async () => {
     let calls = 0;
     const kernel = createHostToolsKernel({
-      roleProfile: getRoleProfile('helper'),
+      roleProfile: getRoleProfile('worker', { depth: 1 }),
       tools: [
         {
           name: 'read_context',

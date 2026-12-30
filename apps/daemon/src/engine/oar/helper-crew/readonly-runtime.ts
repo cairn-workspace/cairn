@@ -95,7 +95,7 @@ export function wrapRuntimesForReadOnlyHelpers(
           };
           const policy = resolveRuntimeToolPolicy(
             id as HarnessRuntime,
-            getRoleProfile('helper'),
+            getRoleProfile('worker', { depth: 1, readOnly: isSharedReadOnly }),
             inheritedDisallowedTools,
             true,
             { readOnly: isSharedReadOnly },
@@ -140,7 +140,10 @@ export function buildHelperSpawnOptions(params: {
   const { input, workspaceMode, targetCwd, depth, parentSessionId, nameOverride } = params;
   const policy = resolveRuntimeToolPolicy(
     input.runtime as HarnessRuntime,
-    getRoleProfile('helper'),
+    getRoleProfile('worker', {
+      depth: Math.max(1, depth + 1),
+      readOnly: workspaceMode === 'shared',
+    }),
     undefined,
     true,
     { readOnly: workspaceMode === 'shared' },

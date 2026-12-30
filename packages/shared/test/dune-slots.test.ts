@@ -14,8 +14,8 @@ import {
 } from '../src/contracts/dune-slots.js';
 
 describe('dune slot schemas (#8181)', () => {
-  test('declares exactly 5 canonical RoleProfile records with consistent capabilities', () => {
-    expect(DUNE_ROLES).toEqual(['coordinator', 'worker', 'helper', 'side_chat', 'oneshot']);
+  test('declares exactly 4 canonical RoleProfile records with consistent capabilities', () => {
+    expect(DUNE_ROLES).toEqual(['coordinator', 'worker', 'side_chat', 'oneshot']);
     expect(Object.keys(DUNE_ROLE_PROFILES).sort()).toEqual([...DUNE_ROLES].sort());
 
     const coordinator = getRoleProfile('coordinator');
@@ -176,7 +176,6 @@ describe('dune slot schemas (#8181)', () => {
       maxTurns: null,
     });
     for (const [role, maxTurns] of [
-      ['helper', 8],
       ['side_chat', 4],
       ['oneshot', 1],
     ] as const) {

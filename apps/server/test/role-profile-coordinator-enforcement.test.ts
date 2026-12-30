@@ -61,11 +61,10 @@ describe('RoleProfile coordinator capability enforcement (#8542)', () => {
 
     expect(byRole.coordinator).toEqual(['reply_to_owner', 'no_action_needed']);
     expect(byRole.worker).toEqual(['reply_to_owner', 'no_action_needed']);
-    expect(byRole.helper).toEqual(['no_action_needed']);
     expect(byRole.side_chat).toEqual(['no_action_needed']);
     expect(byRole.oneshot).toEqual([]);
 
-    for (const role of ['helper', 'side_chat', 'oneshot'] as const) {
+    for (const role of ['side_chat', 'oneshot'] as const) {
       const tool = createReplyToOwnerTool(commDeps, { role });
       expect(() => tool.invoke({ text: 'hello' })).toThrow(/not permitted capability "ask_owner"/);
     }

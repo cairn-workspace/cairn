@@ -257,12 +257,22 @@ export function createOarHostTools(
   machineTools?: MachineToolService,
   options?: {
     role?: AgentRole;
+    depth?: number;
+    readOnly?: boolean;
     connectorTools?: readonly WorkerConnectorToolDescriptor[];
     helperCrew?: HelperCrewManager;
   },
 ): readonly HostToolDefinition[] {
   const role: AgentRole = options?.role ?? 'worker';
-  const roleProfile = getRoleProfile(role);
+  const roleProfile = getRoleProfile(
+    role,
+    options?.depth !== undefined || options?.readOnly !== undefined
+      ? {
+          ...(options.depth !== undefined ? { depth: options.depth } : {}),
+          ...(options.readOnly !== undefined ? { readOnly: options.readOnly } : {}),
+        }
+      : undefined,
+  );
   if (!roleProfile.supportsHostTools) {
     return [];
   }
@@ -671,12 +681,25 @@ export function createOarHostTools(
   const workspaceWriteTools = new Set(['attach_file', 'offer_app']);
   const workspaceExecTools = new Set(['read_secret']);
   const permittedCoreTools = coreTools.filter((tool) => {
-    if (ownerTools.has(tool.name)) return roleHasCapability(role, 'ask_owner');
-    if (workspaceWriteTools.has(tool.name)) return roleHasCapability(role, 'write_workspace');
-    if (workspaceExecTools.has(tool.name)) return roleAllowsTrustTier(role, 'workspace_exec');
+    if (ownerTools.has(tool.name)) {
+      return roleHasCapability(role, 'ask_owner') && roleProfile.permissions.canAskOwner;
+    }
+    if (workspaceWriteTools.has(tool.name)) {
+      return (
+        roleHasCapability(role, 'write_workspace') && roleProfile.permissions.canWriteWorkspace
+      );
+    }
+    if (workspaceExecTools.has(tool.name)) {
+      return (
+        roleAllowsTrustTier(role, 'workspace_exec') &&
+        roleProfile.permissions.allowedTrustTiers.includes('workspace_exec')
+      );
+    }
     return true;
   });
-  const canUseWorkspaceExec = roleAllowsTrustTier(role, 'workspace_exec');
+  const canUseWorkspaceExec =
+    roleAllowsTrustTier(role, 'workspace_exec') &&
+    roleProfile.permissions.allowedTrustTiers.includes('workspace_exec');
   const connectorTools: HostToolDefinition[] = canUseWorkspaceExec
     ? (options?.connectorTools ?? []).map((tool) => ({
         name: tool.name,
@@ -708,7 +731,9 @@ export function createOarHostTools(
           workspaceDir: worker.cwd,
         });
   const helperTools =
-    options?.helperCrew === undefined || !roleProfile.supportsSubagents
+    options?.helperCrew === undefined ||
+    !roleProfile.supportsSubagents ||
+    !roleProfile.canSpawnSubworker
       ? []
       : buildHelperHostTools(options.helperCrew);
   return filterToolsForMcpTier('worker', [

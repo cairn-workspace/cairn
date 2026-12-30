@@ -83,7 +83,7 @@ describe('RoleProfile host-tools enforcement (#8542)', () => {
     expect(byRole.coordinator).not.toContain('browser_navigate');
     expect(byRole.coordinator).not.toContain('call_helper');
 
-    for (const restricted of ['helper', 'side_chat'] as const) {
+    for (const restricted of ['side_chat'] as const) {
       expect(byRole[restricted]).toContain('web_search');
       expect(byRole[restricted]).not.toContain('ask_user');
       expect(byRole[restricted]).not.toContain('request_approval');

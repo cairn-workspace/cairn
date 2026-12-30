@@ -7,6 +7,8 @@ export const ONESHOT_ROLE_PROFILE: RoleProfile = Object.freeze({
   canDispatchTasks: false,
   canAskOwner: false,
   canMutateDurableState: false,
+  canSpawnSubworker: false,
+  maxSubworkerDepth: 0,
   allowedTrustTiers: Object.freeze(['read_only'] as const),
   maxTurns: 1,
 });
