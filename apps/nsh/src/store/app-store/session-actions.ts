@@ -1,12 +1,12 @@
 import { t } from "../../i18n";
-import { choosesMergeOption, questionCardOf, questionTaskOf, settledAnswersSummary, type QuestionAnswer, type SettledQuestion, type SettledQuestionReceipt } from "../../lib/pending-question";
+import { choosesMergeOption, questionCardOf, questionTaskOf, type QuestionAnswer, type SettledQuestion } from "../../lib/pending-question";
 import { showToast } from "../../lib/toast";
 import { enqueueOptimisticMutation } from "./mutation-outbox";
 import type { CodeRequestAnswer } from "../../../../../packages/shared/src/protocol/code-request";
 import type { ProjectCreateAnswer } from "../../../../../packages/shared/src/protocol/project-create-request";
 import { answerChiefQuestion, answerCodeRequest, answerProjectCreateRequest, answerSecretRequest, cancelChiefQuestion, deleteTodo, retryChiefThread, stopAndDoneTodo, stopChiefThread, stopOarSession } from "../../api/cairn-client";
 import type { HostConfig } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, activeRun, liveActivity, liveStreamText, liveStreamThinking, activeTodos, allTodos, currentTodo, currentConversationId, errorText, type HostActionResult, withHost, withHostResult, messages, settledQuestions, recentSettledReceipts } from "./state";
+import { hostConfig, bootstrapData, activeView, activeRun, liveActivity, liveStreamText, liveStreamThinking, activeTodos, allTodos, currentTodo, currentConversationId, errorText, type HostActionResult, withHost, withHostResult, messages, settledQuestions } from "./state";
 import { closeTaskTabByTodoId } from "./panels";
 import { loadCurrentMessages } from "./session-messages";
 import { refreshBootstrapQuiet, scheduleBootstrapRefresh, selectView } from "./sessions";
@@ -136,26 +136,7 @@ async function settleQuestion(
     .find((c) => c?.requestId === requestId) ?? null;
   const linkedTodo = card ? questionTaskOf(card, activeTodos()) : null;
   const merging = card !== null && choosesMergeOption(card, settled);
-  const receipt: SettledQuestionReceipt = {
-    threadId,
-    requestId,
-    question: card?.questions[0]?.question ?? "",
-    answer: settledAnswersSummary(settled, t("question.unanswered")),
-    dismissed: settled === "dismissed",
-    ...(linkedTodo?.id || card?.todoId ? { todoId: linkedTodo?.id ?? card?.todoId } : {}),
-    ...(linkedTodo?.title ? { taskTitle: linkedTodo.title } : {}),
-    ...(merging
-      ? { statusLabel: t("question.receiptMerging") }
-      : linkedTodo && settled !== "dismissed"
-        ? { statusLabel: t("question.receiptResumed") }
-        : {}),
-    settledAt: Date.now(),
-  };
   settledQuestions.set(new Map(settledQuestions()).set(requestId, settled));
-  recentSettledReceipts.set([
-    ...recentSettledReceipts().filter((r) => !(r.threadId === threadId && r.requestId === requestId)),
-    receipt,
-  ]);
   const optimistic =
     linkedTodo && settled !== "dismissed"
       ? applyOptimisticTodoSettlement(linkedTodo.id, merging)
@@ -165,11 +146,14 @@ async function settleQuestion(
     const left = new Map(settledQuestions());
     left.delete(requestId);
     settledQuestions.set(left);
-    recentSettledReceipts.set(
-      recentSettledReceipts().filter((r) => !(r.threadId === threadId && r.requestId === requestId)),
-    );
     if (optimistic && bootstrapData() === optimistic.next) {
       bootstrapData.set(optimistic.prev);
+    }
+  } else if (settled !== "dismissed") {
+    if (merging) {
+      showToast(t("question.receiptMerging"), { tone: "ok" });
+    } else if (linkedTodo) {
+      showToast(t("question.receiptResumed"), { tone: "ok" });
     }
   }
   await Promise.all([loadCurrentMessages(), refreshBootstrapQuiet()]);
