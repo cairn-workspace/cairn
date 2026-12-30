@@ -185,16 +185,9 @@ export function MobileLiveTab(props: MobileLiveTabProps) {
   };
 
   return (
-    <View class="relative flex-1">
-      <MobileLiveView
-        device={mergedDevice()}
-        initialControl={props.initialControl}
-        onAction={(action) => void handleAction(action)}
-        onControlChange={handleControlChange}
-        onTap={(x, y) => void handleTap(x, y)}
-      />
+    <View class="flex-1 flex-col">
       <If when={actionState.error() !== null}>
-        <View class="absolute left-3 right-3 top-3">
+        <View class="shrink-0 px-3 pt-2">
           <InlineError
             testID="mobile-live-action-error"
             compact
@@ -204,6 +197,13 @@ export function MobileLiveTab(props: MobileLiveTabProps) {
           />
         </View>
       </If>
+      <MobileLiveView
+        device={mergedDevice()}
+        initialControl={props.initialControl}
+        onAction={(action) => void handleAction(action)}
+        onControlChange={handleControlChange}
+        onTap={(x, y) => void handleTap(x, y)}
+      />
     </View>
   );
 }
