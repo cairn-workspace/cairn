@@ -1,6 +1,6 @@
 import { expect, type OpenOptions, test } from "nsh/test";
-import { STORAGE_KEYS } from "./src/lib/storage-keys";
-import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "../src/lib/storage-keys";
+import { open } from "./open-app";
 
 const startScenario = (opts: {
   requestId: string;
@@ -53,7 +53,7 @@ const startScenario = (opts: {
   };
   return {
     open: () =>
-      open("./App.tsx", {
+      open("../App.tsx", {
         platform: "macos",
         width: 1280,
         height: 820,
