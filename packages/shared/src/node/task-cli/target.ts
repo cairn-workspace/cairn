@@ -89,6 +89,23 @@ function parsePairingUrl(url: URL, homeDir: string, envToken: string | null): Re
         ? `https://${baseRaw.slice(6)}`
         : baseRaw,
   );
+  let parsedBase: URL;
+  try {
+    parsedBase = new URL(normalizedBase);
+  } catch {
+    throw new TaskCliError(
+      `Invalid pairing server URL: ${baseRaw}`,
+      TASK_CLI_EXIT.usage,
+      'INVALID_TARGET',
+    );
+  }
+  if (parsedBase.protocol !== 'http:' && parsedBase.protocol !== 'https:') {
+    throw new TaskCliError(
+      `Invalid pairing server URL: ${baseRaw}`,
+      TASK_CLI_EXIT.usage,
+      'INVALID_TARGET',
+    );
+  }
   return {
     transport: 'http',
     baseUrl: normalizedBase,
@@ -122,6 +139,9 @@ function parseHostTarget(
   }
   if (trimmed.startsWith('npipe://')) {
     const pipePath = trimmed.slice('npipe://'.length).replaceAll('/', '\\');
+    if (!pipePath) {
+      throw new TaskCliError('Named pipe path is empty.', TASK_CLI_EXIT.usage, 'INVALID_TARGET');
+    }
     return {
       transport: 'socket',
       baseUrl: 'http://localhost',
@@ -179,8 +199,20 @@ function parseHostTarget(
       rawServerPort && /^\d+$/.test(rawServerPort)
         ? Number.parseInt(rawServerPort, 10)
         : DEFAULT_SERVER_PORT;
+    let decodedUser: string | null = null;
+    if (parsed.username) {
+      try {
+        decodedUser = decodeURIComponent(parsed.username);
+      } catch {
+        throw new TaskCliError(
+          `Invalid SSH target username encoding: ${trimmed}`,
+          TASK_CLI_EXIT.usage,
+          'INVALID_TARGET',
+        );
+      }
+    }
     const ssh: SshTargetSpec = {
-      user: parsed.username ? decodeURIComponent(parsed.username) : null,
+      user: decodedUser,
       host: parsed.hostname,
       port: Number.isFinite(port) && port > 0 ? port : DEFAULT_SSH_PORT,
       serverPort: Number.isFinite(serverPort) && serverPort > 0 ? serverPort : DEFAULT_SERVER_PORT,
