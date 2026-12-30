@@ -132,6 +132,8 @@ import {
   traceLocale,
   viewKeyOf,
   openSideChatTab, appZoom, sidebarLaidWidth, sidebarOpen, uploadPastedFiles} from "../../store/app-store";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { LoadingLine } from "../../ui/loading";
 import { sidebarSlide } from "../../ui/panel-slide";
 import { REVEAL_MS, Reveal} from "../../ui/reveal";
@@ -498,7 +500,8 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     }
   });
 
-  const sendingReply = signal(false);
+  const replyAction = useFallibleAction({ resetOn: () => viewKeyOf(activeView()) });
+  let lastSuggestedIndex: number | null = null;
   const runningStepId = () => {
     const run = activeRun();
     return run && typeof run === "object" && "stepId" in run && typeof (run as { stepId?: unknown }).stepId === "string"
@@ -507,16 +510,16 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   };
   const suggestedReplies = computed(
     () => (activeView().kind === "worker" ? [] : liveQuickReplies(messages(), { running: isRunningNow(), runningStepId: runningStepId() })),
-    {
-      equals: (a, b) => a.join("\n") === b.join("\n"),
-    },
+    { equals: (a, b) => a.join("\n") === b.join("\n") },
   );
   const sendSuggested = async (index: number) => {
     const text = suggestedReplies()[index];
-    if (!text || sendingReply()) return;
-    sendingReply.set(true);
-    await submitMessage(text, undefined, undefined, { includeComposerAttachments: false });
-    sendingReply.set(false);
+    if (!text || replyAction.pending()) return;
+    lastSuggestedIndex = index;
+    await replyAction.run(
+      async () => ((await submitMessage(text, undefined, undefined, { includeComposerAttachments: false })) ? { ok: true } : { ok: false, error: t("attachments.sendFailedOffline") }),
+      { fallbackError: t("attachments.sendFailedOffline") },
+    );
   };
   const holdStill = () => {
     scrollCtrl.onTraceHold();
@@ -1030,7 +1033,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
             thinkingAloud,
             holdStill,
             suggestedReplies,
-            sendingReply,
+            sendingReply: replyAction.pending,
             onPickSuggested: (index) => void sendSuggested(index),
           }}
         />
@@ -1122,6 +1125,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                 </Reveal>
               )}
             </If>
+            <InlineErrorSlot testID="suggested-reply-error" compact class="mb-1.5" message={replyAction.error()} onRetry={() => lastSuggestedIndex !== null && void sendSuggested(lastSuggestedIndex)} onDismiss={replyAction.clearError} />
             <If
               when={isPhone && voice.active() && !talk.active()}
               else={

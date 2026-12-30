@@ -50,8 +50,6 @@ describe('phase values authoritative single source (02 §4.1, locked)', () => {
     expect(PHASE_VALUES).toEqual([
       'todo',
       'queued',
-      'planning',
-      'confirm',
       'building',
       'needs_input',
       'waiting_merge',

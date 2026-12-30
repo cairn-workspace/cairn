@@ -5,10 +5,8 @@ import { toolCallRecordSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { chiefThread } from '../../../apps/server/src/db/schema.js';
 import { isStrictNoop } from '../../../apps/server/src/lib/noop.js';
-import {
-  reconcileMemoryFts,
-  writeMemoryDocumentAtomic,
-} from '../../../apps/server/src/memory/memory-files.js';
+import { writeMemoryDocumentAtomic } from '../../../apps/server/src/memory/memory-files.js';
+import { reconcileMemoryFts } from '../../../apps/server/src/memory/memory-index.js';
 import { setCoordinatorWake } from '../../../apps/server/src/services/coordinator/coordinator-context.js';
 import { setCoordinatorSignal } from '../../../apps/server/src/services/coordinator/coordinator-signal.js';
 import {

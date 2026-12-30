@@ -12,16 +12,16 @@ import {
   type HostLoginContext,
   probeVendorHostLogin,
   resolveVendorHostLogin,
-} from '../src/runtime/oar/runner-accounts/host-login.js';
-import { probeRunnerAccount } from '../src/runtime/oar/runner-accounts/probe.js';
-import { defaultVendorState } from '../src/runtime/oar/runner-accounts/storage.js';
+} from '../src/engine/oar/runner-accounts/host-login.js';
+import { probeRunnerAccount } from '../src/engine/oar/runner-accounts/probe.js';
+import { defaultVendorState } from '../src/engine/oar/runner-accounts/storage.js';
 import {
   isRunnerAccountVendor,
   RUNNER_ACCOUNT_VENDORS,
   type RunnerAccountRuntime,
   type RunnerAccountVendor,
   type StoredVendorState,
-} from '../src/runtime/oar/runner-accounts/types.js';
+} from '../src/engine/oar/runner-accounts/types.js';
 
 const tempDirs: string[] = [];
 

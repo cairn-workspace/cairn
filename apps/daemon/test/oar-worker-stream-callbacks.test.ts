@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   type OarWorkerMachineStreamClient,
   startOarWorkerMachineStream,
-} from '../src/runtime/oar/worker-stream.js';
-import type { OarWorkerStreamCallbackOptions } from '../src/runtime/oar/worker-stream-events.js';
+} from '../src/engine/oar/worker-stream.js';
+import type { OarWorkerStreamCallbackOptions } from '../src/engine/oar/worker-stream-events.js';
 
 function createStubStreamClient(
   events: readonly MachineStreamEvent[],

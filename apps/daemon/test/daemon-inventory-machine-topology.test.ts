@@ -7,12 +7,13 @@ const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const DAEMON_SRC = join(REPO_ROOT, 'apps/daemon/src');
 
 describe('daemon inventory and machine bucket topology (#8186)', () => {
-  test('ratchets/daemon.json burns down to 1 unplaced root file and 2 legacy dirs', () => {
+  test('ratchets/daemon.json is locked at 0 unplaced root files and 0 legacy dirs', () => {
     const ratchet = JSON.parse(
       readFileSync(join(REPO_ROOT, 'scripts/gates/architecture/ratchets/daemon.json'), 'utf8'),
-    ) as { unplacedRootFiles: string[]; legacyDirs: string[] };
-    expect(ratchet.unplacedRootFiles).toEqual(['machine-oar-runner.ts']);
-    expect(ratchet.legacyDirs).toEqual(['machine-oar-runner', 'runtime']);
+    ) as { locked: boolean; unplacedRootFiles: string[]; legacyDirs: string[] };
+    expect(ratchet.locked).toBe(true);
+    expect(ratchet.unplacedRootFiles).toEqual([]);
+    expect(ratchet.legacyDirs).toEqual([]);
   });
 
   test('inventory, machine, and workspace buckets contain their canonical modules', () => {
@@ -34,6 +35,8 @@ describe('daemon inventory and machine bucket topology (#8186)', () => {
       'machine/supervisor.ts',
       'machine/version.ts',
       'workspace/port-allocator.ts',
+      'engine/machine-oar-runner.ts',
+      'engine/oar/runner-accounts.ts',
     ];
     for (const rel of expected) {
       expect(existsSync(join(DAEMON_SRC, rel)), rel).toBe(true);

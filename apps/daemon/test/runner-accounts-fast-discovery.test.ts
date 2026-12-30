@@ -6,26 +6,26 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   isFreshCachedSignedOut,
   loadHostDiscoveryCache,
-} from '../src/runtime/oar/runner-accounts/host-discovery-cache.js';
+} from '../src/engine/oar/runner-accounts/host-discovery-cache.js';
 import {
   buildAccountsSnapshot,
   detectVendorHostLogin,
   type HostLoginContext,
   probeVendorHostLogin,
   resolveVendorHostLogin,
-} from '../src/runtime/oar/runner-accounts/host-login.js';
+} from '../src/engine/oar/runner-accounts/host-login.js';
 import {
   probeCodebuddyAccountWithTimeout,
   recordSignedOutInCache,
-} from '../src/runtime/oar/runner-accounts/local-fast-probe.js';
-import { probeDevinLocalAuth } from '../src/runtime/oar/runner-accounts/probe.js';
-import { defaultVendorState } from '../src/runtime/oar/runner-accounts/storage.js';
+} from '../src/engine/oar/runner-accounts/local-fast-probe.js';
+import { probeDevinLocalAuth } from '../src/engine/oar/runner-accounts/probe.js';
+import { defaultVendorState } from '../src/engine/oar/runner-accounts/storage.js';
 import {
   RUNNER_ACCOUNT_VENDORS,
   type RunnerAccountRuntime,
   type RunnerAccountVendor,
   type StoredVendorState,
-} from '../src/runtime/oar/runner-accounts/types.js';
+} from '../src/engine/oar/runner-accounts/types.js';
 
 const tempDirs: string[] = [];
 
@@ -197,7 +197,7 @@ describe('three-layer fast host discovery', () => {
       loadHostDiscoveryCache,
       computeCredentialFingerprint,
       readFreshCachedHostLogin,
-    } = await import('../src/runtime/oar/runner-accounts/host-discovery-cache.js');
+    } = await import('../src/engine/oar/runner-accounts/host-discovery-cache.js');
     const cacheFile = join(makeTempDir('cairn-l0-cache-'), 'host-discovery-cache.json');
     const fp1 = computeCredentialFingerprint([authPath]);
     expect(fp1).toBeDefined();
@@ -259,7 +259,9 @@ describe('three-layer fast host discovery', () => {
   });
 
   test('createCachedAccountProber omits accounts when snapshot exceeds grace and cache is empty', async () => {
-    const { createCachedAccountProber } = await import('../src/machine-oar-runner/capabilities.js');
+    const { createCachedAccountProber } = await import(
+      '../src/engine/machine-oar-runner/capabilities.js'
+    );
     let resolveSnap: (v: Record<string, never>) => void = () => {};
     const prober = createCachedAccountProber({
       snapshot: () =>

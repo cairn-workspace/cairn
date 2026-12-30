@@ -56,4 +56,8 @@ impl PlatformBridge for OtherBridge {
     fn sets_local_host_current_dir(&self) -> bool {
         false
     }
+
+    fn uses_macos_app_bundle_relaunch(&self) -> bool {
+        false
+    }
 }

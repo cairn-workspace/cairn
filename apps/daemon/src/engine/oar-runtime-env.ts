@@ -11,10 +11,7 @@ import {
 import { isLoopbackUrl } from '@cairn/shared/loopback';
 import { chmodPosixSync } from '@cairn/shared/posix-fs';
 import { readEnvValue } from '@cairn/shared/shell-env';
-import {
-  isRunnerAccountVendor,
-  type RunnerAccountsManager,
-} from '../runtime/oar/runner-accounts.js';
+import { isRunnerAccountVendor, type RunnerAccountsManager } from './oar/runner-accounts.js';
 
 export type FetchOarWorkerCredential = (
   input: MachineOarWorkerCredentialRequest,

@@ -2,13 +2,13 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createRunnerDrainReporter } from '../src/engine/machine-oar-runner/drain-reporter.js';
 import {
   createDesktopHostLifecycle,
   type ParentWatcherFactory,
 } from '../src/machine/desktop-host/lifecycle.js';
 import { resolveDesktopHostPaths } from '../src/machine/desktop-host/paths.js';
 import { startDesktopHostServer } from '../src/machine/desktop-host/service.js';
-import { createRunnerDrainReporter } from '../src/machine-oar-runner/drain-reporter.js';
 
 const tempDirs: string[] = [];
 

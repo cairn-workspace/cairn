@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   RunnerAccountsManager,
   removeAccountDirInsideStore,
-} from '../src/runtime/oar/runner-accounts.js';
+} from '../src/engine/oar/runner-accounts.js';
 
 const temps: string[] = [];
 const makeTempDir = (prefix: string): string => {

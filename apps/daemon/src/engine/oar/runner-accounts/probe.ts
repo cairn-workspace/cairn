@@ -711,8 +711,12 @@ export async function probeRunnerAccount(
     const previous = ctx.lastProbedUsage.get(accountKey);
     if (previous !== undefined) {
       usage = cloneUsage(previous.usage);
+      const freshUsageConfirmedAvailable =
+        usageRaw !== null &&
+        typeof usageRaw === 'object' &&
+        (usageRaw as { kind?: unknown }).kind === 'available';
       if (
-        !shouldProbeUsage &&
+        (!shouldProbeUsage || !freshUsageConfirmedAvailable) &&
         state === 'signed-in' &&
         previous.usage.windows.some((w) => {
           if (w.scope?.kind !== 'account' || w.usedPercent < 100) return false;

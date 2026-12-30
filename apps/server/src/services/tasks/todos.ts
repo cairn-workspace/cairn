@@ -129,18 +129,23 @@ function notifyPhaseEntry(
     silentSettleThreadId?: string;
     silentNotification?: boolean;
     adoptedWakeStepId?: string;
+    skipOwnerNotify?: boolean;
   } = {},
 ): void {
   if (from === to) return;
   if (to === 'done' && options.silentNotification !== true) {
     notifyTodo(deps, record, 'todo_done');
   }
+  const reconcileOpts = {
+    ...(options.adoptedWakeStepId !== undefined
+      ? { adoptedWakeStepId: options.adoptedWakeStepId }
+      : {}),
+    ...(options.skipOwnerNotify === true ? { skipOwnerNotify: true } : {}),
+  };
   reconcileOwners(
     deps,
     [record.id],
-    options.adoptedWakeStepId !== undefined
-      ? { adoptedWakeStepId: options.adoptedWakeStepId }
-      : undefined,
+    Object.keys(reconcileOpts).length > 0 ? reconcileOpts : undefined,
   );
   triggerChiefWakes(deps, record, to, options);
 }
@@ -574,7 +579,7 @@ export function updateAutonomousTodo(
         tx.insert(todoGithubLabel).values({ todoId: id, labelId }).run();
       }
     }
-    if (sets.phase === 'done' && row.phase === 'confirm' && row.latestBuildId !== null) {
+    if (sets.phase === 'done' && row.phase === 'needs_input' && row.latestBuildId !== null) {
       insertGateAnnouncement(deps, row.latestBuildId, DONE_ANNOUNCEMENT, deps.user.displayName);
     }
   });
@@ -647,6 +652,7 @@ export function setTodoPhase(
     silentSettleThreadId?: string;
     silentNotification?: boolean;
     adoptedWakeStepId?: string;
+    skipOwnerNotify?: boolean;
     cause?: 'stop';
   } = {},
 ): TodoRecord | null {
@@ -715,6 +721,7 @@ export function setTodoPhase(
         ...(options.adoptedWakeStepId !== undefined
           ? { adoptedWakeStepId: options.adoptedWakeStepId }
           : {}),
+        ...(options.skipOwnerNotify === true ? { skipOwnerNotify: true } : {}),
       });
     if (to === 'done') settleSplitOnDone(txDeps, id);
     return record;
@@ -792,12 +799,12 @@ export function fallbackUnresolvedWakeTodosToConfirm(input: {
     const row = input.db.select().from(todo).where(eq(todo.id, todoId)).get();
     if (!row) continue;
     if (row.archivedAt !== null || row.supersededBy !== null) continue;
-    if (row.phase !== 'building' && row.phase !== 'planning' && row.phase !== 'queued') continue;
+    if (row.phase !== 'building' && row.phase !== 'queued') continue;
     if (row.hasChanges) continue;
     if (row.latestBuildId !== null && hasPendingTaskCard(input.db, row.latestBuildId)) continue;
     writeTodoPhase(input.db, {
       target: { todoId: row.id },
-      phase: 'confirm',
+      phase: 'needs_input',
       phaseAt: at,
       expectedVersion: row.v,
       nextVersion: row.v + 1,

@@ -13,11 +13,11 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   shouldProbeAccountUsage,
   vendorQuotaRefreshMode,
-} from '../src/runtime/oar/runner-accounts/quota-refresh-policy.js';
+} from '../src/engine/oar/runner-accounts/quota-refresh-policy.js';
 import {
   type RunnerAccountRuntime,
   RunnerAccountsManager,
-} from '../src/runtime/oar/runner-accounts.js';
+} from '../src/engine/oar/runner-accounts.js';
 
 const tempDirs: string[] = [];
 
@@ -436,5 +436,76 @@ describe('Antigravity Paseo manual quota refresh policy', () => {
 
     unwatchDirty();
     unwatchObserved();
+  });
+
+  test('preserves limited state when a failed 429 or timeout usage probe falls back to unexpired exhausted cache, and releases after resetsAt', async () => {
+    let clock = 2_000_000_000_000;
+    const resetsAt = isoInstant(clock + 2 * 3_600_000);
+    let mode: 'exhausted' | '429' | 'timeout' = 'exhausted';
+    const usageFn = vi.fn(async (): Promise<AccountUsageSnapshot> => {
+      if (mode === '429') {
+        const err = new Error('HTTP 429 Too Many Requests') as Error & {
+          status: number;
+          retryAfter: number;
+        };
+        err.status = 429;
+        err.retryAfter = 120;
+        throw err;
+      }
+      if (mode === 'timeout') {
+        return await new Promise<AccountUsageSnapshot>(() => {});
+      }
+      return {
+        kind: 'available',
+        rateLimited: true,
+        windows: [
+          {
+            id: 'gemini-5h',
+            label: 'Gemini 5h',
+            usedRatio: 1,
+            scope: { kind: 'account' },
+            resetsAt,
+          },
+        ],
+      };
+    });
+
+    const { manager, firstId } = createTwoAccountAntigravityManager({
+      clock: () => clock,
+      usageProbeTimeoutMs: 60,
+      accountUsage: usageFn,
+    });
+
+    const seeded = await manager.refreshAccountQuota('antigravity', firstId);
+    expect(seeded.ok).toBe(true);
+    expect(
+      manager.cachedSnapshot()?.antigravity?.accounts.find((a) => a.id === firstId)?.state,
+    ).toBe('limited');
+
+    mode = '429';
+    clock += 60_000;
+    const after429 = await manager.refreshAccountQuota('antigravity', firstId);
+    expect(after429.ok).toBe(false);
+    expect(after429.errorCode).toBe('rate_limited');
+    expect(after429.retainedCache).toBe(true);
+    expect(
+      manager.cachedSnapshot()?.antigravity?.accounts.find((a) => a.id === firstId)?.state,
+    ).toBe('limited');
+
+    mode = 'timeout';
+    clock += 60_000;
+    const afterTimeout = await manager.refreshAccountQuota('antigravity', firstId);
+    expect(afterTimeout.ok).toBe(false);
+    expect(afterTimeout.errorCode).toBe('timeout');
+    expect(
+      manager.cachedSnapshot()?.antigravity?.accounts.find((a) => a.id === firstId)?.state,
+    ).toBe('limited');
+
+    clock += 3 * 3_600_000;
+    const afterResetElapsed = await manager.refreshAccountQuota('antigravity', firstId);
+    expect(afterResetElapsed.ok).toBe(false);
+    expect(
+      manager.cachedSnapshot()?.antigravity?.accounts.find((a) => a.id === firstId)?.state,
+    ).toBe('signed-in');
   });
 });

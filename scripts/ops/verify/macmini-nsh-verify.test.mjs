@@ -165,6 +165,8 @@ test('isolation paths and generated scripts enforce mutex lock, detached /tmp wo
   assert.match(recScript, /ensure_disk_headroom/);
   assert.match(recScript, /insufficient disk space on host/);
   assert.match(recScript, /nsh test --target macos --display 1 --foreground "\$TEST_REL"/);
+  assert.match(recScript, /nsh run --target macos --display 1 "\$TEST_REL"/);
+  assert.doesNotMatch(recScript, /nsh run[^\n]*--foreground/);
   assert.match(recScript, /import ScreenCaptureKit/);
   assert.match(recScript, /SCContentFilter\(display: display, including: matchingApps/);
   assert.match(recScript, /AVAssetWriter/);

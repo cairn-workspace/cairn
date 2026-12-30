@@ -2,15 +2,15 @@ import { describe, expect, test, vi } from 'vitest';
 import {
   type ProbeAccountContext,
   probeRunnerAccount,
-} from '../src/runtime/oar/runner-accounts/probe.js';
-import { defaultVendorState } from '../src/runtime/oar/runner-accounts/storage.js';
+} from '../src/engine/oar/runner-accounts/probe.js';
+import { defaultVendorState } from '../src/engine/oar/runner-accounts/storage.js';
 import {
   RUNNER_ACCOUNT_VENDORS,
   type RunnerAccountRuntime,
   type RunnerAccountVendor,
   type StoredAccountMeta,
   type StoredVendorState,
-} from '../src/runtime/oar/runner-accounts/types.js';
+} from '../src/engine/oar/runner-accounts/types.js';
 
 function createContext(
   vendor: RunnerAccountVendor,

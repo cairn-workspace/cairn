@@ -3,13 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MachineVendorAccounts } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { resolveVendorHostLogin } from '../src/runtime/oar/runner-accounts/host-login.js';
-import { deferSlowVendorProbe } from '../src/runtime/oar/runner-accounts/local-fast-probe.js';
+import { resolveVendorHostLogin } from '../src/engine/oar/runner-accounts/host-login.js';
+import { deferSlowVendorProbe } from '../src/engine/oar/runner-accounts/local-fast-probe.js';
 import {
   RUNNER_ACCOUNT_VENDORS,
   RunnerAccountsManager,
   type RunnerAccountVendor,
-} from '../src/runtime/oar/runner-accounts.js';
+} from '../src/engine/oar/runner-accounts.js';
 
 const tempDirs: string[] = [];
 afterEach(() => {
