@@ -1,6 +1,6 @@
 import { expect, test, type StubRequest } from "nsh/test";
-import { open } from "./test/open-app";
-import { STORAGE_KEYS } from "./src/lib/storage-keys";
+import { open } from "../open-app";
+import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 
 const BRIDGE = "http://127.0.0.1:4199";
 const LOCAL_SERVER = "http://127.0.0.1:8787";
