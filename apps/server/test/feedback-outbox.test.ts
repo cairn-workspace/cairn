@@ -8,7 +8,8 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
 import { team as teamTable } from '../src/db/schema/core.js';
-import { bootServer, ownerHeaders } from './helpers.js';
+import type { Db } from '../src/db/types.js';
+import { bootServer, ownerHeaders, sqliteClientOf } from './helpers.js';
 
 const AUTH_TOKEN = 'feedback-outbox-test-token-0123456789';
 
@@ -136,7 +137,7 @@ async function postFeedback(
 }
 
 function queryOutbox(
-  db: unknown,
+  db: Db,
   id: string,
 ):
   | {
@@ -149,13 +150,7 @@ function queryOutbox(
       issueUrl: string | null;
     }
   | undefined {
-  const sqlite = (
-    db as unknown as {
-      $client: {
-        prepare(sql: string): { get(rowId: string): Record<string, unknown> | undefined };
-      };
-    }
-  ).$client;
+  const sqlite = sqliteClientOf(db);
   return sqlite
     .prepare(
       'SELECT id, status, attempts, nextAttemptAt, leaseUntil, lastError, issueUrl FROM feedback_report WHERE id = ?',
@@ -181,10 +176,9 @@ async function loadOutboxTick(): Promise<
     now?: number;
   }) => Promise<Record<string, number>>
 > {
-  const mod = (await import('../src/system/feedback.js')) as unknown as Record<string, unknown>;
-  const tick = mod.runFeedbackOutboxTick;
-  expect(typeof tick, 'runFeedbackOutboxTick must be exported').toBe('function');
-  return tick as Awaited<ReturnType<typeof loadOutboxTick>>;
+  const { runFeedbackOutboxTick } = await import('../src/system/feedback.js');
+  expect(typeof runFeedbackOutboxTick, 'runFeedbackOutboxTick must be exported').toBe('function');
+  return runFeedbackOutboxTick as Awaited<ReturnType<typeof loadOutboxTick>>;
 }
 
 describe('server feedback outbox pipeline', () => {
@@ -300,7 +294,7 @@ describe('server feedback outbox pipeline', () => {
       .run();
     let db1Closed = false;
     cleanups.push(() => {
-      if (!db1Closed) (db1 as unknown as { $client: { close(): void } }).$client.close();
+      if (!db1Closed) sqliteClientOf(db1).close();
     });
 
     const { submitFeedbackReport } = await import('../src/system/feedback.js');
@@ -318,24 +312,20 @@ describe('server feedback outbox pipeline', () => {
     relay.mode.current = 'ok';
 
     // Close handle and open a brand-new connection on the same file (simulates server restart).
-    (db1 as unknown as { $client: { close(): void } }).$client.close();
+    sqliteClientOf(db1).close();
     db1Closed = true;
 
     const db2 = openDbWithHandle(dbPath).db;
     cleanups.push(() => {
-      (db2 as unknown as { $client: { close(): void } }).$client.close();
+      sqliteClientOf(db2).close();
     });
     const tick = await loadOutboxTick();
     const stats = await tick({ db: db2, endpoint: relay.url, now: Date.now() + 60_000 });
     expect(stats.sent).toBe(1);
-    const sqlite2 = (
-      db2 as unknown as {
-        $client: { prepare(sql: string): { get(id: string): { status: string } | undefined } };
-      }
-    ).$client;
+    const sqlite2 = sqliteClientOf(db2);
     const row2 = sqlite2
       .prepare('SELECT status FROM feedback_report WHERE id = ?')
-      .get('rep-persist-001');
+      .get('rep-persist-001') as { status: string } | undefined;
     expect(row2?.status).toBe('sent');
   });
 

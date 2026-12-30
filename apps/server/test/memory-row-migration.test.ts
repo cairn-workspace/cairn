@@ -12,6 +12,7 @@ import {
   migratedMemoryRowIds,
   migrateRowMemoryToFiles,
 } from '../src/memory/memory-migrate-files.js';
+import { sqliteClientOf } from './helpers.js';
 import { openMemoryDb } from './test-db.js';
 
 function readTeamMigrationReport(dataDir: string, teamId: string) {
@@ -32,7 +33,7 @@ function fixture() {
   const dataDir = mkdtempSync(join(tmpdir(), 'cairn-memory-migrate-'));
   const db = openMemoryDb();
   cleanups.push(() => {
-    (db as unknown as { $client: { close(): void } }).$client.close();
+    sqliteClientOf(db).close();
     rmSync(dataDir, { recursive: true, force: true });
   });
   return { db, dataDir, deps: { db, dataDir }, teamId: 'team-migrate' };

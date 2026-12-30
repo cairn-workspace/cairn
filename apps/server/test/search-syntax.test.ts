@@ -1,5 +1,4 @@
 import { ASK_USER_QUESTION_KIND, type SearchResponse, searchResponseSchema } from '@cairn/shared';
-import type Database from 'better-sqlite3';
 import { describe, expect, test, vi } from 'vitest';
 import { build, chiefMessage, project, team, todo, tokenUsage, user } from '../src/db/schema.js';
 import {
@@ -7,7 +6,7 @@ import {
   ensureChief,
 } from '../src/services/coordinator/coordinator-store.js';
 import { OAR_QUESTION_SESSION_PREFIX } from '../src/services/oar/oar-card-markers.js';
-import { bootServer, req, type TestServer } from './helpers.js';
+import { bootServer, req, sqliteClientOf, type TestServer } from './helpers.js';
 
 const NOW = Date.now();
 const DAY = 86_400_000;
@@ -291,7 +290,7 @@ describe('search filters: cost:', () => {
   test('cost filtering does not rescan build history for each thread', async () => {
     const { s, web } = corpus();
     addBuild(s, addThread(s, web, 'paid'), { costs: [2] });
-    const sqlite = (s.db as unknown as { $client: Database.Database }).$client;
+    const sqlite = sqliteClientOf(s.db);
     const spy = vi.spyOn(sqlite, 'prepare');
     expect(titles(await run(s, 'cost:>1'))).toEqual(['paid']);
     const statement = spy.mock.calls.find(([query]) => query.includes('token_usage'))?.[0];
@@ -435,10 +434,7 @@ describe('search syntax: combinations and legacy behaviour', () => {
     }
     const q = 'is:failed pr:any cost:>1 by:x after:7d project:web';
     const count = async (s: TestServer) => {
-      const spy = vi.spyOn(
-        (s.db as unknown as { $client: { prepare: () => unknown } }).$client,
-        'prepare',
-      );
+      const spy = vi.spyOn(sqliteClientOf(s.db), 'prepare');
       await run(s, q);
       const calls = spy.mock.calls.length;
       spy.mockRestore();

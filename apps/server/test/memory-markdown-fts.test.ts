@@ -21,6 +21,7 @@ import {
   executeMemoryWriteTool,
 } from '../src/memory/memory-tools-vnext.js';
 import { boundMemoryPrompt } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+import { sqliteClientOf } from './helpers.js';
 import { openMemoryDb } from './test-db.js';
 
 const cleanups: Array<() => void> = [];
@@ -32,7 +33,7 @@ function fixture(teamId = 'team-memory-fts') {
   const dataDir = mkdtempSync(join(tmpdir(), 'cairn-memory-fts-'));
   const db = openMemoryDb();
   cleanups.push(() => {
-    (db as unknown as { $client: { close(): void } }).$client.close();
+    sqliteClientOf(db).close();
     rmSync(dataDir, { recursive: true, force: true });
   });
   return {
@@ -94,9 +95,7 @@ describe('markdown memory FTS', () => {
 
     const drift = reconcileMemoryFts(f.db, f.dataDir, { teamId: f.scope.teamId });
     expect(drift.synced).toBe(0);
-    const sqlite = (
-      f.db as unknown as { $client: { prepare(sql: string): { run(...args: unknown[]): unknown } } }
-    ).$client;
+    const sqlite = sqliteClientOf(f.db);
     sqlite.prepare('DELETE FROM memory_fts WHERE relPath = ?').run('memory/ops.md');
     const reconciled = reconcileMemoryFts(f.db, f.dataDir, { teamId: f.scope.teamId });
     expect(reconciled.synced).toBe(1);
