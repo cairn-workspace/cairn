@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isRelativeImportRelocationOnlyDiff } from './import-relocation-diff.mjs';
+import { isRelativeImportRelocationOnlyDiff } from '../lib/import-relocation-diff.mjs';
 
 const DEFAULT_ROOT = resolve(import.meta.dirname, '../..');
 const ZERO_SHA_RE = /^0+$/;
