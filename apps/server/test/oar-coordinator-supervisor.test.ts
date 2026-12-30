@@ -29,9 +29,9 @@ import {
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { newMcpOAuthState } from '../src/integrations/mcp-servers.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createOarStreamRoutes, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { updateAgentToolGroups } from '../src/services/coordinator/agent-settings-control-plane.js';
 import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
 import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
@@ -1281,23 +1281,6 @@ describe('OAR Coordinator Supervisor', () => {
     });
     const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
     const threadId = seedChiefThread(s);
-    const connectorBroker = {
-      deps: {
-        db: s.db,
-        mcp: {
-          db: s.db,
-          box: s.secretBox,
-          fetch: globalThis.fetch,
-          oauthFetch: globalThis.fetch,
-          oauthState: newMcpOAuthState(),
-        },
-        reposDir: s.reposDir,
-        hub: s.hub,
-        convHub: s.convHub,
-        user: s.user,
-      },
-    };
-
     const supervisor1 = new OarCoordinatorSupervisor({
       db: s.db,
       store,
@@ -1306,7 +1289,6 @@ describe('OAR Coordinator Supervisor', () => {
       machineHub: s.machineHub,
       box: s.secretBox,
       registry,
-      connectorBroker,
     });
     disposables.push(() => supervisor1.disposeAll());
     const epoch1Result = await supervisor1.runTurn({
@@ -1329,7 +1311,6 @@ describe('OAR Coordinator Supervisor', () => {
       machineHub: s.machineHub,
       box: s.secretBox,
       registry,
-      connectorBroker,
     });
     disposables.push(() => supervisor2.disposeAll());
     const epoch2Turn1 = await supervisor2.runTurn({
@@ -1361,6 +1342,7 @@ describe('OAR Coordinator Supervisor', () => {
         },
       ],
     });
+    updateAgentToolGroups(s.db, s.team.id, { 'read-settings': false });
 
     const supervisor3 = new OarCoordinatorSupervisor({
       db: s.db,
@@ -1370,7 +1352,6 @@ describe('OAR Coordinator Supervisor', () => {
       machineHub: s.machineHub,
       box: s.secretBox,
       registry,
-      connectorBroker,
     });
     disposables.push(() => supervisor3.disposeAll());
     const epoch3Turn1 = await supervisor3.runTurn({
@@ -1381,8 +1362,7 @@ describe('OAR Coordinator Supervisor', () => {
     });
     expect(epoch3Turn1.status).toBe('completed');
     expect(epoch3Turn1.runEpoch).toBe(3);
-    expect(prompts[2]).toContain('[Tools updated]');
-    expect(prompts[2]).toContain('connector_github__get_issue');
+    expect(prompts[2]).not.toContain('connector_github__get_issue');
     expect(prompts[2]).not.toContain('connector_github__push_files');
 
     const epoch3Turn2 = await supervisor3.runTurn({

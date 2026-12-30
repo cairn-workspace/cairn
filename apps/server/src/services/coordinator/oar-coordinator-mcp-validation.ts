@@ -22,7 +22,6 @@ import {
   todo,
   user,
 } from '../../db/schema.js';
-import type { ConnectorBrokerDeps } from '../../integrations/connector-broker.js';
 import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { HttpError } from '../../lib/errors.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
@@ -121,11 +120,6 @@ export interface CoordinatorMcpDeps {
 
   readonly externalMcpServers?: readonly CredentialFreeMcpServerSpec[];
 
-  readonly connectorBroker?: {
-    readonly deps: ConnectorBrokerDeps;
-    readonly mcpGrant?: readonly string[];
-    readonly assertTurnClaim?: () => void;
-  };
   readonly turnPrompt?: () => string | null;
   readonly turnOwnerMessageIds?: () => readonly string[];
   readonly turnId?: () => string | null;
