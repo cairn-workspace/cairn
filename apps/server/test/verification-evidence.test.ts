@@ -317,7 +317,7 @@ describe('verification-evidence', () => {
     expect(runtimeCrashPrompt).toContain(
       'transient runtime/infrastructure interruption (runtime_exited)',
     );
-    expect(runtimeCrashPrompt).toContain('message_task (todoId: "todo-crash")');
+    expect(runtimeCrashPrompt).toContain('message_task (taskId: "todo-crash")');
     expect(runtimeCrashPrompt).toContain('no_action_needed (reason "internal_only")');
     expect(runtimeCrashPrompt).not.toContain('whether they need to decide something');
 
