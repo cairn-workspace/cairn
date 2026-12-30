@@ -9,8 +9,8 @@ import {
   osPlatformOf,
   RUNNER_PROTOCOL_VERSION,
 } from '@cairn/shared';
-import { parseOsRelease } from '../desktop/linux-desktop-install.js';
 import { probeAvailableMemoryMb } from '../inventory/memory-probe.js';
+import { parseOsRelease } from '../machine/desktop/linux-desktop-install.js';
 import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,

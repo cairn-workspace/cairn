@@ -11,7 +11,7 @@ import {
   reconcileDesiredHarnesses,
   verifyHarnessBinary,
 } from '../src/backend/harness-reconcile.js';
-import { createRuntimeEnvResolver } from '../src/oar-runtime-env.js';
+import { createRuntimeEnvResolver } from '../src/engine/oar-runtime-env.js';
 import { testTempDir } from './test-temp-dir.js';
 
 function writeFakeBinary(dir: string, name: string, version: string, extraComment = ''): string {

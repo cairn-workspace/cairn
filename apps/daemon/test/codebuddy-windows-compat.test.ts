@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defaultRuntimeProbeTimeoutMs } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
-import { createRuntimeEnvResolver } from '../src/oar-runtime-env.js';
+import { createRuntimeEnvResolver } from '../src/engine/oar-runtime-env.js';
 import {
   RUNNER_ACCOUNT_VENDORS,
   type RunnerAccountRuntime,

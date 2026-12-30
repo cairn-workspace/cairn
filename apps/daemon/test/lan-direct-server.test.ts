@@ -7,7 +7,7 @@ import {
   isPrivateLanIpv4,
   type LanDirectServer,
   startLanDirectServer,
-} from '../src/desktop/lan-direct-server.js';
+} from '../src/machine/desktop/lan-direct-server.js';
 
 const servers: LanDirectServer[] = [];
 const sockets: WebSocket[] = [];

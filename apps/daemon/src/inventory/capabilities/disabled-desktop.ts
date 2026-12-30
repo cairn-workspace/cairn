@@ -1,6 +1,6 @@
 import type { MachineDesktop } from '@cairn/shared';
-import { CuaDriverMcpClient } from '../../desktop/cua-driver-mcp.js';
-import type { DesktopController } from '../../desktop/desktop-stream-types.js';
+import { CuaDriverMcpClient } from '../../machine/desktop/cua-driver-mcp.js';
+import type { DesktopController } from '../../machine/desktop/desktop-stream-types.js';
 
 const DISABLED_DETAIL = 'Desktop CUA capability is disabled in runner settings';
 

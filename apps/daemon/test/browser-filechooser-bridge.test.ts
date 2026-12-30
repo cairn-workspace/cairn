@@ -7,7 +7,7 @@ import { cleanupTestTempDirs, makeTestTempDir } from '../../../scripts/testing/t
 import {
   type AgentBrowserSocket,
   connectAgentBrowserScreen,
-} from '../src/browser/agent-browser-stream.js';
+} from '../src/machine/browser/agent-browser-stream.js';
 import {
   BrowserFileChooserBridge,
   type BrowserFileChooserEvent,
@@ -15,7 +15,7 @@ import {
   type PlaywrightFileChooserLike,
   type PlaywrightPageFileChooserSource,
   sanitizeFileChooserFilename,
-} from '../src/browser/filechooser-bridge.js';
+} from '../src/machine/browser/filechooser-bridge.js';
 
 afterAll(() => cleanupTestTempDirs());
 

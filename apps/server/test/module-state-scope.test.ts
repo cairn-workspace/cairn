@@ -16,13 +16,13 @@ const ALLOWED: Record<string, string> = {
     'FIFO per-canonical-repository merge lock queues keyed on resolved filesystem repo path; entries delete when idle',
   'apps/daemon/src/machine/live-acts.ts:viewers':
     'live views watching each browser session of this runner process; entries leave when the view closes',
-  'apps/daemon/src/browser/agent-browser.ts:ACT_KINDS': 'constant lookup table',
-  'apps/daemon/src/browser/agent-browser.ts:SECRET_AUTOCOMPLETE': 'constant lookup table',
-  'apps/daemon/src/browser/agent-browser.ts:turns':
+  'apps/daemon/src/machine/browser/agent-browser.ts:ACT_KINDS': 'constant lookup table',
+  'apps/daemon/src/machine/browser/agent-browser.ts:SECRET_AUTOCOMPLETE': 'constant lookup table',
+  'apps/daemon/src/machine/browser/agent-browser.ts:turns':
     'call order for each thread session of this runner process; entries leave when idle',
-  'apps/daemon/src/browser/agent-browser.ts:openedSessions':
+  'apps/daemon/src/machine/browser/agent-browser.ts:openedSessions':
     'thread sessions this process opened, closed at shutdown',
-  'apps/daemon/src/browser/agent-browser.ts:sessionSecrets':
+  'apps/daemon/src/machine/browser/agent-browser.ts:sessionSecrets':
     'TTL-bounded secret redaction buffers for active headless thread sessions in this daemon process',
   'apps/server/src/db/agent-layer-upgrade.ts:REVIEWER_PERSONAS': 'constant lookup table',
   'apps/server/src/lib/forwarded-origin.ts:FORWARDED_PROTOCOLS': 'constant lookup table',

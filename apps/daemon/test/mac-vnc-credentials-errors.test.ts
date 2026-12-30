@@ -6,7 +6,7 @@ import {
   getMacUnlockStatus,
   loadLocalVncPassword,
   saveLocalVncPassword,
-} from '../src/desktop/mac-vnc-credentials.js';
+} from '../src/machine/desktop/mac-vnc-credentials.js';
 
 describe('mac-vnc-credentials error handling (#6365)', () => {
   const dirs: string[] = [];

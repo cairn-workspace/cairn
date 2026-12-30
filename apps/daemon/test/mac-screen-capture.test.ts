@@ -5,7 +5,7 @@ import {
   extractAnnexBNalUnits,
   frameH264AccessUnit,
   negotiateMacScreenCapture,
-} from '../src/desktop/mac-screen-capture.js';
+} from '../src/machine/desktop/mac-screen-capture.js';
 
 describe('mac-screen-capture H.264 Annex-B framing (#6638)', () => {
   it('splits Annex-B NAL units (3-byte and 4-byte start codes) and detects SPS/PPS/IDR', () => {

@@ -1,6 +1,6 @@
 import type { MachineGoodbyeReason } from '@cairn/shared';
-import type { DesktopController } from '../desktop/desktop-stream.js';
 import type { MachineClient } from '../machine/client.js';
+import type { DesktopController } from '../machine/desktop/desktop-stream.js';
 import type { MobileBridge } from '../machine/mobile/mobile-bridge.js';
 import type { PtySessionManager } from '../machine/pty/pty-session-manager.js';
 import type { TaskApps } from '../machine/task-apps.js';

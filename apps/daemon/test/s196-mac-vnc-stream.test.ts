@@ -1,14 +1,14 @@
 import { createDecipheriv, createHash } from 'node:crypto';
 import { createServer, type Server, type Socket } from 'node:net';
 import { afterEach, describe, expect, test } from 'vitest';
-import { connectDesktopScreen } from '../src/desktop/desktop-stream-transport.js';
+import { connectDesktopScreen } from '../src/machine/desktop/desktop-stream-transport.js';
 import {
   connectMacVncStream,
   desEncryptBlock,
   encryptVncChallenge,
   MAC_SCREEN_SHARING_HOST,
   MAC_SCREEN_SHARING_PORT,
-} from '../src/desktop/mac-vnc-stream.js';
+} from '../src/machine/desktop/mac-vnc-stream.js';
 
 const servers: Server[] = [];
 

@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { resolveUploadPaths } from '../src/browser/browser-file-transfer.js';
+import { resolveUploadPaths } from '../src/machine/browser/browser-file-transfer.js';
 
 const tempDirs: string[] = [];
 const lockedDirs: string[] = [];

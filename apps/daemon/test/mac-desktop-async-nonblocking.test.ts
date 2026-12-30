@@ -5,14 +5,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { createDesktopController } from '../src/desktop/desktop-stream.js';
-import { connectDesktopScreen } from '../src/desktop/desktop-stream-transport.js';
-import type { MacDesktopPermissions } from '../src/desktop/desktop-stream-types.js';
+import { createDesktopController } from '../src/machine/desktop/desktop-stream.js';
+import { connectDesktopScreen } from '../src/machine/desktop/desktop-stream-transport.js';
+import type { MacDesktopPermissions } from '../src/machine/desktop/desktop-stream-types.js';
 import {
   type MacLockscreenState,
   probeMacLockscreen,
   runLockscreenCommand,
-} from '../src/desktop/mac-lockscreen.js';
+} from '../src/machine/desktop/mac-lockscreen.js';
 import {
   clearMacUnlockCredentials,
   createMacUnlockPresenceCache,
@@ -20,13 +20,13 @@ import {
   hasMacUnlockCredentials,
   loadMacUnlockCredentials,
   saveMacUnlockCredentials,
-} from '../src/desktop/mac-vnc-credentials.js';
+} from '../src/machine/desktop/mac-vnc-credentials.js';
 import {
   isKeychainItemNotFoundError,
   runSecurityProcess,
   SecurityCommandError,
-} from '../src/desktop/mac-vnc-security-process.js';
-import { connectMacVncStream } from '../src/desktop/mac-vnc-stream.js';
+} from '../src/machine/desktop/mac-vnc-security-process.js';
+import { connectMacVncStream } from '../src/machine/desktop/mac-vnc-stream.js';
 
 const tempDirs: string[] = [];
 const cleanups: Array<() => Promise<void> | void> = [];

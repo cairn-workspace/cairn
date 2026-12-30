@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import { type AgentBrowserExec, runAgentBrowserTool } from '../src/browser/agent-browser.js';
+import {
+  type AgentBrowserExec,
+  runAgentBrowserTool,
+} from '../src/machine/browser/agent-browser.js';
 
 const install = {
   binary: '/tools/agent-browser',

@@ -3,7 +3,7 @@ import {
   CUA_DRIVER_TOOL_SPECS,
   isCuaDriverToolName,
   listCuaDriverMachineTools,
-} from '../src/desktop/cua-driver-tool-specs.js';
+} from '../src/machine/desktop/cua-driver-tool-specs.js';
 
 describe('cua-driver-tool-specs', () => {
   it('recognizes declared tool names and rejects unknown names', () => {

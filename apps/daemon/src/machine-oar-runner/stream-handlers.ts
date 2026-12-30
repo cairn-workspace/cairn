@@ -13,16 +13,17 @@ import {
   createAgentBrowserManaged,
   createChromeManaged,
 } from '../backend/agent-browser-managed.js';
+import { cleanupPiAgentDir } from '../engine/oar-runtime-env.js';
 import {
   type AgentBrowserInstall,
   ensureAgentBrowserSession,
   runAgentBrowserAction,
-} from '../browser/agent-browser.js';
-import { connectAgentBrowserScreen } from '../browser/agent-browser-stream.js';
-import { defaultBrowserFileChooserBridge } from '../browser/filechooser-bridge.js';
-import { connectDesktopActs } from '../desktop/desktop-acts.js';
-import { type DesktopController, writeSystemClipboard } from '../desktop/desktop-stream.js';
+} from '../machine/browser/agent-browser.js';
+import { connectAgentBrowserScreen } from '../machine/browser/agent-browser-stream.js';
+import { defaultBrowserFileChooserBridge } from '../machine/browser/filechooser-bridge.js';
 import type { MachineClient } from '../machine/client.js';
+import { connectDesktopActs } from '../machine/desktop/desktop-acts.js';
+import { type DesktopController, writeSystemClipboard } from '../machine/desktop/desktop-stream.js';
 import type { DaemonLogger } from '../machine/log.js';
 import { PtySessionManager } from '../machine/pty/pty-session-manager.js';
 import type { StatePaths } from '../machine/state.js';
@@ -30,7 +31,6 @@ import type { TaskApps } from '../machine/task-apps.js';
 import type { MachineToolService } from '../machine/tools/service.js';
 import type { SpeechLibrary } from '../machine/transcribe/speech-library.js';
 import type { LocalTranscribeService } from '../machine/transcribe/transcribe-service.js';
-import { cleanupPiAgentDir } from '../oar-runtime-env.js';
 import { createAccountSyncAgent } from '../runtime/oar/account-sync-agent.js';
 import { startClaudeSetupToken } from '../runtime/oar/claude-setup-token.js';
 import { checkModelOnce } from '../runtime/oar/model-check.js';

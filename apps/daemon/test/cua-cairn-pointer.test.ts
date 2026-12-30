@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CuaDriverMcpClient } from '../src/desktop/cua-driver-mcp.js';
+import { CuaDriverMcpClient } from '../src/machine/desktop/cua-driver-mcp.js';
 
 const FAKE_DRIVER = `const { appendFileSync, readFileSync } = require('node:fs');
 const { createInterface } = require('node:readline');

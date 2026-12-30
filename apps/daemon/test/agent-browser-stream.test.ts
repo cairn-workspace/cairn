@@ -4,18 +4,18 @@ import type { Duplex } from 'node:stream';
 import { agentBrowserSessionName } from '@cairn/shared/agent-browser-session';
 import { afterAll, describe, expect, test } from 'vitest';
 import { cleanupTestTempDirs, makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { runAgentBrowserTool } from '../src/browser/agent-browser.js';
+import { runAgentBrowserTool } from '../src/machine/browser/agent-browser.js';
 import {
   type AgentBrowserSocket,
   agentBrowserSocketDir,
   connectAgentBrowserScreen,
   openAgentBrowserSessions,
-} from '../src/browser/agent-browser-stream.js';
+} from '../src/machine/browser/agent-browser-stream.js';
 import {
   BrowserFileChooserBridge,
   type PlaywrightFileChooserLike,
   type PlaywrightPageFileChooserSource,
-} from '../src/browser/filechooser-bridge.js';
+} from '../src/machine/browser/filechooser-bridge.js';
 
 afterAll(() => cleanupTestTempDirs());
 

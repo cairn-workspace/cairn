@@ -86,17 +86,17 @@ const RETAINED_MODULES: readonly RetainedModule[] = [
   },
   {
     rel: 'browser/refusal.ts',
-    load: () => import('../src/browser/refusal.js'),
+    load: () => import('../src/machine/browser/refusal.js'),
     symbols: ['ComputerRefusal'],
   },
   {
     rel: 'browser/agent-browser.ts',
-    load: () => import('../src/browser/agent-browser.js'),
+    load: () => import('../src/machine/browser/agent-browser.js'),
     symbols: ['runAgentBrowserTool'],
   },
   {
     rel: 'browser/agent-browser-stream.ts',
-    load: () => import('../src/browser/agent-browser-stream.js'),
+    load: () => import('../src/machine/browser/agent-browser-stream.js'),
     symbols: ['connectAgentBrowserScreen'],
   },
 ];
