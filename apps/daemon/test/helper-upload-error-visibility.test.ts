@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { backfillHelperSpools, createHelperSpoolStore } from '../src/runtime/oar/helper-upload.js';
+import { backfillHelperSpools, createHelperSpoolStore } from '../src/engine/oar/helper-upload.js';
 
 describe('helper-upload error visibility (#6365)', () => {
   const dirs: string[] = [];

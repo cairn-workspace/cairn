@@ -12,46 +12,52 @@ import { WebSocket } from 'undici';
 import {
   createAgentBrowserManaged,
   createChromeManaged,
-} from '../backend/agent-browser-managed.js';
-import { cleanupPiAgentDir } from '../engine/oar-runtime-env.js';
+} from '../../backend/agent-browser-managed.js';
 import {
   type AgentBrowserInstall,
   ensureAgentBrowserSession,
   runAgentBrowserAction,
-} from '../machine/browser/agent-browser.js';
-import { connectAgentBrowserScreen } from '../machine/browser/agent-browser-stream.js';
-import { defaultBrowserFileChooserBridge } from '../machine/browser/filechooser-bridge.js';
-import type { MachineClient } from '../machine/client.js';
-import { connectDesktopActs } from '../machine/desktop/desktop-acts.js';
-import { type DesktopController, writeSystemClipboard } from '../machine/desktop/desktop-stream.js';
-import type { DaemonLogger } from '../machine/log.js';
-import { PtySessionManager } from '../machine/pty/pty-session-manager.js';
-import type { StatePaths } from '../machine/state.js';
-import type { TaskApps } from '../machine/task-apps.js';
-import type { MachineToolService } from '../machine/tools/service.js';
-import type { SpeechLibrary } from '../machine/transcribe/speech-library.js';
-import type { LocalTranscribeService } from '../machine/transcribe/transcribe-service.js';
-import { createAccountSyncAgent } from '../runtime/oar/account-sync-agent.js';
-import { startClaudeSetupToken } from '../runtime/oar/claude-setup-token.js';
-import { checkModelOnce } from '../runtime/oar/model-check.js';
-import type { OarPresenceCapabilities } from '../runtime/oar/presence-capabilities.js';
+} from '../../machine/browser/agent-browser.js';
+import { connectAgentBrowserScreen } from '../../machine/browser/agent-browser-stream.js';
+import { defaultBrowserFileChooserBridge } from '../../machine/browser/filechooser-bridge.js';
+import type { MachineClient } from '../../machine/client.js';
+import { connectDesktopActs } from '../../machine/desktop/desktop-acts.js';
+import {
+  type DesktopController,
+  writeSystemClipboard,
+} from '../../machine/desktop/desktop-stream.js';
+import type { DaemonLogger } from '../../machine/log.js';
+import { PtySessionManager } from '../../machine/pty/pty-session-manager.js';
+import type { StatePaths } from '../../machine/state.js';
+import type { TaskApps } from '../../machine/task-apps.js';
+import type { MachineToolService } from '../../machine/tools/service.js';
+import type { SpeechLibrary } from '../../machine/transcribe/speech-library.js';
+import type { LocalTranscribeService } from '../../machine/transcribe/transcribe-service.js';
+import { clearBaseBranchGuard } from '../../workspace/base-branch-guard.js';
+import { runDiskCleanup } from '../../workspace/disk-cleanup.js';
+import {
+  createWorkspaceFileService,
+  type WorkspaceFileService,
+} from '../../workspace/file-read.js';
+import type { WorkspaceManager } from '../../workspace/index.js';
+import type { WorkspacePortAllocator } from '../../workspace/port-allocator.js';
+import { testMergeWorkspace } from '../../workspace/test-merge.js';
+import { removeWorktreeById, startWorktreeReporter } from '../../workspace/worktree-catalog.js';
+import { createAccountSyncAgent } from '../oar/account-sync-agent.js';
+import { startClaudeSetupToken } from '../oar/claude-setup-token.js';
+import { checkModelOnce } from '../oar/model-check.js';
+import type { OarPresenceCapabilities } from '../oar/presence-capabilities.js';
 import {
   AccountQuotaRefreshRefusalError,
   refusalForQuotaRefreshResult,
-} from '../runtime/oar/runner-accounts/quota-refresh.js';
+} from '../oar/runner-accounts/quota-refresh.js';
 import {
   isRunnerAccountVendor,
   type RunnerAccountsManager,
   type RunnerAccountVendor,
-} from '../runtime/oar/runner-accounts.js';
-import type { OarWorkerMachineStreamOptions } from '../runtime/oar/worker-stream.js';
-import { clearBaseBranchGuard } from '../workspace/base-branch-guard.js';
-import { runDiskCleanup } from '../workspace/disk-cleanup.js';
-import { createWorkspaceFileService, type WorkspaceFileService } from '../workspace/file-read.js';
-import type { WorkspaceManager } from '../workspace/index.js';
-import type { WorkspacePortAllocator } from '../workspace/port-allocator.js';
-import { testMergeWorkspace } from '../workspace/test-merge.js';
-import { removeWorktreeById, startWorktreeReporter } from '../workspace/worktree-catalog.js';
+} from '../oar/runner-accounts.js';
+import type { OarWorkerMachineStreamOptions } from '../oar/worker-stream.js';
+import { cleanupPiAgentDir } from '../oar-runtime-env.js';
 import { runAccountChange } from './account-change-helper.js';
 import type { PresenceController } from './presence.js';
 import {

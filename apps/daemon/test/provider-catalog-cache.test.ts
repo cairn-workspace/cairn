@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   computeBinaryFingerprint,
   createProviderCatalogCache,
-} from '../src/runtime/oar/provider-catalog-cache.js';
+} from '../src/engine/oar/provider-catalog-cache.js';
 
 const tempDirs: string[] = [];
 

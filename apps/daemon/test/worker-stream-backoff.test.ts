@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from 'vitest';
 import {
   type OarWorkerMachineStreamClient,
   startOarWorkerMachineStream,
-} from '../src/runtime/oar/worker-stream.js';
+} from '../src/engine/oar/worker-stream.js';
 
 function createBaseClient(
   stream: OarWorkerMachineStreamClient['stream'],

@@ -1,13 +1,13 @@
 import { sleep } from '@cairn/shared';
 import { collectLegacyHostKeys, probeHostIdentity } from '@cairn/shared/host-identity';
 import { ensureDeviceKey } from '@cairn/shared/runner-credential';
-import { MachineApiError, MachineClient } from '../machine/client.js';
-import type { DaemonConfig } from '../machine/config.js';
-import { RunnerCredential } from '../machine/credential.js';
-import { enrollThroughBrowser, RetryableEnrollmentError } from '../machine/enroll.js';
-import type { DaemonLogger } from '../machine/log.js';
-import { loadMachineJson, type StatePaths, saveMachineJson } from '../machine/state.js';
-import { DAEMON_VERSION } from '../machine/version.js';
+import { MachineApiError, MachineClient } from '../../machine/client.js';
+import type { DaemonConfig } from '../../machine/config.js';
+import { RunnerCredential } from '../../machine/credential.js';
+import { enrollThroughBrowser, RetryableEnrollmentError } from '../../machine/enroll.js';
+import type { DaemonLogger } from '../../machine/log.js';
+import { loadMachineJson, type StatePaths, saveMachineJson } from '../../machine/state.js';
+import { DAEMON_VERSION } from '../../machine/version.js';
 
 const ENROLL_BACKOFF_CAP_MS = 60_000;
 const ENROLL_BACKOFF_BASE_MS = 1_000;

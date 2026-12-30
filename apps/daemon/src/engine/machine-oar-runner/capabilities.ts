@@ -9,13 +9,13 @@ import {
   osPlatformOf,
   RUNNER_PROTOCOL_VERSION,
 } from '@cairn/shared';
-import { probeAvailableMemoryMb } from '../inventory/memory-probe.js';
-import { parseOsRelease } from '../machine/desktop/linux-desktop-install.js';
+import { probeAvailableMemoryMb } from '../../inventory/memory-probe.js';
+import { parseOsRelease } from '../../machine/desktop/linux-desktop-install.js';
 import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,
-} from '../runtime/oar/presence-capabilities.js';
-import type { RunnerAccountVendor } from '../runtime/oar/runner-accounts.js';
+} from '../oar/presence-capabilities.js';
+import type { RunnerAccountVendor } from '../oar/runner-accounts.js';
 import type { AccountProbeDirtyOptions, CachedAccountProber, OarRunnerRelease } from './types.js';
 
 const ACCOUNT_REFRESH_MS = 5 * 60_000;

@@ -12,7 +12,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   type RunnerAccountRuntime,
   RunnerAccountsManager,
-} from '../src/runtime/oar/runner-accounts.js';
+} from '../src/engine/oar/runner-accounts.js';
 
 const tempDirs: string[] = [];
 

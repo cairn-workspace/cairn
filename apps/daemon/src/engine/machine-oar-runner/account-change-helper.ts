@@ -1,6 +1,6 @@
 import type { RunnerAccountChangeResult } from '@cairn/shared';
-import { classifyAccountChangeRefusal } from '../runtime/oar/runner-accounts/limit-reset.js';
-import { isRunnerAccountVendor, type RunnerAccountVendor } from '../runtime/oar/runner-accounts.js';
+import { classifyAccountChangeRefusal } from '../oar/runner-accounts/limit-reset.js';
+import { isRunnerAccountVendor, type RunnerAccountVendor } from '../oar/runner-accounts.js';
 
 export interface AccountChangeRunnerDeps {
   readonly logger: { machine(message: string): void };

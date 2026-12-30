@@ -86,17 +86,7 @@ function corpus() {
   const s = bootServer();
   const web = addProject(s, 'web');
   const api = addProject(s, 'api');
-  const phases: Phase[] = [
-    'todo',
-    'queued',
-    'planning',
-    'confirm',
-    'building',
-    'needs_input',
-    'done',
-    'failed',
-    'closed',
-  ];
+  const phases: Phase[] = ['todo', 'queued', 'building', 'needs_input', 'done', 'failed', 'closed'];
   for (const phase of phases) addThread(s, web, `web ${phase}`, { phase });
   addThread(s, api, 'api failed', { phase: 'failed' });
   return { s, web, api };
@@ -108,9 +98,9 @@ describe('search filters: is:', () => {
     expect(titles(await run(s, 'is:failed'))).toEqual(['web failed', 'api failed']);
   });
 
-  test('is:waiting matches confirm and needs_input (the web needs-you phases)', async () => {
+  test('is:waiting matches needs_input (the web needs-you phase)', async () => {
     const { s } = corpus();
-    expect(titles(await run(s, 'is:waiting'))).toEqual(['web confirm', 'web needs_input']);
+    expect(titles(await run(s, 'is:waiting'))).toEqual(['web needs_input']);
   });
 
   test('is:waiting includes a building thread with a pending ask_user_question and excludes answered/ended ones', async () => {
@@ -148,21 +138,13 @@ describe('search filters: is:', () => {
       supersededBy: asking,
     });
     seedQuestionCard('m-superseded-q', 'b-superseded-q', 'pending');
-    expect(titles(await run(s, 'is:waiting'))).toEqual([
-      'web confirm',
-      'web needs_input',
-      'web asking',
-    ]);
+    expect(titles(await run(s, 'is:waiting'))).toEqual(['web needs_input', 'web asking']);
     expect(titles(await run(s, '-is:waiting project:web asking'))).toEqual([]);
   });
 
-  test('is:running matches queued, planning and building', async () => {
+  test('is:running matches queued and building', async () => {
     const { s } = corpus();
-    expect(titles(await run(s, 'is:running'))).toEqual([
-      'web queued',
-      'web planning',
-      'web building',
-    ]);
+    expect(titles(await run(s, 'is:running'))).toEqual(['web queued', 'web building']);
   });
 
   test('is:done matches done and closed', async () => {
@@ -189,7 +171,6 @@ describe('search filters: is:', () => {
   test('multiple positive is: filters are ORed', async () => {
     const { s } = corpus();
     expect(titles(await run(s, 'is:failed is:waiting'))).toEqual([
-      'web confirm',
       'web needs_input',
       'web failed',
       'api failed',
@@ -202,7 +183,6 @@ describe('search filters: is:', () => {
     expect(titles(hit)).toEqual(['web failed']);
     expect(titles(await run(s, '-is:failed -is:done -is:running'))).toEqual([
       'web todo',
-      'web confirm',
       'web needs_input',
     ]);
   });

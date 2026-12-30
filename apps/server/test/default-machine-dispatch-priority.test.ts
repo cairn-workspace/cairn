@@ -1,6 +1,6 @@
 import type { MachineCapabilities } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { openDb } from '../src/db/client.js';
+import { openDbWithHandle } from '../src/db/client.js';
 import { machine, session, team } from '../src/db/schema.js';
 import { tryWorkerDispatchRunner } from '../src/services/oar/worker-dispatch-runner-selection.js';
 import { TeamStreamHub } from '../src/system/events.js';
@@ -63,7 +63,7 @@ function setupMachines(opts: {
   m1Online?: boolean;
   m1Accepts?: boolean;
 }) {
-  const db = openDb(':memory:');
+  const db = openDbWithHandle(':memory:').db;
   db.insert(team)
     .values({
       id: 'team-1',

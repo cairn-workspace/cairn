@@ -3,7 +3,30 @@ import { currentPlatformOs, isPlatformCapabilityNative } from "../lib/platform/i
 import { run } from "process";
 import { connect as wsConnect } from "websocket";
 import { CAIRN_HEADERS } from "../../../../packages/shared/src/protocol/headers";
-import { machineBrowserEnsurePath, machineDesktopInstallPath } from "../../../../packages/shared/src/protocol/client-api/index";
+import {
+  authPasswordPath,
+  authSignoutPath,
+  computerControlPath,
+  computerScreenPath,
+  computersPath,
+  hostMigrationMovePath,
+  machineBrowserEnsurePath,
+  machineDesktopInstallPath,
+  machineEnrollConfirmPath,
+  machineEnrollmentRejectPath,
+  machineEnrollmentsPath,
+  machinePath,
+  machinePtySessionPath,
+  machinePtyTokenPath,
+  remoteDevicePath,
+  remoteLanHostsPath,
+  remotePairingPath,
+  remotePairPath,
+  remoteRoutesPath,
+  remoteTailnetJobsPath,
+  remoteTailnetPeersPath,
+  remoteTailscalePath,
+} from "../../../../packages/shared/src/protocol/client-api/index";
 import type {
   PendingMachineEnrollment,
   CairnMachine,
@@ -48,11 +71,11 @@ async function requestDevice(
 }
 
 export function pairWithCode(serverUrl: string, code: string, deviceName: string): Promise<HostConfig> {
-  return requestDevice("code", serverUrl, "/api/remote/pair", { code: code.trim(), name: deviceName });
+  return requestDevice("code", serverUrl, remotePairPath(), { code: code.trim(), name: deviceName });
 }
 
 export function signInWithPassword(serverUrl: string, password: string, deviceName: string): Promise<HostConfig> {
-  return requestDevice("password", serverUrl, "/api/auth/password", { password, deviceName });
+  return requestDevice("password", serverUrl, authPasswordPath(), { password, deviceName });
 }
 
 export async function signInWithToken(serverUrl: string, token: string): Promise<HostConfig> {
@@ -79,14 +102,14 @@ export function moveHostData(
   to: HostConfig,
   replace: boolean,
 ): Promise<{ moved: boolean; counts: Partial<HostContent> }> {
-  return cairnFetch(from, "/api/server/host-migration/move", {
+  return cairnFetch(from, hostMigrationMovePath(), {
     method: "POST",
     body: { targetOrigin: to.url, targetAuthToken: to.token, enrollLocalRunner: true, ...(replace ? { replaceTargetData: true } : {}) },
   });
 }
 
 export async function signOutDevice(host: HostConfig): Promise<void> {
-  await cairnFetch<void>(host, "/api/auth/signout?revokeDevice=1", {
+  await cairnFetch<void>(host, authSignoutPath(true), {
     method: "POST",
     headers: { [CAIRN_HEADERS.browserAuth]: "1" },
   });
@@ -108,11 +131,11 @@ export function issuePairingCode(
   pairingLink?: string;
   relayDisabled?: boolean;
 }> {
-  return cairnFetch(host, "/api/remote/pairing", { method: "POST" });
+  return cairnFetch(host, remotePairingPath(), { method: "POST" });
 }
 
 export function revokeDevice(host: HostConfig, id: string): Promise<unknown> {
-  return cairnFetch(host, `/api/remote/devices/${encodeURIComponent(id)}`, { method: "DELETE" });
+  return cairnFetch(host, remoteDevicePath(id), { method: "DELETE" });
 }
 
 export async function fetchPendingMachineEnrollments(
@@ -121,7 +144,7 @@ export async function fetchPendingMachineEnrollments(
 ): Promise<PendingMachineEnrollment[]> {
   const data = await cairnFetch<{ enrollments?: PendingMachineEnrollment[] }>(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/machine-enrollments`,
+    machineEnrollmentsPath(teamId),
   );
   return Array.isArray(data.enrollments) ? data.enrollments : [];
 }
@@ -130,7 +153,7 @@ export function confirmMachineEnrollment(
   host: HostConfig,
   input: { enrollId: string } | { code: string },
 ): Promise<{ machine: { id: string; name?: string } }> {
-  return cairnFetch<{ machine: { id: string; name?: string } }>(host, "/api/machine/enroll/confirm", {
+  return cairnFetch<{ machine: { id: string; name?: string } }>(host, machineEnrollConfirmPath(), {
     method: "POST",
     body: input,
   });
@@ -143,7 +166,7 @@ export async function rejectMachineEnrollment(
 ): Promise<void> {
   await cairnFetch<void>(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/machine-enrollments/${encodeURIComponent(enrollId)}/reject`,
+    machineEnrollmentRejectPath(teamId, enrollId),
     { method: "POST" },
   );
 }
@@ -153,7 +176,7 @@ export function patchMachine(
   machineId: string,
   body: { acceptsAutoDispatch?: boolean; name?: string; isDefault?: boolean },
 ): Promise<CairnMachine> {
-  return cairnFetch<CairnMachine>(host, `/api/machines/${encodeURIComponent(machineId)}`, {
+  return cairnFetch<CairnMachine>(host, machinePath(machineId), {
     method: "PATCH",
     body,
   });
@@ -164,7 +187,7 @@ export function patchUserLocale(host: HostConfig, locale: "zh" | "en"): Promise<
 }
 
 export function deleteMachine(host: HostConfig, machineId: string): Promise<unknown> {
-  return cairnFetch(host, `/api/machines/${encodeURIComponent(machineId)}`, { method: "DELETE" });
+  return cairnFetch(host, machinePath(machineId), { method: "DELETE" });
 }
 
 export function openMachinePtyToken(
@@ -172,7 +195,7 @@ export function openMachinePtyToken(
   machineId: string,
   opts?: { sessionKey?: string; cwd?: string; cols?: number; rows?: number },
 ): Promise<PtyTokenResponse> {
-  return cairnFetch<PtyTokenResponse>(host, `/api/machines/${encodeURIComponent(machineId)}/pty-token`, {
+  return cairnFetch<PtyTokenResponse>(host, machinePtyTokenPath(machineId), {
     method: "POST",
     body: {
       sessionKey: opts?.sessionKey ?? "nsh-main",
@@ -190,7 +213,7 @@ export function closeMachinePty(
 ): Promise<unknown> {
   return cairnFetch(
     host,
-    `/api/machines/${encodeURIComponent(machineId)}/pty/${encodeURIComponent(sessionKey)}`,
+    machinePtySessionPath(machineId, sessionKey),
     { method: "DELETE" },
   );
 }
@@ -280,7 +303,7 @@ export async function connectMachinePty(
 export async function fetchComputers(host: HostConfig): Promise<ComputerRecord[]> {
   const data = await cairnFetch<{ computers?: ComputerRecord[] } | ComputerRecord[]>(
     host,
-    "/api/computers",
+    computersPath(),
   );
   if (Array.isArray(data)) return data;
   return Array.isArray(data?.computers) ? data.computers : [];
@@ -307,7 +330,7 @@ export function openComputerScreen(
 ): Promise<ComputerScreenResponse> {
   return cairnFetch<ComputerScreenResponse>(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/computers/${encodeURIComponent(computerId)}/screen`,
+    computerScreenPath(teamId, computerId),
     { method: "POST", body: leaseId ? { kind, leaseId } : { kind } },
   );
 }
@@ -319,7 +342,7 @@ export function acquireComputerControl(
 ): Promise<{ leaseId: string; expiresAt: number }> {
   return cairnFetch(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/computers/${encodeURIComponent(computerId)}/control`,
+    computerControlPath(teamId, computerId),
     { method: "POST", body: {} },
   );
 }
@@ -332,7 +355,7 @@ export function renewComputerControl(
 ): Promise<unknown> {
   return cairnFetch(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/computers/${encodeURIComponent(computerId)}/control`,
+    computerControlPath(teamId, computerId),
     { method: "PATCH", body: { leaseId } },
   );
 }
@@ -345,7 +368,7 @@ export function releaseComputerControl(
 ): Promise<unknown> {
   return cairnFetch(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/computers/${encodeURIComponent(computerId)}/control`,
+    computerControlPath(teamId, computerId),
     { method: "DELETE", body: { leaseId } },
   );
 }
@@ -355,8 +378,8 @@ export async function fetchRunnerInstallRoutes(host: HostConfig): Promise<{
   routes: { kind: "lan" | "tailnet"; url: string }[];
 }> {
   const [tailscale, routesRes] = await Promise.all([
-    cairnFetch<{ state?: string; url?: string | null }>(host, "/api/remote/tailscale").catch(() => null),
-    cairnFetch<{ routes?: { kind: "lan" | "tailnet"; url: string }[] }>(host, "/api/remote/routes").catch(() => null),
+    cairnFetch<{ state?: string; url?: string | null }>(host, remoteTailscalePath()).catch(() => null),
+    cairnFetch<{ routes?: { kind: "lan" | "tailnet"; url: string }[] }>(host, remoteRoutesPath()).catch(() => null),
   ]);
   return {
     tailscale,
@@ -386,7 +409,7 @@ export interface LanHostInfo {
 }
 
 export async function fetchTailnetPeers(host: HostConfig): Promise<TailnetDiscoveryResult> {
-  const res = await cairnFetch<{ state?: string; peers?: TailnetPeerInfo[] }>(host, "/api/remote/tailnet/peers");
+  const res = await cairnFetch<{ state?: string; peers?: TailnetPeerInfo[] }>(host, remoteTailnetPeersPath());
   return {
     state: typeof res?.state === "string" ? res.state : "unknown",
     peers: Array.isArray(res?.peers) ? res.peers : [],
@@ -397,14 +420,14 @@ export async function startTailnetBootstrapJob(
   host: HostConfig,
   body: { peerId: string; loginUser?: string },
 ): Promise<{ id?: string; status?: string }> {
-  return cairnFetch<{ id?: string; status?: string }>(host, "/api/remote/tailnet/jobs", {
+  return cairnFetch<{ id?: string; status?: string }>(host, remoteTailnetJobsPath(), {
     method: "POST",
     body,
   });
 }
 
 export async function fetchLanHosts(host: HostConfig): Promise<LanHostInfo[]> {
-  const res = await cairnFetch<{ hosts?: LanHostInfo[] }>(host, "/api/remote/lan/hosts").catch(() => null);
+  const res = await cairnFetch<{ hosts?: LanHostInfo[] }>(host, remoteLanHostsPath()).catch(() => null);
   return Array.isArray(res?.hosts) ? res.hosts : [];
 }
 

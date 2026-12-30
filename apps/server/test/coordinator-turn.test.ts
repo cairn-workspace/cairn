@@ -12,10 +12,7 @@ import {
   team,
   coordinatorInput as turnTable,
 } from '../src/db/schema.js';
-import {
-  consumeCoordinatorInput,
-  pullCoordinatorInput,
-} from '../src/services/coordinator/coordinator-inputs.js';
+import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
 import {
   ASK_PARK_MS,
   createOrGetQuestion,
@@ -119,13 +116,13 @@ describe('step.ownerMessageIds and static attribution', () => {
         kind: 'steer',
         ownerMessageIds: [second],
         content: '只改 Safari',
+        conversationId: 'test:2',
         state: 'pending',
         attempt: 1,
         createdAt: Date.now(),
       })
       .run();
     expect(owners(first)).toEqual([first]);
-    expect(pullCoordinatorInput(H.s.db, first, 'test:2')?.id).toBe(second);
     consumeCoordinatorInput(H.s.db, second, 'test:2', '4');
     expect(owners(first)).toEqual([first, second]);
   });

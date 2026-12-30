@@ -1,6 +1,6 @@
 import type { MachineOarSessionStatusBody } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { createPreparingStepTracker } from '../src/machine-oar-runner/preparing-step.js';
+import { createPreparingStepTracker } from '../src/engine/machine-oar-runner/preparing-step.js';
 
 afterEach(() => {
   vi.useRealTimers();

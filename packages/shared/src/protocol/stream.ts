@@ -1,7 +1,13 @@
 import { z } from 'zod';
 import { serviceTierSchema } from '../models/fast-mode.js';
 import { oarSessionAccountSchema } from '../models/runner-accounts.js';
-import { epochMs, messageArrivalSchema, nonBlankText, recordId } from './common.js';
+import {
+  epochMs,
+  messageArrivalSchema,
+  nonBlankText,
+  recordId,
+  sessionProcessStateSchema,
+} from './common.js';
 import { streamViewCheckpointSchema } from './stream-checkpoint.js';
 
 export const STREAM_RECORD_FORMAT_VERSION = 1;
@@ -517,6 +523,7 @@ export const oarSessionSchema = z.object({
   sharedWrite: z.boolean().optional(),
   queuedAt: epochMs.nullable().optional(),
   status: oarSessionStatusSchema,
+  processState: sessionProcessStateSchema.optional(),
   runEpoch: z.number().int().positive(),
   nextGlobalSeq: z.number().int().positive(),
   epochCursors: z.record(z.string(), z.number().int().min(-1)),
@@ -566,7 +573,13 @@ export const streamCreateSessionRequestSchema = z.object({
 });
 export type StreamCreateSessionRequest = z.infer<typeof streamCreateSessionRequestSchema>;
 
-export const streamCreateSessionResponseSchema = z.object({ session: oarSessionSchema });
+export const oarWarmRetentionSchema = z.enum(['reclaim_promptly', 'preserve']);
+export type OarWarmRetention = z.infer<typeof oarWarmRetentionSchema>;
+
+export const streamCreateSessionResponseSchema = z.object({
+  session: oarSessionSchema,
+  warmRetention: oarWarmRetentionSchema.optional(),
+});
 export type StreamCreateSessionResponse = z.infer<typeof streamCreateSessionResponseSchema>;
 
 export const oarWorkerDispatchRequestSchema = z.object({

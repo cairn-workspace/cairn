@@ -13,11 +13,11 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   shouldProbeAccountUsage,
   vendorQuotaRefreshMode,
-} from '../src/runtime/oar/runner-accounts/quota-refresh-policy.js';
+} from '../src/engine/oar/runner-accounts/quota-refresh-policy.js';
 import {
   type RunnerAccountRuntime,
   RunnerAccountsManager,
-} from '../src/runtime/oar/runner-accounts.js';
+} from '../src/engine/oar/runner-accounts.js';
 
 const tempDirs: string[] = [];
 

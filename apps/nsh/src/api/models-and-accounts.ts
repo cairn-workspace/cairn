@@ -1,6 +1,20 @@
 import type { BatchImportApiKeysRequest, BatchImportApiKeysResponse } from "../../../../packages/shared/src/models/api-key-batch";
 import { accountRoutingModePath, chiefCompactionSummaryPath, providerBatchImportPath } from "../../../../packages/shared/src/protocol/client-api/types";
-import { accountLimitResetPath, accountLoginsRefreshPath, accountQuotaEnsureFreshPath } from "../../../../packages/shared/src/protocol/client-api/index";
+import {
+  accountLimitResetPath,
+  accountLoginsRefreshPath,
+  accountQuotaEnsureFreshPath,
+  machineAccountsPath,
+  teamPath,
+  teamProviderOrderPath,
+  teamProviderPath,
+  teamProviderRuntimesCheckUpdatesPath,
+  teamProviderRuntimeUpdatePath,
+  teamProvidersPath,
+  teamProviderTestPath,
+  teamSubscriptionModelTestPath,
+  teamTopModelsPath,
+} from "../../../../packages/shared/src/protocol/client-api/index";
 import type { AccountRoutingMode } from "../../../../packages/shared/src/models/account-weight";
 import type { CompactionSummaryResponse } from "../../../../packages/shared/src/protocol/message";
 import type {
@@ -20,7 +34,7 @@ export function putTopModels(
   updatedAt: number | null,
 ): Promise<{ models: TopModelEntry[] | null; updatedAt: number | null }> {
   const cleanOrigin = host.url.replace(/\/+$/, "");
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/top-models`, {
+  return cairnFetch(host, teamTopModelsPath(teamId), {
     method: "PUT",
     headers: { Origin: cleanOrigin },
     body: { models, updatedAt },
@@ -41,7 +55,7 @@ export function setActiveMachineAccount(
 }
 
 const accountsPath = (teamId: string, hostId: string) =>
-  `/api/teams/${encodeURIComponent(teamId)}/machines/${encodeURIComponent(hostId)}/accounts`;
+  machineAccountsPath(teamId, hostId);
 
 export function fetchHostAccounts(
   host: HostConfig,
@@ -107,7 +121,7 @@ export function saveProviderOrder(
   teamId: string,
   order: readonly string[],
 ): Promise<{ order: string[] }> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/provider-order`, {
+  return cairnFetch(host, teamProviderOrderPath(teamId), {
     method: "PUT",
     body: { order: [...order] },
   });
@@ -118,7 +132,7 @@ export function checkRuntimeUpdates(
   teamId: string,
   options: { machineId?: string; runtime?: string } = {},
 ): Promise<{ ok: boolean; machines: string[] }> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/providers/runtimes/check-updates`, {
+  return cairnFetch(host, teamProviderRuntimesCheckUpdatesPath(teamId), {
     method: "POST",
     body: options,
   });
@@ -132,7 +146,7 @@ export function triggerRuntimeUpdate(
 ): Promise<{ ok: boolean; machines: string[] }> {
   return cairnFetch(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/providers/runtimes/${encodeURIComponent(runtime)}/update`,
+    teamProviderRuntimeUpdatePath(teamId, runtime),
     { method: "POST", body: machineId ? { machineId } : {} },
   );
 }
@@ -180,7 +194,7 @@ export function testProvider(
 ): Promise<{ ok?: boolean; status?: string; latencyMs?: number | null; error?: string | null; reason?: string | null }> {
   return cairnFetch(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/providers/${encodeURIComponent(providerId)}/test`,
+    teamProviderTestPath(teamId, providerId),
     { method: "POST", body: model ? { model } : {} },
   );
 }
@@ -193,7 +207,7 @@ export function testSubscriptionModel(
 ): Promise<{ ok?: boolean; status?: string; latencyMs?: number | null; error?: string | null; reason?: string | null }> {
   return cairnFetch(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/subscription-models/${encodeURIComponent(vendor)}/test`,
+    teamSubscriptionModelTestPath(teamId, vendor),
     { method: "POST", body: { model } },
   );
 }
@@ -203,7 +217,7 @@ export function updateTopModels(
   teamId: string,
   models: TopModelEntry[],
 ): Promise<unknown> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/top-models`, {
+  return cairnFetch(host, teamTopModelsPath(teamId), {
     method: "PUT",
     body: {
       models: models.map((m) => ({ ...m, thinkingLevel: m.thinkingLevel ?? null })),
@@ -225,7 +239,7 @@ export function createCairnProvider(
   teamId: string,
   body: CreateProviderInput,
 ): Promise<unknown> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/providers`, {
+  return cairnFetch(host, teamProvidersPath(teamId), {
     method: "POST",
     body,
   });
@@ -248,7 +262,7 @@ export function updateCairnProvider(
   id: string,
   body: Partial<CreateProviderInput>,
 ): Promise<unknown> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/providers/${encodeURIComponent(id)}`, {
+  return cairnFetch(host, teamProviderPath(teamId, id), {
     method: "PATCH",
     body,
   });
@@ -285,7 +299,7 @@ export function patchTeam(
   teamId: string,
   patch: { automaticAccountSwitching: boolean },
 ): Promise<CairnTeam> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}`, { method: "PATCH", body: patch });
+  return cairnFetch(host, teamPath(teamId), { method: "PATCH", body: patch });
 }
 
 export type LocalServerKind = "ollama" | "openai";

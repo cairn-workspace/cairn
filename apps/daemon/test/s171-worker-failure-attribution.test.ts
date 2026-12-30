@@ -4,7 +4,7 @@ import type {
   StreamAppendResponse,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { OarWorkerSessionDispatcher } from '../src/runtime/oar/worker-stream.js';
+import { OarWorkerSessionDispatcher } from '../src/engine/oar/worker-stream.js';
 
 describe('s171 worker failure attribution', () => {
   test('appends structured error record with FailureClass and model before reporting failed when runSession throws', async () => {

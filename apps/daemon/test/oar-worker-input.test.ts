@@ -22,10 +22,10 @@ import type {
   OarRuntimeClient,
   OarRuntimeSession,
   OarWorkerInputQueue as OarWorkerInputQueueContract,
-} from '../src/runtime/oar/worker-adapter.js';
-import { runOarWorkerSession } from '../src/runtime/oar/worker-adapter.js';
-import { OarWorkerSessionDispatcher } from '../src/runtime/oar/worker-stream.js';
-import { OarWorkerInputQueue } from '../src/runtime/oar/worker-stream-dispatcher.js';
+} from '../src/engine/oar/worker-adapter.js';
+import { runOarWorkerSession } from '../src/engine/oar/worker-adapter.js';
+import { OarWorkerSessionDispatcher } from '../src/engine/oar/worker-stream.js';
+import { OarWorkerInputQueue } from '../src/engine/oar/worker-stream-dispatcher.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',

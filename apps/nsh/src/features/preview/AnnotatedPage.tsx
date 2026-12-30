@@ -19,6 +19,8 @@ import { roleWords } from "../../lib/note-phrase";
 import { stagePortalActive } from "../../lib/stage-portal";
 import { addNote, annotating, changeNote, findNoteTarget, markSurface, nextNoteNumber, notesOn, noteTargetOf, noteToOpen, removeNote } from "../../store/app-store";
 import { createComposerEditor } from "../../ui/composer-editor";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { FloatingSurface } from "../../ui/floating-primitives";
 import { Icon } from "../../ui/icons";
 import { FILL, glassOverPage } from "../../ui/surface-tokens";
@@ -70,18 +72,41 @@ export function AnnotatedPage(props: { testID: string; attachmentId: string; act
     if (at) origin.set({ x: at.pagePosition.x, y: at.pagePosition.y, width: at.bounds.size.width, height: at.bounds.size.height });
   };
 
+  const noteAction = useFallibleAction<"save" | "remove">({ resetOn: () => props.attachmentId });
+  let lastFailedRemoveId: string | null = null;
   const close = () => {
     editing.set(null);
     session.setText("");
+    noteAction.clearError();
   };
   const save = () => {
     const now = editing();
     const body = session.text().trim();
     const file = target();
     if (!now || !body || !file) return;
-    if (now.note !== undefined) void changeNote(now.note, body);
-    else void addNote(file, { anchor: now.anchor, body, crop: cropOf(now.pick).ready });
-    close();
+    lastFailedRemoveId = null;
+    void noteAction
+      .run(
+        async () => {
+          if (now.note !== undefined) await changeNote(now.note, body);
+          else await addNote(file, { anchor: now.anchor, body, crop: cropOf(now.pick).ready });
+        },
+        { key: "save", fallbackError: t("annotate.saveFailed") },
+      )
+      .then((ok) => {
+        if (ok) close();
+      });
+  };
+  const removeActiveNote = (id: string) => {
+    lastFailedRemoveId = id;
+    void noteAction
+      .run(() => removeNote(id), { key: "remove", fallbackError: t("annotate.removeFailed") })
+      .then((ok) => {
+        if (ok) {
+          lastFailedRemoveId = null;
+          close();
+        }
+      });
   };
   const session = createComposerEditor(save);
 
@@ -227,7 +252,20 @@ export function AnnotatedPage(props: { testID: string; attachmentId: string; act
         }}
       />
       <If when={on() && !editing() && !stagePortalActive()}>
-        <View style={{ position: "absolute", left: 0, right: 0, bottom: 16, pointerEvents: "box-none" }} class="items-center">
+        <View style={{ position: "absolute", left: 0, right: 0, bottom: 16, pointerEvents: "box-none" }} class="items-center gap-1.5">
+          <InlineErrorSlot
+            testID="annotate-action-error"
+            compact
+            message={noteAction.error()}
+            onRetry={() => {
+              if (lastFailedRemoveId) removeActiveNote(lastFailedRemoveId);
+              else save();
+            }}
+            onDismiss={() => {
+              lastFailedRemoveId = null;
+              noteAction.clearError();
+            }}
+          />
           <FloatingSurface preset="pill" testID="annotate-hint" style={glassOverPage()} class="h-10 flex-row items-center gap-2.5 pl-2 pr-1.5">
             <View class="h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15">
               <Icon name="pen-tool" size={12} tone="fg" />
@@ -262,7 +300,7 @@ export function AnnotatedPage(props: { testID: string; attachmentId: string; act
             placement="bottom"
             overPage
             placeholder={t("annotate.placeholder")}
-            busy={false}
+            busy={noteAction.pending()}
             leading={
               activePinNumber() !== null ? (
                 <View testID="annotate-note-pin" class="h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-primary px-1.5">
@@ -277,10 +315,10 @@ export function AnnotatedPage(props: { testID: string; attachmentId: string; act
                 <Button
                   testID="annotate-remove"
                   accessibilityLabel={t("annotate.remove")}
+                  disabled={noteAction.pending()}
                   onPress={() => {
                     const id = now().note;
-                    close();
-                    if (id !== undefined) void removeNote(id);
+                    if (id !== undefined) removeActiveNote(id);
                   }}
                   class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
                 >
