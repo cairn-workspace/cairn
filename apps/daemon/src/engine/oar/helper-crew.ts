@@ -45,32 +45,23 @@ import {
 } from './helper-crew/types.js';
 
 export type {
-  AdmitHelperFn,
-  AdmitHelperResult,
   AnswerHelperResult,
   CallHelperInput,
   CallHelperResult,
   GitExec,
-  GitExecResult,
-  GitSnapshot,
   HelperCrewManagerOptions,
-  HelperCrewTransport,
   HelperOptionItem,
   HelperReportPayload,
   HelperSendMode,
   HelperSpawnOptions,
-  HelperSpawnResult,
   HelperSubagent,
   HelperSubagentInfo,
   HelperSubagentReport,
   HelperSubagents,
   HelperSummary,
-  HelperWorkspaceMode,
   MergeHelperResult,
   SendHelperResult,
-  StartedHelper,
   StopHelperResult,
-  WaitHelperEntry,
   WaitHelpersResult,
 } from './helper-crew/types.js';
 

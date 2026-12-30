@@ -11,9 +11,6 @@ import type {
 import { sleep as defaultSleep } from '@cairn/shared';
 import type { OarWorkerAdapterOptions } from './worker-adapter.js';
 import {
-  type OarWorkerDispatcherOptions,
-  type OarWorkerHeldSession,
-  type OarWorkerInput,
   OarWorkerSessionDispatcher,
   type OarWorkerSessionRunner,
 } from './worker-stream-dispatcher.js';
@@ -22,19 +19,14 @@ import {
   type MachineAccountSyncStreamEvent,
   type OarWorkerComputerReceiver,
   type OarWorkerStreamCallbackOptions,
-  type OarWorkerStreamEventHandlerOptions,
 } from './worker-stream-events.js';
 
 export {
   createOarWorkerStreamEventHandler,
   type MachineAccountSyncStreamEvent,
   type OarWorkerComputerReceiver,
-  type OarWorkerDispatcherOptions,
-  type OarWorkerHeldSession,
-  type OarWorkerInput,
   OarWorkerSessionDispatcher,
   type OarWorkerSessionRunner,
-  type OarWorkerStreamEventHandlerOptions,
 };
 
 async function rejectComputerCall(

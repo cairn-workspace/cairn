@@ -11,16 +11,6 @@ import { type FrameH264AccessUnitInput, frameH264AccessUnit } from './mac-screen
 
 const execFileAsync = promisify(execFile);
 
-export type WindowsInputAction =
-  | { readonly type: 'move'; readonly x: number; readonly y: number }
-  | {
-      readonly type: 'click';
-      readonly x: number;
-      readonly y: number;
-      readonly button?: 'left' | 'right' | 'middle';
-    }
-  | { readonly type: 'key'; readonly vk: number; readonly up?: boolean };
-
 export interface WindowsCaptureCapabilities {
   readonly platform?: string;
   readonly dxgiAvailable: boolean;
@@ -34,16 +24,6 @@ export interface WindowsCapturedFrame {
   readonly height: number;
   readonly pngBytes: Uint8Array;
   readonly nonBlank: boolean;
-}
-
-export interface WindowsInputDispatchDeps {
-  readonly cuaCallTool?: (name: string, args: Record<string, unknown>) => Promise<unknown>;
-  readonly execPowerShell?: (script: string) => Promise<{ stdout: string; stderr: string }>;
-}
-
-export interface WindowsInputDispatchResult {
-  readonly ok: boolean;
-  readonly backend: 'cua-driver' | 'send-input';
 }
 
 export interface WindowsDesktopStreamOptions {
