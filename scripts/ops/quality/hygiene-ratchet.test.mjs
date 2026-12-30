@@ -51,11 +51,11 @@ test('a new unused export is refused even when an old one goes at the same time'
   assert.deepEqual(compareExports(new Map([['a.ts', ['old']]]), { 'a.ts': ['old'] }), []);
 });
 
-test('services/machines and agent-turn-kernel carry no remaining unused exports in hygiene debt', () => {
+test('machines and agent-turn-kernel carry no remaining unused exports in hygiene debt', () => {
   const debt = JSON.parse(readFileSync(resolve(process.cwd(), DEBT_FILE), 'utf8'));
   const remaining = Object.keys(debt.unusedExports).filter(
     (file) =>
-      file.startsWith('apps/server/src/services/machines/') ||
+      file.startsWith('apps/server/src/machines/') ||
       file === 'apps/server/src/services/oar/agent-turn-kernel.ts',
   );
   assert.deepEqual(remaining, []);

@@ -1,9 +1,9 @@
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
+import { connectOarMachineRunner } from '../src/engine/machine-oar-runner.js';
 import { saveMachineJson, statePaths } from '../src/machine/state.js';
 import { createMachineToolService } from '../src/machine/tools/service.js';
-import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import { commitEnv, runGit } from '../src/workspace/git/index.js';
 import { WorkspacePortAllocator } from '../src/workspace/port-allocator.js';
 import { fakeLogger } from './fake-logger.js';

@@ -84,10 +84,6 @@ const INFERRED_ROUTES = [
   'PATCH /api/schedules/{id}',
   'DELETE /api/todos/{id}',
   'DELETE /api/projects/{id}',
-  'POST /api/actions/proposals/{id}/answer',
-  'GET /api/actions/journal',
-  'GET /api/actions/proposals',
-  'POST /api/actions/journal/{id}/undo',
   'DELETE /api/schedules/{id}',
   'POST /api/schedules/{id}/run',
   'DELETE /api/teams/{id}/skills/{sid}',
@@ -529,7 +525,7 @@ describe('todo CRUD (the demo surface: curl create/read/update/delete)', () => {
     );
     expect(closed.phase).toBe('closed');
     await expectErrorShape(
-      await req(s.app, 'PATCH', `/api/todos/${created.id}`, { phase: 'planning' }),
+      await req(s.app, 'PATCH', `/api/todos/${created.id}`, { phase: 'building' }),
       409,
     );
     const reopened = todoRecordSchema.parse(
@@ -542,7 +538,7 @@ describe('todo CRUD (the demo surface: curl create/read/update/delete)', () => {
     expect(moved.phase).toBe('done');
     expect(moved.v).toBe(reopened.v + 1);
     await expectErrorShape(
-      await req(s.app, 'PATCH', `/api/todos/${created.id}`, { phase: 'confirm' }),
+      await req(s.app, 'PATCH', `/api/todos/${created.id}`, { phase: 'needs_input' }),
       409,
     );
     const reordered = todoRecordSchema.parse(

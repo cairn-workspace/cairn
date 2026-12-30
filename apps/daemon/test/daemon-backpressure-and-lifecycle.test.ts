@@ -9,10 +9,10 @@ import {
   readAvailableMemoryBytes,
 } from '../src/backend/memory-hold.js';
 import * as cliModule from '../src/cli.js';
+import { productionOarLifecycleOptions } from '../src/engine/oar/lifecycle-store.js';
 import * as memoryProbeModule from '../src/inventory/memory-probe.js';
 import * as processTreeModule from '../src/machine/process-tree.js';
 import { ProcessTree, SESSION_TREE_ENV } from '../src/machine/process-tree.js';
-import { productionOarLifecycleOptions } from '../src/runtime/oar/lifecycle-store.js';
 
 const tempDirs: string[] = [];
 const spawnedPids = new Set<number>();

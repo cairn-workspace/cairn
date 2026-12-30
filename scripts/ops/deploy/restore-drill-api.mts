@@ -5,8 +5,8 @@ import { chiefMessage, chiefThread, team, todo } from '../../../apps/server/src/
 import { seed } from '../../../apps/server/src/db/seed.js';
 import { newMcpOAuthState } from '../../../apps/server/src/integrations/mcp-servers.js';
 import { createEphemeralSecretBox } from '../../../apps/server/src/lib/secret-box.js';
-import { createStreamTicketBook } from '../../../apps/server/src/services/machines/browser-session.js';
-import { MachineWakeHub } from '../../../apps/server/src/services/machines/machine-wake-hub.js';
+import { createStreamTicketBook } from '../../../apps/server/src/machines/browser-session.js';
+import { MachineWakeHub } from '../../../apps/server/src/machines/machine-wake-hub.js';
 import { createApp } from '../../../apps/server/src/system/app.js';
 import { ConversationStreamHub, TeamStreamHub } from '../../../apps/server/src/system/events.js';
 

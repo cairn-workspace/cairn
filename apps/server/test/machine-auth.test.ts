@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { machine } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
+import { enrollMachine } from '../src/machines/machines.js';
 import {
   bearer,
   machineStillAuthorized,
@@ -10,7 +11,6 @@ import {
   registerMachineAuth,
   unauthorized,
 } from '../src/routes/machine-auth.js';
-import { enrollMachine } from '../src/services/machines/machines.js';
 import { bootServer } from './helpers.js';
 
 describe('routes/machine-auth', () => {

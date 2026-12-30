@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { createDb } from '../src/db/client.js';
+import { openDbWithHandle } from '../src/db/client.js';
 import {
   chiefThread,
   chiefTurnUsage,
@@ -20,7 +20,7 @@ import {
   provider,
   team,
 } from '../src/db/schema.js';
-import { connectorToolDefsForTeam } from '../src/integrations/connector-broker.js';
+import { connectorToolDescriptorsForTeam } from '../src/integrations/connector-broker.js';
 import { scanLocalSkills } from '../src/integrations/skills.js';
 import { memoryScopeRoot } from '../src/memory/memory-files.js';
 import {
@@ -54,8 +54,8 @@ afterEach(() => {
 });
 
 describe('coordinator TTFT caches and P50/P95 metrics (#5988)', () => {
-  test('connectorToolDefsForTeam sorts deterministically, reuses cache, and invalidates on DB update', () => {
-    const db = createDb(':memory:');
+  test('connectorToolDescriptorsForTeam sorts deterministically, reuses cache, and invalidates on DB update', () => {
+    const db = openDbWithHandle(':memory:').db;
     const now = Date.now();
     db.insert(team).values({ id: 't1', name: 'Team 1', createdAt: now }).run();
     db.insert(mcpConnector)
@@ -87,10 +87,10 @@ describe('coordinator TTFT caches and P50/P95 metrics (#5988)', () => {
       })
       .run();
 
-    const first = connectorToolDefsForTeam(db, 't1', { readOnlyOnly: true });
+    const first = connectorToolDescriptorsForTeam(db, 't1');
     expect(first.map((d) => d.name)).toEqual(['connector_zeta__z_read', 'connector_zeta__a_read']);
 
-    const second = connectorToolDefsForTeam(db, 't1', { readOnlyOnly: true });
+    const second = connectorToolDescriptorsForTeam(db, 't1');
     expect(second).toEqual(first);
     expect(second).not.toBe(first);
 
@@ -109,12 +109,12 @@ describe('coordinator TTFT caches and P50/P95 metrics (#5988)', () => {
       .where(eq(mcpConnector.id, 'c1'))
       .run();
 
-    const third = connectorToolDefsForTeam(db, 't1', { readOnlyOnly: true });
+    const third = connectorToolDescriptorsForTeam(db, 't1');
     expect(third.map((d) => d.name)).toEqual(['connector_zeta__m_read']);
   });
 
   test('syncCoordinatorPiAgentDir skips redundant disk writes on cache hit and invalidates on change or deletion', () => {
-    const db = createDb(':memory:');
+    const db = openDbWithHandle(':memory:').db;
     const dataDir = makeTempDir('cairn-pi-cache-');
     const now = Date.now();
     db.insert(team).values({ id: 't1', name: 'Team 1', createdAt: now }).run();
@@ -192,7 +192,7 @@ describe('coordinator TTFT caches and P50/P95 metrics (#5988)', () => {
   });
 
   test('defaultAppendSystemPromptLoader caches across unchanged calls, invalidates on MEMORY.md/skill/project changes, and preserves frozen memory prefix', async () => {
-    const db = createDb(':memory:');
+    const db = openDbWithHandle(':memory:').db;
     const dataDir = makeTempDir('cairn-prompt-data-');
     const skillsDir = makeTempDir('cairn-prompt-skills-');
     const now = Date.now();
@@ -314,7 +314,7 @@ describe('coordinator TTFT caches and P50/P95 metrics (#5988)', () => {
       maxMs: 300,
     });
 
-    const db = createDb(':memory:');
+    const db = openDbWithHandle(':memory:').db;
     const now = Date.now();
     db.insert(team).values({ id: 't1', name: 'Team 1', createdAt: now }).run();
     db.insert(chiefThread)

@@ -8,14 +8,14 @@ import {
   parseStoredCapabilities,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { openDb } from '../src/db/client.js';
+import { openDbWithHandle } from '../src/db/client.js';
 import { chiefMessage, machine, team, user } from '../src/db/schema.js';
-import { shouldForceCoordinatorCompactionHandoff } from '../src/services/coordinator/coordinator-compaction-routing.js';
 import {
   hasHeadroomForRole,
   remainingEffectiveCapacity,
-} from '../src/services/machines/account-pool-routing.js';
-import { chooseRunnerVendorAccount } from '../src/services/machines/runner-account-eligibility.js';
+} from '../src/machines/account-pool-routing.js';
+import { chooseRunnerVendorAccount } from '../src/machines/runner-account-eligibility.js';
+import { shouldForceCoordinatorCompactionHandoff } from '../src/services/coordinator/coordinator-compaction-routing.js';
 import { oarHandoffSummaryKindSchema } from '../src/services/oar/oar-session-handoff.js';
 import {
   retireRunnerAccountOnQuota,
@@ -40,7 +40,7 @@ const makeUsage = (usedPercent: number) => ({
 
 describe('issue #7797', () => {
   test('retireRunnerAccountOnQuota updates activeAccountId and notifies runner', () => {
-    const db = openDb(':memory:');
+    const db = openDbWithHandle(':memory:').db;
     db.insert(team).values({ id: 't1', name: 'T1', createdAt: NOW }).run();
     const a1 = makeAccount('a1');
     const a2 = makeAccount('a2');
@@ -173,7 +173,7 @@ describe('issue #7797', () => {
   test('single-path native summary and model-bucket 429 reason on account_switched', () => {
     expect(oarHandoffSummaryKindSchema.safeParse('compaction_model').success).toBe(false);
     expect(oarHandoffSummaryKindSchema.safeParse('native').success).toBe(true);
-    const db = openDb(':memory:');
+    const db = openDbWithHandle(':memory:').db;
     db.insert(team).values({ id: 't1', name: 'T1', createdAt: NOW }).run();
     db.insert(user)
       .values({ id: 'u1', displayName: 'U1', createdAt: NOW } as typeof user.$inferInsert)

@@ -116,7 +116,7 @@ function wakeTurnIntact(db: Db, row: TodoRow, workKey: string): boolean {
 function reconcileRow(
   deps: OwnerDeps,
   row: TodoRow,
-  options?: { adoptedWakeStepId?: string },
+  options?: { adoptedWakeStepId?: string; skipOwnerNotify?: boolean },
 ): void {
   const ownership = ownershipOf(deps.db, row);
   const owner = ownership?.owner ?? NOBODY;
@@ -169,6 +169,9 @@ function reconcileRow(
   if (ownership.reason === 'question') {
     if (row.coordinatorTurn?.workKey.startsWith('question:') === true) {
       cancelUnstartedWake(deps, row);
+    }
+    if (ownership.workKey.startsWith('needs_input:') && options?.skipOwnerNotify !== true) {
+      notifyOwner(deps, row, 'confirm');
     }
     return;
   }
@@ -228,7 +231,7 @@ export function seedOwnerCheckpoints(db: Db): number {
 export function reconcileOwners(
   deps: OwnerDeps,
   todoIds?: readonly string[],
-  options?: { adoptedWakeStepId?: string },
+  options?: { adoptedWakeStepId?: string; skipOwnerNotify?: boolean },
 ): void {
   const rows = deps.db
     .select()

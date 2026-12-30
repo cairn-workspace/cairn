@@ -9,19 +9,19 @@ import { diagnosticsOfLogger } from '../lib/logger.js';
 import { limitApiRequestBody } from '../lib/request-body-limit.js';
 import { runWithLocale } from '../lib/request-locale.js';
 import { registerTokenAuth } from '../lib/token-auth.js';
+import { resolveBrowserSession } from '../machines/browser-session.js';
+import {
+  deviceStreamsOf,
+  pairedDeviceExists,
+  pairedDeviceIdOfToken,
+  touchPairedDevice,
+} from '../machines/paired-devices.js';
 import { createDiagnosticsRoutes, DIAGNOSTICS_ERRORS_PATH } from '../routes/diagnostics.js';
 import { createRoutes } from '../routes/index.js';
 import { createMachineRoutes, registerMachineAuth } from '../routes/machine.js';
 import { createMobileRoutes } from '../routes/mobile.js';
 import { createRemoteRoutes } from '../routes/remote.js';
 import { createRunnerInstallRoutes } from '../routes/runner-install.js';
-import { resolveBrowserSession } from '../services/machines/browser-session.js';
-import {
-  deviceStreamsOf,
-  pairedDeviceExists,
-  pairedDeviceIdOfToken,
-  touchPairedDevice,
-} from '../services/machines/paired-devices.js';
 import { NotFoundError } from '../services/tasks/builds.js';
 import { PhaseTransitionError } from '../services/tasks/phase.js';
 import type { AppContext } from './context.js';

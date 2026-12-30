@@ -12,8 +12,8 @@ import {
 } from '@cairn/shared';
 import type { Hono } from 'hono';
 import { HttpError, parseWith } from '../../lib/errors.js';
-import { isModelConfirmationMismatchError } from '../../services/machines/account-model-ineligibility.js';
-import { publishLinkedTodo } from '../../services/machines/runner-offline.js';
+import { isModelConfirmationMismatchError } from '../../machines/account-model-ineligibility.js';
+import { publishLinkedTodo } from '../../machines/runner-offline.js';
 import {
   notifyHelperSlotChange,
   promoteNextQueuedHelper,

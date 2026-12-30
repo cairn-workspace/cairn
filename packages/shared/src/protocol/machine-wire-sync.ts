@@ -177,6 +177,16 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/oar/history/search',
+    reason: '[design] OAR runner host-tool read-only transcript search for its owned session',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/oar/history/read',
+    reason: '[design] OAR runner host-tool read-only transcript read for its owned session',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/oar/sessions/{id}/control-result',
     reason:
       '[design] OAR runner response for session control actions (compact, contextBreakdown, setModel, setEffort, sideQuestion)',

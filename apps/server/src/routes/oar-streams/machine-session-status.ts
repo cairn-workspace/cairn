@@ -1,20 +1,24 @@
 import {
+  isOwnerWaitingSessionStatus,
   MACHINE_API_ROUTES,
   machineOarSessionStatusBodySchema,
   machineOarWorkerControlResultBodySchema,
+  type OarWarmRetention,
   SSE_EVENT_TYPES,
   streamCreateSessionResponseSchema,
   streamWriteCheckpointRequestSchema,
   streamWriteCheckpointResponseSchema,
 } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
+import { todo } from '../../db/schema.js';
 import { runReflexionCycle } from '../../integrations/skill-lifecycle.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
+import { publishLinkedTodo } from '../../machines/runner-offline.js';
 import {
   hasPendingParkedOarQuestion,
   parkPendingOarQuestionsForSession,
 } from '../../services/coordinator/coordinator-question-store.js';
-import { publishLinkedTodo } from '../../services/machines/runner-offline.js';
 import {
   cascadeStopHelpersForParent,
   notifyHelperSlotChange,
@@ -56,11 +60,6 @@ import {
   settleAutomaticAccountSwitchOnTurnEnd,
   withOarSessionAccount,
 } from '../../services/providers/automatic-account-switch.js';
-import { settleAutomationRun } from '../../services/schedules/automation-pipeline.js';
-import {
-  recordScheduledSessionFailure,
-  settleScheduledSessionCompletion,
-} from '../../services/schedules/schedules.js';
 import { settleFixedTaskApp } from '../../services/tasks/task-apps.js';
 import {
   advanceMergeQueueOfSession,
@@ -68,6 +67,11 @@ import {
 } from '../../services/tasks/task-ship.js';
 import { oarFailureReasonOf, readOarStreamTail } from '../../services/tasks/todo-read.js';
 import { testWaitingTasksOfProject } from '../../state/projects/main-catch-up.js';
+import { settleAutomationRun } from '../../state/schedules/automation-pipeline.js';
+import {
+  recordScheduledSessionFailure,
+  settleScheduledSessionCompletion,
+} from '../../state/schedules/schedules.js';
 import type { AppContext } from '../../system/context.js';
 import { emitOarWorkerSessionSpans } from '../../system/runtime-otel.js';
 import { jsonBody } from '../helpers.js';
@@ -367,13 +371,19 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
         updated.status === 'interrupted')
     ) {
       settleFixedTaskApp(ctx, updated.id, updated.status === 'completed' ? 'completed' : 'ended');
-      if (row.status === 'waiting_question' && updated.status === 'completed') {
+      const ownerWaiting = isOwnerWaitingSessionStatus(row.status);
+      if (ownerWaiting) {
         parkPendingOarQuestionsForSession(oarControlPlaneDepsOf(ctx), updated.id);
+      } else {
+        const warmIdleEnded =
+          row.status === 'warm_idle' &&
+          (updated.status === 'disposed' ||
+            updated.status === 'interrupted' ||
+            updated.status === 'failed');
+        closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), updated.id, {
+          includeParked: updated.status !== 'completed' && !warmIdleEnded,
+        });
       }
-      const warmIdleDisposed = row.status === 'warm_idle' && updated.status === 'disposed';
-      closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), updated.id, {
-        includeParked: updated.status !== 'completed' && !warmIdleDisposed,
-      });
       const settledShip = settleOarSessionShipIfPending({
         db: ctx.db,
         store: oarStreamStoreOf(ctx),
@@ -417,7 +427,15 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
     }
     const parkedForQuestion =
       updated.kind === 'worker' &&
-      updated.status === 'completed' &&
+      (updated.status === 'completed' ||
+        (row.status === 'waiting_question' &&
+          (updated.status === 'disposed' ||
+            updated.status === 'interrupted' ||
+            updated.status === 'failed')) ||
+        (row.status === 'warm_idle' &&
+          (updated.status === 'disposed' ||
+            updated.status === 'interrupted' ||
+            updated.status === 'failed'))) &&
       (hasPendingParkedOarQuestion(ctx.db, updated.id) ||
         hasPendingQuestionFollowup(ctx.db, updated.id));
     let automationQuiet = false;
@@ -498,6 +516,7 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
       updated.kind === 'worker' &&
       watchedByCoordinator &&
       (updated.status === 'completed' || updated.status === 'failed');
+    let lifecycleNeedsOwnerNotified = false;
     if (
       !parkedForQuestion &&
       !answersNextMessage &&
@@ -523,6 +542,9 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
           }),
           lifecycleOutcome,
         );
+        if (lifecycleOutcome === 'waiting_question') {
+          lifecycleNeedsOwnerNotified = true;
+        }
       } catch (error) {
         ctx.logger?.warn(
           {
@@ -571,7 +593,10 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
           oarWorkerTodoSyncDepsOf(ctx),
           { ...updated, kind: 'worker' },
           updated.status as Parameters<typeof syncOarWorkerTodoStatus>[2],
-          { fromStatus: row.status },
+          {
+            fromStatus: row.status,
+            ...(lifecycleNeedsOwnerNotified ? { skipOwnerNotify: true } : {}),
+          },
         );
       } catch (error) {
         ctx.logger?.warn(
@@ -649,10 +674,47 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
       }
     }
     const finalSession = sessionRow(ctx, sessionId) ?? updated;
+    const warmRetention = resolveWorkerWarmRetention(ctx, finalSession);
     return c.json(
       streamCreateSessionResponseSchema.parse({
         session: withOarSessionAccount(oarStreamStoreOf(ctx), finalSession),
+        ...(warmRetention !== undefined ? { warmRetention } : {}),
       }),
     );
   });
+}
+
+const PRESERVED_TODO_PHASES: readonly string[] = [
+  'needs_input',
+  'waiting_merge',
+  'building',
+  'confirm',
+  'queued',
+];
+
+function resolveWorkerWarmRetention(
+  ctx: Parameters<typeof oarStreamStoreOf>[0],
+  sessionRowValue: { readonly id: string; readonly kind: string; readonly status: string },
+): OarWarmRetention | undefined {
+  if (sessionRowValue.kind !== 'worker') return undefined;
+  if (
+    sessionRowValue.status === 'waiting_question' ||
+    hasPendingParkedOarQuestion(ctx.db, sessionRowValue.id) ||
+    hasPendingQuestionFollowup(ctx.db, sessionRowValue.id)
+  ) {
+    return 'preserve';
+  }
+  const linked = ctx.db
+    .select({ phase: todo.phase, archivedAt: todo.archivedAt })
+    .from(todo)
+    .where(eq(todo.latestBuildId, sessionRowValue.id))
+    .get();
+  if (
+    linked !== undefined &&
+    linked.archivedAt === null &&
+    PRESERVED_TODO_PHASES.includes(linked.phase)
+  ) {
+    return 'preserve';
+  }
+  return 'reclaim_promptly';
 }

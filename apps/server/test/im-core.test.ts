@@ -27,6 +27,7 @@ import type {
 } from '../src/integrations/im/types.js';
 import { notifyChiefMessage } from '../src/integrations/notifications/notifications.js';
 import { nowMs } from '../src/lib/ids.js';
+import { upsertChiefRow } from '../src/machines/machine-deps.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { executeAction } from '../src/runtime/actions/action-registry.js';
 import {
@@ -36,14 +37,12 @@ import {
   runEffectRow,
 } from '../src/runtime/actions/external-effects.js';
 import { endingText, proposeAction } from '../src/runtime/actions/proposal-store.js';
-import { coordinatorInputs } from '../src/services/coordinator/coordinator-inputs.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import {
   announceQuestion,
   answerQuestion,
   createOrGetQuestion,
 } from '../src/services/coordinator/coordinator-questions.js';
-import { upsertChiefRow } from '../src/services/machines/machine-deps.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 let s: TestServer;
@@ -1749,7 +1748,13 @@ describe('Wave 4B UX fixes', () => {
     const first = latestChiefStep();
     claimTurn(first.id);
     session.handlers.onMessage(inbound('55', '1+1?', '777'));
-    expect(coordinatorInputs(s.db, first.buildId)).toHaveLength(2);
+    expect(
+      s.db
+        .select()
+        .from(coordinatorInput)
+        .where(eq(coordinatorInput.threadId, first.buildId))
+        .all(),
+    ).toHaveLength(2);
     const queued = latestChiefStep();
     expect(queued.id).not.toBe(first.id);
     expect(queued.status).toBe('pending');

@@ -1,17 +1,17 @@
 import type { MachineAccountEntry, MachineVendorAccounts } from '@cairn/shared';
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
-import { openDb } from '../src/db/client.js';
+import { openDbWithHandle } from '../src/db/client.js';
 import { machine, session, team } from '../src/db/schema.js';
 import {
   pacedRemainingEffectiveCapacity,
   pruneAccountRoutingCursors,
   WORKER_RESERVE_THRESHOLD_PERCENT,
-} from '../src/services/machines/account-pool-routing.js';
+} from '../src/machines/account-pool-routing.js';
 import {
   chooseRunnerVendorAccount,
   resolveNextRunnerVendorAccount,
-} from '../src/services/machines/runner-account-eligibility.js';
+} from '../src/machines/runner-account-eligibility.js';
 import {
   cleanupRemovedAccountRoutingState,
   MAX_ACCOUNT_SWITCHES_PER_TURN,
@@ -272,7 +272,7 @@ describe('anti-ping-pong, 30s vendor circuit breaker, CAS validation, and remova
   });
 
   test('CAS re-validation rejects paused, removed, suspended, expired, and seq races and cleans up removed accounts', () => {
-    const db = openDb(':memory:');
+    const db = openDbWithHandle(':memory:').db;
     db.insert(team)
       .values({
         id: 't1',

@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { chief as chiefTable, chiefThread, project, session, todo } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { attachOarWorkerFile } from '../src/services/conversations/agent-attachments.js';
+import { attachOarWorkerFile } from '../src/runtime/conversations/agent-attachments.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const REPORT_V1 = Buffer.from('<html><body><h1>Acceptance v1</h1></body></html>', 'utf8');

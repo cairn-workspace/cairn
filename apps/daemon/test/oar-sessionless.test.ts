@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   createAgySessionlessOperations,
   type SessionlessRuntime,
-} from '../src/runtime/oar/sessionless.js';
+} from '../src/engine/oar/sessionless.js';
 
 const AVAILABLE: AvailableInstallation = {
   kind: 'available',

@@ -17,15 +17,15 @@ import {
   machine,
   providerCredentialState,
 } from '../src/db/schema.js';
-import { claimPendingChiefStep } from '../src/services/coordinator/coordinator-steps.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import type { StepRow } from '../src/services/machines/machine-deps.js';
+import type { StepRow } from '../src/machines/machine-deps.js';
 import {
   MACHINE_STALE_OFFLINE_MS,
   markConnected,
   markOffline,
   sweepStaleMachines,
-} from '../src/services/machines/machines.js';
+} from '../src/machines/machines.js';
+import { claimPendingChiefStep } from '../src/services/coordinator/coordinator-steps.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import {
   type ProviderCredentialStateMachine as CredentialSM,
   ProviderCredentialStateMachine,

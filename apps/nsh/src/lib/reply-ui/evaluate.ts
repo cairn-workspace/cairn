@@ -312,12 +312,12 @@ function evaluateChain(node: AnyNode, scope: Scope): unknown {
     }
     case "UnaryExpression": {
       if (node.operator === "typeof" && node.argument.type === "Identifier" && !scope.find(node.argument.name) && !Object.hasOwn(GLOBALS, node.argument.name)) return "undefined";
-      const value = evaluate(node.argument, scope) as any;
+      const value = evaluate(node.argument, scope);
       switch (node.operator) {
-        case "-": return -value;
-        case "+": return +value;
+        case "-": return -Number(value);
+        case "+": return Number(value);
         case "!": return !value;
-        case "~": return ~value;
+        case "~": return ~Number(value);
         case "typeof": return typeof value;
         case "void": return undefined;
         default: return reject(`unsupported ${node.operator}`);

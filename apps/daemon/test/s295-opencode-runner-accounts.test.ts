@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
-import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
+import { RunnerAccountsManager } from '../src/engine/oar/runner-accounts.js';
 
 const temps: string[] = [];
 function makeTempHome(): string {

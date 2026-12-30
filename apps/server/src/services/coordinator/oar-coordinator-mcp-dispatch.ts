@@ -1,3 +1,4 @@
+import { type AgentRole, assertRoleCapability, assertRoleTrustTier } from '@cairn/oar-runtime';
 import {
   devinSweVariant,
   neutralizeIssueAttachmentTokens,
@@ -8,7 +9,9 @@ import {
   type TaskSegment,
   THINKING_LEVELS,
   type ThinkingLevel,
+  TODO_MODES,
   TOOL_NAMES,
+  type TodoMode,
   thinkingLevelSchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
@@ -137,7 +140,11 @@ export async function handleDispatchTask(
   deps: CoordinatorMcpDeps,
   runtime: CoordinatorDispatchRuntime,
   args: Record<string, unknown>,
+  role: AgentRole = 'coordinator',
 ) {
+  assertRoleCapability(role, 'dispatch_tasks');
+  assertRoleCapability(role, 'mutate_durable_state');
+  assertRoleTrustTier(role, 'state_mutation');
   const mergeRequest = quotedOwnerMessage(deps, args, 'mergeRequestQuote');
   const dispatched = await dispatchTask(deps, runtime, args);
   if (mergeRequest !== null && 'todoId' in dispatched) {
@@ -161,6 +168,14 @@ async function dispatchTask(
         (item): item is string => typeof item === 'string' && item.trim() !== '',
       )
     : undefined;
+  const rawMode = args.mode;
+  let explicitMode: TodoMode | undefined;
+  if (rawMode !== undefined) {
+    if (typeof rawMode !== 'string' || !(TODO_MODES as readonly string[]).includes(rawMode)) {
+      throw new HttpError(400, `mode must be one of: ${TODO_MODES.join(', ')}`);
+    }
+    explicitMode = rawMode as TodoMode;
+  }
   const targetTodoId = str(args, 'todoId');
   const sourceTodoId = str(args, 'sourceTodoId');
   const supersedesTodoId = str(args, 'supersedesTodoId');
@@ -270,6 +285,7 @@ async function dispatchTask(
         sourceTodoId: lineageTodoRow.id,
         decisions: resolved.inheritedDecisions,
         userSpecAttachmentIds: resolved.inheritedUserSpecAttachmentIds,
+        ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
       });
     }
     const turnOrigin = resolveDispatchTodoOrigin(deps, rawPrompt ?? rawBriefing ?? title ?? '');
@@ -295,6 +311,7 @@ async function dispatchTask(
         title: titlePlan.title,
         projectId: str(args, 'projectId'),
         origin: mergedOrigin,
+        ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
       });
       if (titlePlan.needsModelRefine) {
         scheduleAsyncTaskTitleRefine(deps, {
@@ -316,6 +333,7 @@ async function dispatchTask(
       title: titlePlan.title,
       projectId: str(args, 'projectId'),
       origin: { turnOrigin: turnOrigin.turnOrigin },
+      ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
     });
     if (titlePlan.needsModelRefine) {
       scheduleAsyncTaskTitleRefine(deps, {
@@ -491,6 +509,7 @@ async function dispatchTask(
         rawBriefing,
         turnOrigin,
         ...(scopedTurnSegment !== undefined ? { scopedTurnSegment } : {}),
+        includePriorWorkerHandoff: lineageTodoRow !== null && targetTodoRow === null,
       },
     );
     finalOrigin = resolved.origin;
@@ -627,6 +646,7 @@ async function dispatchTask(
     ...(routeOverrideUpdate !== undefined ? { routeOverrideUpdate } : {}),
     ...(inheritedDecisions.length > 0 ? { inheritedDecisions } : {}),
     ...(inheritedUserSpecAttachmentIds.length > 0 ? { inheritedUserSpecAttachmentIds } : {}),
+    mode: explicitMode ?? targetTodoRow?.mode ?? 'execute',
   });
   const todoResult =
     linkedTodo !== null
@@ -636,6 +656,7 @@ async function dispatchTask(
           seqNum: linkedTodo.seqNum,
           title: linkedTodo.title,
           link: safeTaskLink(linkedTodo),
+          mode: linkedTodo.mode,
           projectId: linkedTodo.projectId,
           record: { projectId: linkedTodo.projectId },
         }

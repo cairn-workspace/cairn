@@ -4,9 +4,12 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 import {
   DEFAULT_NSH_CHANNEL,
+  extractLatestJsonUpdatedAt,
   fetchNshPublishedSha,
+  fetchNshRelease,
   filterCandidatesByAge,
   isCandidateBehindPublished,
+  isWithinReleaseCooldown,
   NSH_BUNDLE_PATHS,
   nshBundleChanged,
   nshChannelReleaseTag,
@@ -207,4 +210,131 @@ test('nsh bundle excludes nested feature test files and models-accounts tests li
     assert.equal(existsSync(resolve('apps/nsh/test/models-accounts', name)), true, name);
     assert.equal(existsSync(resolve('apps/nsh', name)), false, name);
   }
+});
+
+test('isWithinReleaseCooldown skips bursts within window, expires at boundary, and respects force/0/invalid timestamps', () => {
+  const nowMs = Date.parse('2026-12-30T03:30:00Z');
+  const twentyMinAgo = '2026-12-30T03:10:00Z';
+  const thirtyMinAgo = '2026-12-30T03:00:00Z';
+  const fortyMinAgo = '2026-12-30T02:50:00Z';
+
+  // Cooldown active (< 30m)
+  assert.equal(
+    isWithinReleaseCooldown({
+      publishedAtIso: twentyMinAgo,
+      minIntervalMinutes: 30,
+      nowMs,
+      force: false,
+    }),
+    true,
+  );
+
+  // Cooldown expired (>= 30m)
+  assert.equal(
+    isWithinReleaseCooldown({
+      publishedAtIso: thirtyMinAgo,
+      minIntervalMinutes: 30,
+      nowMs,
+      force: false,
+    }),
+    false,
+  );
+  assert.equal(
+    isWithinReleaseCooldown({
+      publishedAtIso: fortyMinAgo,
+      minIntervalMinutes: 30,
+      nowMs,
+      force: false,
+    }),
+    false,
+  );
+
+  // force=true bypasses cooldown
+  assert.equal(
+    isWithinReleaseCooldown({
+      publishedAtIso: twentyMinAgo,
+      minIntervalMinutes: 30,
+      nowMs,
+      force: true,
+    }),
+    false,
+  );
+
+  // minIntervalMinutes=0 bypasses cooldown
+  assert.equal(
+    isWithinReleaseCooldown({
+      publishedAtIso: twentyMinAgo,
+      minIntervalMinutes: 0,
+      nowMs,
+      force: false,
+    }),
+    false,
+  );
+
+  // Missing or unparseable timestamp safely proceeds
+  assert.equal(
+    isWithinReleaseCooldown({
+      publishedAtIso: null,
+      minIntervalMinutes: 30,
+      nowMs,
+      force: false,
+    }),
+    false,
+  );
+  assert.equal(
+    isWithinReleaseCooldown({
+      publishedAtIso: 'not-a-timestamp',
+      minIntervalMinutes: 30,
+      nowMs,
+      force: false,
+    }),
+    false,
+  );
+
+  // Future timestamp (clock skew) does not wedge releases
+  assert.equal(
+    isWithinReleaseCooldown({
+      publishedAtIso: '2026-12-30T03:45:00Z',
+      minIntervalMinutes: 30,
+      nowMs,
+      force: false,
+    }),
+    false,
+  );
+});
+
+test('extractLatestJsonUpdatedAt reads only latest.json updated_at and safely returns null when missing or invalid', () => {
+  const ts = '2026-12-30T03:10:00Z';
+  assert.equal(
+    extractLatestJsonUpdatedAt({
+      published_at: '2026-12-20T00:00:00Z',
+      assets: [
+        { name: 'Cairn.dmg', updated_at: '2026-12-30T03:09:00Z' },
+        { name: 'latest.json', updated_at: ts },
+      ],
+    }),
+    ts,
+  );
+  assert.equal(
+    extractLatestJsonUpdatedAt({
+      published_at: ts,
+      assets: [{ name: 'Cairn.dmg', updated_at: ts }],
+    }),
+    null,
+  );
+  assert.equal(
+    extractLatestJsonUpdatedAt({
+      assets: [{ name: 'latest.json', updated_at: 'invalid' }],
+    }),
+    null,
+  );
+  assert.equal(extractLatestJsonUpdatedAt(null), null);
+  assert.equal(
+    fetchNshRelease({
+      repo: 'cairn-workspace/cairn',
+      channel: 'canary',
+      gh: () => '{not-valid-json',
+    }),
+    null,
+  );
 });

@@ -22,13 +22,12 @@ import {
   todo,
   user,
 } from '../../db/schema.js';
-import type { ConnectorBrokerDeps } from '../../integrations/connector-broker.js';
 import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { HttpError } from '../../lib/errors.js';
+import { coordinatorMachineNames } from '../../machines/machine-display.js';
+import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
+import { attachmentIdsInUserText } from '../../runtime/conversations/attachment-authorization.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
-import { attachmentIdsInUserText } from '../conversations/attachment-authorization.js';
-import { coordinatorMachineNames } from '../machines/machine-display.js';
-import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import type { DispatchOrigin } from '../oar/dispatch-request-lineage.js';
 import { oarQuestionOwnerAnswerTexts } from '../oar/oar-control-plane-hooks.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
@@ -121,11 +120,6 @@ export interface CoordinatorMcpDeps {
 
   readonly externalMcpServers?: readonly CredentialFreeMcpServerSpec[];
 
-  readonly connectorBroker?: {
-    readonly deps: ConnectorBrokerDeps;
-    readonly mcpGrant?: readonly string[];
-    readonly assertTurnClaim?: () => void;
-  };
   readonly turnPrompt?: () => string | null;
   readonly turnOwnerMessageIds?: () => readonly string[];
   readonly turnId?: () => string | null;

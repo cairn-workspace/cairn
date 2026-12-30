@@ -3,7 +3,7 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, extname, isAbsolute, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ATTACHMENT_MAX_BYTES } from '@cairn/shared';
-import { attachOarWorkerFile } from '../conversations/agent-attachments.js';
+import { attachOarWorkerFile } from '../../runtime/conversations/agent-attachments.js';
 
 const ALLOWED_EXTENSIONS: readonly string[] = [
   '.html',

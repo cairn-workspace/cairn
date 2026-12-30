@@ -1,5 +1,20 @@
 import { connect as wsConnect, type WebSocketConnection } from "websocket";
-import { oarApprovalPath, oarRecordPath } from "../../../../packages/shared/src/protocol/client-api/index";
+import {
+  authStreamTicketPath,
+  chiefThreadModelPath,
+  chiefThreadPath,
+  oarApprovalPath,
+  oarRecordPath,
+  oarSessionAccountPath,
+  oarSessionHandoffPath,
+  oarSessionHandoffTargetsPath,
+  oarSessionInputPath,
+  oarSessionModelPath,
+  oarSessionPath,
+  oarSessionRecordsPath,
+  oarSessionStopPath,
+  streamConversationsPath,
+} from "../../../../packages/shared/src/protocol/client-api/index";
 import type {
   CairnContextUsage,
   CairnConversationModel,
@@ -22,7 +37,7 @@ export async function fetchOarRecords(
     records?: OarStreamRecord[];
     summary?: { subagentPaths?: string[][] };
     latestGlobalSeq?: number;
-  }>(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/records?viewKind=worker${limit ? `&limit=${limit}` : ""}${beforeSeq ? `&beforeSeq=${beforeSeq}` : ""}`);
+  }>(host, oarSessionRecordsPath(sessionId, { viewKind: "worker", limit, beforeSeq }));
   return {
     nativeAgents: Array.isArray(data.summary?.subagentPaths)
       ? data.summary.subagentPaths.filter(
@@ -53,7 +68,7 @@ export function sendOarInput(
   clientMessageId: string,
   arrival?: MessageArrival,
 ): Promise<unknown> {
-  return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/input`, {
+  return cairnFetch(host, oarSessionInputPath(sessionId), {
     method: "POST",
     body: { text, clientMessageId, ...(arrival ? { arrival } : {}) },
   });
@@ -66,13 +81,13 @@ export function withdrawOarInput(
 ): Promise<unknown> {
   return cairnFetch(
     host,
-    `/api/oar/sessions/${encodeURIComponent(sessionId)}/input/${encodeURIComponent(clientMessageId)}`,
+    oarSessionInputPath(sessionId, clientMessageId),
     { method: "DELETE" },
   );
 }
 
 export function stopOarSession(host: HostConfig, sessionId: string): Promise<unknown> {
-  return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/stop`, {
+  return cairnFetch(host, oarSessionStopPath(sessionId), {
     method: "POST",
     body: {},
   });
@@ -84,7 +99,7 @@ export async function fetchOarHandoffTargets(
 ): Promise<OarHandoffTarget[]> {
   const data = await cairnFetch<{ targets?: OarHandoffTarget[] }>(
     host,
-    `/api/oar/sessions/${encodeURIComponent(sessionId)}/handoff-targets`,
+    oarSessionHandoffTargetsPath(sessionId),
   );
   return Array.isArray(data?.targets) ? data.targets : [];
 }
@@ -96,7 +111,7 @@ export function handoffOarSession(
 ): Promise<OarHandoffResponse> {
   return cairnFetch<OarHandoffResponse>(
     host,
-    `/api/oar/sessions/${encodeURIComponent(sessionId)}/handoff`,
+    oarSessionHandoffPath(sessionId),
     {
       method: "POST",
       body,
@@ -109,7 +124,7 @@ export function setOarModel(
   sessionId: string,
   model: { provider: string; modelId: string; thinkingLevel?: string | null; serviceTier?: string | null } | null,
 ): Promise<{ applied?: "now" | "next_turn" }> {
-  return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/model`, {
+  return cairnFetch(host, oarSessionModelPath(sessionId), {
     method: "PUT",
     body: {
       model: model ? { ...model, thinkingLevel: model.thinkingLevel ?? null } : null,
@@ -123,7 +138,7 @@ export async function fetchOarSession(
 ): Promise<CairnOarSession | null> {
   const res = await cairnFetch<{ session?: CairnOarSession | null }>(
     host,
-    `/api/oar/sessions/${encodeURIComponent(sessionId)}`,
+    oarSessionPath(sessionId),
   );
   return res.session ?? null;
 }
@@ -133,7 +148,7 @@ export function switchOarSessionAccount(
   sessionId: string,
   accountId: string,
 ): Promise<{ ok: true; restarted: boolean; session: CairnOarSession }> {
-  return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/account`, {
+  return cairnFetch(host, oarSessionAccountPath(sessionId), {
     method: "PUT",
     body: { accountId },
   });
@@ -147,7 +162,7 @@ export interface StreamTicketReply {
 
 export async function requestStreamTicket(host: HostConfig): Promise<StreamTicketReply | null> {
   try {
-    return await cairnFetch<StreamTicketReply>(host, "/api/auth/stream-ticket", { method: "POST" });
+    return await cairnFetch<StreamTicketReply>(host, authStreamTicketPath(), { method: "POST" });
   } catch {
     return null;
   }
@@ -160,7 +175,7 @@ export async function followStreamConversations(
   revision: number,
 ): Promise<boolean> {
   try {
-    await cairnFetch(host, `/api/streams/${encodeURIComponent(connectionId)}/conversations`, {
+    await cairnFetch(host, streamConversationsPath(connectionId), {
       method: "PUT",
       body: { conversationIds, revision },
     });
@@ -177,12 +192,12 @@ export function fetchThreadStatus(
 ): Promise<{ conversationModel?: CairnConversationModel | null; context?: CairnContextUsage | null }> {
   return cairnFetch(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/chief?threadId=${encodeURIComponent(threadId)}`,
+    chiefThreadPath(teamId, threadId),
   );
 }
 
 export function fetchOarModel(host: HostConfig, sessionId: string): Promise<CairnConversationModel> {
-  return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/model`);
+  return cairnFetch(host, oarSessionModelPath(sessionId));
 }
 
 export function setThreadModel(
@@ -193,7 +208,7 @@ export function setThreadModel(
 ): Promise<unknown> {
   return cairnFetch(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/model`,
+    chiefThreadModelPath(teamId, threadId),
     {
       method: "PUT",
       

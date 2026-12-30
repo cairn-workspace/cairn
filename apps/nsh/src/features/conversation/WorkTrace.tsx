@@ -8,6 +8,8 @@ import { stepImagePath, stepMark, type TraceItem, type WorkStep } from "../../li
 import { cachedFullStep, loadFullStepRecords, stepInputText, stepTruncationSummary } from "../../lib/step-full-text";
 import { currentTodo, hostConfig, openAttachment, selfMachineId, traceLocale } from "../../store/app-store";
 import { CopyButton } from "../../ui/copy-button";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { Appear } from "../../ui/appear";
 import { FoldChevron } from "../../ui/fold-chevron";
 import { Icon } from "../../ui/icons";
@@ -173,14 +175,12 @@ function StepFailure(props: { exitCode?: number }) {
 function StepCard(props: { step: WorkStep; running: boolean }) {
   const expanded = signal(false);
   const loadedEntry = signal<{ key: string; step: WorkStep } | null>(null);
-  const loadingFull = signal(false);
-  const loadErrorKey = signal<string | null>(null);
+  const loadAction = useFallibleAction({ resetOn: () => props.step.key });
   const s = () => {
     const entry = loadedEntry();
     if (entry && entry.key === props.step.key) return entry.step;
     return cachedFullStep(props.step) ?? props.step;
   };
-  const loadError = () => loadErrorKey() === props.step.key;
   const shell = () => s().tool === "run";
   const input = () => stepInputText(s());
   const output = () => s().detail || (props.running ? traceText().waitingOutput : "");
@@ -193,26 +193,24 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
     if (!current.truncatedRecords?.length) return current;
     const host = hostConfig();
     if (!host) {
-      loadErrorKey.set(props.step.key);
+      loadAction.setError(traceText().loadFullFailed);
       return current;
     }
-    loadingFull.set(true);
-    loadErrorKey.set(null);
-    try {
-      const full = await loadFullStepRecords(host, current);
-      loadedEntry.set({ key: props.step.key, step: full });
-      if (expandAfter) {
-        holdTraceScroll();
-        animateLayout("ease");
-        expanded.set(true);
-      }
-      return full;
-    } catch {
-      loadErrorKey.set(props.step.key);
-      return current;
-    } finally {
-      loadingFull.set(false);
-    }
+    let resolved = current;
+    await loadAction.run(
+      async () => {
+        const full = await loadFullStepRecords(host, current);
+        loadedEntry.set({ key: props.step.key, step: full });
+        resolved = full;
+        if (expandAfter) {
+          holdTraceScroll();
+          animateLayout("ease");
+          expanded.set(true);
+        }
+      },
+      { fallbackError: traceText().loadFullFailed },
+    );
+    return resolved;
   };
   const copyInputText = async () => {
     const full = await ensureFullStep(false);
@@ -275,25 +273,30 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
         {(info) => (
           <View testID="work-step-truncation" class="flex-row items-center justify-between gap-2 rounded-md bg-background/55 px-2.5 py-1.5">
             <Text testID="work-step-truncation-label" class="flex-1 text-[12px] text-muted-foreground">
-              {loadError()
-                ? traceText().loadFullFailed
-                : info().originalChars > 0
-                  ? traceText().truncatedChars(info().shownChars, info().originalChars)
-                  : traceText().truncatedUnknown}
+              {info().originalChars > 0
+                ? traceText().truncatedChars(info().shownChars, info().originalChars)
+                : traceText().truncatedUnknown}
             </Text>
             <Button
               testID="load-full-step"
-              disabled={loadingFull()}
+              disabled={loadAction.pending()}
               onPress={() => void ensureFullStep(true)}
               class="shrink-0 rounded-md px-2 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
             >
               <Text class="text-[12px] font-medium text-foreground">
-                {loadingFull() ? traceText().loadingFull : traceText().loadFull}
+                {loadAction.pending() ? traceText().loadingFull : traceText().loadFull}
               </Text>
             </Button>
           </View>
         )}
       </If>
+      <InlineErrorSlot
+        testID="work-step-load-error"
+        compact
+        message={loadAction.error()}
+        onRetry={() => void ensureFullStep(true)}
+        onDismiss={loadAction.clearError}
+      />
       <If when={!props.running && Boolean(stepDuration(s().durationMs, traceLocale()))}>
         <Text testID="work-tool-exact-duration" class="px-2 pb-1 text-[12px] text-muted-foreground/70" style={{ fontVariant: ["tabular-nums"] }}>
           {traceText().workedFor(stepDuration(s().durationMs, traceLocale()))}

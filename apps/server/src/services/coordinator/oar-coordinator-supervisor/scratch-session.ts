@@ -1,8 +1,8 @@
 import type { RawEvent } from '@cairn/oar-runtime';
 import { accountVendorOfHarnessRuntime, parseStoredCapabilities } from '@cairn/shared';
 import { nowMs } from '../../../lib/ids.js';
-import type { CompactionSummarize } from '../../conversations/compaction-summary.js';
-import { isRunnerVendorAccountUsable } from '../../machines/runner-account-eligibility.js';
+import { isRunnerVendorAccountUsable } from '../../../machines/runner-account-eligibility.js';
+import type { CompactionSummarize } from '../../../runtime/conversations/compaction-summary.js';
 import { uncachedTokenTotals } from '../../oar/oar-token-totals.js';
 import { localMachineRow } from '../coordinator-account.js';
 import {
@@ -179,6 +179,7 @@ export async function runStandaloneOarOneShot(
   const live = await openCoordinatorOarSession({
     sessionId: created.session.id,
     runtime,
+    role: 'oneshot',
     registry: state.registry,
     store: state.deps.store,
     lifecycleStore: state.lifecycleStore,

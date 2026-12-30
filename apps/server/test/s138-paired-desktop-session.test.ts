@@ -3,11 +3,8 @@ import { BROWSER_AUTH_HEADER } from '@cairn/shared';
 import { writeOwnerPassword } from '@cairn/shared/owner-password';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { openDb } from '../src/db/client.js';
-import {
-  AUTH_COOKIE,
-  revokeAllExternalBrowserSessions,
-} from '../src/services/machines/browser-session.js';
+import { openDbWithHandle } from '../src/db/client.js';
+import { AUTH_COOKIE, revokeAllExternalBrowserSessions } from '../src/machines/browser-session.js';
 import { bootServer } from './helpers.js';
 
 function extractCookieValue(setCookieHeader: string | null, name: string): string | null {
@@ -23,7 +20,7 @@ function bootPersistentRemoteServer(opts: {
   authToken: string;
   environmentId: string;
 }) {
-  const db = openDb(opts.dbPath);
+  const db = openDbWithHandle(opts.dbPath).db;
   // Mirror apps/server/src/index.ts startup: external password/access sessions are revoked on boot,
   // while paired device sessions and paired_device rows persist across deploys/restarts.
   revokeAllExternalBrowserSessions(db);

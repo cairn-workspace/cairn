@@ -50,14 +50,14 @@ type SqliteDb = {
 type BetterSqliteCtor = new (path: string) => SqliteDb;
 
 async function loadBetterSqlite(): Promise<BetterSqliteCtor> {
-  const mod = (await import('better-sqlite3')) as unknown as {
-    default?: BetterSqliteCtor;
-  } & BetterSqliteCtor;
-  return (mod.default ?? mod) as BetterSqliteCtor;
+  const mod = await import('better-sqlite3');
+  const ctor: unknown = 'default' in mod ? mod.default : mod;
+  return ctor as BetterSqliteCtor;
 }
 
 function sqliteOf(db: Db): SqliteDb {
-  return (db as unknown as { $client: SqliteDb }).$client;
+  const client: unknown = Reflect.get(db, '$client');
+  return client as SqliteDb;
 }
 
 type HostMigrationCtx = {

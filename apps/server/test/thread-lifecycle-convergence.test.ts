@@ -41,7 +41,6 @@ import {
 } from '../src/services/oar/oar-worker-wake-coalesce.js';
 import { settleOarWorkerTodoStopped } from '../src/services/oar/worker-todo-sync-prompts.js';
 import { applyOarQuotaWait, quotaWaitForSession } from '../src/services/providers/quota-wait.js';
-import { ARCHIVED_SCHEDULE_PAUSE_REASON } from '../src/services/schedules/schedules.js';
 import { stopActiveStepsForArchive } from '../src/services/tasks/build-stop.js';
 import { recordClientPresence } from '../src/services/tasks/thread-presence.js';
 import {
@@ -50,6 +49,7 @@ import {
   setTodoArchived,
   setTodoPhase,
 } from '../src/services/tasks/todos.js';
+import { ARCHIVED_SCHEDULE_PAUSE_REASON } from '../src/state/schedules/schedules.js';
 import type { AppContext } from '../src/system/context.js';
 import { bootServer, insertMachine, postProject } from './helpers.js';
 

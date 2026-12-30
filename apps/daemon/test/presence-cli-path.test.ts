@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createOarPresenceCapabilitiesCollector } from '../src/runtime/oar/presence-capabilities.js';
+import { createOarPresenceCapabilitiesCollector } from '../src/engine/oar/presence-capabilities.js';
 
 const originalPath = process.env.PATH;
 

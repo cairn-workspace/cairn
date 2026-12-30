@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { chiefMessage, notification, schedule } from '../src/db/schema.js';
+import type { MachineDeps, StepRow } from '../src/machines/machine-deps.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
-import type { MachineDeps, StepRow } from '../src/services/machines/machine-deps.js';
 import {
   agentTurnKind,
   chiefStepAgent,

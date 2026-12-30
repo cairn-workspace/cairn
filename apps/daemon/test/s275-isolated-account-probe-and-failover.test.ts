@@ -3,12 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AvailableInstallation } from '@botiverse/oar';
 import { afterEach, describe, expect, test } from 'vitest';
-import { createOarPresenceCapabilitiesCollector } from '../src/runtime/oar/presence-capabilities.js';
+import { createOarPresenceCapabilitiesCollector } from '../src/engine/oar/presence-capabilities.js';
 import {
   type RunnerAccountRuntime,
   RunnerAccountsManager,
-} from '../src/runtime/oar/runner-accounts.js';
-import type { SessionlessRuntime } from '../src/runtime/oar/sessionless.js';
+} from '../src/engine/oar/runner-accounts.js';
+import type { SessionlessRuntime } from '../src/engine/oar/sessionless.js';
 
 const tempDirs: string[] = [];
 afterEach(() => {

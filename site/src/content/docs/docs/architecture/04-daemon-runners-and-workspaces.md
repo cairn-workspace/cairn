@@ -24,10 +24,10 @@ flowchart TD
 
 ## Enrollment & Presence Lifecycle
 
-1. **Enrollment**: `apps/daemon/src/machine-enroll.ts` exchanges an enrollment token for a persistent machine credential validated by `apps/server/src/routes/machine-auth.ts` and `apps/server/src/services/machines/machine-credential.ts`.
-2. **Outbound Wake Link**: `apps/daemon/src/machine-client.ts` maintains an authenticated outbound channel to `apps/server/src/services/machines/machine-wake-hub.ts` and `apps/server/src/routes/machine-presence.ts`.
+1. **Enrollment**: `apps/daemon/src/machine-enroll.ts` exchanges an enrollment token for a persistent machine credential validated by `apps/server/src/routes/machine-auth.ts` and `apps/server/src/machines/machine-credential.ts`.
+2. **Outbound Wake Link**: `apps/daemon/src/machine-client.ts` maintains an authenticated outbound channel to `apps/server/src/machines/machine-wake-hub.ts` and `apps/server/src/routes/machine-presence.ts`.
 3. **Callbacks**: Task results, tool outputs, and stream chunks return via `apps/server/src/routes/machine-callbacks.ts` using typed schemas in `packages/shared/src/protocol/machine-wire.ts`.
-4. **Revocation**: `apps/server/src/services/machines/machine-revoke.ts` immediately invalidates a machine's credential and cuts off new dispatches.
+4. **Revocation**: `apps/server/src/machines/machine-revoke.ts` immediately invalidates a machine's credential and cuts off new dispatches.
 
 ## Workspace Isolation & CoW Strategy
 
@@ -37,7 +37,7 @@ Every run gets an isolated directory under `<CAIRN_HOME>/workspaces/<conversatio
 - **Fast dependency reuse (`apps/daemon/src/workspace-deps-template.ts`)**: Avoids copying gigabytes of `node_modules` by leveraging copy-on-write (CoW) cloning and reusable template caches where the host filesystem supports it.
 - **Port isolation (`apps/daemon/src/workspace-port-allocator.ts`)**: Allocates non-overlapping ephemeral ports per task workspace so concurrent agents running dev servers never collide.
 - **Project setup & hooks (`apps/daemon/src/workspace/setup-env.ts`, `apps/daemon/src/workspace-hooks.ts`, `apps/daemon/src/workspace-include.ts`)**: Copies allowlisted local files (such as env templates) and runs configured setup hooks predictably.
-- **Disk monitoring & reclamation (`apps/daemon/src/workspace-disk.ts`, `apps/daemon/src/workspace/reclaim.ts`, `apps/server/src/services/machines/machine-workspaces.ts`)**: Reports disk pressure to clients and automatically reclaims worktrees whose tasks are in `ENDED_PHASES` (`done`, `stopped`, `closed`) and whose OAR sessions are terminal, strictly excluding active or waiting sibling sessions.
+- **Disk monitoring & reclamation (`apps/daemon/src/workspace-disk.ts`, `apps/daemon/src/workspace/reclaim.ts`, `apps/server/src/machines/machine-workspaces.ts`)**: Reports disk pressure to clients and automatically reclaims worktrees whose tasks are in `ENDED_PHASES` (`done`, `stopped`, `closed`) and whose OAR sessions are terminal, strictly excluding active or waiting sibling sessions.
 
 ## Runner Operations & Self-Update
 

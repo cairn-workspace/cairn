@@ -11,18 +11,18 @@ import type {
 } from '@cairn/shared';
 import { machineStreamEventSchema } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
-import { MachineClient } from '../src/machine/client.js';
-import { statePaths } from '../src/machine/state.js';
-import { createMachineToolService } from '../src/machine/tools/service.js';
-import { DAEMON_VERSION } from '../src/machine/version.js';
-import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
-import type { OarWorkerRunInput, OarWorkerRunResult } from '../src/runtime/oar/worker-adapter.js';
+import { connectOarMachineRunner } from '../src/engine/machine-oar-runner.js';
+import type { OarWorkerRunInput, OarWorkerRunResult } from '../src/engine/oar/worker-adapter.js';
 import {
   createOarWorkerStreamEventHandler,
   OarWorkerSessionDispatcher,
   startOarWorkerMachineStream,
-} from '../src/runtime/oar/worker-stream.js';
-import { normalizeOarComputerCall } from '../src/runtime/oar/worker-stream-events.js';
+} from '../src/engine/oar/worker-stream.js';
+import { normalizeOarComputerCall } from '../src/engine/oar/worker-stream-events.js';
+import { MachineClient } from '../src/machine/client.js';
+import { statePaths } from '../src/machine/state.js';
+import { createMachineToolService } from '../src/machine/tools/service.js';
+import { DAEMON_VERSION } from '../src/machine/version.js';
 import { createWorkspaceFileService } from '../src/workspace/file-read.js';
 import { testTempDir } from './test-temp-dir.js';
 

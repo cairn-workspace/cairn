@@ -8,17 +8,17 @@ import {
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { machine, session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
-import type { AppContext } from '../../system/context.js';
 import {
   isModelConfirmationMismatchError,
   markAccountModelIneligible,
-} from '../machines/account-model-ineligibility.js';
-import { machineRowDisplayName } from '../machines/machine-display.js';
+} from '../../machines/account-model-ineligibility.js';
+import { machineRowDisplayName } from '../../machines/machine-display.js';
 import {
   isRunnerVendorAccountSwitchDestination,
   isRunnerVendorAccountUsable,
   resolveNextRunnerVendorAccount,
-} from '../machines/runner-account-eligibility.js';
+} from '../../machines/runner-account-eligibility.js';
+import type { AppContext } from '../../system/context.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
 import {
   buildOarWorkerEventPlan,

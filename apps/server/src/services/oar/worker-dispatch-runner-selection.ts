@@ -22,13 +22,13 @@ import type { Db } from '../../db/client.js';
 import { machine, project, providerCredentialState, session, team } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
-import { earliestResumeAt } from '../coordinator/coordinator-account.js';
-import { WORKER_RESERVE_THRESHOLD_PERCENT } from '../machines/account-pool-routing.js';
-import { machineRowDisplayName } from '../machines/machine-display.js';
+import { WORKER_RESERVE_THRESHOLD_PERCENT } from '../../machines/account-pool-routing.js';
+import { machineRowDisplayName } from '../../machines/machine-display.js';
 import {
   chooseRunnerVendorAccount,
   isRunnerVendorAccountUsable,
-} from '../machines/runner-account-eligibility.js';
+} from '../../machines/runner-account-eligibility.js';
+import { earliestResumeAt } from '../coordinator/coordinator-account.js';
 import { isTeamAutomaticAccountSwitchingEnabled } from '../providers/account-switch-effects.js';
 import { missingCapabilityItems, workerToolsRefusal } from '../tasks/dispatch-eligibility.js';
 import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';
@@ -357,27 +357,6 @@ function runnerLowDiskMessage(
     : `${name} 的 ${disk.location.volume} 只剩 ${freeGb} GB`;
 }
 
-const RUNNER_CRITICAL_MEMORY_FLOOR_MB = 640;
-const RUNNER_CRITICAL_MEMORY_RATIO = 0.04;
-const RUNNER_CRITICAL_MEMORY_PRESSURE = 0.96;
-
-function runnerCriticalMemoryMessage(
-  runner: Pick<FullMachineRow, 'name' | 'capabilities'>,
-): string | null {
-  const hw = runner.capabilities?.hardware;
-  if (hw === undefined) return null;
-  const pressureCritical =
-    typeof hw.memoryPressure === 'number' && hw.memoryPressure >= RUNNER_CRITICAL_MEMORY_PRESSURE;
-  const belowCriticalFloor =
-    hw.memoryTotalMb !== undefined &&
-    hw.memoryTotalMb > 2048 &&
-    (hw.memoryAvailableMb < RUNNER_CRITICAL_MEMORY_FLOOR_MB ||
-      hw.memoryAvailableMb / hw.memoryTotalMb < RUNNER_CRITICAL_MEMORY_RATIO);
-  if (!pressureCritical && !belowCriticalFloor) return null;
-  const freeGb = (Math.max(0, hw.memoryAvailableMb) / 1024).toFixed(1);
-  return `${machineRowDisplayName(runner)} 可用内存仅剩 ${freeGb} GB`;
-}
-
 function runnerLowMemoryMessage(
   runner: Pick<FullMachineRow, 'name' | 'capabilities'>,
 ): string | null {
@@ -548,10 +527,6 @@ export function tryWorkerDispatchRunner(
     if (lowDisk !== null) {
       throw new HttpError(409, lowDisk, DISPATCH_REJECT_CODES.runnerDiskLow);
     }
-    const criticalMemory = runnerCriticalMemoryMessage(runner);
-    if (criticalMemory !== null) {
-      throw new HttpError(409, criticalMemory, DISPATCH_REJECT_CODES.runnerMemoryLow);
-    }
     if (runtime !== undefined) {
       const unsupported = runtimeUnsupportedReason(runner, runtime, options?.model);
       if (unsupported !== null) {
@@ -600,17 +575,11 @@ export function tryWorkerDispatchRunner(
   const runtimeReasons: string[] = [];
   const capabilityReasons: string[] = [];
   const diskReasons: string[] = [];
-  const memoryReasons: string[] = [];
   const softMemoryCapable: FullMachineRow[] = [];
   const strictlyCapable = connected.filter((row) => {
     const lowDisk = runnerLowDiskMessage(row);
     if (lowDisk !== null) {
       diskReasons.push(lowDisk);
-      return false;
-    }
-    const criticalMemory = runnerCriticalMemoryMessage(row);
-    if (criticalMemory !== null) {
-      memoryReasons.push(criticalMemory);
       return false;
     }
     if (runtime !== undefined) {
@@ -634,20 +603,7 @@ export function tryWorkerDispatchRunner(
   const capable = strictlyCapable.length > 0 ? strictlyCapable : softMemoryCapable;
 
   if (capable.length === 0) {
-    if (
-      memoryReasons.length > 0 &&
-      diskReasons.length === 0 &&
-      runtimeReasons.length === 0 &&
-      capabilityReasons.length === 0
-    ) {
-      throw new HttpError(409, memoryReasons.join('；'), DISPATCH_REJECT_CODES.runnerMemoryLow);
-    }
-    if (
-      diskReasons.length > 0 &&
-      memoryReasons.length === 0 &&
-      runtimeReasons.length === 0 &&
-      capabilityReasons.length === 0
-    ) {
+    if (diskReasons.length > 0 && runtimeReasons.length === 0 && capabilityReasons.length === 0) {
       throw new HttpError(409, diskReasons.join('；'), DISPATCH_REJECT_CODES.runnerDiskLow);
     }
     if (runtimeReasons.length > 0 && capabilityReasons.length === 0) {
@@ -662,9 +618,6 @@ export function tryWorkerDispatchRunner(
     }
     if (diskReasons.length > 0 && capabilityReasons.length === 0) {
       throw new HttpError(409, diskReasons.join('；'), DISPATCH_REJECT_CODES.runnerDiskLow);
-    }
-    if (memoryReasons.length > 0 && capabilityReasons.length === 0) {
-      throw new HttpError(409, memoryReasons.join('；'), DISPATCH_REJECT_CODES.runnerMemoryLow);
     }
     throw new HttpError(
       409,
@@ -932,7 +885,6 @@ export function isRunnerEligibleForDispatch(
   if (!runner.online || !deps.machineHub.isConnected(runner.id)) return false;
   if (runnerOutOfWindow(runner.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL)) return false;
   if (runnerLowDiskMessage(runner) !== null) return false;
-  if (runnerCriticalMemoryMessage(runner) !== null) return false;
   const runtime = options?.runtime;
   if (runtime !== undefined && runtimeUnsupportedReason(runner, runtime, options?.model) !== null) {
     return false;
@@ -1000,30 +952,6 @@ export function workspaceUnreachableError(runner: { id: string; name: string } |
 }
 
 export const DEFAULT_QUOTA_COOLDOWN_MS = 60_000;
-
-export function providerQuotaCooldownUntil(
-  db: Db,
-  teamId: string,
-  providerKey: string,
-  now = nowMs(),
-): number | null {
-  const row = db
-    .select()
-    .from(providerCredentialState)
-    .where(
-      and(
-        eq(providerCredentialState.provider, providerKey),
-        eq(providerCredentialState.credentialFingerprint, `${teamId}:${providerKey}`),
-      ),
-    )
-    .get();
-  if (row === undefined || row.state !== 'usage_limit') return null;
-  const until =
-    typeof row.resetAt === 'number' && Number.isFinite(row.resetAt)
-      ? row.resetAt
-      : row.updatedAt + DEFAULT_QUOTA_COOLDOWN_MS;
-  return until > now ? until : null;
-}
 
 function runnerAccountScopedForTeamCooldown(
   db: Db,

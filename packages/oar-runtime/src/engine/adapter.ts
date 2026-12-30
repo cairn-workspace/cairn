@@ -37,7 +37,11 @@ import { attachSessionStreamObserver } from './adapter-stream-observer.js';
 import type { OarWorkerLifecycle } from './lifecycle.js';
 import { ownedFirstTurnPromptGuidanceForRuntime } from './owned-capabilities.js';
 import { isTerminalOarAppendError, OarStreamRecordPump } from './record-pump.js';
-import { classifyOarFailureClass, type OarStreamRecordPart } from './stream-mapper.js';
+import {
+  classifyOarFailureClass,
+  isNoActiveTurnRejection,
+  type OarStreamRecordPart,
+} from './stream-mapper.js';
 
 export {
   buildCredentialFreeMcpServers,
@@ -189,7 +193,11 @@ export async function runOarWorkerSession(
             lastForkAnchor = event.forkAnchor;
           }
           if (event.outcome.kind === 'completed') {
-            signalRuntimeTerminal({ status: 'completed' });
+            if (interruptDeliveriesInFlight > 0) {
+              interruptAbortedTurn = true;
+            } else {
+              signalRuntimeTerminal({ status: 'completed' });
+            }
           } else if (event.outcome.kind === 'aborted' && interruptDeliveriesInFlight > 0) {
             interruptAbortedTurn = true;
           } else {
@@ -217,7 +225,9 @@ export async function runOarWorkerSession(
     }
     if (record.kind !== 'response') return;
     if (record.body.kind === 'rejected') {
-      if (stopTaskRequestIds.has(record.requestId)) return;
+      if (stopTaskRequestIds.has(record.requestId) || isNoActiveTurnRejection(record.body.code)) {
+        return;
+      }
       signalRuntimeTerminal({
         status: 'failed',
         error: `${record.body.code}: ${record.body.reason}`,
@@ -270,7 +280,7 @@ export async function runOarWorkerSession(
       },
       options,
     );
-    await reportStatusWithRetry(
+    const warmResponse = await reportStatusWithRetry(
       options.reportStatus,
       {
         sessionId: input.sessionId,
@@ -280,7 +290,18 @@ export async function runOarWorkerSession(
       },
       options,
     );
-    options.control?.setWarmIdle(true);
+    const warmRetention =
+      warmResponse !== null &&
+      typeof warmResponse === 'object' &&
+      'warmRetention' in warmResponse &&
+      (warmResponse.warmRetention === 'preserve' ||
+        warmResponse.warmRetention === 'reclaim_promptly')
+        ? warmResponse.warmRetention
+        : undefined;
+    if (warmRetention !== undefined) {
+      warming.setWarmRetention(warmRetention);
+    }
+    options.control?.setWarmIdle(true, warmRetention);
     warmHolding = true;
     try {
       const stopped = (options.control?.terminal ?? new Promise<never>(() => {})).then(() => null);

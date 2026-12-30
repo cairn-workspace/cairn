@@ -9,7 +9,7 @@ import { newRecordId, nowMs } from '../src/lib/ids.js';
 import {
   attachmentMime,
   attachOarWorkerFile,
-} from '../src/services/conversations/agent-attachments.js';
+} from '../src/runtime/conversations/agent-attachments.js';
 import { bootServer } from './helpers.js';
 
 type TestServer = ReturnType<typeof bootServer>;

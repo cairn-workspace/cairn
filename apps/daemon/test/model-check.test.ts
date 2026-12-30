@@ -8,7 +8,7 @@ import {
 import type { OarRuntimeClient, OarRuntimeSession } from '@cairn/oar-runtime';
 import type { HarnessRuntime } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { checkModelOnce, MODEL_CHECK_PROMPT } from '../src/runtime/oar/model-check.js';
+import { checkModelOnce, MODEL_CHECK_PROMPT } from '../src/engine/oar/model-check.js';
 
 const INSTALLED: AvailableInstallation = {
   kind: 'available',

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { migrateDatabase, openDbWithHandle } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
-import { taskModel } from '../src/services/conversations/conversation-model.js';
+import { taskModel } from '../src/runtime/conversations/conversation-model.js';
 import { resolveWorkerRoute } from '../src/services/oar/oar-worker-dispatch.js';
 import { listRoutingSettings } from '../src/services/providers/routing-rules.js';
 import { writeTopModels } from '../src/services/providers/top-models.js';

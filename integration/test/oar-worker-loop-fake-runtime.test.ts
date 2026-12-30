@@ -9,16 +9,16 @@ import {
   streamServerEventSchema,
 } from '@cairn/shared';
 import { expect, test } from 'vitest';
-import { MachineClient } from '../../apps/daemon/src/machine/client.js';
 import {
   type OarRuntimeClient,
   type OarRuntimeSession,
   runOarWorkerSession,
-} from '../../apps/daemon/src/runtime/oar/worker-adapter.js';
+} from '../../apps/daemon/src/engine/oar/worker-adapter.js';
 import {
   type OarWorkerMachineStreamClient,
   startOarWorkerMachineStream,
-} from '../../apps/daemon/src/runtime/oar/worker-stream.js';
+} from '../../apps/daemon/src/engine/oar/worker-stream.js';
+import { MachineClient } from '../../apps/daemon/src/machine/client.js';
 import {
   buildWorkerHelperInstructions,
   WORKER_HAND_BACK_INSTRUCTIONS,

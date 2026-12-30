@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   buildCombinedGitReceipt,
   prepareAdditionalWorkspaces,
-} from '../src/machine-oar-runner/multi-repo.js';
+} from '../src/engine/machine-oar-runner/multi-repo.js';
 import { WorkspaceManager } from '../src/workspace/index.js';
 
 const tempDirs: string[] = [];

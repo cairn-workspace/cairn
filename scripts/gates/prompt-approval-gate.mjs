@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isRelativeImportRelocationOnlyDiff } from '../lib/import-relocation-diff.mjs';
 
 const DEFAULT_ROOT = resolve(import.meta.dirname, '../..');
 const ZERO_SHA_RE = /^0+$/;
@@ -27,8 +28,8 @@ const PROTECTED_FILES = [
   'apps/server/src/services/oar/oar-control-plane-hooks.ts',
   'apps/server/src/services/coordinator/oar-coordinator-mcp.ts',
   'packages/oar-runtime/src/mcp/mcp-tool-economy.ts',
-  'apps/daemon/src/runtime/oar/runner-accounts/login.ts',
-  'apps/daemon/src/runtime/oar/runner-accounts/probe.ts',
+  'apps/daemon/src/engine/oar/runner-accounts/login.ts',
+  'apps/daemon/src/engine/oar/runner-accounts/probe.ts',
 ];
 
 export function isPromptApprovalPath(filePath) {
@@ -254,14 +255,38 @@ export function isSafeCiTuningOnlyDiff(diffText) {
   return lines.every((line) => SAFE_CI_TUNING_LINE_RE.test(line.slice(1)));
 }
 
-function diffForCiWorkflow(rootDir, baseRef) {
+const NEVER_EXEMPT_IMPORT_PREFIXES = [
+  '.github/workflows/',
+  'scripts/gates/',
+  'packages/shared/src/prompts/',
+  'apps/server/src/prompts/',
+];
+const NEVER_EXEMPT_IMPORT_FILES = new Set([
+  'apps/nsh/src/features/conversation/SharedComposerShell.tsx',
+  'apps/nsh/src/features/conversation/InlineComposer.tsx',
+  'apps/nsh/src/ui/composer-editor.tsx',
+  'apps/nsh/src/lib/composer-layout.ts',
+]);
+
+export function canExemptRelativeImportRelocation(filePath) {
+  const normalized = filePath.replaceAll('\\', '/').replace(/^\.\//, '');
+  if (NEVER_EXEMPT_IMPORT_FILES.has(normalized)) return false;
+  if (NEVER_EXEMPT_IMPORT_PREFIXES.some((prefix) => normalized.startsWith(prefix))) return false;
+  return isPromptApprovalPath(normalized);
+}
+
+function diffForFile(rootDir, baseRef, filePath) {
   const range = baseRef ? `${baseRef}...HEAD` : 'origin/main...HEAD';
-  return execFileSync('git', ['diff', '-U0', range, '--', '.github/workflows/ci.yml'], {
+  return execFileSync('git', ['diff', '-U0', range, '--', filePath], {
     cwd: rootDir,
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+}
+
+function diffForCiWorkflow(rootDir, baseRef) {
+  return diffForFile(rootDir, baseRef, '.github/workflows/ci.yml');
 }
 
 function changedFilesOf(rootDir, baseRef) {
@@ -301,18 +326,37 @@ export function runPromptApprovalGate({
     error(`[prompt-approval-gate] FAIL: unable to inspect new UI components: ${err.message}`);
     return { code: 2, ok: false };
   }
-  const protectedChanged = [
-    ...new Set([
-      ...changedFiles.filter(isPromptApprovalPath),
-      ...newUiComponents.map((c) => c.file),
-    ]),
+  const newUiFileSet = new Set(newUiComponents.map((c) => c.file));
+  const rawProtected = [
+    ...new Set([...changedFiles.filter(isPromptApprovalPath), ...newUiFileSet]),
   ];
-  if (protectedChanged.length === 0) {
-    log(
-      `[prompt-approval-gate] PASS (no owner-approved files changed; files=${changedFiles.length})`,
-    );
-    return { code: 0, ok: true };
+  const exemptedImports = [];
+  const protectedChanged = [];
+  for (const file of rawProtected) {
+    if (!newUiFileSet.has(file) && canExemptRelativeImportRelocation(file)) {
+      try {
+        if (isRelativeImportRelocationOnlyDiff(diffForFile(rootDir, baseRef, file))) {
+          exemptedImports.push(file);
+          continue;
+        }
+      } catch {}
+    }
+    protectedChanged.push(file);
   }
+  if (protectedChanged.length === 0) {
+    const exemptNote =
+      exemptedImports.length > 0
+        ? `; relative-import-relocation exempt: ${exemptedImports.join(', ')}`
+        : '';
+    log(
+      `[prompt-approval-gate] PASS (no owner-approved files changed; files=${changedFiles.length}${exemptNote})`,
+    );
+    return { code: 0, ok: true, exemptedImports };
+  }
+  const effectiveChangedFiles =
+    exemptedImports.length > 0
+      ? changedFiles.filter((file) => !exemptedImports.includes(file))
+      : changedFiles;
   if (protectedChanged.length === 1 && protectedChanged[0] === '.github/workflows/ci.yml') {
     try {
       const ciDiff = diffForCiWorkflow(rootDir, baseRef);
@@ -376,7 +420,11 @@ export function runPromptApprovalGate({
         );
         return { code: 2, ok: false };
       }
-      const res = evaluatePromptApproval({ changedFiles, labels, newUiComponents });
+      const res = evaluatePromptApproval({
+        changedFiles: effectiveChangedFiles,
+        labels,
+        newUiComponents,
+      });
       if (!res.ok) unapproved.push(num);
     }
     if (unapproved.length > 0) {
@@ -411,7 +459,11 @@ export function runPromptApprovalGate({
     return { code: 2, ok: false };
   }
 
-  const result = evaluatePromptApproval({ changedFiles, labels, newUiComponents });
+  const result = evaluatePromptApproval({
+    changedFiles: effectiveChangedFiles,
+    labels,
+    newUiComponents,
+  });
   if (result.ok) {
     log(`[prompt-approval-gate] PASS (${result.reason}; files=${result.protectedFiles.length})`);
     return { code: 0, ok: true, result };

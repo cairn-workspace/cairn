@@ -14,7 +14,7 @@ import type {
   ImOutboundMessage,
 } from '../src/integrations/im/types.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
+import { MachineWakeHub } from '../src/machines/machine-wake-hub.js';
 import { ConversationStreamHub, TeamStreamHub } from '../src/system/events.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 

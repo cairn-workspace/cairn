@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   computeMachineBudget,
+  countActiveLockSlots,
   countActiveMiniLockSlots,
   DEFAULT_ALARM_SUSTAIN_MS,
   DEFAULT_MINI_CACHE_TTL_MS,
@@ -612,4 +613,36 @@ test('countActiveMiniLockSlots counts only actively flocked mini-heavy-*.lock fi
   fs.writeFileSync(path.join(dir, 'mini-heavy-2.lock'), '');
   assert.equal(countActiveMiniLockSlots(dir), 0);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('countActiveLockSlots ignores .guard.lock dirs, dead PIDs, and stale corrupt files while counting live slot locks', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'placement-tw-locks-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'slot-1.lock.guard.lock'));
+    fs.mkdirSync(path.join(dir, 'budget.lock.guard.lock'));
+    fs.writeFileSync(path.join(dir, 'other.lock'), JSON.stringify({ pid: process.pid }));
+    fs.writeFileSync(path.join(dir, 'slot-1.lock'), JSON.stringify({ pid: 999_991, weight: 2 }));
+    fs.writeFileSync(
+      path.join(dir, 'slot-2.lock'),
+      JSON.stringify({ pid: process.pid, weight: 2 }),
+    );
+    fs.writeFileSync(path.join(dir, 'slot-3.lock'), `${process.pid}\n`);
+    const staleEmpty = path.join(dir, 'slot-4.lock');
+    fs.writeFileSync(staleEmpty, '');
+    const oldTime = new Date(Date.now() - 60_000);
+    fs.utimesSync(staleEmpty, oldTime, oldTime);
+
+    const alive = new Set([process.pid]);
+    const count = countActiveLockSlots(dir, fs, (pid) => alive.has(pid));
+    assert.equal(count, 2);
+
+    fs.writeFileSync(path.join(dir, 'slot-5.lock'), '');
+    assert.equal(
+      countActiveLockSlots(dir, fs, (pid) => alive.has(pid)),
+      3,
+    );
+    assert.equal(countActiveLockSlots(path.join(dir, 'missing')), 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

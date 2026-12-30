@@ -5,7 +5,10 @@ import { mentionPieces, mentionsAsText } from "../src/lib/mentions";
 import {
   type QuestionAttachment,
   type QuestionCard,
+  questionAttachmentsForPrompt,
   questionAttachmentsUncitedAcrossCard,
+  questionCardOf,
+  questionHasPerQuestionAttachments,
   questionTextWithInlineAttachments,
   sameQuestionCard,
 } from "../src/lib/pending-question";
@@ -159,4 +162,50 @@ test("seeded interleaving preserves collapsed state, step, and late attachments 
     }
   }
   expect(delivered).toEqual([]);
+});
+
+test("questionCardOf parses per-question attachments and questionAttachmentsForPrompt isolates bindings per question with legacy fallback", () => {
+  const PROTO_B: QuestionAttachment = {
+    attachmentId: "att-proto-b",
+    key: "team/att-proto-b.html",
+    label: "palette-prototype.html",
+    ext: "html",
+    mimeType: "text/html",
+  };
+  const card = questionCardOf({
+    kind: "ask_user_question",
+    requestId: "ask-per-q",
+    status: "pending",
+    questions: [
+      { header: "Q1", question: "Layout?", options: [{ label: "A" }], attachments: [PROTO] },
+      { header: "Q2", question: "Palette?", options: [{ label: "B" }], attachments: [PROTO_B] },
+      { header: "Q3", question: "Ship?", options: [{ label: "Yes" }] },
+    ],
+    answers: [],
+    attachments: [PROTO, PROTO_B, NOTES],
+  });
+  expect(card).not.toBeNull();
+  expect(questionHasPerQuestionAttachments(card!)).toBe(true);
+  expect(questionAttachmentsForPrompt(card!, 0).map((a) => a.attachmentId)).toEqual(["att-proto", "att-notes"]);
+  expect(questionAttachmentsForPrompt(card!, 1).map((a) => a.attachmentId)).toEqual(["att-proto-b"]);
+  expect(questionAttachmentsForPrompt(card!, 2).map((a) => a.attachmentId)).toEqual([]);
+
+  const legacy = makeCard({ attachments: [PROTO, NOTES] });
+  expect(questionHasPerQuestionAttachments(legacy)).toBe(false);
+  expect(questionAttachmentsForPrompt(legacy, 0).map((a) => a.attachmentId)).toEqual(["att-proto"]);
+  expect(questionAttachmentsForPrompt(legacy, 1).map((a) => a.attachmentId)).toEqual([]);
+
+  const updated = questionCardOf({
+    kind: "ask_user_question",
+    requestId: "ask-per-q",
+    status: "pending",
+    questions: [
+      { header: "Q1", question: "Layout?", options: [{ label: "A" }], attachments: [{ ...PROTO, seq: 2 }] },
+      { header: "Q2", question: "Palette?", options: [{ label: "B" }], attachments: [PROTO_B] },
+      { header: "Q3", question: "Ship?", options: [{ label: "Yes" }] },
+    ],
+    answers: [],
+    attachments: [PROTO, PROTO_B, NOTES],
+  });
+  expect(sameQuestionCard(card, updated)).toBe(false);
 });

@@ -12,7 +12,7 @@ import type {
 import type { StreamAppendRequest, StreamAppendResponse } from '@cairn/shared';
 import { expect, test } from 'vitest';
 import { buildOarWorkerRuntime } from '../src/cli.js';
-import type { OarRuntimeClient, OarRuntimeSession } from '../src/runtime/oar/worker-adapter.js';
+import type { OarRuntimeClient, OarRuntimeSession } from '../src/engine/oar/worker-adapter.js';
 import { testTempDir } from './test-temp-dir.js';
 
 class ScriptedSession implements OarRuntimeSession {

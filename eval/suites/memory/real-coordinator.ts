@@ -5,10 +5,8 @@ import { toolCallRecordSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { chiefThread } from '../../../apps/server/src/db/schema.js';
 import { isStrictNoop } from '../../../apps/server/src/lib/noop.js';
-import {
-  reconcileMemoryFts,
-  writeMemoryDocumentAtomic,
-} from '../../../apps/server/src/memory/memory-files.js';
+import { writeMemoryDocumentAtomic } from '../../../apps/server/src/memory/memory-files.js';
+import { reconcileMemoryFts } from '../../../apps/server/src/memory/memory-index.js';
 import { setCoordinatorWake } from '../../../apps/server/src/services/coordinator/coordinator-context.js';
 import { setCoordinatorSignal } from '../../../apps/server/src/services/coordinator/coordinator-signal.js';
 import {
@@ -27,7 +25,11 @@ import {
 import { insertMachine, type TestServer } from '../../../apps/server/test/helpers.js';
 import { seedDoubaoAcpCoordinatorRoute } from '../../harness/acp-coordinator.js';
 import { startCairnCliDriver } from '../../harness/cairn-cli-driver.js';
-import { isClaudeModelSpec, isDoubaoModelSpec } from '../../harness/cli-model.js';
+import {
+  isClaudeModelSpec,
+  isCodebuddyModelSpec,
+  isDoubaoModelSpec,
+} from '../../harness/cli-model.js';
 import { acquireEvalSlot } from '../../harness/eval-slot.js';
 import { seedBrokeredRoute } from '../../harness/script.js';
 import {
@@ -123,7 +125,12 @@ export function resolveBridgeCandidateModels(
   const pushUnique = (model: string | null | undefined) => {
     const trimmed = model?.trim();
     if (!trimmed || ordered.includes(trimmed)) return;
-    if (!isDoubaoModelSpec(trimmed) && !isClaudeModelSpec(trimmed) && !hasOpencode) {
+    if (
+      !isDoubaoModelSpec(trimmed) &&
+      !isCodebuddyModelSpec(trimmed) &&
+      !isClaudeModelSpec(trimmed) &&
+      !hasOpencode
+    ) {
       fellBackForMissingCli = true;
       return;
     }

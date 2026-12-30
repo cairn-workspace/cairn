@@ -2,9 +2,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createOarLifecycleStore } from '../src/runtime/oar/lifecycle-store.js';
-import { loadPersistedVendors } from '../src/runtime/oar/runner-accounts/storage.js';
-import { OarWorkerSessionDispatcher } from '../src/runtime/oar/worker-stream-dispatcher.js';
+import { createOarLifecycleStore } from '../src/engine/oar/lifecycle-store.js';
+import { loadPersistedVendors } from '../src/engine/oar/runner-accounts/storage.js';
+import { OarWorkerSessionDispatcher } from '../src/engine/oar/worker-stream-dispatcher.js';
 
 describe('OAR storage, lifecycle-store, and stream-dispatcher error visibility (#6365)', () => {
   const dirs: string[] = [];

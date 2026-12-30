@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { schedule } from '../src/db/schema.js';
 import { svcOf } from '../src/routes/helpers.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
 import { bootServer, postProject, req } from './helpers.js';
 
 describe('fireSchedule skip CAS guard against concurrent edits (#5884)', () => {

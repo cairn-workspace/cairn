@@ -11,6 +11,7 @@ import { eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { skillState } from '../db/schema.js';
 import { HttpError, NotFoundError } from '../lib/errors.js';
+import { normalizeTeamMachineIds } from '../machines/team-machines.js';
 import {
   DEFAULT_REFLEXION_STALE_MS,
   type EvaluateReflexionReplayOptions,
@@ -28,7 +29,6 @@ import {
   type RunReflexionCycleOutcome,
   runReflexionCycle,
 } from '../memory/reflexion.js';
-import { normalizeTeamMachineIds } from '../services/machines/team-machines.js';
 import {
   assertCairnWritable,
   invalidateSkillHashCache,

@@ -15,7 +15,7 @@ flowchart TD
   Agent -->|"GitReceipt + commit-bound card"| Owner
 ```
 
-- **Authentication & CSRF (`SECURITY.md`, `apps/server/src/system/owner.ts`, `owner-password.ts`, `apps/server/src/services/machines/paired-devices.ts`)**: Distinguishes full owner authority from scoped paired-device tokens and enforces `Sec-Fetch-Site` / `Origin` checks on ambient sessions.
+- **Authentication & CSRF (`SECURITY.md`, `apps/server/src/system/owner.ts`, `owner-password.ts`, `apps/server/src/machines/paired-devices.ts`)**: Distinguishes full owner authority from scoped paired-device tokens and enforces `Sec-Fetch-Site` / `Origin` checks on ambient sessions.
 - **Secret isolation (`packages/shared/src/secret-redaction.ts`, `scripts/ops/security/secret-scan.mjs`, `scripts/gates/public-content-gate.mjs`)**: `secretbox.key` is never included in backups; CI scans diffs with pinned gitleaks and blocks leaking private identifiers or quota strings.
 - **Option & command injection guards**: External inputs crossing into git (`apps/daemon/src/oar-git-receipt/remote-landing.ts` and `git.ts`) validate ref names strictly before invoking child processes.
 - **Prompt-injection threat model**: Documented in `docs/security/agent-isolation.md` and exercised by `scripts/security/redteam-verify.mjs`.

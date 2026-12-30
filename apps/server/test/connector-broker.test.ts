@@ -11,7 +11,6 @@ import * as broker from '../src/integrations/connector-broker.js';
 import {
   type ConnectorBrokerDeps,
   type ConnectorCallContext,
-  connectorToolDefsForTeam,
   connectorToolDescriptorsForTeam,
   type DnsLookupFn,
   executeConnectorToolCall,
@@ -102,19 +101,19 @@ async function expectHttpError(
   throw new Error('expected an HttpError');
 }
 
-describe('connectorToolDefsForTeam', () => {
+describe('connectorToolDescriptorsForTeam', () => {
   test('emits connector_<slug>__<tool> defs for connected rows only', () => {
     const { s } = world();
     insertConnector(s);
     insertConnector(s, { slug: 'notion', status: 'needs_auth' });
     insertConnector(s, { slug: 'slack', status: 'revoked' });
-    const defs = connectorToolDefsForTeam(s.db, s.team.id);
+    const defs = connectorToolDescriptorsForTeam(s.db, s.team.id);
     expect(defs.map((def) => def.name)).toEqual([
       'connector_gmail__GMAIL_FETCH',
       'connector_gmail__GMAIL_SEND',
       'connector_gmail__GMAIL_DELETE',
     ]);
-    expect(defs[1]?.parameters).toEqual({
+    expect(defs[1]?.inputSchema).toEqual({
       type: 'object',
       additionalProperties: false,
       required: ['to'],
@@ -128,7 +127,7 @@ describe('connectorToolDefsForTeam', () => {
     insertConnector(s, { slug: 'github', status: 'error' });
     insertConnector(s, { slug: 'notion', status: 'needs_auth' });
     insertConnector(s, { slug: 'slack', status: 'revoked' });
-    const defs = connectorToolDefsForTeam(s.db, s.team.id);
+    const defs = connectorToolDescriptorsForTeam(s.db, s.team.id);
     expect(defs.map((def) => def.name)).toEqual([
       'connector_github__GMAIL_FETCH',
       'connector_github__GMAIL_SEND',
@@ -158,8 +157,8 @@ describe('connectorToolDefsForTeam', () => {
         },
       ],
     });
-    const defs = connectorToolDefsForTeam(s.db, s.team.id);
-    expect(defs[0]?.parameters).toEqual({
+    const defs = connectorToolDescriptorsForTeam(s.db, s.team.id);
+    expect(defs[0]?.inputSchema).toEqual({
       type: 'object',
       additionalProperties: false,
       required: ['label'],
@@ -173,7 +172,7 @@ describe('connectorToolDefsForTeam', () => {
     s.dispose();
   });
 
-  test('filters connectorToolDefsForTeam to readOnlyHint === true when readOnlyOnly is set while preserving worker descriptors', () => {
+  test('preserves readOnlyHint annotations on worker connector descriptors', () => {
     const { s } = world();
     insertConnector(s, {
       slug: 'github',
@@ -197,19 +196,14 @@ describe('connectorToolDefsForTeam', () => {
         },
       ],
     });
-    expect(
-      connectorToolDefsForTeam(s.db, s.team.id, { readOnlyOnly: true }).map((d) => d.name),
-    ).toEqual(['connector_github__get_issue']);
-    expect(connectorToolDefsForTeam(s.db, s.team.id).map((d) => d.name)).toEqual([
+    const descriptors = connectorToolDescriptorsForTeam(s.db, s.team.id);
+    expect(descriptors.map((d) => d.name)).toEqual([
       'connector_github__get_issue',
       'connector_github__push_files',
       'connector_github__merge_pr',
     ]);
-    expect(connectorToolDescriptorsForTeam(s.db, s.team.id).map((d) => d.name)).toEqual([
-      'connector_github__get_issue',
-      'connector_github__push_files',
-      'connector_github__merge_pr',
-    ]);
+    expect(descriptors[0]?.annotations?.readOnlyHint).toBe(true);
+    expect(descriptors[1]?.annotations?.readOnlyHint).toBe(false);
     s.dispose();
   });
 });
@@ -542,7 +536,7 @@ describe('executeConnectorToolCall dispatch', () => {
     });
     expect(out).toBe('inbox-ok');
     expect(mcp.calls).toMatchObject([{ name: 'GMAIL_FETCH', args: { max: 4 } }]);
-    expect(connectorToolDefsForTeam(s.db, s.team.id).map((def) => def.name)).toEqual([
+    expect(connectorToolDescriptorsForTeam(s.db, s.team.id).map((def) => def.name)).toEqual([
       'connector_gmail__GMAIL_FETCH',
       'connector_gmail__GMAIL_SEND',
       'connector_gmail__GMAIL_DELETE',
@@ -695,7 +689,7 @@ describe('executeConnectorToolCall dispatch', () => {
       slug: 'cairn-mail',
       toolsJson: [{ name: 'send', description: 'mail send' }],
     });
-    const defs = connectorToolDefsForTeam(s.db, s.team.id);
+    const defs = connectorToolDescriptorsForTeam(s.db, s.team.id);
     expect(defs.filter((d) => d.name === 'connector_dup__PING')).toEqual([
       expect.objectContaining({ name: 'connector_dup__PING', description: 'first' }),
     ]);
