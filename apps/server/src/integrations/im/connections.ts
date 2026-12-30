@@ -16,7 +16,11 @@ import { externalEffect, imConnection, imPairingRequest, imTurnOrigin } from '..
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { KeySecretBox } from '../../lib/secret-box.js';
-import { cancelPendingEffects, drainEffects, effectRegistry } from '../actions/external-effects.js';
+import {
+  cancelPendingEffects,
+  drainEffects,
+  effectRegistry,
+} from '../../runtime/actions/external-effects.js';
 import type {
   ImAdapter,
   ImEnv,

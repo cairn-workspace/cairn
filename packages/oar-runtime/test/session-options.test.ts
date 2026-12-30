@@ -3,7 +3,7 @@ import {
   CLAUDE_TOOL_SEARCH_MODE,
   DEFAULT_OAR_RETAINED_BYTES,
   oarWorkerSessionOptions,
-} from '../src/session-options.js';
+} from '../src/engine/session-options.js';
 
 describe('oarWorkerSessionOptions', () => {
   test('always tombstones OLDPWD and PWD so worker shells never inherit runner launch directories', () => {

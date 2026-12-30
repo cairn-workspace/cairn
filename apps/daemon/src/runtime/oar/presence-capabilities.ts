@@ -518,6 +518,7 @@ async function probeModelsWithInstallation(
 async function probeAntigravity(
   runtime: SessionlessRuntime,
   ctx: ProbeCtx,
+  prev?: AntigravityReport,
 ): Promise<AntigravityReport> {
   const { raw, summary: installation } = await resolveOnceInstallation(runtime, 'antigravity', ctx);
   if (raw === undefined || raw.kind !== 'available') {
@@ -553,7 +554,21 @@ async function probeAntigravity(
         })
       : probeModelsWithInstallation(runtime, raw, ctx, env),
   ]);
-  return mapAntigravityInventory({ installation, auth, models });
+  const report = mapAntigravityInventory({ installation, auth, models });
+  if (
+    models.kind === 'unavailable' &&
+    report.installed &&
+    report.authenticated !== false &&
+    report.models === undefined &&
+    prev?.models !== undefined &&
+    prev.models.length > 0 &&
+    (prev.accountName == null ||
+      report.accountName == null ||
+      prev.accountName === report.accountName)
+  ) {
+    return { ...report, models: prev.models };
+  }
+  return report;
 }
 
 async function probeCodex(
@@ -574,14 +589,28 @@ async function probeCodex(
   return mapCodexLogin(installation, auth, now());
 }
 
-async function probeDevin(runtime: SessionlessRuntime, ctx: ProbeCtx): Promise<DevinReport> {
+async function probeDevin(
+  runtime: SessionlessRuntime,
+  ctx: ProbeCtx,
+  prev?: DevinReport,
+): Promise<DevinReport> {
   const { raw, summary: installation } = await resolveOnceInstallation(runtime, 'devin', ctx);
   if (raw === undefined || raw.kind !== 'available') {
     return mapDevinReport(installation, unsupportedResult('listModels', 'not_found'));
   }
   const env = ctx.envForRuntime?.('devin');
   const models = await probeModelsWithInstallation(runtime, raw, ctx, env);
-  return mapDevinReport(installation, models);
+  const report = mapDevinReport(installation, models);
+  if (
+    models.kind === 'unavailable' &&
+    report.installed &&
+    report.models === undefined &&
+    prev?.models !== undefined &&
+    prev.models.length > 0
+  ) {
+    return { ...report, models: prev.models };
+  }
+  return report;
 }
 
 export function mergeAcpReportPreservingLastGood(
@@ -821,9 +850,9 @@ export function createOarPresenceCapabilitiesCollector(
       };
     }
     const [antigravity, codexLogin, devin, acp, skills] = await Promise.all([
-      probeAntigravity(antigravityRt, ctx),
+      probeAntigravity(antigravityRt, ctx, cached?.value.antigravity),
       probeCodex(codexRt, now, ctx),
-      probeDevin(devinRt, ctx),
+      probeDevin(devinRt, ctx, cached?.value.devin),
       options.acp === undefined ? undefined : probeAcp(options.acp, ctx, cached?.value.acp),
       hydratedColdSkip ? cached?.value.skills : probeInstalledSkills(skillRuntimes, ctx),
     ]);

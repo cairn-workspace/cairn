@@ -8,6 +8,8 @@ import {
   nextBaseBranchPatchValue,
 } from "../../lib/project-branches";
 import { loadProjectBranches, updateProjectBaseBranch } from "../../store/app-store";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineError } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { LoadingLine } from "../../ui/loading";
 import { OptionDetail, OptionRow } from "../../ui/option-row";
@@ -19,9 +21,9 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
   const open = signal(false);
   const query = signal("");
   const loading = signal(false);
-  const saving = signal(false);
+  const saveAction = useFallibleAction({ resetOn: () => props.project().id });
+  const saving = () => saveAction.pending();
   const loadError = signal<string | null>(null);
-  const saveError = signal<string | null>(null);
   const branchesData = signal<ProjectBranchesResponse | null>(null);
   let loadedProjectId = "";
   let requestSeq = 0;
@@ -49,7 +51,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
     loadedProjectId = projectId;
     open.set(false);
     query.set("");
-    saveError.set(null);
+    saveAction.clearError();
     branchesData.set(null);
     void fetchBranches(projectId);
   });
@@ -65,21 +67,16 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
   const triggerLabel = () =>
     formatBaseBranchTriggerLabel(props.project().baseBranch, branchesData()?.defaultBranch);
 
-  const activeError = () => saveError() ?? loadError();
+  const activeError = () => saveAction.error() ?? loadError();
 
   const pickBranch = async (optionValue: string) => {
     if (saving()) return;
     const projectId = props.project().id;
     const nextValue = nextBaseBranchPatchValue(optionValue);
-    saving.set(true);
-    saveError.set(null);
-    const res = await updateProjectBaseBranch(projectId, nextValue);
-    saving.set(false);
-    if (res.ok) {
+    const ok = await saveAction.run(() => updateProjectBaseBranch(projectId, nextValue));
+    if (ok) {
       open.set(false);
       query.set("");
-    } else {
-      saveError.set(res.error);
     }
   };
 
@@ -137,15 +134,18 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
                 <LoadingLine testID="project-base-branch-loading" label={t("baseBranch.loadingList")} />
               </View>
             </If>
-            <If when={!loading() && loadError()}>
-              <View class="gap-2 px-1 py-2">
-                <Text class="text-[12px] text-status-error">{loadError()}</Text>
-                <MacButton
-                  testID="project-base-branch-popover-retry"
-                  label={t("baseBranch.retry")}
-                  onPress={() => void fetchBranches(props.project().id)}
-                />
-              </View>
+            <If when={loading() ? null : loadError()}>
+              {(err) => (
+                <View class="px-1 py-2">
+                  <InlineError
+                    compact
+                    message={err()}
+                    retryTestID="project-base-branch-popover-retry"
+                    retryLabel={t("baseBranch.retry")}
+                    onRetry={() => void fetchBranches(props.project().id)}
+                  />
+                </View>
+              )}
             </If>
             <If when={branchesData()}>
               <If when={filteredOptions().length === 0}>
@@ -188,9 +188,17 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
         </If>
       </View>
       <If when={activeError()}>
-        <Text testID="project-base-branch-error" class="text-[12px] text-status-error">
-          {activeError()}
-        </Text>
+        {(err) => (
+          <InlineError
+            testID="project-base-branch-error"
+            compact
+            message={err()}
+            onDismiss={() => {
+              saveAction.clearError();
+              loadError.set(null);
+            }}
+          />
+        )}
       </If>
     </View>
   );

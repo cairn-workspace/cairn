@@ -2,15 +2,15 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { AcpOpenError, AcpSessionRuntime } from '../src/acp/adapter.js';
-import { sendAcpSessionOpenWithDoubaoFallback } from '../src/acp/doubao-mcp-diagnostics.js';
+import { AcpOpenError, AcpSessionRuntime } from '../src/harnesses/acp/adapter.js';
+import { sendAcpSessionOpenWithDoubaoFallback } from '../src/harnesses/acp/doubao-mcp-diagnostics.js';
 import {
   type AcpToolPermissionPolicy,
   buildAcpWriteDenySandboxProfile,
   isAllowedAcpMcpToolTitle,
   readAcpToolPermissionPolicy,
   withAcpToolPermissionPolicy,
-} from '../src/acp/wire-helpers.js';
+} from '../src/harnesses/acp/wire-helpers.js';
 
 const POLICY: AcpToolPermissionPolicy = {
   kind: 'mcp-server-allowlist',

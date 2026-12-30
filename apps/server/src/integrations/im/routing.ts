@@ -17,16 +17,16 @@ import {
 } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { stopChiefTurn } from '../coordinator/coordinator-turns.js';
+import { stopChiefTurn } from '../../services/coordinator/coordinator-turns.js';
 import {
   type ChiefDeps,
   coordinatorThreadRow,
   enqueueChiefStep,
   ensureChief,
   insertChiefMessageOnce,
-} from '../coordinator/service.js';
-import { turnProvenance } from '../oar/turn-provenance.js';
-import { messageThreadAsUser } from '../tasks/thread-message.js';
+} from '../../services/coordinator/service.js';
+import { turnProvenance } from '../../services/oar/turn-provenance.js';
+import { messageThreadAsUser } from '../../services/tasks/thread-message.js';
 import type { ImSendScope } from './delivery.js';
 import {
   blockFallbacks,

@@ -619,7 +619,7 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
     'apps/server/src/services/tasks/todo-read.ts',
   ],
   'push-notifications': [
-    'apps/server/src/services/notifications/push.ts',
+    'apps/server/src/integrations/notifications/push.ts',
     'apps/server/src/routes/push.ts',
   ],
   'quota-wait': [
@@ -633,7 +633,7 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
   routing: ['apps/server/src/services/providers/routing-rules.ts'],
   search: [
     'apps/server/src/services/memory/memory-index.ts',
-    'packages/oar-runtime/src/mcp-tool-economy.ts',
+    'packages/oar-runtime/src/mcp/mcp-tool-economy.ts',
   ],
   'server-status': ['apps/server/src/system/app.ts'],
   'steer-queue-stop': [

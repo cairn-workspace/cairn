@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { actionProposal, chief, chiefThread, schedule } from '../src/db/schema.js';
 import { createLocalApiApp } from '../src/routes/local-api.js';
-import { proposalCardId } from '../src/services/actions/action-proposals.js';
-import { proposeAction } from '../src/services/actions/proposal-store.js';
+import { proposalCardId } from '../src/runtime/actions/action-proposals.js';
+import { proposeAction } from '../src/runtime/actions/proposal-store.js';
 import { ACTION_PROPOSAL_CARD_MARKER } from '../src/services/coordinator/coordinator-question-store.js';
 import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
 import { ensureChief } from '../src/services/coordinator/service.js';

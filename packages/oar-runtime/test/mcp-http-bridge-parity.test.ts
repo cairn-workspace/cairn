@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   ensureHostToolsReadyAfterOpen,
   HostToolsUnavailableError,
-} from '../src/adapter-host-tools-readiness.js';
-import { type HttpHostToolsBridge, startHttpHostToolsBridge } from '../src/mcp-http-bridge.js';
+} from '../src/engine/adapter-host-tools-readiness.js';
+import { type HttpHostToolsBridge, startHttpHostToolsBridge } from '../src/mcp/mcp-http-bridge.js';
 
 const bridges: HttpHostToolsBridge[] = [];
 

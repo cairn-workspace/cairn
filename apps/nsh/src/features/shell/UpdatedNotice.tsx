@@ -33,6 +33,8 @@ import {
 import { AppScroll } from "../../ui/app-scroll";
 import { AppSheet } from "../../ui/app-sheet";
 import { Icon } from "../../ui/icons";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineError } from "../../ui/feedback";
 import { Spinner } from "../../ui/loading";
 import { NoticePill } from "../../ui/notice-pill";
 import { TooltipZoom } from "../../ui/native-tooltip";
@@ -212,14 +214,14 @@ export function ChangelogWindow() {
     appReleaseChannel() === "Canary" ? "canary" : "stable";
   const selectedChannel = signal<ReleaseChannelId>(defaultChannel());
   const releases = signal<ChannelReleasesMap>(EMPTY_RELEASES);
-  const loading = signal(false);
+  const loadAction = useFallibleAction();
+  const loading = () => loadAction.pending();
   const loaded = signal(false);
   const usedFallback = signal(false);
 
   const loadReleases = async (force = false) => {
     if (loading() || (loaded() && !force)) return;
-    loading.set(true);
-    try {
+    await loadAction.run(async () => {
       const local = updatedMeta();
       const result = await fetchAllChannelReleases(fetch, {
         channel: defaultChannel(),
@@ -231,9 +233,7 @@ export function ChangelogWindow() {
       releases.set(result.releases);
       usedFallback.set(result.usedFallback);
       loaded.set(true);
-    } finally {
-      loading.set(false);
-    }
+    });
   };
 
   let wasOpen = false;
@@ -321,7 +321,19 @@ export function ChangelogWindow() {
               </Each>
             </If>
 
-            <If when={!loading() && activeEntries().length === 0}>
+            <If when={loading() ? null : loadAction.error()}>
+              {(err) => (
+                <InlineError
+                  testID="changelog-window-error"
+                  message={err()}
+                  retryLabel={t("updatedNotice.reload")}
+                  onRetry={() => void loadReleases(true)}
+                  onDismiss={loadAction.clearError}
+                />
+              )}
+            </If>
+
+            <If when={!loading() && !loadAction.error() && activeEntries().length === 0}>
               <View testID="changelog-window-empty" class="items-center justify-center gap-3 py-16">
                 <Text class="text-[14px] font-medium text-foreground">{t("updatedNotice.emptyTitle")}</Text>
                 <Text class="text-center text-[13px] leading-[20px] text-muted-foreground">

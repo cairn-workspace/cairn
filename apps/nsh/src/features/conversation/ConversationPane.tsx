@@ -170,8 +170,7 @@ import { MEASURE } from "../../ui/typography-tokens";
 import { createScopedComposer } from "../../lib/use-scoped-composer";
 import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
 import { liveQuickReplies } from "../../../../../packages/shared/src/protocol/quick-replies";
-import { ConversationChiefTranscript } from "./ConversationChiefTranscript";
-import { ConversationOarTranscript } from "./ConversationOarTranscript";
+import { MainConversationSurface } from "./ConversationSurface";
 import { Button } from "nsh/base";
 import { startSuggestions } from "../../lib/start-suggestions";
 import { FloatingSurface } from "../../ui/floating-primitives";
@@ -1074,7 +1073,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           <LoadingLine testID="connecting" label={t("convPane.connecting")} />
         </If>
 
-        <ConversationOarTranscript
+        <MainConversationSurface
           isOarView={isOarView}
           groupedOar={groupedOar}
           taskOrigin={taskOrigin}
@@ -1091,40 +1090,38 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
             if (view) assistantViews.set(key, view);
             else assistantViews.delete(key);
           }}
-        />
-
-        <ConversationChiefTranscript
-          isOarView={isOarView}
-          switchMarksAfter={switchMarksAfter}
-          visibleMessages={visibleMessages}
-          queuedChiefIds={queuedChiefIds}
-          coordinatorWorkBefore={coordinatorWorkBefore}
-          coordinatorWorkTrailing={coordinatorWorkTrailing}
-          startedTasks={startedTasks}
-          reportedTasks={reportedTasks}
-          appsAfter={appsAfter}
-          leadsOn={leadsOn}
-          awaitedReply={awaitedReply}
-          chiefWorkState={chiefWorkState}
-          asked={asked}
-          question={question}
-          draft={draft}
-          onSecretView={(requestId, view) => {
-            if (view) secretViews.set(requestId, view);
-            else secretViews.delete(requestId);
-            void placeSecret();
+          chief={{
+            switchMarksAfter,
+            visibleMessages,
+            queuedChiefIds,
+            coordinatorWorkBefore,
+            coordinatorWorkTrailing,
+            startedTasks,
+            reportedTasks,
+            appsAfter,
+            leadsOn,
+            awaitedReply,
+            chiefWorkState,
+            asked,
+            question,
+            draft,
+            onSecretView: (requestId, view) => {
+              if (view) secretViews.set(requestId, view);
+              else secretViews.delete(requestId);
+              void placeSecret();
+            },
+            onMessageView: (messageId, view) => {
+              if (view) messageViews.set(messageId, view);
+              else messageViews.delete(messageId);
+            },
+            highlightedMessageId,
+            offlineConversationMessages,
+            thinkingAloud,
+            holdStill,
+            suggestedReplies,
+            sendingReply,
+            onPickSuggested: (index) => void sendSuggested(index),
           }}
-          onMessageView={(messageId, view) => {
-            if (view) messageViews.set(messageId, view);
-            else messageViews.delete(messageId);
-          }}
-          highlightedMessageId={highlightedMessageId}
-          offlineConversationMessages={offlineConversationMessages}
-          thinkingAloud={thinkingAloud}
-          holdStill={holdStill}
-          suggestedReplies={suggestedReplies}
-          sendingReply={sendingReply}
-          onPickSuggested={(index) => void sendSuggested(index)}
         />
 
       </TranscriptList>

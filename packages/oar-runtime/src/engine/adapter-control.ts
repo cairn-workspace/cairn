@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { AnswerApprovalOutcome, ApprovalDecision, Cursor } from '@botiverse/oar';
 import { type HarnessRuntime, NEEDS_OWNER_LABEL, UUID_RE } from '@cairn/shared';
 
-import { resolveOarHarnessRuntime } from './harnesses/harness-registry.js';
+import { resolveOarHarnessRuntime } from '../harnesses/harness-registry.js';
 import {
   type AnswerQuestionOutcome,
   type AvailableInstallation,
@@ -18,7 +18,7 @@ import {
   type Runtime,
   type SessionOptions,
   type UserQuestionAnswer,
-} from './harnesses/runtimes.js';
+} from '../harnesses/runtimes.js';
 import {
   OarWorkerLifecycle,
   type OarWorkerLifecycleOptions,
@@ -113,7 +113,7 @@ export class OarWorkerInputSource {
   }
 }
 
-export { buildCredentialFreeMcpServers } from './mcp.js';
+export { buildCredentialFreeMcpServers } from '../mcp/mcp.js';
 export { OarStreamRecordPump } from './record-pump.js';
 export { mapOarRawEvent } from './stream-mapper.js';
 
@@ -451,7 +451,7 @@ export function createBotiverseAntigravityClient(
   return wrapOarRuntime(runtime, 'antigravity');
 }
 
-export { resolveDefaultPiRuntime } from './harnesses/harness-registry.js';
+export { resolveDefaultPiRuntime } from '../harnesses/harness-registry.js';
 
 export interface CreateOarRuntimeClientOptions {
   readonly piRuntime?: Runtime;

@@ -5,6 +5,8 @@ import { Input } from "nsh/base";
 import { t, type I18nKey } from "../../i18n";
 import { connectionError, pairingBusy, type SignIn } from "../../store/app-store";
 import type { SignInWay } from "../../lib/sign-in";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineError } from "../../ui/feedback";
 import { SHEET_INPUT } from "../../ui/fields";
 import { MacButton, SegmentedControl } from "../../ui/primitives";
 import { SheetCard, SheetFooter, SheetRow } from "../../ui/settings-parts";
@@ -65,16 +67,23 @@ export function SignInForm(props: {
   const secret = () => secrets()[wayId()];
   const setSecret = (value: string) => secrets.update((all) => ({ ...all, [wayId()]: value }));
   const deviceName = signal(DEFAULT_DEVICE_NAME);
+  const submitAction = useFallibleAction({ resetOn: () => wayId() });
+  const busy = () => pairingBusy() || submitAction.pending();
+  const errorMessage = () => connectionError() ?? submitAction.error();
   const ready = () => server().trim().length > 0 && secret().trim().length > 0;
   let serverField: InputRef | undefined;
   let secretField: InputRef | undefined;
 
   const submit = async () => {
-    if (pairingBusy()) return;
+    if (busy()) return;
     if (!server().trim()) return serverField?.focus();
     if (!ready()) return secretField?.focus();
     const signIn = { way: wayId(), url: server(), secret: secret(), deviceName: deviceName().trim() || DEFAULT_DEVICE_NAME };
-    if (await props.onSubmit(signIn)) return;
+    let signedIn = false;
+    await submitAction.run(async () => {
+      signedIn = await props.onSubmit(signIn);
+    });
+    if (signedIn) return;
     setSecret("");
     secretField?.focus();
   };
@@ -87,6 +96,7 @@ export function SignInForm(props: {
       options={signInWays()}
       onChange={(id) => {
         connectionError.set(null);
+        submitAction.clearError();
         wayId.set(id as SignInWay);
         (server().trim() ? secretField : serverField)?.focus();
       }}
@@ -138,8 +148,8 @@ export function SignInForm(props: {
     />
   );
   const problem = () => (
-    <If when={connectionError()}>
-      {(message) => <Text testID="pairing-connection-error" role="alert" class="text-[12px] leading-[16px] text-status-error">{message()}</Text>}
+    <If when={errorMessage()}>
+      {(message) => <InlineError testID="pairing-connection-error" compact message={message()} />}
     </If>
   );
 
@@ -158,7 +168,7 @@ export function SignInForm(props: {
           testID="pairing"
           leading={problem()}
           confirm={props.label}
-          busy={pairingBusy()}
+          busy={busy()}
           disabled={!ready()}
           onConfirm={() => void submit()}
           onCancel={props.onCancel}
@@ -182,7 +192,7 @@ export function SignInForm(props: {
           variant="primary"
           class={props.buttonClass}
           label={props.label}
-          busy={pairingBusy()}
+          busy={busy()}
           disabled={!ready()}
           onPress={() => void submit()}
         />

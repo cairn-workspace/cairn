@@ -21,9 +21,13 @@ import {
   withInputImages,
 } from '@botiverse/oar/kernel';
 import { ACP_AUTO_DETECT_PRESETS, type AcpReport, parseAcpWireModel } from '@cairn/shared';
-import type { OarRuntimeClient, OarRuntimeSession, OarSessionTerminal } from '../adapter.js';
-import { UnsupportedOptionError } from '../harnesses/runtimes.js';
-import { classifyOarFailureClass } from '../stream-mapper.js';
+import type {
+  OarRuntimeClient,
+  OarRuntimeSession,
+  OarSessionTerminal,
+} from '../../engine/adapter.js';
+import { classifyOarFailureClass } from '../../engine/stream-mapper.js';
+import { UnsupportedOptionError } from '../runtimes.js';
 import { type AcpRuntimeSession, AcpSessionRuntime, AcpTurnConflictError } from './adapter.js';
 import type { AcpAgentCatalogEntry } from './catalog.js';
 import {
@@ -40,7 +44,7 @@ interface AcpHeldInput extends HeldInput {
   readonly images?: readonly LoadedImage[];
 }
 
-import { ACP_REFUSED_SESSION_OPTIONS } from '../session-options.js';
+import { ACP_REFUSED_SESSION_OPTIONS } from '../../engine/session-options.js';
 import { readAcpToolPermissionPolicy } from './wire-helpers.js';
 
 export { ACP_REFUSED_SESSION_OPTIONS };

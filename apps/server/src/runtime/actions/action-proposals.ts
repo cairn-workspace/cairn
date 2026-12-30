@@ -30,26 +30,30 @@ import {
   askQuestionContentOf,
   proposalIdOfCard,
   publishQuestion,
-} from '../coordinator/coordinator-question-store.js';
-import { isPersonDecider } from '../coordinator/person-decider.js';
-import { type ChiefDeps, enqueueChiefStep } from '../coordinator/service.js';
+} from '../../services/coordinator/coordinator-question-store.js';
+import { isPersonDecider } from '../../services/coordinator/person-decider.js';
+import { type ChiefDeps, enqueueChiefStep } from '../../services/coordinator/service.js';
 import {
   BROWSER_SECRET_AUTHORIZE_ACTION,
   browserSecretWakePrompt,
   parseBrowserSecretBinding,
   validateBrowserSecretApproval,
-} from '../machines/browser-vault.js';
+} from '../../services/machines/browser-vault.js';
 import {
   OAR_METERED_DISPATCH_ACTION,
   type OarWorkerDispatchDeps,
   parseMeteredDispatchPlan,
   redispatchMeteredWorker,
-} from '../oar/oar-worker-dispatch.js';
-import { deleteProjectInTx, finalizeProjectDelete, type ProjectTx } from '../projects/projects.js';
-import { releaseOarQuotaWaitForHandoff } from '../providers/quota-wait.js';
-import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
-import { localeOfTeam } from '../system/user-locale.js';
-import { deleteTodo } from '../tasks/todos.js';
+} from '../../services/oar/oar-worker-dispatch.js';
+import {
+  deleteProjectInTx,
+  finalizeProjectDelete,
+  type ProjectTx,
+} from '../../services/projects/projects.js';
+import { releaseOarQuotaWaitForHandoff } from '../../services/providers/quota-wait.js';
+import type { ConversationStreamHub, TeamStreamHub } from '../../services/system/events.js';
+import { localeOfTeam } from '../../services/system/user-locale.js';
+import { deleteTodo } from '../../services/tasks/todos.js';
 import {
   cardDigest,
   cardRow,

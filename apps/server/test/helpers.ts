@@ -28,6 +28,7 @@ import {
   workPolicy,
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
+import type { VapidKeys } from '../src/integrations/notifications/push.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
@@ -42,7 +43,6 @@ import {
   registerServerAccountsForDb,
   ServerAccountsManager,
 } from '../src/services/machines/server-host-accounts.js';
-import type { VapidKeys } from '../src/services/notifications/push.js';
 import { ProviderCredentialStateMachine } from '../src/services/providers/provider-state-machine.js';
 import { createProvider } from '../src/services/providers/providers.js';
 import { writeTopModels } from '../src/services/providers/top-models.js';

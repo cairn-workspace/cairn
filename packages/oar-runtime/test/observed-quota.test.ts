@@ -10,7 +10,7 @@ import {
   type OarRuntimeClient,
   type OarRuntimeSession,
   runOarWorkerSession,
-} from '../src/adapter.js';
+} from '../src/engine/adapter.js';
 import { extractObservedAccountQuota } from '../src/quota/observed-quota.js';
 
 function frameEvent(type: string, native: Record<string, unknown>, seq = 1): RawEvent {

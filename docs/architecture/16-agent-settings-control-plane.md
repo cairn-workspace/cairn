@@ -53,7 +53,7 @@ Volatile values never enter the gated static prompt templates (`packages/shared/
 | Tier | Examples | Tool Registration | Server Enforcement |
 | --- | --- | --- | --- |
 | `low` | Read desensitized settings/quota, reversible model/account switch | Exposed when group is enabled | Executes directly when group is enabled; `403` if group is disabled |
-| `confirm` | Sensitive workspace mutations, external side effects | Exposed as proposal-only when group is enabled | Routed through `apps/server/src/services/actions/action-proposals.ts` approval card; executes only after owner approval |
+| `confirm` | Sensitive workspace mutations, external side effects | Exposed as proposal-only when group is enabled | Routed through `apps/server/src/runtime/actions/action-proposals.ts` approval card; executes only after owner approval |
 | `forbid` | Raw secret reads, account deletion, billing and extra-usage mutations | Physically omitted from Coordinator tool registration | Always rejected with HTTP `403` server-side |
 
 ## Native Client UX Compatibility

@@ -22,12 +22,12 @@ import {
   todo,
   user,
 } from '../../db/schema.js';
+import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { HttpError } from '../../lib/errors.js';
 import { attachmentIdsInUserText } from '../conversations/attachment-authorization.js';
 import type { ConnectorBrokerDeps } from '../integrations/connector-broker.js';
 import { coordinatorMachineNames } from '../machines/machine-display.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
-import type { VapidKeys } from '../notifications/push.js';
 import type { DispatchOrigin } from '../oar/dispatch-request-lineage.js';
 import { oarQuestionOwnerAnswerTexts } from '../oar/oar-control-plane-hooks.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';

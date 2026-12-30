@@ -42,9 +42,9 @@ const ALLOWED: Record<string, string> = {
     'read-only filesystem docs index cache keyed on resolved rootDir; shared across instances',
   'apps/server/src/services/coordinator/coordinator-turn-capture.ts:liveCaptures':
     'in-server coordinator capture registry keyed on unique stepIds; the coordinator is a process-level singleton',
-  'apps/server/src/services/im/slack.ts:AUTH_ERRORS': 'constant lookup table',
-  'apps/server/src/services/im/slack.ts:LINK_NODE_TYPES': 'constant lookup table',
-  'apps/server/src/services/im/slack.ts:PERMANENT_ERRORS': 'constant lookup table',
+  'apps/server/src/integrations/im/slack.ts:AUTH_ERRORS': 'constant lookup table',
+  'apps/server/src/integrations/im/slack.ts:LINK_NODE_TYPES': 'constant lookup table',
+  'apps/server/src/integrations/im/slack.ts:PERMANENT_ERRORS': 'constant lookup table',
   'apps/server/src/services/machines/account-model-ineligibility.ts:ineligibleUntilByKey':
     'TTL-bounded model ineligibility cache keyed on unique machineId+vendor+accountId+model; cleared via clearAccountModelIneligibility()',
   'apps/server/src/services/machines/machine-deps.ts:DEFERRED_SIGNALS': 'constant lookup table',
@@ -86,7 +86,7 @@ const ALLOWED: Record<string, string> = {
     'bounded LRU stat-validated cache of local skill directory scans keyed on resolved filesystem path',
   'apps/server/src/services/integrations/skills-integrity.ts:skillHashCache':
     'bounded LRU stat-validated cache of skill directory content digests keyed on resolved filesystem path',
-  'apps/server/src/services/notifications/push.ts:GONE_STATUSES': 'constant lookup table',
+  'apps/server/src/integrations/notifications/push.ts:GONE_STATUSES': 'constant lookup table',
   'apps/server/src/services/tasks/thread-pr.ts:PASSING_CONCLUSIONS': 'constant lookup table',
   'apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts:lastRunnerBootId':
     'per-machine last-seen runner bootId keyed on unique machineId for reconnect reconciliation',

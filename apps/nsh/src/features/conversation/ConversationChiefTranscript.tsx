@@ -38,8 +38,7 @@ import { TaskAppCards } from "../tasks/TaskApp";
 import { TaskGroup } from "../tasks/TaskGroup";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 
-interface ConversationChiefTranscriptProps {
-  isOarView: () => boolean;
+export interface ConversationChiefTranscriptProps {
   switchMarksAfter: (visibleId: string | null) => ReturnType<typeof modelSwitchMarks>;
   visibleMessages: () => ReturnType<typeof messages>;
   queuedChiefIds: () => Set<string>;
@@ -91,7 +90,7 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
     return out;
   });
   return (
-    <If when={!props.isOarView()}>
+    <>
       <If when={messagesLoading()}>
         <SkeletonMessages label={t("convPane.loadingMessages")} />
       </If>
@@ -368,6 +367,6 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
         <OwnBrowserSetupPanel messages={messages()} onSend={(text) => void submitMessage(text, undefined, undefined, { includeComposerAttachments: false })} />
         <HoldingWorkTrace />
       </View>
-    </If>
+    </>
   );
 }

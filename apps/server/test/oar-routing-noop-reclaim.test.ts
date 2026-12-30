@@ -14,6 +14,8 @@ import {
   team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
+import { createImService } from '../src/integrations/im/core.js';
+import { notifyChiefMessage } from '../src/integrations/notifications/notifications.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
 import { isStrictNoop } from '../src/lib/noop.js';
@@ -23,8 +25,6 @@ import {
   ensureChief,
 } from '../src/services/coordinator/coordinator-store.js';
 import { promoteSilentResultReply } from '../src/services/coordinator/steps.js';
-import { createImService } from '../src/services/im/core.js';
-import { notifyChiefMessage } from '../src/services/notifications/notifications.js';
 import {
   forwardOarApproval,
   forwardOarQuestion,

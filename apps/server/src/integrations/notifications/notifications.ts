@@ -14,13 +14,13 @@ import { chiefMessage, chiefThread, notification, todo as todoTable } from '../.
 import { notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { isStrictNoop } from '../../lib/noop.js';
-import { imNotice } from '../im/runtime.js';
 import {
   activeNotificationProject,
   canDeliverNotification,
-} from '../projects/project-visibility.js';
-import type { TeamStreamHub } from '../system/events.js';
-import { includingArchived } from '../tasks/active-records.js';
+} from '../../services/projects/project-visibility.js';
+import type { TeamStreamHub } from '../../services/system/events.js';
+import { includingArchived } from '../../services/tasks/active-records.js';
+import { imNotice } from '../im/runtime.js';
 import {
   cancelPendingNotificationDelivery,
   routeNotificationDelivery,

@@ -23,12 +23,12 @@ import {
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { actionJournal, mcpConnector } from '../../db/schema.js';
+import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { proposalCardId } from '../actions/action-proposals.js';
-import { executeAction } from '../actions/action-registry.js';
+import { proposalCardId } from '../../runtime/actions/action-proposals.js';
+import { executeAction } from '../../runtime/actions/action-registry.js';
 import { announceQuestion } from '../coordinator/coordinator-questions.js';
-import type { VapidKeys } from '../notifications/push.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { localeOfTeam } from '../system/user-locale.js';
 import type { BrokerUrlSafetyOptions, DnsLookupFn } from './connector-url-safety.js';

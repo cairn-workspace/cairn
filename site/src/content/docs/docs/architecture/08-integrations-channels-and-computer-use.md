@@ -31,9 +31,9 @@ flowchart TD
 | Composio & Connectors | `composio.ts`, `composio-connectors.ts`, `connector-broker.ts`, `connector-url-safety.ts` | SSRF and URL safety checks before brokering external requests |
 | MCP Paste & OAuth | `mcp-paste-parser.ts`, `mcp-paste-normalize.ts`, `mcp-servers-oauth.ts`, `mcp-servers-probe.ts` | Parses common MCP JSON/CLI snippets into validated connectors; relays OAuth cleanly |
 | Secrets & Requests | `secrets.ts`, `apps/server/src/services/coordinator/secret-cards.ts` | Encrypted at rest via `secretbox.key`; write-only retrieval scoped per step; a request is a stored card that never holds the value and can be filled at any later time |
-| Action Proposals | `apps/server/src/services/actions/action-proposals.ts`, `action-registry.ts`, `external-effects.ts`, `proposal-store.ts` | Irreversible external side effects require explicit proposal confirmation |
+| Action Proposals | `apps/server/src/runtime/actions/action-proposals.ts`, `action-registry.ts`, `external-effects.ts`, `proposal-store.ts` | Irreversible external side effects require explicit proposal confirmation |
 
-## Chat Apps (`apps/server/src/services/im/`)
+## Chat Apps (`apps/server/src/integrations/im/`)
 
 - Supports Slack (`slack.ts`) and WeChat (`wechat.ts`) over one shared pipeline (`inbound.ts`, `routing.ts`, `delivery.ts`, `cards.ts`, `chunking.ts`, `formatting.ts`, `pairing.ts`, `pairing-store.ts`).
 - Unknown senders must be paired/approved before interacting with the Coordinator.

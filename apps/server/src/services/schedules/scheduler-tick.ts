@@ -1,6 +1,15 @@
+import { sweepIdleChiefUnread } from '../../integrations/notifications/notifications.js';
+import { sweepPendingPushAlerts } from '../../integrations/notifications/push-alerts.js';
 import { nowMs } from '../../lib/ids.js';
-import { dispatchActionWakes, sweepExpiredActionProposals } from '../actions/action-proposals.js';
-import { drainEffects, effectRegistry, reconcileEffects } from '../actions/external-effects.js';
+import {
+  dispatchActionWakes,
+  sweepExpiredActionProposals,
+} from '../../runtime/actions/action-proposals.js';
+import {
+  drainEffects,
+  effectRegistry,
+  reconcileEffects,
+} from '../../runtime/actions/external-effects.js';
 import {
   ATTACHMENT_GC_INTERVAL_MS,
   type GcLogger,
@@ -14,8 +23,6 @@ import { sweepOverlongChiefTurns } from '../coordinator/coordinator-turns.js';
 import { fireDueChiefWakes, sweepAbandonedChiefSteps } from '../coordinator/service.js';
 import { MACHINE_STALE_OFFLINE_MS, sweepStaleMachines } from '../machines/machines.js';
 import { sweepOfflineRunners } from '../machines/runner-offline.js';
-import { sweepIdleChiefUnread } from '../notifications/notifications.js';
-import { sweepPendingPushAlerts } from '../notifications/push-alerts.js';
 import { expireStalledStops } from '../oar/oar-stop-timeout.js';
 import { dispatchHostedCleanup } from '../projects/hosted-cleanup.js';
 import { sweepWaitingTaskTests } from '../projects/main-catch-up.js';
