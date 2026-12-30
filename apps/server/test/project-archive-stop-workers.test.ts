@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { project, session, todo } from '../src/db/schema.js';
+import { oarSessionFollowup, project, session, todo } from '../src/db/schema.js';
 import { bootServer, insertMachine, req } from './helpers.js';
 
 const disposables: Array<() => void> = [];
@@ -158,5 +158,118 @@ describe('archiving a project stops its live worker sessions', () => {
     expect(activeTodo?.phase).toBe('stopped');
     const doneTodo = s.db.select().from(todo).where(eq(todo.id, 'todo-online-idle')).get();
     expect(doneTodo?.phase).toBe('done');
+  });
+
+  test('POST /api/projects/:id/archive stops live task apps and cancels pending followups even for completed sessions', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'app-runner' });
+    const events: Array<{ type?: unknown; todoId?: unknown }> = [];
+    const unsubscribe = s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
+      events.push(event as { type?: unknown; todoId?: unknown });
+    });
+    disposables.push(unsubscribe);
+
+    seedWorker(s, {
+      projectId: 'proj-app-arch',
+      todoId: 'todo-app-arch',
+      sessionId: 'ses-app-completed',
+      machineId,
+      status: 'completed',
+      phase: 'done',
+      seqNum: 1,
+    });
+    const now = Date.now();
+    s.db
+      .update(todo)
+      .set({
+        app: {
+          name: 'Preview',
+          command: 'pnpm dev',
+          cwd: '/tmp/app',
+          status: 'running',
+          machineId,
+          sessionId: 'ses-app-completed',
+          offeredAt: now,
+          startedAt: now,
+          port: 41_100,
+        },
+      })
+      .where(eq(todo.id, 'todo-app-arch'))
+      .run();
+    s.db
+      .insert(oarSessionFollowup)
+      .values({
+        id: 'fu-proj-arch-1',
+        sessionId: 'ses-app-completed',
+        teamId: s.team.id,
+        machineId,
+        clientMessageId: 'cm-proj-arch-1',
+        text: 'follow up after archive',
+        state: 'queued_offline',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const archRes = await req(s.app, 'POST', '/api/projects/proj-app-arch/archive');
+    expect(archRes.status).toBe(200);
+
+    expect(events.some((e) => e.type === 'machine.app.stop' && e.todoId === 'todo-app-arch')).toBe(
+      true,
+    );
+    const updatedTodo = s.db.select().from(todo).where(eq(todo.id, 'todo-app-arch')).get();
+    expect(updatedTodo?.app?.status).toBe('stopped');
+    const followup = s.db
+      .select()
+      .from(oarSessionFollowup)
+      .where(eq(oarSessionFollowup.id, 'fu-proj-arch-1'))
+      .get();
+    expect(followup).toBeUndefined();
+  });
+
+  test('DELETE /api/projects/:id stops live task apps on deleted project todos', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'delete-app-runner' });
+    const events: Array<{ type?: unknown; todoId?: unknown }> = [];
+    const unsubscribe = s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
+      events.push(event as { type?: unknown; todoId?: unknown });
+    });
+    disposables.push(unsubscribe);
+
+    seedWorker(s, {
+      projectId: 'proj-app-del',
+      todoId: 'todo-app-del',
+      sessionId: 'ses-app-del',
+      machineId,
+      status: 'completed',
+      phase: 'done',
+      seqNum: 1,
+    });
+    const now = Date.now();
+    s.db
+      .update(todo)
+      .set({
+        app: {
+          name: 'Preview',
+          command: 'pnpm dev',
+          cwd: '/tmp/app',
+          status: 'running',
+          machineId,
+          sessionId: 'ses-app-del',
+          offeredAt: now,
+          startedAt: now,
+          port: 41_200,
+        },
+      })
+      .where(eq(todo.id, 'todo-app-del'))
+      .run();
+
+    const delRes = await req(s.app, 'DELETE', '/api/projects/proj-app-del');
+    expect(delRes.status).toBe(204);
+    expect(events.some((e) => e.type === 'machine.app.stop' && e.todoId === 'todo-app-del')).toBe(
+      true,
+    );
   });
 });
