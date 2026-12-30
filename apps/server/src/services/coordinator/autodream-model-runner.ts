@@ -7,8 +7,8 @@ import type {
   AutoDreamResolvedRunner,
   AutoDreamRunnerContext,
   AutoDreamRunnerOutput,
-} from '../memory/memory-autodream.js';
-import type { MemoryScope } from '../memory/memory-file-layout.js';
+} from '../../memory/memory-autodream.js';
+import type { MemoryScope } from '../../memory/memory-file-layout.js';
 import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
 import { type OarOneShotExecutor, runCoordinatorOneShot } from './coordinator-oneshot.js';
 import { coordinatorRoute } from './coordinator-route.js';

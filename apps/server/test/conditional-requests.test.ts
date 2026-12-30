@@ -21,7 +21,7 @@ import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
 import { issuePairingGrant, pairFromGrant } from '../src/services/machines/paired-devices.js';
-import { ConversationStreamHub, TeamStreamHub } from '../src/services/system/events.js';
+import { ConversationStreamHub, TeamStreamHub } from '../src/system/events.js';
 import {
   bootServer,
   insertClaudeSubscription,

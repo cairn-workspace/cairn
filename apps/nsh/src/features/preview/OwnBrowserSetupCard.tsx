@@ -11,7 +11,7 @@ import {
 } from "../../lib/own-browser-setup";
 import { bootstrapData, computers, refreshBootstrapQuiet } from "../../store/app-store";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { NoticeCard } from "../../ui/notice-card";
 import { MacButton } from "../../ui/primitives";
 
@@ -93,11 +93,13 @@ export function OwnBrowserSetupCard(props: {
         title={copy().title}
         detail={detailText()}
       >
-        <If when={action.error()}>
-          {(message) => (
-            <InlineError testID={`${prefix()}-stuck`} message={message()} onRetry={() => void retryStep()} onDismiss={action.clearError} />
-          )}
-        </If>
+        <InlineErrorSlot
+          slotTestID={`${prefix()}-stuck-slot`}
+          testID={`${prefix()}-stuck`}
+          message={action.error()}
+          onRetry={() => void retryStep()}
+          onDismiss={action.clearError}
+        />
         <If when={copy().code !== null}>
           <View
             testID={`${prefix()}-code`}

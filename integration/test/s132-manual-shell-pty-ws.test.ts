@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { MachineStreamEvent, ManualShellRequest } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import WebSocket from 'ws';
-import { PtySessionManager } from '../../apps/daemon/src/pty/pty-session-manager.js';
+import { PtySessionManager } from '../../apps/daemon/src/machine/pty/pty-session-manager.js';
 import { machine } from '../../apps/server/src/db/schema.js';
 import { hashCredential } from '../../apps/server/src/lib/hash.js';
 import { closeUnclaimedUpgrades } from '../../apps/server/src/lib/upgrade-claims.js';

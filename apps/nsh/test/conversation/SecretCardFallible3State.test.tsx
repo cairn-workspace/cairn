@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { REQUEST_SECRET_TOOL } from "../../../../packages/shared/src/protocol/secret-request";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
+import { assertZeroLayoutShift, captureLayoutSnapshot } from "../assert-layout-stability";
 import { open } from "../open-app";
 
 test("SecretCard shows inline error with retry and dismiss on decline failure", async () => {
@@ -63,9 +64,15 @@ test("SecretCard shows inline error with retry and dismiss on decline failure", 
 
   const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   await app.waitFor("id:secret-card-req-sec-1");
+  const layoutOpts = {
+    siblingTestIds: ["secret-note"],
+    actionButtonTestIds: ["secret-decline", "secret-save"],
+  };
+  const idleSnap = captureLayoutSnapshot(app, layoutOpts);
   await pause(2000);
   await app.press("id:secret-decline");
   await app.waitFor("id:secret-error");
+  assertZeroLayoutShift(idleSnap, captureLayoutSnapshot(app, layoutOpts), 1);
   await app.waitFor("id:secret-error-retry");
   await app.waitFor("id:secret-error-dismiss");
   await app.window("main").screenshot("dist/nsh-screenshots/pr-7613-p6-01-secret-card-error.png").catch(() => undefined);

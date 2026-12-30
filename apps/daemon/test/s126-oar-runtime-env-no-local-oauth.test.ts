@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createRuntimeEnvResolver } from '../src/oar-runtime-env.js';
+import { createRuntimeEnvResolver } from '../src/engine/oar-runtime-env.js';
 
 describe('s126 createRuntimeEnvResolver (no local OAuth carry-over)', () => {
   const tempRoots: string[] = [];

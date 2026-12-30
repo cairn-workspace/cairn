@@ -1,6 +1,5 @@
 import {
   type CreateTodoBody,
-  conversationModelBodySchema,
   createTodoBodySchema,
   IN_PROGRESS_PHASES,
   isStartedTodo,
@@ -18,14 +17,7 @@ import { AGENTS_REMOVED_MESSAGE } from '../lib/agents-removed.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { conflict, HttpError, notFound } from '../lib/errors.js';
 import { attachmentIdsInUserText } from '../services/conversations/attachment-authorization.js';
-import {
-  setTaskModel,
-  syncWorkerSessionModel,
-  taskModel,
-} from '../services/conversations/conversation-model.js';
 import { requireCoordinatorRule } from '../services/coordinator/helpers.js';
-import { handoffOarSession } from '../services/oar/oar-session-handoff.js';
-import { oarHandoffDepsOf, oarStreamStoreOf } from '../services/oar/oar-worker-dispatch-context.js';
 import {
   assertProjectWritable,
   assertTodoWritable,
@@ -132,34 +124,6 @@ export function createTodoRoutes(ctx: AppContext) {
           ? null
           : setQuotaResume(svc, record.latestBuildId, body.resume);
       if (result === null) throw conflict('This task is not waiting for quota');
-      return c.json(result);
-    })
-    .get('/api/todos/:id/model', conditionalGet(), (c) => {
-      return c.json(taskModel(ctx.db, ctx.team.id, c.req.param('id')));
-    })
-    .put('/api/todos/:id/model', zodJson(conversationModelBodySchema), async (c) => {
-      const id = c.req.param('id');
-      const body = c.req.valid('json');
-      const prior = requireTeamTodo(svc.db, id, ctx.team.id);
-      assertTodoWritable(svc.db, prior);
-      const result = setTaskModel(svc, ctx.team.id, id, body.model);
-      if (prior.latestBuildId) {
-        const synced = syncWorkerSessionModel(
-          { db: ctx.db, store: oarStreamStoreOf(ctx), machineHub: ctx.machineHub },
-          {
-            teamId: ctx.team.id,
-            sessionId: prior.latestBuildId,
-            choice: body.model,
-          },
-        );
-        if (synced.rateLimited && synced.modelChanged) {
-          await handoffOarSession(oarHandoffDepsOf(ctx), {
-            sessionId: prior.latestBuildId,
-            model: body.model,
-          }).catch(() => undefined);
-          return c.json(taskModel(ctx.db, ctx.team.id, id));
-        }
-      }
       return c.json(result);
     })
     .post('/api/todos/:id/orchestrate', (c) => {

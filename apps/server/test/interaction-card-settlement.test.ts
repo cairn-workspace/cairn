@@ -24,11 +24,11 @@ import {
   forwardOarApproval,
   forwardOarQuestion,
 } from '../src/services/oar/oar-control-plane-hooks.js';
-import { ownershipOf } from '../src/services/system/owner-state.js';
 import { sweepFailedRetries } from '../src/services/tasks/needs-you.js';
 import { automaticRetryOwed } from '../src/services/tasks/retry-policy.js';
 import { applyTodoArchiveCleanupInTx } from '../src/services/tasks/todo-archive-cleanup.js';
 import { setTodoPhase } from '../src/services/tasks/todos.js';
+import { ownershipOf } from '../src/system/owner-state.js';
 import { bootServer } from './helpers.js';
 
 function seedWorkerWithTodo(

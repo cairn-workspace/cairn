@@ -8,8 +8,8 @@ import type {
   ProjectRepoKind,
 } from '@cairn/shared';
 import { gitCredentialEnv, isGitAuthFailure } from '@cairn/shared/git';
-import type { FetchOarWorkerCredential } from '../oar-runtime-env.js';
-import { ensurePrivateDir, writePrivateFile } from '../private-fs.js';
+import type { FetchOarWorkerCredential } from '../engine/oar-runtime-env.js';
+import { ensurePrivateDir, writePrivateFile } from '../machine/private-fs.js';
 import { repoLabel } from './index.js';
 
 const TIMER_REFRESH_INTERVAL_MS = 60_000;

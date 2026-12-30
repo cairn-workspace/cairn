@@ -1,18 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import {
+  deriveOrthogonalTaskState,
+  orthogonalStateFromSessionStatus,
+} from '../src/protocol/orthogonal-state.js';
+import {
   BOARD_DROP_PHASES,
   boardColumnFor,
+  boardColumnFromOrthogonal,
   canBoardDrop,
   canOrchestrate,
+  contractSectionFromOrthogonal,
   isEndedPhase,
   isWaitingPhase,
   ORCHESTRATE_PHASES,
+  orthogonalStateFromPhase,
   PHASE_VALUES,
   TODO_PHASE_CONTRACT,
   todoAllowsAction,
   todoLeftControl,
   todoPhaseContract,
 } from '../src/protocol/phase.js';
+import { OAR_SESSION_STATUS_VALUES } from '../src/protocol/stream.js';
 
 describe('TODO_PHASE_CONTRACT state-matrix invariants (s230)', () => {
   it('covers every TodoPhase in PHASE_VALUES with valid contract entries', () => {
@@ -111,5 +119,56 @@ describe('manual moves fold phases into four columns (#351, #753)', () => {
     expect(canBoardDrop('closed', 'todo')).toBe(true);
     expect(canBoardDrop('done', 'failed')).toBe(false);
     expect(canBoardDrop('done', 'confirm')).toBe(false);
+  });
+});
+
+describe('orthogonal task state projection (#8327)', () => {
+  it('projects every Phase and preserves boardColumnFor / TODO_PHASE_CONTRACT parity', () => {
+    for (const phase of PHASE_VALUES) {
+      const state = orthogonalStateFromPhase(phase);
+      if (state.blockedBy !== 'none') {
+        expect(state.execution).toBe('paused');
+      }
+      if (state.archived) {
+        expect(state.execution).toBe('stopped');
+        expect(state.blockedBy).toBe('none');
+      }
+      expect(boardColumnFromOrthogonal(state)).toBe(boardColumnFor(phase));
+      expect(contractSectionFromOrthogonal(state)).toBe(TODO_PHASE_CONTRACT[phase].section);
+    }
+  });
+
+  it('projects every OarSessionStatus with blockedBy => paused invariant', () => {
+    for (const status of OAR_SESSION_STATUS_VALUES) {
+      const state = orthogonalStateFromSessionStatus(status);
+      expect(state.archived).toBe(false);
+      if (state.blockedBy !== 'none') {
+        expect(state.execution).toBe('paused');
+      }
+    }
+  });
+
+  it('derives combined orthogonal state across phase, sessionStatus, and shipState', () => {
+    expect(
+      deriveOrthogonalTaskState({ phase: 'building', sessionStatus: 'waiting_approval' }),
+    ).toEqual({ execution: 'paused', blockedBy: 'approval', archived: false });
+
+    expect(
+      deriveOrthogonalTaskState({ phase: 'building', sessionStatus: 'parked_offline' }),
+    ).toEqual({ execution: 'paused', blockedBy: 'offline', archived: false });
+
+    expect(deriveOrthogonalTaskState({ phase: 'waiting_merge', shipState: 'shipping' })).toEqual({
+      execution: 'running',
+      blockedBy: 'none',
+      archived: false,
+    });
+
+    expect(deriveOrthogonalTaskState({ phase: 'done', sessionStatus: 'waiting_approval' })).toEqual(
+      { execution: 'done', blockedBy: 'none', archived: false },
+    );
+
+    expect(
+      deriveOrthogonalTaskState({ phase: 'closed', sessionStatus: 'waiting_question' }),
+    ).toEqual({ execution: 'stopped', blockedBy: 'none', archived: true });
   });
 });

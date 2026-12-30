@@ -24,7 +24,7 @@ import {
 } from "../../lib/voice-vocab";
 import { activeProjects, bootstrapData, hostConfig } from "../../store/app-store";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { SHEET_INPUT } from "../../ui/fields";
 import { Icon } from "../../ui/icons";
 import { MacButton, PopUpButton, SettingsGroup, SettingsRow } from "../../ui/primitives";
@@ -141,21 +141,7 @@ function ModelRow(props: { machineId: string; model: SpeechModelState; recommend
           />
         </If>
       </EngineRow>
-      <If when={action.error()}>
-        {(err) => (
-          <InlineError
-            testID={`voice-model-error-${props.model.id}`}
-            message={err()}
-            onRetry={() => {
-              const method = lastMethod();
-              if (method) void change(method);
-            }}
-            onDismiss={action.clearError}
-            compact
-            class="mb-1.5"
-          />
-        )}
-      </If>
+      <InlineErrorSlot slotTestID={`voice-model-error-slot-${props.model.id}`} testID={`voice-model-error-${props.model.id}`} message={action.error()} onRetry={() => { const method = lastMethod(); if (method) void change(method); }} onDismiss={action.clearError} compact class="mb-1.5" />
     </View>
   );
 }

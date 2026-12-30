@@ -4,7 +4,7 @@ import { t } from "../../i18n";
 import type { ProjectCreateCardContent } from "../../lib/code-card";
 import { approveCreateProject, declineCreateProject } from "../../store/app-store";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { SHEET_INPUT } from "../../ui/fields";
 import { BrandMark, Icon } from "../../ui/icons";
 import { CARD_ROW } from "../../ui/notice-card";
@@ -126,11 +126,7 @@ export function CreateProjectCard(props: { card: ProjectCreateCardContent }) {
               onPress={() => void approve()}
             />
           </View>
-          <If when={action.error()}>
-            {(message) => (
-              <InlineError testID="create-project-problem" message={message()} onRetry={retry} onDismiss={action.clearError} />
-            )}
-          </If>
+          <InlineErrorSlot slotTestID="create-project-problem-slot" testID="create-project-problem" message={action.error()} onRetry={retry} onDismiss={action.clearError} />
         </View>
       </If>
     </View>

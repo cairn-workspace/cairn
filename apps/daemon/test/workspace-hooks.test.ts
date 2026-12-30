@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BoundGitCredentials } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
-import { ensureDaemonShellEnv } from '../src/shell-env.js';
+import { ensureDaemonShellEnv } from '../src/machine/shell-env.js';
 import {
   HOOK_OUTPUT_CHAR_LIMIT,
   isHookExecutable,

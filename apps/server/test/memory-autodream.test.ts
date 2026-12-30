@@ -5,21 +5,21 @@ import { type HarnessRuntime, OAR_HARNESS_CATALOG } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { openDbWithHandle } from '../src/db/client.js';
 import { session, team } from '../src/db/schema.js';
-import { maybeRunAutoDreamForTeamAsync } from '../src/services/memory/memory-autodream.js';
-import { maybeRunAutoDreamAsync } from '../src/services/memory/memory-autodream-async.js';
+import { maybeRunAutoDreamForTeamAsync } from '../src/memory/memory-autodream.js';
+import { maybeRunAutoDreamAsync } from '../src/memory/memory-autodream-async.js';
 import {
   AUTODREAM_MAX_INDEX_BYTES,
   AUTODREAM_MAX_INDEX_LINES,
   AUTODREAM_MIN_INTERVAL_MS,
   AUTODREAM_MIN_NEW_SESSIONS,
-} from '../src/services/memory/memory-autodream-state.js';
+} from '../src/memory/memory-autodream-state.js';
 import {
   MEMORY_REMOVED_FILE,
   memoryVersions,
   readMemoryDocument,
   restoreMemorySnapshot,
   writeMemoryDocumentAtomic,
-} from '../src/services/memory/memory-files.js';
+} from '../src/memory/memory-files.js';
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {

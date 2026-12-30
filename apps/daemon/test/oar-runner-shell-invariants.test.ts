@@ -35,18 +35,18 @@ type RetainedModule = {
 
 const RETAINED_MODULES: readonly RetainedModule[] = [
   {
-    rel: 'machine-client.ts',
-    load: () => import('../src/machine-client.js'),
+    rel: 'machine/client.ts',
+    load: () => import('../src/machine/client.js'),
     symbols: ['MachineClient', 'MachineApiError'],
   },
   {
-    rel: 'machine-credential.ts',
-    load: () => import('../src/machine-credential.js'),
+    rel: 'machine/credential.ts',
+    load: () => import('../src/machine/credential.js'),
     symbols: ['RunnerAccess', 'startRunnerAccess'],
   },
   {
-    rel: 'machine-enroll.ts',
-    load: () => import('../src/machine-enroll.js'),
+    rel: 'machine/enroll.ts',
+    load: () => import('../src/machine/enroll.js'),
     symbols: ['enrollThroughBrowser', 'machineNameSuffix'],
   },
   {
@@ -55,18 +55,18 @@ const RETAINED_MODULES: readonly RetainedModule[] = [
     symbols: ['createRunnerSelfUpdater', 'SELF_UPDATE_EXIT_CODE'],
   },
   {
-    rel: 'runner-launch-agent.ts',
-    load: () => import('../src/runner-launch-agent.js'),
+    rel: 'machine/runner-launch-agent.ts',
+    load: () => import('../src/machine/runner-launch-agent.js'),
     symbols: ['runnerAgentLabel', 'renderRunnerPlist', 'launchdManager'],
   },
   {
-    rel: 'process-tree.ts',
-    load: () => import('../src/process-tree.js'),
+    rel: 'machine/process-tree.ts',
+    load: () => import('../src/machine/process-tree.js'),
     symbols: ['ProcessTree', 'processStartTime'],
   },
   {
-    rel: 'task-sleep-prevention.ts',
-    load: () => import('../src/task-sleep-prevention.js'),
+    rel: 'machine/task-sleep-prevention.ts',
+    load: () => import('../src/machine/task-sleep-prevention.js'),
     symbols: ['createTaskSleepPrevention'],
   },
   {
@@ -85,18 +85,18 @@ const RETAINED_MODULES: readonly RetainedModule[] = [
     symbols: ['MemoryHold', 'resolveMemoryHoldThresholds'],
   },
   {
-    rel: 'browser/refusal.ts',
-    load: () => import('../src/browser/refusal.js'),
+    rel: 'machine/browser/refusal.ts',
+    load: () => import('../src/machine/browser/refusal.js'),
     symbols: ['ComputerRefusal'],
   },
   {
-    rel: 'browser/agent-browser.ts',
-    load: () => import('../src/browser/agent-browser.js'),
+    rel: 'machine/browser/agent-browser.ts',
+    load: () => import('../src/machine/browser/agent-browser.js'),
     symbols: ['runAgentBrowserTool'],
   },
   {
-    rel: 'browser/agent-browser-stream.ts',
-    load: () => import('../src/browser/agent-browser-stream.js'),
+    rel: 'machine/browser/agent-browser-stream.ts',
+    load: () => import('../src/machine/browser/agent-browser-stream.js'),
     symbols: ['connectAgentBrowserScreen'],
   },
 ];
@@ -219,7 +219,7 @@ describe('OAR runner shell invariants', () => {
       }
     }
     const rels = [...seen].map((f) => relative(SRC_ROOT, f));
-    expect(rels).toContain('process-tree.ts');
-    expect(rels).toContain('task-sleep-prevention.ts');
+    expect(rels).toContain('machine/process-tree.ts');
+    expect(rels).toContain('machine/task-sleep-prevention.ts');
   });
 });

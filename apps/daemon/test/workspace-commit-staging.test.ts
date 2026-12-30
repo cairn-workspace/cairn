@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test } from 'vitest';
-import type { DaemonLogger } from '../src/log.js';
+import type { DaemonLogger } from '../src/machine/log.js';
 import { commitEnv, gitPrim, runGit } from '../src/workspace/git/index.js';
 import { WorkspaceManager } from '../src/workspace/index.js';
 import { testTempDir } from './test-temp-dir.js';

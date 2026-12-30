@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { connectDesktopActs, DesktopActs } from '../src/desktop/desktop-acts.js';
+import { connectDesktopActs, DesktopActs } from '../src/machine/desktop/desktop-acts.js';
 
 describe('what the live view of a desktop learns', () => {
   let asked: string[];

@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   createMobileMcpSimctlAdapter,
   createScrcpyAdbAdapter,
-} from '../src/mobile/mobile-adapters.js';
-import type { MobileDeviceAdapter } from '../src/mobile/mobile-bridge.js';
-import { createMobileBridge, MobileControlConflictError } from '../src/mobile/mobile-bridge.js';
+} from '../src/machine/mobile/mobile-adapters.js';
+import type { MobileDeviceAdapter } from '../src/machine/mobile/mobile-bridge.js';
+import {
+  createMobileBridge,
+  MobileControlConflictError,
+} from '../src/machine/mobile/mobile-bridge.js';
 
 function makeStubIphoneAdapter(deps: {
   callMcp: (tool: string, args: Record<string, unknown>) => Promise<unknown>;

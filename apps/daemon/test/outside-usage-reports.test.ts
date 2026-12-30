@@ -7,7 +7,7 @@ import {
   OUTSIDE_USAGE_FIRST_DELAY_MS,
   OUTSIDE_USAGE_INTERVAL_MS,
   startOutsideUsageReports,
-} from '../src/usage/outside-usage-reports.js';
+} from '../src/inventory/usage/outside-usage-reports.js';
 
 const AT = new Date(2026, 11, 19, 12).getTime();
 afterEach(() => {

@@ -28,6 +28,13 @@ import { listenOwnerChannel, ownerChannelFromEnv } from './lib/owner-channel.js'
 import { createKeyfileSecretBox } from './lib/secret-box.js';
 import { closeUnclaimedUpgrades } from './lib/upgrade-claims.js';
 import { localWorkspaceRoot } from './lib/workspace-root.js';
+import {
+  AUTODREAM_BACKGROUND_TICK_MS,
+  createAutoDreamBackgroundTick,
+  maybeRunAutoDreamForTeamAsync,
+} from './memory/memory-autodream.js';
+import { migrateRowMemoryToFiles } from './memory/memory-migrate-files.js';
+import { resolveHoldoutCasesPath, runHoldoutGatedPrune } from './memory/reflexion-holdout-prune.js';
 import { syncApprovalSettlementToSession } from './routes/oar-streams/approval-bridge.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from './routes/oar-streams.js';
 import {
@@ -90,16 +97,6 @@ import {
   ServerAccountsManager,
 } from './services/machines/server-host-accounts.js';
 import { transcribeGatewayOf } from './services/machines/transcribe-gateway.js';
-import {
-  AUTODREAM_BACKGROUND_TICK_MS,
-  createAutoDreamBackgroundTick,
-  maybeRunAutoDreamForTeamAsync,
-} from './services/memory/memory-autodream.js';
-import { migrateRowMemoryToFiles } from './services/memory/memory-migrate-files.js';
-import {
-  resolveHoldoutCasesPath,
-  runHoldoutGatedPrune,
-} from './services/memory/reflexion-holdout-prune.js';
 import { rebaseOarInputToUncached } from './services/oar/oar-input-rebase.js';
 import { reconcileLandedWaitingMergeTodos } from './services/oar/oar-worker-todo-sync.js';
 import { drainThenReleaseStreams } from './services/oar/stream-drain.js';
@@ -108,18 +105,6 @@ import { ProviderCredentialStateMachine } from './services/providers/provider-st
 import { seedDefaultRouting } from './services/providers/routing-migration.js';
 import { backfillTokenUsageCost } from './services/providers/token-usage-cost.js';
 import { createScheduler } from './services/schedules/scheduler.js';
-import { runDataMigrationOnce } from './services/system/data-migrations.js';
-import { ConversationStreamHub, TeamStreamHub } from './services/system/events.js';
-import { startFeedbackOutboxWorker } from './services/system/feedback.js';
-import { createLocalApiService } from './services/system/local-api.js';
-import { seedOwnerCheckpoints } from './services/system/owner.js';
-import { createReleaseWatcher } from './services/system/release-watcher.js';
-import {
-  maybeRetriggerIdleHostUpdate,
-  readServerVersionInfo,
-} from './services/system/server-version.js';
-import { runShutdownSteps, SHUTDOWN_TURN_DRAIN_MS } from './services/system/shutdown-sequence.js';
-import { fillSystemAvatar } from './services/system/system-avatar.js';
 import { backfillReplyDiagrams } from './services/tasks/reply-diagrams.js';
 import { createApp } from './system/app.js';
 import { BUNDLED_FORM } from './system/bundle-form.js';
@@ -136,6 +121,12 @@ import {
   warnInsecureBind,
 } from './system/config.js';
 import type { AppContext } from './system/context.js';
+import { runDataMigrationOnce } from './system/data-migrations.js';
+import { ConversationStreamHub, TeamStreamHub } from './system/events.js';
+import { startFeedbackOutboxWorker } from './system/feedback.js';
+import { createLocalApiService } from './system/local-api.js';
+import { seedOwnerCheckpoints } from './system/owner.js';
+import { createReleaseWatcher } from './system/release-watcher.js';
 import { sealRuntimeOtel, spansDroppedBySeal } from './system/runtime-otel.js';
 import { runAsyncServerCommand } from './system/server-command.js';
 import {
@@ -144,8 +135,11 @@ import {
   ownerPasswordStartupRefusal,
   writeLaunchdServerOwner,
 } from './system/server-owner.js';
+import { maybeRetriggerIdleHostUpdate, readServerVersionInfo } from './system/server-version.js';
 import { createHttpDrain } from './system/shutdown-http.js';
+import { runShutdownSteps, SHUTDOWN_TURN_DRAIN_MS } from './system/shutdown-sequence.js';
 import { startupMessage } from './system/startup-log.js';
+import { fillSystemAvatar } from './system/system-avatar.js';
 
 const commandExit = await runAsyncServerCommand(process.argv.slice(2), {
   env: process.env,

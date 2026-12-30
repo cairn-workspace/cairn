@@ -82,6 +82,7 @@ import {
   SettingsRow,
   StatusDot,
 } from "../../ui/primitives";
+import { chooseLanguage, LANGUAGE_CHOICES, type LanguageChoice, languageChoice } from "../../store/app-store/language";
 import { SHEET_INPUT } from "../../ui/fields";
 import {
   FormSheet,
@@ -92,6 +93,14 @@ import {
   SheetChoice,
   SheetFooter,
 } from "../../ui/settings-parts";
+
+const LANGUAGE_NAMES: Record<LanguageChoice, string> = {
+  get system() { return t("settings.language.system"); },
+  get "zh-CN"() { return t("settings.language.zh"); },
+  get "en-US"() { return t("settings.language.en"); },
+};
+
+const languageName = (choice: LanguageChoice) => LANGUAGE_NAMES[choice];
 
 function ThemePicture(props: { look: keyof typeof THEME_PREVIEW_LOOKS; half?: boolean }) {
   const look = () => THEME_PREVIEW_LOOKS[props.look];
@@ -403,6 +412,20 @@ export function GeneralSection() {
               )}
             </Each>
           </View>
+        </SettingsRow>
+        <SettingsRow label={t("settings.language.label")}>
+          <PopUpButton
+            testID="language-select"
+            accessibilityLabel={t("settings.language.label")}
+            value={languageName(languageChoice())}
+            items={() =>
+              LANGUAGE_CHOICES.map((choice) => ({
+                label: languageName(choice),
+                checked: languageChoice() === choice,
+                onSelect: () => chooseLanguage(choice),
+              }))
+            }
+          />
         </SettingsRow>
         <If when={!isPhone}>
           <SettingsRow label={t("settings.appearance.zoom")} description={shortcutText("⌘+ / ⌘− / ⌘0")}>

@@ -1,3 +1,5 @@
+import { followLanguage, loadLanguage } from "./src/store/app-store/language";
+import { t } from "./src/i18n";
 import { RenameTaskSheet } from "./src/features/tasks/RenameTaskSheet";
 import { FeedbackSheet } from "./src/features/shell/FeedbackSheet";
 import { copyThreadLink, openTask, renameCurrentTask, stepTask } from "./src/ui/task-menu";
@@ -174,6 +176,7 @@ function Workspace() {
   void loadProjectOrder();
   void loadZoom();
   void loadLook();
+  followLanguage();
   void loadManualUnread();
   void loadLastSettingsSection();
   void loadVoicePrefs();
@@ -353,11 +356,12 @@ function Workspace() {
           <ResizablePanelGroup
             axis="horizontal"
             handleClass="w-[2px] bg-transparent"
-            handleAccessibilityLabel="调整面板宽度"
+            handleAccessibilityLabel={t("menubar.resizePanels")}
             renderHandle={(ctx) => {
               syncHandleState(ctx.index, ctx.state);
               return <View class="w-[2px] flex-1 bg-transparent" />;
             }}
+
             class="flex-1"
           >
             <ResizablePanel
@@ -451,7 +455,7 @@ function Workspace() {
       </If>
       <AddProviderSheet
         window="main"
-        title="先接入一个模型，再发送这条消息"
+        title={t("menubar.modelNeeded")}
         open={modelNeededOpen()}
         onClose={() => {
           modelNeededOpen.set(false);
@@ -496,7 +500,7 @@ function syncTray() {
   const boot = bootstrapData();
   Tray.set({
     icon: awake ? trayAwakeIcon : trayIcon,
-    tooltip: [waiting > 0 ? `${waiting} 项等你处理` : "", awake ? "防休眠已开启" : ""]
+    tooltip: [waiting > 0 ? t("menubar.waiting", { n: waiting }) : "", awake ? t("menubar.awake") : ""]
       .filter(Boolean)
       .join(" · ") || "Cairn",
     title: waiting > 0 ? [{ text: String(waiting) }] : undefined,
@@ -507,7 +511,7 @@ function syncTray() {
         machines: boot?.machines ?? [],
         userName: boot?.user?.displayName ?? boot?.user?.name ?? null,
         localRunnerLabel: localRunnerManaged()
-          ? `本机执行机：${runnerStateLabel(hostTrayState()?.runner)}`
+          ? t("menubar.localRunner", { state: runnerStateLabel(hostTrayState()?.runner) })
           : null,
       },
       {
@@ -529,96 +533,96 @@ function syncTray() {
 function App() {
   usePhoneTextSize(untracked(fontScale));
   if (isAvailable && isMac) {
-    Menu.setApplicationMenu([
+    effect(() => Menu.setApplicationMenu([
       {
         label: "Cairn",
         submenu: [
-          { role: "about" },
+          { role: "about", label: t("menubar.role.about") },
           {
-            label: "检查更新…",
+            label: t("menubar.checkUpdate"),
             symbol: "arrow.down.circle",
             onSelect: () => void checkAppUpdate(true),
           },
           { type: "separator" },
           {
-            label: "设置…",
+            label: t("menubar.settings"),
             shortcut: "mod+,",
             onSelect: () => openSettings(),
           },
           { type: "separator" },
-          { role: "hide" },
-          { role: "hideOthers" },
-          { role: "showAll" },
+          { role: "hide", label: t("menubar.role.hide") },
+          { role: "hideOthers", label: t("menubar.role.hideOthers") },
+          { role: "showAll", label: t("menubar.role.showAll") },
           { type: "separator" },
-          { role: "quit" },
+          { role: "quit", label: t("menubar.role.quit") },
         ],
       },
       {
-        label: "编辑",
+        label: t("menubar.edit"),
         submenu: [
-          { role: "undo" },
-          { role: "redo" },
+          { role: "undo", label: t("menubar.role.undo") },
+          { role: "redo", label: t("menubar.role.redo") },
           { type: "separator" },
-          { role: "cut" },
-          { role: "copy" },
-          { role: "paste" },
-          { role: "selectAll" },
+          { role: "cut", label: t("menubar.role.cut") },
+          { role: "copy", label: t("menubar.role.copy") },
+          { role: "paste", label: t("menubar.role.paste") },
+          { role: "selectAll", label: t("menubar.role.selectAll") },
           { type: "separator" },
-          { label: "复制链接", onSelect: () => copyThreadLink(activeView()) },
-          { label: "复制整段对话", onSelect: copyConversation },
-          { label: "在对话中查找…", shortcut: "mod+f", onSelect: openFind },
-          { label: "查找下一个", shortcut: "mod+g", onSelect: () => stepFind(1) },
-          { label: "查找上一个", onSelect: () => stepFind(-1) },
+          { label: t("menubar.copyLink"), onSelect: () => copyThreadLink(activeView()) },
+          { label: t("menubar.copyConversation"), onSelect: copyConversation },
+          { label: t("menubar.find"), shortcut: "mod+f", onSelect: openFind },
+          { label: t("menubar.findNext"), shortcut: "mod+g", onSelect: () => stepFind(1) },
+          { label: t("menubar.findPrevious"), onSelect: () => stepFind(-1) },
         ],
       },
       {
-        label: "视图",
+        label: t("menubar.view"),
         submenu: [
-          { label: "切换侧边栏", shortcut: "mod+\\", onSelect: () => toggleSidebar() },
-          { label: "切换右侧面板", shortcut: "mod+.", onSelect: () => toggleRightPanel() },
-          { label: "状态面板", shortcut: "mod+shift+s", onSelect: () => toggleTrayPopover(null) },
-          { label: "搜索…", shortcut: "mod+k", onSelect: () => searchOpen.update((v) => (v ? false : "all")) },
+          { label: t("menubar.toggleSidebar"), shortcut: "mod+\\", onSelect: () => toggleSidebar() },
+          { label: t("menubar.togglePanel"), shortcut: "mod+.", onSelect: () => toggleRightPanel() },
+          { label: t("menubar.statusPanel"), shortcut: "mod+shift+s", onSelect: () => toggleTrayPopover(null) },
+          { label: t("menubar.search"), shortcut: "mod+k", onSelect: () => searchOpen.update((v) => (v ? false : "all")) },
           { type: "separator" },
-          { label: "展开全部项目", onSelect: () => foldAllProjects(false) },
-          { label: "折叠全部项目", onSelect: () => foldAllProjects(true) },
+          { label: t("menubar.unfoldProjects"), onSelect: () => foldAllProjects(false) },
+          { label: t("menubar.foldProjects"), onSelect: () => foldAllProjects(true) },
           { type: "separator" },
-          { label: "放大", shortcut: "mod+plus", onSelect: () => stepZoom(1) },
-          { label: "缩小", shortcut: "mod+minus", onSelect: () => stepZoom(-1) },
-          { label: "实际大小", shortcut: "mod+0", onSelect: resetZoom },
+          { label: t("menubar.zoomIn"), shortcut: "mod+plus", onSelect: () => stepZoom(1) },
+          { label: t("menubar.zoomOut"), shortcut: "mod+minus", onSelect: () => stepZoom(-1) },
+          { label: t("menubar.actualSize"), shortcut: "mod+0", onSelect: resetZoom },
           { type: "separator" },
-          { role: "toggleFullScreen" },
+          { role: "toggleFullScreen", label: t("menubar.role.toggleFullScreen") },
         ],
       },
       {
-        label: "前往",
+        label: t("menubar.go"),
         submenu: [
-          { label: "新对话", shortcut: "mod+n", onSelect: startNewConversation },
-          { label: "聚焦输入框", shortcut: "mod+l", onSelect: focusComposer },
-          { label: "语音输入", shortcut: "mod+shift+d", onSelect: toggleVoiceInput },
+          { label: t("menubar.newConversation"), shortcut: "mod+n", onSelect: startNewConversation },
+          { label: t("menubar.focusInput"), shortcut: "mod+l", onSelect: focusComposer },
+          { label: t("menubar.dictate"), shortcut: "mod+shift+d", onSelect: toggleVoiceInput },
           { type: "separator" },
-          { label: "后退", shortcut: "mod+[", onSelect: goBack },
-          { label: "前进", shortcut: "mod+]", onSelect: goForward },
+          { label: t("menubar.back"), shortcut: "mod+[", onSelect: goBack },
+          { label: t("menubar.forward"), shortcut: "mod+]", onSelect: goForward },
           { type: "separator" },
-          { label: "上一个任务", shortcut: "mod+alt+up", onSelect: () => stepTask(-1) },
-          { label: "下一个任务", shortcut: "mod+alt+down", onSelect: () => stepTask(1) },
-          { label: "重命名任务…", shortcut: "mod+alt+r", onSelect: renameCurrentTask },
+          { label: t("menubar.previousTask"), shortcut: "mod+alt+up", onSelect: () => stepTask(-1) },
+          { label: t("menubar.nextTask"), shortcut: "mod+alt+down", onSelect: () => stepTask(1) },
+          { label: t("menubar.renameTask"), shortcut: "mod+alt+r", onSelect: renameCurrentTask },
         ],
       },
       {
-        label: "窗口",
-        submenu: [{ role: "minimize" }, { role: "zoom" },
-          { label: "关闭标签页或窗口", shortcut: "mod+w", onSelect: closeTabOrWindow },
-          { role: "close", label: "关闭窗口", shortcut: "mod+shift+w" }],
+        label: t("menubar.window"),
+        submenu: [{ role: "minimize", label: t("menubar.role.minimize") }, { role: "zoom", label: t("menubar.role.zoom") },
+          { label: t("menubar.closeTab"), shortcut: "mod+w", onSelect: closeTabOrWindow },
+          { role: "close", label: t("menubar.closeWindow"), shortcut: "mod+shift+w" }],
       },
       {
-        label: "帮助",
+        label: t("menubar.help"),
         submenu: [
-          { label: "使用文档", onSelect: () => void openCairnDocs(traceLocale()) },
+          { label: t("menubar.docs"), onSelect: () => void openCairnDocs(traceLocale()) },
           { type: "separator" },
-          { label: "键盘快捷键", shortcut: "mod+/", onSelect: () => shortcutsOpen.set(true) },
+          { label: t("menubar.shortcuts"), shortcut: "mod+/", onSelect: () => shortcutsOpen.set(true) },
         ],
       },
-    ]);
+    ]));
     cleanup(Application.on("reopen", showMainWindow));
   }
   cleanup(UrlScheme.on("open", ({ url }) => void handleDeepLink(url, showMainWindow)));
@@ -669,4 +673,5 @@ function App() {
   );
 }
 
+await loadLanguage();
 mount(App);

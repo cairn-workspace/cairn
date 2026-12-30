@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { probeAvailableMemoryMb } from '../src/memory-probe.js';
+import { probeAvailableMemoryMb } from '../src/inventory/memory-probe.js';
 
 describe('probeAvailableMemoryMb', () => {
   test('parses MemAvailable from /proc/meminfo on Linux', () => {

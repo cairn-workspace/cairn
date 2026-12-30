@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { agentBrowserSessionName } from '@cairn/shared/agent-browser-session';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { ensureAgentBrowserSession } from '../src/browser/agent-browser.js';
+import { ensureAgentBrowserSession } from '../src/machine/browser/agent-browser.js';
 
 const dirs: string[] = [];
 afterEach(() => {

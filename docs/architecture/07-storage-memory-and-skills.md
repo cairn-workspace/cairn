@@ -48,10 +48,10 @@ flowchart LR
   Correction --> Reflexion["reflexion.ts (lessons into next retry)"]
 ```
 
-- **Shared layout SSOT (`apps/server/src/services/memory/memory-file-layout.ts`)**: Holds `STALE_MEMORY_MARKER_RE`, `STRIKETHROUGH_BULLET_RE`, `TRAILING_PUNCT_RE`, and line-hash helpers so `memory-conflict.ts` and `memory-autodream-consolidate.ts` never disagree on which bullets are superseded.
-- **Lossless retrieval**: `memory_search` obeys the 8 KB MCP gate with byte/line cursors, supported by `apps/server/src/services/memory/cjk-fts5.ts` for Chinese and English queries.
+- **Shared layout SSOT (`apps/server/src/memory/memory-file-layout.ts`)**: Holds `STALE_MEMORY_MARKER_RE`, `STRIKETHROUGH_BULLET_RE`, `TRAILING_PUNCT_RE`, and line-hash helpers so `memory-conflict.ts` and `memory-autodream-consolidate.ts` never disagree on which bullets are superseded.
+- **Lossless retrieval**: `memory_search` obeys the 8 KB MCP gate with byte/line cursors, supported by `apps/server/src/memory/cjk-fts5.ts` for Chinese and English queries.
 - **Atomic writes & index protection**: `memory_write` uses atomic `append`/`patch` and rotates indexes while preserving protected owner lines.
-- **Subdirectory lazy loading**: `apps/server/src/services/memory/subdir-agents-lazyload.ts` surfaces scoped `AGENTS.md` instructions only when work touches those directories.
+- **Subdirectory lazy loading**: `apps/server/src/memory/subdir-agents-lazyload.ts` surfaces scoped `AGENTS.md` instructions only when work touches those directories.
 
 ## Skills & MCP Synchronization
 

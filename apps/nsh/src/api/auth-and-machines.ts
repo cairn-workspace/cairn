@@ -14,7 +14,7 @@ import type {
 } from "./types";
 import { hostLabel, normalizeServerUrl, signInFailure, unreachable, type SignInWay } from "../lib/sign-in";
 import { t } from "../i18n";
-import { cairnFetch } from "./http";
+import { cairnFetch, nshApiClient } from "./http";
 
 async function requestDevice(
   way: SignInWay,
@@ -154,6 +154,10 @@ export function patchMachine(
     method: "PATCH",
     body,
   });
+}
+
+export function patchUserLocale(host: HostConfig, locale: "zh" | "en"): Promise<unknown> {
+  return nshApiClient(host).user.patchMe({ locale });
 }
 
 export function deleteMachine(host: HostConfig, machineId: string): Promise<unknown> {

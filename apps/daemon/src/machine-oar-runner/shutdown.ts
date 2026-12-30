@@ -1,12 +1,12 @@
 import type { MachineGoodbyeReason } from '@cairn/shared';
-import type { DesktopController } from '../desktop/desktop-stream.js';
-import type { MachineClient } from '../machine-client.js';
-import type { MachineToolService } from '../machine-tools/service.js';
-import type { MobileBridge } from '../mobile/mobile-bridge.js';
-import type { PtySessionManager } from '../pty/pty-session-manager.js';
+import type { MachineClient } from '../machine/client.js';
+import type { DesktopController } from '../machine/desktop/desktop-stream.js';
+import type { MobileBridge } from '../machine/mobile/mobile-bridge.js';
+import type { PtySessionManager } from '../machine/pty/pty-session-manager.js';
+import type { TaskApps } from '../machine/task-apps.js';
+import type { MachineToolService } from '../machine/tools/service.js';
 import type { OarWorkerMachineStreamHandle } from '../runtime/oar/worker-stream.js';
-import type { TaskApps } from '../task-apps.js';
-import type { WorkspacePortAllocator } from '../workspace-port-allocator.js';
+import type { WorkspacePortAllocator } from '../workspace/port-allocator.js';
 import type { PresenceController } from './presence.js';
 import type { OarMachineRunnerHandle, OarRunnerSelfUpdateWiring } from './types.js';
 

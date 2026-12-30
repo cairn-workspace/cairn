@@ -13,7 +13,7 @@ import path from 'node:path';
 import { getRoleProfile, resolveRuntimeToolPolicy } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createOarHostTools } from '../src/cli.js';
-import type { DaemonConfig } from '../src/config.js';
+import type { DaemonConfig } from '../src/machine/config.js';
 import { defaultGitExec } from '../src/runtime/oar/helper-crew/git-workspace.js';
 import { SHARED_READONLY_HELPER_CONSTRAINT } from '../src/runtime/oar/helper-crew/types.js';
 import {
@@ -38,7 +38,7 @@ const HELPER_HOST_TOOL_NAMES = [
   'list_helpers',
 ] as const;
 
-import { statePaths } from '../src/state.js';
+import { statePaths } from '../src/machine/state.js';
 
 function createFakeCrew() {
   const agents = new Map<string, HelperSubagent>();

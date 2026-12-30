@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { probeAvailableMemoryMb } from '../src/memory-probe.js';
+import { probeAvailableMemoryMb } from '../src/inventory/memory-probe.js';
 
 afterEach(() => {
   vi.restoreAllMocks();

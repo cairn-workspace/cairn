@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   nextLocalSessionIdleMs,
   startLocalSessionAutoIndex,
-} from '../src/sessions/local-session-auto-index.js';
-import { LocalSessionIndex } from '../src/sessions/local-session-index.js';
+} from '../src/inventory/sessions/local-session-auto-index.js';
+import { LocalSessionIndex } from '../src/inventory/sessions/local-session-index.js';
 
 const tempDirs: string[] = [];
 

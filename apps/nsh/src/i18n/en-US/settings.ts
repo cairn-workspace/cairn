@@ -114,6 +114,10 @@ export const enUSSettings: Record<keyof typeof zhCNSettings, string> = {
   "settings.appearance.theme": "Theme",
   "settings.appearance.scheme": "Accent color",
   "settings.appearance.schemeDesc": "Accent for send button, badges, and bubbles",
+  "settings.language.label": "Language",
+  "settings.language.system": "Follow system",
+  "settings.language.zh": "简体中文",
+  "settings.language.en": "English",
   "settings.appearance.zoom": "Zoom",
 
   "settings.notify.group": "Notifications",
@@ -292,7 +296,7 @@ export const enUSSettings: Record<keyof typeof zhCNSettings, string> = {
   "settings.windowTitle": "Cairn Settings",
   "settings.searchPlaceholder": "Search settings…",
 
-  "settings.keywords.general": "general appearance theme accent zoom notifications shortcuts docs help updates onboarding",
+  "settings.keywords.general": "语言 language general appearance theme accent zoom notifications shortcuts docs help updates onboarding",
   "settings.keywords.projects": "projects branch baseBranch repositories",
   "settings.keywords.usage": "usage tokens cost stats share card",
   "settings.keywords.models": "models accounts provider api key subscription doubao codebuddy codex claude",

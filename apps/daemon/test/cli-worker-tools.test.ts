@@ -9,8 +9,8 @@ import {
   hostToolsRunnerCommand,
   nodeCliArgv,
   resolveDaemonMcpBridgeScript,
-} from '../src/cli-worker-tools.js';
-import { statePaths } from '../src/state.js';
+} from '../src/engine/cli-worker-tools.js';
+import { statePaths } from '../src/machine/state.js';
 
 describe('cli-worker-tools', () => {
   const dirs: string[] = [];

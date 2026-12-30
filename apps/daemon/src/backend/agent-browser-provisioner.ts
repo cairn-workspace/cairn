@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { redactSecrets } from '@cairn/shared';
-import type { AgentBrowserInstall } from '../browser/agent-browser.js';
+import type { AgentBrowserInstall } from '../machine/browser/agent-browser.js';
 import {
   AGENT_BROWSER_TARGETS,
   type AgentBrowserTarget,

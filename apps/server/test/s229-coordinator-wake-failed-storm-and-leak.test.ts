@@ -21,7 +21,7 @@ import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oa
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { syncOarWorkerTodoStatus } from '../src/services/oar/oar-worker-todo-sync.js';
 import { enqueueCoalescedWorkerWake } from '../src/services/oar/oar-worker-wake-coalesce.js';
-import { reconcileOwners } from '../src/services/system/owner.js';
+import { reconcileOwners } from '../src/system/owner.js';
 import { bootServer, postProject, seedRoute, type TestServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

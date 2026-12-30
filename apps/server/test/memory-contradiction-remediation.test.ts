@@ -4,17 +4,14 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { openDbWithHandle } from '../src/db/client.js';
 import { session, team } from '../src/db/schema.js';
-import { maybeRunAutoDreamAsync } from '../src/services/memory/memory-autodream-async.js';
+import { maybeRunAutoDreamAsync } from '../src/memory/memory-autodream-async.js';
 import {
   AUTODREAM_MIN_INTERVAL_MS,
   AUTODREAM_MIN_NEW_SESSIONS,
-} from '../src/services/memory/memory-autodream-state.js';
-import { reconcileWorkerStaleMemoryHints } from '../src/services/memory/memory-conflict.js';
-import {
-  readMemoryDocument,
-  writeMemoryDocumentAtomic,
-} from '../src/services/memory/memory-files.js';
-import { executeMemoryWriteTool } from '../src/services/memory/memory-tools-vnext.js';
+} from '../src/memory/memory-autodream-state.js';
+import { reconcileWorkerStaleMemoryHints } from '../src/memory/memory-conflict.js';
+import { readMemoryDocument, writeMemoryDocumentAtomic } from '../src/memory/memory-files.js';
+import { executeMemoryWriteTool } from '../src/memory/memory-tools-vnext.js';
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {

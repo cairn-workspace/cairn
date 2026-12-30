@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MACHINE_API_ROUTES } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { createOarHostTools } from '../src/cli-worker-tools.js';
-import type { DaemonConfig } from '../src/config.js';
-import { statePaths } from '../src/state.js';
+import { createOarHostTools } from '../src/engine/cli-worker-tools.js';
+import type { DaemonConfig } from '../src/machine/config.js';
+import { statePaths } from '../src/machine/state.js';
 
 describe('built-in MCP-free web_search worker host tool (#6440)', () => {
   test('exposes web_search in worker host tools and posts to MACHINE_API_ROUTES.oarWebSearch', async () => {

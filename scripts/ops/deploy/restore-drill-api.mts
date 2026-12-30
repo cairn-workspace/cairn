@@ -7,11 +7,8 @@ import { createEphemeralSecretBox } from '../../../apps/server/src/lib/secret-bo
 import { newMcpOAuthState } from '../../../apps/server/src/services/integrations/mcp-servers.js';
 import { createStreamTicketBook } from '../../../apps/server/src/services/machines/browser-session.js';
 import { MachineWakeHub } from '../../../apps/server/src/services/machines/machine-wake-hub.js';
-import {
-  ConversationStreamHub,
-  TeamStreamHub,
-} from '../../../apps/server/src/services/system/events.js';
 import { createApp } from '../../../apps/server/src/system/app.js';
+import { ConversationStreamHub, TeamStreamHub } from '../../../apps/server/src/system/events.js';
 
 console.error('api helper started');
 

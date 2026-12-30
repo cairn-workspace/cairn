@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, test } from 'vitest';
-import * as feedbackService from '../src/services/system/feedback.js';
+import * as feedbackService from '../src/system/feedback.js';
 import { bootServer, ownerHeaders } from './helpers.js';
 
 const AUTH_TOKEN = 'feedback-retry-test-token-0123456789';

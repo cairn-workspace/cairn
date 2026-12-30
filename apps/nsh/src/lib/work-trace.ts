@@ -665,7 +665,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
         if (thought) steps.push(thought);
       }
       if (prev?.kind === "work" && prev.key.startsWith(rec.sessionId + "-" + rec.runEpoch + "-")) {
-        prev.steps!.push(...steps);
+        for (const step of steps) appendCoalescedStep(prev.steps!, step);
         prev.durationMs = elapsed(at);
       } else if (steps.length) out.push({ key, at: startedAt, kind: "work", text: "", steps, durationMs: elapsed(at) });
       else if (underway) underway.durationMs = elapsed(at);

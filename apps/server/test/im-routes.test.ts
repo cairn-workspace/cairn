@@ -15,7 +15,7 @@ import type {
 } from '../src/integrations/im/types.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
-import { ConversationStreamHub, TeamStreamHub } from '../src/services/system/events.js';
+import { ConversationStreamHub, TeamStreamHub } from '../src/system/events.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const sessions: { handlers: ImConnectionHandlers; sent: ImOutboundMessage[] }[] = [];

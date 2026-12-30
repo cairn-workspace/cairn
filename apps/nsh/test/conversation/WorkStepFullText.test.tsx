@@ -65,6 +65,7 @@ type Route = StubResponse | ((req: StubRequest) => StubResponse);
 const start = (network: Record<string, Route>) =>
   open("../../App.tsx", {
     platform: "macos",
+    localeSettings: { languages: ["en-US"] },
     width: 1280,
     height: 820,
     network: {

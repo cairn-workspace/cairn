@@ -17,8 +17,8 @@ import { findMachineByBearer } from '../services/machines/machine-credential.js'
 import { publishLinkedTodo } from '../services/machines/runner-offline.js';
 import { readRunnerPackages } from '../services/machines/runner-packages.js';
 import { resumeParkedOarWorkersForMachine } from '../services/oar/oar-worker-dispatch.js';
-import { readServerVersionInfo } from '../services/system/server-version.js';
 import type { AppContext } from '../system/context.js';
+import { readServerVersionInfo } from '../system/server-version.js';
 import { githubAppOf } from './helpers.js';
 import { oarWorkerDispatchOf } from './oar-streams.js';
 

@@ -8,6 +8,7 @@ import {
 import { and, desc, eq, inArray, isNull, notLike } from 'drizzle-orm';
 import { chiefThread, coordinatorInput, project, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import { readDeployLease } from '../../system/deploy-lease.js';
 import {
   CONNECTOR_TOOL_HYDRATE_BOUND_MS,
   hydrateMissingConnectorTools,
@@ -24,7 +25,6 @@ import { OarStreamStore } from '../oar/oar-stream-store.js';
 import { stepScopeProjectId } from '../projects/picked-project.js';
 import { ProviderCredentialStateMachine } from '../providers/provider-state-machine.js';
 import { relayAutomationResultToTarget } from '../schedules/automation-conversation.js';
-import { readDeployLease } from '../system/deploy-lease.js';
 import { markEscapedOutputsInReply } from '../tasks/reply-external-outputs.js';
 import { fallbackUnresolvedWakeTodosToConfirm } from '../tasks/todos.js';
 import {

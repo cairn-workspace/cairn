@@ -3,6 +3,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import { assertPhaseTransition } from './phase.js';
 
 export type WriteTodoPhaseTarget =
   | { readonly todoId: string; readonly allowedFromPhases?: readonly Phase[] }
@@ -62,4 +63,35 @@ export function deleteTodosByIds(db: Db, ids: readonly string[]): number {
     .delete(todo)
     .where(inArray(todo.id, [...ids]))
     .run().changes;
+}
+
+export interface TransitionTodoPhaseParams {
+  readonly todoId: string;
+  readonly from: Phase;
+  readonly to: Phase;
+  readonly cause?: 'stop';
+  readonly expectedVersion?: number;
+  readonly phaseAt?: number;
+  readonly lastRunAt?: number;
+  readonly latestBuildId?: string | null;
+  readonly hasChanges?: boolean;
+  readonly extra?: Partial<typeof todo.$inferInsert>;
+}
+
+export function transitionTodoPhase(
+  db: Db,
+  params: TransitionTodoPhaseParams,
+): { readonly changed: boolean; readonly changes: number } {
+  assertPhaseTransition(params.from, params.to, params.cause);
+  const changes = writeTodoPhase(db, {
+    target: { todoId: params.todoId, allowedFromPhases: [params.from] },
+    phase: params.to,
+    ...(params.expectedVersion !== undefined ? { expectedVersion: params.expectedVersion } : {}),
+    ...(params.phaseAt !== undefined ? { phaseAt: params.phaseAt } : {}),
+    ...(params.lastRunAt !== undefined ? { lastRunAt: params.lastRunAt } : {}),
+    ...(params.latestBuildId !== undefined ? { latestBuildId: params.latestBuildId } : {}),
+    ...(params.hasChanges !== undefined ? { hasChanges: params.hasChanges } : {}),
+    ...(params.extra !== undefined ? { extra: params.extra } : {}),
+  });
+  return { changed: changes > 0, changes };
 }

@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { statePaths } from '../src/state.js';
+import { statePaths } from '../src/machine/state.js';
 import { brokenSymlinkEntries } from '../src/sync/instructions-and-cleanup.js';
 import { collectSkillFiles } from '../src/sync/skills-directory.js';
 import { measureDiskCleanupGroups } from '../src/workspace/disk-cleanup.js';

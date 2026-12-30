@@ -14,7 +14,7 @@ import {
   type WorktreeOps,
   type WorktreePrepareInput,
 } from '@cairn/shared';
-import type { DaemonLogger } from '../log.js';
+import type { DaemonLogger } from '../machine/log.js';
 import { gitPrim, withGitNetRetries } from './git/index.js';
 import {
   DEFAULT_ORPHAN_SWEEP_TTL_MS,

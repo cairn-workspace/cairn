@@ -15,7 +15,7 @@ import {
 import { AppScroll } from "../../ui/app-scroll";
 import { CopyButton } from "../../ui/copy-button";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { FieldFrame } from "../../ui/fields";
 import { BrandMark, Icon } from "../../ui/icons";
 import { LITERAL_TEXT } from "../../ui/literal-text";
@@ -186,20 +186,7 @@ export function GithubRepoField(props: GithubRepoFieldProps) {
             </View>
           </If>
 
-          <If when={loading() ? null : loadError()}>
-            {(err) => (
-              <View class="px-3 py-2.5">
-                <InlineError
-                  testID="github-repo-error"
-                  compact
-                  message={err()}
-                  retryTestID="github-repo-retry"
-                  retryLabel={t("githubRepo.retry")}
-                  onRetry={() => void fetchRepos()}
-                />
-              </View>
-            )}
-          </If>
+          <InlineErrorSlot slotTestID="github-repo-error-slot" testID="github-repo-error" compact class="px-3" message={loading() ? null : loadError()} retryTestID="github-repo-retry" retryLabel={t("githubRepo.retry")} onRetry={() => void fetchRepos()} />
 
           <If when={!loading() && !loadError() && settled()}>
             <If when={repos().length === 0}>

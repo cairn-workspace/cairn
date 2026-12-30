@@ -3,17 +3,17 @@ import { McpResultGate } from '@cairn/oar-runtime';
 import fc from 'fast-check';
 import { afterEach, describe, expect, test } from 'vitest';
 import { HttpError } from '../src/lib/errors.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import {
   MEMORY_INDEX_MAX_BYTES,
   MEMORY_INDEX_MAX_LINES,
   MEMORY_REMOVED_FILE,
   readMemoryDocument,
-} from '../src/services/memory/memory-files.js';
+} from '../src/memory/memory-files.js';
 import {
   executeMemoryWriteTool,
   MEMORY_TOPIC_MAX_BYTES,
-} from '../src/services/memory/memory-tools-vnext.js';
+} from '../src/memory/memory-tools-vnext.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
 

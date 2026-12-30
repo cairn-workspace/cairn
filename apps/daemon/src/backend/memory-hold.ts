@@ -4,7 +4,7 @@ import {
   parseDarwinAvailableMemoryBytes,
   parseLinuxAvailableMemoryBytes,
   probeAvailableMemoryBytes,
-} from '../memory-probe.js';
+} from '../inventory/memory-probe.js';
 
 const MIB = 1024 * 1024;
 const DEFAULT_POLL_MS = 15_000;

@@ -8,7 +8,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { writePrivateFile } from '../src/private-fs.js';
+import { writePrivateFile } from '../src/machine/private-fs.js';
 import { testTempDir } from './test-temp-dir.js';
 
 type OpenSyncArgs = Parameters<typeof import('node:fs').openSync>;

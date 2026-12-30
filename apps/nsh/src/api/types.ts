@@ -571,6 +571,7 @@ export interface RightPanelTab {
   id: string;
   kind: RightPanelTabKind;
   title: string;
+  number?: number;
   outputItem?: OutputPreviewItem;
   computerId?: string;
   initialControl?: boolean;

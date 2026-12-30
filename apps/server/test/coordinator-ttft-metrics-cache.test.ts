@@ -20,6 +20,12 @@ import {
   provider,
   team,
 } from '../src/db/schema.js';
+import { memoryScopeRoot } from '../src/memory/memory-files.js';
+import {
+  clearSessionMemoryPrefix,
+  freezeSessionMemoryPrefix,
+  resolveSessionMemoryPrompt,
+} from '../src/memory/memory-prefix-cache.js';
 import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import {
   classifyTtftBucket,
@@ -30,12 +36,6 @@ import {
 } from '../src/services/coordinator/ttft-metrics.js';
 import { connectorToolDefsForTeam } from '../src/services/integrations/connector-broker.js';
 import { scanLocalSkills } from '../src/services/integrations/skills.js';
-import { memoryScopeRoot } from '../src/services/memory/memory-files.js';
-import {
-  clearSessionMemoryPrefix,
-  freezeSessionMemoryPrefix,
-  resolveSessionMemoryPrompt,
-} from '../src/services/memory/memory-prefix-cache.js';
 import { syncCoordinatorPiAgentDir } from '../src/services/oar/oar-pi-agent-dir.js';
 
 const tempDirs: string[] = [];

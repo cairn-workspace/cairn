@@ -3,7 +3,7 @@ import {
   CAIRN_DESKTOP_SESSION_SCRIPT,
   createLinuxDesktopController,
   LINUX_DESKTOP_INSTALL_PACKAGES,
-} from '../src/desktop/linux-desktop-install.js';
+} from '../src/machine/desktop/linux-desktop-install.js';
 
 function mulberry32(seed: number): () => number {
   let t = seed >>> 0;

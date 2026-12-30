@@ -113,3 +113,19 @@ export function defaultDeviceName(os: string = platform.os): string {
   if (os === "ios") return "Cairn iOS";
   return "Cairn";
 }
+
+export function platformDisplayName(os: string = platform.os): string {
+  if (os === "windows") return "Windows";
+  if (os === "macos") return "macOS";
+  return os;
+}
+
+export function platformSystemSummary(
+  arch: string,
+  os: string = platform.os,
+  version: string = platform.version,
+): string {
+  return [platformDisplayName(os), version === "0.0" ? "" : version, arch]
+    .filter(Boolean)
+    .join(" ");
+}

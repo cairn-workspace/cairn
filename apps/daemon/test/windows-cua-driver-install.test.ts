@@ -7,13 +7,13 @@ import {
   createDesktopController,
   probeDesktop,
   resolveCuaDriverBinary,
-} from '../src/desktop/desktop-stream.js';
-import { downloadAndInstallCuaRelease } from '../src/desktop/desktop-stream-cua-installer.js';
+} from '../src/machine/desktop/desktop-stream.js';
+import { downloadAndInstallCuaRelease } from '../src/machine/desktop/desktop-stream-cua-installer.js';
 import {
   CUA_DRIVER_RELEASES,
   CUA_DRIVER_VERSION,
   cuaReleaseFor,
-} from '../src/desktop/desktop-stream-types.js';
+} from '../src/machine/desktop/desktop-stream-types.js';
 
 const tempDirs: string[] = [];
 

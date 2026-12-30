@@ -2,7 +2,11 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { nextBackoffMs, runSupervisor, waitForOtherRunnerToExit } from '../src/supervisor.js';
+import {
+  nextBackoffMs,
+  runSupervisor,
+  waitForOtherRunnerToExit,
+} from '../src/machine/supervisor.js';
 
 const tempDirs: string[] = [];
 afterEach(() => {

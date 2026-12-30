@@ -1,7 +1,7 @@
 import { accessSync, constants, existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { isServerVersionNewer, isValidSemverVersion } from '@cairn/shared';
-import { DAEMON_BUILD_RELEASE_VERSION } from '../build-info.js';
+import { DAEMON_BUILD_RELEASE_VERSION } from '../machine/build-info.js';
 import {
   type RunnerInstallClassification,
   readSelfUpdateState,

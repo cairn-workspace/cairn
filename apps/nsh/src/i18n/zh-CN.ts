@@ -10,6 +10,7 @@ import { zhCNLibSearchVoice } from "./zh-CN/lib-search-voice";
 import { zhCNLibWorkspace } from "./zh-CN/lib-workspace";
 import { zhCNMachines } from "./zh-CN/machines";
 import { zhCNMachinesSection } from "./zh-CN/machines-section";
+import { zhCNMenubar } from "./zh-CN/menubar";
 import { zhCNMobile } from "./zh-CN/mobile";
 import { zhCNOnboarding } from "./zh-CN/onboarding";
 import { zhCNProjects } from "./zh-CN/projects";
@@ -24,6 +25,7 @@ import { zhCNUsageVoice } from "./zh-CN/usage-voice";
 export const zhCN = {
   ...zhCNCore,
   ...zhCNScene,
+  ...zhCNMenubar,
   ...zhCNMobile,
   ...zhCNMachines,
   ...zhCNMachinesSection,

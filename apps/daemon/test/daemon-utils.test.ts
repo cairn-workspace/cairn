@@ -3,9 +3,9 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { createDaemonLogger } from '../src/log.js';
-import { RUNNER_NICE, yieldToServer } from '../src/priority.js';
-import { DAEMON_VERSION } from '../src/version.js';
+import { createDaemonLogger } from '../src/machine/log.js';
+import { RUNNER_NICE, yieldToServer } from '../src/machine/priority.js';
+import { DAEMON_VERSION } from '../src/machine/version.js';
 
 const requireManifest = createRequire(import.meta.url);
 

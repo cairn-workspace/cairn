@@ -18,6 +18,7 @@ import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { pairedDeviceIdOf } from '../../lib/token-auth.js';
 import { newWebhookToken } from '../../lib/webhook-token.js';
+import { search } from '../../memory/search.js';
 import { githubConnectionInstallUrl } from '../../services/integrations/github-connection-device.js';
 import { githubAppOfDeps } from '../../services/integrations/mcp-servers.js';
 import { requestMachineDiskCleanup } from '../../services/machines/machine-disk-cleanup.js';
@@ -28,7 +29,6 @@ import {
 } from '../../services/machines/machine-enrollment.js';
 import { deleteMachineRecord } from '../../services/machines/machine-revoke.js';
 import { machineRunningCount, toMachineRecord } from '../../services/machines/machines.js';
-import { search } from '../../services/memory/search.js';
 import { probeGuiSession } from '../../services/projects/fs-pick.js';
 import { outsideArchivedProject } from '../../services/projects/project-visibility.js';
 import { clearTeamRuleMachinePins } from '../../services/providers/routing-rules.js';
@@ -40,9 +40,9 @@ import {
   setScheduleEnabled,
   updateSchedule,
 } from '../../services/schedules/schedules.js';
-import { listTeamMachines } from '../../services/system/bootstrap.js';
-import type { MachinePresenceFacet } from '../../services/system/events.js';
+import { listTeamMachines } from '../../system/bootstrap.js';
 import type { AppContext } from '../../system/context.js';
+import type { MachinePresenceFacet } from '../../system/events.js';
 import { requestOrigin, requireTeam, svcOf, zodJson, zodQuery } from '../helpers.js';
 
 export function createSchedulesAndMachinesRoutes(ctx: AppContext) {

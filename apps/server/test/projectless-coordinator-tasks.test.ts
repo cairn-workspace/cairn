@@ -8,9 +8,9 @@ import {
 import { listRuns } from '../src/services/oar/run-trace-list.js';
 import { canDeliverNotification } from '../src/services/projects/project-visibility.js';
 import { assertTodoWritable } from '../src/services/projects/project-writable.js';
-import { TeamStreamHub } from '../src/services/system/events.js';
 import { getTodo } from '../src/services/tasks/todo-read.js';
 import { listTodos, setTodoArchived } from '../src/services/tasks/todos.js';
+import { TeamStreamHub } from '../src/system/events.js';
 import { bootServer } from './helpers.js';
 
 function makeMcpDeps(s: ReturnType<typeof bootServer>) {

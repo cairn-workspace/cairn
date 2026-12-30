@@ -7,7 +7,7 @@ import {
   PtySessionManager,
   recordPtyOutputQueries,
   sanitizePtyInput,
-} from '../src/pty/pty-session-manager.js';
+} from '../src/machine/pty/pty-session-manager.js';
 
 describe('s132: PtySessionManager input hygiene & TLA+ lifecycle invariants', () => {
   const dirs: string[] = [];

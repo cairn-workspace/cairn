@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { migrateLegacyRunnerWrapper } from '../src/legacy-wrapper.js';
+import { migrateLegacyRunnerWrapper } from '../src/machine/legacy-wrapper.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const wrapperBody =

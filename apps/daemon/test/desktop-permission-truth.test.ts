@@ -2,13 +2,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { createDesktopController, probeDesktop } from '../src/desktop/desktop-stream.js';
-import { parseCuaPermissionsStatus } from '../src/desktop/desktop-stream-probe.js';
+import { createDesktopController, probeDesktop } from '../src/machine/desktop/desktop-stream.js';
+import { parseCuaPermissionsStatus } from '../src/machine/desktop/desktop-stream-probe.js';
 import {
   MACOS_ACCESSIBILITY_SETTINGS_URL,
   MACOS_SCREEN_RECORDING_SETTINGS_URL,
   type MacDesktopPermissions,
-} from '../src/desktop/desktop-stream-types.js';
+} from '../src/machine/desktop/desktop-stream-types.js';
 
 describe('s139 macOS permission truth (unknown vs denied, grantTarget, nextStep, pane choice)', () => {
   const dirs: string[] = [];

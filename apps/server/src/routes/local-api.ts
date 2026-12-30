@@ -33,8 +33,8 @@ import { toProjectRecord } from '../services/projects/git.js';
 import { listedProjects } from '../services/projects/project-scope.js';
 import { runScheduleNow } from '../services/schedules/schedule-run.js';
 import { listSchedules } from '../services/schedules/schedules.js';
-import type { ConversationStreamHub, TeamStreamHub } from '../services/system/events.js';
-import { listLocalApiPending } from '../services/system/local-api-pending.js';
+import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
+import { listLocalApiPending } from '../system/local-api-pending.js';
 
 export interface LocalApiAppDeps {
   db: Db;

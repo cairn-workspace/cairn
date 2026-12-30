@@ -1,5 +1,10 @@
 import { openUrl, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
+import process from "process";
+import nshConfig from "../../../nsh.json";
+import type { ActiveView } from "../../api/types";
+import { platformSystemSummary } from "../../lib/platform";
+import { activeView, appReleaseChannel, getAppVersionInfo } from "../../store/app-store";
 import {
   feedbackErrorMessageKey,
   newFeedbackReportId,
@@ -20,7 +25,17 @@ import {
 
 export const feedbackSheetOpen = signal(false);
 
+const screenNames: Record<ActiveView["kind"], string> = {
+  coordinator: "Coordinator",
+  worker: "Worker",
+  project: "Project",
+};
+
 export function FeedbackSheet() {
+  const system = platformSystemSummary(process.arch);
+  const version = getAppVersionInfo().version || nshConfig.version;
+  const build = `${appReleaseChannel()} ${version}`;
+  const route = () => `${screenNames[activeView().kind]} · Cairn ${build} · ${system}`;
   const draft = signal("");
   const busy = signal(false);
   const error = signal<string | null>(null);
@@ -55,7 +70,8 @@ export function FeedbackSheet() {
     if (!message || untracked(busy) || untracked(settled)) return;
     const runEpoch = epoch;
     const includeLogsValue = untracked(includeLogs);
-    const contentKey = `${message}\n${includeLogsValue ? "1" : "0"}`;
+    const screen = untracked(route);
+    const contentKey = JSON.stringify([message, includeLogsValue, screen]);
     if (contentKey !== lastAttemptedKey) {
       // Same draft retries with the same reportId; an edited draft gets a fresh idempotency key.
       if (lastAttemptedKey !== null) reportId = newFeedbackReportId();
@@ -66,6 +82,7 @@ export function FeedbackSheet() {
     try {
       const res = await submitFeedbackToServer({
         message,
+        route: screen,
         includeLogs: includeLogsValue,
         reportId,
       });
@@ -161,6 +178,7 @@ export function FeedbackSheet() {
               style={{ borderCurve: "continuous" }}
               class={`min-h-[112px] max-h-[200px] ${SHEET_TEXTAREA}`}
             />
+            <Text class="text-[12px] text-muted-foreground">{route()}</Text>
             <SheetCard>
               <SheetRow label={t("feedback.includeLogs")}>
                 <ToggleSwitch

@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { enrollThroughBrowser, pendingEnrollment } from '../src/machine-enroll.js';
-import { statePaths } from '../src/state.js';
+import { enrollThroughBrowser, pendingEnrollment } from '../src/machine/enroll.js';
+import { statePaths } from '../src/machine/state.js';
 
 const SERVER = 'https://cairn.example';
 const AUTHORIZE = 'https://cairn.example/app/machines/authorize?enroll=e1';

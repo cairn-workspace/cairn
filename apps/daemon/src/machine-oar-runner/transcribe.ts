@@ -1,13 +1,13 @@
 import { join } from 'node:path';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
-import { nodeCliArgv } from '../cli-worker-tools.js';
-import { createLocalSpeechEngine } from '../transcribe/local-speech-engine.js';
-import { createSpeechLibrary, type SpeechLibrary } from '../transcribe/speech-library.js';
-import { SPEECH_WORKER_COMMAND } from '../transcribe/speech-worker.js';
+import { nodeCliArgv } from '../engine/cli-worker-tools.js';
+import { createLocalSpeechEngine } from '../machine/transcribe/local-speech-engine.js';
+import { createSpeechLibrary, type SpeechLibrary } from '../machine/transcribe/speech-library.js';
+import { SPEECH_WORKER_COMMAND } from '../machine/transcribe/speech-worker.js';
 import {
   createLocalTranscribeService,
   type LocalTranscribeService,
-} from '../transcribe/transcribe-service.js';
+} from '../machine/transcribe/transcribe-service.js';
 import type { OarMachineRunnerOptions } from './types.js';
 
 export function startRunnerTranscribe(

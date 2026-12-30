@@ -20,6 +20,7 @@ import type { Db } from '../../db/client.js';
 import { oarSessionFollowup, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import type { TeamStreamHub } from '../../system/events.js';
 import type { ChiefDeps } from '../coordinator/coordinator-store.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
 import { type OarWorkerDispatchDeps, relayOarWorkerInput } from '../oar/oar-worker-dispatch.js';
@@ -32,7 +33,6 @@ import {
   mergeTargetOf,
   testMerge,
 } from '../projects/main-catch-up.js';
-import type { TeamStreamHub } from '../system/events.js';
 import { writeTodoPhase } from './todo-writers.js';
 
 const DEAD_SHIPPING_STATUSES: ReadonlySet<string> = new Set(['needs_attention', 'interrupted']);

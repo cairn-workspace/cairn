@@ -7,8 +7,8 @@ import {
   TOOL_NAMES,
 } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { AgentBrowserInstall } from '../src/browser/agent-browser.js';
-import { createMachineToolService } from '../src/machine-tools/service.js';
+import type { AgentBrowserInstall } from '../src/machine/browser/agent-browser.js';
+import { createMachineToolService } from '../src/machine/tools/service.js';
 
 const tempDirs: string[] = [];
 afterEach(() => {

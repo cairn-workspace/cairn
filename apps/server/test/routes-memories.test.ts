@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
-import { readMemoryDocument, replaceMemoryDocument } from '../src/services/memory/memory-files.js';
-import { memoryDocumentStableId } from '../src/services/memory/memory-tools-vnext.js';
+import { readMemoryDocument, replaceMemoryDocument } from '../src/memory/memory-files.js';
+import { memoryDocumentStableId } from '../src/memory/memory-tools-vnext.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];
