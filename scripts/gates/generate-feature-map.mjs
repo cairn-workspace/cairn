@@ -454,7 +454,14 @@ export function scanCoordinatorTools(cwd) {
   const source = stripComments(raw);
   const registry = loadToolNameRegistry(cwd);
   const names = new Set();
-  for (const block of extractConstBlock(source, 'COORDINATOR_CORE_TOOL_NAMES')) {
+  const ssotRaw = readTextIfExists(path.join(cwd, 'packages/shared/src/tools/tool-surface.ts'));
+  const blocks = [
+    ...extractConstBlock(source, 'COORDINATOR_CORE_TOOL_NAMES'),
+    ...(ssotRaw
+      ? extractConstBlock(stripComments(ssotRaw), 'COORDINATOR_CORE_TOOL_NAMES_SSOT')
+      : []),
+  ];
+  for (const block of blocks) {
     for (const lit of extractStringLiterals(block)) {
       if (/^[a-z][a-z0-9_.-]{1,80}$/i.test(lit)) names.add(lit);
     }
