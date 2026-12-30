@@ -36,6 +36,9 @@ pub trait PlatformBridge: Sync {
     fn windows_branded_host_exe(&self) -> Option<&'static str>;
     fn sets_local_host_current_dir(&self) -> bool;
     fn uses_macos_app_bundle_relaunch(&self) -> bool;
+    fn is_stale_updater_path(&self, path: &str) -> bool;
+    fn current_app_bundle_version(&self, exe: &Path) -> String;
+    fn stale_updater_backup_prefixes(&self) -> &'static [&'static str];
 }
 
 #[cfg(target_os = "macos")]
@@ -145,6 +148,46 @@ mod tests {
         assert!(mac.uses_macos_app_bundle_relaunch());
         assert!(!win.uses_macos_app_bundle_relaunch());
         assert!(!other.uses_macos_app_bundle_relaunch());
+
+        assert!(mac.is_stale_updater_path(
+            "/Applications/Cairn.app/.nsh-updater-old-34341-Contents/Resources/local-host/server"
+        ));
+        assert!(mac.is_stale_updater_path(
+            "/Applications/Cairn.app/.Contents-old-34341-1/Resources/local-host/node"
+        ));
+        assert!(!mac.is_stale_updater_path(
+            "/Applications/Cairn.app/Contents/Resources/local-host/node"
+        ));
+        assert!(win.is_stale_updater_path(
+            r"C:\Users\Alice\AppData\Local\Cairn\.NSH-UPDATER-OLD-123-local-host\cairn-host.exe"
+        ));
+        assert!(win.is_stale_updater_path(
+            r"C:\Users\Alice\AppData\Local\Cairn\.Contents-old-123-1\cairn-host.exe"
+        ));
+        assert!(!win.is_stale_updater_path(
+            r"C:\Users\Alice\AppData\Local\Cairn\local-host\cairn-host.exe"
+        ));
+        assert_eq!(mac.stale_updater_backup_prefixes(), &[".nsh-updater-old-", ".Contents-old-"]);
+        assert_eq!(win.stale_updater_backup_prefixes(), &[".nsh-updater-old-", ".Contents-old-"]);
+
+        let tmp = std::env::temp_dir().join(format!("cairn-platform-ver-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let mac_contents = tmp.join("Cairn.app").join("Contents");
+        std::fs::create_dir_all(mac_contents.join("MacOS")).unwrap();
+        std::fs::write(
+            mac_contents.join("Info.plist"),
+            "<plist><dict><key>CFBundleShortVersionString</key><string>0.1.10341</string></dict></plist>",
+        )
+        .unwrap();
+        assert_eq!(
+            mac.current_app_bundle_version(&mac_contents.join("MacOS").join("Cairn")),
+            "0.1.10341"
+        );
+        let win_dir = tmp.join("win-cairn");
+        std::fs::create_dir_all(&win_dir).unwrap();
+        std::fs::write(win_dir.join("version.txt"), "0.1.10341\n").unwrap();
+        assert_eq!(win.current_app_bundle_version(&win_dir.join("Cairn.exe")), "0.1.10341");
+        let _ = std::fs::remove_dir_all(&tmp);
 
         assert!(!current_bridge().os_name().is_empty());
     }
