@@ -104,6 +104,7 @@ import { killInFlightPick } from './services/projects/fs-pick.js';
 import { ProviderCredentialStateMachine } from './services/providers/provider-state-machine.js';
 import { seedDefaultRouting } from './services/providers/routing-migration.js';
 import { backfillTokenUsageCost } from './services/providers/token-usage-cost.js';
+import { startTopModelsOrganizeScheduler } from './services/providers/top-models-organize-scheduler.js';
 import { createScheduler } from './services/schedules/scheduler.js';
 import { backfillReplyDiagrams } from './services/tasks/reply-diagrams.js';
 import { createApp } from './system/app.js';
@@ -718,6 +719,17 @@ const autoDreamWatch = setInterval(() => {
 autoDreamWatch.unref();
 
 const feedbackOutboxWatch = startFeedbackOutboxWorker({ db: ctx.db });
+const topModelsAutoOrganizeWatch = startTopModelsOrganizeScheduler({
+  db: ctx.db,
+  box: ctx.secretBox,
+  dataDir: ctx.dataDir,
+  logger,
+  hub: ctx.hub,
+  resolveOarOneShot: () => {
+    const sup = ctx.oarCoordinatorSupervisor;
+    return sup ? (req) => sup.runOneShot(req) : undefined;
+  },
+});
 
 const COORDINATOR_CLOSE_MS = SHUTDOWN_TURN_DRAIN_MS;
 const SHUTDOWN_STEP_MS = 3_000;
@@ -731,6 +743,7 @@ async function shutdown(): Promise<void> {
   clearInterval(skillUpdateWatch);
   clearInterval(autoDreamWatch);
   clearInterval(feedbackOutboxWatch);
+  topModelsAutoOrganizeWatch.stop();
   scheduler.stop();
   killInFlightPick();
   const drained = drainThenReleaseStreams({

@@ -27,24 +27,65 @@ export function putTopModels(
   });
 }
 
+export interface TopModelsOrganizeJobResponse {
+  jobId: string;
+  status: "running" | "completed" | "failed";
+  trigger: "manual" | "periodic";
+  startedAt: number;
+  finishedAt?: number;
+  count?: number;
+  models?: TopModelEntry[];
+  updatedAt?: number | null;
+  previousModels?: TopModelEntry[];
+  unverifiedCount?: number;
+  cacheHits?: number;
+  webLookups?: number;
+  skippedUnchanged?: boolean;
+  error?: string;
+  code?: string;
+}
+
+export interface TopModelsSettingsResponse {
+  models: TopModelEntry[] | null;
+  updatedAt: number | null;
+  autoOrganize?: boolean;
+  lastOrganizedAt?: number | null;
+  activeOrganizeJob?: TopModelsOrganizeJobResponse | null;
+}
+
 export function organizeTopModels(
   host: HostConfig,
   teamId: string,
   opts: { locale?: string; updatedAt?: number | null } = {},
-): Promise<{
-  models: TopModelEntry[];
-  updatedAt: number | null;
-  previousModels: TopModelEntry[];
-}> {
+): Promise<TopModelsOrganizeJobResponse> {
   const cleanOrigin = host.url.replace(/\/+$/, "");
   return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/top-models/organize`, {
     method: "POST",
     headers: { Origin: cleanOrigin },
-    timeoutMs: 75_000,
     body: {
       ...(opts.locale ? { locale: opts.locale } : {}),
       ...(opts.updatedAt !== undefined ? { updatedAt: opts.updatedAt } : {}),
     },
+  });
+}
+
+export function fetchTopModelsOrganizeStatus(
+  host: HostConfig,
+  teamId: string,
+): Promise<{ job: TopModelsOrganizeJobResponse | null }> {
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/top-models/organize/status`);
+}
+
+export function patchTopModelsSettings(
+  host: HostConfig,
+  teamId: string,
+  patch: { autoOrganize: boolean },
+): Promise<TopModelsSettingsResponse> {
+  const cleanOrigin = host.url.replace(/\/+$/, "");
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/top-models/settings`, {
+    method: "PATCH",
+    headers: { Origin: cleanOrigin },
+    body: patch,
   });
 }
 

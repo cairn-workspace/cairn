@@ -20,7 +20,7 @@ import { resolveDefaultMachineId } from "./machines";
 import { hostConfig, bootstrapData, selectedMachineId, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, activeTodos, allTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
 import { currentPresenceClientId } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
-import { syncModelChoiceFromBootstrap } from "./models";
+import { handleTopModelsOrganizeEvent, syncModelChoiceFromBootstrap } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshPendingMachineEnrollments } from "./machines";
 import { activeTaskTodo, openTaskTab, openTaskTabIds, outputs, pruneVisitedRightTabs } from "./panels";
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
@@ -420,6 +420,10 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
         refreshOpenTaskThreadChildren(host, openTaskTabIds());
       }
       if (event.type === "machine_enrollments") void refreshPendingMachineEnrollments(host, teamId);
+      if (event.type === SSE_EVENT_TYPES.topModelsOrganize) {
+        handleTopModelsOrganizeEvent(event);
+        return;
+      }
       const oauthOutcome = parseOAuthCallbackEvent(event);
       if (oauthOutcome) {
         void applyAuthOutcomeRoute(oauthOutcome);

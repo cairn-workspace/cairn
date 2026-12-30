@@ -16,6 +16,7 @@ import {
   ownerPasswordSignInBodySchema,
   patchGitSettingsBodySchema,
   patchRoutingRuleBodySchema,
+  patchTopModelsSettingsBodySchema,
   patchUserBodySchema,
   putTopModelsBodySchema,
   routeUseSchema,
@@ -91,8 +92,14 @@ import {
   readTopModels,
   updateTopModelRoleNote,
   writeTopModels,
+  writeTopModelsSettings,
 } from '../services/providers/top-models.js';
-import { organizeTeamTopModels } from '../services/providers/top-models-organizer.js';
+import {
+  getActiveTopModelsOrganizeJob,
+  getTopModelsOrganizeJob,
+  startTopModelsOrganizeJob,
+} from '../services/providers/top-models-organize-jobs.js';
+import { collectOrganizeCandidates } from '../services/providers/top-models-organizer.js';
 import { dailyUsage } from '../services/providers/usage-daily.js';
 import { conversationTeamId } from '../services/tasks/tool-guards.js';
 import { readTeamRoutingSettings } from '../system/bootstrap.js';
@@ -640,7 +647,26 @@ export function createCoreRoutes(ctx: AppContext) {
     })
     .get('/api/teams/:id/top-models', conditionalGet(), (c) => {
       const id = requireTeam(ctx, c.req.param('id'));
-      return c.json(readTopModels(ctx.db, id, ctx.logger));
+      return c.json({
+        ...readTopModels(ctx.db, id, ctx.logger),
+        activeOrganizeJob: getActiveTopModelsOrganizeJob(id),
+      });
+    })
+    .patch('/api/teams/:id/top-models/settings', zodJson(patchTopModelsSettingsBodySchema), (c) => {
+      const id = requireTeam(ctx, c.req.param('id'));
+      if (!sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)) {
+        throw new HttpError(
+          403,
+          'frequently used models can only be changed by a person in Settings > Model',
+        );
+      }
+      const body = c.req.valid('json');
+      const updated = writeTopModelsSettings(ctx.db, id, body);
+      ctx.hub.publish(id, () => ({ type: 'reconcile', teamId: id }));
+      return c.json({
+        ...updated,
+        activeOrganizeJob: getActiveTopModelsOrganizeJob(id),
+      });
     })
     .put('/api/teams/:id/top-models', zodJson(putTopModelsBodySchema), (c) => {
       const id = requireTeam(ctx, c.req.param('id'));
@@ -708,7 +734,7 @@ export function createCoreRoutes(ctx: AppContext) {
       }
       return c.json(written);
     })
-    .post('/api/teams/:id/top-models/organize', zodJson(organizeTopModelsBodySchema), async (c) => {
+    .post('/api/teams/:id/top-models/organize', zodJson(organizeTopModelsBodySchema), (c) => {
       const id = requireTeam(ctx, c.req.param('id'));
       if (!sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)) {
         throw new HttpError(
@@ -717,9 +743,22 @@ export function createCoreRoutes(ctx: AppContext) {
         );
       }
       const body = c.req.valid('json');
+      const active = getActiveTopModelsOrganizeJob(id);
+      if (active !== null) {
+        return c.json(active, 202);
+      }
       const current = readTopModels(ctx.db, id);
       if (body.updatedAt !== undefined && body.updatedAt !== current.updatedAt) {
         throw new HttpError(409, t('http.top_models.stale'));
+      }
+      if (collectOrganizeCandidates({ db: ctx.db }, id, Date.now()).length === 0) {
+        return c.json(
+          {
+            code: 'no_available_models',
+            error: 'No runnable models are available in your connected subscriptions.',
+          },
+          400,
+        );
       }
       const sup = ctx.oarCoordinatorSupervisor;
       const oarOneShot = sup
@@ -732,28 +771,26 @@ export function createCoreRoutes(ctx: AppContext) {
             },
           ) => sup.runOneShot(req)
         : undefined;
-      const result = await organizeTeamTopModels(
+      const { job } = startTopModelsOrganizeJob(
         {
           db: ctx.db,
           box: ctx.secretBox,
           dataDir: ctx.dataDir,
           logger: ctx.logger,
+          hub: ctx.hub,
           ...(oarOneShot !== undefined ? { oarOneShot } : {}),
         },
         {
           teamId: id,
+          trigger: 'manual',
           ...(body.locale !== undefined ? { locale: body.locale } : {}),
         },
       );
-      if (!result.ok) {
-        return c.json({ error: result.error, code: result.code }, result.status);
-      }
-      ctx.hub.publish(id, () => ({ type: 'reconcile', teamId: id }));
-      return c.json({
-        models: result.models,
-        updatedAt: result.updatedAt,
-        previousModels: result.previousModels,
-      });
+      return c.json(job, 202);
+    })
+    .get('/api/teams/:id/top-models/organize/status', (c) => {
+      const id = requireTeam(ctx, c.req.param('id'));
+      return c.json({ job: getTopModelsOrganizeJob(id) });
     })
     .patch('/api/teams/:id/routing-rules/:use', zodJson(patchRoutingRuleBodySchema), (c) => {
       const id = requireTeam(ctx, c.req.param('id'));

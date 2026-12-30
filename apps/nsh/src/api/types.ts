@@ -447,6 +447,25 @@ export interface CairnBootstrap {
   topModels?: {
     models?: CairnModelChoice[] | null;
     updatedAt?: number | null;
+    autoOrganize?: boolean;
+    lastOrganizedAt?: number | null;
+    activeOrganizeJob?: {
+      jobId: string;
+      status: "running" | "completed" | "failed";
+      trigger: "manual" | "periodic";
+      startedAt: number;
+      finishedAt?: number;
+      count?: number;
+      models?: CairnModelChoice[];
+      updatedAt?: number | null;
+      previousModels?: CairnModelChoice[];
+      unverifiedCount?: number;
+      cacheHits?: number;
+      webLookups?: number;
+      skippedUnchanged?: boolean;
+      error?: string;
+      code?: string;
+    } | null;
   } | null;
   routingSettings?: {
     rules: {

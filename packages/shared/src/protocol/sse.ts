@@ -4,6 +4,11 @@ import {
   accountSwitchReasonSchema,
   accountSwitchStateSchema,
 } from '../models/runner-accounts.js';
+import {
+  topModelsOrganizeStatusSchema,
+  topModelsOrganizeTriggerSchema,
+  topModelsSchema,
+} from '../models/top-models.js';
 import { addVendorLoginUrlIssue } from '../tools/external-url.js';
 import { buildRecordSchema } from './build.js';
 import { recordId } from './common.js';
@@ -21,6 +26,7 @@ export const SSE_EVENT_TYPES = {
   sessionUpdated: 'session.updated',
   projectUpdated: 'project.updated',
   todoDeleted: 'todo.deleted',
+  topModelsOrganize: 'top_models.organize',
 } as const;
 
 export const SSE_CHANNELS = [
@@ -225,6 +231,26 @@ export type AccountSwitchEvent = z.infer<typeof accountSwitchEventSchema>;
 
 export const accountSyncEventSchema = z.object({ type: z.literal('account_sync') });
 
+export const topModelsOrganizeEventSchema = z.object({
+  type: z.literal(SSE_EVENT_TYPES.topModelsOrganize),
+  jobId: z.string().min(1).max(128),
+  status: topModelsOrganizeStatusSchema,
+  trigger: topModelsOrganizeTriggerSchema,
+  startedAt: z.number().int().nonnegative(),
+  finishedAt: z.number().int().nonnegative().optional(),
+  count: z.number().int().nonnegative().optional(),
+  models: topModelsSchema.optional(),
+  updatedAt: z.number().nullable().optional(),
+  previousModels: topModelsSchema.optional(),
+  unverifiedCount: z.number().int().nonnegative().optional(),
+  cacheHits: z.number().int().nonnegative().optional(),
+  webLookups: z.number().int().nonnegative().optional(),
+  skippedUnchanged: z.boolean().optional(),
+  error: z.string().max(1000).optional(),
+  code: z.string().max(128).optional(),
+});
+export type TopModelsOrganizeEvent = z.infer<typeof topModelsOrganizeEventSchema>;
+
 const oarSubscribeControlFrameSchema = z.object({
   type: z.literal('oar.subscribe'),
   sessionId: recordId,
@@ -267,6 +293,7 @@ export const teamStreamEventSchema = z.discriminatedUnion('type', [
   accountLoginEventSchema,
   accountSwitchEventSchema,
   accountSyncEventSchema,
+  topModelsOrganizeEventSchema,
   streamHelloEventSchema,
   conversationEnvelopeEventSchema,
   oarRecordsEventSchema,

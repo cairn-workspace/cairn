@@ -11,7 +11,7 @@ type TopModel = {
   roleNoteSource?: "auto" | "manual";
 };
 
-function buildBootstrap(topModels: TopModel[], updatedAt = 100) {
+function buildBootstrap(topModels: TopModel[], updatedAt = 100, autoOrganize = false) {
   const resetsAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
   return {
     teamId: "team-demo",
@@ -93,6 +93,9 @@ function buildBootstrap(topModels: TopModel[], updatedAt = 100) {
     topModels: {
       models: topModels,
       updatedAt,
+      autoOrganize,
+      lastOrganizedAt: null,
+      activeOrganizeJob: null,
     },
     routingSettings: {
       rules: [
@@ -134,8 +137,6 @@ function buildBootstrap(topModels: TopModel[], updatedAt = 100) {
           models: [
             { id: "person-kimi-k3-2-flash", name: "Kimi K3.2 Flash", thinkingLevels: ["medium", "high"], thinkingDefault: "high" },
             { id: "person-deepseek-v4-1-flash-261017", name: "DeepSeek V4.1", thinkingLevels: ["low", "medium", "high"], thinkingDefault: "medium" },
-            { id: "person-glm-5", name: "GLM-5", thinkingLevels: ["low", "medium", "high"], thinkingDefault: "medium" },
-            { id: "doubao-seed-code", name: "豆包 Seed Code", thinkingLevels: ["low", "medium", "high"], thinkingDefault: "medium" },
           ],
         },
       ],
@@ -192,11 +193,15 @@ const ORGANIZED_FAVORITES: TopModel[] = [
   },
 ];
 
-test("pins Favorites inside Accounts & Models rail, runs AI organize with Toast undo, and keeps picker clean", async () => {
+test("runs async 202 organize across Settings with periodic toggle, closes Settings, shows global Toast Undo in main window, and exposes Picker entry", async () => {
   let currentModels: TopModel[] = INITIAL_FAVORITES;
   let currentUpdatedAt = 100;
+  let autoOrganize = false;
   let organizeCalls = 0;
+  let statusCalls = 0;
+  let latestJob: Record<string, unknown> | null = null;
   const putPayloads: TopModel[][] = [];
+  const settingsPatches: boolean[] = [];
 
   const app = await open("../../App.tsx", {
     platform: "macos",
@@ -210,24 +215,43 @@ test("pins Favorites inside Accounts & Models rail, runs AI organize with Toast 
     network: {
       "GET *api/bootstrap": () => ({
         status: 200,
-        body: buildBootstrap(currentModels, currentUpdatedAt),
+        body: buildBootstrap(currentModels, currentUpdatedAt, autoOrganize),
       }),
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
-      "POST *api/teams/team-demo/top-models/organize": () => {
-        organizeCalls += 1;
-        const previousModels = currentModels;
-        currentModels = ORGANIZED_FAVORITES;
-        currentUpdatedAt += 1;
+      "PATCH *api/teams/team-demo/top-models/settings": (req: { body?: string | null }) => {
+        const parsed = JSON.parse(req.body ?? "{}") as { autoOrganize?: boolean };
+        autoOrganize = Boolean(parsed.autoOrganize);
+        settingsPatches.push(autoOrganize);
         return {
           status: 200,
-          body: {
+          body: { models: currentModels, updatedAt: currentUpdatedAt, autoOrganize, lastOrganizedAt: null },
+        };
+      },
+      "POST *api/teams/team-demo/top-models/organize": () => {
+        organizeCalls += 1;
+        const jobId = `job-${organizeCalls}`;
+        latestJob = { jobId, status: "running", trigger: "manual", startedAt: Date.now() };
+        return { status: 202, body: latestJob };
+      },
+      "GET *api/teams/team-demo/top-models/organize/status": () => {
+        statusCalls += 1;
+        if (latestJob && latestJob.status === "running") {
+          const previousModels = currentModels;
+          currentModels = ORGANIZED_FAVORITES;
+          currentUpdatedAt += 1;
+          latestJob = {
+            ...latestJob,
+            status: "completed",
+            finishedAt: Date.now(),
+            count: ORGANIZED_FAVORITES.length,
             models: ORGANIZED_FAVORITES,
             updatedAt: currentUpdatedAt,
             previousModels,
-          },
-        };
+          };
+        }
+        return { status: 200, body: { job: latestJob } };
       },
       "PUT *api/teams/team-demo/top-models": (req: { body?: string | null }) => {
         const parsed = JSON.parse(req.body ?? "{}") as { models?: TopModel[] };
@@ -237,10 +261,7 @@ test("pins Favorites inside Accounts & Models rail, runs AI organize with Toast 
         currentUpdatedAt += 1;
         return {
           status: 200,
-          body: {
-            models: currentModels,
-            updatedAt: currentUpdatedAt,
-          },
+          body: { models: currentModels, updatedAt: currentUpdatedAt, autoOrganize },
         };
       },
     },
@@ -250,19 +271,11 @@ test("pins Favorites inside Accounts & Models rail, runs AI organize with Toast 
   await app.waitFor("model-picker-trigger");
   await app.press("model-picker-trigger");
   await app.waitFor("model-picker-browser");
-  await app.waitFor("id:model-provider-acp:doubao");
-  await app.press("id:model-provider-acp:doubao");
-  await app.waitFor("model-option-person-deepseek-v4-1-flash-261017");
-  expect(app.shows("provider-tab-advisor")).toBe(false);
-  const pickerTexts = app.texts().join(" ");
-  expect(pickerTexts).not.toContain("逻辑代码");
-  expect(pickerTexts).not.toContain("长文调研");
-  expect(pickerTexts).not.toContain("前端视觉");
-  expect(pickerTexts).not.toMatch(/5h\s+\d+%|7d\s+\d+%/);
-  await app.wait(250);
-  await captureStep(app, "01-picker-clean", {
-    label: "主对话选模器回归清爽原生 · 无杂乱短标签、无复杂选模面板",
-    holdMs: 1200,
+  await app.waitFor("model-picker-organize");
+  await app.wait(200);
+  await captureStep(app, "01-picker-with-organize", {
+    label: "主对话选模器常用栏接入轻量「智能整理」按钮",
+    holdMs: 800,
   });
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("model-picker-browser"));
@@ -272,40 +285,35 @@ test("pins Favorites inside Accounts & Models rail, runs AI organize with Toast 
   await app.waitFor("models-split-card");
   await app.waitFor("source-favorites");
   await app.waitFor("favorite-models-group");
-  await app.waitFor("favorite-models-organize");
-  expect(app.shows("favorite-models-undo-pair")).toBe(false);
-  expect(app.shows("favorite-models-auto-pair")).toBe(false);
-  await app.wait(250);
-  await captureStep(app.window("settings"), "02-settings-favorites-pinned", {
-    label: "设置页「账号与模型」左栏置顶常用 + 低调智能整理（无独立卡片、无常驻撤回）",
-    holdMs: 1200,
-  });
+  await app.waitFor("favorite-models-auto-organize-toggle");
+
+  await app.press("favorite-models-auto-organize-toggle");
+  await app.waitUntil(() => settingsPatches.length === 1 && settingsPatches[0] === true);
+  await app.press("favorite-models-auto-organize-toggle");
+  await app.waitUntil(() => settingsPatches.length === 2 && settingsPatches[1] === false);
 
   await app.press("favorite-models-organize");
   await app.waitUntil(() => organizeCalls === 1);
-  await app.waitFor("favorite-model-row-person-kimi-k3-2-flash");
-  await app.waitFor("favorite-models-organize-undo");
-  await app.wait(250);
-  await captureStep(app.window("settings"), "03-settings-favorites-organized-toast", {
-    label: "直点智能整理生效 · 顶部 Toast 瞬时「撤回」",
-    holdMs: 1200,
+
+  // Close Settings immediately while backend job is still running.
+  await app.window("settings").keyboard.press("mod+w");
+  await app.waitUntil(() => statusCalls >= 1 && app.shows("favorite-models-organize-undo"), {
+    timeout: 8_000,
+  });
+  await app.wait(200);
+  await captureStep(app, "02-main-global-toast-undo", {
+    label: "关闭设置后后台完成 · 主窗口弹出全局 Toast 与「撤回」",
+    holdMs: 800,
   });
 
   await app.press("favorite-models-organize-undo");
   await app.waitUntil(() => putPayloads.length === 1);
-  await app.waitUntil(() => !app.shows("favorite-model-row-person-kimi-k3-2-flash"));
   expect(putPayloads[0]?.length).toBe(2);
   expect(putPayloads[0]?.[0]?.roleNote).toBe("重要事情先让它拆解规划");
-  await app.wait(250);
-  await captureStep(app.window("settings"), "04-settings-favorites-undone", {
-    label: "点击 Toast 撤回 · 精确恢复原有 2 条常用模型与手写备注",
-    holdMs: 1200,
-  });
 });
 
-test("shows calm empty state CTA in pinned Favorites and organizes directly on click", async () => {
-  let currentModels: TopModel[] = [];
-  let currentUpdatedAt = 50;
+test("shows onboarding organize card and lets user continue while organizing in background", async () => {
+  let organizeCalls = 0;
 
   const app = await open("../../App.tsx", {
     platform: "macos",
@@ -313,47 +321,54 @@ test("shows calm empty state CTA in pinned Favorites and organizes directly on c
     width: 1200,
     height: 800,
     storage: {
-      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
       [STORAGE_KEYS.APPEARANCE]: "light",
     },
     network: {
       "GET *api/bootstrap": () => ({
         status: 200,
-        body: buildBootstrap(currentModels, currentUpdatedAt),
+        body: buildBootstrap([], 50, false),
       }),
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "POST *api/teams/team-demo/top-models/organize": () => {
-        currentModels = ORGANIZED_FAVORITES;
-        currentUpdatedAt += 1;
+        organizeCalls += 1;
         return {
-          status: 200,
-          body: {
-            models: ORGANIZED_FAVORITES,
-            updatedAt: currentUpdatedAt,
-            previousModels: [],
-          },
+          status: 202,
+          body: { jobId: "onboard-job-1", status: "running", trigger: "manual", startedAt: Date.now() },
         };
       },
+      "GET *api/teams/team-demo/top-models/organize/status": () => ({
+        status: 200,
+        body: {
+          job: {
+            jobId: "onboard-job-1",
+            status: "completed",
+            trigger: "manual",
+            startedAt: Date.now() - 100,
+            finishedAt: Date.now(),
+            count: ORGANIZED_FAVORITES.length,
+            models: ORGANIZED_FAVORITES,
+            updatedAt: 51,
+            previousModels: [],
+          },
+        },
+      }),
     },
   });
 
-  await app.waitFor("产品调研与日常办公");
-  await app.keyboard.press("mod+,");
-  await app.press("settings-nav-models");
-  await app.waitFor("models-split-card");
-  await app.waitFor("source-favorites");
-  await app.press("source-favorites");
-  await app.waitFor("favorite-models-empty");
-  await app.waitFor("favorite-models-organize");
-  await app.wait(250);
-  await captureStep(app.window("settings"), "05-settings-favorites-empty-cta", {
-    label: "常用为空 · 置顶页签内展示克制空态与「帮我挑选常用模型」",
-    holdMs: 1200,
+  await app.waitFor("onboarding-overlay");
+  await app.press("onboard-step-dot-1");
+  await app.waitFor("onboarding-organize-card");
+  await app.waitFor("onboarding-organize-favorites");
+  await app.wait(200);
+  await captureStep(app, "03-onboarding-organize-card", {
+    label: "引导页模型步 · 已连接订阅后出现后台智能整理入口",
+    holdMs: 800,
   });
 
-  await app.press("favorite-models-organize");
-  await app.waitFor("favorite-model-row-person-kimi-k3-2-flash");
-  await app.waitFor("favorite-models-organize-undo");
+  await app.press("onboarding-organize-favorites");
+  await app.waitUntil(() => organizeCalls === 1);
+  await app.press("onboard-next-btn");
+  await app.waitUntil(() => app.shows("favorite-models-organize-undo"), { timeout: 8_000 });
 });

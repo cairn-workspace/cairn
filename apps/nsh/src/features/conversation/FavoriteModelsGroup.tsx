@@ -1,23 +1,25 @@
-import { signal, Text, untracked, View } from "nsh";
+import { cleanup, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 import { isFreeModel, stripFreeModelLabel } from "../../../../../packages/shared/src/models/model-display";
-import { getLocale, t } from "../../i18n";
+import { t } from "../../i18n";
 import {
   mergeKeptFavoriteRows,
   type DisplayedFavoriteRow,
   type ResolvedFavoriteModel,
-  type TopModelEntry,
 } from "../../lib/model-settings";
 import {
-  applyFavoriteModelsPresetResult,
   favoriteModelRows,
-  organizeFavoriteModelsResult,
+  organizingTopModels,
   pickableModelGroups,
   reorderFavoriteModelsResult,
-  showToast,
+  setOnOrganizeSettled,
+  setTopModelsAutoOrganize,
   toggleFavoriteModelResult,
+  topModelsAutoOrganize,
+  triggerOrganizeFavoriteModels,
   updateFavoriteModelRole,
 } from "../../store/app-store";
+import { ToggleSwitch } from "../../ui/settings-parts";
 import { type DropEdge, ReorderableRow } from "../../ui/drag-reorder";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineError } from "../../ui/feedback";
@@ -216,7 +218,11 @@ export function FavoriteModelsPane(
   const firstStarredKey = () => rows().find((row) => row.starred)?.key ?? null;
   const canReorder = () => live().length > 1;
   const canOrganize = () => pickableModelGroups().length > 0;
-  const organizing = signal(false);
+  const organizing = () => organizingTopModels();
+  const autoOrganizeSaving = signal(false);
+
+  setOnOrganizeSettled(() => kept.set(null));
+  cleanup(() => setOnOrganizeSettled(null));
 
   const keepRows = () => {
     props.onPinTab?.();
@@ -235,38 +241,20 @@ export function FavoriteModelsPane(
     });
   };
 
-  const undoOrganize = async (prev: readonly TopModelEntry[]) => {
-    const res = await applyFavoriteModelsPresetResult(prev);
-    if (res.ok) {
-      kept.set(null);
-      showToast(t("models.organizeUndone"), { tone: "ok" });
-    }
-  };
-
-  const handleOrganize = async () => {
+  const handleOrganize = () => {
     if (organizing() || !canOrganize()) return;
     props.onPinTab?.();
-    organizing.set(true);
+    void triggerOrganizeFavoriteModels();
+  };
+
+  const toggleAutoOrganize = async (next: boolean) => {
+    if (autoOrganizeSaving()) return;
+    props.onPinTab?.();
+    autoOrganizeSaving.set(true);
     try {
-      const res = await organizeFavoriteModelsResult(getLocale());
-      if (res.ok) {
-        kept.set(null);
-        showToast(t("models.organizedToast", { count: res.count }), {
-          tone: "ok",
-          durationMs: 6500,
-          action: {
-            label: t("models.organizeUndo"),
-            testID: "favorite-models-organize-undo",
-            onPress: () => {
-              void undoOrganize(res.previousModels);
-            },
-          },
-        });
-      } else {
-        showToast(res.error || t("models.organizeFailed"), { tone: "error" });
-      }
+      await setTopModelsAutoOrganize(next);
     } finally {
-      organizing.set(false);
+      autoOrganizeSaving.set(false);
     }
   };
 
@@ -351,6 +339,23 @@ export function FavoriteModelsPane(
           )}
         </If>
       </If>
+      <View
+        testID="favorite-models-auto-organize-row"
+        class="mt-2 flex-row items-center justify-between gap-3 border-t-[0.5px] border-hairline pt-2.5"
+      >
+        <View class="min-w-0 flex-1 gap-0.5">
+          <Text class="text-[12px] font-medium text-foreground">{t("models.autoOrganizeLabel")}</Text>
+          <Text class="text-[11px] leading-[15px] text-muted-foreground">
+            {t("models.autoOrganizeHint")}
+          </Text>
+        </View>
+        <ToggleSwitch
+          testID="favorite-models-auto-organize-toggle"
+          checked={topModelsAutoOrganize()}
+          disabled={autoOrganizeSaving()}
+          onChange={(next) => void toggleAutoOrganize(next)}
+        />
+      </View>
     </View>
   );
 }

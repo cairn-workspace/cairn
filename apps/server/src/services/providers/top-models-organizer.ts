@@ -1,5 +1,4 @@
 import {
-  devinSweVariant,
   type MachineAccountEntry,
   modelSourceVendor,
   quotaWindowMetersModel,
@@ -11,22 +10,31 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import type { Db } from '../../db/client.js';
-import { project } from '../../db/schema.js';
+import { project, provider } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { readMemoryDocument } from '../../memory/memory-files.js';
 import { runCoordinatorOneShot } from '../coordinator/coordinator-oneshot.js';
+import {
+  canonicalPositioningModelId,
+  computeOrganizeInputFingerprint,
+  type ModelPositioningFact,
+  type OrganizerCandidateModel,
+  type OrganizerQuotaHealth,
+  positioningModelKey,
+  promoteCurrentGenPrimary,
+  resolveCandidatePositioningFacts,
+  type WebFactSearchFn,
+} from './model-positioning.js';
 import { listActiveTeamMachines } from './providers.js';
-import { listLiveModelCatalog, readTopModels, writeTopModels } from './top-models.js';
+import {
+  listLiveModelCatalog,
+  readTopModels,
+  readTopModelsSettings,
+  recordTopModelsOrganizeMeta,
+  writeTopModels,
+} from './top-models.js';
 
-export type OrganizerQuotaHealth = 'healthy' | 'low' | 'unknown';
-
-interface CandidateModel {
-  provider: string;
-  modelId: string;
-  label: string;
-  providerLabel: string;
-  quotaHealth: OrganizerQuotaHealth;
-}
+export type { OrganizerQuotaHealth };
 
 export interface OrganizeTopModelsDeps {
   db: Db;
@@ -35,11 +43,13 @@ export interface OrganizeTopModelsDeps {
   logger?: Logger;
   now?: () => number;
   oarOneShot?: Parameters<typeof runCoordinatorOneShot>[0]['oarOneShot'];
+  webSearch?: WebFactSearchFn;
 }
 
 export interface OrganizeTopModelsInput {
   teamId: string;
   locale?: string;
+  skipIfUnchanged?: boolean;
 }
 
 export type OrganizeTopModelsResult =
@@ -48,6 +58,10 @@ export type OrganizeTopModelsResult =
       models: TopModel[];
       updatedAt: number | null;
       previousModels: TopModel[];
+      unverifiedCount: number;
+      cacheHits: number;
+      webLookups: number;
+      skippedUnchanged?: boolean;
     }
   | {
       ok: false;
@@ -62,14 +76,6 @@ const MAX_PROJECT_NAMES = 8;
 const LOW_QUOTA_USED_PERCENT = 85;
 const MANUAL_NOTE_MAX_ZH = 36;
 const MANUAL_NOTE_MAX_EN = 80;
-
-function canonicalModelId(providerId: string, modelId: string): string {
-  return providerId === 'devin' ? (devinSweVariant(modelId)?.baseId ?? modelId) : modelId;
-}
-
-function modelKeyOf(provider: string, modelId: string): string {
-  return `${provider}\0${canonicalModelId(provider, modelId)}`;
-}
 
 function accountQuotaHealth(
   vendor: Parameters<typeof quotaWindowMetersModel>[0],
@@ -96,13 +102,13 @@ function accountQuotaHealth(
 
 function modelQuotaHealthOnMachines(
   machines: ReturnType<typeof listActiveTeamMachines>,
-  provider: string,
+  providerId: string,
   runtime: string,
   modelId: string,
   now: number,
   machineId?: string,
 ): OrganizerQuotaHealth {
-  const vendor = modelSourceVendor({ provider, runtime });
+  const vendor = modelSourceVendor({ provider: providerId, runtime });
   if (vendor === null) return 'unknown';
   const scoped = machineId !== undefined ? machines.filter((m) => m.id === machineId) : machines;
   let sawLow = false;
@@ -118,18 +124,30 @@ function modelQuotaHealthOnMachines(
   return sawLow ? 'low' : 'unknown';
 }
 
-function collectCandidates(
-  deps: OrganizeTopModelsDeps,
+export function collectOrganizeCandidates(
+  deps: Pick<OrganizeTopModelsDeps, 'db'>,
   teamId: string,
   now: number,
-): CandidateModel[] {
+): OrganizerCandidateModel[] {
   const catalog = listLiveModelCatalog(deps.db, teamId, { runnableOnly: true });
   const machines = listActiveTeamMachines(deps.db, teamId);
-  const byKey = new Map<string, CandidateModel>();
+  const providerRows = deps.db
+    .select({ providerId: provider.providerId, models: provider.models })
+    .from(provider)
+    .where(eq(provider.teamId, teamId))
+    .all();
+  const providerModelMeta = new Map<string, (typeof providerRows)[number]['models'][number]>();
+  for (const row of providerRows) {
+    for (const m of row.models ?? []) {
+      providerModelMeta.set(positioningModelKey(row.providerId, m.id), m);
+    }
+  }
+
+  const byKey = new Map<string, OrganizerCandidateModel>();
   for (const src of catalog.sources) {
     const providerLabel = src.providerLabel ?? src.provider;
     for (const m of src.models) {
-      const key = modelKeyOf(src.provider, m.id);
+      const key = positioningModelKey(src.provider, m.id);
       const quotaHealth = modelQuotaHealthOnMachines(
         machines,
         src.provider,
@@ -138,6 +156,7 @@ function collectCandidates(
         now,
         src.machineId,
       );
+      const provMeta = providerModelMeta.get(key);
       const existing = byKey.get(key);
       if (!existing) {
         byKey.set(key, {
@@ -146,9 +165,28 @@ function collectCandidates(
           label: m.name || m.id,
           providerLabel,
           quotaHealth,
+          ...(m.default === true ? { vendorDefault: true as const } : {}),
+          ...(m.description !== undefined ? { runtimeDescription: m.description } : {}),
+          ...(m.free === true ? { free: true as const } : {}),
+          ...(m.thinkingLevels !== undefined ? { thinkingLevels: m.thinkingLevels } : {}),
+          ...(m.supportsFastMode === true ? { supportsFastMode: true as const } : {}),
+          ...(provMeta?.cost !== undefined ? { providerCost: provMeta.cost } : {}),
+          ...(provMeta?.contextWindow !== undefined
+            ? { providerContextWindow: provMeta.contextWindow }
+            : {}),
+          ...(provMeta?.maxTokens !== undefined ? { providerMaxTokens: provMeta.maxTokens } : {}),
+          ...(provMeta?.input !== undefined ? { providerInput: provMeta.input } : {}),
         });
-      } else if (existing.quotaHealth !== 'healthy' && quotaHealth === 'healthy') {
-        existing.quotaHealth = 'healthy';
+      } else {
+        if (existing.quotaHealth !== 'healthy' && quotaHealth === 'healthy') {
+          existing.quotaHealth = 'healthy';
+        }
+        if (m.default === true) existing.vendorDefault = true;
+        if (!existing.runtimeDescription && m.description) {
+          existing.runtimeDescription = m.description;
+        }
+        if (m.free === true) existing.free = true;
+        if (m.supportsFastMode === true) existing.supportsFastMode = true;
       }
     }
   }
@@ -156,7 +194,7 @@ function collectCandidates(
 }
 
 function readTeamBackground(
-  deps: OrganizeTopModelsDeps,
+  deps: Pick<OrganizeTopModelsDeps, 'db' | 'dataDir'>,
   teamId: string,
 ): {
   memoryExcerpt: string;
@@ -197,8 +235,38 @@ function targetLanguageName(locale: string): { isZh: boolean; name: string } {
   return { isZh: false, name: locale.trim() || 'English' };
 }
 
+function formatCandidateFactLine(c: OrganizerCandidateModel, fact: ModelPositioningFact): string {
+  const parts = [
+    `provider="${c.provider}"`,
+    `modelId="${c.modelId}"`,
+    `name="${c.label}"`,
+    `source="${c.providerLabel}"`,
+    `quota="${c.quotaHealth}"`,
+    `factSource="${fact.source}"`,
+    `verified="${fact.verified}"`,
+  ];
+  if (fact.vendorDefault) parts.push('vendorDefault="true"');
+  if (fact.free) parts.push('free="true"');
+  if (fact.deprecated) parts.push('deprecated="true"');
+  if (fact.olderGeneration) {
+    parts.push(`olderGeneration="true"`);
+    if (fact.newerSiblingId) parts.push(`newerSibling="${fact.newerSiblingId}"`);
+  }
+  if (fact.contextWindow !== null) parts.push(`contextWindow="${fact.contextWindow}"`);
+  if (fact.maxTokens !== null) parts.push(`maxTokens="${fact.maxTokens}"`);
+  if (fact.reasoning !== null) parts.push(`reasoning="${fact.reasoning}"`);
+  if (fact.input !== null && fact.input.length > 0) parts.push(`input="${fact.input.join(',')}"`);
+  if (fact.cost !== null) {
+    parts.push(`costPerM="in:${fact.cost.input}/out:${fact.cost.output}"`);
+  }
+  if (fact.runtimeDescription) parts.push(`runtimeDesc="${fact.runtimeDescription}"`);
+  if (fact.webSummary) parts.push(`webSummary="${fact.webSummary}"`);
+  return `- ${parts.join(', ')}`;
+}
+
 function buildOrganizePrompt(input: {
-  candidates: CandidateModel[];
+  candidates: OrganizerCandidateModel[];
+  facts: ReadonlyMap<string, ModelPositioningFact>;
   previousModels: TopModel[];
   memoryExcerpt: string;
   projectNames: string[];
@@ -206,10 +274,12 @@ function buildOrganizePrompt(input: {
 }): string {
   const lang = targetLanguageName(input.locale);
   const noteCap = lang.isZh ? '36 characters' : '80 characters';
-  const candidateLines = input.candidates.map(
-    (c) =>
-      `- provider="${c.provider}", modelId="${c.modelId}", name="${c.label}", source="${c.providerLabel}", quota="${c.quotaHealth}"`,
-  );
+  const candidateLines = input.candidates.map((c) => {
+    const fact = input.facts.get(positioningModelKey(c.provider, c.modelId));
+    return fact
+      ? formatCandidateFactLine(c, fact)
+      : `- provider="${c.provider}", modelId="${c.modelId}", name="${c.label}", source="${c.providerLabel}", quota="${c.quotaHealth}", factSource="unknown", verified="false"`;
+  });
   const manualEntries = input.previousModels.filter(
     (m) => m.roleNoteSource === 'manual' && m.roleNote != null && m.roleNote.trim() !== '',
   );
@@ -231,10 +301,13 @@ function buildOrganizePrompt(input: {
   return [
     'Select a compact, complementary team of favorite models from the user’s currently available subscriptions so the Coordinator can automatically pick the best model for each task.',
     '',
-    'Rules:',
-    '- Pick 3 to 5 distinct models (or all available if fewer than 3). Order them so #1 is the best all-round everyday default.',
+    'Strict evidence rules (DO NOT guess):',
+    '- Pick 3 to 5 distinct models (or all available if fewer than 3). Order them so #1 is the best current-generation all-round everyday default.',
     '- Strictly choose ONLY from the Available models list below using exact `provider` and `modelId` values. Do not invent models.',
-    '- Prefer `quota="healthy"` or `quota="unknown"` over `quota="low"` when choosing primary slots.',
+    '- NEVER place a model with `deprecated="true"`, `olderGeneration="true"`, or `verified="false"` in slot #1 when any verified current-generation model is available.',
+    '- Prefer `vendorDefault="true"` and current-generation verified models with `quota="healthy"` or `quota="unknown"` for primary slots.',
+    '- Ground every `roleNote` strictly in the verified metadata fields supplied (`vendorDefault`, `runtimeDesc`, `contextWindow`, `reasoning`, `input`, `costPerM`, `free`, `webSummary`).',
+    '- If a model has `verified="false"` (`factSource="unknown"`), DO NOT guess or fabricate its strengths. Either skip it in favor of verified models, or if needed to reach available coverage, write only a neutral factual note stating its source/role is unverified.',
     '- Do NOT assume the user is only a programmer. Tailor picks and notes to the real user background below (or broad everyday work if none is given).',
     `- Write each \`roleNote\` as one short plain-language sentence in ${lang.name} (<= ${noteCap}, no quotes, no markdown) telling the Coordinator when to choose that model.`,
     '- Existing manual-locked notes will be preserved verbatim by the server; keep those models if they still fit well.',
@@ -243,7 +316,7 @@ function buildOrganizePrompt(input: {
     ...backgroundLines,
     '',
     ...(manualLines.length > 0 ? ['Existing locked manual notes:', ...manualLines, ''] : []),
-    'Available models:',
+    'Available models (with verified positioning facts):',
     ...candidateLines,
     '',
     'Respond with ONLY valid JSON in this exact shape:',
@@ -282,6 +355,30 @@ function cleanRoleNote(raw: unknown, isZh: boolean): string | null {
   return Array.from(cleaned).slice(0, cap).join('');
 }
 
+export function computeTeamOrganizeContext(
+  deps: Pick<OrganizeTopModelsDeps, 'db' | 'dataDir' | 'logger'>,
+  teamId: string,
+  locale: string,
+  now: number,
+) {
+  const candidates = collectOrganizeCandidates(deps, teamId, now);
+  const previousModels = readTopModels(deps.db, teamId, deps.logger).models ?? [];
+  const { memoryExcerpt, projectNames } = readTeamBackground(deps, teamId);
+  const manualNotes = previousModels.flatMap((m) =>
+    m.roleNoteSource === 'manual' && m.roleNote != null && m.roleNote.trim() !== ''
+      ? [{ provider: m.provider, modelId: m.modelId, roleNote: m.roleNote.trim() }]
+      : [],
+  );
+  const fingerprint = computeOrganizeInputFingerprint({
+    candidates,
+    manualNotes,
+    memoryExcerpt,
+    projectNames,
+    locale,
+  });
+  return { candidates, previousModels, memoryExcerpt, projectNames, fingerprint };
+}
+
 export async function organizeTeamTopModels(
   deps: OrganizeTopModelsDeps,
   input: OrganizeTopModelsInput,
@@ -289,8 +386,8 @@ export async function organizeTeamTopModels(
   const now = deps.now ? deps.now() : nowMs();
   const locale = input.locale?.trim() || 'zh-CN';
   const { isZh } = targetLanguageName(locale);
-  const candidates = collectCandidates(deps, input.teamId, now);
-  if (candidates.length === 0) {
+  const ctx = computeTeamOrganizeContext(deps, input.teamId, locale, now);
+  if (ctx.candidates.length === 0) {
     return {
       ok: false,
       status: 400,
@@ -298,13 +395,41 @@ export async function organizeTeamTopModels(
       error: 'No runnable models are available in your connected subscriptions.',
     };
   }
-  const previousModels = readTopModels(deps.db, input.teamId, deps.logger).models ?? [];
-  const { memoryExcerpt, projectNames } = readTeamBackground(deps, input.teamId);
+
+  if (input.skipIfUnchanged === true) {
+    const settings = readTopModelsSettings(deps.db, input.teamId);
+    if (settings.lastInputFingerprint === ctx.fingerprint) {
+      return {
+        ok: true,
+        models: ctx.previousModels,
+        updatedAt: readTopModels(deps.db, input.teamId, deps.logger).updatedAt,
+        previousModels: ctx.previousModels,
+        unverifiedCount: 0,
+        cacheHits: 0,
+        webLookups: 0,
+        skippedUnchanged: true,
+      };
+    }
+  }
+
+  const positioning = await resolveCandidatePositioningFacts(
+    {
+      db: deps.db,
+      ...(deps.box !== undefined ? { box: deps.box } : {}),
+      ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
+      ...(deps.webSearch !== undefined ? { webSearch: deps.webSearch } : {}),
+    },
+    input.teamId,
+    ctx.candidates,
+    now,
+  );
+
   const prompt = buildOrganizePrompt({
-    candidates,
-    previousModels,
-    memoryExcerpt,
-    projectNames,
+    candidates: ctx.candidates,
+    facts: positioning.facts,
+    previousModels: ctx.previousModels,
+    memoryExcerpt: ctx.memoryExcerpt,
+    projectNames: ctx.projectNames,
     locale,
   });
 
@@ -349,22 +474,31 @@ export async function organizeTeamTopModels(
     };
   }
 
-  const candidateByKey = new Map(candidates.map((c) => [modelKeyOf(c.provider, c.modelId), c]));
-  const prevByKey = new Map(previousModels.map((m) => [modelKeyOf(m.provider, m.modelId), m]));
+  // Re-read the latest favorites right before writing so manual edits made during the async run survive.
+  const latestBeforeWrite = readTopModels(deps.db, input.teamId, deps.logger).models ?? [];
+  const candidateByKey = new Map(
+    ctx.candidates.map((c) => [positioningModelKey(c.provider, c.modelId), c]),
+  );
+  const quotaByKey = new Map(
+    ctx.candidates.map((c) => [positioningModelKey(c.provider, c.modelId), c.quotaHealth]),
+  );
+  const latestByKey = new Map(
+    latestBeforeWrite.map((m) => [positioningModelKey(m.provider, m.modelId), m]),
+  );
   const seen = new Set<string>();
-  const nextModels: TopModel[] = [];
+  const draftModels: TopModel[] = [];
 
   for (const item of rawModels) {
-    if (nextModels.length >= MAX_ORGANIZED_MODELS) break;
+    if (draftModels.length >= MAX_ORGANIZED_MODELS) break;
     if (typeof item !== 'object' || item === null) continue;
     const rec = item as { provider?: unknown; modelId?: unknown; roleNote?: unknown };
     if (typeof rec.provider !== 'string' || typeof rec.modelId !== 'string') continue;
-    const key = modelKeyOf(rec.provider.trim(), rec.modelId.trim());
+    const key = positioningModelKey(rec.provider.trim(), rec.modelId.trim());
     const valid = candidateByKey.get(key);
     if (!valid || seen.has(key)) continue;
     seen.add(key);
 
-    const prev = prevByKey.get(key);
+    const prev = latestByKey.get(key);
     const hasLockedManual =
       prev?.roleNoteSource === 'manual' && prev.roleNote != null && prev.roleNote.trim() !== '';
     const aiNote = cleanRoleNote(rec.roleNote, isZh);
@@ -382,10 +516,30 @@ export async function organizeTeamTopModels(
       entry.roleNote = aiNote;
       entry.roleNoteSource = 'auto';
     }
-    nextModels.push(entry);
+    draftModels.push(entry);
   }
 
-  if (nextModels.length === 0) {
+  // Keep manually annotated models added/edited during the async run even if AI omitted them.
+  for (const prev of latestBeforeWrite) {
+    const key = positioningModelKey(prev.provider, prev.modelId);
+    if (seen.has(key)) continue;
+    const hasLockedManual =
+      prev.roleNoteSource === 'manual' && prev.roleNote != null && prev.roleNote.trim() !== '';
+    if (!hasLockedManual) continue;
+    if (draftModels.length >= MAX_ORGANIZED_MODELS) break;
+    if (!candidateByKey.has(key)) continue;
+    seen.add(key);
+    draftModels.push({
+      provider: prev.provider,
+      modelId: prev.modelId,
+      thinkingLevel: prev.thinkingLevel ?? null,
+      ...(prev.serviceTier !== undefined ? { serviceTier: prev.serviceTier } : {}),
+      roleNote: prev.roleNote,
+      roleNoteSource: 'manual',
+    });
+  }
+
+  if (draftModels.length === 0) {
     return {
       ok: false,
       status: 422,
@@ -395,11 +549,43 @@ export async function organizeTeamTopModels(
     };
   }
 
+  const nextModels = promoteCurrentGenPrimary(draftModels, positioning.facts, quotaByKey);
   const written = writeTopModels(deps.db, input.teamId, nextModels);
+  const completedAt = deps.now ? deps.now() : nowMs();
+  const finalManualNotes = nextModels.flatMap((m) =>
+    m.roleNoteSource === 'manual' && m.roleNote != null && m.roleNote.trim() !== ''
+      ? [
+          {
+            provider: m.provider,
+            modelId: canonicalPositioningModelId(m.provider, m.modelId),
+            roleNote: m.roleNote.trim(),
+          },
+        ]
+      : [],
+  );
+  const storedFingerprint = computeOrganizeInputFingerprint({
+    candidates: ctx.candidates,
+    manualNotes: finalManualNotes,
+    memoryExcerpt: ctx.memoryExcerpt,
+    projectNames: ctx.projectNames,
+    locale,
+  });
+  recordTopModelsOrganizeMeta(deps.db, input.teamId, {
+    lastOrganizedAt: completedAt,
+    lastInputFingerprint: storedFingerprint,
+  });
+
+  const unverifiedSelected = nextModels.filter(
+    (m) => positioning.facts.get(positioningModelKey(m.provider, m.modelId))?.verified !== true,
+  ).length;
+
   return {
     ok: true,
     models: written.models ?? [],
     updatedAt: written.updatedAt,
-    previousModels,
+    previousModels: latestBeforeWrite,
+    unverifiedCount: unverifiedSelected,
+    cacheHits: positioning.cacheHits,
+    webLookups: positioning.webLookups,
   };
 }

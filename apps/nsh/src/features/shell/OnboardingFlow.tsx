@@ -30,11 +30,14 @@ import {
   onboardingMandatoryUpdate,
   onboardingStep,
   openSettings,
+  organizingTopModels,
+  pickableModelGroups,
   refreshNotificationPermission,
   relaunchIntoUpdate,
   setBackgroundNotifications,
   settingsCache,
   showToast,
+  triggerOrganizeFavoriteModels,
 } from "../../store/app-store";
 import { buildMcpDirectory, CATEGORY_LABELS, type DirectoryAppEntry } from "../../lib/mcp-directory";
 import { CuaDriverPermissionsCard, PermissionCardRow } from "../../ui/cua-permissions-card";
@@ -126,6 +129,34 @@ function ModelsStep() {
       <View class="w-full">
         <ProviderChoices window="main" />
       </View>
+      <If when={pickableModelGroups().length > 0}>
+        <View
+          testID="onboarding-organize-card"
+          class="w-full flex-row items-center justify-between gap-3 rounded-[12px] border-[0.5px] border-hairline bg-card px-3.5 py-2.5"
+          style={{ borderCurve: "continuous" }}
+        >
+          <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+            <View class="h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-foreground/[0.06]">
+              <Icon name="sparkles" size={14} tone="fg" />
+            </View>
+            <View class="min-w-0 flex-1 gap-0.5">
+              <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                {t("onboarding.models.organizeTitle")}
+              </Text>
+              <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                {t("onboarding.models.organizeDetail")}
+              </Text>
+            </View>
+          </View>
+          <MacButton
+            testID="onboarding-organize-favorites"
+            busy={organizingTopModels()}
+            disabled={organizingTopModels()}
+            label={organizingTopModels() ? t("onboarding.models.organizing") : t("onboarding.models.organizeCta")}
+            onPress={() => void triggerOrganizeFavoriteModels()}
+          />
+        </View>
+      </If>
     </AppScroll>
   );
 }

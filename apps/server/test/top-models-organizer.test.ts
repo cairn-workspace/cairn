@@ -15,11 +15,17 @@ import {
   readTopModels,
   writeTopModels,
 } from '../src/services/providers/top-models.js';
+import {
+  clearTopModelsOrganizeJobsForTest,
+  waitForTopModelsOrganizeJob,
+} from '../src/services/providers/top-models-organize-jobs.js';
+import { runTopModelsAutoOrganizeTick } from '../src/services/providers/top-models-organize-scheduler.js';
 import { organizeTeamTopModels } from '../src/services/providers/top-models-organizer.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];
 afterEach(() => {
+  clearTopModelsOrganizeJobsForTest();
   while (disposables.length > 0) disposables.pop()?.();
 });
 
@@ -72,7 +78,7 @@ function makeServerWithSubscriptions() {
             installable: true,
             authState: 'logged_in',
             models: [
-              { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
+              { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)', default: true },
               { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
               { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' },
             ],
@@ -84,7 +90,7 @@ function makeServerWithSubscriptions() {
           version: '1.0.0',
           authenticated: true,
           models: [
-            { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
+            { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)', default: true },
             { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
             { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' },
           ],
@@ -377,37 +383,178 @@ describe('AI top-models organizer and role-note routing', () => {
     expect(empty.status).toBe(400);
   });
 
-  it('returns 200 and persists models via POST /top-models/organize wired to oarCoordinatorSupervisor', async () => {
+  it('returns 202 Accepted asynchronously, deduplicates single-flight calls, broadcasts SSE, and preserves concurrent manual edits', async () => {
     const { s } = makeServerWithSubscriptions();
-    s.ctx.oarCoordinatorSupervisor = {
-      runOneShot: vi.fn(async () => ({
-        text: '```json\n{"models":[{"provider":"acp:doubao","modelId":"person-kimi-k3-2-flash","roleNote":"阅读长文档并总结要点"}]}\n```',
-      })),
-    } as never;
+    const events: Array<{ type: string; status?: string; jobId?: string }> = [];
+    const origPublish = s.ctx.hub.publish.bind(s.ctx.hub);
+    s.ctx.hub.publish = ((teamId: string, make: () => Record<string, unknown>) => {
+      const ev = make();
+      if (ev.type === 'top_models.organize') {
+        events.push(ev as { type: string; status?: string; jobId?: string });
+      }
+      return origPublish(teamId, () => ev as never);
+    }) as typeof s.ctx.hub.publish;
 
-    const res = await callOrganize(s, { locale: 'zh-CN' });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as {
-      models: Array<{
-        provider: string;
-        modelId: string;
-        roleNote?: string;
-        roleNoteSource?: string;
-      }>;
-      previousModels: unknown[];
-      updatedAt: number;
-    };
-    expect(body.models).toEqual([
+    let releaseOneShot!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseOneShot = resolve;
+    });
+    const runOneShot = vi.fn(async () => {
+      await gate;
+      return {
+        text: '```json\n{"models":[{"provider":"acp:doubao","modelId":"person-kimi-k3-2-flash","roleNote":"阅读长文档并总结要点"}]}\n```',
+      };
+    });
+    s.ctx.oarCoordinatorSupervisor = { runOneShot } as never;
+
+    const firstRes = await callOrganize(s, { locale: 'zh-CN' });
+    expect(firstRes.status).toBe(202);
+    const firstJob = (await firstRes.json()) as { jobId: string; status: string; trigger: string };
+    expect(firstJob.status).toBe('running');
+    expect(firstJob.trigger).toBe('manual');
+
+    // Concurrent click reuses the running single-flight job without calling LLM again.
+    const secondRes = await callOrganize(s, { locale: 'zh-CN' });
+    expect(secondRes.status).toBe(202);
+    const secondJob = (await secondRes.json()) as { jobId: string; status: string };
+    expect(secondJob.jobId).toBe(firstJob.jobId);
+
+    // User adds a manual note while background organize is still in flight.
+    writeTopModels(s.db, s.team.id, [
       {
-        provider: 'acp:doubao',
-        modelId: 'person-kimi-k3-2-flash',
+        provider: 'antigravity',
+        modelId: 'gemini-pro-orchestrator-neon',
         thinkingLevel: null,
-        roleNote: '阅读长文档并总结要点',
-        roleNoteSource: 'auto',
+        roleNote: '运行中手写的新备注',
+        roleNoteSource: 'manual',
       },
     ]);
-    expect(body.previousModels).toEqual([]);
-    expect(typeof body.updatedAt).toBe('number');
+
+    releaseOneShot();
+    const settled = await waitForTopModelsOrganizeJob(s.team.id);
+    expect(settled?.status).toBe('completed');
+    expect(runOneShot).toHaveBeenCalledTimes(1);
+
+    const statusRes = await s.app.request(`/api/teams/${s.team.id}/top-models/organize/status`);
+    expect(statusRes.status).toBe(200);
+    const statusBody = (await statusRes.json()) as {
+      job: {
+        jobId: string;
+        status: string;
+        models: Array<{
+          provider: string;
+          modelId: string;
+          roleNote?: string;
+          roleNoteSource?: string;
+        }>;
+        previousModels: Array<{ modelId: string; roleNote?: string }>;
+        updatedAt: number;
+      };
+    };
+    expect(statusBody.job.jobId).toBe(firstJob.jobId);
+    expect(statusBody.job.status).toBe('completed');
+    expect(statusBody.job.models).toContainEqual({
+      provider: 'acp:doubao',
+      modelId: 'person-kimi-k3-2-flash',
+      thinkingLevel: null,
+      roleNote: '阅读长文档并总结要点',
+      roleNoteSource: 'auto',
+    });
+    expect(statusBody.job.models).toContainEqual({
+      provider: 'antigravity',
+      modelId: 'gemini-pro-orchestrator-neon',
+      thinkingLevel: null,
+      roleNote: '运行中手写的新备注',
+      roleNoteSource: 'manual',
+    });
+    expect(statusBody.job.previousModels[0]?.roleNote).toBe('运行中手写的新备注');
+    expect(typeof statusBody.job.updatedAt).toBe('number');
+    expect(events.map((e) => e.status)).toEqual(['running', 'completed']);
+  });
+
+  it('keeps periodic auto-organize off by default, toggles via PATCH settings, and skips unchanged fingerprints', async () => {
+    const { s, dataDir, now } = makeServerWithSubscriptions();
+    const initial = readTopModels(s.db, s.team.id);
+    expect(initial.autoOrganize).toBe(false);
+    expect('lastInputFingerprint' in initial).toBe(false);
+
+    const runOneShot = vi.fn(async () => ({
+      text: JSON.stringify({
+        models: [
+          {
+            provider: 'antigravity',
+            modelId: 'gemini-pro-orchestrator-neon',
+            roleNote: '日常通用首选',
+          },
+        ],
+      }),
+    }));
+
+    // Default off -> scheduler triggers nothing.
+    expect(
+      runTopModelsAutoOrganizeTick({
+        db: s.db,
+        box: s.secretBox,
+        dataDir,
+        oarOneShot: runOneShot,
+        now: () => now,
+      }),
+    ).toEqual([]);
+    expect(runOneShot).toHaveBeenCalledTimes(0);
+
+    // Enable via PATCH /top-models/settings.
+    const patchRes = await s.app.request(`/api/teams/${s.team.id}/top-models/settings`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', ...PAGE },
+      body: JSON.stringify({ autoOrganize: true }),
+    });
+    expect(patchRes.status).toBe(200);
+    expect(readTopModels(s.db, s.team.id).autoOrganize).toBe(true);
+
+    // First enabled tick runs and stores fingerprint.
+    const firstTick = runTopModelsAutoOrganizeTick({
+      db: s.db,
+      box: s.secretBox,
+      dataDir,
+      oarOneShot: runOneShot,
+      now: () => now + 8 * 24 * 3600_000,
+    });
+    expect(firstTick).toEqual([s.team.id]);
+    await waitForTopModelsOrganizeJob(s.team.id);
+    expect(runOneShot).toHaveBeenCalledTimes(1);
+
+    // Later tick after interval with identical inputs skips LLM (0 extra calls).
+    const skippedTick = runTopModelsAutoOrganizeTick({
+      db: s.db,
+      box: s.secretBox,
+      dataDir,
+      oarOneShot: runOneShot,
+      now: () => now + 20 * 24 * 3600_000,
+    });
+    expect(skippedTick).toEqual([]);
+    expect(runOneShot).toHaveBeenCalledTimes(1);
+
+    // Adding a new unarchived project changes the fingerprint -> triggers again.
+    s.db
+      .insert(project)
+      .values({
+        id: 'proj-new-signal',
+        teamId: s.team.id,
+        name: '新季度产品发布会',
+        createdAt: now,
+        updatedAt: now,
+      } as never)
+      .run();
+    const rerunTick = runTopModelsAutoOrganizeTick({
+      db: s.db,
+      box: s.secretBox,
+      dataDir,
+      oarOneShot: runOneShot,
+      now: () => now + 20 * 24 * 3600_000,
+    });
+    expect(rerunTick).toEqual([s.team.id]);
+    await waitForTopModelsOrganizeJob(s.team.id);
+    expect(runOneShot).toHaveBeenCalledTimes(2);
   });
 
   it('exposes role-note matching guidance and injects worker role metadata into OAR appendSystemPrompt', () => {
