@@ -26,7 +26,7 @@ import {
   appendIncrementalTurnsToBrief,
   composeRoleHandoffBrief,
   decideRoleCompactionRoute,
-} from '../src/services/conversations/role-compaction.js';
+} from '../src/runtime/conversations/role-compaction.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { applyWorkerShadowHandoff } from '../src/services/oar/oar-session-handoff.js';

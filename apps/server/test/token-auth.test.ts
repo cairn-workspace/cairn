@@ -6,8 +6,8 @@ import { afterAll, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { HttpError } from '../src/lib/errors.js';
 import { registerTokenAuth } from '../src/lib/token-auth.js';
-import { AUTH_COOKIE } from '../src/services/machines/browser-session.js';
-import { assertDeviceActive } from '../src/services/machines/paired-devices.js';
+import { AUTH_COOKIE } from '../src/machines/browser-session.js';
+import { assertDeviceActive } from '../src/machines/paired-devices.js';
 import {
   insecureBindWarning,
   loadConfig,

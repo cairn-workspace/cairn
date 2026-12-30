@@ -45,6 +45,28 @@ import { listenOwnerChannel, ownerChannelFromEnv } from './lib/owner-channel.js'
 import { createKeyfileSecretBox } from './lib/secret-box.js';
 import { closeUnclaimedUpgrades } from './lib/upgrade-claims.js';
 import { localWorkspaceRoot } from './lib/workspace-root.js';
+import { browserScreensOf } from './machines/browser-screen.js';
+import {
+  createStreamTicketBook,
+  revokeAllExternalBrowserSessions,
+} from './machines/browser-session.js';
+import {
+  createE2eeRelayBridge,
+  loadOrCreateRelayKeyPair,
+  relayKeyPathOf,
+  relayRoomIdOf,
+} from './machines/e2ee-relay-bridge.js';
+import { MachineWakeHub } from './machines/machine-wake-hub.js';
+import { demoteMigratedLocalMachines, seedLocalMachine } from './machines/machines.js';
+import { manualShellsOf } from './machines/manual-shell-gateway.js';
+import { type MdnsAdvertiserHandle, startMdnsAdvertiser } from './machines/mdns.js';
+import { createMobileBridgeService } from './machines/mobile-bridge-service.js';
+import { createRunnerBootstrap, spawnRunnerSsh } from './machines/runner-bootstrap.js';
+import {
+  registerServerAccountsForDb,
+  ServerAccountsManager,
+} from './machines/server-host-accounts.js';
+import { transcribeGatewayOf } from './machines/transcribe-gateway.js';
 import {
   AUTODREAM_BACKGROUND_TICK_MS,
   createAutoDreamBackgroundTick,
@@ -59,8 +81,8 @@ import {
   effectRegistry,
   reconcileEffects,
 } from './runtime/actions/external-effects.js';
-import { attachTeamStreamSockets } from './services/conversations/team-stream-socket.js';
-import { backfillTranscriptOrigins } from './services/conversations/transcript-origin-backfill.js';
+import { attachTeamStreamSockets } from './runtime/conversations/team-stream-socket.js';
+import { backfillTranscriptOrigins } from './runtime/conversations/transcript-origin-backfill.js';
 import { createCoordinatorAutoDreamResolver } from './services/coordinator/autodream-model-runner.js';
 import { warnTeamsWithoutCoordinatorRule } from './services/coordinator/boot-guard.js';
 import {
@@ -75,28 +97,6 @@ import { sweepCoordinatorQuotaRetries } from './services/coordinator/coordinator
 import { setCoordinatorSignal } from './services/coordinator/coordinator-signal.js';
 import { coordinatorStoreDir, startCoordinator } from './services/coordinator/index.js';
 import { backfillInfoReportVersions } from './services/coordinator/info-handoff.js';
-import { browserScreensOf } from './services/machines/browser-screen.js';
-import {
-  createStreamTicketBook,
-  revokeAllExternalBrowserSessions,
-} from './services/machines/browser-session.js';
-import {
-  createE2eeRelayBridge,
-  loadOrCreateRelayKeyPair,
-  relayKeyPathOf,
-  relayRoomIdOf,
-} from './services/machines/e2ee-relay-bridge.js';
-import { MachineWakeHub } from './services/machines/machine-wake-hub.js';
-import { demoteMigratedLocalMachines, seedLocalMachine } from './services/machines/machines.js';
-import { manualShellsOf } from './services/machines/manual-shell-gateway.js';
-import { type MdnsAdvertiserHandle, startMdnsAdvertiser } from './services/machines/mdns.js';
-import { createMobileBridgeService } from './services/machines/mobile-bridge-service.js';
-import { createRunnerBootstrap, spawnRunnerSsh } from './services/machines/runner-bootstrap.js';
-import {
-  registerServerAccountsForDb,
-  ServerAccountsManager,
-} from './services/machines/server-host-accounts.js';
-import { transcribeGatewayOf } from './services/machines/transcribe-gateway.js';
 import { rebaseOarInputToUncached } from './services/oar/oar-input-rebase.js';
 import { reconcileLandedWaitingMergeTodos } from './services/oar/oar-worker-todo-sync.js';
 import { drainThenReleaseStreams } from './services/oar/stream-drain.js';

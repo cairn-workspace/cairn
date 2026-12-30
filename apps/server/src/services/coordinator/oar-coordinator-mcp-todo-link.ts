@@ -3,6 +3,7 @@ import {
   type RouteOverride,
   type TaskDecision,
   type ThinkingLevel,
+  type TodoMode,
   type TodoRecord,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -117,6 +118,7 @@ export function linkWorkerTodoAndWatch(
     readonly routeOverrideUpdate?: RouteOverride | undefined;
     readonly inheritedDecisions?: readonly TaskDecision[] | undefined;
     readonly inheritedUserSpecAttachmentIds?: readonly string[] | undefined;
+    readonly mode?: TodoMode | undefined;
   },
 ): TodoRecord | null {
   const existing = deps.db
@@ -161,6 +163,7 @@ export function linkWorkerTodoAndWatch(
         ? { title: args.title }
         : {}),
       ...(shouldWriteRouteOverride ? { routeOverride: nextRouteOverride ?? null } : {}),
+      ...(args.mode !== undefined ? { mode: args.mode } : {}),
     };
     writeTodoPhase(deps.db, {
       target: { todoId: targetRow.id },
@@ -226,7 +229,8 @@ export function linkWorkerTodoAndWatch(
       ...(args.inheritedUserSpecAttachmentIds && args.inheritedUserSpecAttachmentIds.length > 0
         ? { userSpecAttachmentIds: [...args.inheritedUserSpecAttachmentIds] }
         : {}),
-      output: projectRow?.repoKind ? 'code' : 'info',
+      ...(args.mode !== undefined ? { mode: args.mode } : {}),
+      output: args.mode === 'lookup' ? 'info' : projectRow?.repoKind ? 'code' : 'info',
       publish: false,
       ...(deps.threadId?.startsWith('chief-')
         ? { orchestration: { threadId: deps.threadId } }
@@ -315,6 +319,7 @@ export function recordTodoWithoutStarting(
     sourceTodoId?: string | undefined;
     decisions?: readonly TaskDecision[] | undefined;
     userSpecAttachmentIds?: readonly string[] | undefined;
+    mode?: TodoMode | undefined;
   },
 ) {
   const rawProjectId = args.projectId ?? deps.projectId ?? undefined;
@@ -364,7 +369,8 @@ export function recordTodoWithoutStarting(
         ? { userSpecAttachmentIds: [...args.userSpecAttachmentIds] }
         : {}),
       ...(routeOverride !== undefined ? { routeOverride } : {}),
-      output: projectRow?.repoKind ? 'code' : 'info',
+      ...(args.mode !== undefined ? { mode: args.mode } : {}),
+      output: args.mode === 'lookup' ? 'info' : projectRow?.repoKind ? 'code' : 'info',
       publish: false,
       ...(deps.threadId?.startsWith('chief-')
         ? { orchestration: { threadId: deps.threadId } }
@@ -426,6 +432,7 @@ export function updateRecordedTodoWithoutStarting(
     explicitOwnerMessageIds?: readonly string[] | undefined;
     turnOrigin?: DispatchOrigin | undefined;
     extraUserSpecAttachmentIds?: readonly string[] | undefined;
+    mode?: TodoMode | undefined;
     publish?: boolean | undefined;
   },
 ) {
@@ -539,6 +546,13 @@ export function updateRecordedTodoWithoutStarting(
   };
   const mergedRouteOverride = Object.keys(nextRoute).length > 0 ? nextRoute : null;
 
+  const nextOutput =
+    args.mode === 'lookup'
+      ? 'info'
+      : args.mode === 'execute' && targetTodoRow.output === 'info' && projectRow?.repoKind
+        ? 'code'
+        : targetTodoRow.output;
+
   const updatedRows = deps.db
     .update(todo)
     .set({
@@ -548,6 +562,7 @@ export function updateRecordedTodoWithoutStarting(
       request: resolved.origin.request ?? targetTodoRow.request,
       userSpecAttachmentIds: mergedUserSpecAttachmentIds,
       routeOverride: mergedRouteOverride,
+      ...(args.mode !== undefined ? { mode: args.mode, output: nextOutput } : {}),
       phaseAt: nowMs(),
       v: targetTodoRow.v + 1,
     })
@@ -589,6 +604,7 @@ export function updateRecordedTodoWithoutStarting(
     started: false,
     updated: true,
     mode: 'up_next_updated' as const,
+    ...(updated.mode !== undefined ? { taskMode: updated.mode } : {}),
     id: updated.id,
     todoId: updated.id,
     seqNum: updated.seqNum,

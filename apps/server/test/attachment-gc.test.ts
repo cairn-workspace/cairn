@@ -24,7 +24,7 @@ import {
   sweepStepSessions,
   sweepUploadParts,
   TEAM_ATTACHMENTS_QUOTA_BYTES,
-} from '../src/services/conversations/attachment-gc.js';
+} from '../src/runtime/conversations/attachment-gc.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 function sweepAttachments(deps: Parameters<typeof sweepAttachmentBatches>[0], now?: number) {

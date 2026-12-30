@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { build as buildTable, chiefThread, todo as todoTable } from '../src/db/schema.js';
 import { svcOf } from '../src/routes/helpers.js';
-import { setTaskModel } from '../src/services/conversations/conversation-model.js';
+import { setTaskModel } from '../src/runtime/conversations/conversation-model.js';
 import { queueTaskMessage } from '../src/services/tasks/task-message-queue.js';
 import { bootServer, postProject, req } from './helpers.js';
 

@@ -191,6 +191,7 @@ export async function resumeMemoryDeferredTodosForMachine(
           parked: dispatched.status === 'parked_offline' || dispatched.status === 'rate_limited',
           origin: resolved.origin,
           targetTodoId: row.id,
+          mode: row.mode,
         },
       );
       resumed += 1;

@@ -9,7 +9,7 @@ import {
   team as teamTable,
 } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { deleteMachineRecord } from '../src/services/machines/machine-revoke.js';
+import { deleteMachineRecord } from '../src/machines/machine-revoke.js';
 import { tryWorkerDispatchRunner } from '../src/services/oar/worker-dispatch-runner-selection.js';
 import { TeamStreamHub } from '../src/system/events.js';
 import { bootServer, insertMachine } from './helpers.js';

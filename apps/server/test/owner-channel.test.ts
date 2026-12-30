@@ -2,9 +2,9 @@ import { type ActionEntry, OWNER_CHANNEL_HEADER } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import { chief, chiefThread, project as projectTable } from '../src/db/schema.js';
+import { issueBrowserSession } from '../src/machines/browser-session.js';
 import { proposalById } from '../src/runtime/actions/action-proposals.js';
 import { executeAction } from '../src/runtime/actions/action-registry.js';
-import { issueBrowserSession } from '../src/services/machines/browser-session.js';
 import type { AppContext } from '../src/system/context.js';
 import { bootServer, redeemTestPairing } from './helpers.js';
 

@@ -1,6 +1,6 @@
-import { serverText } from '@cairn/shared';
+import { serverText, TODO_MODES, type TodoMode } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
-import { oarSessionFollowup, session, todo } from '../../db/schema.js';
+import { oarSessionFollowup, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId } from '../../lib/ids.js';
 import {
@@ -70,6 +70,7 @@ export function createCoordinatorDispatchRuntime(
         'todoId',
         'sourceTodoId',
         'supersedesTodoId',
+        'mode',
         'model',
         'effort',
         'thinkingLevel',
@@ -140,6 +141,14 @@ export async function handleSteerTask(
   const { dispatchDeps, machineNameOf, reopenSteeredTodo, addChiefWatchForResumedTodo } = runtime;
   const text = str(args, 'text');
   if (!text) throw new HttpError(400, 'steer_task requires text');
+  const rawMode = args.mode;
+  let explicitMode: TodoMode | undefined;
+  if (rawMode !== undefined) {
+    if (typeof rawMode !== 'string' || !(TODO_MODES as readonly string[]).includes(rawMode)) {
+      throw new HttpError(400, `mode must be one of: ${TODO_MODES.join(', ')}`);
+    }
+    explicitMode = rawMode as TodoMode;
+  }
   const target = sessionOrTodo(args);
   if (target.todoId !== undefined && target.sessionId === undefined) {
     const targetTodoRow = deps.db
@@ -157,9 +166,15 @@ export async function handleSteerTask(
       if (targetTodoRow.latestBuildId === null && targetTodoRow.phase === 'todo') {
         const explicitOwnerMessageIds = parseOwnerMessageIds(args);
         const mergeRequest = quotedOwnerMessage(deps, args, 'mergeRequestQuote');
+        const promotedFrom: TodoMode | null =
+          explicitMode !== undefined && targetTodoRow.mode !== explicitMode
+            ? targetTodoRow.mode
+            : null;
+        const effectiveTaskMode: TodoMode | undefined = explicitMode ?? targetTodoRow.mode;
         const updated = updateRecordedTodoWithoutStarting(deps, targetTodoRow, {
           rawBriefing: text,
           ...(explicitOwnerMessageIds !== undefined ? { explicitOwnerMessageIds } : {}),
+          ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
         });
         if (mergeRequest !== null) {
           recordMergeRequest(deps, { todoId: targetTodoRow.id }, mergeRequest);
@@ -174,6 +189,8 @@ export async function handleSteerTask(
           title: updated.title,
           link: updated.link,
           projectId: updated.projectId,
+          ...(effectiveTaskMode !== undefined ? { taskMode: effectiveTaskMode } : {}),
+          ...(promotedFrom !== null ? { promotedFrom } : {}),
           summary: updated.summary,
         };
       }
@@ -231,18 +248,68 @@ export async function handleSteerTask(
     throw new HttpError(409, 'Worker is stopping');
   }
   const explicitOwnerMessageIds = parseOwnerMessageIds(args);
+  const targetTodoForMode = deps.db
+    .select()
+    .from(todo)
+    .where(
+      and(
+        eq(todo.teamId, deps.teamId),
+        target.todoId !== undefined
+          ? eq(todo.id, target.todoId)
+          : eq(todo.latestBuildId, targetSessionId),
+      ),
+    )
+    .get();
+  let promotedFrom: TodoMode | null = null;
+  let effectiveTaskMode: TodoMode | undefined = targetTodoForMode?.mode;
+  if (explicitMode !== undefined && targetTodoForMode) {
+    if (targetTodoForMode.mode !== explicitMode) {
+      promotedFrom = targetTodoForMode.mode;
+      let nextOutput = targetTodoForMode.output;
+      if (
+        explicitMode === 'execute' &&
+        targetTodoForMode.output === 'info' &&
+        targetTodoForMode.projectId
+      ) {
+        const proj = deps.db
+          .select({ repoKind: project.repoKind })
+          .from(project)
+          .where(and(eq(project.id, targetTodoForMode.projectId), eq(project.teamId, deps.teamId)))
+          .get();
+        if (proj?.repoKind) nextOutput = 'code';
+      }
+      deps.db
+        .update(todo)
+        .set({
+          mode: explicitMode,
+          output: nextOutput,
+          v: targetTodoForMode.v + 1,
+        })
+        .where(and(eq(todo.id, targetTodoForMode.id), eq(todo.teamId, deps.teamId)))
+        .run();
+      deps.hub?.publish(deps.teamId, () => ({
+        type: 'todo.updated',
+        todoId: targetTodoForMode.id,
+      }));
+    }
+    effectiveTaskMode = explicitMode;
+  }
   const steerForward = resolveSteerOwnerAttachments(
     deps,
     text,
     targetSessionId,
     explicitOwnerMessageIds,
   );
+  const forwardedText =
+    promotedFrom !== null && explicitMode !== undefined
+      ? `[mode promoted: ${promotedFrom} -> ${explicitMode}]\n\n${steerForward.text}`
+      : steerForward.text;
   const inputClientMessageId = clientMessageId ?? `steer-followup-${row.id}-${newRecordId()}`;
   const liveBefore = isLiveOarInputStatus(row.status);
   await relayOarWorkerInput(
     dispatchDeps,
     targetSessionId,
-    { text: steerForward.text, clientMessageId: inputClientMessageId },
+    { text: forwardedText, clientMessageId: inputClientMessageId },
     {
       origin: 'coordinator',
       ...(steerForward.grantAttachmentIds.length > 0
@@ -270,6 +337,10 @@ export async function handleSteerTask(
   }
   reopenSteeredTodo(targetSessionId);
   const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, targetSessionId, target.todoId);
+  const modeFields = {
+    ...(effectiveTaskMode !== undefined ? { taskMode: effectiveTaskMode } : {}),
+    ...(promotedFrom !== null ? { promotedFrom } : {}),
+  };
   const machineId = freshRow?.machineId ?? row.machineId;
   if (liveBefore && followupRow?.state === 'relayed' && followupRow.targetEpoch === row.runEpoch) {
     return {
@@ -277,6 +348,7 @@ export async function handleSteerTask(
       mode: 'live_steer',
       sessionId: targetSessionId,
       ...(linkedTask ?? {}),
+      ...modeFields,
       summary: describeSteerOutcome({
         mode: 'live_steer',
         machineName: machineNameOf(machineId),
@@ -294,6 +366,7 @@ export async function handleSteerTask(
       mode: 'followup_resume',
       sessionId: row.id,
       ...(linkedTask ?? {}),
+      ...modeFields,
       runEpoch: freshRow.runEpoch,
       ...(machineId !== null ? { machineId } : {}),
       summary: describeSteerOutcome({
@@ -307,6 +380,7 @@ export async function handleSteerTask(
     mode: 'followup_queued',
     sessionId: row.id,
     ...(linkedTask ?? {}),
+    ...modeFields,
     ...(machineId !== null ? { machineId } : {}),
     summary: describeSteerOutcome({
       mode: 'followup_queued',

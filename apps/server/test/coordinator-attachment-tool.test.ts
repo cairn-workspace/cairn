@@ -8,8 +8,8 @@ import { describe, expect, it } from 'vitest';
 import { attachment, chief, chiefMessage, chiefThread, project, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
-import { attachOarWorkerFile } from '../src/services/conversations/agent-attachments.js';
-import { ensurePhoton } from '../src/services/conversations/image-preview.js';
+import { attachOarWorkerFile } from '../src/runtime/conversations/agent-attachments.js';
+import { ensurePhoton } from '../src/runtime/conversations/image-preview.js';
 import {
   COORDINATOR_ATTACHMENT_IMAGE_MAX_BYTES,
   COORDINATOR_ATTACHMENT_IMAGE_MAX_EDGE,

@@ -10,7 +10,7 @@ import {
   ensureFreshAntigravityQuota,
   type QuotaEnsureContext,
   schedulePreParkAntigravityQuotaProbe,
-} from '../src/services/machines/machine-account-quota-ensure-fresh.js';
+} from '../src/machines/machine-account-quota-ensure-fresh.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => void> = [];
@@ -32,7 +32,7 @@ function staticImportSpecifiers(source: string): string[] {
 describe('quota ensure-fresh context boundary', () => {
   it('never imports context.ts (even import type) in machine-account-quota-ensure-fresh.ts', () => {
     const source = readFileSync(
-      new URL('../src/services/machines/machine-account-quota-ensure-fresh.ts', import.meta.url),
+      new URL('../src/machines/machine-account-quota-ensure-fresh.ts', import.meta.url),
       'utf8',
     );
     const contextEdges = staticImportSpecifiers(source).filter((spec) =>

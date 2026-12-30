@@ -1,5 +1,5 @@
 import type { MessageFileSource } from '../../db/schema.js';
-import { messageFileReferences } from '../../services/conversations/message-file-references.js';
+import { messageFileReferences } from '../../runtime/conversations/message-file-references.js';
 
 export type { MessageFileSource };
 

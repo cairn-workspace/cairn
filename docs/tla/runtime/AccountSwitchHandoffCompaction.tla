@@ -1,8 +1,8 @@
 ---- MODULE AccountSwitchHandoffCompaction ----
 \* Formal decision model for the single-source role compaction and handoff engine:
 \*   packages/shared/src/compaction-policy.ts (compactionThresholdsForRole)
-\*   apps/server/src/services/conversations/shadow-compaction.ts
-\*   apps/server/src/services/conversations/role-compaction.ts
+\*   apps/server/src/runtime/conversations/shadow-compaction.ts
+\*   apps/server/src/runtime/conversations/role-compaction.ts
 \*   apps/server/src/services/oar/worker-compaction.ts
 \*   apps/server/src/services/oar/oar-session-handoff.ts
 \*   packages/oar-runtime/src/adapter.ts
