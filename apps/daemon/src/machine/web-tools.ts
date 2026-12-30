@@ -18,7 +18,7 @@ import {
   type MachineCapabilities,
   machineCapabilitiesSchema,
 } from '@cairn/shared';
-import { readRunnerCapabilityToggles } from './capabilities/toggles.js';
+import { readRunnerCapabilityToggles } from '../inventory/capabilities/toggles.js';
 
 const exec = promisify(execFile);
 export const SCRAPLING_VERSION = '0.5.1';

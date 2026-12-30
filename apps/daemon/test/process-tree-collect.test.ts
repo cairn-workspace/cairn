@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { afterEach, expect, test } from 'vitest';
-import { ProcessTree, SESSION_TREE_ENV } from '../src/process-tree.js';
+import { ProcessTree, SESSION_TREE_ENV } from '../src/machine/process-tree.js';
 
 const spawnedPids = new Set<number>();
 
@@ -135,7 +135,7 @@ test('kill expands descendants of marker-discovered processes', async () => {
 });
 
 test('StepReaper.reap expands descendants of marker-discovered processes', async () => {
-  const { StepReaper } = await import('../src/process-tree.js');
+  const { StepReaper } = await import('../src/machine/process-tree.js');
   const marker = {
     env: SESSION_TREE_ENV,
     value: `qa-5685-reaper-desc-${process.pid}-${Date.now()}`,

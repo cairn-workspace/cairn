@@ -4,8 +4,12 @@ import { join } from 'node:path';
 import { ENV_VARS } from '@cairn/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildProgram, main } from '../src/cli.js';
-import { runnerUnitName, SERVICE_ENV_FILE, type ServiceHost } from '../src/runner-service.js';
-import { assertNoTokenInArgv, startRunner } from '../src/supervisor.js';
+import {
+  runnerUnitName,
+  SERVICE_ENV_FILE,
+  type ServiceHost,
+} from '../src/machine/runner-service.js';
+import { assertNoTokenInArgv, startRunner } from '../src/machine/supervisor.js';
 
 const FAKE_TOKEN = `cairn_${'0'.repeat(48)}`;
 const TEST_DIRS: string[] = [];

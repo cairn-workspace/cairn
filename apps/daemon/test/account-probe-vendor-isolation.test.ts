@@ -4,13 +4,14 @@ import { join } from 'node:path';
 import type { MachineCapabilities } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { DesktopController } from '../src/desktop/desktop-stream.js';
-import type { MachineClient } from '../src/machine-client.js';
+import type { MachineClient } from '../src/machine/client.js';
+import { statePaths } from '../src/machine/state.js';
+import { createMachineToolService } from '../src/machine/tools/service.js';
 import {
   createAccountProber,
   createCachedAccountProber,
 } from '../src/machine-oar-runner/capabilities.js';
 import { createPresenceController } from '../src/machine-oar-runner/presence.js';
-import { createMachineToolService } from '../src/machine-tools/service.js';
 import type { OarPresenceCapabilities } from '../src/runtime/oar/presence-capabilities.js';
 import {
   RUNNER_ACCOUNT_VENDORS,
@@ -18,7 +19,6 @@ import {
   type RunnerAccountVendor,
 } from '../src/runtime/oar/runner-accounts/types.js';
 import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
-import { statePaths } from '../src/state.js';
 import type { WorkspaceDiskGuard } from '../src/workspace/disk.js';
 import { fakeLogger } from './fake-logger.js';
 

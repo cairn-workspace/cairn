@@ -5,9 +5,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   createDesktopHostLifecycle,
   type ParentWatcherFactory,
-} from '../src/desktop-host/lifecycle.js';
-import { resolveDesktopHostPaths } from '../src/desktop-host/paths.js';
-import { startDesktopHostServer } from '../src/desktop-host/service.js';
+} from '../src/machine/desktop-host/lifecycle.js';
+import { resolveDesktopHostPaths } from '../src/machine/desktop-host/paths.js';
+import { startDesktopHostServer } from '../src/machine/desktop-host/service.js';
 import { createRunnerDrainReporter } from '../src/machine-oar-runner/drain-reporter.js';
 
 const tempDirs: string[] = [];

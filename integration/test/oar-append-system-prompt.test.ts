@@ -4,7 +4,7 @@ import {
   STEP_DESCRIPTION_PROMPT,
 } from '@cairn/shared';
 import { expect, test } from 'vitest';
-import { MachineClient } from '../../apps/daemon/src/machine-client.js';
+import { MachineClient } from '../../apps/daemon/src/machine/client.js';
 import {
   type OarRuntimeClient,
   type OarRuntimeSession,

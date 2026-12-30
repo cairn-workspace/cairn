@@ -14,8 +14,8 @@ import {
   repairBrowserToolInput,
 } from '@cairn/shared';
 import { agentBrowserSessionName } from '@cairn/shared/agent-browser-session';
-import { childEnv } from '../child-env.js';
-import { actOfPageAction, type LiveActKind, showLiveAct } from '../live-acts.js';
+import { childEnv } from '../machine/child-env.js';
+import { actOfPageAction, type LiveActKind, showLiveAct } from '../machine/live-acts.js';
 import { openAgentBrowserSessions } from './agent-browser-stream.js';
 import {
   type BrowserTransferPathsOptions,

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createAgentBrowserProvisioner } from '../src/backend/agent-browser-provisioner.js';
 import type { ManagedRuntime } from '../src/backend/managed-runtime.js';
-import { createMachineToolService } from '../src/machine-tools/service.js';
+import { createMachineToolService } from '../src/machine/tools/service.js';
 
 function mulberry32(seed: number): () => number {
   let t = seed >>> 0;

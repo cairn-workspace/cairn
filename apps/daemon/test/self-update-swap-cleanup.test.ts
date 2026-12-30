@@ -5,9 +5,9 @@ import { expect, test, vi } from 'vitest';
 import { runForeground } from '../src/cli.js';
 import type { DesktopController } from '../src/desktop/desktop-stream.js';
 import { createWarmDesktopStreamPool } from '../src/desktop/desktop-stream-transport.js';
+import { statePaths } from '../src/machine/state.js';
+import type { MachineToolService } from '../src/machine/tools/service.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
-import type { MachineToolService } from '../src/machine-tools/service.js';
-import { statePaths } from '../src/state.js';
 import { testTempDir } from './test-temp-dir.js';
 
 function fakeDesktopController(): {

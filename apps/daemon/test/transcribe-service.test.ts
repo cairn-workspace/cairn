@@ -3,7 +3,7 @@ import {
   createLocalTranscribeService,
   createUnavailableTranscribeEngine,
   type TranscribeEngine,
-} from '../src/transcribe/transcribe-service.js';
+} from '../src/machine/transcribe/transcribe-service.js';
 
 function createFakeSocket() {
   const listeners = new Map<string, Array<(ev: { data?: unknown }) => void>>();

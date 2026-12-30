@@ -3,7 +3,7 @@ import {
   createRollingTranscript,
   joinSpeech,
   quietestCut,
-} from '../src/transcribe/rolling-transcript.js';
+} from '../src/machine/transcribe/rolling-transcript.js';
 
 const RATE = 16_000;
 const pcm = (seconds: number, level: number) => {

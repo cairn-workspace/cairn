@@ -7,9 +7,9 @@ import {
 import { getGlobalDispatcher, setGlobalDispatcher } from 'undici';
 import { describe, expect, test } from 'vitest';
 import { buildProgram } from '../src/cli.js';
-import { followTerminalProxy } from '../src/proxy.js';
-import { launchdManager } from '../src/runner-launch-agent.js';
-import { systemdManager } from '../src/runner-service.js';
+import { followTerminalProxy } from '../src/machine/proxy.js';
+import { launchdManager } from '../src/machine/runner-launch-agent.js';
+import { systemdManager } from '../src/machine/runner-service.js';
 
 describe('Runner CLI name', () => {
   test('package bin exposes cairn-runner and no cairn alias', () => {

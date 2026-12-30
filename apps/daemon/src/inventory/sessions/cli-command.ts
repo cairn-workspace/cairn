@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Command } from 'commander';
-import { loadDaemonConfig } from '../config.js';
+import { loadDaemonConfig } from '../../machine/config.js';
 import { LocalSessionIndex } from './local-session-index.js';
 import type { LocalSessionSource } from './local-session-parsers.js';
 

@@ -433,7 +433,7 @@ describe('worker connector host tools', () => {
   test('lists connector tools from provided descriptors and invokes via machine-authenticated gateway route', async () => {
     const { createServer } = await import('node:http');
     const { createOarHostTools } = await import('../src/cli.js');
-    const { saveMachineJson, statePaths } = await import('../src/state.js');
+    const { saveMachineJson, statePaths } = await import('../src/machine/state.js');
 
     const home = makeTestTempDir('oar-connector-home-');
     const paths = statePaths(home);

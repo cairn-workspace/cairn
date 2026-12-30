@@ -2,5 +2,5 @@
 import { createRequire as createManifestRequire } from 'node:module';
 
 const requireManifest = createManifestRequire(import.meta.url);
-export const DAEMON_VERSION: string = (requireManifest('../package.json') as { version: string })
+export const DAEMON_VERSION: string = (requireManifest('../../package.json') as { version: string })
   .version;

@@ -10,11 +10,11 @@ import {
   CHROME_FOR_TESTING_VERSION,
 } from '../src/backend/agent-browser-managed.js';
 import { foregroundRunnerOptions } from '../src/cli.js';
-import type { DaemonConfig } from '../src/config.js';
-import type { DaemonLogger } from '../src/log.js';
+import type { DaemonConfig } from '../src/machine/config.js';
+import type { DaemonLogger } from '../src/machine/log.js';
+import { saveMachineJson, statePaths } from '../src/machine/state.js';
+import { createMachineToolService } from '../src/machine/tools/service.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
-import { createMachineToolService } from '../src/machine-tools/service.js';
-import { saveMachineJson, statePaths } from '../src/state.js';
 import { WorkspaceDiskGuard, workspaceDiskReading } from '../src/workspace/disk.js';
 
 const tempDirs: string[] = [];

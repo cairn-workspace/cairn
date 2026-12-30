@@ -9,7 +9,7 @@ import {
   runnerCapabilityTogglesPatchSchema,
   runnerCapabilityTogglesSchema,
 } from '@cairn/shared/client-host/runner-capabilities';
-import { writePrivateFile } from '../private-fs.js';
+import { writePrivateFile } from '../../machine/private-fs.js';
 
 const CAPABILITIES_FILE = 'capabilities.json';
 

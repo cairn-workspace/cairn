@@ -2,14 +2,14 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MachineAccountChangeReply, MachineCapabilities } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
+import { statePaths } from '../src/machine/state.js';
+import { createMachineToolService } from '../src/machine/tools/service.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
-import { createMachineToolService } from '../src/machine-tools/service.js';
 import {
   RUNNER_ACCOUNT_VENDORS,
   type RunnerAccountRuntime,
   RunnerAccountsManager,
 } from '../src/runtime/oar/runner-accounts.js';
-import { statePaths } from '../src/state.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const DEV_AUTO_UPDATE = { supported: false, state: 'unsupported', reason: 'development' } as const;

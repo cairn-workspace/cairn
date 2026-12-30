@@ -18,11 +18,11 @@ const releaseVersionPlugin = {
   name: 'cairn-daemon-build-info',
   setup(b) {
     const version = resolveBuildVersion({ cwd: root });
-    b.onLoad({ filter: /src[\\/]build-info\.ts$/ }, () => ({
+    b.onLoad({ filter: /src[\\/]machine[\\/]build-info\.ts$/ }, () => ({
       contents: `export const DAEMON_BUILD_RELEASE_VERSION = ${JSON.stringify(version)};\n`,
       loader: 'js',
     }));
-    b.onLoad({ filter: /src[\\/]version\.ts$/ }, () => ({
+    b.onLoad({ filter: /src[\\/]machine[\\/]version\.ts$/ }, () => ({
       contents: `export const DAEMON_VERSION = ${JSON.stringify(pkgVersion)};\n`,
       loader: 'js',
     }));

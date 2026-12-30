@@ -10,7 +10,7 @@ import {
   nodeCliArgv,
   resolveDaemonMcpBridgeScript,
 } from '../src/cli-worker-tools.js';
-import { statePaths } from '../src/state.js';
+import { statePaths } from '../src/machine/state.js';
 
 describe('cli-worker-tools', () => {
   const dirs: string[] = [];

@@ -8,27 +8,27 @@ import {
   redactSecrets,
 } from '@cairn/shared';
 import { agentBrowserScopeOfScreen } from '@cairn/shared/agent-browser-session';
-import type { AgentBrowserTarget, ChromeTarget } from '../backend/agent-browser-managed.js';
+import type { AgentBrowserTarget, ChromeTarget } from '../../backend/agent-browser-managed.js';
 import {
   type AgentBrowserProvisioner,
   type AgentBrowserProvisionStartOptions,
   type AgentBrowserResolution,
   createAgentBrowserProvisioner,
-} from '../backend/agent-browser-provisioner.js';
-import type { ManagedRuntime } from '../backend/managed-runtime.js';
+} from '../../backend/agent-browser-provisioner.js';
+import type { ManagedRuntime } from '../../backend/managed-runtime.js';
 import {
   type AgentBrowserRunOptions,
   type BrowserToolName,
   type BrowserToolResult,
   runAgentBrowserTool,
-} from '../browser/agent-browser.js';
+} from '../../browser/agent-browser.js';
 import {
   CuaDriverMcpClient,
   isCuaDriverToolName,
   listCuaDriverMachineTools,
-} from '../desktop/cua-driver-mcp.js';
-import { probeDesktop, resolveCuaDriverBinary } from '../desktop/desktop-stream.js';
-import { resolveLinuxDisplay } from '../desktop/linux-desktop-install.js';
+} from '../../desktop/cua-driver-mcp.js';
+import { probeDesktop, resolveCuaDriverBinary } from '../../desktop/desktop-stream.js';
+import { resolveLinuxDisplay } from '../../desktop/linux-desktop-install.js';
 
 const MACHINE_BROWSER_TOOLS = ['browser_navigate', 'browser_snapshot', 'browser_act'] as const;
 const MACHINE_TOOL_TIMEOUT_MS = 120_000;

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { buildProgram } from '../src/cli.js';
-import { type DoctorEnv, formatDoctor, runDoctor, runDoctorCommand } from '../src/doctor.js';
+import {
+  type DoctorEnv,
+  formatDoctor,
+  runDoctor,
+  runDoctorCommand,
+} from '../src/inventory/doctor.js';
 
 const GIB = 1024 ** 3;
 

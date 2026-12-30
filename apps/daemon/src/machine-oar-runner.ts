@@ -17,7 +17,17 @@ import {
   workspaceCheckoutStreamPayload,
 } from '@cairn/shared';
 import { MemoryHold } from './backend/memory-hold.js';
-import { loadOptionalRunnerCapabilities } from './capabilities/runner-loader.js';
+import { loadOptionalRunnerCapabilities } from './inventory/capabilities/runner-loader.js';
+import { probeDarwinMemoryPressureLevel } from './inventory/memory-probe.js';
+import { startLocalSessionAutoIndex } from './inventory/sessions/local-session-auto-index.js';
+import { startOutsideUsageReports } from './inventory/usage/outside-usage-reports.js';
+import { createMobileBridge } from './machine/mobile/mobile-bridge.js';
+import { mobileRuntime } from './machine/mobile/mobile-runtime-adapters.js';
+import { TaskApps } from './machine/task-apps.js';
+import {
+  type CaffeinateSpawn,
+  createTaskSleepPrevention,
+} from './machine/task-sleep-prevention.js';
 import { createAccountProber } from './machine-oar-runner/capabilities.js';
 import { createRunnerDrainReporter } from './machine-oar-runner/drain-reporter.js';
 import { authenticatedMachineClient } from './machine-oar-runner/enrollment.js';
@@ -41,9 +51,6 @@ import {
   SCRATCH_NO_REPO_WORKER_NOTE,
 } from './machine-oar-runner/types.js';
 import { createWorkspaceReclaimer } from './machine-oar-runner/workspace-reclaim.js';
-import { probeDarwinMemoryPressureLevel } from './memory-probe.js';
-import { createMobileBridge } from './mobile/mobile-bridge.js';
-import { mobileRuntime } from './mobile/mobile-runtime-adapters.js';
 import type { FetchOarWorkerCredential } from './oar-runtime-env.js';
 import { isRunnerAccountVendor, RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
 import {
@@ -55,10 +62,6 @@ import {
   type OarWorkerMachineStreamOptions,
   startOarWorkerMachineStream,
 } from './runtime/oar/worker-stream.js';
-import { startLocalSessionAutoIndex } from './sessions/local-session-auto-index.js';
-import { TaskApps } from './task-apps.js';
-import { type CaffeinateSpawn, createTaskSleepPrevention } from './task-sleep-prevention.js';
-import { startOutsideUsageReports } from './usage/outside-usage-reports.js';
 import {
   baseBranchGuardEnv,
   baseGuardGitProblem,
@@ -83,7 +86,7 @@ import {
 } from './workspace/git-receipt/index.js';
 import { WorkspaceManager } from './workspace/index.js';
 import { isScratchDir } from './workspace/paths.js';
-import { WorkspacePortAllocator, worktreePortEnv } from './workspace-port-allocator.js';
+import { WorkspacePortAllocator, worktreePortEnv } from './workspace/port-allocator.js';
 
 export type {
   CachedAccountProber,

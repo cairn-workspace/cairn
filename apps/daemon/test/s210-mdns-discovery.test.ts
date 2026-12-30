@@ -1,6 +1,6 @@
 import { isMdnsEnabled } from '@cairn/shared/mdns-enabled';
 import { describe, expect, it, vi } from 'vitest';
-import { browseLanCairnHosts } from '../src/mdns-discovery.js';
+import { browseLanCairnHosts } from '../src/inventory/mdns-discovery.js';
 
 describe('daemon mDNS LAN discovery & Tailscale deduplication (s210)', () => {
   it('never surfaces loopback, unspecified, or Fake-IP TUN addresses as LAN hosts', async () => {

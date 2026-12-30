@@ -12,11 +12,11 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { resolveDesktopHostPaths } from '../src/desktop-host/paths.js';
+import { resolveDesktopHostPaths } from '../src/machine/desktop-host/paths.js';
 import {
   createDesktopHostController,
   startDesktopHostServer,
-} from '../src/desktop-host/service.js';
+} from '../src/machine/desktop-host/service.js';
 
 test('Windows keeps its data where the old app kept it', () => {
   const env = { APPDATA: '/Users/a/AppData/Roaming' };

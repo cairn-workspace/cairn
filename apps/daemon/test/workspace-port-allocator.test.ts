@@ -4,7 +4,7 @@ import {
   WorkspacePortAllocator,
   type WorktreePortAllocation,
   worktreePortEnv,
-} from '../src/workspace-port-allocator.js';
+} from '../src/workspace/port-allocator.js';
 
 function rangesOverlap(a: WorktreePortAllocation, b: WorktreePortAllocation): boolean {
   return a.base <= b.end && b.base <= a.end;

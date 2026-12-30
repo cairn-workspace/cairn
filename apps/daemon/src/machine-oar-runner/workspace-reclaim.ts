@@ -1,8 +1,8 @@
-import type { DaemonLogger } from '../log.js';
-import type { MachineClient } from '../machine-client.js';
+import type { MachineClient } from '../machine/client.js';
+import type { DaemonLogger } from '../machine/log.js';
+import type { StatePaths } from '../machine/state.js';
+import type { TaskApps } from '../machine/task-apps.js';
 import { cleanupPiAgentDir } from '../oar-runtime-env.js';
-import type { StatePaths } from '../state.js';
-import type { TaskApps } from '../task-apps.js';
 import { clearBaseBranchGuard } from '../workspace/base-branch-guard.js';
 import {
   WorkspaceDiskGuard,
@@ -10,7 +10,7 @@ import {
   workspaceDiskReading,
 } from '../workspace/disk.js';
 import { DEFAULT_ORPHAN_SWEEP_TTL_MS, type WorkspaceManager } from '../workspace/index.js';
-import type { WorkspacePortAllocator } from '../workspace-port-allocator.js';
+import type { WorkspacePortAllocator } from '../workspace/port-allocator.js';
 import { messageOf } from './types.js';
 
 const ORPHAN_SWEEP_INTERVAL_MS = 15 * 60 * 1000;

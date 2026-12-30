@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { realDoctorEnv } from '../src/doctor.js';
+import { realDoctorEnv } from '../src/inventory/doctor.js';
 
 test('realDoctorEnv resolves commands with where.exe on win32 instead of sh', () => {
   const calls: Array<{ cmd: string; args: string[] }> = [];
