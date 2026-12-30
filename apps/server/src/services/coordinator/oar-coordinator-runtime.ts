@@ -14,6 +14,7 @@ import {
   createAcpOarRuntime,
   createHomeAcpRuntime,
   createOarHarnessRegistry,
+  createOarRuntimeClientFor,
   createOarSessionLifecycle,
   type DeliverOptions,
   declaredSessionCapabilities,
@@ -43,7 +44,6 @@ import {
   openOarRuntimeSession,
   planContextCompaction,
   planHarnessDegradations,
-  probeSafeEnv,
   type RawEvent,
   type Runtime,
   resolveDefaultPiRuntime,
@@ -135,29 +135,6 @@ export function formatCoordinatorUnavailableInstallationError(
       : `Coordinator runtime ${runtime} is unavailable: ${snapshot.kind}`;
   }
   return `Coordinator runtime ${runtime} is unavailable: ${snapshot.kind}`;
-}
-
-export function createOarRuntimeClient(
-  runtime: Runtime,
-  label = 'coordinator',
-  probeEnv?: Readonly<Record<string, string | undefined>>,
-): OarRuntimeClient {
-  return {
-    async probeInstallation(): Promise<InstallationSnapshot> {
-      if (!runtime.installation) {
-        return {
-          kind: 'available',
-          via: 'executable',
-          command: label,
-        } satisfies AvailableInstallation;
-      }
-      const env = probeSafeEnv(label, probeEnv ?? process.env);
-      return runtime.installation({ env });
-    },
-    openSession(installation: AvailableInstallation, sessionOpts: SessionOptions) {
-      return runtime.session(installation, sessionOpts);
-    },
-  };
 }
 
 export interface LocalCoordinatorHostAdapter {
@@ -700,7 +677,18 @@ async function prepareCoordinatorNativeOpen(opts: CoordinatorNativeOpenOptions):
       }
     }
   }
-  const client = createOarRuntimeClient(runtimeImpl, opts.runtime, probeEnv);
+  const client =
+    opts.runtime === 'acp'
+      ? createOarRuntimeClientFor('acp', {
+          acpRuntime: runtimeImpl,
+          probeEnv,
+          allowMissingInstallationProbe: true,
+        })
+      : createOarRuntimeClientFor(opts.runtime, {
+          runtimes: { [opts.runtime]: runtimeImpl },
+          probeEnv,
+          allowMissingInstallationProbe: true,
+        });
   const installationSnapshot = await client.probeInstallation();
   if (installationSnapshot.kind !== 'available') {
     throw new Error(

@@ -103,6 +103,11 @@ const CUT_IN_IMPORT_OR_CALL_RE = /(?:['"`][^'"`]*cut-in(?:\.js)?['"`]|\bcutIn\s*
 const ABORT_CALL_RE = /\b([A-Za-z_$][\w$.]*)\.abort\s*\(/;
 const TOP_LEVEL_DECL_RE = /^(?:export\s+)?(?:async\s+)?(?:function|class)\b/;
 const CUT_IN_WINDOW_LINES = 15;
+const DUPLICATE_RUNTIME_CLIENT_DECL_RE = /\bfunction\s+createOarRuntimeClient\s*\(/g;
+const SPLIT_COORDINATOR_MODEL_ALLOWLIST_RE =
+  /\b(?:const|let|var)\s+COORDINATOR_(?:MODEL_ALLOWLIST|ALLOWED_MODELS|SUPPORTED_MODELS|MODELS)\b/g;
+const COORDINATOR_RUNTIME_FILE_RE =
+  /^apps\/server\/src\/(?:services|runtime)\/coordinator\/oar-coordinator-runtime\.ts$/;
 
 const EXCLUDED_FILES = new Set([
   'scripts/gates/oar-boundary-gate.mjs',
@@ -215,6 +220,28 @@ export function scanOarBoundary(rootDir) {
         }
       }
 
+      for (const m of line.matchAll(DUPLICATE_RUNTIME_CLIENT_DECL_RE)) {
+        violations.push({
+          rule: 'duplicate_runtime_client_factory',
+          file: relPosix,
+          line: idx + 1,
+          match: m[0],
+          detail:
+            'Duplicate createOarRuntimeClient wrapper outside packages/oar-runtime/src/; reuse createOarRuntimeClientFor from @cairn/oar-runtime',
+        });
+      }
+
+      for (const m of line.matchAll(SPLIT_COORDINATOR_MODEL_ALLOWLIST_RE)) {
+        violations.push({
+          rule: 'coordinator_split_model_allowlist',
+          file: relPosix,
+          line: idx + 1,
+          match: m[0],
+          detail:
+            'Coordinator-only model allowlist outside the unified model/account catalog; share the single catalog across Coordinator and Worker',
+        });
+      }
+
       for (const m of line.matchAll(HARNESS_HOME_LITERAL_RE)) {
         if (isCairnRepoDotClaude(relPosix, line)) continue;
         if (/refusing to |add it to ~/.test(line)) continue;
@@ -224,6 +251,28 @@ export function scanOarBoundary(rootDir) {
           line: idx + 1,
           match: m[0],
           detail: `Direct harness home path (${m[1]}) outside packages/oar-runtime/src/`,
+        });
+      }
+    }
+    if (COORDINATOR_RUNTIME_FILE_RE.test(relPosix)) {
+      if (!/\bcreateOarRuntimeClientFor\b/.test(content)) {
+        violations.push({
+          rule: 'coordinator_shared_runtime_factory',
+          file: relPosix,
+          line: 1,
+          match: 'createOarRuntimeClientFor',
+          detail:
+            'Coordinator runtime must construct OarRuntimeClient via createOarRuntimeClientFor from @cairn/oar-runtime',
+        });
+      }
+      if (!/\bopenOarRuntimeSession\b/.test(content)) {
+        violations.push({
+          rule: 'coordinator_shared_runtime_factory',
+          file: relPosix,
+          line: 1,
+          match: 'openOarRuntimeSession',
+          detail:
+            'Coordinator runtime must open sessions via openOarRuntimeSession from @cairn/oar-runtime',
         });
       }
     }
