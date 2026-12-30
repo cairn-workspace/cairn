@@ -9,7 +9,7 @@ import {
 } from "../../lib/project-branches";
 import { loadProjectBranches, updateProjectBaseBranch } from "../../store/app-store";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { LoadingLine } from "../../ui/loading";
 import { OptionDetail, OptionRow } from "../../ui/option-row";
@@ -134,19 +134,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
                 <LoadingLine testID="project-base-branch-loading" label={t("baseBranch.loadingList")} />
               </View>
             </If>
-            <If when={loading() ? null : loadError()}>
-              {(err) => (
-                <View class="px-1 py-2">
-                  <InlineError
-                    compact
-                    message={err()}
-                    retryTestID="project-base-branch-popover-retry"
-                    retryLabel={t("baseBranch.retry")}
-                    onRetry={() => void fetchBranches(props.project().id)}
-                  />
-                </View>
-              )}
-            </If>
+            <InlineErrorSlot slotTestID="project-base-branch-popover-error-slot" compact class="px-1" message={loading() ? null : loadError()} retryTestID="project-base-branch-popover-retry" retryLabel={t("baseBranch.retry")} onRetry={() => void fetchBranches(props.project().id)} />
             <If when={branchesData()}>
               <If when={filteredOptions().length === 0}>
                 <EmptyState title={t("baseBranch.emptyTitle")} detail={t("baseBranch.emptyDetail")} />
@@ -187,19 +175,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
           />
         </If>
       </View>
-      <If when={activeError()}>
-        {(err) => (
-          <InlineError
-            testID="project-base-branch-error"
-            compact
-            message={err()}
-            onDismiss={() => {
-              saveAction.clearError();
-              loadError.set(null);
-            }}
-          />
-        )}
-      </If>
+      <InlineErrorSlot slotTestID="project-base-branch-error-slot" testID="project-base-branch-error" compact message={activeError()} onDismiss={() => { saveAction.clearError(); loadError.set(null); }} />
     </View>
   );
 }

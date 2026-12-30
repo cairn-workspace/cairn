@@ -6,7 +6,7 @@ import { t, type I18nKey } from "../../i18n";
 import { connectionError, pairingBusy, type SignIn } from "../../store/app-store";
 import type { SignInWay } from "../../lib/sign-in";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { SHEET_INPUT } from "../../ui/fields";
 import { MacButton, SegmentedControl } from "../../ui/primitives";
 import { SheetCard, SheetFooter, SheetRow } from "../../ui/settings-parts";
@@ -148,9 +148,7 @@ export function SignInForm(props: {
     />
   );
   const problem = () => (
-    <If when={errorMessage()}>
-      {(message) => <InlineError testID="pairing-connection-error" compact message={message()} />}
-    </If>
+    <InlineErrorSlot slotTestID="pairing-connection-error-slot" testID="pairing-connection-error" compact message={errorMessage()} />
   );
 
   return (

@@ -6,7 +6,7 @@ import { pickSavePath } from "nsh/desktop";
 import { t } from "../../i18n";
 import { formatCompactTokens, providerName } from "../../lib/format";
 import { useFallibleAction } from "../../ui/fallible-action";
-import { InlineError } from "../../ui/feedback";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { TABULAR_STYLE, TYPE } from "../../ui/typography-tokens";
 import {
   outsideToolLabel,
@@ -467,11 +467,7 @@ export function UsageSection() {
               />
             </View>
 
-            <If when={shareAction.error()}>
-              {(err) => (
-                <InlineError testID="usage-share-error" message={err()} onRetry={() => void (lastShareOp() === "copy" ? copySharePng() : saveSharePng())} onDismiss={shareAction.clearError} compact />
-              )}
-            </If>
+            <InlineErrorSlot slotTestID="usage-share-error-slot" testID="usage-share-error" message={shareAction.error()} onRetry={() => void (lastShareOp() === "copy" ? copySharePng() : saveSharePng())} onDismiss={shareAction.clearError} compact />
             <View class="flex-row items-center gap-2">
               <View class="flex-1" />
               <MacButton testID="usage-export-copy-png" label={t("usage.copyImage")} busy={shareAction.pendingKey() === "copy"} disabled={!pngDataUrl() || shareAction.pending()} onPress={() => void copySharePng()} />
