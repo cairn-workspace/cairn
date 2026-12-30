@@ -1,5 +1,6 @@
 import { expect, test, type StubResponse } from "nsh/test";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
+import { assertStableAcrossTransition } from "../assert-layout-stability";
 import { open } from "../open-app";
 
 const say = (id: string, role: string, content: unknown, at: number) => ({ id, role, content, createdAt: at });
@@ -84,16 +85,24 @@ test("TaskThreadTab surfaces persistent InlineError on send failure and recovers
   await app.waitFor("task-thread-composer-input");
 
   await app.type("task-thread-composer-input", "Please add a unit test too");
-  await app.press("task-thread-send-btn");
-  await app.waitFor("task-thread-send-error");
+  const layoutTargets = {
+    siblingTestIds: ["task-thread-composer-bar", "task-thread-tab-t1"],
+    actionButtonTestIds: ["task-thread-send-btn"],
+  };
+  await assertStableAcrossTransition(app, layoutTargets, async () => {
+    await app.press("task-thread-send-btn");
+    await app.waitFor("task-thread-send-error");
+  });
   expect(app.shows("task-thread-send-error-retry")).toBe(true);
   expect(app.shows("task-thread-send-error-dismiss")).toBe(true);
   const captureDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
   await app.screenshot(`${captureDir}/01-task-thread-inline-error.png`).catch(() => undefined);
   if (process.env.NSH_RECORD_HOLD_MS) await new Promise((r) => setTimeout(r, Number(process.env.NSH_RECORD_HOLD_MS)));
 
-  await app.press("task-thread-send-error-retry");
-  await app.waitUntil(() => !app.shows("task-thread-send-error"));
+  await assertStableAcrossTransition(app, layoutTargets, async () => {
+    await app.press("task-thread-send-error-retry");
+    await app.waitUntil(() => !app.shows("task-thread-send-error"));
+  });
   expect(sendCalls).toBe(2);
   await app.screenshot(`${captureDir}/02-task-thread-retry-recovered.png`).catch(() => undefined);
 });
