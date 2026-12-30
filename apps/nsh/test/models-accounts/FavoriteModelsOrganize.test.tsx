@@ -467,7 +467,7 @@ test("offers background organize toast after adding a new provider outside onboa
   await app.press("provider-api-save");
   await app.waitUntil(() => createCalls === 1);
   await app.waitFor("toast-new-subscription-organize", { timeout: 6_000 });
-  await app.wait(200);
+  await app.wait(400);
   await captureStep(app.window("settings"), "04-new-provider-toast-organize", {
     label: "接入新模型源后 · 弹出带「智能整理」动作按钮的全局 Toast",
     holdMs: 800,
