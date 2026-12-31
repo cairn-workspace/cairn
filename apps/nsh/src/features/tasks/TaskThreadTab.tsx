@@ -6,25 +6,21 @@ import {
   linkedSignal,
   type ScrollRef,
   signal,
-  Storage,
   Text,
   untracked,
   View,
   type ViewRef,
 } from "nsh";
 import { openMacPermissionPane } from "../../api/auth-and-machines";
-import { fetchComposerDraft, fetchOarContextBreakdown, saveComposerDraft } from "../../api/cairn-client";
+import { fetchOarContextBreakdown } from "../../api/cairn-client";
 import type { MessageArrival } from "../../api/types";
 import { parseSideChatCommand } from "../../lib/btw-command";
 import { hasMarkdownList } from "../../lib/composer-doc";
-import { ComposerDraftManager } from "../../lib/composer-drafts";
 import { composerNeedsTwoRows } from "../../lib/composer-layout";
 import {
   composerBottomControlsWidth,
   quotedComposerBody,
-  shouldClearPersistedDraft,
   shouldRestoreClearedQuote,
-  shouldRestoreDraftText,
   withOptionalQuote,
 } from "../../lib/composer-shared-behavior";
 import { lastSentConversationText, lastSentOarText } from "../../lib/composer-recall";
@@ -116,6 +112,7 @@ import { taskMenuItems } from "../../ui/task-menu";
 import { TopBarScroll } from "../../ui/top-bar";
 import { TEXT_SELECTION_CLASS } from "../../ui/surface-tokens";
 import {
+  acquireSharedDraftManager,
   ComposerQuoteChip,
   SelectionCommentOverlay,
   TaskModelPicker,
@@ -222,26 +219,9 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   cleanup(() => clearTimeout(initialSettleTimer));
 
   const scope = `todo:${props.todoId}`;
-  let sendingWords: string | null = null;
-  const draftManager = new ComposerDraftManager({
-    storage: Storage,
-    transport: () => {
-      const host = hostConfig();
-      const teamId = bootstrapData()?.teamId;
-      if (!host || !teamId) return null;
-      return {
-        load: (s) => fetchComposerDraft(host, teamId, s),
-        save: (s, content) => saveComposerDraft(host, teamId, s, content),
-      };
-    },
-    onDraft: (s, content) => {
-      if (s !== scope) return;
-      const shown = sendingWords !== null && content === sendingWords ? "" : content;
-      if (untracked(composer.text) === shown) return;
-      composer.setText(shown);
-    },
-  });
-  cleanup(() => draftManager.dispose());
+  const listenerId = Symbol(`task-composer:${props.todoId}`);
+  const { manager: draftManager, release } = acquireSharedDraftManager();
+  cleanup(release);
 
   const pendingApprovals = computed(() =>
     helper()
@@ -365,7 +345,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     if (!untracked(() => scopedComposer.canSend(words)) || untracked(thread).sending || sendAction.pending()) return false;
     const sideChat = parseSideChatCommand(words);
     if (sideChat.isSideChat) {
-      sendingWords = words;
+      const token = draftManager.beginSend(scope, words, listenerId);
       composer.setText("");
       const ok = await sendAction.run(
         async () => {
@@ -375,12 +355,11 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
         { key: "send", fallbackError: tr("btw.failedFallback") },
       );
       lastFailedSend = ok ? null : { body: words, sideChat: sideChat.question, key: "send" };
-      sendingWords = null;
-      const afterSend = { ok, currentText: untracked(composer.text) };
-      if (shouldClearPersistedDraft(afterSend)) void draftManager.clear(scope);
-      else if (shouldRestoreDraftText(afterSend)) {
-        composer.setText(words);
-        draftManager.edit(scope, words);
+      if (ok) {
+        void draftManager.commitSend(scope, token);
+      } else {
+        draftManager.abortSend(scope, token, words, listenerId);
+        if (!untracked(composer.text)) composer.setText(words);
       }
       return ok;
     }
@@ -394,16 +373,14 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       : undefined;
     scrollCtrl.onSend();
     if (quote) quoted.set(null);
-    sendingWords = words;
+    const token = draftManager.beginSend(scope, words, listenerId);
     composer.setText("");
     const ok = await dispatchThreadMessage(body, arrival, "send");
-    sendingWords = null;
-    const afterSend = { ok, currentText: untracked(composer.text) };
-    if (shouldClearPersistedDraft(afterSend)) {
-      void draftManager.clear(scope);
-    } else if (shouldRestoreDraftText(afterSend)) {
-      composer.setText(words);
-      draftManager.edit(scope, words);
+    if (ok) {
+      void draftManager.commitSend(scope, token);
+    } else {
+      draftManager.abortSend(scope, token, words, listenerId);
+      if (!untracked(composer.text)) composer.setText(words);
       if (quote && shouldRestoreClearedQuote({ ok, currentQuotePresent: Boolean(untracked(quoted)) })) {
         quoted.set(quote);
       }
@@ -449,8 +426,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       else void sendDraft();
     },
     (next) => {
-      if (next === "" && sendingWords !== null) return;
-      draftManager.edit(scope, next);
+      draftManager.edit(scope, next, listenerId);
     },
     () => {
       if (!untracked(voice.active) && !untracked(talk.active)) void sendDraft("queue");
@@ -463,8 +439,18 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       );
       if (!last) return;
       composer.setText(last);
-      draftManager.edit(scope, last);
+      draftManager.edit(scope, last, listenerId);
     },
+  );
+  cleanup(
+    draftManager.subscribe(
+      listenerId,
+      () => scope,
+      (_s, content) => {
+        if (untracked(composer.text) === content) return;
+        composer.setText(content);
+      },
+    ),
   );
 
   const suggestions = createComposerSuggestions(composer.editor, {
@@ -520,11 +506,11 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   createVoiceSounds({ talking: talk.active, hearing: voice.active });
   cleanup(talk.end);
 
+  const teamId = computed(() => bootstrapData()?.teamId ?? null);
+  const hostUrl = computed(() => hostConfig()?.url ?? null);
   effect(() => {
-    const host = hostConfig();
-    const teamId = bootstrapData()?.teamId;
-    void host;
-    void teamId;
+    void hostUrl();
+    void teamId();
     untracked(() => void draftManager.activate(scope));
   });
 

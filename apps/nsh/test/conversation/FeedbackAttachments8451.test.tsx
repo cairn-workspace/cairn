@@ -4,6 +4,7 @@ import { expect, test } from "nsh/test";
 import { NETWORK, SIGNED_IN } from "../../feature-map/world";
 import { t } from "../../src/i18n";
 import { assertZeroLayoutShift, captureLayoutSnapshot } from "../assert-layout-stability";
+import { captureStep } from "../capture-steps";
 import { open } from "../open-app";
 
 const TINY_PNG = new Uint8Array(
@@ -21,7 +22,7 @@ async function openFeedbackSheet(app: Awaited<ReturnType<typeof open>>) {
   await app.waitFor("feedback-sheet");
 }
 
-test("FeedbackSheet attachments cover empty, preview chips, validation error, and submitted states (#8451)", async () => {
+test("FeedbackSheet streamlined compose, + button, preview, error, and submit flow (#8451)", async () => {
   const home = homedir();
   const pngPath = `${home}/cairn-fb-8451-screenshot.png`;
   const mp4Path = `${home}/cairn-fb-8451-repro.mp4`;
@@ -36,6 +37,7 @@ test("FeedbackSheet attachments cover empty, preview chips, validation error, an
     const bodies: Array<{
       reportId?: string;
       message?: string;
+      includeLogs?: boolean;
       attachments?: Array<{ attachmentId?: string; fileName: string; mimeType: string; sizeBytes: number; kind: string }>;
     }> = [];
 
@@ -84,12 +86,11 @@ test("FeedbackSheet attachments cover empty, preview chips, validation error, an
     await openFeedbackSheet(app);
     const sheetWin = app.windowIds().includes("feedback-sheet") ? app.window("feedback-sheet") : app;
     const layoutOpts = {
-      siblingTestIds: ["feedback-message", "feedback-attachments-bar", "feedback-include-logs"],
+      siblingTestIds: ["feedback-message", "feedback-attachments-bar"],
       actionButtonTestIds: ["feedback-sheet-confirm", "feedback-sheet-cancel"],
     };
     const idleSnap = captureLayoutSnapshot(app, layoutOpts);
-    await app.wait(600);
-    await sheetWin.screenshot("dist/nsh-screenshots/01-feedback-empty.png").catch(() => undefined);
+    await captureStep(sheetWin, "01-feedback-empty", { label: "空反馈表单" });
 
     await app.type("feedback-message", "Sidebar flicker when switching project tabs");
     await app.dropFiles("feedback-dropzone", [`file://${pngPath}`, `file://${mp4Path}`]);
@@ -97,26 +98,30 @@ test("FeedbackSheet attachments cover empty, preview chips, validation error, an
     await app.waitFor("feedback-attachment-fbatt-2");
     await app.waitUntil(() => app.enabled("feedback-sheet-confirm"));
     assertZeroLayoutShift(idleSnap, captureLayoutSnapshot(app, layoutOpts), 0);
-    await app.wait(800);
-    await sheetWin.screenshot("dist/nsh-screenshots/02-feedback-attached-preview.png").catch(() => undefined);
+    await captureStep(sheetWin, "02-feedback-attached-compose", { label: "带附件编辑态" });
 
     failUploads = true;
     await app.dropFiles("feedback-dropzone", [`file://${failPath}`]);
     await app.waitFor("feedback-sheet-error");
     expect(app.texts().some((line) => line.includes(t("feedback.errAttachmentUpload")))).toBe(true);
     assertZeroLayoutShift(idleSnap, captureLayoutSnapshot(app, layoutOpts), 0);
-    await app.wait(800);
-    await sheetWin.screenshot("dist/nsh-screenshots/03-feedback-upload-error.png").catch(() => undefined);
+    await captureStep(sheetWin, "03-feedback-upload-error", { label: "上传失败内联报错" });
     await app.press("feedback-sheet-error-dismiss");
     await app.waitUntil(() => !app.shows("feedback-sheet-error"));
 
     await app.press("feedback-attachment-remove-fbatt-2");
     await app.waitUntil(() => !app.shows("feedback-attachment-fbatt-2"));
+
+    await app.keyboard.press("mod+enter");
+    await app.waitFor("feedback-preview");
+    expect(bodies).toHaveLength(0);
+    await captureStep(sheetWin, "04-feedback-preview", { label: "⌘↵ 预览态" });
+
     await app.press("feedback-sheet-confirm");
     await app.waitFor("feedback-settled", { timeout: 15000 });
-    await app.wait(800);
-    await sheetWin.screenshot("dist/nsh-screenshots/04-feedback-submitted.png").catch(() => undefined);
+    await captureStep(sheetWin, "05-feedback-submitted", { label: "提交成功态" });
     expect(bodies).toHaveLength(1);
+    expect(bodies[0]?.includeLogs).toBe(true);
     expect(bodies[0]?.attachments).toHaveLength(1);
     expect(bodies[0]?.attachments?.[0]?.fileName).toBe("cairn-fb-8451-screenshot.png");
   } finally {

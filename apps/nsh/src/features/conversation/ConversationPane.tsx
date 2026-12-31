@@ -220,7 +220,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const composerHeight = signal(68);
   const narrow = () => paneWidth() < 520;
   const surfaceMode = (): ConversationSurfaceMode => (activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId) ? "worker" : "chief");
-  const { composer, draftManager, currentDraftScope, sendAndEmpty } = createManagedComposer(
+  const { composer, draftManager, currentDraftScope, sendAndEmpty, clearCurrentDraft } = createManagedComposer(
     () => {
       if (untracked(talk.active)) talk.saidIt();
       else if (untracked(voice.active)) voice.finish();
@@ -834,8 +834,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     const waiting = asked();
     if (waiting && waiting.quick && canSend()) {
       if (waiting.session.submit(draft())) {
-        composer.setText("");
-        void draftManager.clear(currentDraftScope());
+        clearCurrentDraft();
         return true;
       }
       return false;

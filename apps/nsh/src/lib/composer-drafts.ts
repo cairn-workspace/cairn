@@ -49,6 +49,13 @@ interface ScopeState {
   saving: Promise<void> | null;
   drain: boolean;
   lastSaveFailed: boolean;
+  sendingToken: symbol | null;
+  sentSnapshot: string | null;
+}
+
+interface DraftSubscriber {
+  getScope: () => string;
+  onDraft: (scope: string, content: string) => void;
 }
 
 export function draftScopeForView(view: ActiveView): string {
@@ -92,6 +99,7 @@ function parseStoredRecord(raw: string | null): StoredDraftRecord | null {
 
 export class ComposerDraftManager {
   private readonly entries = new Map<string, ScopeState>();
+  private readonly subscribers = new Map<symbol, DraftSubscriber>();
   private readonly debounceMs: number;
   private activeScope: string | null = null;
   private disposed = false;
@@ -100,60 +108,123 @@ export class ComposerDraftManager {
     this.debounceMs = options.debounceMs ?? COMPOSER_DRAFT_DEBOUNCE_MS;
   }
 
+  subscribe(
+    id: symbol,
+    getScope: () => string,
+    onDraft: (scope: string, content: string) => void,
+  ): () => void {
+    this.subscribers.set(id, { getScope, onDraft });
+    return () => {
+      this.subscribers.delete(id);
+    };
+  }
+
   async activate(scope: string): Promise<void> {
     if (this.disposed) return;
     const switched = this.activeScope !== null && this.activeScope !== scope;
     if (switched && this.activeScope !== null) {
-      void this.flush(this.activeScope);
+      const prev = this.entries.get(this.activeScope);
+      if (prev && prev.sendingToken === null) {
+        void this.flush(this.activeScope);
+      }
     }
     this.activeScope = scope;
     const state = this.ensure(scope);
+    if (state.sendingToken !== null) return;
 
     if (!state.localLoaded) {
       if (switched) {
-        this.options.onDraft(scope, state.content);
+        this.notifyScope(scope, state.content);
       }
       const loadVersion = state.version;
+      const loadSeq = state.readSeq;
       const stored = await this.readStorage(scope);
       state.localLoaded = true;
-      if (!this.disposed && state.version === loadVersion && stored !== null) {
+      if (this.disposed || state.sendingToken !== null || state.readSeq !== loadSeq) return;
+      if (state.version === loadVersion && stored !== null) {
         state.content = stored.content;
         state.updatedAt = stored.updatedAt;
         state.dirty = stored.dirty;
-        if (this.activeScope === scope) {
-          this.options.onDraft(scope, state.content);
-        }
-      } else if (!this.disposed && this.activeScope === scope) {
-        this.options.onDraft(scope, state.content);
+        this.notifyScope(scope, state.content);
+      } else {
+        this.notifyScope(scope, state.content);
       }
-    } else if (this.activeScope === scope) {
-      this.options.onDraft(scope, state.content);
+    } else {
+      this.notifyScope(scope, state.content);
     }
 
     await this.syncScope(scope);
   }
 
-  edit(scope: string, content: string): void {
+  edit(scope: string, content: string, senderId?: symbol): void {
     if (this.disposed) return;
     const state = this.ensure(scope);
     state.localLoaded = true;
-    if (content === state.content && !state.lastSaveFailed) return;
+    const brokeSend = state.sendingToken !== null;
+    if (brokeSend) {
+      if (content === "") return;
+      state.sendingToken = null;
+      state.sentSnapshot = null;
+      state.readSeq += 1;
+    } else if (content === state.content && !state.lastSaveFailed) {
+      return;
+    }
     state.version += 1;
     state.content = content;
     state.dirty = true;
     state.lastSaveFailed = false;
     void this.writeStorage(scope, state);
+    this.notifyScope(scope, content, senderId);
     if (content === "") void this.flush(scope);
     else this.schedule(scope, state);
   }
 
-  async clear(scope: string): Promise<void> {
+  beginSend(scope: string, words: string, senderId?: symbol): symbol {
     const state = this.ensure(scope);
     state.localLoaded = true;
     this.cancelTimer(state);
+    state.version += 1;
+    state.readSeq += 1;
+    const token = Symbol("draft-send");
+    state.sendingToken = token;
+    state.sentSnapshot = words;
+    this.notifyScope(scope, "", senderId);
+    return token;
+  }
+
+  async commitSend(scope: string, token: symbol): Promise<void> {
+    const state = this.ensure(scope);
+    if (state.sendingToken !== token) return;
+    state.sendingToken = null;
+    state.sentSnapshot = null;
+    await this.clear(scope);
+  }
+
+  abortSend(scope: string, token: symbol, fallbackWords: string, senderId?: symbol): void {
+    const state = this.ensure(scope);
+    if (state.sendingToken !== token) return;
+    state.sendingToken = null;
+    state.sentSnapshot = null;
+    state.localLoaded = true;
+    if (fallbackWords === state.content && !state.lastSaveFailed) {
+      if (state.dirty) this.schedule(scope, state);
+      this.notifyScope(scope, fallbackWords, senderId);
+      return;
+    }
+    this.edit(scope, fallbackWords, senderId);
+  }
+
+  async clear(scope: string, senderId?: symbol): Promise<void> {
+    const state = this.ensure(scope);
+    state.localLoaded = true;
+    this.cancelTimer(state);
+    state.sendingToken = null;
+    state.sentSnapshot = null;
+    state.readSeq += 1;
     const hadContent = state.content !== "" || state.updatedAt !== null || state.dirty;
     state.version += 1;
     state.content = "";
+    this.notifyScope(scope, "", senderId);
     if (!hadContent) {
       state.dirty = false;
       state.lastSaveFailed = false;
@@ -170,6 +241,7 @@ export class ComposerDraftManager {
     const state = this.entries.get(scope);
     if (!state) return Promise.resolve();
     this.cancelTimer(state);
+    if (state.sendingToken !== null) return Promise.resolve();
     if (state.saving !== null) {
       state.drain = true;
       return state.saving;
@@ -188,10 +260,21 @@ export class ComposerDraftManager {
   dispose(): void {
     if (this.disposed) return;
     for (const [scope, state] of this.entries) {
-      if (state.dirty) void this.flush(scope);
+      if (state.dirty && state.sendingToken === null) void this.flush(scope);
       this.cancelTimer(state);
     }
+    this.subscribers.clear();
     this.disposed = true;
+  }
+
+  private notifyScope(scope: string, content: string, excludeId?: symbol): void {
+    if (this.activeScope === scope) {
+      this.options.onDraft(scope, content);
+    }
+    for (const [id, sub] of this.subscribers) {
+      if (id === excludeId) continue;
+      if (sub.getScope() === scope) sub.onDraft(scope, content);
+    }
   }
 
   private async syncScope(scope: string): Promise<void> {
@@ -199,6 +282,7 @@ export class ComposerDraftManager {
     const transport = this.options.transport();
     if (transport === null) return;
     const state = this.ensure(scope);
+    if (state.sendingToken !== null) return;
     if (state.dirty) {
       await this.flush(scope);
       return;
@@ -212,7 +296,13 @@ export class ComposerDraftManager {
     } catch {
       return;
     }
-    if (this.disposed || seq !== state.readSeq || startedAt !== state.version || state.dirty) {
+    if (
+      this.disposed ||
+      state.sendingToken !== null ||
+      seq !== state.readSeq ||
+      startedAt !== state.version ||
+      state.dirty
+    ) {
       return;
     }
     if (remote.updatedAt === state.updatedAt && remote.content === state.content) {
@@ -223,13 +313,11 @@ export class ComposerDraftManager {
     state.dirty = false;
     state.lastSaveFailed = false;
     await this.writeStorage(scope, state);
-    if (this.activeScope === scope) {
-      this.options.onDraft(scope, state.content);
-    }
+    this.notifyScope(scope, state.content);
   }
 
   private async saveLoop(scope: string, state: ScopeState): Promise<void> {
-    while (state.dirty) {
+    while (state.dirty && state.sendingToken === null) {
       const transport = this.options.transport();
       if (transport === null) return;
       const sent = state.content;
@@ -248,6 +336,7 @@ export class ComposerDraftManager {
       state.dirty = changedMeanwhile;
       state.lastSaveFailed = false;
       await this.writeStorage(scope, state);
+      if (state.sendingToken !== null) return;
       if (!changedMeanwhile) return;
       if (!state.drain && state.content !== "") {
         if (!this.disposed) this.schedule(scope, state);
@@ -270,6 +359,8 @@ export class ComposerDraftManager {
         saving: null,
         drain: false,
         lastSaveFailed: false,
+        sendingToken: null,
+        sentSnapshot: null,
       };
       this.entries.set(scope, state);
     }
