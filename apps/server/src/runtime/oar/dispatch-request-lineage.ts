@@ -141,6 +141,7 @@ export function inheritTodoRequestState(
   opts: {
     rawPrompt?: string | undefined;
     rawBriefing?: string | undefined;
+    targetPaths?: readonly string[] | undefined;
     turnOrigin: DispatchOrigin;
     scopedTurnSegments?: readonly TaskSegment[] | undefined;
     includePriorWorkerHandoff?: boolean | undefined;
@@ -202,6 +203,9 @@ export function inheritTodoRequestState(
     originTodo.request?.briefing?.trim() ||
     (priorSessionPrompt !== undefined ? extractCoordinatorBriefing(priorSessionPrompt) : undefined);
   const mergedBriefing = mergeCoordinatorBriefings(priorBriefing, opts.rawBriefing);
+  const mergedTargetPaths = [
+    ...new Set([...(originTodo.request?.targetPaths ?? []), ...(opts.targetPaths ?? [])]),
+  ];
 
   const seenKeys = new Set(baseSegments.map((seg) => segmentKey(seg.source)));
   const seenTexts = new Set(baseSegments.map((seg) => seg.text.normalize('NFC').trim()));
@@ -238,6 +242,7 @@ export function inheritTodoRequestState(
     titleSource: originTodo.request?.titleSource ?? (issueTask ? 'third-party' : 'coordinator'),
     titleSourceRef:
       originTodo.request?.titleSourceRef ?? (issueTask ? (originTodo.sourceRef ?? null) : null),
+    ...(mergedTargetPaths.length > 0 ? { targetPaths: mergedTargetPaths } : {}),
     ...(mergedBriefing !== undefined ? { briefing: mergedBriefing } : {}),
   };
 

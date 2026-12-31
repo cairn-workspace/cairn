@@ -145,7 +145,7 @@ function seedOwnerTurn(s: TestServer, threadId: string, messageId: string, text:
       threadId,
       role: 'user',
       origin: 'user',
-      content: { kind: 'text', text },
+      content: text,
       createdAt: ts,
     })
     .run();
@@ -502,5 +502,112 @@ describe('dispatch_task scopeQuotes verbatim slicing, attachment binding & anti-
     expect(r2.todoId).toBeTruthy();
     expect(r1.todoId).not.toBe(r2.todoId);
     expect(r2.deduplicated).not.toBe(true);
+  });
+
+  test('auto-sorts out-of-order scopeQuotes by original indexOf while keeping original item numbering', async () => {
+    const { s } = createRig();
+    const threadId = 'chief-scope-sort';
+    const numberedText = [
+      '在设置页里有四个问题：',
+      '1. 深色模式下边框太亮',
+      '2. 快捷键保存后刷新丢失',
+      '3. 深色模式下标题对比度不够',
+      '4. 导出配置按钮点完没反馈',
+    ].join('\n');
+    seedOwnerTurn(s, threadId, 'msg-scope-sort', numberedText);
+    const deps = depsOf(s, threadId, ['msg-scope-sort'], 'turn-scope-sort');
+    const runtime = createCoordinatorDispatchRuntime(deps);
+
+    const res = (await handleDispatchTask(deps, runtime, {
+      title: '深色模式样式',
+      scopeQuotes: [
+        '3. 深色模式下标题对比度不够',
+        '在设置页里有四个问题：',
+        '1. 深色模式下边框太亮',
+      ],
+    })) as Record<string, unknown>;
+    const row = s.db
+      .select()
+      .from(todoTable)
+      .where(eq(todoTable.id, String(res.todoId)))
+      .get();
+    const spec = String(row?.spec ?? '');
+    const iHead = spec.indexOf('在设置页里有四个问题：');
+    const i1 = spec.indexOf('1. 深色模式下边框太亮');
+    const i3 = spec.indexOf('3. 深色模式下标题对比度不够');
+    expect(iHead).toBeGreaterThanOrEqual(0);
+    expect(i1).toBeGreaterThan(iHead);
+    expect(i3).toBeGreaterThan(i1);
+    expect(spec).not.toContain('2. 快捷键保存后刷新丢失');
+  });
+
+  test('rejects retired briefing, invalid/prose/attachment targetPaths, and attachment tokens in prompt/message_task', async () => {
+    const { s, runnerId } = createRig();
+    const threadId = 'chief-scope-struct';
+    seedOwnerTurn(s, threadId, 'msg-scope-struct', USER_TEXT);
+    const deps = depsOf(s, threadId, ['msg-scope-struct'], 'turn-scope-struct');
+    const runtime = createCoordinatorDispatchRuntime(deps);
+
+    await expect(
+      handleDispatchTask(deps, runtime, { title: '旧参数', briefing: '复述用户原话' }),
+    ).rejects.toThrow(/briefing is retired/i);
+
+    await expect(
+      handleDispatchTask(deps, runtime, {
+        title: '伪造附件',
+        targetPaths: ['attachment:team1/secret.png'],
+      }),
+    ).rejects.toThrow(/attachment tokens/i);
+
+    await expect(
+      handleDispatchTask(deps, runtime, {
+        title: '零宽字符绕过',
+        targetPaths: ['a\u200bttachment:team1/secret.png'],
+      }),
+    ).rejects.toThrow(/attachment tokens/i);
+
+    await expect(
+      handleDispatchTask(deps, runtime, {
+        title: '夹带长句',
+        targetPaths: ['请你把用户刚说的四个问题全部修复一遍。'],
+      }),
+    ).rejects.toThrow(/prose/i);
+
+    await expect(
+      handleDispatchTask(deps, runtime, {
+        title: 'prompt 夹带附件',
+        prompt: '看图 attachment:team1/secret.png',
+      }),
+    ).rejects.toThrow(/attachment tokens/i);
+
+    const okRes = (await handleDispatchTask(deps, runtime, {
+      title: '订单导出',
+      targetPaths: ['apps/nsh/src/features/settings/SettingsView.tsx'],
+    })) as Record<string, unknown>;
+    const okRow = s.db
+      .select()
+      .from(todoTable)
+      .where(eq(todoTable.id, String(okRes.todoId)))
+      .get();
+    expect(String(okRow?.spec ?? '')).toContain('[Known paths]');
+    expect(String(okRow?.spec ?? '')).toContain(
+      '- apps/nsh/src/features/settings/SettingsView.tsx',
+    );
+
+    const liveTodoId = seedSessionAndTodo(s, runnerId, {
+      todoId: 'todo-steer-notext',
+      sessionId: 'sess-steer-notext',
+      title: 'Live task',
+      archived: false,
+      phase: 'building',
+      sessionStatus: 'opening',
+    });
+    await expect(
+      handleMessageTask(deps, runtime, { taskId: liveTodoId, text: '看 attachment:t/x.png' }),
+    ).rejects.toThrow(/attachment tokens/i);
+    const steered = (await handleMessageTask(deps, runtime, {
+      taskId: liveTodoId,
+    })) as Record<string, unknown>;
+    expect(steered.ok).toBe(true);
   });
 });

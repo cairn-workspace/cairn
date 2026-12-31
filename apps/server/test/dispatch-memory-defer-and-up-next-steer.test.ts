@@ -241,7 +241,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
 
     const first = (await h.dispatchTool(['msg-mem-now']).invoke({
       title: 'Billing CSV export',
-      briefing: 'Target apps/server/src/routes/billing.ts',
+      targetPaths: ['apps/server/src/routes/billing.ts'],
       machineId: h.runnerA,
       accountId: 'acct-pinned-1',
       ownerMessageIds: ['msg-mem-hist'],
@@ -268,7 +268,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
     });
     expect(savedRow?.spec).toContain('Earlier owner spec with screenshot');
     expect(savedRow?.spec).toContain('Build the billing CSV export page');
-    expect(savedRow?.spec).toContain('Target apps/server/src/routes/billing.ts');
+    expect(savedRow?.spec).toContain('apps/server/src/routes/billing.ts');
     expect(savedRow?.userSpecAttachmentIds).toContain('att-mem-1');
     expect(savedRow?.routeOverride).toMatchObject({
       machineId: h.runnerA,
@@ -283,7 +283,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
     h.insertMsg('msg-mem-extra', { text: 'Also add UTF-8 BOM for Excel.' });
     const second = (await h.dispatchTool(['msg-mem-extra']).invoke({
       taskId: todoId,
-      briefing: 'Include header row check',
+      targetPaths: ['apps/server/src/routes/billing-csv.ts'],
       machineId: h.runnerA,
     })) as Record<string, unknown>;
 
@@ -300,7 +300,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
     const updatedRow = allTodos[0]!;
     expect(updatedRow.spec).toContain('Build the billing CSV export page');
     expect(updatedRow.spec).toContain('Also add UTF-8 BOM for Excel.');
-    expect(updatedRow.spec).toContain('Include header row check');
+    expect(updatedRow.spec).toContain('apps/server/src/routes/billing-csv.ts');
     expect(updatedRow.routeOverride?.deferredStart?.reason).toBe('runner_memory_low');
     expect(h.workerSessions()).toHaveLength(0);
   });
@@ -333,7 +333,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
       taskId: created.todoId,
       start: false,
       ownerMessageIds: ['msg-a2'],
-      briefing: 'Check apps/nsh/src/ui/theme.ts',
+      targetPaths: ['apps/nsh/src/ui/theme.ts'],
       machineId: h.runnerA,
     })) as Record<string, unknown>;
 
@@ -351,7 +351,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
     expect(rowA?.latestBuildId).toBeNull();
     expect(rowA?.spec).toContain('Add dark mode toggle to settings');
     expect(rowA?.spec).toContain('Use this palette');
-    expect(rowA?.spec).toContain('Check apps/nsh/src/ui/theme.ts');
+    expect(rowA?.spec).toContain('apps/nsh/src/ui/theme.ts');
     expect(rowA?.userSpecAttachmentIds).toContain('att-up-1');
     expect(rowA?.routeOverride?.machineId).toBe(h.runnerA);
 
@@ -365,7 +365,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
     // Now start Task A normally — persists request & clears any deferredStart.
     const started = (await h.dispatchTool([]).invoke({
       taskId: created.todoId,
-      briefing: 'Run theme snapshot check',
+      targetPaths: ['apps/nsh/test/theme-snapshot.test.tsx'],
     })) as { workerSessionId: string; todoId: string };
     expect(started.todoId).toBe(created.todoId);
     const startedRow = h.s.db
@@ -374,7 +374,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
       .where(eq(todoTable.id, created.todoId))
       .get();
     expect(startedRow?.latestBuildId).toBe(started.workerSessionId);
-    expect(startedRow?.spec).toContain('Run theme snapshot check');
+    expect(startedRow?.spec).toContain('apps/nsh/test/theme-snapshot.test.tsx');
     expect(startedRow?.routeOverride?.deferredStart).toBeUndefined();
 
     // Once started, start: false must reject with 400.
@@ -382,7 +382,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
       h.dispatchTool([]).invoke({
         taskId: created.todoId,
         start: false,
-        briefing: 'Cannot use start: false after start',
+        targetPaths: ['apps/nsh/src/ui/theme.ts'],
       }),
     ).rejects.toMatchObject({ status: 400 });
   });
@@ -745,7 +745,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
             } else if (existingRow.latestBuildId === null && existingRow.phase === 'todo') {
               await h.dispatchTool([]).invoke({
                 taskId: existingRow.id,
-                briefing: `Update ${marker}`,
+                targetPaths: [`src/update-${marker}.ts`],
                 clientMessageId: `cm-${stepSeq}`,
               });
               expectedTags[act.target].push(marker);
@@ -768,7 +768,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
             } else if (existingRow.latestBuildId === null && existingRow.phase === 'todo') {
               await h.dispatchTool([]).invoke({
                 taskId: existingRow.id,
-                briefing: `Append ${marker}`,
+                targetPaths: [`src/append-${marker}.ts`],
                 start: false,
               });
               expectedTags[act.target].push(marker);
@@ -776,7 +776,7 @@ describe('dispatch_task memory-low auto-defer, Up next update/append, ownerMessa
               await expect(
                 h.dispatchTool([]).invoke({
                   taskId: existingRow.id,
-                  briefing: `Reject ${marker}`,
+                  targetPaths: [`src/reject-${marker}.ts`],
                   start: false,
                 }),
               ).rejects.toMatchObject({ status: 400 });

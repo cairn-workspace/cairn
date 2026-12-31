@@ -1,8 +1,8 @@
 import { type AgentRole, assertRoleCapability, assertRoleTrustTier } from '@cairn/oar-runtime';
 import {
+  containsAttachmentToken,
   DISPATCH_REJECT_CODES,
   devinSweVariant,
-  neutralizeIssueAttachmentTokens,
   parseAttachmentTokenLines,
   type RouteOverride,
   renderForwardedWorkerPrompt,
@@ -57,6 +57,7 @@ import {
   resolveExplicitOwnerSegments,
   str,
   threadAuthorizedAttachmentIdsInText,
+  validateTargetPaths,
 } from './oar-coordinator-mcp-validation.js';
 import { modelNamedByOwner } from './owner-named-model.js';
 import { safeTaskLink } from './service.js';
@@ -202,7 +203,20 @@ async function dispatchTask(
 ) {
   const { dispatchDeps, machineNameOf } = runtime;
   const rawPrompt = str(args, 'prompt');
-  const rawBriefing = str(args, 'briefing');
+  if (args.briefing !== undefined) {
+    throw new HttpError(
+      400,
+      'briefing is retired; pass targetPaths for known repo paths or ownerMessageIds/sourceTaskId for prior context',
+    );
+  }
+  if (rawPrompt !== undefined && containsAttachmentToken(rawPrompt)) {
+    throw new HttpError(
+      400,
+      'prompt must not contain attachment tokens; attachments bind automatically from owner messages',
+    );
+  }
+  const targetPaths = validateTargetPaths(args.targetPaths);
+  const rawBriefing: string | undefined = undefined;
   const title = str(args, 'title');
   const issueId = str(args, 'issueId');
   const plannedScopes = Array.isArray(args.plannedScopes)
@@ -347,6 +361,7 @@ async function dispatchTask(
       return updateRecordedTodoWithoutStarting(deps, targetTodoRow, {
         rawPrompt,
         rawBriefing,
+        ...(targetPaths !== undefined ? { targetPaths } : {}),
         title,
         projectId: str(args, 'projectId'),
         machineId: explicitMachineId,
@@ -367,7 +382,12 @@ async function dispatchTask(
       const resolved = inheritTodoRequestState(
         { db: deps.db, store: deps.store, teamId: deps.teamId },
         lineageTodoRow,
-        { rawPrompt, rawBriefing, turnOrigin },
+        {
+          rawPrompt,
+          rawBriefing,
+          ...(targetPaths !== undefined ? { targetPaths } : {}),
+          turnOrigin,
+        },
       );
       const userSpecAttachmentIds = [
         ...new Set([
@@ -402,10 +422,10 @@ async function dispatchTask(
       : undefined;
     if (substantiveTurnRequest !== undefined) {
       const mergedOrigin: DispatchOrigin =
-        rawBriefing !== undefined
+        targetPaths !== undefined
           ? {
               ...turnOrigin,
-              request: { ...substantiveTurnRequest, briefing: rawBriefing },
+              request: { ...substantiveTurnRequest, targetPaths },
             }
           : turnOrigin;
       const renderedPrompt = renderTaskText(mergedOrigin.request ?? substantiveTurnRequest);
@@ -611,6 +631,11 @@ async function dispatchTask(
       );
     }
     const ownerSegments = (turnRequest?.segments ?? []).filter((seg) => seg.author === 'owner');
+    const segmentIndexMap = new Map<TaskSegment, number>();
+    for (let idx = 0; idx < ownerSegments.length; idx++) {
+      const seg = ownerSegments[idx];
+      if (seg !== undefined) segmentIndexMap.set(seg, idx);
+    }
     const groupedBySeg = new Map<TaskSegment, string[]>();
     const segmentOrder: TaskSegment[] = [];
     for (const quote of rawScopeQuotes) {
@@ -629,8 +654,11 @@ async function dispatchTask(
       }
       if (!bucket.includes(quote)) bucket.push(quote);
     }
+    segmentOrder.sort((a, b) => (segmentIndexMap.get(a) ?? 0) - (segmentIndexMap.get(b) ?? 0));
     scopedTurnSegments = segmentOrder.map((seg) => {
-      const quotes = groupedBySeg.get(seg) ?? [];
+      const quotes = [...(groupedBySeg.get(seg) ?? [])].sort(
+        (a, b) => seg.text.indexOf(a) - seg.text.indexOf(b),
+      );
       const hasExplicitAttachment = quotes.some((q) => parseAttachmentTokenLines(q).length > 0);
       const segAttachments = hasExplicitAttachment
         ? []
@@ -662,6 +690,7 @@ async function dispatchTask(
       {
         rawPrompt,
         rawBriefing,
+        ...(targetPaths !== undefined ? { targetPaths } : {}),
         turnOrigin,
         ...(scopedTurnSegments !== undefined ? { scopedTurnSegments } : {}),
         includePriorWorkerHandoff: lineageTodoRow !== null && targetTodoRow === null,
@@ -680,8 +709,8 @@ async function dispatchTask(
         ? { ...substantiveTurnRequest, segments: scopedTurnSegments }
         : substantiveTurnRequest;
     finalOrigin =
-      rawBriefing !== undefined
-        ? { ...turnOrigin, request: { ...baseTurnRequest, briefing: rawBriefing } }
+      targetPaths !== undefined
+        ? { ...turnOrigin, request: { ...baseTurnRequest, targetPaths } }
         : { ...turnOrigin, request: baseTurnRequest };
     const request = finalOrigin.request ?? substantiveTurnRequest;
     workerPrompt = renderForwardedWorkerPrompt(request);
@@ -698,8 +727,8 @@ async function dispatchTask(
     }
     finalOrigin = { turnOrigin: turnOrigin.turnOrigin };
     workerPrompt =
-      rawBriefing !== undefined
-        ? `${rawPrompt}\n\n[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\n${neutralizeIssueAttachmentTokens(rawBriefing)}\n[End of Coordinator briefing]`
+      targetPaths !== undefined
+        ? `${rawPrompt}\n\n[Known paths]\n${targetPaths.map((p) => `- ${p}`).join('\n')}`
         : rawPrompt;
     storedPrompt = rawPrompt;
     ownerAttachmentTexts = [];
@@ -712,8 +741,8 @@ async function dispatchTask(
     }
     finalOrigin = { turnOrigin: turnOrigin.turnOrigin };
     workerPrompt =
-      rawBriefing !== undefined
-        ? `${rawPrompt}\n\n[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\n${neutralizeIssueAttachmentTokens(rawBriefing)}\n[End of Coordinator briefing]`
+      targetPaths !== undefined
+        ? `${rawPrompt}\n\n[Known paths]\n${targetPaths.map((p) => `- ${p}`).join('\n')}`
         : rawPrompt;
     storedPrompt = rawPrompt;
     ownerAttachmentTexts = [];
@@ -788,6 +817,7 @@ async function dispatchTask(
           ? updateRecordedTodoWithoutStarting(deps, targetTodoRow, {
               rawPrompt,
               rawBriefing,
+              ...(targetPaths !== undefined ? { targetPaths } : {}),
               title,
               projectId: str(args, 'projectId'),
               machineId: explicitMachineId,

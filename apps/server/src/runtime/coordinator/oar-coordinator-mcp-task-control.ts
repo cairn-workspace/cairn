@@ -1,5 +1,5 @@
 import { type AgentRole, assertRoleCapability, assertRoleTrustTier } from '@cairn/oar-runtime';
-import { serverText, TODO_MODES, type TodoMode } from '@cairn/shared';
+import { containsAttachmentToken, serverText, TODO_MODES, type TodoMode } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { oarSessionFollowup, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
@@ -28,6 +28,7 @@ import {
   resolveSteerOwnerAttachments,
   sessionOrTodo,
   str,
+  validateTargetPaths,
 } from './oar-coordinator-mcp-validation.js';
 import { restoreChiefWatchForWorkerSession } from './wakes.js';
 
@@ -78,11 +79,13 @@ export function createCoordinatorDispatchRuntime(
     const scopeQuotesKey = Array.isArray(args.scopeQuotes)
       ? args.scopeQuotes.map((q) => (typeof q === 'string' ? q.trim() : String(q)))
       : null;
+    const targetPathsKey = Array.isArray(args.targetPaths)
+      ? args.targetPaths.map((p) => (typeof p === 'string' ? p.trim() : String(p)))
+      : null;
     const key = JSON.stringify([
       ...[
         'title',
         'prompt',
-        'briefing',
         'projectId',
         'taskId',
         'sourceTaskId',
@@ -95,6 +98,7 @@ export function createCoordinatorDispatchRuntime(
         'accountId',
         'clientMessageId',
       ].map((name) => str(args, name) ?? null),
+      targetPathsKey,
       scopeQuotesKey,
       ownerMessageIdsKey,
       ...(args.start === false ? ['record'] : []),
@@ -162,8 +166,15 @@ export async function handleMessageTask(
   assertRoleCapability(role, 'mutate_durable_state');
   assertRoleTrustTier(role, 'state_mutation');
   const { dispatchDeps, machineNameOf, reopenSteeredTodo, addChiefWatchForResumedTodo } = runtime;
-  const text = str(args, 'text');
-  if (!text) throw new HttpError(400, 'message_task requires text');
+  const rawText = str(args, 'text');
+  if (rawText !== undefined && containsAttachmentToken(rawText)) {
+    throw new HttpError(
+      400,
+      'message_task text must not contain attachment tokens; attachments bind automatically from owner messages',
+    );
+  }
+  const targetPaths = validateTargetPaths(args.targetPaths);
+  const text = rawText ?? '';
   const rawMode = args.mode;
   let explicitMode: TodoMode | undefined;
   if (rawMode !== undefined) {
@@ -195,7 +206,8 @@ export async function handleMessageTask(
             : null;
         const effectiveTaskMode: TodoMode | undefined = explicitMode ?? targetTodoRow.mode;
         const updated = updateRecordedTodoWithoutStarting(deps, targetTodoRow, {
-          rawBriefing: text,
+          ...(text !== '' ? { rawBriefing: text } : {}),
+          ...(targetPaths !== undefined ? { targetPaths } : {}),
           ...(explicitOwnerMessageIds !== undefined ? { explicitOwnerMessageIds } : {}),
           ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
         });
@@ -324,10 +336,22 @@ export async function handleMessageTask(
     targetSessionId,
     explicitOwnerMessageIds,
   );
+  const pathsBlock =
+    targetPaths !== undefined && targetPaths.length > 0
+      ? `[Known paths]\n${targetPaths.map((p) => `- ${p}`).join('\n')}`
+      : '';
+  const bodyParts = [steerForward.text.trim(), pathsBlock].filter((p) => p !== '');
+  if (bodyParts.length === 0) {
+    throw new HttpError(
+      400,
+      'message_task requires text, targetPaths, or an owner message in this turn to forward',
+    );
+  }
+  const combinedBody = bodyParts.join('\n\n');
   const forwardedText =
     promotedFrom !== null && explicitMode !== undefined
-      ? `[mode promoted: ${promotedFrom} -> ${explicitMode}]\n\n${steerForward.text}`
-      : steerForward.text;
+      ? `[mode promoted: ${promotedFrom} -> ${explicitMode}]\n\n${combinedBody}`
+      : combinedBody;
   const inputClientMessageId = clientMessageId ?? `steer-followup-${row.id}-${newRecordId()}`;
   const liveBefore = isLiveOarInputStatus(row.status);
   await relayOarWorkerInput(

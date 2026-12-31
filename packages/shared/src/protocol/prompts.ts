@@ -11,6 +11,7 @@ import {
 } from '../prompts/task.js';
 import { findHistoryMarker } from './history-marker.js';
 import {
+  containsAttachmentToken,
   fenceIssueText,
   ISSUE_FENCE_CLOSE,
   ISSUE_FENCE_OPEN,
@@ -24,6 +25,7 @@ import { MAIL_WAKE_PROVENANCE_RE } from './markers.js';
 import { TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from './prompt-markers.js';
 
 export {
+  containsAttachmentToken,
   fenceIssueText,
   ISSUE_FENCE_OPEN,
   ISSUE_FENCE_UNKNOWN_SOURCE,
