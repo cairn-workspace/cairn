@@ -218,3 +218,31 @@ test('nsh release workflows pin rustc cachekey, share cross-tier restore-keys, a
   const releaseBlock = canary.split('\n  release:')[1] ?? '';
   assert.doesNotMatch(releaseBlock, /needs:\s*\[[^\]]*screenshots-windows/);
 });
+
+test('codeql trims superseded caches on main and screenshot jobs use read-only cache restore', () => {
+  const codeql = readFileSync(
+    new URL('../../../.github/workflows/codeql.yml', import.meta.url),
+    'utf8',
+  );
+  const trimBlock = codeql.split('\n  trim-caches:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(trimBlock, /needs:\s*analyze/);
+  assert.match(trimBlock, /github\.event_name != 'pull_request'/);
+  assert.match(trimBlock, /actions:\s*write/);
+  assert.match(trimBlock, /node scripts\/ops\/quality\/trim-caches\.mjs --delete/);
+
+  for (const name of ['nsh-canary.yml', 'nsh-build.yml']) {
+    const workflow = readFileSync(
+      new URL(`../../../.github/workflows/${name}`, import.meta.url),
+      'utf8',
+    );
+    for (const job of ['screenshots-macos', 'screenshots-windows']) {
+      const block = workflow.split(`\n  ${job}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+      assert.match(
+        block,
+        /uses: actions\/cache\/restore@/,
+        `${name} ${job} must restore read-only`,
+      );
+      assert.doesNotMatch(block, /uses: actions\/cache@/, `${name} ${job} must not write cache`);
+    }
+  }
+});
