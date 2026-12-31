@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import test from 'node:test';
+import { AGENTS, COMMUNITY_AGENTS, renderAgents, renderCommunity } from '../lib/agents.mjs';
 
 const SITE_ROOT = resolve(import.meta.dirname, '../..');
 const REPO_ROOT = resolve(SITE_ROOT, '..');
@@ -39,8 +40,117 @@ test('Mark.astro and Home.astro consume shared packages/shared sources', () => {
   assert.match(homeAstro, /packages\/shared\/src\/ui-tokens\/tokens\.css\?raw/);
 });
 
+test('changing the system motion preference restarts the visible homepage animations', () => {
+  const script = readFileSync(join(SITE_ROOT, 'src/home/home.js'), 'utf8');
+  const sync = script.match(/function syncMotion\(\) \{([\s\S]*?)\n\}/);
+  assert.ok(sync);
+  assert.match(sync[1], /\bschedule\(\)/);
+  assert.match(script, /reduced\.addEventListener\('change', syncMotion\)/);
+});
+
+test('the website pairs one handwritten agents mark with a bilingual signed invitation', () => {
+  const template = readFileSync(join(SITE_ROOT, 'src/components/home-template.html'), 'utf8');
+  const hero = template.split('<h1>')[1].split('</h1>')[0];
+  const invitation = template.split('class="invitation"')[1].split('</h2>')[0];
+  for (const [block, word] of [[hero, 'agents'], [invitation, 'Cairn']]) {
+    assert.match(block, /lang="zh-CN"/);
+    assert.match(block, /lang="en"/);
+    assert.equal(block.split(`class="set-type">${word}</span>`).length, 2);
+    assert.equal(block.split('class="letters ').length, 2);
+  }
+});
+
 const homeTemplate = () =>
   readFileSync(join(SITE_ROOT, 'src/components/home-template.html'), 'utf8');
+
+test('the features come before the agent list and each links to its guide', () => {
+  const template = homeTemplate();
+  assert.ok(template.indexOf('class="stories wrap"') < template.indexOf('id="agents"'));
+  for (const id of ['parallel', 'routine', 'machines']) {
+    const story = template.split(`<section class="story" id="${id}">`)[1].split('</section>')[0];
+    const targets = story.match(/class="learn" href="([^"]+)" data-cn="([^"]+)"/);
+    assert.ok(targets, id);
+    for (const href of targets.slice(1)) {
+      assert.ok(existsSync(join(SITE_ROOT, `src/content/docs${href.slice(0, -1)}.mdx`)), href);
+    }
+  }
+});
+
+test('every listed agent has its icon and no unused icon ships', async () => {
+  const { HARNESS_BRAND_URIS } = await import('../../../apps/nsh/src/ui/harness-icons.ts');
+  const catalog = renderAgents();
+  const seats = catalog.split('<li ').slice(1);
+  assert.equal(seats.length, AGENTS.length);
+  assert.doesNotMatch(homeTemplate(), /<symbol id="a-/);
+  AGENTS.forEach(({ id, name }, i) => {
+    assert.ok(seats[i].includes(name), name);
+    for (const theme of ['light', 'dark']) {
+      assert.ok(seats[i].includes(HARNESS_BRAND_URIS[id][theme]), id + ' ' + theme);
+    }
+    const variants = new Set(Object.values(HARNESS_BRAND_URIS[id]));
+    assert.equal(seats[i].split('<image ').length - 1, variants.size);
+  });
+  for (const { name } of COMMUNITY_AGENTS) {
+    assert.ok(renderCommunity(true).includes(name), name);
+    assert.ok(renderCommunity(false).includes(name), name);
+  }
+});
+
+test('the number of working agents rises and falls while the message box stays readable', async () => {
+  const { dispatch, KEPT, CROWD } = await import('./dispatch.js');
+  const queue = dispatch(12, AGENTS.length);
+  let changes = 0;
+  let last = '';
+  const seen = new Set();
+  for (let ms = 0; ms < 60000; ms += 50) {
+    queue.step(50);
+    const working = queue.jobs().filter(({ phase }) => phase === 'sent' || phase === 'busy');
+    assert.equal(working.length, queue.working());
+    assert.ok(working.length <= Math.max(...CROWD));
+    assert.equal(new Set(queue.jobs().map(({ desk }) => desk)).size, queue.jobs().length);
+    assert.ok(queue.news().length <= KEPT);
+    if (ms > 5000) seen.add(working.length);
+    const ids = queue.news().map(({ id }) => id).join();
+    if (ids !== last) changes++;
+    last = ids;
+  }
+  assert.ok(Math.min(...seen) >= 3 && Math.min(...seen) <= 6, `lowest ${Math.min(...seen)}`);
+  assert.ok(Math.max(...seen) >= 12, `highest ${Math.max(...seen)}`);
+  assert.ok(seen.size >= 8, `${seen.size} different numbers`);
+  assert.ok(changes <= 24, `${changes} message changes in a minute`);
+});
+
+test('a clicked agent takes one task at once and its message shows immediately', async () => {
+  const { dispatch } = await import('./dispatch.js');
+  const queue = dispatch(6, AGENTS.length);
+  assert.ok(queue.send(3));
+  assert.equal(queue.send(3), false);
+  assert.equal(queue.news().at(-1).desk, 3);
+  assert.equal(queue.jobs()[0].phase, 'sent');
+  queue.step(1350);
+  assert.equal(queue.jobs()[0].phase, 'busy');
+});
+
+test('a finished agent can take the next task right away', async () => {
+  const { dispatch } = await import('./dispatch.js');
+  const queue = dispatch(6, AGENTS.length);
+  queue.send(3);
+  queue.step(1350);
+  queue.step(4300);
+  assert.equal(queue.jobs().find(({ desk }) => desk === 3).phase, 'done');
+  assert.ok(queue.send(3));
+  assert.equal(queue.jobs().filter(({ desk }) => desk === 3).length, 1);
+});
+
+test('with motion off a clicked agent takes the task without a flight', async () => {
+  const { dispatch } = await import('./dispatch.js');
+  const queue = dispatch(6, AGENTS.length);
+  queue.send(2, true);
+  assert.deepEqual(
+    queue.jobs().map(({ desk, phase }) => [desk, phase]),
+    [[2, 'busy']],
+  );
+});
 
 test('pages offer only the desktop packages the release ships', async () => {
   const { FALLBACK_PACKAGES } = await import('../lib/desktop-releases.mjs');
@@ -73,10 +183,59 @@ test('pages offer only the desktop packages the release ships', async () => {
   assert.match(introEn, /Apple silicon and Intel/);
   assert.match(introZh, /Apple 芯片和 Intel/);
 
+  const homeJs = readFileSync(join(SITE_ROOT, 'src/home/home.js'), 'utf8');
   assert.match(homeTemplate(), /About This Mac/);
+  assert.match(homeJs, /if \(!chosen\) \{\s*e\.preventDefault\(\);\s*versions\(\);/);
 });
 
-test('the product window shows a still picture first and only then loads the app', async () => {
+test('every drawing is made of traceable strokes in the shared inks', async () => {
+  const { scenes, computer, tick } = await import('../lib/pen.mjs');
+  const drawings = [...Object.values(scenes()), computer(1), tick(1)];
+  for (const drawing of drawings) {
+    assert.doesNotMatch(drawing, /#[\da-f]{3,8}\b(?!")|NaN|undefined|<img|<text/i);
+    for (const [stroke] of drawing.matchAll(/<path [^>]*>/g)) {
+      assert.match(stroke, /class="(?:ink|ink body|pen|wash|gap)"/);
+      assert.match(stroke, /pathLength="1"/);
+    }
+  }
+  assert.equal(computer(4), computer(4));
+  assert.notEqual(computer(4), computer(5));
+});
+
+test('a task draws a line to its agent and finishes with a tick', async () => {
+  const { errand } = await import('./errand.js');
+  const { line, head } = errand({ x: 600, y: 300 }, { x: 120, y: 420 }, 4);
+  assert.match(line, /^M600\.0 300\.0C.* 120\.0 420\.0$/);
+  assert.match(head, /L120\.0 420\.0L/);
+  const styles = readFileSync(join(SITE_ROOT, 'src/styles/home.css'), 'utf8');
+  assert.match(styles, /\.boss \.wash\{opacity:1;stroke-dashoffset:0\}/);
+  assert.match(styles, /\.done \.tick path\{stroke-dashoffset:0\}/);
+  assert.match(styles, /\.errands path\{stroke-dasharray:1 1\.1/);
+});
+
+test('the guides and project links close the page as one footer without unwritten entries', () => {
+  const footer = homeTemplate().split('<footer id="guides">')[1].split('</footer>')[0];
+  assert.ok(footer.includes('<div class="manual-directory"></div>'));
+  assert.match(footer, /LICENSE[\s\S]*class="motion"/);
+  const page = readFileSync(join(SITE_ROOT, 'src/components/Home.astro'), 'utf8');
+  assert.doesNotMatch(page, /编写中|Coming soon/);
+});
+
+test('links stay in the text colour so pink only draws', () => {
+  const styles = readFileSync(join(SITE_ROOT, 'src/styles/home.css'), 'utf8');
+  const pink = [...styles.matchAll(/([^{}\n]+)\{[^{}]*[{;]?(?<![-\w])color:var\(--pen\)/g)].map(([, name]) => name.trim());
+  assert.deepEqual(pink, ['.mark,.letters', '.boss .monitor>svg:not(.case)']);
+});
+
+test('the hero is one line of type over the handwritten agents, with a single set of rules', () => {
+  const hero = homeTemplate().split('<h1>')[1].split('</h1>')[0];
+  assert.doesNotMatch(hero, /class="(?:initial|rail)"/);
+  const styles = readFileSync(join(SITE_ROOT, 'src/styles/home.css'), 'utf8');
+  assert.doesNotMatch(styles, /data-art|data-type|\.stanza:first-child/);
+  assert.equal(styles.match(/\.hero h1\{/g).length, 2);
+});
+
+test('the homepage window shows a still picture first and only then loads the app', async () => {
   const { renderProduct } = await import('../lib/product.mjs');
   for (const zh of [false, true]) {
     const lang = zh ? 'zh' : 'en';
@@ -89,7 +248,7 @@ test('the product window shows a still picture first and only then loads the app
   }
 });
 
-test('the product window loads once, and stops while it is paused', async () => {
+test('the homepage window loads once, and stops while it is paused', async () => {
   const { productWindow } = await import('./window.js');
   const said = [];
   const motions = [];
@@ -127,6 +286,18 @@ test('the site build makes the window from the app before it builds the pages', 
   assert.match(deploy, /install-nsh\.mjs/);
   assert.ok(deploy.indexOf('build-product-scene.mjs') < deploy.indexOf('@cairn/site build'));
   assert.ok(deploy.includes("- 'apps/nsh/**'"));
+});
+
+test('download actions have visible keyboard focus and the dialog header lays out horizontally', () => {
+  const styles = readFileSync(join(SITE_ROOT, 'src/styles/home.css'), 'utf8');
+  assert.ok(styles.includes('.cta a:focus-visible'));
+  assert.match(styles, /\.dtop\{display:flex;align-items:center;justify-content:space-between/);
+  const template = homeTemplate();
+  assert.ok(template.includes('class="linux" href="/guides/'));
+  assert.ok(template.includes('id="gatekeeper-tip"'));
+  assert.ok(template.includes('id="arrival-device"'));
+  const arrival = template.split('id="arrival-plane"')[1].split('</svg>')[0];
+  assert.match(arrival, /<path /);
 });
 
 test('homepage footer includes architecture links without duplicating sidebar groups', async () => {
@@ -175,6 +346,104 @@ test('EditLink override points English architecture pages to docs/ source files'
   );
 });
 
+test('the marker keeps the shape it has in the app', async () => {
+  const site = await import('./marker.js');
+  const app = await import('../../../apps/nsh/src/lib/marker-stroke.ts');
+  assert.equal(site.BLEED, app.STROKE_BLEED);
+  for (const [width, height, seed] of [[108, 21, 1], [240, 28, 2], [40, 22, 3]])
+    assert.deepEqual(site.strokeShape(width, height, seed), app.strokeShape(width, height, seed));
+});
+
+test('a marked phrase gets one stroke per line, centred on the text', async () => {
+  const { strokeBoxes, strokePath } = await import('./marker.js');
+  const lines = [
+    { left: 130, top: 205, width: 90, height: 18 },
+    { left: 30, top: 231, width: 60, height: 18 },
+    { left: 90, top: 231, width: 0, height: 18 },
+  ];
+  const boxes = strokeBoxes(lines, { left: 30, top: 200 }, 15);
+  assert.deepEqual(
+    boxes.map(({ x, y, width }) => [x, y, width]),
+    [[100, 3.5, 90], [0, 29.5, 60]],
+  );
+  assert.match(strokePath(90, 21, 1), /^M[\d. ]+(C[\d. -]+)+(L[\d. -]+)+(C[\d. -]+)+(L[\d. -]+)+Z$/);
+});
+
+test('only two phrases are marked, the same two in each language', () => {
+  const marked = (lang) =>
+    [...homeTemplate().matchAll(/<span lang="([^"]+)">((?:(?!<\/span>)[\s\S])*)<\/span>/g)]
+      .filter(([, l]) => l === lang)
+      .flatMap(([, , text]) => [...text.matchAll(/<mark>([^<]+)<\/mark>/g)].map(([, words]) => words));
+  assert.deepEqual(marked('zh-CN'), ['告诉 Cairn', '需要你决定时才会问你']);
+  assert.deepEqual(marked('en'), ['One chat', 'asks only when you need to decide']);
+});
+
+test('the Chinese homepage says 助手 for Cairn alone', () => {
+  assert.equal(homeTemplate().match(/助手/g).length, 1);
+});
+
+test('hero download actions lead to one addressable inline Stable and Canary selector', () => {
+  const template = homeTemplate();
+  const hero = template.split('<section id="demo"')[0];
+  assert.match(hero, /class="get"/);
+  assert.match(hero, /class="all-downloads" href="#download"/);
+  assert.equal((template.match(/id="download"/g) ?? []).length, 1);
+  const destination = template.split('<section id="download"')[1].split('</section>')[0];
+  for (const id of ['versions','tab-stable','tab-canary','packages','terminal-install'])
+    assert.ok(destination.includes(`id="${id}"`));
+  assert.equal((template.match(/class="i bird"/g) ?? []).length, 1);
+  assert.ok(template.includes('id="channel-tabs"'));
+  assert.ok(template.includes('id="tab-stable"'));
+  assert.ok(template.includes('id="tab-canary"'));
+  assert.ok(template.includes('id="term-cmd-mac"'));
+  assert.ok(!template.includes('id="term-cmd-win"'));
+  assert.ok(template.includes('id="thanks-channel"'));
+});
+
+test('home and every reading route use the same navigation and search', () => {
+  const component = (name) =>
+    readFileSync(join(SITE_ROOT, 'src/components', name + '.astro'), 'utf8');
+  for (const name of ['Home', 'DocsHeader']) {
+    assert.match(component(name), /<SiteHeader\b/, name);
+    assert.doesNotMatch(component(name), /<nav\b|<Search\b/);
+  }
+  assert.doesNotMatch(homeTemplate(), /<header\b/);
+  assert.equal(component('SiteHeader').match(/<Search\b/g)?.length, 1);
+});
+
+test('the signature closes the page after an independent download section', () => {
+  const template = homeTemplate();
+  assert.ok(template.indexOf('id="download"') < template.indexOf('class="invitation"'));
+  assert.doesNotMatch(template.split('id="start"')[1].split('</section>')[0], /id="versions"/);
+});
+
+test('scrolling moves the original lettering through the last pixel', () => {
+  const ink = readFileSync(join(SITE_ROOT, 'src/home/ink.js'), 'utf8');
+  assert.doesNotMatch(ink, /document\.body\.append\(svg\)|word\.style\.visibility = animate && p > 0/);
+  assert.match(ink, /word\.style\.transform/);
+});
+
+test('navigation owns its underline and preserves the wordmark across pages', () => {
+  const css = readFileSync(join(SITE_ROOT, 'src/styles/site-header.css'), 'utf8');
+  assert.match(css, /#nav a\s*\{[^}]*text-decoration:\s*none/);
+  assert.match(css, /view-transition-name:\s*cairn-word/);
+});
+
+test('every desktop download has a device illustration before and after release refresh', async () => {
+  const { FALLBACK_PACKAGES, renderPackagesHtml } = await import('../lib/desktop-releases.mjs');
+  const { buildPackagesMarkup } = await import('./downloads.js');
+  const packages = FALLBACK_PACKAGES.map((pkg) => ({ ...pkg, available: true }));
+  const html = renderPackagesHtml(packages);
+  const refreshed = buildPackagesMarkup({
+    release: { packages }, channel: 'stable', platform: '', detectedArch: '',
+  });
+  for (const pkg of packages) {
+    for (const markup of [html, refreshed, homeTemplate()]) {
+      assert.ok(markup.includes('device-' + pkg.system), pkg.system);
+    }
+  }
+});
+
 test('the browser sees the navigation opt-in inline before the header stylesheet loads', async () => {
   const { inkCss } = await import('../lib/ink.mjs');
   assert.match(inkCss, /prefers-reduced-motion:no-preference.*@view-transition\{navigation:auto/);
@@ -185,17 +454,22 @@ test('every website control references a glyph from the native UI registry', asy
   const { controlSymbols, searchMasks } = await import('../lib/site-icons.mjs');
   const shared = controlSymbols(false);
   const all = controlSymbols(true);
-  assert.equal([...all.matchAll(/<symbol [^>]*fill="none"/g)].length, 12);
+  assert.equal([...all.matchAll(/<symbol [^>]*fill="none"/g)].length, 14);
   const masks = decodeURIComponent(searchMasks());
   assert.ok(masks.includes('fill="none"'));
   for (const name of ['search', 'clear', 'file-text']) assert.ok(masks.includes(GLYPHS[name]), name);
   for (const name of ['search', 'download', 'globe', 'chevron-down', 'moon', 'sun']) {
     assert.ok(shared.includes(GLYPHS[name]), name);
   }
-  for (const name of ['pause', 'play', 'laptop', 'monitor', 'maximize', 'minimize']) {
+  for (const name of ['pause', 'play', 'bird', 'terminal', 'close', 'external-link', 'maximize', 'minimize']) {
     assert.ok(all.includes(GLYPHS[name]), name);
     assert.ok(!shared.includes('id="ui-' + name + '"'), name);
   }
+});
+
+test('the demo has a jump link and each seat shows its own work', async () => {
+  assert.ok(homeTemplate().includes('href="#demo"'));
+  assert.equal(renderAgents().split('class="work-line"').length - 1, AGENTS.length);
 });
 
 test('Both channels offer Windows and Apple silicon with Intel Mac on Stable', async () => {
@@ -226,6 +500,15 @@ test('Both channels offer Windows and Apple silicon with Intel Mac on Stable', a
     assert.ok(homeTemplate().includes('href="/' + route + '"'));
 });
 
+test('both languages explain the Worker and optional Helper without promising a helper per task', () => {
+  const pitch = homeTemplate().split('class="pitch"')[1].split('class="boss"')[0];
+  for (const lang of ['en', 'zh-CN']) {
+    const text = pitch.split('lang="' + lang + '"').at(-1).split('</span>')[0];
+    assert.match(text, /Worker.*Helper/);
+    assert.match(text, /需要时|需要时才|when needed|if needed/i);
+  }
+});
+
 test('the Mac install guide directs both languages to the channel selector', () => {
   for (const lang of ['', 'zh-cn/']) {
     const source = readFileSync(join(SITE_ROOT, 'src/content/docs', lang, 'docs/install.mdx'), 'utf8');
@@ -243,6 +526,40 @@ test('both installation guides have a direct Windows destination and the bug tem
   }
 });
 
+test('the demo follows the download actions without a second desk scene', () => {
+  const page = homeTemplate();
+  const [hero, rest] = page.split('<section id="demo"');
+  assert.ok(rest);
+  assert.match(hero, /class="cta"/);
+  assert.doesNotMatch(page, /desk-scene|see-demo|demo-cue/);
+});
+
+test('the closing sentence has one drawing and no competing actions or captions', () => {
+  const closing = homeTemplate().split('<section id="start"')[1].split('</section>')[0];
+  assert.equal(closing.match(/<svg\b/g)?.length, 1);
+  assert.match(closing, /class="letters signature"/);
+  assert.doesNotMatch(closing, /<(?:button|input|textarea|a|p)\b|tabindex|role=/);
+});
+
+test('desktop downloads reuse the desk objects independently of the selected build', () => {
+  const template = homeTemplate();
+  for (const [device, object] of [['mac-arm64', 'coffee'], ['win-x64', 'fern']]) {
+    const drawing = template.split('id="device-' + device + '"')[1].split('</symbol>')[0];
+    assert.ok(drawing.includes('href="#desk-' + object + '"'), device);
+  }
+});
+
+test('search locks the viewport without giving the sticky header a second scroll container', () => {
+  const css = readFileSync(join(SITE_ROOT, 'src/styles/home.css'), 'utf8');
+  assert.match(css, /html:has\(dialog\[open\]\) body\{overflow:clip/);
+});
+
+test('only the coordinator keeps its monitor and the demo shortcut stays accessible', () => {
+  assert.doesNotMatch(renderAgents(), /class="case"/);
+  assert.doesNotMatch(homeTemplate(), /class="jump-demo"/);
+  assert.match(homeTemplate(), /href="#demo"/);
+});
+
 test('the demo host follows the parent theme and leaves unthemed capture pages alone', async () => {
   const { applyTheme } = await import('../../../scripts/site/scene-host.mjs');
   const calls = [];
@@ -253,6 +570,41 @@ test('the demo host follows the parent theme and leaves unthemed capture pages a
     applyTheme(player, theme);
     assert.equal(player.options.dark, dark);
     assert.equal(calls.at(-1), dark);
+  }
+});
+
+test('a worker can request tests from a separate helper after dispatch', async () => {
+  const { dispatch } = await import('./dispatch.js');
+  for (const count of [1, 4, AGENTS.length]) {
+    const queue = dispatch(12, count);
+    let paired = false;
+    for (let i = 0; i < 1000; i++) {
+      queue.step(50);
+      for (const job of queue.jobs()) {
+        if (job.worker == null || job.phase === 'done') continue;
+        const worker = queue.jobs().find((other) => other.id === job.worker);
+        assert.equal(worker?.phase, 'busy');
+        assert.notEqual(worker.desk, job.desk);
+        assert.equal(worker.worker, undefined);
+        assert.equal(job.task, 2);
+        paired = true;
+      }
+    }
+    assert.equal(paired, count > 1);
+  }
+});
+
+test('a centred last row routes lines through first-row gaps at both breakpoints', async () => {
+  const { columnGap } = await import('./errand.js');
+  for (const columns of [4, 8]) {
+    const first = { left: 10, width: 80 };
+    const second = { left: 110, width: 80 };
+    for (let col = 1; col < columns; col++) {
+      const target = col * 100;
+      assert.equal(columnGap(first, second, target, columns), target);
+    }
+    assert.equal(columnGap(first, second, 50, columns), 100);
+    assert.equal(columnGap(first, second, columns * 100 - 50, columns), (columns - 1) * 100);
   }
 });
 
