@@ -31,7 +31,6 @@ import {
 import {
   type OarApprovalSettlement,
   oarApprovalRefOf,
-  oarQuestionAnswerText,
   oarQuestionOwnerAnswerTexts,
   oarQuestionRefOf,
   settleOarApproval,
@@ -44,6 +43,10 @@ import {
   reopenTodoForFollowup,
 } from '../../runtime/oar/oar-worker-dispatch.js';
 import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
+import {
+  formatWorkerQuestionAnswerPrompt,
+  maybeAutoApproveMergeQuestionPr,
+} from '../../runtime/tasks/worker-question-answer.js';
 import type { ProjectPatchDeps } from '../../state/projects/project-validation.js';
 import { answerCodeCard } from './code-cards.js';
 import { answerConnectorCard } from './connector-cards.js';
@@ -77,6 +80,7 @@ type ProjectCreateCardDeps = Parameters<typeof answerProjectCreateCard>[0];
 export interface SettleInteractionCardDeps extends ChiefDeps {
   reposDir: string;
   dataDir?: string;
+  githubAppTokenSocket?: string | null | undefined;
   logger?: Logger;
   oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
   syncOarApproval?: ((settled: OarApprovalSettlement) => Promise<void> | void) | undefined;
@@ -308,6 +312,34 @@ async function settleQuestionCard(
     throw notFound(`chief thread ${input.threadId}`);
   }
   const answers = input.answers ?? [];
+  const maybeApproveWorkerMerge = (
+    workerRow: { id: string; teamId: string; projectId: string | null },
+    answered: AskUserQuestionContent,
+  ) => {
+    if (deps.sentByAgent === true) return;
+    const workers = deps.oarWorkers?.();
+    void maybeAutoApproveMergeQuestionPr(
+      {
+        db: deps.db,
+        ...(workers !== undefined ? { store: workers.store } : {}),
+        githubAppTokenSocket: deps.githubAppTokenSocket,
+        logger: deps.logger,
+      },
+      workerRow,
+      answered,
+      {
+        kind: 'human-owner',
+        userId: deps.user.id,
+        displayName: deps.user.displayName,
+        sentByAgent: deps.sentByAgent,
+      },
+    ).catch((error: unknown) => {
+      deps.logger?.warn(
+        { err: error, sessionId: workerRow.id, requestId: input.requestId },
+        'merge-question PR auto-approval failed',
+      );
+    });
+  };
   if (input.action === 'answer') {
     assertAnswerAttachmentTeam(input.teamId, answers);
   }
@@ -439,7 +471,7 @@ async function settleQuestionCard(
           answers,
         }),
       );
-      const text = oarQuestionAnswerText(answered);
+      const text = formatWorkerQuestionAnswerPrompt(deps.db, workerRow, answered);
       const ownerAnswerTexts = oarQuestionOwnerAnswerTexts(answered);
       await deliverParkedQuestionOutcome(requireOarWorkers(deps), {
         sessionId: workerRow.id,
@@ -447,6 +479,7 @@ async function settleQuestionCard(
         clientMessageId: `${QUESTION_ANSWER_FOLLOWUP_PREFIX}${input.requestId}`,
         grantAttachmentTexts: ownerAnswerTexts,
       });
+      maybeApproveWorkerMerge(workerRow, answered);
       deps.markNotesSent?.(input.teamId, answerTexts(answered.answers ?? []));
       const result: SettleInteractionCardResult = { kind: 'oar_question', content: answered };
       input.onSettled?.(result);
@@ -484,6 +517,7 @@ async function settleQuestionCard(
     if (resumed && deps.oarWorkers !== undefined) {
       reopenTodoForFollowup(deps.oarWorkers(), workerRow.id);
     }
+    maybeApproveWorkerMerge(workerRow, answered);
     deps.markNotesSent?.(input.teamId, answerTexts(answers));
     const result: SettleInteractionCardResult = { kind: 'oar_question', content: answered };
     input.onSettled?.(result);

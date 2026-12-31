@@ -28,27 +28,36 @@ export interface RecordTurnOutcomeInput {
   readonly dedupeKey?: string | null | undefined;
   readonly suggestedReplies?: readonly string[] | undefined;
   readonly droppedSuggestedRepliesCount?: number | undefined;
+  readonly attachmentIds?: readonly string[] | undefined;
   readonly now?: number | undefined;
 }
 
-export interface TurnOutcomeSuggestedReplies {
+export interface TurnOutcomeDeliveryExtras {
   readonly suggestedReplies?: readonly string[] | undefined;
   readonly droppedCount: number;
+  readonly attachmentIds?: readonly string[] | undefined;
 }
 
-const turnOutcomeSuggestedRepliesByDb = new WeakMap<Db, Map<string, TurnOutcomeSuggestedReplies>>();
+const turnOutcomeDeliveryExtrasByDb = new WeakMap<Db, Map<string, TurnOutcomeDeliveryExtras>>();
 
-function rememberTurnOutcomeSuggestedReplies(
+function rememberTurnOutcomeDeliveryExtras(
   db: Db,
   turnId: string,
   suggestedReplies: readonly string[] | undefined,
   droppedCount: number,
+  attachmentIds: readonly string[] | undefined,
 ): void {
-  if (suggestedReplies === undefined && droppedCount <= 0) return;
-  let byTurn = turnOutcomeSuggestedRepliesByDb.get(db);
+  if (
+    suggestedReplies === undefined &&
+    droppedCount <= 0 &&
+    (attachmentIds === undefined || attachmentIds.length === 0)
+  ) {
+    return;
+  }
+  let byTurn = turnOutcomeDeliveryExtrasByDb.get(db);
   if (!byTurn) {
-    byTurn = new Map<string, TurnOutcomeSuggestedReplies>();
-    turnOutcomeSuggestedRepliesByDb.set(db, byTurn);
+    byTurn = new Map<string, TurnOutcomeDeliveryExtras>();
+    turnOutcomeDeliveryExtrasByDb.set(db, byTurn);
   }
   if (byTurn.size >= 1000) {
     const oldest = byTurn.keys().next().value;
@@ -57,14 +66,17 @@ function rememberTurnOutcomeSuggestedReplies(
   byTurn.set(turnId, {
     ...(suggestedReplies !== undefined ? { suggestedReplies: [...suggestedReplies] } : {}),
     droppedCount,
+    ...(attachmentIds !== undefined && attachmentIds.length > 0
+      ? { attachmentIds: [...attachmentIds] }
+      : {}),
   });
 }
 
-export function takeTurnOutcomeSuggestedReplies(
+export function takeTurnOutcomeDeliveryExtras(
   db: Db,
   turnId: string,
-): TurnOutcomeSuggestedReplies | undefined {
-  const byTurn = turnOutcomeSuggestedRepliesByDb.get(db);
+): TurnOutcomeDeliveryExtras | undefined {
+  const byTurn = turnOutcomeDeliveryExtrasByDb.get(db);
   if (!byTurn) return undefined;
   const entry = byTurn.get(turnId);
   if (entry !== undefined) byTurn.delete(turnId);
@@ -267,11 +279,12 @@ export function recordTurnOutcome(input: RecordTurnOutcomeInput): RecordTurnOutc
   }
 
   if (input.kind === 'reply') {
-    rememberTurnOutcomeSuggestedReplies(
+    rememberTurnOutcomeDeliveryExtras(
       input.db,
       turnId,
       input.suggestedReplies,
       input.droppedSuggestedRepliesCount ?? 0,
+      input.attachmentIds,
     );
   }
   const verificationState: TurnVerificationState =

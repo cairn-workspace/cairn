@@ -22,8 +22,8 @@ export const COORDINATOR_PROTOCOL_PROMPT = [
 export const TURN_CLOSING_PROMPT = [
   '## Turn closing',
   'On direct user turns, stream your reply directly in normal assistant prose (with Markdown, `<mark>`, ReplyUi tags like `<Table>`/`<Card>`/`<Steps>`, ```widget, and `<replies>` when helpful) or call `ask_user` for a live-request form card.',
-  'On background wake turns (worker completions, settles, automations, heartbeats), close via `reply_to_owner(text)` to message the owner or `no_action_needed(reason)` when nothing needs reporting. Never emit `<noop/>`.',
-  'If `reply_to_owner` or `no_action_needed` is not directly listed, load it by name via your tool-search tool first, then call it last; report wake blockers/choices via `reply_to_owner` (not `ask_user`).',
+  'On background wake turns (worker completions, settles, automations, heartbeats), close via `reply_to_owner(text, attachmentIds?, suggestedReplies?)` to message the owner or `no_action_needed(reason)` when nothing needs reporting. Never emit `<noop/>`.',
+  'Load `reply_to_owner`/`no_action_needed` via tool-search first if unlisted; call `ask_user` with `mergeSessionId` or `targetSessionId` when a wake prompt asks for a merge card or uncarded `needs_input` decision.',
 ].join('\n');
 
 export const SUGGESTED_REPLIES_PROMPT = [

@@ -75,7 +75,7 @@ function deliveryLine(todoId: string, sessionId: string, gitReceipt?: GitReceipt
 function surfacedDeliverableLines(deliverables: readonly SurfacedDeliverable[]): string[] {
   if (deliverables.length === 0) return [];
   return [
-    `The Worker delivered these files, and the conversation already shows them: ${deliverables.map((d) => formatDeliverableWithCategory(d.fileName, d.mimeType)).join(', ')}.`,
+    `The Worker delivered these files, and the conversation already shows them: ${deliverables.map((d) => `${formatDeliverableWithCategory(d.fileName, d.mimeType)} [attachmentId=${d.id}]`).join(', ')}.`,
   ];
 }
 
