@@ -1,6 +1,13 @@
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createProvider } from '../src/accounts/providers/providers.js';
-import { actionProposal, chief, chiefThread, schedule } from '../src/db/schema.js';
+import {
+  actionProposal,
+  chief,
+  chiefThread,
+  coordinatorInput,
+  schedule,
+} from '../src/db/schema.js';
 import { createLocalApiApp } from '../src/routes/local-api.js';
 import { proposalCardId } from '../src/runtime/actions/action-proposals.js';
 import { proposeAction } from '../src/runtime/actions/proposal-store.js';
@@ -542,6 +549,24 @@ describe('routes-local-api', () => {
     expect(userMsg?.role).toBe('user');
     expect(userMsg?.origin).toBe('user');
     expect(String(userMsg?.content)).toContain(uploaded.token);
+
+    // Once activeRun clears and coordinator_input is consumed, running must return false
+    s.db
+      .update(coordinatorInput)
+      .set({ state: 'consumed', entryId: 'entry-1' })
+      .where(eq(coordinatorInput.threadId, sent.threadId))
+      .run();
+    s.db
+      .update(chiefThread)
+      .set({ activeRun: null })
+      .where(eq(chiefThread.id, sent.threadId))
+      .run();
+    const afterDoneRes = await app.request(`/v1/coordinator/messages?threadId=${sent.threadId}`, {
+      headers: headers(),
+    });
+    expect(afterDoneRes.status).toBe(200);
+    const afterDone = (await afterDoneRes.json()) as { running: boolean };
+    expect(afterDone.running).toBe(false);
 
     const badLimit = await app.request('/v1/coordinator/messages?limit=999', {
       headers: headers(),

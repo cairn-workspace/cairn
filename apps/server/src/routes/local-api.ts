@@ -11,7 +11,7 @@ import {
   localApiUploadBodySchema,
   resolveAttachmentMime,
 } from '@cairn/shared';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { Logger } from 'pino';
@@ -202,12 +202,7 @@ export function createLocalApiApp(
     const activeTurn = deps.db
       .select({ id: coordinatorInput.id })
       .from(coordinatorInput)
-      .where(
-        and(
-          eq(coordinatorInput.threadId, thread.id),
-          inArray(coordinatorInput.state, ['pending', 'consumed']),
-        ),
-      )
+      .where(and(eq(coordinatorInput.threadId, thread.id), eq(coordinatorInput.state, 'pending')))
       .limit(1)
       .get();
     const rows = deps.db
@@ -227,7 +222,7 @@ export function createLocalApiApp(
       .reverse();
     return c.json({
       threadId: thread.id,
-      running: activeTurn !== undefined,
+      running: thread.activeRun !== null || activeTurn !== undefined,
       lastTurnError: view.lastTurnError ?? null,
       messages: rows,
     });
