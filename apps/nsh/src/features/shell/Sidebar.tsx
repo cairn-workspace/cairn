@@ -208,7 +208,7 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
             unmanagedOpen.set(false);
           }
         }}
-        width={344}
+        width={372}
         estimatedHeight={280}
         placement="bottom"
         align="start"
@@ -377,7 +377,7 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                   </Text>
                 </View>
 
-                <AppScroll fadeEdges class="max-h-[380px]" contentClass="gap-2 py-0.5">
+                <AppScroll fadeEdges={20} class="max-h-[380px]" contentClass="gap-2 py-0.5">
                   <If when={parts().managed.length === 0}>
                     <EmptyLine testID="sidebar-empty-machine-accounts" text={t("sidebar.emptyAccounts")} align="center" class="py-4" />
                   </If>
@@ -388,7 +388,7 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                       return (
                         <View
                           style={{ borderCurve: "continuous" }}
-                          class="gap-1.5 rounded-[11px] bg-background/75 border-[0.5px] border-foreground/[0.08] p-2.5"
+                          class="gap-1.5 rounded-[12px] bg-foreground/[0.03] border-[0.5px] border-foreground/[0.07] p-2.5"
                         >
                           <View class="flex-row items-center gap-1.5 px-0.5">
                             <EngineMark runtime={vendor()} size={14} />
@@ -542,7 +542,6 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                 </AppScroll>
                 <InlineErrorSlot
                   compact
-                  slotHeight={36}
                   slotTestID="sidebar-account-switch-error-slot"
                   testID="sidebar-account-switch-error"
                   message={accountSwitchAction.error()}

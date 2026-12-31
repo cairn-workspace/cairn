@@ -1,13 +1,33 @@
 import { createAnimatedValue, Easing, effect, reduceMotion, signal, Text, View } from "nsh";
 import { Button, Collapsible } from "nsh/base";
+import { t } from "../../i18n";
 import { holdTraceScroll } from "../../lib/trace-scroll-hold";
 import type { ChangedFileEntry } from "../../lib/turn-summary";
+import { AppScroll } from "../../ui/app-scroll";
 import { Appear } from "../../ui/appear";
+import { CopyButton } from "../../ui/copy-button";
 import { FoldChevron } from "../../ui/fold-chevron";
 import { MEASURE, TABULAR_STYLE, TYPE } from "../../ui/typography-tokens";
 import { traceText } from "./WorkTrace";
 
 const ROW_LABEL = `${TYPE.trace} text-muted-foreground transition-colors duration-150 group-hover:text-foreground`;
+
+function fileCounts(file: ChangedFileEntry) {
+  return (
+    <View class="flex-row items-center gap-1.5 shrink-0">
+      <If when={file.additions > 0}>
+        <Text class="font-mono text-[12px] text-status-running" style={TABULAR_STYLE}>
+          {`+${file.additions}`}
+        </Text>
+      </If>
+      <If when={file.deletions > 0}>
+        <Text class="font-mono text-[12px] text-status-error" style={TABULAR_STYLE}>
+          {`−${file.deletions}`}
+        </Text>
+      </If>
+    </View>
+  );
+}
 
 export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boolean }) {
   const open = signal(false);
@@ -40,15 +60,15 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
             content={
               <View
                 testID="files-changed-list"
-                style={{ opacity: listOpacity }}
-                class="min-w-0 gap-0.5 pb-1 pt-1"
+                style={{ opacity: listOpacity, borderCurve: "continuous" }}
+                class="mt-1.5 mb-1 min-w-0 overflow-hidden rounded-[12px] border-[0.5px] border-hairline bg-card"
               >
                 <Each of={props.files} key={(f) => f.path}>
                   {(file) => {
                     const hasDiff = () => file().diffLines.length > 0;
                     const diffOpen = () => openDiffPath() === file().path;
                     return (
-                      <View class="w-full">
+                      <View class="w-full border-b-[0.5px] border-hairline/70 last:border-b-0">
                         <If when={hasDiff()}>
                           <Collapsible
                             class="w-full"
@@ -58,26 +78,47 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
                               <View
                                 testID={`files-changed-diff-${file().name}`}
                                 style={{ borderCurve: "continuous" }}
-                                class="my-1 rounded-[8px] border-[0.5px] border-hairline bg-code-surface px-3 py-2 gap-0.5"
+                                class="mx-2.5 mb-2.5 overflow-hidden rounded-[8px] border-[0.5px] border-hairline bg-code-surface"
                               >
-                                <Each
-                                  of={file().diffLines}
-                                  key={(line, i) => `${file().path}-${i}-${line}`}
-                                >
-                                  {(line) => (
-                                    <Text
-                                      class={`font-mono text-[12px] leading-[17px] ${
-                                        line().startsWith("+ ")
-                                          ? "text-status-running"
-                                          : line().startsWith("- ")
-                                            ? "text-status-error"
-                                            : "text-muted-foreground"
-                                      }`}
-                                    >
-                                      {line()}
-                                    </Text>
-                                  )}
-                                </Each>
+                                <View class="flex-row items-center justify-between gap-2 border-b-[0.5px] border-hairline/70 bg-foreground/[0.025] px-2.5 py-1">
+                                  <Text
+                                    class="min-w-0 flex-1 font-mono text-[11px] text-muted-foreground"
+                                    style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}
+                                  >
+                                    {file().path}
+                                  </Text>
+                                  <CopyButton
+                                    testID={`files-changed-copy-${file().name}`}
+                                    text={() => file().diffLines.join("\n")}
+                                    label={t("convParts.copy")}
+                                    copiedLabel={t("convParts.copied")}
+                                  />
+                                </View>
+                                <AppScroll style={{ maxHeight: 240 }} contentClass="py-1">
+                                  <Each
+                                    of={file().diffLines}
+                                    key={(line, i) => `${file().path}-${i}-${line}`}
+                                  >
+                                    {(line) => {
+                                      const added = () => line().startsWith("+ ");
+                                      const removed = () => line().startsWith("- ");
+                                      return (
+                                        <Text
+                                          style={{ userSelect: "text" }}
+                                          class={`px-2.5 py-[1px] font-mono text-[12px] leading-[18px] ${
+                                            added()
+                                              ? "bg-status-running/[0.09] text-status-running"
+                                              : removed()
+                                                ? "bg-status-error/[0.09] text-status-error"
+                                                : "text-muted-foreground"
+                                          }`}
+                                        >
+                                          {line()}
+                                        </Text>
+                                      );
+                                    }}
+                                  </Each>
+                                </AppScroll>
                               </View>
                             }
                           >
@@ -88,10 +129,10 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
                                 holdTraceScroll();
                                 openDiffPath.set(diffOpen() ? null : file().path);
                               }}
-                              class="group -mx-2 w-full flex-row items-center gap-2 rounded-md px-2 py-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+                              class="group w-full flex-row items-center gap-2 px-3 py-2 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
                             >
                               <Text
-                                class="shrink-0 text-[13px] text-foreground/90"
+                                class="shrink-0 font-mono text-[12px] font-medium text-foreground/90"
                                 style={{ numberOfLines: 1 }}
                               >
                                 {file().name}
@@ -99,7 +140,7 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
                               <If when={Boolean(file().dir)}>
                                 <Text
                                   class="min-w-0 flex-1 font-mono text-[12px] text-muted-foreground/75"
-                                  style={{ numberOfLines: 1 }}
+                                  style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}
                                 >
                                   {file().dir}
                                 </Text>
@@ -107,23 +148,8 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
                               <If when={!file().dir}>
                                 <View class="flex-1" />
                               </If>
-                              <View class="flex-row items-center gap-1.5 shrink-0">
-                                <If when={file().additions > 0}>
-                                  <Text
-                                    class="font-mono text-[12px] text-status-running"
-                                    style={TABULAR_STYLE}
-                                  >
-                                    {`+${file().additions}`}
-                                  </Text>
-                                </If>
-                                <If when={file().deletions > 0}>
-                                  <Text
-                                    class="font-mono text-[12px] text-status-error"
-                                    style={TABULAR_STYLE}
-                                  >
-                                    {`−${file().deletions}`}
-                                  </Text>
-                                </If>
+                              <View class="flex-row items-center gap-2 shrink-0">
+                                {fileCounts(file())}
                                 <View
                                   testID={`files-changed-row-chevron-${file().name}`}
                                   class={`transition-opacity duration-150 ${
@@ -141,10 +167,10 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
                         <If when={!hasDiff()}>
                           <View
                             testID={`files-changed-row-${file().name}`}
-                            class="w-full flex-row items-center gap-2 py-1.5"
+                            class="w-full flex-row items-center gap-2 px-3 py-2"
                           >
                             <Text
-                              class="shrink-0 text-[13px] text-foreground/90"
+                              class="shrink-0 font-mono text-[12px] font-medium text-foreground/90"
                               style={{ numberOfLines: 1 }}
                             >
                               {file().name}
@@ -152,7 +178,7 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
                             <If when={Boolean(file().dir)}>
                               <Text
                                 class="min-w-0 flex-1 font-mono text-[12px] text-muted-foreground/75"
-                                style={{ numberOfLines: 1 }}
+                                style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}
                               >
                                 {file().dir}
                               </Text>
@@ -160,24 +186,7 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
                             <If when={!file().dir}>
                               <View class="flex-1" />
                             </If>
-                            <View class="flex-row items-center gap-1.5 shrink-0">
-                              <If when={file().additions > 0}>
-                                <Text
-                                  class="font-mono text-[12px] text-status-running"
-                                  style={TABULAR_STYLE}
-                                >
-                                  {`+${file().additions}`}
-                                </Text>
-                              </If>
-                              <If when={file().deletions > 0}>
-                                <Text
-                                  class="font-mono text-[12px] text-status-error"
-                                  style={TABULAR_STYLE}
-                                >
-                                  {`−${file().deletions}`}
-                                </Text>
-                              </If>
-                            </View>
+                            {fileCounts(file())}
                           </View>
                         </If>
                       </View>
@@ -194,7 +203,8 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
                 holdTraceScroll();
                 open.update((v) => !v);
               }}
-              class="group self-start max-w-full flex-row items-center -mx-2 gap-2 px-2 py-2"
+              style={{ borderCurve: "continuous" }}
+              class="group self-start max-w-full flex-row items-center gap-2 rounded-[8px] px-2 py-1.5 -mx-2 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
             >
               <Text class={ROW_LABEL}>{traceText().filesChanged(props.files.length)}</Text>
               <View class="flex-row items-center gap-1.5 shrink-0">

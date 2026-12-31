@@ -33,3 +33,61 @@ export function openRecordStream(
 ): { close: () => void } {
   return subscribeHostOarRecordStream(host.url, sessionId, afterSeq, handlers);
 }
+
+export interface EarlierCursorState {
+  nextBeforeSeq: number | null;
+  exhausted: boolean;
+}
+
+export function resolveInitialEarlierCursor(
+  records: readonly OarStreamRecord[],
+  serverNextBeforeSeq: number | null | undefined,
+): EarlierCursorState {
+  if (serverNextBeforeSeq === null) {
+    return { nextBeforeSeq: null, exhausted: true };
+  }
+  if (typeof serverNextBeforeSeq === "number") {
+    return serverNextBeforeSeq > 1
+      ? { nextBeforeSeq: serverNextBeforeSeq, exhausted: false }
+      : { nextBeforeSeq: null, exhausted: true };
+  }
+  const first = records[0]?.globalSeq ?? 1;
+  return first > 1
+    ? { nextBeforeSeq: first, exhausted: false }
+    : { nextBeforeSeq: null, exhausted: true };
+}
+
+export function resolveNextEarlierCursor(params: {
+  requestedBeforeSeq: number;
+  prevRecords: readonly OarStreamRecord[];
+  pageRecords: readonly OarStreamRecord[];
+  serverNextBeforeSeq: number | null | undefined;
+}): EarlierCursorState & { merged: OarStreamRecord[]; advanced: boolean } {
+  const merged = mergeRecords([...params.pageRecords], [...params.prevRecords]);
+  const prevFirst = params.prevRecords[0]?.globalSeq ?? 1;
+  const nextFirst = merged[0]?.globalSeq ?? 1;
+  const advanced = nextFirst < prevFirst || merged.length > params.prevRecords.length;
+  if (params.serverNextBeforeSeq === null || params.pageRecords.length === 0) {
+    return { merged, advanced, nextBeforeSeq: null, exhausted: true };
+  }
+  if (typeof params.serverNextBeforeSeq === "number") {
+    if (params.serverNextBeforeSeq <= 1 || params.serverNextBeforeSeq >= params.requestedBeforeSeq) {
+      return { merged, advanced, nextBeforeSeq: null, exhausted: true };
+    }
+    return { merged, advanced, nextBeforeSeq: params.serverNextBeforeSeq, exhausted: false };
+  }
+  if (!advanced || nextFirst <= 1) {
+    return { merged, advanced, nextBeforeSeq: null, exhausted: true };
+  }
+  return { merged, advanced, nextBeforeSeq: nextFirst, exhausted: false };
+}
+
+export function hasMoreEarlierRecords(
+  records: readonly OarStreamRecord[],
+  nextBeforeSeq: number | null,
+  exhausted: boolean,
+): boolean {
+  if (exhausted || records.length === 0) return false;
+  if (nextBeforeSeq !== null) return nextBeforeSeq > 1;
+  return (records[0]?.globalSeq ?? 1) > 1;
+}

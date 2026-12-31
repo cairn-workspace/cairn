@@ -34,11 +34,12 @@ export async function fetchOarRecords(
   sessionId: string,
   limit?: number,
   beforeSeq?: number,
-): Promise<{ records: OarStreamRecord[]; nativeAgents: string[][]; latestGlobalSeq: number }> {
+): Promise<{ records: OarStreamRecord[]; nativeAgents: string[][]; latestGlobalSeq: number; nextBeforeSeq?: number | null }> {
   const data = await cairnFetch<{
     records?: OarStreamRecord[];
     summary?: { subagentPaths?: string[][] };
     latestGlobalSeq?: number;
+    nextBeforeSeq?: number | null;
   }>(host, oarSessionRecordsPath(sessionId, { viewKind: "worker", limit, beforeSeq }));
   return {
     nativeAgents: Array.isArray(data.summary?.subagentPaths)
@@ -48,6 +49,11 @@ export async function fetchOarRecords(
       : [],
     records: Array.isArray(data.records) ? data.records : [],
     latestGlobalSeq: typeof data.latestGlobalSeq === "number" ? data.latestGlobalSeq : 0,
+    ...(data.nextBeforeSeq === null
+      ? { nextBeforeSeq: null }
+      : typeof data.nextBeforeSeq === "number"
+        ? { nextBeforeSeq: data.nextBeforeSeq }
+        : {}),
   };
 }
 

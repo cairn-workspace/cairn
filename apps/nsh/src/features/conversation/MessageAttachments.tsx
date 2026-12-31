@@ -732,7 +732,9 @@ export function UserBubble(props: {
             <SentNotes notes={notes()} onOpen={(note) => void openAttachment(note)} />
           </If>
           <If when={quoted().body.length > 0 || (!quoted().quote && notes().length === 0 && !props.briefing)}>
-            <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class={`${READING} ${TEXT_SELECTION_CLASS} text-bubble-user-foreground/85`} />
+            <View selectable class="min-w-0 max-w-full">
+              <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class={`${READING} ${TEXT_SELECTION_CLASS} text-bubble-user-foreground/85`} />
+            </View>
           </If>
           <If when={props.briefing}>
             {(briefing) => {
@@ -756,11 +758,13 @@ export function UserBubble(props: {
                       {(origin) => renderOriginBadge(origin(), true)}
                     </If>
                   </View>
-                  <FindableText
-                    findKey={props.findKey ? `${props.findKey}:briefing` : undefined}
-                    plain={wordsOf(shownBriefing())}
-                    class={`min-w-0 shrink text-[13px] leading-[20px] ${TEXT_SELECTION_CLASS} text-muted-foreground`}
-                  />
+                  <View selectable class="min-w-0 max-w-full">
+                    <FindableText
+                      findKey={props.findKey ? `${props.findKey}:briefing` : undefined}
+                      plain={wordsOf(shownBriefing())}
+                      class={`min-w-0 shrink text-[13px] leading-[20px] ${TEXT_SELECTION_CLASS} text-muted-foreground`}
+                    />
+                  </View>
                   <If when={longBriefing()}>
                     <Button
                       testID="coordinator-briefing-toggle"

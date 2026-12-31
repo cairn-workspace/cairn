@@ -152,6 +152,10 @@ export function taskAttachmentScope(todoId: string): string {
   return `todo:${todoId}`;
 }
 
+export function sideChatAttachmentScope(scope: string): string {
+  return `side-chat:${scope}`;
+}
+
 export const pendingAttachmentsByScope = signal<Record<string, PendingAttachment[]>>({});
 
 export function pendingAttachmentsFor(scope = MAIN_ATTACHMENT_SCOPE): PendingAttachment[] {

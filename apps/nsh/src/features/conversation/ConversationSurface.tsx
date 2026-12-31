@@ -1,6 +1,6 @@
 import { cleanup, Clipboard, computed, type JSX, View, type ViewRef } from "nsh";
 import { liveQuickReplies } from "../../../../../packages/shared/src/protocol/quick-replies";
-import type { CairnArtifact, CairnTodo } from "../../api/types";
+import type { CairnArtifact, CairnTodo, OarStreamRecord } from "../../api/types";
 import { t } from "../../i18n";
 import { codeCardOf, isCardMessage, projectCreateCardOf } from "../../lib/code-card";
 import {
@@ -25,8 +25,8 @@ import { anchorTaskArtifacts } from "../../lib/task-artifact-anchors";
 import type { taskOriginConversation } from "../../lib/task-origin";
 import { preparingLabel } from "../../lib/task-standing";
 import { createSelectionHandlers } from "../../lib/transcript-pane";
-import { extractChangedFiles } from "../../lib/turn-summary";
-import { type PlacedWork, projectWorkTrace, type TraceItem, visibleReply, type WorkStep, hasCheckoutWorkStep, type StepTokenUsage } from "../../lib/work-trace";
+import { extractChangedFiles, mergeChangedFilesWithPaths } from "../../lib/turn-summary";
+import { type PlacedWork, projectWorkTrace, type TraceItem, visibleReply, type WorkStep, hasCheckoutWorkStep, taskReceiptChangedFiles, type StepTokenUsage } from "../../lib/work-trace";
 import {
   activeView,
   artifacts,
@@ -47,6 +47,7 @@ import {
   type modelSwitchMarks,
   oarError,
   oarLoading,
+  oarRecords,
   openNativeMenu,
   type outboxForConversation,
   type outboxForWorker,
@@ -191,6 +192,7 @@ export function MainConversationSurface(props: MainConversationSurfaceProps) {
         taskRequest: props.taskRequest,
         recordsLoading: oarLoading,
         recordsError: oarError,
+        rawRecords: oarRecords,
         hasEarlier: hasEarlierRecords,
         earlierLoading,
         earlierError,
@@ -235,6 +237,7 @@ export interface OarTranscriptProps {
   taskRequest: () => string;
   recordsLoading: () => boolean;
   recordsError: () => string | null;
+  rawRecords?: () => readonly OarStreamRecord[];
   onReload?: () => void;
   hasEarlier?: () => boolean;
   earlierLoading: () => boolean;
@@ -263,15 +266,31 @@ function OarTranscript(props: OarTranscriptProps) {
   const firstUserIdx = computed(() => props.groupedOar().findIndex((entry) => entry.kind === "user"));
   const hasUser = computed(() => firstUserIdx() !== -1);
   const hasCheckoutInWork = computed(() => hasCheckoutWorkStep(props.groupedOar()));
+  const receiptFiles = computed(() => taskReceiptChangedFiles(props.rawRecords?.() ?? []));
   const rowMeta = computed(() => {
     const list = props.groupedOar();
     const hasOrigin = props.taskOrigin() !== null;
     const firstIdx = firstUserIdx();
+    const receiptPaths = receiptFiles();
+    let lastSettledAssistantKey: string | null = null;
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const candidate = list[i]!;
+      if (candidate.kind === "assistant" && !candidate.streaming && candidate.state !== "stopped") {
+        lastSettledAssistantKey = candidate.key;
+        break;
+      }
+    }
     const map = new Map<string, { idx: number; nextInlineImgs: ReadonlySet<string> | undefined; prevTokenUsage: StepTokenUsage | undefined; prevChangedFiles: ReturnType<typeof extractChangedFiles>; group: ReturnType<typeof oarEntryGroupState> }>();
+    let turnWorkSteps: WorkStep[] = [];
     for (let i = 0; i < list.length; i += 1) {
       const entry = list[i]!;
       const next = list[i + 1];
       const prev = list[i - 1];
+      if (entry.kind === "user") {
+        turnWorkSteps = [];
+      } else if (entry.kind === "work") {
+        turnWorkSteps = [...turnWorkSteps, ...(entry.steps ?? [])];
+      }
       let nextInlineImgs: ReadonlySet<string> | undefined;
       if (entry.kind === "work" && next?.kind === "assistant") {
         const names = new Set<string>();
@@ -282,11 +301,19 @@ function OarTranscript(props: OarTranscriptProps) {
       }
       const prevWork = prev?.kind === "work" ? prev : undefined;
       const settledAssistant = entry.kind === "assistant" && !entry.streaming && entry.state !== "stopped";
+      let prevChangedFiles: ReturnType<typeof extractChangedFiles> = [];
+      if (settledAssistant) {
+        prevChangedFiles = extractChangedFiles(turnWorkSteps);
+        if (entry.key === lastSettledAssistantKey && receiptPaths.length > 0) {
+          prevChangedFiles = mergeChangedFilesWithPaths(prevChangedFiles, receiptPaths);
+        }
+        turnWorkSteps = [];
+      }
       map.set(entry.key, {
         idx: i,
         nextInlineImgs,
         prevTokenUsage: entry.kind === "assistant" ? prevWork?.tokenUsage : undefined,
-        prevChangedFiles: settledAssistant && prevWork ? extractChangedFiles(prevWork.steps ?? []) : [],
+        prevChangedFiles,
         group: oarEntryGroupState(list, i, hasOrigin, firstIdx, props.hasEarlier?.() ?? false),
       });
     }
@@ -314,12 +341,7 @@ function OarTranscript(props: OarTranscriptProps) {
           }
         />
       </If>
-      <View
-        selectable
-        onSelectionChange={selectionHandlers.onSelectionChange}
-        selectionMenu={selectionHandlers.selectionMenu}
-        class={`gap-4 ${TEXT_SELECTION_CLASS}`}
-      >
+      <View class={`gap-4 ${TEXT_SELECTION_CLASS}`}>
         <If when={!props.helperShown()}>
           <If when={props.earlierLoading()}>
             <View testID="earlier-records-loading" class="items-center py-1">
@@ -359,6 +381,7 @@ function OarTranscript(props: OarTranscriptProps) {
                       drawnPages={props.drawnPages?.()}
                       groupState={group()}
                       coordinatorOrigin={props.taskOrigin()}
+                      selectionHandlers={selectionHandlers}
                     />
                     <If when={prevChangedFiles().length > 0}>
                       <FilesChangedCard files={prevChangedFiles()} fresh={mounted} />
@@ -382,7 +405,7 @@ function OarTranscript(props: OarTranscriptProps) {
           </View>
           <TaskBranchAndPending
             branch={props.checkoutBranch}
-            hasUser={() => hasUser() || hasCheckoutInWork()}
+            hasUser={() => hasUser() || hasCheckoutInWork() || Boolean(props.hasEarlier?.()) || props.groupedOar().length > 0}
             pending={props.unechoedInputs}
           />
           <QueuedOarInputsList
@@ -482,12 +505,7 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
         />
       </If>
   
-      <View
-        selectable
-        onSelectionChange={selectionHandlers.onSelectionChange}
-        selectionMenu={selectionHandlers.selectionMenu}
-        class={`gap-4 ${TEXT_SELECTION_CLASS}`}
-      >
+      <View class={`gap-4 ${TEXT_SELECTION_CLASS}`}>
         <Each of={props.switchMarksAfter(null)} key={(m) => m.id}>
           {(mark) => <ModelSwitchDivider mark={mark()} />}
         </Each>
@@ -651,6 +669,9 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
                   <If when={isUser() ? null : projectCreateCardOf(msg().content)}>{(card) => <CreateProjectCard card={card()} />}</If>
                   <If when={!isUser() && !isCardMessage(msg().content) && !takeoverCard() && text().length > 0}>
                     <View
+                      selectable
+                      onSelectionChange={selectionHandlers.onSelectionChange}
+                      selectionMenu={selectionHandlers.selectionMenu}
                       class="w-full"
                       onContextMenu={(e) =>
                         openNativeMenu(
@@ -735,7 +756,14 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
               </Arriving>
             </If>
             <If when={liveStreamText().length > 0}>
-              <LiveReply text={liveStreamText()} onTouch={props.holdStill} reserveActions />
+              <View
+                selectable
+                onSelectionChange={selectionHandlers.onSelectionChange}
+                selectionMenu={selectionHandlers.selectionMenu}
+                class="w-full"
+              >
+                <LiveReply text={liveStreamText()} onTouch={props.holdStill} reserveActions />
+              </View>
             </If>
           </View>
         </If>

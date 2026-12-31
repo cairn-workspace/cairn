@@ -55,6 +55,7 @@ import { QuestionInConversation } from "./QuestionPanel";
 import { Appear } from "../../ui/appear";
 import { ReplyWaiting, UiPart } from "./ReplyUi";
 import { coordinatorOriginProps } from "../tasks/TaskOriginLink";
+import type { createSelectionHandlers } from "../../lib/transcript-pane";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING, TEXT_SELECTION_CLASS } from "../../ui/surface-tokens";
 
@@ -294,6 +295,7 @@ export function OarRecordRow(props: {
   coordinatorOrigin?: TaskOrigin | null;
   isFirstOrigin?: boolean;
   groupState?: OarEntryGroupState;
+  selectionHandlers?: ReturnType<typeof createSelectionHandlers>;
 }) {
   const it = () => props.item;
   const isCoord = () => it().kind === "user" && Boolean(props.groupState ? props.groupState.isCoordinator : props.isCoordinator);
@@ -332,7 +334,14 @@ export function OarRecordRow(props: {
       </If>
 
       <If when={it().kind === "assistant"}>
-        <AssistantReply text={it().text} msgId={it().key} at={it().at} streaming={it().streaming} interrupted={it().state === "stopped"} tokenUsage={props.tokenUsage} drawnPages={props.drawnPages} />
+        <View
+          selectable={Boolean(props.selectionHandlers)}
+          onSelectionChange={props.selectionHandlers?.onSelectionChange}
+          selectionMenu={props.selectionHandlers?.selectionMenu}
+          class="w-full"
+        >
+          <AssistantReply text={it().text} msgId={it().key} at={it().at} streaming={it().streaming} interrupted={it().state === "stopped"} tokenUsage={props.tokenUsage} drawnPages={props.drawnPages} />
+        </View>
       </If>
 
       <If when={it().kind === "error"}>

@@ -131,15 +131,15 @@ export function AccountStatusTag(props: { label: string; testID?: string }) {
 
 function QuotaSkeletonColumns(props: { barWidth: number }) {
   return (
-    <>
+    <View class="shrink-0 flex-row items-center gap-2">
       <Skeleton width={props.barWidth} height={6} radius={3} />
-      <View class="w-[46px] shrink-0 items-end justify-center">
+      <View class="w-[42px] shrink-0 items-end justify-center">
         <Skeleton width={24} height={7} radius={3.5} />
       </View>
-      <View class="w-[58px] shrink-0 items-end justify-center">
-        <Skeleton width={42} height={7} radius={3.5} />
+      <View class="w-[54px] shrink-0 items-end justify-center">
+        <Skeleton width={38} height={7} radius={3.5} />
       </View>
-    </>
+    </View>
   );
 }
 
@@ -193,12 +193,24 @@ export function QuotaRow(props: {
   valueTestID?: string;
 }) {
   const width = () => props.barWidth ?? 64;
+  const resetLabel = () => {
+    if (props.line.reset) return props.line.reset;
+    return props.line.left >= 100 ? t("accountParts.quotaFull") : "—";
+  };
+  const resetTooltip = () => {
+    if (props.line.reset) return props.line.resetTitle;
+    return props.line.left >= 100 ? t("accountParts.quotaFullHint") : "";
+  };
   return (
     <View class="flex-row shrink-0 items-center gap-2" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
-      <Text testID={props.labelTestID} class="shrink-0 text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+      <Text
+        testID={props.labelTestID}
+        class="min-w-0 flex-1 text-[11px] text-muted-foreground"
+        style={{ numberOfLines: 1 }}
+      >
         {props.line.label}
       </Text>
-      <View class="ml-auto flex-row shrink-0 items-center gap-2">
+      <View class="flex-row shrink-0 items-center gap-2">
         <View class="h-1.5 shrink-0 overflow-hidden rounded-full bg-foreground/[0.09]" style={{ width: width() }}>
           <View
             style={{ width: (width() * props.line.left) / 100 }}
@@ -207,24 +219,20 @@ export function QuotaRow(props: {
         </View>
         <Text
           testID={props.valueTestID}
-          class="w-[46px] shrink-0 text-right font-mono text-[11px] text-foreground"
+          class="w-[42px] shrink-0 text-right font-mono text-[11px] text-foreground"
           style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}
         >
           {t("accountParts.quotaLeft", { left: props.line.leftText })}
         </Text>
-        <View class="w-[58px] shrink-0 items-end justify-center">
-          <If when={props.line.reset}>
-            {(resetText) => (
-              <NativeTooltip text={props.line.resetTitle} disabled={!props.line.resetTitle}>
-                <Text
-                  class="text-right font-mono text-[11px] text-muted-foreground"
-                  style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}
-                >
-                  {resetText()}
-                </Text>
-              </NativeTooltip>
-            )}
-          </If>
+        <View class="w-[54px] shrink-0 items-end justify-center">
+          <NativeTooltip text={resetTooltip()} disabled={!resetTooltip()}>
+            <Text
+              class={`text-right text-[11px] ${props.line.reset ? "font-mono text-muted-foreground" : "text-muted-foreground/75"}`}
+              style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}
+            >
+              {resetLabel()}
+            </Text>
+          </NativeTooltip>
         </View>
       </View>
     </View>
@@ -240,19 +248,27 @@ function QuotaPlaceholderRow(props: {
   const width = () => props.barWidth ?? 64;
   return (
     <View class="flex-row shrink-0 items-center gap-2" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
-      <Text testID={props.labelTestID} class="shrink-0 text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+      <Text
+        testID={props.labelTestID}
+        class="min-w-0 flex-1 text-[11px] text-muted-foreground"
+        style={{ numberOfLines: 1 }}
+      >
         {props.label}
       </Text>
-      <View class="ml-auto flex-row shrink-0 items-center gap-2">
+      <View class="flex-row shrink-0 items-center gap-2">
         <View class="h-1.5 shrink-0 rounded-full bg-foreground/[0.09]" style={{ width: width() }} />
         <Text
           testID={props.valueTestID}
-          class="w-[46px] shrink-0 text-right font-mono text-[11px] text-muted-foreground"
+          class="w-[42px] shrink-0 text-right font-mono text-[11px] text-muted-foreground"
           style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}
         >
           {"—"}
         </Text>
-        <View class="w-[58px] shrink-0" style={{ height: QUOTA_ROW_HEIGHT_PX }} />
+        <View class="w-[54px] shrink-0 items-end justify-center" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
+          <Text class="text-right font-mono text-[11px] text-muted-foreground/60" style={{ numberOfLines: 1 }}>
+            {"—"}
+          </Text>
+        </View>
       </View>
     </View>
   );

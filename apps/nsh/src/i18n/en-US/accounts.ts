@@ -53,6 +53,8 @@ export const enUSAccounts: Record<keyof typeof zhCNAccounts, string> = {
   "accountParts.removeDescriptionLocal": "Only removes it from {host}; you will need to sign in again to use it.",
   "accountParts.remove": "Remove",
   "accountParts.quotaLeft": "{left}%",
+  "accountParts.quotaFull": "Full",
+  "accountParts.quotaFullHint": "Unused; timer starts on use",
   "accountParts.quotaSyncing": "Syncing quota…",
   "accountParts.quotaCooldown": "Cooldown · retry in {seconds}s",
   "accountParts.quotaSyncFailed": "Quota sync didn't complete",

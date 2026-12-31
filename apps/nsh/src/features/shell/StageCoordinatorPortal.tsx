@@ -96,13 +96,13 @@ import {
 } from "../../store/app-store";
 import { AppScroll } from "../../ui/app-scroll";
 import { FloatingSurface } from "../../ui/floating-primitives";
-import { Icon } from "../../ui/icons";
 import { LoadingLine, ShimmerText } from "../../ui/loading";
 import { NativeTooltip } from "../../ui/native-tooltip";
 import { rightExpandSlide, rightSlide, sidebarSlide } from "../../ui/panel-slide";
 import { ContextRing } from "../../ui/primitives";
 import { FILL, glassOverPage } from "../../ui/surface-tokens";
 import { MEASURE } from "../../ui/typography-tokens";
+import { renderAnnotateGlassPill } from "../preview/AnnotatedPage";
 import { ComposerSuggestionPanel, createComposerSuggestions } from "../conversation/ComposerSuggestions";
 import {
   ComposerQuoteChip,
@@ -769,6 +769,9 @@ export function StageCoordinatorPortal() {
     <If when={portalMounted()}>
       <View
         testID="stage-portal-root"
+        onTouchStartCapture={() => {
+          if (untracked(surface)) markActiveShortcutTarget("stage-portal");
+        }}
         onLayout={(e) => {
           const h = e.bounds.size.height;
           if (h > 0 && untracked(portalHeight) !== h) portalHeight.set(h);
@@ -789,7 +792,7 @@ export function StageCoordinatorPortal() {
         class="px-4"
       >
         <View
-          class={`w-full self-center gap-2 ${MEASURE.composer}`}
+          class={`w-full self-center ${MEASURE.composer}`}
           style={{ pointerEvents: portalVisible() ? "box-none" : "none" }}
           onLayout={(e) => {
             const w = e.bounds.size.width;
@@ -895,92 +898,21 @@ export function StageCoordinatorPortal() {
 
           <If when={portalVisible() && !portalState().tailOpen && isAnnotatingCurrent()}>
             <View style={{ pointerEvents: "box-none" }} class="items-center">
-              <FloatingSurface preset="pill" testID="stage-portal-annotate-bar" style={glassOverPage()} class="h-10 flex-row items-center gap-2.5 pl-2 pr-1.5">
-                <View class="h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15">
-                  <Icon name="pen-tool" size={12} tone="fg" />
-                </View>
-                <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-                  {activeOrWarmSurface().kind === "media" ? t("annotate.hintPicture") : t("annotate.hintPage")}
-                </Text>
-                <If when={pendingNotesCount() > 0}>
-                  <View testID="stage-portal-annotate-count" class="h-5 items-center justify-center rounded-full bg-primary/15 px-2">
-                    <Text class="text-[11px] font-semibold text-primary" style={{ fontVariant: ["tabular-nums"] }}>
-                      {t("annotate.draftCount", { count: pendingNotesCount() })}
-                    </Text>
-                  </View>
-                </If>
-                <Button
-                  testID="stage-portal-annotate-done"
-                  onPress={() => annotating.set(null)}
-                  class="h-7 items-center justify-center rounded-full bg-primary px-3.5 hover:bg-primary/90 active:bg-primary/75"
-                >
-                  <Text class="text-[13px] font-medium text-primary-foreground">{t("annotate.done")}</Text>
-                </Button>
-              </FloatingSurface>
-            </View>
-          </If>
-
-          <If when={portalVisible() && !portalState().tailOpen && !isAnnotatingCurrent() ? whisperInfo() : null}>
-            {(info) => (
-              <View style={{ pointerEvents: "box-none" }} class="items-center">
-                <FloatingSurface
-                  preset="pill"
-                  testID="stage-portal-whisper"
-                  style={glassOverPage()}
-                  class={info().tone === "waiting" ? "border-[0.5px] border-status-waiting/35" : ""}
-                >
-                  <Button
-                    testID="stage-portal-whisper-btn"
-                    accessibilityLabel={t("stagePortal.openTailLabel")}
-                    onPress={openTail}
-                    class="h-8 flex-row items-center gap-2 rounded-full px-3.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-                  >
-                    <If
-                      when={info().tone === "running"}
-                      else={
-                        <Text
-                          class={`shrink text-[12px] font-medium ${info().tone === "waiting" ? "text-status-waiting" : "text-foreground"}`}
-                          style={{ numberOfLines: 1 }}
-                        >
-                          {info().text}
-                        </Text>
-                      }
-                    >
-                      <ShimmerText class="text-[12px] font-medium">{info().text}</ShimmerText>
-                    </If>
-                  </Button>
-                </FloatingSurface>
-              </View>
-            )}
-          </If>
-
-          <If when={!portalState().tailOpen && !isAnnotatingCurrent() && !whisperInfo() && !question() && !popoverOpen() && portalState().dock === "full" && targetMessages().length > 0}>
-            <View style={{ pointerEvents: "box-none" }} class="items-end">
-              <NativeTooltip
-                text={t("stagePortal.openTailLabel")}
-                keys={SHORTCUTS.toggleStageTail.keys}
-                placement="top"
-                testID="tooltip-stage-history"
-              >
-                <FloatingSurface preset="pill" testID="stage-portal-history-pill" style={glassOverPage()}>
-                  <Button
-                    testID="stage-portal-history-btn"
-                    accessibilityLabel={t("stagePortal.openTailLabel")}
-                    onPress={toggleTail}
-                    class="h-7 flex-row items-center rounded-full px-2.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-                  >
-                    <Text class="text-[12px] font-medium text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-                      {t("stagePortal.historyPill", { count: targetMessages().length })}
-                    </Text>
-                  </Button>
-                </FloatingSurface>
-              </NativeTooltip>
+              {renderAnnotateGlassPill({
+                testID: "stage-portal-annotate-bar",
+                doneTestID: "stage-portal-annotate-done",
+                countTestID: "stage-portal-annotate-count",
+                picture: activeOrWarmSurface().kind === "media",
+                draftCount: pendingNotesCount(),
+                dark: activeOrWarmSurface().kind === "media",
+                onDone: () => annotating.set(null),
+              })}
             </View>
           </If>
 
           <If when={portalVisible() && portalState().dock === "full" ? question() : null}>
             {(session) => (
-              <View class="pb-1">
+              <View class="pb-1.5">
                 <QuestionPanel
                   session={session()}
                   live={true}
@@ -999,59 +931,114 @@ export function StageCoordinatorPortal() {
           </If>
 
           <If
-            when={portalState().dock === "full"}
+            when={portalState().dock === "full" && !isAnnotatingCurrent()}
             else={
-              <View
-                style={{ pointerEvents: "box-none" }}
-                class="h-11 items-center justify-end"
-                onMouseEnter={() => {
-                  if (!untracked(surface)) return;
-                  if (activeOrWarmSurface().expandOnHover) dispatch({ type: "hover-enter" });
-                }}
-              >
-                <NativeTooltip
-                  text={t("stagePortal.expandDockLabel")}
-                  keys={SHORTCUTS.focusComposer.keys}
-                  disabled={activeOrWarmSurface().expandOnHover}
-                  placement="top"
-                  testID="tooltip-stage-compact"
+              <If when={!isAnnotatingCurrent()}>
+                <View
+                  style={{ pointerEvents: "box-none" }}
+                  class="h-11 items-center justify-end"
+                  onMouseEnter={() => {
+                    if (!untracked(surface)) return;
+                    if (activeOrWarmSurface().expandOnHover) dispatch({ type: "hover-enter" });
+                  }}
                 >
-                  <FloatingSurface
-                    preset="pill"
-                    testID="stage-portal-compact-pill"
-                    style={glassOverPage()}
-                    class={question() ? "border-[0.5px] border-status-waiting/35" : ""}
-                  >
-                    <Button
-                      testID="stage-portal-compact-btn"
-                      accessibilityLabel={t("stagePortal.expandDockLabel")}
-                      onMouseMove={handleDockSwipeMove}
-                      onMouseUp={resetSwipe}
-                      onPress={expandAndFocus}
-                      class="h-[30px] flex-row items-center gap-2 rounded-full px-3.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-                    >
-                      <If
-                        when={targetRunning() && !question()}
-                        else={
-                          <Text
-                            class={`text-[12px] font-medium ${question() ? "text-status-waiting" : "text-foreground"}`}
-                            style={{ numberOfLines: 1 }}
-                          >
-                            {compactLabel()}
-                          </Text>
-                        }
+                  {(() => {
+                    const isDark = () => activeOrWarmSurface().kind === "media";
+                    const whisper = () => whisperInfo();
+                    const primaryTone = () => {
+                      if (question() || whisper()?.tone === "waiting") return "text-status-waiting";
+                      return isDark() ? "text-white" : "text-foreground";
+                    };
+                    const mutedTone = () => (isDark() ? "text-white/75" : "text-muted-foreground");
+                    const primaryText = () => whisper()?.text ?? compactLabel();
+                    const isShimmer = () => (targetRunning() && !question()) || whisper()?.tone === "running";
+                    const showHistory = () => !portalState().tailOpen && targetMessages().length > 0;
+                    return (
+                      <NativeTooltip
+                        text={t("stagePortal.expandDockLabel")}
+                        keys={SHORTCUTS.focusComposer.keys}
+                        disabled={activeOrWarmSurface().expandOnHover}
+                        placement="top"
+                        testID="tooltip-stage-compact"
                       >
-                        <ShimmerText class="text-[12px] font-medium">{compactLabel()}</ShimmerText>
-                      </If>
-                      <If when={pendingNotesCount() > 0}>
-                        <Text class="rounded-full bg-foreground/[0.08] px-1.5 text-[11px] font-medium text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-                          {t("stagePortal.notesBadge", { count: pendingNotesCount() })}
-                        </Text>
-                      </If>
-                    </Button>
-                  </FloatingSurface>
-                </NativeTooltip>
-              </View>
+                        <FloatingSurface
+                          preset="pill"
+                          testID="stage-portal-compact-pill"
+                          style={glassOverPage()}
+                          class={`h-8 flex-row items-center ${
+                            question() || whisper()?.tone === "waiting" ? "border-[0.5px] border-status-waiting/35" : ""
+                          }`}
+                        >
+                          <Button
+                            testID="stage-portal-compact-btn"
+                            accessibilityLabel={t("stagePortal.expandDockLabel")}
+                            onMouseMove={handleDockSwipeMove}
+                            onMouseUp={resetSwipe}
+                            onPress={() => {
+                              if (whisper()) openTail();
+                              else expandAndFocus();
+                            }}
+                            class={`h-8 flex-row items-center gap-2 rounded-full pl-3.5 ${
+                              showHistory() ? "pr-2.5" : "pr-3.5"
+                            } ${isDark() ? "hover:bg-white/[0.2]" : "hover:bg-foreground/[0.055]"} active:bg-foreground/[0.14]`}
+                          >
+                            <If
+                              when={isShimmer()}
+                              else={
+                                <Text
+                                  class={`shrink text-[12px] font-medium ${primaryTone()}`}
+                                  style={{ numberOfLines: 1, maxWidth: 320, userSelect: "none" }}
+                                >
+                                  {primaryText()}
+                                </Text>
+                              }
+                            >
+                              <ShimmerText class={`text-[12px] font-medium ${isDark() ? "text-white" : ""}`}>
+                                {primaryText()}
+                              </ShimmerText>
+                            </If>
+                            <If when={pendingNotesCount() > 0}>
+                              <Text
+                                class={`rounded-full px-1.5 text-[11px] font-medium ${
+                                  isDark() ? "bg-white/[0.18] text-white/90" : "bg-foreground/[0.08] text-muted-foreground"
+                                }`}
+                                style={{ fontVariant: ["tabular-nums"], userSelect: "none" }}
+                              >
+                                {t("stagePortal.notesBadge", { count: pendingNotesCount() })}
+                              </Text>
+                            </If>
+                          </Button>
+                          <If when={showHistory()}>
+                            <View class={`h-3.5 w-[0.5px] ${isDark() ? "bg-white/25" : "bg-foreground/[0.14]"}`} />
+                            <NativeTooltip
+                              text={t("stagePortal.openTailLabel")}
+                              keys={SHORTCUTS.toggleStageTail.keys}
+                              placement="top"
+                              testID="tooltip-stage-history"
+                            >
+                              <Button
+                                testID="stage-portal-history-btn"
+                                accessibilityLabel={t("stagePortal.openTailLabel")}
+                                onPress={toggleTail}
+                                class={`h-8 flex-row items-center rounded-full pl-2.5 pr-3 ${
+                                  isDark() ? "hover:bg-white/[0.2]" : "hover:bg-foreground/[0.055]"
+                                } active:bg-foreground/[0.14]`}
+                              >
+                                <Text
+                                  class={`text-[12px] font-medium ${mutedTone()}`}
+                                  style={{ fontVariant: ["tabular-nums"], userSelect: "none" }}
+                                >
+                                  {t("stagePortal.historyPill", { count: targetMessages().length })}
+                                </Text>
+                              </Button>
+                            </NativeTooltip>
+                          </If>
+                        </FloatingSurface>
+                      </NativeTooltip>
+                    );
+                  })()}
+                </View>
+              </If>
             }
           >
             <View
@@ -1059,7 +1046,14 @@ export function StageCoordinatorPortal() {
                 if (untracked(surface)) hoveringDock.set(true);
               }}
               onMouseLeave={() => {
-                if (untracked(surface)) hoveringDock.set(false);
+                if (!untracked(surface)) return;
+                hoveringDock.set(false);
+                if (activeOrWarmSurface().expandOnHover) {
+                  dispatch(
+                    { type: "hover-leave" },
+                    { ...untracked(pinGuards), hoveringDock: false },
+                  );
+                }
               }}
               onFocus={() => {
                 if (untracked(surface)) inputFocused.set(true);
@@ -1069,17 +1063,44 @@ export function StageCoordinatorPortal() {
                 const h = e.bounds.size.height;
                 if (h > 0 && untracked(dockHeight) !== h) dockHeight.set(h);
               }}
+              class="gap-0"
             >
-              <View
-                testID="stage-portal-drag-handle"
-                role="button"
-                accessibilityLabel={t("stagePortal.collapseDockLabel")}
-                onMouseMove={handleDockSwipeMove}
-                onMouseUp={resetSwipe}
-                class="h-4 w-full items-center justify-center"
-              >
-                <View class="h-1 w-9 rounded-full bg-foreground/20" />
-              </View>
+              <If when={!portalState().tailOpen && !isAnnotatingCurrent() && !question() && !popoverOpen() && targetMessages().length > 0}>
+                <View style={{ pointerEvents: "box-none" }} class="items-end pr-3 -mb-[1px] relative z-10">
+                  <NativeTooltip
+                    text={t("stagePortal.openTailLabel")}
+                    keys={SHORTCUTS.toggleStageTail.keys}
+                    placement="top"
+                    testID="tooltip-stage-history"
+                  >
+                    <FloatingSurface
+                      preset="pill"
+                      testID="stage-portal-history-pill"
+                      style={{
+                        ...glassOverPage(),
+                        borderTopLeftRadius: 11,
+                        borderTopRightRadius: 11,
+                        borderBottomLeftRadius: 0,
+                        borderBottomRightRadius: 0,
+                      }}
+                    >
+                      <Button
+                        testID="stage-portal-history-btn"
+                        accessibilityLabel={t("stagePortal.openTailLabel")}
+                        onPress={toggleTail}
+                        class="h-6 flex-row items-center px-2.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+                      >
+                        <Text
+                          class="text-[11px] font-medium text-muted-foreground"
+                          style={{ fontVariant: ["tabular-nums"], userSelect: "none" }}
+                        >
+                          {t("stagePortal.historyPill", { count: targetMessages().length })}
+                        </Text>
+                      </Button>
+                    </FloatingSurface>
+                  </NativeTooltip>
+                </View>
+              </If>
               <SharedComposerShell
                 testID="stage-portal-composer"
                 inputTestID="stage-portal-input"

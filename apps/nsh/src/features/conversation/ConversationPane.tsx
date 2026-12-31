@@ -908,6 +908,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       testID="conversation-pane"
       focusable
       onFocus={() => markActiveShortcutTarget("conversation")}
+      onTouchStartCapture={() => markActiveShortcutTarget("conversation")}
       onFileDragEnter={scopedComposer.onFileDragEnter}
       onFileDragLeave={scopedComposer.onFileDragLeave}
       onFileDrop={scopedComposer.onFileDrop}

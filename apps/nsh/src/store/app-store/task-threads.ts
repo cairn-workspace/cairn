@@ -28,7 +28,15 @@ import type {
 } from "../../api/types";
 import { formatHandoffError, normalizeHandoffTargets } from "../../lib/machine-handoff";
 import { phrase } from "../../lib/phrase";
-import { changesSessionStatus, joinNewestPage, mergeRecords, openRecordStream } from "../../lib/record-stream";
+import {
+  changesSessionStatus,
+  hasMoreEarlierRecords,
+  joinNewestPage,
+  mergeRecords,
+  openRecordStream,
+  resolveInitialEarlierCursor,
+  resolveNextEarlierCursor,
+} from "../../lib/record-stream";
 import { showToast } from "../../lib/toast";
 import { childrenOf, type ChildSession } from "../../lib/work-trace";
 import { activeTodos, errorText, hostConfig, prepareScopedAttachmentsForSend, taskAttachmentScope, sessionBridge } from "./state";
@@ -51,6 +59,8 @@ export interface TaskThreadState {
   reconnecting: boolean;
   earlierLoading: boolean;
   earlierError: string | null;
+  earlierNextBeforeSeq: number | null;
+  earlierExhausted: boolean;
   session: CairnOarSession | null;
   messages: CairnMessage[];
   messagesLoading: boolean;
@@ -98,6 +108,8 @@ export function emptyTaskThread(todoId: string): TaskThreadState {
     reconnecting: false,
     earlierLoading: false,
     earlierError: null,
+    earlierNextBeforeSeq: null,
+    earlierExhausted: false,
     session: null,
     messages: [],
     messagesLoading: false,
@@ -262,6 +274,8 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
       recordsLoading: switchedSession ? true : prev.records.length === 0,
       recordsError: null,
       earlierError: switchedSession ? null : prev.earlierError,
+      earlierNextBeforeSeq: switchedSession ? null : prev.earlierNextBeforeSeq,
+      earlierExhausted: switchedSession ? false : prev.earlierExhausted,
       reconnecting: switchedSession ? false : prev.reconnecting,
       messagesLoading: false,
     }));
@@ -275,12 +289,15 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
       if (threadRequests.get(todoId) !== request) return;
       if (activeTodos().find((t) => t.id === todoId)?.oarSessionId !== sid) return;
       const echoed = new Set(res.records.map((r) => r.payload?.clientMessageId));
+      const cursor = resolveInitialEarlierCursor(res.records, res.nextBeforeSeq);
       patchThread(todoId, (prev) => ({
         ...prev,
         session: sessionMeta ?? prev.session,
         artifacts: pages,
         nativeAgents: res.nativeAgents,
         records: joinNewestPage(prev.records, res.records),
+        earlierNextBeforeSeq: cursor.nextBeforeSeq,
+        earlierExhausted: cursor.exhausted,
         pendingInputs: prev.pendingInputs.some((p) => echoed.has(p.id))
           ? prev.pendingInputs.filter((p) => !echoed.has(p.id))
           : prev.pendingInputs,
@@ -364,25 +381,48 @@ export function reloadTaskThread(todoId: string): Promise<void> {
   return ensureTaskThreadLoaded(todoId, { force: true });
 }
 
+const MAX_COMPACT_SKIP_PAGES = 2;
+
+export function hasEarlierTaskThreadRecords(todoId: string): boolean {
+  const cur = taskThreads()[todoId];
+  if (!cur) return false;
+  return hasMoreEarlierRecords(cur.records, cur.earlierNextBeforeSeq, cur.earlierExhausted);
+}
+
 export async function loadEarlierTaskThreadRecords(todoId: string): Promise<boolean> {
   const host = hostConfig();
   const cur = taskThreads()[todoId];
   const sid = cur?.sessionId;
-  const first = cur?.records[0]?.globalSeq ?? 1;
-  if (!host || !sid || first <= 1 || cur?.earlierLoading) return false;
+  let cursor = cur?.earlierNextBeforeSeq ?? cur?.records[0]?.globalSeq ?? 1;
+  if (!host || !sid || cur?.earlierExhausted || cursor <= 1 || cur?.earlierLoading) return false;
   patchThread(todoId, (prev) => ({ ...prev, earlierLoading: true, earlierError: null }));
   try {
-    const page = await fetchOarRecords(host, sid, 200, first);
-    const latest = taskThreads()[todoId];
-    if (latest?.sessionId === sid && latest.records[0]?.globalSeq === first) {
+    let addedAny = false;
+    for (let attempt = 0; attempt < MAX_COMPACT_SKIP_PAGES; attempt += 1) {
+      const page = await fetchOarRecords(host, sid, 200, cursor);
+      const latest = taskThreads()[todoId];
+      if (!latest || latest.sessionId !== sid) return false;
+      const next = resolveNextEarlierCursor({
+        requestedBeforeSeq: cursor,
+        prevRecords: latest.records,
+        pageRecords: page.records,
+        serverNextBeforeSeq: page.nextBeforeSeq,
+      });
       patchThread(todoId, (prev) => ({
         ...prev,
-        records: mergeRecords(page.records, prev.records),
+        records: next.advanced ? next.merged : prev.records,
+        earlierNextBeforeSeq: next.nextBeforeSeq,
+        earlierExhausted: next.exhausted,
         earlierError: null,
       }));
-      return true;
+      if (next.advanced) {
+        addedAny = true;
+        break;
+      }
+      if (next.exhausted || next.nextBeforeSeq === null) break;
+      cursor = next.nextBeforeSeq;
     }
-    return false;
+    return addedAny;
   } catch (err) {
     if (taskThreads()[todoId]?.sessionId === sid) {
       patchThread(todoId, (prev) => ({ ...prev, earlierError: errorText(err) || t("storeOar.earlierLoadFailed") }));

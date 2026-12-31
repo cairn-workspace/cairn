@@ -80,14 +80,23 @@ function TraceDisclosure(props: {
               holdTraceScroll();
               props.toggle();
             }}
-            class={`group self-start max-w-full flex-row items-center ${props.level === "turn" ? "-mx-2 gap-1 px-2 py-2" : "-mx-2 gap-2 px-2 py-2"}`}
+            style={{ userSelect: "none" }}
+            class={`group self-start max-w-full flex-row items-center ${
+              props.level === "turn"
+                ? "-mx-2 gap-1 rounded-[7px] px-2 py-2 hover:bg-foreground/[0.055] active:bg-foreground/[0.12]"
+                : "-mx-2 gap-2 px-2 py-2"
+            }`}
           >
             {props.children}
             <If when={!props.fixed}>
               <View
                 testID={`${props.testID}-chevron`}
                 class={`${props.level === "turn" ? "" : "-ml-1"} transition-opacity duration-150 ${
-                  props.open ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                  props.open
+                    ? "opacity-100"
+                    : props.level === "turn"
+                      ? "opacity-55 group-hover:opacity-100 group-focus-visible:opacity-100"
+                      : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
                 }`}
               >
                 <FoldChevron open={props.open} ms={150} />
@@ -588,8 +597,10 @@ export function WorkTraceDisclosure(props: {
   const sections = computed(() => {
     const blocks: { key: string; note?: string; steps: WorkStep[] }[] = [];
     for (const step of props.steps) {
-      if (step.kind === "note") blocks.push({ key: step.key, note: step.detail, steps: [] });
-      else {
+      if (step.kind === "note") {
+        const trimmed = step.detail.trim();
+        if (trimmed) blocks.push({ key: step.key, note: trimmed, steps: [] });
+      } else {
         if (!blocks.length) blocks.push({ key: step.key, steps: [] });
         if (!hidden(step)) blocks[blocks.length - 1].steps.push(step);
       }
@@ -628,7 +639,7 @@ export function WorkTraceDisclosure(props: {
       wasActive = true;
       everActive = true;
       const current = untracked(uiState);
-      if (current.userExpanded || current.flat || current.userToggled) {
+      if (!current.userExpanded && (current.flat || current.userToggled)) {
         queueMicrotask(() => {
           if (untracked(active)) uiState.update(reactivateWorkTrace);
         });
@@ -668,7 +679,11 @@ export function WorkTraceDisclosure(props: {
                   <Appear fresh={live() && idx() > 0}>
                   <View class="gap-3">
                     <If when={Boolean(section().note)}>
-                      <Text class={`${READING} text-foreground/85`}>{section().note}</Text>
+                      <MarkdownBody
+                        compact
+                        markdown={section().note!}
+                        class={`${READING} text-foreground/85`}
+                      />
                     </If>
                     <If when={section().steps.length === 1 ? section().steps[0] : null}>
                       {(only) => (

@@ -33,6 +33,7 @@ import {
   usePaneArea,
 } from "../../lib/transcript-pane";
 import { TranscriptQuoteContext } from "../../lib/transcript-quote";
+import { createScopedComposer } from "../../lib/use-scoped-composer";
 import { createVoiceInput } from "../../lib/voice-input";
 import {
   createVoiceConversation,
@@ -56,8 +57,10 @@ import {
   selectionQuote,
   settingsOpen,
   showToast,
+  sideChatAttachmentScope,
   sideChatModelOverrideOf,
   taskModelChoiceOf,
+  uploadPastedFiles,
 } from "../../store/app-store";
 import { createComposerEditor } from "../../ui/composer-editor";
 import { useFallibleAction } from "../../ui/fallible-action";
@@ -68,6 +71,9 @@ import {
   SelectionCommentOverlay,
   SideChatModelPicker,
 } from "./ConversationComposer";
+import { ComposerPlusMenu } from "./ConversationMenus";
+import { FileDropOverlay } from "./FileDropOverlay";
+import { PendingAttachments } from "./MessageAttachments";
 import { SideChatTranscriptBody, TranscriptList } from "./TranscriptList";
 import { SharedComposerShell } from "./SharedComposerShell";
 import { SubDialogComposerDock } from "./TranscriptOverlays";
@@ -76,6 +82,8 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
   const scope = () => props.scope ?? draftScopeForView(activeView());
   const selectionSource = () => `side-chat:${scope()}`;
   const shortcutTargetId = () => `side-chat:${scope()}`;
+  const attachmentScope = () => sideChatAttachmentScope(scope());
+  const scopedComposer = createScopedComposer({ scope: attachmentScope });
   const entry = () => btwCardFor(scope());
   const turns = () => entry()?.turns ?? [];
   const loading = () => Boolean(entry()?.loading);
@@ -84,6 +92,7 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
   const composerHeight = signal(72);
   const quoted = signal<{ msgId: string; text: string } | null>(null);
   const farFromLatest = signal(false);
+  let composerBarRef: ViewRef | undefined;
   let scrollRef: ScrollRef | undefined;
   const replyViews = new Map<string, ViewRef>();
   const scrollCtrl = createTranscriptScrollState("top-of-reply");
@@ -130,11 +139,11 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
   const sendDraft = async (): Promise<boolean> => {
     const raw = untracked(composer.text).trim();
     const quote = untracked(quoted);
-    if (!raw || untracked(loading) || sendAction.pending()) return false;
+    if (!untracked(() => scopedComposer.canSend(raw)) || untracked(loading) || sendAction.pending()) return false;
     const parsed = parseSideChatCommand(raw);
     const questionText = parsed.isSideChat ? parsed.question : raw;
-    if (!questionText) return false;
-    const body = withOptionalQuote(quote?.text, questionText);
+    if (!questionText && scopedComposer.attachmentsCount() === 0) return false;
+    const body = questionText ? withOptionalQuote(quote?.text, questionText) : quote?.text ? withOptionalQuote(quote.text, "") : "";
     scrollCtrl.onSend();
     if (quote) quoted.set(null);
     composer.setText("");
@@ -273,11 +282,11 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
           activeModelChoice()?.thinkingLevel ??
           defaultEffortFor(modelMeta()?.thinkingLevels, modelMeta()?.thinkingDefault),
       }),
-      attachments: quoted() ? 1 : 0,
+      attachments: scopedComposer.attachmentsCount() + (quoted() ? 1 : 0),
       voiceActive: voice.active(),
     });
 
-  const canSend = () => composer.text().trim().length > 0;
+  const canSend = () => scopedComposer.canSend(composer.text());
   const overlayOpen = () =>
     Boolean(props.active === false || settingsOpen() || searchOpen() || mediaViewer() || onboardingOpen());
   const focusSideChatComposer = () => composer.editor.focus();
@@ -302,6 +311,7 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
         isComposerFocused: () => composer.editor.isFocused,
         focusComposer: focusSideChatComposer,
         appendText: appendSideChatComposer,
+        pasteFiles: (paste) => uploadPastedFiles(paste, attachmentScope()),
         activeQuestion: () => null,
       }),
     );
@@ -309,7 +319,10 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
   let wasActive = false;
   effect(() => {
     const isActive = props.active === true;
-    if (isActive && !wasActive) markActiveShortcutTarget(shortcutTargetId());
+    if (isActive && !wasActive) {
+      const targetId = shortcutTargetId();
+      queueMicrotask(() => markActiveShortcutTarget(targetId));
+    }
     wasActive = isActive;
   });
   const handleQuote = (snippet: { msgId: string; text: string }) => {
@@ -328,6 +341,10 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
         testID="side-chat-tab"
         focusable
         onFocus={() => markActiveShortcutTarget(shortcutTargetId())}
+        onTouchStartCapture={() => markActiveShortcutTarget(shortcutTargetId())}
+        onFileDragEnter={scopedComposer.onFileDragEnter}
+        onFileDragLeave={scopedComposer.onFileDragLeave}
+        onFileDrop={scopedComposer.onFileDrop}
         ref={(ref) => {
           pane.setRef(ref);
         }}
@@ -393,20 +410,47 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
               sendTestID="side-chat-send-btn"
               micTestID="side-chat-mic-btn"
               talkTestID="side-chat-talk-btn"
+              surfaceRef={(r) => {
+                composerBarRef = r;
+              }}
               session={composer}
               placeholder={placeholder()}
+              onPasteFiles={scopedComposer.onPasteFiles}
               voice={voice}
               talk={talk}
               canTalk={canTalk()}
               canSend={canSend()}
               busy={loading()}
               singleRow={composerSingleRow()}
-              header={<ComposerQuoteChip quote={quoted} onClear={() => quoted.set(null)} />}
+              header={
+                <>
+                  <ComposerQuoteChip quote={quoted} onClear={() => quoted.set(null)} />
+                  <If when={scopedComposer.attachmentsCount() > 0}>
+                    <PendingAttachments
+                      files={scopedComposer.attachments()}
+                      scope={attachmentScope()}
+                      testID={`side-chat-pending-attachments-${scope()}`}
+                    />
+                  </If>
+                </>
+              }
+              leading={
+                <ComposerPlusMenu
+                  quiet={false}
+                  popupWidth={composerWidth()}
+                  composer={() => composerBarRef}
+                  popoverTestID="side-chat-plus-popover"
+                  triggerTestID="side-chat-plus-btn"
+                  onPickFiles={scopedComposer.pickFiles}
+                  onPickImages={scopedComposer.pickImages}
+                />
+              }
               controls={<SideChatModelPicker scope={scope} />}
               onSend={() => void sendDraft()}
             />
           </>
         </SubDialogComposerDock>
+        <FileDropOverlay active={scopedComposer.fileDropActive()} />
       </View>
     </TranscriptQuoteContext.Provider>
   );

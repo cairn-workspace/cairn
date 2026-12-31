@@ -1,4 +1,3 @@
-import { MenuButton } from "../../ui/menu-button";
 import {
   cleanup,
   computed,
@@ -85,10 +84,12 @@ import {
   selectionQuote,
   settingsOpen,
   loadEarlierTaskThreadRecords,
+  hasEarlierTaskThreadRecords,
   openSideChatTab,
   reloadTaskThread,
   rightWidth,
   runTodoAction,
+  selectView,
   sendQueuedTaskThreadInput,
   sendTaskThreadMessage,
   serverAccountHost,
@@ -102,15 +103,13 @@ import {
   withdrawQueuedTaskThreadInput,
   taskAttachmentScope,
   taskThreadOf,
+  uploadPastedFiles,
 } from "../../store/app-store";
 import { createComposerEditor } from "../../ui/composer-editor";
 import { GlassFill } from "../../ui/glass-fill";
-import { Icon } from "../../ui/icons";
 import { MacButton } from "../../ui/primitives";
-import { NativeTooltip } from "../../ui/native-tooltip";
 import { EmptyState } from "../../ui/search-field";
 import { Reveal } from "../../ui/reveal";
-import { taskMenuItems } from "../../ui/task-menu";
 import { TopBarScroll } from "../../ui/top-bar";
 import { TEXT_SELECTION_CLASS } from "../../ui/surface-tokens";
 import {
@@ -122,6 +121,7 @@ import { ConversationSurface } from "../conversation/ConversationSurface";
 import { SubDialogComposerDock } from "../conversation/TranscriptOverlays";
 import { createQuestionSession, QuestionPanel, type QuestionSession } from "../conversation/QuestionPanel";
 import { ComposerSuggestionPanel, createComposerSuggestions } from "../conversation/ComposerSuggestions";
+import { ComposerPlusMenu } from "../conversation/ConversationMenus";
 import { FileDropOverlay } from "../conversation/FileDropOverlay";
 import { PendingAttachments } from "../conversation/MessageAttachments";
 import { SharedComposerShell } from "../conversation/SharedComposerShell";
@@ -162,7 +162,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     const session = thread().session;
     return sid && session?.id === sid ? (session.queuedInputs ?? []) : [];
   });
-  const hasEarlier = computed(() => (thread().records[0]?.globalSeq ?? 1) > 1);
+  const hasEarlier = computed(() => hasEarlierTaskThreadRecords(props.todoId));
   const visibleMessages = computed(() => thread().messages.filter((m) => !isPureSystemNoise(m)));
   const firstUserIdx = computed(() => visibleMessages().findIndex((m) => m.role === "user"));
   const taskReplies = computed(() =>
@@ -213,6 +213,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   });
   let initialSettleTimer: ReturnType<typeof setTimeout> | undefined;
   let prevHasItems = false;
+  let composerBarRef: ViewRef | undefined;
   let scrollRef: ScrollRef | undefined;
   let prevHelperId: string | undefined;
   const assistantViews = new Map<string, ViewRef>();
@@ -679,6 +680,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       isComposerFocused: () => composer.editor.isFocused,
       focusComposer: focusTaskComposer,
       appendText: appendTaskComposer,
+      pasteFiles: (paste) => uploadPastedFiles(paste, attachmentScope()),
       activeQuestion: () => {
         if (props.active === false) return null;
         const session = activeTaskQuestion();
@@ -719,6 +721,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
         }}
         focusable
         onFocus={() => markActiveShortcutTarget(shortcutTargetId)}
+        onTouchStartCapture={() => markActiveShortcutTarget(shortcutTargetId)}
         onFileDragEnter={scopedComposer.onFileDragEnter}
         onFileDragLeave={scopedComposer.onFileDragLeave}
         onFileDrop={scopedComposer.onFileDrop}
@@ -770,6 +773,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     taskRequest,
                     recordsLoading: () => !helper() && isOar() && thread().recordsLoading,
                     recordsError: () => (!helper() && isOar() ? thread().recordsError : null),
+                    rawRecords: () => thread().records,
                     onReload: () => void reloadTaskThread(props.todoId),
                     hasEarlier: () => !helper() && isOar() && hasEarlier(),
                     earlierLoading: () => !helper() && isOar() && thread().earlierLoading,
@@ -882,6 +886,9 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     stopTestID="task-thread-stop-btn"
                     micTestID="task-thread-mic-btn"
                     talkTestID="task-thread-talk-btn"
+                    surfaceRef={(r) => {
+                      composerBarRef = r;
+                    }}
                     session={composer}
                     placeholder={taskPlaceholder()}
                     onPasteFiles={scopedComposer.onPasteFiles}
@@ -916,26 +923,32 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       />
                     }
                     leading={
-                      <NativeTooltip
-                        text={tr("taskThread.actionsLabel")}
-                        testID="tooltip-task-thread-menu"
-                        class="shrink-0"
-                      >
-                        <MenuButton
-                          testID="task-thread-menu-btn"
-                          above
-                          accessibilityLabel={tr("taskThread.actionsLabel")}
-                          items={() => [
-                            { label: tr("convMenu.files"), symbol: "doc", onSelect: scopedComposer.pickFiles },
-                            { label: tr("convMenu.images"), symbol: "photo", onSelect: scopedComposer.pickImages },
-                            { type: "separator" as const },
-                            ...taskMenuItems(t(), { inTaskTab: true }),
-                          ]}
-                          class="h-7 w-7 rounded-full items-center justify-center shrink-0"
-                        >
-                          <Icon name="plus-20" size={18} tone="fg" />
-                        </MenuButton>
-                      </NativeTooltip>
+                      <ComposerPlusMenu
+                        quiet={false}
+                        popupWidth={composerWidth()}
+                        composer={() => composerBarRef}
+                        popoverTestID="task-thread-plus-popover"
+                        triggerTestID="task-thread-menu-btn"
+                        onPickFiles={scopedComposer.pickFiles}
+                        onPickImages={scopedComposer.pickImages}
+                        extraActions={() => {
+                          const current = todo();
+                          if (!current) return [];
+                          return [
+                            {
+                              id: "open-details",
+                              label: tr("ui.taskMenu.openDetails"),
+                              icon: "external-link",
+                              run: () =>
+                                selectView({
+                                  kind: "worker",
+                                  todoId: current.id,
+                                  projectId: current.projectId ?? null,
+                                }),
+                            },
+                          ];
+                        }}
+                      />
                     }
                   />
                     </View>

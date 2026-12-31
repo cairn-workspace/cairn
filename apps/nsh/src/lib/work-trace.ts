@@ -26,9 +26,9 @@ import { secretCardOf } from "./secret-card";
 import { reportedTaskOf } from "./reported-tasks";
 import { ownBrowserSetupCallOf } from "./own-browser-setup";
 import { takeoverCardOf } from "./takeover-card";
-import { describeTool, formatMcpServer, type DescribedTool, parseExternalMcpName, stepMark, taskCheckoutBranch, toolNameInApp } from "./work-trace-tools";
+import { describeTool, formatMcpServer, type DescribedTool, parseExternalMcpName, stepMark, taskCheckoutBranch, taskReceiptChangedFiles, toolNameInApp } from "./work-trace-tools";
 import { approvalOf } from "./approval";
-export { describeTool, stepMark, taskCheckoutBranch };
+export { describeTool, stepMark, taskCheckoutBranch, taskReceiptChangedFiles };
 
 import {
   type Data,
@@ -353,6 +353,7 @@ function ownerWordsOfReply(text: string, streaming: boolean): string {
           );
     })
     .join("\n")
+    .replace(/^(?:[ \t]*\r?\n)+/, "")
     .replace(/\s+$/, "");
 }
 
@@ -576,11 +577,13 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
   const calls = new Map<string, WorkStep>();
   const repeatsShownInput = inputRepeatFilter();
   const thoughts = thoughtTracker();
+  const settledAssistantItems = new WeakSet<TraceItem>();
   let epoch = "",
     turn = 0,
     settled = false,
     startedAt: number | undefined;
   let pendingCheckoutStep: WorkStep | null = null;
+  const seenCheckoutBranches = new Set<string>();
   const elapsed = (at: number) => (startedAt === undefined ? undefined : Math.max(0, at - startedAt));
   for (const [recIndex, rec] of records.entries()) {
     if (rec.kind === "user" && repeatsShownInput(rec.payload)) continue;
@@ -596,12 +599,15 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
           text: checkout.reason || str(rec.payload.text) || "Workspace checkout failed",
         });
       } else if (checkout?.status === "ok" && checkout.branch.trim()) {
+        const normalizedBranch = checkout.branch.trim();
+        if (seenCheckoutBranches.has(normalizedBranch)) continue;
+        seenCheckoutBranches.add(normalizedBranch);
         const checkoutStep: WorkStep = {
           key: checkoutKey,
           kind: "tool",
           icon: "git-branch",
           title: WORKSPACE_CHECKOUT_STEP_TITLE,
-          command: checkout.branch.trim(),
+          command: normalizedBranch,
           ...(checkout.cwd ? { cwd: shortPath(checkout.cwd) } : {}),
           detail: [
             checkout.baseBranch ? `base: ${checkout.baseBranch}` : "",
@@ -652,6 +658,9 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       settled = true;
       const work = out[out.reduce((n, item, i) => (item.kind === "work" ? i : n), -1)];
       if (work && work.at === startedAt) work.durationMs = elapsed(at);
+      if (prev?.kind === "assistant" && !isInternalSteerRestart(p, records, recIndex)) {
+        settledAssistantItems.add(prev);
+      }
     }
     if (rec.kind === "lifecycle" && ["turn_started", "turn_active"].includes(str(p.event))) {
       if (p.event === "turn_started" || settled || startedAt === undefined) startedAt = at;
@@ -775,7 +784,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     const closing = out[out.indexOf(item) + 1]?.kind !== "assistant";
     const leftover = closing && previous?.kind === "assistant" && steps.every((s) => s.kind === "thinking");
     if (leftover && !live) continue;
-    if (previous?.kind === "assistant" && !leftover && steps.length > 0) {
+    if (previous?.kind === "assistant" && !settledAssistantItems.has(previous) && !leftover && steps.length > 0) {
       steps.unshift({
         key: previous.key,
         kind: "note",

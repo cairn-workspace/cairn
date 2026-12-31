@@ -337,7 +337,10 @@ function Workspace() {
     "mod+shift+[": prevRightTab,
     "mod+shift+]": nextRightTab,
   }));
-  cleanup(keymap.bind({ escape: () => searchOpen() && searchOpen.set(false) }));
+  effect(() => {
+    if (!searchOpen()) return;
+    cleanup(keymap.bind({ escape: () => searchOpen.set(false) }));
+  });
   cleanup(keymap.bind({ "mod+v": () => void pasteToActiveShortcutTarget() }, { when: "notEditing" }));
   cleanup(keymap.bind({ [SHORTCUTS.restartUpdate.binding]: () => { if (appUpdatePhase() === "ready") void relaunchIntoUpdate(); } }, { when: "notEditing" }));
 

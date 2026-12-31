@@ -387,8 +387,8 @@ test("B13: SideChat focus routing prioritizes side-chat when unfocused, respects
   const uMain = registerShortcutTarget(mk("conversation", "conversation", () => mainFocused));
   const uSide = registerShortcutTarget(mk("side-chat:chief", "side-chat"));
 
-  // Unfocused: side-chat wins over conversation.
-  expect(resolveActiveShortcutTarget()?.id).toBe("side-chat:chief");
+  // Unfocused with no explicit interaction: conversation (parent) stays primary instead of registration-order hijack by side-chat.
+  expect(resolveActiveShortcutTarget()?.id).toBe("conversation");
 
   // Explicit focus on Main stays Main.
   mainFocused = true;

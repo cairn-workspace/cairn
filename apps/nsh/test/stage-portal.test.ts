@@ -38,7 +38,7 @@ test("resolveStageSurface activates only on eligible expanded Stage surfaces and
   ).toEqual({
     kind: "html",
     key: "tab:t1",
-    initialDock: "full",
+    initialDock: "compact",
     expandOnHover: true,
     canScroll: true,
     attachmentId: "att-1",
@@ -59,7 +59,7 @@ test("resolveStageSurface activates only on eligible expanded Stage surfaces and
   ).toEqual({
     kind: "app",
     key: "tab:t2",
-    initialDock: "full",
+    initialDock: "compact",
     expandOnHover: true,
     canScroll: true,
     attachmentId: "app:todo-42",
@@ -113,7 +113,7 @@ test("resolveStageSurface activates only on eligible expanded Stage surfaces and
       rightLeaving: false,
       activeTab: { id: `tab-${kind}`, kind, title: kind },
     });
-    expect(res?.initialDock).toBe("full");
+    expect(res?.initialDock).toBe("compact");
     expect(res?.expandOnHover).toBe(true);
   }
 
@@ -240,6 +240,8 @@ test("atBottom, hover, click, focus, command, annotate, run, needs-you and reply
   expect(reduceStagePortal(compact, { type: "incoming-reply" }, NO_GUARDS).dock).toBe("full");
   expect(reduceStagePortal(compact, { type: "incoming-reply" }, NO_GUARDS).unreadReply).toBe(true);
   expect(reduceStagePortal({ ...compact, tailOpen: true }, { type: "incoming-reply" }, { ...NO_GUARDS, tailOpen: true }).unreadReply).toBe(false);
+  expect(reduceStagePortal(createInitialStagePortalState("full"), { type: "hover-leave" }, NO_GUARDS).dock).toBe("compact");
+  expect(reduceStagePortal(createInitialStagePortalState("full"), { type: "hover-leave" }, { ...NO_GUARDS, inputFocused: true }).dock).toBe("full");
 });
 
 test("canvas press closes tail when no popover is open", () => {

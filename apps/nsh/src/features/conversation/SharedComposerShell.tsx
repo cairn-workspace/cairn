@@ -186,9 +186,11 @@ export function SharedComposerShell(props: {
         style={{ ...(isSingle() ? { borderRadius: 999 } : {}), ...(props.overPage ? glassOverPage() : {}) }}
         class={
           isSingle()
-            ? "h-[38px] flex-row items-center gap-1 px-[5px]"
+            ? props.leading
+              ? "h-[38px] flex-row items-center gap-1 px-[5px]"
+              : "h-[38px] flex-row items-center gap-1 pl-3.5 pr-[5px]"
             : isCompactInlineMultiline()
-              ? "flex-row items-end gap-1 pl-2 pr-1.5 py-1.5"
+              ? "flex-row items-end gap-1 pl-3 pr-[5px] py-1.5"
               : "pl-1.5 pr-1 pt-1.5 pb-1 gap-1"
         }
       >
@@ -199,17 +201,23 @@ export function SharedComposerShell(props: {
         <If when={isSingle() && Boolean(props.leading)}>
           <View class={`shrink-0 ${dimmedBehind()}`}>{props.leading}</View>
         </If>
-        <ComposerEditor
-          testID={props.inputTestID}
-          session={props.session}
-          autoFocus={props.autoFocus}
-          onFocusIn={props.onFocusIn}
-          onFocusOut={props.onFocusOut}
-          placeholder={props.placeholder}
-          minHeight={props.minHeight}
-          onPasteFiles={props.onPasteFiles ?? (() => {})}
-          class={`${isSingle() ? "mx-1 min-w-0 flex-1" : isCompactInlineMultiline() ? "mx-1 my-[3px] min-w-0 flex-1" : "mx-2 mt-1"} ${dimmedBehind()} ${props.editorClass ?? ""}`}
-        />
+        <View
+          class={`${isSingle() ? "mx-1 min-w-0 flex-1" : isCompactInlineMultiline() ? "mx-0.5 my-[3px] min-w-0 flex-1" : "mx-2 mt-1"} ${dimmedBehind()}`}
+          style={{ cursor: "text" }}
+          onPress={() => props.session.editor.focus()}
+        >
+          <ComposerEditor
+            testID={props.inputTestID}
+            session={props.session}
+            autoFocus={props.autoFocus}
+            onFocusIn={props.onFocusIn}
+            onFocusOut={props.onFocusOut}
+            placeholder={props.placeholder}
+            minHeight={props.minHeight}
+            onPasteFiles={props.onPasteFiles ?? (() => {})}
+            class={props.editorClass ?? ""}
+          />
+        </View>
         <View class={`${isSingle() || isCompactInlineMultiline() ? "shrink-0" : ""} ${dimmedBehind()} ${props.controlsClass ?? ""}`}>
           {props.voice && !talking() ? (
             <>
