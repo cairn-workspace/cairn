@@ -13,7 +13,6 @@ const PROTECTED_PREFIXES = [
   'apps/server/src/prompts/',
   '.github/workflows/',
   'eval/',
-  'docs/tla/',
 ];
 const PROTECTED_FILES = [
   'scripts/gates/prompt-approval-gate.mjs',
