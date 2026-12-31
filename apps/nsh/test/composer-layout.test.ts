@@ -46,6 +46,23 @@ test("narrow composer switches to two rows instead of squeezing the placeholder"
   ).toBe(true);
 });
 
+test("composer that is already two rows for its placeholder stays two rows after typing short text", () => {
+  const narrow = {
+    placeholder: "发给 Coordinator，@ 工具或 / 命令…",
+    composerWidth: 560,
+    controlsWidth: 340,
+    attachments: 0,
+  };
+  expect(composerNeedsTwoRows({ ...narrow, draft: "" })).toBe(true);
+  expect(composerNeedsTwoRows({ ...narrow, draft: "a" })).toBe(true);
+  expect(composerNeedsTwoRows({ ...narrow, draft: "这里还有 bug" })).toBe(true);
+
+  expect(composerNeedsTwoRows({ ...wide, draft: "" })).toBe(false);
+  expect(composerNeedsTwoRows({ ...wide, draft: "收到" })).toBe(false);
+  expect(composerNeedsTwoRows({ ...wide, draft: "帮我看一下今天的任务".repeat(4) })).toBe(true);
+  expect(composerNeedsTwoRows({ ...wide, draft: "" })).toBe(false);
+});
+
 test("model button width caps long labels and mainComposerControlsWidth reflects active controls", () => {
   expect(modelButtonWidth("a".repeat(100), "High")).toBe(
     48 + MODEL_LABEL_MAX_PX + estimatedTextWidth("High"),

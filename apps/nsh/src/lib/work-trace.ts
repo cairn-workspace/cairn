@@ -5,6 +5,10 @@ import {
   systemInputSourceOf,
 } from "../../../../packages/shared/src/protocol/input-record";
 import {
+  parseLegacyQuestionAnswerPrompt,
+  questionAnswerRecordPayloadSchema,
+} from "../../../../packages/shared/src/protocol/question-answer-record";
+import {
   GIT_RECEIPT_STREAM_TYPE,
   OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
@@ -807,20 +811,39 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       rec.kind === "approval"
     ) {
       const text = str(p.text, p.message, p.question, p.input, p.reason, displayRaw(p));
+      const mainCatchUp = rec.kind === "user" && isMainCatchUpUserRecord(p);
+      const parsedQa =
+        rec.kind === "user" && !mainCatchUp
+          ? questionAnswerRecordPayloadSchema.safeParse(p.questionAnswer)
+          : null;
+      const questionAnswer =
+        rec.kind === "user" && !mainCatchUp
+          ? (parsedQa?.success ? parsedQa.data : null) ??
+            parseLegacyQuestionAnswerPrompt(text, str(p.clientMessageId))
+          : null;
+      const cleanUserText = questionAnswer
+        ? questionAnswer.items
+            .map((item) => [item.question, item.answerText].filter(Boolean).join("\n"))
+            .filter(Boolean)
+            .join("\n\n")
+        : ownerWordsOfWorkerPrompt(text);
       if (rec.kind === "user") {
-        const normalized = ownerWordsOfWorkerPrompt(text).trim();
+        const normalized = cleanUserText.trim();
         awaitingSwitchReplay = false;
         if (normalized) lastShownUserText = normalized;
       }
-      const mainCatchUp = rec.kind === "user" && isMainCatchUpUserRecord(p);
       const sender =
         rec.kind === "user"
           ? mainCatchUp
             ? "system"
-            : classifyUserRecordSender(p)
+            : questionAnswer
+              ? "owner"
+              : classifyUserRecordSender(p)
           : undefined;
       const briefing =
-        rec.kind === "user" && !mainCatchUp ? extractCoordinatorBriefing(text) : undefined;
+        rec.kind === "user" && !mainCatchUp && !questionAnswer
+          ? extractCoordinatorBriefing(text)
+          : undefined;
       out.push({
         key,
         at,
@@ -829,6 +852,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
         ...(sender ? { sender } : {}),
         ...(mainCatchUp ? { systemKind: "main-catch-up" as const } : {}),
         ...(briefing ? { briefing } : {}),
+        ...(questionAnswer ? { questionAnswer } : {}),
         ...(rec.kind === "approval" ? { approval: approvalOf(rec.sessionId, p) } : {}),
         ...(rec.kind === "error"
           ? {
@@ -842,7 +866,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
               },
             }
           : {}),
-        text: rec.kind === "user" ? ownerWordsOfWorkerPrompt(text) : text,
+        text: rec.kind === "user" ? cleanUserText : text,
       });
     }
   }

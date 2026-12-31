@@ -703,13 +703,30 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       clearTextSelection: () => {
         if (selectionQuote()?.source === selectionSource) selectionQuote.set(null);
       },
-      isComposerFocused: () => composer.editor.isFocused,
-      focusComposer: focusTaskComposer,
-      appendText: appendTaskComposer,
-      pasteFiles: (paste) => uploadPastedFiles(paste, attachmentScope()),
+      isComposerFocused: () =>
+        questionBridge.editingQuestion()
+          ? Boolean(questionBridge.editor.editor.isFocused)
+          : Boolean(composer.editor.isFocused),
+      focusComposer: () => {
+        if (questionBridge.editingQuestion()) questionBridge.editor.editor.focus();
+        else focusTaskComposer();
+      },
+      appendText: (text) => {
+        if (questionBridge.editingQuestion()) {
+          const existing = questionBridge.editor.text();
+          questionBridge.editor.setText(`${existing}${text}`);
+          questionBridge.editor.editor.focus();
+        } else {
+          appendTaskComposer(text);
+        }
+      },
+      pasteFiles: (paste) =>
+        questionBridge.editingQuestion()
+          ? questionBridge.onPasteFiles(paste)
+          : uploadPastedFiles(paste, attachmentScope()),
       activeQuestion: () => {
         if (props.active === false) return null;
-        const session = activeTaskQuestion();
+        const session = questionBridge.editingQuestion() ? activeTaskQuestion() : null;
         if (!session) return null;
         const prompt = session.card.questions[session.step()]!;
         const typed = session.draft();
@@ -731,11 +748,11 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
           answer: () => answerTaskQuestion(session),
           dismiss: () => session.dismiss(),
           move: (by) => {
-            composer.editor.blur();
+            questionBridge.blurEditor();
             session.move(by);
           },
           pick: (idx) => {
-            composer.editor.blur();
+            questionBridge.blurEditor();
             session.pick(idx);
           },
         };
@@ -755,7 +772,14 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
         onTouchStartCapture={() => markActiveShortcutTarget(shortcutTargetId)}
         onFileDragEnter={scopedComposer.onFileDragEnter}
         onFileDragLeave={scopedComposer.onFileDragLeave}
-        onFileDrop={scopedComposer.onFileDrop}
+        onFileDrop={(e) => {
+          if (questionBridge.editingQuestion()) {
+            scopedComposer.onFileDragLeave();
+            questionBridge.onDropUris(e.uris);
+            return;
+          }
+          scopedComposer.onFileDrop(e);
+        }}
         onLayout={(e) => {
           const w = Math.round(e.bounds.size.width);
           const h = Math.round(e.bounds.size.height);

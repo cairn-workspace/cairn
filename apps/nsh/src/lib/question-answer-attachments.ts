@@ -43,17 +43,3 @@ export function takeQuestionAttachmentsForScope(
     },
   };
 }
-
-export function submitQuestionAnswerWithAttachments(input: {
-  session: { submit: (typed: string, attachments?: readonly string[]) => boolean };
-  typed: string;
-  scope: string;
-  clearDraft: () => void;
-}): boolean {
-  const prepared = takeQuestionAttachmentsForScope(input.scope);
-  if (!prepared.ok) return false;
-  if (!input.session.submit(input.typed, prepared.tokens)) return false;
-  prepared.clear();
-  input.clearDraft();
-  return true;
-}

@@ -69,6 +69,7 @@ export * from './protocol/media-types.js';
 export * from './protocol/notification-text.js';
 export * from './protocol/orthogonal-state.js';
 export * from './protocol/phase.js';
+export * from './protocol/question-answer-record.js';
 export * from './protocol/record.js';
 export * from './protocol/records-index.js';
 export * from './protocol/reply-quote.js';

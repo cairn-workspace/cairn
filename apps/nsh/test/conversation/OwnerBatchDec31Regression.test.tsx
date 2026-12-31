@@ -679,22 +679,28 @@ test("Round 2: AskUser keeps prev/next replies & shared HTML attachment, hides W
   expect(app.shows("question-option-picked-1")).toBe(true);
 
   // Open Worker thread and confirm system prompt envelope is hidden behind WorkerQuestionAnswerReceipt,
-  // which defaults collapsed with an answer summary and expands cleanly on click.
+  // which defaults expanded with structured Chinese labels and collapses/re-expands cleanly on click.
   await app.press("question-open-task");
   await app.waitFor("worker-question-receipt");
   expect(app.count("coordinator-briefing-indicator")).toBe(0);
+  const workerExpandedInitialBox = app.layout("worker-question-receipt")!;
+  expect(workerExpandedInitialBox.height).toBeGreaterThanOrEqual(140);
+  const workerTexts = app.texts().join("\n");
+  expect(workerTexts).not.toContain("The owner answered the question that paused this work.");
+  expect(workerTexts).not.toContain("Use that answer and resume");
+  expect(workerTexts).toContain("提问");
+  expect(workerTexts).toContain("答复");
+  expect(workerTexts).toContain("统一悬浮展开");
+  expect(workerTexts).toContain("用原生二级菜单");
+  await app.press("worker-question-receipt-toggle");
+  await app.wait(260);
   const workerCollapsedBox = app.layout("worker-question-receipt")!;
   expect(workerCollapsedBox.height).toBeLessThanOrEqual(56);
-  expect(app.texts().join("\n")).not.toContain("The owner answered the question that paused this work.");
-  expect(app.texts().join("\n")).not.toContain("Use that answer and resume");
   expect(app.shows("question-receipt-summary")).toBe(true);
   await app.press("worker-question-receipt-toggle");
   await app.wait(260);
-  const workerExpandedBox = app.layout("worker-question-receipt")!;
-  expect(workerExpandedBox.height).toBeGreaterThanOrEqual(140);
-  const workerTexts = app.texts().join("\n");
-  expect(workerTexts).toContain("统一悬浮展开");
-  expect(workerTexts).toContain("用原生二级菜单");
+  const workerReExpandedBox = app.layout("worker-question-receipt")!;
+  expect(workerReExpandedBox.height).toBeGreaterThanOrEqual(140);
 
   // Confirm fused FilesChangedCard places copy button cleanly on the file row header, above the diff.
   await app.waitFor("files-changed-trigger");

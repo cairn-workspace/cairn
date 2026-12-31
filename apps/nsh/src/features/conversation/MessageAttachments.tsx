@@ -450,6 +450,11 @@ function PendingTile(props: { file: PendingAttachment; scope?: string }) {
     return attachmentId ? { kind: "file", key: attachmentId, attachmentId, label: fileName, ext: ext() } : null;
   };
   const note = () => (props.file.note ? { ...props.file, note: props.file.note } : null);
+  const copyableImage = () =>
+    image() ??
+    (props.file.note && props.file.attachmentId && !failed()
+      ? { attachmentId: props.file.attachmentId, label: props.file.note.body, mime: props.file.mimeType || "image/png" }
+      : null);
   const press = () => {
     if (failed()) return void retryPendingAttachment(props.file.id, props.scope);
     if (props.file.note) return openPendingNote(props.file);
@@ -463,6 +468,10 @@ function PendingTile(props: { file: PendingAttachment; scope?: string }) {
           testID={`pending-${props.file.id}`}
           accessibilityLabel={`${failed() ? t("attachments.reupload") : t("attachments.view")} ${props.file.fileName}`}
           onPress={press}
+          onContextMenu={(e) => {
+            const value = copyableImage();
+            if (value) openImageContextMenu(value, e);
+          }}
           style={{
             height: TILE,
             borderRadius: 12,
@@ -655,7 +664,12 @@ export function AttachmentRun(props: {
   maxWidth?: number;
   allowPageCard?: boolean;
   drawnPages?: ReadonlySet<string>;
+  compact?: boolean;
+  maxCompactItems?: number;
 }) {
+  const compactLimit = () => Math.max(1, props.maxCompactItems ?? 3);
+  const compactShown = () => props.items.slice(0, compactLimit());
+  const compactOverflow = () => Math.max(0, props.items.length - compactShown().length);
   const first = () => (props.items.length === 1 ? props.items[0]! : null);
   const page = () => {
     const item = first();
@@ -674,14 +688,59 @@ export function AttachmentRun(props: {
   const gallery = () => props.among ?? props.items;
   const isDrawn = (id: string) => (props.drawnPages ?? drawnPages()).has(id);
   return (
-    <>
-      <If when={image()}>{(value) => <AttachmentImage image={value()} maxWidth={props.maxWidth} align={props.align} among={gallery()} />}</If>
-      <If when={page()}>{(value) => <PageCard part={value()} drawn={isDrawn(value().attachmentId)} align={props.align} maxWidth={props.maxWidth} />}</If>
-      <If when={file()}>{(value) => <ReplyFile part={value()} align={props.align} />}</If>
-      <If when={props.items.length > 1}>
-        <AttachmentStack items={props.items} align={props.align} maxWidth={props.maxWidth} among={gallery()} />
+    <If
+      when={Boolean(props.compact)}
+      else={
+        <>
+          <If when={image()}>{(value) => <AttachmentImage image={value()} maxWidth={props.maxWidth} align={props.align} among={gallery()} />}</If>
+          <If when={page()}>{(value) => <PageCard part={value()} drawn={isDrawn(value().attachmentId)} align={props.align} maxWidth={props.maxWidth} />}</If>
+          <If when={file()}>{(value) => <ReplyFile part={value()} align={props.align} />}</If>
+          <If when={props.items.length > 1}>
+            <AttachmentStack items={props.items} align={props.align} maxWidth={props.maxWidth} among={gallery()} />
+          </If>
+        </>
+      }
+    >
+      <If when={props.items.length > 0}>
+        <View testID="attachment-compact-run" class="flex-row items-center gap-1">
+          <Each of={compactShown()} key={(item) => item.key}>
+            {(item) => {
+              const img = () => (item().kind === "image" ? item() as Extract<Attachment, { kind: "image" }> : null);
+              const fil = () => (item().kind === "file" ? item() as MessageFile : null);
+              return (
+                <NativeTooltip text={item().label}>
+                  <Button
+                    testID={`${img() ? "compact-attachment-image" : "compact-attachment-file"}-${item().attachmentId}`}
+                    accessibilityLabel={img() ? t("attachments.viewNamed", { label: item().label }) : t("attachments.openNamed", { label: item().label })}
+                    onPress={() => void openAttachment(item(), gallery())}
+                    onContextMenu={(e) => {
+                      const v = img();
+                      if (v) openImageContextMenu(v, e);
+                    }}
+                    style={{ width: 22, height: 22, borderRadius: 5, borderCurve: "continuous", cursor: INTERACTION_CURSOR.media }}
+                    class="shrink-0 overflow-hidden items-center justify-center bg-foreground/[0.07] hover:opacity-85 transition-opacity duration-150"
+                  >
+                    <If when={img()}>{(value) => <LoadedImage outlined cursor={INTERACTION_CURSOR.media} image={value()} radius={5} box={() => ({ width: 22, height: 22 })} />}</If>
+                    <If when={fil()}>{(value) => <DocumentShape height={16} ext={value().ext} />}</If>
+                  </Button>
+                </NativeTooltip>
+              );
+            }}
+          </Each>
+          <If when={compactOverflow() > 0}>
+            <View
+              testID="attachment-compact-overflow"
+              style={{ borderCurve: "continuous" }}
+              class="h-[22px] min-w-[22px] shrink-0 items-center justify-center rounded-[5px] bg-foreground/[0.08] px-1"
+            >
+              <Text class="text-[10px] font-medium text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                {`+${compactOverflow()}`}
+              </Text>
+            </View>
+          </If>
+        </View>
       </If>
-    </>
+    </If>
   );
 }
 

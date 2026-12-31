@@ -22,7 +22,9 @@ test("oarEntryGroupState does not mislabel truncated tail-window or explicit own
     { kind: "assistant", at: 2000 },
   ];
   expect(oarEntryGroupState(tailEntries, 0, true, 0, true).isCoordinator).toBe(false);
+  expect(oarEntryGroupState(tailEntries, 0, true, 0, true).isFirstUser).toBe(false);
   expect(oarEntryGroupState(tailEntries, 0, true, 0, false).isCoordinator).toBe(true);
+  expect(oarEntryGroupState(tailEntries, 0, true, 0, false).isFirstUser).toBe(true);
 
   const explicitOwner: OarGroupableEntry[] = [{ kind: "user", sender: "owner", at: 1000 }];
   expect(oarEntryGroupState(explicitOwner, 0, true, 0, false).isCoordinator).toBe(false);
