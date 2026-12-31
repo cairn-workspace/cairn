@@ -374,3 +374,99 @@ test(
     assert.equal(`${prRun.stdout}${prRun.stderr}`.includes(token), false);
   },
 );
+
+function bloblessFixture(t, setupFeat) {
+  const root = makeTestTempDir('secret-scan-blobless-');
+  t.after(() => releaseTestTempDir(root));
+  const env = {
+    ...process.env,
+    GIT_AUTHOR_NAME: 'Test',
+    GIT_AUTHOR_EMAIL: 't@example.com',
+    GIT_COMMITTER_NAME: 'Test',
+    GIT_COMMITTER_EMAIL: 't@example.com',
+  };
+  const runGit = (cwd, ...args) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', env, stdio: 'pipe' }).trim();
+
+  const upstream = join(root, 'upstream.git');
+  runGit(root, 'init', '-q', '--bare', upstream);
+  runGit(upstream, 'config', 'uploadpack.allowFilter', 'true');
+
+  const work = join(root, 'work');
+  runGit(root, 'clone', '-q', upstream, work);
+  runGit(work, 'checkout', '-q', '-B', 'main');
+  writeFileSync(join(work, 'base.txt'), 'base\n');
+  writeFileSync(join(work, 'shared.txt'), 'v1\n');
+  runGit(work, 'add', '.');
+  runGit(work, 'commit', '-q', '-m', 'base');
+  runGit(work, 'push', '-q', '-u', 'origin', 'main');
+
+  runGit(work, 'checkout', '-q', '-b', 'feat');
+  setupFeat(work, runGit);
+  runGit(work, 'push', '-q', 'origin', 'feat');
+
+  runGit(work, 'checkout', '-q', 'main');
+  writeFileSync(join(work, 'main2.txt'), 'main advance\n');
+  runGit(work, 'add', '.');
+  runGit(work, 'commit', '-q', '-m', 'main advance');
+  runGit(work, 'push', '-q', 'origin', 'main');
+
+  runGit(work, 'checkout', '-q', 'feat');
+  runGit(work, 'merge', '-q', '--no-edit', 'main');
+  runGit(work, 'push', '-q', 'origin', 'feat:refs/pull/1/merge');
+
+  const cloneDir = join(root, 'blobless');
+  runGit(
+    root,
+    'clone',
+    '-q',
+    '--filter=blob:none',
+    '--no-checkout',
+    `file://${upstream}`,
+    cloneDir,
+  );
+  runGit(cloneDir, 'fetch', '-q', '--filter=blob:none', 'origin', 'refs/pull/1/merge');
+  runGit(cloneDir, 'checkout', '-q', 'FETCH_HEAD');
+
+  return {
+    cloneDir,
+    scan: (extraEnv = {}) =>
+      spawnSync(process.execPath, [SCRIPT], {
+        cwd: cloneDir,
+        encoding: 'utf8',
+        env: { ...process.env, ...extraEnv },
+      }),
+  };
+}
+
+test('scans a clean PR merge commit in a blobless partial clone', realGitleaks, (t) => {
+  const { scan } = bloblessFixture(t, (work, runGit) => {
+    writeFileSync(join(work, 'feat.txt'), 'clean change 1\n');
+    writeFileSync(join(work, 'shared.txt'), 'v2-feat\n');
+    runGit(work, 'add', '.');
+    runGit(work, 'commit', '-q', '-m', 'feat 1');
+    writeFileSync(join(work, 'feat.txt'), 'clean change 2\n');
+    runGit(work, 'add', '.');
+    runGit(work, 'commit', '-q', '-m', 'feat 2');
+  });
+  const run = scan({ GITHUB_EVENT_NAME: 'pull_request' });
+  assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+});
+
+test(
+  'catches a secret in an un-checked-out intermediate commit of a blobless partial clone',
+  realGitleaks,
+  (t) => {
+    const token = generatedKey();
+    const { scan } = bloblessFixture(t, (work, runGit) => {
+      writeFileSync(join(work, 'feat.txt'), `token = "${token}"\n`);
+      runGit(work, 'add', '.');
+      runGit(work, 'commit', '-q', '-m', 'introduce secret');
+      writeFileSync(join(work, 'feat.txt'), 'removed secret\n');
+      runGit(work, 'add', '.');
+      runGit(work, 'commit', '-q', '-m', 'remove secret');
+    });
+    const run = scan({ GITHUB_EVENT_NAME: 'pull_request' });
+    refusesWithoutPrinting(run, token);
+  },
+);
