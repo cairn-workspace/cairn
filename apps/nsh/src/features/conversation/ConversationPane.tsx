@@ -162,7 +162,7 @@ import { ConversationTopBar, ComposerPlusMenu} from "./ConversationMenus";
 import { createComposerSuggestions, ComposerSuggestionPanel} from "./ComposerSuggestions";
 import { ConversationFind, findBarRoom, isFindOpen, LatestButton } from "./ConversationFind";
 import { drawnPages } from "./ConversationMessageParts";
-import { buildAppsAfterByMessage, buildConversationFindBlocks, buildConversationReadLines, placedWorkEqual, placedWorkMapEqual } from "./conversation-timeline";
+import { buildAppsAfterByMessage, buildConversationFindBlocks, buildConversationReadLines, groupModelSwitchMarksByAnchor, placedWorkEqual, placedWorkMapEqual, resolveComposerPlaceholderKey } from "./conversation-timeline";
 import { createQuestionSession, QuestionPanel, type QuestionSession } from "./QuestionPanel";
 import { handKeyToCard } from "../settings/SecretCard";
 import { StartPage, startLift } from "../shell/StartPage";
@@ -290,48 +290,22 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   followArtifactNotes();
   followTaskApps();
 
-  const switchMarksByAnchor = computed(() => {
-    const key = viewKeyOf(activeView());
-    const all = messages();
-    const lastNonNoiseBefore = new Map<string, string | null>();
-    let prevVisible: string | null = null;
-    for (let i = 0; i < all.length; i++) {
-      lastNonNoiseBefore.set(all[i].id, prevVisible);
-      if (!isPureSystemNoise(all[i])) prevVisible = all[i].id;
-    }
-    const grouped = new Map<string | null, ReturnType<typeof modelSwitchMarks>>();
-    for (const mark of modelSwitchMarks()) {
-      if (mark.viewKey !== key) continue;
-      const anchor = mark.afterMessageId === null
-        ? null
-        : (lastNonNoiseBefore.has(mark.afterMessageId)
-          ? (!isPureSystemNoise(all.find((m) => m.id === mark.afterMessageId)!)
-            ? mark.afterMessageId
-            : lastNonNoiseBefore.get(mark.afterMessageId) ?? null)
-          : null);
-      const list = grouped.get(anchor);
-      if (list) list.push(mark);
-      else grouped.set(anchor, [mark]);
-    }
-    return grouped;
-  });
+  const switchMarksByAnchor = computed(() =>
+    groupModelSwitchMarksByAnchor(modelSwitchMarks(), viewKeyOf(activeView()), messages(), isPureSystemNoise),
+  );
   const emptySwitchMarks: ReturnType<typeof modelSwitchMarks> = [];
   const switchMarksAfter = (visibleId: string | null) => switchMarksByAnchor().get(visibleId) ?? emptySwitchMarks;
 
   const composerPlaceholder = () => {
-    if (talk.active()) {
-      if (talk.phase() === "speaking") {
-        return talk.canCutIn()
-          ? t("voiceControls.talkCutInPlaceholder")
-          : t("voiceControls.talkButtonBreakInPlaceholder");
-      }
-      return talk.phase() === "listening" && voice.active() ? t("convPane.placeholderListening") : "";
-    }
-    if (voice.active()) return t("convPane.placeholderListening");
-    if (activeView().kind === "worker") {
-      return narrow() ? t("convPane.placeholderWorkerCompact") : t("convPane.placeholderWorker");
-    }
-    return narrow() ? t("convPane.placeholderCompact") : t("convPane.placeholderDefault");
+    const key = resolveComposerPlaceholderKey({
+      talkActive: talk.active(),
+      talkPhase: talk.phase(),
+      talkCanCutIn: talk.canCutIn(),
+      voiceActive: voice.active(),
+      isWorker: activeView().kind === "worker",
+      narrow: narrow(),
+    });
+    return key ? t(key) : "";
   };
 
   const canTalk = () => !isRunningNow() && !canSend() && voice.available();

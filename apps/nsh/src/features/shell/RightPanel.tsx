@@ -40,14 +40,9 @@ import { rowDetail, taskTone, withLatinSpaces } from "../../lib/task-standing";
 import { toggleTaskSelection } from "../../lib/task-selection";
 import { TaskSelectionBar } from "../tasks/TaskSelectionBar";
 import {
-  RIGHT_TAB_LABELS,
   rightTabTitle,
   annotating,
-  appNoteId,
-  noteTargetOf,
   readySurfaces,
-  runsHere,
-  taskAppOf,
   activeTodos,
   allTodos,
   activeView,
@@ -125,33 +120,19 @@ import { FILL, OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../../ui/s
 import { TopBar, TopBarScroll } from "../../ui/top-bar";
 import { hostWindow } from "../../ui/host-window";
 
-export const RIGHT_TAB_DEFS: { id: RightTabId; label: string; icon: string; keys: string[] }[] = [
-  { id: "tasks", get label() { return RIGHT_TAB_LABELS.tasks; }, icon: "layers", keys: ["⌥", "⇧", "⌘", "T"] },
-  { id: "outputs", get label() { return RIGHT_TAB_LABELS.outputs; }, icon: "box", keys: ["⌥", "⇧", "⌘", "O"] },
-  { id: "browser", get label() { return RIGHT_TAB_LABELS.browser; }, icon: "globe", keys: ["⌥", "⇧", "⌘", "B"] },
-  { id: "computers", get label() { return RIGHT_TAB_LABELS.computers; }, icon: "monitor", keys: ["⌥", "⇧", "⌘", "C"] },
-  { id: "terminal", get label() { return RIGHT_TAB_LABELS.terminal; }, icon: "terminal", keys: ["⌃", "⇧", "`"] },
-  { id: "memory", get label() { return RIGHT_TAB_LABELS.memory; }, icon: "sparkles", keys: ["⌥", "⇧", "⌘", "M"] },
-  { id: "side-chat", get label() { return RIGHT_TAB_LABELS["side-chat"]; }, icon: "message", keys: [] },
-];
-
-function tabIconName(kind: RightPanelTabKind): string {
-  switch (kind) {
-    case "tasks": return "layers";
-    case "outputs": return "box";
-    case "browser":
-    case "app":
-    case "output-preview": return "globe";
-    case "computers":
-    case "computer-live": return "monitor";
-    case "mobile-live": return "smartphone";
-    case "terminal": return "terminal";
-    case "memory": return "sparkles";
-    case "side-chat":
-    case "task-thread": return "message";
-    case "new-tab": return "plus";
-  }
-}
+import {
+  annotatable,
+  RIGHT_TAB_DEFS,
+  rightToolbarWidth,
+  runningApp,
+  TAB_ICON_ONLY_PX,
+  TAB_LABEL_MIN_PX,
+  TRACK_CHROME_PX,
+  type TabDrag,
+  tabDragOf,
+  tabIconName,
+} from "./right-panel-tabs";
+export { RIGHT_TAB_DEFS } from "./right-panel-tabs";
 
 function TabKindRows(props: { prefix: string; highlighted: number; onHighlight: (index: number) => void; onPick: (id: RightTabId) => void }) {
   return (
@@ -819,38 +800,6 @@ function TerminalTab(props: { tab: RightPanelTab }) {
   );
 }
 
-const TAB_ICON_ONLY_PX = 32;
-const TAB_LABEL_MIN_PX = 104;
-const TOOLBAR_ACTIONS_PX = 70;
-const TOOLBAR_ACTION_PX = 28;
-
-const runningApp = (): string | null => {
-  const tab = rightOpen() ? activeRightTabObj() : null;
-  const app = tab?.kind === "app" && tab.todoId ? taskAppOf(tab.todoId) : null;
-  return app?.status === "running" && runsHere(app) ? tab!.todoId! : null;
-};
-
-const annotatable = (): string | null => {
-  const active = rightOpen() ? activeRightTabObj() : null;
-  if (!runningApp() && active?.outputItem?.markdown !== undefined) return null;
-  const id = runningApp() ? appNoteId(runningApp()!) : active?.outputItem?.artifact.attachmentId;
-  return id && noteTargetOf(id) ? id : null;
-};
-
-const toolbarWidth = () =>
-  TOOLBAR_ACTIONS_PX +
-  (annotatable() ? TOOLBAR_ACTION_PX : 0) +
-  (runningApp() ? TOOLBAR_ACTION_PX : 0) +
-  (activeHtmlPreviewTab() ? TOOLBAR_ACTION_PX * 2 : 0);
-const TRACK_CHROME_PX = 40;
-
-type TabDrag = { kind: "right-tab"; id: string };
-
-function tabDragOf(value: unknown): TabDrag | null {
-  const v = value as Partial<TabDrag> | null;
-  return v?.kind === "right-tab" && typeof v.id === "string" ? (v as TabDrag) : null;
-}
-
 function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: boolean; compact?: boolean; divider: boolean; nextId: string | null }) {
   const dropEdge = signal<"before" | "after" | null>(null);
   const taskTodo = () =>
@@ -983,7 +932,7 @@ export function RightToolbar() {
   let prevZoom: number | null = null;
   effect(() => {
     const open = rightOpen();
-    const width = toolbarWidth();
+    const width = rightToolbarWidth(Boolean(activeHtmlPreviewTab()));
     const zoom = appZoom();
     const resizing = panelResizing();
     const changed =
@@ -1080,7 +1029,7 @@ export function RightToolbar() {
 function RightTabTrack(props: { collapsedLeftReserve?: number }) {
   const windowRightInset = () => hostWindow().titleBar().right;
   const leftInset = () => (rightExpanded() && !sidebarOpen() ? (props.collapsedLeftReserve ?? 10) : 10);
-  const rightInset = () => 10 + windowRightInset() + toolbarWidth();
+  const rightInset = () => 10 + windowRightInset() + rightToolbarWidth(Boolean(activeHtmlPreviewTab()));
   const measuredTrackWidth = signal(0);
   const trackWidth = () => {
     const measured = measuredTrackWidth();
