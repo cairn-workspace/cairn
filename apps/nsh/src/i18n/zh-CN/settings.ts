@@ -343,6 +343,7 @@ export const zhCNSettings = {
   "shortcuts.panels.runners": "执行机与账号",
   "shortcuts.panels.worktrees": "Git 与工作树",
   "shortcuts.panels.newTab": "新建右侧标签页",
+  "shortcuts.panels.newBrowserTab": "新建浏览器标签页",
   "shortcuts.panels.reopenTab": "恢复刚关闭的标签页",
   "shortcuts.panels.searchTabs": "搜索打开的标签页",
   "shortcuts.panels.close": "关闭标签页或窗口",

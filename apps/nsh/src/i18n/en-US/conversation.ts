@@ -64,6 +64,8 @@ export const enUSConversation: Record<keyof typeof zhCNConversation, string> = {
   "computerLive.switchMachine": "Switch browser host",
   "computerLive.localBadge": "Local",
   "computerLive.switchingMachine": "Connecting to browser on {name}…",
+  "computerLive.handBackMenu": "Hand control back to Cairn",
+  "computerLive.machineFallback": "Host",
 
   "connectionNotice.defaultReason": "Cannot reach server",
   "connectionNotice.loginExpired": "Sign-in expired",

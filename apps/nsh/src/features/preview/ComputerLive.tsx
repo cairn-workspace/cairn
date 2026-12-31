@@ -5,6 +5,7 @@ import {
   colorScheme,
   computed,
   effect,
+  keymap,
   reduceMotion,
   signal,
   Text,
@@ -31,24 +32,26 @@ import { clamp, mix } from "../../lib/curves";
 import { deviceName } from "../../lib/format";
 import { isSelfMachine } from "../../lib/machine-surfaces";
 import { panelHandleDragging } from "../../lib/panel-resize";
+import { SHORTCUTS } from "../../lib/shortcuts";
 import { takeoverClock } from "../../lib/takeover-clock";
 import {
   computeComputerStage,
   paintTakeover,
   pointerHome,
-  SEAT,
   type Stage,
 } from "../../lib/takeover-motion";
 import { bootstrapData, errorText, hostConfig } from "../../store/app-store/state";
 import { computers, computerScreenSessions, connectComputer, disconnectComputer, rightExpanded, selfMachineId } from "../../store/app-store";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
+import { GlassFill } from "../../ui/glass-fill";
 import { Icon, MachineMark } from "../../ui/icons";
 import { MenuButton } from "../../ui/menu-button";
+import { NativeTooltip } from "../../ui/native-tooltip";
+import { GlassCircleButton, GlassIconButton, GlassPillGroup, glassCapsuleStyle } from "../../ui/primitives";
 import { EmptyState } from "../../ui/search-field";
 import { Spinner } from "../../ui/loading";
-import { DOT_VIEWPORT_GROUND, DOT_VIEWPORT_SHADOW, FILL, TAKEOVER_COLORS } from "../../ui/surface-tokens";
-import { TakeoverSwitch } from "../../ui/takeover-seat";
+import { DOT_VIEWPORT_GROUND, DOT_VIEWPORT_SHADOW, FILL, SURFACE_PRESETS, surfaceShellClass, TAKEOVER_COLORS } from "../../ui/surface-tokens";
 
 const SCREEN_RATIO = 1.6;
 const FULL_POINTER_FROM = 820;
@@ -220,13 +223,22 @@ export function ComputerLive(props: {
     });
   });
   const pane = signal({ width: 420, height: 680 });
+  const capsuleWidth = signal(132);
   const bottomReserve = () => (rightExpanded() ? 52 : 0);
   const stage = computed<Stage>(() =>
-    computeComputerStage(pane().width, pane().height, ratio(), { bottomReserve: bottomReserve() }),
+    computeComputerStage(pane().width, pane().height, ratio(), {
+      bottomReserve: bottomReserve(),
+      seatWidth: capsuleWidth(),
+      seatHeight: 36,
+    }),
   );
   const stageForRoom = (room: { width: number; height: number }): Stage =>
     room.width > 0 && room.height > 0
-      ? computeComputerStage(room.width, room.height, ratio(), { bottomReserve: bottomReserve() })
+      ? computeComputerStage(room.width, room.height, ratio(), {
+          bottomReserve: bottomReserve(),
+          seatWidth: capsuleWidth(),
+          seatHeight: 36,
+        })
       : stage();
   const palette = () => TAKEOVER_COLORS[colorScheme() === "dark" ? "dark" : "light"];
 
@@ -447,8 +459,8 @@ export function ComputerLive(props: {
     paintPointer(
       cx,
       {
-        x: mix(screen.x + screen.w * spot.x, seat.x + 44, home),
-        y: mix(screen.y + screen.h * spot.y, seat.y + 20, home),
+        x: mix(screen.x + screen.w * spot.x, seat.x + seat.w / 2, home),
+        y: mix(screen.y + screen.h * spot.y, seat.y + seat.h / 2, home),
         scale: (1 - 0.75 * home) * clamp(screen.w / FULL_POINTER_FROM, SMALLEST_POINTER),
         opacity: 1 - clamp((home - 0.6) / 0.4),
       },
@@ -472,6 +484,32 @@ export function ComputerLive(props: {
     }
   };
 
+  effect(() => {
+    if (!isBrowser() || props.active === false) return;
+    const unbind = keymap.bind(
+      {
+        [SHORTCUTS.newBrowserTab.binding]: () => {
+          if (!navAction.pending()) runNav("tab_new");
+        },
+      },
+      { when: "always" },
+    );
+    cleanup(unbind);
+  });
+
+  effect(() => {
+    if (!controlling() || props.active === false) return;
+    const unbind = keymap.bind(
+      {
+        escape: () => {
+          void ask(false);
+        },
+      },
+      { when: "always", overFocused: true },
+    );
+    cleanup(unbind);
+  });
+
   return (
     <View class="flex-1">
     <If when={isBrowser()}>
@@ -481,33 +519,35 @@ export function ComputerLive(props: {
           const next = Math.round(e.bounds.size.width);
           if (next > 0 && Math.abs(next - untracked(toolbarWidth)) >= 1) toolbarWidth.set(next);
         }}
-        class={`h-11 shrink-0 flex-row items-center border-b-[0.5px] border-border bg-panel ${compactBar() ? "gap-1 px-2" : "gap-1.5 px-2.5"}`}
+        class={`h-12 shrink-0 flex-row items-center border-b-[0.5px] border-hairline bg-panel ${compactBar() ? "gap-1.5 px-2" : "gap-2 px-2.5"}`}
       >
-        <View
-          testID="browser-nav-pill"
-          class="h-8 shrink-0 flex-row items-center rounded-full border-[0.5px] border-border bg-foreground/[0.04] px-0.5"
-        >
-          <Button
-            testID="browser-nav-back"
-            accessibilityLabel={t("computerLive.back")}
-            disabled={navAction.pending()}
-            onPress={() => runNav("back")}
-            class={`h-8 shrink-0 items-center justify-center rounded-full ${compactBar() ? "w-8" : "w-9"} ${FILL.idle}`}
-          >
-            <Icon name="back" size={20} tone="fg" />
-          </Button>
-          <View class="h-4 w-[0.5px] bg-foreground/[0.12]" />
-          <Button
-            testID="browser-nav-forward"
-            accessibilityLabel={t("computerLive.forward")}
-            disabled={navAction.pending()}
-            onPress={() => runNav("forward")}
-            class={`h-8 shrink-0 items-center justify-center rounded-full ${compactBar() ? "w-8" : "w-9"} ${FILL.idle}`}
-          >
-            <Icon name="forward" size={20} tone="fg" />
-          </Button>
+        <View testID="browser-nav-pill" class="shrink-0">
+          <GlassPillGroup>
+            <GlassIconButton
+              testID="browser-nav-back"
+              icon="back"
+              accessibilityLabel={t("computerLive.back")}
+              tooltip={t("computerLive.back")}
+              tooltipPlacement="bottom"
+              disabled={navAction.pending()}
+              onPress={() => runNav("back")}
+            />
+            <View class="h-3.5 w-[0.5px] bg-foreground/[0.12]" />
+            <GlassIconButton
+              testID="browser-nav-forward"
+              icon="forward"
+              accessibilityLabel={t("computerLive.forward")}
+              tooltip={t("computerLive.forward")}
+              tooltipPlacement="bottom"
+              disabled={navAction.pending()}
+              onPress={() => runNav("forward")}
+            />
+          </GlassPillGroup>
         </View>
-        <View class="min-w-0 flex-1 flex-row items-center gap-1">
+        <View
+          style={SURFACE_PRESETS.track}
+          class={`h-9 min-w-0 flex-1 flex-row items-center gap-0.5 px-1 ${surfaceShellClass("track")}`}
+        >
           <Each of={browserTabs()} key={(tab) => tab.id}>
             {(tab) => (
               <If
@@ -516,41 +556,45 @@ export function ComputerLive(props: {
                   <View
                     testID={`browser-tab-wrap-${tab().id}`}
                     style={{ borderCurve: "continuous", minWidth: compactBar() ? 42 : 68, maxWidth: 152 }}
-                    class={`h-8 flex-1 flex-row items-center gap-0.5 rounded-full bg-foreground/[0.04] ${compactBar() ? "pl-1.5 pr-0.5" : "pl-2.5 pr-1"} ${FILL.idle}`}
+                    class={`h-7 flex-1 flex-row items-center gap-0.5 rounded-full active:bg-foreground/[0.14] ${compactBar() ? "pl-1.5 pr-0.5" : "pl-2.5 pr-1"} ${FILL.idle}`}
                   >
-                    <Button
-                      testID={`browser-tab-${tab().id}`}
-                      accessibilityLabel={tab().title}
-                      disabled={navAction.pending()}
-                      onPress={() => runNav("tab_select", undefined, tab().id)}
-                      class="min-w-0 flex-1 flex-row items-center gap-1"
-                    >
-                      <If when={!compactBar()}>
-                        <Icon name="globe" size={12} tone="muted" />
-                      </If>
-                      <Text
-                        class="min-w-0 flex-1 text-[12px] text-muted-foreground"
-                        style={{ numberOfLines: 1 }}
+                    <NativeTooltip text={tab().title} placement="bottom" class="min-w-0 flex-1">
+                      <Button
+                        testID={`browser-tab-${tab().id}`}
+                        accessibilityLabel={tab().title}
+                        disabled={navAction.pending()}
+                        onPress={() => runNav("tab_select", undefined, tab().id)}
+                        class="h-7 min-w-0 flex-1 flex-row items-center gap-1"
                       >
-                        {tab().title}
-                      </Text>
-                    </Button>
-                    <Button
-                      testID={`browser-tab-close-${tab().id}`}
-                      accessibilityLabel={t("computerLive.closeTab")}
-                      disabled={navAction.pending()}
-                      onPress={() => runNav("tab_close", undefined, tab().id)}
-                      class={`shrink-0 items-center justify-center rounded-full ${compactBar() ? "h-4 w-4" : "h-5 w-5"} ${FILL.idle}`}
-                    >
-                      <Icon name="close" size={12} tone="muted" />
-                    </Button>
+                        <If when={!compactBar()}>
+                          <Icon name="globe" size={12} tone="muted" />
+                        </If>
+                        <Text
+                          class="min-w-0 flex-1 text-[12px] text-muted-foreground"
+                          style={{ numberOfLines: 1 }}
+                        >
+                          {tab().title}
+                        </Text>
+                      </Button>
+                    </NativeTooltip>
+                    <NativeTooltip text={t("computerLive.closeTab")} placement="bottom">
+                      <Button
+                        testID={`browser-tab-close-${tab().id}`}
+                        accessibilityLabel={t("computerLive.closeTab")}
+                        disabled={navAction.pending()}
+                        onPress={() => runNav("tab_close", undefined, tab().id)}
+                        class={`shrink-0 items-center justify-center rounded-full active:bg-foreground/[0.14] ${compactBar() ? "h-4 w-4" : "h-5 w-5"} ${FILL.idle}`}
+                      >
+                        <Icon name="close" size={12} tone="muted" />
+                      </Button>
+                    </NativeTooltip>
                   </View>
                 }
               >
                 <View
                   testID={`browser-tab-${tab().id}`}
-                  style={{ borderCurve: "continuous", minWidth: compactBar() ? 112 : 140 }}
-                  class={`h-8 flex-row items-center gap-1 rounded-full border-[0.5px] border-border bg-background pr-1 ${compactBar() ? "flex-[2.4] pl-1.5" : "flex-[2.2] pl-2"}`}
+                  style={{ ...SURFACE_PRESETS.thumb, borderCurve: "continuous", minWidth: compactBar() ? 112 : 140 }}
+                  class={`h-7 flex-row items-center gap-1 rounded-full pr-1 ${surfaceShellClass("thumb")} ${compactBar() ? "flex-[2.4] pl-1.5" : "flex-[2.2] pl-2"}`}
                 >
                   <If
                     when={browserTabs().length > 1}
@@ -560,15 +604,17 @@ export function ComputerLive(props: {
                       </View>
                     }
                   >
-                    <Button
-                      testID={`browser-tab-close-${tab().id}`}
-                      accessibilityLabel={t("computerLive.closeTab")}
-                      disabled={navAction.pending()}
-                      onPress={() => runNav("tab_close", undefined, tab().id)}
-                      class={`shrink-0 items-center justify-center rounded-full ${compactBar() ? "h-4 w-4" : "h-5 w-5"} ${FILL.idle}`}
-                    >
-                      <Icon name="close" size={12} tone="muted" />
-                    </Button>
+                    <NativeTooltip text={t("computerLive.closeTab")} placement="bottom">
+                      <Button
+                        testID={`browser-tab-close-${tab().id}`}
+                        accessibilityLabel={t("computerLive.closeTab")}
+                        disabled={navAction.pending()}
+                        onPress={() => runNav("tab_close", undefined, tab().id)}
+                        class={`shrink-0 items-center justify-center rounded-full active:bg-foreground/[0.14] ${compactBar() ? "h-4 w-4" : "h-5 w-5"} ${FILL.idle}`}
+                      >
+                        <Icon name="close" size={12} tone="muted" />
+                      </Button>
+                    </NativeTooltip>
                   </If>
                   <Input
                     testID="browser-url-input"
@@ -578,36 +624,43 @@ export function ComputerLive(props: {
                     onBlur={() => urlFocused.set(false)}
                     onSubmit={() => runNav("open", urlDraft())}
                     placeholder={compactBar() ? t("computerLive.urlPlaceholderShort") : t("computerLive.urlPlaceholder")}
-                    class="h-7 min-w-0 flex-1 bg-transparent px-1 text-[13px] text-foreground placeholder:text-muted-foreground"
+                    class="h-6 min-w-0 flex-1 bg-transparent px-1 text-[13px] text-foreground placeholder:text-muted-foreground"
                   />
-                  <Button
-                    testID="browser-nav-reload"
-                    accessibilityLabel={t("computerLive.reload")}
-                    disabled={navAction.pending()}
-                    onPress={() => runNav("reload")}
-                    class={`h-6 w-6 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
-                  >
-                    <If
-                      when={navAction.pendingKey() === "reload" || navigating()}
-                      else={<Icon name="refresh" size={16} tone="muted" />}
+                  <NativeTooltip text={t("computerLive.reload")} placement="bottom">
+                    <Button
+                      testID="browser-nav-reload"
+                      accessibilityLabel={t("computerLive.reload")}
+                      disabled={navAction.pending()}
+                      onPress={() => runNav("reload")}
+                      class={`h-5 w-5 shrink-0 items-center justify-center rounded-full active:bg-foreground/[0.14] ${FILL.idle}`}
                     >
-                      <Spinner size={12} />
-                    </If>
-                  </Button>
+                      <If
+                        when={navAction.pendingKey() === "reload" || navigating()}
+                        else={<Icon name="refresh" size={16} tone="muted" />}
+                      >
+                        <Spinner size={12} />
+                      </If>
+                    </Button>
+                  </NativeTooltip>
                 </View>
               </If>
             )}
           </Each>
         </View>
-        <Button
-          testID="browser-tab-new"
-          accessibilityLabel={t("computerLive.newTab")}
-          disabled={navAction.pending()}
-          onPress={() => runNav("tab_new")}
-          class={`h-8 w-8 shrink-0 items-center justify-center rounded-full border-[0.5px] border-border bg-foreground/[0.04] ${FILL.idle}`}
+        <NativeTooltip
+          text={t("shortcuts.panels.newBrowserTab")}
+          keys={SHORTCUTS.newBrowserTab.keys}
+          placement="bottom"
         >
-          <Icon name="plus" size={16} tone="fg" />
-        </Button>
+          <GlassCircleButton
+            testID="browser-tab-new"
+            icon="plus"
+            size={36}
+            accessibilityLabel={t("shortcuts.panels.newBrowserTab")}
+            disabled={navAction.pending()}
+            onPress={() => runNav("tab_new")}
+          />
+        </NativeTooltip>
       </View>
       <View class="shrink-0 px-2.5">
         <InlineErrorSlot
@@ -648,7 +701,7 @@ export function ComputerLive(props: {
           testID={stage().narrow ? "computer-live-frame-narrow" : "computer-live-frame-wide"}
           class="absolute inset-0"
           style={{ pointerEvents: "none" }}
-          draw={(cx, room) => paintTakeover(cx, stageForRoom(room), moved(), palette())}
+          draw={(cx, room) => paintTakeover(cx, stageForRoom(room), moved(), palette(), { singleCapsule: true })}
         />
         <View
           style={{
@@ -714,45 +767,54 @@ export function ComputerLive(props: {
             </Button>
           </If>
         </View>
-        <TakeoverSwitch
-          testIDPrefix="computer-live"
-          seat={stage().seat}
-          moved={moved()}
-          controlling={controlling()}
-          palette={palette()}
-          onSelect={(next) => void ask(next)}
-        />
-        <If when={isBrowser() && props.onSelectMachine ? activeMachine() : null}>
-          {(machine) => {
-            const wideLeft = () => stage().seat.x + SEAT.width + 36;
-            const rightRoom = () => Math.max(44, pane().width - wideLeft() - 16);
-            const showWideName = () => rightRoom() >= 104;
-            return (
-              <View
-                style={
-                  stage().narrow
-                    ? {
-                        position: "absolute",
-                        left: 0,
-                        right: 0,
-                        top: stage().seat.y + SEAT.height + 12,
-                        alignItems: "center",
-                        pointerEvents: "box-none",
-                      }
-                    : {
-                        position: "absolute",
-                        left: wideLeft(),
-                        top: stage().seat.y + Math.round((SEAT.height - 32) / 2),
-                        pointerEvents: "box-none",
-                      }
-                }
+        <View
+          testID="computer-live-switch"
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            top: stage().seat.y,
+            alignItems: "center",
+            pointerEvents: "box-none",
+          }}
+        >
+          <If
+            when={isBrowser() && props.onSelectMachine ? activeMachine() : null}
+            else={
+              <Button
+                testID="computer-live-machine-capsule"
+                accessibilityLabel={computer()?.machine?.name ?? t("computerLive.machineFallback")}
+                onLayout={(e) => {
+                  const next = Math.max(104, Math.min(220, Math.round(e.bounds.size.width)));
+                  if (Math.abs(next - untracked(capsuleWidth)) >= 2) capsuleWidth.set(next);
+                }}
+                onPress={() => void ask(!controlling())}
+                style={glassCapsuleStyle}
+                class={`group h-9 shrink-0 flex-row items-center gap-2 px-3.5 ${surfaceShellClass("capsule")}`}
+              >
+                <GlassFill corner={999} pressable />
+                <Icon name="monitor" size={16} tone="fg" />
+                <Text class="max-w-[144px] text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                  {computer()?.machine?.name ?? t("computerLive.machineFallback")}
+                </Text>
+              </Button>
+            }
+          >
+            {(machine) => (
+              <NativeTooltip
+                text={t("computerLive.switchMachine")}
+                placement="bottom"
+                onLayout={(bounds) => {
+                  const next = Math.max(104, Math.min(220, Math.round(bounds.size.width)));
+                  if (Math.abs(next - untracked(capsuleWidth)) >= 2) capsuleWidth.set(next);
+                }}
               >
                 <MenuButton
                   testID="browser-machine-picker"
                   accessibilityLabel={`${t("computerLive.switchMachine")} · ${deviceName(machine())}`}
-                  disabled={machineList().length <= 1}
-                  items={() =>
-                    machineList().map((m) => {
+                  disabled={machineList().length <= 1 && !controlling()}
+                  items={() => {
+                    const rows = machineList().map((m) => {
                       const hint = isSelfMachine(m, selfMachineId())
                         ? t("computerLive.localBadge")
                         : machinePageHint(m.id);
@@ -761,32 +823,32 @@ export function ComputerLive(props: {
                         checked: m.id === machine().id,
                         onSelect: () => props.onSelectMachine?.(m.id),
                       };
-                    })
-                  }
-                  class={`shrink-0 flex-row items-center gap-1.5 rounded-full border-[0.5px] border-border bg-foreground/[0.04] ${
-                    stage().narrow ? "h-7 px-2.5" : "h-8 px-2.5"
-                  } ${FILL.idle}`}
+                    });
+                    if (controlling()) {
+                      return [
+                        ...rows,
+                        { type: "separator" as const },
+                        { label: t("computerLive.handBackMenu"), onSelect: () => void ask(false) },
+                      ];
+                    }
+                    return rows;
+                  }}
+                  style={glassCapsuleStyle}
+                  class={`group h-9 shrink-0 flex-row items-center gap-2 px-3.5 ${surfaceShellClass("capsule")}`}
                 >
-                  <MachineMark machine={machine()} size={14} />
-                  <If when={stage().narrow || showWideName()}>
-                    <Text
-                      class="text-[12px] font-medium text-foreground"
-                      style={{
-                        numberOfLines: 1,
-                        maxWidth: stage().narrow ? 168 : Math.min(136, rightRoom() - 44),
-                      }}
-                    >
-                      {deviceName(machine())}
-                    </Text>
-                  </If>
-                  <If when={machineList().length > 1}>
+                  <GlassFill corner={999} pressable />
+                  <MachineMark machine={machine()} size={16} />
+                  <Text class="max-w-[144px] text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                    {deviceName(machine())}
+                  </Text>
+                  <If when={machineList().length > 1 || controlling()}>
                     <Icon name="chevron-down" size={12} tone="muted" />
                   </If>
                 </MenuButton>
-              </View>
-            );
-          }}
-        </If>
+              </NativeTooltip>
+            )}
+          </If>
+        </View>
         <View
           class="absolute left-3 right-3 top-3"
           style={{ pointerEvents: controlAction.error() !== null ? "auto" : "none" }}

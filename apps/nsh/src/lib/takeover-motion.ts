@@ -28,13 +28,15 @@ export function computeComputerStage(
   width: number,
   height: number,
   ratio: number,
-  opts?: { bottomReserve?: number },
+  opts?: { bottomReserve?: number; seatWidth?: number; seatHeight?: number },
 ): Stage {
   const isWide = width >= COMPUTER_WIDE_FROM;
   const side = isWide ? 32 : 18;
+  const seatW = opts?.seatWidth ?? SEAT.width;
+  const seatH = opts?.seatHeight ?? SEAT.height;
   const foot = COMPUTER_FOOT + Math.max(0, opts?.bottomReserve ?? 0);
   const w = Math.min(
-    Math.max(SEAT.width, width - side * 2),
+    Math.max(seatW, width - side * 2),
     Math.round(Math.max(150, height - foot - 40) * ratio),
     1440,
   );
@@ -43,7 +45,7 @@ export function computeComputerStage(
   const y = Math.max(12, Math.round((height - h - foot) / 2));
   return {
     screen: { x, y, w, h },
-    seat: { x: Math.round((width - SEAT.width) / 2), y: y + h + COMPUTER_SEAT_GAP, w: SEAT.width, h: SEAT.height },
+    seat: { x: Math.round((width - seatW) / 2), y: y + h + COMPUTER_SEAT_GAP, w: seatW, h: seatH },
     narrow: !isWide,
   };
 }
@@ -86,10 +88,11 @@ function base({ screen, seat, narrow, corner: customCorner }: Stage, m: number) 
   const x1 = mix(seat.x + seat.w, narrow ? right : seat.x + seat.w + 6, m);
   const y0 = mix(seat.y, narrow ? bottom - Math.max(14, corner) : bottom, m);
   const y1 = mix(seat.y + seat.h, seat.y + seat.h + 2, m);
-  const top = HALF * (1 - span(m, 0, 0.55));
+  const half = Math.round(seat.h / 2);
+  const top = half * (1 - span(m, 0, 0.55));
   const ear = narrow ? 0 : 20 * span(m, 0.5, 1);
   const narrowLow = customCorner ? Math.max(14, Math.min(24, Math.round(corner * 0.62))) : 14;
-  const low = mix(HALF, narrow ? narrowLow : 20, m);
+  const low = mix(half, narrow ? narrowLow : 20, m);
   const path = new Path2D();
   if (ear > 0) {
     path.moveTo(x0 - ear, y0);
@@ -145,9 +148,16 @@ function halfFrame({ screen, corner: customCorner }: Stage, side: -1 | 1) {
   return { path, length: straight + Math.PI * corner };
 }
 
-export function paintTakeover(cx: CanvasRenderingContext2D, stage: Stage, t: number, palette: TakeoverPalette) {
+export function paintTakeover(
+  cx: CanvasRenderingContext2D,
+  stage: Stage,
+  t: number,
+  palette: TakeoverPalette,
+  opts?: { singleCapsule?: boolean },
+) {
   const { seat } = stage;
-  if (t <= 70) {
+  const single = Boolean(opts?.singleCapsule);
+  if (!single && t <= 70) {
     cx.fillStyle = css(palette.pill);
     const pill = base(stage, 0).path;
     cx.fill(pill);
@@ -171,15 +181,17 @@ export function paintTakeover(cx: CanvasRenderingContext2D, stage: Stage, t: num
       cx.setLineDash([]);
     }
   }
-  const slid = thumbAt(t);
-  const squeeze = SEAT.thumb * (1 - 0.06 * Math.sin(Math.PI * slid));
-  const x = seat.x + SEAT.inset + SEAT.thumb * slid + (SEAT.thumb - squeeze) / 2;
-  const r = HALF - SEAT.inset;
-  const y = seat.y + SEAT.inset;
-  cx.fillStyle = css(shade(palette.ink, palette.paper, inverted(t)));
-  cx.beginPath();
-  cx.arc(x + r, y + r, r, Math.PI / 2, Math.PI * 1.5);
-  cx.arc(x + squeeze - r, y + r, r, -Math.PI / 2, Math.PI / 2);
-  cx.closePath();
-  cx.fill();
+  if (!single) {
+    const slid = thumbAt(t);
+    const squeeze = SEAT.thumb * (1 - 0.06 * Math.sin(Math.PI * slid));
+    const x = seat.x + SEAT.inset + SEAT.thumb * slid + (SEAT.thumb - squeeze) / 2;
+    const r = HALF - SEAT.inset;
+    const y = seat.y + SEAT.inset;
+    cx.fillStyle = css(shade(palette.ink, palette.paper, inverted(t)));
+    cx.beginPath();
+    cx.arc(x + r, y + r, r, Math.PI / 2, Math.PI * 1.5);
+    cx.arc(x + squeeze - r, y + r, r, -Math.PI / 2, Math.PI / 2);
+    cx.closePath();
+    cx.fill();
+  }
 }

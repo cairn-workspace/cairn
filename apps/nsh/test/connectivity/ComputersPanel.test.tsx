@@ -264,17 +264,17 @@ test("ComputerLiveTab transitions observe -> click-in takeover -> narrow/wide ->
   await app.waitUntil(() => stats().released === 1);
 });
 
-test("the switch under the screen hands it over and back, and choosing the same side again does nothing", async () => {
+test("the single machine capsule under the screen hands it over via overlay/backdrop/escape and removes Cairn|你 seats", async () => {
   const { app, stats } = await openPanel();
   await app.keyboard.press("alt+shift+mod+b");
   await app.waitFor("computer-live-switch");
-  await app.press("computer-live-seat-cairn");
-  await app.press("computer-live-seat-owner");
+  expect(app.shows("computer-live-seat-cairn")).toBe(false);
+  expect(app.shows("computer-live-seat-owner")).toBe(false);
+  await app.press("computer-live-takeover-overlay");
   await app.waitFor("computer-live-backdrop");
   expect(app.shows("computer-live-say")).toBe(false);
   await app.waitUntil(() => stats().acquired === 1);
-  await app.press("computer-live-seat-owner");
-  await app.press("computer-live-seat-cairn");
+  await app.keyboard.press("escape");
   await app.waitFor("computer-live-takeover-overlay");
   expect(app.shows("computer-live-say")).toBe(false);
   await app.waitUntil(() => stats().released === 1);
@@ -387,6 +387,15 @@ test("browser toolbar shows blank-page hint on fresh browser, validates URLs, an
   await auto.app.waitUntil(() => auto.browserActions().length === 7);
   expect(auto.browserActions()[6]).toEqual({ action: "tab_close", target: "t2" });
   await auto.app.waitUntil(() => !auto.app.shows("browser-tab-t2"));
+
+  // Dedicated shortcut Option+Cmd+T opens a new browser tab instead of hijacking global Cmd+T.
+  await auto.app.keyboard.press("mod+alt+t");
+  await auto.app.waitUntil(() => auto.browserActions().length === 8);
+  expect(auto.browserActions()[7]).toEqual({ action: "tab_new" });
+  await auto.app.waitFor("browser-tab-t3");
+  await auto.app.press("browser-tab-close-t3");
+  await auto.app.waitUntil(() => auto.browserActions().length === 9);
+  await auto.app.waitUntil(() => !auto.app.shows("browser-tab-t3"));
 });
 
 test("handing control back does not emit a closed-screen error and stale 409 lease auto-recovers", async () => {
@@ -405,20 +414,20 @@ test("handing control back does not emit a closed-screen error and stale 409 lea
   });
   await app.keyboard.press("alt+shift+mod+b");
   await app.waitFor("computer-live-switch");
-  await app.press("computer-live-seat-owner");
+  await app.press("computer-live-takeover-overlay");
   await app.waitFor("computer-live-backdrop");
   expect(app.shows("computer-live-say")).toBe(false);
   await app.waitUntil(() => stats().acquired === 1);
 
   // Hand back to Cairn and assert no error banner appears.
-  await app.press("computer-live-seat-cairn");
+  await app.press("computer-live-backdrop", { position: { x: 8, y: 8 } });
   await app.waitFor("computer-live-takeover-overlay");
   expect(app.shows("computer-live-say")).toBe(false);
   await app.waitUntil(() => stats().released === 1);
   expect(app.shows("computer-live-control-error")).toBe(false);
 
   // Re-taking control when the server rejects a stale lease acquires a fresh one cleanly.
-  await app.press("computer-live-seat-owner");
+  await app.press("computer-live-takeover-overlay");
   await app.waitFor("computer-live-backdrop");
   expect(app.shows("computer-live-say")).toBe(false);
   await app.waitUntil(() => stats().acquired >= 2);

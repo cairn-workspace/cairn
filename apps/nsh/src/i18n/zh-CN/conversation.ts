@@ -62,6 +62,8 @@ export const zhCNConversation = {
   "computerLive.switchMachine": "切换浏览器执行机",
   "computerLive.localBadge": "本机",
   "computerLive.switchingMachine": "正在连接 {name} 的浏览器…",
+  "computerLive.handBackMenu": "交还给 Cairn",
+  "computerLive.machineFallback": "执行机",
 
   "connectionNotice.defaultReason": "连不上服务器",
   "connectionNotice.loginExpired": "登录已失效",

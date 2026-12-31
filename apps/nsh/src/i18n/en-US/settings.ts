@@ -345,6 +345,7 @@ export const enUSSettings: Record<keyof typeof zhCNSettings, string> = {
   "shortcuts.panels.runners": "Runners & accounts",
   "shortcuts.panels.worktrees": "Git & worktrees",
   "shortcuts.panels.newTab": "New right tab",
+  "shortcuts.panels.newBrowserTab": "New browser tab",
   "shortcuts.panels.reopenTab": "Reopen closed tab",
   "shortcuts.panels.searchTabs": "Search open tabs",
   "shortcuts.panels.close": "Close tab or window",

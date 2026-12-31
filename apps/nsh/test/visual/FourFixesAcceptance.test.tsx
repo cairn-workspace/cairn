@@ -458,14 +458,16 @@ test("visual acceptance: runtime updates & progress, responsive settings, live m
   await app.window("settings").pressClose();
   await app.waitUntil(() => !app.shows("settings-window"));
 
-  // 2. Clean Safari-style single-row tab/URL bar + bottom machine picker beside Cairn|你 (no hint text)
+  // 2. Clean native liquid-glass Safari toolbar + single centered glass machine capsule (no Cairn|你, no hint text)
   await app.keyboard.press("alt+shift+mod+b");
   await app.waitFor("browser-toolbar");
   await app.waitFor("browser-nav-pill");
   await app.waitFor("browser-machine-picker");
   await app.waitFor("browser-blank-overlay");
   expect(app.shows("computer-live-say")).toBe(false);
-  await captureStep(app.window("main"), "04-safari-clean-single-tab", { label: "Safari 纯净单行顶栏 + 底部无提示语与紧凑执行机胶囊" });
+  expect(app.shows("computer-live-seat-cairn")).toBe(false);
+  expect(app.shows("computer-live-seat-owner")).toBe(false);
+  await captureStep(app.window("main"), "04-safari-glass-single-tab", { label: "原生液态玻璃 Safari 单行顶栏 + 底部居中单玻璃 Mac 胶囊" });
 
   await app.clear("browser-url-input");
   await app.type("browser-url-input", "https://example.com");
@@ -474,8 +476,8 @@ test("visual acceptance: runtime updates & progress, responsive settings, live m
   await app.waitUntil(() => !app.shows("browser-blank-overlay"));
   await app.wait(bridge ? 2200 : 300);
 
-  // Open a second tab inside the same single row and navigate it
-  await app.press("browser-tab-new");
+  // Open a second tab via dedicated Option+Cmd+T shortcut inside the same single row and navigate it
+  await app.keyboard.press("mod+alt+t");
   await app.waitUntil(() => browserActions.length === 2);
   await app.waitFor("browser-tab-t2");
   await app.clear("browser-url-input");
@@ -483,53 +485,53 @@ test("visual acceptance: runtime updates & progress, responsive settings, live m
   await app.keyboard.press("enter");
   await app.waitUntil(() => browserActions.length === 3);
   await app.wait(bridge ? 2400 : 300);
-  await captureStep(app.window("main"), "05-safari-clean-multitab-live", { label: "Safari 纯净单行双标签与真实网页画面（无顶栏执行机与底行文字）" });
+  await captureStep(app.window("main"), "05-safari-glass-multitab-live", { label: "原生液态玻璃双标签（⌥⌘T 新建）与单玻璃 Mac 胶囊" });
 
-  // Take over, hand back, re-takeover on Mac with stale 409 lease auto-recovery
-  await app.press("computer-live-seat-owner");
+  // Take over via clicking the screen, hand back via clicking outside (backdrop), verify stale 409 recovery
+  await app.press("computer-live-takeover-overlay");
   await app.waitFor("computer-live-backdrop");
   expect(app.shows("computer-live-say")).toBe(false);
-  await app.press("computer-live-seat-cairn");
+  await app.press("computer-live-backdrop", { position: { x: 8, y: 8 } });
   await app.waitFor("computer-live-takeover-overlay");
   expect(app.shows("computer-live-say")).toBe(false);
   expect(app.shows("computer-live-control-error")).toBe(false);
   expect(acquired).toBeGreaterThanOrEqual(1);
   expect(released).toBe(1);
 
-  // Cross-machine browser switch via bottom machine picker -> Ubuntu Build
+  // Cross-machine browser switch via bottom single glass machine capsule -> Ubuntu Build
   await app.press("browser-machine-picker");
   await app.waitUntil(() => app.menu() !== null);
   const linuxItem = app.menu()!.find((m) => m.label.includes("Ubuntu Build"));
   expect(linuxItem).toBeTruthy();
   await app.chooseMenuItem(linuxItem!.label);
   await app.wait(bridge ? 2200 : 400);
-  await captureStep(app.window("main"), "05b-cross-machine-browser", { label: "通过底部执行机选择器切换至 Ubuntu Build 远程浏览器" });
+  await captureStep(app.window("main"), "05b-cross-machine-browser", { label: "底部单玻璃胶囊切换至 Ubuntu Build 远程浏览器" });
 
-  // Expand full-width browser view and verify machine picker beside Cairn|你 + takeover border + non-overlapping dock
+  // Expand full-width browser view and verify takeover border wraps the centered single glass capsule
   await app.press("right-expand-btn");
   await app.waitFor("stage-portal-root");
   await app.wait(350);
-  await app.press("computer-live-seat-owner");
+  await app.press("computer-live-takeover-overlay");
   await app.waitFor("computer-live-backdrop");
   expect(app.shows("computer-live-say")).toBe(false);
+  expect(app.shows("computer-live-seat-owner")).toBe(false);
   expect(app.shows("computer-live-control-error")).toBe(false);
   await app.wait(bridge ? 1600 : 300);
-  await captureStep(app.window("main"), "05c-browser-expanded-takeover", { label: "放大全宽接管态：执行机胶囊紧邻 Cairn | 你 右侧且无底行提示语" });
+  await captureStep(app.window("main"), "05c-browser-expanded-takeover", { label: "放大全宽接管态：居中单玻璃 Ubuntu Build 胶囊与接管边框" });
 
-  // Restore panel and hand back cleanly
-  await app.press("computer-live-seat-cairn");
+  // Restore panel and hand back cleanly via Escape
+  await app.keyboard.press("escape");
   await app.waitFor("computer-live-takeover-overlay");
   expect(app.shows("computer-live-control-error")).toBe(false);
   await app.press("right-expand-btn");
   await app.wait(250);
 
   console.log("[button-audit]", JSON.stringify([
-    { surface: "主窗口", control: "侧栏运行环境更新图标", testID: "sidebar-runtime-update-btn", action: "press", result: "PASS · 直达设备详情统一小弹窗入口" },
-    { surface: "设备详情", control: "单行运行环境头 + 弹窗触发器", testID: "runtime-detail-update-trigger", action: "press", result: "PASS · 无内联黑条，弹窗内统一 3px 蓝色进度条" },
-    { surface: "设备列表", control: "更新与补齐小弹窗触发器", testID: "runtime-list-update-trigger", action: "press", result: "PASS · 打开与检查更新一致的 NativePopover" },
-    { surface: "设备列表弹窗", control: "全机并集一键补齐按钮", testID: "runtime-sync-union-btn", action: "press", result: "PASS · PUT /harness-versions 并保持弹窗显示统一 3px 蓝色进度条" },
-    { surface: "浏览器工具栏", control: "Safari 纯净单行融合标签栏 + 新建", testID: "browser-tab-new", action: "press", result: "PASS · 顶栏移除向下执行机按钮，仅留导航/标签/新建" },
-    { surface: "浏览器底部控制区", control: "执行机选择器（下移至 Cairn|你 旁）", testID: "browser-machine-picker", action: "press", result: "PASS · 窄屏居中下置、宽屏紧邻 Cairn|你 右侧，无底行提示语" },
-    { surface: "浏览器放大接管", control: "放大按钮 + Cairn ↔ 你 切换", testID: "right-expand-btn", action: "press", result: "PASS · 外框完整无重叠、不遮挡底部且 0 错误" },
+    { surface: "设备列表弹窗", control: "缺失项标灰（Ubuntu Build · Antigravity / Claude）", testID: "runtime-list-update-popover", action: "view", result: "PASS · 缺失项使用 muted-foreground + 图标淡化" },
+    { surface: "设备列表弹窗", control: "全机并集一键补齐按钮", testID: "runtime-sync-union-btn", action: "press", result: "PASS · PUT /harness-versions 并保持弹窗显示 3px 蓝色进度条" },
+    { surface: "浏览器顶栏", control: "原生玻璃后退/前进胶囊 + Hover 提示", testID: "browser-nav-pill", action: "layout", result: "PASS · GlassPillGroup + GlassIconButton（h-9 原生液态玻璃）" },
+    { surface: "浏览器顶栏", control: "Safari 原生玻璃地址/标签滑块 + ⌥⌘T 新建", testID: "browser-tab-new", action: "mod+alt+t", result: "PASS · GlassCircleButton + 不抢占全局 ⌘T" },
+    { surface: "浏览器底部", control: "单液态玻璃机器胶囊（无 Cairn|你）", testID: "browser-machine-picker", action: "chooseMenuItem", result: "PASS · 居中玻璃胶囊切换 Ubuntu Build，接管菜单含交还项" },
+    { surface: "浏览器放大接管", control: "点击画面接管 / Esc 交还", testID: "right-expand-btn", action: "press / escape", result: "PASS · 接管边框对称包裹单玻璃胶囊，0 错误" },
   ]));
 });

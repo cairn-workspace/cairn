@@ -434,9 +434,10 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         runtime: item.runtime,
         primary: `${item.machineName} · ${item.label}`,
         secondary: `${Math.round(runtimeInstallShare(item.progress) * 100)}%`,
+        missing: false,
       }));
     }
-    const items: Array<{ key: string; runtime: string; primary: string; secondary: string }> = [];
+    const items: Array<{ key: string; runtime: string; primary: string; secondary: string; missing: boolean }> = [];
     const seen = new Set<string>();
     for (const upd of allPendingUpdates()) {
       seen.add(upd.key);
@@ -447,6 +448,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         secondary: upd.installedVersion
           ? t("machinesSec.runtimeUpdateVersion", { from: upd.installedVersion, to: upd.availableVersion })
           : t("machinesSec.runtimeUpdateNew", { to: upd.availableVersion }),
+        missing: false,
       });
     }
     for (const gap of unionPlan().gaps) {
@@ -459,6 +461,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
           gap.kind === "missing"
             ? t("machinesSec.popoverMissingArrow", { version: gap.targetVersion })
             : t("machinesSec.runtimeUpdateVersion", { from: gap.installedVersion ?? "—", to: gap.targetVersion }),
+        missing: gap.kind === "missing",
       });
     }
     return items;
@@ -572,8 +575,13 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                       <Each of={listPopoverItems().slice(0, 4)} key={(item) => item.key}>
                         {(item) => (
                           <View class="flex-row items-center gap-2">
-                            <SourceMark provider={item().runtime} size={13} />
-                            <Text class="min-w-0 flex-1 text-[12px] text-foreground" style={{ numberOfLines: 1 }}>
+                            <View style={{ opacity: item().missing ? 0.6 : 1 }}>
+                              <SourceMark provider={item().runtime} size={13} />
+                            </View>
+                            <Text
+                              class={`min-w-0 flex-1 text-[12px] ${item().missing ? "text-muted-foreground" : "text-foreground"}`}
+                              style={{ numberOfLines: 1 }}
+                            >
                               {item().primary}
                             </Text>
                             <Text class="shrink-0 font-mono text-[11px] text-muted-foreground" style={TABULAR_STYLE}>
@@ -819,9 +827,10 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                 runtime: item.runtime,
                 primary: item.label,
                 secondary: `${Math.round(runtimeInstallShare(item.progress) * 100)}%`,
+                missing: false,
               }));
             }
-            const items: Array<{ key: string; runtime: string; primary: string; secondary: string }> = [];
+            const items: Array<{ key: string; runtime: string; primary: string; secondary: string; missing: boolean }> = [];
             const seen = new Set<string>();
             for (const upd of machinePending()) {
               seen.add(upd.key);
@@ -832,6 +841,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                 secondary: upd.installedVersion
                   ? t("machinesSec.runtimeUpdateVersion", { from: upd.installedVersion, to: upd.availableVersion })
                   : t("machinesSec.runtimeUpdateNew", { to: upd.availableVersion }),
+                missing: false,
               });
             }
             for (const gap of machineUnionGaps()) {
@@ -844,6 +854,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                   gap.kind === "missing"
                     ? t("machinesSec.popoverMissingArrow", { version: gap.targetVersion })
                     : t("machinesSec.runtimeUpdateVersion", { from: gap.installedVersion ?? "—", to: gap.targetVersion }),
+                missing: gap.kind === "missing",
               });
             }
             return items;
@@ -1018,8 +1029,13 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                             <Each of={detailPopoverItems().slice(0, 4)} key={(item) => item.key}>
                               {(item) => (
                                 <View class="flex-row items-center gap-2">
-                                  <SourceMark provider={item().runtime} size={13} />
-                                  <Text class="min-w-0 flex-1 text-[12px] text-foreground" style={{ numberOfLines: 1 }}>
+                                  <View style={{ opacity: item().missing ? 0.6 : 1 }}>
+                                    <SourceMark provider={item().runtime} size={13} />
+                                  </View>
+                                  <Text
+                                    class={`min-w-0 flex-1 text-[12px] ${item().missing ? "text-muted-foreground" : "text-foreground"}`}
+                                    style={{ numberOfLines: 1 }}
+                                  >
                                     {item().primary}
                                   </Text>
                                   <Text class="shrink-0 font-mono text-[11px] text-muted-foreground" style={TABULAR_STYLE}>
